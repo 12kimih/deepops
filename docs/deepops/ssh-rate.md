@@ -25,7 +25,9 @@ The warning comes at `cluster_user_warn_fraction` of the refuse level, the level
 rule warns at. Past the refuse level a new login is refused for `ssh_rate_block_minutes`.
 A client that keeps trying while refused (as many attempts as the refuse level within
 the window) is kept out for another block, up to `ssh_rate_block_max_minutes` from its
-start, so a person who stops is free when the block ends and only a loop stays out.
+start, so a person who stops is free when the block ends and only a loop stays out:
+the sessions before a block never count toward the next one, even when the window is
+longer than the block.
 
 Never counted or refused: root, the system's accounts (below `UID_MIN` of
 /etc/login.defs: the services), `ssh_rate_exempt_users`, every PAM service other than

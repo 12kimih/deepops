@@ -43,6 +43,23 @@ class Decide(unittest.TestCase):
         allowed, data = ssh_rate.decide(data, CFG, NOW + 601)
         self.assertTrue(allowed, "the block ended and the old sessions left the window")
 
+    def test_a_person_who_stops_is_free_when_a_block_shorter_than_the_window_ends(self):
+        """block_minutes below window_minutes: the sessions that started the block are
+        still in the window when it ends; counted again, the first login after it
+        started another block for someone who had stopped."""
+        cfg = {**CFG, "window_minutes": 30, "block_minutes": 10}
+        _, data = ssh_rate.decide(opened(5), cfg, NOW)
+        allowed, data = ssh_rate.decide(data, cfg, NOW + 601)
+        self.assertTrue(allowed, "only the sessions since the block started count")
+        data["sessions"].append(NOW + 601)
+        for i in range(2, 6):
+            allowed, data = ssh_rate.decide(data, cfg, NOW + 600 + i)
+            self.assertTrue(allowed)
+            data["sessions"].append(NOW + 600 + i)
+        allowed, data = ssh_rate.decide(data, cfg, NOW + 610)
+        self.assertFalse(allowed, "five new ones after it: a block again")
+        self.assertEqual(data["block_start"], NOW + 610)
+
     def test_a_loop_while_blocked_extends_the_block_up_to_the_cap(self):
         allowed, data = ssh_rate.decide(opened(5), CFG, NOW)
         t = NOW
@@ -127,6 +144,25 @@ class Pam(unittest.TestCase):
         self.assertNotIn(prom.key("ssh_rate_new_sessions", user="svc"), values, "exempt: never counted")
         ssh_rate.metrics(self.cfg, NOW + 4000)
         self.assertEqual(os.listdir(self.cfg["state_dir"]), [], "nothing left: the file goes")
+
+    def test_a_session_counted_while_the_metrics_remove_its_file_is_kept(self):
+        """The metrics run removes an empty person's file under its lock; a session()
+        that opened the file before and took the lock after wrote into the removed
+        file, and the count was lost. It opens the file at the path again."""
+        self.login("kim", NOW)
+        path = os.path.join(self.cfg["state_dir"], "kim")
+        real, calls = ssh_rate.fcntl.flock, []
+
+        def flock(fd, op):
+            calls.append(fd)
+            if len(calls) == 1:  # the metrics run, holding the lock first, removes the file
+                os.unlink(path)
+            return real(fd, op)
+
+        with mock.patch.object(ssh_rate.fcntl, "flock", flock):
+            ssh_rate.session(self.cfg, "kim", NOW + 1)
+        self.assertTrue(os.path.exists(path), "the session's count is in the file at the path")
+        self.assertEqual(__import__("json").loads(Path(path).read_text())["sessions"], [NOW + 1])
 
 
 class WarnLevel(unittest.TestCase):

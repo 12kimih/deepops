@@ -19,7 +19,8 @@ ssh_rate_window_minutes: 10
 
 # How long a refusal lasts. A client that keeps trying while refused (as many attempts
 # as ssh_rate_refuse_sessions within the window) is out for another block, up to
-# ssh_rate_block_max_minutes from its start; a person who stops is free when it ends.
+# ssh_rate_block_max_minutes from its start; a person who stops is free when it ends
+# (the sessions before a block never count toward the next, whatever the window).
 ssh_rate_block_minutes: 10
 ssh_rate_block_max_minutes: 60
 
