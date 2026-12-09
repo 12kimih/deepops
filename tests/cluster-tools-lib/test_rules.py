@@ -201,7 +201,7 @@ class Agreement(unittest.TestCase):
         text = rules.login_limits(
             {"CPUQuota": "800%", "IOAccounting": "yes", "MemoryMax": "64G", "TasksMax": 4096}
         )
-        self.assertEqual(text, "CPU 8개, 메모리 64G, 프로세스 4,096개")
+        self.assertEqual(text, "메모리 64G, 프로세스 4,096개, CPU 8개")
 
     def test_a_limit_every_place_shares_is_said_once(self):
         parts = [
@@ -259,7 +259,7 @@ class Agreement(unittest.TestCase):
         )
         row = rules.scratch("kim", cfg, FakeProm(report), NOW)
         self.assertEqual(row.state, "warn", "on report: listed, nothing removed, no date")
-        self.assertIn("삭제 없음", row.when)
+        self.assertEqual(row.when, "삭제 없음", "said once: the limit already says nothing is taken")
 
     def test_ssh_rate_is_the_login_nodes_own_counts(self):
         """The row reads what cluster_tools.ssh_rate publishes from the counts it decides
@@ -562,7 +562,7 @@ class Overview(unittest.TestCase):
                 with self.subTest(rule=r.rule):
                     if r.rule == "login-limits":  # measured on the login node only: its limit
                         self.assertEqual(
-                            (r.state, r.limit), ("elsewhere", "메모리 64G, CPU 8개, 프로세스 4,096개")
+                            (r.state, r.limit), ("elsewhere", "메모리 64G, 프로세스 4,096개, CPU 8개")
                         )
                         continue
                     self.assertEqual(r.state, "?")

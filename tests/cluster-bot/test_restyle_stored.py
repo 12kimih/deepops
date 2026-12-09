@@ -35,7 +35,7 @@ class Stored(unittest.TestCase):
             self.ctx = restyle.Context(
                 hidden=restyle_cases.hidden(pkg), hours=lambda start, end: restyle_cases.WEEK
             )
-            self.today = {case: (restyle_cases.TODAY.get(case) or restyle_cases.CASES[case])(pkg)
+            self.today = {case: restyle_cases.posted(case, pkg)
                           for case in {restyle_cases.case_of(p) for p in FIXTURES.glob("*.json")}}  # fmt: skip
 
     def restyled(self, msgs, salt):

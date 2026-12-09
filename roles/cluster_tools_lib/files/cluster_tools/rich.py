@@ -10,7 +10,10 @@ set explicitly; nothing is left for Slack to parse.
     mrkdwn(text)    -> for the few places Slack takes only mrkdwn (a context element, a
                        section's fields or a section beside a button): a style is kept
                        only where Slack would show it, never as raw markers
-    message(text, blocks=None) -> {"text", "blocks"} for chat.postMessage and the like
+    message(text, blocks=None) -> {"text", "blocks"} for chat.postMessage and the like,
+                       its dividers laid out (dividers)
+    dividers(blocks) -> BLOCKS with a divider only between two parts: none first, last,
+                       right under a header or after another
     header(text)    -> a header block: a part's title
     problems(message) -> what a message would show raw (a marker Slack or this module
                        did not read), empty when it shows as written
@@ -411,11 +414,29 @@ def mrkdwn(text, lost=None):
 
 
 def message(text, blocks_=None):
-    """The keywords of a message: its fallback TEXT, and BLOCKS or TEXT's own blocks."""
+    """The keywords of a message: its fallback TEXT, and BLOCKS or TEXT's own blocks, laid
+    out by dividers(), the one place every posted and edited message passes."""
     return {
         "text": plain(text, _fallback_marks) or " ",
-        "blocks": blocks_ if blocks_ is not None else blocks(text),
+        "blocks": dividers(blocks_) if blocks_ is not None else blocks(text),
     }
+
+
+def dividers(blocks_):
+    """BLOCKS with each divider kept only where it parts two parts: never first or last,
+    never right under a header (the title already parts the message from what is above;
+    the owner, 2026-12-09: the disk status had a rule under its title, the GPU status
+    none), never twice in a row. A part (cluster_tools.cards.part) puts a divider above
+    itself without knowing what is above it; this is where that is decided, for every
+    message alike."""
+    out = []
+    for block in blocks_:
+        if block.get("type") == "divider" and (not out or out[-1].get("type") in ("divider", "header")):
+            continue
+        out.append(block)
+    while out and out[-1].get("type") == "divider":
+        out.pop()
+    return out
 
 
 def context(*texts):

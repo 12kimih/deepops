@@ -155,7 +155,7 @@ class Rules(unittest.TestCase):
         m, applied = restyled("디스크 사용량 2026-11-30: master:/home 90%", blocks)
         self.assertEqual(applied, ["today's words", "the thread's lists in the note", "sections divided",
                                    "no step line", "parts dropped"])  # fmt: skip
-        self.assertEqual(m["blocks"][1], cards.DIVIDER, "a divider before the filesystem")
+        self.assertEqual(m["blocks"][1]["type"], "rich_text", "the first filesystem right under the title")
         shown = rich.read(m["blocks"])
         for now in ("user1: 21.6T (한도 10T 초과)", "user2: 9.86T (경고 수준 9T 초과, 한도 10T)",
                     "+1.82T\n\n경고 수준 초과 사용자", "한도 적용 시작: 2026-12-09 (master:/home, gpu8:/scratch)\n"):  # fmt: skip
@@ -226,9 +226,7 @@ class Rules(unittest.TestCase):
         with kst(), mock.patch.object(site, "info", lambda path=None: {}), \
                 mock.patch.object(usage_report, "load", usage_report.load):  # fmt: skip
             pkg = restyle_cases.Package("cluster_tools")
-            today = {
-                case: (restyle_cases.TODAY.get(case) or restyle_cases.CASES[case])(pkg) for case in cases
-            }
+            today = {case: restyle_cases.posted(case, pkg) for case in cases}
             # The places today's disk report leaves out and the GPU-hours of any window, as
             # restyle reads them from Prometheus (the same rows today's renderers drew from).
             ctx = restyle.Context(
@@ -371,22 +369,32 @@ class Rules(unittest.TestCase):
         from cluster_tools import disk_report
 
         ctx = restyle.Context(hidden=("m1:/",))
-        blocks = [cards.status("disk", "2026-12-01"),
-                  *cards.part("m1:/", "`bar` 10G 남음"), *cards.part("m1:/home", "`bar` 1T 남음"),
-                  cards.note("한도 적용 시작: 2026-12-09")]  # fmt: skip
+        blocks = rich.dividers(
+            [
+                cards.status("disk", "2026-12-01"),
+                *cards.part("m1:/", "`bar` 10G 남음"),
+                *cards.part("m1:/home", "`bar` 1T 남음"),
+                cards.note("한도 적용 시작: 2026-12-09"),
+            ]
+        )  # fmt: skip (as posted)
         m, applied = restyle.restyled(
             {"text": f"{disk_report.TITLE} 2026-12-01: m1:/ 12%, m1:/home 90%", "blocks": blocks}, ctx
         )
-        self.assertEqual(applied, ["places not shown"])
+        # The first part gone, the next one's divider would sit under the title.
+        self.assertEqual(applied, ["places not shown", "dividers only between parts"])
         self.assertEqual(m["text"], f"{disk_report.TITLE} 2026-12-01: m1:/home 90%")
-        self.assertEqual(m["blocks"], [blocks[0], *cards.part("m1:/home", "`bar` 1T 남음"), blocks[-1]])
+        self.assertEqual(
+            m["blocks"], rich.dividers([blocks[0], *cards.part("m1:/home", "`bar` 1T 남음"), blocks[-1]])
+        )
         page = [*old_part("m1:/ 사용자별 사용량 (2명)", "```\na\n```"),
                 *old_part(f"m1:/ {disk_report.OTHERS_TITLE} (1개, 합계 1G)", "```\nroot\n```"),
                 cards.note(f"{disk_report.OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정"),
                 *cards.part(cards.titled("per_user", "m1:/home"), "```\nb\n```"),
                 cards.note(f"{disk_report.OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정")]  # fmt: skip
         m, _ = restyle.restyled({"text": f"{disk_report.TITLE} 자세히", "blocks": page}, ctx)
-        self.assertEqual(m["blocks"], page[-3:], "the other place's table and its note stay")
+        self.assertEqual(
+            m["blocks"], page[-2:], "the other place's table and its note stay, no divider first"
+        )
         m, applied = restyle.restyled({"text": f"{disk_report.TITLE} 자세히", "blocks": page[:5]}, ctx)
         self.assertEqual(m["blocks"], [], "a page of the place alone: nothing left")
         card = {"text": f"{disk_report.TITLE} 2026-12-01: m1:/ 12%", "blocks": blocks}
@@ -584,7 +592,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(restyled(m["text"], m["blocks"])[1], [], "today's look: nothing more")
 
     def test_todays_look_is_left(self):
-        part = cards.part("master:/home", "`bar` 21T")
+        part = rich.dividers(cards.part("master:/home", "`bar` 21T"))  # as posted
         self.assertEqual(restyled("x", part)[1], [])
 
 
@@ -614,10 +622,7 @@ class StatusTitles(unittest.TestCase):
         with kst(), mock.patch.object(site, "info", lambda path=None: {}), \
                 mock.patch.object(usage_report, "load", usage_report.load):  # fmt: skip
             pkg = restyle_cases.Package("cluster_tools")
-            out = {
-                case: (restyle_cases.TODAY.get(case) or make)(pkg)
-                for case, make in restyle_cases.CASES.items()
-            }
+            out = {case: restyle_cases.posted(case, pkg) for case in restyle_cases.CASES}
         for case, messages in out.items():
             report = self.STATUS_CASES.get(case)
             for m in messages:
@@ -889,7 +894,8 @@ class Run(unittest.TestCase):
         needs the cluster's state did not apply (2026-12-03)."""
         from cluster_tools import disk_report
 
-        card = self.ch.add(f"{disk_report.TITLE} 2026-12-01: m1:/ 1%", "#status", blocks=cards.part("m1:/", "a"),
+        card = self.ch.add(f"{disk_report.TITLE} 2026-12-01: m1:/ 1%", "#status",
+                           blocks=rich.dividers(cards.part("m1:/", "a")),
                            metadata=slack.marked("disk-day 2026-12-01"))  # fmt: skip
         restyle.restyle(self.ch, {"status": "#status"}, self.said.append, self.deletes, dry_run=True,
                         pause=lambda s: None, ctx=restyle.Context(hidden=("m1:/",)), explain=True)  # fmt: skip
@@ -950,7 +956,10 @@ class Run(unittest.TestCase):
         """The first restyle (2026-11-30) kept each earlier look in the thread: a copy of
         a message that stands, deleted, the delete logged first."""
         card = self.ch.add(
-            "x", "#status", blocks=cards.part("a", "b"), metadata=slack.marked("disk-day 2026-11-30")
+            "x",
+            "#status",
+            blocks=rich.dividers(cards.part("a", "b")),
+            metadata=slack.marked("disk-day 2026-11-30"),
         )
         version = f"restyle {card} {card}"
         copies = slack.append(self.ch, "CSTATUS", card, slack.copies("_이전 내용_", [{"blocks": rich.blocks(OLD)}]),
