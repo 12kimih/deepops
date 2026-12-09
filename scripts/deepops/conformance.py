@@ -67,6 +67,7 @@ import yaml  # noqa: E402
 import cli  # noqa: E402
 import component_playbooks  # noqa: E402
 import image_pins  # noqa: E402
+import platforms  # noqa: E402
 import plugin_modules  # noqa: E402
 import upstream  # noqa: E402
 import yaml_load  # noqa: E402
@@ -224,22 +225,13 @@ def resolve(tree, anchor):
     return None if name in tree.text(path) else f"{path}: no text {name!r}"
 
 
-def ported(platforms, roles):
-    """The platforms (deepops_platforms) none of ROLES is pending on, sorted."""
-    return sorted(
-        key
-        for key, entry in platforms.items()
-        if entry.get("pending") != "all" and not set(roles) & set(entry.get("pending") or [])
-    )
-
-
 def pin_value(tree, record):
     """The version the record's pin says now (a list of platforms for scheme distro)."""
     path, _, key = record["pin"].partition("#")
     if path not in tree.files:
         raise ValueError(f"pin {record['pin']}: no such tracked file")
     if record.get("scheme") == "distro" and record["pin"] == PLATFORMS:
-        return ported(tree.top(path).get(key) or {}, record.get("roles") or [])
+        return platforms.ported(tree.top(path).get(key) or {}, record.get("roles") or [])
     if record.get("scheme") == "distro":
         value = tree.top(path)
         for part in key.split("."):

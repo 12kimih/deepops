@@ -68,13 +68,14 @@ def platforms():
 def listed():
     """The runs CI makes, ROLE/SCENARIO@PLATFORM: every scenario not in EXCLUDED, on each
     platform its role is not pending on."""
+    import platforms as table
+
     every = platforms()
     return [
         f"{s}@{key}"
         for s in scenarios()
         if s not in EXCLUDED
-        for key, entry in every.items()
-        if entry.get("pending") != "all" and s.split("/")[0] not in (entry.get("pending") or [])
+        for key in table.ported(every, [s.split("/")[0]])
     ]
 
 
