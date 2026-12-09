@@ -67,6 +67,21 @@ class Collect(unittest.TestCase):
         v = rm.collect(self.storcli(answers), now=1)
         self.assertEqual(v[prom.key("raid_cache_protected", controller="0")], 1)
 
+    def test_a_cache_module_storcli_did_not_answer_for_is_never_read_as_absent(self):
+        """A `cv show all` past its timeout (a controller busy with a rebuild) or without
+        JSON wrote raid_cache_protected 0, and RaidCacheUnprotected fired on a cache with
+        its CacheVault in place."""
+        for silent in ("/c0/cv show all", "/c0/bbu show all"):
+            answers = {k: a for k, a in ANSWERS.items() if k != silent}
+            v = rm.collect(self.storcli(answers), now=1)
+            self.assertNotIn(prom.key("raid_cache_protected", controller="0"), v, silent)
+            self.assertIn(prom.key("raid_vd_optimal", controller="0", vd="239"), v, "the rest is written")
+        answers = {k: a for k, a in ANSWERS.items() if k != "/c0/bbu show all"}
+        answers["/c0/cv show all"] = ok({"Cachevault_Info": [{"Model": "CVPM05", "State": "Optimal"}]})
+        v = rm.collect(self.storcli(answers), now=1)
+        self.assertEqual(v[prom.key("raid_cache_protected", controller="0")], 1, "one present is enough")
+        self.assertNotIn(prom.key("raid_bbu_present", controller="0"), v)
+
     def test_a_part_storcli_cannot_show_is_left_out_not_the_run(self):
         answers = {k: a for k, a in ANSWERS.items() if k not in ("/c0 show patrolread", "/c0/sall show all")}
         v = rm.collect(self.storcli(answers), now=1)
