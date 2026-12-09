@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: cluster_tools_lib}
   - role: cluster_info_defaults  # cluster_info
   - role: prometheus_paths  # grafana_root_url, prometheus_url
   - role: scratch_space_defaults  # scratch_space_root

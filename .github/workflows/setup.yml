@@ -4,23 +4,47 @@ on:
   - push
   - pull_request
 jobs:
-  setup:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os:
-          - ubuntu-22.04
-          - ubuntu-24.04
+  # The platforms from the repository's table (scripts/deepops/platforms.py), so a new
+  # one is tested the day it lands and none is left out by a hand list.
+  platforms:
+    runs-on: ubuntu-24.04
+    outputs:
+      platforms: ${{ steps.list.outputs.platforms }}
     steps:
       - name: check out repo
         uses: actions/checkout@v7
-
+      - id: list
+        run: echo "platforms=$(python3 scripts/deepops/platforms.py list)" >> "$GITHUB_OUTPUT"
+  # setup.sh on each platform as a provisioning machine: in the platform's image, run by
+  # an ordinary user with sudo, as on a real one (it refuses root).
+  setup:
+    needs: platforms
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.platforms.outputs.platforms) }}
+    container:
+      image: ${{ matrix.platform.image }}
+    steps:
+      - name: add git, sudo and an ordinary user
+        run: |
+          if command -v apt-get >/dev/null; then
+            apt-get -q update && apt-get -yq install git sudo
+          else
+            dnf -y -q install git sudo
+          fi
+          useradd -m ci
+          echo 'ci ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ci
+      - name: check out repo
+        uses: actions/checkout@v7
       - name: run setup.sh
-        run: ./scripts/setup.sh </dev/null
-
+        run: |
+          chown -R ci: "$GITHUB_WORKSPACE"
+          sudo -u ci -H bash -c 'git config --global --add safe.directory "$0" && ./scripts/setup.sh </dev/null' "$GITHUB_WORKSPACE"
       - name: verify the environments setup.sh built
         run: |
-          export PATH="$HOME/.local/bin:$PATH"
-          uv run --locked ansible --version
-          uv run --locked scripts/deepops/galaxy.py --check
-          .venv-kubespray/bin/ansible --version
+          sudo -u ci -H bash -c 'export PATH="$HOME/.local/bin:$PATH"
+            uv run --locked ansible --version
+            uv run --locked scripts/deepops/galaxy.py --check
+            .venv-kubespray/bin/ansible --version'

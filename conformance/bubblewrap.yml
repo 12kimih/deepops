@@ -5,9 +5,9 @@
 # host (AI coding agents' sandboxes depend on it).
 upstreams:
   - name: bubblewrap (Ubuntu package)
-    pin: roles/bubblewrap/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
+    version: [ubuntu-24.04]
     roles: [bubblewrap, apparmor_userns]
     release_notes: https://github.com/containers/bubblewrap/releases
     documents:
