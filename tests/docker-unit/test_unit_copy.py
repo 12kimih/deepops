@@ -51,6 +51,13 @@ class ApiSocket(unittest.TestCase):
             [("docker.service", "stopped"), ("docker.socket", "restarted"), ("docker.service", "started")],
         )
 
+    def test_restarts_off_stop_the_run_before_dockerd_stops(self):
+        first = REPAIR["block"][0]
+        self.assertEqual(first["assert"]["that"], "docker_daemon_restart | bool")
+        variables = {"docker_daemon_restart": False}
+        self.assertFalse(condition(first["assert"]["that"], variables))
+        self.assertTrue(condition(first["assert"]["that"], {"docker_daemon_restart": True}))
+
     def test_a_socket_still_missing_after_the_repair_stops_the_run(self):
         last = REPAIR["block"][-1]
         self.assertEqual(last["assert"]["that"], "docker_api_again.rc == 0")
