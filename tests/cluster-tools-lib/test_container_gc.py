@@ -5,6 +5,8 @@ user left, when it went unused, or oldest-first while the disk is too full, and 
 while its user runs one of the store's programs.
 """
 
+import ast
+import importlib.util
 import json
 import os
 import subprocess
@@ -15,11 +17,21 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
+import jinja2
+import yaml
+from ansible.plugins.filter.core import FilterModule as CoreFilters
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
 import bounds  # noqa: E402
 from cluster_tools import container_gc as gc  # noqa: E402
 from cluster_tools import prom  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("people_filter", ROOT / "plugins/filter/people.py")
+people_filter = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(people_filter)
+VARS = ROOT / "roles/container_storage_gc/vars/main.yml"
 
 ME = os.getuid()
 DAY = 86400
@@ -93,7 +105,6 @@ class Collect(unittest.TestCase):
         self.cfg = {
             "unused_days": 14,
             "max_used_percent": 100,
-            "active_uids": None,
             "uid_min": 0,
             "stores": [{"name": "podman", "kind": "podman", "config": str(conf),
                         "busy": ["podman", "conmon"]}],
@@ -194,10 +205,10 @@ class Collect(unittest.TestCase):
         got = self.metrics(lines)
         self.assertEqual(got[prom.key("container_storage_gc_removed", store="podman", reason="unused")], "0")
         self.assertEqual(got[prom.key("container_storage_gc_clock_known", store="podman")], "0")
-        self.cfg["active_uids"] = [ME + 1]
+        self.cfg["left_uids"] = [ME]
         gc.run(self.cfg, now=self.now, proc_root=self.proc, clock_known=noatime)
         self.assertFalse(path.exists(), "a user who left: no clock needed")
-        lines, _ = gc.run(dict(self.cfg, active_uids=None), now=self.now, proc_root=self.proc,
+        lines, _ = gc.run(dict(self.cfg, left_uids=[]), now=self.now, proc_root=self.proc,
                           clock_known=lambda path, clock: (True, "relatime"))  # fmt: skip
         self.assertEqual(
             self.metrics(lines)[prom.key("container_storage_gc_clock_known", store="podman")], "1"
@@ -278,7 +289,7 @@ class Collect(unittest.TestCase):
 
     def test_a_user_who_left_loses_the_store_for_good(self):
         path = self.store(1)
-        self.cfg["active_uids"] = [ME + 1]
+        self.cfg["left_uids"] = [ME]
         lines, _ = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertFalse(path.exists())
         self.assertEqual(
@@ -287,11 +298,66 @@ class Collect(unittest.TestCase):
 
     def test_a_user_who_left_keeps_the_store_while_their_last_job_runs(self):
         path = self.store(20)
-        self.cfg["active_uids"] = [ME + 1]
+        self.cfg["left_uids"] = [ME]
         self.running("python", ["python", "train.py"])
         lines, _ = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertTrue((path / "storage.lock").exists())
         self.assertEqual(self.metrics(lines)[prom.key("container_storage_gc_busy", store="podman")], "1")
+
+    def test_a_uid_the_roster_does_not_have_never_counts_as_left(self):
+        """active_uids, the roster's active people, made every other UID from uid_min one
+        who left: a local administrator's or a service account's store went every day.
+        A config written before still has it; nothing reads it."""
+        path = self.store(1)
+        lines, _ = gc.run(dict(self.cfg, active_uids=[ME + 1], left_uids=[ME + 2]), now=self.now,
+                          proc_root=self.proc)  # fmt: skip
+        self.assertTrue((path / "storage.lock").exists())
+        self.assertEqual(
+            self.metrics(lines)[prom.key("container_storage_gc_removed", store="podman", reason="left")], "0"
+        )
+
+    def test_the_roles_config_names_the_people_the_roster_records_as_left(self):
+        env = jinja2.Environment()
+        env.filters.update(CoreFilters().filters())
+        env.filters.update(people_filter.FilterModule().filters())
+        rendered = env.from_string(yaml.safe_load(VARS.read_text())["_container_storage_gc_cfg"]["left_uids"])
+        roster = {"alice": {"uid": 1001}, "bob": {"uid": 1002, "status": "left"},
+                  "carol": {"uid": 1003, "status": "active"}}  # fmt: skip
+        self.assertEqual(
+            ast.literal_eval(rendered.render(container_storage_gc_people=roster).strip()), [1002]
+        )
+        self.assertEqual(ast.literal_eval(rendered.render(container_storage_gc_people={}).strip()), [])
+
+    def test_config_takes_left_uids_and_an_older_configs_active_uids(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "c.json")
+            base = {"textfile": "/x", "unused_days": 14, "max_used_percent": 80, "stores": []}
+            path.write_text(json.dumps({**base, "active_uids": [1001]}))
+            self.assertNotIn(
+                "active_uids", gc.load_config(path), "a config from before: accepted, never read"
+            )
+            path.write_text(json.dumps({**base, "left_uids": [1002]}))
+            self.assertEqual(gc.load_config(path)["left_uids"], [1002])
+            path.write_text(json.dumps({**base, "left_uids": ["bob"]}))
+            with self.assertRaises(gc.config.ConfigError):
+                gc.load_config(path)
+
+    def test_on_report_a_full_disk_counts_what_enforce_would_remove(self):
+        """Report removed nothing, so the fill never fell and it stopped before the first
+        idle store: it counted no full removal however full the disk. Each store it would
+        remove is now counted off the fill by the space it holds."""
+        path = self.store(1)
+        (path / "overlay" / "layer").write_bytes(b"x" * 65536)
+        self.cfg["max_used_percent"] = 50
+        ratio = lambda parent, freed=0: 0.4 if freed >= 65536 else 0.9  # noqa: E731
+        for cfg, dry_run in ((dict(self.cfg, mode="report"), False), (self.cfg, True)):
+            with self.subTest(dry_run=dry_run), mock.patch.object(gc, "used_ratio", side_effect=ratio):
+                lines, _ = gc.run(cfg, dry_run=dry_run, now=self.now, proc_root=self.proc)
+            got = self.metrics(lines)
+            name = "container_storage_gc_removed" if dry_run else "container_storage_gc_due"
+            self.assertEqual(got[prom.key(name, store="podman", reason="full")], "1")
+            self.assertTrue((path / "overlay" / "layer").exists())
+        self.assertGreaterEqual(gc.held(str(path)), 65536)
 
     def test_a_full_disk_removes_idle_stores_oldest_first(self):
         path = self.store(1)
@@ -444,7 +510,7 @@ class UnmanagedContainers(unittest.TestCase):
         self.assertEqual(dockerd.server.paths, ["/containers/json?all=1"])
 
     def test_no_dockerd_means_no_count_and_the_run_still_succeeds(self):
-        cfg = {"unused_days": 14, "max_used_percent": 100, "active_uids": None, "stores": [],
+        cfg = {"unused_days": 14, "max_used_percent": 100, "stores": [],
                "docker": {"socket": str(Path(self.tmp.name, "missing.sock")), "label": self.LABEL}}  # fmt: skip
         lines, ok = gc.run(cfg, now=self.now)
         self.assertTrue(ok)
@@ -454,7 +520,7 @@ class UnmanagedContainers(unittest.TestCase):
         sock = Path(self.tmp.name, "docker.sock")
         dockerd = FakeDockerd(sock, {"message": "no"}, status=500)
         self.addCleanup(dockerd.close)
-        cfg = {"unused_days": 14, "max_used_percent": 100, "active_uids": None, "stores": [],
+        cfg = {"unused_days": 14, "max_used_percent": 100, "stores": [],
                "docker": {"socket": str(sock), "label": self.LABEL}}  # fmt: skip
         lines, ok = gc.run(cfg, now=self.now)
         self.assertTrue(ok)
@@ -468,7 +534,6 @@ class UnmanagedContainers(unittest.TestCase):
             "textfile": str(out),
             "unused_days": 14,
             "max_used_percent": 80,
-            "active_uids": None,
             "stores": [],
         }
         path = Path(self.tmp.name, "gc.json")
@@ -482,7 +547,6 @@ class UnmanagedContainers(unittest.TestCase):
             "textfile_kept": "",
             "unused_days": 14,
             "max_used_percent": 80,
-            "active_uids": None,
             "stores": [],
         }
         for docker, good in (({"socket": "/run/docker.sock", "label": "deepops.unit"}, True),

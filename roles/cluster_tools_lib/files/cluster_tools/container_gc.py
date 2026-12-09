@@ -7,13 +7,16 @@ in enroot.conf and enroot.conf.d) keep one store per user on local disk, and not
 else ever shrinks them. Each store's path is read from the tool's own configuration,
 so this follows whatever the roles wrote there. A user's whole store is removed when:
 
-  left      the uid is not in active_uids (when the config gives that list)
+  left      the uid is one the roster records as left (status: left), left_uids in the
+            config; a uid the roster does not have (a local administrator, a service
+            account) never counts as left
   unused    nothing in it was read or written for unused_days (cluster_tools.cleanup's
             access clock), judged only where the store's filesystem records reads
             (cleanup.clock_known: not on a noatime mount); elsewhere no store goes as
             unused (container_storage_gc_clock_known, alerted)
   full      the filesystem is above max_used_percent: idle stores go, least recently
-            used first, until it is below
+            used first, until it is below (on report, each counted off the fill by the
+            space it holds, so report counts what enforce would remove)
 
 never while the uid runs one of the store's busy programs, by its kernel name, the name
 it was started by or the script an interpreter runs (checked again just before each
@@ -77,6 +80,9 @@ from .prom import series
 
 UID_TOKENS = ("$(id -u)", "${UID}", "$UID")
 REMOVE_TIMEOUT = 3600
+# The entries held() looks at in one store: past it the size is short, so report counts
+# no more than enforce would remove.
+HELD_BUDGET = 10_000_000
 DOCKER_TIMEOUT = 30
 TRASH_PREFIX = ".gc-"
 
@@ -197,11 +203,34 @@ def holds_anything(path):
         return False
 
 
-def used_ratio(path):
+def used_ratio(path, freed=0):
+    """The share of the filesystem PATH is on in use, as df counts it, less FREED bytes:
+    what removals on report would have freed."""
     st = os.statvfs(path)
     used = st.f_blocks - st.f_bfree
     total = used + st.f_bavail
-    return used / total if total else 0.0
+    return max(0.0, (used * st.f_frsize - freed) / (total * st.f_frsize)) if total else 0.0
+
+
+def held(path):
+    """The bytes the store PATH holds on its filesystem (allocated blocks, each inode once):
+    what removing it frees, which report counts off the fill instead."""
+    try:
+        top = os.lstat(path)
+    except OSError:
+        return 0
+    seen, total = set(), [top.st_blocks * 512]
+
+    def count(_, st):
+        if st.st_nlink > 1:
+            if st.st_ino in seen:
+                return
+            seen.add(st.st_ino)
+        total[0] += st.st_blocks * 512
+
+    for name, st in cleanup.walk(cleanup.Disk, path, top.st_dev, set(), [HELD_BUDGET], count):
+        count(name, st)
+    return total[0]
 
 
 def stores_found(parent, regex, uid_min):
@@ -380,7 +409,7 @@ def unmanaged(containers, label, stale_before, homes=None):
 def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clock_known):
     """Collect every store in CFG; returns the metric lines and whether all went well."""
     now = time.time() if now is None else now
-    active = set(cfg["active_uids"]) if cfg.get("active_uids") is not None else None
+    left_uids = set(cfg.get("left_uids") or ())
     unused = float(cfg["unused_days"]) * 86400
     limit = float(cfg["max_used_percent"]) / 100
     uid_min = int(cfg.get("uid_min", 1000))
@@ -399,7 +428,7 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clo
         for leftover in () if look else leftover_trash(parent):
             remove_trash(leftover)
         removed = {"left": 0, "unused": 0, "full": 0}
-        spared = 0
+        spared, freed = 0, 0  # freed: on report, what the removals counted would have freed
         idle = []
         # Unused is judged by reads too; where the filesystem records none it is not
         # judged at all (the full disk's order then goes by writes alone).
@@ -412,7 +441,7 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clo
                 spared += 1
                 continue
             reason = None
-            if active is not None and uid not in active:
+            if uid in left_uids:
                 reason = "left"
             elif not holds_anything(path):
                 continue
@@ -428,10 +457,11 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clo
             log(f"{name}: {verb} {path} ({reason})")
             if remove(path, uid, left, look, mode):
                 removed[reason] += 1
+                freed += held(path) if look else 0
             else:
                 ok = False
         for _, uid, path in sorted(idle):
-            if look or used_ratio(parent) <= limit:
+            if used_ratio(parent, freed) <= limit:
                 break
             if busy(uid, programs, processes(proc_root)):
                 spared += 1
@@ -439,6 +469,7 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clo
             log(f"{name}: {verb} {path} (filesystem above {cfg['max_used_percent']}%)")
             if remove(path, uid, False, look, mode):
                 removed["full"] += 1
+                freed += held(path) if look else 0
             else:
                 ok = False
         counted = "container_storage_gc_removed" if enforcement.acts(mode) else "container_storage_gc_due"
@@ -470,18 +501,23 @@ def textfile(lines, ok, now):
     return "".join(line + "\n" for line in sorted(out))
 
 
-CONFIG_KEYS = {"textfile": str, "unused_days": int, "max_used_percent": int,
-               "active_uids": (list, type(None)), "stores": list}  # fmt: skip
+CONFIG_KEYS = {"textfile": str, "unused_days": int, "max_used_percent": int, "stores": list}
 # textfile_kept: the kept copy that survives a reboot; without it (a config written
 # before it existed) none is written, as before. mode: cluster_tools.enforcement MODES,
-# enforce when absent (a config written before it).
-CONFIG_OPTIONAL = {"uid_min": int, "docker": dict, "textfile_kept": str, "mode": str}
+# enforce when absent (a config written before it). left_uids: the UIDs the roster
+# records as left; without it (a config written before it) no store goes for that.
+CONFIG_OPTIONAL = {"uid_min": int, "docker": dict, "textfile_kept": str, "mode": str, "left_uids": list}
+# active_uids: every UID from uid_min not in it counted as left, so local administrators
+# and service accounts lost their stores daily; left_uids names the left alone.
+CONFIG_RETIRED = {"active_uids": "2026-12-10"}
 DOCKER_KEYS = ("socket", "label")
 
 
 def load_config(path):
     """The config roles/container_storage_gc writes (cluster_tools.config)."""
-    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
+    if not all(isinstance(uid, int) and not isinstance(uid, bool) for uid in cfg.get("left_uids", [])):
+        raise config.ConfigError(f"{path}: left_uids is a list of UIDs (numbers)")
     cfg["mode"] = enforcement.mode(cfg.get("mode", enforcement.ENFORCE), "mode", path)
     docker = cfg.get("docker")
     if docker is not None and (
