@@ -762,7 +762,7 @@ NFS {operation} on {mountpoint} answers {host} in {value} on average (severity `
 
 Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files, and on this node alone: its network, or its own queue (NFS queue share on the dashboard Storage / NFS and disks).
 
-Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, NFS server threads blocked.
+Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, Held open by, NFS server threads blocked.
 
 Why: One node's reads or writes on a watched mount slow for 15 minutes while the other nodes' are not: its network or its own queue. Several slow at once are the server's (NfsServerSlow, NfsClientStalled): said once, not once a node.
 
@@ -772,7 +772,7 @@ NFS on {mountpoint} is slow on {value} nodes (severity `warning`, after `1h`)
 
 Their mean READ or WRITE response is past prometheus_nfs_client_slow_ms for an hour: the server or its disk. The dashboard Storage / NFS and disks shows the disk's load and whose it is.
 
-Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, NFS server threads blocked.
+Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, Held open by, NFS server threads blocked.
 
 Why: Several nodes slow for an hour without stalling: the server or its disk. An hour, because shorter spells came with a stall, which tells them.
 
@@ -782,7 +782,7 @@ NFS on {mountpoint} stalls on {value} nodes (severity `critical`, after `2m`)
 
 Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's.
 
-Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, NFS server threads blocked.
+Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, Held open by, NFS server threads blocked.
 
 ### IoBasisMeasuredMissing
 

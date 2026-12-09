@@ -48,6 +48,14 @@ class Host:
         (d / "stat").write_text(f"{pid} ({comm}) {state} 2 0 0 0 -1 2129984 0 0\n")
         (d / "stack").write_text(stack)
 
+    def task(self, pid, tid, state, stack):
+        """A thread TID of the process PID."""
+        d = self.d / "proc" / str(pid) / "task" / str(tid)
+        d.mkdir(parents=True)
+        (d / "stat").write_text(f"{tid} (a (b) c) {state} 1 0 0 0 -1 0 0 0\n")
+        (d / "stack").write_text(stack)
+        (d / "status").write_text((self.d / "proc" / str(pid) / "status").read_text())
+
     def memory(self, cgroup, anon, shmem, file=10**12):
         d = self.d / "cgroup" / cgroup.lstrip("/")
         d.mkdir(parents=True, exist_ok=True)
@@ -344,6 +352,11 @@ NFSD_JOURNAL = (
     "[<0>] start_this_handle+0xfb/0x520\n[<0>] jbd2__journal_start+0xfb/0x1e0\n"
     "[<0>] ext4_dirty_inode+0x35/0x80\n[<0>] nfsd_vfs_write+0x2bd/0x6a0 [nfsd]\n[<0>] nfsd+0xd7/0x190 [nfsd]\n"
 )
+BITMAP = (
+    "[<0>] __wait_on_buffer+0x2d/0x40\n[<0>] ext4_wait_block_bitmap+0x9a/0x100\n"
+    "[<0>] ext4_mb_init_cache+0x1d1/0x770\n[<0>] ext4_mb_regular_allocator+0x5c1/0xef0\n"
+    "[<0>] ext4_mb_new_blocks+0xa6a/0x1110\n[<0>] ext4_ext_map_blocks+0x5c8/0x9b0\n"
+)
 NFSD_DIRTY = "[<0>] balance_dirty_pages+0x4d9/0xa90\n[<0>] generic_perform_write+0x1a2/0x240\n[<0>] nfsd_vfs_write+0x2bd/0x6a0 [nfsd]\n"
 MOUNTINFO = (
     "29 1 8:4 / / rw,relatime shared:1 - ext4 /dev/sda4 rw,errors=remount-ro\n"
@@ -444,6 +457,29 @@ class Journal(unittest.TestCase):
         self.assertEqual(
             found[prom.key("host_evidence_nfsd_blocked", waits_on="other")], 1, "blocked, on what unknown"
         )
+
+    def test_who_holds_the_journal_open_is_named(self):
+        """2026-12-09: writes on a home server took seconds for 22 minutes, the journal at
+        "open handles" in every look, and nothing said whose transaction was open."""
+        h = self.host(HANDLES)
+        h.process(5000, UID, "python3", LOGIN)
+        h.task(5000, 5000, "S", "[<0>] futex_wait+0x1/0x2\n")
+        h.task(5000, 5001, "D", BITMAP)  # a thread, not the leader
+        h.process(5100, 0, "kworker/u96:3+flush-8:16", "0::/")
+        h.task(5100, 5100, "D", BITMAP)
+        h.process(5200, UID, "waits", LOGIN)
+        h.task(5200, 5200, "D", NFSD_JOURNAL)
+        h.process(5300, UID, "reads", LOGIN)
+        h.task(5300, 5300, "D", "[<0>] folio_wait_bit_common+0x1/0x2\n[<0>] filemap_read+0x1/0x2\n")
+        found, _ = self.values(h, looks=2)
+        name = "host_evidence_journal_holder_ratio"
+        self.assertEqual(
+            {k: v for k, v in found.items() if k[0] == name},
+            {prom.key(name, user=ME, process="python3"): 1.0,
+             prom.key(name, user=he.name_of(0), process="kworker"): 1.0},
+        )  # fmt: skip
+        (h.d / "proc/1245/stack").write_text(LOG)
+        self.assertFalse([k for k in self.values(h)[0] if k[0] == name], "looked for at open handles only")
 
     def test_a_device_with_no_mount_of_its_name_has_none(self):
         h = self.host(IDLE)

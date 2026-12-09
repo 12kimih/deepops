@@ -358,11 +358,15 @@ def journal_wait():
     """What the server of the alert's mount waited on in the 10 minutes before the alert
     fires (the alert's mean and wait outlast the event that caused it), the largest of each
     (roles/host_evidence): its filesystem's journal thread, behind which every write
-    waits, and its NFS server threads in uninterruptible sleep. The collector looks a
+    waits, the tasks asleep inside an open transaction while it waited for one, and its NFS server threads in uninterruptible sleep. The collector looks a
     few times a minute, so a short wait may be missed: none found is said as that."""
     return " ".join((
         rows("Its server's journal waited on", "max by (waits_on) (max_over_time(host_evidence_journal_wait_ratio{mountpoint=%q}[10m])) > 0",
              "{waits_on} in {value:percent} of the looks", by="mountpoint", none="nothing found"),
+        rows("Held open by",
+             "sort_desc(topk(3, max by (user, process) (max_over_time(host_evidence_journal_holder_ratio[10m]) * on (host) group_left () "
+             "max by (host) (host_device:io_model_mount:info{mountpoint=%q}))))",
+             "{user} {process} in {value:percent} of the looks", by="mountpoint", none="none found", ordered=True),
         rows("NFS server threads blocked",
              "sum by (waits_on) (max_over_time(host_evidence_nfsd_blocked[10m]) * on (host) group_left () "
              "max by (host) (host_device:io_model_mount:info{mountpoint=%q})) > 0",

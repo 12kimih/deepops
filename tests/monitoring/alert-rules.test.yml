@@ -2199,7 +2199,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, mountpoint: /home, operation: WRITE}
             exp_annotations:
-              evidence: "No share of the disk time behind /home is recorded. System services on it: none. Its server's journal waited on: nothing found. NFS server threads blocked: none found."
+              evidence: "No share of the disk time behind /home is recorded. System services on it: none. Its server's journal waited on: nothing found. Held open by: none found. NFS server threads blocked: none found."
               dashboard: "d/storage-io?"
               summary: "NFS WRITE on /home answers n1 in 200ms on average"
               description: "Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files, and on this node alone: its network, or its own queue (NFS queue share on the dashboard Storage / NFS and disks)."
@@ -2264,6 +2264,10 @@ tests:
         values: '0.2x10'
       - series: 'host_device:io_model_mount:info{host="srv", device="sdb", mountpoint="/home"}'
         values: '1x10'
+      - series: 'host_evidence_journal_holder_ratio{host="srv", instance="srv:9100", user="alice", process="python3"}'
+        values: '0.6x1 _x8'
+      - series: 'host_evidence_journal_holder_ratio{host="other", instance="other:9100", user="bob", process="rm"}'
+        values: '1x10'
       - series: 'host_evidence_nfsd_blocked{host="srv", instance="srv:9100", waits_on="the journal"}'
         values: '21x1 0x8'
       - series: 'host_evidence_nfsd_blocked{host="srv", instance="srv:9100", waits_on="the dirty limit"}'
@@ -2292,7 +2296,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, mountpoint: /home}
             exp_annotations:
-              evidence: "Largest shares of the disk time behind /home over 5 minutes: alice 42%, read 100MiB/s, write 2MiB/s, job 7 on n1, job 8 on n2, login; bob 20%, write 50MiB/s, job 9 on n2; carol 5%, login. None is at the I/O rule's share (50%). Its disk is 70% busy. Its server holds 6GiB of dirty page cache. System services on it: disk-quota-scan.service 400 I/Os a second, backup.service 10 I/Os a second. Its server's journal waited on: data writeback in 80% of the looks. NFS server threads blocked: 3 on the dirty limit, 21 on the journal."
+              evidence: "Largest shares of the disk time behind /home over 5 minutes: alice 42%, read 100MiB/s, write 2MiB/s, job 7 on n1, job 8 on n2, login; bob 20%, write 50MiB/s, job 9 on n2; carol 5%, login. None is at the I/O rule's share (50%). Its disk is 70% busy. Its server holds 6GiB of dirty page cache. System services on it: disk-quota-scan.service 400 I/Os a second, backup.service 10 I/Os a second. Its server's journal waited on: data writeback in 80% of the looks. Held open by: alice python3 in 60% of the looks. NFS server threads blocked: 3 on the dirty limit, 21 on the journal."
               dashboard: "d/storage-io?"
               summary: "NFS on /home stalls on 2 nodes"
               description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's."
@@ -2363,7 +2367,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, mountpoint: /home}
             exp_annotations:
-              evidence: "No share of the disk time behind /home is recorded. System services on it: none. Its server's journal waited on: nothing found. NFS server threads blocked: none found."
+              evidence: "No share of the disk time behind /home is recorded. System services on it: none. Its server's journal waited on: nothing found. Held open by: none found. NFS server threads blocked: none found."
               dashboard: "d/storage-io?"
               summary: "NFS on /home is slow on 2 nodes"
               description: "Their mean READ or WRITE response is past prometheus_nfs_client_slow_ms for an hour: the server or its disk. The dashboard Storage / NFS and disks shows the disk's load and whose it is."
