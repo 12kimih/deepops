@@ -19,7 +19,7 @@ case "$ID" in
     ubuntu*)
         type curl >/dev/null 2>&1
         if [ $? -ne 0 ] ; then
-            sudo apt-get -y install curl
+            sudo apt-get -o DeepOps::Run=setup_remote_k8s.sh -y install curl  # the mark: roles/deepops_paths deepops_apt_mark
         fi
         ;;
     *)
