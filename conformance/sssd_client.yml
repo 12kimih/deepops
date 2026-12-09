@@ -16,11 +16,18 @@ upstreams:
       - {url: "man:sssd-ldap(5)", title: "sssd-ldap(5), sssd 2.9.4-1.1ubuntu6.9 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:sssd(8)", title: "sssd(8), sssd 2.9.4-1.1ubuntu6.9 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:apparmor_parser(8)", title: "apparmor_parser(8) (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.9.4/src/tools/sssctl/sssctl_config.c", title: "SSSD 2.9.4, sssctl config-check (sssctl_config.c)", read: 2026-12-10}
+      - {url: "https://raw.githubusercontent.com/SSSD/ding-libs/master/ini/ini_augment.c", title: "ding-libs, the snippet directory merge (ini_augment.c)", read: 2026-12-10}
     requirements:
       - id: conf-mode
         text: sssd.conf is root:root, mode 0600 (step 2).
         source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
         code: [roles/sssd_client/tasks/present.yml#Configure SSSD]
+        verdict: conforms
+      - id: config-check
+        text: 'sssctl config-check -c <file> -s <snippet dir> returns non-zero on a file it cannot read or that is not root:root 0600, and on any issue of its validators or of the snippet merge; without -s the snippets are looked for beside the file, and a missing directory ("Directory %s does not exist.", ini_augment.c) is such an issue. sssd.conf is checked so, with /etc/sssd/conf.d, before it is installed and sssd restarted on it.'
+        source: "https://raw.githubusercontent.com/SSSD/sssd/2.9.4/src/tools/sssctl/sssctl_config.c"
+        code: [roles/sssd_client/tasks/present.yml#Configure SSSD, roles/sssd_client/vars/main.yml#sssd_client_packages]
         verdict: conforms
       - id: start-tls
         text: StartTLS for the id provider, ldap_id_use_start_tls = true.
