@@ -358,6 +358,34 @@ class Evidence(unittest.TestCase):
         rule = {"type": "ld_conf", "dirs": [str(self.tmp / "ld")]}
         self.assertEqual(mod.match_rule(rule), [gone])
 
+    def test_a_source_built_interpreter_keeps_its_tree(self):
+        # `make altinstall` puts python3.13 in /usr/local/bin and its standard library in
+        # /usr/local/lib/python3.13; read against /usr/bin alone the library was dead.
+        self.put("local/lib/python3.13/os.py")
+        self.put("local/lib/python3.10/dist-packages/x.py")
+        self.put("local/bin/python3.13", "ELF", 0o755)
+        pip = self.put("local/bin/pip3.13", "#!/usr/local/bin/python3.13\n", 0o755)
+        old = self.put("local/bin/tool", f"#!{self.tmp}/local/bin/python3.10\n", 0o755)
+        [rule] = [
+            r
+            for r in role_defaults("stale_files")["stale_files_host_rules"]
+            if r.get("glob", "").endswith("python3.*")
+        ]
+        rule = {
+            **rule,
+            "glob": str(self.tmp / "local/lib/python3.*"),
+            "interpreter": [str(self.tmp) + p.replace("/usr", "", 1) for p in rule["interpreter"]],
+            "dirs": [str(self.tmp / "local/bin")],
+        }
+        found = mod.match_rule(rule)
+        self.assertEqual(found, sorted([str(self.tmp / "local/lib/python3.10"), old]))
+        self.assertNotIn(pip, found)
+        for r in role_defaults("stale_files")["stale_files_host_rules"]:
+            if r["type"] == "runtime":
+                self.assertTrue(any(p.startswith("/usr/local/bin/") for p in r["interpreter"]), r["name"])
+        with self.assertRaisesRegex(ValueError, "empty interpreter"):
+            mod.match_rule({**rule, "interpreter": []})
+
     def test_merged_usr_names_one_path(self):
         """dpkg lists a newer kernel under /usr/lib/modules; its tree under /lib is owned."""
         with mock.patch.object(pf, "MERGED", ("/lib", "/bin")):
