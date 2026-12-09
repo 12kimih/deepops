@@ -2,7 +2,8 @@
 library only.
 
   problems(root, base)  every notice's error; with BASE (a git revision), also a missing
-                        new or changed notice when docs/policy/ changed
+                        new or changed notice when docs/policy/ changed (a page removed
+                        too), unless each commit that changed it carries No-Notice:
   export(out, root)     every notice as its Slack message, to OUT (the site's
                         notices.json): {"pins_max", "notices": [{id, date, text, blocks,
                         pin_until}]}
@@ -175,22 +176,41 @@ def all_notices(root=None):
     return notices, errors
 
 
+WAIVER = re.compile(r"^No-Notice: \S", re.M)
+
+
+def unwaived(root, base):
+    """The commits since BASE that change a policy file (a deletion too) without a
+    "No-Notice: <why>" trailer of their own: one commit's trailer waives its own change,
+    never another commit's in the same range."""
+    out = []
+    for sha in git(root, "rev-list", "--no-merges", "--reverse", f"{base}..HEAD").split():
+        files = git(
+            root, "diff-tree", "--no-commit-id", "--name-only", "-r", "--diff-filter=AMRD", sha
+        ).splitlines()
+        if any(p.startswith(POLICY) for p in files) and not WAIVER.search(
+            git(root, "log", "-1", "--format=%B", sha)
+        ):
+            out.append(sha)
+    return out
+
+
 def problems(root=None, base=None):
     """Every notice's error; with BASE (a git revision), also a change of the rules since
     BASE that came without a notice."""
     root = urls.site_root(root)
     _, errors = all_notices(root)
     if base:
-        files = changed(root, base)
-        # A rule-neutral edit (rewording, restructuring) says so with a "No-Notice: <why>" trailer.
-        waived = re.search(r"^No-Notice: \S", git(root, "log", "--format=%B", f"{base}..HEAD"), re.M)
-        if (
-            any(p.startswith(POLICY) for p in files)
-            and not waived
-            and not any(p.startswith(POSTS + "/") for p in files)
-        ):
+        # A policy page removed changes the rules as much as one edited (D counts).
+        rules = [p for p in changed(root, base, status="AMRD") if p.startswith(POLICY)]
+        noticed = any(p.startswith(POSTS + "/") for p in changed(root, base))
+        # A rule-neutral edit (rewording, restructuring) says so with a "No-Notice: <why>"
+        # trailer, in the commit that makes it.
+        commits = unwaived(root, base) if rules and not noticed else []
+        if commits:
             errors.append(f"{' or '.join(POLICY)} changed without a notice in {POSTS}/ "
-                          "(or a No-Notice: trailer; deepops docs/deepops/docs-site.md)")  # fmt: skip
+                          f"({', '.join(rules[:5])}; by {', '.join(c[:12] for c in commits)}): add one, or a "
+                          "No-Notice: trailer in each such commit (deepops docs/deepops/docs-site.md)")  # fmt: skip
     return errors
 
 

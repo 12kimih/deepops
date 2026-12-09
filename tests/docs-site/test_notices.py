@@ -269,6 +269,27 @@ class GitTests(unittest.TestCase):
         self.git("commit", "-q", "-m", "docs: reword\n\nNo-Notice: wording only, no rule changed")
         self.assertEqual(notices.problems(self.root, self.base), [])
 
+    def test_a_waiver_covers_its_own_commit_only(self):
+        """One rewording's trailer waived every other rule change in the same push."""
+        (self.root / "docs/policy/index.md").write_text("# 규정\n\n문장만 다듬음\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "docs: reword\n\nNo-Notice: wording only, no rule changed")
+        (self.root / "docs/policy/gpu.md").write_text("# GPU\n\n새 규칙\n")
+        self.commit("policy: a new rule")
+        found = " ".join(notices.problems(self.root, self.base))
+        self.assertRegex(found, "without a notice")
+        self.assertIn(self.git("rev-parse", "HEAD").strip()[:12], found, "the commit is named")
+        self.assertNotIn(self.git("rev-parse", "HEAD~1").strip()[:12], found, "the waived one is not")
+
+    def test_a_removed_policy_page_needs_a_notice(self):
+        (self.root / "docs/policy/gpu.md").write_text("# GPU\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "docs: a page\n\nNo-Notice: an empty page")
+        base = self.git("rev-parse", "HEAD").strip()
+        (self.root / "docs/policy/gpu.md").unlink()
+        self.commit("policy: drop the GPU page")
+        self.assertRegex(" ".join(notices.problems(self.root, base)), "without a notice")
+
     def test_export_writes_each_notice_as_the_bot_reads_it(self):
         """The cluster bot posts what this file holds (cluster_bot.notices): one entry per
         notice, its page as the id, its date, its Markdown."""
