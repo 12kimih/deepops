@@ -176,6 +176,7 @@ PUBLIC = {
     "login": {"cpus", "memory_gib", "tasks", "by_role", "private_dirs"},
     "services": {
         "portal",
+        "portal_login",
         "overview",
         "menu",
         "dashboard",
@@ -757,8 +758,9 @@ def dashboards(settings_):
 
 def services(config, settings_):
     """Whether the portal, the monitoring dashboard, the cluster bot and job notices run;
-    the portal's overview page title (its setting is a template, set when the site has
-    one), the titles of the services in its top menu, its own menu groups and the folders
+    how people sign in to the portal (open_ondemand_login: ldap, the server password, or
+    slack); the portal's overview page title (its setting is a template, set when the site
+    has one), the titles of the services in its top menu, its own menu groups and the folders
     its file browser opens; the dashboards Grafana shows."""
     portal = bool(settings_.get("slurm_install_open_ondemand"))
     raw = {}
@@ -768,6 +770,7 @@ def services(config, settings_):
     services_ = settings_.get("open_ondemand_proxied_services") or [] if portal else []
     return {
         "portal": portal,
+        "portal_login": settings_.get("open_ondemand_login", "ldap") if portal else "",
         "overview": settings_.get("open_ondemand_overview_title") if overview else "",
         "menu": [svc["title"] for svc in services_ if svc.get("title")],
         "dashboard": bool(settings_.get("slurm_enable_monitoring")),
