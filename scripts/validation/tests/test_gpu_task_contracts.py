@@ -139,8 +139,9 @@ class TransientExecutionContract(unittest.TestCase):
 
     def test_mig_operations_run_privileged(self):
         plays = yaml.safe_load((ROOT / MIG_PLAYBOOK).read_text(encoding="utf-8"))
-        self.assertEqual(len(plays), 1)
-        self.assertIs(plays[0]["become"], True)
+        self.assertEqual(len(plays), 2)  # the probe and install, then the drained apply
+        for play in plays:
+            self.assertIs(play["become"], True)
         self.assertIs(task_named(MIG_ROLE, PROBE_NAME)["become"], True)
 
     def test_gpu_clock_arguments_avoid_shell_interpolation(self):
