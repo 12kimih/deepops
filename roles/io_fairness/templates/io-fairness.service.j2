@@ -1,7 +1,7 @@
 {{ ansible_managed | comment }}
 [Unit]
-Description=Share the disks under {{ io_fairness_models | list | join(', ') }} by cgroup weight (iocost)
-{% for mount in io_fairness_models | list | sort %}
+Description=Share the disks under {{ _io_fairness_models | list | join(', ') }} by cgroup weight (iocost)
+{% for mount in _io_fairness_models | list | sort %}
 RequiresMountsFor={{ mount }}
 {% endfor %}
 

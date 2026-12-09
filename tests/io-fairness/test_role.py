@@ -70,6 +70,17 @@ class Hosts(unittest.TestCase):
         cfg = rendered(io_fairness_models=models, nfs_exports=[{"path": "/home/"}, {"path": "/sw"}])
         self.assertEqual([dev["mount"] for dev in cfg["devices"]], ["/home"])
 
+    def test_the_unit_waits_for_the_mounts_this_server_holds_only(self):
+        # It looped over the site's models: the /scratch server's unit required /home,
+        # which it does not serve.
+        models = {"/home": ENTRY, "/scratch": ENTRY}
+        template = (ROOT / "roles/io_fairness/templates/io-fairness.service.j2").read_text()
+        v = {**values(io_fairness_models=models, nfs_exports=[{"path": "/scratch"}]), "ansible_managed": ""}
+        unit = render(template, v)
+        self.assertEqual([ln for ln in unit.splitlines() if ln.startswith("RequiresMountsFor=")],
+                         ["RequiresMountsFor=/scratch"])  # fmt: skip
+        self.assertIn("Share the disks under /scratch by", unit)
+
     def test_a_server_with_no_measured_export_converges_as_absent(self):
         v = values(io_fairness_models={"/home": ENTRY}, nfs_exports=[{"path": "/scratch"}])
         self.assertEqual(render(VARS["_io_fairness_state"], v), "absent")
