@@ -16,7 +16,8 @@ describes and the config names:
 - the purpose and the topic, set only when they differ;
 - the canvas: created once, its ID kept; replaced in full when its text changed and once
   a day (a hand edit lasts a day at most), and kept read-only for the channel's members
-  (canvases.access.set; a refusal is logged, never fatal);
+  (canvases.access.set; a refusal is logged, never fatal); one deleted in Slack is made
+  again at that replace (its ID forgotten);
 - the bookmarks the bot made (their IDs kept): added, edited or removed to match; a
   bookmark a person added is never touched.
 A site that cannot be read changes nothing; one channel's failure is logged and the
@@ -68,40 +69,69 @@ def _failed(error, *codes):
     return any(code in str(error) for code in codes)
 
 
+# The errors that mean a canvas is no longer there (a person deleted it): canvases.edit
+# names canvas_not_found; the others are the file errors of a deleted file, matched
+# too. The stored ID is forgotten and the canvas made again; kept, it stopped the guide
+# for good.
+GONE = ("canvas_not_found", "canvas_deleted", "file_not_found", "file_deleted")
+
+
+def _new_canvas(slack, cid, info, title, content, digest, role, today, log, gone=None):
+    """The channel's canvas, made now or, when the channel has one the bot did not record,
+    taken over: {id, hash, day}. GONE: the ID Slack said is gone, never taken over."""
+    try:
+        canvas_id = slack.call(
+            "conversations.canvases.create", channel_id=cid, title=title, document_content=content
+        )["canvas_id"]
+        log(f"{role}: canvas {canvas_id} created")
+        return {"id": canvas_id, "hash": digest, "day": today}
+    except Exception as e:
+        if not _failed(e, "channel_canvas_already_exists"):
+            raise
+    canvas_id = ((info.get("properties") or {}).get("canvas") or {}).get("file_id")
+    if not canvas_id or canvas_id == gone:
+        raise RuntimeError(
+            f"{role}: the channel has a canvas the bot did not record, and "
+            f"conversations.info names none it can use: {info.get('properties')}"
+        )
+    log(f"{role}: canvas {canvas_id} found in the channel, taken over")
+    return {"id": canvas_id, "hash": "", "day": ""}  # replaced by the caller
+
+
+def _replace(slack, held, content, title, digest):
+    changes = [{"operation": "replace", "document_content": json.loads(content)}]
+    slack.call("canvases.edit", canvas_id=held["id"], changes=json.dumps(changes))
+    if held["hash"] != digest:  # the title, too, when the text changed
+        rename = [{"operation": "rename", "title_content": {"type": "markdown", "markdown": title}}]
+        slack.call("canvases.edit", canvas_id=held["id"], changes=json.dumps(rename))
+
+
 def _canvas(slack, cid, info, spec, names, ids, path, role, today, log, urls):
     title, markdown = spec["title"], _text(spec["markdown"], names, ids, urls)
     digest = hashlib.sha256(f"{title}\0{markdown}".encode()).hexdigest()
     content = json.dumps({"type": "markdown", "markdown": markdown})
     with state.locked(path, {}) as st:
-        held = st.setdefault("canvases", {}).get(role)
+        canvases = st.setdefault("canvases", {})
+        held = canvases.get(role)
         if held is None:
-            try:
-                canvas_id = slack.call(
-                    "conversations.canvases.create", channel_id=cid, title=title, document_content=content
-                )["canvas_id"]
-                held = {"id": canvas_id, "hash": digest, "day": today}
-                log(f"{role}: canvas {canvas_id} created")
-            except Exception as e:
-                if not _failed(e, "channel_canvas_already_exists"):
-                    raise
-                canvas_id = ((info.get("properties") or {}).get("canvas") or {}).get("file_id")
-                if not canvas_id:
-                    raise RuntimeError(
-                        f"{role}: the channel has a canvas the bot did not record, and "
-                        f"conversations.info names none: {info.get('properties')}"
-                    ) from None
-                held = {"id": canvas_id, "hash": "", "day": ""}  # replaced below
-                log(f"{role}: canvas {canvas_id} found in the channel, taken over")
+            held = canvases[role] = _new_canvas(slack, cid, info, title, content, digest, role, today, log)
             _lock(slack, held["id"], cid, role, log)
-            st["canvases"][role] = held
-        if (held["hash"], held["day"]) != (digest, today):
-            changes = [{"operation": "replace", "document_content": json.loads(content)}]
-            slack.call("canvases.edit", canvas_id=held["id"], changes=json.dumps(changes))
-            if held["hash"] != digest:  # the title, too, when the text changed
-                rename = [{"operation": "rename", "title_content": {"type": "markdown", "markdown": title}}]
-                slack.call("canvases.edit", canvas_id=held["id"], changes=json.dumps(rename))
-            _lock(slack, held["id"], cid, role, log)
-            held.update(hash=digest, day=today)
+        if (held["hash"], held["day"]) == (digest, today):
+            return
+        try:
+            _replace(slack, held, content, title, digest)
+        except Exception as e:
+            if not _failed(e, *GONE):
+                raise
+            gone = canvases.pop(role)["id"]
+            log(f"{role}: canvas {gone} is gone from Slack ({e}); making it again")
+            held = canvases[role] = _new_canvas(
+                slack, cid, info, title, content, digest, role, today, log, gone
+            )
+            if (held["hash"], held["day"]) != (digest, today):
+                _replace(slack, held, content, title, digest)
+        _lock(slack, held["id"], cid, role, log)
+        held.update(hash=digest, day=today)
 
 
 def _lock(slack, canvas_id, cid, role, log):

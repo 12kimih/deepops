@@ -27,6 +27,8 @@ class FakeSlack:
             "C2": {"name": "ask", "topic": "", "purpose": "", "canvas": None, "bookmarks": {}},
         }
         self.calls, self.canvases, self.refuse, self.n = [], {}, set(), 0
+        if existing_canvas:
+            self.canvases[existing_canvas] = "made by hand"
 
     def _id(self, prefix):
         self.n += 1
@@ -63,6 +65,8 @@ class FakeSlack:
             self.canvases[c["canvas"]] = json.loads(p["document_content"])["markdown"]
             return {"canvas_id": c["canvas"]}
         elif method == "canvases.edit":
+            if p["canvas_id"] not in self.canvases:
+                raise Refused("Slack canvases.edit failed: canvas_not_found")
             [change] = json.loads(p["changes"])
             if change["operation"] == "replace":
                 self.assertNoSection(change)
@@ -79,6 +83,11 @@ class FakeSlack:
         elif method == "bookmarks.remove":
             del c["bookmarks"][p["bookmark_id"]]
         return {}
+
+    def delete_canvas(self, cid):
+        """A person deletes the channel's canvas."""
+        del self.canvases[self.chan[cid]["canvas"]]
+        self.chan[cid]["canvas"] = None
 
     @staticmethod
     def assertNoSection(change):
@@ -158,6 +167,25 @@ class Guides(unittest.TestCase):
         self.run_round(slack, "2026-01-02")
         self.assertEqual(slack.canvases[canvas], "# News v2")
         self.assertEqual(len(slack.made("conversations.canvases.create")), 1)
+
+    def test_a_deleted_canvas_is_made_again(self):
+        """The stored ID of a canvas a person deleted stopped the channel's guide for
+        good: every round's replace failed on it."""
+        slack = FakeSlack()
+        self.run_round(slack)
+        old = slack.chan["C1"]["canvas"]
+        slack.delete_canvas("C1")
+        self.run_round(slack, "2026-01-02")
+        new = slack.chan["C1"]["canvas"]
+        self.assertNotEqual(new, old)
+        self.assertEqual(slack.canvases[new], "# News\n\nAsk in ![](#C2).")
+        self.assertIn(f"announce: canvas {new} created", self.log)
+        self.assertFalse(
+            [line for line in self.log if "Slack canvases.edit failed" in line and "making" not in line]
+        )
+        slack.calls.clear()
+        self.run_round(slack, "2026-01-02")
+        self.assertEqual(slack.made("conversations.canvases.create"), [], "the new ID is kept")
 
     def test_a_canvas_the_bot_did_not_record_is_taken_over(self):
         slack = FakeSlack(existing_canvas="F9")
