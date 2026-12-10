@@ -187,6 +187,11 @@ UNRECORDED_WRITES = {
         "power_policy",
         "/etc/systemd/system/{{ item.dest }}",
     ): "_power_policy_units, mapped into power_policy_items",
+    (
+        "slurm",
+        "/etc/yum.repos.d/epel.repo",
+    ): "one setting in epel-release's own file (exclude=slurm*): claimed, the file would be the role's to "
+    "remove",
     ("slurm_backup", "/etc/systemd/system/slurm-backup@.service"): "slurm_backup_items names the unit file",
     (
         "slurm_usage_report",

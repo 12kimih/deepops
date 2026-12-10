@@ -147,6 +147,8 @@
       when: not ansible_check_mode
 
 - name: Build in the container
+  # The container is up only outside --check (packages-build.yml).
+  when: not ansible_check_mode
   vars:
     # pyxis builds against the slurm-smd-dev of this version: just built, or published.
     _slurm_debs: >-

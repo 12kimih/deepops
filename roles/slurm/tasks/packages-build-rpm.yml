@@ -12,7 +12,49 @@
 # a daemon running when its package is upgraded, which the upgrade playbook has stopped
 # (slurmdbd, slurmctld) or drained (slurmd) by then; the role restarts them in Slurm's
 # order either way.
+- name: Copy the Slurm release into the build directory
+  ansible.builtin.copy:
+    src: "{{ deepops_cache_dir }}/{{ slurm_src_url | basename }}"
+    dest: "{{ _tarball }}"
+    remote_src: true
+    owner: "{{ slurm_build_user }}"
+    mode: "0644"
+  when: slurm_build_slurm
+
+# pyxis.spec names its release after the Slurm major it was built against (1.sl2605)
+# and requires enroot: here the release names this whole Slurm build, and the
+# requirement is exactly that slurm. deepops installs enroot from NVIDIA's releases
+# (roles/enroot), which no dnf repository has, and a SPANK plugin loads only in the
+# Slurm it was built against.
+- name: Version pyxis for this Slurm
+  ansible.builtin.replace:
+    path: "{{ _pyxis_tree }}/pyxis.spec"
+    regexp: '^Release:(\s+)1[.]%\{slurm_version\}%\{\?dist\}$'
+    replace: 'Release:\g<1>{{ slurm_pyxis_rpm_release }}%{?dist}'
+  register: slurm_pyxis_patch_version
+  when: slurm_build_pyxis
+
+- name: Make pyxis depend on this Slurm
+  ansible.builtin.replace:
+    path: "{{ _pyxis_tree }}/pyxis.spec"
+    regexp: '^Requires:(\s+).*enroot.*$'
+    replace: 'Requires:\g<1>slurm%{?_isa} = {{ slurm_version }}-{{ slurm_rpm_release }}%{?dist}'
+  register: slurm_pyxis_patch_depends
+  when: slurm_build_pyxis
+
+- name: Check every pyxis packaging change applied
+  ansible.builtin.assert:
+    that: "[slurm_pyxis_patch_version, slurm_pyxis_patch_depends] | select('changed') | list | length == 2"
+    fail_msg: >-
+      The pyxis.spec of pyxis {{ slurm_pyxis_version }} no longer has what the build
+      adjusts (its Release:, its Requires: of enroot); update
+      roles/slurm/tasks/packages-build-rpm.yml for it.
+    quiet: true
+  when: slurm_build_pyxis
+
 - name: Build in the container
+  # The container is up only outside --check (packages-build.yml).
+  when: not ansible_check_mode
   vars:
     _arch: "{{ ansible_facts.architecture | rpm_architecture }}"
     _rpmbuild_options: >-
@@ -28,46 +70,6 @@
          | map('regex_replace', '^', (_slurm_build_account.home ~ '/rpmbuild/RPMS/' ~ _arch if slurm_build_slurm else slurm_repo_dir) ~ '/')
          | list }}
   block:
-    - name: Copy the Slurm release into the build directory
-      ansible.builtin.copy:
-        src: "{{ deepops_cache_dir }}/{{ slurm_src_url | basename }}"
-        dest: "{{ _tarball }}"
-        remote_src: true
-        owner: "{{ slurm_build_user }}"
-        mode: "0644"
-      when: slurm_build_slurm
-
-    # pyxis.spec names its release after the Slurm major it was built against (1.sl2605)
-    # and requires enroot: here the release names this whole Slurm build, and the
-    # requirement is exactly that slurm. deepops installs enroot from NVIDIA's releases
-    # (roles/enroot), which no dnf repository has, and a SPANK plugin loads only in the
-    # Slurm it was built against.
-    - name: Version pyxis for this Slurm
-      ansible.builtin.replace:
-        path: "{{ _pyxis_tree }}/pyxis.spec"
-        regexp: '^Release:(\s+)1[.]%\{slurm_version\}%\{\?dist\}$'
-        replace: 'Release:\g<1>{{ slurm_pyxis_rpm_release }}%{?dist}'
-      register: slurm_pyxis_patch_version
-      when: slurm_build_pyxis
-
-    - name: Make pyxis depend on this Slurm
-      ansible.builtin.replace:
-        path: "{{ _pyxis_tree }}/pyxis.spec"
-        regexp: '^Requires:(\s+).*enroot.*$'
-        replace: 'Requires:\g<1>slurm%{?_isa} = {{ slurm_version }}-{{ slurm_rpm_release }}%{?dist}'
-      register: slurm_pyxis_patch_depends
-      when: slurm_build_pyxis
-
-    - name: Check every pyxis packaging change applied
-      ansible.builtin.assert:
-        that: "[slurm_pyxis_patch_version, slurm_pyxis_patch_depends] | select('changed') | list | length == 2"
-        fail_msg: >-
-          The pyxis.spec of pyxis {{ slurm_pyxis_version }} no longer has what the build
-          adjusts (its Release:, its Requires: of enroot); update
-          roles/slurm/tasks/packages-build-rpm.yml for it.
-        quiet: true
-      when: slurm_build_pyxis
-
     # perl: slurm.spec picks its MySQL build dependency with perl at parse time. CodeReady
     # Builder holds the -devel packages slurm.spec builds with (munge-devel,
     # lua-devel, mariadb-devel on Rocky Linux 9) and EPEL relies on; the image has it
