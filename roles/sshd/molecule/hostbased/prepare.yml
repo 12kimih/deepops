@@ -5,8 +5,8 @@
   become: true
   tasks:
     - name: Install the OpenSSH server and client
-      ansible.builtin.apt:
-        name: [openssh-server, openssh-client]
+      ansible.builtin.package:
+        name: "{{ ['openssh-server', 'openssh-client' if ansible_facts.os_family == 'Debian' else 'openssh-clients'] }}"
         state: present
         update_cache: true
 
