@@ -17,9 +17,11 @@ cluster_bot_state: present
 # cluster sharing the workspace takes another name.
 cluster_bot_command: /cluster
 # The Slack app's and its bot user's name in the generated manifest (one app for the
-# cluster: its bot token is slack_bot_token). Importing the manifest into an existing
-# app renames it and keeps its tokens and webhook.
-cluster_bot_app_name: cluster-bot
+# cluster: its bot token is slack_bot_token): <cluster_info.name>-bot, whatever the app
+# does (an alert-only app keeps its name when it takes the bot's scopes), so each
+# cluster's posts in a shared workspace show whose they are. Importing the manifest into
+# an existing app renames it and keeps its tokens and webhook.
+cluster_bot_app_name: "{{ (cluster_info.name ~ '-bot') if cluster_info.name | default('', true) else 'cluster-bot' }}"
 # Bot scopes the app keeps for what is not this code's, beside every scope the code
 # needs (cluster_bot.commands.SCOPES): incoming-webhook when another tool (Alertmanager)
 # posts through the app's webhook, so an import never drops it.
