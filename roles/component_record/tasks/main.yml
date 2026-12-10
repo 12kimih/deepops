@@ -202,12 +202,16 @@
         ansible_check_mode or (component_record_rmdir.stdout == 'removed')
       loop: "{{ component_record_orphans.dir | sort | reverse }}"
 
+    # The record still holds the component while its packages go (it is written last):
+    # a component that goes releases its own, or the packages a pattern of its record
+    # names (datacenter-gpu-manager*) protect themselves from their own removal.
     - name: Remove packages
       ansible.builtin.include_role:
         name: host_baseline
         tasks_from: absent
       vars:
         host_baseline_absent_packages: "{{ component_record_orphans.package }}"
+        host_baseline_released_by: "{{ [component_record_name] if component_record_action == 'absent' else [] }}"
       when: component_record_orphans.package | length > 0
 
     - name: Note what was removed
