@@ -2,11 +2,17 @@
 # A drop-in named to sort after any a package ships, so its values win (the zz-deepops-
 # prefix, as the sysctl files have it).
 _journald_dropin: /etc/systemd/journald.conf.d/zz-deepops-journald.conf
+# Where journald keeps the journal on disk (journald.conf(5), Storage=), with the owner,
+# group and mode systemd's own tmpfiles.d/systemd.conf gives it ("z /var/log/journal 2755
+# root systemd-journal", systemd 252, 255 and 257 alike).
+_journald_dir: /var/log/journal
+_journald_dir_group: systemd-journal
+_journald_dir_mode: "2755"
 # SystemKeepFree in whole megabytes: journald_system_keep_free_share of the filesystem
-# /var/log/journal is on (ansible_facts.mounts); "" without that fact or with share 0.
+# _journald_dir is on (ansible_facts.mounts); "" without that fact or with share 0.
 _journald_mounts: "{{ ansible_facts.mounts | default([]) }}"
 _journald_keep_free: >-
-  {%- set fs = _journald_mounts | selectattr('mount', 'equalto', '/var/log/journal' | mount_point(_journald_mounts))
+  {%- set fs = _journald_mounts | selectattr('mount', 'equalto', _journald_dir | mount_point(_journald_mounts))
      | list if _journald_mounts | length > 0 else [] -%}
   {{- ((fs[0].size_total * (journald_system_keep_free_share | float) / 1048576) | int ~ 'M')
       if fs | length > 0 and journald_system_keep_free_share | float > 0 else '' -}}

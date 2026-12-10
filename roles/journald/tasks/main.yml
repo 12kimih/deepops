@@ -8,6 +8,28 @@
       - "{{ _journald_dropin }}"
     restart_due_handler: Restart journald
 
+# journald keeps the journal on disk only where its directory exists (Storage=auto,
+# journald.conf(5)), and the RHEL family's systemd ships without one: there "the systemd
+# journal stores logs only in a small ring buffer in /run/log/journal", gone at every
+# boot (RHEL 9 and 10, Configuring persistent logging). The drop-in's Storage=persistent
+# would have journald make it, but as root's 0755 without the group and ACLs through
+# which systemd-journal, adm and wheel read the journal, until a boot's tmpfiles run set
+# them. So it is made as systemd-journald.service(8) says: create it, then
+# "systemd-tmpfiles --create --prefix /var/log/journal". Ubuntu ships it so already.
+- name: Create the journal's directory on disk
+  ansible.builtin.file:
+    path: "{{ _journald_dir }}"
+    state: directory
+    owner: root
+    group: "{{ _journald_dir_group }}"
+    mode: "{{ _journald_dir_mode }}"
+  register: journald_dir
+
+- name: Give the journal's directory systemd's own access rules
+  change_command:
+    argv: [systemd-tmpfiles, --create, --prefix, "{{ _journald_dir }}"]
+  when: journald_dir is changed
+
 - name: Create journald's drop-in directory
   ansible.builtin.file:
     path: "{{ _journald_dropin | dirname }}"

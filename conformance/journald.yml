@@ -1,36 +1,87 @@
 ---
 # The system journal's size on every host (roles/journald): the distribution's
 # systemd-journald. From the upstream conformance audit of 2026-12-06 (monitoring group,
-# journald section).
+# journald section) for Ubuntu 24.04 (systemd 255), read again on 2026-12-10 for Rocky
+# Linux 9 (systemd 252) and 10 (systemd 257), each manual page at its version.
 upstreams:
   - name: systemd-journald
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [rocky-10, rocky-9, ubuntu-24.04]
     roles: [journald]
     release_notes: https://launchpad.net/ubuntu/noble/+source/systemd/+changelog
     documents:
-      - {url: https://www.freedesktop.org/software/systemd/man/255/journald.conf.html, title: journald.conf(5) (systemd 255), read: 2026-12-06}
+      - {url: https://www.freedesktop.org/software/systemd/man/255/journald.conf.html, title: journald.conf(5) (systemd 255), read: 2026-12-10}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/journald.conf.html, title: journald.conf(5) (systemd 252), read: 2026-12-10}
+      - {url: https://www.freedesktop.org/software/systemd/man/257/journald.conf.html, title: "journald.conf(5) (systemd 257: the main file may be under /usr/lib, drop-in ranges)", read: 2026-12-10}
+      - {url: https://www.freedesktop.org/software/systemd/man/255/systemd-journald.service.html, title: systemd-journald.service(8) (systemd 255), read: 2026-12-10}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/systemd-journald.service.html, title: systemd-journald.service(8) (systemd 252), read: 2026-12-10}
+      - {url: https://www.freedesktop.org/software/systemd/man/257/systemd-journald.service.html, title: "systemd-journald.service(8) (systemd 257: also the journal.storage credential)", read: 2026-12-10}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/journalctl.html, title: "journalctl(1) (systemd 252: --flush, --header, --system)", read: 2026-12-10}
+      - {url: https://www.freedesktop.org/software/systemd/man/257/journalctl.html, title: journalctl(1) (systemd 257; the same text), read: 2026-12-10}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/systemd-tmpfiles.html, title: "systemd-tmpfiles(8) (systemd 252 and 257: --create, --prefix)", read: 2026-12-10}
+      - {url: https://github.com/systemd/systemd/blob/v252/tmpfiles.d/systemd.conf.in, title: "tmpfiles.d/systemd.conf (systemd 252; 257's /var/log/journal lines are the same)", read: 2026-12-10}
+      - {url: https://github.com/systemd/systemd/blob/v252/src/journal/journald-server.c, title: "journald-server.c (systemd 252 and 257: system_journal_open, in 257 server_system_journal_open, and server_flush_to_var)", read: 2026-12-10}
+      - {url: https://github.com/systemd/systemd/blob/v252/src/libsystemd/sd-journal/journal-file.c, title: "journal-file.c (systemd 252 and 257: journal_file_print_header, the --header format)", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/automating_system_administration_by_using_rhel_system_roles/configuring-the-systemd-journal-by-using-the-journald-rhel-system-role_automating-system-administration-by-using-rhel-system-roles", title: "RHEL 9, Configuring persistent logging by using the journald RHEL system role", read: 2026-12-10}
+      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-configuring_persistent_logging_by_using_the_journald_rhel_system_role, title: "RHEL 10, Configure persistent logging by using the journald RHEL system role", read: 2026-12-10}
+      - {url: https://gitlab.com/redhat/centos-stream/rpms/systemd/-/blob/c9s/systemd.spec, title: "systemd.spec of CentOS Stream 9 (252-78: /var/log/journal a %ghost, the %post group and ACL lines)", read: 2026-12-10}
+      - {url: https://gitlab.com/redhat/centos-stream/rpms/systemd/-/blob/c10s/systemd.spec, title: "systemd.spec of CentOS Stream 10 (257-41: create-log-dirs=false, \"don't create /var/log/journal\", journald.conf moved under /usr)", read: 2026-12-10}
     requirements:
       - id: keep-free-cap
-        text: '"each of the calculated default values is capped to 4G": SystemKeepFree keeps 4G free on any filesystem above about 27 GB, not 15%; the role''s comment says 15% still stops the journal before a small disk fills, and with SystemMaxUse=32G on a small root the journal can take the disk down to its last 4G.'
-        source: https://www.freedesktop.org/software/systemd/man/255/journald.conf.html
-        code: [roles/journald/defaults/main.yml#journald_system_max_use]
-        verdict: open
-        finding: monitoring journald CONTRADICTS-DOCS (SystemKeepFree capped at 4G)
-        until: 2027-01-05
+        text: '"The first pair defaults to 10% and the second to 15% of the size of the respective file system, but each of the calculated default values is capped to 4G": left to journald, SystemKeepFree keeps only 4G free on any filesystem above about 27G, so the 32G SystemMaxUse could take a small root to its last 4G. The role writes SystemKeepFree as 15% of the filesystem the journal is on.'
+        source: https://www.freedesktop.org/software/systemd/man/252/journald.conf.html
+        code: [roles/journald/defaults/main.yml#journald_system_keep_free_share, roles/journald/vars/main.yml#_journald_keep_free, roles/journald/templates/journald.conf.j2#SystemKeepFree]
+        verdict: conforms
       - id: limits-and-split
-        text: 'SystemMaxFiles defaults to 100 and SystemMaxUse to 10% capped at 4G; "SplitMode ... Defaults to uid", and "the journal daemon will assign users read access to their journal files".'
-        source: https://www.freedesktop.org/software/systemd/man/255/journald.conf.html
+        text: 'SystemMaxFiles defaults to 100 and SystemMaxUse to 10% capped at 4G; "SplitMode ... Defaults to uid", and "the journal daemon will assign users read access to their journal files". The same in 252, 255 and 257.'
+        source: https://www.freedesktop.org/software/systemd/man/252/journald.conf.html
         code: [roles/journald/defaults/main.yml#journald_system_max_files, roles/journald/templates/journald.conf.j2#SystemMaxFiles]
         verdict: conforms
       - id: storage-persistent
-        text: Storage=persistent is set explicitly (the default is auto).
-        source: https://www.freedesktop.org/software/systemd/man/255/journald.conf.html
+        text: 'Storage= "Defaults to auto in the default journal namespace"; "auto behaves like persistent if the /var/log/journal directory exists, and volatile otherwise", and "splitting up journal files by user is only available for journals stored persistently". The RHEL family ships no such directory: "By default, the systemd journal stores logs only in a small ring buffer in /run/log/journal, which is not persistent" (RHEL 9 and 10). Storage=persistent is set explicitly.'
+        source: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-configuring_persistent_logging_by_using_the_journald_rhel_system_role
         code: [roles/journald/templates/journald.conf.j2#Storage=persistent]
+        verdict: conforms
+      - id: journal-directory
+        text: '"On systems where /var/log/journal/ does not exist yet but where persistent logging is desired ... it is sufficient to create the directory, and ensure it has the correct access modes and ownership: mkdir -p /var/log/journal; systemd-tmpfiles --create --prefix /var/log/journal". Journal files are "owned and readable by the systemd-journal system group", with ACLs for adm and wheel; journald itself would make the directory 0755 without them (system_journal_open).'
+        source: https://www.freedesktop.org/software/systemd/man/252/systemd-journald.service.html
+        code: ["roles/journald/tasks/main.yml#Create the journal's directory on disk", "roles/journald/tasks/main.yml#Give the journal's directory systemd's own access rules", roles/journald/vars/main.yml#_journald_dir_mode]
+        verdict: conforms
+      - id: flush-to-disk
+        text: '"journald will initially use volatile storage, until a call to journalctl --flush (or sending SIGUSR1 to journald) will cause it to switch to persistent logging ... This is done automatically on boot via systemd-journal-flush.service", and --flush "exits cleanly without executing any operation if this has already happened". A journald restarted with Storage=persistent opens /var only once the flushed flag of a flush is there (system_journal_open), which the boot''s flush on a volatile host never set.'
+        source: https://www.freedesktop.org/software/systemd/man/252/journald.conf.html
+        code: [roles/journald/handlers/main.yml#Move the journal to disk]
+        verdict: conforms
+      - id: dropin-directory
+        text: '"Using drop-ins for local configuration is recommended over modifications to the main configuration file"; drop-ins in /etc/systemd/journald.conf.d/ "have higher precedence and override the main configuration file", wherever the main file is (on systemd 257 the first of /etc, /run, /usr/local/lib and /usr/lib; the RHEL 10 package ships it under /usr/lib).'
+        source: https://www.freedesktop.org/software/systemd/man/257/journald.conf.html
+        code: [roles/journald/vars/main.yml#_journald_dropin, "roles/journald/tasks/main.yml#Create journald's drop-in directory"]
+        verdict: conforms
+      - id: dropin-prefix
+        text: '"It is recommended to prefix all filenames in those subdirectories with a two-digit number and a dash"; on 257 "the range 10-40 for drop-ins in /usr/ and the range 60-90 for drop-ins in /etc/ and /run/".'
+        source: https://www.freedesktop.org/software/systemd/man/257/journald.conf.html
+        code: [roles/journald/vars/main.yml#_journald_dropin]
+        verdict: deviates
+        reason: The file is named zz-deepops-journald.conf, as every drop-in deepops writes (the sysctl files, logind, nfs), so it sorts after any numbered drop-in a package or a person adds and its sizes decide; "the entry in the file sorted last takes precedence".
+      - id: restart
+        text: 'journald reads its configuration when it starts; "If systemd-journald.service is restarted using systemctl restart ... these stream connections are not terminated and survive the restart. It is thus safe to restart systemd-journald.service, but stopping it is not recommended."'
+        source: https://www.freedesktop.org/software/systemd/man/252/systemd-journald.service.html
+        code: [roles/journald/handlers/main.yml#Restart journald]
         verdict: conforms
       - id: retention-check
         text: journal-retention.timer measures the journal's reach every 15 minutes (JournalRetentionShort).
         source: "observed: journal-retention.timer active on the head node, Ubuntu 24.04, systemd 255.4-1ubuntu8.19"
         code: [roles/journald/tasks/main.yml#Measure the journal's reach every 15 minutes, roles/journald/defaults/main.yml#journald_retention_days]
         verdict: conforms
+    assumptions:
+      - id: header-format
+        kind: other
+        text: 'journalctl --header prints each file as "File path: ..." followed by "Head realtime timestamp: <date> (<hex microseconds>)", which cluster_tools.journald reads; the format string is the same in 252 and 257.'
+        source: https://github.com/systemd/systemd/blob/v252/src/libsystemd/sd-journal/journal-file.c
+        code: [roles/cluster_tools_lib/files/cluster_tools/journald.py#Head realtime timestamp]
+      - id: no-journal-directory-on-el
+        kind: path
+        text: The RHEL family's systemd package lists /var/log/journal as a %ghost (9) or builds with create-log-dirs=false (10), so a fresh install has none and the journal is volatile; an EL 9.4 host showed no /var/log/journal, its journal in /run/log/journal and no /run/systemd/journal/flushed.
+        source: https://gitlab.com/redhat/centos-stream/rpms/systemd/-/blob/c9s/systemd.spec
+        code: ["roles/journald/tasks/main.yml#Create the journal's directory on disk"]
