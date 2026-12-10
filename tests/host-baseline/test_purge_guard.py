@@ -551,6 +551,10 @@ class EveryRemovalIsHeld(unittest.TestCase):
 
     def removing(self, task):
         name, args = module(task)
+        # Forced into check mode, a task only works out its transaction (dnf's plan of a
+        # removal): it removes nothing.
+        if task.get("check_mode") is True:
+            return False
         if name in ("apt", "dnf", "yum", "package") and args.get("state") == "absent":
             return True
         if name in ("command", "shell", "change_command", "change_shell"):

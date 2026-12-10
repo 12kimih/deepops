@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: ldap_server}
   - role: directory_defaults  # ldap_* settings, directory_groups, directory_netgroups
   - role: people_defaults  # people, people_home_root, people_default_shell
   - role: prometheus_paths  # tls_expiry_dir, node_exporter_prom_dir, node_exporter_prom_keep_dir
@@ -12,6 +14,3 @@ galaxy_info:
   description: The cluster's OpenLDAP directory, filled from the people roster
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]

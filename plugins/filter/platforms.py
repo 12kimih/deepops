@@ -1,0 +1,88 @@
+"""The operating systems deepops deploys to (deepops_platforms in
+roles/platforms/vars/main.yml, docs/deepops/platforms.md): which one a host runs,
+and why a play may not run there.
+
+    {{ ansible_facts | platform(deepops_platforms) }}                -> ubuntu-24.04, rocky-9, or ''
+    {{ deepops_platforms | platform_refusal(ansible_facts, role) }}  -> '' or why the play stops
+
+A platform is named by the facts its entry lists, each with the value it must have, so
+Ubuntu is matched by its release and Rocky Linux by its major version. `pending` lists
+the managed roles not yet ported to a platform, or is `all` while none is.
+"""
+
+DOC = "docs/deepops/platforms.md"
+
+
+def _facts(facts):
+    """FACTS as ansible_facts names them: without the ansible_ prefix the variables have."""
+    return {(k[len("ansible_") :] if k.startswith("ansible_") else k): v for k, v in (facts or {}).items()}
+
+
+def platform(facts, platforms):
+    """The key of the platform FACTS (ansible_facts) describe, or '' for none of them."""
+    facts = _facts(facts)
+    for key, entry in (platforms or {}).items():
+        if all(str(facts.get(name, "")) == str(value) for name, value in entry["facts"].items()):
+            return key
+    return ""
+
+
+def platform_pending(platforms, key, roles):
+    """The roles of ROLES not yet ported to platform KEY, sorted."""
+    pending = platforms[key].get("pending") or []
+    return sorted(set(roles)) if pending == "all" else sorted(set(roles) & set(pending))
+
+
+def platform_refusal(platforms, facts, role):
+    """Why ROLE may not run on the host of FACTS; '' when it may."""
+    key = platform(facts, platforms)
+    if not key:
+        f = _facts(facts)
+        system = " ".join(str(f[n]) for n in ("distribution", "distribution_version") if f.get(n))
+        names = ", ".join(entry["name"] for entry in platforms.values())
+        return f"This host runs {system or 'an unknown system'}; deepops deploys to {names} ({DOC})."
+    if platform_pending(platforms, key, [role]):
+        return (
+            f"{role} is not yet ported to {platforms[key]['name']} ({DOC}): the play stops before "
+            "it changes the host."
+        )
+    return ""
+
+
+def check(platforms, roles):
+    """Problems in PLATFORMS, as messages; empty means valid. ROLES: the role names a
+    pending list may hold."""
+    problems = []
+    if not platforms:
+        return ["deepops_platforms is empty"]
+    for key, entry in platforms.items():
+        entry = entry or {}
+        for field in ("name", "facts", "image", "pending"):
+            if field not in entry:
+                problems.append(f"{key}: needs {field}")
+        if not isinstance(entry.get("facts"), dict) or not entry.get("facts"):
+            problems.append(f"{key}.facts: the ansible_facts that name it, with their values")
+        pending = entry.get("pending")
+        if pending != "all":
+            if not isinstance(pending, list):
+                problems.append(f"{key}.pending: a list of roles, or all")
+            else:
+                problems += [f"{key}.pending: {r} is no managed role" for r in pending if r not in roles]
+                if pending != sorted(set(pending)):
+                    problems.append(f"{key}.pending: sorted, each role once")
+    seen = {}
+    for key, entry in platforms.items():
+        facts = tuple(sorted(((entry or {}).get("facts") or {}).items()))
+        if facts in seen:
+            problems.append(f"{key}: the same facts as {seen[facts]}")
+        seen[facts] = key
+    return problems
+
+
+class FilterModule:
+    def filters(self):
+        return {
+            "platform": platform,
+            "platform_pending": platform_pending,
+            "platform_refusal": platform_refusal,
+        }
