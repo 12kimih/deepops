@@ -99,18 +99,18 @@ class SlackTemplate(unittest.TestCase):
 
 
 class Cluster(unittest.TestCase):
-    """Two clusters post into one Slack workspace, each into its own channel: every title
-    names its cluster, the label roles/prometheus puts on every alert it sends
-    (external_labels, from cluster_info.name). tests/monitoring-smoke renders it with
+    """Two clusters post into one Slack workspace: every alert carries its cluster, the
+    label roles/prometheus puts on it (external_labels, from cluster_info.name), and a
+    title names it where the clusters share a channel. tests/monitoring-smoke renders it with
     amtool."""
 
     def test_the_title_opens_with_what_the_site_says(self):
         title = re.search(r'{{ define "slack.title" -}}\n(.*?)\n{{- end }}', SLACK.read_text(), re.S).group(1)
         self.assertTrue(title.startswith('{{ template "site.title_cluster" . -}}\n'), title)
 
-    def test_the_cluster_is_named_unless_each_cluster_has_its_own_channel(self):
-        """On by default: in a shared channel a title without it reads as any cluster's;
-        off, Slack's channel name says it."""
+    def test_the_cluster_is_named_only_where_clusters_share_a_channel(self):
+        """Off by default: each cluster's own channel, which Slack names wherever it shows
+        a notice, says it; on, a shared channel's titles say whose each is."""
         for on, want in ((True, '{{ with .CommonLabels.cluster }}[{{ template "slack.escape" . }}] {{ end }}'),
                          (False, "")):  # fmt: skip
             with self.subTest(on=on):
@@ -119,7 +119,7 @@ class Cluster(unittest.TestCase):
                     r'{{ define "site.title_cluster" -}}\n?(.*?)\n?{{- end }}', text, re.S
                 ).group(1)
                 self.assertEqual(define.strip("\n"), want)
-        self.assertIs(role_variables("alertmanager")["alertmanager_slack_title_cluster"], True)
+        self.assertIs(role_variables("alertmanager")["alertmanager_slack_title_cluster"], False)
 
     def test_prometheus_sends_the_cluster_with_every_alert(self):
         template = (ROOT / "roles/prometheus/templates/prometheus.yml.j2").read_text()
