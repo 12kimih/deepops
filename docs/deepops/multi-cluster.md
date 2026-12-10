@@ -44,8 +44,9 @@ with nothing of it forked into deepops:
    ([slurm-upgrade.md](../slurm-cluster/slurm-upgrade.md#proving-nothing-was-lost)).
 4. **Accounts keep their numbers.** Draft the roster from the old account source
    (`people.py import`, from `getent passwd` and `getent group`): each person's UID
-   and own group's `gid` exactly as they are, and what the roster cannot say (shared
-   primary groups, supplementary groups, homes elsewhere) listed at its end. A site
+   and own group's `gid` exactly as they are, the groups they share as
+   `directory_groups`, and what neither can say (shared primary groups, the OS's
+   groups, homes elsewhere) listed at its end. A site
    whose groups are numbered apart from its users needs every `gid`: without it the
    group would take the UID, often another person's group. Local accounts and the
    directory both refuse to renumber an existing account or group

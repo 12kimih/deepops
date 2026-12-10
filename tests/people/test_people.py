@@ -578,13 +578,27 @@ class Import(unittest.TestCase):
             "carol: primary group GID 100 is also the primary group of dave",
             "dave: home /data/dave is not /home/dave",
             "group bob (GID 2003): bob's own group, with other members (erin)",
-            "group lab (GID 3000): a supplementary group of alice, bob",
             # carol's group would default to 2003, bob's: the draft says it fails.
             "the draft fails the roster check: people.carol.uid: GID 2003 is also bob's own group's",
         )
         for text in expected:
             with self.subTest(text=text):
                 self.assertTrue(any(n.startswith(text) for n in notes), notes)
+
+    def test_the_groups_people_share_are_drafted_as_the_directory_publishes_them(self):
+        group = GROUP + "wheel:x:10:alice\nclash:x:2004:alice,bob\nwide:x:3001:alice,ghost\n"
+        made = people.draft_people(PASSWD, group)
+        self.assertEqual(made.groups, [
+            {"name": "lab", "gid": 3000, "members": ["alice", "bob"]},
+            {"name": "wide", "gid": 3001, "members": ["alice"]},
+        ])  # fmt: skip
+        for text in ("group wheel (GID 10): the OS's own group", "group clash (GID 2004): shared by alice, bob on"
+                     " dave's own group's GID", "group wide (GID 3001): ghost left out of its members"):  # fmt: skip
+            with self.subTest(text=text):
+                self.assertTrue(any(n.startswith(text) for n in made.notes), made.notes)
+        self.assertFalse(any(n.startswith("group lab") for n in made.notes), "drafted, so not a note")
+        drafted = yaml.safe_load(people.directory_groups_text(made))["directory_groups"]
+        self.assertEqual(drafted, made.groups)
 
     def test_a_group_not_named_like_the_login_is_not_their_own(self):
         made = people.draft_people("kim:x:2001:2500::/home/kim:/bin/bash\n", "staff:x:2500:\n")
@@ -603,8 +617,9 @@ class Import(unittest.TestCase):
             group.write_text(GROUP + "wheel:$6$grouphash:10:alice\n")
             done = subprocess.run(
                 [sys.executable, str(ROOT / "scripts" / "deepops" / "people.py"), "import", "--passwd", str(passwd),
-                 "--group", str(group)], capture_output=True, text=True,
+                 "--group", str(group), "--groups", str(Path(tmp, "groups.yml"))], capture_output=True, text=True,
             )  # fmt: skip
+            groups = Path(tmp, "groups.yml").read_text()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertNotIn("$6$", done.stdout + done.stderr)
         self.assertNotIn("frank", done.stdout)
@@ -613,7 +628,12 @@ class Import(unittest.TestCase):
             draft["people"]["bob"], {"uid": 2002, "gid": 2003, "name": "Bob", "shell": "/bin/zsh"}
         )
         self.assertIn("# Not expressed", done.stdout)
-        self.assertIn("drafted 5 people", done.stderr)
+        self.assertIn("drafted 5 people and 1 shared group(s)", done.stderr)
+        self.assertNotIn("$6$", groups)
+        self.assertEqual(
+            yaml.safe_load(groups),
+            {"directory_groups": [{"name": "lab", "gid": 3000, "members": ["alice", "bob"]}]},
+        )
 
 
 class ExampleConfig(unittest.TestCase):
