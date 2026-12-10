@@ -16,6 +16,7 @@
     owner: root
     group: root
     mode: "0755"
+  when: hosts_fragment_lines | length > 0
 
 - name: Write the lines of {{ hosts_fragment_name }}
   ansible.builtin.copy:
@@ -30,7 +31,13 @@
   ansible.builtin.file:
     path: "{{ hosts_fragments_dir }}/50-{{ hosts_fragment_name }}.hosts"
     state: absent
+  register: hosts_fragment_removed
   when: hosts_fragment_lines | length == 0
 
+# A removal that found no fragment leaves the hosts file as it is: on a host whose file
+# no deploy assembles (slurm_configure_etc_hosts off) the assembly would replace it with
+# the other components' fragments alone, its localhost line gone. A component's absent
+# runs on every host it is retired from, most of which never had its lines.
 - name: Assemble the hosts file
   ansible.builtin.include_tasks: assemble.yml
+  when: hosts_fragment_lines | length > 0 or hosts_fragment_removed is changed
