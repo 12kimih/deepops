@@ -179,7 +179,7 @@ upstreams:
           - roles/nvidia_container_toolkit/tasks/install.yml#Install the repository prerequisites
         verdict: conforms
       - id: libraries
-        text: 'libnvidia-container1 links libseccomp.so.2, libelf.so.1 and libcap.so.2, and runs /sbin/ldconfig in its scriptlets; on Rocky Linux 9 and 10 dnf takes them from BaseOS (libseccomp, elfutils-libelf, libcap, glibc), on Ubuntu 24.04 apt from main: no CRB or EPEL is needed.'
-        source: "observed: rpm -qpR of libnvidia-container1-1.20.2-1.x86_64, and the dnf transactions of the role's scenario in rockylinux/rockylinux:9 and :10"
+        text: 'libnvidia-container1 links libseccomp.so.2, libelf.so.1 and libcap.so.2, and runs /sbin/ldconfig in its scriptlets; all are BaseOS packages on Rocky Linux 9 and 10 (libseccomp, elfutils-libelf, libcap, glibc) and main ones on Ubuntu 24.04: the role installs with BaseOS, AppStream, Extras and NVIDIA''s repository the only ones enabled, no CRB or EPEL.'
+        source: "observed: rpm -qpR of libnvidia-container1-1.20.2-1.x86_64; dnf repolist and dnf repoquery --installed (from_repo) after the role's default scenario in rockylinux/rockylinux:10 (libseccomp from baseos, elfutils-libelf and libcap already in the image), and that scenario passing in rockylinux/rockylinux:9"
         code: [roles/nvidia_container_toolkit/tasks/install.yml#Install the NVIDIA Container Toolkit]
         verdict: conforms
