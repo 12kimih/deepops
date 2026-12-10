@@ -5,11 +5,9 @@
 # platforms, so the pin is the Ubuntu releases the Slurm cluster is built for.
 upstreams:
   - name: Podman (Ubuntu package)
-    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: ["24.04"]
-    unaudited: ["22.04"]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [podman]
     release_notes: https://raw.githubusercontent.com/containers/podman/v4.9.3/RELEASE_NOTES.md
     documents:

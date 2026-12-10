@@ -3,16 +3,30 @@ provisioner:
   inventory:
     group_vars:
       all:
-        # NodeSource's node_22.x repository, as roles/open_ondemand uses it.
-        repos_test_repo:
-          name: nodesource
-          uris: https://deb.nodesource.com/node_22.x
-          suites: [nodistro]
-          components: [main]
-          key_url: https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
-          key_checksum: "sha256:b42e0321dabdc24e892115da705cf061167eac12a317f23d329862d0aa0a271d"
-          key_fingerprint: 6F71F525282841EEDAF851B42F59B5F99B1BE0B4
-          pin: {pin: "origin deb.nodesource.com", priority: 600, packages: nodejs}
-          legacy_files: [/etc/apt/sources.list.d/nodesource.list]
+        # NodeSource's node_22.x repository, as roles/open_ondemand uses it, in each
+        # family's form: the deb822 source of NodeSource's Debian instructions, and the
+        # repository its RPM setup script (setup_22.x of the nodesource/distributions repository)
+        # writes as /etc/yum.repos.d/nodesource-nodejs.repo (what an earlier setup left).
+        repos_test_repos:
+          Debian:
+            name: nodesource
+            uris: https://deb.nodesource.com/node_22.x
+            suites: [nodistro]
+            components: [main]
+            key_url: https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
+            key_checksum: "sha256:b42e0321dabdc24e892115da705cf061167eac12a317f23d329862d0aa0a271d"
+            key_fingerprint: 6F71F525282841EEDAF851B42F59B5F99B1BE0B4
+            pin: {pin: "origin deb.nodesource.com", priority: 600, packages: nodejs}
+            legacy_files: [/etc/apt/sources.list.d/nodesource.list]
+          RedHat:
+            name: nodesource
+            uris: https://rpm.nodesource.com/pub_22.x/nodistro/nodejs/$basearch
+            key_url: https://rpm.nodesource.com/gpgkey/ns-operations-public.key
+            key_checksum: "sha256:cfb2b38ceed5893e02d77a9fb3755f70eeea40e5740505fd02307f0814bc3519"
+            key_fingerprint: 242B813831AF09562B6C46F76B88DA4E3AF28A14
+            priority: 9
+            module_hotfixes: true
+            legacy_files: [/etc/yum.repos.d/nodesource-nodejs.repo]
+        repos_test_repo: "{{ repos_test_repos[ansible_facts.os_family] }}"
 scenario:
   test_sequence: [destroy, syntax, create, prepare, converge, idempotence, side_effect, verify, destroy]

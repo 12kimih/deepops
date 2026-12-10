@@ -5,6 +5,15 @@
     fail_msg: "slurm_usage_report_state must be present, absent or kept, not {{ slurm_usage_report_state }}."
     quiet: true
 
+- name: Check how people are told
+  ansible.builtin.assert:
+    that: cluster_notify_medium == 'slack'
+    fail_msg: >-
+      cluster_notify_medium is {{ cluster_notify_medium }}: the usage report tells people only
+      by Slack DM, and no role sends email yet (docs/deepops/multi-cluster.md).
+    quiet: true
+  when: slurm_usage_report_state == 'present'
+
 # Without a bot token the report has nothing to post with: nothing of it stays installed.
 - name: "Make slurm_usage_report {{ slurm_usage_report_state if slurm_usage_report_token | length > 0 else 'absent (no token)' }}"
   ansible.builtin.include_tasks: "{{ slurm_usage_report_state if slurm_usage_report_token | length > 0 else 'absent' }}.yml"

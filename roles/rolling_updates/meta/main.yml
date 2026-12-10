@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: rolling_updates}
   - role: cluster_tools_lib  # cluster_tools.rolling_updates
   - role: prometheus_paths  # node_exporter_prom_dir
   - role: os_updates_defaults  # os_updates_rolling_reason

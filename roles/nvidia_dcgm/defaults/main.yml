@@ -26,9 +26,6 @@ dcgm_other_pkgs: >-
 # DGX OS ships its own DCGM and the package name differs per release.
 # install-dgx.yml converges on this package and removes the other series.
 dcgm_dgx_pkg_map:
-  "18.04": "datacenter-gpu-manager"           # DGX OS 4
-  "20.04": "datacenter-gpu-manager"           # DGX OS 5
-  "22.04": "datacenter-gpu-manager"           # DGX OS 6
   "24.04": "datacenter-gpu-manager-4-cuda13"  # DGX OS 7
 dcgm_dgx_pkg_name: "{{ dcgm_dgx_pkg_map[ansible_facts.distribution_version] | default('') }}"
 
