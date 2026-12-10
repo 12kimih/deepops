@@ -1,10 +1,4 @@
 ---
-- name: Check the platform
-  ansible.builtin.assert:
-    that: ansible_facts.os_family == "Debian"
-    fail_msg: roles/fail2ban supports the Debian family (its defaults are Debian's jail.d).
-    quiet: true
-
 - name: Look for a restart an earlier run left undone
   ansible.builtin.include_role:
     name: restart_due
@@ -13,6 +7,7 @@
     restart_due_paths:
       - "{{ fail2ban_portal_filter }}"
       - "{{ fail2ban_dropin }}"
+      - "{{ fail2ban_nftables_local }}"
       - /etc/fail2ban/jail.local
     restart_due_handler: Restart fail2ban
 
@@ -24,13 +19,29 @@
     component_record_action: begin
     component_record_items: "{{ fail2ban_items }}"
 
+# fail2ban's own instructions for the RHEL family: "install the EPEL repository", then
+# the package (its wiki, How to install fail2ban packages).
+- name: Add EPEL, where fail2ban comes from on the RHEL family
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: epel
+  when: ansible_facts.os_family == 'RedHat'
+
 - name: Install fail2ban
   repo_package:
-    use: apt
-    name: fail2ban
+    name: "{{ fail2ban_packages }}"
     state: present
-    update_cache: true
-    cache_valid_time: 3600
+    update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+    cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
+
+- name: Install the nftables ban action's fix
+  ansible.builtin.copy:
+    src: nftables.local
+    dest: "{{ fail2ban_nftables_local }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
 
 - name: Install the portal jail's filter
   ansible.builtin.copy:
@@ -48,6 +59,16 @@
 - name: Prepare the portal jail
   when: fail2ban_portal_log | length > 0
   block:
+    # The portal's Apache is known only where roles/open_ondemand is ported (vars/main.yml
+    # fail2ban_platform_config).
+    - name: Refuse a portal jail where the portal's Apache is not known
+      ansible.builtin.assert:
+        that: fail2ban_apache_remoteip | length > 0
+        fail_msg: >-
+          The portal jail reads Apache's log of roles/open_ondemand, which this platform has no
+          Apache paths for yet. Set fail2ban_portal false.
+        quiet: true
+
     # The jail counts Dex's refused passwords; a portal that signs in with another
     # provider (open_ondemand_login slack) has none, and the jail would watch nothing.
     - name: Refuse a portal jail where the portal takes no password
@@ -74,14 +95,14 @@
 
     # fail2ban starts no jail at all while one jail's log is missing ("Have not found any
     # log file"), and this play can run before the portal's: the log is made where Apache
-    # will write it, as the apache2 package makes its own (the directory root:adm 0750,
-    # postinst: touch, root:adm, 0640).
+    # will write it, as the Apache package makes its own (Ubuntu's apache2: the directory
+    # root:adm 0750, postinst: touch, root:adm, 0640).
     - name: Make the portal log's directory
       ansible.builtin.file:
         path: "{{ fail2ban_portal_log | dirname }}"
         state: directory
         owner: root
-        group: adm
+        group: "{{ fail2ban_platform.portal.log_group }}"
         mode: "0750"
 
     - name: Make the portal's access log
@@ -89,7 +110,7 @@
         path: "{{ fail2ban_portal_log }}"
         state: touch
         owner: root
-        group: adm
+        group: "{{ fail2ban_platform.portal.log_group }}"
         mode: "0640"
         access_time: preserve
         modification_time: preserve

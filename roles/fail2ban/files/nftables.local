@@ -1,0 +1,10 @@
+# roles/fail2ban: the nftables ban action (action.d/nftables.conf) with the two lines
+# fail2ban 1.1.1 rewrote (commit 8506e4a, gh-4137), over a package older than it (Ubuntu
+# 24.04's 1.0.2, EPEL's 1.1.0). Their grep -P compiles its pattern with PCRE's JIT, which
+# SELinux refuses to fail2ban_t (avc: denied { execmem }) each time a jail stops with
+# bans in place; 1.1.1 reads the same with sed -E and grep -E.
+[Definition]
+_nft_get_handle_id = sed -nE 's/.*@<addr_set>\s+.*\s+\#\s*(handle\s+[0-9]+)$/\1/p'
+_nft_shutdown_table = { <nftables> list table <table_family> <table> | grep -qE '^\s+set\s+'; } || {
+                        <nftables> delete table <table_family> <table>
+                      }

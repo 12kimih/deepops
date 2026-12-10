@@ -4,6 +4,13 @@
 [DEFAULT]
 ignoreip = 127.0.0.1/8 ::1{% for address in fail2ban_ignoreip %} {{ address }}{% endfor %}
 
+# Bans in nftables, on every platform: a table of fail2ban's own (inet f2b-table, its
+# chain hooked into input before firewalld's), which firewalld leaves alone where it runs
+# (it flushes only its own table, and a rejected packet goes no further). Debian's
+# defaults set the same (jail.d/defaults-debian.conf); EPEL's fail2ban-server keeps
+# jail.conf's iptables, which it does not install.
+banaction = nftables
+banaction_allports = nftables[type=allports]
 {% for key, value in fail2ban_settings | dictsort %}
 {{ key }} = {{ value }}
 {% endfor %}
@@ -20,8 +27,9 @@ ignoreregex = ^(?:error: )?maximum authentication attempts exceeded for
 {% if fail2ban_portal_log | length > 0 %}
 
 # Failed password logins at the web portal (fail2ban_portal), under the [DEFAULT]
-# settings above and cut off from every port, as sshd's. Debian's default backend is the
-# journal; this jail reads Apache's file.
+# settings above and cut off from every port, as sshd's. sshd's jail reads the journal
+# (Debian's defaults: backend = systemd; EPEL's paths-fedora.conf: sshd_backend =
+# systemd); this one reads Apache's file.
 [portal]
 enabled = true
 filter = deepops-portal
