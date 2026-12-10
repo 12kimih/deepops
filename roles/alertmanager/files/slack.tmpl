@@ -1,6 +1,6 @@
 {{/* Written by roles/alertmanager; edits are overwritten. One message per kind of alert
-(group_by alertname): the title says which cluster (the cluster label every alert of
-roles/prometheus carries, cluster_info.name), whether anything still fires and where; the text
+(group_by alertname): the title says which cluster where the site wants it (site.title_cluster:
+the cluster label every alert of roles/prometheus carries, cluster_info.name), whether anything still fires and where; the text
 lists every alert the notice carries, each firing one in bold with when it started, each
 resolved one struck through with when it fired and when it ended, under each firing one
 its evidence (the facts of the moment the notice was sent, a quoted line, once where
@@ -23,7 +23,7 @@ label can hold what a user chose (a process name). */}}
 {{- end }}
 
 {{ define "slack.title" -}}
-{{ with .CommonLabels.cluster }}[{{ template "slack.escape" . }}] {{ end -}}
+{{ template "site.title_cluster" . -}}
 {{ if eq .Status "resolved" }}:white_check_mark: Resolved{{ else if eq .CommonLabels.severity "critical" }}:red_circle: Critical{{ else }}:large_orange_circle: Warning{{ end -}}
 : {{ template "slack.escape" .CommonLabels.alertname }}
 {{- $shown := .Alerts.Firing }}{{ if eq .Status "resolved" }}{{ $shown = .Alerts.Resolved }}{{ end }}
