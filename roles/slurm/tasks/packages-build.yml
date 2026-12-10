@@ -254,8 +254,8 @@
           - not slurm_build_pyxis or _pyxis | length == 1
         fail_msg: >-
           The build made {{ _built | map('basename') | join(', ') or 'nothing' }}, not
-          {{ ([_slurm_pkg.main_file, _slurm_pkg.contribs_file] if slurm_build_slurm else [])
-             + ([_slurm_pkg.pyxis_file] if slurm_build_pyxis else []) | join(', ') }}.
+          {{ (([_slurm_pkg.main_file, _slurm_pkg.contribs_file] if slurm_build_slurm else [])
+             + ([_slurm_pkg.pyxis_file] if slurm_build_pyxis else [])) | join(', ') }}.
         quiet: true
 
     - name: List what the packages hold

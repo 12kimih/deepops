@@ -68,7 +68,8 @@
         quiet: true
       when: slurm_build_pyxis
 
-    # CodeReady Builder holds the -devel packages slurm.spec builds with (munge-devel,
+    # perl: slurm.spec picks its MySQL build dependency with perl at parse time. CodeReady
+    # Builder holds the -devel packages slurm.spec builds with (munge-devel,
     # lua-devel, mariadb-devel on Rocky Linux 9) and EPEL relies on; the image has it
     # disabled (package_repos, tasks_from: crb).
     - name: Install the packaging tools in the container
@@ -79,7 +80,7 @@
           - bash
           - -ec
           - |
-            dnf -y -q install dnf-plugins-core rpm-build gcc make
+            dnf -y -q install dnf-plugins-core rpm-build gcc make perl
             dnf -y -q config-manager --set-enabled {{ package_repos_crb_repo | quote }}
       changed_when: true
 
