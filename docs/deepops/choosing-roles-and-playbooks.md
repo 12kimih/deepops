@@ -167,5 +167,6 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `ssh_rate` | `ssh_rate` | `slurm_enable_ssh_rate` | `slurm-login` | - | with its switch |
 | `shared_space` | `shared_space` | `slurm_enable_shared_space` | the first `slurm-nfs` | - | with its switch |
 | `scratch_space` | `scratch_space` | `slurm_enable_scratch_space` | `scratch-server` | - | with its switch |
+| `warewulf` | `warewulf` | `slurm_enable_warewulf` | the first `warewulf-server` | - | explicit |
 | `cluster_bot` | `cluster_bot` | `slurm_enable_cluster_bot` | the first `slurm-master` | - | with its switch |
 <!-- END GENERATED: components -->

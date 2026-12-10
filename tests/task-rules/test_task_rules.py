@@ -259,6 +259,7 @@ PACKAGE_DIRS = {
     "/etc/nhc": "nhc_configure", "/etc/nhc/scripts": "nhc_configure", "/var/yp": "nis",
     "/usr/share/bash-completion/completions": "bash-completion",
     "/etc/security/namespace.d": "libpam-modules", "/usr/share/pam-configs": "libpam-runtime",
+    "/etc/warewulf": "warewulf", "/var/lib/warewulf": "warewulf",
 }  # fmt: skip
 
 # A backslash in a Python string literal that does not start a known escape.
@@ -466,6 +467,8 @@ CHECK_GATED_OK = {
         "the archive of the configuration is data the run keeps, not a change it previews",
     ("playbooks/utilities/retire-local-accounts.yml", "Put back the subordinate ID ranges userdel dropped"):
         "restores from the backup the run makes, after the userdel the run makes",
+    ("roles/warewulf/tasks/present.yml", "Install Warewulf"):
+        "the package file is fetched only by the run",
     ("roles/package_repos/tasks/repo.yml", "Refresh the package index"):
         "repo_package previews installs from an unrefreshed index (package_repos_unrefreshed)",
 }  # fmt: skip
@@ -507,6 +510,7 @@ RUN_ONCE_PROBE_OK = {
 INSTALL_GATED_OK = {
     "roles/deepops_chrony/tasks/absent.yml": "puts systemd-timesyncd back only where chrony is taken away",
     "roles/nvidia-mig-manager/tasks/main.yml": "a downloaded package file, only on a MIG-capable GPU",
+    "roles/warewulf/tasks/present.yml": "a preview has not downloaded the release RPM yet",
     "roles/nvidia_dcgm/tasks/install-dgx.yml": "DGX OS ships the package; the task only repairs a host without it",
     "roles/package_repos/tasks/cuda.yml": "a preview has not downloaded the keyring package yet",
     "roles/quiet_install/tasks/main.yml": "installs what is missing under a start hold; its last task names all",

@@ -1,0 +1,44 @@
+---
+# Apply deepops roles to a Warewulf node image: the image's root on the Warewulf server,
+# entered by chroot the way `wwctl image exec` enters it, then built for the nodes
+# (roles/warewulf tasks_from image_open and image_close). The roles are the site's
+# warewulf_image_roles, each {name, tasks_from}; only what a role writes and installs
+# belongs in an image (docs/slurm-cluster/warewulf.md, Changing an image). The example:
+#
+#   sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -c local -l warewulf-server \
+#     -e '{"warewulf_image_roles": [{"name": "package_repos", "tasks_from": "epel"}]}'
+#
+# A run that fails while the roles run leaves the image mounted and unbuilt: run it again.
+- name: Open the node image
+  hosts: "{{ hostlist | default('warewulf-server') }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Mount the image and reach it
+      ansible.builtin.include_role:
+        name: warewulf
+        tasks_from: image_open
+
+- name: Apply the roles to the image
+  hosts: warewulf-image
+  become: false  # the chroot connection is root already
+  roles:
+    - role: deploy_defaults
+  tasks:
+    - name: Apply each role
+      ansible.builtin.include_role:
+        name: "{{ warewulf_image_role.name }}"
+        tasks_from: "{{ warewulf_image_role.tasks_from | default('main') }}"
+      loop: "{{ warewulf_image_roles }}"
+      loop_control:
+        loop_var: warewulf_image_role
+
+- name: Close and build the node image
+  hosts: "{{ hostlist | default('warewulf-server') }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Unmount the image and build it
+      ansible.builtin.include_role:
+        name: warewulf
+        tasks_from: image_close

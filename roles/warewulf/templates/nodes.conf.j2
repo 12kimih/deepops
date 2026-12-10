@@ -1,0 +1,32 @@
+# {{ ansible_managed }} (roles/warewulf)
+# Warewulf's node registry, from the inventory: every host of [warewulf-node] with the
+# packaged default profile and the deepops profile. `wwctl node set` and `wwctl profile
+# set` write here too, and the next run writes the inventory's back: change the inventory
+# and the role's settings instead. docs/slurm-cluster/warewulf.md.
+{% set profiles = {
+  'default': {
+    'comment': 'This profile is automatically included for each node',
+    'runtime overlay': ['hosts', 'ssh.authorized_keys'],
+    'system overlay': ['wwinit', 'wwclient', 'hosts', 'fstab', 'hostname', 'ssh.host_keys',
+                       'issue', 'resolv', 'udev.netname', 'systemd.netname', 'ifcfg',
+                       'ifupdown', 'NetworkManager', 'wicked', 'ignition'],
+    'kernel': {'args': warewulf_kernel_args},
+    'init': '/sbin/init',
+    'root': 'initramfs',
+    'ipxe template': 'default',
+    'ipmi': {'template': 'ipmitool.tmpl'},
+    'resources': {'fstab': warewulf_fstab},
+  },
+  warewulf_profile: {
+    'image': warewulf_image_name,
+    'system_overlay': warewulf_system_overlay,
+    'runtime_overlay': warewulf_runtime_overlay,
+    'netdev': warewulf_netdev,
+    'netmask': warewulf_netmask,
+    'gateway': warewulf_gateway,
+    'dns_servers': warewulf_dns_servers,
+    'slurmctld': warewulf_slurmctld if warewulf_slurm else '',
+    'extra': warewulf_profile_settings,
+  } | warewulf_profile_fields,
+} %}
+{{ {'nodeprofiles': profiles, 'nodes': warewulf_node_entries} | to_nice_yaml(indent=2, sort_keys=false) }}

@@ -1,0 +1,21 @@
+---
+# The node image from the Warewulf project's own images, by digest, with the server's
+# accounts (--syncuser, as OpenHPC 4.2.1 section 5.3 imports it), then built for the
+# nodes (Images, Building Images). An imported image is the site's from then on (the
+# image play changes it in place): it is never imported again, and a new pin is a new
+# name (warewulf_image_name).
+- name: Import the node image
+  change_command:
+    argv:
+      - wwctl
+      - image
+      - import
+      - "{{ warewulf_images[warewulf_node_image] | warewulf_image_source }}"
+      - "{{ warewulf_image_name }}"
+      - --syncuser
+    creates: "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs"
+
+- name: Build the node image
+  change_command:
+    argv: [wwctl, image, build, "{{ warewulf_image_name }}"]
+    creates: /var/lib/warewulf/provision/images/{{ warewulf_image_name }}.img

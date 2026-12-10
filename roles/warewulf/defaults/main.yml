@@ -1,0 +1,102 @@
+---
+# present, absent or kept (docs/deepops/component-state.md): Warewulf 4, the stateless
+# provisioning server, on an Enterprise Linux head node ([warewulf-server], one host,
+# slurm_enable_warewulf). It boots the hosts of [warewulf-node] over the network from a
+# node image, each with the settings nodes.conf gives it from the inventory, and serves
+# them the Slurm client's settings in a site overlay (configless slurmd, MUNGE's key).
+# absent removes the package and the files this role wrote; the images, the overlays
+# Warewulf built and the server's keys stay (data, under /var/lib/warewulf and
+# /etc/warewulf/keys). docs/slurm-cluster/warewulf.md.
+warewulf_state: present
+
+# The release, installed from its GitHub release RPM, the way the Enterprise Linux
+# quickstart calls preferred ("using the RPMs published in GitHub releases"). OpenHPC's
+# warewulf-ohpc is older (4.7.1 in OpenHPC 4.2.1) and only for EL10.
+# upstream: git https://github.com/warewulf/warewulf v(\d+)\.(\d+)\.(\d+)
+warewulf_version: "4.7.2"
+warewulf_release: "1"
+warewulf_release_base_url: "https://github.com/warewulf/warewulf/releases/download/v{{ warewulf_version }}"
+# The release's own digests (the GitHub release's asset list), by file: a version bump
+# stops at the download until its files are added here.
+warewulf_checksums:
+  warewulf-4.7.2-1.el9.x86_64.rpm: "sha256:1cdbee17539a1c23713ee52339b39cca53769db9dac3b6f4501e7bde6b1559de"
+  warewulf-4.7.2-1.el9.aarch64.rpm: "sha256:407ababd90a56ac0f60b4b4a82f2eab24d84818a68345992231517251191226d"
+  warewulf-4.7.2-1.el10.x86_64.rpm: "sha256:a29f4f3772e1c540c533ce38722519dce8e03822574808c5066e15bdc8be1810"
+  warewulf-4.7.2-1.el10.aarch64.rpm: "sha256:0a4fa97b98edc9b6c04e06dee406052ce533ace78a7c3ac162245f124a31117f"
+
+# The server on the provisioning network (warewulf.conf ipaddr, netmask): required, the
+# address nodes boot from. The network is derived from them.
+warewulf_ipaddr: ""
+warewulf_netmask: ""
+# warewulf.conf warewulf: secure. On, as OpenHPC 4.2.1 sets it (section 5.2): the
+# runtime overlay, which holds MUNGE's key and the SSH host keys, is served only to a
+# privileged source port, which only root on a node has.
+warewulf_secure: true
+# warewulf.conf dhcp: the static template gives each node of nodes.conf its own lease
+# and no dynamic range, as OpenHPC 4.2.1 sets it: every node is in the inventory with
+# its hardware address, so no unknown machine gets an address. default (with a range,
+# warewulf_dhcp_range_start and _end) is the packaged setting, for discovery.
+warewulf_dhcp_template: static
+warewulf_dhcp_range_start: ""
+warewulf_dhcp_range_end: ""
+# warewulf.conf nfs: off. The cluster's NFS server is roles/nfs (slurm-nfs) or the
+# site's own ("Set to false when not required or when managing NFS separately",
+# Server Configuration, nfs); the nodes mount it through warewulf_fstab.
+warewulf_nfs: false
+warewulf_nfs_exports: []
+# The packaged key types (warewulf.conf ssh: key types); the first makes root's key.
+warewulf_ssh_key_types: [ed25519, ecdsa, rsa]
+
+# The node images, imported from the Warewulf project's own images (ghcr.io/warewulf,
+# github.com/warewulf/warewulf-node-images) by digest, by the server's platform. Each
+# is imported under its name once and never again: a site changes an image in place
+# (playbooks/provisioning/warewulf-image.yml), so a new pin is a new name.
+warewulf_images:
+  rocky-9: "ghcr.io/warewulf/warewulf-rockylinux:9.9@sha256:f89dd232b75ced8bd7e178626d9b5367df2f6d8868a42a390a0cb2e4f777f4b0"
+  rocky-10: "ghcr.io/warewulf/warewulf-rockylinux:10.3@sha256:1ed52535b39569c81ab470484d1b2250ec5ff1b58994de7205ad1759d8b6aec2"
+# The image the nodes boot: the one of the server's own platform unless the site names
+# another (a key of warewulf_images).
+warewulf_node_image: "{{ ansible_facts | platform(deepops_platforms) }}"
+
+# The profile every node of [warewulf-node] gets after Warewulf's "default" one, as
+# OpenHPC 4.2.1's "nodes" profile (sections 5.2, 5.5, 5.6): the network's netmask and
+# gateway, the Slurm overlays, the SSH host keys moved to the runtime overlay. A node's
+# own settings come from its host_vars: warewulf_hwaddr (required), warewulf_ipaddr
+# (default ansible_host), warewulf_netdev (default warewulf_netdev below).
+warewulf_profile: nodes
+warewulf_netdev: ""
+warewulf_gateway: ""
+warewulf_dns_servers: []
+# The kernel arguments of the default profile (the packaged ones).
+warewulf_kernel_args: [quiet, crashkernel=no, net.ifnames=1]
+# The NFS mounts every node makes (nodes.conf resources: fstab), as {spec, file,
+# vfstype, mntops}: none by default, since Warewulf exports nothing here (warewulf_nfs).
+warewulf_fstab: []
+# Further profile fields Warewulf documents (Node Profiles), merged over the profile.
+warewulf_profile_settings: {}
+
+# The Slurm client's settings for the nodes, in the site overlays (OpenHPC 4.2.1
+# section 5.6): slurmd fetches slurm.conf from the controller (configless,
+# SLURMD_OPTIONS --conf-server), and MUNGE's key, from slurm_munge_key_file, reaches
+# root alone through the runtime overlay. The image needs slurmd and munge installed,
+# munge's own key removed and both enabled (docs/slurm-cluster/warewulf.md).
+warewulf_slurm: true
+# Where slurmd fetches its configuration: the controller (slurmctld's host and port),
+# the server itself unless the site names another.
+warewulf_slurmctld: "{{ warewulf_ipaddr }}"
+
+# playbooks/provisioning/warewulf-image.yml: deepops roles applied to a node image, each
+# {name: <role>, tasks_from: <file>} (tasks_from optional), inside the image's root as
+# `wwctl image exec` enters it (docs/slurm-cluster/warewulf.md, Changing an image). Only
+# what a role writes and installs belongs in an image: a role that starts services,
+# applies kernel settings or reads the running host's state does not act on the image.
+warewulf_image_roles: []
+# What the image play mounts in the image's root while the roles run, as `wwctl image
+# exec` does (its child process: /dev, /sys, /proc and /run, then warewulf.conf's image
+# mounts, the server's resolv.conf read-only), each {fstype, src, dest, opts}.
+warewulf_image_mounts:
+  - {fstype: devtmpfs, src: devtmpfs, dest: /dev}
+  - {fstype: sysfs, src: sysfs, dest: /sys}
+  - {fstype: proc, src: proc, dest: /proc}
+  - {fstype: tmpfs, src: tmpfs, dest: /run}
+  - {fstype: none, src: /etc/resolv.conf, dest: /etc/resolv.conf, opts: "bind,ro"}

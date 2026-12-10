@@ -149,6 +149,10 @@ slurm_enable_scratch_space: false
 # The cluster's Slack app for requests users make themselves (roles/cluster_bot), on the
 # first slurm-master; needs slack_bot_token and slack_app_token
 slurm_enable_cluster_bot: false
+# Warewulf 4, the stateless provisioning server (roles/warewulf), on [warewulf-server],
+# booting the hosts of [warewulf-node] from a node image; needs warewulf_ipaddr and
+# warewulf_netmask (docs/slurm-cluster/warewulf.md)
+slurm_enable_warewulf: false
 # Slurm job notices as Slack DMs (roles/job_notice), on slurm-master; sends nothing
 # without slack_bot_token. On does not notify every job: only a job that asks gets one
 # (sbatch --mail-type=END,FAIL, or SBATCH_MAIL_TYPE in a person's shell), as Slurm defines.

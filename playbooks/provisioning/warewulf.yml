@@ -1,0 +1,21 @@
+---
+# Warewulf 4, the stateless provisioning server (roles/warewulf), on the host of
+# [warewulf-server], a host of the Slurm cluster (the head node). Every host it runs on
+# converges to deepops_components (present on that host while slurm_enable_warewulf is
+# on; removed only when deepops_component_removals names it: the nodes boot from it).
+# The nodes come from [warewulf-node]; docs/slurm-cluster/warewulf.md.
+#
+#   ansible-playbook -K playbooks/provisioning/warewulf.yml [-l <hosts>] --check --diff
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: warewulf
+      warewulf_state: "{{ deepops_components.warewulf | component_phase(deepops_phase) }}"
+  tags:
+    - warewulf
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
