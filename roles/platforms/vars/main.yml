@@ -159,7 +159,6 @@ deepops_platforms:
       - container_storage_gc
       - coredump
       - cuda_host_compiler
-      - deepops_chrony
       - deepops_hosts
       - default_target
       - deploy_lock
@@ -276,7 +275,6 @@ deepops_platforms:
       - container_storage_gc
       - coredump
       - cuda_host_compiler
-      - deepops_chrony
       - deepops_hosts
       - default_target
       - deploy_lock

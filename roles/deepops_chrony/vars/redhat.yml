@@ -2,8 +2,13 @@
 chrony_service_name: chronyd
 chrony_config_location: /etc/chrony.conf
 chrony_config_driftfile: /var/lib/chrony/drift
-chrony_config_keyfile: /etc/chrony.keys
-# RHEL's chrony.conf names no drop-in directories.
+# Rocky Linux's chrony.conf names no confdir and, besides DHCP's (chrony_dhcp_sourcedir),
+# no sourcedir.
 chrony_config_confdir: ""
 chrony_config_sourcedir: ""
 chrony_config_ntsdumpdir: /var/lib/chrony
+# The other time daemons Rocky Linux can install (ntpsec's ntpd.service and
+# systemd-timesyncd, both from EPEL): no package conflict keeps them out, only
+# chronyd.service's Conflicts=, so of two units enabled the one started last stops the
+# other. Where installed, they are stopped and masked, so chronyd is the one at boot.
+chrony_other_daemons: [ntpd, systemd-timesyncd]

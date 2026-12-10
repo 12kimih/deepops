@@ -8,3 +8,27 @@ chrony_items: "{{ ['package:chrony'] if ansible_facts.os_family == 'Debian' else
 # that do, each by its address inside the cluster (its name where facts give none).
 chrony_serves: "{{ not chrony_serve_hosts or inventory_hostname in chrony_serve_hosts }}"
 chrony_serve_addresses: "{{ hostvars | cluster_addresses(chrony_serve_hosts, cluster_networks) }}"
+# This host answers the cluster's clients (allow, the NTP port).
+chrony_serves_clients: "{{ chrony_serve_hosts | length > 0 and inventory_hostname in chrony_serve_hosts }}"
+
+# The NTP servers DHCP hands out, one .sources file per interface, as the package's
+# network hooks write them (NetworkManager's 20-chrony-dhcp on both families, dhclient's
+# too) and its chrony.conf reads them. Read only where the host takes time from
+# chrony_upstream: one that takes it from the cluster's servers takes it from them alone.
+chrony_dhcp_sourcedir: /run/chrony-dhcp
+
+# What the package's chrony.conf sets differently from one release of a family to the
+# next, by platform (roles/platforms):
+#   keyfile  the symmetric keys for the key option of a source; Rocky Linux 10's names
+#            none and its package installs no /etc/chrony.keys
+#   leap     where the TAI-UTC offset and the leap seconds come from (chrony.conf(5)
+#            leapsectz, leapseclist): the time zone database's right/UTC, as Ubuntu's
+#            and Rocky Linux 9's chrony.conf set it. Rocky Linux 10's leaves both out
+#            and names leapseclist with the database's leap-seconds.list, commented;
+#            set here, so every host of a cluster knows a leap second ahead alike
+#            (tzdata, which chrony requires there, ships the file)
+chrony_platform_config:
+  ubuntu-24.04: {keyfile: /etc/chrony/chrony.keys, leap: leapsectz right/UTC}
+  rocky-9: {keyfile: /etc/chrony.keys, leap: leapsectz right/UTC}
+  rocky-10: {keyfile: "", leap: leapseclist /usr/share/zoneinfo/leap-seconds.list}
+chrony_platform: "{{ chrony_platform_config[ansible_facts | platform(deepops_platforms)] }}"
