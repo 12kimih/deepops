@@ -36,5 +36,5 @@
   vars:
     package_repos_repo: "{{ nvidia_container_toolkit_package_repo | combine({'state': 'absent'}) }}"
   when: >-
-    'package_repo:nvidia-container-toolkit'
+    "package_repo:nvidia-container-toolkit"
     in component_record_read['items'] | default({}) | dict2items | map(attribute='value') | flatten
