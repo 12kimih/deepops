@@ -23,4 +23,9 @@
           - fail2ban_dump.stdout is search("\\['set', 'sshd', 'maxretry', '?5'?\\]")
           - fail2ban_dump.stdout is search("192\\.0\\.2\\.0/24")
           - fail2ban_dump.stdout is search("allports")
+          # nftables, over a hand-installed firewalld ban action (RHEL family:
+          # jail.d/00-firewalld.conf), stopped without PCRE (files/nftables.local).
+          - fail2ban_dump.stdout is search("\\['set', 'sshd', 'addaction', 'nftables'\\]")
+          - fail2ban_dump.stdout is not search("firewallcmd")
+          - fail2ban_dump.stdout is not search("grep -[a-z]*P")
         fail_msg: "{{ fail2ban_dump.stdout_lines | select('search', 'sshd') | list | join('\n') }}"

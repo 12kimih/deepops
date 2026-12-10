@@ -12,17 +12,24 @@
   become: true
   gather_facts: false
   tasks:
-    - name: Read the package status
-      ansible.builtin.command:
-        argv: [dpkg-query, -W, -f, '${db:Status-Abbrev}', fail2ban]
-      register: fail2ban_pkg
-      changed_when: false
-      failed_when: false
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
 
-    - name: Check the package and the drop-in went
+    # On the RHEL family the packages that need fail2ban-server (the hand-installed
+    # metapackage, its firewalld and sendmail parts) go with it.
+    - name: Check the packages went
       ansible.builtin.assert:
-        that: fail2ban_pkg.stdout is not match('.i')
-        fail_msg: "fail2ban is still installed ({{ fail2ban_pkg.stdout }})"
+        that: ansible_facts.packages | select('match', 'fail2ban') | list == []
+        fail_msg: "fail2ban is still installed ({{ ansible_facts.packages | select('match', 'fail2ban') | list }})"
+
+    - name: Look for the drop-in
+      ansible.builtin.stat:
+        path: /etc/fail2ban/jail.d/deepops.local
+      register: fail2ban_gone_dropin
+
+    - name: Check the drop-in went
+      ansible.builtin.assert:
+        that: not fail2ban_gone_dropin.stat.exists
 
 - name: Bring it back
   hosts: all

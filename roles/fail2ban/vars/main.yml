@@ -1,5 +1,30 @@
 ---
 fail2ban_dropin: /etc/fail2ban/jail.d/deepops.local
+# The nftables ban action's own .local (jail.conf(5): "create an [actionname].local file
+# in the /etc/fail2ban/action.d directory and override the required settings"): its two
+# PCRE greps replaced as fail2ban 1.1.1 does (files/nftables.local).
+fail2ban_nftables_local: /etc/fail2ban/action.d/nftables.local
+# What differs between the platforms (roles/platforms), by platform:
+#   packages  what is installed. Ubuntu's fail2ban. On Rocky Linux EPEL's fail2ban-server,
+#             the server alone ("You can install this directly if you want to have a
+#             small installation", fail2ban.spec): the fail2ban metapackage adds
+#             fail2ban-firewalld, whose rich-rule ban shuts only the jail's own ports
+#             and which brings firewalld, and fail2ban-sendmail, which brings an MTA.
+#             fail2ban-server brings nftables, and its SELinux policy (fail2ban-selinux)
+#             where the targeted policy is installed.
+#   portal    the portal jail's Apache (fail2ban_portal): the module file whose presence
+#             means its access log names a header's address, and the group of the log
+#             directory and log as the Apache package makes them. Only where
+#             roles/open_ondemand, whose Apache this is, is ported: elsewhere the
+#             portal jail is refused, since httpd's paths and modules are not read yet.
+fail2ban_platform_config:
+  ubuntu-24.04:
+    packages: [fail2ban]
+    portal: {remoteip: /etc/apache2/mods-enabled/remoteip.load, log_group: adm}
+  rocky-9: {packages: [fail2ban-server], portal: {}}
+  rocky-10: {packages: [fail2ban-server], portal: {}}
+fail2ban_platform: "{{ fail2ban_platform_config[ansible_facts | platform(deepops_platforms)] }}"
+fail2ban_packages: "{{ fail2ban_platform.packages }}"
 # The portal jail's filter (files/deepops-portal.conf) and the log it reads: empty when
 # fail2ban_portal is off or this host does not serve the portal.
 fail2ban_portal_filter: /etc/fail2ban/filter.d/deepops-portal.conf
@@ -7,10 +32,12 @@ fail2ban_portal_log: >-
   {{ open_ondemand_access_log if fail2ban_portal | bool
      and (deepops_components | default({})).get('open_ondemand') == 'present' else '' }}
 # Where Apache's enabled modules are: mod_remoteip there would log a header's address.
-fail2ban_apache_remoteip: /etc/apache2/mods-enabled/remoteip.load
+fail2ban_apache_remoteip: "{{ fail2ban_platform.portal.remoteip | default('') }}"
 # What this component installs, for its record (roles/component_record).
 fail2ban_items: >-
-  {{ ['package:fail2ban', 'unit:fail2ban.service', 'file:' ~ fail2ban_dropin, 'file:' ~ fail2ban_portal_filter]
+  {{ fail2ban_packages | map('regex_replace', '^', 'package:') | list
+     + ['unit:fail2ban.service', 'file:' ~ fail2ban_dropin, 'file:' ~ fail2ban_nftables_local,
+        'file:' ~ fail2ban_portal_filter]
      + ((cluster_bot_access_items + ['file:' ~ _fail2ban_bans_command,
                                      'file:' ~ cluster_bot_serve_dir ~ '/' ~ _fail2ban_bot_service.name ~ '.json'])
         if cluster_bot_host | length > 0 else []) }}
