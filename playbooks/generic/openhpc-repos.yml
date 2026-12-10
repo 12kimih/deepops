@@ -1,0 +1,18 @@
+---
+# The OpenHPC package repository (roles/openhpc_repos) on the RHEL family hosts, for the
+# roles that install OpenHPC's *-ohpc packages. Every host it runs on converges to
+# deepops_components (present on slurm-cluster while slurm_enable_openhpc_repos is on,
+# removed elsewhere).
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  tags:
+    - openhpc-repos
+  roles:
+    - role: deploy_defaults
+    - role: openhpc_repos
+      openhpc_repos_state: "{{ deepops_components.openhpc_repos | component_phase(deepops_phase) }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

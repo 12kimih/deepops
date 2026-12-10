@@ -1,0 +1,87 @@
+---
+# absent takes the release package (its .repo file and key file), the key it imported
+# and the download; CRB and EPEL stay. A second absent finds nothing to do, and present
+# brings the repository back.
+- name: Remove the repository
+  hosts: all
+  become: true
+  tasks:
+    - name: Make the repository absent
+      ansible.builtin.include_role:
+        name: openhpc_repos
+      vars:
+        openhpc_repos_state: absent
+
+    - name: Note what the first absent removed
+      ansible.builtin.set_fact:
+        ohpc_removed_first: "{{ component_record_removed.package | default([]) }}"
+
+    - name: Make it absent again
+      ansible.builtin.include_role:
+        name: openhpc_repos
+      vars:
+        openhpc_repos_state: absent
+
+    - name: Look for what the repository had
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/etc/yum.repos.d/OpenHPC.repo, /etc/pki/rpm-gpg/RPM-GPG-KEY-OpenHPC-3, /etc/pki/rpm-gpg/RPM-GPG-KEY-OpenHPC-4,
+             /var/cache/deepops/ohpc-release.rpm]
+      register: ohpc_left
+
+    - name: Read the component record
+      ansible.builtin.slurp:
+        src: /etc/ansible/facts.d/deepops_components.fact
+      register: ohpc_record
+      failed_when: false
+
+    - name: Check it is gone, once
+      ansible.builtin.assert:
+        that:
+          - ohpc_left.results | selectattr('stat.exists') | list | length == 0
+          - ohpc_removed_first == (['ohpc-release'] if ansible_facts.os_family == 'RedHat' else [])
+          - component_record_removed.package | default([]) | length == 0
+          - "'openhpc_repos' not in (ohpc_record.content | default('e30=') | b64decode | from_json).components | default({})"
+        fail_msg: >-
+          left: {{ ohpc_left.results | selectattr('stat.exists') | map(attribute='item') | list }};
+          removed first: {{ ohpc_removed_first }}, then: {{ component_record_removed.package | default([]) }}
+
+    - name: Check the key and the release package are gone and EPEL stays (RHEL family)
+      when: ansible_facts.os_family == 'RedHat'
+      block:
+        - name: Read the OpenHPC keys and the release packages
+          ansible.builtin.command:
+            argv: [rpm, -qa, "gpg-pubkey*", "*-release", --qf, "%{NAME}-%{VERSION} %{SUMMARY}\n"]
+          register: ohpc_rpms
+          changed_when: false
+
+        - name: Check only EPEL's are left
+          ansible.builtin.assert:
+            that:
+              - ohpc_rpms.stdout is not search('OpenHPC')
+              - ohpc_rpms.stdout is not search('ohpc-release')
+              - ohpc_rpms.stdout is search('epel-release')
+            fail_msg: "{{ ohpc_rpms.stdout }}"
+
+- name: Add the repository again
+  hosts: all
+  become: true
+  tasks:
+    - name: Make the repository present again (RHEL family)
+      ansible.builtin.include_role:
+        name: openhpc_repos
+      vars:
+        openhpc_repos_state: present
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Read the release package
+      ansible.builtin.command:
+        argv: [rpm, -q, ohpc-release]
+      register: ohpc_again
+      changed_when: false
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Check it is back
+      ansible.builtin.assert:
+        that: ohpc_again.rc == 0
+      when: ansible_facts.os_family == 'RedHat'

@@ -1,0 +1,26 @@
+---
+# The release package goes with the record (its .repo file and key file with it), then
+# the key present imported, once this run removed the package: a hand-installed
+# ohpc-release, which absent does not adopt, keeps the key it needs. CRB and EPEL stay:
+# they are every role's (roles/package_repos), and EPEL's packages may be in use.
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: openhpc_repos
+    component_record_action: absent
+    component_record_items: "{{ openhpc_repos_items }}"
+
+- name: Stop trusting the OpenHPC signing key
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: release_package
+  vars:
+    package_repos_release:
+      name: ohpc-release
+      fingerprint: "{{ _openhpc_repos.fingerprint }}"
+      state: absent
+  when:
+    - ansible_facts.os_family == 'RedHat'
+    - _openhpc_repos | length > 0
+    - "'ohpc-release' in component_record_removed.package | default([])"

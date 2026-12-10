@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: openhpc_repos_state in ['present', 'absent', 'kept']
+    fail_msg: "openhpc_repos_state must be present, absent or kept, not {{ openhpc_repos_state }}."
+    quiet: true
+
+- name: "Make the OpenHPC repository {{ openhpc_repos_state }}"
+  ansible.builtin.include_tasks: "{{ openhpc_repos_state }}.yml"
+  when: openhpc_repos_state != 'kept'

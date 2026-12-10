@@ -706,6 +706,15 @@ hpcsdk_install_in_path: false
 #slurm_user_runtime_root: /run/slurm-users
 
 ################################################################################
+# OpenHPC package repository                                                   #
+################################################################################
+# OpenHPC's repository on the Rocky Linux hosts (roles/openhpc_repos), as its install
+# guide sets it up: CRB, EPEL and the ohpc-release package, checked against the key's
+# fingerprint. 3.x on Rocky Linux 9, 4.x on 10; OpenHPC has none for Ubuntu, so turn it
+# on only for groups of Rocky Linux hosts. It installs no *-ohpc package by itself.
+#slurm_enable_openhpc_repos: false
+
+################################################################################
 # Node Health Check                                                            #
 ################################################################################
 #slurm_install_nhc: true

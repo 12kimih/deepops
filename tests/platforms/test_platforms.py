@@ -140,9 +140,24 @@ class ReleaseTables(unittest.TestCase):
                 self.assertLessEqual(self.keys(path, name), releases("Ubuntu"))
 
     def test_el_tables(self):
-        for name in ("dgx_redhat_repo_setup_rpms", "dgx_redhat_subscription_repos"):
+        for path, name in (
+            ("roles/nvidia-dgx/vars/redhat.yml", "dgx_redhat_repo_setup_rpms"),
+            ("roles/nvidia-dgx/vars/redhat.yml", "dgx_redhat_subscription_repos"),
+            ("roles/openhpc_repos/defaults/main.yml", "openhpc_repos_releases"),
+        ):
             with self.subTest(table=name):
-                self.assertLessEqual(self.keys("roles/nvidia-dgx/vars/redhat.yml", name), releases("Rocky"))
+                self.assertLessEqual(self.keys(path, name), releases("Rocky"))
+
+    def test_openhpc_rows(self):
+        """Each OpenHPC line's row: its release on that line, the key's whole fingerprint."""
+        rows = yaml.safe_load((ROOT / "roles/openhpc_repos/defaults/main.yml").read_text())[
+            "openhpc_repos_releases"
+        ]
+        for key, row in rows.items():
+            with self.subTest(release=key):
+                self.assertEqual(set(row), {"release", "tree", "package", "fingerprint"})
+                self.assertRegex(row["fingerprint"], r"^[0-9A-F]{40}$")
+                self.assertTrue(row["release"].startswith(row["tree"] + "."))
 
 
 if __name__ == "__main__":

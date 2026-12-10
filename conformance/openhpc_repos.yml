@@ -1,0 +1,123 @@
+---
+# The OpenHPC package repository (roles/openhpc_repos), as OpenHPC's install guides set it
+# up on the head node: the EL repositories it needs, then the ohpc-release package from
+# the build server, its signature checked against the published key. One line per
+# platform (roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases): 3.x on Rocky
+# Linux 9, 4.x on 10. v3.6.GA has no guide of its own (its docs source still renders
+# 3.5's): the 3.5 guide is the 3.x line's newest.
+upstreams:
+  - name: OpenHPC 3.x repository (Rocky Linux 9)
+    pin: roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases
+    version_from: 'release: "(3\.[\d.]+)"'
+    scheme: semver
+    version: "3.6"
+    roles: [openhpc_repos]
+    release_notes: https://github.com/openhpc/ohpc/releases/tag/v3.6.GA
+    documents:
+      - {url: https://github.com/openhpc/ohpc/releases/download/v3.5.GA/openhpc_3.5-install_guide-rocky9-warewulf-slurm-x86_64.pdf, title: "OpenHPC (v3.5) Install Guide, Rocky 9.6/x86_64 + Warewulf + Slurm (sections 2, 3.1, Appendix B and F)", read: 2026-12-10}
+      - {url: https://github.com/openhpc/ohpc/blob/v3.6.GA/docs/install/templates/ohpc/enable-ohpc-repo.md.j2, title: "Guide source at v3.6.GA: Enable OpenHPC Repository (the same text as 3.5's section 3.1)", read: 2026-12-10}
+      - {url: https://github.com/openhpc/ohpc/blob/v3.6.GA/components/admin/ohpc-release/SPECS/release.spec, title: "ohpc-release 3-1 spec at v3.6.GA (its .repo file, key file and requirements)", read: 2026-12-10}
+    requirements:
+      - &el-repos
+        id: el-repos
+        text: '"the head node also requires access to the standard base OS distro repositories ... the BaseOS, Appstream, Extras, CRB, and EPEL repositories"; "the CRB repository is typically disabled in a standard install, but can be enabled" (dnf config-manager --set-enabled crb), and EPEL is installed first (section 2.3, Enable EL Package Repositories).'
+        source: https://github.com/openhpc/ohpc/releases/download/v3.5.GA/openhpc_3.5-install_guide-rocky9-warewulf-slurm-x86_64.pdf
+        code: ["roles/openhpc_repos/tasks/present.yml#Enable CodeReady Builder and EPEL"]
+        verdict: conforms
+      - &proxy
+        id: proxy
+        text: '"If your environment requires an HTTPS caching proxy for external network access, configure it here before installing any packages" (section 2.2, Configure HTTPS Proxy).'
+        source: https://github.com/openhpc/ohpc/releases/download/v3.5.GA/openhpc_3.5-install_guide-rocky9-warewulf-slurm-x86_64.pdf
+        code: ["roles/package_repos/tasks/release_package.yml#Fetch the release package", "roles/package_repos/tasks/release_package.yml#Trust the signing key"]
+        verdict: conforms
+      - id: release-package
+        text: '"OpenHPC provides an ohpc-release package that includes GPG keys for package signing and enabling the repository", installed from the build server: dnf -y install http://repos.openhpc.community/OpenHPC/3/EL_9/x86_64/ohpc-release-3-1.el9.x86_64.rpm (section 3.1, Enable OpenHPC Repository).'
+        source: https://github.com/openhpc/ohpc/releases/download/v3.5.GA/openhpc_3.5-install_guide-rocky9-warewulf-slurm-x86_64.pdf
+        code: [roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases, roles/openhpc_repos/vars/main.yml#openhpc_repos_release_url, "roles/openhpc_repos/tasks/present.yml#Install the OpenHPC release package, checked against the line's key"]
+        verdict: deviates
+        reason: >-
+          The package is fetched over https from the same server (it serves the same
+          bytes) and installed only after rpm --checksig finds it signed by the key of
+          Appendix F: dnf does not check a package named by path (localpkg_gpgcheck,
+          conformance/package_repos.yml).
+      - id: signing-key
+        text: 'Appendix F, Package Signatures: "All of the RPMs provided via the OpenHPC repository are signed"; "Fingerprint: 6E19 BE11 D9A0 82C0 0A7D B41A 7AC0 5F09 40A90CC8"; rpm --checksig -v shows "key ID 40a90cc8: OK" for ohpc-release-3-1.el9.'
+        source: https://github.com/openhpc/ohpc/releases/download/v3.5.GA/openhpc_3.5-install_guide-rocky9-warewulf-slurm-x86_64.pdf
+        code: [roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases, roles/openhpc_repos/vars/main.yml#openhpc_repos_key_url, "roles/package_repos/tasks/release_package.yml#Check the package is signed by that key"]
+        verdict: conforms
+      - &rolling
+        id: rolling-updates
+        text: '"when upgrading between micro releases on the same branch ... there is no need to adjust local package manager configurations when using the public repository as rolling updates are pre-configured"; across lines the repository configuration must first point at the new release (Appendix B, Upgrading OpenHPC Packages).'
+        source: https://github.com/openhpc/ohpc/releases/download/v3.5.GA/openhpc_3.5-install_guide-rocky9-warewulf-slurm-x86_64.pdf
+        code: [roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases]
+        verdict: conforms
+      - &local-mirror
+        id: local-mirror
+        text: '"Many sites may find it useful or necessary to maintain a local copy of the OpenHPC repositories": tar archives with a make_repo.sh script (section 3.1, Tip).'
+        source: https://github.com/openhpc/ohpc/releases/download/v3.5.GA/openhpc_3.5-install_guide-rocky9-warewulf-slurm-x86_64.pdf
+        code: [roles/openhpc_repos/vars/main.yml#openhpc_repos_release_url]
+        verdict: deviates
+        reason: Optional in the guide; the role sets up the public repository only, a site mirror is not offered.
+    assumptions:
+      - &release-contents
+        id: release-contents
+        kind: path
+        text: ohpc-release carries /etc/ohpc-release, /etc/yum.repos.d/OpenHPC.repo (OpenHPC and OpenHPC-updates, gpgcheck=1, gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-OpenHPC-<line>) and that key file, with no install scripts, and requires epel-release; so removing the package removes the repository, and the key imported from the same file is the one that checks its packages.
+        source: https://github.com/openhpc/ohpc/blob/v3.6.GA/components/admin/ohpc-release/SPECS/release.spec
+        code: [roles/openhpc_repos/vars/main.yml#openhpc_repos_items, "roles/openhpc_repos/tasks/absent.yml#Stop trusting the OpenHPC signing key"]
+      - &no-dependents
+        id: no-dependents
+        kind: other
+        text: No package of the OpenHPC repository requires ohpc-release, so absent removes it alone (and the packages installed from it stay, unupdated).
+        source: "observed: dnf repoquery --whatrequires ohpc-release over OpenHPC/3/EL_9 (978 packages) and OpenHPC/4/EL_10 (540), 2026-12-10"
+        code: ["roles/openhpc_repos/tasks/absent.yml#Remove what this component installed"]
+      - id: key-source
+        kind: path
+        text: The key ohpc-release ships is components/admin/ohpc-release/SOURCES/RPM-GPG-KEY-OpenHPC-3 of the release's tag, byte for byte.
+        source: "observed: the key file of ohpc-release-3-1.el9 and the one at v3.6.GA, both of fingerprint 6E19BE11...40A90CC8, 2026-12-10"
+        code: [roles/openhpc_repos/vars/main.yml#openhpc_repos_key_url]
+
+  - name: OpenHPC 4.x repository (Rocky Linux 10)
+    pin: roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases
+    version_from: 'release: "(4\.[\d.]+)"'
+    scheme: semver
+    version: "4.2.1"
+    roles: [openhpc_repos]
+    release_notes: https://github.com/openhpc/ohpc/releases/tag/v4.2.1.GA
+    documents:
+      - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC (v4.2.1) Install Guide, Rocky 10/x86_64 + Warewulf + Slurm (sections 2, 3.1, Appendix B and F)", read: 2026-12-10}
+      - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.GA/openhpc_4.2-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC (v4.2) Install Guide, Rocky 10 (the same sections; 4.2.1 adds the munge key note to Appendix B)", read: 2026-12-10}
+      - {url: https://github.com/openhpc/ohpc/blob/v4.2.1.GA/components/admin/ohpc-release/SPECS/release.spec, title: "ohpc-release 4-1 spec at v4.2.1.GA", read: 2026-12-10}
+    requirements:
+      - <<: *el-repos
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+      - <<: *proxy
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+      - id: release-package
+        text: '"OpenHPC provides an ohpc-release package that includes GPG keys for package signing and enabling the repository", installed from the build server: dnf -y install http://repos.openhpc.community/OpenHPC/4/EL_10/x86_64/ohpc-release-4-1.el10.x86_64.rpm (section 3.1, Enable OpenHPC Repository).'
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+        code: [roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases, roles/openhpc_repos/vars/main.yml#openhpc_repos_release_url, "roles/openhpc_repos/tasks/present.yml#Install the OpenHPC release package, checked against the line's key"]
+        verdict: deviates
+        reason: >-
+          The package is fetched over https from the same server (it serves the same
+          bytes) and installed only after rpm --checksig finds it signed by the key of
+          Appendix F: dnf does not check a package named by path (localpkg_gpgcheck,
+          conformance/package_repos.yml).
+      - id: signing-key
+        text: 'Appendix F, Package Signatures: "Fingerprint: 5E33 3CA3 A1BD BBC9 DF14 9D74 09AD FAE4 D722A692"; rpm --checksig -v shows "key ID d722a692: OK" for ohpc-release-4-1.el10.'
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+        code: [roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases, roles/openhpc_repos/vars/main.yml#openhpc_repos_key_url, "roles/package_repos/tasks/release_package.yml#Check the package is signed by that key"]
+        verdict: conforms
+      - <<: *rolling
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+      - <<: *local-mirror
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+    assumptions:
+      - <<: *release-contents
+        source: https://github.com/openhpc/ohpc/blob/v4.2.1.GA/components/admin/ohpc-release/SPECS/release.spec
+      - *no-dependents
+      - id: key-source
+        kind: path
+        text: The key ohpc-release ships is components/admin/ohpc-release/SOURCES/RPM-GPG-KEY-OpenHPC-4 of the release's tag, byte for byte.
+        source: "observed: the key file of ohpc-release-4-1.el10 and the one at v4.2.1.GA, both of fingerprint 5E333CA3...D722A692, 2026-12-10"
+        code: [roles/openhpc_repos/vars/main.yml#openhpc_repos_key_url]
