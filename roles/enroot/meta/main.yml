@@ -5,22 +5,14 @@ galaxy_info:
   description: Install and configure NVIDIA enroot (unprivileged container runtime)
   license: BSD-3-Clause
   min_ansible_version: "2.15"
-  platforms:
-    - name: Ubuntu
-      versions:
-        - jammy
-        - noble
-    - name: EL
-      versions:
-        - "8"
-        - "9"
-        - "10"
   galaxy_tags:
     - nvidia
     - enroot
     - containers
     - slurm
 dependencies:
+  - role: platforms
+    vars: {platforms_role: enroot}
   - role: retired_settings  # enroot_configure_kernel_options_versions, enroot_package_state
   - role: deepops_paths  # deepops_containerized, deepops_sysctl_prefix
   - role: slurm_paths  # slurm_pyxis_entry (tasks/absent.yml)

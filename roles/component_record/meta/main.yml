@@ -6,9 +6,6 @@ galaxy_info:
   description: Record what each component installed; remove what no component needs
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]
 dependencies:
   - role: os_updates_defaults  # deepops_component_record_readers
   - role: deepops_paths  # maintenance_reboot_requests_dir

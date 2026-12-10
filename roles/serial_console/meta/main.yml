@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  namespace: deepops
+  role_name: serial_console
+dependencies:
+  - role: platforms
+    vars: {platforms_role: serial_console}
