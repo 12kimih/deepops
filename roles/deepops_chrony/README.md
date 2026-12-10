@@ -8,7 +8,10 @@ own time service takes over; docs/deepops/component-state.md).
 Every host takes time from `chrony_upstream`, or, with `chrony_serve_hosts` set, only
 those hosts do and serve it to `chrony_serve_networks`; every other host then takes
 time from them by their address inside the cluster. A serving host that loses all
-upstream sources keeps serving (orphan mode), so the cluster stays in step.
+upstream sources keeps serving (orphan mode), so the cluster stays in step. A client
+follows the serving hosts alone: it needs three to outvote one serving wrong time, and
+four to do so with one down (RFC 8633's four sources, as the Rocky Linux chrony guide
+explains them).
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
@@ -20,9 +23,15 @@ upstream sources keeps serving (orphan mode), so the cluster stays in step.
 | `chrony_serve_orphan_stratum` | `10` | stratum served with no upstream left |
 | `chrony_config_logdir` | `/var/log/chrony` | chrony's log directory |
 
-The configuration keeps the distribution's drop-in directories (`confdir`,
-`sourcedir` on Ubuntu and Debian) and its leap second handling (`leapsectz`). The time
-zone is roles/locale's (`locale_timezone`).
+The configuration keeps the distribution's drop-in directories (`confdir` and
+`sourcedir` on Ubuntu; Rocky Linux's chrony.conf has none), its key file where it names
+one, and the leap seconds from the time zone database (`leapsectz right/UTC`, on Rocky
+Linux 10 `leapseclist`). The NTP servers DHCP hands out (`sourcedir /run/chrony-dhcp`)
+are read where a host takes time from `chrony_upstream`, never by a host that takes it
+from `chrony_serve_hosts`. A serving host opens firewalld's `ntp` service where firewalld
+is installed. On Rocky Linux ntpsec's `ntpd` and `systemd-timesyncd`, where installed,
+are stopped and masked; on Ubuntu apt takes them out. The time zone is roles/locale's
+(`locale_timezone`).
 
 ## License
 

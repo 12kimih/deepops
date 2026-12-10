@@ -1,13 +1,20 @@
 ---
-# Time sync with chrony (roles/deepops_chrony), Ubuntu 24.04's package (4.5 with
-# backported fixes; upstream is at 4.9). From the upstream conformance audit of
-# 2026-12-06 (os-base group, "Time sync"). The man pages were read installed; their noble
-# pages are the same text.
+# Time sync with chrony (roles/deepops_chrony), each platform's own package: Ubuntu
+# 24.04's (4.5 with backported fixes) and Rocky Linux's (4.8 on 9.9 and 10.3; upstream
+# is at 4.9). From the upstream conformance audit of 2026-12-06 (os-base group, "Time
+# sync") for Ubuntu; the Rocky Linux port of 2026-12-10 for Rocky Linux. The Ubuntu man
+# pages were read installed; their noble pages are the same text. Red Hat's own guides
+# (RHEL 9 "Configuring basic system settings", RHEL 10 "Configuring time
+# synchronization") refused the fetch (HTTP 403 to automated clients) and are not read:
+# the Rocky Linux record stands on chrony's documentation for 4.8, the Rocky Linux guide
+# and what the packages install.
 upstreams:
   - name: chrony
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: The Rocky Linux package is the next record, read for both releases.
     roles: [deepops_chrony]
     release_notes: https://chrony-project.org/news.html
     documents:
@@ -15,28 +22,30 @@ upstreams:
       - {url: https://chrony-project.org/news.html, title: chrony news, read: 2026-12-06}
     requirements:
       - id: package-defaults
-        text: The package's reference config on Ubuntu 24.04 sets confdir, sourcedir /etc/chrony/sources.d, keyfile, driftfile, ntsdumpdir, logdir, maxupdateskew 100.0, rtcsync, makestep 1 3 and leapsectz right/UTC; the template keeps them.
-        source: "observed: /usr/share/chrony/chrony.conf, chrony 4.5-1ubuntu4.2"
-        code: [roles/deepops_chrony/templates/chrony.conf.j2#leapsectz, roles/deepops_chrony/vars/debian.yml#chrony_config_confdir, roles/deepops_chrony/vars/debian.yml#chrony_config_sourcedir]
+        text: The package's reference config on Ubuntu 24.04 sets confdir, sourcedir /run/chrony-dhcp and /etc/chrony/sources.d, keyfile, driftfile, ntsdumpdir, logdir, maxupdateskew 100.0, rtcsync, makestep 1 3 and leapsectz right/UTC; the template keeps them (DHCP's sourcedir as dhcp-sourcedir says).
+        source: "observed: /usr/share/chrony/chrony.conf and /etc/chrony/chrony.conf, chrony 4.5-1ubuntu4.2 (2026-12-10)"
+        code: [roles/deepops_chrony/vars/main.yml#chrony_platform_config, roles/deepops_chrony/vars/debian.yml#chrony_config_confdir, roles/deepops_chrony/vars/debian.yml#chrony_config_sourcedir]
         verdict: conforms
       - id: dhcp-sourcedir
-        text: The package default's sourcedir /run/chrony-dhcp (NTP servers from DHCP) is dropped without a written reason.
-        source: "observed: /usr/share/chrony/chrony.conf, chrony 4.5-1ubuntu4.2"
-        code: [roles/deepops_chrony/vars/debian.yml#chrony_config_sourcedir]
-        verdict: open
-        finding: os-base T3
-        until: 2027-01-05
+        text: 'The package''s chrony.conf reads the NTP servers DHCP hands out ("Use time sources from DHCP." sourcedir /run/chrony-dhcp, written per interface by its dhclient and NetworkManager hooks); a host that takes time from chrony_upstream reads them too.'
+        source: "observed: /etc/chrony/chrony.conf, /etc/dhcp/dhclient-exit-hooks.d/chrony and /usr/lib/NetworkManager/dispatcher.d/20-chrony-dhcp, chrony 4.5-1ubuntu4.2 (2026-12-10)"
+        code: [roles/deepops_chrony/vars/main.yml#chrony_dhcp_sourcedir, "roles/deepops_chrony/templates/chrony.conf.j2#sourcedir {{ chrony_dhcp_sourcedir }}"]
+        verdict: conforms
+      - id: dhcp-sourcedir-clients
+        text: A host that takes time from the cluster's servers (chrony_serve_hosts) reads no DHCP sources.
+        source: "observed: /etc/chrony/chrony.conf, chrony 4.5-1ubuntu4.2 (2026-12-10)"
+        code: [roles/deepops_chrony/vars/main.yml#chrony_serves, "roles/deepops_chrony/templates/chrony.conf.j2#not from"]
+        verdict: deviates
+        reason: The role's contract is that such a host takes its time from the cluster's servers only, so every client follows the same servers; a DHCP server's NTP option would add sources the cluster does not choose. A serving host and every host of a cluster without serving hosts keep the package's default.
       - id: orphan-peers
-        text: 'Orphan mode: "Each server needs to be configured to poll all other servers", all with the same local line; a serving host lists only chrony_upstream and never the other serving hosts, so with two or more they fall back to their own clocks at one stratum and clients can diverge.'
+        text: 'Orphan mode: "Each server needs to be configured to poll all other servers", all with the same local line; every serving host lists the other serving hosts besides chrony_upstream, with one local stratum line.'
         source: https://manpages.ubuntu.com/manpages/noble/man5/chrony.conf.5.html
-        code: [roles/deepops_chrony/defaults/main.yml#chrony_serve_hosts, roles/deepops_chrony/defaults/main.yml#chrony_serve_orphan_stratum]
-        verdict: open
-        finding: os-base T1
-        until: 2027-01-05
+        code: [roles/deepops_chrony/defaults/main.yml#chrony_serve_hosts, roles/deepops_chrony/defaults/main.yml#chrony_serve_orphan_stratum, "roles/deepops_chrony/templates/chrony.conf.j2#chrony_serve_hosts | length > 1"]
+        verdict: conforms
       - id: allow
         text: A serving host allows the client networks.
         source: https://manpages.ubuntu.com/manpages/noble/man5/chrony.conf.5.html
-        code: [roles/deepops_chrony/defaults/main.yml#chrony_serve_networks]
+        code: [roles/deepops_chrony/defaults/main.yml#chrony_serve_networks, roles/deepops_chrony/vars/main.yml#chrony_serves_clients]
         verdict: conforms
       - id: command-local
         text: Command access local only; since 2.2 commands authenticate only through the Unix socket.
@@ -54,12 +63,10 @@ upstreams:
         code: ["roles/deepops_chrony/handlers/main.yml#Restart chrony"]
         verdict: conforms
       - id: one-time-daemon
-        text: chrony and systemd-timesyncd are not run together; removal installs timesyncd first and apt takes chrony out, relying on both packages providing time-daemon.
-        source: "observed: apt-cache show was not run for chrony or systemd-timesyncd, Ubuntu 24.04"
-        code: ["roles/deepops_chrony/tasks/absent.yml#Hand time sync back to systemd-timesyncd"]
-        verdict: open
-        finding: "cannot verify: the package metadata (chrony and systemd-timesyncd both provide time-daemon) was not read; the report's row judged it CONFORMS on the role's comment (T-C4)"
-        until: 2027-01-05
+        text: chrony and systemd-timesyncd are not run together; both packages Provide, Conflict with and Replace time-daemon, so apt takes chrony out as removal installs timesyncd, and takes timesyncd out as the role installs chrony.
+        source: "observed: apt-cache show chrony (4.5-1ubuntu4.2) and systemd-timesyncd (255.4-1ubuntu8.19), Ubuntu 24.04 (2026-12-10)"
+        code: ["roles/deepops_chrony/tasks/absent.yml#Hand time sync back to systemd-timesyncd", roles/deepops_chrony/vars/debian.yml#chrony_other_daemons]
+        verdict: conforms
     assumptions:
       - id: rtcsync
         kind: other
@@ -76,6 +83,146 @@ upstreams:
         text: chrony's postinst restarts chrony on upgrade, and chrony is not held from unattended upgrades.
         source: "observed: /var/lib/dpkg/info/chrony.postinst, chrony 4.5-1ubuntu4.2"
         code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
+    commands:
+      - {command: "chronyc -n tracking (Leap status : Normal, a small offset)", needs: [command-local, reach-check]}
+      - {command: "chronyc -n -c sources (at least one source with reach not 0)", needs: [command-local, reach-check]}
+    own_settings:
+      chrony_service_enabled: deepops' own switch for enabling the chrony unit at boot; no chrony capability.
+
+  - name: chrony (Rocky Linux package)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: The Ubuntu package is the record above.
+    roles: [deepops_chrony]
+    release_notes: https://chrony-project.org/news.html
+    documents:
+      - {url: https://chrony-project.org/doc/4.8/chrony.conf.html, title: "chrony.conf(5), chrony 4.8 (the version of Rocky Linux 9.9 and 10.3)", read: 2026-12-10}
+      - {url: https://chrony-project.org/doc/4.8/chronyd.html, title: "chronyd(8), chrony 4.8", read: 2026-12-10}
+      - {url: https://chrony-project.org/doc/4.8/chronyc.html, title: "chronyc(1), chrony 4.8 (options; tracking, sources, reload sources)", read: 2026-12-10}
+      - {url: https://gitlab.com/chrony/chrony/-/raw/4.8/examples/chrony.conf.example2, title: "chrony 4.8's example configuration (Rocky Linux 10's chrony.conf is this file with the Rocky pool and DHCP's sourcedir)", read: 2026-12-10}
+      - {url: https://chrony-project.org/news.html, title: "chrony news (4.5 to 4.9)", read: 2026-12-10}
+      - {url: https://docs.rockylinux.org/guides/automation/configuring_chrony/, title: "Rocky Linux: Configuring chrony (2026-04-18)", read: 2026-12-10}
+    requirements:
+      - id: package-defaults
+        text: 'The package''s chrony.conf sets, on Rocky Linux 9 (chrony 4.8-1.el9): sourcedir /run/chrony-dhcp, driftfile /var/lib/chrony/drift, makestep 1.0 3, rtcsync, keyfile /etc/chrony.keys, ntsdumpdir /var/lib/chrony, leapsectz right/UTC, logdir /var/log/chrony; on 10 (4.8-2.el10) the same without keyfile and leapsectz. The template keeps them; its sources are chrony_upstream in place of "pool 2.rocky.pool.ntp.org iburst".'
+        source: "observed: /etc/chrony.conf of chrony 4.8-1.el9 (Rocky Linux 9.9) and 4.8-2.el10 (10.3), 2026-12-10"
+        code: [roles/deepops_chrony/vars/redhat.yml#chrony_config_driftfile, roles/deepops_chrony/vars/redhat.yml#chrony_config_ntsdumpdir, roles/deepops_chrony/vars/main.yml#chrony_platform_config, roles/deepops_chrony/defaults/main.yml#chrony_config_logdir]
+        verdict: conforms
+      - id: no-keyfile-10
+        text: 'Rocky Linux 10''s chrony.conf leaves keyfile out ("#keyfile /etc/chrony.keys") and its package installs no /etc/chrony.keys; chrony.conf(5) keyfile names "the file containing symmetric keys", which a source needs only for its key option.'
+        source: https://chrony-project.org/doc/4.8/chrony.conf.html
+        code: [roles/deepops_chrony/vars/main.yml#chrony_platform_config]
+        verdict: conforms
+      - id: leap-seconds
+        text: '"leapseclist: ... It is recommended to use the file leap-seconds.list usually included with the system timezone database. The behaviour of this directive is otherwise equivalent to leapsectz", which "normally works with the right/UTC timezone". Rocky Linux 9 sets leapsectz right/UTC; on 10, whose chrony.conf names the leapseclist line commented, the role sets it, so every host of a cluster has the TAI-UTC offset and the leap seconds ahead, as on the other platforms.'
+        source: https://chrony-project.org/doc/4.8/chrony.conf.html
+        code: [roles/deepops_chrony/vars/main.yml#chrony_platform_config, "roles/deepops_chrony/templates/chrony.conf.j2#chrony_platform.leap"]
+        verdict: conforms
+      - id: dhcp-sourcedir
+        text: 'The package''s chrony.conf reads the NTP servers DHCP hands out ("Use NTP servers from DHCP." sourcedir /run/chrony-dhcp, written per interface by NetworkManager''s 20-chrony-dhcp and dhclient''s chrony.sh); "It is particularly useful with dynamic sources like NTP servers received from a DHCP server". A host that takes time from chrony_upstream reads them too.'
+        source: https://chrony-project.org/doc/4.8/chrony.conf.html
+        code: [roles/deepops_chrony/vars/main.yml#chrony_dhcp_sourcedir, "roles/deepops_chrony/templates/chrony.conf.j2#sourcedir {{ chrony_dhcp_sourcedir }}"]
+        verdict: conforms
+      - id: dhcp-sourcedir-clients
+        text: A host that takes time from the cluster's servers (chrony_serve_hosts) reads no DHCP sources.
+        source: "observed: /etc/chrony.conf of chrony 4.8-1.el9 and 4.8-2.el10, 2026-12-10"
+        code: [roles/deepops_chrony/vars/main.yml#chrony_serves, "roles/deepops_chrony/templates/chrony.conf.j2#not from"]
+        verdict: deviates
+        reason: The role's contract is that such a host takes its time from the cluster's servers only, so every client follows the same servers; a DHCP server's NTP option would add sources the cluster does not choose. A serving host and every host of a cluster without serving hosts keep the package's default.
+      - id: four-sources
+        text: 'The Rocky Linux guide, after RFC 8633: "Operators who are concerned with maintaining accurate time SHOULD use at least four independent, diverse sources of time"; "pool 2.rocky.pool.ntp.org iburst maxsources 4". The default chrony_upstream is three pools of up to two sources each.'
+        source: https://docs.rockylinux.org/guides/automation/configuring_chrony/
+        code: [roles/deepops_chrony/defaults/main.yml#chrony_upstream]
+        verdict: conforms
+      - id: four-sources-clients
+        text: 'The same guide: "For enterprise environments with internal NTP servers, specify at least four individual servers". A host taking time from the cluster lists the chrony_serve_hosts, as many as the site names.'
+        source: https://docs.rockylinux.org/guides/automation/configuring_chrony/
+        code: [roles/deepops_chrony/defaults/main.yml#chrony_serve_hosts]
+        verdict: deviates
+        reason: The serving hosts are the site's choice of hosts, which poll one another in orphan mode (orphan-peers), so they serve one time; a client follows them alone by design (dhcp-sourcedir-clients). The README says how many it takes for a client to outvote one wrong server and leaves the number to the site.
+      - id: orphan-peers
+        text: 'local orphan: "Each server needs to be configured to poll all other servers with the local directive. This ensures only the server with the smallest reference ID has the local reference active and others are synchronised to it"; every serving host lists the others besides chrony_upstream, with one local stratum line.'
+        source: https://chrony-project.org/doc/4.8/chrony.conf.html
+        code: [roles/deepops_chrony/defaults/main.yml#chrony_serve_orphan_stratum, "roles/deepops_chrony/templates/chrony.conf.j2#chrony_serve_hosts | length > 1"]
+        verdict: conforms
+      - id: allow
+        text: '"The default is that no clients are allowed access, i.e. chronyd operates purely as an NTP client. If the allow directive is used, chronyd will be both a client of its servers, and a server to other clients"; a serving host allows chrony_serve_networks and no other host allows any.'
+        source: https://chrony-project.org/doc/4.8/chrony.conf.html
+        code: [roles/deepops_chrony/defaults/main.yml#chrony_serve_networks, roles/deepops_chrony/vars/main.yml#chrony_serves_clients]
+        verdict: conforms
+      - id: firewall-ntp
+        text: 'Opening the firewall: "NTP uses UDP port 123. Open it with firewalld: sudo firewall-cmd --permanent --add-service=ntp; sudo firewall-cmd --reload". On a serving host where firewalld is installed the role enables the ntp service permanently and at once (where firewalld runs), which is the permanent rule loaded without a reload.'
+        source: https://docs.rockylinux.org/guides/automation/configuring_chrony/
+        code: ["roles/deepops_chrony/tasks/present.yml#Open the NTP port in firewalld"]
+        verdict: conforms
+      - id: command-local
+        text: '"By default, chronyd binds the UDP sockets to the addresses 127.0.0.1 and ::1 (i.e. the loopback interface). This blocks all access except from localhost"; chronyc(1): "commands that affect the behaviour of chronyd are allowed only through the Unix domain socket", which "is accessible locally by the root or chrony user".'
+        source: https://chrony-project.org/doc/4.8/chrony.conf.html
+        code: [roles/deepops_chrony/templates/chrony.conf.j2#bindcmdaddress 127.0.0.1]
+        verdict: conforms
+      - id: reach-check
+        text: '"Reach: This shows the source''s reachability register printed as an octal number ... updated by 1 when a valid NTP response ... is received"; a source with reach not 0 has answered (chronyc -n -c sources, the sixth field).'
+        source: https://chrony-project.org/doc/4.8/chronyc.html
+        code: ["roles/deepops_chrony/tasks/present.yml#Check chrony reaches a time source"]
+        verdict: conforms
+      - id: restart-on-change
+        text: '"After making any configuration changes: sudo systemctl restart chronyd"; only sourcedir files are taken without a restart ("reload sources ... re-read all *.sources files").'
+        source: https://docs.rockylinux.org/guides/automation/configuring_chrony/
+        code: ["roles/deepops_chrony/handlers/main.yml#Restart chrony", roles/deepops_chrony/vars/redhat.yml#chrony_service_name]
+        verdict: conforms
+      - id: one-time-daemon
+        text: chronyd.service has "Conflicts=ntpd.service systemd-timesyncd.service" and no package conflict keeps them out (EPEL ships ntpsec and systemd-timesyncd for both releases); the role stops and masks the ones installed.
+        source: "observed: /usr/lib/systemd/system/chronyd.service, rpm -q --conflicts chrony and dnf repoquery ntpsec systemd-timesyncd, Rocky Linux 9.9 and 10.3 (2026-12-10)"
+        code: [roles/deepops_chrony/vars/redhat.yml#chrony_other_daemons, "roles/deepops_chrony/tasks/present.yml#Stop and mask the other time daemons"]
+        verdict: conforms
+      - id: os-time-service
+        text: 'chrony "is installed by default on Rocky Linux" and is its "default NTP implementation": removing it is refused there, and its record lists no package of ours.'
+        source: https://docs.rockylinux.org/guides/automation/configuring_chrony/
+        code: ["roles/deepops_chrony/tasks/absent.yml#Refuse to remove the OS's own time service", roles/deepops_chrony/vars/main.yml#chrony_items]
+        verdict: conforms
+    assumptions:
+      - id: config-path
+        kind: config-path
+        text: chronyd reads /etc/chrony.conf ("The compiled-in default location of the file is /etc/chrony.conf"), and the unit passes no -f.
+        source: https://chrony-project.org/doc/4.8/chronyd.html
+        code: [roles/deepops_chrony/vars/redhat.yml#chrony_config_location]
+      - id: service
+        kind: service
+        text: The unit is chronyd.service, enabled by the distribution's preset (90-default.preset "enable chronyd.service"); Type=forking on 9, Type=notify with -n on 10.
+        source: "observed: /usr/lib/systemd/system/chronyd.service and /usr/lib/systemd/system-preset/90-default.preset, Rocky Linux 9.9 and 10.3 (2026-12-10)"
+        code: [roles/deepops_chrony/vars/redhat.yml#chrony_service_name]
+      - id: writable-paths
+        kind: path
+        text: On Rocky Linux 10 chronyd.service has ProtectSystem=strict with ReadWritePaths=/run /var/lib/chrony -/var/log, so the drift file, the NTS dump directory and the log directory must lie under them; on 9 the unit has ProtectSystem=full and no ReadWritePaths.
+        source: "observed: /usr/lib/systemd/system/chronyd.service, chrony 4.8-1.el9 and 4.8-2.el10 (2026-12-10)"
+        code: [roles/deepops_chrony/vars/redhat.yml#chrony_config_driftfile, roles/deepops_chrony/vars/redhat.yml#chrony_config_ntsdumpdir, roles/deepops_chrony/defaults/main.yml#chrony_config_logdir]
+      - id: seccomp
+        kind: other
+        text: '/etc/sysconfig/chronyd starts chronyd with -F 2 (system call filters), which "cannot be enabled with the mailonchange directive": the template has no mailonchange.'
+        source: https://chrony-project.org/doc/4.8/chronyd.html
+        code: [roles/deepops_chrony/templates/chrony.conf.j2]
+      - id: upgrade-restart
+        kind: maintainer-script
+        text: The package's %postun marks chronyd.service for a restart on upgrade (systemd-update-helper mark-restart-system-units), and chrony is not held from automatic updates.
+        source: "observed: rpm -q --scripts chrony, 4.8-1.el9 and 4.8-2.el10 (2026-12-10)"
+        code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
+      - id: no-leap-smearing
+        kind: other
+        text: 'No source of chrony_upstream smears leap seconds: "Clients of leap smearing servers must not use this directive" (leapsectz, and leapseclist, its equivalent).'
+        source: https://chrony-project.org/doc/4.8/chrony.conf.html
+        code: [roles/deepops_chrony/defaults/main.yml#chrony_upstream]
+      - id: rtcsync
+        kind: other
+        text: With rtcsync "the RTC copy is performed by the kernel every 11 minutes".
+        source: https://chrony-project.org/doc/4.8/chrony.conf.html
+        code: [roles/deepops_chrony/templates/chrony.conf.j2#rtcsync]
+      - id: makestep
+        kind: other
+        text: makestep 1 3 steps the clock when it is off by more than a second, in the first three updates only (the package's makestep 1.0 3).
+        source: https://chrony-project.org/doc/4.8/chrony.conf.html
+        code: [roles/deepops_chrony/templates/chrony.conf.j2#makestep 1 3]
     commands:
       - {command: "chronyc -n tracking (Leap status : Normal, a small offset)", needs: [command-local, reach-check]}
       - {command: "chronyc -n -c sources (at least one source with reach not 0)", needs: [command-local, reach-check]}
