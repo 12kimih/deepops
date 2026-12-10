@@ -6,6 +6,8 @@ Usage (from the deepops directory):
   uv run scripts/deepops/people.py check FILE [FILE ...]
   uv run scripts/deepops/people.py add FILE LOGIN --account TEAM [--name NAME] [--slack ID]
   uv run scripts/deepops/people.py leave FILE LOGIN [--ends YYYY-MM-DD]
+  uv run scripts/deepops/people.py import --passwd FILE --group FILE [--uid-min N]
+      [--uid-max N] [--home-root DIR] [--shell PATH] > people-draft.yml
 
 The rules live in plugins/filter/people.py (check), which the playbooks apply through
 the people_check filter, so a roster that passes here is one the deploy accepts.
@@ -18,6 +20,15 @@ file's comments; leave --ends sets someone's last day (they keep their account f
 grace period, people_leave_grace_days), and leave alone makes them `status: left` at
 once with no roles or accounts, keeping the entry so the UID stays reserved. Either writes nothing unless the result passes
 check. The deploy (slurm-cluster.yml --tags people) applies the change.
+
+import drafts a roster from a host's live accounts, for a site moving onto deepops:
+`getent passwd` and `getent group` saved to files (either may be -, standard input),
+each account of a UID from --uid-min to --uid-max (people_uid_min and people_uid_max,
+roles/people_defaults) as it is: its uid, its own group's gid where that is not the uid,
+its shell where it is not --shell, its comment as the name. What the roster cannot say
+(a shared primary group, supplementary groups, a home outside --home-root) ends the draft
+as comments, and a summary goes to standard error. It reads no password field and
+writes no hash. The draft is a start to review, never a config.
 """
 
 import importlib.util
@@ -46,6 +57,25 @@ def system_ids():
 def people_defaults():
     """roles/people_defaults' settings: the person range and the home root and shell."""
     return yaml_load.load((ROOT / "roles" / "people_defaults" / "defaults" / "main.yml").read_text())
+
+
+def read_input(name):
+    """The text of file NAME, or of standard input for -."""
+    return sys.stdin.read() if name == "-" else Path(name).read_text(errors="replace")
+
+
+def draft(args):
+    """people.py import: the roster draft on standard output, the notes' count on
+    standard error."""
+    if args.passwd == "-" and args.group == "-":
+        print("import: only one of --passwd and --group may be standard input", file=sys.stderr)
+        return 2
+    made = people.draft_people(read_input(args.passwd), read_input(args.group), args.uid_min, args.uid_max,
+                               args.home_root, args.shell)  # fmt: skip
+    sys.stdout.write(people.roster_draft_text(made))
+    print(f"drafted {len(made.people)} people; {len(made.notes)} note(s) at the end of the draft",
+          file=sys.stderr)  # fmt: skip
+    return 0
 
 
 def edit(path, change):
@@ -102,6 +132,17 @@ def default_files():
 
 
 def main(argv):
+    if argv[:1] == ["import"]:
+        d = people_defaults()
+        parser = cli.parser(__doc__)
+        parser.add_argument("command")
+        parser.add_argument("--passwd", required=True, help="getent passwd's output, or -")
+        parser.add_argument("--group", required=True, help="getent group's output, or -")
+        parser.add_argument("--uid-min", type=int, default=int(d["people_uid_min"]))
+        parser.add_argument("--uid-max", type=int, default=int(d["people_uid_max"]))
+        parser.add_argument("--home-root", default=d["people_home_root"])
+        parser.add_argument("--shell", default=d["people_default_shell"])
+        return draft(parser.parse_args(argv))
     if argv[:1] in (["add"], ["leave"]):
         parser = cli.parser(__doc__)
         parser.add_argument("command")

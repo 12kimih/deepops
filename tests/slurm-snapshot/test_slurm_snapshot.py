@@ -538,6 +538,22 @@ class Config(unittest.TestCase):
         self.assertEqual(people["bob"]["shell"], "/bin/zsh")
         self.assertNotIn("accounts", people["dave"])
         self.assertEqual(self.summary["passwd_logins_skipped"], 1)
+        self.assertFalse(any("gid" in p for p in people.values()), "each group has its person's UID")
+
+    def test_a_persons_own_group_is_drafted_as_the_host_has_it(self):
+        """As people.py import drafts it (draft_people): alice's own group is 1101, not
+        her UID; bob and dave share a primary group, which the roster cannot say."""
+        passwd = (PASSWD.replace("alice:x:1001:1001:", "alice:x:1001:1101:")
+                  .replace("bob:x:1002:1002:", "bob:x:1002:100:").replace("dave:x:1004:1004:", "dave:x:1004:100:"))  # fmt: skip
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "draft"
+            snap.config(self.snapshot, passwd, out, homes_exist=HOMES.__contains__,
+                        group_text="users:x:100:\nalice:x:1101:\n")  # fmt: skip
+            people = yaml.safe_load((out / "people.yml").read_text())["people"]
+            report = (out / "NOT-EXPRESSED.txt").read_text()
+        self.assertEqual(people["alice"]["gid"], 1101)
+        self.assertNotIn("gid", people["bob"])
+        self.assertIn("bob: primary group GID 100 is also the primary group of dave", report)
 
     def test_the_accounting_file_reproduces_the_database(self):
         # Only Grace.H's association, added with the login's case: slurmdbd holds grace.h.

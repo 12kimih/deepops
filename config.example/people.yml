@@ -9,10 +9,15 @@
 #
 # Check before committing:  uv run scripts/deepops/people.py check
 #
-# Person keys: uid (required, unique, >= 1000), name, shell, accounts (Slurm account ->
-# association options: qos, max_jobs, grp_tres and the rest of
+# Person keys: uid (required, unique, >= 1000), gid, name, shell, accounts (Slurm
+# account -> association options: qos, max_jobs, grp_tres and the rest of
 # docs/slurm-cluster/accounting.md), default_account (needed with several accounts),
 # roles, status (active, the default, or left), plus the attributes declared below.
+#
+# Each person has a group of their own, named like the login, whose GID is their UID
+# unless `gid` says otherwise. A site moving onto deepops gives each person the gid
+# their group already has (people.py import drafts the roster from getent passwd and
+# group), so no file changes group; a deploy never renumbers an account or a group.
 #
 # Someone who leaves becomes `status: left` with no roles or accounts. The entry
 # stays: it keeps the UID reserved and the deploy locks the account (files are kept).
@@ -59,6 +64,7 @@ reserved_logins: [shared]
 people:
   alice:
     uid: 1001
+    #gid: 1001        # her own group's GID, where it is not her UID (a migrated site's)
     name: Alice Example
     shell: /bin/bash   # bash or zsh: the cluster's environment reaches no other
     slack: U0ALICE01
