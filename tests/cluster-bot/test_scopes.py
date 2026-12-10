@@ -13,6 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))  # cluster_tools, which the bot imports
+sys.path.insert(0, str(ROOT / "tests/lib"))
+from ansible_yaml import render, role_defaults  # noqa: E402
 from cluster_bot import commands, scopes  # noqa: E402
 from cluster_tools.slack import Error  # noqa: E402
 
@@ -86,6 +88,22 @@ class Scopes(unittest.TestCase):
     def test_the_needed_scopes_are_the_manifests(self):
         manifest = commands.manifest("/cluster")
         self.assertEqual(set(manifest["oauth_config"]["scopes"]["bot"]), set(commands.SCOPES))
+
+
+class AppName(unittest.TestCase):
+    """One app per cluster, named <cluster_info.name>-bot whatever it does: in a shared
+    workspace each cluster's posts show whose they are, and an alert-only app keeps its
+    name when it takes the bot's scopes."""
+
+    def test_the_deploy_names_the_app_after_the_cluster(self):
+        template = role_defaults("cluster_bot")["cluster_bot_app_name"]
+        for name, want in (("c1-cluster", "c1-cluster-bot"), ("", commands.APP_NAME)):
+            with self.subTest(name=name):
+                self.assertEqual(render(template, {"cluster_info": {"name": name}}), want)
+
+    def test_both_manifests_default_to_the_same_name(self):
+        self.assertEqual(commands.manifest("/c")["display_information"]["name"], commands.APP_NAME)
+        self.assertEqual(commands.alerts_manifest()["display_information"]["name"], commands.APP_NAME)
 
 
 class AlertsOnly(unittest.TestCase):

@@ -83,10 +83,12 @@ channel of its own (`slack_alert_channel`, `roles/slack_defaults`).
   notices' `alert-first <ts>`, the day logs', the tidy's) name no cluster: two clusters
   sharing an app would read, copy and tidy each other's messages. A cluster that runs no
   cluster bot and only posts alerts takes an app with the alert scopes alone
-  (`python3 -m cluster_bot.commands manifest --alerts-only <cluster>-alerts`,
+  (`python3 -m cluster_bot.commands manifest --alerts-only <cluster>-bot`,
   [slurm-monitor.md](../slurm-cluster/slurm-monitor.md#alertmanager)); its first notices
   are kept by `alert-notices.service` beside Alertmanager, not by the bot. Name each
-  app after its cluster, so its posts show whose they are.
+  app `<cluster_info.name>-bot` (`cluster_bot_app_name`), the same whatever it does, so
+  its posts show whose they are and an alert-only app keeps its name when it takes the
+  bot's scopes.
 - **A webhook posts to its own channel.** With `alertmanager_slack_api_url` the
   incoming webhook's channel, chosen when it was created, is where the alerts land,
   whatever Alertmanager names: create it on `slack_alert_channel`.

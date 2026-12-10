@@ -419,11 +419,11 @@ The cluster has ONE Slack app, whose bot token (`slack_bot_token`) the usage rep
 I/O and scratch cleanup notices), the job notices, Alertmanager (`alertmanager_slack_bot`) and
 this bot all use. Each deploy writes its manifest,
 `/etc/cluster-bot/slack-app-manifest.json`, from the subcommand table: the command, the
-app's and bot user's name (`cluster_bot_app_name`, cluster-bot; importing the manifest
+app's and bot user's name (`cluster_bot_app_name`, `<cluster_info.name>-bot`; importing the manifest
 into an existing app renames it and keeps its tokens and webhook), interactivity, Socket Mode and every bot scope the cluster's Slack features
 need (`cluster_bot.commands.SCOPES`, each with why; a test fails when the code calls a
 Slack method whose scope is missing). The same file without a deploy:
-`cd roles/cluster_bot/files && python3 -m cluster_bot.commands manifest /cluster cluster-bot [EXTRA SCOPE ...]`
+`cd roles/cluster_bot/files && python3 -m cluster_bot.commands manifest /cluster <cluster>-bot [EXTRA SCOPE ...]`
 (`cluster_bot_extra_scopes`: scopes the app keeps for other tools, incoming-webhook when
 Alertmanager posts through the app's webhook). A cluster that only posts alerts runs no
 bot and takes `manifest --alerts-only` instead

@@ -197,6 +197,9 @@ def help_lines(command, features, footer="", cluster=()):
     return "\n\n".join(parts + ([footer] if footer else []))
 
 
+# The app's name where no deploy gives it (cluster_bot_app_name in roles/cluster_bot:
+# <cluster_info.name>-bot): one app per cluster, the same name whatever it does.
+APP_NAME = "cluster-bot"
 # The message shortcut that deletes one of the bot's messages (cluster_bot.remove): its
 # callback_id, the name in a message's menu and the description under it.
 SHORTCUT = "message.delete"
@@ -204,7 +207,7 @@ SHORTCUT_NAME = "봇 메시지 삭제"
 SHORTCUT_DESCRIPTION = "봇이 올린 메시지 삭제 (관리자 전용)"
 
 
-def manifest(command, name="cluster-bot", extra_scopes=()):
+def manifest(command, name=APP_NAME, extra_scopes=()):
     """The Slack app manifest: NAME (the existing app's, so an import renames nothing),
     one slash command whose usage hint lists the subcommands, the message shortcut that
     deletes one of the bot's messages (SHORTCUT), every scope a feature
@@ -246,7 +249,7 @@ def manifest(command, name="cluster-bot", extra_scopes=()):
     }
 
 
-def alerts_manifest(name="cluster-alerts"):
+def alerts_manifest(name=APP_NAME):
     """The manifest of an app that only posts alerts (ALERT_SCOPES): a bot user and its
     scopes, no slash command, shortcut, events, interactivity or Socket Mode (nothing
     listens); every other setting as Slack creates an app, stated, so an import changes
@@ -287,7 +290,7 @@ def main(argv=None):
         print(USAGE, file=sys.stderr)
         return 2
     if argv[0] == "manifest":
-        name = argv[2] if len(argv) > 2 else "cluster-bot"
+        name = argv[2] if len(argv) > 2 else APP_NAME
         print(json.dumps(manifest(argv[1], name, argv[3:]), indent=2))
     else:
         print("\n".join(doc_lines(argv[1])))

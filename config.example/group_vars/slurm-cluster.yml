@@ -124,7 +124,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 # keeps for other tools (incoming-webhook for Alertmanager's webhook).
 #slack_app_token: ""
 #cluster_bot_command: /cluster
-#cluster_bot_app_name: cluster-bot
+#cluster_bot_app_name: "{{ (cluster_info.name ~ '-bot') if cluster_info.name | default('', true) else 'cluster-bot' }}"
 #cluster_bot_extra_scopes: []
 # The integrations posting in the bot's channels, by bot_id, each with what it is:
 # `cluster-bot tidy` names them in its survey and lists their leftover messages to delete
