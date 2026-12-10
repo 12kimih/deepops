@@ -2,8 +2,8 @@
 # The MIT Kerberos client (roles/kerberos_client), off unless a realm is set: krb5-user
 # and its PAM and SASL modules from the distribution, unpinned. From the upstream
 # conformance audit (identity group, section 3), which read MIT's krb5.conf page for
-# krb5 1.22.3. The role's meta still lists the platforms of its 2016 Galaxy import
-# (identity KRB-1), none of which the audit read, so the record was written for none.
+# krb5 1.22.3, not a distribution's package (identity KRB-1), so the record was
+# written for no platform.
 # Parked (docs/deepops/conformance.md, Parked components): its open requirements have
 # no date while no config switches it on.
 parked:
@@ -11,11 +11,11 @@ parked:
   switch: "{{ kerberos_client_realm_name | length > 0 }}"
 upstreams:
   - name: MIT Kerberos client (krb5-user)
-    pin: roles/kerberos_client/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: []
-    unaudited: [EL 5, EL 6, Fedora 16, Fedora 17, Fedora 18, Ubuntu precise, Ubuntu quantal, Ubuntu raring, Ubuntu saucy]
-    unaudited_reason: the meta lists only the 2016 Galaxy import's platforms; the audit read MIT krb5 1.22.3's documents, not these releases' packages
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: the audit read MIT krb5 1.22.3's documents, not Ubuntu's package
     roles: [kerberos_client]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:

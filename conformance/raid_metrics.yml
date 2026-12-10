@@ -8,11 +8,9 @@
 # read.
 upstreams:
   - name: Broadcom StorCLI
-    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: ["24.04"]
-    unaudited: ["22.04"]
-    unaudited_reason: the audit read storcli only on an Ubuntu 24.04 host
+    version: [ubuntu-24.04]
     roles: [raid_defaults, raid_metrics, raid_policy]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:

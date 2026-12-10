@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""The roles' molecule scenarios: which there are, and one way to run them.
+"""The roles' molecule scenarios: which run on which platform, and one way to run them.
 
 Usage:
-  molecule.py list                      the scenarios CI runs, ROLE/SCENARIO, as JSON
-  molecule.py test [ROLE[/SCENARIO]..]  `molecule test` of each (default: every one)
+  molecule.py list                      the runs CI makes, ROLE/SCENARIO@PLATFORM, as JSON
+  molecule.py test [NAME..]             `molecule test` of each run NAME selects (default:
+                                        every one); NAME is ROLE, ROLE/SCENARIO, ROLE@PLATFORM
+                                        or ROLE/SCENARIO@PLATFORM
 
 Every scenario lives in roles/<role>/molecule/<scenario>/ and starts from
-.config/molecule/config.yml (the platform, driver and Ansible paths). CI runs each
-scenario as a job of its own, so one failure never hides the next scenario of the same
-role (`molecule test --all` stops at the first). A scenario CI does not run is in
-EXCLUDED with its reason; every other one is listed.
+.config/molecule/config.yml (the driver and Ansible paths, and one platform whose image
+is the run's: DEEPOPS_MOLECULE_IMAGE). A scenario runs on every platform of
+deepops_platforms (roles/platforms/vars/main.yml) its role is not pending on, in that
+platform's image: a role leaves a platform's pending list only with its scenarios
+passing there. CI runs each as a job of its own, so one failure never hides the next
+(`molecule test --all` stops at the first). A scenario CI does not run is in EXCLUDED
+with its reason; every other one is listed.
 
-Running through here names each role's container after the role
-(DEEPOPS_MOLECULE_INSTANCE), so two roles tested at once on one Docker host never share,
-or destroy, a container, and gives the container as many CPUs as this run may use
+Running through here names each run's container after the role and the platform
+(DEEPOPS_MOLECULE_INSTANCE), so two runs at once on one Docker host never share, or
+destroy, a container, and gives the container as many CPUs as this run may use
 (DEEPOPS_MOLECULE_CPUS, from cluster_tools' cpus.py; set it to choose). The container
 has SYS_ADMIN and the host's cgroup tree, so `test` refuses on a host DeepOps deployed
 (one that has its component or deploy record): never on a cluster's own machines. CI and
@@ -51,14 +56,29 @@ def scenarios():
     )
 
 
+def platforms():
+    """deepops_platforms (roles/platforms/vars/main.yml): {key: entry}."""
+    import platforms as table
+
+    return table.table()
+
+
 def listed():
-    """The scenarios CI runs: every one not in EXCLUDED."""
-    return [s for s in scenarios() if s not in EXCLUDED]
+    """The runs CI makes, ROLE/SCENARIO@PLATFORM: every scenario not in EXCLUDED, on each
+    platform its role is not pending on."""
+    every = platforms()
+    return [
+        f"{s}@{key}"
+        for s in scenarios()
+        if s not in EXCLUDED
+        for key, entry in every.items()
+        if entry.get("pending") != "all" and s.split("/")[0] not in (entry.get("pending") or [])
+    ]
 
 
-def instance(role):
-    """The container (and inventory host) name prefix of ROLE: a valid hostname."""
-    return "molecule-" + role.replace("_", "-").lower()
+def instance(role, platform):
+    """The container (and inventory host) name prefix of ROLE on PLATFORM: a valid hostname."""
+    return "-".join(["molecule", role.replace("_", "-"), platform.replace(".", "")]).lower()
 
 
 def host_records():
@@ -80,15 +100,22 @@ def select(names):
         return run, None
     chosen, unknown = [], []
     for name in names:
-        if name in EXCLUDED:
-            return None, f"{name} is excluded: {EXCLUDED[name]}"
-        found = [s for s in run if name in (s, s.split("/")[0])]
+        if name.partition("@")[0] in EXCLUDED:
+            return None, f"{name} is excluded: {EXCLUDED[name.partition('@')[0]]}"
+        found = [s for s in run if name in names_of(s)]
         if not found:
             unknown.append(name)
         chosen += [s for s in found if s not in chosen]
     if unknown:
         return None, f"no molecule scenario: {', '.join(unknown)} (scenarios: {', '.join(run)})"
     return chosen, None
+
+
+def names_of(run):
+    """Every NAME that selects RUN (ROLE/SCENARIO@PLATFORM)."""
+    scenario, _, platform = run.partition("@")
+    role = scenario.split("/")[0]
+    return {run, scenario, role, f"{role}@{platform}"}
 
 
 def test(names):
@@ -108,10 +135,15 @@ def test(names):
     path = f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}"
     failed = []
     usable = str(cpus.usable(("DEEPOPS_MOLECULE_CPUS",)))
+    images = {key: entry["image"] for key, entry in platforms().items()}
     for name in chosen:
-        role, scenario = name.split("/")
+        scenario_path, _, platform = name.partition("@")
+        role, scenario = scenario_path.split("/")
         env = unrecorded.env(  # a test, not a run to keep
-            PATH=path, DEEPOPS_MOLECULE_INSTANCE=instance(role), DEEPOPS_MOLECULE_CPUS=usable
+            PATH=path,
+            DEEPOPS_MOLECULE_INSTANCE=instance(role, platform),
+            DEEPOPS_MOLECULE_IMAGE=images[platform],
+            DEEPOPS_MOLECULE_CPUS=usable,
         )
         print(f"==> {name}", flush=True)
         if subprocess.run(
