@@ -1,0 +1,76 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    ohpc_row: "{{ (lookup('file', playbook_dir ~ '/../../defaults/main.yml') | from_yaml).openhpc_repos_releases }}"
+  tasks:
+    - name: Check the repository and what it serves (RHEL family)
+      when: ansible_facts.os_family == 'RedHat'
+      vars:
+        _row: "{{ ohpc_row[ansible_facts.distribution_major_version] }}"
+      block:
+        - name: Read the release package
+          ansible.builtin.command:
+            argv: [rpm, -q, --qf, "%{VERSION}-%{RELEASE}", ohpc-release]
+          register: ohpc_release
+          changed_when: false
+
+        - name: Read the imported OpenHPC key
+          ansible.builtin.command:
+            argv: [rpm, -q, "gpg-pubkey-{{ _row.fingerprint[-8:] | lower }}"]
+          register: ohpc_key
+          changed_when: false
+
+        - name: Read the enabled repositories
+          ansible.builtin.command:
+            argv: [dnf, -q, repolist, --enabled]
+          register: ohpc_repolist
+          changed_when: false
+
+        - name: Read OpenHPC's .repo file
+          ansible.builtin.slurp:
+            src: /etc/yum.repos.d/OpenHPC.repo
+          register: ohpc_repo_file
+
+        # What installing an OpenHPC package takes, as the dnf module resolves it: from
+        # OpenHPC, its dependencies from the EL repositories (EPEL and CRB among them).
+        - name: Ask dnf what installing lmod-ohpc takes
+          ansible.builtin.dnf:
+            name: lmod-ohpc
+            state: present
+          check_mode: true
+          register: ohpc_lmod
+          changed_when: false  # a question, never a change
+
+        - name: Check the line's release package, key and repositories
+          ansible.builtin.assert:
+            that:
+              - ohpc_release.stdout is match(_row.tree ~ '-' ~ _row.package ~ '\.el' ~ ansible_facts.distribution_major_version ~ '$')
+              - ohpc_key.rc == 0
+              - ohpc_repolist.stdout is search('(?m)^OpenHPC\s')
+              - ohpc_repolist.stdout is search('(?m)^OpenHPC-updates\s')
+              - ohpc_repolist.stdout is search('(?m)^crb\s')
+              - ohpc_repolist.stdout is search('(?m)^epel\s')
+              - _repo is search('(?m)^gpgcheck=1$')
+              - _repo is search('(?m)^gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-OpenHPC-' ~ _row.tree ~ '$')
+              - _repo is search('/OpenHPC/' ~ _row.tree ~ '/updates/EL_' ~ ansible_facts.distribution_major_version)
+              - "ohpc_lmod.results | select('search', '^Installed: lmod-ohpc-') | list | length == 1"
+            fail_msg: >-
+              {{ ohpc_release.stdout }} | {{ ohpc_repolist.stdout }} | {{ _repo }} |
+              {{ ohpc_lmod.results | default([]) }}
+          vars:
+            _repo: "{{ ohpc_repo_file.content | b64decode }}"
+
+    - name: Check nothing of OpenHPC is on the host (Debian)
+      when: ansible_facts.os_family == 'Debian'
+      block:
+        - name: Look for OpenHPC's .repo file and the release package's download
+          ansible.builtin.stat:
+            path: "{{ item }}"
+          loop: [/etc/yum.repos.d/OpenHPC.repo, /var/cache/deepops/ohpc-release.rpm]
+          register: ohpc_files
+
+        - name: Check none is there
+          ansible.builtin.assert:
+            that: ohpc_files.results | selectattr('stat.exists') | list | length == 0

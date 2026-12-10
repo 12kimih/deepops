@@ -1,0 +1,13 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: openhpc_repos}
+  - role: deepops_paths  # deepops_cache_dir
+
+galaxy_info:
+  namespace: deepops
+  role_name: openhpc_repos
+  author: DeepOps
+  description: The OpenHPC package repository on the RHEL family, as OpenHPC's install guides set it up
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

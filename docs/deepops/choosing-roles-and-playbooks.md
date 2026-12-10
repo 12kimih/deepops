@@ -131,6 +131,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `submit_holds` | `submit_holds` | `slurm_enable_submit_holds` | `slurm-master` | - | with its switch |
 | `slurm_usage_report` | `slurm_usage_report` | `slurm_enable_monitoring` | `slurm-metric` | `prometheus` | with its switch |
 | `open_ondemand` | `open_ondemand` | `slurm_install_open_ondemand` | the first `slurm-master` | - | with its switch |
+| `openhpc_repos` | `openhpc_repos` | `slurm_enable_openhpc_repos` | `slurm-cluster` | - | with its switch |
 | `lmod` | `lmod` | `slurm_install_lmod` | `slurm-cluster` | - | with its switch |
 | `cluster_tools` | `cluster_tools` | `slurm_install_cluster_tools` | `slurm-cluster` | - | with its switch |
 | `nfs` | `nfs` | `k8s_deploy_nfs_server`, `slurm_enable_nfs_server` | `slurm-nfs`, the first `kube_control_plane` | - | explicit |

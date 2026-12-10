@@ -77,6 +77,12 @@
   tags:
     - host-baseline
 
+# Before every role that installs from it.
+- name: Add the OpenHPC package repository
+  import_playbook: generic/openhpc-repos.yml
+  vars:
+    deepops_phase: install
+
 - name: Set up NGINX-based container caching | Install docker registry cache server
   import_playbook: container/nginx-docker-registry-cache-server.yml
   vars:
@@ -774,6 +780,11 @@
 
 - name: Remove the Prometheus where it is no longer wanted
   import_playbook: slurm-cluster/prometheus.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the OpenHPC package repository where it is no longer wanted
+  import_playbook: generic/openhpc-repos.yml
   vars:
     deepops_phase: remove
 

@@ -209,6 +209,12 @@ deepops_component_registry:
     user: [portal]
     rules:
       - {switch: "{{ slurm_install_open_ondemand }}", group: slurm-master, first: true}
+  # The OpenHPC package repository, for the roles that install *-ohpc packages (EL only:
+  # OpenHPC publishes none for Ubuntu). It installs nothing of OpenHPC's by itself.
+  openhpc_repos:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_openhpc_repos }}", group: slurm-cluster}
   # Lmod and the hooks that give every shell `module`; the module trees are data.
   lmod:
     user:

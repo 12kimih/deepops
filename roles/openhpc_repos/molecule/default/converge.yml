@@ -1,0 +1,30 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Add the OpenHPC repository (RHEL family)
+      ansible.builtin.include_role:
+        name: openhpc_repos
+      vars:
+        openhpc_repos_state: present
+      when: ansible_facts.os_family == 'RedHat'
+
+    # OpenHPC publishes no repository for Ubuntu: present stops with why.
+    - name: Check present refuses a platform without an OpenHPC repository (Debian)
+      when: ansible_facts.os_family == 'Debian'
+      block:
+        - name: Ask for the repository
+          ansible.builtin.include_role:
+            name: openhpc_repos
+          vars:
+            openhpc_repos_state: present
+
+        - name: Fail, since it did not refuse
+          ansible.builtin.fail:
+            msg: openhpc_repos added a repository on Ubuntu
+      rescue:
+        - name: Check the refusal says why
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('OpenHPC publishes no repository for Ubuntu')
+            fail_msg: "{{ ansible_failed_result.msg }}"
