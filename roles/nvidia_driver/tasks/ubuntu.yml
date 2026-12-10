@@ -126,7 +126,7 @@
     state: present
     install_recommends: false
     update_cache: true
-    refuse: "{{ nvidia_driver_kernel_images }}"
+    refuse: "{{ nvidia_driver_kernel_packages }}"
     refuse_reason: "{{ nvidia_driver_kernel_refusal }}"
   register: nvidia_driver_install_archive
   when: nvidia_driver_install_method == 'ubuntu_repo'

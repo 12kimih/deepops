@@ -78,10 +78,10 @@ nvidia_driver_archive_pin: /etc/apt/preferences.d/zz-deepops-nvidia-driver
 # A driver install never brings a kernel: a new kernel comes on every node at once, in the
 # maintenance upgrade, which brings the driver's modules for it (repo_package refuse, by
 # the family's kernel image packages).
-_nvidia_driver_kernel_images:
+_nvidia_driver_kernel_packages:
   Debian: ["linux-image-"]
   RedHat: ['kernel(-\w+)?-core$']
-nvidia_driver_kernel_images: "{{ _nvidia_driver_kernel_images[ansible_facts.os_family] }}"
+nvidia_driver_kernel_packages: "{{ _nvidia_driver_kernel_packages[ansible_facts.os_family] }}"
 nvidia_driver_kernel_refusal: >-
   a new kernel comes on every node at once, in the maintenance upgrade
   (playbooks/utilities/apt-upgrade.yml), which brings the driver's modules for it; run
