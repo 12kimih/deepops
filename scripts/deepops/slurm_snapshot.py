@@ -4,7 +4,7 @@ lost none of it, and draft deepops' config from it.
 
   uv run scripts/deepops/slurm_snapshot.py export DIR
   uv run scripts/deepops/slurm_snapshot.py compare OLD NEW [--json] [--ignore-field FIELD ...]
-  uv run scripts/deepops/slurm_snapshot.py config SNAPSHOT --passwd FILE --out DIR [--json]
+  uv run scripts/deepops/slurm_snapshot.py config SNAPSHOT --passwd FILE [--group FILE] --out DIR [--json]
 
 export: read-only, as whoever runs it (PrivateData=none lets any user read all of it:
 slurm.conf's for scontrol, and from 26.11 slurmdbd.conf's for sacct and sacctmgr):
@@ -29,7 +29,9 @@ own (named in the report).
 config: drafts of deepops config from a snapshot, into a new directory: the Slurm
 accounting file (files/slurm/accounting.yml, the schema roles/slurm's slurm_accounting
 module reads), the people roster (people.yml: each login of UID >= 1000 in the passwd
-FILE with an association or a home), and the Slurm settings (group_vars/slurm-cluster.yml,
+FILE with an association or a home, its own group's gid where that is not its UID, as
+`people.py import` drafts it, with the group FILE, `getent group`, to tell an own group
+from a shared one), and the Slurm settings (group_vars/slurm-cluster.yml,
 host_vars/<node>.yml). Each draft ends with what deepops has no setting for ("Not
 expressed"), so nothing is dropped in silence; NOT-EXPRESSED.txt lists all of it, with the
 sacctmgr commands the accounting module would still run against the snapshot's database.
@@ -872,9 +874,10 @@ class Database(NamedTuple):
 class Draft:
     """The drafts of one snapshot, and what none of them expresses."""
 
-    def __init__(self, snapshot, passwd_text, homes_exist=None):
+    def __init__(self, snapshot, passwd_text, homes_exist=None, group_text=None):
         self.snap = Path(snapshot)
         self.passwd_text = passwd_text
+        self.group_text = group_text
         self.homes_exist = homes_exist or (lambda path: os.path.isdir(path))
         self.not_expressed = {"accounting": [], "people": [], "slurm": []}
         self.notes = []
@@ -982,6 +985,12 @@ class Draft:
                     "shell": parts[6],
                 }
         people, skipped, root_members = {}, 0, False
+        # Each person's uid, own group, name and shell as `people.py import` drafts them
+        # (plugins/filter/people.py draft_people): one reading of a passwd entry. Homes are
+        # not compared: here a home only says whether the account is a person's.
+        drafted = self.people.draft_people(
+            self.passwd_text, self.group_text, self.people.UID_MIN, 2**32 - 2, home_root=None
+        )
         for login, p in sorted(passwd.items(), key=lambda kv: kv[1]["uid"]):
             if p["uid"] < self.people.UID_MIN or p["uid"] in (65534, 4294967294):
                 continue
@@ -1007,12 +1016,9 @@ class Draft:
                     "login has; deepops keeps the case (PreserveCaseUser), so the deploy adds its "
                     f"associations as {login} and {known}'s stay unmanaged: revoke them after",
                 )
-            person = {"uid": p["uid"]}
-            name = p["gecos"].split(",")[0].strip()
-            if name:
-                person["name"] = name
-            if p["shell"] and p["shell"] != "/bin/bash":
-                person["shell"] = p["shell"]
+            person = dict(drafted.people.get(login) or {"uid": p["uid"]})
+            for note in drafted.about.get(login, []):
+                self.miss("people", note)
             accounts = {}
             for acc, opts in sorted(assocs.items()):
                 if acc == a.ROOT:
@@ -1361,12 +1367,12 @@ def comment_block(title, lines):
     return f"\n# {title}:\n" + "".join(f"#   - {line}\n" for line in lines)
 
 
-def config(snapshot, passwd_text, out, homes_exist=None):
+def config(snapshot, passwd_text, out, homes_exist=None, group_text=None):
     """Write the drafts of SNAPSHOT into OUT (new); the summary."""
     out = Path(out)
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f"{out}: exists and is not empty; the drafts go into a new directory")
-    d = Draft(snapshot, passwd_text, homes_exist)
+    d = Draft(snapshot, passwd_text, homes_exist, group_text)
     spec, db = d.accounting()
     roster = d.roster(spec, db)
     group, hosts, source = d.slurm()
@@ -1479,6 +1485,7 @@ def main(argv):
     p = sub.add_parser("config")
     p.add_argument("snapshot", type=Path)
     p.add_argument("--passwd", type=Path, required=True)
+    p.add_argument("--group", type=Path, help="getent group: tells each person's own group from a shared one")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -1502,7 +1509,8 @@ def main(argv):
         if report.get("incomplete"):
             return 2
         return 0 if report["ok"] else 1
-    summary = config(args.snapshot, args.passwd.read_text(errors="replace"), args.out)
+    group_text = args.group.read_text(errors="replace") if args.group else None
+    summary = config(args.snapshot, args.passwd.read_text(errors="replace"), args.out, group_text=group_text)
     if args.json:
         print(json.dumps(summary, indent=2, sort_keys=True))
     else:

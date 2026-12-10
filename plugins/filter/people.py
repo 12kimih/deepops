@@ -62,7 +62,8 @@ another's group (docs/deepops/accounts.md, "A person's own group").
 
 check() is the single validation, used at deploy time through people_check and at
 commit time by scripts/deepops/people.py. roster_add() and roster_leave() are the one
-way a roster file is edited (scripts/deepops/people.py, the cluster bot's requests).
+way a roster file is edited (scripts/deepops/people.py, the cluster bot's requests);
+draft_people() drafts a roster from a host's passwd and group (people.py import).
 """
 
 import importlib.util
@@ -755,6 +756,186 @@ def people_reserved_ids(accounts, groups=None):
         ids |= {a["uid"], a.get("gid", a["uid"])}
     ids |= {g["gid"] for g in (groups or {}).values()}
     return sorted(int(i) for i in ids)
+
+
+class Draft(NamedTuple):
+    """draft_people's result: login -> roster entry, the notes (what the roster cannot
+    say, one line each), and login -> the notes about that login alone."""
+
+    people: dict
+    notes: list
+    about: dict
+
+
+def _fields(text, count):
+    """The lines of TEXT with COUNT colon-separated fields, and how many had another
+    count (never shown: a shadow line holds a hash)."""
+    rows, odd = [], 0
+    for line in (text or "").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split(":")
+        if len(parts) == count:
+            rows.append(parts)
+        else:
+            odd += 1
+    return rows, odd
+
+
+def _groups(rows):
+    """{gid: group} and {name: group} of ROWS (`getent group` lines, split), each group
+    {name, gid, members}; the first of a GID or a name, as getent answers."""
+    by_gid, by_name = {}, {}
+    for name, _, gid, members in rows:
+        if gid.isdigit():
+            entry = {"name": name, "gid": int(gid), "members": [m for m in members.split(",") if m]}
+            by_gid.setdefault(int(gid), entry)
+            by_name.setdefault(name, entry)
+    return by_gid, by_name
+
+
+def _own_group(login, a, sharers, groups, uid_min, uid_max):
+    """(the gid to draft for LOGIN, or None, and the notes): their primary group's GID
+    when it is their own group (named like the login, no one else's primary group, from
+    UID_MIN to UID_MAX) and not their UID. GROUPS is _groups' pair, or None without a
+    group file."""
+    if sharers:
+        return None, [
+            f"{login}: primary group GID {a['gid']} is also the primary group of {', '.join(sharers)};"
+            " the roster gives each person a group of their own (no gid drafted: their UID)"
+        ]
+    if not uid_min <= a["gid"] <= uid_max:
+        return None, [
+            f"{login}: primary group GID {a['gid']} is outside {uid_min} to {uid_max}, where a person's"
+            " own group lies (no gid drafted: their UID)"
+        ]
+    if groups is None:
+        return (a["gid"] if a["gid"] != a["uid"] else None), []
+    by_gid, by_name = groups
+    notes = []
+    own = by_name.get(login)
+    if own is not None and own["gid"] != a["gid"]:
+        notes.append(f"{login}: group {login} (GID {own['gid']}) is not their primary group (GID {a['gid']})")
+    group = by_gid.get(a["gid"])
+    if group is None:
+        return None, notes + [
+            f"{login}: primary group GID {a['gid']} has no group entry (no gid drafted: their UID)"
+        ]
+    if group["name"] != login:
+        return None, notes + [
+            f"{login}: primary group {group['name']} (GID {a['gid']}) is not named like the login;"
+            " the roster's own group is (no gid drafted: their UID)"
+        ]
+    return (a["gid"] if a["gid"] != a["uid"] else None), notes
+
+
+def draft_people(passwd_text, group_text=None, uid_min=UID_MIN, uid_max=UID_MAX, home_root="/home",
+                 shell="/bin/bash"):  # fmt: skip
+    """A roster draft of the accounts in PASSWD_TEXT (`getent passwd`) whose UID lies from
+    UID_MIN to UID_MAX, with GROUP_TEXT (`getent group`, or None) to tell each one's own
+    group: a Draft of {login: {uid, gid (only where it is not the uid), name (the GECOS's
+    first field, where set), shell (only where it is not SHELL)}} and the notes, each a
+    line naming what the roster cannot express. The password fields are never read: a
+    draft holds no hash.
+
+    The roster gives each person a group of their own, named like the login (people_gid).
+    A primary group that is not that (shared, or named otherwise), a group named like the
+    login that is not their primary group, supplementary groups and a home other than
+    HOME_ROOT/<login> (None: homes are not compared) are notes, so nothing is dropped in
+    silence; the person keeps their UID, and a gid only where it is their own group's.
+    Without GROUP_TEXT a primary group no one else has is taken as their own."""
+    users, odd_users = _fields(passwd_text, 7)
+    notes, about, groups = [], {}, None
+    if odd_users:
+        notes.append(f"passwd: {odd_users} line(s) without the 7 fields of a passwd entry, skipped")
+    if group_text is not None:
+        rows, odd_groups = _fields(group_text, 4)
+        groups = _groups(rows)
+        if odd_groups:
+            notes.append(f"group: {odd_groups} line(s) without the 4 fields of a group entry, skipped")
+    persons = {}
+    for login, _, uid, gid, gecos, home, login_shell in users:
+        if uid.isdigit() and gid.isdigit() and uid_min <= int(uid) <= uid_max:
+            persons[login] = {
+                "uid": int(uid),
+                "gid": int(gid),
+                "gecos": gecos,
+                "home": home,
+                "shell": login_shell,
+            }
+    primary_of = {}  # gid -> the logins whose primary group it is
+    for login, a in persons.items():
+        primary_of.setdefault(a["gid"], []).append(login)
+    out = {}
+    for login, a in sorted(persons.items(), key=lambda kv: kv[1]["uid"]):
+        why = logins.problem(login)
+        if why:
+            about[login] = [f"{login} (uid {a['uid']}): not a login the roster takes ({why}), left out"]
+            notes += about[login]
+            continue
+        person = {"uid": a["uid"]}
+        sharers = sorted(set(primary_of[a["gid"]]) - {login})
+        gid, mine = _own_group(login, a, sharers, groups, uid_min, uid_max)
+        if gid is not None:
+            person["gid"] = gid
+        name = a["gecos"].split(",")[0].strip()
+        if name:
+            person["name"] = name
+        if a["shell"] and a["shell"] != shell:
+            person["shell"] = a["shell"]
+        if home_root is not None and a["home"] != f"{home_root}/{login}":
+            mine.append(
+                f"{login}: home {a['home']} is not {home_root}/{login}; the roster's homes are"
+                " people_home_root/<login>: move it there, or set people_home_root"
+            )
+        out[login] = person
+        about[login] = mine
+        notes += mine
+    for g in sorted((groups or ({}, {}))[0].values(), key=lambda g: g["gid"]):
+        members = sorted(set(g["members"]) & set(out))
+        others = [m for m in members if m != g["name"]]
+        if not others:
+            continue  # nobody's, or someone's own group with no one else in it
+        if g["name"] in out and people_gid(out[g["name"]]) == g["gid"]:
+            notes.append(
+                f"group {g['name']} (GID {g['gid']}): {g['name']}'s own group, with other members"
+                f" ({', '.join(others)}); the roster's own group has none: share through a project instead"
+            )
+            continue
+        notes.append(
+            f"group {g['name']} (GID {g['gid']}): a supplementary group of {', '.join(members)}; the roster"
+            " holds no such group: declare it in directory_groups, or as a project"
+        )
+    notes += [f"the draft fails the roster check: {p}" for p in check({"people": out}, uid_min, uid_max)]
+    return Draft(out, notes, about)
+
+
+def roster_draft_text(draft):
+    """DRAFT (draft_people) as a roster file's text: the people, then the notes as
+    comments ("Not expressed"), so a reviewer sees both in one place."""
+    import io
+
+    from ruamel.yaml.comments import CommentedMap
+
+    rt, _ = _round_trip("people: {}\n")
+    doc = CommentedMap()
+    doc["people"] = CommentedMap()
+    for login, person in draft.people.items():
+        entry = CommentedMap(person)
+        doc["people"][_text(login)] = entry
+    out = io.StringIO()
+    rt.dump(doc, out)
+    head = (
+        "# Drafted by scripts/deepops/people.py import from a host's getent passwd and group:\n"
+        "# each person's UID and own group as the host has them. Review it, add roles,\n"
+        "# accounts and the site's attributes, then check it: people.py check\n"
+    )
+    tail = ""
+    if draft.notes:
+        tail = "\n# Not expressed (the roster has no way to say these; decide each):\n" + "".join(
+            f"#   {n}\n" for n in draft.notes
+        )
+    return head + out.getvalue() + tail
 
 
 class Added(NamedTuple):

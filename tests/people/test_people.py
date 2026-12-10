@@ -534,6 +534,88 @@ class OwnGroup(unittest.TestCase):
         )
 
 
+# getent passwd and group of a migrated host, generic: own groups one above the UID
+# (alice, bob), whose UIDs are each other's groups; a shared primary group (carol,
+# dave); a home outside the root; a group someone else is in; and lines no import reads.
+PASSWD = """\
+root:x:0:0:root:/root:/bin/bash
+alice:x:2001:2002:Alice Example,,,:/home/alice:/bin/bash
+bob:x:2002:2003:Bob:/home/bob:/bin/zsh
+carol:x:2003:100::/home/carol:/bin/bash
+dave:x:2004:100::/data/dave:/bin/bash
+erin:x:2005:2005::/home/erin:/bin/bash
+nobody:x:65534:65534::/nonexistent:/usr/sbin/nologin
+frank:$6$secret$hash:19000:0:99999:7:::
+"""
+GROUP = """\
+root:x:0:
+users:x:100:
+alice:x:2002:
+bob:x:2003:bob,erin
+erin:x:2005:
+lab:x:3000:alice,bob
+"""
+
+
+class Import(unittest.TestCase):
+    """people.py import: a roster draft from a host's getent passwd and group, each
+    person exactly as the host has them, and what the roster cannot say, as notes."""
+
+    def test_each_person_as_the_host_has_them(self):
+        made = people.draft_people(PASSWD, GROUP)
+        self.assertEqual(made.people, {
+            "alice": {"uid": 2001, "gid": 2002, "name": "Alice Example"},
+            "bob": {"uid": 2002, "gid": 2003, "name": "Bob", "shell": "/bin/zsh"},
+            "carol": {"uid": 2003},
+            "dave": {"uid": 2004},
+            "erin": {"uid": 2005},
+        })  # fmt: skip
+
+    def test_what_the_roster_cannot_say_is_noted(self):
+        notes = people.draft_people(PASSWD, GROUP).notes
+        expected = (
+            "passwd: 1 line(s) without the 7 fields",
+            "carol: primary group GID 100 is also the primary group of dave",
+            "dave: home /data/dave is not /home/dave",
+            "group bob (GID 2003): bob's own group, with other members (erin)",
+            "group lab (GID 3000): a supplementary group of alice, bob",
+            # carol's group would default to 2003, bob's: the draft says it fails.
+            "the draft fails the roster check: people.carol.uid: GID 2003 is also bob's own group's",
+        )
+        for text in expected:
+            with self.subTest(text=text):
+                self.assertTrue(any(n.startswith(text) for n in notes), notes)
+
+    def test_a_group_not_named_like_the_login_is_not_their_own(self):
+        made = people.draft_people("kim:x:2001:2500::/home/kim:/bin/bash\n", "staff:x:2500:\n")
+        self.assertEqual(made.people, {"kim": {"uid": 2001}})
+        self.assertIn("primary group staff (GID 2500) is not named like the login", made.about["kim"][0])
+
+    def test_without_a_group_file_an_unshared_primary_group_is_their_own(self):
+        self.assertEqual(
+            people.draft_people(PASSWD).people["alice"], {"uid": 2001, "gid": 2002, "name": "Alice Example"}
+        )
+
+    def test_no_hash_is_ever_written(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            passwd, group = Path(tmp, "passwd"), Path(tmp, "group")
+            passwd.write_text(PASSWD)
+            group.write_text(GROUP + "wheel:$6$grouphash:10:alice\n")
+            done = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "deepops" / "people.py"), "import", "--passwd", str(passwd),
+                 "--group", str(group)], capture_output=True, text=True,
+            )  # fmt: skip
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("$6$", done.stdout + done.stderr)
+        self.assertNotIn("frank", done.stdout)
+        draft = yaml.safe_load(done.stdout)
+        self.assertEqual(
+            draft["people"]["bob"], {"uid": 2002, "gid": 2003, "name": "Bob", "shell": "/bin/zsh"}
+        )
+        self.assertIn("# Not expressed", done.stdout)
+        self.assertIn("drafted 5 people", done.stderr)
+
+
 class ExampleConfig(unittest.TestCase):
     """config.example's roster and accounting file make one consistent spec."""
 

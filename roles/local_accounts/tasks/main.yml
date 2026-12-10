@@ -24,8 +24,9 @@
       {{ (ansible_facts.getent_passwd[item.key] | default(['', 'none']))[1] }} and group
       GID {{ (ansible_facts.getent_group[item.key] | default(['', 'none']))[1] }}, but is
       declared {{ item.value.uid }}/{{ item.value.gid }}. Changing it would orphan its
-      files on shared storage; fix the declaration, or migrate the files and the ID by
-      hand.
+      files on shared storage; fix the declaration (a person's uid and gid in the roster:
+      scripts/deepops/people.py import drafts both from this host's getent passwd and
+      group), or migrate the files and the ID by hand.
     quiet: true
   loop: "{{ local_accounts_wanted | dict2items }}"
   loop_control:
