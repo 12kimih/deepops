@@ -26,9 +26,9 @@ IN_ADDRESS = {".CommonLabels.alertname | toLower"}
 ADDRESS_SUBJECTS = {".Annotations.dashboard"}
 
 
-def site_text():
+def site_text(**more):
     values = {**role_variables("alertmanager"), "alertmanager_dashboard_url": "https://grafana.example",
-              "alertmanager_runbook_url": "https://docs.example/alerts.md"}  # fmt: skip
+              "alertmanager_runbook_url": "https://docs.example/alerts.md", **more}  # fmt: skip
     return render(SITE.read_text(), values)
 
 
@@ -104,12 +104,22 @@ class Cluster(unittest.TestCase):
     (external_labels, from cluster_info.name). tests/monitoring-smoke renders it with
     amtool."""
 
-    def test_the_title_opens_with_the_cluster(self):
+    def test_the_title_opens_with_what_the_site_says(self):
         title = re.search(r'{{ define "slack.title" -}}\n(.*?)\n{{- end }}', SLACK.read_text(), re.S).group(1)
-        self.assertTrue(
-            title.startswith('{{ with .CommonLabels.cluster }}[{{ template "slack.escape" . }}] {{ end -}}'),
-            title,
-        )
+        self.assertTrue(title.startswith('{{ template "site.title_cluster" . -}}\n'), title)
+
+    def test_the_cluster_is_named_unless_each_cluster_has_its_own_channel(self):
+        """On by default: in a shared channel a title without it reads as any cluster's;
+        off, Slack's channel name says it."""
+        for on, want in ((True, '{{ with .CommonLabels.cluster }}[{{ template "slack.escape" . }}] {{ end }}'),
+                         (False, "")):  # fmt: skip
+            with self.subTest(on=on):
+                text = site_text(alertmanager_slack_title_cluster=on)
+                define = re.search(
+                    r'{{ define "site.title_cluster" -}}\n?(.*?)\n?{{- end }}', text, re.S
+                ).group(1)
+                self.assertEqual(define.strip("\n"), want)
+        self.assertIs(role_variables("alertmanager")["alertmanager_slack_title_cluster"], True)
 
     def test_prometheus_sends_the_cluster_with_every_alert(self):
         template = (ROOT / "roles/prometheus/templates/prometheus.yml.j2").read_text()

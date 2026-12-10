@@ -22,6 +22,10 @@ alertmanager_slack_api_url: ""
 # posts: invite it, then turn this on. The channel: slack_alert_channel
 # (roles/slack_defaults).
 alertmanager_slack_bot: false
+# Open each Slack title with the cluster's name in brackets ([name], cluster_info.name).
+# Clusters that post into one channel need it; where each has its own channel, Slack
+# names the channel wherever it shows a message, and the name repeats it: turn it off.
+alertmanager_slack_title_cluster: true
 # External dead man's switch (e.g. a healthchecks.io ping URL) fed by the Watchdog
 # alert, which fires while alerts can reach Slack (roles/prometheus rules/monitoring.yml):
 # the pings stop when the monitoring host, Prometheus or Alertmanager is down, and for 15

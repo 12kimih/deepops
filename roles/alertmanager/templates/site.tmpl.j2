@@ -3,7 +3,9 @@ links a notice carries (slack.tmpl), each empty where the site sets no address:
 site.dashboard, an alert's dashboard (its `dashboard` annotation, a path under Grafana's
 root: scripts/deepops/alert_evidence.py) from the hour before the alert began until now,
 or until it ended; site.reference, the alert's entry in the alert reference
-(docs/slurm-cluster/alerts.md, scripts/deepops/alert_reference.py), a line of its own. */}}
+(docs/slurm-cluster/alerts.md, scripts/deepops/alert_reference.py), a line of its own;
+site.title_cluster, the cluster's name in brackets before a title, or nothing where
+alertmanager_slack_title_cluster is off. */}}
 {{ define "site.dashboard" -}}{% endraw %}
 {% if alertmanager_dashboard_url %}
 {% raw %}{{- $alert := . }}{{ with .Annotations.dashboard }} <{% endraw %}{{ alertmanager_dashboard_url | regex_replace('/+$', '') }}/{% raw %}{{ . }}from={{ ($alert.StartsAt.Add -3600000000000).UnixMilli }}&to={{ if eq $alert.Status "resolved" }}{{ $alert.EndsAt.UnixMilli }}{{ else }}now{{ end }}|dashboard>{{ end }}{% endraw %}
@@ -14,5 +16,11 @@ or until it ended; site.reference, the alert's entry in the alert reference
 {% if alertmanager_runbook_url %}
 <{{ alertmanager_runbook_url }}{% raw %}#{{ .CommonLabels.alertname | toLower }}|{{ template "slack.escape" .CommonLabels.alertname }} in the alert reference>
 {% endraw %}
+{% endif %}
+{% raw %}{{- end }}{% endraw %}
+
+{% raw %}{{ define "site.title_cluster" -}}{% endraw %}
+{% if alertmanager_slack_title_cluster | bool %}
+{% raw %}{{ with .CommonLabels.cluster }}[{{ template "slack.escape" . }}] {{ end }}{% endraw %}
 {% endif %}
 {% raw %}{{- end }}{% endraw %}

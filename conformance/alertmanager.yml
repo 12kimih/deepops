@@ -97,3 +97,4 @@ upstreams:
         code: [roles/alertmanager/tasks/present.yml#Install config file]
     own_settings:
       alertmanager_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.
+      alertmanager_slack_title_cluster: Whether deepops' own Slack title template opens with the cluster label; a wording choice of ours, no upstream capability.
