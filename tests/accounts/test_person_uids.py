@@ -25,6 +25,19 @@ class OneRange(unittest.TestCase):
             self.assertNotRegex(own, r"(?m)^[a-z_]*uid_(min|max):", role)
             self.assertNotRegex(own, r"(?m)^[^#]*\b(1000|60000)\b", role)
 
+    def test_the_rosters_check_holds_the_same_range(self):
+        """plugins/filter/people.py bounds a person's gid by UID_MIN and UID_MAX, its
+        defaults when no range is passed (the people_check filter)."""
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("people_filter", ROOT / "plugins/filter/people.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        people = role_defaults("people_defaults")
+        self.assertEqual(
+            (module.UID_MIN, module.UID_MAX), (people["people_uid_min"], people["people_uid_max"])
+        )
+
     def test_egress_limits_the_range_a_site_sets(self):
         values = {**role_defaults("egress_policy"), "people_uid_min": 2000, "people_uid_max": 50000}
         self.assertEqual(

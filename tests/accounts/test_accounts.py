@@ -115,14 +115,29 @@ class People(unittest.TestCase):
             got["alice"],
             {
                 "uid": 1001,
+                "gid": 1001,
                 "shell": "/bin/bash",
                 "home": "/home/alice",
                 "system": False,
                 "comment": "Alice Example",
             },
         )
-        self.assertEqual(got["bob"], {"uid": 1002, "shell": "/bin/zsh", "home": "/home/bob", "system": False})
+        self.assertEqual(
+            got["bob"], {"uid": 1002, "gid": 1002, "shell": "/bin/zsh", "home": "/home/bob", "system": False}
+        )
         self.assertEqual(accounts.check(got), [])
+
+    def test_a_migrated_persons_own_group_keeps_its_gid(self):
+        """alice's group is 2002, bob's UID; bob's is 2003. local_accounts makes and
+        checks each group with that GID, never with the UID (which would be another's)."""
+        roster = {"alice": {"uid": 2001, "gid": 2002}, "bob": {"uid": 2002, "gid": 2003}}
+        got = accounts.local_accounts_check(people.people_local_accounts(roster), "/bin/bash")
+        self.assertEqual({n: (a["uid"], a["gid"]) for n, a in got.items()},
+                         {"alice": (2001, 2002), "bob": (2002, 2003)})  # fmt: skip
+        with self.assertRaisesRegex(Exception, "both use ID 22083"):
+            accounts.accounts_disjoint(
+                people.people_local_accounts({"alice": {"uid": 2001, "gid": 22083}}), SYSTEM, GROUPS
+            )
 
     def test_shells_are_the_rosters_and_the_default(self):
         roster = {

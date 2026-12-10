@@ -548,7 +548,7 @@ docker_iptables_enabled: true
 # those numbers through its own group database. `docker` gets a distro-assigned
 # system GID that differs per node, in the OS's own range no directory publishes -- so
 # the number that arrives means a different group on the compute node. Pick a GID of
-# 1000 or more that no person's UID takes and is free on EVERY node, then verify before
+# 1000 or more that no person's own group takes and is free on EVERY node, then verify before
 # enabling:
 #   for h in <all nodes>; do ssh $h "getent group <gid> || echo $h free"; done
 #cluster_docker_group_name: dockerusers  # example

@@ -82,6 +82,19 @@ class Accounts(unittest.TestCase):
         self.assertIn("carl", accounts.load(text)["people"])
         self.assertIn("SHA256:", body)
 
+    def test_a_new_uid_is_no_ones_group_on_a_migrated_roster(self):
+        """The roster's last person, dave (1004), has his own group at 1005, as a migrated
+        site numbers groups: the next UID, also the new group's GID, skips it."""
+        migrated = FILES["people.yml"].replace("    uid: 1004\n", "    uid: 1004\n    gid: 1005\n", 1)
+        self.assertIn("gid: 1005", migrated)
+        with mock.patch.dict(FILES, {"people.yml": migrated}):
+            held = self.join()
+            done = self.engine.approve(held.key, "<@UADMIN>")
+        self.assertEqual(done.status, "done", done.text)
+        text = self.repo.proposed[0][2]["people.yml"][0]
+        self.assertEqual(accounts.load(text)["people"]["carl"]["uid"], 1006)
+        self.assertEqual(people.check(accounts.load(text)), [])
+
     def test_join_refuses_before_an_admin_sees_it(self):
         for kw in ({"user": "Bad Name"}, {"user": "alice"}, {"account": "nosuch"}, {"key": "ssh-rsa AAAA"},
                    {"user": "Alice"}, {"user": "1234"}, {"user": ".carl"}):  # fmt: skip

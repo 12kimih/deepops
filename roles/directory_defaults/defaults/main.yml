@@ -10,7 +10,8 @@
 # controller and ships the numeric GIDs (send_gids), so a node-local group with another
 # GID silently grants whatever group holds that number on the compute node. GIDs are
 # 1000 or more (below is the OS's own range, and NIS drops them from its map), and never
-# a person's UID (their per-user group). Members are active people in the roster.
+# a person's own group's (people_gid: their gid, else their UID). Members are active
+# people in the roster.
 #
 #   directory_groups:
 #     - name: "{{ cluster_docker_group_name }}"

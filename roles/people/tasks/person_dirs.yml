@@ -1,10 +1,11 @@
 ---
 # A directory of each active person's own under people_dirs_root, as their home is under
 # /home: made where missing, owned by the roster's numbers (they resolve once the
-# directory answers), filled from /etc/skel with people_dirs_skel. people_dirs_mode is a
-# ceiling: a directory with any permission beyond it is set to it, while a stricter one
-# (0700) is left as its owner chose. useradd makes a local account's home; this makes
-# the rest (a directory account's home, a scratch directory).
+# directory answers; the group is their own, people_gid), filled from /etc/skel with
+# people_dirs_skel. people_dirs_mode is a ceiling: a directory with any permission
+# beyond it is set to it, while a stricter one (0700) is left as its owner chose.
+# useradd makes a local account's home; this makes the rest (a directory account's
+# home, a scratch directory).
 - name: Read the directories of each active person under {{ people_dirs_root }}
   ansible.builtin.stat:
     path: "{{ people_dirs_root }}/{{ item.key }}"
@@ -18,7 +19,7 @@
     path: "{{ people_dirs_root }}/{{ item.item.key }}"
     state: directory
     owner: "{{ item.item.value.uid }}"
-    group: "{{ item.item.value.uid }}"
+    group: "{{ item.item.value | people_gid }}"
     mode: "{{ people_dirs_mode }}"
   loop: "{{ people_dirs_found.results | rejectattr('stat.exists') | list }}"
   loop_control:
@@ -30,7 +31,7 @@
     dest: "{{ people_dirs_root }}/{{ item.item.key }}/"
     remote_src: true
     owner: "{{ item.item.value.uid }}"
-    group: "{{ item.item.value.uid }}"
+    group: "{{ item.item.value | people_gid }}"
   loop: "{{ people_dirs_found.results | rejectattr('stat.exists') | list }}"
   loop_control:
     label: "{{ item.item.key }}"

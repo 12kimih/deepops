@@ -10,6 +10,6 @@
 {% for path in enroot_user_dirs %}
 d {{ path | dirname }} 0755 root root -
 {% for uid in _enroot_user_dir_uids %}
-d {{ path | replace('$(id -u)', uid | string) }} 0700 {{ uid }} {{ uid }} -
+d {{ path | replace('$(id -u)', uid | string) }} 0700 {{ uid }} {{ _enroot_user_dir_gids[uid] }} -
 {% endfor %}
 {% endfor %}

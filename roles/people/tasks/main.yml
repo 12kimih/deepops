@@ -8,8 +8,9 @@
   tags:
     - people
 
-# The roster UID, a per-user group with GID = UID, the name as the comment and the
-# shell; an existing account with another number stops the run (roles/local_accounts).
+# The roster UID, their own group with its GID (people_gid), the name as the comment
+# and the shell; an existing account or group with another number stops the run
+# (roles/local_accounts).
 # Supplementary groups are not managed here: they come from the roles that own them
 # (nis_server for published groups, cluster_sudoers for the local sudo group).
 - name: Create or update each active person's account

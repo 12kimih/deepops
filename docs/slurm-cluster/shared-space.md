@@ -159,7 +159,8 @@ membership change and never touches a file, however large the folder. There is a
 an owner: the last one can neither leave nor step down.
 
 The projects live in the people roster, `projects` (`config.example/people.yml`),
-checked with it (active people only, one role each, GIDs no person's UID), and reach the
+checked with it (active people only, one role each, GIDs no person's own group has),
+and reach the
 roles as `shared_projects: "{{ people_roster.projects | default({}) }}"`.
 
 ### In Slack (the cluster bot)

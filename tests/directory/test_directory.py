@@ -119,7 +119,7 @@ class Tree(unittest.TestCase):
         with self.assertRaises(Exception) as caught:
             build(groups=bad, netgroups=[{"name": "n", "users": ["nobody"]}])
         text = str(caught.exception)
-        for part in ("a person's login", "bob's per-user group", "below 1000", "carol", "nobody"):
+        for part in ("a person's login", "bob's own group's", "below 1000", "carol", "nobody"):
             self.assertIn(part, text)
 
     def test_the_server_refuses_binds_past_the_end_day(self):
@@ -200,6 +200,33 @@ class Changes(unittest.TestCase):
             ),
             [("add", "olcModuleLoad", ["ppolicy"])],
         )
+
+
+# A migrated site: each person's own group one above their UID, so alice's group is
+# bob's UID. gidNumber = uidNumber would put alice in bob's group's files.
+MIGRATED = {"alice": {"uid": 2001, "gid": 2002}, "bob": {"uid": 2002, "gid": 2003}, "dave": {"uid": 2010}}
+
+
+class OwnGroup(unittest.TestCase):
+    def test_a_persons_entry_and_group_carry_their_own_gid(self):
+        got = directory.directory_entries(MIGRATED, SUFFIX)
+        for login, uid, gid in (("alice", "2001", "2002"), ("bob", "2002", "2003"), ("dave", "2010", "2010")):
+            with self.subTest(login=login):
+                person = entry(got, f"uid={login},ou=people,{SUFFIX}")
+                group = entry(got, f"cn={login},ou=groups,{SUFFIX}")
+                self.assertEqual((person["attributes"]["uidNumber"], person["attributes"]["gidNumber"]),
+                                 ([uid], [gid]))  # fmt: skip
+                self.assertEqual(group["attributes"]["gidNumber"], [gid])
+
+    def test_a_cluster_group_on_a_persons_own_group_stops_the_build(self):
+        with self.assertRaisesRegex(Exception, "gid 2003 is bob's own group's"):
+            directory.directory_entries(MIGRATED, SUFFIX, groups=[{"name": "x", "gid": 2003, "members": []}])
+        # 2001 is alice's UID, but no one's group.
+        directory.directory_entries(MIGRATED, SUFFIX, groups=[{"name": "x", "gid": 2001, "members": []}])
+
+    def test_two_people_on_one_group_stop_the_build(self):
+        with self.assertRaisesRegex(Exception, "bob: own group GID 2002 is also alice's"):
+            directory.directory_entries({"alice": {"uid": 2001, "gid": 2002}, "bob": {"uid": 2002}}, SUFFIX)
 
 
 if __name__ == "__main__":

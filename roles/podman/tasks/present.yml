@@ -134,13 +134,14 @@
     mode: "0755"
   tags: [people]
 
-# Created by root, so no user can take another's name first in a shared parent.
+# Created by root, so no user can take another's name first in a shared parent. The
+# group is the person's own (people_gid), which need not be their UID.
 - name: Create each user's storage directory
   ansible.builtin.file:
     path: "{{ podman_storage_root }}/{{ item.uid }}"
     state: directory
     owner: "{{ item.uid }}"
-    group: "{{ item.uid }}"
+    group: "{{ item.gid }}"
     mode: "0700"
   loop: "{{ podman_subids }}"
   loop_control:
