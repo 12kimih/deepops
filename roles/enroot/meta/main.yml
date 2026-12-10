@@ -13,7 +13,7 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: enroot}
-  - role: retired_settings  # enroot_configure_kernel_options_versions, enroot_package_state
+  - role: retired_settings  # enroot_configure_kernel_options(_versions), enroot_package_state
   - role: deepops_paths  # deepops_containerized, deepops_sysctl_prefix
   - role: slurm_paths  # slurm_pyxis_entry (tasks/absent.yml)
   - role: people_defaults  # people (enroot_people)

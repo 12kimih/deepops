@@ -1,0 +1,14 @@
+---
+# What an installed host has and a bare container image may lack: systemd (its
+# tmpfiles.d, where the role keeps the per-user directories) and, on Ubuntu, AppArmor's
+# tools (on a Docker host whose kernel restricts unprivileged user namespaces the role
+# reads its profile's names with apparmor_parser).
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install what an installed host has
+      repo_package:
+        name: "{{ ['systemd'] + (['apparmor'] if ansible_facts.os_family == 'Debian' else []) }}"
+        state: present
+        update_cache: true

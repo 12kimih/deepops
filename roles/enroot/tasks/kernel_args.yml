@@ -1,0 +1,16 @@
+---
+# requirements.md asks for namespace.unpriv_enable=1 and user_namespace.enable=1 on the
+# kernel command line "On RHEL-based distributions", and enroot-check, the tool the page
+# names to check its list, looks for them on CentOS, RHEL and Oracle Linux 7 alone
+# (src/bundle.sh): RHEL 7 kernels kept user namespaces off behind them (RHEL 7.4 release
+# notes), and later kernels have neither. Earlier releases of this role added them on
+# every RHEL-family host, where they only asked for a reboot: they come off again, and
+# with the component (absent.yml).
+- name: Take the enroot kernel arguments off (RHEL family)
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: kernel_args
+  vars:
+    host_baseline_kernel_args_owner: enroot
+    host_baseline_kernel_args: []
+  when: ansible_facts.os_family == 'RedHat'

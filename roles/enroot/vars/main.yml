@@ -20,6 +20,29 @@ enroot_helper_capabilities:
   /usr/bin/enroot-mksquashovlfs: [cap_sys_admin]
 # getcap and setcap, which read and take them off: the package the distribution has them in.
 enroot_capability_tools_package: "{{ 'libcap2-bin' if ansible_facts.os_family == 'Debian' else 'libcap' }}"
+# The +caps package's own script run again, which sets them (tasks/capabilities.yml): the
+# .deb's postinst through dpkg-reconfigure, which runs its prerm and postinst; the RPM's
+# %posttrans, which a reinstall of the same file runs (pkg/rpm/SPECS/enroot.spec).
+_enroot_caps_restore_argv: >-
+  {{ ['dpkg-reconfigure', _enroot_caps_pkg] if ansible_facts.os_family == 'Debian'
+     else ['dnf', '-y', 'reinstall', deepops_cache_dir ~ '/' ~ (_enroot_files | select('search', '\+caps') | first | default(''))] }}
+# What the release packages need, installed first from the distribution's repositories:
+# the runtime dependencies installation.md lists for the family ("From source", "Install
+# the runtime dependencies"; the packages require the same, pkg/deb/control Depends and
+# pkg/rpm/SPECS/enroot.spec Requires) and its optional ones but the GPU hook's
+# libnvidia-container-tools, which comes with the container toolkit
+# (playbooks/container/enroot.yml); then bash-completion for the completion link and zstd
+# for ENROOT_SQUASH_OPTIONS (enroot_config). The RHEL list leaves out curl and gawk: every
+# installation has them, a minimal one as curl-minimal, which provides curl and conflicts
+# with the curl package. On Rocky Linux parallel and squashfuse are EPEL's.
+enroot_dependencies: >-
+  {{ (['curl', 'gawk'] if ansible_facts.os_family == 'Debian' else [])
+     + ['jq', 'squashfs-tools', 'parallel', 'fuse-overlayfs', 'pigz', 'squashfuse',
+        'bash-completion', 'zstd', enroot_capability_tools_package] }}
+# The .deb installs enroot's AppArmor profile as /etc/apparmor.d/enroot (pkg/deb/rules,
+# dh_apparmor), which lets enroot-nsenter alone create user namespaces; the RPM leaves it
+# in /usr/share/enroot, and the RHEL family runs no AppArmor (tasks/apparmor.yml).
+_enroot_apparmor: "{{ ansible_facts.os_family == 'Debian' }}"
 # The same per helper as this host is to have them: none without the +caps package.
 enroot_helper_capabilities_wanted: >-
   {{ enroot_helper_capabilities if enroot_install_caps | bool

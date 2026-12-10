@@ -31,13 +31,35 @@
       user.max_mnt_namespaces: "{{ enroot_max_mnt_namespaces }}"
     host_baseline_sysctl_file: "{{ enroot_sysctl_file }}"
 
-- name: Install enroot (Ubuntu)
-  ansible.builtin.include_tasks: ubuntu.yml
-  when: ansible_facts.distribution == 'Ubuntu'
+# Debian's kernels gate unprivileged user namespaces behind their own switch, which
+# enroot needs on where it exists (requirements.md, "Kernel settings": "On some
+# distributions (e.g. Archlinux-based, Debian-based)"); Rocky Linux's kernels have none.
+# Its default is on; the role states it so no hand line in a package's file has to (two
+# nodes carried one in /etc/sysctl.conf).
+- name: Check for the kernel's unprivileged user namespace switch
+  ansible.builtin.stat:
+    path: /proc/sys/kernel/unprivileged_userns_clone
+  register: enroot_userns_clone_knob
 
-- name: Install enroot (RHEL/Rocky)
-  ansible.builtin.include_tasks: redhat.yml
-  when: ansible_facts.os_family == 'RedHat'
+- name: Allow unprivileged user namespaces
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: sysctl
+  vars:
+    host_baseline_sysctls:
+      kernel.unprivileged_userns_clone: "1"
+    host_baseline_sysctl_file: "{{ enroot_sysctl_file }}"
+  when: enroot_userns_clone_knob.stat.exists
+
+- name: Take off the kernel arguments earlier releases added
+  ansible.builtin.include_tasks: kernel_args.yml
+
+- name: Install enroot
+  ansible.builtin.include_tasks: install.yml
+
+- name: Let enroot create user namespaces under AppArmor
+  ansible.builtin.include_tasks: apparmor.yml
+  when: _enroot_apparmor | bool
 
 # The set on the host is the one the settings name. The +caps package goes once
 # enroot_install_caps is off (it takes its capabilities off the helpers as it leaves), and
@@ -66,6 +88,9 @@
     path: /etc/bash_completion.d/enroot.bash_completion
     src: /usr/share/enroot/bash_completion
     state: link
+    # The package's file, there once the install above ran; a preview of a first install
+    # has not installed it, and shows the link it would make.
+    force: true
 
 - name: Configure enroot (/etc/enroot/enroot.conf.d/90-deepops.conf)
   ansible.builtin.copy:
@@ -78,13 +103,20 @@
 
 # Earlier releases edited the package's enroot.conf in place, each with its own marker:
 # this role, and the Galaxy role it replaced (ansible-role-enroot). Both blocks go, or
-# the settings stay doubled beside enroot.conf.d.
+# the settings stay doubled beside enroot.conf.d. A preview of a first install has no
+# enroot.conf yet, and nothing to take out of it.
+- name: Look for the package's enroot.conf
+  ansible.builtin.stat:
+    path: /etc/enroot/enroot.conf
+  register: enroot_conf_shipped
+
 - name: Leave the package's enroot.conf as shipped
   ansible.builtin.blockinfile:
     path: /etc/enroot/enroot.conf
     marker: "# {mark} ANSIBLE MANAGED BLOCK ({{ item }})"
     state: absent
   loop: [roles/enroot, ansible-role-enroot]
+  when: enroot_conf_shipped.stat.exists
 
 # Each person's RUNTIME, CACHE and DATA directory, made by the system under a parent
 # only root may write to (templates/enroot-tmpfiles.conf.j2), never by whoever comes

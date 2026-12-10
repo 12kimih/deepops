@@ -1,0 +1,11 @@
+---
+# enroot from NVIDIA's release packages, on each platform as installation.md installs
+# it (EPEL first on Rocky Linux), with a person whose directories the role makes; then
+# the capabilities of an image helper lost and given back, and the flavor changed in
+# one transaction (side_effect.yml). No Slurm, so no Pyxis entry stops anything.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        people:
+          alice: {uid: 2001}
