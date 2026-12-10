@@ -759,12 +759,14 @@ def people_reserved_ids(accounts, groups=None):
 
 
 class Draft(NamedTuple):
-    """draft_people's result: login -> roster entry, the notes (what the roster cannot
-    say, one line each), and login -> the notes about that login alone."""
+    """draft_people's result: login -> roster entry, the notes (what neither the roster nor
+    the groups can say, one line each), login -> the notes about that login alone, and the
+    cluster groups (directory_groups entries: {name, gid, members}) the people share."""
 
     people: dict
     notes: list
     about: dict
+    groups: list
 
 
 def _fields(text, count):
@@ -839,11 +841,15 @@ def draft_people(passwd_text, group_text=None, uid_min=UID_MIN, uid_max=UID_MAX,
     draft holds no hash.
 
     The roster gives each person a group of their own, named like the login (people_gid).
-    A primary group that is not that (shared, or named otherwise), a group named like the
-    login that is not their primary group, supplementary groups and a home other than
-    HOME_ROOT/<login> (None: homes are not compared) are notes, so nothing is dropped in
-    silence; the person keeps their UID, and a gid only where it is their own group's.
-    Without GROUP_TEXT a primary group no one else has is taken as their own."""
+    A group the people share beyond that, numbered in their range and no one's own, is a
+    cluster group as the directory publishes it (directory_groups), drafted with its GID
+    and its drafted members. A primary group that is not their own (shared, or named
+    otherwise), a group named like the login that is not their primary group, any other
+    shared group (the OS's, below UID_MIN, or one on someone's own GID), members left out
+    of the draft and a home other than HOME_ROOT/<login> (None: homes are not compared) are
+    notes, so nothing is dropped in silence; the person keeps their UID, and a gid only
+    where it is their own group's. Without GROUP_TEXT a primary group no one else has is
+    taken as their own."""
     users, odd_users = _fields(passwd_text, 7)
     notes, about, groups = [], {}, None
     if odd_users:
@@ -891,23 +897,58 @@ def draft_people(passwd_text, group_text=None, uid_min=UID_MIN, uid_max=UID_MAX,
         out[login] = person
         about[login] = mine
         notes += mine
+    own_gids = {people_gid(p): login for login, p in out.items()}
+    shared = []
     for g in sorted((groups or ({}, {}))[0].values(), key=lambda g: g["gid"]):
         members = sorted(set(g["members"]) & set(out))
         others = [m for m in members if m != g["name"]]
         if not others:
             continue  # nobody's, or someone's own group with no one else in it
+        where = f"group {g['name']} (GID {g['gid']})"
         if g["name"] in out and people_gid(out[g["name"]]) == g["gid"]:
             notes.append(
-                f"group {g['name']} (GID {g['gid']}): {g['name']}'s own group, with other members"
-                f" ({', '.join(others)}); the roster's own group has none: share through a project instead"
+                f"{where}: {g['name']}'s own group, with other members ({', '.join(others)}); the"
+                " roster's own group has none: share through a project instead"
             )
-            continue
-        notes.append(
-            f"group {g['name']} (GID {g['gid']}): a supplementary group of {', '.join(members)}; the roster"
-            " holds no such group: declare it in directory_groups, or as a project"
-        )
+        elif g["gid"] < uid_min:
+            notes.append(
+                f"{where}: the OS's own group, with {', '.join(members)}; the directory publishes none"
+                " below the person range: give what it grants through the roster's roles"
+            )
+        elif g["gid"] in own_gids:
+            notes.append(
+                f"{where}: shared by {', '.join(members)} on {own_gids[g['gid']]}'s own group's GID;"
+                " renumber one of them by hand"
+            )
+        else:
+            shared.append({"name": g["name"], "gid": g["gid"], "members": members})
+            left = sorted(set(g["members"]) - set(out))
+            if left:
+                notes.append(f"{where}: {', '.join(left)} left out of its members, not drafted people")
     notes += [f"the draft fails the roster check: {p}" for p in check({"people": out}, uid_min, uid_max)]
-    return Draft(out, notes, about)
+    return Draft(out, notes, about, shared)
+
+
+def directory_groups_text(draft):
+    """DRAFT's cluster groups (draft_people) as group_vars text: directory_groups, each
+    group with its GID and members as the host has them, for the site's config."""
+    import io
+
+    from ruamel.yaml.comments import CommentedMap, CommentedSeq
+
+    rt, _ = _round_trip("directory_groups: []\n")
+    entries = CommentedSeq()
+    for g in draft.groups:
+        members = CommentedSeq(g["members"])
+        members.fa.set_flow_style()
+        entries.append(CommentedMap([("name", _text(g["name"])), ("gid", g["gid"]), ("members", members)]))
+    out = io.StringIO()
+    rt.dump(CommentedMap([("directory_groups", entries)]), out)
+    head = (
+        "# Drafted by scripts/deepops/people.py import from a host's getent group: the groups\n"
+        "# its people share, as the directory publishes them (roles/directory_defaults).\n"
+    )
+    return head + out.getvalue()
 
 
 def roster_draft_text(draft):

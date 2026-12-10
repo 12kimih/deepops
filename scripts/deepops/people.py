@@ -6,8 +6,8 @@ Usage (from the deepops directory):
   uv run scripts/deepops/people.py check FILE [FILE ...]
   uv run scripts/deepops/people.py add FILE LOGIN --account TEAM [--name NAME] [--slack ID]
   uv run scripts/deepops/people.py leave FILE LOGIN [--ends YYYY-MM-DD]
-  uv run scripts/deepops/people.py import --passwd FILE --group FILE [--uid-min N]
-      [--uid-max N] [--home-root DIR] [--shell PATH] > people-draft.yml
+  uv run scripts/deepops/people.py import --passwd FILE --group FILE --groups OUT
+      [--uid-min N] [--uid-max N] [--home-root DIR] [--shell PATH] > people-draft.yml
 
 The rules live in plugins/filter/people.py (check), which the playbooks apply through
 the people_check filter, so a roster that passes here is one the deploy accepts.
@@ -25,9 +25,10 @@ import drafts a roster from a host's live accounts, for a site moving onto deepo
 `getent passwd` and `getent group` saved to files (either may be -, standard input),
 each account of a UID from --uid-min to --uid-max (people_uid_min and people_uid_max,
 roles/people_defaults) as it is: its uid, its own group's gid where that is not the uid,
-its shell where it is not --shell, its comment as the name. What the roster cannot say
-(a shared primary group, supplementary groups, a home outside --home-root) ends the draft
-as comments, and a summary goes to standard error. It reads no password field and
+its shell where it is not --shell, its comment as the name. The groups its people share
+go to --groups as directory_groups (each GID and its members), for the site's group_vars.
+What neither can say (a shared primary group, the OS's groups, a home outside
+--home-root) ends the draft as comments, and a summary goes to standard error. It reads no password field and
 writes no hash. The draft is a start to review, never a config.
 """
 
@@ -73,8 +74,9 @@ def draft(args):
     made = people.draft_people(read_input(args.passwd), read_input(args.group), args.uid_min, args.uid_max,
                                args.home_root, args.shell)  # fmt: skip
     sys.stdout.write(people.roster_draft_text(made))
-    print(f"drafted {len(made.people)} people; {len(made.notes)} note(s) at the end of the draft",
-          file=sys.stderr)  # fmt: skip
+    Path(args.groups).write_text(people.directory_groups_text(made))
+    print(f"drafted {len(made.people)} people and {len(made.groups)} shared group(s) ({args.groups});"
+          f" {len(made.notes)} note(s) at the end of the draft", file=sys.stderr)  # fmt: skip
     return 0
 
 
@@ -138,6 +140,9 @@ def main(argv):
         parser.add_argument("command")
         parser.add_argument("--passwd", required=True, help="getent passwd's output, or -")
         parser.add_argument("--group", required=True, help="getent group's output, or -")
+        parser.add_argument(
+            "--groups", required=True, help="where to write the shared groups' directory_groups"
+        )
         parser.add_argument("--uid-min", type=int, default=int(d["people_uid_min"]))
         parser.add_argument("--uid-max", type=int, default=int(d["people_uid_max"]))
         parser.add_argument("--home-root", default=d["people_home_root"])

@@ -117,19 +117,24 @@ To draft a migrating site's roster from its live accounts, save `getent passwd` 
 `getent group` from the host that holds them, then:
 
 ```sh
-uv run scripts/deepops/people.py import --passwd passwd.txt --group group.txt > people-draft.yml
+uv run scripts/deepops/people.py import --passwd passwd.txt --group group.txt \
+    --groups groups-draft.yml > people-draft.yml
 ```
 
 Each account from `people_uid_min` to `people_uid_max` (`--uid-min`, `--uid-max`)
 becomes a person with its UID, its own group's `gid` where that is not the UID, its
-shell where it is not `people_default_shell`, and its comment as `name`. The import reads
-no password field and writes no hash. The draft ends with what the roster cannot say,
-one comment line each:
+shell where it is not `people_default_shell`, and its comment as `name`. The groups those
+people share (a lab's group, numbered in the person range and no one's own) go to
+`--groups` as `directory_groups`, each with its GID and members, for the site's
+group_vars. The import reads no password field and writes no hash. The draft ends with
+what neither can say, one comment line each:
 
 - a primary group several people share, or one not named like the login (that person
   gets no `gid`, so the check names any clash it makes);
 - a group named like the login that is not their primary group;
-- supplementary groups (declare them in `directory_groups`, or as projects);
+- the OS's own groups (below `people_uid_min`, such as `wheel`): give what they grant
+  through the roster's roles;
+- a shared group on someone's own group's GID, and members that are not drafted people;
 - a home that is not `<people_home_root>/<login>`. The roster has no home of its own:
   move the home there, or set `people_home_root`.
 
