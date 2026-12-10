@@ -255,3 +255,4 @@ retired_settings:
   slurm_deb_build_container: slurm_build_container in roles/slurm
   slurm_deb_required_plugins: slurm_required_plugins in roles/slurm, checked in the packages of either format
   slurm_deb_contribs: slurm_contribs in roles/slurm (its commands are checked in the RPMs too)
+  package_repos_cuda_rhel_gpgkey: package_repos_cuda_rhel_gpgkeys in roles/package_repos, by RHEL release (Rocky Linux 10's repository is signed with another key)

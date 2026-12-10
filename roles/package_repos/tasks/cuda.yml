@@ -60,6 +60,6 @@
     name: cuda
     description: NVIDIA CUDA repository
     baseurl: "{{ package_repos_cuda_url }}/"
-    gpgkey: "{{ package_repos_cuda_url }}/{{ package_repos_cuda_rhel_gpgkey }}"
+    gpgkey: "{{ package_repos_cuda_url }}/{{ package_repos_cuda_rhel_gpgkeys[package_repos_cuda_release | string] }}"
     gpgcheck: true
   when: ansible_facts.os_family == 'RedHat'
