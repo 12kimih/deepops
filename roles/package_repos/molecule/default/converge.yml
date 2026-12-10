@@ -10,16 +10,55 @@
       vars:
         package_repos_repo: "{{ repos_test_repo }}"
 
-    - name: Check apt resolves nodejs from it, at the pinned priority
-      ansible.builtin.command:
-        argv: [apt-cache, policy, nodejs]
-      register: repos_policy
-      changed_when: false
+    # CRB first, then EPEL's release package checked against its key (a no-op on Debian).
+    - name: Add EPEL
+      ansible.builtin.include_role:
+        name: package_repos
+        tasks_from: epel
 
-    - name: Check the candidate comes from NodeSource
-      ansible.builtin.assert:
-        that:
-          - repos_policy.stdout is search('Candidate. 22\\.[0-9.]+-1nodesource1')
-          - repos_policy.stdout is search('22\\.[0-9.]+-1nodesource1 600')
-          - repos_policy.stdout is search('https://deb.nodesource.com/node_22.x nodistro/main')
-        fail_msg: "{{ repos_policy.stdout }}"
+    - name: Check apt resolves nodejs from it, at the pinned priority (Debian)
+      when: ansible_facts.os_family == 'Debian'
+      block:
+        - name: Ask apt where nodejs comes from
+          ansible.builtin.command:
+            argv: [apt-cache, policy, nodejs]
+          register: repos_policy
+          changed_when: false
+
+        - name: Check the candidate comes from NodeSource
+          ansible.builtin.assert:
+            that:
+              - repos_policy.stdout is search('Candidate. 22\\.[0-9.]+-1nodesource1')
+              - repos_policy.stdout is search('22\\.[0-9.]+-1nodesource1 600')
+              - repos_policy.stdout is search('https://deb.nodesource.com/node_22.x nodistro/main')
+            fail_msg: "{{ repos_policy.stdout }}"
+
+    - name: Check dnf resolves nodejs from it, with CRB and EPEL enabled (RHEL family)
+      when: ansible_facts.os_family == 'RedHat'
+      block:
+        # What the install would take, as the dnf module resolves it: NodeSource's build
+        # (priority 9 over the distribution's 99, module_hotfixes past its module streams).
+        - name: Ask dnf what installing nodejs takes
+          ansible.builtin.dnf:
+            name: nodejs
+            state: present
+          check_mode: true
+          register: repos_dnf_nodejs
+          changed_when: false  # a question, never a change
+
+        - name: Read the enabled repositories
+          ansible.builtin.command:
+            argv: [dnf, -q, repolist, --enabled]
+          register: repos_enabled
+          changed_when: false
+
+        - name: Check the candidate comes from NodeSource and EPEL is there with CRB
+          ansible.builtin.assert:
+            that:
+              - >-
+                repos_dnf_nodejs.results | select('search', '^Installed: nodejs-[0-9:]*22\.[0-9.]+-1nodesource')
+                | list | length == 1
+              - repos_enabled.stdout is search('(?m)^nodesource\s')
+              - repos_enabled.stdout is search('(?m)^crb\s')
+              - repos_enabled.stdout is search('(?m)^epel\s')
+            fail_msg: "{{ repos_dnf_nodejs.results | default([]) }} {{ repos_enabled.stdout }}"

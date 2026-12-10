@@ -2,3 +2,6 @@
 galaxy_info:
   namespace: deepops
   role_name: deploy_lock
+dependencies:
+  - role: platforms
+    vars: {platforms_role: deploy_lock}

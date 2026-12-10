@@ -5,11 +5,9 @@
 # were read installed; their noble pages are the same text.
 upstreams:
   - name: unbound
-    pin: roles/dns_resolver/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [dns_resolver]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
     documents:
@@ -62,11 +60,9 @@ upstreams:
       - {command: "getent hosts example.com (an address)", needs: [loopback-only, dnssec]}
 
   - name: systemd-resolved
-    pin: roles/dns_resolver/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [dns_resolver]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
     documents:

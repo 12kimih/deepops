@@ -1,0 +1,625 @@
+"""scripts/docs/site/blocks.py: generated blocks come from data/site.json, and the check fails
+on a page whose block no longer matches."""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sitekit  # noqa: E402
+import blocks  # noqa: E402
+
+DATA = {
+    "commands": {"tool": {"summary": "s", "summary_ko": "도구", "usage": "tool", "options": [
+        {"flags": ["-a", "--all"], "metavar": "", "help": "everything"},
+        {"flags": ["-u", "--user"], "metavar": "LOGIN", "help": "one person | theirs"}], "subcommands": [
+        {"name": "part", "summary_ko": "한 부분", "options": [{"flags": ["--deep"], "metavar": "", "help": "deeper"}]}]}},
+    "policy": {"stale_days": 60, "grace_days": 14, "warn_fraction": 0.9, "interactive_team_qos": True,
+               "inodes_per_tib": 3000000},
+    "terms": [{"id": "idle_job", "use": "GPU 유휴 잡", "not": []}],
+    "rules": [
+        {"id": "gpu-idle", "title": "GPU 유휴 잡", "action": "notice, cancel", "check": "tool part",
+         "anchor": "policy/rules/#gpu-idle", "active": True,
+         "values": {"slurm_usage_report_idle_hours": 2, "slurm_usage_report_cancel_after_hours": 6,
+                    "slurm_usage_report_cancel_warn_hours": 1}},
+        {"id": "scratch-purge", "title": "/scratch 정리", "action": "purge", "check": "tool", "active": True,
+         "anchor": "policy/rules/#scratch", "values": {"scratch_space_stale_days": 60, "scratch_space_grace_days": 14}},
+        {"id": "ssh-rate", "title": "SSH 접속 빈도", "action": "notice, refuse", "check": "tool", "active": True,
+         "anchor": "policy/rules/#ssh-rate",
+         "values": {"ssh_rate_refuse_sessions": 100, "ssh_rate_window_minutes": 10, "ssh_rate_block_minutes": 10,
+                    "ssh_rate_block_max_minutes": 60, "ssh_rate_mode": "refuse", "cluster_user_warn_fraction": 0.9,
+                    "ssh_rate_warn_sessions": 90}},
+        {"id": "queued-jobs", "title": "제출 잡 한도", "action": "refuse", "check": "tool", "active": True,
+         "anchor": "policy/rules/#submit", "values": {}},
+        {"id": "io-heavy", "title": "공유 스토리지 I/O 과다 점유", "action": "notice, cancel", "check": "tool", "active": True,
+         "anchor": "policy/rules/#io",
+         "values": {"slurm_usage_report_io_share": 0.25, "slurm_usage_report_io_minutes": 15,
+                    "slurm_usage_report_io_cancel_after_hours": 1, "slurm_usage_report_io_cancel_warn_hours": 0.5,
+                    "slurm_usage_report_io_cancel_window_hours": 3, "io_mounts": ["/home"], "io_over_minutes": 15, "io_slow_minutes": 5, "io_kept_processes": ["sshd", "tmux: server"],
+                    "io_slow_seconds": {"/home": 0.1}, "io_cancel_spared_share": 0.05}},
+        *({"id": i, "title": i, "action": "notice", "check": "tool", "active": True, "anchor": f"policy/rules/#{i}", "values": {}}
+          for i in ("tunnel", "gpu-outside-job", "container-outside-slurm")),
+        {"id": "outbound-ssh", "title": "외부 SSH 접속 빈도", "action": "notice, refuse", "check": "tool", "active": True,
+         "anchor": "policy/rules/#outbound-ssh", "values": {"egress_policy_ssh_rate": "20/minute", "egress_policy_ssh_burst": 30}},
+    ],
+    "slurm": {"kill_wait_seconds": 30, "preempt_grace_seconds": 30, "sigkill_after_seconds": 60},
+    "quota": {"/data": {"block_hard_bytes": 2199023255552, "block_warn_bytes": 1979120929996, "inode_hard": 6000000,
+                        "inode_warn": 5400000}},
+    "reports": {"usage": "hourly", "weekly": "Mon *-*-* 09:00:00", "disk": "*-*-* 08:30:00"},
+    "services": {"notify": "slack"},
+}  # fmt: skip
+
+
+class Blocks(unittest.TestCase):
+    def test_a_block_is_filled_from_the_data(self):
+        page = "x\n<!-- BEGIN GENERATED: options:tool -->\nold\n<!-- END GENERATED: options:tool -->\ny\n"
+        out = blocks.fill(page, DATA)
+        self.assertIn("| `-a`, `--all` | everything |", out)
+        self.assertIn("`--user` `LOGIN`", out)
+        self.assertIn("one person \\| theirs", out)
+        self.assertNotIn("old", out)
+
+    @staticmethod
+    def ruled(rule_id, active=True, action=None, **values):
+        """DATA with the rule RULE_ID changed: its values, whether it runs, its action."""
+        return dict(DATA, rules=[
+            dict(r, active=active, action=action or r["action"], values={**r["values"], **values})
+            if r["id"] == rule_id else r for r in DATA["rules"]])  # fmt: skip
+
+    def test_the_idle_rule_says_whether_a_cancel_is_active(self):
+        on = self.ruled("gpu-idle")
+        off = self.ruled("gpu-idle", slurm_usage_report_cancel_after_hours=0)
+        self.assertEqual(blocks.idle_rule(on), "잡이 할당받은 GPU를 **모두 쓰지 않으면** **2시간**부터 알려 드리고, "
+                         "**6시간째에 자동으로 취소**합니다. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
+        self.assertIn("**2시간**부터 알려 드립니다.", blocks.idle_rule(off))
+        self.assertNotIn("취소", blocks.idle_rule(off))
+        hourly = dict(on, rules=[dict(r, repeat_hours=1.0) for r in on["rules"]])
+        self.assertIn("**2시간**부터 1시간마다 알려 드리고", blocks.idle_rule(hourly))
+
+    def test_the_idle_rule_claims_no_channel_and_follows_the_register(self):
+        """How the owner of a job leaving its GPUs idle is told is the cluster's (a DM); the
+        rule never names one. A register whose action holds no notice says the report only
+        lists the job, and a rule the cluster does not run says so."""
+        told = blocks.idle_rule(self.ruled("gpu-idle"))
+        self.assertIn("알려 드리고", told)
+        self.assertNotIn("DM", told)
+        self.assertNotIn("멘션", told)
+        self.assertIn("리포트에 표시되고", blocks.idle_rule(self.ruled("gpu-idle", action="cancel")))
+        self.assertIn("알리거나 취소하지 않습니다", blocks.idle_rule(self.ruled("gpu-idle", active=False)))
+
+    def test_a_rule_is_stated_from_the_registers_values(self):
+        """The pages typed each rule's numbers apart from the register `usage` and the DMs
+        act on (2026-12-04: the docs still named retired commands and how people were told then)."""
+        self.assertEqual(blocks.body(DATA, "rule:gpu-idle"), blocks.idle_rule(DATA))
+        self.assertEqual(blocks.body(DATA, "rule:gpu-idle:title"), "GPU 유휴 잡\n")
+        self.assertEqual(blocks.body(DATA, "rule:gpu-idle:check"), "`tool part`\n")
+        self.assertIn("**60일 동안", blocks.body(DATA, "rule:scratch-purge"))
+        self.assertIn("**14일 뒤**", blocks.body(DATA, "rule:scratch-purge"))
+        self.assertNotIn("사용률", blocks.body(DATA, "rule:scratch-purge"))
+        filled = self.ruled("scratch-purge", scratch_space_purge_above_fill=0.8)
+        self.assertIn("사용률이 **80%**를 넘으면 **60일 동안", blocks.body(filled, "rule:scratch-purge"))
+        self.assertEqual(blocks.body(filled, "rule:scratch-purge:fill"), "80%\n")
+        ssh = blocks.body(DATA, "rule:ssh-rate")
+        self.assertIn("**10분 동안 새 SSH 접속을 100번**", ssh)
+        self.assertIn("**10분 동안 차단**", ssh)
+        self.assertIn("최대 60분", ssh)
+        self.assertIn("90번이 되면 DM으로 미리", ssh)
+        warn = blocks.body(self.ruled("ssh-rate", ssh_rate_mode="warn"), "rule:ssh-rate")
+        self.assertNotIn("차단", warn, "a rule that only counts refuses nothing")
+        self.assertIn("한도는 없습니다", blocks.body(self.ruled("ssh-rate", active=False), "rule:ssh-rate"))
+        capped = dict(DATA, policy=dict(DATA["policy"], max_submit_jobs=500))
+        self.assertIn("**500개**", blocks.body(capped, "rule:queued-jobs"))
+        self.assertIn("한도는 없습니다", blocks.body(DATA, "rule:queued-jobs"))
+        for bad in ("rule:no-such", "rule:gpu-idle:values", "rule:queued-jobs:nope"):
+            with self.assertRaises(SystemExit):
+                blocks.body(DATA, bad)
+
+    def test_the_io_rule_counts_added_up_time_and_cancels_only_where_the_cluster_does(self):
+        """Owner 2026-12-04: one DM at the warning step, then the cancel; the figures are the
+        register's, so a notice and the rules page cannot state two rules. Owner 2026-12-05:
+        the notice says the rule in few words (과다 점유, the time added up);
+        owner 2026-12-07: so does the rules page, with no list of the cases nothing is
+        cancelled."""
+        on = blocks.body(DATA, "rule:io-heavy")
+        for part in ("`/home` 디스크를 쓴 시간 가운데", "최근 15분 평균 점유율이 **25% 이상**",
+                     "응답이 **0.1초**보다 느린 컴퓨팅 노드가 **1대 이상**이면 **과다 점유**", "최근 **3시간**을 합산",
+                     "누적 **30분**: DM으로", "누적 **1시간**: 내 잡과 로그인 노드 프로세스 가운데 점유율이 큰 것부터, 내 점유율이 25% 미만",
+                     "로그인 셸과 `tmux`처럼"):  # fmt: skip
+            self.assertIn(part, on)
+        figures = ("share", "nodes", "over", "slow", "mean", "spared", "window", "notice", "cancel", "lead")
+        self.assertEqual([blocks.body(DATA, f"rule:io-heavy:{f}") for f in figures],
+                         ["25%\n", "1대\n", "15분\n", "0.1초\n", "5분\n", "5%\n", "3시간\n", "30분\n", "1시간\n", "30분\n"])  # fmt: skip
+        site = self.ruled("io-heavy", io_cancel_spared_share=0.066)
+        self.assertEqual(blocks.body(site, "rule:io-heavy:spared"), "6.6%\n", "2026-12-09: never 7% for 6.6%")
+        off = self.ruled("io-heavy", slurm_usage_report_io_cancel_after_hours=0)
+        self.assertIn("과다 점유가 **15분** 이어지면 DM으로", blocks.body(off, "rule:io-heavy"))
+        self.assertNotIn("취소", blocks.body(off, "rule:io-heavy"))
+        self.assertNotIn("누적", blocks.body(off, "rule:io-heavy"))
+        # Owner 2026-12-09: the page said login processes were cancelled while their switch
+        # was on report; each switch says what is cancelled, none on report names it.
+        jobs = self.ruled("io-heavy", slurm_usage_report_io_end_processes="report")
+        self.assertIn("**1시간**: 내 잡 가운데", blocks.body(jobs, "rule:io-heavy"))
+        self.assertNotIn("tmux", blocks.body(jobs, "rule:io-heavy"))
+        self.assertEqual(blocks.body(jobs, "rule:io-heavy:targets"), "내 잡\n")
+        neither = self.ruled("io-heavy", slurm_usage_report_io_end_processes="report",
+                             slurm_usage_report_io_cancel_jobs="report")  # fmt: skip
+        self.assertNotIn("취소", blocks.body(neither, "rule:io-heavy"))
+        with self.assertRaises(SystemExit):
+            blocks.body(off, "rule:io-heavy:cancel")
+        self.assertIn(
+            "알리거나 제한하지 않습니다", blocks.body(self.ruled("io-heavy", active=False), "rule:io-heavy")
+        )
+        bare = self.ruled(
+            "io-heavy",
+            io_mounts=[],
+            io_slow_seconds={},
+            io_cancel_spared_share=0,
+            io_over_minutes=0,
+            io_slow_minutes=0,
+        )
+        text = blocks.body(dict(bare, storage={}), "rule:io-heavy")
+        self.assertIn("공유 스토리지 디스크를", text, "no measured filesystem named")
+        self.assertIn("응답이 느린 컴퓨팅 노드", text, "no figure the register does not give")
+        self.assertNotIn("평균", text)
+
+    def test_a_forbidden_thing_says_so_and_who_is_told(self):
+        """Owner 2026-12-07: a rule forbids or allows; none only tells."""
+
+        def said(rule_id, values=None, **more):
+            rules = [
+                dict(r, **more, values=values or r["values"]) if r["id"] == rule_id else r
+                for r in DATA["rules"]
+            ]
+            return blocks.body(dict(DATA, rules=rules), f"rule:{rule_id}")
+
+        own = [
+            {"alert": "A", "after_seconds": 900}
+        ]  # the administrators' own alert, by its time against the person's
+        self.assertEqual(said("gpu-outside-job", after_seconds=900, repeat_hours=1.0, admins_after_seconds=None, admins_alerts=own),
+                         "Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**입니다. 15분 넘게 이어지면 본인과 관리자에게 알리고, "
+                         "계속되면 1시간마다 다시 알려 드립니다.\n")  # fmt: skip
+        self.assertNotIn("관리자", said("gpu-outside-job"), "unsaid while the register does not say")
+        self.assertEqual(said("container-outside-slurm", admins_after_seconds=0),
+                         "컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**이며, 본인과 관리자에게 알립니다.\n")  # fmt: skip
+        listed = {
+            "egress_policy_mode": "reject",
+            "tunnel_programs": ["cloudflared", "ngrok", "frpc", "code tunnel"],
+        }
+        self.assertEqual(said("tunnel", {**listed, "tunnel_programs_allowed": ["tailscaled"]}, admins_after_seconds=0),
+                         "cloudflared, ngrok, VS Code Tunnel 같은 터널 프로그램은 **금지**이며 차단됩니다. 실행하면 본인과 관리자에게 "
+                         "알립니다. Tailscale은 사용할 수 있습니다.\n")  # fmt: skip
+        self.assertNotIn("Tailscale", said("tunnel", listed))
+        self.assertNotIn("차단", said("tunnel", {**listed, "egress_policy_mode": "audit"}))
+        for rule_id in blocks.FORBIDDEN:
+            self.assertEqual(said(rule_id, active=False), "\n")
+            self.assertEqual(blocks.body(DATA, f"rule:{rule_id}:forbids"), "금지\n")
+        with self.assertRaises(SystemExit):
+            blocks.body(DATA, "rule:ssh-rate:forbids")
+
+    def test_the_ports_are_closed_only_where_the_cluster_closes_them(self):
+        closed = dict(DATA, policy=dict(DATA["policy"], ports_closed=True))
+        self.assertTrue(
+            blocks.body(closed, "policy:ports").startswith(
+                "클러스터에서 연 포트는 외부에서 접속할 수 없습니다."
+            )
+        )
+        self.assertTrue(blocks.body(DATA, "policy:ports").startswith("노트북이나 추론 서버에는"))
+
+    def test_outbound_ssh_says_the_rate_the_register_gives(self):
+        text = blocks.body(DATA, "rule:outbound-ssh")
+        self.assertIn("**1분에 20번** 넘게 열면, 넘는 접속은 거부되고 DM으로 알려 드립니다.", text)
+        hourly = self.ruled("outbound-ssh", egress_policy_ssh_rate="100/hour")
+        self.assertIn("**1시간에 100번**", blocks.body(hourly, "rule:outbound-ssh"))
+        self.assertEqual(blocks.body(self.ruled("outbound-ssh", active=False), "rule:outbound-ssh"), "\n")
+
+    def test_the_schedule_reads_as_the_notices_write_it(self):
+        timed = dict(
+            DATA,
+            times={"a": "2026-12-09T10:00"},
+            windows={
+                "w": {"start": "2026-12-09T02:00", "end": "2026-12-09T03:00"},
+                "n": {"start": "2026-12-09T22:00", "end": "2026-12-10T01:00"},
+            },
+        )
+        self.assertEqual(blocks.body(timed, "time:a"), "2026-12-09(수) 10:00\n")
+        self.assertEqual(blocks.body(timed, "window:w"), "2026-12-09(수) 02:00부터 03:00까지\n")
+        self.assertEqual(blocks.body(timed, "window:w:start"), "2026-12-09(수) 02:00\n")
+        self.assertEqual(
+            blocks.body(timed, "window:n"), "2026-12-09(수) 22:00부터 2026-12-10(목) 01:00까지\n"
+        )
+        with self.assertRaises(SystemExit):
+            blocks.body(timed, "window:w:middle")
+
+    def test_each_login_has_its_own_temporary_folders_from_the_window(self):
+        own = dict(DATA, login={"private_dirs": ["/tmp", "/var/tmp"]})
+        self.assertIn(
+            "로그인 노드의 `/tmp`, `/var/tmp`는 사용자마다 따로 있습니다.",
+            blocks.body(own, "login:private_dirs"),
+        )
+        self.assertNotIn("부터", blocks.body(own, "login:private_dirs"))
+        ahead = dict(
+            own,
+            windows={blocks.PRIVATE_DIRS_WINDOW: {"start": "2026-12-09T02:00", "end": "2026-12-09T03:00"}},
+        )
+        self.assertIn("**2026-12-09(수) 02:00부터** 로그인 노드의", blocks.body(ahead, "login:private_dirs"))
+        self.assertEqual(blocks.body(dict(DATA, login={}), "login:private_dirs"), "\n")
+
+    def test_what_counts_as_an_idle_gpu_is_the_registers(self):
+        self.assertIn(
+            "사용률이 **0%**이면",
+            blocks.body(
+                self.ruled("gpu-idle", slurm_usage_report_idle_util_threshold=0), "rule:gpu-idle:criterion"
+            ),
+        )
+        self.assertIn(
+            "**5% 이하**이면",
+            blocks.body(
+                self.ruled("gpu-idle", slurm_usage_report_idle_util_threshold=5), "rule:gpu-idle:criterion"
+            ),
+        )
+
+    def test_a_notice_lists_a_rule_by_its_figures(self):
+        """Owner 2026-12-05: a notice's lead is noun phrases, so it takes a rule's figures,
+        not the rules page's sentence."""
+        self.assertEqual(
+            [blocks.body(DATA, f"rule:gpu-idle:{f}") for f in ("told", "cancel", "warn")],
+            ["2시간\n", "6시간\n", "1시간\n"],
+        )
+        limited = dict(DATA, login={"cpus": 8, "memory_gib": 64, "tasks": 4096})
+        self.assertEqual(
+            blocks.body(limited, "login:limits:parts"), ", ".join(blocks.login_parts(limited)) + "\n"
+        )
+        self.assertIn("CPU 8개", blocks.body(limited, "login:limits:parts"))
+
+    def test_a_span_of_hours_reads_as_the_pages_say_it(self):
+        self.assertEqual(
+            [blocks._hours(h) for h in (2, 0.5, 1.5, 0.25)], ["2시간", "30분", "1시간 30분", "15분"]
+        )
+
+    def test_a_term_is_the_glossarys_word(self):
+        self.assertEqual(blocks.body(DATA, "term:idle_job"), "GPU 유휴 잡\n")
+        with self.assertRaises(SystemExit):
+            blocks.body(DATA, "term:no_such")
+
+    def test_the_services_as_the_cluster_runs_them_and_never_an_address(self):
+        def with_(**svc):
+            base = {"portal": True, "overview": "클러스터", "menu": ["Grafana"], "dashboard": True}
+            return dict(
+                DATA,
+                commands={
+                    **DATA["commands"],
+                    "sq": {"summary_ko": "큐"},
+                    "usage": {"summary_ko": "현황", "subcommands": [{"name": "gpu", "summary_ko": "GPU"}]},
+                },
+                services={**base, **svc},
+            )
+
+        self.assertIn("상단 메뉴의 **Grafana**", blocks.service(with_(), "dashboard"))
+        self.assertIn("**클러스터** 페이지", blocks.service(with_(), "overview"))
+        self.assertIn("관리자에게 문의", blocks.service(with_(portal=False), "dashboard"))
+        self.assertIn("운영하지 않습니다", blocks.service(with_(dashboard=False), "dashboard"))
+        self.assertIn("`sq`와 `usage gpu`로", blocks.service(with_(dashboard=False), "dashboard"))
+        self.assertIn("`sq`", blocks.service(with_(portal=False, overview=""), "overview"))
+        self.assertIn("홈 탭", blocks.service(with_(job_notices=True, bot=True), "job_notices"))
+        self.assertNotIn("홈 탭", blocks.service(with_(job_notices=True, bot=False), "job_notices"))
+        self.assertIn("보내지 않습니다", blocks.service(with_(job_notices=False), "job_notices"))
+        for text in (blocks.service(with_(), "dashboard"), blocks.service(with_(), "overview")):
+            self.assertNotRegex(text, r"<|https?://|도입")
+
+    def test_the_portal_lists_what_its_menu_gives(self):
+        svc = {
+            "portal": True,
+            "overview": "클러스터",
+            "menu": ["Grafana"],
+            "dashboard": True,
+            "portal_groups": ["apps", "files", "jobs", "clusters"],
+            "portal_files": ["/home"],
+        }
+        text = blocks.portal(dict(DATA, services=svc))
+        self.assertIn("`/home` 아래", text)
+        self.assertIn("**Grafana**", text)
+        self.assertNotIn("apps", text.lower(), "a group the role gives no app is not shown")
+        self.assertNotRegex(text, r"https?://")
+        self.assertIn("운영하지 않습니다", blocks.portal(dict(DATA, services={**svc, "portal": False})))
+        # 2026-12-09: the pages said "클러스터 계정으로" after the portal moved to Slack.
+        self.assertIn("클러스터 계정으로", text, "a site.json without portal_login: the server password")
+        slack = blocks.portal(dict(DATA, services={**svc, "portal_login": "slack"}))
+        self.assertIn("Slack 계정으로 로그인", slack)
+
+    def test_every_dashboard_the_cluster_ships_has_its_line(self):
+        site = sitekit.data()
+        for board in site["services"]["dashboards"]:
+            self.assertIn(board["uid"], blocks.DASHBOARDS, f"say what {board['title']} shows")
+        svc = {"dashboard": False, "dashboards": site["services"]["dashboards"]}
+        self.assertIn("운영하지 않습니다", blocks.dashboards(dict(DATA, services=svc)))
+        shown = blocks.dashboards(site)
+        self.assertNotRegex(shown, r"[{}]", "every name a line holds is filled")
+        self.assertIn("`usage storage`", shown)
+
+    def test_the_sessions_rule_says_whether_submit_checks_it(self):
+        on = dict(DATA, policy=dict(DATA["policy"], interactive_team_qos=True))
+        off = dict(DATA, policy=dict(DATA["policy"], interactive_team_qos=False))
+        self.assertIn("기본 QoS로 시작할 수 없습니다", blocks.sessions_rule(on))
+        self.assertNotIn("거부", blocks.sessions_rule(off))
+
+    def test_the_limits_appear_when_the_cluster_sets_them(self):
+        none = dict(DATA, quota={})
+        self.assertIn("스토리지 한도는 없습니다", blocks.quota_section(none))
+        self.assertIn("스토리지 사용 현황(매일 08:30)", blocks.quota_section(none))
+        self.assertEqual(blocks.quota_each(none, "/scratch"), "\n")
+        q = {
+            "/home": {
+                "block_hard_bytes": 10995116277760,
+                "block_warn_bytes": 9895604649984,
+                "inode_hard": 30000000,
+                "inode_warn": 27000000,
+            }
+        }
+        on = dict(DATA, quota=q, policy=dict(DATA["policy"], submit_holds_disk=True))
+        text = blocks.quota_section(on)
+        self.assertIn("| `/home` | 10 TiB | 3,000만 개 |", text)
+        self.assertIn("새 잡 제출도 보류", text)
+        self.assertNotIn(
+            "보류", blocks.quota_section(dict(on, policy=dict(on["policy"], submit_holds_disk=False)))
+        )
+        self.assertEqual(blocks.quota_each(on, "/home"), "한 사람에 10 TiB까지 쓰실 수 있고,\n")
+        dated = dict(on, dates={"limits_from": "2026-12-09"})
+        self.assertIn(
+            "**2026-12-09(수)부터** 한도에 도달하면", blocks.quota_section(dated), "told before they hold"
+        )
+        timed = dict(dated, times={"limits_from": "2026-12-09T10:00"})
+        self.assertIn(
+            "**2026-12-09(수) 10:00부터** 한도에 도달하면",
+            blocks.quota_section(timed),
+            "the hour when the schedule gives one",
+        )
+        self.assertIn("한도 아래로 내려가면 바로 풀립니다", blocks.quota_section(on))
+        self.assertNotIn(
+            "부터", blocks.quota_section(dict(on, dates={})), "no day in the schedule: they hold"
+        )
+        small = {
+            "/": {
+                "block_hard_bytes": 53687091200,
+                "block_warn_bytes": 48318382080,
+                "inode_hard": 250000,
+                "inode_warn": 225000,
+            }
+        }
+        both = blocks.quota_section(dict(on, quota={**small, **q}))
+        self.assertIn(
+            "| 로그인 노드의 `/` | 50 GiB | 25만 개 |",
+            both,
+            "a path that does not say whose it is, and a size under 1 TiB",
+        )
+        self.assertIn("1 TiB당 약 300만 개", both, "the site's ratio, not one read back from a limit")
+        self.assertEqual(blocks.body(dict(on, quota={**small, **q}), "quota:ratio"), "300만 개\n")
+        self.assertEqual(blocks.body(dict(on, quota=small), "quota:/:block_warn"), "45 GiB\n")
+
+    def test_sizes_and_counts_as_the_limits_are_set(self):
+        """2026-12-09: 50 GiB went through 0.049 TiB and tens of GiB; a 5 GiB limit read 0 GiB."""
+        self.assertEqual(
+            [
+                blocks.size(n)
+                for n in (
+                    5 * 1073741824,
+                    45 * 1073741824,
+                    int(9 * 1099511627776),
+                    int(1099511627776 * 4.5),
+                    1536,
+                )
+            ],
+            ["5 GiB", "45 GiB", "9 TiB", "4.5 TiB", "1.5 KiB"],
+        )
+        self.assertEqual(
+            [blocks.count(n) for n in (244140, 250000, 9999, 50000000)],
+            ["244,140개", "25만 개", "9,999개", "5,000만 개"],
+        )
+        self.assertEqual(blocks.count(80, "번"), "80번")
+
+    def test_the_bot_as_the_cluster_runs_it(self):
+        bot = {
+            "command": "/c",
+            "subcommands": [{"name": n, "help": n} for n in ("unban", "leave", "data", "help")],
+        }
+        on = dict(DATA, bot=bot, services={"bot": True})
+        off = dict(DATA, bot=bot, services={"bot": False})
+        self.assertIn("`/c unban`", blocks.bot(on, "unban"))
+        self.assertIn("관리자에게", blocks.bot(off, "unban"))
+        self.assertIn("## 봇으로 하는 신청", blocks.bot(on, "section"))
+        self.assertEqual(blocks.bot(off, "section"), "\n")
+        for name in ("unban", "leave", "data"):
+            self.assertNotIn("/c", blocks.bot(off, name))
+        with self.assertRaises(SystemExit):
+            blocks.bot(dict(on, bot={"command": "/c", "subcommands": []}), "unban")
+
+    def test_the_cpu_knobs_as_the_cluster_sets_them(self):
+        knobs = [
+            {"name": "OMP_NUM_THREADS", "kind": "threads", "value": "{n}"},
+            {"name": "MAKEFLAGS", "kind": "build", "value": "-j{n}"},
+            {"name": "NVCC_THREADS", "kind": "build", "value": "1"},
+        ]
+        text = blocks.threads_section(dict(DATA, threads={"variables": knobs}))
+        self.assertIn("## CPU 스레드 수와 빌드 병렬 수", text)
+        self.assertIn("| `OMP_NUM_THREADS` | 계산 스레드 | CPU 수 |", text)
+        self.assertIn("| `MAKEFLAGS` | 빌드 병렬 수 | `-j` + CPU 수 |", text)
+        self.assertIn("| `NVCC_THREADS` | 빌드 병렬 수 | `1` |", text)
+        self.assertEqual(blocks.threads_section(dict(DATA, threads={"variables": []})), "\n")
+        with self.assertRaises(SystemExit):
+            blocks.threads_section(dict(DATA, threads={"variables": [dict(knobs[0], kind="io")]}))
+
+    def test_a_date_block_outside_the_notices_is_refused(self):
+        """A guide states the rule as it is; when it changes is a notice's (owner 2026-11-25)."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs/news/posts").mkdir(parents=True)
+            (root / "docs/guide").mkdir()
+            (root / "snippets").mkdir()
+            block = "<!-- BEGIN GENERATED: day:x --><!-- END GENERATED: day:x -->부터"
+            (root / "docs/news/posts/2030-01-01-a.md").write_text(block)
+            (root / "docs/guide/a.md").write_text("상한이 있습니다.")
+            self.assertEqual(blocks.dated_outside_news(root), [])
+            (root / "docs/guide/a.md").write_text(block.replace("day:", "date:"))
+            self.assertEqual(blocks.dated_outside_news(root), [Path("docs/guide/a.md")])
+            # A date typed by hand is refused the same way, in a guide, a snippet or a Slack guide.
+            (root / "docs/guide/a.md").write_text("상한이 있습니다.")
+            (root / "slack").mkdir()
+            for page, text in (("snippets/b.md", "2030-01-05부터 적용"), ("slack/c.md", "12월 9일부터")):
+                (root / page).write_text(text)
+                self.assertEqual(blocks.dated_outside_news(root), [Path(page)])
+                (root / page).write_text("상한이 있습니다.")
+            # A rule's own block may say the day the schedule gives; the same day typed is refused.
+            held = "<!-- BEGIN GENERATED: quota:section -->\n**2026-12-09(수)부터** 한도\n<!-- END GENERATED: quota:section -->\n"
+            (root / "docs/guide/a.md").write_text(held)
+            self.assertEqual(blocks.dated_outside_news(root), [])
+            (root / "docs/guide/a.md").write_text(held + "2026-12-09부터 한도\n")
+            self.assertEqual(blocks.dated_outside_news(root), [Path("docs/guide/a.md")])
+            (root / "docs/guide/a.md").write_text("상한이 있습니다.")
+        self.assertEqual(blocks.dated_outside_news(), [], "this site's pages")
+
+    def test_a_report_says_when_it_runs_in_the_channels_words(self):
+        page = "<!-- BEGIN GENERATED: reports:usage --><!-- END GENERATED: reports:usage -->, " \
+               "<!-- BEGIN GENERATED: reports:weekly --><!-- END GENERATED: reports:weekly -->"  # fmt: skip
+        self.assertIn("매시간<", blocks.fill(page, DATA))
+        self.assertIn("월요일 09:00<", blocks.fill(page, DATA))
+        with self.assertRaises(KeyError):
+            blocks.body(DATA, "reports:nightly")
+
+    def test_a_day_is_written_with_its_weekday(self):
+        self.assertEqual(blocks.day("2026-11-25"), "2026-11-25(수)")
+        self.assertEqual(blocks.day("2026-12-06"), "2026-12-06(일)")
+
+    def test_the_login_limits_as_a_sentence(self):
+        data = dict(DATA, login={"cpus": 8, "memory_gib": 64, "tasks": 4096})
+        self.assertEqual(
+            blocks.login_limits(data),
+            "로그인 노드에서는 한 사람이 CPU 8개, 메모리 64 GiB, 프로세스 4,096개까지 쓸 수 있습니다.\n",
+        )
+        self.assertIn("걸려 있지 않습니다", blocks.login_limits(dict(DATA, login={})))
+
+    def test_the_shared_model_cache_is_read_by_name_never_as_hf_hub_cache(self):
+        """The shared cache is writer-owned: a page telling people their HF_HUB_CACHE
+        points there sends every download of an uncached file into a refusal."""
+        shared = dict(DATA, environment=[{"name": "SHARED_HF_HUB_CACHE", "login": "/srv/hub", "job": ""}])
+        text = blocks.models(shared)
+        self.assertIn("`/srv/hub`", text)
+        self.assertIn("`SHARED_HF_HUB_CACHE`가 그곳을 가리킵니다", text)
+        self.assertNotIn("`HF_HUB_CACHE`가 그곳을", text)
+        wrong = dict(DATA, environment=[{"name": "HF_HUB_CACHE", "login": "/srv/hub", "job": ""}])
+        self.assertIn("캐시는 없습니다", blocks.models(wrong))
+
+    def test_quota_limits_in_tb_and_korean_counts(self):
+        page = "<!-- BEGIN GENERATED: quota:/data:block_hard --><!-- END GENERATED: quota:/data:block_hard -->, " \
+               "<!-- BEGIN GENERATED: quota:/data:inode_hard --><!-- END GENERATED: quota:/data:inode_hard -->, " \
+               "<!-- BEGIN GENERATED: quota:ratio --><!-- END GENERATED: quota:ratio -->"  # fmt: skip
+        out = blocks.fill(page, DATA)
+        self.assertIn("-->2 TiB<!--", out)
+        self.assertIn("-->600만 개<!--", out)
+        self.assertIn("-->300만 개<!--", out)
+
+    def test_policy_values(self):
+        page = "<!-- BEGIN GENERATED: policy:warn_percent -->\n<!-- END GENERATED: policy:warn_percent -->"
+        self.assertIn("90%", blocks.fill(page, DATA))
+
+    def test_an_inline_value_stays_on_its_line(self):
+        page = "- 유예 <!-- BEGIN GENERATED: slurm:preempt_grace_seconds -->9<!-- END GENERATED: slurm:preempt_grace_seconds -->초\n"
+        self.assertEqual(
+            blocks.fill(page, DATA),
+            "- 유예 <!-- BEGIN GENERATED: slurm:preempt_grace_seconds -->30<!-- END GENERATED: slurm:preempt_grace_seconds -->초\n",
+        )
+
+    def test_a_block_in_a_list_item_keeps_its_indent(self):
+        page = "- item\n  <!-- BEGIN GENERATED: slurm:preempt_grace_seconds -->\n  <!-- END GENERATED: slurm:preempt_grace_seconds -->\n"
+        self.assertEqual(
+            blocks.fill(page, DATA),
+            "- item\n  <!-- BEGIN GENERATED: slurm:preempt_grace_seconds -->\n  30\n  <!-- END GENERATED: slurm:preempt_grace_seconds -->\n",
+        )
+
+    def test_stale_pages_names_each_page_until_it_is_filled(self):
+        with sitekit.site(fill=False) as root:
+            data = sitekit.data()
+            stale = blocks.stale_pages(data, root)
+            self.assertIn(Path("docs/policy/rules.md"), stale)
+            self.assertIn(Path("snippets/job-rules.md"), stale, "the snippets are filled too")
+            self.assertEqual(blocks.stale_pages(data, root, write=True), stale)
+            self.assertEqual(blocks.stale_pages(data, root), [])
+
+
+class EveryCommand(unittest.TestCase):
+    """The reference listed options for sq and qos only (2026-11-27 audit); and a command
+    with subcommands (usage storage) had its parts named nowhere (2026-12-04)."""
+
+    def test_every_commands_options_under_its_heading(self):
+        data = dict(DATA, commands={**DATA["commands"], "other": {"summary_ko": "x", "options": []}})
+        out = blocks.body(data, "options:all")
+        self.assertIn("#### `other`의 옵션", out)
+        self.assertIn("#### `tool`의 옵션", out)
+        self.assertIn("| `-a`, `--all` | everything |", out)
+        self.assertIn("#### `tool part`의 옵션\n\n| 옵션 | 설명 |\n|---|---|\n| `--deep` | deeper |", out)
+
+    def test_a_subcommand_is_named_and_listed_as_people_type_it(self):
+        self.assertEqual(blocks.body(DATA, "command:tool:part"), "`tool part`\n")
+        self.assertEqual(blocks.body(DATA, "command:tool:part:what"), "한 부분\n")
+        self.assertEqual(blocks.body(DATA, "command:tool:what"), "도구\n")
+        self.assertIn("| `--deep` | deeper |", blocks.body(DATA, "options:tool:part"))
+        self.assertIn("| `tool part` | 한 부분 |", blocks.commands_table(DATA))
+        with self.assertRaises(SystemExit):
+            blocks.body(DATA, "command:tool:gone")
+
+
+class FromTheData(unittest.TestCase):
+    """Values a page used to type by hand (2026-11-27 audit): each comes from site.json,
+    and a value the page's prose cannot hold is refused."""
+
+    def data(self, **policy):
+        return dict(DATA, policy=dict(DATA["policy"], **policy), commands={**DATA["commands"], "usage": {
+            "summary_ko": "현황", "options": [], "subcommands": [{"name": "storage", "summary_ko": "내 사용량", "options": []}]}},
+            messages={"hold_ended": "Ended on", "hold_disk": "Disk on"},
+            storage={"/home": {"read_bps": 1272070703, "write_bps": 894575285, "read_iops": 1587, "write_iops": 483}},
+            services={"bot": True}, bot={"command": "/c", "subcommands": [{"name": "join"}, {"name": "unban"}]})  # fmt: skip
+
+    def test_the_gpus_per_node_and_a_list_the_rules_cannot_explain(self):
+        self.assertEqual(
+            blocks.body(self.data(gpus_per_node=[1, 2, 4, 8]), "policy:gpus_per_node"), "1, 2, 4, 8\n"
+        )
+        for bad in ([], [1, 3, 8]):
+            with self.assertRaises(ValueError):
+                blocks.body(self.data(gpus_per_node=bad), "policy:gpus_per_node")
+
+    def test_a_command_is_named_only_when_the_cluster_has_it(self):
+        self.assertEqual(blocks.body(self.data(), "command:usage:storage"), "`usage storage`\n")
+        self.assertEqual(blocks.body(self.data(), "command:usage:storage:what"), "내 사용량\n")
+        with self.assertRaises(SystemExit):
+            blocks.body(self.data(), "command:du-me")
+
+    def test_the_measured_speeds_rounded_as_about(self):
+        d = self.data()
+        self.assertEqual(blocks.storage(d, "/home", "seq"), "대략 읽기 1.3 GB/s, 쓰기 0.9 GB/s")
+        self.assertEqual(blocks.storage(d, "/home", "random"), "대략 초당 1,600번 읽기, 480번 쓰기")
+
+    def test_the_refusals_follow_the_limits_the_cluster_sets(self):
+        none = blocks.submit_refusals(self.data())
+        self.assertEqual(none, "\n")
+        out = blocks.submit_refusals(
+            self.data(max_submit_jobs=500, submit_holds=True, submit_holds_disk=True)
+        )
+        self.assertIn("**500개**", out)
+        self.assertIn("### `Ended on`", out)
+        self.assertIn("### `Disk on`", out)
+        self.assertIn("`usage storage`", out, "the disk refusal points at the command")
+        holds = blocks.submit_refusals(self.data(submit_holds=True))
+        self.assertNotIn("Disk on", holds, "disk holds off")
+        self.assertNotIn("개**", holds, "no cap")
+
+    def test_join_and_unban_follow_the_bot(self):
+        d = self.data()
+        self.assertIn("`/c join`", blocks.body(d, "bot:join"))
+        self.assertIn("`/c unban`", blocks.body(d, "bot:unban_agents"))
+        off = dict(d, services={"bot": False})
+        self.assertIn("관리자", blocks.body(off, "bot:join"))
+        self.assertIn("관리자", blocks.body(off, "bot:unban_agents"))
+
+
+if __name__ == "__main__":
+    unittest.main()

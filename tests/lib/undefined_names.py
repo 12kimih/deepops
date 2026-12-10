@@ -12,7 +12,8 @@ in the playbooks (fact_guards.reads), and every role template. A read guarded in
 
 Defined, anywhere in the repository (so a name one role reads and another sets counts):
 role defaults and vars; set_fact, register, vars of a play, block, task or include,
-loop_var, vars_prompt, a role's parameters in a play's roles list, the files
+loop_var, vars_prompt, a role's parameters in a play's roles list or a role's
+dependencies (meta/main.yml), the files
 include_vars and vars_files name literally; the example site's inventory, group_vars and
 host_vars, a setting shown there commented out included; the hosts the inventory plugin
 in scripts/ adds a var for; the names a template sets itself ({% set %}, {% for %},
@@ -105,6 +106,10 @@ class Definitions:
         for path in tracked("roles/*/defaults/**", "roles/*/vars/**"):
             if path.suffix in (".yml", ".yaml") and "/molecule/" not in path.as_posix():
                 self.names |= _keys(load(path))
+        for path in tracked("roles/*/meta/main.yml"):
+            for entry in (load(path) or {}).get("dependencies") or []:
+                if isinstance(entry, dict):
+                    self.names |= _keys(entry.get("vars"))
         for path in ansible_files():
             data = load(path)
             for item in data if isinstance(data, list) else []:

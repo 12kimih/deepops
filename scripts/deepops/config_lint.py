@@ -430,14 +430,24 @@ def source_key(path):
     return f"config.example/{path.relative_to(EXAMPLE)}" if EXAMPLE in path.parents else str(path)
 
 
-# Paths a code comment names that are not this repository's, and why (doc-paths).
+# Paths a document or a code comment names that are not this repository's, and why
+# (doc-paths); a path under one of them is not either.
 NOT_OURS = {
-    "scripts/notices.py": "the user docs site's (cluster-docs)",
-    "scripts/agent_rules.py": "the user docs site's (cluster-docs)",
     "docs/sidebar/md5sum.txt": "NVIDIA's download site",
+    "docs/news": "a docs site's notices (scripts/docs/site)",
+    "docs/news/posts": "a docs site's notices (scripts/docs/site)",
+    "docs/policy": "a docs site's rules pages (scripts/docs/site)",
     "roles/docker-rootless": "retired (roles/retired_settings)",
     "roles/galaxy": "where Galaxy installs roles, git-ignored (roles/requirements.yml)",
 }
+
+
+def not_ours(path):
+    """Whether PATH is another repository's (NOT_OURS names it, or a directory above it)."""
+    parts = path.rstrip("/").split("/")
+    return any("/".join(parts[:n]) in NOT_OURS for n in range(1, len(parts) + 1))
+
+
 CODE = re.compile(r"\.(py|ya?ml|sh|j2|cfg|toml)$|^scripts/|/files/")
 # A whole word (check_dead): a name made only of word characters stands where it is one.
 WORD = re.compile(r"\w+")
@@ -507,7 +517,11 @@ def check_doc_paths():
             for path in PATH.findall(line):
                 if any(c in path for c in "*<>{}") or path.endswith("/..."):
                     continue
-                if path.rstrip("/") not in known and not (site and path.rstrip("/") in site[0]):
+                if (
+                    path.rstrip("/") not in known
+                    and not (site and path.rstrip("/") in site[0])
+                    and not not_ours(path)
+                ):
                     problems.append(found("doc-paths", shown, number, f"{path} does not exist", site))
 
     def module(path):
@@ -521,7 +535,7 @@ def check_doc_paths():
                 path = path.rstrip("/")
                 if any(c in path for c in "*<>{}") or "..." in path or placeholder(path):
                     continue
-                if path not in known and path not in NOT_OURS and not module(path):
+                if path not in known and not not_ours(path) and not module(path):
                     problems.append(found("doc-paths", shown, number, f"{path} does not exist", None))
     return problems
 
@@ -627,7 +641,8 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 
 def slugs(text):
     """The anchors GitHub gives TEXT's headings (lower case, punctuation dropped, spaces as
-    hyphens, -1, -2 for repeats) and the explicit ones (<a id/name="...">)."""
+    hyphens, -1, -2 for repeats) and the explicit ones (<a id/name="...">, and a heading's
+    own as a docs site sets it: ## Title { #id })."""
     found, seen, fenced = set(), {}, False
     for line in text.splitlines():
         if FENCE.match(line):
@@ -637,6 +652,7 @@ def slugs(text):
             continue
         heading = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
         if heading:
+            found.update(re.findall(r"\{\s*#([\w-]+)\s*\}\s*$", heading.group(1)))
             title = re.sub(r"`|\*\*|__|\[([^\]]*)\]\([^)]*\)", r"\1", heading.group(1))
             slug = re.sub(r"[^\w\- ]", "", title.strip().lower()).replace(" ", "-")
             count = seen.get(slug, 0)

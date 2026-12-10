@@ -4,11 +4,9 @@
 # (storage group, section 1). Man pages are the installed ones of the audited packages.
 upstreams:
   - name: NFS client (nfs-common)
-    pin: roles/nfs_client/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy, EL 8, EL 9]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [nfs_client]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:

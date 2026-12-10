@@ -6,16 +6,23 @@
 # will happen, never over a site's own policy-rc.d (which stays in charge), and removed
 # in `always` by its text (tasks/release.yml), so not even an interrupted run can leave
 # later upgrades unable to restart anything. tasks_from: hold / release serve any
-# other caller (roles/maintenance's upgrade). RHEL does not start daemons on install; there it is a plain install.
+# other caller (roles/maintenance's upgrade).
+# The RHEL family has no such hold. Its packages' install scriptlet (%systemd_post)
+# applies the distribution's presets, enabling or disabling a unit, and the guideline
+# names no start; on upgrade "a package may only restart a service if it is running; it
+# may not start it if it is off" (Fedora Packaging Guidelines, Scriptlets: Systemd).
+# There it is a plain install; a vendor's rpm that starts its daemon in %post is not
+# held back.
 #   - ansible.builtin.include_role:
 #       name: quiet_install
 #     vars:
 #       quiet_install_packages: [ypserv, yp-tools, rpcbind]
 - name: Install the packages (RHEL family)
   repo_package:
+    use: dnf
     name: "{{ quiet_install_packages }}"
     state: present
-  when: ansible_facts.os_family != "Debian"
+  when: ansible_facts.os_family == "RedHat"
 
 - name: Find the packages not yet installed
   ansible.builtin.package_facts:

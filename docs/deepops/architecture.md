@@ -224,6 +224,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── people
 │   ├── people_defaults
 │   ├── pin_watch
+│   ├── platforms
 │   ├── podman
 │   ├── power_policy
 │   ├── prometheus-ipmi-exporter

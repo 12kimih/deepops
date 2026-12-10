@@ -5,11 +5,9 @@
 # GRUB"). The GNU GRUB manual online documents the newest GRUB (2.16).
 upstreams:
   - name: GRUB serial terminal and kernel console
-    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: ["24.04"]
-    unaudited: ["22.04"]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [serial_console]
     release_notes: https://www.gnu.org/software/grub/manual/grub/grub.html
     documents:

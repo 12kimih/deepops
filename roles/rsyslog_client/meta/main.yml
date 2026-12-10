@@ -1,6 +1,8 @@
 ---
 # slurm_log_files, the files it forwards by default: roles/slurm_paths.
 dependencies:
+  - role: platforms
+    vars: {platforms_role: rsyslog_client}
   - role: rsyslog_defaults  # rsyslog_validate
   - role: slurm_paths
 
