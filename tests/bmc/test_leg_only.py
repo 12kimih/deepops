@@ -36,7 +36,9 @@ class LegOnly(unittest.TestCase):
     def test_the_leg_tag_runs_the_leg_and_writes_nothing_to_a_bmc(self):
         plays = listed("--tags", "bmc-leg")
         # The platform check each managed role runs first is tagged always (roles/platforms).
-        plays = {play: [t for t in tasks if not t.startswith("platforms : ")] for play, tasks in plays.items()}
+        plays = {
+            play: [t for t in tasks if not t.startswith("platforms : ")] for play, tasks in plays.items()
+        }
         ran = {play: tasks for play, tasks in plays.items() if tasks}
         self.assertEqual(
             ran,
