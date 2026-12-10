@@ -220,7 +220,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04` | 10 requirements | `flush-others` (os-base F3, 2027-01-05 other)<br>`dynamic-sets` (os-base F6, 2027-01-05 other) |
 | enroot | enroot | `4.2.1` | 17 requirements | `check-tool` (containers E5, 2027-01-05 other)<br>`credentials` (containers E2, 2026-12-31 user) |
-| fail2ban | fail2ban | `ubuntu-24.04` | 6 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
+| fail2ban | fail2ban | `ubuntu-24.04` | 7 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
+| fail2ban | fail2ban (EPEL package) | `` | 12 requirements |  |
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
 | gpu_operator | GPU Operator driver | `580.196.07` | pending |  |
 | grafana | Grafana | `13.3.1` | 8 requirements | `security-fixes` (monitoring Grafana STALE-VERSION (13.3.2 security fixes), 2027-01-05 other)<br>`auth-proxy` (monitoring Grafana RISK (auth proxy header spoofable by local users), 2026-12-31 user)<br>`database-backup` (monitoring Grafana DEVIATION (no database backup before an upgrade), 2027-01-05 other)<br>`log-filter-claim` (monitoring Grafana unverified claim (search-manifest-watcher), 2027-01-05 other)<br>`provisioning-folders-claim` (monitoring Grafana unverified claim (provisioning and folders), 2027-01-05 other)<br>`user-path` (monitoring Grafana NO-SMOKE-TEST (portal user path), 2026-12-31 user) |
