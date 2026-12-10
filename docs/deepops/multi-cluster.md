@@ -49,7 +49,9 @@ with nothing of it forked into deepops:
    whose groups are numbered apart from its users needs every `gid`: without it the
    group would take the UID, often another person's group. Local accounts and the
    directory both refuse to renumber an existing account or group
-   ([accounts.md](accounts.md#a-persons-own-group)).
+   ([accounts.md](accounts.md#a-persons-own-group)). Homes keep the modes their people
+   chose with `people_home_mode_hold: false`; `people_home_mode` then makes new homes
+   only.
 5. **Accounts move into the directory** ([accounts.md](accounts.md)): with
    `ldap_server_password_source: shadow` people keep their passwords.
 6. **Nodes boot images deepops builds.** The provisioning server (`roles/warewulf`) is

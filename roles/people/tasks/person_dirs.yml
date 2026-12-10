@@ -2,8 +2,9 @@
 # A directory of each active person's own under people_dirs_root, as their home is under
 # /home: made where missing, owned by the roster's numbers (they resolve once the
 # directory answers; the group is their own, people_gid), filled from /etc/skel with
-# people_dirs_skel. people_dirs_mode is a ceiling: a directory with any permission
-# beyond it is set to it, while a stricter one (0700) is left as its owner chose.
+# people_dirs_skel. people_dirs_mode is a new directory's mode and, with people_dirs_hold,
+# a ceiling: a directory with any permission beyond it is set to it, while a stricter one
+# (0700) is left as its owner chose; without it a directory there is left as it is.
 # useradd makes a local account's home; this makes the rest (a directory account's
 # home, a scratch directory).
 - name: Read the directories of each active person under {{ people_dirs_root }}
@@ -44,4 +45,4 @@
   loop: "{{ people_dirs_found.results | selectattr('stat.exists') | list }}"
   loop_control:
     label: "{{ item.item.key }} ({{ item.stat.mode }})"
-  when: item.stat.mode | mode_exceeds(people_dirs_mode)
+  when: people_dirs_hold | bool and item.stat.mode | mode_exceeds(people_dirs_mode)
