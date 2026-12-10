@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: ssh_rate}
   - role: people_defaults  # people (ssh_rate_exempt_users)
   - role: deploy_defaults  # cluster_user_warn_fraction
   - role: cluster_info_defaults  # cluster_info.docs_url
@@ -13,6 +15,3 @@ galaxy_info:
   description: A limit on how many new SSH sessions each person opens on a login node
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]

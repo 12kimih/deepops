@@ -1,3 +1,5 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: root_access}
   - role: people_defaults  # people

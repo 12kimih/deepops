@@ -164,7 +164,9 @@ package_repos_epel_key: "http://<your-http-mirror>/<your-path>/RPM-GPG-KEY-EPEL-
 ```
 
 The keyring is checked against `package_repos_cuda_keyring_checksums`, so a mirror
-must serve NVIDIA's file unchanged.
+must serve NVIDIA's file unchanged; likewise the EPEL key must carry the fingerprint
+Fedora publishes for its release (`package_repos_epel_key_fingerprints`), and the release
+package must be signed by it.
 
 ### Configure DeepOps to use your mirrors for container image pulls
 

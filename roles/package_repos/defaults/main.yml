@@ -1,13 +1,16 @@
 ---
 # package_repos -- the third-party package repositories roles share, set up one way:
 #
-#   tasks_from: epel   EPEL on the RHEL family (a no-op elsewhere)
+#   tasks_from: crb    the distribution's CodeReady Builder repository on the RHEL family
+#                      (a no-op elsewhere)
+#   tasks_from: epel   EPEL on the RHEL family, CRB first (a no-op elsewhere)
 #   tasks_from: cuda   NVIDIA's CUDA repository (drivers, CUDA, DCGM): the cuda-keyring
 #                      package on Ubuntu, a dnf repository on the RHEL family
 #   tasks_from: ubuntu Ubuntu's own archive from mirrors (package_repos_ubuntu_mirrors)
 #   tasks_from: repo   any other repository, present or absent, from one declaration
 #                      (package_repos_repo; see tasks/repo.yml): a checked signing key
-#                      trusted for that repository only, a deb822 source or yum repo
+#                      trusted for that repository only, a deb822 source or a dnf .repo
+#                      file
 #
 # A mirror (an airgap) replaces the base URLs and keeps the layout below them.
 
@@ -30,8 +33,19 @@ package_repos_ubuntu_security_mirrors: "{{ ['http://security.ubuntu.com/ubuntu/'
 package_repos_ubuntu_mirror_dir: /etc/apt/mirrors
 package_repos_ubuntu_components: [main, restricted, universe, multiverse]
 
+# The CodeReady Builder repository's id (tasks_from: crb): crb on Rocky Linux 9 and 10
+# (wiki.rockylinux.org, Rocky Linux Repositories: "Base repositories").
+package_repos_crb_repo: crb
+# EPEL (tasks_from: epel): its release package by the permalink EPEL's getting started
+# page gives (docs.fedoraproject.org/en-US/epel/getting-started, "Release package
+# permalinks"), its signing key, and the key's fingerprint by major release as Fedora
+# publishes it (fedoraproject.org/security, "EPEL 9", "EPEL 10"). A mirror replaces the
+# URLs; the fingerprints stay.
 package_repos_epel_release: "https://dl.fedoraproject.org/pub/epel/epel-release-latest-{{ ansible_facts.distribution_major_version }}.noarch.rpm"
 package_repos_epel_key: "https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-{{ ansible_facts.distribution_major_version }}"
+package_repos_epel_key_fingerprints:
+  "9": FF8AD1344597106ECE813B918A3872BF3228467C
+  "10": 7D8D15CBFC4E62688591FB2633D98517E37ED158
 
 package_repos_cuda_base: "https://developer.download.nvidia.com/compute/cuda/repos"
 # NVIDIA publishes one repository per OS release; a brand-new release may have none
@@ -50,8 +64,6 @@ package_repos_cuda_source_file: "/etc/apt/sources.list.d/cuda-{{ package_repos_c
 # The keyring is the trust anchor for every NVIDIA package, and each directory has
 # its own build of it: sha256 per directory (developer.download.nvidia.com, 2026-11).
 package_repos_cuda_keyring_checksums:
-  ubuntu2204/x86_64: "sha256:d93190d50b98ad4699ff40f4f7af50f16a76dac3bb8da1eaaf366d47898ff8df"
-  ubuntu2204/sbsa: "sha256:36d1aed84dfcf93ee9a0212d149f1c4187db92e03ab96a759ec0689aa438fd9e"
   ubuntu2404/x86_64: "sha256:d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba"
   ubuntu2404/sbsa: "sha256:6ea7d2737648936820e85677177957a0f6521b840d98eb0bbae0a4f003fa7249"
 package_repos_cuda_rhel_gpgkey: D42D0685.pub

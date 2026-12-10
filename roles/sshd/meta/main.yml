@@ -6,12 +6,9 @@ galaxy_info:
   description: The OpenSSH server's settings as the one drop-in beside the package's own sshd_config
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]
-    - name: EL
-      versions: ["8", "9"]
 dependencies:
+  - role: platforms
+    vars: {platforms_role: sshd}
   - role: system_accounts  # sshd_hostbased_exclude_users
   - role: network_defaults  # cluster_networks, for sshd_hostbased_group; sshd_door_port
   - role: people_defaults  # people, for the door's accounts and keys

@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: disk_quota}
   - role: deepops_paths  # deepops_containerized
   - role: cluster_tools_lib  # cluster_tools.disk_quota
   - role: prometheus_paths  # node_exporter_prom_dir
@@ -13,8 +15,3 @@ galaxy_info:
   description: Per-user disk quotas on local ext4 filesystems, with usage metrics
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]
-    - name: EL
-      versions: ["8", "9"]

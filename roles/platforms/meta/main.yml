@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  namespace: deepops
+  role_name: platforms
+  author: DeepOps
+  description: The operating systems deepops deploys to, and the check each managed role runs first
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"
+dependencies: []

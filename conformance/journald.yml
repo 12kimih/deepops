@@ -4,11 +4,9 @@
 # journald section).
 upstreams:
   - name: systemd-journald
-    pin: roles/journald/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [EL 8, EL 9, Ubuntu jammy]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [journald]
     release_notes: https://launchpad.net/ubuntu/noble/+source/systemd/+changelog
     documents:

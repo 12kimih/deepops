@@ -6,9 +6,9 @@
 # nfsd-usage-probe.yml is its first run).
 upstreams:
   - name: bpftrace
-    pin: roles/nfsd_usage/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
+    version: [ubuntu-24.04]
     roles: [nfsd_usage]
     release_notes: https://github.com/bpftrace/bpftrace/releases/tag/v0.20.2
     documents:

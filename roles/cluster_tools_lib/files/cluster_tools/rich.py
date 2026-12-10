@@ -22,7 +22,7 @@ set explicitly; nothing is left for Slack to parse.
     quiet(blocks)   -> blocks with every mention turned into its text, as a log copies
                        a message
 
-The Markdown, the same the user docs' notices use (cluster-docs scripts/notices.py):
+The Markdown, the same the user docs' notices use (scripts/docs/site/notices.py):
 
     **bold**  _italic_  `code`  [text](https://...)  <https://...|text>
     - item (two spaces more per level)   > quote   ``` fenced, shown as typed ```
