@@ -25,14 +25,13 @@
     update_cache: true
   when: ansible_facts.os_family == "Debian"
 
-# EPEL's Lua packages expect CodeReady Builder for their dependencies: "powertools" on
-# EL8, "crb" on EL9+.
+# EPEL's Lua packages expect CodeReady Builder (crb) for their dependencies.
 - name: Install Lmod's prerequisites (RHEL family)
   repo_package:
     use: dnf
     name: "{{ lmod_build_deps }}"
     state: present
-    enablerepo: "{{ 'powertools' if ansible_facts.distribution_major_version == '8' else 'crb' }}"
+    enablerepo: crb
   when: ansible_facts.os_family == "RedHat"
 
 # The distribution's older Lmod would shadow this one (its profile.d script defines

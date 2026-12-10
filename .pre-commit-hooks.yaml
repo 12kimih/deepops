@@ -39,11 +39,28 @@
   pass_filenames: false
   always_run: true
   stages: [pre-push]
-- id: notice-render
-  name: notices render as the cluster bot posts them
-  # The repository's config gives the command that prints its notices.json, e.g.
-  # args: [--, python3, scripts/notices.py, export, "-"]; or a notices.json path.
-  entry: scripts/deepops/notice_render.py
+- id: docs-site
+  name: docs site (generated blocks, the workflow, every check of scripts/docs/site/checks.py)
+  # A cluster's user docs site: fills its generated blocks and its CI workflow from
+  # data/site.json and this toolkit (a file it changes fails the run, as a formatter's),
+  # then runs every check. DOCS_BASE (a git revision) also asks a notice of each rule change.
+  entry: scripts/docs/site/docs_site.py check --fix
   language: script
   pass_filenames: false
+  always_run: true
   stages: [pre-commit, manual]
+- id: docs-site-build
+  name: docs site (links and anchors of the built site, then its exports)
+  # After `zensical build`: what the site's CI publishes beside the pages.
+  entry: scripts/docs/site/docs_site.py build
+  language: script
+  pass_filenames: false
+  always_run: true
+  stages: [manual]
+- id: deepops-hooks-current
+  name: the pinned deepops hooks run deepops main's code
+  entry: scripts/deepops/hooks_rev.py
+  language: script
+  pass_filenames: false
+  always_run: true
+  stages: [manual]

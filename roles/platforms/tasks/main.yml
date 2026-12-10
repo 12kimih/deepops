@@ -1,0 +1,23 @@
+---
+# Run first by every managed role, as its first dependency with platforms_role set to
+# its own name (once per role and play): the host must run one of deepops_platforms
+# and the role must be ported to it (vars/main.yml), or the play stops here, before
+# the role or anything it depends on changes the host. The controller, localhost
+# outside the inventory, is no target.
+- name: Read the host's distribution
+  ansible.builtin.setup:
+    gather_subset: ["!all", "!min", distribution]
+  when:
+    - inventory_hostname in groups['all']
+    - ansible_facts.distribution is not defined
+  tags: [always]
+
+- name: Check the host runs a platform the role is ported to
+  ansible.builtin.assert:
+    that: platforms_refusal | length == 0
+    fail_msg: "{{ platforms_refusal }}"
+    quiet: true
+  vars:
+    platforms_refusal: "{{ deepops_platforms | platform_refusal(ansible_facts, platforms_role) }}"
+  when: inventory_hostname in groups['all']
+  tags: [always]

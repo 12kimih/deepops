@@ -293,6 +293,11 @@ class GuardTest(unittest.TestCase):
         )
         self.assertEqual(len(lines), 3)
 
+    def test_an_empty_roster_guards_no_names_and_is_no_error(self):
+        """A cluster before its first person (people: {}) commits like any other."""
+        (self.repo / "config" / "vars.yml").write_text("user_map: {}  # none yet\n")
+        self.assertEqual(self.guard("tree")[0], 0)
+
     def test_bad_rule(self):
         for bad in ("nonsense\n", "regex:([==>x\n", "keys:vars.yml:missing==>x\n", "glob:*==>x\n"):
             (self.repo / "config" / "sensitive-patterns").write_text(bad)
