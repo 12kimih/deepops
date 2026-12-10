@@ -358,6 +358,25 @@ class NeededPackagesStay(unittest.TestCase):
             packages_protected_taken(removal, ["ypbind-mt"], packages_recorded(items, one)), ["yp-tools"]
         )
 
+    def test_a_component_that_goes_releases_its_own_packages(self):
+        # DCGM records a pattern; its own removal named the same pattern, so every DCGM
+        # package was protected from it (nvidia_dcgm's absent scenario, 2026-12-10).
+        items = {"package:datacenter-gpu-manager*": ["dcgm"], "package:munge": ["munge"]}
+        removal = ["datacenter-gpu-manager-4-core", "datacenter-gpu-manager-4-cuda13"]
+        pattern = ["datacenter-gpu-manager*"]
+        self.assertEqual(packages_protected_taken(removal, pattern, packages_recorded(items, {})), removal)
+        self.assertEqual(packages_recorded(items, {}, ["dcgm"]), ["munge"])
+        self.assertEqual(packages_protected_taken(removal, pattern, packages_recorded(items, {}, ["dcgm"])), [])
+        # Released by one owner, kept by another that stays: still protected.
+        shared = {"package:yp-tools": ["nis_client", "nis_server"]}
+        self.assertEqual(packages_recorded(shared, {}, ["nis_client"]), ["yp-tools"])
+
+    def test_component_record_releases_the_component_it_removes(self):
+        text = (ROOT / "roles/component_record/tasks/main.yml").read_text()
+        task = next(t for t in walk(yaml.safe_load(text)) if t.get("name") == "Remove packages")
+        self.assertIn("component_record_action == 'absent'", task["vars"]["host_baseline_released_by"])
+        self.assertIn("host_baseline_released_by", (ROOT / "roles/host_baseline/vars/main.yml").read_text())
+
     def test_the_refusal_goes_through_the_filter(self):
         task = next(t for t in walk(yaml.safe_load(ABSENT.read_text()))
                     if t.get("name") == "Refuse a removal that takes a protected package with it")  # fmt: skip

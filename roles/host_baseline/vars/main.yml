@@ -3,13 +3,15 @@
 _host_baseline_masked_record: "{{ deepops_state_dir }}/masked-units/{{ host_baseline_masked_owner }}"
 # The packages a host needs: host_baseline_protected_packages (shell-style patterns) and
 # every package a component records for a component that stays here (deepops_components
-# not absent; none known: all stay). A removal never takes one (tasks_from: absent). The
+# not absent; none known: all stay), but for the components the removal is for
+# (host_baseline_released_by: component_record names the one going). A removal never
+# takes one (tasks_from: absent). The
 # record as it is when they decide (roles/component_record, tasks_from: read). .get:
 # on a host with no record yet ({}), ['items'] is the dict's items method, which no
 # default replaces, and the removal failed (a fresh host, 2026-12-10).
 _host_baseline_recorded: >-
   {{ (component_record_read | default({})).get('items', {})
-     | packages_recorded(deepops_components | default({})) }}
+     | packages_recorded(deepops_components | default({}), host_baseline_released_by | default([])) }}
 # Of them, the names given whole: what a removal marks installed by name first (a
 # pattern also matches what must stay automatic, such as old kernels).
 _host_baseline_needed: >-
