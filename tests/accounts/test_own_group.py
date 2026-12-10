@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from ansible_yaml import load, render  # noqa: E402
+from repo_scan import tracked  # noqa: E402
 
 MIGRATED = {"alice": {"uid": 2001, "gid": 2002}, "bob": {"uid": 2002, "gid": 2003}, "dave": {"uid": 2010}}
 
@@ -18,9 +19,7 @@ MIGRATED = {"alice": {"uid": 2001, "gid": 2002}, "bob": {"uid": 2002, "gid": 200
 class OwnGroup(unittest.TestCase):
     def test_no_task_or_template_takes_a_uid_for_a_group(self):
         found = []
-        for path in sorted((ROOT / "roles").rglob("*")):
-            if path.suffix not in (".yml", ".j2") or not path.is_file():
-                continue
+        for path in tracked("roles/*.yml", "roles/*.j2"):
             for n, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
                 if re.search(r"\bgroup:\s*\"\{\{[^}]*\buid\b[^}]*\}\}\"", line):
                     found.append(f"{path.relative_to(ROOT)}:{n}: {line.strip()}")

@@ -4,16 +4,20 @@ power hint said playbooks/utilities/reboot.yml drains and waits for the jobs, an
 playbook only refuses a node that is not drained."""
 
 import re
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests/lib"))
+from repo_scan import tracked  # noqa: E402
+
 HINT = re.compile(r"^([ \t]*)maintenance_drain_hint: >-\n((?:\1[ \t]+\S.*\n)+)", re.M)
 PLAYBOOK = re.compile(r"playbooks/[\w/.-]+\.yml")
 
 
 def hints():
-    for path in sorted((ROOT / "roles").glob("*/tasks/*.yml")):
+    for path in (p for p in tracked("roles/*/tasks/*.yml") if len(p.relative_to(ROOT).parts) == 4):
         for m in HINT.finditer(path.read_text()):
             yield path.relative_to(ROOT), " ".join(m.group(2).split())
 
