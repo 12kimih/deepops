@@ -1,0 +1,29 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Read the component record
+      ansible.builtin.slurp:
+        src: /etc/ansible/facts.d/deepops_components.fact
+      register: record
+
+    - name: Look for the files the role wrote
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/enroot/enroot.conf.d/90-deepops.conf
+        - /etc/tmpfiles.d/enroot.conf
+        - /etc/bash_completion.d/enroot.bash_completion
+      register: written
+
+    - name: Assert enroot, its files and its record are gone
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages | select('match', '^enroot') | list | length == 0
+          - "'enroot' not in (record.content | b64decode | from_json).components"
+          - written.results | selectattr('stat.exists') | list | length == 0

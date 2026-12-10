@@ -1,0 +1,6 @@
+---
+- name: Prepare
+  import_playbook: ../default/prepare.yml
+
+- name: Install enroot
+  import_playbook: ../default/converge.yml

@@ -1,0 +1,9 @@
+---
+# The role as playbooks/container/enroot.yml applies it, in the play's roles: an include
+# would keep its dependencies' defaults (enroot_defaults) from the roles it includes.
+- name: Converge
+  hosts: all
+  become: true
+  roles:
+    - role: enroot
+      enroot_state: present
