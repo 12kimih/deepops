@@ -64,7 +64,15 @@ host_baseline_protected_packages:
   - grub2-*
   - shim-*
   - NetworkManager
-  - libglvnd*
+  # The loaders by whole name, as the driver installs them (roles/nvidia_driver): only a
+  # whole name is marked installed by request before a removal is planned, and dnf took
+  # those the driver had pulled in along with it (Rocky Linux 10, 2026-12-10).
+  - libglvnd
+  - libglvnd-egl
+  - libglvnd-gles
+  - libglvnd-glx
+  - libglvnd-opengl
+  - vulkan-loader
   - libvulkan1
 
 # Packages installed by name that nothing claims (tasks_from: manual_packages): every
