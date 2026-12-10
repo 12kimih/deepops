@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 import cluster_tools  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "tests/lib"))
+from repo_scan import tracked  # noqa: E402
+
 LISTED = {
     Path(item).stem: (ROOT / "roles/cluster_tools_lib" / item.split("}}/", 1)[1]).resolve()
     for item in yaml.safe_load((ROOT / "roles/cluster_tools_lib/vars/main.yml").read_text())[
@@ -35,7 +38,9 @@ class SharedModules(unittest.TestCase):
 
     def test_a_module_the_list_leaves_out_is_not_found(self):
         unlisted = sorted(
-            p.stem for p in (ROOT / "plugins/module_utils").glob("*.py") if p.stem not in LISTED
+            p.stem
+            for p in tracked("plugins/module_utils/*.py")
+            if p.parent == ROOT / "plugins/module_utils" and p.stem not in LISTED
         )
         self.assertIn("deepops_bool", unlisted)
         for name in unlisted:
