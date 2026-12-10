@@ -1,0 +1,100 @@
+---
+# A vendor's release package: the RPM that carries its repository's .repo file and
+# signing key (EPEL's epel-release, OpenHPC's ohpc-release), installed from the URL its
+# documents give, checked first. RHEL family only.
+#
+#   - ansible.builtin.include_role:
+#       name: package_repos
+#       tasks_from: release_package
+#     vars:
+#       package_repos_release:
+#         name: ohpc-release      # the package; the download is <deepops_cache_dir>/<name>.rpm
+#         url: https://.../ohpc-release-3-1.el9.x86_64.rpm
+#         key: https://.../RPM-GPG-KEY-OpenHPC-3   # its signing key (a URL or a path)
+#         fingerprint: 6E19BE11D9A082C00A7DB41A7AC05F0940A90CC8   # as the vendor publishes it
+#         state: present          # absent: stop trusting the key (name and fingerprint only)
+#
+# absent untrusts the key the package was checked with; the package itself goes with the
+# record of the component that installed it (roles/component_record), which knows
+# whether it did, so a caller asks for absent once its record removed the package.
+#
+# dnf does not check the signature of a package named by path (dnf.conf(5)
+# localpkg_gpgcheck, default False), so the key is imported only with the fingerprint
+# its vendor publishes, and the package is installed only when rpm --checksig finds its
+# digests and signatures good and every signature made by that key: any key rpm trusts
+# (the distribution's, another vendor's) would pass the check alone.
+- name: Check the release package request
+  ansible.builtin.assert:
+    that:
+      - package_repos_release.name | default('') is match('^[A-Za-z0-9][A-Za-z0-9._+-]*$')
+      - package_repos_release.fingerprint | default('') is match('^[0-9A-Fa-f]{40}$')
+      - _state in ['present', 'absent']
+      - _state == 'absent' or package_repos_release.url | default('') | length > 0
+      - _state == 'absent' or package_repos_release.key | default('') | length > 0
+    fail_msg: >-
+      package_repos_release needs a name, its key's 40-digit fingerprint and a state of
+      present (with a url and the key) or absent.
+    quiet: true
+  vars:
+    _state: "{{ package_repos_release.state | default('present') }}"
+
+# rpmkeys(8): an imported key is erased like a package (gpg-pubkey-<ID>); its ID is the
+# fingerprint's last 8 digits.
+- name: Stop trusting the signing key
+  ansible.builtin.rpm_key:
+    key: "{{ package_repos_release.fingerprint[-8:] | lower }}"
+    state: absent
+  when: package_repos_release.state | default('present') == 'absent'
+
+- name: Add the release package
+  when: package_repos_release.state | default('present') == 'present'
+  block:
+    - name: Trust the signing key
+      ansible.builtin.rpm_key:
+        key: "{{ package_repos_release.key }}"
+        fingerprint: "{{ package_repos_release.fingerprint }}"
+        state: present
+      environment: "{{ proxy_env }}"
+      register: package_repos_release_key
+
+    - name: Create the cache directory
+      ansible.builtin.file:
+        path: "{{ deepops_cache_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Fetch the release package
+      ansible.builtin.get_url:  # no fixed checksum: verified by signature below
+        url: "{{ package_repos_release.url }}"
+        dest: "{{ deepops_cache_dir }}/{{ package_repos_release.name }}.rpm"
+        mode: "0644"
+        force: true
+      environment: "{{ proxy_env }}"
+      check_mode: false  # a download into the cache; --check needs it to verify
+
+    # rpm --checksig -v names each signature with the key that made it ("V3 RSA/SHA256
+    # Signature, key ID 40a90cc8: OK"): an ID is the fingerprint's last 8 (or 16) digits.
+    # Under --check a key not imported yet cannot check it: the preview installs unchecked.
+    - name: Check the package is signed by that key
+      ansible.builtin.command:
+        argv: [rpm, --checksig, -v, "{{ deepops_cache_dir }}/{{ package_repos_release.name }}.rpm"]
+      register: package_repos_release_sig
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+      failed_when: >-
+        package_repos_release_sig.rc != 0
+        or package_repos_release_sig.stdout is search('NOT OK|NOKEY|NOTTRUSTED|BAD')
+        or _signers | length == 0
+        or _signers | map('lower') | difference([_fpr[-8:], _fpr[-16:], _fpr]) | length > 0
+      vars:
+        _fpr: "{{ package_repos_release.fingerprint | lower }}"
+        _signers: "{{ package_repos_release_sig.stdout | default('') | regex_findall('(?i)signature, key (?:ID|fingerprint:) ([0-9a-f]+): OK') }}"
+      when: not (ansible_check_mode and package_repos_release_key is changed)
+
+    - name: Install the verified release package
+      repo_package:
+        use: dnf
+        name: "{{ deepops_cache_dir }}/{{ package_repos_release.name }}.rpm"
+        state: present
