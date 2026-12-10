@@ -9,6 +9,8 @@ upstreams:
     version: "13.5.0"
     roles: [nvidia_cuda_toolkit, cuda_toolkit_defaults]
     release_notes: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
+    patches:
+      - {version: "13.5.1", notes: "https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html", read: 2026-12-10, note: "Update 1: compiler and library fixes, NVML fields; same R620 branch, PTX ISA 9.5, runfile name pattern; nothing below changes"}
     documents:
       - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: CUDA Installation Guide for Linux (v13.5), read: 2026-12-06}
       - {url: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html, title: CUDA minor version compatibility, read: 2026-12-06}
