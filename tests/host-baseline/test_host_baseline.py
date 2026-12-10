@@ -366,7 +366,9 @@ class NeededPackagesStay(unittest.TestCase):
         pattern = ["datacenter-gpu-manager*"]
         self.assertEqual(packages_protected_taken(removal, pattern, packages_recorded(items, {})), removal)
         self.assertEqual(packages_recorded(items, {}, ["dcgm"]), ["munge"])
-        self.assertEqual(packages_protected_taken(removal, pattern, packages_recorded(items, {}, ["dcgm"])), [])
+        self.assertEqual(
+            packages_protected_taken(removal, pattern, packages_recorded(items, {}, ["dcgm"])), []
+        )
         # Released by one owner, kept by another that stays: still protected.
         shared = {"package:yp-tools": ["nis_client", "nis_server"]}
         self.assertEqual(packages_recorded(shared, {}, ["nis_client"]), ["yp-tools"])
