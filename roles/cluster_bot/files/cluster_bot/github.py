@@ -2,7 +2,7 @@
 REST API, standard library only.
 
     app = App(app_id, installation_id, key_file)        # the App's private key (PEM)
-    repo = Repo(app, "org/cluster-config")
+    repo = Repo(app, "org/example-cluster-config")
     text, sha = repo.read("people.yml", "main")
     url = repo.propose("main", "join/alice", {"people.yml": (new_text, sha)}, title, body)
 

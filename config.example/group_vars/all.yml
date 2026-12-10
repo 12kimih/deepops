@@ -340,9 +340,13 @@
 #package_repos_ubuntu_mirror_dir: /etc/apt/mirrors
 #package_repos_ubuntu_components: [main, restricted, universe, multiverse]
 
-# Extra Packages for Enterprise Linux (roles/package_repos; set for a mirror)
+# The RHEL family's CodeReady Builder repository, enabled before EPEL (roles/package_repos)
+#package_repos_crb_repo: crb
+# Extra Packages for Enterprise Linux (roles/package_repos; set the URLs for a mirror: the
+# key must still carry the fingerprint Fedora publishes for its release)
 #package_repos_epel_release: "https://dl.fedoraproject.org/pub/epel/epel-release-latest-{{ ansible_facts.distribution_major_version }}.noarch.rpm"
 #package_repos_epel_key: "https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-{{ ansible_facts.distribution_major_version }}"
+#package_repos_epel_key_fingerprints: {"9": FF8AD1344597106ECE813B918A3872BF3228467C, "10": 7D8D15CBFC4E62688591FB2633D98517E37ED158}
 
 ################################################################################
 # PEOPLE                                                                       #

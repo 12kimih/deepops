@@ -1,0 +1,22 @@
+---
+# The distribution's CodeReady Builder repository: on Rocky Linux 9 and 10 the repository
+# crb, installed disabled (wiki.rockylinux.org, Rocky Linux Repositories: "Base
+# repositories", "Notes on EPEL"), enabled the way both that page and EPEL's getting
+# started page give: `dnf config-manager --set-enabled crb`, which saves enabled=1 in the
+# distribution's own .repo file (dnf-plugins-core's config-manager(8)). EPEL's packages
+# depend on it (tasks_from: epel enables it first); a role whose package only CRB carries
+# includes this alone. A no-op off the RHEL family.
+- name: Enable the CodeReady Builder repository (RHEL family)
+  when: ansible_facts.os_family == 'RedHat'
+  block:
+    # config-manager is a dnf-plugins-core command, which a minimal install lacks.
+    - name: Install dnf's config-manager command
+      repo_package:
+        use: dnf
+        name: dnf-plugins-core
+        state: present
+
+    - name: Enable the CodeReady Builder repository
+      community.general.dnf_config_manager:
+        name: ["{{ package_repos_crb_repo }}"]
+        state: enabled

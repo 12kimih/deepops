@@ -6,10 +6,9 @@ galaxy_info:
   description: NVIDIA Network Operator (SR-IOV, RDMA, Multus, IPAM for pods) and the MPI Operator
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]
 dependencies:
+  - role: platforms
+    vars: {platforms_role: nvidia-network-operator}
   - role: deepops_paths  # deepops_cache_dir, deepops_state_dir
   - role: deploy_defaults  # deepops_gpu_operator_enabled
   - role: retired_settings  # the role's old unprefixed setting names

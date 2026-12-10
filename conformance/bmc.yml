@@ -6,11 +6,9 @@
 # stays open as cannot verify. No changelog was read: release_notes names ipmitool(1).
 upstreams:
   - name: ipmitool
-    pin: roles/bmc/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy, EL 8, EL 9]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [bmc]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
     documents:
@@ -99,11 +97,9 @@ upstreams:
       bmc_cold_reboot: deepops' own per-host choice to end every clean reboot in a power cycle (its hook is judged in the systemd-shutdown record); no ipmitool capability.
 
   - name: systemd-shutdown (cold reboot hook)
-    pin: roles/bmc/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy, EL 8, EL 9]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [bmc]
     release_notes: https://raw.githubusercontent.com/systemd/systemd/v255/src/shutdown/shutdown.c
     documents:

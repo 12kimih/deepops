@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: cluster_tools}
   - role: cluster_tools_lib
   - role: cluster_tools_defaults  # cluster_tools_builtin, cluster_tools_commands
   - role: deepops_paths  # sm_prefix: where a site's shared trees go (cluster_tools_shared_dirs)

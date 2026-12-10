@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: facts}
   - role: deepops_paths  # deepops_cache_dir, deepops_state_dir
   - role: proxy_defaults  # proxy_env
 
