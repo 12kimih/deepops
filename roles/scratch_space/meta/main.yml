@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: scratch_space}
   - role: people_defaults  # people, people_home_mode
   - role: shared_space_defaults  # shared_projects (those placed on the scratch space)
   - role: deploy_defaults  # cluster_user_stale_days, cluster_user_grace_days
@@ -14,8 +16,3 @@ galaxy_info:
   description: The fast scratch space, every active person's own directory on it
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]
-    - name: EL
-      versions: ["8", "9"]

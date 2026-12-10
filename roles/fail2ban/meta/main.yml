@@ -6,10 +6,9 @@ galaxy_info:
   description: fail2ban with the site's settings as one jail.d drop-in (a component)
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]
 dependencies:
+  - role: platforms
+    vars: {platforms_role: fail2ban}
   - role: network_defaults  # cluster_networks, never banned
   - role: open_ondemand_defaults  # open_ondemand_access_log and _login, the portal jail's
   - role: slack_defaults  # cluster_bot_host, the bot's way in (cluster_bot_access_items)

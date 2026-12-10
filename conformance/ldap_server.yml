@@ -5,11 +5,9 @@
 # sources.
 upstreams:
   - name: OpenLDAP slapd
-    pin: roles/ldap_server/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [ldap_server]
     release_notes: https://www.openldap.org/software/release/
     documents:

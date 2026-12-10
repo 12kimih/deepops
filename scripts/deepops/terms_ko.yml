@@ -1,7 +1,7 @@
 ---
 # The one Korean glossary of everything people read from this cluster: Slack messages,
 # DMs, the bot, reports, alerts, comments and docs, in deepops, the site config and the
-# user docs (cluster-docs reads it from data/site.json, written by
+# user docs (each docs site reads it from its data/site.json, written by
 # scripts/docs/site_facts.py). Under terms, each entry names its one word (use), the
 # same in titles and sentences (owner, 2026-11-29: two names for one thing break the
 # promise of one word, so an entry has no second form), the variants refused anywhere

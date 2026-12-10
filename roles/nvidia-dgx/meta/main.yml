@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: nvidia-dgx}
   - role: docker_restart  # the handler: Restart dockerd
   - role: deepops_paths  # deepops_cache_dir, deepops_state_dir
 

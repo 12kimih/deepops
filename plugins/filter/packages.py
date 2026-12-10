@@ -5,6 +5,9 @@
     manual | packages_manual_plan(auto, record, claimed, today, only, installs, grace)  -> what to mark, and the new record
     fact | packages_named_now                              -> {"slurm": ["munge", ...]} of this run
     record | packages_named                                -> ["munge", ...] every role names (None: no record says)
+    ansible_facts.packages | packages_matching(patterns)   -> ["mariadb-server", ...] installed, by shell pattern
+    result.results | dnf_removals                          -> ["httpd", ...] what the dnf module's transaction removes
+    result.results | dnf_installs                          -> ["mod_ssl", ...] what it installs
 
 REMOVAL is every package the removal takes (apt's plan, names with or without an
 architecture), NAMED the absent list as given, PROTECTED the patterns the host needs
@@ -22,6 +25,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+import dnf_transaction  # noqa: E402
 from deepops_run import run_id  # noqa: E402
 
 
@@ -61,6 +65,26 @@ def packages_recorded(items, desired):
 
 def _base(name):
     return str(name).split(":", 1)[0]
+
+
+def packages_matching(installed, patterns):
+    """The names of INSTALLED (package_facts' ansible_facts.packages, or a list of names)
+    that a shell pattern of PATTERNS matches, sorted: rpm's reading of an absent list, as
+    dpkg-query -W resolves apt's wildcards. A name no pattern matches (another release's,
+    one not installed) drops out."""
+    pats = [str(p) for p in patterns or []]
+    return sorted({str(n) for n in installed or [] if any(fnmatchcase(str(n), p) for p in pats)})
+
+
+def dnf_removals(results):
+    """The packages the dnf module's transaction (its RESULTS) removes, by name
+    (plugins/module_utils/dnf_transaction.py)."""
+    return dnf_transaction.removals(results)
+
+
+def dnf_installs(results):
+    """The packages the dnf module's transaction (its RESULTS) installs, by name."""
+    return dnf_transaction.installs(results)
 
 
 def packages_protected_taken(removal, named, protected):
@@ -148,4 +172,7 @@ class FilterModule:
             "packages_manual_plan": packages_manual_plan,
             "packages_named_now": packages_named_now,
             "packages_named": packages_named,
+            "packages_matching": packages_matching,
+            "dnf_removals": dnf_removals,
+            "dnf_installs": dnf_installs,
         }

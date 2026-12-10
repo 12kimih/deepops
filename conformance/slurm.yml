@@ -387,11 +387,9 @@ upstreams:
     audit: pending
     reason: "The containers the Slurm packages are built in, one per Ubuntu release; their contents are not installed on hosts."
   - name: "MUNGE"
-    pin: "roles/slurm/defaults/main.yml#slurm_deb_build_images"
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: ["24.04"]
-    unaudited: ["22.04"]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [slurm]
     release_notes: https://github.com/dun/munge/tags
     documents:
@@ -430,11 +428,9 @@ upstreams:
         source: "observed: systemctl cat munge and dpkg -l munge, Ubuntu 24.04, 0.5.15-4ubuntu0.1"
         code: [roles/slurm/tasks/munge.yml#Start munge]
   - name: "PMIx and hwloc (Slurm runtime)"
-    pin: "roles/slurm/defaults/main.yml#slurm_deb_build_images"
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: ["24.04"]
-    unaudited: ["22.04"]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [slurm]
     release_notes: https://slurm.schedmd.com/mpi_guide.html
     documents:

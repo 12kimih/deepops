@@ -42,6 +42,16 @@ class MarkerTests(unittest.TestCase):
 
 
 class TrackedTests(unittest.TestCase):
+    def test_a_users_docs_site_is_left_to_its_toolkit(self):
+        """The docs site toolkit's test site holds pages whose blocks (section:, rule:)
+        are the toolkit's, filled from its data/site.json: read as deepops' pages, the
+        check stopped on the first one it did not know."""
+        site = ROOT / "tests" / "docs-site" / "site"
+        self.assertTrue((site / "zensical.toml").is_file())
+        self.assertTrue(gen.docs_site(site / "docs" / "policy" / "rules.md"))
+        self.assertFalse(gen.docs_site(ROOT / "docs" / "deepops" / "docs-site.md"))
+        self.assertFalse(gen.docs_site(ROOT / "README.md"))
+
     def test_only_tracked_files_are_read(self):
         # In a throwaway repository, never the shared working tree: a probe left in
         # roles/ by a killed run would be seen by every other session's tools.

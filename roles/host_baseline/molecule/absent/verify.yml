@@ -1,0 +1,18 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Check the tool and the library it alone needed are gone, the rest stays
+      ansible.builtin.assert:
+        that:
+          - absent_test.tool not in ansible_facts.packages
+          - absent_test.freed not in ansible_facts.packages
+          - absent_test.needed in ansible_facts.packages
+          - "'zip' in ansible_facts.packages"
+        fail_msg: >-
+          {{ [absent_test.tool, absent_test.freed, absent_test.needed, 'zip']
+             | select('in', ansible_facts.packages) | list }} installed

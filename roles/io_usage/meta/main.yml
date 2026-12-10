@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: io_usage}
   - role: cluster_tools_lib  # cluster_tools.io_usage
   - role: prometheus_paths  # node_exporter_prom_dir
   - role: slurm_paths  # slurm_install_prefix (scontrol)
