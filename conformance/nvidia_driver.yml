@@ -298,7 +298,7 @@ upstreams:
         kind: other
         text: 'EPEL''s dkms requires "(kernel-devel-matched if kernel-core)", which the running kernel''s matched package installed first meets: the driver install brings no kernel (refused if it would).'
         source: "observed: dnf repoquery --requires dkms (3.4.4-1.el10_3), Rocky Linux 10.3"
-        code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_kernel_images, roles/nvidia_driver/tasks/redhat.yml#Install the NVIDIA driver (RHEL family)]
+        code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_kernel_packages, roles/nvidia_driver/tasks/redhat.yml#Install the NVIDIA driver (RHEL family)]
       - id: rhel-lock-lines
         kind: config-path
         text: 'The versionlock plugin parses each line of versionlock.list as a package spec (NEVRA, NEVR, NEV, NA or name) and skips lines starting with "#". NVIDIA''s branch example lines with a glob before the epoch ("kmod-nvidia-open*3:580*", "libnvidia*3:580*", "nvidia-driver*3:580*", "nvidia-libXNVCtrl*3:580*") parse as none ("Versionlock plugin: could not parse pattern"); "<name>-<epoch>:<branch>.*" parses, and with it nvidia-open, cuda-drivers and the Fabric Manager set resolve to 580 while libnvidia-container and nvidia-driver-assistant are untouched.'

@@ -29,7 +29,7 @@
     use: dnf
     name: ["{{ nvidia_driver_rhel_kernel_devel }}", kernel-headers]
     state: present
-    refuse: "{{ nvidia_driver_kernel_images }}"
+    refuse: "{{ nvidia_driver_kernel_packages }}"
     refuse_reason: "{{ nvidia_driver_kernel_refusal }}"
   when: nvidia_driver_rhel_dkms | bool
 
@@ -139,7 +139,7 @@
     use: dnf
     name: "{{ nvidia_driver_rhel_target }}"
     state: present
-    refuse: "{{ nvidia_driver_kernel_images }}"
+    refuse: "{{ nvidia_driver_kernel_packages }}"
     refuse_reason: "{{ nvidia_driver_kernel_refusal }}"
   register: nvidia_driver_install
 
