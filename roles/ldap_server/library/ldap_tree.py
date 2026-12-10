@@ -13,6 +13,10 @@ description:
     missing ones are added (an LDAP add, which cn=config needs for olcModuleLoad, whose
     values it cannot delete). A value matches one slapd numbered ({1}ppolicy).
   - Operational attributes an entry lists (pwdEndTime) are read and set like the others.
+  - An attribute in an entry's C(fixed) list is never changed on an entry the directory
+    has: a value there other than the declared one fails the run before any change,
+    naming each such entry (a person's uidNumber and gidNumber, which the files on shared
+    storage carry). Setting one the entry lacks is no change of it.
   - Under each DN in I(prune), children no entry declares are deleted; under each DN in
     I(report) they are only returned (C(undeclared)).
   - I(refuse_prune) maps a DN of I(prune) to a reason: a prune that would delete any child
@@ -120,6 +124,42 @@ def changes(current, attributes, merge=()):
     return out
 
 
+def renumbered(current, attributes, fixed=()):
+    """[(name, have, want)] for each FIXED attribute that CURRENT ({lower name: [str]},
+    an entry the directory has) holds with other values than ATTRIBUTES declares. One
+    the entry lacks is not renumbered. A pure function, for the tests."""
+    out = []
+    for name in fixed:
+        have = sorted(current.get(name.lower(), []))
+        want = sorted(str(v) for v in attributes.get(name, []))
+        if have and have != want:
+            out.append((name, ", ".join(have), ", ".join(want) or "none"))
+    return out
+
+
+def renumber_refusal(entries, read):
+    """The message refusing ENTRIES (the declaration) that would renumber an entry the
+    directory has (READ(dn, names): its attributes, or None), or "" when none would."""
+    found = []
+    for entry in entries:
+        if entry.get("fixed"):
+            current = read(entry["dn"], list(entry["fixed"])) or {}
+            found += [
+                f"{entry['dn']}: {name} is {have} here and {want} in the declaration"
+                for name, have, want in renumbered(current, entry.get("attributes") or {}, entry["fixed"])
+            ]
+    return f"{'; '.join(found)}. {RENUMBER_HELP}" if found else ""
+
+
+RENUMBER_HELP = (
+    "A new number would leave every file the old one owns on shared storage to whoever"
+    " holds that number next. Make the roster say what the directory has (a person's uid"
+    " and gid: scripts/deepops/people.py import drafts both from getent passwd and group),"
+    " or move the files to the new numbers and change the entry by hand first"
+    " (docs/deepops/accounts.md, A person's own group)."
+)
+
+
 def main():
     module = AnsibleModule(
         argument_spec={
@@ -164,6 +204,8 @@ def main():
             for base, reason in sorted(p["refuse_prune"].items())
             if (dns := undeclared(base))
         ]
+        # A renumbering is refused like a prune: before anything changes.
+        refused += [why for why in [renumber_refusal(p["entries"], read)] if why]
         if refused:
             conn.unbind_s()
             module.fail_json(msg="The directory was not changed. " + " ".join(refused), **result)

@@ -42,6 +42,11 @@ and ldap_tree refuses, before any change, a prune that would delete anything the
 ALLOW_EMPTY names the declarations whose emptiness is meant ("groups", "netgroups"): an
 empty roster or reader list is never meant while the server runs.
 
+A person's uidNumber and gidNumber, and their own group's gidNumber, are never changed
+in place: each such entry carries `fixed`, and ldap_tree refuses, before any change, a
+declaration that would renumber one (the files on shared storage keep the old number,
+which would become whoever's takes it next). roles/local_accounts refuses the same.
+
 Passwords: with SHADOW (getent_shadow of the account source, while NIS is the source of
 truth) each active person the source holds gets that hash as {CRYPT} (none if it is
 locked there); without it the directory owns passwords (users change them with passwd).
@@ -75,6 +80,11 @@ def _people():
         sys.modules[key] = module
         spec.loader.exec_module(module)
     return sys.modules[key]
+
+
+# What a declaration may never change on an entry the directory has (ldap_tree's fixed).
+PERSON_FIXED = ["uidNumber", "gidNumber"]
+GROUP_FIXED = ["gidNumber"]
 
 
 def _dn(rdn, branch, suffix):
@@ -197,11 +207,12 @@ def directory_entries(
             # keys too; no password, and the end time, stop every bind (Dex's).
             attrs |= {"loginShell": [nologin], "shadowExpire": ["1"], "pwdEndTime": [_end_time(1)],
                       "userPassword": []}  # fmt: skip
-        entries.append({"dn": dn, "attributes": attrs})
+        entries.append({"dn": dn, "attributes": attrs, "fixed": PERSON_FIXED})
         entries.append(
             {
                 "dn": _dn(f"cn={login}", "ou=groups", suffix),
                 "attributes": {"objectClass": ["posixGroup"], "cn": [login], "gidNumber": [gid]},
+                "fixed": GROUP_FIXED,
             }
         )
 

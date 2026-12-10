@@ -217,6 +217,9 @@ class OwnGroup(unittest.TestCase):
                 self.assertEqual((person["attributes"]["uidNumber"], person["attributes"]["gidNumber"]),
                                  ([uid], [gid]))  # fmt: skip
                 self.assertEqual(group["attributes"]["gidNumber"], [gid])
+                self.assertEqual(
+                    (person["fixed"], group["fixed"]), (["uidNumber", "gidNumber"], ["gidNumber"])
+                )
 
     def test_a_cluster_group_on_a_persons_own_group_stops_the_build(self):
         with self.assertRaisesRegex(Exception, "gid 2003 is bob's own group's"):
@@ -227,6 +230,47 @@ class OwnGroup(unittest.TestCase):
     def test_two_people_on_one_group_stop_the_build(self):
         with self.assertRaisesRegex(Exception, "bob: own group GID 2002 is also alice's"):
             directory.directory_entries({"alice": {"uid": 2001, "gid": 2002}, "bob": {"uid": 2002}}, SUFFIX)
+
+
+class Renumber(unittest.TestCase):
+    """ldap_tree refuses, before any change, a declaration that would change a person's
+    uidNumber or gidNumber, or their own group's gidNumber, on an entry the directory
+    has: the files on shared storage keep the old number. local_accounts refuses the
+    same in the local files."""
+
+    def declared(self):
+        return directory.directory_entries(MIGRATED, SUFFIX)["entries"]
+
+    def test_a_changed_number_is_refused_with_the_way_out(self):
+        held = {
+            # The directory as an older deploy wrote it: gidNumber = uidNumber.
+            f"uid=alice,ou=people,{SUFFIX}": {"uidnumber": ["2001"], "gidnumber": ["2001"]},
+            f"cn=alice,ou=groups,{SUFFIX}": {"gidnumber": ["2001"]},
+            f"uid=bob,ou=people,{SUFFIX}": {"uidnumber": ["2002"], "gidnumber": ["2003"]},
+            f"cn=bob,ou=groups,{SUFFIX}": {"gidnumber": ["2003"]},
+        }
+        message = tree.renumber_refusal(self.declared(), lambda dn, names: held.get(dn))
+        self.assertIn(
+            f"uid=alice,ou=people,{SUFFIX}: gidNumber is 2001 here and 2002 in the declaration", message
+        )
+        self.assertIn(
+            f"cn=alice,ou=groups,{SUFFIX}: gidNumber is 2001 here and 2002 in the declaration", message
+        )
+        self.assertNotIn("uid=bob", message, "bob's numbers are the directory's")
+        self.assertIn("people.py import", message)
+
+    def test_what_the_directory_lacks_or_holds_alike_is_no_renumbering(self):
+        held = {f"uid=alice,ou=people,{SUFFIX}": {"uidnumber": ["2001"]}}
+        self.assertEqual(tree.renumber_refusal(self.declared(), lambda dn, names: held.get(dn)), "")
+        self.assertEqual(
+            tree.renumbered({"uidnumber": ["2001"], "gidnumber": ["2002"]},
+                            {"uidNumber": ["2001"], "gidNumber": ["2002"]}, ["uidNumber", "gidNumber"]),
+            [],
+        )  # fmt: skip
+        self.assertEqual(
+            tree.renumbered({"uidnumber": ["2001"]}, {"uidNumber": ["2005"]}, ["uidNumber"]),
+            [("uidNumber", "2001", "2005")],
+        )
 
 
 if __name__ == "__main__":
