@@ -42,21 +42,30 @@ with nothing of it forked into deepops:
    An export of the old release reads only the fields its sacctmgr has. After each step
    `slurm_snapshot.py compare` proves every association, QoS and job is still there
    ([slurm-upgrade.md](../slurm-cluster/slurm-upgrade.md#proving-nothing-was-lost)).
-4. **Accounts move into the directory** ([accounts.md](accounts.md)): with
+4. **Accounts keep their numbers.** Draft the roster from the old account source
+   (`people.py import`, from `getent passwd` and `getent group`): each person's UID
+   and own group's `gid` exactly as they are, and what the roster cannot say (shared
+   primary groups, supplementary groups, homes elsewhere) listed at its end. A site
+   whose groups are numbered apart from its users needs every `gid`: without it the
+   group would take the UID, often another person's group. Local accounts and the
+   directory both refuse to renumber an existing account or group
+   ([accounts.md](accounts.md#a-persons-own-group)).
+5. **Accounts move into the directory** ([accounts.md](accounts.md)): with
    `ldap_server_password_source: shadow` people keep their passwords.
-5. **Nodes boot images deepops builds.** The provisioning server (`roles/warewulf`) is
+6. **Nodes boot images deepops builds.** The provisioning server (`roles/warewulf`) is
    one more role on the head node; a node image is built from the same roles as a
    stateful host, kept by digest, and a node goes back to the previous image by
    booting it. A canary node or two boot the new image while the old provisioning
    server still answers for the rest; the validators, not the playbook's exit, say
    when the rest follow.
-6. **The platform decides what can run** ([platforms.md](platforms.md)): a role runs
+7. **The platform decides what can run** ([platforms.md](platforms.md)): a role runs
    on a platform only once ported there. Vendor software outside deepops (a parallel
    filesystem client, for one) may hold a cluster to an older platform: its support
    matrix, not deepops, sets that.
 
-`slurm_snapshot.py config` drafts the accounting file, the roster and the Slurm settings
-from the export, and lists what deepops has no setting for. Whatever the old setup did by hand (timers, scripts, cron jobs) maps to a role and
+`slurm_snapshot.py config` drafts the accounting file, the roster (with `--group`, each
+person's own group as `people.py import` drafts it) and the Slurm settings from the
+export, and lists what deepops has no setting for. Whatever the old setup did by hand (timers, scripts, cron jobs) maps to a role and
 its settings, or becomes a setting deepops lacks, added with a default that keeps every
 other cluster as it is. The site's own plan and its findings live in its config
 repository, never here.

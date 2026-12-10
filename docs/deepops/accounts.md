@@ -80,6 +80,63 @@ Every directory is a component (`docs/deepops/component-state.md`) with
 `removal: explicit`. A switch or a group never takes one away, because that would lock
 its users out. A site retires one by naming it in `deepops_component_removals`.
 
+## A person's own group
+
+Each person has a group of their own, named like the login. Its GID is the person's
+`gid` in the roster, or their UID when they set none (`people_gid` in
+`plugins/filter/people.py`). Every consumer reads the GID there: the local accounts,
+the directory's person and group entries, and the owners of the homes, the scratch
+directories and the container stores. Nothing derives a group from the UID.
+
+A cluster set up by deepops needs no `gid`: `people.py add` and the bot give a new
+person a UID that is free both as a UID and as a GID, and the group takes that number.
+A site that moves onto deepops keeps its numbers. There a person's group is often not
+their UID, and one person's UID is often another person's group (groups numbered one
+above their users, say). A deploy that wrote GID = UID there would hand each person's
+files to someone else's group. So the roster says each group exactly, and the check
+(`people.py check`, `people_check`) holds every `gid`:
+
+- to an integer from `people_uid_min` to `people_uid_max` (`roles/people_defaults`);
+- to one person's group: no two people share one, and a `gid` may be another person's
+  UID only while that person's own group has a GID of its own;
+- off every project's `gid` and `read_gid`, and off the service accounts' and their
+  groups' IDs (`roles/system_accounts`, `people_reserved_ids`).
+
+A new person's UID, and a new project's GIDs, avoid every UID and every person's
+group (`taken_ids`).
+
+A deploy never renumbers an account or a group. `roles/local_accounts` stops when a
+local account or its group has another number than the roster's. The LDAP server does
+the same: before it changes anything, `ldap_tree` compares each person's `uidNumber` and
+`gidNumber`, and their group's `gidNumber`, with what the directory holds, and refuses
+the whole run, naming each entry. Either way, make the roster say what the host or the
+directory has, or move the files to the new numbers by hand (`chown`, `chgrp`) and
+change the account first.
+
+To draft a migrating site's roster from its live accounts, save `getent passwd` and
+`getent group` from the host that holds them, then:
+
+```sh
+uv run scripts/deepops/people.py import --passwd passwd.txt --group group.txt > people-draft.yml
+```
+
+Each account from `people_uid_min` to `people_uid_max` (`--uid-min`, `--uid-max`)
+becomes a person with its UID, its own group's `gid` where that is not the UID, its
+shell where it is not `people_default_shell`, and its comment as `name`. The import reads
+no password field and writes no hash. The draft ends with what the roster cannot say,
+one comment line each:
+
+- a primary group several people share, or one not named like the login (that person
+  gets no `gid`, so the check names any clash it makes);
+- a group named like the login that is not their primary group;
+- supplementary groups (declare them in `directory_groups`, or as projects);
+- a home that is not `<people_home_root>/<login>`. The roster has no home of its own:
+  move the home there, or set `people_home_root`.
+
+It also lists any problem `people.py check` finds in the draft. Review it, add the roles,
+accounts and attributes, then check it. `slurm_snapshot.py config --group` drafts its
+people the same way.
+
 ## The LDAP directory
 
 The tree is RFC 2307: what NIS served, one to one, so the move keeps every UID and GID
@@ -87,8 +144,8 @@ The tree is RFC 2307: what NIS served, one to one, so the move keeps every UID a
 
 | Branch | Entries |
 |---|---|
-| `ou=people` | `uid=<login>`: the roster UID, GID = UID, home, shell. Someone who has left keeps the entry, so the UID stays reserved. The entry is expired (`shadowExpire: 1`, `pwdEndTime` 1970-01-02), with a nologin shell and no password, so SSSD refuses every login, SSH keys included, and the server refuses every bind. |
-| `ou=groups` | the per-user groups (GID = UID) and `directory_groups_all` (`directory_groups` and the collaboration folders' groups), members as `memberUid` |
+| `ou=people` | `uid=<login>`: the roster UID, their own group's GID ([`people_gid`](#a-persons-own-group)), home, shell. Someone who has left keeps the entry, so the UID stays reserved. The entry is expired (`shadowExpire: 1`, `pwdEndTime` 1970-01-02), with a nologin shell and no password, so SSSD refuses every login, SSH keys included, and the server refuses every bind. |
+| `ou=groups` | each person's own group (`cn=<login>`, the same GID) and `directory_groups_all` (`directory_groups` and the collaboration folders' groups), members as `memberUid` |
 | `ou=netgroups` | `directory_netgroups` as `nisNetgroupTriple` `(,user,)` |
 | `ou=services` | the read-only accounts, under the `services` password policy |
 | `ou=policies` | the password policies (`slapo-ppolicy(5)`): `people`, the default, from `ldap_server_password_policy`; `services`, the read-only accounts', with none of its checks |
@@ -99,7 +156,9 @@ An empty roster, group list, netgroup list or reader list would remove every ent
 the run stops before any change instead, unless `directory_groups_allow_empty` or
 `directory_netgroups_allow_empty` says the empty list is meant (the roster and the readers never are).
 People are never removed. An account the roster does not list stops the run, so the
-roster gains it as `status: left`.
+roster gains it as `status: left`. A person's `uidNumber` or `gidNumber`, or their
+group's, is never changed: the run stops before any change instead
+([A person's own group](#a-persons-own-group)).
 Someone leaving has `ends:` (their last day) and keeps logging in for
 `people_leave_grace_days` (60, `cluster_user_stale_days`) more days: the entry's `shadowExpire` and the local
 account's expiry are that day, both from `people_login_ends` (one derivation,
