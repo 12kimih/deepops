@@ -36,7 +36,8 @@
     - people
 
 # Every active person's home: made where missing (from /etc/skel), its mode held to
-# people_home_mode (person_dirs.yml, which /scratch's directories use too).
+# people_home_mode where people_home_mode_hold says so (person_dirs.yml, which /scratch's
+# directories use too).
 - name: Make each active person's home
   ansible.builtin.include_tasks:
     file: person_dirs.yml
@@ -46,6 +47,7 @@
   vars:
     people_dirs_root: "{{ people_home_root }}"
     people_dirs_mode: "{{ people_home_mode }}"
+    people_dirs_hold: "{{ people_home_mode_hold }}"
     people_dirs_skel: true
   tags:
     - people

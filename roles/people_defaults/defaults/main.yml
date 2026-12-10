@@ -25,6 +25,10 @@ people_home_root: /home
 # per-user group keeps one user's files away from the others; share through a group
 # directory instead.
 people_home_mode: "0750"
+# Whether that ceiling holds the homes already there too (a permission beyond it is taken
+# away on each run) or only makes the new ones: false for a site moved onto deepops whose
+# people chose their homes' modes before it, each kept as it is.
+people_home_mode_hold: true
 
 # Leaving (plugins/filter/people.py): past a person's `ends` their login lasts this many
 # days more, to take their files away (no jobs, no roles); then it stops, on the same day
