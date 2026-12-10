@@ -20,3 +20,10 @@
       community.general.dnf_config_manager:
         name: ["{{ package_repos_crb_repo }}"]
         state: enabled
+      register: package_repos_crb_enable
+
+    # Under --check it stays disabled, so its packages are unknown to dnf (as repo.yml).
+    - name: Note CodeReady Builder as a repository this preview adds unindexed
+      ansible.builtin.set_fact:
+        package_repos_unrefreshed: "{{ package_repos_unrefreshed | default([]) | union([package_repos_crb_repo]) }}"
+      when: ansible_check_mode and package_repos_crb_enable is changed
