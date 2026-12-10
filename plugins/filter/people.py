@@ -15,7 +15,8 @@ A roster file declares the roles a site uses and the people:
     projects:                     # optional: collaboration folders (roles/shared_space)
       vision:
         gid: 50001                # group vision: owners and members (read and write)
-        read_gid: 50002           # group vision-read: viewers (read); no person's UID
+        read_gid: 50002           # group vision-read: viewers (read); no person's own
+                                  # group's GID
         owners: [alice]           # one or more: manage people, roles and purpose
         members: [bob]            # active people, one role each
         viewers: [carol]
@@ -25,6 +26,8 @@ A roster file declares the roles a site uses and the people:
     people:
       alice:
         uid: 1001                 # required, unique, >= 1000
+        gid: 1001                 # optional, their own group's GID (default: the uid);
+                                  # a migrated site's, where it differs (people_gid)
         name: Alice Example       # optional, the account's comment (GECOS)
         shell: /bin/bash          # optional, the login shell
         slack: U0ALICE01          # an attribute declared above
@@ -50,6 +53,12 @@ take them away) but no Slurm association and no role; login stops at
 people_login_expires (ends + people_leave_grace_days), applied by the directory and
 the local accounts from that one date. `status: left` is the final state (the files
 are kept for people_leave_keep_days, then an administrator decides).
+
+Each person has a group of their own, named like the login, whose GID is people_gid:
+their `gid`, or their UID when they set none. Every consumer (the local accounts, the
+directory, the homes' and other directories' owners) reads it there, never from the UID:
+on a site migrated from an older system the two differ, and one person's UID is often
+another's group (docs/deepops/accounts.md, "A person's own group").
 
 check() is the single validation, used at deploy time through people_check and at
 commit time by scripts/deepops/people.py. roster_add() and roster_leave() are the one
@@ -95,6 +104,7 @@ def _accounting_spec():
 STATUSES = ("active", "left")
 KEYS = {
     "uid",
+    "gid",
     "name",
     "shell",
     "accounts",
@@ -120,7 +130,10 @@ LIMIT_KEYS = QUOTA_KEYS + ("from",)
 # people holding a role there ({role: limits}), and whether the daily disk report shows
 # it (report: false: a guard on a host's own disk, not a place people keep data).
 SITE_KEYS = ("roles", "report")
+# A person's IDs: people_uid_min and people_uid_max (roles/people_defaults, which
+# tests/accounts holds these to).
 UID_MIN = 1000
+UID_MAX = 60000
 TOP_KEYS = {"roles", "attributes", "member_keys", "several_accounts", "reserved_logins", "projects", "people"}
 # A project's roles, most rights first: owners manage it (people, roles, purpose) and
 # read and write, members read and write, viewers read.
@@ -188,6 +201,19 @@ def people_leaving(people, grace_days):
         for n, p in sorted(_active(people).items())
         if _date(p.get("ends"))
     }
+
+
+def people_gid(person):
+    """The GID of PERSON's own group (a roster entry): their `gid`, or their UID when they
+    set none. The one reading of it: no consumer takes a person's UID for their group."""
+    person = person or {}
+    gid = person.get("gid")
+    return person.get("uid") if gid is None else gid
+
+
+def _id(value):
+    """Whether VALUE is an ID as YAML reads one: an integer, not a boolean."""
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _active(people):
@@ -301,11 +327,12 @@ def people_attr(people, key):
 
 
 def people_local_accounts(people, home_root="/home", shell="/bin/bash"):
-    """Active people as roles/local_accounts declarations: the roster UID, a per-user
-    group with GID = UID, the name as the comment, the shell, home under HOME_ROOT."""
+    """Active people as roles/local_accounts declarations: the roster UID, their own group
+    with its GID (people_gid), the name as the comment, the shell, home under HOME_ROOT."""
     return {
         name: {
             "uid": p["uid"],
+            "gid": people_gid(p),
             "shell": p.get("shell") or shell,
             "home": f"{home_root}/{name}",
             "system": False,
@@ -341,7 +368,8 @@ SUBID_MAX = 2**32 - 2  # the highest valid ID; 2**32 - 1 is (uid_t)-1
 
 
 def people_subids(people, base=100000, count=65536, uid_min=UID_MIN):
-    """[{name, uid, start, count}] subordinate ID ranges for active people, by UID.
+    """[{name, uid, gid, start, count}] subordinate ID ranges for active people, by UID
+    (gid: their own group's, people_gid, the group of what is theirs alone).
 
     A range is computed from the UID alone (start = base + (uid - uid_min) * count),
     so every node agrees without coordination and a range never moves when someone is
@@ -361,7 +389,7 @@ def people_subids(people, base=100000, count=65536, uid_min=UID_MIN):
             raise AnsibleFilterError(
                 f"{name}: UID {uid} gives no subordinate range within {base}..{SUBID_MAX} of width {count}"
             )
-        out.append({"name": name, "uid": uid, "start": start, "count": count})
+        out.append({"name": name, "uid": uid, "gid": int(people_gid(p)), "start": start, "count": count})
     return out
 
 
@@ -388,9 +416,11 @@ def _sorted_keys(keys):
     return sorted(keys, key=str)
 
 
-def check(roster, uid_min=UID_MIN):
+def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=()):
     """Problems in a roster document, as a list of messages; empty means valid. Any
-    shape of document is reported, never raised on."""
+    shape of document is reported, never raised on. UID_MIN and UID_MAX bound a person's
+    IDs (a gid must lie between them); RESERVED_IDS holds the IDs no person's own group may
+    take (the system accounts' and groups', people_reserved_ids)."""
     if not isinstance(roster, dict) or not isinstance(roster.get("people"), dict):
         return ["the roster must be a mapping with a `people` mapping"]
     problems = [f"{key}: unknown top-level key" for key in _sorted_keys(set(roster) - TOP_KEYS)]
@@ -509,7 +539,43 @@ def check(roster, uid_min=UID_MIN):
             for key in member_keys:
                 if p.get(key) in (None, ""):
                     problems.append(f"{where}.{key}: required for an active Slurm user")
+    problems += gid_problems(roster["people"], uid_min, uid_max, reserved_ids)
     return problems + project_problems(roster, uid_min)
+
+
+def gid_problems(people, uid_min=UID_MIN, uid_max=UID_MAX, reserved=()):
+    """Problems of the people's own groups (people_gid): a `gid` is an integer from
+    UID_MIN to UID_MAX, no two people's groups share a GID, and none is in RESERVED.
+    A gid may be another person's UID (a migrated site numbers its groups apart from its
+    users, often one apart), but never the GID that person's own group has: a person
+    without `gid` has their UID as their group's GID, so it is taken then."""
+    problems, owner = [], {}
+    people = {n: p for n, p in (people or {}).items() if isinstance(p, dict)}
+    explicit = {n for n, p in people.items() if p.get("gid") is not None}
+    for name, p in people.items():
+        if name in explicit and not (_id(p["gid"]) and uid_min <= p["gid"] <= uid_max):
+            problems.append(f"people.{name}.gid: must be an integer from {uid_min} to {uid_max}")
+            continue
+        gid = people_gid(p)
+        if not _id(gid):
+            continue  # a bad uid, reported with it
+        key = "gid" if name in explicit else "uid"
+        if gid in owner:
+            other = owner[gid]
+            how = (
+                ""
+                if {name, other} <= explicit
+                else " (without a gid of its own, a person's group has their UID)"
+            )
+            problems.append(f"people.{name}.{key}: GID {gid} is also {other}'s own group's{how}")
+        else:
+            owner[gid] = name
+        if gid in set(reserved or ()):
+            problems.append(
+                f"people.{name}.{key}: GID {gid} of their own group is a system account's or group's"
+                " (roles/system_accounts)"
+            )
+    return problems
 
 
 def project_people(proj):
@@ -520,7 +586,7 @@ def project_people(proj):
 def project_problems(roster, uid_min=UID_MIN):
     """Problems of the roster's projects: each two groups of active people, <name> (its
     owners and members: read and write) and <name>-read (its viewers: read), each with
-    its own GID (no person's UID: their per-user group has it), at least one owner, one
+    its own GID (none a person's own group has, people_gid), at least one owner, one
     role a person, and names that are no one's login."""
     projects = roster.get("projects") or {}
     if not isinstance(projects, dict):
@@ -532,7 +598,7 @@ def project_problems(roster, uid_min=UID_MIN):
     # project vision and the own group of a login Vision would be one group there.
     reserved = roster.get("reserved_logins")
     taken_names = {logins.fold(str(n)) for n in [*people, *(reserved if _strings(reserved) else [])]}
-    uids = {uid for uid in (p.get("uid") for p in people.values()) if isinstance(uid, int)}
+    own = {people_gid(p): n for n, p in people.items() if _id(people_gid(p))}
     problems, gids = [], {}
     for name, proj in projects.items():
         where = f"projects.{name}"
@@ -549,8 +615,8 @@ def project_problems(roster, uid_min=UID_MIN):
             gid = proj.get(key)
             if not isinstance(gid, int) or isinstance(gid, bool) or gid < uid_min:
                 problems.append(f"{where}.{key}: must be an integer >= {uid_min}")
-            elif gid in uids:
-                problems.append(f"{where}.{key}: {gid} is a person's UID (their per-user group)")
+            elif gid in own:
+                problems.append(f"{where}.{key}: {gid} is the GID of {own[gid]}'s own group")
             elif gid in gids:
                 problems.append(f"{where}.{key}: {gid} is also {gids[gid]}'s")
             else:
@@ -667,13 +733,28 @@ def _dump_checked(rt, doc, uid_min):
 
 def taken_ids(doc, reserved=()):
     """Every ID a new person's UID or a new project's GID must not take in DOC (a roster
-    document): the people's UIDs (each also its person's own group), every project's gid
-    and read_gid, and RESERVED (the site's system accounts and other cluster groups).
-    The one set both editors read, so a UID never lands on a project's group."""
+    document): the people's UIDs and their own groups' GIDs (people_gid), every
+    project's gid and read_gid, and RESERVED (the site's system accounts and other
+    cluster groups). The one set both editors read: a new person's UID is also their
+    group's GID, so it never lands on a project's group or on another person's group (a
+    migrated site's, numbered apart from its UIDs)."""
     people = [p for p in (doc.get("people") or {}).values() if isinstance(p, dict)]
     projects = [p for p in (doc.get("projects") or {}).values() if isinstance(p, dict)]
-    found = {p.get("uid") for p in people} | {p.get(k) for p in projects for k in ("gid", "read_gid")}
-    return {i for i in found if isinstance(i, int) and not isinstance(i, bool)} | set(reserved)
+    found = {p.get("uid") for p in people} | {people_gid(p) for p in people}
+    found |= {p.get(k) for p in projects for k in ("gid", "read_gid")}
+    return {i for i in found if _id(i)} | set(reserved)
+
+
+def people_reserved_ids(accounts, groups=None):
+    """Sorted IDs of the service accounts (ACCOUNTS, roles/system_accounts
+    system_accounts: each its UID and its group's GID, the UID when none is given) and
+    their shared groups (GROUPS, system_groups: each its GID): what no person's UID or
+    own group may take. The one list the roster's editors and check are given."""
+    ids = set()
+    for a in (accounts or {}).values():
+        ids |= {a["uid"], a.get("gid", a["uid"])}
+    ids |= {g["gid"] for g in (groups or {}).values()}
+    return sorted(int(i) for i in ids)
 
 
 class Added(NamedTuple):
@@ -693,10 +774,11 @@ class NewProject(NamedTuple):
 
 def roster_add(text, login, account, name=None, slack=None, reserved=(), accounts=None, uid_min=UID_MIN):
     """TEXT (a roster file) with LOGIN added in ACCOUNT, and the UID given: the next after
-    the roster's, never one taken_ids holds (a UID, a project's GID, one in RESERVED:
-    system account IDs); ACCOUNTS, when given, the declared Slurm accounts. The person
-    goes beside their neighbours and every other line and comment stays. An Added;
-    EditError unless the result passes check()."""
+    the roster's, never one taken_ids holds (a UID, a person's or a project's GID, one in
+    RESERVED: system account IDs), so it is free as a UID and as a GID: the new person's
+    group has their UID (no gid written). ACCOUNTS, when given, the declared Slurm
+    accounts. The person goes beside their neighbours and every other line and comment
+    stays. An Added; EditError unless the result passes check()."""
     from ruamel.yaml.comments import CommentedMap
 
     if accounts is not None and account not in accounts:
@@ -994,11 +1076,11 @@ def people_disk_limited(people, filesystems_each):
     return any(any(_disk_limits(people, fs or {}).values()) for fs in filesystems_each)
 
 
-def people_check(roster, uid_min=UID_MIN):
-    """The roster unchanged, or an error listing every problem."""
+def people_check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=()):
+    """The roster unchanged, or an error listing every problem (check)."""
     from ansible.errors import AnsibleFilterError
 
-    problems = check(roster, uid_min)
+    problems = check(roster, uid_min, uid_max, reserved_ids)
     if problems:
         raise AnsibleFilterError("invalid people roster:\n  " + "\n  ".join(problems))
     return roster
@@ -1023,6 +1105,8 @@ class FilterModule:
             "people_local_accounts": people_local_accounts,
             "people_shells": people_shells,
             "people_subids": people_subids,
+            "people_gid": people_gid,
+            "people_reserved_ids": people_reserved_ids,
             "people_disk_quotas": people_disk_quotas,
             "people_disk_limited": people_disk_limited,
             "people_disk_unreported": people_disk_unreported,

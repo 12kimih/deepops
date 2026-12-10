@@ -38,10 +38,14 @@ spec.loader.exec_module(people)
 
 
 def system_ids():
-    """The UIDs and GIDs roles/system_accounts reserves."""
+    """The UIDs and GIDs roles/system_accounts reserves (people_reserved_ids)."""
     data = yaml_load.load((ROOT / "roles" / "system_accounts" / "defaults" / "main.yml").read_text())
-    accounts = data.get("system_accounts") or {}
-    return {a["uid"] for a in accounts.values()} | {a.get("gid", a["uid"]) for a in accounts.values()}
+    return set(people.people_reserved_ids(data.get("system_accounts") or {}, data.get("system_groups") or {}))
+
+
+def people_defaults():
+    """roles/people_defaults' settings: the person range and the home root and shell."""
+    return yaml_load.load((ROOT / "roles" / "people_defaults" / "defaults" / "main.yml").read_text())
 
 
 def edit(path, change):
@@ -120,9 +124,10 @@ def main(argv):
     if not files:
         print("no roster to check: pass FILE, or create config.example/people.yml", file=sys.stderr)
         return 1
-    failed = False
+    failed, d, reserved = False, people_defaults(), system_ids()
     for path in files:
-        problems = people.check(yaml_load.load(path.read_text()))
+        problems = people.check(yaml_load.load(path.read_text()), int(d["people_uid_min"]),
+                                int(d["people_uid_max"]), reserved)  # fmt: skip
         for problem in problems:
             print(f"{path}: {problem}", file=sys.stderr)
         failed |= bool(problems)

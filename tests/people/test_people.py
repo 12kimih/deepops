@@ -121,7 +121,9 @@ class Derive(unittest.TestCase):
     def test_subids_follow_the_uid_alone(self):
         ranges = people.people_subids(self.p)
         self.assertEqual([r["name"] for r in ranges], ["alice", "bob", "dave"])
-        self.assertEqual(ranges[0], {"name": "alice", "uid": 1001, "start": 165536, "count": 65536})
+        self.assertEqual(
+            ranges[0], {"name": "alice", "uid": 1001, "gid": 1001, "start": 165536, "count": 65536}
+        )
         # dave keeps his range when carol (1003, left) is gone from the active list
         self.assertEqual(ranges[2]["start"], 100000 + 4 * 65536)
 
@@ -430,6 +432,108 @@ class Check(unittest.TestCase):
                 self.assertIn(problem, self.problems(mutate))
 
 
+class OwnGroup(unittest.TestCase):
+    """A person's own group has a GID of its own (people_gid): their `gid`, else their
+    UID. A migrated site numbers groups apart from users, often one apart, so one
+    person's UID is another's group: the roster says each exactly, and check() keeps
+    every own group one person's."""
+
+    # alice's group is 2002, bob's UID; bob's is 2003, carol's UID; carol's is 2004.
+    MIGRATED = {
+        "alice": {"uid": 2001, "gid": 2002},
+        "bob": {"uid": 2002, "gid": 2003},
+        "carol": {"uid": 2003, "gid": 2004},
+        "dave": {"uid": 2010},
+    }
+
+    def problems(self, roster_people, **kw):
+        return people.check({"people": roster_people}, **kw)
+
+    def test_the_gid_or_else_the_uid(self):
+        self.assertEqual(people.people_gid({"uid": 2001, "gid": 2002}), 2002)
+        self.assertEqual(people.people_gid({"uid": 2010}), 2010)
+        self.assertEqual(people.people_gid(None), None)
+
+    def test_a_migrated_sites_offsets_are_valid(self):
+        self.assertEqual(self.problems(self.MIGRATED), [])
+
+    def test_a_gid_is_an_integer_of_a_persons_range(self):
+        for gid in ("2002", True, 999, 60001, 2.5):
+            with self.subTest(gid=gid):
+                self.assertEqual(
+                    self.problems({"alice": {"uid": 2001, "gid": gid}}),
+                    ["people.alice.gid: must be an integer from 1000 to 60000"],
+                )
+        self.assertEqual(
+            self.problems({"alice": {"uid": 2001, "gid": 5000}}, uid_min=2000, uid_max=4000),
+            ["people.alice.gid: must be an integer from 2000 to 4000"],
+        )
+
+    def test_two_people_never_share_a_group(self):
+        roster = {"alice": {"uid": 2001, "gid": 2005}, "bob": {"uid": 2002, "gid": 2005}}
+        self.assertEqual(self.problems(roster), ["people.bob.gid: GID 2005 is also alice's own group's"])
+
+    def test_a_gid_is_another_persons_uid_only_where_their_group_is_elsewhere(self):
+        """alice's gid 2002 is bob's UID: fine while bob's own group has a GID of its own,
+        refused once bob has none (then bob's group is 2002 too)."""
+        roster = copy.deepcopy(self.MIGRATED)
+        del roster["bob"]["gid"]
+        self.assertEqual(
+            self.problems(roster),
+            ["people.bob.uid: GID 2002 is also alice's own group's"
+             " (without a gid of its own, a person's group has their UID)"],
+        )  # fmt: skip
+
+    def test_a_left_persons_group_stays_taken(self):
+        roster = {"alice": {"uid": 2001, "gid": 2002, "status": "left"}, "bob": {"uid": 2003, "gid": 2002}}
+        self.assertEqual(self.problems(roster), ["people.bob.gid: GID 2002 is also alice's own group's"])
+
+    def test_no_own_group_takes_a_reserved_id(self):
+        self.assertEqual(
+            self.problems(self.MIGRATED, reserved_ids=[2004, 2010]),
+            [
+                "people.carol.gid: GID 2004 of their own group is a system account's or group's (roles/system_accounts)",
+                "people.dave.uid: GID 2010 of their own group is a system account's or group's (roles/system_accounts)",
+            ],
+        )
+
+    def test_a_project_group_is_no_persons_own_group(self):
+        roster = {"people": copy.deepcopy(self.MIGRATED)}
+        roster["projects"] = {"vision": {"gid": 2004, "read_gid": 2001, "owners": ["alice"]}}
+        self.assertEqual(
+            people.check(roster),
+            ["projects.vision.gid: 2004 is the GID of carol's own group"],
+            "2001 is alice's UID, but her group is 2002",
+        )
+
+    def test_new_ids_avoid_every_own_group(self):
+        roster = "people:\n  alice: {uid: 2001, gid: 2002}\n  bob: {uid: 2003, gid: 2004}\n"
+        self.assertEqual(people.taken_ids(yaml.safe_load(roster)), {2001, 2002, 2003, 2004})
+        added = people.roster_add(roster, "carol", "team-a")
+        self.assertEqual(added.uid, 2005, "2004 is free as a UID but bob's group")
+        carol = yaml.safe_load(added.text)["people"]["carol"]
+        self.assertNotIn("gid", carol, "a new person's group has their UID")
+        self.assertEqual(people.people_gid(carol), 2005)
+        made = people.roster_project_new(added.text, "vision", ["alice"], gid_min=2002)
+        self.assertEqual((made.gid, made.read_gid), (2006, 2007))
+
+    def test_the_accounts_carry_the_own_group(self):
+        accounts = people.people_local_accounts(self.MIGRATED)
+        self.assertEqual({n: (a["uid"], a["gid"]) for n, a in accounts.items()},
+                         {"alice": (2001, 2002), "bob": (2002, 2003), "carol": (2003, 2004),
+                          "dave": (2010, 2010)})  # fmt: skip
+        self.assertEqual([(r["uid"], r["gid"]) for r in people.people_subids(self.MIGRATED)][:2],
+                         [(2001, 2002), (2002, 2003)])  # fmt: skip
+
+    def test_the_reserved_ids_are_every_service_accounts_and_groups(self):
+        self.assertEqual(
+            people.people_reserved_ids(
+                {"svc": {"uid": 22078}, "other": {"uid": 22079, "gid": 22090}}, {"metrics": {"gid": 22083}}
+            ),  # fmt: skip
+            [22078, 22079, 22083, 22090],
+        )
+
+
 class ExampleConfig(unittest.TestCase):
     """config.example's roster and accounting file make one consistent spec."""
 
@@ -633,7 +737,7 @@ people:
             {"name": "vision", "gid": 50001, "members": ["alice", "bob"]},
             {"name": "vision-read", "gid": 50002, "members": ["carol"]},
         ])  # fmt: skip
-        for change, word in (({"gid": 1002}, "a person's UID"), ({"read_gid": 50001}, "also vision.gid"),
+        for change, word in (({"gid": 1002}, "bob's own group"), ({"read_gid": 50001}, "also vision.gid"),
                              ({"owners": []}, "at least one owner"), ({"members": ["dave"]}, "dave is not an active"),
                              ({"viewers": ["bob"]}, "one role each"), ({"lead": "alice"}, "unknown key")):  # fmt: skip
             with self.subTest(word=word):

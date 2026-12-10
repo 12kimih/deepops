@@ -67,7 +67,7 @@ group that is designed to be cluster-wide:
          - alice
    ```
 
-   Each GID is checked to be 1000 or more and no person's UID. Membership is
+   Each GID is checked to be 1000 or more and no person's own group's. Membership is
    **declarative** -- deleting a name here revokes that person's access on the next
    run. Set `directory_groups_exclusive: false` to make the list additive instead, for
    a group other tooling also writes to. In practice the members are

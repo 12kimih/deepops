@@ -47,5 +47,5 @@ shared_space_data_cleanup: enforce
 #   shared_projects: "{{ people_roster.projects | default({}) }}"
 shared_projects: {}
 # Where a new project's two GIDs are looked for (the bot's project requests): the lowest
-# free from here, never a person's UID or another group's.
+# free from here, never a person's UID, a person's own group's or another group's.
 shared_projects_gid_min: 50000

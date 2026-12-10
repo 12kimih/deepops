@@ -129,7 +129,9 @@ _cluster_bot_cfg:
     # The config repository's own paths: the roster beside the inventory, and the
     # accounting file wherever the site points it.
     accounting: "{{ slurm_accounting_file | relpath(inventory_dir) if slurm_accounting_file | length > 0 else '' }}"
-    reserved: "{{ system_accounts.values() | map(attribute='uid') | list }}"
+    # What a new person's UID (also their group's GID) avoids: every service account's
+    # UID and GID and their shared groups' (people_reserved_ids).
+    reserved: "{{ system_accounts | people_reserved_ids(system_groups) }}"
     exclude: "{{ cluster_bot_join_exclude }}"
   ssh:
     key: "{{ cluster_bot_key }}"

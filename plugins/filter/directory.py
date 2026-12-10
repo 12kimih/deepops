@@ -11,7 +11,8 @@ and passwords are the values never to log). The tree is RFC 2307,
 what NIS served, one to one:
 
     ou=people     uid=<login>: inetOrgPerson, posixAccount, shadowAccount; the roster
-                  UID, GID = UID, home, shell. Someone leaving expires on the day ENDS
+                  UID, their own group's GID (people_gid: their gid, else the UID),
+                  home, shell. Someone leaving expires on the day ENDS
                   gives (login: shadow day, people_login_ends: their last day plus the
                   grace period), twice: shadowExpire, which SSSD checks, and pwdEndTime
                   at 00:00 UTC that day, past which the server itself refuses every bind
@@ -19,8 +20,8 @@ what NIS served, one to one:
                   is covered too. Someone who has left keeps the entry (the UID stays
                   reserved), expired (shadowExpire 1, pwdEndTime 1970-01-02), nologin, no
                   password.
-    ou=groups     cn=<login>: the per-user group (GID = UID); cn=<name>: each cluster
-                  group with its pinned GID and memberUid.
+    ou=groups     cn=<login>: the person's own group (people_gid); cn=<name>: each
+                  cluster group with its pinned GID and memberUid.
     ou=netgroups  cn=<name>: nisNetgroup with (,user,) triples.
     ou=services   cn=<reader>: the read-only accounts SSSD and Dex search with, under
                   the services policy.
@@ -47,6 +48,10 @@ locked there); without it the directory owns passwords (users change them with p
 Left people's are always removed.
 """
 
+import importlib.util
+import sys
+from pathlib import Path
+
 UID_MIN = 1000
 OUS = ("people", "groups", "netgroups", "services", "policies")
 # The pwdPolicy attributes a policy may set (slapo-ppolicy(5), OpenLDAP 2.6); pwdAttribute
@@ -57,6 +62,19 @@ POLICY_ATTRIBUTES = (
     "pwdMaxFailure", "pwdFailureCountInterval", "pwdMustChange", "pwdAllowUserChange", "pwdSafeModify",
     "pwdMaxRecordedFailure", "pwdMinDelay", "pwdMaxDelay", "pwdMaxIdle",
 )  # fmt: skip
+
+
+def _people():
+    """plugins/filter/people.py, loaded from its file beside this one (on sys.path this
+    directory would shadow other modules, tests/python-rules): people_gid, the one
+    reading of a person's own group."""
+    key = "deepops_directory_people"
+    if key not in sys.modules:
+        spec = importlib.util.spec_from_file_location(key, Path(__file__).resolve().parent / "people.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[key] = module
+        spec.loader.exec_module(module)
+    return sys.modules[key]
 
 
 def _dn(rdn, branch, suffix):
@@ -134,8 +152,14 @@ def directory_entries(
                 },
             }
         )
+    gid_of = _people().people_gid
+    own = {}  # a person's own group's GID -> its login
     for login, p in sorted(people.items()):
         p = p or {}
+        gid = str(gid_of(p))
+        if gid in own:
+            problems.append(f"{login}: own group GID {gid} is also {own[gid]}'s")
+        own.setdefault(gid, login)
         name = p.get("name") or login
         attrs = {
             "objectClass": ["inetOrgPerson", "posixAccount", "shadowAccount"],
@@ -143,7 +167,7 @@ def directory_entries(
             "cn": [name],
             "sn": [login],
             "uidNumber": [str(p["uid"])],
-            "gidNumber": [str(p["uid"])],
+            "gidNumber": [gid],
             "homeDirectory": [f"{home_root}/{login}"],
             # gecos is IA5 (ASCII) in RFC 2307; SSSD falls back to cn without it.
             "gecos": [name] if name.isascii() else [],
@@ -177,17 +201,16 @@ def directory_entries(
         entries.append(
             {
                 "dn": _dn(f"cn={login}", "ou=groups", suffix),
-                "attributes": {"objectClass": ["posixGroup"], "cn": [login], "gidNumber": [str(p["uid"])]},
+                "attributes": {"objectClass": ["posixGroup"], "cn": [login], "gidNumber": [gid]},
             }
         )
 
-    ids = {str(p["uid"]): n for n, p in (people or {}).items()}
     for g in groups or ():
         gid, members = str(g["gid"]), list(g.get("members") or [])
         if g["name"] in people:
             problems.append(f"group {g['name']}: a person's login, whose per-user group it would replace")
-        if gid in ids:
-            problems.append(f"group {g['name']}: gid {gid} is {ids[gid]}'s per-user group")
+        if gid in own:
+            problems.append(f"group {g['name']}: gid {gid} is {own[gid]}'s own group's")
         if int(gid) < UID_MIN:
             problems.append(f"group {g['name']}: gid {gid} is below {UID_MIN}, the OS's own range")
         unknown = sorted(set(members) - set(active))
