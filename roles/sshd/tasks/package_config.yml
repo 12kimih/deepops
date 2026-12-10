@@ -1,0 +1,44 @@
+---
+# The package's own configuration files as it ships them, to be written back over the
+# host's (tasks/main.yml): sshd_package_config, {path: text}. Debian ships its
+# sshd_config as a copy (sshd_os.shipped), read and put back each run. rpm keeps no copy:
+# on the RHEL family rpm -V names the files under /etc/ssh/ whose content changed or that
+# are gone (sshd_config and the package's drop-ins, 50-redhat.conf with UsePAM and, on
+# Rocky Linux 10, the crypto policy's include), and only those are read from the
+# installed version's own package (files/package-config). Read here and written as
+# content: a preview shows the hand edits the package's files replace.
+- name: Read the package's own copy of sshd_config
+  ansible.builtin.slurp:
+    src: "{{ sshd_os.shipped }}"
+  register: sshd_shipped
+  when: sshd_os.shipped | length > 0
+
+- name: Find the package's configuration files changed or gone
+  ansible.builtin.command:
+    argv: "{{ sshd_os.verify }}"
+  register: sshd_verify
+  changed_when: false
+  # rpm -V exits non-zero for any difference it reports; a package a preview has yet to
+  # install reports none to put back.
+  failed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: sshd_os.verify | length > 0
+
+# Fetching the package reads nothing on the host and writes only a directory of its
+# own, which it removes: a preview fetches it too, to show what goes back.
+- name: Read them from the installed version's own package
+  ansible.builtin.script:
+    cmd: "package-config openssh-server {{ sshd_package_changed | map('quote') | join(' ') }}"
+    executable: python3
+  vars:
+    sshd_package_changed: "{{ sshd_verify.stdout_lines | default([]) | rpm_config_changed('/etc/ssh/sshd_config') }}"
+  register: sshd_fetched
+  changed_when: false
+  check_mode: false  # read-only, as said above
+  when: sshd_package_changed | length > 0
+
+- name: Name the package's files to put back
+  ansible.builtin.set_fact:
+    sshd_package_config: >-
+      {{ ({'/etc/ssh/sshd_config': sshd_shipped.content | b64decode} if sshd_shipped.content is defined else {})
+         | combine(sshd_fetched.stdout | from_json if sshd_fetched.stdout is defined else {}) }}

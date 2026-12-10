@@ -47,7 +47,8 @@ cluster_mac: ""
 egress_policy_mode: reject
 
 # The ports sshd listens on (roles/sshd), which roles/ingress_policy meters too. Ubuntu 24.04+ starts sshd from ssh.socket, whose listening
-# ports a generator takes from these; a change restarts the socket, never a session.
+# ports a generator takes from these; a change restarts the socket, never a session. On
+# Rocky Linux sshd.service listens itself, and SELinux and firewalld let each port in.
 sshd_ports: [22]
 # A last-resort door (0: none): one more port sshd listens on, open to everyone through
 # the ingress policy, where only the last-resort accounts (people.yml role break_glass)

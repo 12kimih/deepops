@@ -18,31 +18,62 @@
           Include is the package's and HostbasedAuthentication is sshd_hostbased_group's.
         quiet: true
 
-    - name: Install the OpenSSH server (Debian family)
+    # The server, and the client's ssh and ssh-keyscan this role runs (sshd_os.packages);
+    # ssh-keysign where host-based logins need it, and the SELinux tools where a policy
+    # is loaded (sshd_packages).
+    - name: Install the OpenSSH server
       repo_package:
-        use: apt
-        name: openssh-server
+        name: "{{ sshd_packages }}"
         state: present
-        update_cache: true
-        cache_valid_time: 3600
-      when: ansible_facts.os_family == "Debian"
+        update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+        cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
+      register: sshd_install
 
-    - name: Install the OpenSSH server (RHEL family)
-      repo_package:
-        use: dnf
-        name: openssh-server
+    # Under SELinux sshd (sshd_t) binds only ports of type ssh_port_t, which the policy
+    # gives tcp 22 alone: each other port gets it first (Red Hat's "semanage port -a -t
+    # ssh_port_t -p tcp PORT"), or sshd cannot listen there once the new configuration is
+    # applied. A port that has it already is left as it is. A preview whose install has
+    # yet to bring the tools cannot ask the policy.
+    - name: Let sshd listen on its ports under SELinux
+      community.general.seport:
+        ports: "{{ sshd_listen_ports | map('string') | list }}"
+        proto: tcp
+        setype: ssh_port_t
         state: present
-      when: ansible_facts.os_family == "RedHat"
+        ignore_selinux_state: true  # sshd_selinux decides: permissive too
+      when:
+        - sshd_selinux | bool
+        - not (ansible_check_mode and sshd_install is changed)
+
+    # Where firewalld keeps the host's firewall (Rocky Linux's default), each port beside
+    # 22, which its ssh service opens, is opened in the default zone, permanently and at
+    # once where it runs: Red Hat's firewall-cmd --add-port PORT/tcp, then
+    # --runtime-to-permanent. Only opened: a port sshd no longer uses is the site's to close.
+    - name: Look for firewalld
+      ansible.builtin.stat:
+        path: /usr/sbin/firewalld
+      register: sshd_firewalld
+
+    - name: Open sshd's ports in firewalld
+      ansible.posix.firewalld:
+        port: "{{ item }}/tcp"
+        permanent: true
+        immediate: true
+        offline: true
+        state: enabled
+      loop: "{{ sshd_listen_ports | map('int') | reject('eq', 22) | list }}"
+      when: sshd_firewalld.stat.exists
 
     # Where ssh.socket starts sshd, its ports come from the configuration: a generator
     # turns the Port lines into the socket's ListenStream at daemon-reload.
     - name: Look for socket activation
       ansible.builtin.command:
-        argv: [systemctl, is-enabled, ssh.socket]
+        argv: [systemctl, is-enabled, "{{ sshd_os.socket }}"]
       register: sshd_socket
       changed_when: false
       failed_when: false
       check_mode: false  # read-only; --check needs the result
+      when: sshd_os.socket | length > 0
 
     # Ubuntu 22.10 and later start sshd from ssh.socket on the first connection;
     # ssh.service is then not enabled by itself (the socket starts it). Enabled beside
@@ -52,22 +83,40 @@
     # needs the service stopped first, which belongs in a window, not a deploy.
     - name: Leave starting sshd to ssh.socket
       systemd_unit:
-        name: ssh.service
+        name: "{{ sshd_os.service }}.service"
         enabled: false
       when:
-        - ansible_facts.os_family == "Debian"
+        - sshd_os.socket | length > 0
         - sshd_socket.stdout | default('') == 'enabled'
+
+    # The RHEL family runs sshd as sshd.service, enabled by its preset and running before
+    # the site's settings are applied (tasks/apply.yml reloads it; Red Hat's procedures
+    # start from "The sshd daemon is running"); its first start makes the host keys
+    # (sshd-keygen.target), which sshd -t checks. The start stops a hand-started
+    # sshd.socket (its Conflicts=sshd.service), whose sessions stay.
+    - name: Run sshd from its service
+      systemd_unit:
+        name: "{{ sshd_os.service }}.service"
+        enabled: true
+        state: started
+      when: sshd_os.socket | length == 0
+
+    - name: Keep the per-connection socket off at boot
+      systemd_unit:
+        name: "{{ sshd_os.inetd_socket }}"
+        enabled: false
+      when: sshd_os.inetd_socket | length > 0
 
     # sshd -t and -T need its privilege separation directory, which systemd makes only
     # when it starts sshd: a socket-started sshd that has had no login yet lacks it.
-    - name: Make sshd's privilege separation directory (Debian family)
+    - name: Make sshd's privilege separation directory
       ansible.builtin.file:
-        path: /run/sshd
+        path: "{{ sshd_os.privsep_dir }}"
         state: directory
         owner: root
         group: root
         mode: "0755"
-      when: ansible_facts.os_family == "Debian"
+      when: sshd_os.privsep_dir | length > 0
 
     - name: Read the ports sshd listens on now
       ansible.builtin.command:
@@ -81,11 +130,12 @@
     # leaves them apart, and the next finds the files already right.
     - name: Read what ssh.socket listens on now
       ansible.builtin.command:
-        argv: [systemctl, show, -P, Listen, ssh.socket]
+        argv: [systemctl, show, -P, Listen, "{{ sshd_os.socket }}"]
       register: sshd_socket_listens
       changed_when: false
       failed_when: false
       check_mode: false  # read-only
+      when: sshd_os.socket | length > 0
 
     - name: Trust the cluster's hosts, or stop trusting them
       ansible.builtin.include_tasks: hostbased.yml
@@ -93,14 +143,24 @@
     - name: Keep the last-resort accounts' keys, or take them away
       ansible.builtin.include_tasks: door.yml
 
+    # The package's own drop-ins stay (sshd_package_dropins): its configuration, read
+    # after the site's drop-in.
+    - name: List the package's files
+      ansible.builtin.command:
+        argv: "{{ sshd_os.list_files }}"
+      register: sshd_package_files
+      changed_when: false
+      failed_when: false  # a preview's package is not installed yet: none of its files are there
+      check_mode: false  # read-only; --check needs the result
+
     # Anything else in sshd_config.d is read beside the drop-in and may set what it leaves
-    # to the defaults: the directory holds the drop-in alone.
+    # to the defaults: the directory holds the drop-in and the package's alone.
     - name: Find the drop-ins this role did not write
       find_present:
         paths: /etc/ssh/sshd_config.d
         file_type: any
         hidden: true
-        excludes: [10-deepops.conf]
+        excludes: "{{ ['10-deepops.conf'] + sshd_package_dropins | map('basename') | list }}"
       register: sshd_foreign
 
     # What each one sets, so a preview shows the settings that leave with it.
@@ -119,13 +179,8 @@
           {% for file in sshd_foreign_text.results %} {{ file.item }}: {{ file.content | b64decode | trim }}.{% endfor %}
       when: sshd_foreign.matched > 0
 
-    # Read here and written as content below: a copy from a path on the host shows no
-    # diff, and the preview must show the hand edits the package's file replaces.
-    - name: Read the package's own sshd_config (Debian family)
-      ansible.builtin.slurp:
-        src: /usr/share/openssh/sshd_config
-      register: sshd_package_config
-      when: ansible_facts.os_family == "Debian"
+    - name: Read the package's own configuration files the host may have changed
+      ansible.builtin.include_tasks: package_config.yml
 
     # A configuration sshd rejects would leave no way in: the files are written, sshd
     # checks them together, and anything it refuses is put back as it was. What it
@@ -141,21 +196,23 @@
                 dest: /etc/ssh/sshd_config.d/10-deepops.conf
                 owner: root
                 group: root
-                mode: "0644"
+                mode: "{{ sshd_os.mode }}"
                 backup: true
               register: sshd_dropin
 
-            # The package's file: its hand edits move to the drop-in (sshd_settings).
-            - name: Put back the package's own sshd_config (Debian family)
+            # The package's files: their hand edits move to the drop-in (sshd_settings).
+            - name: Put back the package's own configuration files
               ansible.builtin.copy:
-                content: "{{ sshd_package_config.content | b64decode }}"
-                dest: /etc/ssh/sshd_config
+                content: "{{ item.1 }}"
+                dest: "{{ item.0 }}"
                 owner: root
                 group: root
-                mode: "0644"
+                mode: "{{ sshd_os.mode }}"
                 backup: true
+              loop: "{{ sshd_package_config | dictsort }}"
+              loop_control:
+                label: "{{ item.0 }}"
               register: sshd_main
-              when: ansible_facts.os_family == "Debian"
 
             - name: Make the directory for the drop-ins set aside
               ansible.builtin.file:
@@ -211,7 +268,7 @@
           ansible.builtin.file:
             path: "{{ item.backup_file }}"
             state: absent
-          loop: "{{ [sshd_dropin | default({}), sshd_main | default({})] | selectattr('backup_file', 'defined') | list }}"
+          loop: "{{ sshd_written | selectattr('backup_file', 'defined') | list }}"
           loop_control:
             label: "{{ item.backup_file }}"
 

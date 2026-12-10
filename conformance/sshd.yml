@@ -1,13 +1,18 @@
 ---
-# The OpenSSH server's settings (roles/sshd): Ubuntu's openssh-server 9.6p1, unpinned.
-# From the upstream conformance audit (identity group, section 7). Man pages are the
-# installed ones of the audited package; README.Debian and the host's files are
-# observed: sources.
+# The OpenSSH server's settings (roles/sshd), each platform's own package, unpinned:
+# Ubuntu 24.04's openssh-server 9.6p1 and Rocky Linux's 9.9p1 (9.9 and 10.3; upstream
+# is at 10.6p2). From the upstream conformance audit (identity group, section 7) for
+# Ubuntu; the Rocky Linux port of 2026-12-10 for Rocky Linux, read against Red Hat's
+# documentation for RHEL 9 and 10, OpenSSH 9.9p1's own manual pages and sources, and
+# what each release's packages install. Man pages are the installed ones of the
+# audited package; README.Debian and the host's files are observed: sources.
 upstreams:
   - name: OpenSSH server
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: The Rocky Linux package is the next record, read for both releases.
     roles: [sshd]
     release_notes: https://www.openssh.org/releasenotes.html
     documents:
@@ -83,7 +88,7 @@ upstreams:
         kind: config-path
         text: Debian ships /etc/ssh/sshd_config as /usr/share/openssh/sshd_config (managed with ucf, not a dpkg conffile; not re-read), and sshd reads /etc/ssh/sshd_config.d/*.conf first.
         source: "observed: cmp /etc/ssh/sshd_config /usr/share/openssh/sshd_config, openssh-server 1:9.6p1-3ubuntu13.20, Ubuntu 24.04"
-        code: [roles/sshd/tasks/main.yml#Put back the package's own sshd_config (Debian family)]
+        code: [roles/sshd/tasks/main.yml#Put back the package's own configuration files, roles/sshd/vars/main.yml#_sshd_os]
       - id: socket-activation
         kind: service
         text: Ubuntu 24.04 starts sshd from ssh.socket, which listens on the ports and addresses a generator takes from sshd_config.
@@ -97,9 +102,186 @@ upstreams:
         kind: maintainer-script
         text: The package's postinst restarts sshd on upgrade; open sessions stay.
         source: "observed: openssh-server 1:9.6p1-3ubuntu13.20 upgrades, Ubuntu 24.04"
-        code: [roles/sshd/tasks/main.yml#Install the OpenSSH server (Debian family)]
+        code: [roles/sshd/tasks/main.yml#Install the OpenSSH server]
     commands:
       - {command: "ssh -o BatchMode=yes -o PreferredAuthentications=hostbased NODE true (inside a job on NODE)", needs: [usedns-addresses, shosts-root, keysign]}
       - {command: "ssh LOGIN-NODE (a key login and a password login, on each port)", needs: [first-value-wins, socket-ports, socket-rollback]}
+    own_settings:
+      sshd_manage: deepops' switch for owning sshd's settings at all (off leaves sshd as the host has it), no OpenSSH capability
+  - name: OpenSSH server (Rocky Linux package)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: The Ubuntu package is the record above.
+    roles: [sshd]
+    release_notes: https://www.openssh.com/releasenotes.html
+    documents:
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/securing_networks/Red_Hat_Enterprise_Linux-9-Securing_networks-en-US.pdf", title: "RHEL 9 Securing networks, chapter 1 (1.3 Setting key-based authentication as the only method; 1.6 Making OpenSSH more secure)", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/using_selinux/Red_Hat_Enterprise_Linux-9-Using_SELinux-en-US.pdf", title: "RHEL 9 Using SELinux (1.5 SELinux states and modes; chapter 2 Changing SELinux states and modes)", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/security_hardening/Red_Hat_Enterprise_Linux-9-Security_hardening-en-US.pdf", title: "RHEL 9 Security hardening, chapter 4 Using system-wide cryptographic policies (4.7.1 Examples of opting out)", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-making_openssh_more_secure", title: "RHEL 10: Make OpenSSH more secure (Customize allowed cryptography on OpenSSH servers; Set a non-default port for SSH)", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-using_secure_communications_between_two_systems_with_openssh", title: "RHEL 10: Using secure communications between two systems with OpenSSH", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-configure_openssh_authentication", title: "RHEL 10: Configure OpenSSH authentication", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-configuring_selinux_for_applications_and_services_with_non_standard_configurations", title: "RHEL 10: Configuring SELinux for applications and services with non-standard configurations", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-creating_a_custom_unit_file_by_using_the_second_instance_of_the_sshd_service", title: "RHEL 10: Creating a custom unit file by using the second instance of the sshd service", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-using_system_wide_cryptographic_policies", title: "RHEL 10: Using system-wide cryptographic policies", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-customize_system_wide_cryptographic_policies", title: "RHEL 10: Customize system-wide cryptographic policies", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-manage_system_wide_cryptographic_policies", title: "RHEL 10: Manage system-wide cryptographic policies", read: 2026-12-10}
+      - {url: "man:sshd_config(5)", title: "sshd_config(5), openssh-server 9.9p1-17.el9_9 (Rocky Linux 9.9) and 9.9p1-34.el10_3 (Rocky Linux 10.3)", read: 2026-12-10}
+      - {url: "man:sshd(8)", title: "sshd(8), openssh-server 9.9p1 (Rocky Linux 9.9 and 10.3)", read: 2026-12-10}
+      - {url: "man:sshd_selinux(8)", title: "sshd_selinux(8), selinux-policy 38.1.86 (Rocky Linux 9.9) and 42.1.27 (Rocky Linux 10.3)", read: 2026-12-10}
+      - {url: "man:semanage-port(8)", title: "semanage-port(8), policycoreutils-python-utils 3.6 (Rocky Linux 9.9) and 3.11 (Rocky Linux 10.3)", read: 2026-12-10}
+      - {url: "man:crypto-policies(7)", title: "crypto-policies(7), crypto-policies 20260714 (Rocky Linux 9.9) and 20260811 (Rocky Linux 10.3)", read: 2026-12-10}
+      - {url: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/sshd_config.5", title: "OpenSSH 9.9p1, sshd_config(5)", read: 2026-12-10}
+      - {url: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/sshd.8", title: "OpenSSH 9.9p1, sshd(8)", read: 2026-12-10}
+      - {url: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/ssh-keysign.8", title: "OpenSSH 9.9p1, ssh-keysign(8)", read: 2026-12-10}
+      - {url: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/servconf.c", title: "OpenSSH 9.9p1, servconf.c (Include and Match)", read: 2026-12-10}
+      - {url: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/auth-rhosts.c", title: "OpenSSH 9.9p1, auth-rhosts.c", read: 2026-12-10}
+      - {url: "https://www.openssh.com/txt/release-9.9", title: "OpenSSH 9.9 release notes", read: 2026-12-10}
+      - {url: "https://www.openssh.com/releasenotes.html", title: "OpenSSH release notes (9.9 to 10.6p2)", read: 2026-12-10}
+      - {url: "https://raw.githubusercontent.com/rpm-software-management/rpm/rpm-4.16.x/doc/rpm.8", title: "rpm(8), rpm 4.16 (Rocky Linux 9), VERIFY OPTIONS", read: 2026-12-10}
+      - {url: "https://raw.githubusercontent.com/rpm-software-management/rpm/rpm-4.19.1.1-release/docs/man/rpm.8.md", title: "rpm(8), rpm 4.19 (Rocky Linux 10), VERIFY OPTIONS", read: 2026-12-10}
+      - {url: "https://raw.githubusercontent.com/rpm-software-management/rpm/rpm-4.16.x/doc/rpm2archive.8", title: "rpm2archive(8), rpm 4.16", read: 2026-12-10}
+      - {url: "https://raw.githubusercontent.com/rpm-software-management/rpm/rpm-4.19.1.1-release/docs/man/rpm2archive.8.md", title: "rpm2archive(8), rpm 4.19", read: 2026-12-10}
+      - {url: "https://raw.githubusercontent.com/rpm-software-management/dnf/4.14.0/doc/command_ref.rst", title: "dnf 4.14.0 command reference (Rocky Linux 9): reinstall, --downloadonly, --downloaddir", read: 2026-12-10}
+      - {url: "https://raw.githubusercontent.com/rpm-software-management/dnf/4.20.0/doc/command_ref.rst", title: "dnf 4.20.0 command reference (Rocky Linux 10): reinstall, --downloadonly, --downloaddir", read: 2026-12-10}
+    requirements:
+      - id: el-prerequisites
+        text: 'Red Hat''s OpenSSH server procedures start from "The openssh-server package is installed" and "The sshd daemon is running on the server" (Securing networks 1.3); the client tools the role runs (ssh, ssh-keyscan) are openssh-clients, which the server does not require.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/securing_networks/Red_Hat_Enterprise_Linux-9-Securing_networks-en-US.pdf"
+        code: [roles/sshd/vars/main.yml#_sshd_os, roles/sshd/tasks/main.yml#Install the OpenSSH server, roles/sshd/tasks/main.yml#Run sshd from its service]
+        verdict: conforms
+      - id: el-host-keys
+        text: '"OpenSSH creates RSA, ECDSA, and Ed25519 server host keys automatically if they are missing", through sshd-keygen@.service (Securing networks 1.6, Stronger key types): the service is started before sshd -t needs them.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/securing_networks/Red_Hat_Enterprise_Linux-9-Securing_networks-en-US.pdf"
+        code: [roles/sshd/tasks/main.yml#Run sshd from its service]
+        verdict: conforms
+      - id: el-dropin-order
+        text: 'A site''s drop-in goes in /etc/ssh/sshd_config.d/ with a two-digit prefix below 50, so that it "lexicographically precedes the 50-redhat.conf file"; "Because the first match wins" it overrides the package''s settings and its crypto policy include (RHEL 10, Customize allowed cryptography on OpenSSH servers; RHEL 9 Securing networks 1.6, Opting out of system-wide cryptographic policies).'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-making_openssh_more_secure"
+        code: [roles/sshd/tasks/main.yml#Write the site's settings]
+        verdict: conforms
+      - id: el-package-dropins
+        text: The package's sshd_config includes /etc/ssh/sshd_config.d/*.conf first; its own drop-ins (50-redhat.conf, with the crypto policy include on 9; 40-redhat-crypto-policies.conf and 50-redhat.conf on 10) are its configuration, kept as shipped, so the system-wide cryptographic policy applies wherever the site sets no algorithm.
+        source: "observed: rpm -qc openssh-server and /etc/ssh, openssh-server 9.9p1-17.el9_9 (Rocky Linux 9.9) and 9.9p1-34.el10_3 (Rocky Linux 10.3)"
+        code: [roles/sshd/vars/main.yml#sshd_package_dropins, roles/sshd/tasks/main.yml#Find the drop-ins this role did not write, roles/sshd/tasks/package_config.yml]
+        verdict: conforms
+      - id: el-crypto-policy
+        text: 'OpenSSH follows the system-wide cryptographic policy; opting out for the server is "a drop-in configuration file located in the /etc/ssh/sshd_config.d/ directory, with a two-digit number prefix smaller than 50" (Security hardening 4.7.1). The role sets no algorithm itself; one set in sshd_settings is such an opt-out.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/security_hardening/Red_Hat_Enterprise_Linux-9-Security_hardening-en-US.pdf"
+        code: [roles/sshd/templates/10-deepops.conf.j2]
+        verdict: conforms
+      - id: el-match-scope
+        text: A Match block in an included file ends at the end of that file (servconf.c, process_server_config_line_depth, Include restores the active state), so 50-redhat.conf, read after the site's drop-in, applies to every connection, never only to the drop-in's last Match.
+        source: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/servconf.c"
+        code: [roles/sshd/templates/10-deepops.conf.j2]
+        verdict: conforms
+      - id: el-test-first
+        text: 'sshd -t: "Test mode. Only check the validity of the configuration file and sanity of the keys" before the service reads it.'
+        source: "man:sshd(8)"
+        code: [roles/sshd/tasks/main.yml#Let sshd check the whole configuration]
+        verdict: conforms
+      - id: el-reload
+        text: 'Changes to the server configuration "require reloading the sshd daemon to take effect: systemctl reload sshd" (Securing networks 1.6); sshd "rereads its configuration file when it receives a hangup signal, SIGHUP" (sshd(8)), which is the unit''s ExecReload.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/securing_networks/Red_Hat_Enterprise_Linux-9-Securing_networks-en-US.pdf"
+        code: ["roles/sshd/tasks/apply.yml#Reload sshd, or restart it for new ports"]
+        verdict: conforms
+      - id: el-port-restart
+        text: A new port is applied with "systemctl restart sshd" after the SELinux and firewalld steps (RHEL 10, Set a non-default port for SSH); the unit's KillMode=process keeps the sessions.
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-making_openssh_more_secure"
+        code: ["roles/sshd/tasks/apply.yml#Reload sshd, or restart it for new ports", roles/sshd/tasks/apply.yml#Reload sshd with the previous configuration]
+        verdict: conforms
+      - id: el-selinux-port
+        text: 'A non-default port needs "semanage port -a -t ssh_port_t -p tcp <port-number>" from policycoreutils-python-utils (Securing networks 1.6, Non-default port; RHEL 10, Set a non-default port for SSH): otherwise sshd "will be rejected to bind to the port" (RHEL 10, second instance of the sshd service). The policy gives ssh_port_t to tcp 22 alone.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-making_openssh_more_secure"
+        code: [roles/sshd/tasks/main.yml#Let sshd listen on its ports under SELinux, roles/sshd/vars/main.yml#sshd_packages]
+        verdict: conforms
+      - id: el-selinux-other-type
+        text: semanage port -a refuses a port the policy already defines for another type; community.general.seport modifies its type to ssh_port_t instead.
+        source: "man:semanage-port(8)"
+        code: [roles/sshd/tasks/main.yml#Let sshd listen on its ports under SELinux]
+        verdict: deviates
+        reason: A port in sshd_ports is the site's choice for sshd; taking it over is what that choice means, and the run reports it as a change. The service the policy meant the port for loses it.
+      - id: el-selinux-modes
+        text: In enforcing and permissive mode a policy is loaded ("In permissive mode, the system acts as if SELinux is enforcing the loaded security policy"); disabled loads none ("No SELinux policy is loaded"). Ports are labelled in both loaded modes, so they hold once the host enforces.
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/using_selinux/Red_Hat_Enterprise_Linux-9-Using_SELinux-en-US.pdf"
+        code: [roles/sshd/vars/main.yml#sshd_selinux]
+        verdict: conforms
+      - id: el-firewalld-port
+        text: 'With firewalld, a new port is opened with "firewall-cmd --add-port <port-number>/tcp" and "firewall-cmd --runtime-to-permanent" (Securing networks 1.6).'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/securing_networks/Red_Hat_Enterprise_Linux-9-Securing_networks-en-US.pdf"
+        code: [roles/sshd/tasks/main.yml#Open sshd's ports in firewalld]
+        verdict: conforms
+      - id: el-firewalld-close-22
+        text: 'The same procedure closes port 22 ("firewall-cmd --remove-port=22/tcp") when sshd moves off it.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/securing_networks/Red_Hat_Enterprise_Linux-9-Securing_networks-en-US.pdf"
+        code: [roles/sshd/tasks/main.yml#Open sshd's ports in firewalld]
+        verdict: deviates
+        reason: The role only opens ports; what reaches the host is the ingress policy's (roles/ingress_policy), and Rocky Linux's default zone opens 22 through its ssh service, which --remove-port does not close anyway.
+      - id: el-inetd-socket
+        text: sshd.socket (ListenStream=22 whatever sshd_config says, Accept=yes, Conflicts=sshd.service) is shipped beside sshd.service and left disabled by the preset, which enables sshd.service.
+        source: "observed: systemctl cat sshd.socket sshd.service and the 90-default.preset, openssh-server 9.9p1 (Rocky Linux 9.9 and 10.3)"
+        code: [roles/sshd/tasks/main.yml#Keep the per-connection socket off at boot, roles/sshd/tasks/main.yml#Run sshd from its service]
+        verdict: conforms
+      - id: el-package-config
+        text: 'rpm keeps no copy of a %config file: rpm -V names one whose size (S) or digest (5) differs, or that is "missing" (rpm(8) VERIFY OPTIONS); the installed version is fetched again with dnf reinstall --downloadonly --downloaddir, which "fails if ... there is no repository where to download the same RPM" (dnf command reference, reinstall), and rpm2archive turns its payload into a tar stream (rpm2archive(8)).'
+        source: "https://raw.githubusercontent.com/rpm-software-management/rpm/rpm-4.16.x/doc/rpm.8"
+        code: [roles/sshd/tasks/package_config.yml#Find the package's configuration files changed or gone, roles/sshd/tasks/package_config.yml#Read them from the installed version's own package, roles/sshd/files/package-config#rpm2archive]
+        verdict: conforms
+      - id: el-keysign
+        text: 'Host-based clients need EnableSSHKeysign yes in the global ssh_config and ssh-keysign installed (ssh-keysign(8)): the openssh package ships it on Rocky Linux 9, openssh-keysign (AppStream) on 10.'
+        source: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/ssh-keysign.8"
+        code: [roles/sshd/vars/main.yml#_sshd_keysign_packages, roles/sshd/tasks/hostbased.yml#Let the members' clients sign with their host key]
+        verdict: conforms
+      - id: el-shosts-root
+        text: 'shosts.equiv never admits root (pw_uid 0: "ignoring system hosts files"), and a -user line negates and is final; unchanged in 9.9p1.'
+        source: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/auth-rhosts.c"
+        code: [roles/sshd/defaults/main.yml#sshd_hostbased_exclude_users, roles/sshd/templates/shosts.equiv.j2]
+        verdict: conforms
+      - id: el-hosts-equiv
+        text: /etc/hosts.equiv is checked before /etc/ssh/shosts.equiv and is not managed; a matching line there would admit an excluded service account before the -user lines are read (as on Ubuntu, identity SSH-2).
+        source: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/auth-rhosts.c"
+        code: [roles/sshd/templates/shosts.equiv.j2]
+        verdict: open
+        finding: identity SSH-2
+        until: 2027-01-05
+      - id: el-nfs-homes
+        text: 'Key-based logins with home directories on NFS need the use_nfs_home_dirs SELinux boolean (Securing networks 1.3: "setsebool -P use_nfs_home_dirs 1").'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/securing_networks/Red_Hat_Enterprise_Linux-9-Securing_networks-en-US.pdf"
+        code: [roles/nfs_client/tasks/client.yml#RedHat | Enable nfs home directory usage]
+        verdict: conforms
+      - id: el-accept-env
+        text: 'sshd accepts no client variable by default ("The default is not to accept any environment variables"), and Rocky Linux''s files name none; AcceptEnv lines add up.'
+        source: "man:sshd_config(5)"
+        code: [roles/sshd/templates/10-deepops.conf.j2#AcceptEnv COLORTERM NO_COLOR]
+        verdict: conforms
+    assumptions:
+      - id: el-package-layout
+        kind: config-path
+        text: /etc/ssh/sshd_config (0600) and the drop-ins under /etc/ssh/sshd_config.d (0700) are %config files of openssh-server; the privilege separation directory /usr/share/empty.sshd is the package's.
+        source: "observed: rpm -qlc openssh-server and ls -l /etc/ssh, openssh-server 9.9p1 (Rocky Linux 9.9 and 10.3)"
+        code: [roles/sshd/vars/main.yml#_sshd_os]
+      - id: el-sysconfig
+        kind: config-path
+        text: 'sshd.service runs "sshd -D $OPTIONS" from /etc/sysconfig/sshd, empty as shipped; options there would outrank sshd_config and are left as the host has them.'
+        source: "observed: systemctl cat sshd.service and /etc/sysconfig/sshd, openssh-server 9.9p1 (Rocky Linux 9.9 and 10.3)"
+      - id: el-upgrade
+        kind: maintainer-script
+        text: An upgrade marks sshd.service for a restart (%postun, systemd's mark-restart-system-units); open sessions stay (KillMode=process).
+        source: "observed: rpm -q --scripts openssh-server, Rocky Linux 9.9 and 10.3"
+        code: [roles/sshd/tasks/main.yml#Install the OpenSSH server]
+      - id: el-per-source-penalties
+        kind: other
+        text: 'PerSourcePenalties are on by default in 9.9p1 (authfail 5s, noauth 1s, enforced once 15s accrue, up to 10m; "may penalise legitimate scanning tools such as ssh-keyscan(1)"): the role''s own ssh-keyscan answers stay below 15s, but many failed logins from one host inside the cluster (a login node) can refuse that whole source for a while. The role sets no PerSourcePenaltyExemptList; a site that needs one sets it in sshd_settings.'
+        source: "man:sshd_config(5)"
+      - id: el-stale-port-labels
+        kind: other
+        text: A port sshd no longer uses keeps its ssh_port_t label and its firewalld opening; the role never removes either.
+        source: "man:semanage-port(8)"
+        code: [roles/sshd/tasks/main.yml#Let sshd listen on its ports under SELinux, roles/sshd/tasks/main.yml#Open sshd's ports in firewalld]
+    commands:
+      - {command: "ssh -o BatchMode=yes -o PreferredAuthentications=hostbased NODE true (inside a job on NODE)", needs: [el-keysign, el-shosts-root, el-hosts-equiv]}
+      - {command: "ssh LOGIN-NODE (a key login and a password login, on each port)", needs: [el-dropin-order, el-selinux-port, el-firewalld-port, el-port-restart]}
     own_settings:
       sshd_manage: deepops' switch for owning sshd's settings at all (off leaves sshd as the host has it), no OpenSSH capability
