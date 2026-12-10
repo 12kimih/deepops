@@ -6,12 +6,9 @@ galaxy_info:
   description: Limit where users' processes may connect outside the cluster, with nftables, and report listeners and tunnels
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]
-    - name: EL
-      versions: ["8", "9"]
 dependencies:
+  - role: platforms
+    vars: {platforms_role: egress_policy}
   - role: retired_settings  # egress_policy_inbound and its settings went to roles/ingress_policy
   - role: network_defaults  # cluster_networks
   - role: cluster_tools_lib  # the metrics program

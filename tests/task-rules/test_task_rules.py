@@ -509,7 +509,6 @@ INSTALL_GATED_OK = {
     "roles/nvidia-mig-manager/tasks/main.yml": "a downloaded package file, only on a MIG-capable GPU",
     "roles/nvidia_dcgm/tasks/install-dgx.yml": "DGX OS ships the package; the task only repairs a host without it",
     "roles/package_repos/tasks/cuda.yml": "a preview has not downloaded the keyring package yet",
-    "roles/package_repos/tasks/repo.yml": "a repository's prerequisites, only for one with a signing key",
     "roles/quiet_install/tasks/main.yml": "installs what is missing under a start hold; its last task names all",
 }
 

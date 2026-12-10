@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  namespace: deepops
+  role_name: nvidia-dgx-firmware
+dependencies:
+  - role: platforms
+    vars: {platforms_role: nvidia-dgx-firmware}

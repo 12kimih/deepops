@@ -1,5 +1,7 @@
 ---
-dependencies: []
+dependencies:
+  - role: platforms
+    vars: {platforms_role: bubblewrap}
 
 galaxy_info:
   namespace: deepops
@@ -8,6 +10,3 @@ galaxy_info:
   description: bubblewrap for every user, under Ubuntu's restriction of unprivileged user namespaces too
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [noble]

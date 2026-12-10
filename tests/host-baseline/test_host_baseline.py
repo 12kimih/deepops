@@ -293,8 +293,36 @@ class NeededPackagesStay(unittest.TestCase):
         read = "Read which packages the host needs are installed (Debian)"
         values = {"host_baseline_protected_packages": ["libopengl0", "linux-image-*", "slurm-smd*", "munge"],
                   "_host_baseline_recorded": ["podman", "nvidia-driver-*"]}  # fmt: skip
-        argv = render(self.TASKS[read]["ansible.builtin.command"]["argv"], values)
+        hb_vars = yaml.safe_load((ROOT / "roles/host_baseline/vars/main.yml").read_text())
+        needed = render(hb_vars["_host_baseline_needed"], values)
+        argv = render(self.TASKS[read]["ansible.builtin.command"]["argv"], {"_host_baseline_needed": needed})
         self.assertEqual(argv[4:], ["libopengl0", "munge", "podman"])
+
+    def test_no_needed_name_reads_nothing(self):
+        # dpkg-query given no name lists every package: all were marked manual.
+        read = self.TASKS["Read which packages the host needs are installed (Debian)"]
+        self.assertFalse(condition(read["when"], {"_host_baseline_needed": []}))
+        self.assertEqual(render(self.TASKS[self.UNMARKED]["ansible.builtin.set_fact"]["host_baseline_unmarked"],
+                                {"host_baseline_needed": {"skipped": True}, "host_baseline_auto": {"stdout_lines": ["zip"]},
+                                 "ansible_facts": {"os_family": "Debian"}}), [])  # fmt: skip
+
+    def test_on_the_rhel_family_needed_packages_dnf_holds_as_dependencies_are_marked(self):
+        task = self.TASKS["Note the needed packages held only as dependencies (RHEL family)"]
+        got = render(task["ansible.builtin.set_fact"]["host_baseline_unmarked"],
+                     {"host_baseline_rpm": {"stdout_lines": ["apr", "apr-util", "bash", "munge"]},
+                      "_host_baseline_needed": ["apr", "munge", "podman"],
+                      "host_baseline_userinstalled": {"stdout_lines": ["munge", "bash"]}})  # fmt: skip
+        self.assertEqual(got, ["apr"])
+        mark = self.TASKS["Mark them installed by request (RHEL family)"]["change_command"]["argv"]
+        self.assertEqual(
+            render(mark, {"host_baseline_unmarked": ["apr"]}), ["dnf", "-q", "mark", "install", "apr"]
+        )
+
+    def test_rpm_names_are_matched_by_the_absent_patterns(self):
+        installed = ["httpd", "httpd-tools", "telnet", "bash", "mariadb-server"]
+        self.assertEqual(_packages.packages_matching(installed, ["httpd*", "mariadb-server", "nosuch"]),
+                         ["httpd", "httpd-tools", "mariadb-server"])  # fmt: skip
+        self.assertEqual(_packages.packages_matching({"bash": [{}]}, ["telnet*"]), [])
 
     def test_a_recorded_pattern_protects_what_it_matches(self):
         # Removing xserver-xorg-core takes the NVIDIA driver, which a component records as
@@ -497,12 +525,35 @@ class RemovalJudged(unittest.TestCase):
         self.assertIn("host_baseline_purge_reviewed", said)
         self.assertTrue(condition(task["that"], self.values()))
 
+    def say(self, values):
+        task = self.TASKS[self.REPORT]
+        gained = render(task["vars"]["_gained"], values)
+        return render(task["ansible.builtin.debug"]["msg"], {**values, "_gained": gained})
+
     def test_the_report_says_what_runs_unjudged(self):
-        msg = self.TASKS[self.REPORT]["ansible.builtin.debug"]["msg"]
-        said = render(msg, self.values(unjudged={"tool": ["its prerm: `/opt/tool/cleanup` is not known"]}))
+        said = self.say(self.values(unjudged={"tool": ["its prerm: `/opt/tool/cleanup` is not known"]}))
         self.assertIn("node1 will lose: portal, tool", said)
         self.assertIn("tool (its prerm: `/opt/tool/cleanup` is not known)", said)
-        self.assertNotIn("not known to stay", render(msg, self.values()))
+        self.assertNotIn("not known to stay", self.say(self.values()))
+
+    def test_dnf_s_plan_takes_what_the_removal_frees_not_what_was_unneeded_already(self):
+        task = self.TASKS["Note what the removal takes"]["ansible.builtin.set_fact"]
+        values = {"ansible_facts": {"os_family": "RedHat"}, "host_baseline_installed": ["httpd-tools"],
+                  "host_baseline_present": ["httpd-tools"],
+                  "host_baseline_plan": {"skipped": True}, "host_baseline_unneeded_before": {"skipped": True},
+                  "host_baseline_dnf_plan": {"results": ["Removed: httpd-tools-2.4.62-1.el9.x86_64",
+                                                         "Removed: apr-util-1.6.1-23.el9.x86_64",
+                                                         "Removed: zip-3.0-35.el9.x86_64"]},
+                  "host_baseline_dnf_unneeded_before": {"results": ["Removed: zip-3.0-35.el9.x86_64"]}}  # fmt: skip
+        self.assertEqual(render(task["host_baseline_removal"], values), ["httpd-tools", "apr-util"])
+
+    def test_the_report_says_what_dnf_would_install_in_their_place(self):
+        values = {**self.values(), "ansible_facts": {"os_family": "RedHat"}, "host_baseline_judged": {"skipped": True},
+                  "host_baseline_dnf_plan": {"results": ["Installed: lynx-2.9.0-1.el9.x86_64",
+                                                         "Removed: portal-1.0-1.el9.noarch"]}}  # fmt: skip
+        said = self.say(values)
+        self.assertIn("node1 will lose: portal, tool", said)
+        self.assertIn("will gain: lynx", said)
 
 
 if __name__ == "__main__":

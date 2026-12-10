@@ -45,12 +45,12 @@ TASKS = """\
     msg: "{{ app_packages }}"
 """
 
-META = """\
+PLATFORMS = """\
 ---
-galaxy_info:
-  platforms:
-    - name: Ubuntu
-      versions: [noble]
+deepops_platforms:
+  ubuntu-24.04: {name: Ubuntu 24.04, facts: {distribution: Ubuntu}, image: x, pending: []}
+  ubuntu-26.04: {name: Ubuntu 26.04, facts: {distribution: Ubuntu}, image: x, pending: [app]}
+  rocky-9: {name: Rocky Linux 9, facts: {distribution: Rocky}, image: x, pending: all}
 """
 
 RECORD = """\
@@ -100,9 +100,10 @@ OPEN = "        verdict: open\n        finding: report X1\n      - id: packages"
 
 DISTRO = """\
   - name: tool (Ubuntu package)
-    pin: roles/app/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
+    version: [ubuntu-24.04]
+    roles: [app]
     release_notes: https://example.org/tool/changelog
     audit: pending
     reason: written later
@@ -117,7 +118,7 @@ class Gate(unittest.TestCase):
         self.write("roles/deploy_defaults/vars/main.yml", REGISTRY)
         self.write("roles/app/defaults/main.yml", DEFAULTS)
         self.write("roles/app/tasks/main.yml", TASKS)
-        self.write("roles/app/meta/main.yml", META)
+        self.write("roles/platforms/vars/main.yml", PLATFORMS)
         self.write("conformance/app.yml", RECORD)
         self.write("conformance/deadlines.yml", DEADLINES)
         self.write("config.example/inventory", "")
@@ -395,8 +396,9 @@ class Gate(unittest.TestCase):
     def test_a_distro_record_fails_on_a_new_platform(self):
         self.write("conformance/app.yml", RECORD + DISTRO)
         self.assertEqual(self.problems(), [])
-        self.edit("roles/app/meta/main.yml", "[noble]", "[noble, resolute]")
-        self.assertFails("now names Ubuntu resolute")
+        # Ported to 26.04: the record must be read for it.
+        self.edit("roles/platforms/vars/main.yml", "pending: [app]", "pending: []")
+        self.assertFails("now names ubuntu-26.04")
 
     def test_a_distro_record_reads_a_mapping_of_releases(self):
         self.edit("roles/app/defaults/main.yml", "app_force", 'app_images:\n  "24.04": x\napp_force')
@@ -404,8 +406,8 @@ class Gate(unittest.TestCase):
             "conformance/app.yml",
             RECORD
             + DISTRO.replace(
-                "roles/app/meta/main.yml#galaxy_info.platforms", "roles/app/defaults/main.yml#app_images"
-            ).replace("[Ubuntu noble]", '["24.04"]'),
+                "roles/platforms/vars/main.yml#deepops_platforms", "roles/app/defaults/main.yml#app_images"
+            ).replace("[ubuntu-24.04]", '["24.04"]'),
         )
         self.assertEqual(self.problems(), [])
         self.edit("roles/app/defaults/main.yml", '  "24.04": x\n', '  "24.04": x\n  "26.04": y\n')

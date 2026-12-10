@@ -1,0 +1,56 @@
+---
+# A cluster's user docs site: check every change; on main, publish the site. This file is
+# deepops' (scripts/docs/site/workflow.yml), the same in every docs site: the docs-site
+# hook fails while the site's copy differs, the docs-site-fill hook writes it. The checks
+# and the build run deepops' hooks at the rev .pre-commit-config.yaml pins.
+# Its notices.json is what the cluster bot posts in Slack, each notice on its date
+# (deepops cluster_bot.notices): no Slack secret here.
+name: docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - run: uv sync --locked
+      - name: Checks (the sensitive guard's built-in rules, the docs site's checks, a notice for every rule change)
+        run: uv run pre-commit run --all-files --show-diff-on-failure
+        env:
+          DOCS_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
+      - name: Build (strict)
+        run: uv run zensical build --strict
+      - name: Links and anchors, the exports, every tracked file, and the pinned hooks run deepops main's code
+        run: uv run pre-commit run --hook-stage manual --all-files
+      - if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1

@@ -8,7 +8,9 @@
 #     vars:
 #       package_repos_repo:
 #         name: ondemand-web            # file names: <name>.sources, keyrings/<name>.asc|.gpg
-#         uris: https://apt.osc.edu/ondemand/4.2/web/apt   # (dnf: the baseurl)
+#         uris: https://apt.osc.edu/ondemand/4.2/web/apt   # (dnf: the baseurl, or a list
+#                                       # of them, tried in order; dnf's $basearch and
+#                                       # $releasever expand there)
 #         suites: [noble]               # Debian; default: this release's codename ("./": flat)
 #         components: [main]            # Debian; omit for a flat repository
 #         architectures: [amd64]        # Debian; default: this host's (dpkg); [] omits it
@@ -20,10 +22,13 @@
 #                                       # or a list of them (each its record, in order)
 #         legacy_files: []              # entries earlier setups left for the same repository
 #                                       # (an old .list, a trusted.gpg.d key, ...)
-#         module_hotfixes: false        # RHEL family, optional (e.g. CUDA on EL8)
-#         priority: 99                  # RHEL family, optional
+#         module_hotfixes: false        # RHEL family, optional: the repository's packages
+#                                       # are not filtered by a module stream
+#         priority: 99                  # RHEL family, optional (lower wins, dnf.conf(5))
 #         signed: packages              # RHEL family: what the key signs, packages (the
-#                                       # default) or metadata (NVIDIA's container toolkit)
+#                                       # default: gpgcheck) or metadata (repo_gpgcheck,
+#                                       # NVIDIA's container toolkit), or [packages,
+#                                       # metadata] for a vendor that signs both
 #         state: present                # or absent: source, key, pin and legacy files go
 #
 # The files it manages, for a component's record: /etc/apt/sources.list.d/<name>.sources,
@@ -33,16 +38,21 @@
 #
 # Debian: the key is installed as /etc/apt/keyrings/<name>.asc (armored) or .gpg, and the
 # source (ansible.builtin.deb822_repository) trusts only it (signed-by), never apt-key or
-# trusted.gpg.d. RHEL family: the key goes to /etc/pki/rpm-gpg/RPM-GPG-KEY-<name> and the
-# yum repository checks packages against it. Either way the package index is refreshed
-# only when something changed or, on Debian, apt lacks the source's index (index.yml):
-# package_repos_changed.
+# trusted.gpg.d. The package index is refreshed only when something changed or apt lacks
+# the source's index (index.yml): package_repos_changed.
+# RHEL family: the key goes to /etc/pki/rpm-gpg/RPM-GPG-KEY-<name> and the repository's
+# .repo file (dnf.conf(5) "Repo Options") names it alone (gpgkey=file://...), with
+# gpgcheck for signed packages and repo_gpgcheck for signed metadata; dnf imports the key
+# from there when a package first needs it ("If a file can not be verified using the
+# already imported keys, import of keys from this option is attempted"). Nothing is
+# refreshed: dnf expires a repository's metadata once its .repo file is newer
+# (check_config_file_age, default True) and fetches a new one's on first use.
 - name: Check the repository request
   ansible.builtin.assert:
     that:
       - package_repos_repo.name | default('') is match('^[a-z0-9][a-z0-9._-]*$')
       - package_repos_repo.state | default('present') in ['present', 'absent']
-      - package_repos_repo.signed | default('packages') in ['packages', 'metadata']
+      - ([package_repos_repo.signed | default('packages')] | flatten) is subset(['packages', 'metadata'])
       - >-
         package_repos_repo.state | default('present') == 'absent'
         or (package_repos_repo.uris | default('') | length > 0
@@ -113,6 +123,15 @@
         mode: "0644"
       when: package_repos_r.key_src | default('') | length > 0
 
+    # gpg reads the key below, which a minimal host of either family lacks
+    # (_package_repos_prerequisites).
+    - name: Install the prerequisites
+      repo_package:
+        name: "{{ _package_repos_prerequisites[ansible_facts.os_family] }}"
+        state: present
+        update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+        cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
+
     # Under --check a key not fetched yet is not there to read or install.
     - name: Look for the fetched key
       ansible.builtin.stat:
@@ -162,14 +181,6 @@
           changed_when: false
           check_mode: false  # read-only; --check needs the result
           when: package_repos_r.architectures is not defined
-
-        - name: Install the prerequisites (deb822_repository needs python3-debian)
-          repo_package:
-            use: apt
-            name: [ca-certificates, python3-debian]
-            state: present
-            update_cache: true
-            cache_valid_time: 3600  # a fresh host has no package index yet
 
         - name: Create the keyring directory
           ansible.builtin.file:
@@ -258,17 +269,19 @@
             mode: "0644"
           register: package_repos_key_installed
 
-        - name: Add the yum repository, checked against that key
+        - name: Add the repository file, checked against that key (dnf)
           ansible.builtin.yum_repository:
             name: "{{ package_repos_r.name }}"
             description: "{{ package_repos_r.name }}"
             baseurl: "{{ package_repos_r.uris }}"
-            gpgcheck: "{{ package_repos_r.signed | default('packages') == 'packages' }}"
-            repo_gpgcheck: "{{ package_repos_r.signed | default('packages') == 'metadata' }}"
+            gpgcheck: "{{ 'packages' in _signed }}"
+            repo_gpgcheck: "{{ 'metadata' in _signed }}"
             gpgkey: "file://{{ package_repos_rpm_key }}"
             module_hotfixes: "{{ package_repos_r.module_hotfixes | default(omit) }}"
             priority: "{{ package_repos_r.priority | default(omit) }}"
             state: present
+          vars:
+            _signed: "{{ [package_repos_r.signed | default('packages')] | flatten }}"
           register: package_repos_source
 
         - name: Note whether the repository changed
@@ -278,7 +291,7 @@
 - name: Remove the repository
   when: package_repos_state == 'absent'
   block:
-    - name: Remove the yum repository (RHEL family)
+    - name: Remove the repository file (RHEL family)
       ansible.builtin.yum_repository:
         name: "{{ package_repos_r.name }}"
         state: absent

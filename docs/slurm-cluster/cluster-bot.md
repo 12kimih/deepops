@@ -150,9 +150,9 @@ The user docs' notices: when `cluster_info.docs_url` is set, the bot reads
 each notice in `slack_channels.announce` once, on its date. A notice comes as Markdown
 (its title, lead, link and small print) and the bot renders it with
 `cluster_tools.rich`, the one renderer of every Slack text; the docs keep no converter
-of their own and check each commit with this repository's `notice-render` hook
-(`scripts/deepops/notice_render.py`), so a notice the bot could not show fails where it
-is written. A notice still published as Slack blocks is posted as it is. Every post
+of their own, and the docs site toolkit's `docs-site` hook checks each commit's notices
+with `cluster_bot.notices.check` (`scripts/docs/site/checks.py`), so a notice the bot
+could not show fails where it is written. A notice still published as Slack blocks is posted as it is. Every post
 carries `slack_announce_mention` (default @here) at the start of its closing line, the
 docs' "where to ask" sentence, read as part of it (owner 2026-12-02;
 `cluster_tools.slack.mentioning_closing`), so a notice reaches the channel's members;
@@ -170,7 +170,11 @@ post deleted, with the bot's own replies under it (a person's reply stays, under
 "deleted" mark), and so does a second post of one notice; each is logged whole first in
 the delete log below. The newest post is the one pinned. Each post carries Slack
 message metadata (`event_type` `cluster_notice`, the notice's id), so the bot finds its
-posts exactly. Its first look posts nothing: every notice already due counts as
+posts exactly. A notice is known by its page's path in the site (`news/YYYY/MM/DD/slug/`,
+`cluster_bot.notices.key`), not by the address the site is published at: when the site
+moves (a renamed repository, a new `docs_url`), each post is edited to the new links,
+never deleted and posted again, and a record kept under full addresses is read under the
+paths. Its first look posts nothing: every notice already due counts as
 announced, so a new deploy never repeats one. A notice dated later still goes out on its
 date, and one whose post someone deleted is not posted again. An export with no notice
 changes nothing. A post of another app or a person is never touched.
