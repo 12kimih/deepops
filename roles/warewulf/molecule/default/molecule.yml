@@ -1,0 +1,34 @@
+---
+# The Warewulf server in one container, with two nodes that exist only in the inventory:
+# the package, its settings, the node registry from the inventory, the site overlays,
+# the node image imported by digest and built, the services configured; then absent.
+# On Ubuntu, where Warewulf publishes no package, present is refused and absent changes
+# nothing.
+provisioner:
+  inventory:
+    hosts:
+      all:
+        children:
+          warewulf-server:
+            hosts:
+              ${DEEPOPS_MOLECULE_INSTANCE:-instance}-${MOLECULE_SCENARIO_NAME}: {}
+          warewulf-node:
+            hosts:
+              # Addresses on the server's network (read when nodes.conf is written).
+              n1:
+                warewulf_hwaddr: "02:00:00:00:00:01"
+                warewulf_ipaddr: "{{ hostvars[groups['warewulf-server'][0]].warewulf_ipaddr | regex_replace('\\.\\d+$', '.201') }}"
+              n2:
+                warewulf_hwaddr: "02-00-00-00-00-02"
+                warewulf_ipaddr: "{{ hostvars[groups['warewulf-server'][0]].warewulf_ipaddr | regex_replace('\\.\\d+$', '.202') }}"
+                warewulf_netdev: eth1
+    group_vars:
+      all:
+        # The container's own address: DHCP and TFTP listen on it.
+        warewulf_ipaddr: "{{ ansible_facts.default_ipv4.address }}"
+        warewulf_netmask: "{{ ansible_facts.default_ipv4.netmask }}"
+        warewulf_dns_servers: [192.0.2.53]
+        # The key prepare.yml writes on the controller.
+        slurm_munge_key_file: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/munge.key"
+scenario:
+  test_sequence: [destroy, syntax, create, prepare, converge, idempotence, verify, destroy]

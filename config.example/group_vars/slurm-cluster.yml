@@ -344,6 +344,18 @@ slurm_ha_state_save_location: "/sw/slurm"
 # Someone at a disk hard limit cannot submit Slurm jobs until they free space, once the
 # limit is enforced (its from day in disk_quota_filesystems: the grace for those past it)
 #slurm_enable_submit_holds: false
+# Warewulf 4 on [warewulf-server], booting the hosts of [warewulf-node] from a node image
+# (docs/slurm-cluster/warewulf.md). The server's address on the provisioning network, and
+# per node in host_vars its boot interface's MAC address (warewulf_hwaddr) and address
+# (warewulf_ipaddr, default ansible_host).
+#slurm_enable_warewulf: false
+#warewulf_ipaddr: 192.0.2.1  # example
+#warewulf_netmask: 255.255.255.0  # example
+#warewulf_netdev: ""
+#warewulf_gateway: ""
+#warewulf_dns_servers: []
+#warewulf_fstab: []
+#warewulf_fstab: [{spec: "nfs-server:/home", file: /home, vfstype: nfs, mntops: "defaults,nofail"}]  # example
 # Shared data and collaboration folders on the home server (docs/slurm-cluster/shared-space.md)
 #slurm_enable_shared_space: false
 # The shared data's one budget (the disk report warns at cluster_user_warn_fraction of it);

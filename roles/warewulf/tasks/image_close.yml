@@ -1,0 +1,24 @@
+---
+# The second half of playbooks/provisioning/warewulf-image.yml, on the Warewulf server,
+# as `wwctl image exec` ends: the image's exit script (the project's images clean dnf's
+# cache and truncate machine-id there), the mounts undone, then the image built for the
+# nodes (Images, Building Images). The nodes boot it at their next boot.
+- name: Look for the image's exit script
+  ansible.builtin.stat:
+    path: "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs/etc/warewulf/image_exit.sh"
+  register: warewulf_image_exit
+
+- name: Run the image's exit script
+  change_command:
+    argv: [chroot, "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs", /bin/sh, /etc/warewulf/image_exit.sh]
+  when: warewulf_image_exit.stat.exists
+
+- name: Unmount what the roles needed
+  change_command:
+    argv: [umount, "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs{{ item.dest }}"]
+    unless: [sh, -c, '! mountpoint -q "$1"', sh, "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs{{ item.dest }}"]
+  loop: "{{ warewulf_image_mounts | reverse | list }}"
+
+- name: Build the image
+  change_command:
+    argv: [wwctl, image, build, "{{ warewulf_image_name }}"]

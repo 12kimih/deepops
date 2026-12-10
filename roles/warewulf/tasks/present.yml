@@ -1,0 +1,149 @@
+---
+# Warewulf publishes packages for Enterprise Linux and SUSE only (Server Installation;
+# the GitHub release); for Debian it documents a build from source, for Ubuntu nothing.
+- name: Check the platform
+  ansible.builtin.assert:
+    that: _warewulf_platform | length > 0
+    fail_msg: >-
+      roles/warewulf installs Warewulf's release RPM, which exists for Enterprise Linux
+      ({{ warewulf_platforms | join(', ') }}); Warewulf publishes no Ubuntu package.
+    quiet: true
+
+- name: Check the settings
+  ansible.builtin.assert:
+    that:
+      - warewulf_ipaddr is match('^(\\d{1,3}\\.){3}\\d{1,3}$')
+      - warewulf_netmask is match('^(\\d{1,3}\\.){3}\\d{1,3}$')
+      - warewulf_node_image in warewulf_images
+      - warewulf_profile != 'default'
+      - warewulf_dhcp_template in ['static', 'default']
+      - warewulf_dhcp_template == 'static' or (warewulf_dhcp_range_start | length > 0 and warewulf_dhcp_range_end | length > 0)
+    fail_msg: >-
+      Set warewulf_ipaddr and warewulf_netmask (the server on the provisioning network);
+      warewulf_node_image names one of warewulf_images ({{ warewulf_images | join(', ') }});
+      the dhcp template default needs warewulf_dhcp_range_start and _end.
+    quiet: true
+
+# Before anything changes: a node without its MAC address, or two with one address, would
+# stop the run after the package is in.
+- name: Read the nodes from the inventory
+  ansible.builtin.set_fact:
+    warewulf_node_entries: "{{ hostvars | warewulf_nodes(groups['warewulf-node'] | default([]), warewulf_profile) }}"
+
+- name: Require the site's MUNGE key
+  ansible.builtin.assert:
+    that: slurm_munge_key_file is file
+    fail_msg: >-
+      {{ slurm_munge_key_file }} does not exist; the site_secrets play creates it, or
+      capture the running cluster's key: docs/slurm-cluster/munge-key.md.
+    quiet: true
+  delegate_to: localhost
+  become: false
+  when: warewulf_slurm
+
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: warewulf
+    component_record_action: begin
+    component_record_version: "{{ warewulf_version }}"
+    component_record_items: "{{ warewulf_items }}"
+
+- name: Fetch the release RPM
+  ansible.builtin.include_role:
+    name: download
+  vars:
+    download_url: "{{ warewulf_release_base_url }}/{{ _warewulf_rpm }}"
+    download_checksum: "{{ warewulf_checksums[_warewulf_rpm] | default('') }}"
+    download_dest: "{{ deepops_cache_dir }}/{{ _warewulf_rpm }}"
+
+# Under --check a file not fetched yet is not there to install.
+- name: Look for the release RPM
+  ansible.builtin.stat:
+    path: "{{ deepops_cache_dir }}/{{ _warewulf_rpm }}"
+  register: warewulf_rpm_file
+
+# As the quickstart's `dnf install <release URL>`, which checks no signature on a package
+# file (dnf.conf localpkg_gpgcheck, off by default): the release publishes none; the
+# checksum above is its own. dnf brings what the package requires (DHCP, TFTP, NFS and
+# iPXE) from the distribution.
+- name: Install Warewulf
+  repo_package:
+    use: dnf
+    name: "{{ deepops_cache_dir }}/{{ _warewulf_rpm }}"
+    state: present
+    disable_gpg_check: true
+    allow_downgrade: true
+  when: not ansible_check_mode or warewulf_rpm_file.stat.exists
+
+# Everything below writes into the package's directories, as its group, or runs wwctl: a
+# preview on a host without Warewulf ends at the install it would make.
+- name: Look for Warewulf
+  ansible.builtin.command:
+    argv: [rpm, -q, warewulf]
+  register: warewulf_package
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Note that the preview ends at the install
+  ansible.builtin.debug:
+    msg: Warewulf is not installed yet; the run configures it once dnf has installed it.
+  when: warewulf_package.rc != 0
+
+- name: Configure Warewulf
+  when: warewulf_package.rc == 0
+  block:
+    # Rocky Linux's dnsmasq listens on lo alone, which the dnsmasq page says to replace or
+    # comment out; Warewulf's own drop-in (ww4-listen.conf) then names its address.
+    - name: Let dnsmasq listen beyond lo
+      ansible.builtin.lineinfile:
+        path: "{{ warewulf_dnsmasq_conf }}"
+        regexp: '^interface=lo\s*$'
+        line: "{{ warewulf_dnsmasq_mark }}"
+        backrefs: true  # no such line: the file is left as it is
+      when: _warewulf_platform.dhcp_service == 'dnsmasq'
+
+    - name: Write the server's settings
+      ansible.builtin.template:
+        src: warewulf.conf.j2
+        dest: "{{ warewulf_conf_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    # The package's own mode and group (0640 warewulf): its spec's %files.
+    - name: Write the node registry
+      ansible.builtin.template:
+        src: nodes.conf.j2
+        dest: "{{ warewulf_nodes_file }}"
+        owner: root
+        group: warewulf
+        mode: "0640"
+
+    - name: Write the site overlays
+      ansible.builtin.include_tasks: overlays.yml
+
+    - name: Import the node image
+      ansible.builtin.include_tasks: image.yml
+
+    - name: List the nodes in the hosts file
+      ansible.builtin.include_role:
+        name: deepops_hosts
+        tasks_from: fragment
+      vars:
+        hosts_fragment_name: warewulf
+        hosts_fragment_lines: "{{ [warewulf_ipaddr ~ ' warewulf'] + warewulf_node_entries | warewulf_hosts }}"
+
+    - name: Configure and run the services
+      ansible.builtin.include_tasks: services.yml
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: warewulf
+    component_record_action: present
+    component_record_version: "{{ warewulf_version }}"
+    component_record_items: "{{ warewulf_items }}"

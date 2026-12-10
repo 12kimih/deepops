@@ -1,0 +1,78 @@
+---
+# warewulfd first: the quickstart enables it before `wwctl configure`, and OpenHPC 4.2.1
+# "before using wwctl" (section 5.2).
+- name: Run warewulfd
+  systemd_unit:
+    name: warewulfd
+    enabled: true
+    state: started
+
+# firewalld, where it is installed: the quickstart's services, permanent and, while it
+# runs, at once. The package's %post reloads firewalld for its warewulf service file.
+- name: Read the installed packages
+  ansible.builtin.package_facts:
+    manager: rpm
+
+- name: Read the services
+  ansible.builtin.service_facts:
+  when: "'firewalld' in ansible_facts.packages"
+
+- name: Let the nodes reach Warewulf's services through firewalld
+  ansible.posix.firewalld:
+    service: "{{ item }}"
+    permanent: true
+    state: enabled
+    immediate: "{{ ansible_facts.services.get('firewalld.service', {}).get('state') == 'running' }}"
+  loop: "{{ ['warewulf', 'dhcp', 'tftp'] + (['nfs'] if warewulf_nfs else []) }}"
+  when: "'firewalld' in ansible_facts.packages"
+
+# After warewulf.conf changes, `wwctl configure` and a restart of warewulfd (Server
+# Configuration); after nodes.conf is edited directly, a restart (Node Configuration);
+# after the overlays change, `wwctl overlay build` (the quickstart: autobuild "has been
+# broken at various times", so build them after changes). Each service by itself, not
+# --all, which would also run hostfile on the host overlay that has no hosts file. The
+# digest of what they read is kept once they ran: a run that failed in between
+# configures again.
+- name: Read what the services were last configured with
+  ansible.builtin.slurp:
+    src: "{{ warewulf_configured_file }}"
+  register: warewulf_configured
+  failed_when: false
+
+- name: Read the settings and the overlays
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+  loop: >-
+    {{ [warewulf_conf_file, warewulf_nodes_file] + _warewulf_wait_dropins
+       +([warewulf_overlay_dir ~ '/' ~ warewulf_system_overlay ~ '/rootfs/etc/sysconfig/slurmd.ww',
+           warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay ~ '/rootfs/etc/munge/munge.key'] if warewulf_slurm else []) }}
+  register: warewulf_settings_files
+
+- name: Configure the services with the settings
+  vars:
+    warewulf_settings_digest: >-
+      {{ (warewulf_version ~ ' ' ~ warewulf_settings_files.results | map(attribute='stat.checksum', default='') | join(' ')) | hash('sha256') }}
+  when: (warewulf_configured.content | default('') | b64decode | trim) != warewulf_settings_digest
+  block:
+    - name: Configure DHCP, TFTP, NFS and SSH
+      change_command:
+        argv: [wwctl, configure, "{{ item }}"]
+      loop: "{{ ['tftp', 'dhcp'] + (['nfs'] if warewulf_nfs else []) + ['ssh'] }}"
+
+    - name: Restart warewulfd
+      systemd_unit:
+        name: warewulfd
+        state: restarted
+
+    - name: Build the overlays
+      change_command:
+        argv: [wwctl, overlay, build]
+
+    - name: Note what the services were configured with
+      ansible.builtin.copy:
+        content: "{{ warewulf_settings_digest }}\n"
+        dest: "{{ warewulf_configured_file }}"
+        owner: root
+        group: root
+        mode: "0644"

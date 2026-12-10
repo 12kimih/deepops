@@ -273,6 +273,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── tls_expiry
 │   ├── user_dir_parents
 │   ├── user_environment_defaults
+│   ├── warewulf
 │   ├── way_back
 │   └── requirements.yml
 ```

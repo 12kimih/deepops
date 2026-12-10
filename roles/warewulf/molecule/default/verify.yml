@@ -1,0 +1,114 @@
+---
+- name: Verify on Enterprise Linux
+  hosts: warewulf-server
+  become: true
+  # Docker's bind-mounted /etc/hosts, as in converge.yml.
+  environment:
+    ANSIBLE_UNSAFE_WRITES: "1"
+  tasks:
+    - name: Stop here on Ubuntu
+      ansible.builtin.meta: end_host
+      when: ansible_facts.os_family != 'RedHat'
+
+    - name: Read the nodes Warewulf knows
+      ansible.builtin.command:
+        argv: [wwctl, node, list, --yaml]
+      register: warewulf_nodes_listed
+      changed_when: false
+      check_mode: false
+
+    - name: Read the profile the nodes get
+      ansible.builtin.command:
+        argv: [wwctl, profile, list, --yaml, nodes]
+      register: warewulf_profile_listed
+      changed_when: false
+      check_mode: false
+
+    - name: Read the images
+      ansible.builtin.command:
+        argv: [wwctl, image, list]
+      register: warewulf_images_listed
+      changed_when: false
+      check_mode: false
+
+    - name: Read the services
+      ansible.builtin.service_facts:
+
+    - name: Look for the overlay files and the built image
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /var/lib/warewulf/overlays/deepops-secrets/rootfs/etc/munge/munge.key
+        - /var/lib/warewulf/overlays/deepops-nodeconfig/rootfs/etc/sysconfig/slurmd.ww
+        - /var/lib/warewulf/overlays/deepops-nodeconfig/rootfs/etc/systemd/system/munge.service.d/wait-wwclient.conf
+        - /var/lib/warewulf/overlays/host/rootfs/etc/hosts.ww
+        - /var/lib/warewulf/provision/overlays/n1/__RUNTIME__.img
+        - /var/lib/warewulf/provision/images/{{ image }}.img
+      register: warewulf_files
+      vars:
+        image: "{{ 'rockylinux-9.9' if ansible_facts.distribution_major_version == '9' else 'rockylinux-10.3' }}"
+
+    - name: Read the hosts file
+      ansible.builtin.slurp:
+        src: /etc/hosts
+      register: warewulf_hosts
+
+    - name: Check the server, its nodes, its overlays and its image
+      ansible.builtin.assert:
+        that:
+          - nodes.n1['network devices']['default']['hwaddr'] == '02:00:00:00:00:01'
+          - nodes.n2['network devices']['default']['hwaddr'] == '02:00:00:00:00:02'
+          - nodes.n2['network devices']['default']['device'] == 'eth1'
+          - "'deepops-secrets' in profile['runtime overlay']"
+          - profile['tags']['slurmctld'] == warewulf_ipaddr
+          - profile['network devices']['default']['tags']['DNS1'] == '192.0.2.53'
+          - warewulf_images_listed.stdout is search('rockylinux-')
+          - key.stat.mode == '0400' and key.stat.pw_name == 'munge'
+          - slurmd.stat.exists and munge_wait.stat.exists
+          - not hosts_template.stat.exists
+          - runtime_image.stat.exists and node_image.stat.exists
+          - ansible_facts.services['warewulfd.service'].state == 'running'
+          - (warewulf_hosts.content | b64decode) is search(nodes.n1['network devices']['default']['ipaddr'] ~ ' n1')
+      vars:
+        nodes: "{{ warewulf_nodes_listed.stdout | from_yaml }}"
+        profile: "{{ (warewulf_profile_listed.stdout | from_yaml)['nodes'] }}"
+        key: "{{ warewulf_files.results[0] }}"
+        slurmd: "{{ warewulf_files.results[1] }}"
+        munge_wait: "{{ warewulf_files.results[2] }}"
+        hosts_template: "{{ warewulf_files.results[3] }}"
+        runtime_image: "{{ warewulf_files.results[4] }}"
+        node_image: "{{ warewulf_files.results[5] }}"
+
+    - name: Remove the component
+      ansible.builtin.include_role:
+        name: warewulf
+      vars:
+        warewulf_state: absent
+
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Read the record
+      ansible.builtin.slurp:
+        src: /etc/ansible/facts.d/deepops_components.fact
+      register: warewulf_record
+
+    - name: Look for what absent removes and what it keeps
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/warewulf/nodes.conf
+        - /var/lib/warewulf/overlays/deepops-secrets
+        - /var/lib/warewulf/chroots
+      register: warewulf_after
+
+    - name: Check absent took the package, its settings and overlays, and kept the images
+      ansible.builtin.assert:
+        that:
+          - "'warewulf' not in ansible_facts.packages"
+          - not warewulf_after.results[0].stat.exists
+          - not warewulf_after.results[1].stat.exists
+          - warewulf_after.results[2].stat.exists
+          - "'warewulf' not in record.components"
+      vars:
+        record: "{{ warewulf_record.content | b64decode | from_json }}"

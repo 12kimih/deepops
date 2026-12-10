@@ -1,0 +1,53 @@
+---
+# The first half of playbooks/provisioning/warewulf-image.yml, on the Warewulf server:
+# the image's root ready for the roles, as `wwctl image exec` makes it (its child
+# process mounts /dev, /sys, /proc and /run, and warewulf.conf's image mounts), and the
+# image added as a host the chroot connection reaches.
+#
+# community.general.chroot runs chroot on the controller itself: the play must run on
+# the server, as root (sudo ansible-playbook ... -c local).
+- name: Check the play runs on the Warewulf server
+  ansible.builtin.assert:
+    that: ansible_connection | default('ssh') == 'local'
+    fail_msg: >-
+      The image is reached by chroot on the controller: run this playbook on the Warewulf
+      server, as root, with -c local (docs/slurm-cluster/warewulf.md, Changing an image).
+    quiet: true
+
+- name: Look for the image
+  ansible.builtin.stat:
+    path: "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs/etc/os-release"
+  register: warewulf_image_root
+
+- name: Require an imported image
+  ansible.builtin.assert:
+    that: warewulf_image_root.stat.exists
+    fail_msg: >-
+      No image {{ warewulf_image_name }} under {{ warewulf_chroot_dir }}: the warewulf play
+      imports it (warewulf_node_image), or name another with -e warewulf_image_name=<name>.
+    quiet: true
+
+# Each only where nothing is mounted yet: a run that stopped halfway left them, and this
+# one closes them at its end.
+- name: Mount what the roles need in the image
+  change_command:
+    argv:
+      - mount
+      - -t
+      - "{{ item.fstype }}"
+      - -o
+      - "{{ item.opts | default('defaults') }}"
+      - "{{ item.src }}"
+      - "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs{{ item.dest }}"
+    unless: [mountpoint, -q, "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs{{ item.dest }}"]
+  loop: "{{ warewulf_image_mounts }}"
+
+- name: Reach the image by chroot
+  ansible.builtin.add_host:
+    name: "warewulf-image-{{ warewulf_image_name }}"
+    groups: [warewulf-image]
+    ansible_connection: community.general.chroot
+    ansible_host: "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs"
+    ansible_python_interpreter: /usr/bin/python3
+    warewulf_image_roles: "{{ warewulf_image_roles }}"
+  changed_when: false

@@ -1,0 +1,14 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: warewulf}
+  - role: deepops_paths  # deepops_cache_dir, where the release RPM is kept
+  - role: slurm_paths  # slurm_munge_key_file, the key the nodes get
+
+galaxy_info:
+  namespace: deepops
+  role_name: warewulf
+  author: DeepOps
+  description: Warewulf 4, the stateless provisioning server, with its nodes from the inventory
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"
