@@ -29,14 +29,14 @@ kernel, including one a DKMS run pulls in.
 The following additional RPM repositories are commonly used for GPU-enabled systems deployed by DeepOps:
 
 - [Fedora Extra Packages for Enterprise Linux (EPEL)](https://fedoraproject.org/wiki/EPEL)
-- NVIDIA CUDA repository: [repo file for EL8](https://developer.download.nvidia.com/compute/cuda/repos/rhel8/x86_64/cuda-rhel8.repo), [repo file for EL9](https://developer.download.nvidia.com/compute/cuda/repos/rhel9/x86_64/cuda-rhel9.repo)
+- NVIDIA CUDA repository: [repo file for EL9](https://developer.download.nvidia.com/compute/cuda/repos/rhel9/x86_64/cuda-rhel9.repo), [repo file for EL10](https://developer.download.nvidia.com/compute/cuda/repos/rhel10/x86_64/cuda-rhel10.repo)
 - NVIDIA Container Toolkit repository: [repo file for RPM-based distributions](https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo)
 - Docker CE repository: [repo file](https://download.docker.com/linux/rhel/docker-ce.repo)
 
 These repo files provide the following repository IDs, which will be needed by `reposync` below:
 
 - epel
-- cuda-rhel8-x86_64 or cuda-rhel9-x86_64
+- cuda-rhel9-x86_64 or cuda-rhel10-x86_64
 - nvidia-container-toolkit
 - docker-ce-stable
 
@@ -89,6 +89,11 @@ docker-ce-stable  nvidia-container-toolkit
 Because of `--download-metadata`, each directory is already a usable repository; there is no need to run `createrepo_c` on it.
 
 Also download each repository's GPG key (the `gpgkey` URL in its repo file), so that the offline hosts can verify the packages.
+The NVIDIA Container Toolkit repository signs its metadata rather than its packages
+(`repo_gpgcheck=1`, `gpgcheck=0` in its repo file), so its mirror must also hold
+`repodata/repomd.xml.asc` beside `repomd.xml`; copy it from
+`https://nvidia.github.io/libnvidia-container/stable/rpm/<arch>/repodata/` if the
+download left it out, or dnf refuses the mirror.
 
 ## Transferring repositories to offline network
 
