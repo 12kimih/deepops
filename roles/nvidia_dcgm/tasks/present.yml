@@ -47,21 +47,96 @@
   ansible.builtin.include_tasks: install-dgx.yml
   when: dcgm_is_dgx
 
-- name: Ubuntu tasks
-  ansible.builtin.include_tasks: install-ubuntu.yml
-  when: (ansible_facts.distribution == "Ubuntu") and not dcgm_is_dgx
+# NVIDIA's "Install DCGM", the same steps on every platform in its own package manager:
+# the NVIDIA repository configured ("Package Repository and Privileges", the CUDA
+# Installation Guide's network repository), DCGM stopped before an existing installation
+# is replaced ("Stop an Existing DCGM Service"), the 3.x packages removed and the package
+# index refreshed, then the package for the driver's CUDA major with its recommended
+# packages ("Install Packages").
+# https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+- name: Install DCGM from the CUDA repository
+  when: not dcgm_is_dgx
+  block:
+    - name: Add the CUDA repository
+      ansible.builtin.include_role:
+        name: package_repos
+        tasks_from: cuda
 
-- name: Red Hat family tasks
-  ansible.builtin.include_tasks: install-redhat.yml
-  when: (ansible_facts.os_family == "RedHat") and not dcgm_is_dgx
+    # What is to be replaced: the package is not there yet (a first install, the build
+    # for another CUDA major), or packages of another series are (state present never
+    # upgrades an installed package: that is os_updates' business). Read from dpkg's or
+    # rpm's database, whichever the platform has.
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Note whether the DCGM packages change
+      ansible.builtin.set_fact:
+        dcgm_replacing: >-
+          {{ dcgm_pkg_name not in ansible_facts.packages
+             or ansible_facts.packages | packages_matching(_dcgm_other_packages) | length > 0 }}
+
+    # "Update the package registry cache" before the packages change: dnf's own `clean
+    # expire-cache`, which has dnf re-validate every repository's metadata on its next
+    # use (the dnf module's update_cache, dnf's makecache, refreshes only what has
+    # expired); apt's `apt-get update` is the install's update_cache.
+    - name: Mark dnf's repository metadata expired before DCGM is installed
+      change_command:
+        argv: [dnf, clean, expire-cache]
+      when:
+        - ansible_facts.os_family == 'RedHat'
+        - dcgm_replacing | bool
+
+    - name: Look up the DCGM service
+      systemd_unit:
+        name: nvidia-dcgm.service
+      check_mode: true  # read-only; a unit not installed is LoadState not-found
+      register: dcgm_unit
+      when: dcgm_replacing | bool
+
+    # "Stop DCGM before replacing an existing installation"; started again below.
+    - name: Stop the DCGM service before its packages are replaced
+      systemd_unit:
+        name: nvidia-dcgm.service
+        state: stopped
+      when:
+        - dcgm_replacing | bool
+        - dcgm_unit.status.LoadState | default('not-found') not in ['not-found', 'masked']
+
+    # DCGM's own record (datacenter-gpu-manager*) covers these too; it releases them, as
+    # the replacement they make way for is its own.
+    - name: Remove the DCGM packages of another series
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: absent
+      vars:
+        host_baseline_absent_packages: "{{ _dcgm_other_packages }}"
+        host_baseline_released_by: [dcgm]
+
+    - name: Install the DCGM package for the driver's CUDA major
+      repo_package:
+        name: "{{ dcgm_pkg_name }}"
+        state: present
+        # The recommended packages carry the functionality outside DCGM's open-source
+        # part, the diagnostics among it: apt's --install-recommends, dnf's
+        # install_weak_deps=True.
+        install_recommends: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+        install_weak_deps: "{{ true if ansible_facts.os_family == 'RedHat' else omit }}"
+        update_cache: "{{ ansible_facts.os_family == 'Debian' and dcgm_replacing | bool }}"
+      environment: "{{ proxy_env }}"
+      register: dcgm_package
 
 # The package's unit runs `nv-hostengine -n --service-account nvidia-dcgm`, listening on
 # TCP 127.0.0.1:5555, which any local process may use, a job's included, against every GPU
-# of the node. -d "Specify the Unix domain socket path for host engine. No TCP listening
-# port is opened when this option is specified" (nv-hostengine --help); the directory
-# systemd makes for it only root may enter. The engine itself stays root, as DCGM wants
-# ("In both modes the DCGM library should be run as root"); its diagnostics talk back
-# over an inherited channel, not this socket.
+# of the node. -d "Use a Unix-domain socket and open no TCP listener", whose "ownership
+# and mode come from the host-engine user, containing directory, and process umask"
+# (nv-hostengine(8), "Transport selection"): the directory systemd makes for it only root
+# may enter. A drop-in that replaces ExecStart keeps the packaged -n and
+# --service-account ("Customizing the systemd Service", "Example: replace the host-engine
+# command"). The engine itself stays root, as DCGM wants ("Run the host engine as root
+# for full functionality"); its diagnostics talk back over an inherited channel, not
+# this socket.
+# https://docs.nvidia.com/datacenter/dcgm/latest/reference/command-line-reference/nv-hostengine.html
 - name: Put the host engine on a socket only root can reach
   systemd_dropin:
     path: "{{ dcgm_socket_dropin }}"
