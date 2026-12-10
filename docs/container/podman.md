@@ -186,7 +186,8 @@ with the distribution packages (podman 4.9 on Ubuntu 24.04), each named in
   and at boot, and by `playbooks/nvidia-software/nvidia-mig.yml` after a MIG change),
   which `--device nvidia.com/gpu=...` reads
   ([CDI support](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html)). It is generated with
-  `no-additional-gids-for-device-nodes` (`nvidia_container_toolkit_cdi_feature_flags`):
+  `no-additional-gids-for-device-nodes` (`nvidia_container_toolkit_cdi_feature_flags`, set in
+  the refresh service's `/etc/nvidia-container-toolkit/nvidia-cdi-refresh.env`):
   otherwise the DRM device nodes give it additional GIDs, a CDI 0.7.0 feature, and
   podman 4.9 (CDI library 0.6.2, versions up to 0.6.0) drops the whole file, so
   `--device nvidia.com/gpu=all` fails with "unresolvable CDI devices". The podman role

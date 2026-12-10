@@ -2,7 +2,10 @@
 # The NVIDIA Container Toolkit (roles/nvidia_container_toolkit): its install, and its use
 # by enroot's GPU hook, Podman (CDI) and Docker. Written from the upstream conformance
 # audit of 2026-12-06 (nvidia group, section 4: install; containers group, section 5:
-# runtime use).
+# runtime use), read again on 2026-12-10 for the dnf path on Rocky Linux 9 and 10 (the
+# guide's "With dnf" section, NVIDIA's .repo file, the RPM packages of 1.20.2-1) and for
+# NVIDIA's security bulletins. The distribution's packages the install takes are the
+# second record.
 upstreams:
   - name: "NVIDIA Container Toolkit"
     pin: "roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_version"
@@ -11,33 +14,54 @@ upstreams:
     roles: [nvidia_container_toolkit]
     release_notes: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html
     documents:
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, title: Installing the NVIDIA Container Toolkit, read: 2026-12-06}
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html, title: Support for Container Device Interface, read: 2026-12-06}
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html, title: Troubleshooting, read: 2026-12-06}
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html, title: Release notes, read: 2026-12-06}
-      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html, title: Specialized configurations with Docker, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, title: "Installing the NVIDIA Container Toolkit (Prerequisites; With apt; With dnf; Configuring Docker; Rootless Mode; Configuring Podman)", read: 2026-12-10}
+      - {url: https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo, title: "The repository file the guide's dnf section installs (sections nvidia-container-toolkit and -experimental)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html, title: "Support for Container Device Interface (Automatic CDI Specification Generation; Known Limitations; Customizing and Managing the Automatic CDI Refresh Service; Manual CDI Specification Generation)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html, title: Troubleshooting, read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html, title: "Release notes (1.20.2 back to 1.16.0)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html, title: Specialized configurations with Docker, read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html, title: Platform Support, read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/arch-overview.html, title: "Architecture Overview (Components and Packages; Which Package to Use)", read: 2026-12-10}
+      - {url: https://github.com/NVIDIA/product-security/blob/main/2026/5850/5850.md, title: "Security Bulletin: NVIDIA Container Toolkit - June 2026 (CVE-2026-24260)", read: 2026-12-10}
+      - {url: https://github.com/NVIDIA/product-security/blob/main/2025/5659/5659.md, title: "Security Bulletin: NVIDIA Container Toolkit - July 2025 (CVE-2025-23266, CVE-2025-23267)", read: 2026-12-10}
+      - {url: https://github.com/NVIDIA/product-security/blob/main/2025/5616/5616.md, title: "Security Bulletin: NVIDIA Container Toolkit - February 2025 (CVE-2025-23359)", read: 2026-12-10}
+      - {url: https://github.com/NVIDIA/product-security/blob/main/2025/5599/5599.md, title: "Security Bulletin: NVIDIA Container Toolkit - January 2025 (CVE-2024-0135 to -0137)", read: 2026-12-10}
+      - {url: https://github.com/NVIDIA/product-security/blob/main/2024/5585/5585.md, title: "Security Bulletin: NVIDIA Container Toolkit - November 2024 (CVE-2024-0134)", read: 2026-12-10}
+      - {url: https://github.com/NVIDIA/product-security/blob/main/2024/5582/5582.md, title: "Security Bulletin: NVIDIA Container Toolkit - September 2024 (CVE-2024-0132, CVE-2024-0133)", read: 2026-12-10}
     requirements:
-      - id: prerequisites
-        text: The driver is installed first; ca-certificates, curl and gnupg2 are prerequisites (curl is replaced by get_url, reason written).
-        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
-        code: [roles/nvidia_container_toolkit/tasks/ubuntu.yml#Ubuntu | install repository prerequisites]
-        verdict: conforms
-      - id: repository
-        text: The repository from nvidia.github.io with a signed-by keyring; the role signs it by the downloaded key only, checked by sha256.
+      - id: driver-first
+        text: 'Prerequisites: "Review the platform support documentation" and "Install the NVIDIA GPU driver for your Linux distribution", by its package manager: the deploy installs the driver before the toolkit, and the toolkit only on a host with GPUs.'
         source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
         code:
-          - roles/nvidia_container_toolkit/tasks/ubuntu.yml#Ubuntu | add the NVIDIA Container Toolkit repository
+          - playbooks/slurm-cluster.yml#Install NVIDIA driver
+          - playbooks/slurm-cluster.yml#Install the NVIDIA Container Toolkit where GPU containers run
+          - roles/nvidia_container_toolkit/tasks/main.yml#Make the NVIDIA Container Toolkit {{ nvidia_container_toolkit_state }}
+        verdict: conforms
+      - id: repository
+        text: 'With apt, the production repository from nvidia.github.io with a signed-by keyring; with dnf, NVIDIA''s .repo file in /etc/yum.repos.d, whose nvidia-container-toolkit section has baseurl .../stable/rpm/$basearch, repo_gpgcheck=1, gpgcheck=0 and gpgkey .../gpgkey (the experimental section is off). The role writes the same repository (roles/package_repos: the deb822 source, or the .repo section with repo_gpgcheck and no package check), its key fetched once and checked by sha256, and trusts that file alone.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        code:
+          - roles/nvidia_container_toolkit/tasks/install.yml#Add the NVIDIA Container Toolkit repository
+          - roles/nvidia_container_toolkit/vars/main.yml#_nvidia_container_toolkit_repo
           - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_repo_gpg_checksum
         verdict: conforms
       - id: packages
-        text: Install nvidia-container-toolkit, nvidia-container-toolkit-base, libnvidia-container-tools and libnvidia-container1 at one NVIDIA_CONTAINER_TOOLKIT_VERSION.
+        text: 'Install nvidia-container-toolkit, nvidia-container-toolkit-base, libnvidia-container-tools and libnvidia-container1 at one NVIDIA_CONTAINER_TOOLKIT_VERSION, apt as pkg=${VERSION}, dnf as pkg-${VERSION} (1.20.2-1 for both); since 1.18.0 "the version of the libnvidia-container* libraries [must] exactly match the version of the nvidia-container-toolkit* packages" (release notes, Packaging Changes).'
         source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
         code:
           - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_packages
           - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_version
-          - roles/nvidia_container_toolkit/tasks/ubuntu.yml#Ubuntu | install NVIDIA Container Toolkit
+          - roles/nvidia_container_toolkit/vars/main.yml#_nvidia_container_toolkit_version_separator
+          - roles/nvidia_container_toolkit/tasks/install.yml#Install the NVIDIA Container Toolkit
         expect:
           nvidia_container_toolkit_packages: {contains: [nvidia-container-toolkit, nvidia-container-toolkit-base, libnvidia-container-tools, libnvidia-container1]}
+        verdict: conforms
+      - id: security-fixes
+        text: 'Each bulletin asks to "install the software update as described in the installation section": CVE-2024-0132 and -0133 fixed in 1.16.2, CVE-2024-0134 in 1.17.0, CVE-2024-0135 to -0137 in 1.17.1, CVE-2025-23359 in 1.17.4, CVE-2025-23266 and -23267 in 1.17.8, CVE-2026-24260 ("All versions up to and including 1.19.0") in 1.19.1. The pin is 1.20.2-1, the newest release; a pin older than 1.19.1 is refused.'
+        source: https://github.com/NVIDIA/product-security/blob/main/2026/5850/5850.md
+        code:
+          - roles/nvidia_container_toolkit/vars/main.yml#nvidia_container_toolkit_fixed_version
+          - "roles/nvidia_container_toolkit/tasks/main.yml#Check the pinned version has NVIDIA's security fixes"
         verdict: conforms
       - id: docker-runtime
         text: For Docker, nvidia-ctk runtime configure --runtime=docker writes the runtime, then Docker restarts; the guide does not set the NVIDIA runtime as the default.
@@ -50,14 +74,30 @@ upstreams:
         expect: {nvidia_container_toolkit_configure_docker: true, nvidia_container_toolkit_set_as_default_runtime: false}
         verdict: conforms
       - id: cdi-refresh
-        text: CDI for Podman; nvidia-cdi-refresh regenerates /var/run/cdi/nvidia.yaml on toolkit or driver install and at boot, not on driver removal or MIG reconfiguration ("restart the nvidia-cdi-refresh.service").
+        text: 'CDI for Podman ("For Podman, NVIDIA recommends using CDI"); since 1.18.0 nvidia-cdi-refresh generates /var/run/cdi/nvidia.yaml when the toolkit or the driver is installed or upgraded and at boot, not on driver removal or MIG reconfiguration; "When working as expected, the nvidia-cdi-refresh.path service is enabled and active, and the nvidia-cdi-refresh.service is enabled and has run at least once", else "systemctl enable --now" each; "the recommended mechanism to regenerate CDI specifications is to restart the nvidia-cdi-refresh.service".'
         source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html
         code:
           - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_cdi
           - roles/nvidia_container_toolkit/tasks/cdi.yml#Keep the CDI specification refreshed
+          - roles/nvidia_container_toolkit/tasks/cdi.yml#Refresh the CDI specification at boot
           - roles/nvidia_container_toolkit/tasks/cdi.yml#Refresh the CDI specification after every package change (Debian family)
           - roles/nvidia_container_toolkit/tasks/cdi.yml#Generate the CDI specification
         expect: {nvidia_container_toolkit_cdi: true}
+        verdict: conforms
+      - id: cdi-refresh-env
+        text: '"To customize the behavior of the nvidia-cdi-refresh service, add environment variables to /etc/nvidia-container-toolkit/nvidia-cdi-refresh.env", and "Modifications to the environment file require a systemd reload and restarting the service"; a feature flag goes there as NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS=... (troubleshooting, "cannot find name for group ID"). The role sets that one line of the package''s file (it was a drop-in of its own before).'
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html
+        code:
+          - roles/nvidia_container_toolkit/vars/main.yml#nvidia_container_toolkit_cdi_env
+          - roles/nvidia_container_toolkit/tasks/cdi.yml#Give the specification's generation its feature flags
+          - roles/nvidia_container_toolkit/tasks/cdi.yml#Generate the CDI specification again with them
+        verdict: conforms
+      - id: cdi-schema-version
+        text: 'Known issue of 1.19.1: specifications are generated as CDI 0.7.0, read by podman 5.1.0, Docker 26.1.0, containerd 1.7.16, CRI-O 1.30.0 and newer; "If you are using a container runtime version that does not support v0.7.0 ... it is recommended to set the no-additional-gids-for-device-nodes CDI feature flag". Ubuntu 24.04''s podman 4.9.3 does not read 0.7.0, so the flag is on; Rocky Linux 9.9 and 10.3 carry podman 5.8.5 and 6.1.4 (observed: dnf repoquery podman, rockylinux:9 and :10), and the flag stays on there for one specification on every platform (it drops only the additional GIDs of device nodes a user cannot open, the DRM nodes, which compute jobs do not use).'
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html
+        code: [roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_cdi_feature_flags]
+        expect:
+          nvidia_container_toolkit_cdi_feature_flags: {contains: [no-additional-gids-for-device-nodes]}
         verdict: conforms
       - id: daemon-reload
         text: 'Known issue: containers given GPUs by the legacy hook lose them after systemctl daemon-reload; workarounds are the cgroupfs driver, explicit device nodes, or CDI.'
@@ -77,18 +117,35 @@ upstreams:
         verdict: not-applicable
         reason: No rootless Docker on the cluster (the docker-rootless role is retired); rootless Podman on the nodes gets GPUs through CDI.
       - id: eol-packages
-        text: The role's comment "nvidia-docker2 / nvidia-container-runtime are end-of-life and replaced by these" was not re-read (consistent with the guide installing only the four packages).
-        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        text: '"The v1.14.0 release was the last release to include the nvidia-container-runtime and nvidia-docker2 packages. All required functionality is included in the nvidia-container-toolkit package" (release notes 1.16.0); "These packages should be considered deprecated" (Architecture Overview): the role installs neither, only the four packages.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html
         code: [roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_packages]
-        verdict: open
-        finding: nvidia K-C3 unverified claim
-        until: 2027-01-05
+        expect:
+          nvidia_container_toolkit_packages: {excludes: [nvidia-docker2, nvidia-container-runtime]}
+        verdict: conforms
     assumptions:
       - id: cdi-units
         kind: service
-        text: The package's nvidia-cdi-refresh path and service units write /var/run/cdi/nvidia.yaml on install, driver changes and boot (the release that brought them, 1.18 in the role's comment, was not checked).
-        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html
+        text: 'nvidia-container-toolkit-base ships nvidia-cdi-refresh.path (PathChanged= on modules.dep and /usr/bin/nvidia-ctk), nvidia-cdi-refresh.service (EnvironmentFile=-/etc/nvidia-container-toolkit/nvidia-cdi-refresh.env, ExecStart=nvidia-ctk cdi generate, output /var/run/cdi/nvidia.yaml) and a udev rule that starts the service on the module''s load, in /lib/systemd/system on Debian and /usr/lib/systemd/system on RPM; the deb''s postinst enables and starts both units, the RPM applies its preset (enable both) on install and starts both in %posttrans.'
+        source: "observed: dpkg-deb and rpm -qp --scripts of nvidia-container-toolkit-base 1.20.2-1 (amd64, x86_64)"
         code: [roles/nvidia_container_toolkit/tasks/cdi.yml#Keep the CDI specification refreshed]
+      - id: cdi-env-conffile
+        kind: config-path
+        text: "/etc/nvidia-container-toolkit/nvidia-cdi-refresh.env is a configuration file of nvidia-container-toolkit-base (a dpkg conffile, an RPM %config(noreplace)), mode 0644, all comments: a changed copy is kept through upgrades (dnf keeps it and writes the package's as .rpmnew; apt runs with --force-confold)."
+        source: "observed: dpkg-deb --control conffiles and rpm -qp --configfiles of nvidia-container-toolkit-base 1.20.2-1"
+        code: [roles/nvidia_container_toolkit/tasks/cdi.yml#Give the specification's generation its feature flags]
+      - id: rpm-exact-versions
+        text: The RPMs require each other at the exact version (nvidia-container-toolkit requires nvidia-container-toolkit-base = and libnvidia-container-tools = 1.20.2-1, which requires libnvidia-container1 = 1.20.2-1), so dnf moves the set together; nothing on the RHEL family holds it at the pin through a later dnf upgrade (Ubuntu's apt pin does).
+        source: "observed: rpm -qpR of the 1.20.2-1 x86_64 packages"
+        code: [roles/nvidia_container_toolkit/vars/main.yml#_nvidia_container_toolkit_repo]
+      - id: rocky-platforms
+        text: 'Platform Support lists RHEL 9.x, RHEL 10.x and Rocky Linux 9.7 ("Releases can work on more platforms than indicated"); Rocky Linux 10 is taken as RHEL 10.x, and every RPM-based distribution gets the same stable/rpm/$basearch packages.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html
+        code: [roles/platforms/vars/main.yml#deepops_platforms]
+      - id: selinux-label
+        kind: other
+        text: '"Depending on how your Red Hat Enterprise Linux system is configured with SELinux, you might have to specify --security-opt=label=disable on the Docker or Podman command line", as cdi-support''s podman examples do: an option of the user''s command on Rocky Linux (SELinux enforcing), for roles/podman to say when it is ported there; this role sets nothing for it.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html
       - id: legacy-hook-reload
         kind: other
         text: A container given GPUs by the legacy hook loses them on every systemd daemon-reload, so dcgm-exporter takes its GPUs as a CDI device.
@@ -101,3 +158,28 @@ upstreams:
     own_settings:
       nvidia_container_toolkit_only_if_missing: Whether a playbook only depends on it, so it is installed where missing and otherwise left as it is; deepops' own rule, no upstream capability.
       nvidia_container_toolkit_set_docker_tuning: Merges deepops' own daemon.json defaults (shm size, memlock and stack ulimits) for plain docker run of NGC containers; the audit judged no document row on it.
+
+  # What the install takes from the distribution: the guide's prerequisites for each
+  # package manager and the libraries the packages link against.
+  - name: "NVIDIA Container Toolkit's distribution packages (prerequisites and libraries)"
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-10, rocky-9, ubuntu-24.04]
+    roles: [nvidia_container_toolkit]
+    release_notes: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html
+    documents:
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, title: "Installing the NVIDIA Container Toolkit (With apt: prerequisites; With dnf: prerequisites)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html, title: "Platform Support (Ubuntu 24.04, RHEL 9.x and 10.x, Rocky Linux 9.7)", read: 2026-12-10}
+    requirements:
+      - id: prerequisites
+        text: 'With apt: "apt-get install -y --no-install-recommends ca-certificates curl gnupg2"; with dnf: "dnf install -y curl". curl and gpg --dearmor serve the guide''s own download of the key and the source; the role downloads both through roles/package_repos (get_url with a checksum, gpg to read the key: its own prerequisites), so curl is not installed. ca-certificates and gnupg2 are on Ubuntu, ca-certificates on Rocky Linux (dnf''s https).'
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        code:
+          - roles/nvidia_container_toolkit/vars/main.yml#_nvidia_container_toolkit_prerequisites
+          - roles/nvidia_container_toolkit/tasks/install.yml#Install the repository prerequisites
+        verdict: conforms
+      - id: libraries
+        text: 'libnvidia-container1 links libseccomp.so.2, libelf.so.1 and libcap.so.2, and runs /sbin/ldconfig in its scriptlets; on Rocky Linux 9 and 10 dnf takes them from BaseOS (libseccomp, elfutils-libelf, libcap, glibc), on Ubuntu 24.04 apt from main: no CRB or EPEL is needed.'
+        source: "observed: rpm -qpR of libnvidia-container1-1.20.2-1.x86_64, and the dnf transactions of the role's scenario in rockylinux/rockylinux:9 and :10"
+        code: [roles/nvidia_container_toolkit/tasks/install.yml#Install the NVIDIA Container Toolkit]
+        verdict: conforms
