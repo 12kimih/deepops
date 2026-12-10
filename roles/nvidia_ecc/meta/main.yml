@@ -2,3 +2,6 @@
 galaxy_info:
   namespace: deepops
   role_name: nvidia_ecc
+dependencies:
+  - role: platforms
+    vars: {platforms_role: nvidia_ecc}

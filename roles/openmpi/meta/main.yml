@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: openmpi}
   - role: deepops_paths  # source_build_root, source_build_manifests
 
 galaxy_info:

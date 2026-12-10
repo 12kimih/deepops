@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: gpu_diag_idle}
   - role: cluster_tools_lib
   - role: prometheus_paths  # node_exporter_prom_dir, node_exporter_prom_keep_dir
   - role: slurm_paths  # dcgm_diag_timeout
