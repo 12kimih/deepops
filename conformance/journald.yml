@@ -2,12 +2,14 @@
 # The system journal's size on every host (roles/journald): the distribution's
 # systemd-journald. From the upstream conformance audit of 2026-12-06 (monitoring group,
 # journald section) for Ubuntu 24.04 (systemd 255), read again on 2026-12-10 for Rocky
-# Linux 9 (systemd 252) and 10 (systemd 257), each manual page at its version.
+# Linux 9 (systemd 252) and 10 (systemd 257), each manual page at its version. The role
+# stays pending on Rocky Linux until its run there is tested (docs/deepops/platforms.md);
+# version then names rocky-9 and rocky-10 too.
 upstreams:
   - name: systemd-journald
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [rocky-10, rocky-9, ubuntu-24.04]
+    version: [ubuntu-24.04]
     roles: [journald]
     release_notes: https://launchpad.net/ubuntu/noble/+source/systemd/+changelog
     documents:
