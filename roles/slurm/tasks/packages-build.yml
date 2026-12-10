@@ -264,6 +264,7 @@
       loop: "{{ _main + _contribs }}"
       register: slurm_built_contents
       changed_when: false
+      check_mode: false  # read-only
       when: slurm_build_slurm
 
     - name: Read the packages' dependencies
@@ -272,6 +273,7 @@
       loop: "{{ _built | reject('in', _pyxis) | list }}"
       register: slurm_built_requires
       changed_when: false
+      check_mode: false  # read-only
       when: slurm_build_slurm
 
     # A missing build dependency drops its plugin without failing the build. The
@@ -316,6 +318,7 @@
         - "{{ _slurm_pkg.requires + _pyxis + _slurm_pkg.requires_after }}"
       register: slurm_built_pyxis
       changed_when: false
+      check_mode: false  # read-only
       when: slurm_build_pyxis
 
     - name: Check the pyxis package puts the plugin where Slurm loads it, for this Slurm
