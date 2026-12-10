@@ -213,6 +213,20 @@ class PreviewVerdict(unittest.TestCase):
         failed = rp.preview_verdict({"failed": True, "msg": "No match"}, "dnf", [], "", ["x"], set())
         self.assertIn("dnf's preview", failed["msg"])
 
+    def test_unchecked_files_bring_nothing_from_a_repository(self):
+        # Package files dnf checks no signature of are installed without the module's
+        # check, which would let a repository package in the same transaction through too.
+        dnf = {"results": [
+            "Installed: enroot-hardened-4.2.1-1.el8.x86_64",
+            "Installed: enroot-hardened+caps-4.2.1-1.el8.x86_64",
+            "Removed: enroot-4.2.1-1.el8.x86_64",
+            "Installed: parallel-20260922-2.el9.noarch",
+        ]}  # fmt: skip
+        files = ["enroot-hardened", "enroot-hardened+caps"]
+        self.assertEqual(rp.unchecked_others(rp.installs_in("dnf", dnf), files), ["parallel"])
+        dnf["results"].pop()
+        self.assertEqual(rp.unchecked_others(rp.installs_in("dnf", dnf), files), [])
+
 
 class Simulation(unittest.TestCase):
     def test_the_install_takes_the_tasks_arguments(self):
