@@ -19,6 +19,7 @@ _nvidia_container_toolkit_prerequisites:
 # The experimental section, off in NVIDIA's file, is left out.
 _nvidia_container_toolkit_repo:
   Debian:
+    name: nvidia-container-toolkit
     uris: "{{ nvidia_container_toolkit_repo_base_url }}/stable/deb/{{ ansible_facts.architecture | deb_architecture }}"
     suites: [/]
     architectures: []
@@ -38,12 +39,12 @@ _nvidia_container_toolkit_repo:
       - /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
       - /usr/share/keyrings/nvidia-container-toolkit-keyring.asc
   RedHat:
+    name: nvidia-container-toolkit
     uris: "{{ nvidia_container_toolkit_repo_base_url }}/stable/rpm/$basearch"
     signed: metadata
 # The repository as roles/package_repos takes it (tasks_from: repo), this family's.
 nvidia_container_toolkit_package_repo: >-
-  {{ {'name': 'nvidia-container-toolkit', 'key_url': nvidia_container_toolkit_repo_gpg_url,
-      'key_checksum': nvidia_container_toolkit_repo_gpg_checksum}
+  {{ {'key_url': nvidia_container_toolkit_repo_gpg_url, 'key_checksum': nvidia_container_toolkit_repo_gpg_checksum}
      | combine(_nvidia_container_toolkit_repo[ansible_facts.os_family]) }}
 # How each package manager takes a package at a version: apt pkg=version, dnf
 # pkg-version (the guide's install commands).
