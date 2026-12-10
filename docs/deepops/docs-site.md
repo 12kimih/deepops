@@ -1,0 +1,88 @@
+# A cluster's user docs site
+
+How to write its pages (Korean): [docs-site-writing.md](docs-site-writing.md).
+
+Each cluster deepops deploys has a user docs site of its own: a repository holding only
+its pages and its data, published with GitHub Pages (or any static host). Everything a
+site runs, its generated values, its checks, its exports and its CI, is this repository's
+docs site toolkit (`scripts/docs/site/`), used through pre-commit hooks at one pinned rev.
+No site keeps a copy of a script.
+
+## What a site holds
+
+| Path | What it is |
+|------|------------|
+| `zensical.toml` | the site's name, address (`site_url`, the same as the config's `cluster_info.docs_url`) and navigation |
+| `docs/` | the pages; its `policy/ai-agents.md` is exported as the agent rules |
+| `news/posts/` in `docs/` | the notices, one file each, `YYYY-MM-DD-slug.md` |
+| `snippets/` | the parts several pages include (`--8<-- "file.md"`) |
+| `slack/` | each Slack channel's guide, only on a cluster with Slack channels |
+| `data/site.json` | the cluster's public facts, written by `scripts/docs/site_facts.py` from the site config |
+| `.pre-commit-config.yaml` | the deepops pin and its hooks |
+| `.github/workflows/docs.yml` | written by the toolkit (`scripts/docs/site/workflow.yml`), the same in every site |
+| `pyproject.toml`, `uv.lock` | zensical and pre-commit |
+
+## The hooks
+
+```yaml
+  - repo: https://github.com/<org>/deepops
+    rev: <a commit of deepops main>
+    hooks:
+      - id: sensitive-guard
+      - id: sensitive-guard-message
+      - id: sensitive-guard-push
+      - id: sensitive-guard-tree
+      - id: commit-message
+      - id: commit-message-push
+      - id: docs-site
+      - id: docs-site-build
+      - id: deepops-hooks-current
+```
+
+- `docs-site` (every commit, and CI): writes every generated block from `data/site.json`
+  and the CI workflow, then runs every check of `scripts/docs/site/checks.py`; a file it
+  wrote fails the run, as a formatter's does, so the commit carries it. With `DOCS_BASE`
+  (CI sets it to the change's base) a change of the rules pages or `snippets/` needs a
+  notice, or a `No-Notice: <why>` line in a commit message.
+- `docs-site-build` (manual; CI runs it after `zensical build --strict`): checks every
+  link and anchor of the built site, then writes `agents/AGENTS.md`, `llms.txt`,
+  `llms-full.txt`, and with Slack channels `notices.json` and `channels.json` into it.
+- `deepops-hooks-current` (manual; CI runs it): fails while the files the pinned hooks run
+  differ from deepops main's; `uv run pre-commit autoupdate --bleeding-edge --repo <url>`
+  moves the pin.
+
+The hooks run under the site's own Python (`uv run pre-commit ...`), 3.12 or newer; the
+toolkit needs only the standard library and PyYAML, which pre-commit itself installs.
+
+## The data
+
+`data/site.json` is what the cluster's code and config say, the public part only
+(`scripts/docs/site_facts.py` `PUBLIC`). Regenerate it from the cluster's config
+whenever either changes, and commit it:
+
+```bash
+uv run scripts/docs/site_facts.py --config <the cluster's config> --public <site>/data/site.json
+```
+
+`scripts/check.sh` checks it is current when `DEEPOPS_DOCS_SITE` names the site's
+checkout. Generated blocks (a `BEGIN GENERATED: name` and `END GENERATED: name` comment pair; the names are at the top of
+`scripts/docs/site/blocks.py`) carry every value the data holds; the checks refuse a value
+typed by hand. How a person is told of a rule follows the config's
+`cluster_notify_medium` (`services.notify`: a Slack DM or an email).
+
+## The notices
+
+A notice is Markdown with a front matter (`date`, `slug`, `categories`, and for a
+maintenance `pin_until`), a `# title`, dated bullets in noun phrases, `<!-- more -->`, then
+the details (`scripts/docs/site/notices.py`). On a cluster with Slack, the cluster bot
+reads the published `notices.json` and posts each notice on its date
+(`roles/cluster_bot`, `cluster_bot.notices`); the checks render each one with the bot's
+own code, so a notice the bot could not show fails where it is written.
+
+## A new site
+
+1. Create the repository (`<cluster>-cluster-docs`) with the files above; start from an
+   existing site's `pyproject.toml`, `.pre-commit-config.yaml` and `zensical.toml`.
+2. Write `data/site.json` from the cluster's config, then `uv run pre-commit run --all-files`
+   (the first run writes the blocks and the workflow).
+3. Set `cluster_info.docs_url` in the config to the site's address.

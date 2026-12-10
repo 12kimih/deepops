@@ -17,8 +17,8 @@
   repo_package:
     use: dnf
     name: [gcc, gcc-c++, make, openssl-devel, rdma-core-devel]
-    # rdma-core-devel is in CodeReady Builder: "powertools" on EL8, "crb" on EL9+.
-    enablerepo: "{{ 'powertools' if ansible_facts.distribution_major_version == '8' else 'crb' }}"
+    # rdma-core-devel is in CodeReady Builder (crb).
+    enablerepo: crb
     state: present
   when:
     - easybuild_packages | length > 0

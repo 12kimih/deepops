@@ -1,4 +1,6 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: nginx-docker-registry-cache}
   - role: nginx_docker_cache_defaults  # nginx_docker_cache_ca_path, nginx_docker_cache_ca
   - role: prometheus_paths  # tls_expiry_dir
