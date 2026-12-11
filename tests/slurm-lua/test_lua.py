@@ -470,7 +470,7 @@ class RpmBuild(unittest.TestCase):
         options = render(task["vars"]["_rpmbuild_options"], values)
         for name in ("cgroupv2", "hwloc", "lua", "numa", "pmix"):
             self.assertIn(f"--with={name}", options)
-        self.assertIn("--define=_with_nvml --with-nvml=/usr/local/cuda-13.0/targets/x86_64-linux", options)
+        self.assertIn(f"--define=_with_nvml --with-nvml=/usr/local/cuda-{CUDA}/targets/x86_64-linux", options)
         # slurm.spec: Release: %{rel}%{?extraver}%{?dist}, rel 1.
         self.assertIn("--define=extraver .deepops1", options)
 

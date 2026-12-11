@@ -132,10 +132,12 @@ class UnattendedTests(unittest.TestCase):
     itself (not held back: its own Package-Blacklist, from apt's configuration) are
     counted apart, with their own clock, so a run that leaves them is seen the next day."""
 
+    # printf, not echo: echo's handling of a backslash is the shell's (dash's collapses
+    # "\\" to one, bash's does not), so the pattern apt-config prints would differ by host.
     BLACKLIST = (
-        "echo 'Unattended-Upgrade::Package-Blacklist \"\";'\n"
-        "echo 'Unattended-Upgrade::Package-Blacklist:: \"^libc6.*$\";'\n"
-        "echo 'Unattended-Upgrade::Package-Blacklist:: \"^linux\\\\-.*$\";'\n"
+        "printf '%s\\n' 'Unattended-Upgrade::Package-Blacklist \"\";'\n"
+        "printf '%s\\n' 'Unattended-Upgrade::Package-Blacklist:: \"^libc6.*$\";'\n"
+        "printf '%s\\n' 'Unattended-Upgrade::Package-Blacklist:: \"^linux\\-.*$\";'\n"
     )
     PLAN = (
         "echo 'Inst libc6 [1] (2 Ubuntu:24.04/noble-security [amd64])'\n"

@@ -140,9 +140,7 @@ class ReleaseTables(unittest.TestCase):
         return {str(k) for k in yaml.safe_load((ROOT / path).read_text())[name]}
 
     def test_ubuntu_tables(self):
-        for path, name in (
-            ("roles/nvidia-dgx/vars/main.yml", "dgx_ubuntu_releases"),
-        ):
+        for path, name in (("roles/nvidia-dgx/vars/main.yml", "dgx_ubuntu_releases"),):
             with self.subTest(table=name):
                 self.assertLessEqual(self.keys(path, name), releases("Ubuntu"))
 

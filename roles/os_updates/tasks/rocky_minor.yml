@@ -18,7 +18,7 @@
     quiet: true
 
 - name: Find the distribution's repository files
-  ansible.builtin.find:
+  find_present:
     paths: /etc/yum.repos.d
     patterns: "rocky*.repo"
   register: os_updates_rocky_repos
@@ -26,8 +26,8 @@
 - name: Stop using the mirror list, which serves the newest minor only
   ansible.builtin.replace:
     path: "{{ item.path }}"
-    regexp: '^mirrorlist='
-    replace: '#mirrorlist='
+    regexp: "^mirrorlist="
+    replace: "#mirrorlist="
   loop: "{{ os_updates_rocky_repos.files }}"
   loop_control:
     label: "{{ item.path }}"
@@ -35,8 +35,8 @@
 - name: Read the minor's vault tree
   ansible.builtin.replace:
     path: "{{ item.path }}"
-    regexp: '{{ os_updates_rocky_baseurl_pattern }}'
-    replace: 'baseurl={{ os_updates_rocky_vault_url }}'
+    regexp: "{{ os_updates_rocky_baseurl_pattern }}"
+    replace: "baseurl={{ os_updates_rocky_vault_url }}"
   loop: "{{ os_updates_rocky_repos.files }}"
   loop_control:
     label: "{{ item.path }}"
