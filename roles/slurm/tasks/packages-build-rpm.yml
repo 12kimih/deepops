@@ -74,14 +74,30 @@
     # Builder holds the -devel packages slurm.spec builds with (munge-devel,
     # lua-devel, mariadb-devel on Rocky Linux 9) and EPEL relies on; the image has it
     # disabled (package_repos, tasks_from: crb).
+    # A build host held to one Rocky Linux minor (os_updates_rocky_minor): the container,
+    # that minor's image, reads that minor's vault tree, as the host's own files do
+    # (roles/os_updates tasks/rocky_minor.yml, the same pattern), and is brought to it.
     - name: Install the packaging tools in the container
       community.docker.docker_container_exec:
         container: "{{ _in_container.container }}"
-        env: "{{ _in_container.env }}"
+        env: >-
+          {{ _in_container.env | combine({'MINOR': os_updates_rocky_minor, 'PATTERN': os_updates_rocky_baseurl_pattern,
+                                          'VAULT': os_updates_rocky_vault_url}) }}
         argv:
           - bash
           - -ec
           - |
+            if [ -n "$MINOR" ]; then
+                python3 - "$PATTERN" "$VAULT" <<'PY'
+            import glob, re, sys
+            for path in glob.glob("/etc/yum.repos.d/rocky*.repo"):
+                with open(path) as f:
+                    text = re.sub(r"^mirrorlist=", "#mirrorlist=", f.read(), flags=re.M)
+                with open(path, "w") as f:
+                    f.write(re.sub(sys.argv[1], "baseurl=" + sys.argv[2].replace("\\", "\\\\"), text, flags=re.M))
+            PY
+                dnf -y -q distro-sync
+            fi
             dnf -y -q install dnf-plugins-core rpm-build gcc make perl
             dnf -y -q config-manager --set-enabled {{ package_repos_crb_repo | quote }}
       changed_when: true

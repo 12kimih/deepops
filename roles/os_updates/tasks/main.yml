@@ -4,6 +4,10 @@
     that: os_updates_policy in ["security", "off", "unmanaged"]
     fail_msg: "os_updates_policy must be security, off or unmanaged, not {{ os_updates_policy }}"
 
+- name: Hold the Rocky Linux repositories to one minor release
+  ansible.builtin.include_tasks: rocky_minor.yml
+  when: os_updates_rocky_minor | length > 0
+
 - name: Apply the update policy
   ansible.builtin.include_tasks: "{{ ansible_facts.os_family | lower }}.yml"
   when: os_updates_policy != "unmanaged"

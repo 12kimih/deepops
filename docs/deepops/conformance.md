@@ -270,6 +270,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | os_updates | unattended-upgrades | `ubuntu-24.04` | 11 requirements | `held-services` (os-base OSU-1, 2027-01-05 other)<br>`reboot-program-timeout` (os-base OSU-2, 2027-01-05 other)<br>`reexec-hang` (os-base OSU unverified claim (daemon-reexec hang), 2027-01-05 other) |
 | os_updates | needrestart | `ubuntu-24.04` | 2 requirements | `outdated-services-seen` (os-base OSU-3, 2027-01-05 other) |
 | os_updates | Ubuntu archive sources (apt) | `ubuntu-24.04` | 4 requirements |  |
+| os_updates | Rocky Linux repositories (dnf) | `rocky-9` | 2 requirements |  |
+| os_updates | dnf-automatic | `rocky-9` | 3 requirements |  |
 | package_repos | dnf repositories, CRB and EPEL (package_repos) | `rocky-9, rocky-10` | 12 requirements |  |
 | podman | Podman (Ubuntu package) | `ubuntu-24.04` | 10 requirements | `network-backend` (containers M2, 2027-01-05 other)<br>`short-names` (containers M1, 2026-12-31 user)<br>`apparmor-runtime` (containers M3 unverified claim, 2026-12-31 user) |
 | prometheus | Prometheus | `v3.16.0` | 10 requirements | `slurm-scrape-interval` (monitoring Prometheus DEVIATION (slurmctld scrape interval), 2027-01-05 other)<br>`backups` (monitoring Prometheus DEVIATION (no TSDB backup), 2027-01-05 other) |

@@ -8,6 +8,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9]
+    unaudited_reason: Ubuntu's package; the RHEL family's security updates are dnf-automatic's (its record below).
     roles: [os_updates, os_updates_defaults]
     release_notes: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
     documents:
@@ -110,6 +112,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9]
+    unaudited_reason: Ubuntu's package; dnf-automatic restarts nothing and the role installs no needrestart on the RHEL family.
     roles: [os_updates]
     release_notes: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
     documents:
@@ -175,10 +179,69 @@ upstreams:
         source: "observed: roles/package_repos/tasks/ubuntu.yml acts on Ubuntu only, and the role writes no base repository on the RHEL family (EPEL, CUDA and declared repositories only)"
         code: ["roles/package_repos/tasks/ubuntu.yml#Point apt at the site's Ubuntu mirror"]
         verdict: not-applicable
-        reason: deepops leaves a RHEL host's base repositories (BaseOS, AppStream) as the OS has them, so their security errata come from wherever the OS's own repository files point.
+        reason: deepops leaves a RHEL host's base repositories (BaseOS, AppStream) as the OS has them, so their security errata come from wherever the OS's own repository files point; os_updates_rocky_minor (the next upstream) only moves them to one minor's vault tree.
     assumptions:
       - id: security-origin
         kind: other
         text: 'The security host''s Release file names the same origin as a mirror''s ("Origin: Ubuntu", "Label: Ubuntu", "Suite: noble-security"), so the unattended-upgrades Origins-Pattern takes security fixes from either source.'
         source: "observed: http://security.ubuntu.com/ubuntu/dists/noble-security/Release and apt-cache policy (o=Ubuntu,a=noble-security,l=Ubuntu) of a source on it, 2026-12-07"
         code: [roles/os_updates/vars/main.yml#_os_updates_apt_origins]
+  - name: Rocky Linux repositories (dnf)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: Rocky Linux's repositories; the Ubuntu archive's sources are the record above.
+    roles: [os_updates]
+    release_notes: https://docs.rockylinux.org/releases/
+    documents:
+      - {url: https://docs.rockylinux.org/releases/, title: Rocky Linux releases (minor release support; the vault), read: 2026-12-11}
+    requirements:
+      - id: minor-vault
+        text: '"Rocky moves the previous minor version to the vault and it is no longer supported"; "No minor release is supported past the release of the next minor release." A host held to one minor (os_updates_rocky_minor, off by default) reads that minor''s vault tree and gets no more fixes, which the setting''s comment says.'
+        source: https://docs.rockylinux.org/releases/
+        code: [roles/os_updates_defaults/defaults/main.yml#os_updates_rocky_minor, "roles/os_updates/tasks/rocky_minor.yml#Read the minor's vault tree"]
+        verdict: conforms
+      - id: newest-minor-mirrors
+        text: The mirror list serves the newest minor only, so a held host reads the vault directly ("You should always perform a sudo dnf upgrade when the next minor release is available" is what holding gives up).
+        source: https://docs.rockylinux.org/releases/
+        code: ["roles/os_updates/tasks/rocky_minor.yml#Stop using the mirror list, which serves the newest minor only"]
+        verdict: conforms
+    assumptions:
+      - id: vault-layout
+        kind: config-path
+        text: A minor's vault tree keeps the paths the stock baseurls name under $contentdir/$releasever (BaseOS/$basearch/os/, the source and debug trees), so only that prefix changes.
+        source: "observed: the commented baseurls of rocky-repos 9 (rocky, rocky-addons, rocky-extras, rocky-devel; 36, one per mirror list) and the repodata of vault/rocky/9.7 BaseOS and AppStream on dl.rockylinux.org, 2026-12-11"
+        code: [roles/os_updates_defaults/defaults/main.yml#os_updates_rocky_baseurl_pattern]
+  - name: dnf-automatic
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: The RHEL family's package; Ubuntu's are unattended-upgrades and needrestart (above).
+    roles: [os_updates]
+    release_notes: https://dnf.readthedocs.io/en/latest/release_notes.html
+    documents:
+      - {url: https://dnf.readthedocs.io/en/latest/automatic.html, title: DNF Automatic (configuration file sections), read: 2026-12-11}
+    requirements:
+      - id: security-only
+        text: '[commands] upgrade_type "security only those with an issued security advisory"; apply_updates "Whether packages comprising the available updates should be applied by dnf-automatic.timer"; reboot "never does not reboot the system".'
+        source: https://dnf.readthedocs.io/en/latest/automatic.html
+        code: ["roles/os_updates/tasks/redhat.yml#Limit dnf-automatic to security fixes"]
+        verdict: conforms
+      - id: base-overrides
+        text: '[base] "Can be used to override settings from DNF''s main configuration file": the held-back packages go there as excludepkgs, for dnf-automatic only.'
+        source: https://dnf.readthedocs.io/en/latest/automatic.html
+        code: ["roles/os_updates/tasks/redhat.yml#Limit dnf-automatic to security fixes", roles/os_updates/defaults/main.yml#os_updates_held_back]
+        verdict: conforms
+      - id: timer
+        text: '"The systemd timer unit dnf-automatic.timer will behave as the configuration file specifies".'
+        source: https://dnf.readthedocs.io/en/latest/automatic.html
+        code: ["roles/os_updates/tasks/redhat.yml#Run dnf-automatic on its timer"]
+        verdict: conforms
+    assumptions:
+      - id: el9-options
+        kind: config-path
+        text: Rocky Linux 9's dnf-automatic, 4.14.0 with the distribution's backports, has the options the current page documents (reboot, the [base] section) in its /etc/dnf/automatic.conf.
+        source: "observed: /etc/dnf/automatic.conf of dnf-automatic-4.14.0-31.el9.rocky.0.1 (vault/rocky/9.7 BaseOS), 2026-12-11"
+        code: ["roles/os_updates/tasks/redhat.yml#Limit dnf-automatic to security fixes"]

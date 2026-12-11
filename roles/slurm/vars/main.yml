@@ -243,3 +243,8 @@ _slurm_luac: "{{ slurm_deb_lua_dev | regex_replace('^liblua([0-9.]+)-dev$', 'lua
 # The digest of the namespace.yaml slurmd last started with on a compute node
 # (tasks/compute.yml): a node whose record differs restarts slurmd when it runs no job.
 slurm_namespace_applied_file: "{{ deepops_state_dir }}/slurmd-namespace.sha256"
+# The key of slurm_build_images the build runs in: the build host's platform, or its
+# Rocky Linux minor where it is held to one (os_updates_rocky_minor).
+_slurm_build_platform: >-
+  {{ 'rocky-' ~ os_updates_rocky_minor if os_updates_rocky_minor | length > 0
+     else ansible_facts | platform(deepops_platforms) }}

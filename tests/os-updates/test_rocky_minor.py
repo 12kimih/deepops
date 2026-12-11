@@ -42,16 +42,18 @@ def held(text, minor):
     ):
         args = task(name)["replace"]  # tests/lib load() names modules without their collection
         regexp = args["regexp"]
-        if regexp == "{{ _os_updates_rocky_baseurl }}":
-            regexp = role_variables("os_updates")["_os_updates_rocky_baseurl"]
-        replace = args["replace"].replace("{{ os_updates_rocky_minor }}", minor)
+        if regexp == "{{ os_updates_rocky_baseurl_pattern }}":
+            regexp = role_variables("os_updates_defaults")["os_updates_rocky_baseurl_pattern"]
+        url = role_variables("os_updates_defaults")["os_updates_rocky_vault_url"]
+        url = url.replace("{{ os_updates_rocky_minor }}", minor)
+        replace = args["replace"].replace("{{ os_updates_rocky_vault_url }}", url)
         text = re.sub(regexp, replace.replace("\\", "\\\\"), text, flags=re.M)
     return text
 
 
 class RockyMinor(unittest.TestCase):
     def test_off_by_default(self):
-        self.assertEqual(role_variables("os_updates")["os_updates_rocky_minor"], "")
+        self.assertEqual(role_variables("os_updates_defaults")["os_updates_rocky_minor"], "")
 
     def test_every_repository_reads_the_vault_of_the_minor(self):
         text = held(STOCK, "9.7")

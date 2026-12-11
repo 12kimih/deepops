@@ -51,7 +51,11 @@ stops slurmdbd and slurmctld first and upgrades the nodes after the controller. 
 carries Slurm under the same names, so the role adds `exclude=slurm*` to EPEL's
 `[epel]` section, as the Upgrade Guide's "EPEL Repository" asks, and removes an EPEL
 Slurm a host has. The nodes run the build host's platform: the packages link its
-libraries.
+libraries. A build host held to one Rocky Linux minor (`os_updates_rocky_minor`,
+roles/os_updates) builds in that minor's image instead, a `rocky-<minor>` key the site
+adds to `slurm_build_images` (`rockylinux/rockylinux:<minor>` by its digest), whose
+repositories are held to the same vault tree: the packages run on that minor and on
+every later minor of the major, so nodes may be held to a newer one than the build host.
 
 The packages are versioned `<slurm_version>-1+deepops<slurm_deb_packaging>`. The
 repository holds one build per version, so a change to what the build puts in the

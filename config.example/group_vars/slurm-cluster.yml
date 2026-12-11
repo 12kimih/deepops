@@ -719,6 +719,11 @@ hpcsdk_install_in_path: false
 #container_storage_gc_max_used_percent: 80
 #container_storage_gc_on_calendar: "*-*-* 04:00:00"
 
+# Rocky Linux only: hold the hosts to one minor release's vault tree (roles/os_updates,
+# docs/deepops/update-deepops.md), e.g. the newest a parallel file system's client was
+# tested on. Off: the repositories follow the newest minor, as shipped.
+#os_updates_rocky_minor: ""
+
 # The compute nodes' monthly update through Slurm's own reboot, one node at a time
 # (roles/rolling_updates): each node, once its jobs end, upgrades every package, the
 # held-back stacks included, and reboots; it returns when its health check passes. The

@@ -59,7 +59,11 @@ slurm_build_images:
   ubuntu-24.04: "ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289"
   rocky-9: "rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4"
   rocky-10: "rockylinux/rockylinux:10@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8"
-slurm_build_image: "{{ slurm_build_images[ansible_facts | platform(deepops_platforms)] }}"
+# A build host held to one Rocky Linux minor (os_updates_rocky_minor) builds in that
+# minor's image, a key rocky-<minor> the site adds (rockylinux/rockylinux:<minor> by
+# digest), with its repositories held the same way: the packages then need nothing
+# newer than that minor has, and run on it and on every later minor of the major.
+slurm_build_image: "{{ slurm_build_images[_slurm_build_platform] }}"
 slurm_build_container: deepops-slurm-build
 # Build dependencies besides the Build-Depends of the shipped debian/control: NUMA,
 # readline, eBPF (cgroup/v2 device constraint), InfiniBand counters

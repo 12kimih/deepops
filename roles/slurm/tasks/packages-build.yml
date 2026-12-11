@@ -29,6 +29,15 @@
   run_once: true
   delegate_to: localhost
 
+- name: Require a build image for the build host's platform
+  ansible.builtin.assert:
+    that: _slurm_build_platform in slurm_build_images
+    fail_msg: >-
+      slurm_build_images has no image for {{ _slurm_build_platform }}, which this host
+      builds in{{ ' (it is held to Rocky Linux ' ~ os_updates_rocky_minor ~ ': add
+      rockylinux/rockylinux:' ~ os_updates_rocky_minor ~ ' by its digest)' if os_updates_rocky_minor | length > 0 else '' }}.
+    quiet: true
+
 # The build once ran on the host itself: its dependency package goes, and with it the
 # packages only it pulled in (those it orphans, not every orphan the host has). Only
 # the Debian build ever did.

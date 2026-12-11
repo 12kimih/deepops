@@ -35,8 +35,8 @@
 - name: Read the minor's vault tree
   ansible.builtin.replace:
     path: "{{ item.path }}"
-    regexp: '{{ _os_updates_rocky_baseurl }}'
-    replace: 'baseurl=https://dl.rockylinux.org/vault/rocky/{{ os_updates_rocky_minor }}/'
+    regexp: '{{ os_updates_rocky_baseurl_pattern }}'
+    replace: 'baseurl={{ os_updates_rocky_vault_url }}'
   loop: "{{ os_updates_rocky_repos.files }}"
   loop_control:
     label: "{{ item.path }}"

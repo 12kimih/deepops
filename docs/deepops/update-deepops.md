@@ -355,6 +355,19 @@ To update the underlying OS packages, run the maintenance upgrade: one node at a
 ansible-playbook playbooks/utilities/apt-upgrade.yml -e hostlist=<list-of-nodes>
 ```
 
+#### On Rocky Linux: holding a minor release
+
+Rocky Linux's repositories follow its newest minor release, and only that one gets fixes;
+the previous one moves to the vault (`dl.rockylinux.org/vault/rocky/<minor>`), which never
+changes again. Software tested against one minor (a parallel file system's kernel module, a
+driver) may need to stay on it: `os_updates_rocky_minor: "9.7"` (per group or host, off by
+default) points the host's Rocky repositories at that minor's vault tree
+(`roles/os_updates`), so every install and update takes exactly that minor's packages, the
+kernel included. The price is that minor's end: no more fixes, security ones included. To
+move a host, raise the setting, run `playbooks/generic/os-updates.yml` on it and
+`dnf distro-sync`, in a window. A Slurm build host held so builds in that minor's image
+([Slurm packages](../slurm-cluster/slurm-upgrade.md#how-slurm-is-installed)).
+
 #### Every month, on its own (Slurm clusters)
 
 Unattended upgrades take security fixes daily but never the held-back stacks
