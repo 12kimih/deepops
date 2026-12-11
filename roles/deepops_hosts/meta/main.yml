@@ -1,5 +1,7 @@
 ---
 galaxy_info:
+  namespace: deepops
+  role_name: deepops_hosts
   author: Bert Van Vreckem
   description: An Ansible role for managing the hosts file (`/etc/hosts`).
   license: BSD

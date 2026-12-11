@@ -1,0 +1,15 @@
+---
+# The hosts file from its fragments: this role's part (localhost, every managed host by
+# its default interface's address, the site's entries) and a component's fragment, then
+# the fragment taken away again. Docker bind-mounts the container's own /etc/hosts,
+# which no rename replaces, so the file is a scratch one (hosts_file).
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        hosts_file: /etc/hosts.deepops-test
+        hosts_add_ansible_managed_hosts: true
+        hosts_entries:
+          - {ip: 192.0.2.10, name: storage-test, aliases: [storage]}
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, side_effect, verify, destroy]

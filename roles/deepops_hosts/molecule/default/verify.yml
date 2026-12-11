@@ -1,0 +1,19 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the hosts file
+      ansible.builtin.slurp:
+        src: /etc/hosts.deepops-test
+      register: hosts_test_file
+
+    - name: Check the component's lines went and the role's part stayed
+      ansible.builtin.assert:
+        that:
+          - _text is not search('registry-test')
+          - _text is search('(?m)^192\.0\.2\.10\s+storage-test storage$')
+          - _text is search('(?m)\s' ~ (inventory_hostname | regex_escape) ~ '$')
+        fail_msg: "{{ _text }}"
+      vars:
+        _text: "{{ hosts_test_file.content | b64decode }}"
