@@ -290,10 +290,13 @@ From the repository root, after `scripts/setup.sh` (Docker, `.venv`, Galaxy cont
 ```bash
 uv run scripts/deepops/molecule.py test                  # every scenario
 uv run scripts/deepops/molecule.py test sshd nhc/absent  # a role's, or one
+uv run scripts/deepops/molecule.py test -j 8 sshd@rocky-9 sshd@rocky-10  # 8 at once
 ```
 
-Each role's containers are named after the role, so two roles can run at once on one
-Docker host.
+Each run has a container named after its role and platform and a working directory of
+its own, so any runs can go at once on one Docker host, of one scenario on several
+platforms too. With `-j N` the tool runs N at once, shares this run's CPUs among them
+and writes each run's output to a log beside its working directory (it prints the path).
 
 ### Defining Molecule tests for a role
 

@@ -84,9 +84,7 @@ class Molecule(unittest.TestCase):
             text,
             r'memory: "\$\{DEEPOPS_MOLECULE_MEMORY:-(\w+)\}"\n *memory_swap: "\$\{DEEPOPS_MOLECULE_MEMORY:-\1\}"',
         )
-        runner = (ROOT / "scripts/deepops/molecule.py").read_text()
-        self.assertIn('cpus.usable(("DEEPOPS_MOLECULE_CPUS",))', runner)
-        self.assertIn("DEEPOPS_MOLECULE_CPUS=usable", runner)
+        # What the runner gives each run: test_runs_at_once_share_the_cpus_and_all_run.
 
     def test_scenarios_state_only_what_they_add(self):
         scenarios = tracked("roles/*/molecule/*/molecule.yml")
@@ -187,6 +185,20 @@ class Molecule(unittest.TestCase):
         )
         self.assertEqual(run_tool([], records=[])[1][-1]["cmd"][-1], "default", "default: every scenario")
 
+    def test_each_run_has_a_working_directory_of_its_own(self):
+        """molecule keys its working directory by the scenario's name alone: one scenario
+        on two platforms at once shared it, and one run made the other's container."""
+        two = {"p": {"pending": [], "image": "i"}, "q": {"pending": [], "image": "i"}}
+        calls = run_tool(["a/default"], records=[], platforms=two)[1]
+        self.assertEqual(len({c["work"] for c in calls}), 2)
+        self.assertEqual({c["cpus"] for c in calls}, {"8"})
+
+    def test_runs_at_once_share_the_cpus_and_all_run(self):
+        code, calls, _ = run_tool([], records=[], options=["-j", "2"])
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(c["cmd"][-1] for c in calls), ["absent", "default", "default"])
+        self.assertEqual({c["cpus"] for c in calls}, {"4"})
+
     def test_test_refuses_on_a_deployed_host_and_unknown_names(self):
         with tempfile.TemporaryDirectory() as tmp:
             record = Path(tmp) / "deepops_components.fact"
@@ -237,27 +249,39 @@ def list_output():
     ).stdout
 
 
-def run_tool(names, records):
-    """molecule.py test NAMES over scenarios a/default, b/absent, b/default with RECORDS
-    present: (exit code, the molecule runs, stderr). Nothing is started."""
+def run_tool(names, records, platforms=None, options=()):
+    """molecule.py test OPTIONS NAMES over scenarios a/default, b/absent, b/default on
+    PLATFORMS (default one, p) with RECORDS present: (exit code, the molecule runs,
+    stderr). Nothing is started; working directories go to a temporary cache."""
     calls = []
 
-    def fake_run(cmd, cwd, env):
-        calls.append({"cmd": cmd, "cwd": cwd, "instance": env["DEEPOPS_MOLECULE_INSTANCE"]})
+    def fake_run(cmd, cwd, env, **_output):
+        calls.append(
+            {
+                "cmd": cmd,
+                "cwd": cwd,
+                "instance": env["DEEPOPS_MOLECULE_INSTANCE"],
+                "work": env["MOLECULE_EPHEMERAL_DIRECTORY"],
+                "cpus": env["DEEPOPS_MOLECULE_CPUS"],
+            }
+        )
         assert env["DEEPOPS_MOLECULE_IMAGE"] == "i"
         return subprocess.CompletedProcess(cmd, 0)
 
     err = io.StringIO()
+    cache = tempfile.TemporaryDirectory()
     with (
+        cache,
+        mock.patch.dict("os.environ", {"XDG_CACHE_HOME": cache.name, "DEEPOPS_MOLECULE_CPUS": "8"}),
         mock.patch.object(TOOL, "scenarios", return_value=["a/default", "b/absent", "b/default"]),
         mock.patch.object(TOOL, "host_records", return_value=records),
-        mock.patch.object(TOOL, "platforms", return_value={"p": {"pending": [], "image": "i"}}),
+        mock.patch.object(TOOL, "platforms", return_value=platforms or {"p": {"pending": [], "image": "i"}}),
         mock.patch.object(TOOL.subprocess, "run", fake_run),
         mock.patch.object(TOOL.unrecorded, "env", lambda **kw: kw),
         mock.patch("sys.stderr", err),
         mock.patch("sys.stdout", io.StringIO()),
     ):
-        code = TOOL.main(["test", *names])
+        code = TOOL.main(["test", *options, *names])
     return code, calls, err.getvalue()
 
 
