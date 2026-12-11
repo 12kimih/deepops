@@ -1,12 +1,12 @@
 ---
 # A host whose sshd_config was edited by hand, as the site's were, with cloud-init's
-# drop-in beside it.
+# drop-in beside it; on the RHEL family the package's own drop-in edited too.
 - name: Prepare
   hosts: all
   become: true
   tasks:
     - name: Install the OpenSSH server
-      ansible.builtin.apt:
+      ansible.builtin.package:
         name: openssh-server
         state: present
         update_cache: true
@@ -24,8 +24,17 @@
         content: "PasswordAuthentication no\n"
         mode: "0600"
 
+    - name: Edit the package's own drop-in by hand (RHEL family)
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config.d/50-redhat.conf
+        regexp: "^PrintMotd "
+        line: PrintMotd yes
+      when: ansible_facts.os_family == 'RedHat'
+
     # Ubuntu's own state is ssh.socket enabled and ssh.service not; the site had both.
-    - name: Enable ssh.service beside the socket, by hand
+    # Rocky Linux's is sshd.service enabled and sshd.socket not.
+    - name: Enable the service beside the socket, by hand
       ansible.builtin.command:
-        argv: [systemctl, enable, ssh.socket, ssh.service]
+        argv: "{{ ['systemctl', 'enable', 'ssh.socket', 'ssh.service'] if ansible_facts.os_family == 'Debian'
+                  else ['systemctl', 'enable', 'sshd.socket'] }}"
       changed_when: true

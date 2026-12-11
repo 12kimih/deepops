@@ -2,6 +2,75 @@
 # sshd -T for an ordinary connection: with a Match block sshd refuses to
 # print anything unless every criterion it names is given.
 sshd_effective_argv: [sshd, -T, -C, "user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport={{ sshd_ports | first }}"]
+# How each OS family packages and runs OpenSSH, as its packages install it
+# (conformance/sshd.yml):
+#   packages      what the role installs: the server, and ssh and ssh-keyscan
+#                 (tasks/answers.yml, tasks/hostbased.yml), which Debian's server depends
+#                 on and the RHEL family ships apart (openssh-clients)
+#   service       the unit that runs sshd
+#   socket        the socket that starts sshd on the first connection, its ports taken
+#                 from sshd_config by a generator (Ubuntu 22.10 and later); "": sshd.service
+#                 listens itself, which the RHEL family's preset enables
+#   inetd_socket  a socket the package ships beside the service and its preset leaves off:
+#                 the RHEL family's sshd.socket, one sshd@.service per connection on port 22
+#                 whatever sshd_config says (ListenStream=22), Conflicts=sshd.service. Kept off.
+#   privsep_dir   sshd's privilege separation directory, which sshd -t and -T need and
+#                 systemd makes only when it starts sshd ("": the package ships it,
+#                 /usr/share/empty.sshd on the RHEL family)
+#   shipped       the package's own copy of sshd_config, put back each run ("": rpm keeps
+#                 no copy; verify names the files the host changed, which are read from the
+#                 installed version's own package, tasks/package_config.yml)
+#   verify        the package manager's check of the package's files against its database
+#   list_files    the command that lists the package's files (its own drop-ins stay)
+#   mode          the mode the package gives its configuration files, which the role's
+#                 drop-in and every file it puts back take too
+#   selinux_tools what semanage port and the seport module need (sshd_selinux)
+_sshd_os:
+  Debian:
+    packages: [openssh-server]
+    service: ssh
+    socket: ssh.socket
+    inetd_socket: ""
+    privsep_dir: /run/sshd
+    shipped: /usr/share/openssh/sshd_config
+    verify: []
+    list_files: [dpkg-query, -L, openssh-server]
+    mode: "0644"
+    selinux_tools: []
+  RedHat:
+    packages: [openssh-server, openssh-clients]
+    service: sshd
+    socket: ""
+    inetd_socket: sshd.socket
+    privsep_dir: ""
+    shipped: ""
+    verify: [rpm, -V, --nomtime, openssh-server]
+    list_files: [rpm, -ql, openssh-server]
+    mode: "0600"
+    selinux_tools: [policycoreutils-python-utils]
+sshd_os: "{{ _sshd_os[ansible_facts.os_family] }}"
+# ssh-keysign, which a host-based client signs with, by platform where it is a package of
+# its own (Rocky Linux 10's openssh-keysign, AppStream); elsewhere the client's package
+# ships it (Ubuntu's openssh-client, Rocky Linux 9's openssh).
+_sshd_keysign_packages:
+  rocky-10: [openssh-keysign]
+sshd_packages: >-
+  {{ sshd_os.packages
+     + ((_sshd_keysign_packages[ansible_facts | platform(deepops_platforms)] | default([]))
+        if sshd_hostbased_group | length > 0 else [])
+     + (sshd_os.selinux_tools if sshd_selinux | bool else []) }}
+# SELinux loads a policy here (enforcing or permissive): sshd's ports get the type sshd may
+# bind (ssh_port_t). Permissive too, so the ports hold once it enforces; a host with
+# SELinux disabled loads no policy, and a deploy after it is enabled labels them.
+sshd_selinux: "{{ (ansible_facts.selinux | default({})).status | default('disabled') == 'enabled' }}"
+# The package's own drop-ins (Rocky Linux's 50-redhat.conf, and on 10 its
+# 40-redhat-crypto-policies.conf): its configuration as sshd_config is, never set aside.
+sshd_package_dropins: >-
+  {{ (sshd_package_files.stdout_lines | default([])) | select('match', '^/etc/ssh/sshd_config\.d/[^/]+$') | list }}
+# What this run wrote of sshd's configuration (tasks/main.yml), each as its task
+# registered it: the site's drop-in, then each of the package's files put back. The
+# rollback (tasks/restore.yml) and the copies' removal read them.
+sshd_written: "{{ [sshd_dropin | default({})] + (sshd_main | default({})).results | default([]) }}"
 # Host-based authentication (sshd_hostbased_group): the client side, and the host key
 # types the members' known hosts list, strongest first (DSA is gone from OpenSSH).
 sshd_hostbased_client_file: /etc/ssh/ssh_config.d/20-hostbased.conf
@@ -14,11 +83,11 @@ sshd_hostbased_kinds: [ed25519, ecdsa, rsa]
 # sshd_door_keys), kept on every host whose roster has such an account and a key.
 sshd_last_resort_keys: "{{ sshd_door_users | length > 0 and sshd_door_keys | length > 0 }}"
 # What this role writes, for its claim (roles/component_record tasks_from: claim). The
-# package's sshd_config is put back as shipped (an edit: item, never removed); the
-# host-based files are written only for sshd_hostbased_group's members.
+# package's sshd_config and drop-ins are put back as shipped (edit: items, never
+# removed); the host-based files are written only for sshd_hostbased_group's members.
 sshd_items: >-
-  {{ ['file:/etc/ssh/sshd_config.d/10-deepops.conf']
-     + (['edit:/etc/ssh/sshd_config'] if ansible_facts.os_family == 'Debian' else [])
+  {{ ['file:/etc/ssh/sshd_config.d/10-deepops.conf', 'edit:/etc/ssh/sshd_config']
+     + (sshd_package_dropins | map('regex_replace', '^', 'edit:') | list)
      + (['file:' ~ sshd_hostbased_known_hosts, 'file:' ~ sshd_hostbased_equiv, 'file:' ~ sshd_hostbased_client_file]
         if sshd_hostbased_group | length > 0 else [])
      + (['dir:' ~ sshd_door_keys_dir] if sshd_last_resort_keys | bool else []) }}

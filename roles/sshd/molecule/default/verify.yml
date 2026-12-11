@@ -2,12 +2,23 @@
 - name: Verify
   hosts: all
   become: true
-  gather_facts: false
+  vars:
+    debian: "{{ ansible_facts.os_family == 'Debian' }}"
   tasks:
-    - name: Compare sshd_config with the package's
+    - name: Compare sshd_config with the package's (Debian family)
       ansible.builtin.command:
         argv: [cmp, /etc/ssh/sshd_config, /usr/share/openssh/sshd_config]
       changed_when: false
+      when: debian | bool
+
+    # rpm(8) VERIFY OPTIONS: S size, 5 digest; the drop-in the prepare edited is back too.
+    - name: Check the package's configuration files against it (RHEL family)
+      ansible.builtin.command:
+        argv: [rpm, -V, --nomtime, openssh-server]
+      register: sshd_verify
+      changed_when: false
+      failed_when: sshd_verify.stdout_lines | rpm_config_changed('/etc/ssh/') | length > 0
+      when: not debian | bool
 
     - name: Read the effective settings
       ansible.builtin.command:
@@ -15,6 +26,7 @@
       register: sshd_effective
       changed_when: false
 
+    # x11forwarding: the site's drop-in is read before 50-redhat.conf's "yes".
     - name: Check the site's settings take effect
       ansible.builtin.assert:
         that:
@@ -23,7 +35,8 @@
           - "'logingracetime 20' in sshd_effective.stdout_lines"
           - "'x11forwarding no' in sshd_effective.stdout_lines"
           - "'passwordauthentication yes' in sshd_effective.stdout_lines"
-        fail_msg: "{{ sshd_effective.stdout_lines | select('match', '^(port|logingracetime|x11forwarding|passwordauthentication) ') | list }}"
+          - debian | bool or 'printmotd no' in sshd_effective.stdout_lines
+        fail_msg: "{{ sshd_effective.stdout_lines | select('match', '^(port|logingracetime|x11forwarding|passwordauthentication|printmotd) ') | list }}"
 
     - name: List sshd_config.d
       ansible.builtin.find:
@@ -39,10 +52,13 @@
         patterns: [50-cloud-init.conf]
       register: sshd_aside
 
-    - name: Check sshd_config.d holds the site's drop-in alone and the other was kept
+    - name: Check sshd_config.d holds the site's drop-in and the package's alone, and the other was kept
       ansible.builtin.assert:
         that:
-          - sshd_dropins.files | map(attribute='path') | list == ['/etc/ssh/sshd_config.d/10-deepops.conf']
+          - >-
+            sshd_dropins.files | map(attribute='path') | map('basename') | reject('match', '^[0-9]+-redhat') | list
+            == ['10-deepops.conf']
+          - debian | bool or '50-redhat.conf' in sshd_dropins.files | map(attribute='path') | map('basename')
           - sshd_aside.files | map(attribute='mode') | list == ['0600']
         fail_msg: "sshd_config.d: {{ sshd_dropins.files | map(attribute='path') | list }}; set aside: {{ sshd_aside.files | map(attribute='path') | list }}"
 
@@ -54,14 +70,15 @@
         search_regex: SSH-2.0
       loop: [22, 2222]
 
-    - name: Read whether ssh.service and ssh.socket start at boot
+    - name: Read whether the service and the socket start at boot
       ansible.builtin.command:
-        argv: [systemctl, is-enabled, ssh.service, ssh.socket]
+        argv: "{{ ['systemctl', 'is-enabled'] + (['ssh.service', 'ssh.socket'] if debian | bool else ['sshd.service', 'sshd.socket']) }}"
       register: sshd_enabled
       changed_when: false
       failed_when: false
 
-    - name: Check sshd is left to the socket, as Ubuntu ships it
+    # Ubuntu starts sshd from ssh.socket; Rocky Linux runs sshd.service, its socket off.
+    - name: Check sshd starts as the distribution ships it
       ansible.builtin.assert:
-        that: sshd_enabled.stdout_lines == ['disabled', 'enabled']
-        fail_msg: "ssh.service, ssh.socket: {{ sshd_enabled.stdout_lines }}"
+        that: sshd_enabled.stdout_lines == (['disabled', 'enabled'] if debian | bool else ['enabled', 'disabled'])
+        fail_msg: "service, socket: {{ sshd_enabled.stdout_lines }}"

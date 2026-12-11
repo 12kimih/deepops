@@ -1,8 +1,10 @@
 ---
-# The OpenSSH server's settings (roles/sshd): Ubuntu's openssh-server 9.6p1, unpinned.
-# From the upstream conformance audit (identity group, section 7). Man pages are the
-# installed ones of the audited package; README.Debian and the host's files are
-# observed: sources.
+# The OpenSSH server's settings (roles/sshd), each platform's own package, unpinned:
+# Ubuntu 24.04's openssh-server 9.6p1 (upstream is at 10.6p2). From the upstream
+# conformance audit (identity group, section 7). Man pages are the installed ones of
+# the audited package; README.Debian and the host's files are observed: sources. The
+# Rocky Linux record (9.9p1, read 2026-12-10) comes back with the role's port to
+# rocky-9 and rocky-10, once it has been applied there.
 upstreams:
   - name: OpenSSH server
     pin: roles/platforms/vars/main.yml#deepops_platforms
@@ -88,7 +90,7 @@ upstreams:
         kind: config-path
         text: Debian ships /etc/ssh/sshd_config as /usr/share/openssh/sshd_config (managed with ucf, not a dpkg conffile; not re-read), and sshd reads /etc/ssh/sshd_config.d/*.conf first.
         source: "observed: cmp /etc/ssh/sshd_config /usr/share/openssh/sshd_config, openssh-server 1:9.6p1-3ubuntu13.20, Ubuntu 24.04"
-        code: [roles/sshd/tasks/main.yml#Put back the package's own sshd_config (Debian family)]
+        code: [roles/sshd/tasks/main.yml#Put back the package's own configuration files, roles/sshd/vars/main.yml#_sshd_os]
       - id: socket-activation
         kind: service
         text: Ubuntu 24.04 starts sshd from ssh.socket, which listens on the ports and addresses a generator takes from sshd_config.
@@ -102,7 +104,7 @@ upstreams:
         kind: maintainer-script
         text: The package's postinst restarts sshd on upgrade; open sessions stay.
         source: "observed: openssh-server 1:9.6p1-3ubuntu13.20 upgrades, Ubuntu 24.04"
-        code: [roles/sshd/tasks/main.yml#Install the OpenSSH server (Debian family)]
+        code: [roles/sshd/tasks/main.yml#Install the OpenSSH server]
     commands:
       - {command: "ssh -o BatchMode=yes -o PreferredAuthentications=hostbased NODE true (inside a job on NODE)", needs: [usedns-addresses, shosts-root, keysign]}
       - {command: "ssh LOGIN-NODE (a key login and a password login, on each port)", needs: [first-value-wins, socket-ports, socket-rollback]}
