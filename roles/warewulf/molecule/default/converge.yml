@@ -1,0 +1,30 @@
+---
+- name: Converge
+  hosts: warewulf-server
+  become: true
+  # Docker bind-mounts the container's /etc/hosts, which cannot be renamed over: the
+  # hosts-file fragment's assembly writes it in place here (modules read the variable).
+  environment:
+    ANSIBLE_UNSAFE_WRITES: "1"
+  tasks:
+    - name: Include warewulf
+      ansible.builtin.include_role:
+        name: warewulf
+      when: ansible_facts.os_family == 'RedHat'
+
+    # Warewulf publishes no Ubuntu package: present stops before it changes the host.
+    - name: Ask for Warewulf on Ubuntu
+      when: ansible_facts.os_family == 'Debian'
+      block:
+        - name: Include warewulf
+          ansible.builtin.include_role:
+            name: warewulf
+
+        - name: Fail, as present went on
+          ansible.builtin.fail:
+            msg: present went on where Warewulf publishes no package
+      rescue:
+        - name: Check present was refused for the platform
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('publishes no Ubuntu package')
+            quiet: true

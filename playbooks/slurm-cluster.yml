@@ -446,6 +446,11 @@
   vars:
     deepops_phase: install
 
+- name: Serve the nodes their images from Warewulf
+  import_playbook: provisioning/warewulf.yml
+  vars:
+    deepops_phase: install
+
 - name: Limit what users leave running outside Slurm jobs
   import_playbook: generic/node-user-policy.yml
   tags:
@@ -676,6 +681,11 @@
 
 - name: Record the shared space as gone where it is no longer wanted (its data stays)
   import_playbook: slurm-cluster/shared-space.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the Warewulf server where the site retired it
+  import_playbook: provisioning/warewulf.yml
   vars:
     deepops_phase: remove
 

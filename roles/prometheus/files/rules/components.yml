@@ -334,3 +334,6 @@ groups:
       - record: deepops:component_playbook:info
         expr: vector(1)
         labels: {component: submit_holds, playbook: playbooks/slurm-cluster/submit-holds.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
+        labels: {component: warewulf, playbook: playbooks/provisioning/warewulf.yml}

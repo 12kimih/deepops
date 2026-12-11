@@ -312,6 +312,12 @@ Vulkan, with no display) and encode and decode video on them (NVENC, NVDEC);
 To minimize the requirements for the cluster management services, DeepOps deploys a single Slurm head node for cluster management, shared filesystems, and user login. However, for larger deployments, it often makes sense to run these functions on multiple separate machines.
 For instructions on separating these functions, see the [large deployment guide](./large-deployments.md).
 
+## Stateless nodes
+
+On Rocky Linux the head node can boot the compute nodes over the network from a node
+image with Warewulf 4, off by default (`slurm_enable_warewulf`): see
+[Warewulf: stateless nodes booted from a node image](./warewulf.md).
+
 ## Identity across the cluster
 
 Slurm resolves a job's supplementary groups on the submit node and ships the resulting

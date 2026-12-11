@@ -1,0 +1,54 @@
+---
+# The one table of what differs between the platforms the role is ported to: the release
+# RPM's distribution tag, and the services Warewulf configures for DHCP and TFTP. The
+# RPM's spec requires dhcp-server and tftp-server below EL10 and dnsmasq from EL10 on
+# (use_dnsmasq), and the EL10 package ships the warewulf.conf that names dnsmasq for
+# both (etc/warewulf.conf-el10).
+warewulf_platforms:
+  rocky-9: {dist: el9, dhcp_service: dhcpd, tftp_service: tftp}
+  rocky-10: {dist: el10, dhcp_service: dnsmasq, tftp_service: dnsmasq}
+# Empty on a platform Warewulf publishes no package for (Ubuntu): present refuses there.
+_warewulf_platform: "{{ warewulf_platforms[ansible_facts | platform(deepops_platforms)] | default({}) }}"
+_warewulf_rpm: "warewulf-{{ warewulf_version }}-{{ warewulf_release }}.{{ _warewulf_platform.dist }}.{{ ansible_facts.architecture }}.rpm"
+
+warewulf_conf_file: /etc/warewulf/warewulf.conf
+warewulf_nodes_file: /etc/warewulf/nodes.conf
+# Site overlays live here; one of a distribution overlay's name shadows it (Overlays,
+# Distribution Overlays).
+warewulf_overlay_dir: /var/lib/warewulf/overlays
+warewulf_chroot_dir: /var/lib/warewulf/chroots
+# The site overlays this role writes: the system overlay of configuration any node may
+# read, and the runtime overlay of what only root on a node may (OpenHPC's nodeconfig and
+# secrets).
+warewulf_system_overlay: deepops-nodeconfig
+warewulf_runtime_overlay: deepops-secrets
+# The host overlay (configure renders it onto the server) as a site overlay without
+# /etc/hosts.ww: roles/deepops_hosts writes /etc/hosts. The file beside it names the
+# release it was cloned from, so a new release clones the new one.
+warewulf_host_overlay: "{{ warewulf_overlay_dir }}/host"
+warewulf_host_overlay_source: /var/lib/warewulf/deepops-host-overlay
+# The settings the last `wwctl configure` ran with (a digest of the files below), so a
+# run that failed after writing them configures again.
+warewulf_configured_file: /var/lib/warewulf/deepops-configured
+# Rocky Linux's dnsmasq.conf listens on lo only, which the dnsmasq page says to replace or
+# comment out (Using dnsmasq, the note): commented out, with this mark.
+warewulf_dnsmasq_conf: /etc/dnsmasq.conf
+warewulf_dnsmasq_mark: "# interface=lo  (commented out by roles/warewulf: Warewulf listens on its address)"
+
+# The units that wait for wwclient on a node (OpenHPC 4.2.1, sections 5.5 and 5.6), and
+# their drop-ins in the system overlay.
+_warewulf_units_dir: "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/etc/systemd/system"
+_warewulf_wait_units: "{{ ['sshd.service', 'sshd-keygen@.service'] + (['munge.service'] if warewulf_slurm else []) }}"
+_warewulf_wait_dropins: "{{ _warewulf_wait_units | map('regex_replace', '^(.*)$', _warewulf_units_dir ~ '/\\1.d/wait-wwclient.conf') | list }}"
+
+warewulf_image_name: "{{ warewulf_images[warewulf_node_image] | warewulf_image_name }}"
+
+# What this component installs, for its record (roles/component_record). The images and
+# the overlay images Warewulf builds are data: never items.
+warewulf_items: >-
+  {{ ['package:warewulf', 'file:' ~ warewulf_conf_file, 'file:' ~ warewulf_nodes_file,
+      'file:' ~ warewulf_configured_file, 'file:' ~ warewulf_host_overlay_source,
+      'tree:' ~ warewulf_host_overlay,
+      'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_system_overlay,
+      'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay]
+     + (['edit:' ~ warewulf_dnsmasq_conf] if _warewulf_platform.dhcp_service | default('') == 'dnsmasq' else []) }}

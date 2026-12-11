@@ -474,6 +474,13 @@ deepops_component_registry:
     user: [storage_df, tool_usage_storage]
     rules:
       - {switch: "{{ slurm_enable_scratch_space }}", group: scratch-server}
+  # Warewulf 4, the stateless provisioning server (roles/warewulf), on one host: the first
+  # of warewulf-server. Removed only when named: the nodes boot from it.
+  warewulf:
+    user: false
+    removal: explicit
+    rules:
+      - {switch: "{{ slurm_enable_warewulf }}", group: warewulf-server, first: true}
   # The cluster's Slack app (roles/cluster_bot), on one host: the first slurm-master.
   cluster_bot:
     # Users meet it, but no step of its own: users drive it from Slack, which no step can
