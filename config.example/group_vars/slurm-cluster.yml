@@ -381,6 +381,29 @@ slurm_ha_state_save_location: "/sw/slurm"
 #warewulf_dns_servers: []
 #warewulf_fstab: []
 #warewulf_fstab: [{spec: "nfs-server:/home", file: /home, vfstype: nfs, mntops: "defaults,nofail"}]  # example
+# Root-only files for every node, through the runtime overlay: secrets never in an image.
+#warewulf_runtime_files: []
+#warewulf_runtime_files: [{src: "{{ inventory_dir }}/files/storage-scale/mmsdrfs", dest: /etc/storage-scale/join/mmsdrfs}]  # example
+
+# The IBM Storage Scale (GPFS) client (docs/slurm-cluster/storage-scale-client.md): on
+# the stateful hosts of [storage-scale-client] with the switch, and in a node image with
+# warewulf_image_roles: [{name: storage_scale_client}]. The site's copy of IBM's packages
+# (licensed: never downloaded) and how each file is checked: IBM's public key, or each
+# file's digest from a source the site verified.
+#slurm_enable_storage_scale_client: false
+#storage_scale_client_version: "5.2.3-6.5"
+#storage_scale_client_gskit_version: "8.0.55-19.1"
+#storage_scale_client_source: "{{ inventory_dir }}/files/storage-scale/5.2.3-6.5"  # example
+#storage_scale_client_gpg_key: ""
+#storage_scale_client_checksums: {}
+#storage_scale_client_checksums: {gpfs.base-5.2.3-6.5.x86_64.rpm: "sha256:<hex>", ...}  # example
+#storage_scale_client_license_package: gpfs.license.da
+# The node's admin node name from its short host name, and the configuration server
+# mmsdrrestore copies from when the runtime overlay brings no configuration.
+#storage_scale_client_join_node_name: "%s"
+#storage_scale_client_join_server: ""
+#storage_scale_client_join_mounts: []
+#storage_scale_client_join_before: [slurmd.service]
 # Shared data and collaboration folders on the home server (docs/slurm-cluster/shared-space.md)
 #slurm_enable_shared_space: false
 # The shared data's one budget (the disk report warns at cluster_user_warn_fraction of it);

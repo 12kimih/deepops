@@ -318,6 +318,12 @@ On Rocky Linux the head node can boot the compute nodes over the network from a 
 image with Warewulf 4, off by default (`slurm_enable_warewulf`): see
 [Warewulf: stateless nodes booted from a node image](./warewulf.md).
 
+## IBM Storage Scale (GPFS) file systems
+
+Hosts and node images that mount a site's existing IBM Storage Scale cluster get its
+client from the site's own copy of IBM's packages, off by default
+(`slurm_enable_storage_scale_client`): see [IBM Storage Scale client](./storage-scale-client.md).
+
 ## Identity across the cluster
 
 Slurm resolves a job's supplementary groups on the submit node and ships the resulting

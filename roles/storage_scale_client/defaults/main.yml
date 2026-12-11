@@ -1,0 +1,88 @@
+---
+# present, absent or kept (docs/deepops/component-state.md): the IBM Storage Scale (GPFS)
+# client, installed from the site's own copy of IBM's packages (licensed software: never
+# downloaded), its portability layer built for the kernel the host boots, and on a
+# stateless node a unit that joins the cluster at boot with the configuration the cluster
+# already has for that node. Never the cluster's administration: no mmaddnode,
+# mmchconfig, mmdelnode or license change; that is the storage vendor's.
+# Two places it runs (docs/slurm-cluster/storage-scale-client.md):
+#   - a host (stateful): installed and built for the running kernel, the join unit off;
+#   - a Warewulf node image (playbooks/provisioning/warewulf-image.yml, the chroot
+#     connection): built for the image's own kernel, the join unit on.
+# absent removes the packages, the portability layer and the role's unit; /var/mmfs (the
+# node's cluster configuration) and the file systems' data are never touched.
+storage_scale_client_state: present
+
+# The release, as IBM's packages name it: VERSION-RELEASE of gpfs.base (5.2.3-6.5 is
+# 5.2.3 PTF 6, efix 5). Every package of the set but gpfs.gskit carries it.
+# upstream: manual https://www.ibm.com/support/fixcentral/ (IBM Storage Scale; or the storage vendor's bundle)
+storage_scale_client_version: "5.2.3-6.5"
+# gpfs.gskit's own VERSION-RELEASE, the one the release ships.
+storage_scale_client_gskit_version: "8.0.55-19.1"
+
+# Where the site's copy of IBM's packages is: a directory on the controller holding the
+# RPM files of the set below at the release above (the directory an IBM self-extracting
+# package or a vendor bundle unpacks them into). Required: the software is licensed and
+# not downloadable, so the role refuses to run without it.
+storage_scale_client_source: ""
+# How each package file is checked before anything installs it, as IBM's "Verifying
+# signature of IBM Storage Scale packages" does (rpm --import SpectrumScale_public_key.pgp,
+# then rpm -K): the path on the controller of IBM's public key, which the release's
+# installation images carry. Without it, the site gives each file's digest instead
+# (storage_scale_client_checksums), taken from a source it verified (a vendor bundle's
+# signature). At least one is required: nothing installs unverified.
+storage_scale_client_gpg_key: ""
+# {file name: "sha256:<hex>"}, one for every file of the set (example in config.example).
+storage_scale_client_checksums: {}
+
+# The client's packages, as IBM's manual installation lists them for every node
+# (Installing IBM Storage Scale packages on Linux systems): the base, the portability
+# layer's source, the messages, GSKit, compression, and the edition's license package
+# (storage_scale_client_license_package). The protocol, GUI, Java and
+# performance-monitoring packages are not a client's.
+storage_scale_client_packages: [gpfs.base, gpfs.gpl, gpfs.msg.en_US, gpfs.gskit, gpfs.compression]
+# The edition's license package: gpfs.license.da (Data Access), gpfs.license.dm (Data
+# Management), gpfs.license.std, gpfs.license.adv, as the site is licensed.
+storage_scale_client_license_package: gpfs.license.da
+
+# The kernels IBM tested this release with, by Red Hat Enterprise Linux minor release:
+# the IBM Storage Scale FAQ's "Tested software versions and latest tested kernels for
+# Linux" table of the PTF (x86_64). The FAQ: "Kernel errata can be applied to the current
+# kernel version" of a supported release, so a kernel of the same minor release (its
+# release stream, el9_7 with 5.14.0-611) is accepted; any other, and every kernel of an
+# Enterprise Linux major the release lists none for, is refused before anything changes.
+# A new PTF: its table, read again.
+storage_scale_client_tested_kernels:
+  - 5.14.0-427.121.1.el9_4
+  - 5.14.0-570.116.1.el9_6
+  - 5.14.0-611.55.1.el9_7
+# The kernel the portability layer is built for: empty for the kernel the host boots, the
+# running one on a host, the newest installed kernel of a node image (uname -r inside a
+# chroot is the build server's). A kernel release as `uname -r` prints it.
+storage_scale_client_kernel: ""
+
+# The unit that joins the cluster at boot (storage-scale-join.service): on a stateless
+# node /var/mmfs is empty on every boot, so it restores this node's configuration
+# (mmsdrrestore) and starts GPFS (mmstartup); the file systems then mount as the cluster
+# says (their automount setting). On in an image, off on a host (whose /var/mmfs stays).
+storage_scale_client_join: "{{ deepops_image_build }}"
+# Where the node finds the cluster's configuration at boot, root's alone: the mmsdrfs file
+# and the cluster's key files (genkeyData<N>), which Warewulf's runtime overlay delivers
+# (roles/warewulf warewulf_runtime_files). With them mmsdrrestore -F needs no remote shell
+# and no root key on the node. Never in an image: the key files are the cluster's secret.
+storage_scale_client_join_dir: /etc/storage-scale/join
+# Otherwise the configuration server mmsdrrestore -p copies the mmsdrfs file and the key
+# files from, with storage_scale_client_join_copy (scp: root's SSH key on the node, which
+# only the runtime overlay may deliver). Empty: the join files above are required.
+storage_scale_client_join_server: ""
+storage_scale_client_join_copy: /usr/bin/scp
+# The node's admin node name in the cluster, from its short host name (%s): sites name
+# GPFS nodes after the interface GPFS uses (%s-ib). The unit waits until that name is an
+# address of the node, since mmsdrrestore finds the node by its local addresses.
+storage_scale_client_join_node_name: "%s"
+# How long the unit waits for that address, and for the mounts below, in seconds.
+storage_scale_client_join_timeout: 300
+# Mount points the unit waits for before it ends, so what is ordered after it finds them.
+storage_scale_client_join_mounts: []
+# The units that need the file systems: ordered after the join unit.
+storage_scale_client_join_before: [slurmd.service]

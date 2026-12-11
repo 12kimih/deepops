@@ -1,0 +1,101 @@
+---
+# The portability layer, built from IBM's source (gpfs.gpl) for the kernel the host boots
+# and installed as the gpfs.gplbin package the source's makefile makes ("make rpm"), so
+# rpm owns its modules and absent removes them.
+#
+# The source's README: "make LINUX_KERNEL_RELEASE=<release> Autoconfig" (config/configure
+# --genenvonly linuxkernelrelease=<release>), then "make World" and "make rpm". Its
+# configure refuses a kernel newer than the running one or of another RHEL minor release,
+# unless told the build is a containerized one, where "the target kernel we want to build
+# for does not match the kernel that the container is running on" (its contbuild): a node
+# image is that case, since the build server runs its own kernel. The source is a copy
+# in the staging directory, so the package's own files stay as installed and the build
+# writes nothing outside it.
+- name: Make the build's tree
+  ansible.builtin.file:
+    path: "{{ _storage_scale_client_build_root }}"
+    state: directory
+    mode: "0700"
+
+- name: Copy IBM's source
+  ansible.builtin.command:
+    argv: [cp, -a, "{{ _storage_scale_client_lpp }}/src", "{{ _storage_scale_client_build_root }}/src"]
+    creates: "{{ _storage_scale_client_build_root }}/src"
+
+- name: Link the tree around the source
+  ansible.builtin.file:
+    src: "{{ _storage_scale_client_lpp }}/{{ item }}"
+    dest: "{{ _storage_scale_client_build_root }}/{{ item }}"
+    state: link
+  loop: [bin, include]
+
+- name: Configure the build for the kernel
+  ansible.builtin.command:
+    argv: >-
+      {{ [_storage_scale_client_build_root ~ '/src/config/configure', '--genenvonly',
+          'sharkcloneroot=' ~ _storage_scale_client_build_root ~ '/src',
+          'linuxkernelrelease=' ~ storage_scale_client_kernel_release]
+         + (['contbuild=1'] if storage_scale_client_kernel_release != ansible_facts.kernel else []) }}
+    chdir: "{{ _storage_scale_client_build_root }}/src"
+  environment: "{{ _storage_scale_client_build_env }}"
+  changed_when: false  # the staging copy's own
+
+# The clean step World begins with removes the kernel's installed modules
+# (/lib/modules/<kernel>/extra) unless DONOT_REMOVE_KERNEL_MOD: the installed layer stays
+# until its package is replaced.
+- name: Build the portability layer
+  ansible.builtin.command:
+    argv: [make, World, DONOT_REMOVE_KERNEL_MOD=TRUE]
+    chdir: "{{ _storage_scale_client_build_root }}/src"
+  environment: "{{ _storage_scale_client_build_env }}"
+  changed_when: false  # the staging copy's own
+
+- name: Package it as gpfs.gplbin
+  ansible.builtin.command:
+    argv: [make, rpm, "RPMTMPDIR={{ storage_scale_client_stage.path }}/buildroot"]
+    chdir: "{{ _storage_scale_client_build_root }}/src"
+  environment: "{{ _storage_scale_client_build_env }}"
+  changed_when: false  # the staging copy's own
+
+- name: Install the portability layer
+  ansible.builtin.include_tasks: transaction.yml
+  vars:
+    storage_scale_client_transaction_files:
+      - "{{ storage_scale_client_stage.path }}/rpmbuild/RPMS/{{ ansible_facts.architecture }}/{{ _storage_scale_client_gplbin_file }}"
+
+# With MM_INSTALL_ONLY the package's %post runs no depmod (it would for uname -r).
+- name: Index the kernel's modules
+  change_command:
+    argv: [depmod, "{{ storage_scale_client_kernel_release }}"]
+  when: deepops_image_build | bool
+
+# "Before you install a new GPFS portability layer, make sure to uninstall the prior
+# version": the layers of other kernels go, through the same alternate root inside an
+# image (gpfs.gplbin's %preun unmounts every GPFS file system where it sees a host).
+- name: Read the portability layers of other kernels
+  ansible.builtin.command:
+    argv: [rpm, -qa, --queryformat, '%{NAME}\n', 'gpfs.gplbin-*']
+  register: storage_scale_client_gplbins
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Remove the portability layers of other kernels
+  ansible.builtin.include_tasks: remove.yml
+  vars:
+    storage_scale_client_remove_packages: "{{ storage_scale_client_gplbins.stdout_lines | difference([_storage_scale_client_gplbin]) }}"
+  when: storage_scale_client_gplbins.stdout_lines | difference([_storage_scale_client_gplbin]) | length > 0
+
+- name: Look for the kernel modules
+  ansible.builtin.stat:
+    path: "/lib/modules/{{ storage_scale_client_kernel_release }}/extra/{{ item }}"
+  loop: [mmfs26.ko, mmfslinux.ko, tracedev.ko]
+  register: storage_scale_client_modules
+
+- name: Require the kernel modules
+  ansible.builtin.assert:
+    that: storage_scale_client_modules.results | rejectattr('stat.exists') | list | length == 0
+    fail_msg: >-
+      {{ _storage_scale_client_gplbin_file }} left no
+      {{ storage_scale_client_modules.results | rejectattr('stat.exists') | map(attribute='item') | join(', ') }}
+      under /lib/modules/{{ storage_scale_client_kernel_release }}/extra.
+    quiet: true

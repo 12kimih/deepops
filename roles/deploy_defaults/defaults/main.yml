@@ -156,6 +156,10 @@ slurm_enable_cluster_bot: false
 # booting the hosts of [warewulf-node] from a node image; needs warewulf_ipaddr and
 # warewulf_netmask (docs/slurm-cluster/warewulf.md)
 slurm_enable_warewulf: false
+# The IBM Storage Scale (GPFS) client (roles/storage_scale_client) on the stateful hosts of
+# [storage-scale-client]; needs storage_scale_client_source and a way to check its files
+# (docs/slurm-cluster/storage-scale-client.md). Stateless nodes get it in their image.
+slurm_enable_storage_scale_client: false
 # Slurm job notices as Slack DMs (roles/job_notice), on slurm-master: on wherever a person
 # is told anything (cluster_person_notices, roles/deploy_defaults vars: slack with a bot
 # token), and refused on where nobody is. On does not notify every job: only a job that

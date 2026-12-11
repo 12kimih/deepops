@@ -46,7 +46,10 @@
   loop: >-
     {{ [warewulf_conf_file, warewulf_nodes_file] + _warewulf_wait_dropins
        +([warewulf_overlay_dir ~ '/' ~ warewulf_system_overlay ~ '/rootfs/etc/sysconfig/slurmd.ww',
-           warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay ~ '/rootfs/etc/munge/munge.key'] if warewulf_slurm else []) }}
+           warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay ~ '/rootfs/etc/munge/munge.key'] if warewulf_slurm else [])
+       + [_warewulf_runtime_files_list]
+       + warewulf_runtime_files | map(attribute='dest')
+         | map('regex_replace', '^', warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay ~ '/rootfs') | list }}
   register: warewulf_settings_files
 
 - name: Configure the services with the settings

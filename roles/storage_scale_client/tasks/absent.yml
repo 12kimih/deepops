@@ -1,0 +1,59 @@
+---
+# The client goes: its packages (the portability layer with them), what built it, and the
+# join unit. /var/mmfs, the node's cluster configuration, stays: taking a node out of the
+# cluster (mmdelnode) is the cluster administrator's, never this role's. On a host,
+# IBM's package scripts unmount the file systems and stop the daemon, so a running
+# daemon is refused first; inside an image the packages go through the alternate root.
+- name: Read IBM's packages installed
+  ansible.builtin.command:
+    argv: [rpm, -qa, --queryformat, '%{NAME}\n', 'gpfs.*']
+  register: storage_scale_client_found
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Name the client's packages installed
+  ansible.builtin.set_fact:
+    storage_scale_client_installed_packages: >-
+      {{ storage_scale_client_found.stdout_lines | intersect(_storage_scale_client_set)
+         + storage_scale_client_found.stdout_lines | select('match', 'gpfs\.gplbin-') | list }}
+
+- name: Look for the GPFS daemon
+  ansible.builtin.command:
+    argv: [pgrep, -x, mmfsd]
+  register: storage_scale_client_daemon
+  changed_when: false
+  failed_when: false  # not running
+  check_mode: false  # read-only; --check needs the result
+  when: not deepops_image_build | bool
+
+- name: Refuse to remove the client under a running daemon
+  ansible.builtin.assert:
+    that: storage_scale_client_daemon.rc | default(1) != 0 or storage_scale_client_installed_packages | length == 0
+    fail_msg: >-
+      GPFS runs on this host, and removing the client unmounts its file systems and stops it: drain the
+      node, shut GPFS down on it (mmshutdown), then run again.
+    quiet: true
+  when: not deepops_image_build | bool
+
+# The record's removal takes packages through the package manager as on a host: inside
+# an image, IBM's are removed first, as the role installed them.
+- name: Remove IBM's packages from the image
+  ansible.builtin.include_tasks: remove.yml
+  vars:
+    storage_scale_client_remove_packages: "{{ storage_scale_client_installed_packages }}"
+  when:
+    - deepops_image_build | bool
+    - storage_scale_client_installed_packages | length > 0
+
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: storage_scale_client
+    component_record_action: absent
+    component_record_items: >-
+      {{ storage_scale_client_installed_packages | map('regex_replace', '^', 'package:') | list
+         + ['unit:' ~ storage_scale_client_join_unit,
+            'file:/etc/systemd/system/' ~ storage_scale_client_join_unit,
+            'file:' ~ storage_scale_client_join_program] }}
+    component_record_exclusive_packages: "{{ storage_scale_client_installed_packages }}"

@@ -1,0 +1,146 @@
+---
+# IBM's software is licensed: the site supplies the packages, and every file is checked
+# (IBM's signature, or the site's digest) before anything installs it.
+- name: Check the settings
+  ansible.builtin.assert:
+    that:
+      - storage_scale_client_source | length > 0
+      - storage_scale_client_gpg_key | length > 0 or storage_scale_client_checksums | length > 0
+    fail_msg: >-
+      {{ "Set storage_scale_client_source to the directory on the controller holding IBM Storage Scale "
+         ~ storage_scale_client_version ~ "'s packages: the software is licensed and never downloaded."
+         if storage_scale_client_source | length == 0 else
+         "Set storage_scale_client_gpg_key (IBM's SpectrumScale_public_key.pgp) or storage_scale_client_checksums"
+         ~ " (each file's sha256, from a source the site verified): nothing installs unverified." }}
+      (docs/slurm-cluster/storage-scale-client.md)
+    quiet: true
+
+- name: Name the kernel the portability layer is built for, and check it
+  ansible.builtin.include_tasks: kernel.yml
+
+- name: Look for the package files on the controller
+  ansible.builtin.stat:
+    path: "{{ storage_scale_client_source }}/{{ item }}"
+    get_checksum: "{{ storage_scale_client_checksums | length > 0 }}"
+    checksum_algorithm: sha256
+  loop: "{{ _storage_scale_client_files }}"
+  register: storage_scale_client_source_files
+  delegate_to: localhost
+  become: false
+
+- name: Require every package file
+  ansible.builtin.assert:
+    that: storage_scale_client_source_files.results | rejectattr('stat.exists') | list | length == 0
+    fail_msg: >-
+      {{ storage_scale_client_source }} lacks
+      {{ storage_scale_client_source_files.results | rejectattr('stat.exists') | map(attribute='item') | join(', ') }}
+      (IBM Storage Scale {{ storage_scale_client_version }}, the set storage_scale_client_packages and
+      storage_scale_client_license_package name).
+    quiet: true
+
+# The site's digests, from a source it verified (a vendor bundle's signature).
+# One check of them all, by name, so its message names every file that differs (an
+# assert in a loop says only "One or more items failed").
+- name: Check each file against the site's digest
+  ansible.builtin.assert:
+    that: _differ | length == 0
+    fail_msg: >-
+      Not the site's files (storage_scale_client_checksums), nothing installed:
+      {% for name in _differ %}{{ name }} is {{ _actual[name] }}; storage_scale_client_checksums gives
+      {{ _given[name] | default('no digest for it') }}{{ '; ' if not loop.last else '.' }}{% endfor %}
+    quiet: true
+  vars:
+    _results: "{{ storage_scale_client_source_files.results }}"
+    _actual: >-
+      {{ dict(_results | map(attribute='item')
+              | zip(_results | map(attribute='stat.checksum') | map('regex_replace', '^', 'sha256:'))) }}
+    _given: >-
+      {{ dict(storage_scale_client_checksums.keys() | zip(storage_scale_client_checksums.values() | map('lower'))) }}
+    _differ: "{{ _actual | dict2items | difference(_given | dict2items) | map(attribute='key') | sort }}"
+  when: storage_scale_client_checksums | length > 0
+
+- name: Read what is installed of the client
+  ansible.builtin.command:
+    argv: "{{ ['rpm', '-q', '--queryformat', '%{NAME} %{VERSION}-%{RELEASE}\n'] + _storage_scale_client_set + [_storage_scale_client_gplbin] }}"
+  register: storage_scale_client_installed
+  changed_when: false
+  failed_when: false  # rpm -q fails for each package not installed
+  check_mode: false  # read-only; --check needs the result
+
+- name: Note what the run changes
+  ansible.builtin.set_fact:
+    storage_scale_client_install_needed: >-
+      {{ _storage_scale_client_wanted | map(attribute='installed')
+         | difference(storage_scale_client_installed.stdout_lines) | length > 0 }}
+    storage_scale_client_build_needed: >-
+      {{ (_storage_scale_client_gplbin ~ ' ' ~ storage_scale_client_version) not in storage_scale_client_installed.stdout_lines }}
+
+# IBM's package scripts unmount the file systems and stop the daemon on an upgrade
+# (gpfs.base %pre): never under the jobs of a running node. On a host the site shuts
+# GPFS down first (mmshutdown on this node, drained); inside an image nothing runs.
+- name: Look for the GPFS daemon
+  ansible.builtin.command:
+    argv: [pgrep, -x, mmfsd]
+  register: storage_scale_client_daemon
+  changed_when: false
+  failed_when: false  # not running
+  check_mode: false  # read-only; --check needs the result
+  when:
+    - not deepops_image_build | bool
+    - storage_scale_client_install_needed | bool or storage_scale_client_build_needed | bool
+
+- name: Refuse to change the client under a running daemon
+  ansible.builtin.assert:
+    that: storage_scale_client_daemon.rc | default(1) != 0
+    fail_msg: >-
+      GPFS runs on this host, and installing IBM Storage Scale {{ storage_scale_client_version }} or its
+      portability layer for {{ storage_scale_client_kernel_release }} would unmount its file systems and stop
+      it: drain the node, shut GPFS down on it (mmshutdown), then run again.
+    quiet: true
+  when:
+    - not deepops_image_build | bool
+    - storage_scale_client_install_needed | bool or storage_scale_client_build_needed | bool
+
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: storage_scale_client
+    component_record_action: begin
+    component_record_version: "{{ storage_scale_client_version }}"
+    component_record_items: "{{ storage_scale_client_items }}"
+
+# The kernel's development files and the compilers (Software requirements), from the
+# host's (the image's) own repositories: kernel-devel of the kernel built for.
+- name: Install what builds the portability layer
+  repo_package:
+    use: dnf
+    name: "{{ _storage_scale_client_build_packages }}"
+    state: present
+
+- name: Install the client and build its portability layer
+  ansible.builtin.include_tasks: install.yml
+  when:
+    - storage_scale_client_install_needed | bool or storage_scale_client_build_needed | bool
+    - not ansible_check_mode
+
+# gpfs.base's %post enables them (systemctl enable works without a running systemd): kept
+# so, since they start GPFS on a node the join restored.
+- name: Enable IBM's boot units in the image
+  systemd_unit:
+    name: "{{ item }}"
+    enabled: true
+  loop: "{{ _storage_scale_client_ibm_units }}"
+  when: deepops_image_build | bool
+
+- name: Set up joining the cluster at boot
+  ansible.builtin.include_tasks: join.yml
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: storage_scale_client
+    component_record_action: present
+    component_record_version: "{{ storage_scale_client_version }}"
+    component_record_items: "{{ storage_scale_client_items }}"

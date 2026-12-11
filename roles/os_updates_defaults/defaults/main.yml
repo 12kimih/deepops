@@ -78,6 +78,6 @@ os_updates_rocky_minor: ""
 # pointed at a vault tree before: the part before the repository's own path. One
 # pattern for every copy of those files deepops rewrites: a host's (roles/os_updates)
 # and a package build container's (roles/slurm).
-os_updates_rocky_baseurl_pattern: '^#?baseurl=https?://dl[.]rockylinux[.]org/(?:[$]contentdir/[$]releasever|vault/rocky/[0-9]+[.][0-9]+)/'
+os_updates_rocky_baseurl_pattern: "^#?baseurl=https?://dl[.]rockylinux[.]org/(?:[$]contentdir/[$]releasever|vault/rocky/[0-9]+[.][0-9]+)/"
 # The vault tree of os_updates_rocky_minor, which the pattern's prefix becomes.
 os_updates_rocky_vault_url: "https://dl.rockylinux.org/vault/rocky/{{ os_updates_rocky_minor }}/"

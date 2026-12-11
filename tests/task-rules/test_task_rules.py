@@ -183,6 +183,8 @@
    item that is a list into its text, one word: storage_scale_client asked rpm for a
    package named "['gpfs.base', ...]", found none installed, and installed and built
    everything again on every run (2026-12-11). Join a list into one word if one is meant.
+40. Whether the play builds a node image is decided once, in roles/deepops_paths
+   (deepops_image_build): nothing else tests the connection for a chroot.
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -292,6 +294,14 @@ def condition_strings(task):
         for cond in value if isinstance(value, list) else [value]:
             if isinstance(cond, str):
                 yield cond
+
+
+# The facts behind deepops_image_build (a chroot connection), read only where it is
+# defined (rule 40).
+HOST_KINDS_HOME = "roles/deepops_paths/defaults/main.yml"
+HOST_KIND_FACTS = re.compile(
+    r"\bansible_connection\b(?!\s*:)[^\n]*\bchroot\b"
+)  # a read, not the play setting it
 
 
 # Filters whose result is a list (Jinja's and Ansible's).
@@ -548,6 +558,7 @@ RUN_ONCE_PROBE_OK = {
     ),
 }
 INSTALL_GATED_OK = {
+    "roles/storage_scale_client/tasks/install.yml": "what IBM's files require, read from the copies an install makes",
     "roles/deepops_chrony/tasks/absent.yml": "puts systemd-timesyncd back only where chrony is taken away",
     "roles/nvidia-mig-manager/tasks/main.yml": "a downloaded package file, only on a MIG-capable GPU",
     "roles/warewulf/tasks/present.yml": "a preview has not downloaded the release RPM yet",
@@ -1551,6 +1562,25 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(invalid_escapes(r"x is match('^[^@\\s]+\t$')"), [])
         self.assertEqual(invalid_escapes(r"x | regex_replace(r, '\2') == y"), [r"\2"])
         self.assertEqual(invalid_escapes(r"x | regex_replace(r, '\\2') == y"), [])
+
+    def test_host_kinds_are_decided_in_deepops_paths(self):
+        files = (
+            ansible_files() + role_var_files() + tracked("roles/*/templates/**", "roles/*/molecule/**/*.yml")
+        )
+        offenders = [
+            f"{rel(path)}:{n}"
+            for path in files
+            if rel(path) != HOST_KINDS_HOME
+            for n, line in enumerate(path.read_text(errors="replace").splitlines(), 1)
+            if HOST_KIND_FACTS.search(line)
+        ]
+        self.assertEqual(offenders, [], f"use deepops_image_build ({HOST_KINDS_HOME}, rule 40)")
+        self.assertRegex("(ansible_connection | default('')) is search('chroot')", HOST_KIND_FACTS)
+        for other in (
+            "ansible_connection | default('ssh') == 'local'",
+            "ansible_connection: community.general.chroot",
+        ):
+            self.assertNotRegex(other, HOST_KIND_FACTS)
 
     def test_an_argv_item_is_one_word(self):
         scan, offenders = Scan(minimum=MINIMUM_FILES), []

@@ -1,0 +1,135 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  # The package file names and the tested kernels, as the role has them.
+  vars_files:
+    - ../../defaults/main.yml
+    - ../../vars/main.yml
+  vars:
+    ephemeral: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+    tested_kernel: "{{ storage_scale_client_tested_kernels | last }}.{{ ansible_facts.architecture }}"
+    # A tested kernel nothing here builds a portability layer for (the install below
+    # builds for the newest): the client is never all there for it, so a change is due
+    # on every pass, the idempotence one after the install too.
+    unbuilt_kernel: "{{ storage_scale_client_tested_kernels | first }}.{{ ansible_facts.architecture }}"
+    # Files of the right names that are no packages, with their true digests: the
+    # refusals after the digest check.
+    dummy_checksums: >-
+      {{ dict(dummy_files.results | map(attribute='item')
+              | zip(dummy_files.results | map(attribute='stat.checksum') | map('regex_replace', '^', 'sha256:'))) }}
+    with_rpms: "{{ storage_scale_client_test_rpms | length > 0 and ansible_facts.distribution_major_version == '9' }}"
+  tasks:
+    - name: Make files of the package names that are no packages, on the controller
+      ansible.builtin.copy:
+        content: "not a package: {{ item }}\n"
+        dest: "{{ ephemeral }}/dummy-source/{{ item }}"
+        mode: "0644"
+      loop: "{{ _storage_scale_client_files }}"
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: Read their digests
+      ansible.builtin.stat:
+        path: "{{ ephemeral }}/dummy-source/{{ item }}"
+        checksum_algorithm: sha256
+      loop: "{{ _storage_scale_client_files }}"
+      register: dummy_files
+      delegate_to: localhost
+      become: false
+
+    # A process of the daemon's name, in the container's own process namespace.
+    - name: Start a stand-in for a running GPFS daemon
+      ansible.builtin.shell: cp /usr/bin/sleep /tmp/mmfsd && { setsid /tmp/mmfsd 600 >/dev/null 2>&1 & echo $! > /tmp/mmfsd.pid; }
+      args:
+        creates: /tmp/mmfsd.pid
+      changed_when: false  # the test's own, gone below
+      when: ansible_facts.distribution_major_version == '9'
+
+    - name: Check each refusal
+      ansible.builtin.include_tasks: refuse.yml
+      loop:
+        - name: no package source
+          expect: Set storage_scale_client_source
+        - name: nothing to verify the files by
+          source: "{{ ephemeral }}/empty-source"
+          expect: nothing installs unverified
+        - name: a kernel of a minor release IBM did not test
+          source: "{{ ephemeral }}/empty-source"
+          checksums: "{{ dummy_checksums }}"
+          kernel: 5.14.0-503.11.1.el9_5.x86_64
+          expect: is not tested with kernel 5\.14\.0-503\.11\.1\.el9_5
+        - name: a kernel of Enterprise Linux 10, which the release lists none for
+          source: "{{ ephemeral }}/empty-source"
+          checksums: "{{ dummy_checksums }}"
+          kernel: 6.12.0-55.9.1.el10_0.x86_64
+          expect: is not tested with kernel 6\.12\.0-55\.9\.1\.el10_0
+        - name: a tested kernel of another Enterprise Linux major
+          source: "{{ ephemeral }}/empty-source"
+          checksums: "{{ dummy_checksums }}"
+          kernel: "{{ tested_kernel }}"
+          expect: is not tested with kernel {{ tested_kernel | regex_escape }} on Rocky 10
+          major: "10"
+        - name: an image without a kernel
+          source: "{{ ephemeral }}/empty-source"
+          checksums: "{{ dummy_checksums }}"
+          image: true
+          expect: "{{ 'lacks gpfs' if with_rpms else 'No kernel is installed in the image' }}"
+        - name: a source without the files
+          source: "{{ ephemeral }}/empty-source"
+          checksums: "{{ dummy_checksums }}"
+          kernel: "{{ tested_kernel }}"
+          expect: lacks gpfs\.base-
+          major: "9"
+        - name: files that are not the site's
+          source: "{{ ephemeral }}/dummy-source"
+          checksums: "{{ dummy_checksums | combine({_storage_scale_client_files[0]: 'sha256:' ~ '0' * 64}) }}"
+          kernel: "{{ tested_kernel }}"
+          expect: "{{ _storage_scale_client_files[0] | regex_escape }} is sha256:"
+          major: "9"
+        - name: a running GPFS daemon
+          source: "{{ ephemeral }}/dummy-source"
+          checksums: "{{ dummy_checksums }}"
+          kernel: "{{ unbuilt_kernel }}"
+          expect: GPFS runs on this host
+          major: "9"
+      loop_control:
+        loop_var: storage_scale_client_case
+        label: "{{ storage_scale_client_case.name }}"
+      # On Rocky Linux 10 every kernel is refused before the files are read.
+      when: storage_scale_client_case.major | default(ansible_facts.distribution_major_version) == ansible_facts.distribution_major_version
+
+    - name: Stop the stand-in
+      ansible.builtin.shell: kill "$(cat /tmp/mmfsd.pid)" && rm -f /tmp/mmfsd /tmp/mmfsd.pid
+      args:
+        removes: /tmp/mmfsd.pid
+      changed_when: false  # the test's own
+
+    # Without the release's packages: the join unit alone, as a node image has it, with a
+    # node name pattern that systemd must not read as its own specifier.
+    - name: Install the join unit
+      ansible.builtin.include_role:
+        name: storage_scale_client
+        tasks_from: join
+      vars:
+        storage_scale_client_join: true
+        storage_scale_client_join_node_name: "%s-ib"
+        storage_scale_client_join_mounts: [/gpfs/test]
+      when: not with_rpms
+
+    # With them: the client in the container as in a node image, built for the vault's
+    # kernel, not the running one, from the files and the digests beside them.
+    - name: Include storage_scale_client
+      ansible.builtin.include_role:
+        name: storage_scale_client
+      vars:
+        storage_scale_client_source: "{{ storage_scale_client_test_rpms }}"
+        storage_scale_client_checksums: >-
+          {{ dict(lookup('ansible.builtin.file', storage_scale_client_test_rpms ~ '/SHA256SUMS').splitlines()
+                  | map('split') | map('reverse') | map('list')
+                  | map('map', 'regex_replace', '^([0-9a-f]{64})$', 'sha256:\1') | map('list')) }}
+        deepops_image_build: true
+        storage_scale_client_join_node_name: "%s-ib"
+        storage_scale_client_join_mounts: [/gpfs/test]
+      when: with_rpms

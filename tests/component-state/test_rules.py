@@ -151,9 +151,9 @@ class Roles(unittest.TestCase):
                 self.assertIn(f"{name}_items", yaml.safe_load((role / "vars/main.yml").read_text()))
 
     def test_absent_knows_every_item_present_records(self):
-        # absent adopts by the same <name>_items as present. An item list reading a fact
-        # only present sets is shorter in absent: the Slurm exporter's sources stayed on
-        # every host deployed before component records.
+        # absent adopts by the items it passes, <name>_items as present does as a rule.
+        # An item list reading a fact only present sets is shorter in absent: the Slurm
+        # exporter's sources stayed on every host deployed before component records.
         def facts(role, path):
             text = (role / f"tasks/{path}.yml").read_text()
             for included in re.findall(r"include_tasks: (\S+\.yml)", text):
@@ -164,11 +164,19 @@ class Roles(unittest.TestCase):
                 found |= set(re.findall(r"^\s{4}([a-z_][a-z0-9_]*):", block, re.M))
             return found
 
+        def absent_items(role):
+            # What absent passes as component_record_items: <name>_items as a rule, or
+            # a list of its own (storage_scale_client adopts the packages it finds).
+            text = (role / "tasks/absent.yml").read_text()
+            found = re.search(r"^( +)component_record_items:(.*\n(?:\1 .*\n)*)", text, re.M)
+            return found.group(2) if found else ""
+
         for name in REGISTRY:
             role = ROOT / "roles" / components.component_role(REGISTRY, name)
             variables = yaml.safe_load((role / "vars/main.yml").read_text()) or {}
-            text = str(variables.get(f"{name}_items", ""))
-            text += "".join(str(v) for k, v in variables.items() if k in text)
+            text = absent_items(role)
+            for _ in range(2):  # <name>_items, then the variables it names
+                text += "".join(str(v) for k, v in variables.items() if re.search(rf"\b{k}\b", text))
             read = set(re.findall(r"\b([a-z_][a-z0-9_]*)\b", text))
             with self.subTest(component=name):
                 self.assertEqual(sorted((read & facts(role, "present")) - facts(role, "absent")), [])

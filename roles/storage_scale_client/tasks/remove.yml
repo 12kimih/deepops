@@ -1,0 +1,18 @@
+---
+# The removal of IBM's packages (storage_scale_client_remove_packages), the way
+# transaction.yml installs them: on a host through the package manager, inside a node
+# image in a mount namespace with an empty /proc, so their %preun scripts (an unmount of
+# every GPFS file system, a daemon stop, a module unload) never reach the build server.
+- name: Remove IBM's packages from the host
+  repo_package:
+    use: dnf
+    name: "{{ storage_scale_client_remove_packages }}"
+    state: absent
+  when: not deepops_image_build | bool
+
+# Run only for packages found installed.
+- name: Remove IBM's packages from the image
+  change_command:
+    argv: "{{ _storage_scale_client_alt_root + ['dnf', '-y', 'remove'] + storage_scale_client_remove_packages }}"
+  environment: "{{ _storage_scale_client_alt_root_env }}"
+  when: deepops_image_build | bool

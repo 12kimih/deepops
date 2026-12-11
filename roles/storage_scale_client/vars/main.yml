@@ -1,0 +1,91 @@
+---
+# Every package of the set, and the files IBM names them by (NAME-VERSION-RELEASE.ARCH.rpm;
+# gpfs.gpl and gpfs.msg.en_US are noarch, the others the host's architecture).
+_storage_scale_client_set: "{{ storage_scale_client_packages + [storage_scale_client_license_package] }}"
+_storage_scale_client_noarch: [gpfs.gpl, gpfs.msg.en_US, gpfs.docs]
+_storage_scale_client_wanted: >-
+  {%- set wanted = [] -%}
+  {%- for package in _storage_scale_client_set -%}
+  {%- set vr = storage_scale_client_gskit_version if package == 'gpfs.gskit' else storage_scale_client_version -%}
+  {%- set arch = 'noarch' if package in _storage_scale_client_noarch else ansible_facts.architecture -%}
+  {%- set _ = wanted.append({'name': package, 'installed': package ~ ' ' ~ vr,
+                             'file': package ~ '-' ~ vr ~ '.' ~ arch ~ '.rpm'}) -%}
+  {%- endfor -%}
+  {{ wanted }}
+_storage_scale_client_files: "{{ _storage_scale_client_wanted | map(attribute='file') | list }}"
+
+# The portability layer's package, as the source's makefile names it (gpfs.gplbin.spec:
+# gpfs.gplbin-<kernel>, at the release's version), built for one kernel.
+_storage_scale_client_gplbin: "gpfs.gplbin-{{ storage_scale_client_kernel_release }}"
+_storage_scale_client_gplbin_file: "{{ _storage_scale_client_gplbin }}-{{ storage_scale_client_version }}.{{ ansible_facts.architecture }}.rpm"
+# What builds it, as Software requirements lists it for Red Hat Enterprise Linux (the
+# kernel's development files and the compiler utilities), with make, rpm-build (the
+# makefile's rpm target runs rpmbuild) and the kernel-headers the source's configure
+# checks for. kernel-devel is the build kernel's own.
+_storage_scale_client_build_packages:
+  - "kernel-devel-{{ storage_scale_client_kernel_release | regex_replace('\\.' ~ ansible_facts.architecture ~ '$', '') }}"
+  - kernel-headers
+  - cpp
+  - gcc
+  - gcc-c++
+  - binutils
+  - elfutils-libelf-devel
+  - make
+  - rpm-build
+# What the package files ("$@") require that none of them provides and nothing installed
+# provides yet: the capabilities the distribution must bring (rpmlib's are rpm's own,
+# /usr/lpp/mmfs the set's own files). One already met is left out, or dnf would install a
+# package by that name (coreutils for "coreutils", against an installed coreutils-single).
+_storage_scale_client_requires_sh: >-
+  set -o pipefail;
+  comm -23 <(rpm -qp --requires "$@" | awk '{print $1}' | sort -u)
+  <(rpm -qp --provides "$@" | awk '{print $1}' | sort -u)
+  | { grep -v -e '^rpmlib(' -e '^/usr/lpp/mmfs/'; [ $? -le 1 ]; }
+  | while read -r capability; do rpm -q --quiet --whatprovides "$capability" || echo "$capability"; done
+# IBM's tree, whose source the build copies into the staging directory: the package's own
+# files stay as installed. The makefiles read the tree around the source (../bin/mmfs,
+# the prebuilt part the modules link with, and ../include), linked in.
+_storage_scale_client_lpp: /usr/lpp/mmfs
+_storage_scale_client_build_root: "{{ storage_scale_client_stage.path }}/mmfs"
+# The build's environment: the copy as the source root (SHARKCLONEROOT, which its
+# makefiles read), and the staging directory as rpmbuild's home (~/rpmbuild).
+_storage_scale_client_build_env:
+  SHARKCLONEROOT: "{{ _storage_scale_client_build_root }}/src"
+  HOME: "{{ storage_scale_client_stage.path }}"
+# The kernel's release stream and minor release (5.14.0-611 and el9_7 of
+# 5.14.0-611.55.1.el9_7.x86_64): a tested kernel's errata share both.
+_storage_scale_client_stream_re: '^(\d+\.\d+\.\d+-\d+)\..*\.(el\d+_\d+)(\..*)?$'
+
+# The join unit and its program.
+storage_scale_client_join_unit: storage-scale-join.service
+storage_scale_client_join_program: /usr/local/sbin/storage-scale-join
+# IBM's units gpfs.base's %post enables (systemctl enable mmautoload mmccrmonitor),
+# required enabled inside an image: they start GPFS on a node the join restored.
+_storage_scale_client_ibm_units: [mmautoload.service, mmccrmonitor.service]
+
+# IBM's package transactions inside an image: a mount namespace of their own whose /proc
+# is empty, so the package scripts see no /proc/cmdline (IBM's "alternate root
+# directory") and none of the build server's processes, and leave its GPFS alone.
+# Without /proc/self/fd rpm closes every descriptor up to the limit before each script:
+# the soft limit is lowered to the usual 1024 first, or one script takes minutes.
+_storage_scale_client_alt_root:
+  - unshare
+  - --mount
+  - --fork
+  - --
+  - sh
+  - -c
+  - 'ulimit -n 1024 && mount -t tmpfs -o size=1m,mode=0555 deepops-alt-root /proc && exec "$@"'
+  - sh
+_storage_scale_client_alt_root_env:
+  MM_INSTALL_ONLY: "1"
+  GPFS_BG: "1"
+
+# What this component installs, for its record (roles/component_record). /var/mmfs is the
+# node's cluster configuration: never an item.
+storage_scale_client_items: >-
+  {{ (_storage_scale_client_set + [_storage_scale_client_gplbin] + _storage_scale_client_build_packages)
+     | map('regex_replace', '^', 'package:') | list
+     + (['unit:' ~ storage_scale_client_join_unit,
+         'file:/etc/systemd/system/' ~ storage_scale_client_join_unit,
+         'file:' ~ storage_scale_client_join_program] if storage_scale_client_join | bool else []) }}

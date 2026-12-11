@@ -44,6 +44,9 @@
         - /var/lib/warewulf/overlays/host/rootfs/etc/hosts.ww
         - /var/lib/warewulf/provision/overlays/n1/__RUNTIME__.img
         - /var/lib/warewulf/provision/images/{{ image }}.img
+        - /var/lib/warewulf/overlays/deepops-secrets/rootfs/etc/test-secrets/secret
+        - /var/lib/warewulf/overlays/deepops-secrets/rootfs/etc/test-secrets
+        - /var/lib/warewulf/overlays/deepops-secrets/rootfs/etc
       register: warewulf_files
       vars:
         image: "{{ 'rockylinux-9.9' if ansible_facts.distribution_major_version == '9' else 'rockylinux-10.3' }}"
@@ -82,6 +85,8 @@
           - slurmd.stat.exists and munge_wait.stat.exists
           - not hosts_template.stat.exists
           - runtime_image.stat.exists and node_image.stat.exists
+          - secret.stat.mode == '0600' and secret.stat.pw_name == 'root'
+          - secret_dir.stat.mode == '0700' and overlay_etc.stat.mode == '0755'
           - ansible_facts.services['warewulfd.service'].state == 'running'
           - (warewulf_hosts.content | b64decode) is search(nodes.n1['network devices']['default']['ipaddr'] ~ ' n1')
       vars:
@@ -94,6 +99,9 @@
         hosts_template: "{{ warewulf_files.results[3] }}"
         runtime_image: "{{ warewulf_files.results[4] }}"
         node_image: "{{ warewulf_files.results[5] }}"
+        secret: "{{ warewulf_files.results[6] }}"
+        secret_dir: "{{ warewulf_files.results[7] }}"
+        overlay_etc: "{{ warewulf_files.results[8] }}"
 
     - name: Remove the component
       ansible.builtin.include_role:

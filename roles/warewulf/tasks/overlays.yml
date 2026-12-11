@@ -63,6 +63,8 @@
     mode: "0755"
   loop:
     - "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/etc/sysconfig"
+    # The runtime overlay's own directory holds the list of its site files beside rootfs.
+    - "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}"
     - "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs/etc"
 
 # sshd and its host key generation, and munge, start once wwclient has applied the
@@ -142,3 +144,50 @@
     state: absent
     daemon_reload: false
   when: not warewulf_slurm
+
+# The site's further files for root alone on the nodes (warewulf_runtime_files): secrets
+# that must never be in an image, such as an IBM Storage Scale cluster's configuration
+# and keys (roles/storage_scale_client). The list of what was written is kept beside the
+# overlay's root, which Warewulf does not serve: a file dropped from the setting goes.
+- name: Read the runtime files written before
+  ansible.builtin.slurp:
+    src: "{{ _warewulf_runtime_files_list }}"
+  register: warewulf_runtime_files_before
+  failed_when: false  # none written yet
+
+- name: Remove the runtime files no longer set
+  ansible.builtin.file:
+    path: "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs{{ item }}"
+    state: absent
+  loop: >-
+    {{ (warewulf_runtime_files_before.content | b64decode | from_json if warewulf_runtime_files_before.content is defined else [])
+       | difference(warewulf_runtime_files | map(attribute='dest') | list) }}
+
+# mkdir -m sets the last directory's mode only, and leaves one that exists (the
+# overlay's /etc) as it is.
+- name: Make the runtime files' directories, root's alone
+  ansible.builtin.command:
+    argv: [mkdir, -p, -m, "0700", "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs{{ item }}"]
+    creates: "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs{{ item }}"
+  loop: "{{ warewulf_runtime_files | map(attribute='dest') | map('dirname') | unique | list }}"
+
+- name: Hand the nodes the runtime files
+  diff: false  # the files hold secrets; --diff would print them
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    # In its directory, made above.
+    dest: "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs{{ item.dest | dirname }}/{{ item.dest | basename }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode | default('0600') }}"
+  loop: "{{ warewulf_runtime_files }}"
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Note the runtime files written
+  ansible.builtin.copy:
+    content: "{{ warewulf_runtime_files | map(attribute='dest') | list | to_json }}\n"
+    dest: "{{ _warewulf_runtime_files_list }}"
+    owner: root
+    group: root
+    mode: "0600"
