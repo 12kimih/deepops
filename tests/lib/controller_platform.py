@@ -9,6 +9,7 @@ as Ansible's own collector reads them); it runs once the role is ported.
 
     @controller_platform.ported("bmc")      on a TestCase class or a test method
     controller_platform.refusal("bmc")      the gate's reason, "" where the role runs
+    controller_platform.pkg_mgr()           this host's package manager (apt, dnf, ...)
 """
 
 import functools
@@ -44,6 +45,16 @@ def facts():
     from ansible.module_utils.facts.system.distribution import DistributionFactCollector
 
     return DistributionFactCollector().collect(module=_Module())
+
+
+@functools.cache
+def pkg_mgr():
+    """This host's package manager, the pkg_mgr fact the setup module gathers."""
+    from ansible.module_utils.facts.system.pkg_mgr import PkgMgrFactCollector
+
+    # Collectors hand each other the facts gathered so far under their ansible_ names.
+    gathered = {f"ansible_{name}": value for name, value in facts().items()}
+    return PkgMgrFactCollector().collect(module=_Module(), collected_facts=gathered)["pkg_mgr"]
 
 
 @functools.cache

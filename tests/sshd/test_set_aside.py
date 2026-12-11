@@ -75,7 +75,7 @@ class Role(unittest.TestCase):
         )
         inner = next(t for t in outer["block"] if t.get("name") == "Write and check the configuration")
         names = [t.get("name") for t in inner["block"]]
-        self.assertLess(names.index("Put back the package's own sshd_config (Debian family)"),
+        self.assertLess(names.index("Put back the package's own configuration files"),
                         names.index("Read the settings with the drop-ins to set aside"))  # fmt: skip
         self.assertLess(names.index("Read the settings with the drop-ins to set aside"),
                         names.index("Set aside the drop-ins this role did not write"))  # fmt: skip

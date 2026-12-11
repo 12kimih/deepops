@@ -2,8 +2,10 @@
 before the socket moves (roles/sshd/tasks/apply.yml). A port another socket holds is
 refused; a free one, on IPv4 and IPv6 alike, passes; nothing stays bound after."""
 
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import socket
 import unittest
 from pathlib import Path
@@ -33,7 +35,10 @@ class Probe(unittest.TestCase):
             held.bind(("127.0.0.1", 0))
             held.listen(1)
             port = held.getsockname()[1]
-            self.assertEqual(probe.main(["yes", "ipv6-only", f"127.0.0.1:{port}"]), 1)
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                self.assertEqual(probe.main(["yes", "ipv6-only", f"127.0.0.1:{port}"]), 1)
+            self.assertIn(f"127.0.0.1:{port}", said.getvalue())
             self.assertIn("in use", probe.probe(f"127.0.0.1:{port}", True, "ipv6-only"))
 
     @unittest.skipUnless(socket.has_ipv6, "no IPv6")

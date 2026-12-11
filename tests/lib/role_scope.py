@@ -21,6 +21,11 @@ from repo_scan import tracked  # noqa: E402
 
 # Ansible's own defaults, not the repository's ansible.cfg (whose settings and
 # fact cache would hide what a role does elsewhere): only the paths it adds are kept.
+# Ansible reads them as it is imported and its plugin loader starts; the process's own
+# environment is then given back, or every ansible-playbook a later test of the same
+# run starts would take this empty ansible.cfg over the repository's (ANSIBLE_CONFIG
+# comes before the working directory's) and miss its module_utils.
+_ENVIRONMENT = dict(os.environ)
 os.environ["ANSIBLE_CONFIG"] = str(ROOT / "tests" / "include-scope" / "ansible.cfg")
 os.environ.update(unrecorded.env({}))  # no callbacks, no site vault password
 os.environ["ANSIBLE_ROLES_PATH"] = str(ROOT / "roles")
@@ -42,6 +47,8 @@ from ansible.template import Templar, trust_as_template  # noqa: E402
 from ansible.vars.manager import VariableManager  # noqa: E402
 
 init_plugin_loader()
+os.environ.clear()
+os.environ.update(_ENVIRONMENT)
 
 UNDEFINED = "<undefined>"
 

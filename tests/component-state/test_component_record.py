@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import unrecorded  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import controller_platform  # noqa: E402
 import in_tree  # noqa: E402
 
 mod = in_tree.load("roles/component_record/library/component_record.py")
@@ -534,11 +535,12 @@ SOURCE_PLAY = """
       ansible.builtin.debug:
       changed_when: true
       notify: Restart
-    # An install as a role's task makes it: asked of apt only (check_mode), named all the same.
+    # An install as a role's task makes it: asked of the package manager only (check_mode),
+    # named all the same.
     - name: Install a package (it is there on every host)
-      repo_package: {use: apt, name: "{{ install | default('dpkg') }}", state: present}
+      repo_package: {use: "{{ pkg_mgr }}", name: "{{ install | default('bash') }}", state: present}
       check_mode: true
-      when: install | default('dpkg') | length > 0
+      when: install | default('bash') | length > 0
   handlers:
     - name: Restart
       ansible.builtin.fail:
@@ -559,9 +561,13 @@ class RunSources(unittest.TestCase):
     for each host still in the play; --tags or --check keep the ones recorded before, and
     a host that failed, in a task or a handler, or was left out by --limit records none."""
 
+    def variables(self):
+        """What every run of the plays is given: the record, and this host's package manager."""
+        return json.dumps({"record": str(self.record), "pkg_mgr": controller_platform.pkg_mgr()})
+
     def play(self, *extra, ok=True):
         argv = ["ansible-playbook", "-i", str(self.config / "inventory"), str(self.playbook),
-                "-e", json.dumps({"record": str(self.record)}), *extra]  # fmt: skip
+                "-e", self.variables(), *extra]  # fmt: skip
         done = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(),
                               timeout=unrecorded.TIMEOUT)  # fmt: skip
         if ok:
@@ -649,9 +655,9 @@ class RunSources(unittest.TestCase):
         self.set_upstream("ntp.example.invalid")
         self.play()
         own = str(self.playbook)  # a play's own task counts under its file
-        self.assertEqual(self.named(), {own: ["dpkg"]})
+        self.assertEqual(self.named(), {own: ["bash"]})
         self.play("-e", "install=tar")
-        self.assertEqual(self.named(), {own: ["dpkg", "tar"]}, "no role of the play: its names only add up")
+        self.assertEqual(self.named(), {own: ["bash", "tar"]}, "no role of the play: its names only add up")
         path = Path(f"{self.record}-a")
         data = json.loads(path.read_text())
         data["named"].update({"sshd": ["openssh-server", "gone"], "nfs": ["nfs-common"]})
@@ -659,7 +665,7 @@ class RunSources(unittest.TestCase):
         self.play("--check")
         self.assertEqual(self.named()["sshd"], ["openssh-server", "gone"], "--check writes nothing")
         self.play()
-        self.assertEqual(self.named(), {own: ["dpkg", "tar"], "nfs": ["nfs-common"]},
+        self.assertEqual(self.named(), {own: ["bash", "tar"], "nfs": ["nfs-common"]},
                          "sshd, applied whole, named nothing this run; nfs is not this play's")  # fmt: skip
 
     def test_a_host_that_fails_a_task_or_a_handler_records_nothing(self):
@@ -683,7 +689,7 @@ class RunSources(unittest.TestCase):
         local = self.base / "local.yml"
         local.write_text(SOURCE_PLAY.replace("- hosts: all", "- hosts: localhost", 1))
         argv = ["ansible-playbook", "-i", str(self.config / "inventory"), str(local),
-                "-e", json.dumps({"record": str(self.record)})]  # fmt: skip
+                "-e", self.variables()]  # fmt: skip
         done = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(),
                               timeout=unrecorded.TIMEOUT)  # fmt: skip
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
