@@ -10,6 +10,7 @@
     - name: Include warewulf
       ansible.builtin.include_role:
         name: warewulf
+        public: true  # its include arguments read its own variables
       when: ansible_facts.os_family == 'RedHat'
 
     # Warewulf publishes no Ubuntu package: present stops before it changes the host.
@@ -19,6 +20,7 @@
         - name: Include warewulf
           ansible.builtin.include_role:
             name: warewulf
+            public: true  # its include arguments read its own variables
 
         - name: Fail, as present went on
           ansible.builtin.fail:

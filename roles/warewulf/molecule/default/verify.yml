@@ -82,6 +82,7 @@
     - name: Remove the component
       ansible.builtin.include_role:
         name: warewulf
+        public: true  # its include arguments read its own variables
       vars:
         warewulf_state: absent
 

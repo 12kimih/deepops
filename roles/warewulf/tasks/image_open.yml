@@ -49,5 +49,7 @@
     ansible_connection: community.general.chroot
     ansible_host: "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs"
     ansible_python_interpreter: /usr/bin/python3
-    warewulf_image_roles: "{{ warewulf_image_roles }}"
+    # The roles the image play applies on this host (its own variable: the play loads
+    # no warewulf role there), the server's warewulf_image_roles.
+    warewulf_image_apply: "{{ warewulf_image_roles }}"
   changed_when: false

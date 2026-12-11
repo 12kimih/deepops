@@ -58,4 +58,4 @@ break_glass_password: ""
 # the roles that act on them: roles/break_glass (the accounts), roles/sshd (the door),
 # roles/root_access (the way in proven before root's keys go) and roles/ldap_server (the
 # directory holds no password for them).
-people_break_glass: "{{ people | default({}) | people_with_role('break_glass') }}"
+people_break_glass: "{{ people | people_with_role('break_glass') }}"
