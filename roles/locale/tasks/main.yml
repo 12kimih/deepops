@@ -1,34 +1,23 @@
 ---
-- name: Install the locales package (Debian)
+# The packages that give the locale and the time zone database (vars/main.yml).
+- name: Install the locale's packages and the time zone database
   repo_package:
-    use: apt
-    update_cache: true
-    cache_valid_time: 3600
-    name: locales
+    name: "{{ locale_os.packages }}"
     state: present
-  when: ansible_facts.os_family == "Debian"
+    update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+    cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
   tags:
     - locale
 
-# C.UTF-8 is built in and needs no generation; a full locale (e.g. en_US.UTF-8) does.
-- name: Generate the locale (Debian)
+# C.UTF-8 is built in and needs no generation; a full locale (e.g. en_US.UTF-8) does
+# where the family builds its locales on the host.
+- name: Generate the locale
   community.general.locale_gen:
     name: "{{ locale_lang }}"
     state: present
   when:
-    - ansible_facts.os_family == "Debian"
-    - not locale_lang.startswith('C.')
-  tags:
-    - locale
-
-- name: Install the matching glibc langpack (RHEL/Rocky)
-  repo_package:
-    use: dnf
-    name: "glibc-langpack-{{ locale_lang.split('_')[0] | lower }}"
-    state: present
-  when:
-    - ansible_facts.os_family == "RedHat"
-    - not locale_lang.startswith('C.')
+    - locale_os.generate | bool
+    - not _locale_builtin | bool
   tags:
     - locale
 
@@ -53,13 +42,6 @@
     line: "LANG={{ locale_lang }}"
     create: true
     mode: "0644"
-  tags:
-    - locale
-
-- name: Install the time zone database
-  repo_package:
-    name: tzdata
-    state: present
   tags:
     - locale
 
