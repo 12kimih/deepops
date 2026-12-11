@@ -83,11 +83,32 @@ def owned_paths():
     return paths
 
 
+# rpm's line per file of every installed package (rpm(8) --queryformat, [] iterating
+# over the file tags): its flags (FILEFLAGS:fflags, "c" a configuration file), the
+# digest it ships (FILEDIGESTS, in the package's FILEDIGESTALGO; empty for a directory or
+# a ghost) and the path, which may hold spaces.
+RPM_FILES = "[%{FILEFLAGS:fflags} %{FILEDIGESTS} %{FILENAMES}\n]"
+
+
 def shipped_checksums(run=subprocess.run):
-    """{path: md5} of every configuration file as its installed package ships it: dpkg's
-    conffiles (one a package no longer ships, marked obsolete, left out) and the files a
-    package's scripts keep through ucf (its hashfile). Nothing where dpkg is not."""
+    """{path: digest} of every configuration file as its installed package ships it: dpkg's
+    conffiles (md5; one a package no longer ships, marked obsolete, left out) and the files
+    a package's scripts keep through ucf (its hashfile); where dpkg is not, rpm's %config
+    files (their digests in the package's algorithm, host_audit.shipped_as). Nothing where
+    neither answers."""
     shipped = {}
+    if not os.path.isdir(DPKG_INFO):
+        try:
+            out = run(["rpm", "-qa", "--queryformat", RPM_FILES], capture_output=True, check=False,
+                      timeout=QUERY_TIMEOUT, **FS).stdout  # fmt: skip
+        except (OSError, subprocess.TimeoutExpired):
+            return shipped
+        for line in out.splitlines():
+            flags, _, rest = line.partition(" ")
+            digest, _, path = rest.partition(" ")
+            if "c" in flags and digest and path.startswith("/"):
+                shipped[path] = digest
+        return shipped
     try:
         out = run(
             ["dpkg-query", "-W", "-f", "${Conffiles}\n"],

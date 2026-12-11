@@ -1,0 +1,33 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    # The offer is judged against the package's own digest: the file must be as shipped.
+    - name: Read whether the configuration file is as its package ships it
+      ansible.builtin.shell:
+        cmd: >-
+          {{ 'dpkg --verify "$(dpkg-query -S ' ~ stale_test_file ~ ' | cut -d: -f1)"'
+             if ansible_facts.os_family == 'Debian' else 'rpm -Vf ' ~ stale_test_file }}
+      register: stale_test_verified
+      changed_when: false
+      failed_when: stale_test_file in stale_test_verified.stdout
+
+    - name: Make the tree of an interpreter that is gone
+      ansible.builtin.file:
+        path: /usr/local/lib/python3.1/site-packages
+        state: directory
+        mode: "0755"
+
+    - name: Leave a module in it
+      ansible.builtin.copy:
+        dest: /usr/local/lib/python3.1/site-packages/left.py
+        content: "# left by an interpreter no longer installed\n"
+        mode: "0644"
+
+    - name: Leave the copies a package upgrade and a person make
+      ansible.builtin.copy:
+        dest: "{{ stale_test_file }}.{{ item }}"
+        content: "# {{ item }}: not what the host runs\n"
+        mode: "0644"
+      loop: ["{{ stale_test.offer }}", "{{ stale_test.replaced }}", bak]

@@ -1,0 +1,43 @@
+---
+# What a package manager leaves behind and stale_files clears (roles/stale_files,
+# plugins/module_utils/host_audit.py and package_files.py): on the RHEL family, rpm's
+# copies of a changed configuration file and the digests it records of each one.
+# Read for the Rocky Linux 9 port of 2026-12-11.
+upstreams:
+  - name: rpm (configuration file copies)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    # Rocky Linux 9 ships rpm 4.16.1.3, 10 rpm 4.19.1.1: the same suffixes and digests.
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: >-
+      The RHEL family's names; on Ubuntu the copies are dpkg's and ucf's (.dpkg-dist,
+      .dpkg-old, .ucf-dist, .ucf-old), unchanged by this port.
+    roles: [stale_files]
+    release_notes: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/lib/fsm.c
+    documents:
+      - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/lib/fsm.c, title: "rpm 4.16 lib/fsm.c (SUFFIX_RPMORIG, SUFFIX_RPMSAVE, SUFFIX_RPMNEW)", read: 2026-12-11}
+      - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/manual/spec.md, title: "rpm 4.19.1.1 spec file format (%config(noreplace))", read: 2026-12-11}
+      - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpm.8, title: "rpm(8), rpm 4.16 (--queryformat, :fflags)", read: 2026-12-11}
+    requirements:
+      - id: rpmnew-offer
+        text: '"The %config(noreplace) indicates that the file in the package should be installed with extension .rpmnew if there is already a modified file with the same name on the installed machine": a .rpmnew is the package''s offer beside the site''s file, gone once the file is the package''s again.'
+        source: https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/manual/spec.md
+        code: [plugins/module_utils/host_audit.py#PROMPT_COPY]
+        verdict: conforms
+      - id: rpmsave-replaced
+        text: 'fsm.c renames a changed configuration file the package replaces or erases to .rpmsave (FA_SAVE) and one in the way of a new install to .rpmorig (FA_BACKUP), "%s saved as %s": both are the site''s replaced copy, as .dpkg-old is.'
+        source: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/lib/fsm.c
+        code: [plugins/module_utils/host_audit.py#PROMPT_COPY]
+        verdict: conforms
+      - id: config-digests
+        text: 'rpm records each file''s flags and digest (FILEFLAGS, formatted by :fflags, "c" for a configuration file; FILEDIGESTS, sha256 on these releases): the configuration files and the digest they were shipped with are read from rpm, and a digest''s algorithm is told by its length.'
+        source: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpm.8
+        code: [plugins/module_utils/package_files.py#RPM_FILES, plugins/module_utils/host_audit.py#shipped_as]
+        verdict: conforms
+      - id: rhel-trees
+        kind: config-path
+        text: pip on the RHEL family installs a release's compiled packages under /usr/local/lib64/python3.X, and perl's site modules go to /usr/local/share/perl5/5.N and /usr/local/lib64/perl5/5.N, run by /usr/bin/perl5.N.M; each tree is stale once no interpreter of its release is installed.
+        source: "observed: the Rocky Linux 9 (9.9, Python 3.9, perl 5.32) image of roles/platforms (python3 -m sysconfig, perl -V:installsitelib -V:installsitearch)"
+        code: [roles/stale_files/defaults/main.yml#stale_files_rules]
+        verdict: conforms

@@ -5,7 +5,7 @@ removes or changes anything.
 
     unowned_config(config_dirs, owned, claimed)  files no package owns and no record claims
     unit_overrides(owned)                        unit files and drop-ins no package owns
-    prompt_copies()                              .dpkg-old, .ucf-dist, .bak, ... under /etc
+    prompt_copies()                              .dpkg-old, .ucf-dist, .rpmnew, .bak, ... under /etc
     superseded_copy(path, shipped)               why one of them holds nothing the host needs
     copy_diffs(paths)                            what each copy holds against that file
     shadowed(path)                               the file a hand copy was made of, by its name
@@ -22,7 +22,7 @@ removes or changes anything.
 
 An item deepops wrote is marked "(deepops)" (labelled): its name or text says so
 (module_utils/deepops_marks). Debian family for the dpkg, apt and PAM readings; rpm for
-the conffiles elsewhere. Python 3.9 or newer, standard library only: shipped as
+the conffiles and their shipped digests elsewhere. Python 3.9 or newer, standard library only: shipped as
 ansible.module_utils.host_audit to the stale_files module and inside the cluster_tools
 package (roles/cluster_tools_lib), the very same file.
 """
@@ -48,15 +48,19 @@ else:
     from . import deepops_marks, dpkg_status, package_files
 
 # A copy's name: the file it sits beside (group "beside"), then what left it. A package's
-# offer (group "offer") is the version dpkg or ucf would have installed over a changed
-# file; a replaced version (group "replaced") is the file before dpkg, ucf or a package's
-# script (adduser's .update-old) put the package's in its place. Neither is read again.
+# offer (group "offer") is the version dpkg, ucf or rpm would have installed over a
+# changed file; a replaced version (group "replaced") is the file before dpkg, ucf, rpm
+# or a package's script (adduser's .update-old) put the package's in its place. Neither
+# is read again. rpm's: a %config(noreplace) file changed on the host gets the package's
+# new version beside it as .rpmnew; a %config file changed on the host is kept as .rpmsave
+# when the package's version replaces it, and a file that was there before the package
+# as .rpmorig (rpm's "Configuration files" document).
 # .dpkg-new and .dpkg-tmp are dpkg's working files: an unpacked package's configuration
 # file waits as .dpkg-new, and dpkg skips the file when that is gone (dpkg's configure.c).
 # .dpkg-bak is what dpkg-maintscript-helper(1) keeps for a package's scripts.
 PROMPT_COPY = re.compile(
     r"(?P<beside>.+)"
-    r"(\.(?P<offer>dpkg-dist|ucf-dist)|\.(?P<replaced>dpkg-old|ucf-old|update-old)"
+    r"(\.(?P<offer>dpkg-dist|ucf-dist|rpmnew)|\.(?P<replaced>dpkg-old|ucf-old|update-old|rpmsave|rpmorig)"
     r"|\.dpkg-(new|bak|tmp)|\.ucf-new|\.bak|\.orig|\.save|\.old|~)"
 )
 # A copy named by its day, after the file it was made of: name.2025-01-31, name.20250131,
@@ -192,18 +196,36 @@ def prompt_copies(root="/etc"):
     return sorted(found)
 
 
+# The digest a package database records, by its length in hex: dpkg's and ucf's md5,
+# rpm's per package (FILEDIGESTALGO: sha256 since rpm 4.6's default; md5 in an old
+# package).
+DIGESTS = {32: "md5", 40: "sha1", 64: "sha256", 128: "sha512"}
+
+
 def _md5(path):
-    digest = hashlib.md5(usedforsecurity=False)  # the checksum dpkg and ucf record
+    return _digest(path, "md5")  # the checksum dpkg and ucf record
+
+
+def _digest(path, algorithm):
+    digest = hashlib.new(algorithm, usedforsecurity=False)
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
 
 
+def shipped_as(path, recorded):
+    """Whether the file at PATH is what its package ships: RECORDED (shipped_checksums'
+    digest of it), read in the algorithm its length names; never without one."""
+    algorithm = DIGESTS.get(len(recorded or ""))
+    return algorithm is not None and _digest(path, algorithm) == recorded
+
+
 def superseded_copy(path, shipped, claimed=frozenset()):
     """Why the prompt copy at PATH holds nothing the host needs, or None while it may:
-    it is the version a package replaced (.dpkg-old, .ucf-old, .update-old), which nothing
-    reads; or a package's offer (.dpkg-dist, .ucf-dist) beside a file that is already what
+    it is the version a package replaced (.dpkg-old, .ucf-old, .update-old, .rpmsave,
+    .rpmorig), which nothing reads; or a package's offer (.dpkg-dist, .ucf-dist, .rpmnew)
+    beside a file that is already what
     the installed package ships (SHIPPED: package_files.shipped_checksums()) or that a
     role writes (CLAIMED: record_claims' files); or it equals the file it sits beside. An
     offer beside a file changed by hand stays, the sign of that change, and so does a
@@ -226,7 +248,7 @@ def superseded_copy(path, shipped, claimed=frozenset()):
             return f"the version {beside} replaced"
         if match.group("offer") and package_files.canonical(beside) in claimed:
             return f"a role writes {beside}"
-        if match.group("offer") and shipped.get(beside) == _md5(beside):
+        if match.group("offer") and shipped_as(beside, shipped.get(beside)):
             return f"{beside} is its package's current version"
     except OSError:
         return None
@@ -345,7 +367,7 @@ def still_changed(paths):
     shipped, left = package_files.shipped_checksums(), []
     for path in paths:
         try:
-            if _md5(path) != shipped.get(path):
+            if not shipped_as(path, shipped.get(path)):
                 left.append(path)
         except OSError:  # gone: dpkg --verify says missing, not changed
             continue

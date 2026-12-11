@@ -19,7 +19,9 @@ Each rule names its evidence, never a guess from a file name alone:
                `contains`
     runtime    a language runtime's tree (glob, version captured by `version`)
                whose interpreter (`interpreter`, {0} the version; a list names every
-               place one may live, and any one there keeps the tree) is gone, the
+               place one may live, and any one there keeps the tree; a shell pattern
+               where the interpreter's name carries more of the version than the tree's,
+               as the RHEL family's perl5.32.1 for perl5/5.32) is gone, the
                files pip recorded installing from it elsewhere (dist-info/RECORD:
                its console scripts), and the scripts under `dirs` whose #! names
                that interpreter
@@ -32,7 +34,7 @@ Each rule names its evidence, never a guess from a file name alone:
     ld_conf    files under `dirs` (ld.so.conf.d) every directory of which is gone: a
                removed install's library path (a CUDA runfile's /usr/local/cuda-X.Y)
     prompt_copies  the copies a conffile prompt or an editor left beside a file under
-               `dirs` (.dpkg-dist, .ucf-old, .bak, ...; host_audit names them) that hold
+               `dirs` (.dpkg-dist, .ucf-old, .rpmsave, .bak, ...; host_audit names them) that hold
                nothing the host needs (host_audit.superseded_copy): the version a package
                replaced, a package's offer beside a file that is what the package ships
                or that a role writes, or one equal to the file it sits beside. An offer
@@ -59,8 +61,9 @@ module_utils/host_audit, the one audit core, also run daily by roles/host_drift)
                        owns (enable links and snapd's generated units left out),
                        marked "(deepops)" like unowned_config
     prompt_copies      copies conffile prompts and editors leave beside a file under
-                       /etc (.dpkg-old, .dpkg-dist, .ucf-dist, .bak, ...): a -dist one
-                       is the package's newer version that was never merged
+                       /etc (.dpkg-old, .dpkg-dist, .ucf-dist, .rpmnew, .bak, ...): a
+                       -dist or .rpmnew one is the package's newer version that was never
+                       merged
     changed_conffiles  a package's configuration files changed from what it ships
     removed_packages   packages removed without purging, whose files stay (dpkg rc)
     orphan_modules     /lib/modules trees no installed package owns, other than the
@@ -72,6 +75,7 @@ With copy_diffs, each path the rules match is shown against the file it is a cop
 the site declares it for removal; never a file that may hold a secret.
 """
 
+import fnmatch
 import glob
 import os
 import re
@@ -210,6 +214,11 @@ def shebang(path):
     return words[0] if words else None
 
 
+def interpreter_present(place):
+    """Whether an interpreter is at PLACE, a path or a shell pattern of one."""
+    return any(os.path.exists(p) for p in glob.glob(place))
+
+
 def files_in(dirs):
     for top in dirs:
         for root, _, names in os.walk(top):
@@ -303,16 +312,17 @@ def match_rule(rule, claimed=frozenset()):
         # working script under the old name) is never a dead tree's leftover.
         living = set()
         for tree, interpreters in trees.items():
-            if any(os.path.exists(i) for i in interpreters):
+            if any(interpreter_present(i) for i in interpreters):
                 living.update(record_outside(tree))
         for tree, interpreters in trees.items():
-            if any(os.path.exists(i) for i in interpreters):
+            if any(interpreter_present(i) for i in interpreters):
                 continue
             found.append(tree)
             found += [p for p in record_outside(tree) if p not in living and os.path.lexists(p)]
             names = set(interpreters) | {os.path.basename(i) for i in interpreters}
             for path in files_in(rule.get("dirs", [])):
-                if shebang(path) in names:
+                said = shebang(path)
+                if said and any(fnmatch.fnmatchcase(said, name) for name in names):
                     found.append(path)
     elif kind == "files":
         pattern = re.compile(rule["pattern"])

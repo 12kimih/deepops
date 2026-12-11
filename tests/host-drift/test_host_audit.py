@@ -164,6 +164,26 @@ class Audit(unittest.TestCase):
         self.assertIsNone(ha.superseded_copy(str(self.tmp / "etc/ssh/link.bak"), {}))
         self.assertIsNone(ha.superseded_copy(live, current))
 
+    def test_rpm_s_copies_are_judged_as_dpkg_s(self):
+        # rpm's offer beside a changed %config(noreplace) file (.rpmnew), and the host's
+        # version it replaced (.rpmsave) or found before the package (.rpmorig); rpm
+        # records each file's digest in the package's algorithm (sha256 on EL 9 and 10).
+        conf = self.put("etc/ssh/sshd_config", "Port 22\n")
+        offer = self.put("etc/ssh/sshd_config.rpmnew", "Port 2222\n")
+        self.assertEqual(ha.PROMPT_COPY.fullmatch(offer).group("offer"), "rpmnew")
+        self.assertIsNone(ha.superseded_copy(offer, {}))
+        self.assertIsNone(ha.superseded_copy(offer, {conf: ha._digest(conf, "sha256")[::-1]}))
+        for algorithm in ("sha256", "md5", "sha512"):
+            current = {conf: ha._digest(conf, algorithm)}
+            self.assertEqual(ha.superseded_copy(offer, current), f"{conf} is its package's current version")
+        for suffix in ("rpmsave", "rpmorig"):
+            old = self.put(f"etc/ssh/sshd_config.{suffix}", "Port 2200\n")
+            self.assertEqual(ha.superseded_copy(old, {}), f"the version {conf} replaced")
+        self.assertEqual(
+            ha.prompt_copies(str(self.tmp / "etc")),
+            sorted(str(self.tmp / f"etc/ssh/sshd_config.{s}") for s in ("rpmnew", "rpmorig", "rpmsave")),
+        )
+
     def test_package_state_is_read_from_dpkg(self):
         verify = ["??5??????   /usr/bin/x", "??5?????? c /etc/bash.bashrc", "missing   c /etc/gone"]
         status = ["ii  bash", "rc  linux-image-6.8.0-1-generic", "rc  mariadb-server-10.6"]
