@@ -56,8 +56,18 @@ upgrade, a downgrade, or a package that replaces one it conflicts with. The apt 
 other at one version could be upgraded only by removing them first, the host without
 them meanwhile. On apt, apt's simulation decides what there is to do; on dnf, the module
 takes the files in one transaction (allow_downgrade: dnf(8) install "will install the
-desired version, no matter which version of the package is already installed"). The hold
-above binds both.
+desired version, no matter which version of the package is already installed"), and
+removes what they conflict with in it, as apt does (allowerasing: dnf(8) --allowerasing,
+"Allow erasing of installed packages to resolve dependencies"; without it dnf refuses the
+transaction: enroot-hardened declares Conflicts: enroot). The hold above binds both: a
+held package in the remove set refuses the install. A package file's signature is checked
+as dnf checks it: only where the host's dnf sets localpkg_gpgcheck (dnf.conf(5): "Whether
+to perform a GPG signature check on local packages", default False). The dnf module checks
+every package unless told not to (ansible-core's module_utils/_embed/dnf.py sets
+localpkg_gpgcheck from disable_gpg_check), and that switch turns the repositories' checks
+off as well; so a files install that dnf would not check runs with it, and refuses a
+transaction that would also bring a package from a repository, which would go unchecked
+(install that one first, by name).
 
 Every install names its packages for the host's record (roles/component_record,
 tasks_from sources): what a role installs by name is what the host is meant to have, so
@@ -217,6 +227,12 @@ def installs_in(use, result):
     if use == "apt":
         return installs_of(result.get("stdout"))
     return dnf_transaction.installs(result.get("results"))
+
+
+def unchecked_others(installs, names):
+    """Of INSTALLS (a files transaction's install set, by name), what is none of the
+    files' NAMES: packages a repository would bring."""
+    return sorted(set(installs) - set(names))
 
 
 def held_in(use, result, held):
@@ -452,8 +468,16 @@ class ActionModule(ActionBase):
         return result
 
     def _install_files_dnf(self, result, files, use, names, held, owned, task_vars):
-        """`files` on dnf: the module's one transaction, previewed first for the hold."""
-        args = {"name": files, "state": "present", "allow_downgrade": True}
+        """`files` on dnf: the module's one transaction, previewed first for the hold and,
+        where dnf checks no package file's signature, for what else it would bring."""
+        unchecked = not self._localpkg_gpgcheck(use)
+        args = {
+            "name": files,
+            "state": "present",
+            "allow_downgrade": True,
+            "allowerasing": True,
+            "disable_gpg_check": unchecked,
+        }
         self._previewing = True
         try:
             previewed = self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
@@ -462,6 +486,18 @@ class ActionModule(ActionBase):
         stop = preview_verdict(previewed, use, [], "", held, owned)
         if stop:
             result.update(stop)
+            return result
+        others = unchecked_others(installs_in(use, previewed), names) if unchecked else []
+        if others:
+            result.update(
+                failed=True,
+                changed=False,
+                msg=(
+                    f"dnf checks no signature of {', '.join(files)} (localpkg_gpgcheck off), and "
+                    f"the transaction would also bring {', '.join(others)} from a repository, "
+                    "unchecked with them: install those first, by name"
+                ),
+            )
             return result
         if self._task.check_mode:
             result.update(previewed, repo_package_installs=installs_in(use, previewed))
@@ -472,6 +508,19 @@ class ActionModule(ActionBase):
         if not result.get("failed") and not self._task.delegate_to:
             self._note(result, {"name": names}, use, task_vars)
         return result
+
+    def _localpkg_gpgcheck(self, use):
+        """Whether the host's dnf checks a package file's signature (dnf.conf(5)
+        localpkg_gpgcheck, as dnf reads its configuration); True where it cannot say. Read
+        by dnf's own interpreter (/usr/bin/dnf's, the system's python3): a python3 found on
+        the PATH may be a virtual environment's without dnf's bindings."""
+        if use != "dnf":
+            return True
+        probe = "import dnf; b = dnf.Base(); b.conf.read(); print(b.conf.localpkg_gpgcheck)"
+        read = self._low_level_execute_command(
+            shlex.join(["/usr/bin/python3", "-I", "-c", probe]), sudoable=True
+        )
+        return read.get("rc") != 0 or read.get("stdout", "").strip() != "False"
 
     def _file_names(self, use, files):
         """The packages the package FILES on the host are, read from each (dpkg-deb, rpm)."""

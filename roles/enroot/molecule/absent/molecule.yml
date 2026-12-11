@@ -1,0 +1,9 @@
+---
+# enroot installed by the role (its record exists), then removed: the packages, the
+# files the role wrote and its record go. No Slurm, so no Pyxis entry stops it.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        people:
+          alice: {uid: 2001}

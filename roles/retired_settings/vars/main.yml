@@ -75,7 +75,8 @@ retired_settings:
   sm_build_path: system_accounts.easybuild.home in roles/system_accounts (builds unpack under it)
   slurm_password: slurm_munge_key_file, a vaulted key file (docs/slurm-cluster/munge-key.md)
   enroot_package_state: nothing; the role installs the release files of enroot_version, upgrading or downgrading to it
-  enroot_configure_kernel_options_versions: every installed kernel gets the arguments (roles/host_baseline, kernel_args)
+  enroot_configure_kernel_options_versions: nothing; Rocky Linux 9 and 10 need no kernel arguments for enroot (roles/enroot tasks/kernel_args.yml takes earlier ones off)
+  enroot_configure_kernel_options: nothing; Rocky Linux 9 and 10 need no kernel arguments for enroot, whose RHEL ones are RHEL 7's (roles/enroot tasks/kernel_args.yml takes earlier ones off)
   nvidia_power_limit_persistence_mode: persistence mode is the persistence daemon's (roles/nvidia_driver)
   nvidia_driver_persistenced_dropin: the role owns the nvidia-persistenced unit with persistence mode on (roles/nvidia_driver)
   chrony_config_server: chrony_upstream (chrony.conf source lines, e.g. "server time.example.org iburst") in roles/deepops_chrony

@@ -19,28 +19,18 @@
       {{ enroot_getcap.stdout | default('') | file_capabilities
          | capabilities_differing(enroot_helper_capabilities_wanted) }}
 
-# The package's own script, run again: its prerm takes the capabilities off and its
-# postinst sets them (dpkg-reconfigure runs both); rpm sets them in %posttrans, which
-# a reinstall of the same file runs.
-- name: Give the image helpers their capabilities again (Debian)
+# The package's own script, run again (_enroot_caps_restore_argv, vars/main.yml): the
+# .deb's prerm takes the capabilities off and its postinst sets them (dpkg-reconfigure
+# runs both); the RPM sets them in %posttrans, which a reinstall of the same file runs.
+- name: Give the image helpers their capabilities again
   change_command:
-    argv: [dpkg-reconfigure, "{{ _enroot_caps_pkg }}"]
+    argv: "{{ _enroot_caps_restore_argv }}"
   environment:
     DEBIAN_FRONTEND: noninteractive
   when:
     - enroot_install_caps | bool
     - enroot_helpers_off | length > 0
-    - ansible_facts.os_family == 'Debian'
     # There before this run: one installed just now had its script set them.
-    - _enroot_caps_pkg in ansible_facts.packages
-
-- name: Give the image helpers their capabilities again (RHEL/Rocky)
-  change_command:
-    argv: [dnf, -y, reinstall, "{{ deepops_cache_dir }}/{{ _enroot_files | select('search', '\\+caps') | first }}"]
-  when:
-    - enroot_install_caps | bool
-    - enroot_helpers_off | length > 0
-    - ansible_facts.os_family == 'RedHat'
     - _enroot_caps_pkg in ansible_facts.packages
 
 # Without the +caps package nothing is to hold any: one a hand `setcap` or an

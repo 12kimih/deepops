@@ -47,9 +47,10 @@ _enroot_base_pkg: "{{ 'enroot-hardened' if (enroot_hardened | bool) else 'enroot
 _enroot_caps_pkg: "{{ _enroot_base_pkg }}+caps"
 enroot_packages: "{{ [_enroot_base_pkg] + ([_enroot_caps_pkg] if (enroot_install_caps | bool) else []) }}"
 
-# Direct release artifacts (no apt/dnf repo upstream): installation.md installs one
-# .deb on every Debian-based distribution and one .el8 RPM on every RHEL-based one.
-# Per-package URLs are built in the OS task files from these values.
+# Direct release artifacts (no apt/dnf repo upstream): installation.md ("From packages")
+# installs one .deb on every Debian-based distribution and one .el8 RPM on every
+# RHEL-based one, Rocky Linux 9 and 10 included: NVIDIA builds no other.
+# Per-package file names are built from these values (_enroot_files).
 enroot_release_base_url: "https://github.com/NVIDIA/enroot/releases/download/v{{ enroot_version }}"
 _enroot_deb_arch: "{{ ansible_facts.architecture | deb_architecture }}"
 # The release files of each package on this host's OS family and architecture.
@@ -90,11 +91,6 @@ enroot_max_mnt_namespaces: 65536
 # to disable the restriction system-wide instead (larger security blast radius);
 # setting it back to false restores the restriction.
 enroot_apparmor_global_disable: false
-
-# RHEL/Rocky: unprivileged user namespaces on the kernel command line of every installed
-# kernel (roles/host_baseline, kernel_args; asks for a reboot while the running kernel
-# lacks them). false takes them out again.
-enroot_configure_kernel_options: true
 
 # --- enroot.conf / extension dirs --------------------------------------------
 # The per-user RUNTIME, CACHE and DATA paths: roles/enroot_defaults (login_private_dirs

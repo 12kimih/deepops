@@ -1,0 +1,28 @@
+---
+# An image helper that lost its capabilities (an update once ran the old package's removal
+# script after the new one's, NVIDIA/enroot#79) gets them back from the package's own
+# script; then the flavor changes to hardened, which conflicts with the standard one, in
+# one transaction.
+- name: Take the capabilities off an image helper
+  hosts: all
+  become: true
+  tasks:
+    - name: Take the capabilities off an image helper
+      ansible.builtin.command:
+        argv: [setcap, -r, /usr/bin/enroot-aufs2ovlfs]
+      changed_when: true
+
+- name: Converge again, which gives them back
+  hosts: all
+  become: true
+  roles:
+    - role: enroot
+      enroot_state: present
+
+- name: Change to the hardened flavor
+  hosts: all
+  become: true
+  roles:
+    - role: enroot
+      enroot_state: present
+      enroot_hardened: true
