@@ -1,0 +1,61 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    lib: /usr/local/lib/cluster-tools
+  tasks:
+    - name: Read the live package
+      ansible.builtin.stat:
+        path: "{{ lib }}/cluster_tools"
+      register: live
+
+    - name: Check the live package is a release
+      ansible.builtin.assert:
+        that:
+          - live.stat.islnk
+          - live.stat.lnk_target is match(lib ~ '/releases/[0-9a-f]+/cluster_tools$')
+
+    # Standard library only, for the oldest interpreter of the platforms (Python 3.9 on
+    # Rocky Linux 9): a module that needs a newer one fails here, not in a timer's run.
+    - name: Import every module of the package with the system interpreter
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -I
+          - -c
+          - |
+            import importlib, pkgutil, sys
+            sys.path.insert(0, sys.argv[1])
+            import cluster_tools
+            names = [m.name for m in pkgutil.iter_modules(cluster_tools.__path__)]
+            for name in names:
+                importlib.import_module("cluster_tools." + name)
+            print(len(names))
+          - "{{ lib }}"
+      register: imported
+      changed_when: false
+
+    - name: Check the package has its modules
+      ansible.builtin.assert:
+        that: imported.stdout | int > 50
+
+    - name: Take a snapshot of the running units with the command
+      ansible.builtin.command:
+        argv: [/usr/local/libexec/units-kept, snapshot, /run/units-kept-test]
+      register: snapshot
+      changed_when: false
+
+    # The same boot: nothing to judge yet, exit 0.
+    - name: Verify the snapshot on the same boot
+      ansible.builtin.command:
+        argv: [/usr/local/libexec/units-kept, verify, /run/units-kept-test]
+      register: kept
+      changed_when: false
+
+    - name: Check the command read the units
+      ansible.builtin.assert:
+        that:
+          - snapshot.stdout is match('^[1-9][0-9]* units run$')
+        fail_msg: "{{ snapshot.stdout }} / {{ kept.stdout }}"

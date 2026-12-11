@@ -1,0 +1,6 @@
+---
+# The package published on a fresh host and kept on the next run, every module imported
+# by the platform's own interpreter (cluster_tools_lib_python), and a command of it
+# (units_kept, tasks_from: units_kept) reading the host's units through systemd.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

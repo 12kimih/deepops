@@ -1,0 +1,13 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Publish the package
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+
+    - name: Install a command of the package
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: units_kept

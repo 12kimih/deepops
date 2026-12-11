@@ -41,8 +41,12 @@ import yaml_load  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 KUBESPRAY = "submodules/kubespray"
 # What `git` in a commit hook inherits points at this repository's index; a child
-# repository (config/, the Kubespray submodule) must not see it.
-CLEAN_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+# repository (config/, the Kubespray submodule) must not see it. The configuration a
+# caller gives every git it starts (git-config(1) GIT_CONFIG_COUNT, GIT_CONFIG_KEY_<n>,
+# GIT_CONFIG_VALUE_<n>) names no repository and stays: without it a run as root over a
+# checkout another user owns lost its safe.directory, and git refused the checkout.
+CALLER_CONFIG = re.compile(r"GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)")
+CLEAN_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or CALLER_CONFIG.fullmatch(k)}
 
 
 class Tree:

@@ -155,7 +155,6 @@ deepops_platforms:
       - bubblewrap
       - cluster_bot
       - cluster_tools
-      - cluster_tools_lib
       - container_storage_gc
       - coredump
       - cuda_host_compiler
@@ -256,7 +255,6 @@ deepops_platforms:
       - bubblewrap
       - cluster_bot
       - cluster_tools
-      - cluster_tools_lib
       - container_storage_gc
       - coredump
       - cuda_host_compiler
