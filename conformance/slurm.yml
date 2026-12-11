@@ -85,8 +85,8 @@ upstreams:
         code: [roles/slurm/tasks/controller.yml#Configure slurmdbd.conf]
         verdict: conforms
       - id: user-name-case
-        text: 'sacctmgr user: "By default, usernames are forced to lowercase. If Parameters=PreserveCaseUser is set in slurmdbd.conf(5), the defined case is preserved when storing and displaying the name. Username comparisons are always case-insensitive."; slurmdbd.conf Parameters PreserveCaseUser: "When defining users, preserve case on the username. Otherwise, the name is forced to lowercase." A login with an upper case letter needs it; two logins equal but for case are one user either way.'
-        source: https://download.schedmd.com/slurm/slurm-26.11.0.tar.bz2#doc/man/man1/sacctmgr.1
+        text: 'sacctmgr user: "Usernames are case-insensitive (forced to lowercase) unless the PreserveCaseUser option has been set in the SlurmDBD configuration file"; slurmdbd.conf Parameters PreserveCaseUser: "When defining users, preserve case on the username. Otherwise, the name is forced to lowercase."'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man1/sacctmgr.1
         code: [roles/slurm/defaults/main.yml#slurm_dbd_conf_defaults, roles/slurm/vars/main.yml#_slurm_preserve_case_user,
                "roles/slurm/tasks/controller.yml#Check slurmdbd keeps the users' case", roles/slurm/tasks/controller.yml#Converge Slurm accounting, plugins/module_utils/slurm_accounting_spec.py#user_name_problems, plugins/filter/logins.py#same_but_case]
         verdict: conforms
@@ -414,7 +414,7 @@ upstreams:
       - id: sacctmgr-entity-names
         kind: other
         text: "sacctmgr(1) gives no rule for an account's or a QoS's name; its parser makes one. A name list goes through slurm_addto_char_list, which lowers each name (lower_case_normalization), splits at a comma, turns a quote into a backtick and expands brackets as a host list; parse_option_end reads a word holding '=' as an option, and the add and modify parsers take a bare Where or Set as their keyword (account_functions.c, qos_functions.c); str_2_slurmdb_qos reads a leading + or - of a QoS list entry as adding or removing it. So a name kept as written is lowercase letters, digits, '.', '_' and '-', from a letter or digit, and neither keyword; the module refuses any other before sacctmgr runs."
-        source: https://download.schedmd.com/slurm/slurm-26.11.0.tar.bz2#src/common/slurm_protocol_defs.c
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/common/slurm_protocol_defs.c
         code: [plugins/module_utils/slurm_accounting_spec.py#ENTITY_NAME, plugins/module_utils/slurm_accounting_spec.py#check_top]
     commands:
       - {command: "sinfo; squeue --me", needs: [munge-auth]}

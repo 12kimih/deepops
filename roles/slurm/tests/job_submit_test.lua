@@ -569,7 +569,7 @@ check("Q13 its node count is not pinned", t.max_nodes, nil)
 t = {gres = "gpu:0", partition = "cpu"}
 check("Q14 gpu:0 is a CPU job", submit(t), slurm.SUCCESS)
 check("Q14 it keeps its partition", t.partition, "cpu")
-check("Q14 no type stamped", t.gres, "gpu:0")
+check("Q14 no type stamped", t.gres, "gres/gpu:0")  -- as slurmctld hands --gres on
 t = {tres_per_job = "gres/gpu:a10=0", partition = "cpu"}
 check("Q14 --gpus=a10:0 is a CPU job", submit(t), slurm.SUCCESS)
 check("Q14 not routed to the type's partition", t.partition, "cpu")
