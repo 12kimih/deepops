@@ -113,6 +113,23 @@ slurm_partitions:
   - {PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8}
 ```
 
+### Partitions another tool changes
+
+A file the site keeps beside `slurm.conf`, which another of its tools edits (partitions
+whose access it grants and takes away), is read at the end of `slurm.conf` with
+`slurm_conf_includes`: Slurm reads an `Include <name>` line's file in its place
+([slurm.conf(5)](https://slurm.schedmd.com/slurm.conf.html)). The role neither writes nor
+removes such a file. Each is a bare name in the config directory, which is how
+configless Slurm ships an included file to the nodes
+([configless](https://slurm.schedmd.com/configless_slurm.html): "no path separators and the
+file is located adjacent to slurm.conf"), and the controller must have it: the role
+refuses one with a path or one that is not there, and Slurm's own parser reads the new
+`slurm.conf` with them before it replaces the one in use.
+
+```yaml
+slurm_conf_includes: [urgent-partitions.conf]
+```
+
 ## A site's own files
 
 `slurm_conf_template` (and `slurm_cgroup_conf_template`, `slurm_gres_conf_template`,

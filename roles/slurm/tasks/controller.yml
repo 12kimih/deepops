@@ -227,12 +227,39 @@
 # that parses slurm.conf and contacts nothing): a value or key it refuses stops here,
 # with the controller untouched. slurmctld's own checks (plugins, nodes) come at its
 # restart (controller_restart.yml).
+- name: Check the files slurm.conf includes are beside it
+  ansible.builtin.stat:
+    path: "{{ slurm_config_dir }}/{{ item }}"
+  loop: "{{ slurm_conf_includes }}"
+  register: _slurm_conf_includes
+  tags:
+    - config
+
+- name: Refuse an include configless Slurm cannot ship, or one not there
+  ansible.builtin.assert:
+    that:
+      - slurm_conf_includes | select('search', '/') | list | length == 0
+      - _slurm_conf_includes.results | rejectattr('stat.exists') | list | length == 0
+    fail_msg: >-
+      slurm_conf_includes names files beside slurm.conf by their bare names (configless
+      Slurm ships only those), each present in {{ slurm_config_dir }} on the controller:
+      missing {{ _slurm_conf_includes.results | rejectattr('stat.exists') | map(attribute='item') | list }},
+      with a path {{ slurm_conf_includes | select('search', '/') | list }}.
+    quiet: true
+  tags:
+    - config
+
+# Slurm reads an included name beside $SLURM_CONF (read_config.c get_extra_conf_path):
+# the check links each included file beside the copy it parses, in Ansible's own
+# temporary directory, which goes with it.
 - name: Configure slurm.conf
   ansible.builtin.template:
     src: "{{ slurm_conf_template }}"
     dest: "{{ slurm_config_dir }}/slurm.conf"
     mode: "0644"
-    validate: "/usr/bin/env SLURM_CONF=%s {{ slurm_install_prefix }}/bin/scontrol show hostnames localhost"
+    validate: >-
+      /bin/sh -c 'conf=$0; for f in "$@"; do ln -sfn "{{ slurm_config_dir }}/$f" "${conf%/*}/$f" || exit 1; done;
+      SLURM_CONF=$conf exec {{ slurm_install_prefix }}/bin/scontrol show hostnames localhost' %s {{ slurm_conf_includes | map('quote') | join(' ') }}
   notify:
     - Restart slurmctld
     - Reconfigure slurmd

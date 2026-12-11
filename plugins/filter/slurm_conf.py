@@ -316,6 +316,10 @@ def slurm_conf_parse(text, conf):
         tokens = _tokens(raw)
         if not tokens:
             continue
+        # slurm.conf(5): "Include <file>" reads that file there; the parse keeps the name.
+        if len(tokens) == 2 and tokens[0].lower() == "include" and "=" not in tokens[0]:
+            out["global"].setdefault("include", []).append(tokens[1])
+            continue
         pairs = [t.partition("=") for t in tokens]
         lead = pairs[0][0].lower()
         part = firsts.get(lead)

@@ -59,6 +59,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_node_policy: {NodeAddr: "{{ ansible_host }}", CoreSpecCount: 4}  # example
 #slurm_partition_defaults: {}
 #slurm_partitions: [{PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8}]  # example
+# Files beside slurm.conf that another tool of the site edits, read at its end
+# (Include <name>, bare names: docs/slurm-cluster/slurm-conf.md).
+#slurm_conf_includes: []
 #slurm_health_check_interval: 300
 # A site's own complete template instead (the settings above then do not apply to that
 # file); playbooks/slurm-cluster/slurm-conf-compare.yml lists how it differs from them.
