@@ -1,0 +1,12 @@
+---
+# A jobs-only host where op1 alone may run outside a job: cron, at and user managers
+# closed to everyone else, lingering only root may turn on and only op1 keeps, and the
+# crontab user2 installed before moved out of cron's spool.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        node_user_policy_jobs_only: true
+        node_user_policy_jobs_only_users: [op1]
+        node_user_policy_manage_linger: true
+        node_user_policy_linger_users: [op1]

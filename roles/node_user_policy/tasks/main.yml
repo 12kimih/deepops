@@ -195,6 +195,13 @@
           {{ user }}
           {% endfor %}
 
+    # Not on a fresh Ubuntu host (/usr/local/libexec); Rocky Linux's filesystem package
+    # has it. No owner or mode: an existing shared directory keeps its own.
+    - name: Create the user manager check's directory
+      ansible.builtin.file:
+        path: "{{ _node_user_policy_manager_check | dirname }}"
+        state: directory
+
     - name: Install the user manager check
       ansible.builtin.template:
         src: user-manager-allowed.j2
@@ -241,8 +248,9 @@
         label: "user@{{ item.item }}.service"
       register: node_user_policy_managers_stopped
 
-    # Ubuntu gives a user manager 5 s to stop (user@.service.d/timeout.conf); one whose
-    # processes take longer is left failed by this stop, and a failed manager is an alert.
+    # A user manager has a time to stop (Ubuntu's user@.service.d/timeout.conf gives 5 s,
+    # Rocky Linux's user@.service TimeoutStopSec=120s); one whose processes take longer
+    # is left failed by this stop, and a failed manager is an alert.
     - name: Ask which stopped user managers the stop left failed
       ansible.builtin.command:
         argv: [systemctl, is-failed, --quiet, "user@{{ item.item.item }}.service"]

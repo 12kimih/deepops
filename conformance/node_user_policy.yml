@@ -1,0 +1,77 @@
+---
+# What users may leave running on a node outside a Slurm job (roles/node_user_policy):
+# the distribution's cron (cronie), at, polkit and systemd's logind and user managers.
+# Read on 2026-12-11 for Rocky Linux 9.9 (cronie 1.5.7, at 3.1.23, polkit 0.117, systemd
+# 252) and 10.3 (cronie 1.7.0, at 3.2.5, polkit 125, systemd 257), from the installed
+# manual pages and unit files.
+upstreams:
+  - name: cronie, at, polkit and systemd user managers (Rocky Linux packages)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: >-
+      The role's Ubuntu path (Debian's cron, polkitd) came before the records and was not
+      read for this one, which was written in the Rocky Linux port.
+    roles: [node_user_policy]
+    release_notes: https://github.com/cronie-crond/cronie/releases
+    documents:
+      - {url: "man:crontab(1)", title: "crontab(1), cronie-1.5.7-16.el9 (Rocky Linux 9.9) and cronie-1.7.0-15.el10 (10.3)", read: 2026-12-11}
+      - {url: "man:cron(8)", title: "cron(8), the same packages", read: 2026-12-11}
+      - {url: "man:at.allow(5)", title: "at.allow(5), at-3.1.23-13.el9_7 and at-3.2.5-14.el10", read: 2026-12-11}
+      - {url: "man:polkit(8)", title: "polkit(8), polkit-0.117-16.el9 and polkit-125-6.el10 (AUTHORIZATION RULES)", read: 2026-12-11}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/systemd.service.html, title: "systemd.service(5), systemd 252 (ExecCondition=; 257 the same)", read: 2026-12-11}
+      - {url: "file:/usr/lib/systemd/system/user@.service", title: "user@.service of systemd-252-79.el9_9.1 and systemd-257-33.el10 (TimeoutStopSec=120s)", read: 2026-12-11}
+    requirements:
+      - id: cron-allow
+        text: >-
+          crontab(1): "If the cron.allow file exists, a user must be listed in it to be
+          allowed to use crontab"; and "restricting access to crontab has no effect on an
+          existing crontab of a user. Its jobs will continue to be executed until the
+          crontab is removed", so the crontabs of users not listed are reported and, where
+          the site says so, moved out of the spool.
+        source: "man:crontab(1)"
+        code: [roles/node_user_policy/tasks/main.yml#Limit crontabs to the allowed users, roles/node_user_policy/tasks/main.yml#Move the crontabs of users not allowed one out of the spool]
+        verdict: conforms
+      - id: cron-spool
+        text: 'cron(8): "Cron searches /var/spool/cron for crontab files which are named after accounts in /etc/passwd" (Debian: /var/spool/cron/crontabs).'
+        source: "man:cron(8)"
+        code: [roles/node_user_policy/vars/main.yml#_node_user_policy_cron_spool]
+        verdict: conforms
+      - id: at-allow
+        text: 'at.allow(5): "If the file /etc/at.allow exists, only usernames mentioned in it are allowed to use at"; one name a line.'
+        source: "man:at.allow(5)"
+        code: [roles/node_user_policy/tasks/main.yml#Limit at jobs to the allowed users]
+        verdict: conforms
+      - id: polkit-rules
+        text: '"polkitd reads .rules files from the /etc/polkit-1/rules.d and /usr/share/polkit-1/rules.d directories", JavaScript, in lexical order.'
+        source: "man:polkit(8)"
+        code: [roles/node_user_policy/tasks/main.yml#Allow only root to enable lingering]
+        verdict: conforms
+      - id: exec-condition
+        text: >-
+          ExecCondition=: "when an ExecCondition= command exits with exit code 1 through 254
+          (inclusive), the remaining commands are skipped and the unit is not marked as
+          failed", while 255 fails it. The check exits 0 or 1 only.
+        source: https://www.freedesktop.org/software/systemd/man/252/systemd.service.html
+        code: [roles/node_user_policy/tasks/main.yml#Ask the check before each user manager starts, roles/node_user_policy/templates/user-manager-allowed.j2]
+        verdict: conforms
+    assumptions:
+      - id: stop-timeout
+        kind: service
+        text: >-
+          Rocky Linux's user@.service gives a manager TimeoutStopSec=120s to stop (Ubuntu
+          5 s in a drop-in); one left failed by the role's stop is reset.
+        source: "file:/usr/lib/systemd/system/user@.service"
+        code: [roles/node_user_policy/tasks/main.yml#Clear what the stop left failed]
+      - id: packages-not-installed
+        kind: other
+        text: >-
+          The role installs none of cron, at or polkit: it writes their allow lists and rules
+          whether or not they are installed, so one installed later is closed too.
+        source: "observed: the role's scenario on Rocky Linux 9.9 and 10.3 (cronie and polkit installed by its prepare, 2026-12-11)"
+        code: [roles/node_user_policy/tasks/main.yml#Look for polkitd's rules directory]
+    commands: []
+    own_settings:
+      node_user_policy_manage_linger: deepops' switch whether lingering is restricted (a polkit rule and disable-linger), no capability of a package
+      node_user_policy_jobs_only: deepops' switch that makes a host one where people run only inside Slurm jobs

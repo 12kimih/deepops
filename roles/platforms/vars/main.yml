@@ -201,7 +201,6 @@ deepops_platforms:
       - nhc
       - nis_client
       - nis_server
-      - node_user_policy
       - nvidia-dcgm-exporter
       - nvidia-dgx
       - nvidia-dgx-firmware
@@ -303,7 +302,6 @@ deepops_platforms:
       - nhc
       - nis_client
       - nis_server
-      - node_user_policy
       - nvidia-dcgm-exporter
       - nvidia-dgx
       - nvidia-dgx-firmware

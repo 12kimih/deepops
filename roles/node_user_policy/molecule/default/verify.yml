@@ -1,0 +1,58 @@
+---
+# cron and at allow root and op1 alone, user2's crontab is out of cron's spool (kept),
+# user2 no longer lingers, the jobs-only rule names op1, and the user manager check
+# starts a manager for root and op1 only.
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    spool: "{{ '/var/spool/cron/crontabs' if ansible_facts.os_family == 'Debian' else '/var/spool/cron' }}"
+  tasks:
+    - name: Read the allow lists and the jobs-only rule
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: [/etc/cron.allow, /etc/at.allow, /etc/deepops/jobs-only.json]
+      register: allow
+
+    - name: Look for the crontab, the kept copy, the lingering user and the polkit rule
+      ansible.builtin.find:
+        paths: "{{ item }}"
+        file_type: file
+      loop: ["{{ spool }}", /var/backups/deepops-crontabs, /var/lib/systemd/linger, /etc/polkit-1/rules.d]
+      register: found
+
+    - name: Read the IDs
+      ansible.builtin.getent:
+        database: passwd
+
+    - name: Ask the user manager check about root, op1 and user2
+      ansible.builtin.command:
+        argv: [/usr/local/libexec/deepops-user-manager-allowed, "{{ ansible_facts.getent_passwd[item][1] }}"]
+      loop: [root, op1, user2]
+      register: check
+      changed_when: false
+      failed_when: false
+
+    - name: Read the user manager drop-in as systemd has it
+      ansible.builtin.command:
+        argv: [systemctl, cat, user@.service]
+      register: unit
+      changed_when: false
+
+    - name: Check the policy
+      vars:
+        _text: "{{ allow.results | map(attribute='content') | map('b64decode') | list }}"
+        _names: "{{ found.results | map(attribute='files') | map('map', attribute='path') | map('map', 'basename') | map('list') | list }}"
+      ansible.builtin.assert:
+        that:
+          - _text[0] | split('\n') | reject('match', '#') | select | list == ['root', 'op1']
+          - _text[1] | split('\n') | reject('match', '#') | select | list == ['root', 'op1']
+          - (_text[2] | from_json).exempt == ['op1']
+          - "'user2' not in _names[0]"
+          - _names[1] | select('match', '^user2[.]') | list | length == 1
+          - "'user2' not in _names[2]"
+          - "'50-linger.rules' in _names[3]"
+          - check.results | map(attribute='rc') | list == [0, 0, 1]
+          - unit.stdout is search('ExecCondition=/usr/local/libexec/deepops-user-manager-allowed %i')
+        fail_msg: "{{ _text }} {{ _names }} {{ check.results | map(attribute='rc') | list }}"
