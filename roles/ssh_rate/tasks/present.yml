@@ -7,15 +7,12 @@
     component_record_action: begin
     component_record_items: "{{ ssh_rate_items }}"
 
-# pam_exec (libpam-modules) and pam-auth-update with its profiles directory
-# (libpam-runtime): Ubuntu's own, never removed with the component.
-- name: Install pam_exec and pam-auth-update
-  repo_package:
-    use: apt
-    name: [libpam-modules, libpam-runtime]
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
+# pam_exec, the PAM writer and its profiles directory: the distribution's own, never
+# removed with the component (roles/pam_profile prepare.yml).
+- name: Install the PAM writer and its modules
+  ansible.builtin.include_role:
+    name: pam_profile
+    tasks_from: prepare
 
 # pam_exec waits as long as its command does: what runs before the gate's timeout must
 # never sit on a filesystem that can stall (NFS), or one stall hangs every new login.
@@ -105,7 +102,7 @@
     pam_profile_name: "{{ _ssh_rate_profile }}"
     pam_profile_enabled: true
     pam_profile_module: "{{ _ssh_rate_gate }}"
-    pam_profile_file: /etc/pam.d/common-account
+    pam_profile_stack: account
 
 - name: Record the component as present
   ansible.builtin.include_role:

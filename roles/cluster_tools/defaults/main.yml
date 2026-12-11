@@ -45,10 +45,11 @@ cluster_tools_retired_libs: []
 cluster_tools_scripts: []
 
 # Login banner: a title, the commands people should know about, and where to find
-# things. Installed as an update-motd.d fragment so it prints once per login instead
-# of on every interactive shell, and for every login shell rather than bash only. An
-# empty title removes the fragment. Debian/Ubuntu mechanism -- a node without
-# update-motd.d is skipped.
+# things. Printed once per login by pam_motd instead of on every interactive shell, and
+# for every login shell rather than bash only: an update-motd.d fragment on the Debian
+# family (run at each login), the text itself in /etc/motd.d on the RHEL family (whose
+# pam_motd prints the files there; sshd's own PrintMotd is off). An empty title removes
+# it. A host without the directory is skipped.
 #
 # Both lists take rows of {name, text}, or the name of a cluster command alone (sq),
 # which the banner describes from the command's own definition (cluster_tools.banner).
@@ -75,7 +76,7 @@ cluster_tools_shared_dirs: []
 # Destinations published before and retired since, removed whole on the next run (a
 # list of paths); name only a tree this role published, since all of it goes.
 cluster_tools_retired_shared_dirs: []
-cluster_tools_motd_dir: /etc/update-motd.d
+cluster_tools_motd_dir: "{{ '/etc/motd.d' if ansible_facts.os_family == 'RedHat' else '/etc/update-motd.d' }}"
 cluster_tools_motd_file: 20-cluster-tools
 
 # Ubuntu's motd-news: a timer that fetches advertising from motd.ubuntu.com for the
@@ -97,7 +98,8 @@ cluster_tools_motd_news: true
 # filesystem through its journal (docs/slurm-cluster/io-fairness.md).
 # Emptying it removes the drop-in, so a node dropped from the config is cleaned up.
 # Setting it also adds pam_systemd to cron's PAM stack (Debian), so cron jobs run in
-# their owner's slice under the same limits instead of in cron.service.
+# their owner's slice under the same limits instead of in cron.service; the RHEL
+# family's crond includes system-auth, which runs pam_systemd already.
 cluster_tools_user_slice_limits: {}
 cluster_tools_user_slice_dir: /etc/systemd/system/user-.slice.d
 cluster_tools_user_slice_file: 50-limits.conf

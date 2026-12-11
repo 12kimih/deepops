@@ -3,7 +3,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: docker}
-  - role: deepops_paths  # deepops_cache_dir, deepops_containerized, deepops_sysctl_prefix, deepops_container_label
+  - role: deepops_paths  # deepops_cache_dir, deepops_containerized, deepops_image_build, deepops_sysctl_prefix, deepops_container_label
   - role: retired_settings  # docker_image_prune_until, docker_image_prune_schedule
   - role: deploy_defaults  # cluster_user_cache_days (docker_prune_after)
   - role: docker_restart  # docker_daemon_restart, docker_api_socket, the restart handlers

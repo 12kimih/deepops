@@ -240,7 +240,7 @@ def simulation_command(args, removals, status="/var/lib/dpkg/status"):
 
 def files_argv(files, mark, simulate=False):
     """apt-get's command line installing the package FILES in one transaction. MARK
-    (deepops_apt_mark) tells the run from a person's in apt's history."""
+    (deepops_package_mark) tells the run from a person's in apt's history."""
     return (
         ["apt-get", "-q", "-y", "-o", f"{mark}=repo_package", "-o", "DPkg::Lock::Timeout=600"]
         + ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
@@ -509,7 +509,7 @@ class ActionModule(ActionBase):
         owned = self._owned({"name": names}, task_vars)
         if use != "apt":
             return self._install_files_dnf(result, files, use, names, held, owned, task_vars)
-        mark = str(self._templar.template(task_vars.get("deepops_apt_mark") or "DeepOps::Run"))
+        mark = str(self._templar.template(task_vars.get("deepops_package_mark") or "DeepOps::Run"))
         simulated = self._low_level_execute_command(
             shlex.join(["env", "LC_ALL=C", *files_argv(files, mark, simulate=True)]), sudoable=True
         )

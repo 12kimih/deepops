@@ -20,7 +20,7 @@
     owner: root
     group: root
     mode: "0644"
-    content: "{{ {'targets': hostvars | bmc_addresses(groups['all'])} | to_nice_json }}\n"
+    content: "{{ {'targets': hostvars | bmc_addresses(groups | machines)} | to_nice_json }}\n"
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.bmc_reachability %s"
 
 - name: Record the BMC reachability configuration

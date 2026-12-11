@@ -2,6 +2,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: ssh_rate}
+  - role: deepops_paths  # deepops_pam_configs_dir
   - role: people_defaults  # people (ssh_rate_exempt_users)
   - role: deploy_defaults  # cluster_user_warn_fraction
   - role: cluster_info_defaults  # cluster_info.docs_url

@@ -123,7 +123,7 @@
             name: slurmctld
             state: stopped
           delegate_to: "{{ item }}"
-          loop: "{{ groups['slurm-master'] | reverse | list }}"
+          loop: "{{ groups | machines('slurm-master') | reverse | list }}"
 
         # Kept, not deleted: it is the record of which name the saved state belonged to.
         - name: Set the old clustername file aside
@@ -140,7 +140,7 @@
             name: slurmctld
             state: started
           delegate_to: "{{ item }}"
-          loop: "{{ groups['slurm-master'] }}"
+          loop: "{{ groups | machines('slurm-master') }}"
 
         # sinfo's %a abbreviates INACTIVE; scontrol takes the full word. A controller
         # just started answers after its state is loaded.

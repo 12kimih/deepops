@@ -1,20 +1,12 @@
 ---
-# pam-auth-update writes the PAM stacks on the Debian family; RHEL's authselect has no
-# profile of this kind (roles/ssh_rate likewise).
-- name: Require the Debian family
-  ansible.builtin.assert:
-    that: ansible_facts.os_family == 'Debian'
-    fail_msg: break_glass supports the Debian family only (pam-auth-update).
-    quiet: true
-
 - name: Report each session of a last-resort account
   when: break_glass_users | length > 0
   block:
-    # pam_exec (libpam-modules) and pam-auth-update (libpam-runtime): Ubuntu's own.
-    - name: Install pam_exec and pam-auth-update
-      repo_package:
-        name: [libpam-modules, libpam-runtime]
-        state: present
+    # pam_exec, the PAM writer and its profiles directory: the distribution's own.
+    - name: Install the PAM writer and its modules
+      ansible.builtin.include_role:
+        name: pam_profile
+        tasks_from: prepare
 
     # The command before the profile: PAM runs it at the first session after.
     - name: Install the session command
@@ -40,7 +32,7 @@
         pam_profile_name: "{{ _break_glass_profile }}"
         pam_profile_enabled: true
         pam_profile_module: "{{ _break_glass_command }}"
-        pam_profile_file: /etc/pam.d/common-session
+        pam_profile_stack: session
 
 - name: Keep each local last-resort account's home where its login needs no network
   when: break_glass_users | length > 0
@@ -149,7 +141,7 @@
         pam_profile_name: "{{ _break_glass_profile }}"
         pam_profile_enabled: false
         pam_profile_module: "{{ _break_glass_command }}"
-        pam_profile_file: /etc/pam.d/common-session
+        pam_profile_stack: session
       when: break_glass_profile.stat.exists
 
     - name: Remove the profile and the commands

@@ -53,7 +53,7 @@ class Shipped(unittest.TestCase):
 
 class Config(unittest.TestCase):
     CFG = {"textfile": "t", "state": "s", "config_dirs": [], "records": "r", "manifests": "m",
-           "apt_history": "a", "apt_days": 30, "apt_tools": [], "allowed": [], "full_hours": 24,
+           "apt_history": "a", "history_days": 30, "apt_tools": [], "allowed": [], "full_hours": 24,
            "info_limit": 10}  # fmt: skip
 
     def load(self, **change):
@@ -78,6 +78,23 @@ class Config(unittest.TestCase):
         self.assertEqual(self.load(new_hours=6, data_conffiles=["/etc/x.db"])["new_hours"], 6)
         with self.assertRaises(hd.config.ConfigError):
             self.load(new_hours="6")
+        with self.assertRaises(hd.config.ConfigError):
+            self.load(package_mark=["DeepOps::Run"])
+
+    def test_a_config_the_release_before_wrote_still_loads(self):
+        """apt_days was history_days' name, and the dnf keys came later: the tool reads
+        such a config as it did, until the playbook rewrites it."""
+        before = {k: v for k, v in self.CFG.items() if k != "history_days"}
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({**before, "apt_days": 14}, f)
+        self.addCleanup(Path(f.name).unlink)
+        cfg = hd.load_config(f.name)
+        self.assertEqual(cfg["history_days"], 14)
+        self.assertTrue({"dnf_history", "dnf_tools", "package_mark"}.isdisjoint(cfg))
+        with open(f.name, "w") as g:
+            json.dump(before, g)
+        with self.assertRaisesRegex(hd.config.ConfigError, "history_days"):
+            hd.load_config(f.name)
 
 
 class Sift(unittest.TestCase):
@@ -198,7 +215,10 @@ class Run(unittest.TestCase):
             "removed_packages": lambda: ["old"],
             "orphan_modules": lambda owned: [],
             "pam_drift": lambda recorded=None: [],
+            "authselect_drift": lambda: [],
             "apt_insecure": lambda: [],
+            "dnf_insecure": lambda: [],
+            "hand_dnf": lambda path, since, tools, mark: [],
             "labelled": lambda p: f"{p} (deepops)" if p == "/etc/bash.bashrc" else p,
         }
         for name, fake in patches.items():

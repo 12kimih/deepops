@@ -69,6 +69,8 @@ module_utils/host_audit, the one audit core, also run daily by roles/host_drift)
     orphan_modules     /lib/modules trees no installed package owns, other than the
                        running kernel's
     apt_insecure       apt settings that accept unsigned sources (FILE: OPTION)
+    dnf_insecure       dnf repositories that accept unsigned packages (FILE: [REPO]
+                       gpgcheck off)
 
 With copy_diffs, each path the rules match is shown against the file it is a copy of
 (copy_diffs: a .bak, a dated copy beside a managed file), for a person to read before

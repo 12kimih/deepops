@@ -1,21 +1,11 @@
 ---
+# The distribution's ipmitool, of one name on both families (conformance/bmc.yml).
 - name: Install ipmitool
   repo_package:
-    use: apt
-    update_cache: true
-    cache_valid_time: 3600
     name: ipmitool
     state: present
-  when: ansible_facts.os_family == "Debian"
-  tags:
-    - bmc
-
-- name: Install ipmitool
-  repo_package:
-    use: dnf
-    name: ipmitool
-    state: present
-  when: ansible_facts.os_family == "RedHat"
+    update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+    cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
   tags:
     - bmc
 
@@ -32,8 +22,9 @@
   tags:
     - bmc
 
-# systemd reads the directory but does not ship it: only packages that drop a hook
-# make it (mdadm). Recorded as a dir: item, so a removal takes it only when empty.
+# Where systemd reads the directory without shipping it (bmc_shutdown_dir_shipped), only
+# packages that drop a hook make it (mdadm). Recorded as a dir: item, so a removal takes
+# it only when empty.
 - name: Create the directory of the shutdown hooks
   ansible.builtin.file:
     path: "{{ bmc_cold_reboot_hook | dirname }}"
@@ -41,7 +32,7 @@
     owner: root
     group: root
     mode: "0755"
-  when: bmc_cold_reboot | bool
+  when: bmc_cold_reboot | bool and not bmc_shutdown_dir_shipped | bool
   tags:
     - bmc
 
@@ -62,8 +53,9 @@
   ansible.builtin.set_fact:
     bmc_record_items: >-
       {{ kernel_modules_files | map('regex_replace', '^', 'file:') | list
-         + (['file:' ~ bmc_cold_reboot_hook, 'dir:' ~ bmc_cold_reboot_hook | dirname]
-            if bmc_cold_reboot | bool else []) }}
+         + (['file:' ~ bmc_cold_reboot_hook] if bmc_cold_reboot | bool else [])
+         + (['dir:' ~ bmc_cold_reboot_hook | dirname]
+            if bmc_cold_reboot | bool and not bmc_shutdown_dir_shipped | bool else []) }}
   tags:
     - bmc
 

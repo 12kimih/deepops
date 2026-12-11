@@ -124,28 +124,40 @@ An imported image is a directory on the server (`/var/lib/warewulf/chroots/<name
 that `wwctl image shell` and `wwctl image exec` enter: they mount `/dev`, `/sys`, `/proc`,
 `/run` and the server's `resolv.conf` in it, run the command, run the image's
 `/etc/warewulf/image_exit.sh` and build the image. `playbooks/provisioning/warewulf-image.yml`
-does the same with deepops roles in place of the command: it mounts what exec mounts
-(`warewulf_image_mounts`), reaches the image through Ansible's chroot connection
-(`community.general.chroot`), applies the roles of `warewulf_image_roles`, then runs the
-exit script, unmounts and runs `wwctl image build`. The chroot connection runs on the
+does the same with the cluster's own deploy in place of the command: it mounts what exec
+mounts (`warewulf_image_mounts`), reaches the image through Ansible's chroot connection
+(`community.general.chroot`), runs `playbooks/slurm-cluster.yml` on it, then runs the exit
+script, unmounts and runs `wwctl image build`. The chroot connection runs on the
 controller, so the playbook runs on the Warewulf server, as root. The image is a host the
 play adds, in the groups of the nodes that boot it (so the cluster's settings reach it as
 they reach a node), and in the group `warewulf-image`, which a limit must name too:
 
 ```bash
-sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -c local -l warewulf-server,warewulf-image \
-  -e '{"warewulf_image_roles": [{"name": "package_repos", "tasks_from": "epel"}]}'
+sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image
 ```
 
-The example adds EPEL to the image with roles/package_repos. A role in an image runs
-against the image's own facts (its distribution and release), so the platforms check
-applies to the image's release. Only what a role writes and installs belongs in an
-image: a role that starts or restarts services, applies kernel settings or reads the
-running host (its mounts, its GPUs) acts on nothing real inside a chroot. The one role
-written for it is the IBM Storage Scale client, `{"name": "storage_scale_client"}`, which
-builds its kernel modules for the image's kernel and joins the nodes at boot
-([IBM Storage Scale client](./storage-scale-client.md)). A run that fails while the roles
-run leaves the image mounted and not built: run it again.
+The image's hardware is its nodes': in the chroot `/sys` is the server's. So the first
+play reads each node's own over SSH (`roles/facts`, which changes nothing on a node but
+the fact scripts every deployed host has), and the image gets what any of them has (GPUs,
+a BMC), so a component one of them needs is in it, while a role that writes each host's
+own values writes one set per node (the health checks, `roles/nhc`). A node the play
+cannot reach is left out and named: run the playbook again once it is up.
+
+The deploy gives the image what it gives its nodes, component by component (the
+component map, [Component state](../deepops/component-state.md)); a component only an image
+has names the group `warewulf-image` (the IBM Storage Scale client, whose nodes join at
+boot: [IBM Storage Scale client](./storage-scale-client.md)), and a site sets what differs
+in its image in `config/group_vars/warewulf-image.yml`. Every play of the deploy honours
+`hostlist`, which the image play sets to the image alone, so the deploy runs on neither
+the server nor the nodes. Each role does in an image what a node needs at boot: it installs and
+writes, against the image's own facts (its distribution, release and kernel), with the
+mounts its nodes have (their root in memory and `warewulf_fstab`), and leaves services,
+kernel settings and the running host's state to the boot. The image records what it was
+deployed from, as a host does, so its nodes report it. A run that fails while the deploy
+runs leaves the image mounted and not built: run it again.
+
+A deploy to the running nodes still converges them, until their next boot: the image is
+what they boot.
 
 ## Migrating from Warewulf 3
 

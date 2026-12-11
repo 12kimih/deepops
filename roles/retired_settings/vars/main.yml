@@ -4,6 +4,8 @@
 # this role and a deploy stops on it; scripts/deepops/config_lint.py reports a document
 # or config that still names one. Add a name here when a setting is renamed or removed.
 retired_settings:
+  deepops_apt_mark: deepops_package_mark in roles/deepops_paths, the one mark of apt's and dnf's runs alike
+  host_drift_apt_days: host_drift_history_days in roles/host_drift, the window of apt's and dnf's history alike
   has_gpus: nothing; the component map reads each host's GPUs from its own facts (hardware gpus on dcgm_exporter in roles/deploy_defaults/vars/main.yml, roles/facts gpus.fact), so the exporter runs, and Prometheus scrapes it, only where they are
   rsyslog_server_udp_port: nothing; the log server listens on TCP only (rsyslog_server_tcp_port), which every client forwards over, and rsyslog cannot tell a spoofed UDP sender
   raid_metrics_storcli: raid_storcli in roles/raid_defaults, the one storcli path roles/raid_metrics and roles/raid_policy share

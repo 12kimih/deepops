@@ -452,13 +452,14 @@ def rules_active(config):
     gates = role.get("_cluster_tools_usage_active", {})
     registry = _yaml(ROOT / "roles/deploy_defaults/vars/main.yml").get("deepops_component_registry", {})
     env = jinja2.nativetypes.NativeEnvironment(undefined=jinja2.StrictUndefined, autoescape=False)  # noqa: S701
-    # What the gates use of Ansible: bool (a native value or a word), extract, and the
+    # What the gates use of Ansible: bool (a native value or a word), extract, machines and the
     # roster's filter, over the site's roster and its hosts' own vars (host_vars; one
     # host more without any, as every host without a file has the role defaults); the
     # components' map as far as the settings go (one host, "", wherever a switch is on).
     env.filters["bool"] = to_bool
     env.filters["extract"] = lambda item, container: container[item]
     env.filters["people_disk_limited"] = _filter("people").people_disk_limited
+    env.filters["machines"] = _filter("machines").machines
 
     def component_hosts(_registry, _groups, component, removals=()):
         switches = [rule.get("switch", True) for rule in registry[component].get("rules") or []]

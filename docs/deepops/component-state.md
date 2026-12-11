@@ -202,8 +202,11 @@ a component it names is present: the log client never runs on the log server
 
 A component the site manages itself (`managed: false` in its entry, such as Docker with
 `docker_install: false` on DGX OS) is `unmanaged`: every phase passes `kept` to its role.
-A playbook that needs a component on its own hosts whatever the map says
-(`ngc-ready-server.yml` needs Docker) imports it with `deepops_phase: require`.
+A component whose role is not yet ported to the host's platform (`roles/platforms`) is
+`kept` where it would be `absent`: the role never ran there, so it has nothing to remove
+([Platforms](platforms.md)). A playbook that needs a component on its own hosts whatever
+the map says imports it, or applies its role, with `deepops_phase: require`
+(`ngc-ready-server.yml`'s Docker, and the Slurm build host's in `slurm.yml`).
 
 Every entry, and every managed role below the registry, also says whether users use it:
 `user:` names the steps of `scripts/validation/validate_user_paths.py` that prove it as an

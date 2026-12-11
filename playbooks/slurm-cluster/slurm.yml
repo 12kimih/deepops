@@ -8,7 +8,7 @@
   import_playbook: job-scratch.yml
   when: deepops_phase == 'converge'
 
-- hosts: all
+- hosts: "{{ hostlist | default('all') }}"
   become: true
   roles:
     - role: facts
@@ -21,7 +21,7 @@
 # Every host first: a Slurm version change (or the retired source build) stops the
 # whole deploy before anything is installed. That is the upgrade playbook's job
 # (slurm-upgrade.yml), which orders it.
-- hosts: slurm-cluster
+- hosts: "slurm-cluster:&{{ hostlist | default('all') }}"
   become: true
   any_errors_fatal: true
   tasks:
@@ -31,29 +31,35 @@
         public: true
         tasks_from: version
 
-# The packages build in a container there (roles/slurm/tasks/packages-build.yml).
-- name: Install Docker on the package build host
-  import_playbook: ../container/docker.yml
-  vars:
-    docker_only_if_missing: true
-    hostlist: slurm-master[0]
-    deepops_phase: require  # the build needs it whatever the cluster map says
-
 # The packages of slurm_version, built once into the repository every node installs
-# from (a no-op when the repository has them).
-- hosts: slurm-master[0]
+# from (a no-op when the repository has them), in a container: Docker first where the
+# host has none, whatever the cluster map says (as container/docker.yml installs it).
+- hosts: "slurm-master[0]:&{{ hostlist | default('all') }}"
   become: true
   any_errors_fatal: true
+  roles:
+    - role: deploy_defaults
+    - role: docker
+      docker_only_if_missing: true
+      deepops_phase: require  # the build needs it whatever the cluster map says
+      docker_state: "{{ deepops_components.docker | component_phase(deepops_phase) }}"
+      environment: "{{ proxy_env }}"
+      tags: [docker]
   tasks:
     - name: Build and publish the Slurm packages
       ansible.builtin.include_role:
         name: slurm
         public: true
         tasks_from: packages-build
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
 
 # One pass over every Slurm host: each one's duties (controller, compute or client
 # only) follow from its inventory groups (slurm-master, slurm-node).
-- hosts: slurm-cluster
+- hosts: "slurm-cluster:&{{ hostlist | default('all') }}"
   become: true
   roles:
     - role: slurm
@@ -64,7 +70,7 @@
         tasks_from: sources
 
 # Set up slurm-login-on-compute if enabled
-- hosts: slurm-master
+- hosts: "slurm-master:&{{ hostlist | default('all') }}"
   become: true
   roles:
     - role: deploy_defaults

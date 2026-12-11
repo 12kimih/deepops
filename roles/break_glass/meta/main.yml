@@ -2,6 +2,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: break_glass}
+  - role: deepops_paths  # deepops_pam_configs_dir
   - role: people_defaults  # people, people_break_glass
   - role: prometheus_paths  # node_exporter_prom_dir
   - role: network_defaults  # sshd_door_port, sshd_door_keys_dir (roles/sshd)

@@ -2,3 +2,5 @@
 galaxy_info:
   namespace: deepops
   role_name: pam_profile
+dependencies:
+  - role: deepops_paths  # deepops_pam_configs_dir

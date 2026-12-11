@@ -3,4 +3,4 @@ galaxy_info:
   namespace: deepops
   role_name: container_service
 dependencies:
-  - role: deepops_paths  # deepops_container_label
+  - role: deepops_paths  # deepops_container_label, deepops_image_build

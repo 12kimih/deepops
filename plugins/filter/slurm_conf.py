@@ -42,7 +42,7 @@ the settings the role renders (each node's layers, slurm_partitions); slurm_conf
 reads the literal NodeName and PartitionName lines of a site's own slurm.conf template,
 templates left out.
 
-    {{ hostvars | slurm_cluster(groups['slurm-node'], slurm_partitions, slurm_partition_defaults) }}
+    {{ hostvars | slurm_cluster(groups | machines('slurm-node'), slurm_partitions, slurm_partition_defaults) }}
     {{ lookup('file', slurm_conf_template) | slurm_conf_cluster }}       -> {nodes, partitions}
 
 Timers. slurm_timer_problems: Slurm's timers that must agree, on a rendered slurm.conf.

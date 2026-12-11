@@ -39,6 +39,32 @@
 
 - name: Regather local facts
   ansible.builtin.setup: filter=ansible_local
+  when: not deepops_image_build | bool
+
+# In a node image the scripts would read the server's hardware (the chroot's /sys): the
+# image's is its nodes', read from them by the image play (roles/warewulf image_open,
+# deepops_image_nodes). What any node has is the image's, so a component one of them
+# needs is in it; what differs from node to node (memory, CPU topology) is no fact of
+# the image, and a role that needs it reads each node's (roles/nhc).
+- name: Set the image's hardware as its nodes'
+  when: deepops_image_build | bool
+  vars:
+    _nodes: "{{ deepops_image_nodes | default({}) }}"
+    _hardware: "{{ dict(_nodes.keys() | zip(_nodes.values() | map(attribute='local'))) | nodes_hardware }}"
+  block:
+    - name: Require the nodes' facts
+      ansible.builtin.assert:
+        that: _nodes | length > 0
+        fail_msg: >-
+          {{ inventory_hostname }} is a node image, and the image play read none of its nodes'
+          hardware (deepops_image_nodes, roles/warewulf image_open): limit the play to
+          warewulf-node too, with at least one node up.
+        quiet: true
+
+    - name: Set the hardware facts
+      local_facts:
+        facts: "{{ _hardware }}"
+        absent: "{{ facts_files | map('basename') | map('regex_replace', '[.]fact$', '') | reject('in', _hardware) | list }}"
 
 - name: Mark the facts gathered for this run
   ansible.builtin.set_fact:

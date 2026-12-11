@@ -5,6 +5,7 @@ dependencies:
   - role: cluster_tools_lib  # cluster_tools.host_drift
   - role: prometheus_paths  # node_exporter_prom_dir, deepops_state_dir
   - role: deepops_paths  # host_audit_config_dirs, deepops_component_record, source_build_manifests
+  - role: retired_settings  # host_drift_apt_days
 
 galaxy_info:
   namespace: deepops

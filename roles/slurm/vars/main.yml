@@ -127,9 +127,13 @@ slurm_controller_conf_files: [slurm.conf, job_submit.lua, cgroup.conf, gres.conf
 # What the role works out for its config files from the inventory and its other settings
 # (defaults/main.yml renders the rest): no site setting overrides these. An empty value
 # leaves the key out.
+# The hosts slurmctld runs on, in order: every slurm-master with slurm_enable_ha, else
+# the first.
+_slurm_controllers: >-
+  {{ groups | machines('slurm-master') if slurm_enable_ha else (groups | machines('slurm-master'))[:1] }}
 _slurm_conf_computed:
   ClusterName: "{{ slurm_cluster_name }}"
-  SlurmctldHost: "{{ groups['slurm-master'] if slurm_enable_ha else groups['slurm-master'][:1] }}"
+  SlurmctldHost: "{{ _slurm_controllers }}"
   StateSaveLocation: "{{ slurm_state_save_location }}"
   SlurmUser: "{{ slurm_username }}"
   SlurmctldPort: "{{ slurm_slurmctld_port | slurm_unless_default('slurm.conf', 'SlurmctldPort') }}"
@@ -166,7 +170,7 @@ _slurm_conf_computed:
   GresTypes: "{{ 'gpu' if slurm_manage_gpus else '' }}"
   # GPUs in all, and each type the nodes' gres.conf lines name (slurm_gres).
   AccountingStorageTRES: >-
-    {{ (['gres/gpu'] + (groups['slurm-node'] | map('extract', hostvars) | map(attribute='slurm_gres', default=[])
+    {{ (['gres/gpu'] + (groups | machines('slurm-node') | map('extract', hostvars) | map(attribute='slurm_gres', default=[])
         | flatten | selectattr('Type', 'defined') | map(attribute='Type') | unique | sort | map('regex_replace', '^', 'gres/gpu:') | list))
        if slurm_manage_gpus else '' }}
 _slurm_cgroup_conf_computed: {}
@@ -247,12 +251,12 @@ slurm_pam_account_block: |-
   -account sufficient {{ slurm_pam_lib_dir }}/pam_slurm_adopt.so action_no_jobs=ignore {{ slurm_pam_adopt_options | join(' ') }}
   {%- endif %}
 # What node access writes (tasks/node-access.yml, also run alone by playbooks/
-# slurm-cluster/node-access.yml), for its own claim: the operators' list, and the lines
-# it puts in the PAM files the packages ship (no drop-in directory): edit: items.
+# slurm-cluster/node-access.yml), for its own claim: the operators' list, and the block
+# it puts in the sshd PAM file the package ships (no drop-in directory): an edit: item.
+# The lines it takes out of the stacks sshd includes are the PAM writer's (roles/pam_profile).
 slurm_node_access_items: >-
   {{ ['file:/etc/localusers', 'file:' ~ slurm_config_dir ~ '/localusers.backup']
-     + ((['edit:/etc/pam.d/sshd'] + (['edit:/etc/pam.d/password-auth'] if ansible_facts.os_family == 'RedHat' else []))
-        if slurm_enable_pam_slurm_adopt | bool else []) }}
+     + (['edit:/etc/pam.d/sshd'] if slurm_enable_pam_slurm_adopt | bool else []) }}
 # The Lua that checks job_submit.lua before it is installed (luac -p): the release the
 # packages are built against (slurm_deb_lua_dev, liblua5.4-dev: lua5.4 and its luac5.4).
 _slurm_lua_package: "{{ slurm_deb_lua_dev | regex_replace('^lib(lua[0-9.]+)-dev$', '\\1') if ansible_facts.os_family == 'Debian' else 'lua' }}"

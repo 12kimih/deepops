@@ -1,9 +1,9 @@
 ---
-# The IBM Storage Scale (GPFS) client on stateful hosts (roles/storage_scale_client):
-# present on the hosts of [storage-scale-client] while slurm_enable_storage_scale_client
-# is on, kept elsewhere, removed from a host only when the site lists
-# storage_scale_client in deepops_component_removals. Stateless nodes get it in their
-# image instead (warewulf_image_roles); docs/slurm-cluster/storage-scale-client.md.
+# The IBM Storage Scale (GPFS) client (roles/storage_scale_client): present on the hosts
+# of [storage-scale-client] and in a node image (warewulf-image) while
+# slurm_enable_storage_scale_client is on, kept elsewhere, removed from a host only when
+# the site lists storage_scale_client in deepops_component_removals;
+# docs/slurm-cluster/storage-scale-client.md.
 #
 #   ansible-playbook -K playbooks/generic/storage-scale-client.yml [-l <hosts>] --check --diff
 - hosts: "{{ hostlist | default('slurm-cluster') }}"

@@ -28,7 +28,7 @@
 # stop the run after the package is in.
 - name: Read the nodes from the inventory
   ansible.builtin.set_fact:
-    warewulf_node_entries: "{{ hostvars | warewulf_nodes(groups['warewulf-node'] | default([]), warewulf_profile, warewulf_network_devices, warewulf_netdev) }}"
+    warewulf_node_entries: "{{ hostvars | warewulf_nodes(groups | machines('warewulf-node'), warewulf_profile, warewulf_network_devices, warewulf_netdev) }}"
 
 - name: Require the site's MUNGE key
   ansible.builtin.assert:

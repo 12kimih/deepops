@@ -26,6 +26,19 @@
       ansible.builtin.assert:
         that: not bmc_netplan_file.stat.exists
 
+    # The hook is the role's; the directory holding it is systemd's on the RHEL family
+    # (shipped there, never the role's) and made by the role on Debian.
+    - name: Read the cold reboot hook
+      ansible.builtin.stat:
+        path: /usr/lib/systemd/system-shutdown/bmc-cold-reboot
+      register: bmc_hook
+
+    - name: Check the hook is in place and executable
+      ansible.builtin.assert:
+        that:
+          - bmc_hook.stat.exists
+          - bmc_hook.stat.mode == '0755'
+
     # A BMC address for a host with no BMC would leave it silently unconfigured.
     - name: A host without a BMC refuses a BMC address of its own
       block:

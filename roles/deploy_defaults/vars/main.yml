@@ -480,15 +480,17 @@ deepops_component_registry:
     user: [storage_df, tool_usage_storage]
     rules:
       - {switch: "{{ slurm_enable_scratch_space }}", group: scratch-server}
-  # The IBM Storage Scale client on stateful hosts (roles/storage_scale_client); stateless
-  # nodes get it in their image. Removed only when named: removing it unmounts the
-  # cluster's file systems on the host.
+  # The IBM Storage Scale client on stateful hosts (roles/storage_scale_client), and in a
+  # node image (warewulf-image, playbooks/provisioning/warewulf-image.yml), whose nodes
+  # join at boot; a running stateless node keeps what it booted. Removed only when named:
+  # removing it unmounts the cluster's file systems on the host.
   storage_scale_client:
     # Users meet its file systems at paths the site names, with no step of its own
     user: false
     removal: explicit
     rules:
       - {switch: "{{ slurm_enable_storage_scale_client }}", group: storage-scale-client}
+      - {switch: "{{ slurm_enable_storage_scale_client }}", group: warewulf-image}
   # Warewulf 4, the stateless provisioning server (roles/warewulf), on one host: the first
   # of warewulf-server. Removed only when named: the nodes boot from it.
   warewulf:
@@ -646,7 +648,9 @@ deepops_managed_roles:
   stale_files: {kind: permanent, playbook: playbooks/utilities/stale-files.yml, user: false}
 
 # This host's desired state of each component: present or absent. Its own facts say what
-# hardware it has (a component's hardware:, roles/facts).
+# hardware it has (a component's hardware:, roles/facts), and its platform which roles
+# are not yet ported there (roles/platforms: a component of one is kept, not absent).
 deepops_components: >-
   {{ deepops_component_registry | components_desired(groups, inventory_hostname, deepops_component_removals,
-                                                     ansible_facts.ansible_local | default({})) }}
+                                                     ansible_facts.ansible_local | default({}),
+                                                     deepops_platforms | platform_pending_roles(ansible_facts)) }}

@@ -25,7 +25,7 @@ enroot_capability_tools_package: "{{ 'libcap2-bin' if ansible_facts.os_family ==
 # %posttrans, which a reinstall of the same file runs (pkg/rpm/SPECS/enroot.spec).
 _enroot_caps_restore_argv: >-
   {{ ['dpkg-reconfigure', _enroot_caps_pkg] if ansible_facts.os_family == 'Debian'
-     else ['dnf', '-y', 'reinstall', deepops_cache_dir ~ '/' ~ (_enroot_files | select('search', '\+caps') | first | default(''))] }}
+     else ['dnf', '--comment=' ~ deepops_package_mark ~ '=enroot', '-y', 'reinstall', deepops_cache_dir ~ '/' ~ (_enroot_files | select('search', '\+caps') | first | default(''))] }}
 # What the release packages need, installed first from the distribution's repositories:
 # the runtime dependencies installation.md lists for the family ("From source", "Install
 # the runtime dependencies"; the packages require the same, pkg/deb/control Depends and

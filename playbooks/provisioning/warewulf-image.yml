@@ -1,51 +1,82 @@
 ---
-# Apply deepops roles to a Warewulf node image: the image's root on the Warewulf server,
-# entered by chroot the way `wwctl image exec` enters it, then built for the nodes
-# (roles/warewulf tasks_from image_open and image_close). The roles are the site's
-# warewulf_image_roles, each {name, tasks_from}; only what a role writes and installs
-# belongs in an image (docs/slurm-cluster/warewulf.md, Changing an image). The example:
+# Build a Warewulf node image with the cluster's own deploy: the image's root on the
+# Warewulf server, entered by chroot the way `wwctl image exec` enters it, gets what
+# playbooks/slurm-cluster.yml gives its nodes, then is built for them (roles/warewulf
+# tasks_from image_open and image_close). The image is a host of its nodes' groups and of
+# warewulf-image, so the component map decides each component there as for a node, and
+# each role does in an image what a node needs at boot: it installs and writes, and leaves
+# services, kernel settings and the running host's state to the boot
+# (docs/slurm-cluster/warewulf.md, Changing an image). Run on the Warewulf server, as root:
 #
-#   sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -c local -l warewulf-server,warewulf-image \
-#     -e '{"warewulf_image_roles": [{"name": "package_repos", "tasks_from": "epel"}]}'
+#   sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image
 #
 # A limit names the group warewulf-image too: the image is a host the play adds, and a
-# limit without it leaves the image out (the close then refuses to build). A run that
-# fails while the roles run leaves the image mounted and unbuilt: run it again.
+# limit without it leaves the image out (the close then refuses to build). Every play of
+# the deploy honours hostlist, which names the image alone, so none acts on the server. A
+# run that fails while the deploy runs leaves the image mounted and unbuilt: run it again.
+#
+# The image's hardware is its nodes': in the chroot /sys is the server's, so the first
+# play reads each node's own (roles/facts) over SSH, changing nothing there but the
+# fact scripts deepops gives every host. A node down is left out and named; a component
+# only it needs, or its own health check lines, wait for a run after it is up.
+- name: Read the hardware of the nodes the image boots
+  hosts: warewulf-node
+  vars:
+    # The play runs as root, so it logs in to a node as root unless the inventory names
+    # another user: only that one needs sudo (a node built before deepops may have none),
+    # for the facts and for the record alike.
+    image_node_become: "{{ (ansible_user | default(lookup('ansible.builtin.env', 'USER'))) != 'root' }}"
+  become: "{{ image_node_become }}"
+  gather_facts: true
+  ignore_unreachable: true
+  roles:
+    - facts
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
+      vars:
+        component_record_become: "{{ image_node_become }}"
+
+# On the server itself: the chroot connection the image is reached by is local.
 - name: Open the node image
-  hosts: "{{ hostlist | default('warewulf-server') }}"
+  hosts: warewulf-server
+  connection: local
   become: true
   gather_facts: false
   tasks:
+    # An extra variable outranks the import's below: the deploy would run on those hosts.
+    - name: Refuse a hostlist, which would point the deploy elsewhere
+      ansible.builtin.assert:
+        that: hostlist is not defined
+        fail_msg: >-
+          The image play deploys into the image alone (hostlist warewulf-image, set here);
+          leave hostlist out and limit with -l warewulf-server,warewulf-node,warewulf-image.
+        quiet: true
+
     - name: Mount the image and reach it
       ansible.builtin.include_role:
         name: warewulf
         public: true  # its include arguments read its own variables
         tasks_from: image_open
 
-- name: Apply the roles to the image
-  hosts: warewulf-image
-  become: false  # the chroot connection is root already
-  roles:
-    - role: deploy_defaults
-  tasks:
-    # Public, as a play's roles are in the cluster playbooks (ansible.cfg, private_role_vars):
-    # a role's dependencies' defaults then reach the roles it includes in turn (roles/slurm's
-    # repository key, from slurm_paths, in package_repos), as they do on a node.
-    - name: Apply each role
-      ansible.builtin.include_role:
-        name: "{{ warewulf_image_role.name }}"
-        tasks_from: "{{ warewulf_image_role.tasks_from | default('main') }}"
-        public: true
-      loop: "{{ warewulf_image_apply }}"  # roles/warewulf image_open (add_host)
-      loop_control:
-        loop_var: warewulf_image_role
+- name: Deploy the cluster's nodes into the image
+  import_playbook: ../slurm-cluster.yml
+  vars:
+    hostlist: warewulf-image
 
-    - name: Note the roles ran in the image
+- name: Note the deploy ran in the image
+  hosts: warewulf-image
+  gather_facts: false
+  tasks:
+    - name: Note the deploy ran in the image
       ansible.builtin.set_fact:
         warewulf_image_applied: true
 
 - name: Close and build the node image
-  hosts: "{{ hostlist | default('warewulf-server') }}"
+  hosts: warewulf-server
+  connection: local
   become: true
   gather_facts: false
   tasks:

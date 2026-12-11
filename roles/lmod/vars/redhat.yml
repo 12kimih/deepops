@@ -2,4 +2,7 @@
 # The docs' RHEL package list (Lua with luaposix and luafilesystem from EPEL, Tcl), plus
 # the build tools: configure needs a C compiler (AC_PROG_CC), make and bc.
 lmod_build_deps: [lua, lua-devel, lua-posix, lua-filesystem, lua-term, tcl, tcl-devel, gcc, make, bc]
-lmod_distro_packages: [Lmod]
+# The packaged Lmods this one replaces, each of whose profile.d scripts would define
+# `module` before it: EPEL's, and OpenHPC's (lmod-ohpc), which a node image from an
+# OpenHPC cluster carries.
+lmod_distro_packages: [Lmod, lmod-ohpc]

@@ -105,24 +105,36 @@
     unless: [mountpoint, -q, "{{ _warewulf_image_rootfs }}{{ item.dest }}"]
   loop: "{{ _warewulf_image_mounts }}"
 
+- name: Name the nodes whose hardware the play could not read
+  warn:
+    msg: >-
+      The image is built without the hardware of {{ _unread | join(', ') }} (not reached, or
+      not in the limit): run this again once they are up, so a component only they need
+      and their own health check lines are in it.
+  vars:
+    _unread: "{{ groups | machines('warewulf-node') | difference(_warewulf_node_facts.keys() | list) }}"
+  when: _unread | length > 0
+
 # The image is a host of the groups its nodes are in ([warewulf-node] boots this one
-# image): the same group_vars reach it, and a role decides what to put in it as it does
-# for a node (slurmd where 'slurm-node' is in group_names).
+# image): the same group_vars reach it, the component map gives it its nodes' components
+# (and, by the group warewulf-image, those only an image has), and a role decides what to
+# put in it as it does for a node (slurmd where 'slurm-node' is in group_names).
 - name: Reach the image by chroot
   ansible.builtin.add_host:
     name: "{{ _warewulf_image_host }}"
     groups: >-
       {{ ['warewulf-image']
-         + (groups['warewulf-node'] | default([]) | map('extract', hostvars, 'group_names') | flatten | unique) }}
+         + (groups | machines('warewulf-node') | map('extract', hostvars, 'group_names') | flatten | unique) }}
     ansible_connection: community.general.chroot
     ansible_host: "{{ _warewulf_image_rootfs }}"
     ansible_python_interpreter: /usr/bin/python3
     # The server's inventory is the image's: a site's paths under it (files/) hold.
     inventory_dir: "{{ inventory_dir }}"
     inventory_file: "{{ inventory_file }}"
-    # The roles the image play applies on this host (its own variable: the play loads
-    # no warewulf role there), the server's warewulf_image_roles.
-    warewulf_image_apply: "{{ warewulf_image_roles }}"
-    # The mounts its nodes have (roles/facts reads them in an image).
+    # The mounts its nodes have, and their hardware as the image play read it from them
+    # (roles/facts reads both in an image; roles/nhc each node's).
     deepops_image_mounts: "{{ _warewulf_node_mounts }}"
+    deepops_image_nodes: "{{ _warewulf_node_facts }}"
+    # Whether its nodes boot with SELinux (roles/deepops_paths deepops_selinux).
+    deepops_image_selinux: "{{ _warewulf_node_selinux | bool }}"
   changed_when: false

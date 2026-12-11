@@ -50,6 +50,31 @@
       change_command:
         argv: [wwctl, overlay, delete, host, /etc/hosts.ww]
 
+# A node's /etc/hosts is the server's, which roles/deepops_hosts keeps for every host of
+# the inventory (the nodes through their fragment, tasks/present.yml), as Warewulf 3's
+# file sync gave it. Warewulf's own hosts overlay lists only the server and the nodes it
+# boots, so a node could not resolve the logins, the storage servers or a node another
+# server boots (Slurm forwards its messages through other nodes; Storage Scale names its
+# cluster's nodes). A site overlay of that name shadows it, in the profile's system and
+# runtime overlays both (Overlays, Distribution Overlays), and its template includes the
+# server's file at each build (Templates, Include); tasks/services.yml builds the overlays
+# again when the file changes.
+- name: Make the nodes' hosts overlay's directory
+  ansible.builtin.file:
+    path: "{{ warewulf_hosts_template | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Give the nodes the server's hosts file
+  ansible.builtin.copy:
+    content: "{{ '{{' }} Include \"/etc/hosts\" {{ '}}' }}\n"
+    dest: "{{ warewulf_hosts_template }}"
+    owner: root
+    group: root
+    mode: "0644"
+
 # OpenHPC 4.2.1's nodeconfig and secrets overlays (sections 5.2, 5.5, 5.6), written as
 # files: an overlay is a directory with a rootfs (Overlays, Structure), and its files
 # reach the nodes "with the same user, group, and mode that they have on the Warewulf

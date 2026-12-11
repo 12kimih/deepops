@@ -315,7 +315,8 @@ class NeededPackagesStay(unittest.TestCase):
         self.assertEqual(got, ["apr"])
         mark = self.TASKS["Mark them installed by request (RHEL family)"]["change_command"]["argv"]
         self.assertEqual(
-            render(mark, {"host_baseline_unmarked": ["apr"]}), ["dnf", "-q", "mark", "install", "apr"]
+            render(mark, {"host_baseline_unmarked": ["apr"], "deepops_package_mark": "DeepOps::Run"}),
+            ["dnf", "--comment=DeepOps::Run=host_baseline", "-q", "mark", "install", "apr"],
         )
 
     def test_rpm_names_are_matched_by_the_absent_patterns(self):

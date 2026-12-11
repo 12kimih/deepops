@@ -1,5 +1,5 @@
 ---
-- hosts: all
+- hosts: "{{ hostlist | default('all') }}"
   become: true
   # Removal has one home, roles/host_baseline; software_remove_packages is retired.
   roles:

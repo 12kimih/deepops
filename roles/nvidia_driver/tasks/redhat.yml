@@ -69,7 +69,7 @@
   block:
     - name: Reset the NVIDIA driver dnf module
       change_command:
-        argv: [dnf, -y, module, reset, nvidia-driver]
+        argv: [dnf, "--comment={{ deepops_package_mark }}=nvidia_driver", -y, module, reset, nvidia-driver]
       when:
         - nvidia_driver_purge_existing | bool
         - nvidia_driver_switch | bool
@@ -84,7 +84,7 @@
 
     - name: Enable the NVIDIA driver dnf module stream
       change_command:
-        argv: [dnf, -y, module, enable, "{{ nvidia_driver_rhel_stream }}"]
+        argv: [dnf, "--comment={{ deepops_package_mark }}=nvidia_driver", -y, module, enable, "{{ nvidia_driver_rhel_stream }}"]
       when: >-
         nvidia_driver_rhel_module.stdout is not search('(?m)^nvidia-driver\\s+'
         ~ (nvidia_driver_rhel_stream.split(':') | last | regex_escape) ~ '\\s.*\\[e\\]')

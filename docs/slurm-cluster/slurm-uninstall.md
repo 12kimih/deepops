@@ -81,8 +81,10 @@ System changes outside those paths:
   loads `pam_slurm_adopt`. With `slurm_restrict_node_access` (the default),
   SSH to a compute node is refused for users without a running job and not
   listed in `/etc/localusers`.
-- `pam_systemd.so` is commented out in `/etc/pam.d/common-session` (Ubuntu)
-  or `/etc/pam.d/password-auth` (RHEL).
+- `pam_systemd.so` is off in the stacks sshd includes: pam-auth-update's `systemd`
+  profile turned off (Ubuntu), or on the RHEL family authselect's `custom/deepops`
+  profile with `without-session-pam_systemd` and `without-account-pam_localuser` on
+  (`roles/pam_profile`).
 - On cgroup v1 compute nodes only, `cgroup_enable=memory swapaccount=1` go on the
   kernel command line through `/etc/default/grub.d/deepops-slurm-cgroup.cfg`
   (roles/host_baseline, kernel_args); cgroup v2 nodes get none.
@@ -172,10 +174,11 @@ test a fresh SSH login before closing it.
 # Remove the pam_slurm_adopt block
 sed -i '/# BEGIN ANSIBLE MANAGED BLOCK (ansible-role-slurm)/,/# END ANSIBLE MANAGED BLOCK (ansible-role-slurm)/d' /etc/pam.d/sshd
 
-# Restore pam_systemd (Ubuntu)
-sed -i 's/^# \(.*pam_systemd.so.*\) # ANSIBLE MANAGED (ansible-role-slurm)$/\1/' /etc/pam.d/common-session
-# Restore pam_systemd (RHEL family)
-# sed -i 's/^# \(.*pam_systemd.so.*\) # ANSIBLE MANAGED (ansible-role-slurm)$/\1/' /etc/pam.d/password-auth
+# Turn pam_systemd back on (Ubuntu)
+pam-auth-update --enable systemd
+# Turn pam_systemd and pam_localuser back on (RHEL family)
+# authselect disable-feature without-session-pam_systemd
+# authselect disable-feature without-account-pam_localuser   # an sssd base only
 
 # Inspect /etc/localusers for use by other PAM rules before removing it.
 # /etc/slurm/localusers.backup is a DeepOps-generated list, not a pre-install backup.

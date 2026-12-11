@@ -31,7 +31,7 @@ egress_policy_exempt_uids: []
 # bmc_ipaddr, plugins/filter/bmc.py bmc_networks), whose web and Redfish interfaces are
 # guarded by the BMC's login alone. The administrators (egress_policy_exempt_uids) still
 # reach them.
-egress_policy_denied_networks: "{{ hostvars | bmc_networks(groups['all'] | default([])) }}"
+egress_policy_denied_networks: "{{ hostvars | bmc_networks(groups | machines) }}"
 # Destination ports users may reach outside the cluster: web (TCP only: QUIC on UDP
 # 443 is not allowed) and NTP.
 egress_policy_allowed_tcp_ports: [80, 443]

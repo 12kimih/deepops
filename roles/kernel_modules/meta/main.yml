@@ -2,3 +2,5 @@
 galaxy_info:
   namespace: deepops
   role_name: kernel_modules
+dependencies:
+  - role: deepops_paths  # deepops_image_build

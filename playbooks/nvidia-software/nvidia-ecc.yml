@@ -8,7 +8,9 @@
 - hosts: "{{ hostlist | default('slurm-node') }}"
   become: true
   roles:
+    # Its own platform check too: with no mode declared nothing of the role runs.
     - role: nvidia_ecc
+      when: nvidia_ecc_mode | length > 0
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:

@@ -23,7 +23,7 @@
 # playbooks/utilities/reboot.yml runs the reboot step alone.
 
 # Slurm commands run on the controller.
-maintenance_slurm_controller: "{{ (groups['slurm-master'] | default([]) | first) | default('') }}"
+maintenance_slurm_controller: "{{ groups | machines('slurm-master') | first | default('') }}"
 # Where those tasks are delegated. ansible-core resolves delegate_to before `when`, so a
 # task skipped for want of a controller still needs a host name: its own.
 maintenance_slurm_delegate: "{{ maintenance_slurm_controller or inventory_hostname }}"
@@ -80,7 +80,7 @@ maintenance_reboot_requester: "{{ (ansible_parent_role_names | default([]) | fir
 # Rebooting one is allowed while jobs run: they run on the compute nodes and survive
 # it (I/O to a hard NFS mount waits for the server to come back).
 maintenance_shared_host: >-
-  {{ inventory_hostname in (groups['slurm-master'] | default([])) + (groups['slurm-nfs'] | default([])) }}
+  {{ inventory_hostname in groups | machines('slurm-master', 'slurm-nfs') }}
 
 # ready: an upgrade and reboot start only on a host fit for them. Refused:
 #   - a package database left broken: dpkg --audit names a package, or apt-get check

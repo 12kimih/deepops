@@ -12,8 +12,8 @@ The role runs in two places:
   `playbooks/generic/storage-scale-client.yml`). The role installs the client, builds the
   portability layer for the running kernel and leaves the join unit off: the host keeps
   its own `/var/mmfs`.
-- **A Warewulf node image** (`warewulf_image_roles: [{name: storage_scale_client}]`,
-  [Changing an image](./warewulf.md#changing-an-image)). The role installs the client in
+- **A Warewulf node image** (`slurm_enable_storage_scale_client`, the group
+  `warewulf-image`, [Changing an image](./warewulf.md#changing-an-image)). The role installs the client in
   the image, builds the portability layer for the image's kernel, and turns on a unit that
   joins the cluster at every boot.
 

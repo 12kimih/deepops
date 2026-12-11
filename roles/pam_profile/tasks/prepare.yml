@@ -1,0 +1,18 @@
+---
+# What a role needs before it writes its profile to deepops_pam_configs_dir: the PAM
+# writer and pam_exec, pam_namespace and the rest of PAM's own modules, the
+# distribution's own packages, never removed with a component (libpam-modules and
+# libpam-runtime, whose directory that is, on the Debian family; pam and authselect on
+# the RHEL family, where the directory is custom/deepops's own).
+- name: Install the PAM writer and modules
+  repo_package:
+    name: "{{ ['pam', 'authselect'] if ansible_facts.os_family == 'RedHat' else ['libpam-modules', 'libpam-runtime'] }}"
+    state: present
+
+- name: Make the profiles' directory
+  ansible.builtin.file:
+    path: "{{ deepops_pam_configs_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"

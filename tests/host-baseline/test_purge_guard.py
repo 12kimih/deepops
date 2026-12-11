@@ -565,7 +565,7 @@ class EveryRemovalIsHeld(unittest.TestCase):
                 else str(argv or args.get("cmd") or args.get("_raw_params") or "")
             )
             line = line.replace("'", "").replace(",", "").replace("[", "").replace("]", "")
-            # apt's options before the operation (deepops_apt_mark: -o NAME ~ =ROLE) say nothing of it.
+            # apt's options before the operation (deepops_package_mark: -o NAME ~ =ROLE) say nothing of it.
             line = re.sub(r" -o \S+( ~ \S+)?", "", line)
             if any(word in line for word in ("dpkg --purge", "apt-get purge", "apt-get remove")) or (
                 "autoremove" in line

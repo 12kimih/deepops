@@ -5,7 +5,7 @@
 # Renders on the controller from the facts the last deploy cached; changes nothing.
 #   ansible-playbook playbooks/slurm-cluster/slurm-conf-compare.yml
 - name: Compare the site's Slurm config files with the role's
-  hosts: "{{ (groups['slurm-master'] | default([]))[:1] }}"
+  hosts: slurm-master[0]
   gather_facts: false
   tasks:
     - name: Compare the Slurm config files

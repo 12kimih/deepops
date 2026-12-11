@@ -194,7 +194,7 @@
     state: absent
   loop: "{{ cluster_tools_retired_shared_dirs }}"
 
-- name: Check for update-motd.d
+- name: Check for the login banner's directory
   ansible.builtin.stat:
     path: "{{ cluster_tools_motd_dir }}"
   register: cluster_tools_motd_dir_stat
@@ -216,7 +216,7 @@
         stdin: >-
           {{ {'title': cluster_tools_motd_title, 'commands': cluster_tools_motd_commands,
               'links': cluster_tools_motd_links, 'flavour': cluster_tools_motd_flavour,
-              'color': cluster_tools_motd_color | bool} | to_json }}
+              'color': cluster_tools_motd_color | bool, 'form': _cluster_tools_motd_form} | to_json }}
       register: cluster_tools_banner
       changed_when: false
       check_mode: false  # read-only; --check needs the result
@@ -230,7 +230,7 @@
         dest: "{{ cluster_tools_motd_dir }}/{{ cluster_tools_motd_file }}"
         owner: root
         group: root
-        mode: "0755"
+        mode: "{{ '0755' if _cluster_tools_motd_form == 'script' else '0644' }}"
       when: (cluster_tools_motd_title | trim | length) > 0
 
     - name: Remove the login banner
@@ -348,9 +348,10 @@
     state: absent
   when: cluster_tools_user_slice_limits | length == 0
 
-# cron's PAM stack has no pam_systemd, so a cron job runs in cron.service, outside
-# every user's slice and its limits: a server started from @reboot ran unlimited
-# there. With pam_systemd, each job gets a session in its owner's slice, like a login.
+# The Debian family's cron PAM stack has no pam_systemd, so a cron job runs in
+# cron.service, outside every user's slice and its limits: a server started from @reboot
+# ran unlimited there. With pam_systemd, each job gets a session in its owner's slice,
+# like a login. The RHEL family's crond includes system-auth, which runs it already.
 - name: Put cron jobs under their owner's slice and limits
   ansible.builtin.lineinfile:
     path: /etc/pam.d/cron

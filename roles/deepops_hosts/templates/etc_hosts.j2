@@ -28,7 +28,7 @@ ff02::2  ip6-allrouters
 # Hosts managed by Ansible
 #
 {% for group in hosts_add_ansible_managed_hosts_groups %}
-{% for host in groups[group]|sort %}
+{% for host in groups | machines(group) | sort %}
 {% if 'interfaces' in hostvars[host]['ansible_facts'] | default({}) -%}
 # {{ host }}
 {% set my_interfaces = hostvars[host]['ansible_facts']['interfaces']|select('match', '(?!^(' + hosts_exclude_interfaces|join('|') + ')).*')|default(None) -%}

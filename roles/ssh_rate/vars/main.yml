@@ -7,7 +7,7 @@ _ssh_rate_textfile: "{{ node_exporter_prom_dir }}/ssh-rate.prom"
 _ssh_rate_units: [ssh-rate-metrics.service, ssh-rate-metrics.timer]
 # pam-auth-update's profile (pam-auth-update(8): local profiles go in /usr/share/pam-configs).
 _ssh_rate_profile: deepops-ssh-rate
-_ssh_rate_profile_file: /usr/share/pam-configs/{{ _ssh_rate_profile }}
+_ssh_rate_profile_file: "{{ deepops_pam_configs_dir }}/{{ _ssh_rate_profile }}"
 _ssh_rate_cfg:
   mode: "{{ ssh_rate_mode }}"
   window_minutes: "{{ ssh_rate_window_minutes | int }}"

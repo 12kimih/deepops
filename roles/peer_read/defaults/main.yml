@@ -9,7 +9,7 @@
 #   - ansible.builtin.include_role:
 #       name: peer_read
 #     vars:
-#       peer_read_hosts: "{{ groups['slurm-cluster'] }}"
+#       peer_read_hosts: "{{ groups | machines('slurm-cluster') }}"
 #       peer_read_facts: [network]          # gather_subset
 #       peer_read_what: the members' MACs  # named in the warning
 #

@@ -107,7 +107,7 @@
     textfile_keep_content: |
       # HELP deepops_slurm_node A host Slurm runs jobs on (the inventory's slurm-node group).
       # TYPE deepops_slurm_node gauge
-      {% for node in groups['slurm-node'] | default([]) | sort %}
+      {% for node in groups | machines('slurm-node') | sort %}
       deepops_slurm_node{node="{{ node }}"} 1
       {% endfor %}
 

@@ -440,7 +440,7 @@ Something on these hosts changed without a package or a deepops role: `sudo host
 
 Evidence: Items, Past the hosts' info limit.
 
-Why: One alert a kind across the hosts, not one a host and kind: the first deploy found 187 items on nine hosts and sent 42 alerts at once (2026-12). The standing list is work waiting (class backlog, roles/alertmanager: said when it begins, then at most twice a day with what joined or left), held a day: an item that appears on a host is HostHandChangeNew's at once, and joins this list after host_drift_new_hours. pam is HostPamStackDrift's, apt_insecure HostAptAcceptsUnsigned's.
+Why: One alert a kind across the hosts, not one a host and kind: the first deploy found 187 items on nine hosts and sent 42 alerts at once (2026-12). The standing list is work waiting (class backlog, roles/alertmanager: said when it begins, then at most twice a day with what joined or left), held a day: an item that appears on a host is HostHandChangeNew's at once, and joins this list after host_drift_new_hours. pam is HostPamStackDrift's, apt_insecure HostAptAcceptsUnsigned's, dnf_insecure HostDnfAcceptsUnsigned's.
 
 ### HostHandChangeNew
 
@@ -450,17 +450,17 @@ Not there at the run before. Whoever made it says why, or `sudo host-drift show`
 
 Evidence: New.
 
-Why: A hand change that was not there before: someone's access or a fix made by hand, to look at now rather than with the list. Kinds a person makes (a file, a unit, a conffile edit, an apt run); a prompt copy is a package upgrade's. An item there at the host's first run is never new (cluster_tools.host_drift), so a first deploy sends none of these.
+Why: A hand change that was not there before: someone's access or a fix made by hand, to look at now rather than with the list. Kinds a person makes (a file, a unit, a conffile edit, an apt or dnf run); a prompt copy is a package upgrade's. An item there at the host's first run is never new (cluster_tools.host_drift), so a first deploy sends none of these.
 
 ### HostPamStackDrift
 
-The PAM stack on {host} is not what pam-auth-update records (severity `warning`, after `10m`)
+The PAM stack on {host} is not what its PAM writer records (severity `warning`, after `10m`)
 
-`sudo host-drift show` there names the profile and line. Set the profile through its role (roles/pam_profile: roles/slurm node-access.yml for pam_systemd on compute nodes, playbooks/slurm-cluster/node-access.yml), never by editing /etc/pam.d/common-* by hand.
+`sudo host-drift show` there names the file and line. Set the line through its role (roles/pam_profile: roles/slurm node-access.yml for pam_systemd on compute nodes, playbooks/slurm-cluster/node-access.yml), never by editing /etc/pam.d/common-* (pam-auth-update) or authselect's files by hand.
 
 Evidence: Items, HostPamStackDrift by host.
 
-Why: pam-auth-update rewrites every common-* file from its record, whoever runs it: a stack that differs from it changes again at the next run, and pam_systemd where sshd adopts logins into Slurm jobs takes each login out of its job's cgroup.
+Why: pam-auth-update rewrites every common-* file from its record, whoever runs it, and authselect its files from the profile it selects: a stack that differs changes again at the next run, and pam_systemd where sshd adopts logins into Slurm jobs takes each login out of its job's cgroup.
 
 ### HostAptAcceptsUnsigned
 
@@ -471,6 +471,16 @@ Each item names the file and the option. Remove the file or the option (a hand f
 Evidence: Items.
 
 Why: apt takes a package it cannot authenticate (apt-secure(8)): an apt.conf option (APT::Get::AllowUnauthenticated, Acquire::AllowInsecureRepositories and the like) or a source's trusted / allow-insecure. A tampered mirror or a man in the middle then installs as root; no deepops role sets one.
+
+### HostDnfAcceptsUnsigned
+
+dnf on {host} accepts packages it cannot authenticate (severity `warning`, after `10m`)
+
+Each item names the file and the repository. Turn its gpgcheck on with the repository's signing key (package_repos_repo, roles/package_repos), or remove the repository (a hand file: stale_files_site_rules_here, then the host-baseline run removes it).
+
+Evidence: Items.
+
+Why: dnf takes a package it cannot authenticate: an enabled repository with gpgcheck off, or none set where dnf.conf sets none ("The default is False", dnf.conf(5)). A tampered mirror or a man in the middle then installs as root; no deepops role sets one.
 
 ### HostDriftStale
 

@@ -1,47 +1,14 @@
 ---
-# A PAM profile on or off, written only by pam-auth-update. Two writers of the same
-# common-* file undo each other: a hand edit (a regex commenting pam_systemd out for
-# pam_slurm_adopt) was put back by the next pam-auth-update (SSSD's, 2026-11-23), every
-# SSH login on the nodes started a user manager with desktop services again, and it
-# failed at logout (gpu5). pam-auth-update records the choice (debconf), so a later
-# profile change keeps it. --force writes the profiles over an edited file, which stays
-# beside them as *.pam-old. Debian family only; RHEL's authselect is its own writer.
-#
-# The choice is judged by both: the file, and the record pam-auth-update rewrites every
-# file from (libpam-runtime/profiles). A profile turned off by the old hand edit was off
-# in the file but still on in the record, so this role, reading the file only, never
-# recorded it; the next pam-auth-update (break_glass's, 2026-12-02) put pam_systemd back
-# on every compute node, and SSH logins left their jobs' cgroups again.
-- name: Read whether PAM has the profile's module {{ pam_profile_module }}
-  ansible.builtin.command:
-    argv: [grep, -qE, "^[^#]*{{ pam_profile_module | regex_escape }}", "{{ pam_profile_file }}"]
-  register: pam_profile_read
-  changed_when: false
-  failed_when: pam_profile_read.rc > 1
-  check_mode: false  # read-only; --check needs the result
+- name: Check the request
+  ansible.builtin.assert:
+    that:
+      - pam_profile_name | length > 0
+      - pam_profile_module | length > 0
+      - pam_profile_stack in ['auth', 'account', 'password', 'session']
+    fail_msg: >-
+      pam_profile needs a name, a module and a stack (auth, account, password or session),
+      not {{ pam_profile_name }}, {{ pam_profile_module }}, {{ pam_profile_stack }}.
+    quiet: true
 
-- name: Read whether pam-auth-update records the profile {{ pam_profile_name }}
-  ansible.builtin.command:
-    argv: [debconf-show, libpam-runtime]
-  register: pam_profile_recorded
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
-
-- name: Turn the PAM profile on or off as wanted {{ pam_profile_name }}
-  change_command:
-    argv: [pam-auth-update, --force, "{{ '--enable' if pam_profile_enabled else '--disable' }}", "{{ pam_profile_name }}"]
-  environment:
-    DEBIAN_FRONTEND: noninteractive
-  when: >-
-    (pam_profile_read.rc == 0) != (pam_profile_enabled | bool)
-    or (pam_profile_name in (pam_profile_recorded.stdout | pam_profiles_recorded)) != (pam_profile_enabled | bool)
-
-# Checked, not assumed: pam-auth-update exits 0 even when it leaves the files alone.
-- name: Require the PAM profile in the wanted state {{ pam_profile_name }}
-  ansible.builtin.command:
-    argv: [grep, -qE, "^[^#]*{{ pam_profile_module | regex_escape }}", "{{ pam_profile_file }}"]
-  register: pam_profile_check
-  changed_when: false
-  failed_when: (pam_profile_check.rc == 0) != (pam_profile_enabled | bool) or pam_profile_check.rc > 1
-  check_mode: false
-  when: not ansible_check_mode
+- name: Turn the profile on or off through the host's PAM writer
+  ansible.builtin.include_tasks: "{{ _pam_profile_writer }}.yml"

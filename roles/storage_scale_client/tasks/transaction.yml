@@ -18,6 +18,6 @@
 # Run only for a change the role found to make.
 - name: Install IBM's package files in the image
   change_command:
-    argv: "{{ _storage_scale_client_alt_root + ['dnf', '-y', 'install'] + storage_scale_client_transaction_files }}"
+    argv: "{{ _storage_scale_client_alt_root + ['dnf', '--comment=' ~ deepops_package_mark ~ '=storage_scale_client', '-y', 'install'] + storage_scale_client_transaction_files }}"
   environment: "{{ _storage_scale_client_alt_root_env }}"
   when: deepops_image_build | bool

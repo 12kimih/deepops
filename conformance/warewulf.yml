@@ -39,10 +39,13 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/warewulfd/daemon.go, title: "warewulfd/daemon.go (DaemonReload: /usr/sbin/service warewulfd reload)", read: 2026-12-11}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/app/wwctl/configure/main.go, title: "wwctl configure --all: TLS, warewulfd, TFTP, DHCP, NFS, SSH, then hostfile", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/host/rootfs/etc/hosts.ww, title: "The host overlay's /etc/hosts template (IncludeBlock of /etc/hosts, then the nodes)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/hosts/rootfs/etc/hosts.ww, title: "The hosts overlay's /etc/hosts template for the nodes (localhost, the server, the nodes it boots)", read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/releases/tag/v4.7.2, title: "The v4.7.2 release (el9 and el10 RPMs, x86_64 and aarch64, and their sha256 digests)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf-node-images/blob/main/README.md, title: "Warewulf node images (ghcr.io/warewulf/warewulf-rockylinux; rockylinux-9 and -10 Containerfile, image_exit.sh, excludes)", read: 2026-12-10}
       - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC 4.2.1 Install Guide, Rocky 10, Warewulf + Slurm (sections 2.4, 5.1 to 5.7, 7.1, 7.3)", read: 2026-12-10}
       - {url: https://github.com/openhpc/ohpc/blob/v4.2.1.GA/components/admin/examples/SOURCES/slurmd.ww, title: "OpenHPC's slurmd.ww (configless slurmd from the slurmctld tag)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/selinux.rst, title: "SELinux-enabled Images (tmpfs root, the image's /etc/sysconfig/selinux)", read: 2026-12-12}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/wwinit/rootfs/warewulf/init.d/90-selinux, title: "wwinit's SELinux prescript (selinux=0, a rootfs root, then load_policy and restorecon)", read: 2026-12-12}
     requirements:
       - id: install-rpm
         text: '"The preferred way to install Warewulf on Enterprise Linux is using the RPMs published in GitHub releases" (dnf install of warewulf-4.7.2-1.el9.x86_64.rpm). The release publishes el9 and el10 RPMs for x86_64 and aarch64, built from the one spec; the quickstart still says "Packages are available for el8 and el9", so on Rocky Linux 10 the release''s el10 RPM is the package and the OpenHPC 4.2.1 guide (Rocky 10, warewulf-ohpc 4.7.1) the platform''s guide for the rest.'
@@ -74,6 +77,11 @@ upstreams:
         text: '"Any modification of a distribution overlay with wwctl actually makes changes to an automatically-generated site overlay cloned from the distribution overlay"; "A site overlay always takes precedence over a distribution overlay with the same name." The role deletes /etc/hosts.ww from the host overlay with `wwctl overlay delete`, and clones it again for a new release, since the site copy shadows the new distribution overlay whole.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/overlays.rst
         code: ["roles/warewulf/tasks/overlays.yml#Clone the distribution's host overlay and delete its hosts file there", "roles/warewulf/tasks/overlays.yml#Remove the clone of the earlier release", roles/warewulf/vars/main.yml#warewulf_host_overlay_source]
+        verdict: conforms
+      - id: node-hosts
+        text: 'The nodes'' /etc/hosts comes from the hosts overlay, whose template lists localhost, the server and the nodes it boots only; "a site overlay always takes precedence over a distribution overlay with the same name", and a template''s Include "reads content from the given file into the template", a file of the server.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/templates.rst
+        code: ["roles/warewulf/tasks/overlays.yml#Give the nodes the server's hosts file", roles/warewulf/vars/main.yml#warewulf_hosts_overlay, "roles/warewulf/tasks/services.yml#Read the settings and the overlays", playbooks/generic/hosts.yml#Set /etc/hosts]
         verdict: conforms
       - id: warewulfd
         text: '"systemctl enable --now warewulfd" before `wwctl configure` (and OpenHPC: "Enable and start the warewulfd service before using wwctl").'
@@ -163,6 +171,11 @@ upstreams:
         text: '4.7.0: `wwctl unset`, routes, TLS; 4.7.1: `wwctl node import` reloads warewulfd, dsa key type removed; 4.7.2: files are served only within their directories, tags fixed in `wwctl node add`, EL8 dracut fixed. None changes a file or command the role uses.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/release/v4.7.2.rst
         code: [roles/warewulf/defaults/main.yml#warewulf_ssh_key_types]
+        verdict: conforms
+      - id: selinux-root
+        text: '"SELinux requires extended attributes, which aren''t supported on a default initramfs root. Nodes using SELinux should specify --root=tmpfs"; with SELinux on in the image and a rootfs root, wwinit warns the node "will probably not boot properly", and with selinux=0 on the command line it skips SELinux. The nodes run from the initramfs root, so they boot with selinux=0, and the roles in the image read SELinux as off.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/selinux.rst
+        code: [roles/warewulf/vars/main.yml#_warewulf_node_selinux, roles/warewulf/vars/main.yml#_warewulf_node_kernel_args, roles/warewulf/templates/nodes.conf.j2#_warewulf_node_kernel_args, roles/warewulf/tasks/image_open.yml#deepops_image_selinux, roles/deepops_paths/defaults/main.yml#deepops_selinux]
         verdict: conforms
     assumptions:
       - id: rpm-files

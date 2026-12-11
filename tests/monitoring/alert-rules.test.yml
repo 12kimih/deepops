@@ -3635,8 +3635,8 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", kind: pam, class: hand}
             exp_annotations:
               evidence: "Items: no data. HostPamStackDrift by host: m 1."
-              summary: "The PAM stack on m is not what pam-auth-update records"
-              description: "`sudo host-drift show` there names the profile and line. Set the profile through its role (roles/pam_profile: roles/slurm node-access.yml for pam_systemd on compute nodes, playbooks/slurm-cluster/node-access.yml), never by editing /etc/pam.d/common-* by hand."
+              summary: "The PAM stack on m is not what its PAM writer records"
+              description: "`sudo host-drift show` there names the file and line. Set the line through its role (roles/pam_profile: roles/slurm node-access.yml for pam_systemd on compute nodes, playbooks/slurm-cluster/node-access.yml), never by editing /etc/pam.d/common-* (pam-auth-update) or authselect's files by hand."
 
   - name: apt accepting unsigned sources alerts at once, not with the standing list
     interval: 1m
@@ -3657,6 +3657,29 @@ tests:
               evidence: "Items: /etc/apt/apt.conf.d/99unauth: APT::Get::AllowUnauthenticated."
               summary: "apt on n1 accepts packages it cannot authenticate"
               description: "Each item names the file and the option. Remove the file or the option (a hand file: stale_files_site_rules_here, then the host-baseline run removes it), or give the repository a signing key (package_repos_repo, roles/package_repos)."
+      - eval_time: 20m
+        alertname: HostHandChanges
+        exp_alerts: []
+
+  - name: dnf accepting unsigned packages alerts at once, not with the standing list
+    interval: 1m
+    input_series:
+      - series: 'host_drift_items{host="n1", instance="n1:9100", kind="dnf_insecure", class="hand"}'
+        values: '1x20'
+      - series: 'host_drift_item_info{host="n1", instance="n1:9100", kind="dnf_insecure", item="/etc/yum.repos.d/local.repo: [local] gpgcheck off"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HostDnfAcceptsUnsigned
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HostDnfAcceptsUnsigned
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", kind: dnf_insecure, class: hand}
+            exp_annotations:
+              evidence: "Items: /etc/yum.repos.d/local.repo: [local] gpgcheck off."
+              summary: "dnf on n1 accepts packages it cannot authenticate"
+              description: "Each item names the file and the repository. Turn its gpgcheck on with the repository's signing key (package_repos_repo, roles/package_repos), or remove the repository (a hand file: stale_files_site_rules_here, then the host-baseline run removes it)."
       - eval_time: 20m
         alertname: HostHandChanges
         exp_alerts: []

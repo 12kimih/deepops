@@ -33,7 +33,7 @@
     # and the throughput criterion.
     nfs_tls_test_server: ""
     nfs_tls_test_client: ""
-    nfs_tls_test_ca_host: "{{ groups['slurm-master'][0] }}"
+    nfs_tls_test_ca_host: "{{ (groups | machines('slurm-master'))[0] }}"
     nfs_tls_test_mib: 8192
     _server: "{{ nfs_tls_test_server }}"
     _is_server: "{{ inventory_hostname == nfs_tls_test_server }}"
@@ -56,7 +56,7 @@
           - nfs_tls_test_server in groups['slurm-node'] | default([])
           - nfs_tls_test_client in groups['slurm-node'] | default([])
           - nfs_tls_test_server != nfs_tls_test_client
-          - nfs_tls_test_server not in (groups['slurm-nfs'] | default([]) + groups['scratch-server'] | default([]))
+          - nfs_tls_test_server not in groups | machines('slurm-nfs', 'scratch-server')
         fail_msg: >-
           Name two different compute nodes (-e nfs_tls_test_server=<node> -e
           nfs_tls_test_client=<node>) from slurm-node, without --check; the server must

@@ -56,7 +56,7 @@ class Rename(unittest.TestCase):
         )
         start = GUARDED["rescue"][0]
         self.assertEqual(start["systemd_unit"]["state"], "started")
-        self.assertEqual(start["loop"], "{{ groups['slurm-master'] }}")
+        self.assertEqual(start["loop"], "{{ groups | machines('slurm-master') }}")
         restore = GUARDED["rescue"][1]
         self.assertGreater(restore["retries"], 0, "a controller just started answers after loading its state")
 

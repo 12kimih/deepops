@@ -386,8 +386,8 @@ slurm_ha_state_save_location: "/sw/slurm"
 #warewulf_runtime_files: [{src: "{{ inventory_dir }}/files/storage-scale/mmsdrfs", dest: /etc/storage-scale/join/mmsdrfs}]  # example
 
 # The IBM Storage Scale (GPFS) client (docs/slurm-cluster/storage-scale-client.md): on
-# the stateful hosts of [storage-scale-client] with the switch, and in a node image with
-# warewulf_image_roles: [{name: storage_scale_client}]. The site's copy of IBM's packages
+# the stateful hosts of [storage-scale-client] and in the node image (warewulf-image.yml)
+# with the switch. The site's copy of IBM's packages
 # (licensed: never downloaded) and how each file is checked: IBM's public key, or each
 # file's digest from a source the site verified.
 #slurm_enable_storage_scale_client: false
@@ -454,10 +454,10 @@ nfs_exports:
 #nfs_mount_options: rw,hard,vers=4.2,nconnect=16,rsize=1048576,wsize=1048576,proto=tcp,timeo=600,retrans=2,_netdev,nofail
 nfs_mounts:
   - mountpoint: /home
-    server: '{{ groups["slurm-master"][0] }}'
+    server: '{{ (groups | machines("slurm-master"))[0] }}'
     path: /home
   - mountpoint: /sw
-    server: '{{ groups["slurm-master"][0] }}'
+    server: '{{ (groups | machines("slurm-master"))[0] }}'
     path: /sw
 
 # Detach the NFS mounts at shutdown so a server rebooting alongside its clients cannot
@@ -810,8 +810,8 @@ hpcsdk_install_in_path: false
 # Container registry                                                           #
 ################################################################################
 #slurm_enable_container_registry: true
-docker_insecure_registries: "{{ groups['slurm-master'] | map('regex_replace', '^(.*)$', '\\1:5000') | list + ['registry.local:31500'] }}"
-docker_registry_mirrors: "{{ groups['slurm-master'] | map('regex_replace', '^(.*)$', 'http://\\1:5000') | list }}"
+docker_insecure_registries: "{{ groups | machines('slurm-master') | map('regex_replace', '^(.*)$', '\\1:5000') | list + ['registry.local:31500'] }}"
+docker_registry_mirrors: "{{ groups | machines('slurm-master') | map('regex_replace', '^(.*)$', 'http://\\1:5000') | list }}"
 
 # Group that owns /run/docker.sock on every node, so `docker` works from inside a
 # Slurm job. Must be the SAME group the directory publishes (directory_groups in
@@ -861,7 +861,7 @@ docker_registry_mirrors: "{{ groups['slurm-master'] | map('regex_replace', '^(.*
 #slurm_enable_rsyslog_server: true
 #slurm_enable_rsyslog_client: true
 # The server is slurm-master[0]; the clients are [slurm-node].
-rsyslog_client_tcp_host: "{{ groups['slurm-master'][0] }}"
+rsyslog_client_tcp_host: "{{ (groups | machines('slurm-master'))[0] }}"
 
 ################################################################################
 # Open OnDemand (playbooks/slurm-cluster/open-ondemand.yml, roles/open_ondemand) #

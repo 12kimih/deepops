@@ -180,13 +180,13 @@
   failed_when: false
   check_mode: false  # read-only; --check needs the result
   when:
-    - not deepops_containerized | bool
+    - _docker_api_here | bool
     - docker_service_state == 'started'
     - not docker_preview_installs | bool
 
 - name: Recreate the Docker API socket
   when:
-    - not deepops_containerized | bool
+    - _docker_api_here | bool
     - docker_service_state == 'started'
     - not docker_preview_installs | bool
     - docker_api_probe.rc | default(0) != 0
@@ -363,8 +363,11 @@
     argv: ["{{ _docker_name_files_command }}", --dry-run]
   register: docker_name_files_stale
   changed_when: false
-  # A preview has not installed the command: nothing to find yet.
-  when: not ansible_check_mode
+  # A preview has not installed the command: nothing to find yet; and only a running
+  # dockerd has containers.
+  when:
+    - not ansible_check_mode
+    - _docker_api_here | bool
 
 - name: Restart the containers holding an earlier copy
   change_command:

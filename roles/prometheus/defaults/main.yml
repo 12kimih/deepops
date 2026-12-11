@@ -42,7 +42,7 @@ prometheus_slurmctld_metrics: [jobs, nodes, partitions, scheduler]
 # ("Performance Impact") advises 60 to 120 seconds, not the global interval. Every rule
 # and panel on these series reads the last value (no range under 5 minutes).
 prometheus_slurmctld_scrape_interval: 60s
-prometheus_slurmctld_targets: "{{ (groups['slurm-master'] | default([]))[:1] | map('regex_replace', '$', ':' ~ slurm_slurmctld_port) | list }}"
+prometheus_slurmctld_targets: "{{ (groups | machines('slurm-master'))[:1] | map('regex_replace', '$', ':' ~ slurm_slurmctld_port) | list }}"
 
 # Each node's NFS client latency (node_exporter's mountstats): the operations whose
 # requests, response time, queue time and major timeouts the scrape keeps, by mount; the

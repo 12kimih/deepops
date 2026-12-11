@@ -12,9 +12,10 @@ groups:
       # work waiting (class backlog, roles/alertmanager: said when it begins, then at most
       # twice a day with what joined or left), held a day: an item that appears on a host
       # is HostHandChangeNew's at once, and joins this list after host_drift_new_hours.
-      # pam is HostPamStackDrift's, apt_insecure HostAptAcceptsUnsigned's.
+      # pam is HostPamStackDrift's, apt_insecure HostAptAcceptsUnsigned's, dnf_insecure
+      # HostDnfAcceptsUnsigned's.
       - alert: HostHandChanges
-        expr: count by (kind) (sum by (host, kind) (host_drift_items{class="hand", kind!~"pam|apt_insecure"}) > 0)
+        expr: count by (kind) (sum by (host, kind) (host_drift_items{class="hand", kind!~"pam|apt_insecure|dnf_insecure"}) > 0)
         for: 1d
         keep_firing_for: 15m
         labels: {severity: warning, class: backlog}
@@ -35,11 +36,11 @@ groups:
           evidence: "Items: {{ with printf `count by (item) (host_drift_item_info{kind=%q})` $labels.kind | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if lt $i 15 }}{{ if $i }}; {{ end }}{{ reReplaceAll \"^(.{160}).+$\" \"${1} (cut)\" $s.Labels.item }} on {{ range $j, $w := sortByLabel \"host\" (printf `count by (host) (host_drift_item_info{kind=%q, item=%q})` $labels.kind $s.Labels.item | query) }}{{ if $j }}, {{ end }}{{ $w.Labels.host }}{{ end }}{{ end }}{{ end }}{{ else }}no data{{ end }}.{{ with printf `count(count by (item) (host_drift_item_info{kind=%q})) - 15 > 0` $labels.kind | query }} And {{ printf \"%.0f\" (. | first | value) }} more.{{ end }} Past the hosts' info limit: {{ with printf `sum(host_drift_items{kind=%q}) - count(host_drift_item_info{kind=%q}) > 0` $labels.kind $labels.kind | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} more (sudo host-drift show){{ end }}{{ else }}none{{ end }}."
       # A hand change that was not there before: someone's access or a fix made by hand,
       # to look at now rather than with the list. Kinds a person makes (a file, a unit, a
-      # conffile edit, an apt run); a prompt copy is a package upgrade's. An item there at
+      # conffile edit, an apt or dnf run); a prompt copy is a package upgrade's. An item there at
       # the host's first run is never new (cluster_tools.host_drift), so a first deploy
       # sends none of these.
       - alert: HostHandChangeNew
-        expr: sum by (instance, host, kind) (host_drift_new_items{kind=~"unowned_config|unit_overrides|changed_conffiles|hand_apt"}) > 0
+        expr: sum by (instance, host, kind) (host_drift_new_items{kind=~"unowned_config|unit_overrides|changed_conffiles|hand_apt|hand_dnf"}) > 0
         for: 10m
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -53,21 +54,22 @@ groups:
           # evidence: rows('New', 'host_drift_new_item_timestamp_seconds{host=%q, kind=%q}', '{item} since {value:time}',
           #   by=('host', 'kind'))
           evidence: "New: {{ with printf `host_drift_new_item_timestamp_seconds{host=%q, kind=%q}` $labels.host $labels.kind | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }} since {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
-      # pam-auth-update rewrites every common-* file from its record, whoever runs it: a
-      # stack that differs from it changes again at the next run, and pam_systemd where
-      # sshd adopts logins into Slurm jobs takes each login out of its job's cgroup.
+      # pam-auth-update rewrites every common-* file from its record, whoever runs it, and
+      # authselect its files from the profile it selects: a stack that differs changes
+      # again at the next run, and pam_systemd where sshd adopts logins into Slurm jobs
+      # takes each login out of its job's cgroup.
       - alert: HostPamStackDrift
         expr: host_drift_items{kind="pam"} > 0
         for: 10m
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The PAM stack on {{ $labels.host }} is not what pam-auth-update records"
+          summary: "The PAM stack on {{ $labels.host }} is not what its PAM writer records"
           description: >-
-            `sudo host-drift show` there names the profile and line. Set the profile
-            through its role (roles/pam_profile: roles/slurm node-access.yml for
-            pam_systemd on compute nodes, playbooks/slurm-cluster/node-access.yml), never
-            by editing /etc/pam.d/common-* by hand.
+            `sudo host-drift show` there names the file and line. Set the line through its
+            role (roles/pam_profile: roles/slurm node-access.yml for pam_systemd on compute
+            nodes, playbooks/slurm-cluster/node-access.yml), never by editing
+            /etc/pam.d/common-* (pam-auth-update) or authselect's files by hand.
           # evidence: rows('Items', 'host_drift_item_info{host=%q, kind="pam"}', '{item}', by='host');
           #   spread('HostPamStackDrift')
           evidence: "Items: {{ with printf `host_drift_item_info{host=%q, kind=\"pam\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }}{{ end }}{{ else }}no data{{ end }}. HostPamStackDrift by host: {{ with query `count by (host) (ALERTS{alertname=\"HostPamStackDrift\"})` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
@@ -88,6 +90,24 @@ groups:
             or give the repository a signing key (package_repos_repo, roles/package_repos).
           # evidence: rows('Items', 'host_drift_item_info{host=%q, kind="apt_insecure"}', '{item}', by='host')
           evidence: "Items: {{ with printf `host_drift_item_info{host=%q, kind=\"apt_insecure\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }}{{ end }}{{ else }}no data{{ end }}."
+      # dnf takes a package it cannot authenticate: an enabled repository with gpgcheck
+      # off, or none set where dnf.conf sets none ("The default is False", dnf.conf(5)).
+      # A tampered mirror or a man in the middle then installs as root; no deepops role
+      # sets one.
+      - alert: HostDnfAcceptsUnsigned
+        expr: host_drift_items{kind="dnf_insecure"} > 0
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "dnf on {{ $labels.host }} accepts packages it cannot authenticate"
+          description: >-
+            Each item names the file and the repository. Turn its gpgcheck on with the
+            repository's signing key (package_repos_repo, roles/package_repos), or remove
+            the repository (a hand file: stale_files_site_rules_here, then the
+            host-baseline run removes it).
+          # evidence: rows('Items', 'host_drift_item_info{host=%q, kind="dnf_insecure"}', '{item}', by='host')
+          evidence: "Items: {{ with printf `host_drift_item_info{host=%q, kind=\"dnf_insecure\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }}{{ end }}{{ else }}no data{{ end }}."
       - alert: HostDriftStale
         expr: time() - host_drift_last_success_timestamp_seconds > 3 * 3600
         keep_firing_for: 15m

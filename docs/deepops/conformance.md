@@ -284,6 +284,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | package_repos | dnf repositories, CRB and EPEL (package_repos) | `rocky-9, rocky-10` | 12 requirements |  |
 | people | shadow-utils (Rocky Linux package) | `rocky-9, rocky-10` | 5 requirements |  |
 | podman | Podman (Ubuntu package) | `ubuntu-24.04` | 10 requirements | `network-backend` (containers M2, 2027-01-05 other)<br>`short-names` (containers M1, 2026-12-31 user)<br>`apparmor-runtime` (containers M3 unverified claim, 2026-12-31 user) |
+| podman | Podman (Rocky Linux packages) | `rocky-9, rocky-10` | 9 requirements | `storage-selinux` (podman storage label on an SELinux host, 2027-01-05 other) |
 | prometheus | Prometheus | `v3.16.0` | 10 requirements | `slurm-scrape-interval` (monitoring Prometheus DEVIATION (slurmctld scrape interval), 2027-01-05 other)<br>`backups` (monitoring Prometheus DEVIATION (no TSDB backup), 2027-01-05 other) |
 | prometheus | Prometheus's container on the host (EPEL's python3-docker, SELinux, host firewall) | `rocky-9, rocky-10` | 3 requirements |  |
 | pyxis | Pyxis | `0.24.0` | 14 requirements | `helper-deps` (containers P2 unverified claim, 2027-01-05 other)<br>`run-size` (containers P3 unverified claim, 2027-01-05 other)<br>`job-private-tmp` (cannot verify: only a real Pyxis job on a node shows it, and the registry path cannot run until enroot's fix (containers E1) is deployed, 2027-01-05 other) |
@@ -310,7 +311,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | stale_files | rpm (configuration file copies) | `rocky-9, rocky-10` | 4 requirements |  |
 | standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 8 requirements |  |
 | storage_scale_client | IBM Storage Scale | `5.2.3-6.5` | 15 requirements |  |
-| warewulf | Warewulf | `4.7.2` | 23 requirements |  |
+| warewulf | Warewulf | `4.7.2` | 25 requirements |  |
 | warewulf | Warewulf node images (warewulf-rockylinux) | `10.3` | 3 requirements |  |
 | warewulf | The distribution's DHCP, TFTP and iPXE packages under Warewulf | `rocky-9, rocky-10` | 2 requirements |  |
 <!-- END GENERATED: conformance -->

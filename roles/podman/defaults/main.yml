@@ -12,20 +12,25 @@
 # deepops_components (slurm_install_podman, on slurm-node).
 podman_state: present
 
-# The distribution packages (podman 4.9 on Ubuntu 24.04), each part named: Debian
-# installs without recommends, which once left the choice of network backend to apt
-# (it took CNI, which podman 4 deprecates: "Netavark is now advised and is the default",
-# podman 4.4.0 release notes) and left out catatonit (`podman run --init`).
+# The distribution packages, by platform (roles/platforms), each part named: podman 4.9
+# on Ubuntu 24.04, 5.6 on Rocky Linux 9.7, 6.1 on Rocky Linux 10. Debian installs
+# without recommends, which once left the choice of network backend to apt (it took CNI,
+# which podman 4 deprecates: "Netavark is now advised and is the default", podman 4.4.0
+# release notes) and left out catatonit (`podman run --init`).
 #   crun          the OCI runtime (podman_runtime)
-#   uidmap        newuidmap and newgidmap (shadow-utils on RHEL)
+#   uidmap        newuidmap and newgidmap (shadow-utils on the RHEL family)
 #   slirp4netns   the rootless network of podman 4 (default_rootless_network_cmd)
+#   passt         pasta, the rootless network since podman 5 ("pasta is the default
+#                 since Podman 5.0", the rootless tutorial)
 #   netavark, aardvark-dns   the network backend and its DNS, for networks a user makes
-#   catatonit     the init `--init` runs
+#   catatonit     the init `--init` runs (inside Rocky Linux 9's podman package,
+#                 /usr/libexec/podman/catatonit: the release has no package of it)
 #   apparmor      the profiles that let podman, crun and slirp4netns create user
 #                 namespaces under Ubuntu's restriction (podman does not depend on it)
 podman_packages:
-  Debian: [podman, crun, uidmap, slirp4netns, netavark, aardvark-dns, catatonit, apparmor]
-  RedHat: [podman, crun, shadow-utils, slirp4netns, netavark, aardvark-dns, catatonit]
+  ubuntu-24.04: [podman, crun, uidmap, slirp4netns, netavark, aardvark-dns, catatonit, apparmor]
+  rocky-9: [podman, crun, shadow-utils, passt, netavark, aardvark-dns]
+  rocky-10: [podman, crun, shadow-utils, passt, netavark, aardvark-dns, catatonit]
 
 # The OCI runtime podman starts containers with (containers.conf runtime). Unset,
 # podman takes the first of crun, runc, ... it finds (containers/common findRuntime),

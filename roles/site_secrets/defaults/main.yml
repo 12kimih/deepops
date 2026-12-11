@@ -15,6 +15,6 @@ site_secrets_adopt_from: ""
 # Every host that may hold an installed copy: the play's group as the inventory has it,
 # not what --limit leaves of it. Unless site_secrets_adopt_from answers in the run, a
 # secret to adopt is generated only when all of these answered.
-site_secrets_adopt_hosts: "{{ groups['all'] }}"
+site_secrets_adopt_hosts: "{{ groups | machines }}"
 # Encrypts the vaulted files: the repository's (ansible.cfg vault_password_file).
 site_secrets_vault_password_file: "{{ lookup('ansible.builtin.config', 'DEFAULT_VAULT_PASSWORD_FILE') or '' }}"

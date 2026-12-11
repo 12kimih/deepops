@@ -37,8 +37,8 @@ class Absent(unittest.TestCase):
             "nhc_config_dir": str(self.tmp / "etc"),
             "nhc_sysconfig_dir": str(self.tmp / "etc/sysconfig"),
         }
-        text = (ROLE / "vars" / "main.yml").read_text()
-        return yaml.safe_load(render(text, variables))["nhc_stale_files_rules"]
+        rules = yaml.safe_load((ROLE / "vars" / "main.yml").read_text())["nhc_stale_files_rules"]
+        return render(rules, variables)
 
     def test_the_old_install_goes_by_its_own_names(self):
         old = [

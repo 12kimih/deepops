@@ -1,4 +1,7 @@
 ---
+# The login banner's form in cluster_tools_motd_dir: a fragment update-motd runs (the
+# Debian family), or the text pam_motd prints as it stands (the RHEL family).
+_cluster_tools_motd_form: "{{ 'text' if ansible_facts.os_family == 'RedHat' else 'script' }}"
 # {login: {uid, limits}}: the people whose role gives them login limits of their own.
 _cluster_tools_slice_people: >-
   {{ people | default({}) | people_slice_limits(cluster_tools_user_slice_role_limits)
@@ -53,7 +56,7 @@ _cluster_tools_ends: "{{ people | people_leaving(people_leave_grace_days) }}"
 # The nodes whose logins the I/O rule names by process and ends (the usage report's
 # io_login_host: where it runs, roles/deploy_defaults), so `usage io` says a cancel ahead
 # for a login there as for a job.
-_cluster_tools_io_login_hosts: "{{ groups['slurm-metric'] | default([]) | sort }}"
+_cluster_tools_io_login_hosts: "{{ groups | machines('slurm-metric') | sort }}"
 # The hosts each cancelling or removing rule's enforcer is installed on (the components'
 # map, plugins/filter/components.py): a rule no installed unit enforces says off, never a
 # cancel or a removal that does not come. The usage report enforces the idle GPU and the
@@ -64,7 +67,7 @@ _cluster_tools_enforcers:
 _cluster_tools_usage_active:
   gpu-idle: "{{ _cluster_tools_enforcers.usage_report | length > 0 }}"
   disk: >-
-    {{ slurm_enable_disk_quota | bool and people | people_disk_limited(groups['all'] | map('extract', hostvars)
+    {{ slurm_enable_disk_quota | bool and people | people_disk_limited(groups | machines | map('extract', hostvars)
        | map(attribute='disk_quota_filesystems', default={'/': {}}) | list) }}
   scratch-purge: "{{ _cluster_tools_enforcers.scratch | length > 0 }}"
   io-heavy: "{{ _cluster_tools_enforcers.usage_report | length > 0 and io_fairness_models | length > 0 }}"

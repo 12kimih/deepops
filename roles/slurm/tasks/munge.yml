@@ -110,8 +110,8 @@
       changed_when: false
       check_mode: false  # read-only
       run_once: true
-      delegate_to: "{{ groups['slurm-master'][0] }}"
-      when: groups['slurm-master'] | default([]) | length > 0
+      delegate_to: "{{ (groups | machines('slurm-master'))[0] }}"
+      when: groups | machines('slurm-master') | length > 0
 
     - name: Decode the controller's credential here
       ansible.builtin.command:

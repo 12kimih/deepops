@@ -7,7 +7,7 @@
   ansible.builtin.set_fact:
     slurm_tmp_disk: >-
       {%- set ns = namespace(out={}) -%}
-      {%- for node in groups['slurm-node'] if slurm_job_private_dirs | length > 0 -%}
+      {%- for node in groups | machines('slurm-node') if slurm_job_private_dirs | length > 0 -%}
       {%- set mb = hostvars[node]['ansible_facts']['ansible_local']['job_scratch']['size_mb'] | default(0) | int // 1024 * 1024 -%}
       {%- if mb > 0 %}{% set ns.out = ns.out | combine({node: mb}) %}{% endif -%}
       {%- endfor -%}

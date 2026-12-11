@@ -1,6 +1,10 @@
 ---
+# The mode is the GPU's own, kept over reboots: a node image holds none, and a deploy to
+# the booted nodes sets it.
 - name: Set the GPUs' ECC mode
-  when: nvidia_ecc_mode | length > 0
+  when:
+    - nvidia_ecc_mode | length > 0
+    - not deepops_image_build | bool
   block:
     - name: Check the ECC mode
       ansible.builtin.assert:

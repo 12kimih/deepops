@@ -1,9 +1,12 @@
 """Unit tests for cluster_tools.banner (roles/cluster_tools_lib): the login banner."""
 
+import io
+import json
 import re
 import subprocess
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
@@ -60,6 +63,26 @@ class BannerTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(ValueError, "control character"):
                 banner.script(color=False, **kw)
+
+    def test_the_text_is_what_the_fragment_prints(self):
+        """pam_motd (the RHEL family) prints the text as it stands; update-motd (Debian)
+        runs the fragment: both show the same banner."""
+        for color in (True, False):
+            with self.subTest(color=color):
+                self.assertEqual(
+                    banner.text("t", COMMANDS, LINKS, color=color) + "\n",
+                    shown(banner.script("t", COMMANDS, LINKS, color=color)),
+                )
+
+    def test_main_writes_the_form_asked(self):
+        settings = {"title": "t", "commands": COMMANDS, "links": LINKS, "color": False}
+        for form, want in (("script", banner.script), ("text", banner.text), (None, banner.script)):
+            with self.subTest(form=form):
+                given = settings | ({"form": form} if form else {})
+                with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(given))), \
+                        mock.patch.object(sys, "stdout", io.StringIO()) as out:  # fmt: skip
+                    self.assertEqual(banner.main(), 0)
+                self.assertEqual(out.getvalue(), want(**settings))
 
     def test_a_row_named_like_the_terminator_cannot_end_the_text(self):
         rows = [{"name": "BANNER", "text": "x"}, {"name": "y", "text": "BANNER"}]

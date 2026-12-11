@@ -1,4 +1,7 @@
 ---
+# This host's packages (podman_packages, by platform; none where the role is not ported,
+# which roles/platforms refuses).
+_podman_packages: "{{ podman_packages[ansible_facts | platform(deepops_platforms)] | default([]) }}"
 # The users' subordinate ranges, computed from the roster alone.
 podman_subids: "{{ podman_people | people_subids(podman_subid_base, podman_subid_count) }}"
 # Root's podman storage (storage.conf runroot, graphroot): podman's defaults, kept.
@@ -23,7 +26,7 @@ podman_retired_docker_rootless_dir: "{{ sm_software_path }}/rootless-docker"
 # settings files. The users' stores under podman_storage_root are data.
 _podman_os_packages: [apparmor, shadow-utils]
 podman_items: >-
-  {{ podman_packages[ansible_facts.os_family] | default([]) | reject('in', _podman_os_packages)
+  {{ _podman_packages | reject('in', _podman_os_packages)
      | map('regex_replace', '^', 'package:') | list
      + (['package:containernetworking-plugins'] if _podman_cni_stores | default([]) | length > 0 else [])
      + ['file:/etc/containers/storage.conf',

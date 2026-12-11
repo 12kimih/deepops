@@ -92,7 +92,7 @@ directory_remove_caches: [nscd, unscd]
 # The server: the first host of the [ldap-server] group. Clients reach it by the first
 # of ldap_server_names, all of which its certificate names (add its FQDN or address if
 # clients use those).
-ldap_server_host: "{{ (groups['ldap-server'] | default([]) + [''])[0] }}"
+ldap_server_host: "{{ (groups | machines('ldap-server') + [''])[0] }}"
 ldap_server_names: ["{{ ldap_server_host }}"]
 ldap_uri: "ldap://{{ ldap_server_names | first }}"
 # The cluster's own CA for the directory (roles/internal_ca), trusted at this path on

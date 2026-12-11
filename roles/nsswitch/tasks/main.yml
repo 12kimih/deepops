@@ -7,6 +7,23 @@
     fail_msg: nsswitch needs a source and a state (present or absent).
     quiet: true
 
+# authselect writes nsswitch.conf from its profile on the RHEL family (the file a link
+# to /etc/authselect/nsswitch.conf), and a map the profile sets always wins over a
+# local one (authselect(8)): an edit here would be undone by its next run. There a
+# directory client's map is the profile's (a feature of it, roles/pam_profile).
+- name: Read who writes {{ nsswitch_path }}
+  ansible.builtin.stat:
+    path: "{{ nsswitch_path }}"
+  register: nsswitch_file
+
+- name: Refuse a file authselect writes
+  ansible.builtin.assert:
+    that: not (nsswitch_file.stat.islnk | default(false) and nsswitch_file.stat.lnk_source is match('/etc/authselect/'))
+    fail_msg: >-
+      {{ nsswitch_path }} on {{ inventory_hostname }} is authselect's ({{ nsswitch_file.stat.lnk_source | default('') }}):
+      {{ nsswitch_source }} belongs in its profile, not in an edit its next run undoes.
+    quiet: true
+
 - name: Set the name-service source
   nsswitch_source:
     path: "{{ nsswitch_path }}"

@@ -132,7 +132,7 @@
 #  - pool 1.pool.ntp.org iburst maxsources 2
 #  - pool 2.pool.ntp.org iburst maxsources 2
 #chrony_serve_hosts: []
-#chrony_serve_hosts: "{{ groups['slurm-master'][:1] }}"  # example
+#chrony_serve_hosts: "{{ (groups | machines('slurm-master'))[:1] }}"  # example
 #chrony_serve_networks: "{{ cluster_trusted_sources }}"
 
 # Set hostname based on inventory file
@@ -337,7 +337,7 @@
 # Playbook: nfs-client.yml
 #nfs_mounts:  # example
 #  - mountpoint: /mnt/shared
-#    server: '{{ groups["slurm-master"][0] }}'
+#    server: '{{ (groups | machines("slurm-master"))[0] }}'
 #    path: /export/shared
 
 # Ubuntu's own archive from mirrors in order of preference (roles/package_repos,
@@ -579,7 +579,7 @@ docker_iptables_enabled: true
 # these hosts may SSH in as root everywhere else, and no other key may. Their keys are
 # read live from /root/.ssh/*.pub there and pinned to their address with from=: a
 # host's root_access_source (host_vars), else its ansible_host; it must be an IP.
-#root_access_from_hosts: "{{ groups['slurm-master'][:1] }}"  # example
+#root_access_from_hosts: "{{ (groups | machines('slurm-master'))[:1] }}"  # example
 # absent: no key lets root in over SSH on any host, once the last-resort login is proven.
 #root_access_state: present
 # The recovery password of the last-resort accounts and root (roles/people_defaults):

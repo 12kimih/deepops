@@ -16,7 +16,8 @@ The path of such a login, and what each check proves of it:
   keys            each AuthorizedKeysFile, as sshd expands it for the login, on a local
                   filesystem, and no AuthorizedKeysCommand: a client offers its keys
                   before a password, so sshd reads them on every login
-  pam             in sshd's auth and account stacks (the @include files resolved), no
+  pam             in sshd's auth and account stacks (the files they include resolved:
+                  Debian's @include, the RHEL family's include and substack), no
                   directory module (pam_sss, pam_ldap, pam_krb5, pam_winbind) that a
                   failure to reach the server could stop: in auth one after pam_unix and
                   not required or requisite, in account one that ignores a user it does
@@ -149,7 +150,10 @@ def key_files(settings, login, home):
 
 
 def pam_lines(name, pamdir, depth=0):
-    """(file, type, control, module) of a PAM service, @include files resolved."""
+    """(file, type, control, module) of a PAM service, the files it includes resolved:
+    `@include FILE` (Debian) and a line whose control is include or substack (the RHEL
+    family's `auth include password-auth`). A leading - (no error for a missing module)
+    is not part of the type."""
     out = []
     try:
         with open(os.path.join(pamdir, name)) as f:
@@ -165,11 +169,15 @@ def pam_lines(name, pamdir, depth=0):
             continue
         fields = line.split()
         if len(fields) >= 3:
-            kind, control, module = fields[0], fields[1], fields[2]
+            kind, control, module = fields[0].lstrip("-"), fields[1], fields[2]
             if control.startswith("["):
                 end = next((i for i, f in enumerate(fields) if f.endswith("]")), 1)
                 control = " ".join(fields[1 : end + 1])
                 module = fields[end + 1] if end + 1 < len(fields) else ""
+            if control in ("include", "substack"):
+                if depth < 5:
+                    out += [entry for entry in pam_lines(module, pamdir, depth + 1) if entry[1] == kind]
+                continue
             out.append((name, kind, control, module))
     return out
 

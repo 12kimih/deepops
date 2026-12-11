@@ -1,0 +1,24 @@
+---
+# A directory client's selection on the RHEL family, which custom/deepops must keep:
+# authselect's sssd profile with a feature of its own. The stacks it writes are saved,
+# so verify.yml can show every deepops feature off gives them back as they were.
+- name: Prepare
+  hosts: all
+  tasks:
+    - name: Select sssd with mkhomedir (RHEL family)
+      when: ansible_facts.os_family == 'RedHat'
+      block:
+        - name: Install authselect
+          ansible.builtin.package:
+            name: authselect
+            state: present
+
+        - name: Select sssd with mkhomedir
+          ansible.builtin.command:
+            argv: [authselect, select, sssd, with-mkhomedir, --force]
+          changed_when: true
+
+    - name: Save the stacks as the host has them
+      ansible.builtin.command:
+        argv: [sh, -c, 'mkdir -p /root/pam-before && cp -L /etc/pam.d/* /root/pam-before/']
+        creates: /root/pam-before
