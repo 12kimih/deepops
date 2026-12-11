@@ -197,7 +197,7 @@ upstreams:
       - id: built-examples
         text: '"These containers are published on the GitHub container registry": Rocky Linux 9 and 10 among the built examples. The role imports the one of the server''s release, by digest.'
         source: https://github.com/warewulf/warewulf-node-images/blob/main/README.md
-        code: [roles/warewulf/defaults/main.yml#warewulf_images, roles/warewulf/defaults/main.yml#warewulf_node_image]
+        code: [roles/warewulf/defaults/main.yml#warewulf_images, roles/warewulf/defaults/main.yml#warewulf_node_platform]
         verdict: conforms
       - id: no-slurm
         text: 'The image holds the kernel, NetworkManager, nfs-utils and OpenSSH, and no Slurm or MUNGE: the overlays'' slurmd.ww and munge key take effect once the site installs them in the image (OpenHPC 4.2.1 5.4 adds ohpc-slurm-client to its image).'

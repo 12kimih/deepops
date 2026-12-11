@@ -77,7 +77,7 @@ the nodes, set `warewulf_slurm: false`.
   generation and munge after wwclient. `deepops-secrets` (runtime): MUNGE's key, munge's
   own, 0400. The profile moves the SSH host keys to the runtime overlay too.
 - **The node image.** `ghcr.io/warewulf/warewulf-rockylinux` of the server's release,
-  by digest (`warewulf_images`, `warewulf_node_image`), imported with `--syncuser` under
+  by digest (`warewulf_images`, `warewulf_node_platform`), imported with `--syncuser` under
   the name `rockylinux-<tag>` and built. An imported image is never imported again: a new
   pin is a new name, and the site's changes stay in the old one until it moves them.
 - **Services.** warewulfd enabled and running; after a change to warewulf.conf,

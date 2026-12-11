@@ -14,13 +14,13 @@
     that:
       - warewulf_ipaddr is match('^(\\d{1,3}\\.){3}\\d{1,3}$')
       - warewulf_netmask is match('^(\\d{1,3}\\.){3}\\d{1,3}$')
-      - warewulf_node_image in warewulf_images
+      - warewulf_node_platform in warewulf_images
       - warewulf_profile != 'default'
       - warewulf_dhcp_template in ['static', 'default']
       - warewulf_dhcp_template == 'static' or (warewulf_dhcp_range_start | length > 0 and warewulf_dhcp_range_end | length > 0)
     fail_msg: >-
       Set warewulf_ipaddr and warewulf_netmask (the server on the provisioning network);
-      warewulf_node_image names one of warewulf_images ({{ warewulf_images | join(', ') }});
+      warewulf_node_platform names one of warewulf_images ({{ warewulf_images | join(', ') }});
       the dhcp template default needs warewulf_dhcp_range_start and _end.
     quiet: true
 

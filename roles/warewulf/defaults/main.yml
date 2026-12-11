@@ -56,7 +56,7 @@ warewulf_images:
   rocky-10: "ghcr.io/warewulf/warewulf-rockylinux:10.3@sha256:1ed52535b39569c81ab470484d1b2250ec5ff1b58994de7205ad1759d8b6aec2"
 # The image the nodes boot: the one of the server's own platform unless the site names
 # another (a key of warewulf_images).
-warewulf_node_image: "{{ ansible_facts | platform(deepops_platforms) }}"
+warewulf_node_platform: "{{ ansible_facts | platform(deepops_platforms) }}"
 
 # The profile every node of [warewulf-node] gets after Warewulf's "default" one, as
 # OpenHPC 4.2.1's "nodes" profile (sections 5.2, 5.5, 5.6): the network's netmask and

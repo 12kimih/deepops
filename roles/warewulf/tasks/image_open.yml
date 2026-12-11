@@ -24,7 +24,7 @@
     that: warewulf_image_root.stat.exists
     fail_msg: >-
       No image {{ warewulf_image_name }} under {{ warewulf_chroot_dir }}: the warewulf play
-      imports it (warewulf_node_image), or name another with -e warewulf_image_name=<name>.
+      imports it (warewulf_node_platform), or name another with -e warewulf_image_name=<name>.
     quiet: true
 
 # Each only where nothing is mounted yet: a run that stopped halfway left them, and this
