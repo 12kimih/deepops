@@ -5,8 +5,8 @@ renders, and pam_slurm_adopt refuses on its own failures (pam_slurm_adopt.html: 
 production"; owner 2026-12-06). An operator kept out of the nodes is the failure that
 matters most here: a lockout closed every node once."""
 
+import ast
 import os
-import re
 import sys
 import tempfile
 import unittest
@@ -145,39 +145,34 @@ class TurnedOff(unittest.TestCase):
         self.assertIn("still runs pam_slurm_adopt", out)
 
     def test_pam_systemd_comes_back_on_both_families(self):
-        tasks = load("roles/slurm/tasks/node-access.yml")
-        on = next(
+        """One task sets the lines through the host's PAM writer (roles/pam_profile), on
+        each family the lines the page names: off with pam_slurm_adopt, on without it."""
+        task = next(
             t
-            for t in tasks
-            if same_name(t.get("name"), "Turn pam_systemd back on without pam_slurm_adopt (Debian)")
+            for t in load("roles/slurm/tasks/node-access.yml")
+            if same_name(t.get("name"), "Set the PAM lines pam_slurm_adopt conflicts with")
         )
-        self.assertIs(on["vars"]["pam_profile_enabled"], True)
-        off = next(
-            t
-            for t in tasks
-            if same_name(
-                t.get("name"),
-                "Comment out the password-auth lines pam_slurm_adopt conflicts with (RHEL family)",
-            )
-        )
-        back = next(
-            t
-            for t in tasks
-            if same_name(
-                t.get("name"), "Restore the password-auth lines pam_slurm_adopt conflicts with (RHEL family)"
-            )
-        )
+        self.assertEqual(task["include_role"]["name"], "pam_profile")
+        env = jinja2.Environment()
+        var = task["loop_control"]["loop_var"]
 
-        def sub(task, regexp, line):
-            return re.sub(regexp, task["replace"]["replace"].replace("\\1", "\\g<1>"), line)
+        def lines(family):
+            items = ast.literal_eval(
+                env.from_string(task["loop"]).render(ansible_facts={"os_family": family})
+            )
+            return {
+                (env.from_string(task["vars"]["pam_profile_stack"]).render({var: i}),
+                 env.from_string(task["vars"]["pam_profile_module"]).render({var: i}))
+                for i in items
+            }  # fmt: skip
 
-        # Both lines the page names go, and both come back as they were.
-        for line in ("session optional pam_systemd.so", "account sufficient pam_localuser.so"):
-            commented = next(c for c in (sub(off, r, line) for r in off["loop"]) if c != line)
-            self.assertEqual(sub(back, back["replace"]["regexp"], commented), line)
-        self.assertEqual(
-            sub(back, back["replace"]["regexp"], "# a comment of the site's"), "# a comment of the site's"
-        )
+        self.assertEqual(lines("Debian"), {("session", "pam_systemd.so")})
+        self.assertEqual(lines("RedHat"), {("session", "pam_systemd.so"), ("account", "pam_localuser.so")})
+        for adopt in (True, False):
+            enabled = env.from_string(task["vars"]["pam_profile_enabled"]).render(
+                slurm_enable_pam_slurm_adopt=adopt
+            )
+            self.assertEqual(enabled, str(not adopt))
 
 
 if __name__ == "__main__":

@@ -53,7 +53,10 @@ class Tree:
     """A directory's files, from the working tree or from a git revision.
 
     rev=None reads the working tree: tracked files when `tracked_only` (a commit holds
-    nothing else), every file otherwise. A revision reads that commit's blobs.
+    nothing else), otherwise the files git would commit, tracked or not, but never the
+    ignored ones or another repository's below it (a worktree or clone inside the
+    config); every file but .git's where the directory is no git checkout. A revision
+    reads that commit's blobs.
     """
 
     def __init__(self, root, rev=None, tracked_only=True):
@@ -75,15 +78,22 @@ class Tree:
         if self.rev:
             out = self._git("ls-tree", "-r", "-z", "--name-only", self.rev, "--", prefix or ".").stdout
             return sorted(filter(None, out.split("\0")))
-        if self.tracked_only:
-            out = self._git("ls-files", "-z", "--", prefix or ".").stdout
-            return sorted(p for p in filter(None, out.split("\0")) if (self.root / p).is_file())
+        if not self.root.is_dir():
+            return []
+        listed = ["--cached"] if self.tracked_only else ["--cached", "--others", "--exclude-standard"]
+        done = self._git("ls-files", "-z", *listed, "--", prefix or ".", check=self.tracked_only)
+        if done.returncode == 0:
+            return sorted(p for p in filter(None, done.stdout.split("\0")) if (self.root / p).is_file())
         base = self.root / prefix
         if base.is_file():
             return [prefix]
         if not base.is_dir():
             return []
-        return sorted(p.relative_to(self.root).as_posix() for p in base.rglob("*") if p.is_file())
+        return sorted(
+            p.relative_to(self.root).as_posix()
+            for p in base.rglob("*")
+            if p.is_file() and ".git" not in p.parts
+        )
 
     def blob_ids(self, prefix=""):
         """{path: git blob id} of the files under PREFIX: the commit's at a revision, the

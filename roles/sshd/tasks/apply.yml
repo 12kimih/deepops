@@ -20,12 +20,12 @@
     _socket: "{{ sshd_socket.stdout | default('') in ['enabled', 'enabled-runtime', 'static'] }}"
     _listen_configured: "{{ sshd_before.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^listenaddress ', '') | list }}"
     _listen_held: "{{ sshd_socket_listens.stdout_lines | default([]) | select('search', '[(]Stream[)]') | map('regex_replace', ' [(]Stream[)]$', '') | list }}"
-    _listen_before: "{{ _listen_held if _socket | bool and _listen_held | length > 0 else _listen_configured }}"
+    _listen_before: "{{ _listen_held if _socket and _listen_held | length > 0 else _listen_configured }}"
     _listen_after: "{{ sshd_after.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^listenaddress ', '') | list }}"
     _service: "{{ sshd_os.service }}"
     _changed: "{{ sshd_dropin is changed or sshd_main is changed or sshd_aside is changed }}"
-    _move: "{{ _socket | bool and _listen_before | sort != _listen_after | sort }}"
-    _rebind: "{{ not _socket | bool and _listen_before | sort != _listen_after | sort }}"
+    _move: "{{ _socket and _listen_before | sort != _listen_after | sort }}"
+    _rebind: "{{ not _socket and _listen_before | sort != _listen_after | sort }}"
   block:
     - name: Read how ssh.socket binds
       ansible.builtin.command:
@@ -33,7 +33,7 @@
       register: sshd_socket_binds
       changed_when: false
       check_mode: false  # read-only
-      when: _move | bool
+      when: _move
 
     # Only the addresses the socket does not hold yet: those it holds stay its own.
     - name: Prove the new addresses can be bound before ssh.socket moves
@@ -44,7 +44,7 @@
         executable: python3
       changed_when: false
       when:
-        - _move | bool
+        - _move
         - _listen_after | difference(_listen_before) | length > 0
 
     # The sessions in place are their own processes and stay (ssh.service KillMode=process).
@@ -54,7 +54,7 @@
         state: restarted
         daemon_reload: true
       register: sshd_socket_moved
-      when: _move | bool
+      when: _move
 
     # Socket-started sshd that is idle reads the file at the next login: nothing to
     # reload then.
@@ -65,16 +65,16 @@
       changed_when: false
       failed_when: false
       check_mode: false  # read-only
-      when: _changed | bool and not _move | bool
+      when: _changed and not _move
 
     - name: Reload sshd, or restart it for new ports
       systemd_unit:
         name: "{{ _service }}"
-        state: "{{ 'restarted' if _rebind | bool else 'reloaded' }}"
+        state: "{{ 'restarted' if _rebind else 'reloaded' }}"
       register: sshd_reloaded
       when:
-        - _changed | bool and not _move | bool
-        - sshd_service.stdout == 'active' or not (_socket | bool)
+        - _changed and not _move
+        - sshd_service.stdout == 'active' or not _socket
 
     # A host key back, not an open port: ssh.socket accepts the connection even when the
     # sshd it starts cannot run. Each address sshd listens on; a wildcard one through
@@ -105,7 +105,7 @@
     - name: Reload sshd with the previous configuration
       systemd_unit:
         name: "{{ _service }}"
-        state: "{{ 'reloaded' if _socket | bool else 'restarted' }}"
+        state: "{{ 'reloaded' if _socket else 'restarted' }}"
       ignore_errors: true
       when: sshd_reloaded is defined and sshd_reloaded is not skipped
 
@@ -114,12 +114,12 @@
       vars:
         sshd_answers_on: "{{ _listen_before }}"
         sshd_answers_ignore: true
-      when: _changed | bool or _move | bool
+      when: _changed or _move
 
     - name: Report the configuration put back
       ansible.builtin.fail:
         msg: >-
           sshd did not take the new configuration ({{ sshd_apply_failure | trim }}).
-          {% if not _changed | bool %}Nothing had changed, so nothing was put back: sshd does not answer as configured.
+          {% if not _changed %}Nothing had changed, so nothing was put back: sshd does not answer as configured.
           {% elif (sshd_answers | default({})).failed | default(false) or (sshd_socket_back | default({})).failed | default(false) %}The previous files are back, but sshd does NOT answer on {{ _listen_before | join(', ') }}: fix it from a session still open (they stay) or the console now.
           {% else %}The previous files are back and sshd answers on {{ _listen_before | join(', ') }} again.{% endif %}

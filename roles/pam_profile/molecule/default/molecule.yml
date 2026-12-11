@@ -1,0 +1,7 @@
+---
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        # The profile the scenario turns on and off (converge.yml writes it).
+        pam_profile_test_profile: deepops-scenario

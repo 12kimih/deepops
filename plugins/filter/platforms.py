@@ -4,6 +4,7 @@ and why a play may not run there.
 
     {{ ansible_facts | platform(deepops_platforms) }}                -> ubuntu-24.04, rocky-9, or ''
     {{ deepops_platforms | platform_refusal(ansible_facts, role) }}  -> '' or why the play stops
+    {{ deepops_platforms | platform_pending_roles(ansible_facts) }}   -> the roles pending there
 
 A platform is named by the facts its entry lists, each with the value it must have, so
 Ubuntu is matched by its release and Rocky Linux by its major version. `pending` lists
@@ -35,15 +36,27 @@ def platform_pending(platforms, key, roles):
     return sorted(set(roles)) if pending == "all" else sorted(set(roles) & set(pending))
 
 
-def platform_refusal(platforms, facts, role):
-    """Why ROLE may not run on the host of FACTS; '' when it may."""
+def platform_pending_roles(platforms, facts):
+    """The roles not yet ported to the platform FACTS describe, sorted, or 'all'; none
+    for a host of no platform (platform_refusal stops every play there)."""
+    key = platform(facts, platforms)
+    if not key:
+        return []
+    pending = platforms[key].get("pending") or []
+    return "all" if pending == "all" else sorted(pending)
+
+
+def platform_refusal(platforms, facts, role, acts=True):
+    """Why ROLE may not run on the host of FACTS; '' when it may. ACTS false: the
+    component map gives ROLE nothing to do on this host (kept: roles/deploy_defaults),
+    so a role still pending here is no reason to stop the play; an unknown system is."""
     key = platform(facts, platforms)
     if not key:
         f = _facts(facts)
         system = " ".join(str(f[n]) for n in ("distribution", "distribution_version") if f.get(n))
         names = ", ".join(entry["name"] for entry in platforms.values())
         return f"This host runs {system or 'an unknown system'}; deepops deploys to {names} ({DOC})."
-    if platform_pending(platforms, key, [role]):
+    if acts and platform_pending(platforms, key, [role]):
         return (
             f"{role} is not yet ported to {platforms[key]['name']} ({DOC}): the play stops before "
             "it changes the host."
@@ -94,4 +107,5 @@ class FilterModule:
             "platform": platform,
             "platform_pending": platform_pending,
             "platform_refusal": platform_refusal,
+            "platform_pending_roles": platform_pending_roles,
         }

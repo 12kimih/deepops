@@ -125,9 +125,9 @@ upstreams:
         expect: {slurm_enable_pam_slurm_adopt: true, slurm_restrict_node_access: true}
         verdict: conforms
       - id: pam-systemd-off
-        text: pam_systemd is disabled in every PAM file sshd includes; on the RHEL family "#account sufficient pam_localuser.so" and "#-session optional pam_systemd.so" in the included password-auth.
+        text: pam_systemd is disabled in every PAM file sshd includes; on the RHEL family "#account sufficient pam_localuser.so" and "#-session optional pam_systemd.so" in the included password-auth. The role takes both out through the host's PAM writer (pam-auth-update's systemd profile; on the RHEL family authselect's custom/deepops, each line behind its own feature), not by an edit the writer's next run undoes.
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
-        code: [roles/slurm/tasks/node-access.yml#Turn pam_systemd off for pam_slurm_adopt (Debian), roles/slurm/tasks/node-access.yml#Comment out the password-auth lines pam_slurm_adopt conflicts with (RHEL family)]
+        code: [roles/slurm/tasks/node-access.yml#Set the PAM lines pam_slurm_adopt conflicts with, roles/pam_profile/vars/main.yml#_pam_profile_authselect_takes]
         verdict: conforms
       - id: adopt-deny
         text: '"Production environments should consider setting both action_adopt_failure and action_generic_failure to deny after successful testing; otherwise, plugin failures may allow users to log in unconfined." The module line sets neither, in the restricting and the unrestricted variant.'

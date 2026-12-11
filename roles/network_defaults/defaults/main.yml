@@ -19,7 +19,7 @@ cluster_address: "{{ (hostvars | cluster_addresses([inventory_hostname], cluster
 # find them (a peer without facts would drop out of what is trusted and be cut off):
 # each host's cluster_address, else its ansible_host when that is an address inside
 # cluster_networks (plugins/filter/networks.py, inventory_cluster_addresses).
-cluster_hosts: "{{ groups['all'] | default([]) }}"
+cluster_hosts: "{{ groups | machines }}"
 cluster_host_addresses: >-
   {{ (hostvars | inventory_cluster_addresses(cluster_hosts, cluster_networks)).values()
      | select | unique | sort }}

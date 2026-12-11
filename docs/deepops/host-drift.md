@@ -20,10 +20,12 @@ cluster_tools package beside its own modules).
 | `unowned_config` | hand | a file in `host_audit_config_dirs` (roles/deepops_paths: profile.d, cron, sudoers.d, apt, sysctl.d, modprobe.d, udev, `/usr/local/{bin,sbin,libexec}`, ...) no package owns and no component record claims |
 | `unit_overrides` | hand | a unit file or drop-in under `/etc/systemd/system` no package owns |
 | `prompt_copies` | hand | `.dpkg-old`, `.ucf-dist`, `.bak` and the like under `/etc` (see below) |
-| `changed_conffiles` | hand | a package's conffile changed from what it ships (`dpkg --verify`), unless a role records it as its edit or its own service rewrites it (`host_drift_data_conffiles`: a database the package ships as a conffile, such as Dex's) |
-| `hand_apt` | hand | an apt run a person typed in the last `host_drift_apt_days` (apt's history; `host_drift_apt_tools` names the tools' command lines, see below) |
-| `pam` | hand | a `/etc/pam.d/common-*` line pam-auth-update wrote but the file no longer has, a record that differs from what it wrote, or `pam_systemd` where sshd adopts logins into Slurm jobs |
+| `changed_conffiles` | hand | a package's conffile changed from what it ships (`dpkg --verify`, `rpm -Va`), unless a role records it as its edit or its own service rewrites it (`host_drift_data_conffiles`: a database the package ships as a conffile, such as Dex's) |
+| `hand_apt` | hand | an apt run a person typed in the last `host_drift_history_days` (apt's history; `host_drift_apt_tools` names the tools' command lines, see below) |
+| `hand_dnf` | hand | a dnf run a person typed in the last `host_drift_history_days` (dnf's history database: a run with a command line, which dnf's API, used by Ansible's dnf module and dnf-automatic, never records, and without deepops' mark as its comment; `host_drift_dnf_tools` adds patterns of other tools' command lines) |
+| `pam` | hand | a `/etc/pam.d/common-*` line pam-auth-update wrote but the file no longer has, a record that differs from what it wrote, or `pam_systemd` where sshd adopts logins into Slurm jobs; on the RHEL family each file `authselect check` finds edited outside authselect, or a `password-auth` line pam_slurm_adopt conflicts with (`pam_systemd`, `pam_localuser`) where sshd adopts logins |
 | `apt_insecure` | hand | an apt setting that makes apt take what it cannot authenticate (apt-secure(8)), as `FILE: OPTION`: an apt.conf option apt reads as true (`APT::Get::AllowUnauthenticated`, `Acquire::AllowInsecureRepositories`, `Acquire::AllowWeakRepositories`, `Acquire::AllowDowngradeToInsecureRepositories`, `APT::Authentication::TrustCDROM`) by the file that names it, or a source's `trusted`, `allow-insecure`, `allow-weak` or `allow-downgrade-to-insecure` set to yes |
+| `dnf_insecure` | hand | an enabled dnf repository with `gpgcheck` off, its own or `dnf.conf`'s ("The default is False", dnf.conf(5)), as `FILE: [REPO] gpgcheck off` |
 | `removed_packages` | info | packages removed but not purged |
 | `orphan_modules` | info | `/lib/modules` trees no package owns |
 | `deepops_unrecorded` | info | a file a deepops role wrote (its name or text says so) that no component record claims: the role's gap |
@@ -43,7 +45,7 @@ standing list. An item that appears later is new for `host_drift_new_hours` (24)
 `sudo host-drift show` prints when each was first seen.
 
 deepops' own apt runs are no hand change: each apt-get it runs carries
-`-o DeepOps::Run=<role or program>` (`deepops_apt_mark`, roles/deepops_paths; apt-get
+`-o DeepOps::Run=<role or program>` (`deepops_package_mark`, roles/deepops_paths; apt-get
 accepts any `-o` option and apt records the command line in its history), and Ansible's
 apt module, which no option of its own can mark, is known by its exact command line
 (`/usr/bin/apt-get`, then its own options in its own order). A person's run that types
@@ -130,9 +132,10 @@ writing the record and nothing else.
 
 | Alert | Severity | When |
 |---|---|---|
-| `HostHandChanges` | warning, class `backlog` | one alert a hand-class kind other than `pam` and `apt_insecure` that has items on any host for a day: its value the hosts, its evidence each item with the hosts it is on (at most 15, the rest counted) |
-| `HostHandChangeNew` | warning | an item of a kind a person makes (`unowned_config`, `unit_overrides`, `changed_conffiles`, `hand_apt`) appeared on a host since its first run, for 10 minutes |
-| `HostPamStackDrift` | warning | the PAM stack is not what pam-auth-update records |
+| `HostHandChanges` | warning, class `backlog` | one alert a hand-class kind other than `pam`, `apt_insecure` and `dnf_insecure` that has items on any host for a day: its value the hosts, its evidence each item with the hosts it is on (at most 15, the rest counted) |
+| `HostHandChangeNew` | warning | an item of a kind a person makes (`unowned_config`, `unit_overrides`, `changed_conffiles`, `hand_apt`, `hand_dnf`) appeared on a host since its first run, for 10 minutes |
+| `HostPamStackDrift` | warning | the PAM stack is not what its PAM writer (pam-auth-update, authselect) records |
 | `HostAptAcceptsUnsigned` | warning | apt accepts packages it cannot authenticate (`apt_insecure`), for 10 minutes |
+| `HostDnfAcceptsUnsigned` | warning | dnf accepts packages it cannot authenticate (`dnf_insecure`), for 10 minutes |
 | `HostDriftStale` | warning | no successful run for 3 hours |
 | `HostDriftNeverReported` | warning | the unit is installed and never succeeded |

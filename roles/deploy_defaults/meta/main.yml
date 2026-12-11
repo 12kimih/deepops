@@ -1,6 +1,10 @@
 ---
 dependencies:
   - role: proxy_defaults  # proxy_env, which every deploy play runs its tasks with
+  # deepops_platforms, which the component map reads; and every deploy play stops first
+  # on a host of no platform deepops deploys to.
+  - role: platforms
+    vars: {platforms_role: deploy_defaults}
 
 galaxy_info:
   namespace: deepops

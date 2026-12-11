@@ -2,7 +2,7 @@
 _break_glass_command: /usr/local/libexec/break-glass-session
 _break_glass_check: /usr/local/libexec/break-glass-check
 _break_glass_profile: deepops-break-glass
-_break_glass_profile_file: "/usr/share/pam-configs/{{ _break_glass_profile }}"
+_break_glass_profile_file: "{{ deepops_pam_configs_dir }}/{{ _break_glass_profile }}"
 # What this role writes while it reports, for its claim (roles/component_record
 # tasks_from: claim).
 break_glass_items: >-

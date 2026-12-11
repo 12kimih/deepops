@@ -30,17 +30,19 @@
     kernel_modules: "{{ ipmi_exporter_kernel_modules }}"
     kernel_modules_optional: true
 
+# A node image's /dev is its server's: the device is its nodes', at boot.
 - name: Check for the IPMI device
   ansible.builtin.stat:
     path: /dev/ipmi0
   register: ipmi_exporter_device
+  when: not deepops_image_build | bool
 
 # Present only where the host's firmware declares a BMC (the component map's hardware:
 # bmc, roles/facts bmc.fact), where Prometheus scrapes it too. A host skipped here while
 # the map had it present was scraped all the same: an exporter down forever.
 - name: Require the IPMI device the component map expects
   ansible.builtin.assert:
-    that: ipmi_exporter_device.stat.exists or ansible_check_mode
+    that: ipmi_exporter_device.stat.exists | default(true) or ansible_check_mode
     fail_msg: >-
       {{ inventory_hostname }} declares a BMC (roles/facts bmc.fact), so ipmi_exporter is
       present here and Prometheus scrapes it, but /dev/ipmi0 did not appear after loading

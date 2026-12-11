@@ -7,6 +7,7 @@ node: SSH logins left their jobs' cgroups."""
 
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -34,7 +35,9 @@ PLAY = """
         pam_profile_name: systemd
         pam_profile_enabled: {enabled}
         pam_profile_module: pam_systemd.so
-        pam_profile_file: {file}
+        pam_profile_stack: session
+        _pam_profile_writer: pam-auth-update
+        _pam_profile_file: {file}
 """
 
 FAKE_SHOW = """#!/bin/sh
@@ -57,6 +60,69 @@ class Recorded(unittest.TestCase):
         self.assertEqual(pam.pam_profiles_recorded(SHOWN), ["unix", "sss", "systemd", "capability"])
         self.assertEqual(pam.pam_profiles_recorded("  libpam-runtime/override: false\n"), [])
         self.assertEqual(pam.pam_profiles_recorded(""), [])
+
+
+# authselect's sssd profile, its stacks' lines as it ships them (1.2.6), shortened.
+SSSD = {
+    "password-auth": (
+        "auth        required                                     pam_env.so\n"
+        "auth        sufficient                                   pam_unix.so nullok\n"
+        "auth        [default=1 ignore=ignore success=ok]         pam_localuser.so\n"
+        "account     required                                     pam_unix.so\n"
+        "account     sufficient                                   pam_localuser.so"
+        '                                       {exclude if "with-files-access-provider"}\n'
+        "account     [default=bad success=ok user_unknown=ignore] pam_sss.so\n"
+        "-session    optional                                     pam_systemd.so\n"
+        "session     required                                     pam_unix.so\n"
+    ),
+}
+PROFILE = """Name: Report each session (roles/break_glass)
+Default: no
+Priority: 0
+Session-Interactive-Only: yes
+Session-Type: Additional
+Session:
+\toptional\tpam_exec.so quiet type=open_session /bin/sh -c [exec /x]
+"""
+TAKES = ["session pam_systemd.so", "account pam_localuser.so"]
+
+
+class Authselect(unittest.TestCase):
+    """custom/deepops is the base's files with each change behind a feature; tried
+    against authselect itself in the pam_profile scenario (molecule)."""
+
+    def test_every_feature_off_is_the_base(self):
+        composed = pam.authselect_profile(SSSD, {"deepops-x": PROFILE}, TAKES)["password-auth"]
+        strip = lambda text: re.sub(r' \{(include|exclude) if "(with-deepops-x|without-[^"]+)"\}', "", text)  # noqa: E731
+        lines = [line for line in strip(composed).splitlines() if "pam_exec" not in line]
+        self.assertEqual("\n".join(lines) + "\n", SSSD["password-auth"])
+
+    def test_each_change_is_behind_its_feature(self):
+        composed = pam.authselect_profile(SSSD, {"deepops-x": PROFILE}, TAKES)["password-auth"].splitlines()
+        self.assertTrue(composed[-1].startswith("session     optional"))
+        self.assertTrue(composed[-1].endswith('{include if "with-deepops-x"}'), "last in its stack")
+        self.assertIn('pam_systemd.so {exclude if "without-session-pam_systemd"}', composed[6])
+        self.assertIn('{exclude if "without-account-pam_localuser"}', composed[4])
+        self.assertNotIn("without", composed[2], "only the account stack's pam_localuser line")
+
+    def test_the_features_it_names(self):
+        composed = pam.authselect_profile(SSSD, {"deepops-x": PROFILE}, TAKES)
+        named = pam.authselect_deepops_features(composed, ["deepops-x"], TAKES + ["auth pam_faildelay.so"])
+        self.assertEqual(
+            named, ["with-deepops-x", "without-session-pam_systemd", "without-account-pam_localuser"]
+        )
+        self.assertEqual(pam.authselect_feature("systemd", "session /usr/lib64/security/pam_systemd.so"),
+                         "without-session-pam_systemd")  # fmt: skip
+
+    def test_what_it_refuses(self):
+        with self.assertRaisesRegex(ValueError, "only Additional"):
+            pam.authselect_profile(SSSD, {"p": "Session-Type: Primary\nSession:\n\trequired\tpam_x.so\n"})
+        with self.assertRaisesRegex(ValueError, "<stack> <module>"):
+            pam.authselect_profile(SSSD, {}, ["pam_systemd.so"])
+        with self.assertRaisesRegex(ValueError, "no password stack"):
+            pam.authselect_profile(
+                SSSD, {"p": "Password-Type: Additional\nPassword:\n\trequired\tpam_x.so\n"}
+            )
 
 
 class Role(unittest.TestCase):

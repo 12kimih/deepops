@@ -56,6 +56,13 @@
         src: /etc/hosts
       register: warewulf_hosts
 
+    # The nodes' hosts overlay, as Warewulf renders it for one: the server's file whole.
+    - name: Render a node's hosts file
+      ansible.builtin.command:
+        argv: [wwctl, overlay, show, --render, n1, hosts, /etc/hosts.ww]
+      register: warewulf_node_hosts
+      changed_when: false
+
     # What the role stored for each node; wwctl node list shows it merged with the
     # node's profiles.
     - name: Read the node configuration
@@ -89,6 +96,7 @@
           - secret_dir.stat.mode == '0700' and overlay_etc.stat.mode == '0755'
           - ansible_facts.services['warewulfd.service'].state == 'running'
           - (warewulf_hosts.content | b64decode) is search(nodes.n1['network devices']['default']['ipaddr'] ~ ' n1')
+          - (warewulf_hosts.content | b64decode | trim) in warewulf_node_hosts.stdout
       vars:
         nodes: "{{ warewulf_nodes_listed.stdout | from_yaml }}"
         stored: "{{ (warewulf_nodes_conf.content | b64decode | from_yaml)['nodes'] }}"

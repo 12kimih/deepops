@@ -14,7 +14,7 @@
     pam_profile_name: "{{ login_private_dirs_profile }}"
     pam_profile_enabled: false
     pam_profile_module: pam_namespace.so
-    pam_profile_file: /etc/pam.d/common-session
+    pam_profile_stack: session
   when: login_private_dirs_profile_stat.stat.exists
 
 - name: Remove what this component installed

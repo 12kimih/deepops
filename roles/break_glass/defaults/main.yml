@@ -4,8 +4,9 @@
 # opens on any host (console, SSH, su, sudo) reported, so the administrators hear of each
 # use (alert BreakGlassLogin, roles/prometheus/files/rules/break-glass.yml). A PAM
 # session hook (pam_exec, optional, and its command always succeeds) writes the time of
-# the session in node_exporter's textfile directory; it never blocks a login. Debian
-# family only (pam-auth-update, as roles/ssh_rate). Without such an account the hook is
+# the session in node_exporter's textfile directory; it never blocks a login. The hook
+# is a PAM profile the host's PAM writer turns on (roles/pam_profile: pam-auth-update, or
+# authselect's custom/deepops on the RHEL family). Without such an account the hook is
 # turned off and its files go.
 break_glass_users: "{{ people_break_glass }}"
 

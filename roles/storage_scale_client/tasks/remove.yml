@@ -13,6 +13,6 @@
 # Run only for packages found installed.
 - name: Remove IBM's packages from the image
   change_command:
-    argv: "{{ _storage_scale_client_alt_root + ['dnf', '-y', 'remove'] + storage_scale_client_remove_packages }}"
+    argv: "{{ _storage_scale_client_alt_root + ['dnf', '--comment=' ~ deepops_package_mark ~ '=storage_scale_client', '-y', 'remove'] + storage_scale_client_remove_packages }}"
   environment: "{{ _storage_scale_client_alt_root_env }}"
   when: deepops_image_build | bool

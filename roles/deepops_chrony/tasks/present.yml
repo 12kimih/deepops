@@ -85,11 +85,14 @@
 - name: Apply a changed configuration now
   ansible.builtin.meta: flush_handlers
 
+# Not in a node image: its chronyd runs on its nodes, and chronyc there would ask the
+# build server's (the chroot shares its network).
 - name: Check chrony reaches a time source
   ansible.builtin.include_tasks: reaches.yml
   when:
     - chrony_service_state == 'started'
     - not ansible_check_mode
+    - not deepops_image_build | bool
 
 - name: Record the component as present
   ansible.builtin.include_role:

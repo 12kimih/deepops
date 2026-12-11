@@ -6,12 +6,15 @@ level. The rules file is generated from the playbooks; add or move a component's
 then run this.
 
 A component's playbook is the one play file, outside the two deploys, that applies its
-role with its state from the map (deepops_components.<name> | component_phase); every
-other managed role's is the one its deepops_managed_roles entry names.
+role with its state from the map (deepops_components.<name> | component_phase), not
+counting a role a play applies whatever the map says (deepops_phase: require, the Slurm
+build host's Docker); every other managed role's is the one its deepops_managed_roles
+entry names.
 
 Usage: component_playbooks.py [--check]   (--check reports a stale file and exits 1)
 """
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -34,6 +37,21 @@ def registry(root=ROOT):
     ]
 
 
+def applies(path):
+    """The components the plays of PATH apply with their state from the map."""
+    names = set()
+    for play in yaml_load.load(path.read_text()) or []:
+        if not isinstance(play, dict):
+            continue
+        roles = [
+            r
+            for r in play.get("roles") or []
+            if not (isinstance(r, dict) and r.get("deepops_phase") == "require")
+        ]
+        names |= set(APPLIES.findall(json.dumps({**play, "roles": roles}, default=str)))
+    return names
+
+
 def playbooks(root=ROOT):
     """{component: playbook}, every component of the registry; ValueError names a
     component with no playbook or with more than one."""
@@ -42,7 +60,7 @@ def playbooks(root=ROOT):
         rel = path.relative_to(root).as_posix()
         if path.suffix not in (".yml", ".yaml") or rel in DEPLOYS:
             continue
-        for name in set(APPLIES.findall(path.read_text())):
+        for name in applies(path):
             found.setdefault(name, set()).add(rel)
     names = registry(root)
     bad = {n: sorted(found.get(n, ())) for n in names if len(found.get(n, ())) != 1}

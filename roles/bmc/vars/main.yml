@@ -1,3 +1,11 @@
 ---
 # systemd-shutdown runs every executable here just before the reboot (bmc_cold_reboot).
 bmc_cold_reboot_hook: /usr/lib/systemd/system-shutdown/bmc-cold-reboot
+# Whether the distribution's systemd ships that directory: Rocky Linux's does (rpm -qf),
+# Ubuntu's reads it without shipping it, so only packages that drop a hook make it
+# (mdadm). Where it is not shipped the role makes it and records it (a dir: item, taken
+# only when empty); where it is, it is systemd's and never the role's.
+_bmc_shutdown_dir_shipped:
+  Debian: false
+  RedHat: true
+bmc_shutdown_dir_shipped: "{{ _bmc_shutdown_dir_shipped[ansible_facts.os_family] }}"

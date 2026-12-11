@@ -1,4 +1,7 @@
 ---
+# A node image's kernel is not the one running (modprobe in its chroot would load the
+# image's modules into the server's): there nothing loads now, and each module is named
+# for its nodes' boot.
 - name: Load the modules now
   community.general.modprobe:
     name: "{{ item }}"
@@ -6,16 +9,20 @@
   loop: "{{ kernel_modules }}"
   register: kernel_modules_loaded
   failed_when: kernel_modules_loaded is failed and not kernel_modules_optional | bool
+  when: not deepops_image_build | bool
 
 # Only a module that loads is loaded at boot: one the host refuses (ipmi_si on a board
-# without a BMC) would fail systemd-modules-load on every boot.
+# without a BMC) would fail systemd-modules-load on every boot. In an image, every one:
+# its component is there because one of its nodes has the hardware (roles/facts).
 - name: Name the boot-time files
   ansible.builtin.set_fact:
     kernel_modules_boot: "{{ _loaded }}"
     kernel_modules_files: "{{ _loaded | map('regex_replace', '^(.*)$', '/etc/modules-load.d/\\1.conf') | list }}"
   vars:
     # A refusal is the module's rc (failed_when keeps an optional one from failing).
-    _loaded: "{{ kernel_modules_loaded.results | rejectattr('rc', 'defined') | map(attribute='item') | list }}"
+    _loaded: >-
+      {{ kernel_modules if deepops_image_build | bool
+         else kernel_modules_loaded.results | rejectattr('rc', 'defined') | map(attribute='item') | list }}
 
 # systemd reads the directory whether or not a package made it: Rocky Linux ships it in
 # systemd-udev, which a host without devices to manage (a container) may lack.

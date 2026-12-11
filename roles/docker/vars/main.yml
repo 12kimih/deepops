@@ -51,3 +51,6 @@ docker_items: >-
 docker_dgx_override: /etc/systemd/system/docker.service.d/docker-override.conf
 # Every unit file the role retires: the site's (docker_retired_unit_files) and DGX OS's.
 _docker_retiring: "{{ docker_retired_unit_files + [docker_dgx_override] }}"
+# Whether dockerd runs here for this run to ask: not in a container (no Docker in
+# Docker), nor in a node image, whose nodes start it at boot.
+_docker_api_here: "{{ not (deepops_containerized | bool or deepops_image_build | bool) }}"

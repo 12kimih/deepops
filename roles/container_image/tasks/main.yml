@@ -17,19 +17,25 @@
       (docker buildx imagetools inspect repo:tag shows it); keep the digest when mirroring.
     quiet: true
 
-# The digest is the image: one already here is the one wanted, so nothing is pulled
-# (and the registry is not asked) unless it is missing, and --check says so.
-- name: Look for the local image {{ container_image }}
-  ansible.builtin.command:
-    argv: [docker, image, inspect, --format, "{{ '{{.Id}}' }}", "{{ container_image }}"]
-  register: container_image_local
-  changed_when: false
-  failed_when: false
-  check_mode: false  # read-only
+# A node image has no dockerd to pull into (and its store is the booted node's): the
+# unit's docker run pulls the pinned digest at the node's first start of it, and each
+# restart after starts from that local copy.
+- name: Pull the image where Docker runs
+  when: not deepops_image_build | bool
+  block:
+    # The digest is the image: one already here is the one wanted, so nothing is pulled
+    # (and the registry is not asked) unless it is missing, and --check says so.
+    - name: Look for the local image {{ container_image }}
+      ansible.builtin.command:
+        argv: [docker, image, inspect, --format, "{{ '{{.Id}}' }}", "{{ container_image }}"]
+      register: container_image_local
+      changed_when: false
+      failed_when: false
+      check_mode: false  # read-only
 
-- name: Pull {{ container_image }}
-  change_command:
-    cmd: docker pull {{ container_image | quote }}
-  register: container_image_pull
-  changed_when: true
-  when: container_image_local.rc != 0
+    - name: Pull {{ container_image }}
+      change_command:
+        cmd: docker pull {{ container_image | quote }}
+      register: container_image_pull
+      changed_when: true
+      when: container_image_local.rc != 0

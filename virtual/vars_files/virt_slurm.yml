@@ -11,4 +11,4 @@ slurm_allow_ssh_user:
 hpcsdk_clean_up_temp_dir: true
 
 # Ensure we use the slurm management node for syslog
-rsyslog_client_tcp_host: "{{ groups['slurm-master'][0] }}"
+rsyslog_client_tcp_host: "{{ (groups | machines('slurm-master'))[0] }}"

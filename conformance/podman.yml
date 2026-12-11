@@ -8,6 +8,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: The Rocky Linux packages are the record below.
     roles: [podman]
     release_notes: https://raw.githubusercontent.com/containers/podman/v4.9.3/RELEASE_NOTES.md
     documents:
@@ -29,8 +31,7 @@ upstreams:
         expect:
           podman_packages:
             contains:
-              Debian: [podman, uidmap, slirp4netns]
-              RedHat: [podman, shadow-utils, slirp4netns]
+              ubuntu-24.04: [podman, uidmap, slirp4netns]
         verdict: conforms
       - id: subids
         text: Each user needs unique, non-overlapping ranges in /etc/subuid and /etc/subgid, kept in local files (not possible through network installs such as LDAP).
@@ -109,5 +110,102 @@ upstreams:
       - {command: "enroot import podman://localhost/IMAGE", needs: [subids, storage-local]}
       - {command: "podman run --rm --device nvidia.com/gpu=all IMAGE nvidia-smi -L", needs: [gpu-cdi]}
       - {command: "podman system migrate", needs: [subids, system-migrate]}
+    own_settings:
+      podman_auto_update: Turns the package's podman-auto-update.timer on or off; the documents read do not speak to it, and the cluster runs no container labelled for auto-update.
+  - name: Podman (Rocky Linux packages)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: The Ubuntu package is the record above.
+    roles: [podman]
+    release_notes: https://raw.githubusercontent.com/containers/podman/v5.6.0/RELEASE_NOTES.md
+    documents:
+      - {url: https://raw.githubusercontent.com/containers/podman/v5.6.0/docs/tutorials/rootless_tutorial.md, title: "Basic setup and use of Podman in a rootless environment (v5.6.0, Rocky Linux 9.7)", read: 2026-12-12}
+      - {url: https://raw.githubusercontent.com/containers/podman/v6.1.4/docs/tutorials/rootless_tutorial.md, title: "Basic setup and use of Podman in a rootless environment (v6.1.4, Rocky Linux 10.3)", read: 2026-12-12}
+      - {url: https://raw.githubusercontent.com/containers/common/v0.64.1/docs/containers.conf.5.md, title: "containers.conf(5) (containers/common v0.64.1, podman 5.6.0's)", read: 2026-12-12}
+      - {url: https://raw.githubusercontent.com/containers/storage/v1.59.1/docs/containers-storage.conf.5.md, title: "containers-storage.conf(5) (containers/storage v1.59.1, podman 5.6.0's)", read: 2026-12-12}
+      - {url: https://raw.githubusercontent.com/containers/storage/v1.59.1/types/utils.go, title: containers/storage types/utils.go (v1.59.1), read: 2026-12-12}
+      - {url: https://raw.githubusercontent.com/containers/image/v5.36.1/docs/containers-registries.conf.5.md, title: "containers-registries.conf(5) (containers/image v5.36.1, podman 5.6.0's)", read: 2026-12-12}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, title: NVIDIA Container Toolkit installation guide, read: 2026-12-06}
+    requirements:
+      - id: rootless-network
+        text: '"A user-mode networking tool for unprivileged network namespaces must be installed on the machine in order for Podman to run in a rootless environment"; "pasta is the default since Podman 5.0" (podman 6 has pasta alone), from the passt package. newuidmap and newgidmap come from shadow-utils.'
+        source: https://raw.githubusercontent.com/containers/podman/v5.6.0/docs/tutorials/rootless_tutorial.md
+        code: [roles/podman/defaults/main.yml#podman_packages]
+        expect:
+          podman_packages:
+            contains:
+              rocky-9: [podman, shadow-utils, passt]
+              rocky-10: [podman, shadow-utils, passt]
+        verdict: conforms
+      - id: packages
+        text: 'Rocky Linux 9.7 has podman 5.6.0, which requires passt, slirp4netns and netavark and carries catatonit itself (/usr/libexec/podman/catatonit; the release has no catatonit package); Rocky Linux 10.3 has podman 6.1.4, with catatonit, crun, passt, netavark and aardvark-dns as packages of their own.'
+        source: "observed: dnf repoquery --requires podman and rpm -ql podman, Rocky Linux 9.7 AppStream (vault) and 9.9; dnf install podman, Rocky Linux 10.3"
+        code: [roles/podman/defaults/main.yml#podman_packages]
+        expect:
+          podman_packages:
+            contains:
+              rocky-9: [podman, crun, passt, netavark, aardvark-dns]
+              rocky-10: [podman, crun, passt, netavark, aardvark-dns, catatonit]
+            excludes:
+              rocky-9: [catatonit]
+        verdict: conforms
+      - id: subids
+        text: Each user needs unique, non-overlapping ranges in /etc/subuid and /etc/subgid.
+        source: https://raw.githubusercontent.com/containers/podman/v5.6.0/docs/tutorials/rootless_tutorial.md
+        code:
+          - roles/podman/tasks/present.yml#Write the subordinate UID and GID ranges
+          - roles/podman/defaults/main.yml#podman_subid_base
+        verdict: conforms
+      - id: storage-local
+        text: '"podman does not support container storage over NFS": rootless_storage_path gives a local directory; $UID in it is the rootless user''s UID.'
+        source: https://raw.githubusercontent.com/containers/storage/v1.59.1/docs/containers-storage.conf.5.md
+        code: [roles/podman/defaults/main.yml#podman_storage_root, roles/podman/templates/storage.conf.j2#rootless_storage_path]
+        verdict: conforms
+      - id: storage-selinux
+        text: 'Storage outside the default location on an SELinux system needs the default''s labels ("semanage fcontext -a -e $HOME/.local/share/containers NEWSTORAGEPATH" in rootless mode). The nodes boot with SELinux off (roles/warewulf, selinux=0); a host that loads a policy is not yet labelled.'
+        source: https://raw.githubusercontent.com/containers/storage/v1.59.1/docs/containers-storage.conf.5.md
+        code: [roles/podman/defaults/main.yml#podman_storage_root]
+        verdict: open
+        finding: podman storage label on an SELinux host
+        until: 2027-01-05
+      - id: cgroupfs
+        text: cgroup_manager takes cgroupfs or systemd; without a systemd user session the role sets cgroupfs and file events and logs.
+        source: https://raw.githubusercontent.com/containers/common/v0.64.1/docs/containers.conf.5.md
+        code: [roles/podman/templates/containers.conf.j2#cgroup_manager]
+        verdict: conforms
+      - id: default-runtime
+        text: 'The default runtime "will be searched for on the system using the priority: crun, runc, ..."; the role names crun and installs it.'
+        source: https://raw.githubusercontent.com/containers/common/v0.64.1/docs/containers.conf.5.md
+        code: [roles/podman/defaults/main.yml#podman_runtime, roles/podman/defaults/main.yml#podman_packages]
+        expect:
+          podman_runtime: crun
+          podman_packages:
+            contains:
+              rocky-9: [crun]
+              rocky-10: [crun]
+        verdict: conforms
+      - id: short-names
+        text: Rocky Linux's registries.conf searches Red Hat's registries and docker.io; the role's drop-in, read after it, searches podman_unqualified_search_registries alone, in enforcing short-name mode.
+        source: https://raw.githubusercontent.com/containers/image/v5.36.1/docs/containers-registries.conf.5.md
+        code: [roles/podman/defaults/main.yml#podman_unqualified_search_registries, roles/podman/vars/main.yml#_podman_registries_dropin]
+        verdict: conforms
+      - id: gpu-cdi
+        text: For GPUs under Podman "NVIDIA recommends using CDI".
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        code: [roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_cdi, docs/container/podman.md]
+        verdict: conforms
+    assumptions:
+      - id: uid-substitution
+        kind: path
+        text: containers/storage replaces $UID in rootless_storage_path with the rootless user's UID.
+        source: https://raw.githubusercontent.com/containers/storage/v1.59.1/types/utils.go
+        code: [roles/podman/templates/storage.conf.j2#rootless_storage_path]
+    commands:
+      - {command: "podman build -f Dockerfile -t localhost/IMAGE DIR", needs: [rootless-network, subids, storage-local, cgroupfs, short-names]}
+      - {command: "podman run --rm localhost/IMAGE COMMAND", needs: [rootless-network, subids, storage-local, cgroupfs, default-runtime]}
+      - {command: "enroot import podman://localhost/IMAGE", needs: [subids, storage-local]}
+      - {command: "podman run --rm --device nvidia.com/gpu=all IMAGE nvidia-smi -L", needs: [gpu-cdi]}
     own_settings:
       podman_auto_update: Turns the package's podman-auto-update.timer on or off; the documents read do not speak to it, and the cluster runs no container labelled for auto-update.

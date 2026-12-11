@@ -12,13 +12,15 @@
     component_record_action: begin
     component_record_items: "{{ dcgm_items }}"
 
-# Through a transient unit: on a Slurm node the ssh session does not see the GPUs.
+# Through a transient unit: on a Slurm node the ssh session does not see the GPUs. A node
+# image has no GPU of its own: its nodes' device IDs tell (roles/facts sets them there).
 - name: Read the GPUs' compute capability
   ansible.builtin.command: systemd-run --wait --pipe --collect --quiet -- nvidia-smi --query-gpu=compute_cap --format=csv,noheader
   register: dcgm_compute_caps
   changed_when: false
   failed_when: false
   check_mode: false  # read-only
+  when: not deepops_image_build | bool
 
 # Before the first reboot into a new driver nvidia-smi does not answer; the PCI device
 # IDs (roles/facts gpus.fact) tell the generation then (plugins/filter/nvidia.py,
@@ -32,7 +34,7 @@
     _old_by_id: "{{ ansible_facts.ansible_local.gpus.device_ids | nvidia_pre_turing }}"
   when:
     - dcgm_driver_cuda_major | int >= 13
-    - (_old_by_capability if dcgm_compute_caps.rc == 0 else _old_by_id) | length > 0
+    - (_old_by_capability if dcgm_compute_caps.rc | default(1) == 0 else _old_by_id) | length > 0
 
 # Resolved here: host_baseline and component_record evaluate their arguments in their
 # own scope, where nvidia_versions (this role's dependency) supplies nothing.
@@ -162,7 +164,7 @@
 
 # A refused or missing socket shows here, not in the next diagnostic run. Judged by the
 # connection, not the exit status: discovery also exits non-zero for a module it could
-# not load (no NVSwitch), though connected.
+# not load (no NVSwitch), though connected. A node image's engine starts on its nodes.
 - name: Check the host engine answers on its socket
   ansible.builtin.command:
     argv: [dcgmi, discovery, --host, "unix://{{ dcgm_hostengine_socket }}", -l]
@@ -172,7 +174,9 @@
   delay: 5
   changed_when: false
   failed_when: "'connect' in (dcgm_discovery.stdout ~ dcgm_discovery.stderr)"
-  when: not ansible_check_mode
+  when:
+    - not ansible_check_mode
+    - not deepops_image_build | bool
   tags:
     - molecule-notest
 

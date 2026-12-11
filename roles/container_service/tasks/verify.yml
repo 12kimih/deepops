@@ -3,12 +3,13 @@
 # 200 within health_timeout seconds. Run after the handlers, so a restart a change
 # notified is what gets checked. A failure shows the unit's last journal lines and stops
 # the run: a deploy that finishes green with the service down (a crash loop systemd
-# reports as activating, a Docker API gone) is what this prevents. Skipped under --check
-# and for a service meant to be stopped.
+# reports as activating, a Docker API gone) is what this prevents. Skipped under --check,
+# for a service meant to be stopped, and in a node image, whose services start at boot.
 - name: Check it serves, {{ _container_service.unit }}
   when:
     - _container_service.state == 'started'
     - not ansible_check_mode
+    - not deepops_image_build | bool
   block:
     - name: Wait for the container to run, {{ _container_service.unit }}
       ansible.builtin.command:

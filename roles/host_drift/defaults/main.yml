@@ -22,18 +22,24 @@ host_drift_full_hours: 24
 # once, HostHandChangeNew), before it joins the standing list (HostHandChanges).
 host_drift_new_hours: 24
 
-# How far back apt's history is read for runs a person typed.
-host_drift_apt_days: 30
+# How far back the package manager's history (apt's or dnf's) is read for runs a person
+# typed.
+host_drift_history_days: 30
 # The apt command lines a tool runs, never a person (regexes on apt's Commandline):
-# unattended-upgrades; deepops' own apt-get runs, which carry deepops_apt_mark
+# unattended-upgrades; deepops' own apt-get runs, which carry deepops_package_mark
 # (roles/deepops_paths); and Ansible's apt module, which no option of its own can mark
 # (dpkg_options becomes Dpkg::Options only): its exact shape, the binary by its path and
 # the options in its order (ansible.builtin.apt: "%s -y %s ..." with dpkg_options, then
 # -o DPkg::Lock::Timeout=lock_timeout; remove puts -q first).
 host_drift_apt_tools:
   - '/unattended-upgrade\b'
-  - "(^| )-o {{ deepops_apt_mark | regex_escape }}="
+  - "(^| )-o {{ deepops_package_mark | regex_escape }}="
   - '^/usr/bin/apt-get (-q )?-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=\d+ '
+# The dnf command lines a tool runs, never a person (regexes on the history's command
+# line). Ansible's dnf module and dnf-automatic use dnf's API, which records none, and
+# deepops' own dnf runs carry deepops_package_mark as their comment: both are told by the
+# history itself, so none is needed here.
+host_drift_dnf_tools: []
 
 # A package's conffile its own service rewrites (a database shipped as a conffile): data,
 # never a hand change, each with its package and why.
@@ -42,7 +48,8 @@ host_drift_data_conffiles:
 
 # What the site accepts as it is, each with why: [{item: PATTERN, reason: TEXT}],
 # optionally kind: (unowned_config, unit_overrides, prompt_copies, changed_conffiles,
-# hand_apt, pam, apt_insecure, removed_packages, orphan_modules, deepops_unrecorded) and
+# hand_apt, hand_dnf, pam, apt_insecure, dnf_insecure, removed_packages, orphan_modules,
+# deepops_unrecorded) and
 # until: YYYY-MM-DD, the last day it holds (after it its items report again and `show`
 # lists it as expired). PATTERN is a shell pattern on the item as `sudo host-drift show`
 # prints it. An entry no item

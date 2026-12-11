@@ -7,15 +7,13 @@
     component_record_action: begin
     component_record_items: "{{ login_private_dirs_items }}"
 
-# pam_namespace and its namespace.d (libpam-modules), pam-auth-update and its profiles
-# directory (libpam-runtime): Ubuntu's own, never removed with the component.
-- name: Install pam_namespace and pam-auth-update
-  repo_package:
-    use: apt
-    name: [libpam-modules, libpam-runtime]
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
+# pam_namespace and its namespace.d (libpam-modules on the Debian family, pam on the
+# RHEL family), the PAM writer and its profiles directory: the distribution's own, never
+# removed with the component (roles/pam_profile prepare.yml).
+- name: Install the PAM writer and its modules
+  ansible.builtin.include_role:
+    name: pam_profile
+    tasks_from: prepare
 
 # The instance directories and the namespace settings come first: PAM turns to them at
 # the first login after the profile is on.
@@ -101,7 +99,7 @@
     pam_profile_name: "{{ login_private_dirs_profile }}"
     pam_profile_enabled: true
     pam_profile_module: pam_namespace.so
-    pam_profile_file: /etc/pam.d/common-session
+    pam_profile_stack: session
 
 # sudo and cron read the non-interactive stack: they must keep the caller's view.
 - name: Check the non-interactive session stack has no pam_namespace

@@ -181,7 +181,7 @@
 
             - name: Mark them installed by request (RHEL family)
               change_command:
-                argv: "{{ ['dnf', '-q', 'mark', 'install'] + host_baseline_unmarked }}"
+                argv: "{{ ['dnf', '--comment=' ~ deepops_package_mark ~ '=host_baseline', '-q', 'mark', 'install'] + host_baseline_unmarked }}"
               when: host_baseline_unmarked | length > 0
 
             # The dnf module's transaction, worked out and not run (check mode), names what
@@ -353,7 +353,7 @@
             # it.
             - name: Remove the packages of another architecture (Debian)
               change_command:
-                argv: "{{ ['apt-get', '-o', deepops_apt_mark ~ '=host_baseline', 'remove', '-y', '-q', '--allow-remove-essential'] + host_baseline_removal }}"
+                argv: "{{ ['apt-get', '-o', deepops_package_mark ~ '=host_baseline', 'remove', '-y', '-q', '--allow-remove-essential'] + host_baseline_removal }}"
               environment:
                 DEBIAN_FRONTEND: noninteractive
               register: host_baseline_removed_foreign

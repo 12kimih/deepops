@@ -1,0 +1,6 @@
+---
+- name: Converge
+  hosts: all
+  tasks:
+    - name: Turn the scenario's changes on
+      ansible.builtin.include_tasks: converge-tasks.yml

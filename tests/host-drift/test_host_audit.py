@@ -1,13 +1,16 @@
 """plugins/module_utils/host_audit.py, the one audit core of the stale_files report and
 of the daily drift check (cluster_tools.host_drift): each kind, on a scratch tree."""
 
+import contextlib
 import gzip
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import tempfile
 import subprocess
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -373,13 +376,13 @@ class HandApt(unittest.TestCase):
             self.assertEqual(ha.hand_apt([str(plain)], "2026-11-21", self.TOOLS), [], "older than the window")
 
     def test_the_role_s_tools_know_deepops_runs_and_ansible_s_apt_module_exactly(self):
-        """roles/host_drift's own list: deepops' marked runs (deepops_apt_mark) and the apt
+        """roles/host_drift's own list: deepops' marked runs (deepops_package_mark) and the apt
         module's command line pass; a person's, even one that types the module's options, is
         listed."""
         mark = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())[
-            "deepops_apt_mark"
+            "deepops_package_mark"
         ]
-        tools = [t.replace("{{ deepops_apt_mark | regex_escape }}", re.escape(mark)) for t in
+        tools = [t.replace("{{ deepops_package_mark | regex_escape }}", re.escape(mark)) for t in
                  yaml.safe_load((ROOT / "roles/host_drift/defaults/main.yml").read_text())["host_drift_apt_tools"]]  # fmt: skip
         self.assertFalse([t for t in tools if "{{" in t])
         runs = {
@@ -400,6 +403,125 @@ class HandApt(unittest.TestCase):
                                          for n, c in enumerate(runs)))  # fmt: skip
             found = [line.split(": ", 1)[1] for line in ha.hand_apt([str(history)], "2026-11-01", tools)]
         self.assertEqual(found, [c for c, hand in runs.items() if hand])
+
+
+class DnfInsecure(unittest.TestCase):
+    """dnf repositories it takes unsigned packages from: gpgcheck off in an enabled one,
+    its own or dnf.conf's ("The default is False", dnf.conf(5)), in dnf.conf and in the
+    .repo files of its reposdir."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        (self.root / "repos").mkdir()
+
+    def conf(self, main):
+        path = self.root / "dnf.conf"
+        path.write_text(f"[main]\nreposdir={self.root / 'repos'}\n{main}")
+        return str(path)
+
+    def repo(self, name, text):
+        (self.root / "repos" / name).write_text(text)
+        return str(self.root / "repos" / name)
+
+    def test_a_repository_with_gpgcheck_off_is_named(self):
+        conf = self.conf("gpgcheck=1\n")
+        local = self.repo("local.repo", "[local]\nbaseurl=file:///srv\ngpgcheck=0\n\n[ok]\nbaseurl=x\n")
+        self.repo("off.repo", "[off]\nbaseurl=x\ngpgcheck=False\nenabled=0\n")
+        self.repo("on.repo", "[on]\nbaseurl=x\ngpgcheck=yes\nenabled=True\n")
+        self.assertEqual(ha.dnf_insecure(conf), [f"{local}: [local] gpgcheck off"])
+
+    def test_unset_follows_dnf_conf_whose_default_is_off(self):
+        conf = self.conf("")
+        unset = self.repo("unset.repo", "[unset]\nbaseurl=x\n")
+        self.repo("on.repo", "[on]\nbaseurl=x\ngpgcheck=1\n")
+        self.assertEqual(ha.dnf_insecure(conf), [f"{unset}: [unset] gpgcheck off"])
+
+    def test_a_repository_in_dnf_conf_counts(self):
+        conf = self.conf("gpgcheck=1\n\n[inline]\nbaseurl=x\ngpgcheck=0\n")
+        self.assertEqual(ha.dnf_insecure(conf), [f"{conf}: [inline] gpgcheck off"])
+
+    def test_no_dnf_finds_nothing(self):
+        self.assertEqual(ha.dnf_insecure(str(self.root / "none.conf")), [])
+
+
+class HandDnf(unittest.TestCase):
+    """dnf runs a person typed, from its history: a command line (the dnf API leaves it
+    empty), no deepops comment, no tool's pattern, in the window."""
+
+    MARK = "DeepOps::Run"
+    DAY = 1796000000  # 2026-11-30 in every time zone dnf hosts run in (UTC+-12)
+
+    def test_a_typed_run_is_named_with_its_login(self):
+        rows = [
+            (self.DAY, 0, "install htop", ""),  # a person, as root's login
+            (self.DAY, -1, "-y install tree", ""),  # outside a login session
+            (self.DAY, 0, "", ""),  # the dnf API: Ansible's module, dnf-automatic
+            (self.DAY, 0, "--comment=DeepOps::Run=enroot -y reinstall x.rpm", "DeepOps::Run=enroot"),
+            (self.DAY, 0, "-y upgrade --exclude=kernel*", ""),  # a tool's, by its pattern
+            (self.DAY - 40 * 86400, 0, "install old", ""),  # before the window
+        ]
+        found = ha.hand_dnf("unused", "2026-11-01", [r"--exclude=kernel"], self.MARK, history=rows)
+        self.assertEqual(
+            [f.split(" ", 2)[2] for f in found], ["(no login): dnf -y install tree", "root: dnf install htop"]
+        )
+
+    def test_a_comment_that_is_not_the_mark_is_a_persons(self):
+        rows = [(self.DAY, 0, "--comment=fix install x", "fix")]
+        self.assertEqual(len(ha.hand_dnf("unused", "2026-11-01", [], self.MARK, history=rows)), 1)
+
+    def test_this_hosts_history_is_read_in_the_shape_read(self):
+        """The database's own columns, as dnf 4 writes them (libdnf's swdb)."""
+        with tempfile.TemporaryDirectory() as d:
+            db = os.path.join(d, "history.sqlite")
+            with contextlib.closing(sqlite3.connect(db)) as c, c:  # commits, then closes
+                c.execute("CREATE TABLE trans (id INTEGER PRIMARY KEY, dt_begin INTEGER, dt_end INTEGER,"
+                          " rpmdb_version_begin TEXT, rpmdb_version_end TEXT, releasever TEXT, user_id INTEGER,"
+                          " cmdline TEXT, state INTEGER, comment TEXT, persistence INTEGER)")  # fmt: skip
+                c.execute("INSERT INTO trans (dt_begin, user_id, cmdline, comment) VALUES (?, 0, 'install htop', '')",
+                          (int(time.time()),))  # fmt: skip
+            found = ha.hand_dnf(db, "2000-01-01", [], self.MARK)
+            self.assertEqual([f.split(": ", 1)[1] for f in found], ["dnf install htop"])
+            self.assertEqual(ha.hand_dnf(os.path.join(d, "none"), "2000-01-01", [], self.MARK), [])
+
+
+class Authselect(unittest.TestCase):
+    """authselect's files edited outside it, and where sshd adopts logins into jobs the
+    password-auth lines pam_slurm_adopt conflicts with."""
+
+    def setUp(self):
+        self.pam = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.pam)
+
+    def test_each_file_the_check_names_is_an_item(self):
+        lines = ["[error] [/etc/authselect/system-auth] has unexpected content!",
+                 "Current configuration is not valid. It was probably modified outside authselect."]  # fmt: skip
+        self.assertEqual(
+            ha.authselect_drift(str(self.pam), adopts=False, check_lines=lines),
+            ["authselect: [/etc/authselect/system-auth] has unexpected content!"],
+        )
+        self.assertEqual(
+            ha.authselect_drift(str(self.pam), adopts=False, check_lines=["Current configuration is valid."]),
+            [],
+        )
+
+    def test_the_lines_pam_slurm_adopt_conflicts_with_where_sshd_adopts(self):
+        (self.pam / "sshd").write_text("account required pam_slurm_adopt.so\naccount include password-auth\n")
+        (self.pam / "password-auth").write_text(
+            "account     sufficient   pam_localuser.so\n-session    optional     pam_systemd.so\n"
+        )
+        stack = str(self.pam / "password-auth")
+        self.assertEqual(
+            ha.authselect_drift(str(self.pam), check_lines=[]),
+            [f"{stack}: pam_systemd.so in session where sshd adopts logins into Slurm jobs",
+             f"{stack}: pam_localuser.so in account where sshd adopts logins into Slurm jobs"],
+        )  # fmt: skip
+        (self.pam / "password-auth").write_text("# -session optional pam_systemd.so\n")
+        self.assertEqual(ha.authselect_drift(str(self.pam), check_lines=[]), [])
+
+    def test_no_authselect_finds_nothing(self):
+        with mock.patch.object(ha.subprocess, "run", side_effect=FileNotFoundError("authselect")):
+            self.assertEqual(ha.authselect_drift(str(self.pam), adopts=False), [])
 
 
 class AptInsecure(unittest.TestCase):

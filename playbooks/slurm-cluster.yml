@@ -4,7 +4,7 @@
 # A site deploy runs every component's play: a check that holds only once all of them
 # ran waits for the last play (roles/cluster_tools_lib, the recorded tool configs).
 - name: Mark the hosts as in a site deploy
-  hosts: all
+  hosts: "{{ hostlist | default('all') }}"
   gather_facts: false
   tags:
     - always
@@ -889,7 +889,7 @@
 # Last: each host records what was deployed to it (roles/deploy_record), where the next
 # preview starts (scripts/deepops/settings.py diff).
 - name: Record what was deployed
-  hosts: slurm-cluster
+  hosts: "slurm-cluster:&{{ hostlist | default('all') }}"
   become: true
   gather_facts: false
   tags:

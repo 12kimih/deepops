@@ -1,6 +1,6 @@
 ---
 # Initial bootstrap of Python 3 installation on all hosts
-- hosts: all
+- hosts: "{{ hostlist | default('all') }}"
   become: true
   gather_facts: false
   roles:
@@ -19,7 +19,7 @@
       changed_when: output.stdout != ""
 
 # Install necessary Python packages for future pip and setuptools requirements
-- hosts: all
+- hosts: "{{ hostlist | default('all') }}"
   become: true
   gather_facts: true
   tasks:

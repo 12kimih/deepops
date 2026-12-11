@@ -10,7 +10,7 @@
   ansible.builtin.include_role:
     name: peer_read
   vars:
-    peer_read_hosts: "{{ groups[sshd_hostbased_group] | default([]) }}"
+    peer_read_hosts: "{{ groups | machines(sshd_hostbased_group) }}"
     peer_read_facts: ["!all", "!min", network, ssh_host_pub_keys]
     peer_read_what: the members' host keys, for host-based authentication
   when: sshd_hostbased_group | length > 0

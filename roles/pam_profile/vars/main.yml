@@ -1,0 +1,24 @@
+---
+# The host's PAM writer: the tasks file that drives it.
+_pam_profile_writer: "{{ 'authselect' if ansible_facts.os_family == 'RedHat' else 'pam-auth-update' }}"
+# The Debian family's file of the stack, which pam-auth-update writes.
+_pam_profile_file: /etc/pam.d/common-{{ pam_profile_stack }}
+
+# The RHEL family's custom profile (authselect-profiles(5)): every file of the base
+# profile, linked as the release ships them (authselect 1.2.7 added switchable-auth),
+# but for the two stacks every service includes, composed (plugins/filter/pam.py).
+_pam_profile_authselect: custom/deepops
+_pam_profile_authselect_dir: /etc/authselect/custom/deepops
+_pam_profile_authselect_base_dir: /usr/share/authselect/default
+_pam_profile_authselect_composed: [system-auth, password-auth]
+# The base profile's lines ("<stack> <module>") a deepops role may take out, each behind
+# its own feature: the RHEL family's counterpart of a distribution profile turned off.
+# pam_systemd (session): the user manager it starts for every SSH login runs outside the
+# job pam_slurm_adopt puts the login in; pam_localuser (account, sufficient, in the sssd
+# base) ends the account stack before pam_slurm_adopt for a local user
+# (https://slurm.schedmd.com/pam_slurm_adopt.html, roles/slurm node-access.yml).
+_pam_profile_authselect_takes:
+  - session pam_systemd.so
+  - account pam_localuser.so
+# This call's line of the base, when it names one.
+_pam_profile_take: "{{ pam_profile_stack ~ ' ' ~ pam_profile_module }}"

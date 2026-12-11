@@ -9,7 +9,10 @@
   become: true
   serial: 1
   roles:
-    - netplan
+    # Its own platform check too: a host without netplan_config runs no netplan (a RHEL
+    # family host has none), so nothing of the role runs there.
+    - role: netplan
+      when: netplan_config | length > 0
   tags:
     - netplan
   post_tasks:

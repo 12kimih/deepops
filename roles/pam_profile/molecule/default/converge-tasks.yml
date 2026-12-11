@@ -1,0 +1,48 @@
+---
+# The scenario's changes, on, or off with pam_profile_scenario_off (verify.yml).
+# deepops_pam_configs_dir, as a calling role has it through its meta.
+- name: Load deepops' paths
+  ansible.builtin.include_role:
+    name: deepops_paths
+    public: true
+
+- name: Install the PAM writer
+  ansible.builtin.include_role:
+    name: pam_profile
+    tasks_from: prepare
+
+- name: Write a deepops profile
+  ansible.builtin.copy:
+    dest: "{{ deepops_pam_configs_dir }}/{{ pam_profile_test_profile }}"
+    content: |
+      Name: The scenario's session hook (roles/pam_profile molecule)
+      Default: false
+      Priority: 0
+      Session-Type: Additional
+      Session:
+      	optional	pam_exec.so quiet type=open_session /bin/true
+    mode: "0644"
+
+- name: Turn it on
+  ansible.builtin.include_role:
+    name: pam_profile
+  vars:
+    pam_profile_name: "{{ pam_profile_test_profile }}"
+    pam_profile_enabled: "{{ not (pam_profile_scenario_off | default(false) | bool) }}"
+    pam_profile_module: /bin/true
+    pam_profile_stack: session
+
+# pam_slurm_adopt's two (roles/slurm node-access.yml); pam_localuser's account line
+# is the RHEL family's sssd base's alone.
+- name: Take the base's lines out
+  ansible.builtin.include_role:
+    name: pam_profile
+  vars:
+    pam_profile_name: "{{ item.name }}"
+    pam_profile_enabled: "{{ pam_profile_scenario_off | default(false) | bool }}"
+    pam_profile_module: "{{ item.module }}"
+    pam_profile_stack: "{{ item.stack }}"
+  loop: >-
+    {{ [{'name': 'systemd', 'module': 'pam_systemd.so', 'stack': 'session'}]
+       + ([{'name': 'localuser', 'module': 'pam_localuser.so', 'stack': 'account'}]
+          if ansible_facts.os_family == 'RedHat' else []) }}

@@ -11,7 +11,7 @@ slurm_allow_ssh_user:
 hpcsdk_clean_up_temp_dir: true
 
 # Ensure we use the slurm management node for syslog
-rsyslog_client_tcp_host: "{{ groups['slurm-metric'][0] }}"
+rsyslog_client_tcp_host: "{{ (groups | machines('slurm-metric'))[0] }}"
 
 # HPC SDK install (on slurm-login[0])
 slurm_install_hpcsdk: true
@@ -31,11 +31,11 @@ slurm_enable_nginx_docker_cache: true
 # Configure NFS
 nfs_mounts:
   - mountpoint: /home
-    server: '{{ groups["slurm-nfs"][0] }}'
+    server: '{{ (groups | machines("slurm-nfs"))[0] }}'
     path: /home
     options: async,vers=3
   - mountpoint: /sw
-    server: '{{ groups["slurm-nfs"][0] }}'
+    server: '{{ (groups | machines("slurm-nfs"))[0] }}'
     path: /sw
     options: async,vers=3
 

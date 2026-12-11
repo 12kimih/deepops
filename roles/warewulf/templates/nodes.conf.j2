@@ -10,7 +10,7 @@
     'system overlay': ['wwinit', 'wwclient', 'hosts', 'fstab', 'hostname', 'ssh.host_keys',
                        'issue', 'resolv', 'udev.netname', 'systemd.netname', 'ifcfg',
                        'ifupdown', 'NetworkManager', 'wicked', 'ignition'],
-    'kernel': {'args': warewulf_kernel_args},
+    'kernel': {'args': warewulf_kernel_args + (_warewulf_node_kernel_args | reject('in', warewulf_kernel_args) | list)},
     'init': '/sbin/init',
     'root': _warewulf_node_root,
     'ipxe template': 'default',

@@ -23,14 +23,15 @@ and exports what it finds:
   host_drift_last_full_timestamp_seconds       when the slow kinds were last read
   host_drift_last_success_timestamp_seconds    when this ran
 
-Kinds: unowned_config, unit_overrides, prompt_copies, changed_conffiles, hand_apt, pam
-and apt_insecure (an apt setting that accepts unsigned sources: host_audit.apt_insecure)
-are class "hand" (roles/prometheus host-drift.yml alerts on them); removed_packages
+Kinds: unowned_config, unit_overrides, prompt_copies, changed_conffiles, hand_apt and
+hand_dnf (a package run a person typed), pam (pam-auth-update's or authselect's files
+edited by hand), apt_insecure and dnf_insecure (a setting that accepts unsigned
+packages: host_audit.apt_insecure, host_audit.dnf_insecure) are class "hand" (roles/prometheus host-drift.yml alerts on them); removed_packages
 and orphan_modules (leftovers, cleaned by policy, not a person's change) and
 deepops_unrecorded (a file a deepops role wrote that no component record claims: the
 role's gap, not a hand change) are class "info". What a package owns, a staged install
 lists or a component record claims is never an item. The slow kind (changed_conffiles:
-dpkg --verify reads every packaged file) is read every full_hours; between, each file of
+dpkg --verify or rpm -Va reads every packaged file) is read every full_hours; between, each file of
 the kept list is read again by itself (host_audit.still_changed), so one put back is no
 item. What owns or claims an item is applied at every run, so a deploy that records a
 file clears it at the next run. A conffile its own service rewrites (data_conffiles: a database a package
@@ -47,12 +48,17 @@ it a new hand change on every host, 2026-12).
 
 CONFIG (roles/host_drift): textfile, state (the whole list, root's), config_dirs,
 records (the component records fact file), manifests (staged installs), apt_history
-(the directory of apt's history logs), apt_days, apt_tools (regexes of the tools' apt
-command lines: deepops marks its own, roles/deepops_paths deepops_apt_mark), allowed
+(the directory of apt's history logs), history_days (how far back apt's and dnf's
+history are read; apt_days, its name before, where a config has not been rewritten),
+apt_tools (regexes of the tools' apt command lines), allowed
 ([{item, reason, kind?, until?}]: item a shell pattern on the item's text; reason
 required: the site's; until the last day it holds, YYYY-MM-DD on the host's calendar,
 after which its items report again and the entry is listed as expired), full_hours,
-info_limit; optional: new_hours (24), data_conffiles (paths). What deepops' own roles
+info_limit; optional: new_hours (24), data_conffiles (paths), dnf_tools (regexes of the
+tools' dnf command lines; none), package_mark (the mark deepops' own runs carry,
+roles/deepops_paths deepops_package_mark; none: no run is told by its comment),
+dnf_history (dnf's history database; host_audit.DNF_HISTORY). Each optional key reads as
+the tool did before it, so a host whose config the release before wrote runs as it did. What deepops' own roles
 write or edit in place they record (roles/component_record: file, edit and dir items,
 host_audit.record_claims), so it is never an item. Python 3.9 or newer, standard library
 only.
@@ -80,7 +86,6 @@ CONFIG_KEYS = {
     "records": str,
     "manifests": str,
     "apt_history": str,
-    "apt_days": int,
     "apt_tools": list,
     "allowed": list,
     "full_hours": int,
@@ -88,7 +93,17 @@ CONFIG_KEYS = {
 }
 # The special list of what deepops' own roles changed in place, before each role recorded
 # it (roles/component_record edit: items and claims).
-CONFIG_OPTIONAL = {"new_hours": int, "data_conffiles": list}
+# history_days was apt_days until dnf's history was read too: one of the two is required
+# (load_config); apt_days retires once every host's config names history_days.
+CONFIG_OPTIONAL = {
+    "new_hours": int,
+    "data_conffiles": list,
+    "history_days": int,
+    "apt_days": int,
+    "dnf_history": str,
+    "dnf_tools": list,
+    "package_mark": str,
+}
 CONFIG_RETIRED = {"known": "2026-12-04"}
 NEW_HOURS = 24
 HAND = (
@@ -97,8 +112,10 @@ HAND = (
     "prompt_copies",
     "changed_conffiles",
     "hand_apt",
+    "hand_dnf",
     "pam",
     "apt_insecure",
+    "dnf_insecure",
 )
 INFO = ("removed_packages", "orphan_modules", "deepops_unrecorded")
 SLOW = ("changed_conffiles",)
@@ -109,6 +126,10 @@ def load_config(path):
     """The config roles/host_drift writes (cluster_tools.config), each allow entry with
     a pattern and a reason."""
     cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, retired=CONFIG_RETIRED)
+    if "history_days" not in cfg:
+        if "apt_days" not in cfg:
+            raise config.ConfigError(f"{path}: history_days is missing or not an int")
+        cfg["history_days"] = cfg["apt_days"]
     for entry in cfg["allowed"]:
         if not (isinstance(entry, dict) and isinstance(entry.get("item"), str) and entry.get("reason")):
             raise config.ConfigError(
@@ -164,11 +185,18 @@ def collect(cfg, now, before):
         "removed_packages": host_audit.removed_packages(),
         "orphan_modules": host_audit.orphan_modules(owned),
     }
-    since = time.strftime("%Y-%m-%d", time.localtime(now - cfg["apt_days"] * 86400))
+    since = time.strftime("%Y-%m-%d", time.localtime(now - cfg["history_days"] * 86400))
     history = sorted(glob.glob(os.path.join(cfg["apt_history"], "history.log*")))
     found["hand_apt"] = host_audit.hand_apt(history, since, cfg["apt_tools"])
-    found["pam"] = host_audit.pam_drift(recorded=debconf_profiles())
+    found["hand_dnf"] = host_audit.hand_dnf(
+        cfg.get("dnf_history", host_audit.DNF_HISTORY),
+        since,
+        cfg.get("dnf_tools", []),
+        cfg.get("package_mark"),
+    )
+    found["pam"] = host_audit.pam_drift(recorded=debconf_profiles()) + host_audit.authselect_drift()
     found["apt_insecure"] = host_audit.apt_insecure()
+    found["dnf_insecure"] = host_audit.dnf_insecure()
     # A file a deepops role wrote (its name or text says so) that no record claims.
     ours = []
     for kind in ("unowned_config", "unit_overrides", "changed_conffiles"):

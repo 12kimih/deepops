@@ -97,12 +97,6 @@ warewulf_slurmctld: "{{ warewulf_ipaddr }}"
 # Scale cluster's configuration and keys: docs/slurm-cluster/storage-scale-client.md).
 warewulf_runtime_files: []
 
-# playbooks/provisioning/warewulf-image.yml: deepops roles applied to a node image, each
-# {name: <role>, tasks_from: <file>} (tasks_from optional), inside the image's root as
-# `wwctl image exec` enters it (docs/slurm-cluster/warewulf.md, Changing an image). Only
-# what a role writes and installs belongs in an image: a role that starts services,
-# applies kernel settings or reads the running host's state does not act on the image.
-warewulf_image_roles: []
 # What the image play mounts in the image's root while the roles run, as `wwctl image
 # exec` does (its child process: /dev, /sys, /proc and /run, then warewulf.conf's image
 # mounts, the server's resolv.conf read-only), each {fstype, src, dest, opts}.

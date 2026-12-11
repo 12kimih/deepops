@@ -18,6 +18,10 @@
     fail_msg: "{{ platforms_refusal }}"
     quiet: true
   vars:
-    platforms_refusal: "{{ deepops_platforms | platform_refusal(ansible_facts, platforms_role) }}"
+    platforms_refusal: "{{ deepops_platforms | platform_refusal(ansible_facts, platforms_role, platforms_role_acts) }}"
+    # A component role the map keeps here has nothing to do (roles/deploy_defaults).
+    platforms_role_acts: >-
+      {{ deepops_components | component_role_acts(deepops_component_registry, platforms_role)
+         if deepops_components is defined and deepops_component_registry is defined else true }}
   when: inventory_hostname in groups['all']
   tags: [always]

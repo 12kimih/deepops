@@ -53,15 +53,9 @@
     state: directory
     mode: "0755"
 
-- name: Record this deploy on the host
-  ansible.builtin.copy:
-    dest: "{{ deploy_record_fact }}"
-    owner: root
-    group: root
-    mode: "0644"
-    content: "{{ old | combine({deploy_record_name: mine | combine({kind: record})}) | to_nice_json }}\n"
-  changed_when: false
-  when: not ansible_check_mode
+- name: Compose this host's records with this deploy's
+  ansible.builtin.set_fact:
+    deploy_record_records: "{{ old | combine({deploy_record_name: mine | combine({kind: record})}) }}"
   vars:
     old: "{{ (deploy_record_old.content | b64decode | from_json) if deploy_record_old.content is defined else {} }}"
     # ansible_run_tags is a tuple in ansible-core 2.22, never equal to a list: compared as one.
@@ -78,7 +72,25 @@
       limit: "{{ ansible_limit | default('') }}"
       tags: "{{ ansible_run_tags }}"
 
+- name: Record this deploy on the host
+  ansible.builtin.copy:
+    dest: "{{ deploy_record_fact }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ deploy_record_records | to_nice_json }}\n"
+  changed_when: false
+  when: not ansible_check_mode
+
 # Into the controller's fact cache too, so the next preview reads it without a connection.
+# A node image's other facts.d scripts would read its server's hardware (roles/facts):
+# there the record alone is set.
 - name: Regather local facts
   ansible.builtin.setup:
     filter: ansible_local
+  when: not deepops_image_build | bool
+
+- name: Set the record as a local fact
+  local_facts:
+    facts: {"{{ deploy_record_fact | basename | regex_replace('[.]fact$', '') }}": "{{ deploy_record_records }}"}
+  when: deepops_image_build | bool and not ansible_check_mode

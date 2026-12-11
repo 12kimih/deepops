@@ -9,7 +9,7 @@
     that: hostvars[_warewulf_image_host].warewulf_image_applied | default(false)
     fail_msg: >-
       The roles did not run in the image {{ warewulf_image_name }}: a limit that leaves out
-      the group warewulf-image skips them (-l warewulf-server,warewulf-image). The image
+      the group warewulf-image skips them (-l warewulf-server,warewulf-node,warewulf-image). The image
       stays mounted and unbuilt: run the playbook again.
     quiet: true
 

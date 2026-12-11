@@ -186,7 +186,7 @@ class UpgradeBackup(unittest.TestCase):
             for t in block["rescue"]
             if same_name(t.get("name"), "Start every slurmctld again after the failed backup")
         )
-        self.assertEqual(start["loop"], "{{ groups['slurm-master'] }}")
+        self.assertEqual(start["loop"], "{{ groups | machines('slurm-master') }}")
         self.assertEqual(start["delegate_to"], "{{ item }}")
 
 

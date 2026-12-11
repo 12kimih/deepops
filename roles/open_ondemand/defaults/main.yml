@@ -73,7 +73,7 @@ open_ondemand_session_persistent: false
 
 # Hosts the portal may proxy to, as a regex. Used only by the node proxies, which stay
 # off (no interactive apps); still never the allow-any default "[^/]+".
-open_ondemand_host_regex: "({{ (groups['slurm-node'] | default([])) | map('regex_escape') | join('|') }})"
+open_ondemand_host_regex: "({{ groups | machines('slurm-node') | map('regex_escape') | join('|') }})"
 
 # Directories the Files app, File Editor and Job Composer may open (OOD_ALLOWLIST_PATH,
 # OOD customizations "Block or Allow Directory Access"): enforced by those apps only, not
@@ -114,7 +114,7 @@ open_ondemand_nav_groups: [apps, files, jobs, clusters]
 # dashboard widget): {nodes: [{name, cpus, memory_mb, gres}], partitions: [{name, nodes,
 # max_time}]}, read from what the site's slurm.conf is made of, never typed: the
 # settings roles/slurm renders,
-# "{{ hostvars | slurm_cluster(groups['slurm-node'], slurm_partitions, slurm_partition_defaults) }}"
+# "{{ hostvars | slurm_cluster(groups | machines('slurm-node'), slurm_partitions, slurm_partition_defaults) }}"
 # or, where slurm.conf is a site's own template,
 # "{{ lookup('ansible.builtin.file', slurm_conf_template) | slurm_conf_cluster }}"
 # (plugins/filter/slurm_conf.py). Empty: no page. The page also names the commands the

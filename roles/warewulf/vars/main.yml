@@ -37,6 +37,15 @@ _warewulf_image_mounts: >-
 # The root a node runs from (nodes.conf root): the image unpacked into the initramfs, in
 # memory (the kernel's rootfs).
 _warewulf_node_root: initramfs
+# SELinux labels files in extended attributes, which that root has none of ("SELinux
+# requires extended attributes, which aren't supported on a default initramfs root",
+# Warewulf's SELinux-enabled Images): a node boots with it off, selinux=0, which the
+# kernel and Warewulf's wwinit (init.d/90-selinux) both honour. Warewulf's own images
+# carry no policy, but a role's package brings one back (NVIDIA's nvidia-kmod-common
+# requires nvidia-driver-selinux, and it selinux-policy-targeted, whose config enforces):
+# without the argument such a node "will probably not boot properly" (90-selinux).
+_warewulf_node_selinux: "{{ _warewulf_node_root != 'initramfs' }}"
+_warewulf_node_kernel_args: "{{ [] if _warewulf_node_selinux | bool else ['selinux=0'] }}"
 # The mounts a node booted from the image has, as roles/facts sets a host's (in an image
 # the play cannot ask the node's kernel): its root, then warewulf_fstab's.
 _warewulf_node_mounts: >-
@@ -45,6 +54,20 @@ _warewulf_node_mounts: >-
   {%- for entry in warewulf_fstab -%}
   {%- set _ = out.append({'mount': entry.file, 'device': entry.spec, 'fstype': entry.vfstype,
                           'options': entry.mntops | default('defaults')}) -%}
+  {%- endfor -%}
+  {{ out }}
+# What the image play read of each node it boots (the play on warewulf-node,
+# playbooks/provisioning/warewulf-image.yml): its name, memory and local facts (roles/facts),
+# for every node it reached. A node it did not reach is not in it (warned there).
+_warewulf_node_facts: >-
+  {%- set out = {} -%}
+  {%- for node in groups | machines('warewulf-node') -%}
+  {%-   set facts = hostvars[node].ansible_facts | default({}) -%}
+  {%-   if (facts.ansible_local | default({})).gpus is defined -%}
+  {%-     set _ = out.update({node: {'hostname': facts.hostname | default(node),
+                                    'memtotal_mb': facts.memtotal_mb | default(0),
+                                    'local': facts.ansible_local}}) -%}
+  {%-   endif -%}
   {%- endfor -%}
   {{ out }}
 # The processes whose root is the image ($1): `none` ($0) succeeds when there are none,
@@ -73,6 +96,10 @@ _warewulf_runtime_files_list: "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_ov
 # release it was cloned from, so a new release clones the new one.
 warewulf_host_overlay: "{{ warewulf_overlay_dir }}/host"
 warewulf_host_overlay_source: /var/lib/warewulf/deepops-host-overlay
+# The nodes' hosts overlay as a site overlay of its name (tasks/overlays.yml): the
+# server's /etc/hosts, which its template includes.
+warewulf_hosts_overlay: "{{ warewulf_overlay_dir }}/hosts"
+warewulf_hosts_template: "{{ warewulf_hosts_overlay }}/rootfs/etc/hosts.ww"
 # The settings the last `wwctl configure` ran with (a digest of the files below), so a
 # run that failed after writing them configures again.
 warewulf_configured_file: /var/lib/warewulf/deepops-configured
@@ -95,6 +122,7 @@ warewulf_items: >-
   {{ ['package:warewulf', 'file:' ~ warewulf_conf_file, 'file:' ~ warewulf_nodes_file,
       'file:' ~ warewulf_configured_file, 'file:' ~ warewulf_host_overlay_source,
       'tree:' ~ warewulf_host_overlay,
+      'tree:' ~ warewulf_hosts_overlay,
       'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_system_overlay,
       'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay]
      + (['edit:' ~ warewulf_dnsmasq_conf] if _warewulf_platform.dhcp_service | default('') == 'dnsmasq' else []) }}

@@ -280,7 +280,7 @@ PACKAGE_DIRS = {
     "/etc/fail2ban/filter.d": "fail2ban", "/etc/fail2ban/action.d": "fail2ban",
     "/etc/nhc": "nhc_configure", "/etc/nhc/scripts": "nhc_configure", "/var/yp": "nis",
     "/usr/share/bash-completion/completions": "bash-completion",
-    "/etc/security/namespace.d": "libpam-modules", "/usr/share/pam-configs": "libpam-runtime",
+    "/etc/security/namespace.d": "libpam-modules",
     "/etc/warewulf": "warewulf", "/var/lib/warewulf": "warewulf",
 }  # fmt: skip
 

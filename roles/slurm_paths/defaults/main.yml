@@ -108,7 +108,7 @@ is_compute: "{{ inventory_hostname in (groups['slurm-node'] | default([])) }}"
 # database; a second controller (slurm_enable_ha) runs slurmctld only. Everything that
 # belongs to the database (MariaDB, slurmdbd, sacctmgr, its backup, the units the
 # maintenance check expects) follows is_dbd_host, never is_controller.
-slurm_dbd_host: "{{ groups['slurm-master'] | default([]) | first | default('') }}"
+slurm_dbd_host: "{{ groups | machines('slurm-master') | first | default('') }}"
 # The accounting database on the DbdHost: slurmdbd.conf's StorageLoc, the database
 # user's grant (roles/slurm) and what roles/slurm_backup dumps and restores.
 slurm_accounting_database: slurm_acct_db

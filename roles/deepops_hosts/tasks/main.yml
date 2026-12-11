@@ -17,7 +17,7 @@
     quiet: true
   vars:
     hosts_missing_facts: >-
-      {{ hosts_add_ansible_managed_hosts_groups | map('extract', groups) | flatten | unique
+      {{ groups | machines(*hosts_add_ansible_managed_hosts_groups)
          | reject('in', hostvars | dict2items | selectattr('value.ansible_facts.interfaces', 'defined')
                         | map(attribute='key') | list) | list }}
   when: hosts_add_ansible_managed_hosts | bool and hosts_file_src | length == 0

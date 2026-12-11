@@ -226,10 +226,17 @@ class Playbooks(unittest.TestCase):
             imports = []
 
             def walk(path, phase):
-                # An imported playbook's own imports run with the phase it was given; a
-                # component a file's plays name more than once counts once.
+                # An imported playbook's own imports run with the phase it was given, and
+                # a play's role with the phase it gives it (the Slurm build host's
+                # Docker); a component a file's plays name more than once counts once.
                 seen = set()
                 for play in yaml.safe_load(path.read_text()) or []:
+                    own = {
+                        name: role["deepops_phase"]
+                        for role in (play or {}).get("roles") or []
+                        if isinstance(role, dict) and role.get("deepops_phase")
+                        for name in re.findall(r"deepops_components\.(\w+)", yaml.safe_dump(role))
+                    }
                     target = (play or {}).get("import_playbook")
                     # An import only a playbook run alone makes (the Docker a component
                     # brings with it) is not part of a deploy.
@@ -240,7 +247,7 @@ class Playbooks(unittest.TestCase):
                     for name in re.findall(r"deepops_components\.(\w+)", yaml.safe_dump(play)):
                         if name not in seen:
                             seen.add(name)
-                            imports.append((name, phase))
+                            imports.append((name, own.get(name, phase)))
 
             walk(ROOT / deploy, None)
             # require installs a component for one playbook whatever the map says (the
@@ -405,6 +412,30 @@ class Desired(unittest.TestCase):
                     self.assertRaisesRegex(Exception, "c.*not a boolean"),
                 ):
                     components.components_desired(reg, self.GROUPS, "k1")
+
+    def test_a_role_not_ported_here_keeps_what_it_never_installed(self):
+        """A role pending on the host's platform never ran there (roles/platforms): absent
+        would run its unported removal for nothing, so it is kept; present stays present,
+        and its platform check stops the play."""
+        reg = {
+            "top": self.REG["top"],
+            "dep": self.REG["dep"],
+            "cli": {"rules": [{"switch": False, "group": "slurm-node"}], "role": "cli_role"},
+        }
+        want = components.components_desired
+        self.assertEqual(want(reg, self.GROUPS, "n1", pending=["cli_role"])["cli"], "kept")
+        self.assertEqual(want(reg, self.GROUPS, "n1", pending=["cli"])["cli"], "absent", "by its role's name")
+        self.assertEqual(want(reg, self.GROUPS, "n1", pending="all")["top"], "present")
+        self.assertEqual(want(reg, self.GROUPS, "k1", pending="all")["top"], "kept")
+        self.assertEqual(want(reg, self.GROUPS, "k1")["top"], "absent")
+
+    def test_a_role_acts_where_one_of_its_components_is_not_kept(self):
+        reg = {"a": {"role": "r"}, "b": {"role": "r"}, "c": {}}
+        acts = components.component_role_acts
+        self.assertTrue(acts({"a": "kept", "b": "absent", "c": "kept"}, reg, "r"))
+        self.assertFalse(acts({"a": "kept", "b": "unmanaged", "c": "present"}, reg, "r"))
+        self.assertFalse(acts({"a": "present", "b": "present", "c": "kept"}, reg, "c"))
+        self.assertTrue(acts({}, reg, "sshd"), "a role no component names always acts")
 
     def test_explicit_removal_keeps_until_named(self):
         reg = {"drv": {"rules": [{"switch": True, "group": "slurm-node"}], "removal": "explicit"}}

@@ -59,7 +59,7 @@ class NoNewKeyWithoutEveryHost(unittest.TestCase):
     def test_the_slurm_play_names_its_whole_group(self):
         play = load("playbooks/slurm-cluster/site-secrets.yml")[0]
         role = next(r for r in play["roles"] if r["role"] == "site_secrets")
-        self.assertEqual(role["site_secrets_adopt_hosts"], "{{ groups['slurm-cluster'] | default([]) }}")
+        self.assertEqual(role["site_secrets_adopt_hosts"], "{{ groups | machines('slurm-cluster') }}")
 
 
 class InstalledKey(unittest.TestCase):

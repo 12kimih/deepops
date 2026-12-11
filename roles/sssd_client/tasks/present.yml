@@ -103,7 +103,7 @@
     pam_profile_name: sss
     pam_profile_enabled: true
     pam_profile_module: pam_sss.so
-    pam_profile_file: /etc/pam.d/common-auth
+    pam_profile_stack: auth
   when: ansible_facts.os_family == 'Debian'
 
 # RHEL: authselect owns PAM and nsswitch.conf; its sssd profile is both.

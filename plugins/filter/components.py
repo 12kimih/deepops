@@ -57,6 +57,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
 from deepops_bool import to_bool  # noqa: E402
+from deepops_machines import machines  # noqa: E402
 
 
 # What a component's hardware: names, as a host's ansible_local facts (roles/facts) show it.
@@ -66,6 +67,22 @@ HARDWARE = {
     # bmc.fact: a BMC the firmware declares (SMBIOS type 38, ACPI SPMI) or the kernel drives.
     "bmc": lambda local: (local.get("bmc") or {}).get("present") is True,
 }
+
+
+def nodes_hardware(nodes):
+    """The hardware facts (HARDWARE's) of an image that NODES boot ({node: its
+    ansible_local}): what any of them has, so a component one of them needs is in the
+    image (roles/facts). GPUs: the most any node has, and every PCI device ID among
+    them (the driver's generation check reads them); a BMC where any node has one."""
+    locals_ = [n if isinstance(n, dict) else {} for n in (nodes or {}).values()]
+    gpus = [n.get("gpus") or {} for n in locals_]
+    ids = []
+    for g in gpus:
+        ids += [i for i in g.get("device_ids") or [] if i not in ids]
+    return {
+        "gpus": {"count": max([int(g.get("count") or 0) for g in gpus] or [0]), "device_ids": ids},
+        "bmc": {"present": any((n.get("bmc") or {}).get("present") is True for n in locals_)},
+    }
 
 
 def has_hardware(facts, name):
@@ -120,12 +137,16 @@ def component_role(registry, name):
     return (registry[name] or {}).get("role") or name
 
 
-def components_desired(registry, groups, host, removals=(), facts=None):
+def components_desired(registry, groups, host, removals=(), facts=None, pending=()):
     """component -> present, absent or kept for HOST; REMOVALS names the explicit-removal
     components the site wants absent; FACTS is the host's ansible_local, which a
     component's hardware: is read from. Without FACTS (a reader that has none,
     scripts/deepops/component_expected.py) hardware is not read: such a reader must not
-    take the state of a component that names it."""
+    take the state of a component that names it. PENDING names the roles not yet ported
+    to the host's platform, or is 'all' (platform_pending_roles): such a role never ran
+    there (roles/platforms stops it), so it has nothing there to remove, and a component
+    of it the host should not have is kept rather than absent. One it should have stays
+    present, and the role's platform check stops the play."""
     problems = check(registry)
     # The list is cluster-wide: a named component goes where no rule wants it and stays
     # where one does. Naming one that is not removal: explicit would mean nothing.
@@ -141,9 +162,12 @@ def components_desired(registry, groups, host, removals=(), facts=None):
     present = set()
     for name, c in registry.items():
         for rule in (c or {}).get("rules") or []:
-            members = list(groups.get(rule["group"]) or [])
-            if rule.get("first"):
-                members = members[:1]
+            # A node image is a member as its nodes are; never a group's first machine.
+            members = (
+                machines(groups, rule["group"])[:1]
+                if rule.get("first")
+                else list(groups.get(rule["group"]) or [])
+            )
             if _on(rule["switch"], f"{name}.rules switch") and host in members:
                 present.add(name)
     if facts is not None:
@@ -169,9 +193,19 @@ def components_desired(registry, groups, host, removals=(), facts=None):
             return "present"
         if (registry[name] or {}).get("removal") == "explicit" and name not in removals:
             return "kept"
+        if pending == "all" or (registry[name] or {}).get("role", name) in (pending or ()):
+            return "kept"
         return "absent"
 
     return {name: state(name) for name in registry}
+
+
+def component_role_acts(components, registry, role):
+    """Whether ROLE has anything to do on the host of COMPONENTS (its components_desired):
+    a role no component names (deepops_managed_roles) always has; one a component names
+    has where one of its components is present or absent, not kept or unmanaged."""
+    names = [n for n, c in registry.items() if (c or {}).get("role", n) == role]
+    return not names or any(components.get(n) in ("present", "absent") for n in names)
 
 
 PHASES = ("converge", "install", "remove", "require")
@@ -223,12 +257,13 @@ def components_order(registry):
 
 
 def component_hosts(registry, groups, component, removals=(), hostvars=None):
-    """The hosts where COMPONENT is installed (present, or kept: an explicit-removal
-    component a rule stopped wanting stays installed), in inventory order. What another
+    """The machines where COMPONENT is installed (present, or kept: an explicit-removal
+    component a rule stopped wanting stays installed), in inventory order: never a node
+    image, whose nodes are the hosts. What another
     host serves or watches follows the same map: Prometheus scrapes each exporter there.
     A component with hardware: needs HOSTVARS, each host's facts read from it (a host
     whose facts are unknown has none of it)."""
-    hosts = list(dict.fromkeys(h for g in groups.values() for h in (g or [])))
+    hosts = machines(groups, *groups)
     installed = ("present", "kept")
     hardware = "hardware" in (registry.get(component) or {})
     if hardware and hostvars is None:
@@ -257,5 +292,7 @@ class FilterModule:
             "components_desired": components_desired,
             "components_order": components_order,
             "component_phase": component_phase,
+            "component_role_acts": component_role_acts,
+            "nodes_hardware": nodes_hardware,
             "component_hosts": component_hosts,
         }

@@ -129,6 +129,30 @@ class Checks(unittest.TestCase):
         )
         self.assertIn("does not ignore a user it does not know", self.check()["pam"]["detail"])
 
+    def test_the_rhel_familys_included_stacks_are_read(self):
+        """sshd's stacks on the RHEL family include password-auth (authselect's sssd
+        profile, its lines as written): pam_sss after pam_unix and ignoring an unknown
+        user holds; the same include bringing a stopping one in fails."""
+        self.write(
+            "etc/pam.d/sshd",
+            "#%PAM-1.0\nauth       substack     password-auth\naccount    required     pam_nologin.so\n"
+            "account    include      password-auth\n-session   optional     pam_reauthorize.so prepare\n",
+        )
+        self.write(
+            "etc/pam.d/password-auth",
+            "auth        required                                     pam_env.so\n"
+            "auth        [default=1 ignore=ignore success=ok]         pam_localuser.so\n"
+            "auth        sufficient                                   pam_unix.so nullok\n"
+            "auth        sufficient                                   pam_sss.so forward_pass\n"
+            "auth        required                                     pam_deny.so\n"
+            "account     required                                     pam_unix.so\n"
+            "account     [default=bad success=ok user_unknown=ignore] pam_sss.so\n"
+            "-session    optional                                     pam_systemd.so\n",
+        )
+        self.assertTrue(self.check()["pam"]["ok"], self.check()["pam"])
+        self.write("etc/pam.d/password-auth", "auth required pam_sss.so\nauth sufficient pam_unix.so\n")
+        self.assertIn("password-auth: auth required pam_sss.so", self.check()["pam"]["detail"])
+
     def test_a_motd_script_on_nfs_fails_and_is_never_stat_ed(self):
         os.symlink("/sw/motd/99-news", self.root / "etc/update-motd.d/99-news")
         got = self.check()["motd"]

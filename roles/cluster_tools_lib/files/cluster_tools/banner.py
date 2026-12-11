@@ -1,13 +1,16 @@
 """The login banner: a title, the commands people should know about, and where to find
 things, drawn in the shared palette.
 
-script() returns an update-motd.d fragment. The banner is drawn once, at deploy time,
-so a login only prints text; the colours come from cluster_tools.render, the one palette
-every command uses. The text sits in a quoted here-document: a title or description
+text() returns the banner as printed; script() an update-motd.d fragment that prints it
+(the Debian family runs those at each login), and pam_motd prints text() itself from
+/etc/motd.d (the RHEL family). The banner is drawn once, at deploy time, so a login only
+prints text; the colours come from cluster_tools.render, the one palette every command
+uses. In the fragment the text sits in a quoted here-document: a title or description
 holding $ or a backquote is printed as written, never run by the login shell.
 
-main() reads the banner settings as JSON on stdin and writes the fragment to stdout, for
-the cluster_tools role. Python 3.9 or newer, standard library only.
+main() reads the banner settings as JSON on stdin (and "form": "script", the default, or
+"text") and writes the banner in that form to stdout, for the cluster_tools role. Python
+3.9 or newer, standard library only.
 """
 
 import importlib
@@ -30,9 +33,9 @@ def described(entry):
     return {"name": entry, "text": command.summary}
 
 
-def script(title, commands=(), links=(), flavour=render.DEFAULT_FLAVOUR, color=True):
-    """The fragment for TITLE, COMMANDS and LINKS: a list of rows, each {name, text} or the
-    name of a cluster command (described())."""
+def text(title, commands=(), links=(), flavour=render.DEFAULT_FLAVOUR, color=True):
+    """The banner for TITLE, COMMANDS and LINKS, as printed: a list of rows, each {name,
+    text} or the name of a cluster command (described())."""
     commands = [described(c) for c in commands]
     links = [described(c) for c in links]
     name = render.flavour_name(flavour)
@@ -65,8 +68,13 @@ def script(title, commands=(), links=(), flavour=render.DEFAULT_FLAVOUR, color=T
         lines.append(rule)
         lines += [f"   {paint('link', render.pad(c['name'], w))}  {paint('text', c['text'])}" for c in links]
     lines.append("")
+    return "\n".join(lines)
+
+
+def script(title, commands=(), links=(), flavour=render.DEFAULT_FLAVOUR, color=True):
+    """The update-motd.d fragment that prints text()."""
     # Every line is empty or indented and none holds a newline, so none can read BANNER.
-    body = "\n".join(lines)
+    body = text(title, commands, links, flavour, color)
     return "\n".join(
         [
             "#!/bin/sh",
@@ -79,8 +87,12 @@ def script(title, commands=(), links=(), flavour=render.DEFAULT_FLAVOUR, color=T
     )
 
 
+FORMS = {"script": script, "text": text}
+
+
 def main():
-    sys.stdout.write(script(**json.load(sys.stdin)))
+    settings = json.load(sys.stdin)
+    sys.stdout.write(FORMS[settings.pop("form", "script")](**settings))
     return 0
 
 

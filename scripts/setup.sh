@@ -54,11 +54,14 @@ as_user() {
     fi
 }
 
-# Every apt-get run of deepops carries its mark (roles/deepops_paths deepops_apt_mark), so
-# apt's history tells it from a person's (roles/host_drift: the checks' lua5.4 read as a
-# hand install on the head node, 2026-12-09).
-APT_MARK="$(sed -n 's/^deepops_apt_mark: "\(.*\)"$/\1/p' roles/deepops_paths/defaults/main.yml)"
-APT_RUN=(apt-get -o "${APT_MARK:?roles/deepops_paths/defaults/main.yml names no deepops_apt_mark}=setup.sh")
+# Every package transaction of deepops carries its mark (roles/deepops_paths
+# deepops_package_mark), so apt's and dnf's history tell it from a person's
+# (roles/host_drift: the checks' lua5.4 read as a hand install on the head node,
+# 2026-12-09): apt-get as an option, dnf as the transaction's comment.
+PACKAGE_MARK="$(sed -n 's/^deepops_package_mark: "\(.*\)"$/\1/p' roles/deepops_paths/defaults/main.yml)"
+: "${PACKAGE_MARK:?roles/deepops_paths/defaults/main.yml names no deepops_package_mark}"
+APT_RUN=(apt-get -o "${PACKAGE_MARK}=setup.sh")
+DNF_RUN=(dnf "--comment=${PACKAGE_MARK}=setup.sh")
 
 # Install software dependencies
 # The provisioning machine runs one of the platforms deepops deploys to
@@ -67,10 +70,10 @@ case "$ID" in
     rocky)
         # sshpass is in EPEL, which on Rocky Linux comes from its own extras repository
         # with CodeReady Builder enabled first (docs.fedoraproject.org/en-US/epel/).
-        as_sudo dnf -y -q install dnf-plugins-core
+        as_sudo "${DNF_RUN[@]}" -y -q install dnf-plugins-core
         as_sudo dnf config-manager --set-enabled crb
-        as_sudo dnf -y -q install epel-release
-        as_sudo dnf -y -q install "${DEPS_EL[@]}"
+        as_sudo "${DNF_RUN[@]}" -y -q install epel-release
+        as_sudo "${DNF_RUN[@]}" -y -q install "${DEPS_EL[@]}"
         ;;
     ubuntu)
         as_sudo "${APT_RUN[@]}" -q update
@@ -130,7 +133,7 @@ mapfile -t CHECK_TOOLS < <(scripts/check.sh --missing-tools)
 if [ "${#CHECK_TOOLS[@]}" -gt 0 ] ; then
     case "$ID" in
         ubuntu*|debian*) as_sudo "${APT_RUN[@]}" -yq install --no-install-recommends "${CHECK_TOOLS[@]}" ;;
-        rocky) as_sudo dnf -y -q install "${CHECK_TOOLS[@]}" ;;
+        rocky) as_sudo "${DNF_RUN[@]}" -y -q install "${CHECK_TOOLS[@]}" ;;
         *) echo "NOTE: scripts/check.sh also needs: ${CHECK_TOOLS[*]}" >&2 ;;
     esac
 fi

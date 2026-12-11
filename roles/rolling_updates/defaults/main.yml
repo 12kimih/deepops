@@ -20,7 +20,7 @@
 rolling_updates_state: present
 # The nodes of the round; the order decides only between nodes whose jobs end together.
 # A controller or an NFS server named here is refused.
-rolling_updates_nodes: "{{ groups['slurm-node'] | default([]) | reject('in', _rolling_updates_never) | list }}"
+rolling_updates_nodes: "{{ groups | machines('slurm-node') | reject('in', _rolling_updates_never) | list }}"
 # Where the round reads whether a node has anything to update (os_updates' metrics:
 # os_updates_pending_packages{kind="all"}, os_updates_reboot_required). Without it, or
 # for a node it has no fresh measurement of, or whose package lists are older than the

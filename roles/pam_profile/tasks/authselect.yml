@@ -1,0 +1,232 @@
+---
+# authselect writes the RHEL family's PAM stacks (and nsswitch.conf) from the profile it
+# selects, and a local change is a custom profile: "authselect create-profile ... and
+# then select the profile" (authselect(8), authselect-profiles(5)); a hand edit of a
+# file it wrote is undone by its next run, and `authselect check` reports it. deepops'
+# is custom/deepops: the base profile's files, with the stacks every service includes
+# (system-auth, password-auth) composed from them and deepops' profiles
+# (plugins/filter/pam.py), each change behind a feature. Every feature off, the files
+# are the base's own. The base is the profile the host selected (sssd with its
+# features on a directory client); a host that selected none gets the distribution's
+# profile for local users (local, or minimal where authselect is older). A profile on or
+# off is then `authselect enable-feature` or `disable-feature`, the counterpart of
+# pam-auth-update --enable and --disable.
+- name: Install authselect
+  ansible.builtin.include_tasks: prepare.yml
+
+- name: Read the selected authselect profile
+  ansible.builtin.command:
+    argv: [authselect, current, --raw]
+  register: pam_profile_current
+  changed_when: false
+  failed_when: pam_profile_current.rc not in [0, 2]  # 2: none selected
+  check_mode: false  # read-only; --check needs the result
+
+- name: Read the base custom/deepops was composed from
+  ansible.builtin.stat:
+    path: "{{ _pam_profile_authselect_dir }}/nsswitch.conf"
+  register: pam_profile_link
+
+- name: Read whether authselect has the profile for local users
+  ansible.builtin.stat:
+    path: "{{ _pam_profile_authselect_base_dir }}/local"
+  register: pam_profile_local
+
+- name: Choose the base
+  vars:
+    _selected: "{{ pam_profile_current.stdout.split() if pam_profile_current.rc == 0 else [] }}"
+  ansible.builtin.set_fact:
+    pam_profile_selected: "{{ _selected[0] | default('') }}"
+    pam_profile_selected_features: "{{ _selected[1:] }}"
+    pam_profile_base: >-
+      {{ (pam_profile_link.stat.lnk_source | default('') | dirname | basename)
+           if (_selected[0] | default('')) == _pam_profile_authselect
+         else (_selected[0] | default('')) if (_selected | length > 0)
+         else 'local' if pam_profile_local.stat.exists else 'minimal' }}
+
+- name: Refuse a base deepops does not compose
+  ansible.builtin.assert:
+    that:
+      - pam_profile_base | length > 0
+      - pam_profile_base is not match('custom/')
+    fail_msg: >-
+      {{ inventory_hostname }} selects authselect profile {{ pam_profile_selected }}:
+      deepops composes its PAM profiles onto one of the distribution's profiles (custom/deepops),
+      not onto another custom one{{ ' whose base it cannot read' if pam_profile_base | length == 0 else '' }}.
+      Select the distribution profile it was made from (authselect select <profile> --force),
+      then run this again.
+    quiet: true
+
+- name: Make custom/deepops
+  ansible.builtin.file:
+    path: "{{ _pam_profile_authselect_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: List the base's files
+  find_present:
+    paths: "{{ _pam_profile_authselect_base_dir }}/{{ pam_profile_base }}"
+    file_type: file
+  register: pam_profile_base_listed
+
+- name: Link the base's files custom/deepops keeps as they are
+  ansible.builtin.file:
+    src: "{{ _pam_profile_authselect_base_dir }}/{{ pam_profile_base }}/{{ item }}"
+    dest: "{{ _pam_profile_authselect_dir }}/{{ item }}"
+    state: link
+    force: true
+  loop: "{{ _base_files | difference(_pam_profile_authselect_composed) }}"
+  register: pam_profile_linked
+  vars:
+    _base_files: "{{ pam_profile_base_listed.files | map(attribute='path') | map('basename') | sort }}"
+
+# A link to a file the base no longer has (a release that dropped it, another base) is
+# one authselect would install as a dangling link.
+- name: Find custom/deepops' links
+  find_present:
+    paths: "{{ _pam_profile_authselect_dir }}"
+    file_type: link
+  register: pam_profile_links
+
+- name: Remove the links to files the base does not have
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ pam_profile_links.files | map(attribute='path') | reject('in', _kept) | sort }}"
+  register: pam_profile_unlinked
+  vars:
+    _kept: >-
+      {{ pam_profile_base_listed.files | map(attribute='path') | map('basename')
+         | map('regex_replace', '^', _pam_profile_authselect_dir ~ '/') | list }}
+
+- name: Read the base's stacks
+  ansible.builtin.slurp:
+    src: "{{ _pam_profile_authselect_base_dir }}/{{ pam_profile_base }}/{{ item }}"
+  loop: "{{ _pam_profile_authselect_composed }}"
+  register: pam_profile_base_files
+
+- name: Find deepops' profiles
+  find_present:
+    paths: "{{ deepops_pam_configs_dir }}"
+    file_type: file
+  register: pam_profile_found
+
+- name: Read deepops' profiles
+  ansible.builtin.slurp:
+    src: "{{ item.path }}"
+  loop: "{{ pam_profile_found.files | sort(attribute='path') }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  register: pam_profile_files
+
+- name: Compose the stacks
+  vars:
+    _base: >-
+      {{ dict(pam_profile_base_files.results | map(attribute='item')
+              | zip(pam_profile_base_files.results | map(attribute='content') | map('b64decode'))) }}
+    _profiles: >-
+      {{ dict(pam_profile_files.results | map(attribute='item.path') | map('basename')
+              | zip(pam_profile_files.results | map(attribute='content') | map('b64decode'))) }}
+  ansible.builtin.set_fact:
+    pam_profile_composed: "{{ _base | authselect_profile(_profiles, _pam_profile_authselect_takes) }}"
+
+- name: Write the composed stacks
+  ansible.builtin.copy:
+    content: "{{ pam_profile_composed[item] }}"
+    dest: "{{ _pam_profile_authselect_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _pam_profile_authselect_composed }}"
+  register: pam_profile_written
+
+# The base's features, as authselect lists them (a feature can live in any of its files).
+- name: Read the base's features
+  ansible.builtin.command:
+    argv: [authselect, list-features, "{{ pam_profile_base }}"]
+  register: pam_profile_base_features
+  changed_when: false
+  check_mode: false  # read-only
+
+# Every feature custom/deepops has: the base's (with-mkhomedir) and deepops' own.
+- name: Name this call's feature
+  vars:
+    _known: >-
+      {{ (pam_profile_base_features.stdout.split()
+          + pam_profile_composed | authselect_deepops_features(
+              pam_profile_files.results | map(attribute='item.path') | map('basename') | list,
+              _pam_profile_authselect_takes))
+         | unique }}
+    _take: "{{ _pam_profile_take in _pam_profile_authselect_takes }}"
+  ansible.builtin.set_fact:
+    pam_profile_known: "{{ _known }}"
+    pam_profile_feature: "{{ pam_profile_name | authselect_feature(_pam_profile_take if _take else '') }}"
+    # A line of the base taken out is the feature on.
+    pam_profile_feature_on: "{{ (pam_profile_enabled | bool) != _take }}"
+    pam_profile_take: "{{ _take }}"
+
+# A deepops profile is a file the caller wrote; a line of the base the base may lack (no
+# pam_localuser account line in minimal): then it is out already.
+- name: Refuse a deepops profile that is not there
+  ansible.builtin.assert:
+    that: pam_profile_take or pam_profile_feature in pam_profile_known
+    fail_msg: >-
+      {{ pam_profile_name }} is not a profile in {{ deepops_pam_configs_dir }}, nor
+      {{ _pam_profile_take }} a line of the base deepops may take out
+      ({{ _pam_profile_authselect_takes | join(', ') }}, roles/pam_profile vars).
+    quiet: true
+
+# One command selects the profile and its features, the files written anew from it:
+# where another profile is selected (the host's features kept), where the files changed,
+# and where the feature is not as wanted. A feature its files no longer name (a profile
+# taken away) is dropped: authselect refuses an unknown one.
+- name: Select custom/deepops with its features
+  vars:
+    _now: "{{ pam_profile_selected_features }}"
+    _want: >-
+      {{ (_now | reject('equalto', pam_profile_feature) | list
+          + ([pam_profile_feature] if pam_profile_feature_on and pam_profile_feature in pam_profile_known else []))
+         | select('in', pam_profile_known) | list }}
+  change_command:
+    argv: "{{ ['authselect', 'select', _pam_profile_authselect] + _want + ['--force'] }}"
+  when: >-
+    pam_profile_selected != _pam_profile_authselect
+    or pam_profile_written is changed or pam_profile_linked is changed or pam_profile_unlinked is changed
+    or (_want | sort) != (_now | sort)
+
+# Checked, not assumed: the selection is custom/deepops, the feature as wanted, and no
+# file authselect wrote edited by another hand (authselect check exits 3).
+- name: Read the selection after
+  ansible.builtin.command:
+    argv: [authselect, current, --raw]
+  register: pam_profile_after
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Check authselect's files are its own
+  ansible.builtin.command:
+    argv: [authselect, check]
+  register: pam_profile_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Require the profile in the wanted state {{ pam_profile_name }}
+  vars:
+    _after: "{{ pam_profile_after.stdout.split() }}"
+  ansible.builtin.assert:
+    that:
+      - _after[0] | default('') == _pam_profile_authselect
+      - (pam_profile_feature in _after[1:]) == (pam_profile_feature_on and pam_profile_feature in pam_profile_known)
+      - pam_profile_check.rc == 0
+    fail_msg: >-
+      authselect on {{ inventory_hostname }}: {{ pam_profile_after.stdout | trim }},
+      wanted {{ _pam_profile_authselect }} with {{ pam_profile_feature }}
+      {{ 'on' if pam_profile_feature_on else 'off' }}; authselect check:
+      {{ (pam_profile_check.stdout ~ ' ' ~ pam_profile_check.stderr) | trim }}
+    quiet: true
+  when: not ansible_check_mode

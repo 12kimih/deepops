@@ -1,15 +1,25 @@
 ---
 # A host without a BMC (a container has no /dev/ipmi0) under the site-wide settings
 # every host gets (bmc_password, bmc_snmp_community) and no bmc_ipaddr of its own: the
-# role installs ipmitool and leaves the rest alone, so a mixed inventory is safe.
-# verify.yml checks the other half: such a host given a bmc_ipaddr stops the run.
+# role installs ipmitool and the cold reboot hook and leaves the BMC alone, so a mixed
+# inventory is safe. verify.yml checks the other half: such a host given a bmc_ipaddr
+# stops the run.
 - name: Converge
   hosts: all
   become: true
   vars:
     bmc_password: molecule-test
     bmc_snmp_community: molecule
+    bmc_cold_reboot: true
   tasks:
+    # The settings above would reach a BMC through /dev/ipmi0: the test runs only where
+    # there is none (the Docker host's own BMC is never this test's).
+    - name: Refuse to run where a BMC is reachable in-band
+      ansible.builtin.stat:
+        path: /dev/ipmi0
+      register: bmc_test_device
+      failed_when: bmc_test_device.stat.exists
+
     - name: "Include bmc"
       ansible.builtin.include_role:
         name: "bmc"

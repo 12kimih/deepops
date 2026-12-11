@@ -17,7 +17,7 @@ nfsd_usage_state: present
 # ansible_host. An address not here is labelled by itself (nfsd_usage_unknown_clients).
 nfsd_usage_clients: >-
   {%- set ns = namespace(out={}) -%}
-  {%- for host in groups['slurm-nfs-client'] | default([]) -%}
+  {%- for host in groups | machines('slurm-nfs-client') -%}
   {%- set ns.out = ns.out | combine({hostvars[host].ansible_host | default(host): host}) -%}
   {%- endfor -%}
   {{ ns.out }}

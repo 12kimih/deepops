@@ -54,7 +54,7 @@
 
     - name: Reset the NVIDIA driver dnf module (Rocky 9)
       change_command:
-        argv: [dnf, -y, module, reset, nvidia-driver]
+        argv: [dnf, "--comment={{ deepops_package_mark }}=nvidia_driver", -y, module, reset, nvidia-driver]
       when:
         - nvidia_driver_rhel_module is not skipped
         - nvidia_driver_rhel_module.rc | default(1) == 0

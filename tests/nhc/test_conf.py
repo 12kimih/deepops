@@ -42,12 +42,37 @@ def conf(varfile, family, gpus=0, record=None, **overrides):
         "ansible_managed": "",
         "ansible_facts": {**FACTS, "os_family": family, "ansible_local": local},
         "component_record_read": {} if record is None else {"components": components},
+        "_nhc_hosts": yaml.safe_load((ROLE / "vars" / "main.yml").read_text())["_nhc_hosts"],
+        "deepops_image_build": False,
         **overrides,
     }
     return render((ROLE / "templates" / "nhc.conf.j2").read_text(), variables)
 
 
 class NhcConf(unittest.TestCase):
+    def test_a_node_image_checks_each_node_by_its_own_name_and_hardware(self):
+        """In a chroot the facts are the server's: an image's file names each node it boots,
+        with what the image play read from it, and the interfaces its own variables name."""
+        nodes = {
+            "n1": {
+                "hostname": "n1",
+                "memtotal_mb": 2000,
+                "local": {**FACTS["ansible_local"], "gpus": {"count": 8}},
+            },
+            "n2": {"hostname": "n2", "memtotal_mb": 1000, "local": FACTS["ansible_local"]},
+        }
+        text = conf(
+            "redhat.yml", "RedHat", deepops_image_build=True, deepops_image_nodes=nodes,
+            hostvars={"n1": {"nhc_check_interfaces": ["ib0"]}, "n2": {}},
+        )  # fmt: skip
+        self.assertNotIn("node1", text, "never the server's own name")
+        self.assertIn(" n1 || check_nv_gpu_count 8", text)
+        self.assertNotIn(" n2 || check_nv_gpu_count", text)
+        self.assertIn(" n1 || check_hw_physmem 1900m 2100m", text)
+        self.assertIn(" n2 || check_hw_physmem 950m 1050m", text)
+        self.assertIn(" n1 || check_hw_eth ib0", text)
+        self.assertNotIn(" n2 || check_hw_eth", text)
+
     def test_services_are_checked_through_systemd(self):
         for varfile, family, ssh in (
             ("debian.yml", "Debian", "ssh.service ssh.socket"),

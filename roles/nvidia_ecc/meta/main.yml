@@ -5,3 +5,4 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: nvidia_ecc}
+  - role: deepops_paths  # deepops_image_build

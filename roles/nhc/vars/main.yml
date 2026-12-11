@@ -1,4 +1,21 @@
 ---
+# The hosts nhc.conf has checks for, each with what its own checks read (NHC picks a
+# line by the host's name): this host; or in a node image, built where the chroot's
+# hardware is the server's, each node it boots, with the hardware the image play read
+# from it (deepops_image_nodes, roles/warewulf) and the interfaces its own variables name.
+_nhc_hosts: >-
+  {%- if deepops_image_build | bool -%}
+  {%-   set out = [] -%}
+  {%-   for node, seen in (deepops_image_nodes | default({})) | dictsort -%}
+  {%-     set _ = out.append({'name': seen.hostname, 'local': seen.local, 'memtotal_mb': seen.memtotal_mb,
+                              'interfaces': hostvars[node]['nhc_check_interfaces'] | default(nhc_check_interfaces)}) -%}
+  {%-   endfor -%}
+  {{ out }}
+  {%- else -%}
+  {{ [{'name': ansible_facts.hostname, 'local': ansible_facts.ansible_local,
+       'memtotal_mb': ansible_facts.memtotal_mb, 'interfaces': nhc_check_interfaces}] }}
+  {%- endif %}
+
 # The configuration this role writes beside what the build installs (the build's own
 # files go with its manifest: roles/source_build), for its record.
 nhc_items:

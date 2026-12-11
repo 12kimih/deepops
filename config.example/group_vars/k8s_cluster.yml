@@ -43,7 +43,7 @@ hosts_add_ansible_managed_hosts_groups: ["k8s_cluster"]
 #k8s_nfs_client_provisioner: true
 #k8s_deploy_nfs_server: true
 #k8s_nfs_mkdir: true # Set to false if an export dir is already configured with proper permissions
-k8s_nfs_server: '{{ groups["kube_control_plane"][0] }}'
+k8s_nfs_server: '{{ (groups | machines("kube_control_plane"))[0] }}'
 #k8s_nfs_export_path: '/export/deepops_nfs'
 
 # NFS Server
@@ -58,9 +58,9 @@ nfs_exports:
 # Container registry                                                           #
 ################################################################################
 #kube_enable_container_registry: false
-docker_insecure_registries: "{{ groups['kube_control_plane'] | map('regex_replace', '^(.*)$', '\\1:5000') | list + ['registry.local:31500'] }}"
-crio_insecure_registries: "{{ groups['kube_control_plane'] | map('regex_replace', '^(.*)$', '\\1:5000') | list + ['registry.local:31500'] }}"
-docker_registry_mirrors: "{{ groups['kube_control_plane'] | map('regex_replace', '^(.*)$', 'http://\\1:5000') | list }}"
+docker_insecure_registries: "{{ groups | machines('kube_control_plane') | map('regex_replace', '^(.*)$', '\\1:5000') | list + ['registry.local:31500'] }}"
+crio_insecure_registries: "{{ groups | machines('kube_control_plane') | map('regex_replace', '^(.*)$', '\\1:5000') | list + ['registry.local:31500'] }}"
+docker_registry_mirrors: "{{ groups | machines('kube_control_plane') | map('regex_replace', '^(.*)$', 'http://\\1:5000') | list }}"
 # containerd (Kubespray's default runtime) reaches the in-cluster registry over plain
 # HTTP. This list replaces Kubespray's default, so its docker.io entry is kept.
 containerd_registries_mirrors:
@@ -107,7 +107,7 @@ image_command_tool: "crictl"
 # Crashes to systemd-coredump, cores only within ulimit -c (roles/coredump)
 #kube_enable_coredump: true
 # The server is kube_control_plane[0]; the clients are [k8s_cluster].
-rsyslog_client_tcp_host: "{{ groups['kube_control_plane'][0] }}"
+rsyslog_client_tcp_host: "{{ (groups | machines('kube_control_plane'))[0] }}"
 
 ################################################################################
 # Run:ai / KAI Scheduler (optional, off by default)                            #

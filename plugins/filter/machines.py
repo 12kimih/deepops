@@ -1,0 +1,21 @@
+"""machines: the hosts of inventory groups that are machines, not node images.
+
+    {{ groups | machines('slurm-node') }}           -> [host, ...] in inventory order
+    {{ groups | machines('slurm-master', 'slurm-nfs') }}   the hosts of either, each once
+    {{ groups | machines }}                         -> every machine (group all)
+
+What every list of hosts made from a group goes through: the image play adds a node
+image to its nodes' groups (plugins/module_utils/deepops_machines.py). A membership test stays
+inventory_hostname in groups[...].
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+from deepops_machines import machines  # noqa: E402
+
+
+class FilterModule:
+    def filters(self):
+        return {"machines": machines}

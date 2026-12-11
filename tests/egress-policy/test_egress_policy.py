@@ -37,6 +37,9 @@ spec.loader.exec_module(nft_table)
 spec = importlib.util.spec_from_file_location("bmc", ROOT / "plugins" / "filter" / "bmc.py")
 bmc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bmc)
+spec = importlib.util.spec_from_file_location("machines", ROOT / "plugins" / "filter" / "machines.py")
+machines = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(machines)
 
 
 NETWORK = ROOT / "roles" / "network_defaults"
@@ -63,6 +66,7 @@ def render(role, name, host="n1", groups=None, **overrides):
     env.filters.update(networks.FilterModule().filters())
     env.filters.update(nft_table.FilterModule().filters())
     env.filters.update(bmc.FilterModule().filters())
+    env.filters.update(machines.FilterModule().filters())
     env.filters["to_json"] = json.dumps
     env.filters["comment"] = lambda text: "# " + text
     env.filters["regex_replace"] = lambda text, pattern, repl="": re.sub(pattern, repl, text)

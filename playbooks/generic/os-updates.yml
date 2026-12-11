@@ -2,7 +2,7 @@
 # Unattended OS upgrades take security fixes only, never the kernel, GPU,
 # scheduler, container or storage packages, and never restart services or reboot
 # (roles/os_updates).
-- hosts: all
+- hosts: "{{ hostlist | default('all') }}"
   become: true
   tasks:
     - name: Point apt at the site's Ubuntu mirror

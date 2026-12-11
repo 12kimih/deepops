@@ -15,18 +15,24 @@ removes or changes anything.
     removed_packages()                           removed, not purged (dpkg rc)
     orphan_modules(owned)                        /lib/modules trees no package owns
     apt_insecure()                               apt settings that accept unsigned sources
-    audit(config_dirs, owned, claimed)           the seven above, by kind
+    dnf_insecure()                               dnf repositories that accept unsigned packages
+    audit(config_dirs, owned, claimed)           the eight above, by kind
     pam_drift(...)                               PAM stacks pam-auth-update would rewrite
+    authselect_drift(...)                        PAM files authselect would rewrite
     hand_apt(paths, since, tools)                apt runs a person typed, not a tool's
+    hand_dnf(path, since, tools, mark)           dnf runs a person typed, not a tool's
     record_claims(path)                          what the component record says deepops wrote
 
 An item deepops wrote is marked "(deepops)" (labelled): its name or text says so
-(module_utils/deepops_marks). Debian family for the dpkg, apt and PAM readings; rpm for
-the conffiles and their shipped digests elsewhere. Python 3.9 or newer, standard library only: shipped as
+(module_utils/deepops_marks). Debian family for the dpkg, apt and pam-auth-update
+readings; RHEL family for the dnf and authselect ones; rpm for the conffiles and their
+shipped digests there. Each finds nothing where its tool is not. Python 3.9 or newer, standard library only: shipped as
 ansible.module_utils.host_audit to the stale_files module and inside the cluster_tools
 package (roles/cluster_tools_lib), the very same file.
 """
 
+import configparser
+import contextlib
 import difflib
 import filecmp
 import fnmatch
@@ -35,8 +41,12 @@ import gzip
 import hashlib
 import json
 import os
+import pwd
 import re
+import sqlite3
 import stat
+import subprocess
+import time
 
 # Imported as modules (not their names), so the tests and Ansible's module packer can
 # register the module_utils by path in any order; inside the cluster_tools package the
@@ -468,6 +478,7 @@ def audit(config_dirs, owned, claimed):
         "removed_packages": removed_packages(),
         "orphan_modules": orphan_modules(owned),
         "apt_insecure": apt_insecure(),
+        "dnf_insecure": dnf_insecure(),
     }
 
 
@@ -621,3 +632,139 @@ def hand_apt(paths, since, tools):
             by = block.get("Requested-By", "root").split(" (")[0]
             found.add(f"{' '.join(when.split())} {by}: {command}")
     return sorted(found)
+
+
+# --- dnf ------------------------------------------------------------------------------
+# dnf's main configuration, its history database, and where it reads repositories when
+# the configuration names none (dnf config-manager --dump, dnf 4.14 on Rocky Linux 9).
+DNF_CONF = "/etc/dnf/dnf.conf"
+DNF_HISTORY = "/var/lib/dnf/history.sqlite"
+DNF_REPOSDIR = ("/etc/yum.repos.d", "/etc/yum/repos.d", "/etc/distro.repos.d")
+# dnf's true for a boolean option ("1, 0, True, False, yes, no", dnf.conf(5); libdnf also
+# reads on and off).
+DNF_TRUE = ("1", "yes", "true", "on")
+
+
+def _dnf_bool(value):
+    return str(value).strip().lower() in DNF_TRUE
+
+
+def _ini(path):
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        parser.read(path)
+    except configparser.Error:
+        return None
+    return parser
+
+
+def dnf_insecure(conf=DNF_CONF):
+    """The enabled repositories dnf takes unsigned packages from, as "FILE: [REPO]
+    gpgcheck off": a repository's gpgcheck, else dnf.conf's own, and "The default is
+    False" (dnf.conf(5)); enabled "The default is True". The repositories of dnf.conf and
+    of each .repo file under its reposdir. [] where there is no dnf."""
+    main = _ini(conf) if os.path.isfile(conf) else None
+    if main is None:
+        return []
+    default = _dnf_bool(main.get("main", "gpgcheck", fallback="0"))
+    reposdir = main.get("main", "reposdir", fallback=None)
+    dirs = [d.strip() for d in re.split(r"[,\s]+", reposdir) if d.strip()] if reposdir else DNF_REPOSDIR
+    files = [(conf, main)]
+    for directory in dirs:
+        for path in sorted(glob.glob(os.path.join(directory, "*.repo"))):
+            parser = _ini(path)
+            if parser is not None:
+                files.append((path, parser))
+    found = []
+    for path, parser in files:
+        for repo in parser.sections():
+            if repo == "main" or not _dnf_bool(parser.get(repo, "enabled", fallback="1")):
+                continue
+            checked = parser.get(repo, "gpgcheck", fallback=None)
+            if not (_dnf_bool(checked) if checked is not None else default):
+                found.append(f"{path}: [{repo}] gpgcheck off")
+    return found
+
+
+def hand_dnf(path, since, tools, mark, history=None):
+    """The dnf runs its history database PATH holds since SINCE ("YYYY-MM-DD", the host's
+    calendar), as "DATE TIME BY: COMMAND", that a person typed. dnf's command line keeps
+    each run's arguments; the dnf API (Ansible's dnf module, dnf-automatic) keeps none,
+    so a run without one is a tool's. So is one whose comment starts with MARK= (dnf
+    --comment, deepops' own: roles/deepops_paths deepops_package_mark; none: no run is
+    told by its comment) or whose command
+    line a pattern of TOOLS matches. BY is the run's login user (its user_id, the audit
+    login UID dnf records), "(no login)" for a run outside a login session. HISTORY:
+    the rows (dt_begin, user_id, cmdline, comment), in tests. [] where there is none."""
+    if history is None:
+        if not os.path.isfile(path):
+            return []
+        try:
+            with contextlib.closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
+                history = db.execute("SELECT dt_begin, user_id, cmdline, comment FROM trans").fetchall()
+        except sqlite3.Error:
+            return []
+    tools = [re.compile(t) for t in tools]
+    found = set()
+    for begin, uid, command, comment in history:
+        when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(begin or 0))
+        command = (command or "").strip()
+        if (not command or when[:10] < since or (mark and (comment or "").startswith(f"{mark}="))
+                or any(t.search(command) for t in tools)):  # fmt: skip
+            continue
+        found.add(f"{when} {_login(uid)}: dnf {command}")
+    return sorted(found)
+
+
+def _login(uid):
+    """The login of UID, its number when no account has it; "(no login)" for the audit
+    login UID of a process outside any login session (-1, as 4294967295 unsigned)."""
+    if uid is None or uid < 0 or uid == 0xFFFFFFFF:
+        return "(no login)"
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
+
+
+# --- authselect (the RHEL family's PAM writer) ----------------------------------------
+# The stack sshd and crond include: the account and session lines pam_slurm_adopt names
+# (https://slurm.schedmd.com/pam_slurm_adopt.html), which roles/slurm takes out of it
+# through authselect's profile (roles/pam_profile) where sshd adopts logins into jobs.
+AUTHSELECT_ADOPT_CONFLICTS = (("session", "pam_systemd.so"), ("account", "pam_localuser.so"))
+# How long `authselect check` may take: it reads a dozen files.
+AUTHSELECT_TIMEOUT = 60
+
+
+def authselect_drift(pam_dir="/etc/pam.d", adopts=None, check_lines=None):
+    """What authselect would rewrite, or should not be on: each file `authselect check`
+    finds edited outside it ("[error] [FILE] has unexpected content!"), and on a host
+    whose sshd adopts logins into Slurm jobs (ADOPTS, default: /etc/pam.d/sshd names
+    pam_slurm_adopt) a line of password-auth pam_slurm_adopt conflicts with.
+    CHECK_LINES: the check's output, in tests. [] where authselect is not."""
+    if check_lines is None:
+        try:
+            done = subprocess.run(
+                ["authselect", "check"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                check=False,
+                timeout=AUTHSELECT_TIMEOUT,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        check_lines = (done.stdout + done.stderr).splitlines()
+    found = [
+        f"authselect: {line[len('[error] ') :].strip()}"
+        for line in check_lines
+        if line.startswith("[error] ")
+    ]
+    if adopts is None:
+        adopts = text_matches(os.path.join(pam_dir, "sshd"), r"(?m)^[^#\n]*pam_slurm_adopt\.so")
+    if adopts:
+        stack = os.path.join(pam_dir, "password-auth")
+        for kind, name in AUTHSELECT_ADOPT_CONFLICTS:
+            if text_matches(stack, rf"(?m)^\s*-?{kind}\s+\S+\s+{re.escape(name)}"):
+                found.append(f"{stack}: {name} in {kind} where sshd adopts logins into Slurm jobs")
+    return found

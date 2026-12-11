@@ -92,7 +92,7 @@
 
 - name: Install rootless Podman
   repo_package:
-    name: "{{ podman_packages[ansible_facts.os_family]
+    name: "{{ _podman_packages
               + (['containernetworking-plugins'] if _podman_cni_stores | length > 0 and ansible_facts.os_family == 'Debian' else []) }}"
     state: present
     install_recommends: "{{ false if ansible_facts.os_family == 'Debian' else omit }}"
@@ -107,8 +107,10 @@
       emptied stores use netavark.
   when: _podman_cni_stores | length > 0
 
+# A node image's root podman never ran: its store is made at the nodes' first use.
 - name: Repair root's podman database made under the package's defaults
   ansible.builtin.include_tasks: root-store.yml
+  when: not deepops_image_build | bool
 
 # The package enables a daily `podman auto-update` as root, which pulls newer images for
 # containers labelled for it: a change no deploy made. The cluster runs no such
@@ -123,7 +125,9 @@
   ansible.builtin.command: systemctl reset-failed podman-auto-update.service
   changed_when: false
   failed_when: false
-  when: not podman_auto_update | bool
+  when:
+    - not podman_auto_update | bool
+    - not deepops_image_build | bool
 
 - name: Create the storage root
   ansible.builtin.file:
@@ -171,8 +175,11 @@
         type: glob
         globs: [/run/podman-users]
 
+# A node image's specification is written on its nodes, at boot
+# (nvidia-cdi-refresh.service, roles/nvidia_container_toolkit).
 - name: Check a GPU job's podman can take its GPUs by CDI name
   ansible.builtin.include_tasks: cdi.yml
+  when: not deepops_image_build | bool
 
 - name: Let podman create user namespaces under AppArmor
   ansible.builtin.include_tasks: apparmor.yml

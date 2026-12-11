@@ -12,8 +12,10 @@ _host_drift_cfg:
   records: "{{ deepops_component_record }}"
   manifests: "{{ source_build_manifests }}"
   apt_history: /var/log/apt
-  apt_days: "{{ host_drift_apt_days | int }}"
+  history_days: "{{ host_drift_history_days | int }}"
   apt_tools: "{{ host_drift_apt_tools }}"
+  dnf_tools: "{{ host_drift_dnf_tools }}"
+  package_mark: "{{ deepops_package_mark }}"
   allowed: "{{ host_drift_allowed + host_drift_allowed_here }}"
   full_hours: "{{ host_drift_full_hours | int }}"
   info_limit: "{{ host_drift_info_limit | int }}"

@@ -1,82 +1,91 @@
 # Managed by roles/nhc ({{ ansible_managed }}).
 
+{# One block of checks per host the file is for (_nhc_hosts): the host itself, or in a
+   node image each node it boots, by its own name and with its own hardware. #}
+{% for host in _nhc_hosts %}
+#############################################################################
+# {{ host.name }}
+#############################################################################
+
 # Check number of CPU cores
- {{ ansible_facts.hostname }} || check_hw_cpuinfo {{ ansible_facts.ansible_local.topology.cpu_topology.sockets }} {{ ansible_facts.ansible_local.topology.cpu_topology.physical_cores }} {{ ansible_facts.ansible_local.topology.cpu_topology.logical_cpus }}
+ {{ host.name }} || check_hw_cpuinfo {{ host.local.topology.cpu_topology.sockets }} {{ host.local.topology.cpu_topology.physical_cores }} {{ host.local.topology.cpu_topology.logical_cpus }}
 
 # Check memory
- {{ ansible_facts.hostname }} || check_hw_physmem {{ (ansible_facts.memtotal_mb * 0.95) | round | int }}m {{ (ansible_facts.memtotal_mb * 1.05) | round | int }}m
+ {{ host.name }} || check_hw_physmem {{ (host.memtotal_mb * 0.95) | round | int }}m {{ (host.memtotal_mb * 1.05) | round | int }}m
 
 # Check that the root filesystem is mounted rw
- {{ ansible_facts.hostname }} || check_fs_mount_rw /
+ {{ host.name }} || check_fs_mount_rw /
 
 # Space and inodes left on the local filesystems jobs write to (nhc_check_free_paths);
 # NHC compares mount points, so each path is named by the one it lives on.
 {% for mount in nhc_check_free_paths | map('mount_point', ansible_facts.mount_points) | unique %}
- {{ ansible_facts.hostname }} || check_fs_free {{ mount }} {{ nhc_min_free }}
- {{ ansible_facts.hostname }} || check_fs_ifree {{ mount }} {{ nhc_min_free }}
+ {{ host.name }} || check_fs_free {{ mount }} {{ nhc_min_free }}
+ {{ host.name }} || check_fs_ifree {{ mount }} {{ nhc_min_free }}
 {% endfor %}
 
 {% if nhc_check_mounts | length > 0 %}
 # The shared filesystems, mounted rw (check_shared_mount: one still in fstab).
 {% for mountpoint in nhc_check_mounts %}
- {{ ansible_facts.hostname }} || check_shared_mount {{ mountpoint }}
+ {{ host.name }} || check_shared_mount {{ mountpoint }}
 {% endfor %}
 
 {% endif %}
-{% if nhc_check_interfaces | length > 0 %}
+{% if host.interfaces | length > 0 %}
 # Check that the network interfaces the node needs are up (nhc_check_interfaces)
-{% for interface in nhc_check_interfaces %}
- {{ ansible_facts.hostname }} || check_hw_eth {{ interface }}
+{% for interface in host.interfaces %}
+ {{ host.name }} || check_hw_eth {{ interface }}
 {% endfor %}
 
 {% endif %}
 {% if nhc_check_pcie_acs | bool %}
 # PCIe ACS back on (roles/pcie_acs): GPUs below one PCIe switch lose peer-to-peer
- {{ ansible_facts.hostname }} || check_pcie_acs {{ pcie_acs_program }}
+ {{ host.name }} || check_pcie_acs {{ pcie_acs_program }}
 
 {% endif %}
 # Check that the expected services are up. systemd is asked rather than ps: a
 # socket-activated sshd has no process until the first login, and a hung systemd
 # fails the check instead of leaving a node that can no longer manage services.
 {% for units in [ssh_units | join(' '), 'slurmd.service'] %}
- {{ ansible_facts.hostname }} || check_cmd_status -t 10 -r 0 systemctl is-active --quiet {{ units }}
+ {{ host.name }} || check_cmd_status -t 10 -r 0 systemctl is-active --quiet {{ units }}
 {% endfor %}
 
 # After a rolling update's upgrade and reboot, the units the node kept up before it run
 # again (roles/os_updates deepops-reboot's snapshot): passes when no upgrade waits.
- {{ ansible_facts.hostname }} || check_units_kept {{ units_kept_program }} {{ units_kept_snapshot }}
+ {{ host.name }} || check_units_kept {{ units_kept_program }} {{ units_kept_snapshot }}
 
-{% if ansible_facts.ansible_local.gpus.count > 0 %}
+{% if host.local.gpus.count > 0 %}
 #############################################################################
 # GPU-specific checks                                                       #
 #############################################################################
 
 # Check GPU count
- {{ ansible_facts.hostname }} || check_nv_gpu_count {{ ansible_facts.ansible_local.gpus.count }}
+ {{ host.name }} || check_nv_gpu_count {{ host.local.gpus.count }}
 {% if nhc_gpu_drain_xids | length > 0 %}
 
 # GPU faults that need a GPU reset or a reboot (nhc_gpu_drain_xids)
- {{ ansible_facts.hostname }} || check_nv_xid {{ nhc_gpu_drain_xids | join(' ') }}
+ {{ host.name }} || check_nv_xid {{ nhc_gpu_drain_xids | join(' ') }}
 {% endif %}
 {% if nhc_gpu_check_remapped_rows | bool %}
 
 # Row remapping pending (needs a GPU reset) or failed (out of spare rows)
- {{ ansible_facts.hostname }} || check_nv_remapped_rows
+ {{ host.name }} || check_nv_remapped_rows
 {% endif %}
 
 # Optional: run Data Center GPU Manager diagnostic as health check.
 # Requires that DCGM be installed.
-# {{ ansible_facts.hostname }} || check_nv_dcgmi_diag unix://{{ dcgm_hostengine_socket }}
+# {{ host.name }} || check_nv_dcgmi_diag unix://{{ dcgm_hostengine_socket }}
 
 # Optional: check NVIDIA driver version against expected version.
 # Use this check to keep all nodes on the cluster at the same driver version
 # and control upgrades.
-# {{ ansible_facts.hostname }} || check_nv_drv_version 450.51.06
+# {{ host.name }} || check_nv_drv_version 450.51.06
 
 # Optional: check for retired pages pending.
 # A reboot may be needed to ensure these pages are blacklisted
-# {{ ansible_facts.hostname }} || check_nv_retired_pages
+# {{ host.name }} || check_nv_retired_pages
 
 # Optional: check PCIe width is correct for your configuration
-# {{ ansible_facts.hostname }} || check_nv_pcie_link_width 16
+# {{ host.name }} || check_nv_pcie_link_width 16
 {% endif %}
+
+{% endfor %}

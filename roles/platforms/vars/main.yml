@@ -152,10 +152,8 @@ deepops_platforms:
     pending:
       - alertmanager
       - bmc
-      - break_glass
       - bubblewrap
       - cluster_bot
-      - cluster_tools
       - disk_quota
       - dns_resolver
       - docker-login
@@ -163,7 +161,6 @@ deepops_platforms:
       - easy-build
       - egress_policy
       - fail2ban
-      - host_drift
       - ingress_policy
       - io_fairness
       - job_notice
@@ -185,7 +182,6 @@ deepops_platforms:
       - nginx-docker-registry-cache-client
       - nis_client
       - nis_server
-      - nvidia-dcgm-exporter
       - nvidia-dgx
       - nvidia-dgx-firmware
       - nvidia-gpu-operator
@@ -200,11 +196,8 @@ deepops_platforms:
       - open_ondemand
       - openmpi
       - pcie_acs
-      - podman
       - power_policy
-      - prometheus-ipmi-exporter
       - prometheus-slurm-exporter
-      - pyxis
       - raid_metrics
       - raid_policy
       - rolling_updates
@@ -222,10 +215,8 @@ deepops_platforms:
     pending:
       - alertmanager
       - bmc
-      - break_glass
       - bubblewrap
       - cluster_bot
-      - cluster_tools
       - disk_quota
       - dns_resolver
       - docker-login
@@ -233,7 +224,6 @@ deepops_platforms:
       - easy-build
       - egress_policy
       - fail2ban
-      - host_drift
       - ingress_policy
       - io_fairness
       - job_notice
@@ -255,7 +245,6 @@ deepops_platforms:
       - nginx-docker-registry-cache-client
       - nis_client
       - nis_server
-      - nvidia-dcgm-exporter
       - nvidia-dgx
       - nvidia-dgx-firmware
       - nvidia-gpu-operator
@@ -271,11 +260,8 @@ deepops_platforms:
       - openmpi
       - os_updates
       - pcie_acs
-      - podman
       - power_policy
-      - prometheus-ipmi-exporter
       - prometheus-slurm-exporter
-      - pyxis
       - raid_metrics
       - raid_policy
       - rolling_updates

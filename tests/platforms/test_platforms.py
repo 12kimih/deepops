@@ -68,6 +68,17 @@ class Filter(unittest.TestCase):
         )
         self.assertIn("an unknown system", platforms.platform_refusal(self.TABLE, {}, "sshd"))
 
+    def test_a_role_with_nothing_to_do_runs_anywhere_deepops_deploys(self):
+        """The component map keeps a pending role's components (roles/deploy_defaults)."""
+        self.assertEqual(platforms.platform_refusal(self.TABLE, UBUNTU_24, "late", acts=False), "")
+        self.assertEqual(platforms.platform_refusal(self.TABLE, ROCKY_9, "sshd", acts=False), "")
+        self.assertIn("Ubuntu 22.04", platforms.platform_refusal(self.TABLE, UBUNTU_22, "sshd", acts=False))
+
+    def test_the_roles_pending_on_a_hosts_platform(self):
+        self.assertEqual(platforms.platform_pending_roles(self.TABLE, UBUNTU_24), ["late"])
+        self.assertEqual(platforms.platform_pending_roles(self.TABLE, ROCKY_9), "all")
+        self.assertEqual(platforms.platform_pending_roles(self.TABLE, UBUNTU_22), [])
+
     def test_the_check_refuses_a_bad_table(self):
         self.assertEqual(
             platforms.check(self.TABLE | {}, ["late"]),
@@ -121,7 +132,9 @@ class EveryRole(unittest.TestCase):
                 deps = (yaml.safe_load(path.read_text()) or {}).get("dependencies") or []
                 named = [d for d in deps if isinstance(d, dict) and d.get("role") == "platforms"]
                 with self.subTest(role=role):
-                    self.assertEqual(len(named), 1 if role in MANAGED else 0)
+                    # And deploy_defaults, every deploy play's first role: the component
+                    # map reads the table, and a host of no platform stops there.
+                    self.assertEqual(len(named), 1 if role in MANAGED or role == "deploy_defaults" else 0)
 
     def test_no_role_meta_lists_platforms(self):
         """The table is the one list: a role's own (Galaxy's platforms) said jammy and EL 8

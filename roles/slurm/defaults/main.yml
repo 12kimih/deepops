@@ -109,7 +109,7 @@ slurm_pyxis_wanted: "{{ slurm_install_enroot | bool and slurm_install_pyxis | bo
 # host runs before the build. Its own setting alone left the nodes asking for a package
 # never built.
 slurm_pyxis_wanted_anywhere: >-
-  {{ slurm_pyxis_wanted | bool or groups['slurm-cluster'] | default([]) | map('extract', hostvars)
+  {{ slurm_pyxis_wanted | bool or groups | machines('slurm-cluster') | map('extract', hostvars)
      | selectattr('slurm_host_wants_pyxis', 'defined') | map(attribute='slurm_host_wants_pyxis') | select | list | length > 0 }}
 # pyxis SPANK plugin options, written into plugstack.conf.d/pyxis.conf.
 # https://github.com/NVIDIA/pyxis/wiki/Setup
@@ -181,8 +181,7 @@ slurm_dbd_wait_timeout: 3600
 # Where slurmd and sackd fetch the configuration (configless): the controllers, in
 # order (SlurmctldHost order in slurm.conf).
 slurm_conf_servers: >-
-  {{ (groups['slurm-master'] if slurm_enable_ha else groups['slurm-master'][:1])
-     | map('regex_replace', '$', ':' ~ slurm_slurmctld_port) | join(',') }}
+  {{ _slurm_controllers | map('regex_replace', '$', ':' ~ slurm_slurmctld_port) | join(',') }}
 # The distribution's Slurm packages, which SchedMD does not maintain and which conflict
 # with its own (quickstart_admin.html), removed first per OS family: shell patterns of
 # names, each installed at a version this role did not build (no slurm_build_mark in
@@ -341,7 +340,7 @@ slurm_conf_defaults:
   # task takes a whole core (CR_ONE_TASK_PER_CORE: no effect at one thread a core).
   SelectTypeParameters: >-
     {{ ['CR_Core_Memory', 'CR_CORE_DEFAULT_DIST_BLOCK']
-       + (['CR_ONE_TASK_PER_CORE'] if hostvars | slurm_threads_per_core(groups['slurm-node']) | int > 1 else []) }}
+       + (['CR_ONE_TASK_PER_CORE'] if hostvars | slurm_threads_per_core(groups | machines('slurm-node')) | int > 1 else []) }}
   # The nodes fetch slurm.conf, gres.conf, cgroup.conf and plugstack.conf from slurmctld
   # (slurmd --conf-server); none keeps a copy. A site's list keeps enable_configless.
   # https://slurm.schedmd.com/configless_slurm.html

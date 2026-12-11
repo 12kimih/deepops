@@ -63,9 +63,9 @@
     # packages never built (after draining the nodes and removing their old Slurm).
     - name: Refuse a limited run without the controllers
       ansible.builtin.assert:
-        that: groups['slurm-master'] | difference(ansible_play_hosts_all) | length == 0
+        that: groups | machines('slurm-master') | difference(ansible_play_hosts_all) | length == 0
         fail_msg: >-
-          The upgrade must include the controllers ({{ groups['slurm-master'] | join(', ') }}):
+          The upgrade must include the controllers ({{ groups | machines('slurm-master') | join(', ') }}):
           widen --limit to them.
         quiet: true
       run_once: true
@@ -117,7 +117,7 @@
     # configuration as any deploy does.
     - name: Stop and back up the controllers behind slurm_version
       when: >-
-        groups['slurm-master'] | map('extract', hostvars, 'slurm_upgrade_behind') | map('default', true)
+        groups | machines('slurm-master') | map('extract', hostvars, 'slurm_upgrade_behind') | map('default', true)
         | select | list | length > 0
       block:
         - name: Stop every slurmctld for the upgrade
@@ -169,7 +169,7 @@
                 name: slurmctld
                 state: started
               delegate_to: "{{ item }}"
-              loop: "{{ groups['slurm-master'] }}"
+              loop: "{{ groups | machines('slurm-master') }}"
 
             - name: Stop the upgrade without its backup
               ansible.builtin.fail:
