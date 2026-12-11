@@ -21,6 +21,8 @@ it lands, and its message includes those of the commits it merges.
   no_silent_revert.py range REV...    any rev-list arguments, e.g. origin/main..HEAD
 """
 
+from __future__ import annotations
+
 import argparse
 import re
 import subprocess
