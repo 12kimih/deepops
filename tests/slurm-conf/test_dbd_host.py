@@ -59,7 +59,7 @@ class DbdHost(unittest.TestCase):
     def test_the_database_tasks_run_on_the_dbd_host_alone(self):
         tasks = {
             "roles/slurm/tasks/controller.yml": [
-                "Install dependencies (Debian)", "Start mariadb", "Configure the accounting database",
+                "Start mariadb", "Configure the accounting database",
                 "Setup slurm db user", "Configure slurmdbd.conf", "Start slurmdbd", "Wait for slurmdbd to be available",
                 "Create cluster", "Create account", "Create users", "Converge Slurm accounting",
             ],
@@ -86,12 +86,17 @@ class DbdHost(unittest.TestCase):
             self.assertFalse(condition(list(whens), values("slurm", "ctl01")), name)
             self.assertTrue(condition(list(whens), values("slurm", "ctl02")), name)
 
-    def test_redhat_installs_mariadb_on_the_dbd_host_alone(self):
-        task, _ = named("roles/slurm/tasks/controller.yml", "Install dependencies (RedHat)")
-        first = render(task["with_items"], values("slurm", "ctl01"))
-        second = render(task["with_items"], values("slurm", "ctl02"))
-        self.assertIn("mariadb-server", first)
-        self.assertNotIn("mariadb-server", second)
+    def test_the_database_packages_go_on_the_dbd_host_alone(self):
+        """One task installs a controller's packages, the database's on the DbdHost only."""
+        task, _ = named(
+            "roles/slurm/tasks/controller.yml", "Install the accounting database and what manages it"
+        )
+        for family in ("Debian", "RedHat"):
+            facts = {"ansible_facts": {"os_family": family}}
+            first = render(task["repo_package"]["name"], values("slurm", "ctl01", **facts))
+            second = render(task["repo_package"]["name"], values("slurm", "ctl02", **facts))
+            self.assertIn("mariadb-server", first, family)
+            self.assertNotIn("mariadb-server", second, family)
 
     def test_the_slurmdbd_files_are_claimed_on_the_dbd_host_alone(self):
         site = {"is_compute": False, "slurm_fix_shm": False, "ansible_facts": {"os_family": "Debian"}}

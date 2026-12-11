@@ -21,6 +21,11 @@ import secrets
 import shutil
 import tempfile
 
+# The repository's Galaxy collections (scripts/deepops/galaxy.py, ansible.cfg collections_path).
+COLLECTIONS = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "collections"
+)
+
 # How long one such run may take: a bound against a hang, not a performance test, so
 # sized for a shared, loaded host (a 180 s bound failed at load 50, 2026-11).
 TIMEOUT = 1800
@@ -79,6 +84,11 @@ def env(base=None, **extra):
     return {
         **source,
         "ANSIBLE_VAULT_PASSWORD_FILE": vault_password_file(),
+        # ansible.cfg's collections_path is relative (./collections): from a play's own
+        # directory (a test's temporary one) Ansible would not find the collections
+        # galaxy.py installs, and a redirect into one (ansible.builtin.json to
+        # ansible.posix.json) fails to load.
+        "ANSIBLE_COLLECTIONS_PATH": COLLECTIONS,
         **locks,
         **extra,
         "ANSIBLE_CALLBACK_PLUGINS": callback_dir(),

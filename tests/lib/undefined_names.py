@@ -11,7 +11,7 @@ in the playbooks (fact_guards.reads), and every role template. A read guarded in
 (x is defined, x | default(...)) is not one.
 
 Defined, anywhere in the repository (so a name one role reads and another sets counts):
-role defaults and vars; set_fact, register, vars of a play, block, task or include,
+role defaults and vars; set_fact, add_host's host variables, register, vars of a play, block, task or include,
 loop_var, vars_prompt, a role's parameters in a play's roles list or a role's
 dependencies (meta/main.yml), the files
 include_vars and vars_files name literally; the example site's inventory, group_vars and
@@ -146,6 +146,10 @@ class Definitions:
             }
         if name == "set_fact":
             self.names |= set(args)
+        elif name == "add_host":
+            # ansible.builtin.add_host: every argument but the host's name and groups is a
+            # variable of the host it adds.
+            self.names |= set(args) - {"name", "hostname", "host", "groups", "groupname", "group"}
         elif name in ("include_role", "import_role", "include_tasks", "import_tasks"):
             self.names |= _keys(args.get("vars")) | _keys(
                 (args.get("apply") or {}).get("vars") if isinstance(args.get("apply"), dict) else None
