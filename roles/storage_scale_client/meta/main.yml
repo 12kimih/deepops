@@ -1,0 +1,13 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: storage_scale_client}
+  - role: deepops_paths  # deepops_image_build
+
+galaxy_info:
+  namespace: deepops
+  role_name: storage_scale_client
+  author: DeepOps
+  description: The IBM Storage Scale (GPFS) client from the site's packages, on hosts and in Warewulf node images
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

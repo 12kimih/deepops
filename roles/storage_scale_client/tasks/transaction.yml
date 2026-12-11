@@ -1,0 +1,23 @@
+---
+# One dnf transaction installing IBM's package files (storage_scale_client_transaction_files),
+# whose requirements from the distribution are installed already.
+#
+# On a host, as any package file of the roles: repo_package. Inside a node image, IBM's
+# package scripts would act on the build server: gpfs.base's %pre on an upgrade and its
+# %preun on a removal unmount GPFS file systems, stop a running mmfsd (mmfsadm sd) and
+# unload its kernel modules unless /proc/cmdline is missing, "a signal that the rpm is
+# being installed in an alternate root directory", and the chroot's /proc is the
+# server's. There the transaction runs in a mount namespace of its own whose /proc is
+# empty, with MM_INSTALL_ONLY and GPFS_BG set, which gpfs.gplbin's and gpfs.gpl's scripts
+# read for the same purpose. The namespace ends with the transaction.
+- name: Install IBM's package files on the host
+  repo_package:
+    files: "{{ storage_scale_client_transaction_files }}"
+  when: not deepops_image_build | bool
+
+# Run only for a change the role found to make.
+- name: Install IBM's package files in the image
+  change_command:
+    argv: "{{ _storage_scale_client_alt_root + ['dnf', '-y', 'install'] + storage_scale_client_transaction_files }}"
+  environment: "{{ _storage_scale_client_alt_root_env }}"
+  when: deepops_image_build | bool

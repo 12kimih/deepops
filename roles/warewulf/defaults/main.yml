@@ -91,6 +91,12 @@ warewulf_slurm: true
 # the server itself unless the site names another.
 warewulf_slurmctld: "{{ warewulf_ipaddr }}"
 
+# Further files only root on a node reads, through the runtime overlay with MUNGE's key:
+# secrets that must never be in an image, each {src: <path on the controller>, dest: <path on
+# the node>, mode: <default 0600>}, root's, in directories root's alone (an IBM Storage
+# Scale cluster's configuration and keys: docs/slurm-cluster/storage-scale-client.md).
+warewulf_runtime_files: []
+
 # playbooks/provisioning/warewulf-image.yml: deepops roles applied to a node image, each
 # {name: <role>, tasks_from: <file>} (tasks_from optional), inside the image's root as
 # `wwctl image exec` enters it (docs/slurm-cluster/warewulf.md, Changing an image). Only

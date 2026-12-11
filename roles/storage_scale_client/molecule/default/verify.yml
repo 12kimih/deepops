@@ -1,0 +1,203 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    with_rpms: "{{ storage_scale_client_test_rpms | length > 0 and ansible_facts.distribution_major_version == '9' }}"
+    kernel: "{{ storage_scale_client_test_kernel }}"
+    unit: /etc/systemd/system/storage-scale-join.service
+    program: /usr/local/sbin/storage-scale-join
+  tasks:
+    - name: Read the join unit
+      ansible.builtin.slurp:
+        src: "{{ unit }}"
+      register: join_unit
+
+    # Inside an image the role reloads no systemd; the container runs one.
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    - name: Read what systemd makes of it
+      ansible.builtin.command:
+        argv: [systemctl, show, -p, Environment, -p, UnitFileState, -p, Before, storage-scale-join.service]
+      register: join_shown
+      changed_when: false
+
+    - name: Check the unit, with the node name pattern as written
+      ansible.builtin.assert:
+        that:
+          - (join_unit.content | b64decode) is search('STORAGE_SCALE_JOIN_NODE_NAME=%%s-ib"')
+          - join_shown.stdout is search('STORAGE_SCALE_JOIN_NODE_NAME=%s-ib ')
+          - join_shown.stdout is search('STORAGE_SCALE_JOIN_MOUNTS=/gpfs/test')
+          - join_shown.stdout is search('UnitFileState=enabled')
+          - join_shown.stdout is search('Before=.*mmautoload\.service')
+          - join_shown.stdout is search('Before=.*slurmd\.service')
+          - ((join_unit.content | b64decode) is search('After=network-online.target wwclient.service')) == with_rpms
+        fail_msg: "{{ join_unit.content | b64decode }}\n{{ join_shown.stdout }}"
+        quiet: true
+
+    # The program against stand-ins for IBM's commands (no cluster here): the configuration
+    # from the join directory, the key files where mmsdrrestore reads them, then GPFS
+    # started; and a node name that never becomes local, given up on.
+    - name: Run the join program against stand-ins
+      when: not with_rpms
+      block:
+        # Where gpfs.base puts IBM's commands, which no package made here.
+        - name: Make the stand-ins' directory
+          ansible.builtin.file:
+            path: /usr/lpp/mmfs/bin
+            state: directory
+            mode: "0755"
+
+        - name: Make the stand-ins
+          ansible.builtin.copy:
+            content: |
+              #!/bin/sh
+              echo "${0##*/}${1+ $*}" >> /tmp/join.log
+            dest: "/usr/lpp/mmfs/bin/{{ item }}"
+            mode: "0755"
+          loop: [mmsdrrestore, mmstartup]
+
+        # The overlay makes each runtime file's directory root's alone (roles/warewulf,
+        # overlays.yml).
+        - name: Make the join directory, as the runtime overlay does
+          ansible.builtin.file:
+            path: /etc/storage-scale/join
+            state: directory
+            mode: "0700"
+
+        - name: Hand the node the cluster's configuration, as the runtime overlay does
+          ansible.builtin.copy:
+            content: "{{ item }}\n"
+            dest: "/etc/storage-scale/join/{{ item }}"
+            mode: "0600"
+          loop: [mmsdrfs, genkeyData1]
+
+        - name: Join
+          ansible.builtin.command:
+            argv: [/usr/local/sbin/storage-scale-join]
+          environment:
+            STORAGE_SCALE_JOIN_NODE_NAME: "%s"
+            STORAGE_SCALE_JOIN_TIMEOUT: "10"
+            STORAGE_SCALE_JOIN_MOUNTS: /
+          register: joined
+          changed_when: true
+
+        - name: Read what it ran
+          ansible.builtin.slurp:
+            src: /tmp/join.log
+          register: join_log
+
+        - name: Look for the key file
+          ansible.builtin.stat:
+            path: "{{ item }}"
+          loop: [/var/mmfs/ssl/stage/genkeyData1, /var/mmfs/ssl/stage]
+          register: join_key
+
+        - name: Join under a name that is no address of the node
+          ansible.builtin.command:
+            argv: [/usr/local/sbin/storage-scale-join]
+          environment:
+            STORAGE_SCALE_JOIN_NODE_NAME: "%s-absent.invalid"
+            STORAGE_SCALE_JOIN_TIMEOUT: "3"
+          register: join_absent
+          changed_when: false
+          failed_when: join_absent.rc == 0
+
+        - name: Check the joins
+          ansible.builtin.assert:
+            that:
+              - (join_log.content | b64decode).splitlines() == ['mmsdrrestore -F /etc/storage-scale/join/mmsdrfs', 'mmstartup']
+              - join_key.results[0].stat.mode == '0600'
+              - join_key.results[1].stat.mode == '0700'
+              - join_absent.stdout is search('gave up after 3s waiting for')
+            fail_msg: "{{ join_log.content | b64decode }}\n{{ joined.stdout }}\n{{ join_absent.stdout }}"
+            quiet: true
+      always:
+        - name: Remove the stand-ins and what they left
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop: [/usr/lpp/mmfs, /var/mmfs, /etc/storage-scale, /tmp/join.log]
+
+    - name: Check the client built for the image's kernel
+      when: with_rpms
+      block:
+        - name: Read the client's packages
+          ansible.builtin.command:
+            argv: [rpm, -q, --queryformat, '%{NAME} %{VERSION}-%{RELEASE}\n', gpfs.base, gpfs.gpl, gpfs.msg.en_US,
+                   gpfs.gskit, gpfs.compression, gpfs.license.da, "gpfs.gplbin-{{ kernel }}"]
+          register: client_packages
+          changed_when: false
+
+        - name: Read the portability layer's module
+          ansible.builtin.command:
+            argv: [modinfo, -k, "{{ kernel }}", -F, vermagic, mmfs26]
+          register: client_module
+          changed_when: false
+
+        - name: Read the units' state
+          ansible.builtin.command:
+            argv: [systemctl, is-enabled, mmautoload.service, mmccrmonitor.service]
+          register: client_units
+          changed_when: false
+
+        - name: Look for the staging directory
+          ansible.builtin.find:
+            paths: /tmp
+            patterns: storage-scale-*
+            file_type: any
+          register: client_stage
+
+        # The source tree as installed: the build ran on its copy.
+        - name: Verify gpfs.gpl's files
+          ansible.builtin.command:
+            argv: [rpm, -V, gpfs.gpl]
+          changed_when: false
+
+        - name: Check the client and its layer for the kernel the image boots
+          ansible.builtin.assert:
+            that:
+              - client_packages.stdout_lines | select('search', ' 5\.2\.3-6\.5$|^gpfs\.gskit 8\.') | list | length == 7
+              - client_module.stdout is search('^' ~ (kernel | regex_escape) ~ ' ')
+              - kernel != ansible_facts.kernel
+              - client_units.stdout_lines == ['enabled', 'enabled']
+              - client_stage.files | length == 0
+            fail_msg: "{{ client_packages.stdout }}\n{{ client_module.stdout }}\n{{ client_units.stdout }}"
+            quiet: true
+
+    - name: Remove the component
+      ansible.builtin.include_role:
+        name: storage_scale_client
+      vars:
+        storage_scale_client_state: absent
+        deepops_image_build: "{{ with_rpms }}"
+
+    - name: Read IBM's packages left
+      ansible.builtin.command:
+        argv: [rpm, -qa, 'gpfs*']
+      register: left_packages
+      changed_when: false
+
+    - name: Look for the join unit's files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: ["{{ unit }}", "{{ program }}"]
+      register: left_files
+
+    - name: Read the record
+      ansible.builtin.slurp:
+        src: /etc/ansible/facts.d/deepops_components.fact
+      register: record
+      failed_when: false  # never written: nothing recorded
+
+    - name: Check the client is gone
+      ansible.builtin.assert:
+        that:
+          - left_packages.stdout_lines == []
+          - left_files.results | selectattr('stat.exists') | list == []
+          - "'storage_scale_client' not in (record.content | default('e30=') | b64decode | from_json).get('components', {})"
+        fail_msg: "{{ left_packages.stdout_lines }} {{ left_files.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+        quiet: true

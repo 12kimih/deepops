@@ -1,0 +1,42 @@
+---
+# The kernel the portability layer is built for: the one the host boots. On a host that
+# is the running kernel; inside a node image the newest kernel installed in it (Warewulf
+# boots an image's newest kernel), never the build server's, whose release is what
+# uname -r and ansible_facts.kernel say inside a chroot.
+- name: Read the kernels installed in the image
+  ansible.builtin.command:
+    argv: [rpm, -q, kernel-core, --queryformat, '%{VERSION}-%{RELEASE}.%{ARCH}\n']
+  register: storage_scale_client_image_kernels
+  changed_when: false
+  failed_when: false  # none installed: refused below
+  check_mode: false  # read-only; --check needs the result
+  when:
+    - storage_scale_client_kernel | length == 0
+    - deepops_image_build | bool
+
+- name: Name the kernel the portability layer is for
+  ansible.builtin.set_fact:
+    storage_scale_client_kernel_release: >-
+      {{ storage_scale_client_kernel if storage_scale_client_kernel | length > 0
+         else ((storage_scale_client_image_kernels.stdout_lines | default([]) | select('match', '^\d') | community.general.version_sort | last | default(''))
+               if deepops_image_build | bool else ansible_facts.kernel) }}
+
+# The FAQ's tested kernels and their errata (the same release stream and minor release),
+# of this host's Enterprise Linux major: a kernel outside them is one IBM did not test
+# this release with, and one of another major cannot be this host's.
+- name: Check IBM tested the release with the kernel
+  ansible.builtin.assert:
+    that:
+      - storage_scale_client_kernel_release is match(_storage_scale_client_stream_re)
+      - (storage_scale_client_kernel_release | regex_replace(_storage_scale_client_stream_re, '\\2'))
+        is match('el' ~ ansible_facts.distribution_major_version ~ '_')
+      - (storage_scale_client_kernel_release | regex_replace(_storage_scale_client_stream_re, '\\1 \\2'))
+        in (storage_scale_client_tested_kernels | map('regex_replace', _storage_scale_client_stream_re, '\\1 \\2') | list)
+    fail_msg: >-
+      {{ ('No kernel is installed in the image.' if storage_scale_client_kernel_release | length == 0 else
+          'IBM Storage Scale ' ~ storage_scale_client_version ~ ' is not tested with kernel '
+          ~ storage_scale_client_kernel_release ~ ' on ' ~ ansible_facts.distribution ~ ' '
+          ~ ansible_facts.distribution_major_version ~ ': the IBM Storage Scale FAQ lists '
+          ~ (storage_scale_client_tested_kernels | join(', '))
+          ~ ' and their errata (storage_scale_client_tested_kernels).') }}
+    quiet: true

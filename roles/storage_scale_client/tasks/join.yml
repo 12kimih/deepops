@@ -1,0 +1,29 @@
+---
+# The unit that joins the cluster at boot (storage_scale_client_join). Enabled only: a
+# node starts it at its boot; inside an image nothing runs. Off, the record's present
+# removes it as an item no longer needed (stopped, disabled, its files gone).
+- name: Install the join program
+  ansible.builtin.copy:
+    src: storage-scale-join
+    dest: "{{ storage_scale_client_join_program }}"
+    owner: root
+    group: root
+    mode: "0755"
+  when: storage_scale_client_join | bool
+
+- name: Install the join unit
+  ansible.builtin.template:
+    src: storage-scale-join.service.j2
+    dest: "/etc/systemd/system/{{ storage_scale_client_join_unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: storage_scale_client_join_unit_file
+  when: storage_scale_client_join | bool
+
+- name: Enable the join unit
+  systemd_unit:
+    name: "{{ storage_scale_client_join_unit }}"
+    enabled: true
+    daemon_reload: "{{ storage_scale_client_join_unit_file is changed and not deepops_image_build | bool }}"
+  when: storage_scale_client_join | bool

@@ -480,6 +480,15 @@ deepops_component_registry:
     user: [storage_df, tool_usage_storage]
     rules:
       - {switch: "{{ slurm_enable_scratch_space }}", group: scratch-server}
+  # The IBM Storage Scale client on stateful hosts (roles/storage_scale_client); stateless
+  # nodes get it in their image. Removed only when named: removing it unmounts the
+  # cluster's file systems on the host.
+  storage_scale_client:
+    # Users meet its file systems at paths the site names, with no step of its own
+    user: false
+    removal: explicit
+    rules:
+      - {switch: "{{ slurm_enable_storage_scale_client }}", group: storage-scale-client}
   # Warewulf 4, the stateless provisioning server (roles/warewulf), on one host: the first
   # of warewulf-server. Removed only when named: the nodes boot from it.
   warewulf:

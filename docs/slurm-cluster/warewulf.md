@@ -95,7 +95,10 @@ the nodes, set `warewulf_slurm: false`.
   points slurmd at the controller from the profile's `slurmctld` tag
   (`warewulf_slurmctld`, the server by default), and drop-ins that start sshd, its key
   generation and munge after wwclient. `deepops-secrets` (runtime): MUNGE's key, munge's
-  own, 0400. The profile moves the SSH host keys to the runtime overlay too.
+  own, 0400, and the site's further root-only files (`warewulf_runtime_files`, each
+  `{src, dest, mode}`, 0600 by default, in directories root's alone; one dropped from
+  the list goes), for secrets that must never be in an image. The profile moves the SSH
+  host keys to the runtime overlay too.
 - **The node image.** `ghcr.io/warewulf/warewulf-rockylinux` of the server's release,
   by digest (`warewulf_images`, `warewulf_node_platform`), imported with `--syncuser` under
   the name `rockylinux-<tag>` and built. An imported image is never imported again: a new
@@ -136,9 +139,11 @@ The example adds EPEL to the image with roles/package_repos. A role in an image 
 against the image's own facts (its distribution and release), so the platforms check
 applies to the image's release. Only what a role writes and installs belongs in an
 image: a role that starts or restarts services, applies kernel settings or reads the
-running host (its mounts, its GPUs) acts on nothing real inside a chroot, and no role is
-ported to run there yet. A run that fails while the roles run leaves the image mounted
-and not built: run it again.
+running host (its mounts, its GPUs) acts on nothing real inside a chroot. The one role
+written for it is the IBM Storage Scale client, `{"name": "storage_scale_client"}`, which
+builds its kernel modules for the image's kernel and joins the nodes at boot
+([IBM Storage Scale client](./storage-scale-client.md)). A run that fails while the roles
+run leaves the image mounted and not built: run it again.
 
 ## Migrating from Warewulf 3
 

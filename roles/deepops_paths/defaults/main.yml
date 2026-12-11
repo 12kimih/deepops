@@ -135,6 +135,11 @@ easybuild_module_path: "{{ easybuild_prefix }}/modules/all"
 # the host, so kernel settings and similar host-wide steps are skipped in one.
 deepops_container_types: [docker, container, containerd, podman, lxc, systemd-nspawn]
 deepops_containerized: "{{ ansible_facts.virtualization_type | default('') in deepops_container_types }}"
+# Whether the play acts inside a node image's root rather than on a host: the Warewulf
+# image play (playbooks/provisioning/warewulf-image.yml) reaches it through a chroot
+# connection, where nothing runs that the image will run, and the build server's kernel
+# and services are what uname -r, /proc and systemd see.
+deepops_image_build: "{{ (ansible_connection | default('')) is search('chroot') }}"
 
 # The DCGM host engine's socket (roles/nvidia_dcgm), in a directory only root may enter:
 # its clients are root's (the diagnostics of roles/gpu_diag_idle, roles/maintenance and

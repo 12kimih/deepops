@@ -268,6 +268,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── sssd_client
 │   ├── stale_files
 │   ├── standalone-container-registry
+│   ├── storage_scale_client
 │   ├── submit_holds
 │   ├── system_accounts
 │   ├── textfile_keep

@@ -1,0 +1,43 @@
+---
+# An empty package source on the controller, for the refusals; with the release's files
+# (STORAGE_SCALE_CLIENT_RPMS) on Rocky Linux 9, the kernel the image boots, from the
+# vault, as a node image has it: installed, never running (its package scripts, which
+# build an initramfs, are left out).
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Make an empty package source, and one for files that are no packages, on the controller
+      ansible.builtin.file:
+        path: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: [empty-source, dummy-source]
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    # The join program reads the node's addresses with ip, as a node has it.
+    - name: Install iproute
+      ansible.builtin.dnf:
+        name: iproute
+        state: present
+
+    - name: Install the image's kernel
+      when:
+        - storage_scale_client_test_rpms | length > 0
+        - ansible_facts.distribution_major_version == '9'
+      block:
+        - name: Add the vault's repositories of the kernel's release
+          ansible.builtin.yum_repository:
+            name: "test-vault-{{ item | lower }}"
+            description: "Rocky Linux vault {{ item }}"
+            baseurl: "{{ storage_scale_client_test_vault }}/{{ item }}/$basearch/os/"
+            gpgcheck: true
+            gpgkey: file:///etc/pki/rpm-gpg/RPM-GPG-KEY-Rocky-9
+          loop: [BaseOS, AppStream]
+
+        - name: Install the kernel without its boot scripts
+          ansible.builtin.command:
+            argv: [dnf, -y, --setopt=tsflags=noscripts, install, "kernel-core-{{ storage_scale_client_test_kernel }}"]
+            creates: "/lib/modules/{{ storage_scale_client_test_kernel }}/vmlinuz"

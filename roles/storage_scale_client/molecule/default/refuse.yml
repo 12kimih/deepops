@@ -1,0 +1,23 @@
+---
+# One refusal: present with the case's settings must fail with its message, before it
+# changed anything (verify.yml finds no record of the component).
+- name: "Ask for the client: {{ storage_scale_client_case.name }}"
+  block:
+    - name: Include storage_scale_client
+      ansible.builtin.include_role:
+        name: storage_scale_client
+      vars:
+        storage_scale_client_source: "{{ storage_scale_client_case.source | default('') }}"
+        storage_scale_client_checksums: "{{ storage_scale_client_case.checksums | default({}) }}"
+        storage_scale_client_kernel: "{{ storage_scale_client_case.kernel | default('') }}"
+        deepops_image_build: "{{ storage_scale_client_case.image | default(false) }}"
+
+    - name: Fail, as present went on
+      ansible.builtin.fail:
+        msg: "present went on: {{ storage_scale_client_case.name }}"
+  rescue:
+    - name: Check present was refused for the case
+      ansible.builtin.assert:
+        that: ansible_failed_result.msg is search(storage_scale_client_case.expect)
+        fail_msg: "{{ storage_scale_client_case.name }}: {{ ansible_failed_result.msg }}"
+        quiet: true

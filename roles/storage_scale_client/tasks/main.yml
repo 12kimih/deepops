@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: storage_scale_client_state in ['present', 'absent', 'kept']
+    fail_msg: "storage_scale_client_state must be present, absent or kept, not {{ storage_scale_client_state }}."
+    quiet: true
+
+- name: "Make the Storage Scale client {{ storage_scale_client_state }}"
+  ansible.builtin.include_tasks: "{{ storage_scale_client_state }}.yml"
+  when: storage_scale_client_state != 'kept'

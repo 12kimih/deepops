@@ -126,6 +126,11 @@
   vars:
     deepops_phase: install
 
+- name: Install the IBM Storage Scale client on the hosts that mount its file systems
+  import_playbook: generic/storage-scale-client.yml
+  vars:
+    deepops_phase: install
+
 # Accounts and logins (docs/deepops/accounts.md): the roster's accounts and homes, the
 # directory servers, each host's directory client. After NFS (so /home is mounted) and
 # before Slurm, which resolves every user.
@@ -848,6 +853,13 @@
 
 - name: Remove the LDAP server where it is listed for removal
   import_playbook: generic/ldap-server.yml
+  vars:
+    deepops_phase: remove
+
+# Only where the site lists storage_scale_client in deepops_component_removals (removal:
+# explicit).
+- name: Remove the IBM Storage Scale client where it is listed for removal
+  import_playbook: generic/storage-scale-client.yml
   vars:
     deepops_phase: remove
 

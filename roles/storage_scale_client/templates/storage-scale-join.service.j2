@@ -1,0 +1,28 @@
+# Managed by roles/storage_scale_client: join the IBM Storage Scale cluster at boot.
+# A stateless node's /var/mmfs is empty on every boot: restore this node's configuration
+# from the cluster (mmsdrrestore), start GPFS (mmstartup) and wait for the file systems
+# the units after it need. IBM's mmautoload, ordered after it, then finds the node
+# configured. On a Warewulf node, after wwclient applied the runtime overlay, which
+# brings the cluster's configuration.
+[Unit]
+Description=Join the IBM Storage Scale cluster
+Wants=network-online.target{% if deepops_image_build | bool %} wwclient.service{% endif %}
+
+After=network-online.target{% if deepops_image_build | bool %} wwclient.service{% endif %}
+
+Before=mmautoload.service {{ storage_scale_client_join_before | join(' ') }}
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=STORAGE_SCALE_JOIN_DIR={{ storage_scale_client_join_dir }}
+Environment=STORAGE_SCALE_JOIN_SERVER={{ storage_scale_client_join_server }}
+Environment=STORAGE_SCALE_JOIN_COPY={{ storage_scale_client_join_copy }}
+Environment="STORAGE_SCALE_JOIN_NODE_NAME={{ storage_scale_client_join_node_name | replace('%', '%%') }}"
+Environment=STORAGE_SCALE_JOIN_TIMEOUT={{ storage_scale_client_join_timeout }}
+Environment="STORAGE_SCALE_JOIN_MOUNTS={{ storage_scale_client_join_mounts | join(' ') }}"
+ExecStart={{ storage_scale_client_join_program }}
+TimeoutStartSec={{ storage_scale_client_join_timeout | int * 2 + 600 }}
+
+[Install]
+WantedBy=multi-user.target

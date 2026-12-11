@@ -1,0 +1,80 @@
+#!/bin/bash
+# Managed by roles/storage_scale_client: join the IBM Storage Scale cluster at boot.
+#
+# Run once per boot by storage-scale-join.service. A stateless node's /var/mmfs is empty
+# on every boot, so this restores the node's configuration the way IBM's mmsdrrestore
+# restores a node that lost it ("only the local node will be recovered" in a CCR
+# cluster), starts GPFS on the node and waits for the file systems named. It never
+# changes the cluster: no mmaddnode, mmchconfig or mmdelnode.
+#
+# Where the configuration comes from, in this order:
+#   - STORAGE_SCALE_JOIN_DIR holds the cluster's mmsdrfs file and its key files
+#     (genkeyData<N>), delivered root-only by Warewulf's runtime overlay: the key files go
+#     where mmsdrrestore looks for them (/var/mmfs/ssl/stage), then mmsdrrestore -F. No
+#     remote shell is used: mmsdrrestore copies the key files from another node only when
+#     they are missing here, and the rest comes from the cluster's CCR servers.
+#   - STORAGE_SCALE_JOIN_SERVER, the configuration server: mmsdrrestore -p with
+#     STORAGE_SCALE_JOIN_COPY (scp), which needs root's SSH key on the node.
+# mmsdrrestore finds this node in the file by its local addresses, so it first waits until
+# the node's admin node name (STORAGE_SCALE_JOIN_NODE_NAME, printf with the short host
+# name) resolves to an address the node has: the interface GPFS uses may come up after
+# network-online.target.
+set -euo pipefail
+
+mm=/usr/lpp/mmfs/bin
+dir=${STORAGE_SCALE_JOIN_DIR:-/etc/storage-scale/join}
+server=${STORAGE_SCALE_JOIN_SERVER:-}
+copy=${STORAGE_SCALE_JOIN_COPY:-/usr/bin/scp}
+timeout=${STORAGE_SCALE_JOIN_TIMEOUT:-300}
+mounts=${STORAGE_SCALE_JOIN_MOUNTS:-}
+# shellcheck disable=SC2059  # the name pattern is the format
+name=$(printf "${STORAGE_SCALE_JOIN_NODE_NAME:-%s}" "${HOSTNAME%%.*}")
+
+say() { echo "storage-scale-join: $*"; }
+
+# True when NAME resolves to an address one of this node's interfaces has.
+is_local() {
+    local addresses resolved
+    addresses=$(ip -o addr show | awk '{sub(/\/.*/, "", $4); print $4}')
+    resolved=$(getent ahosts "$1" | awk '{print $1}' | sort -u) || return 1
+    grep -qxF -f <(printf '%s\n' "$addresses") <<<"$resolved"
+}
+
+# Wait up to TIMEOUT seconds for COMMAND to succeed.
+wait_for() {
+    local what=$1 deadline=$((SECONDS + timeout))
+    shift
+    until "$@"; do
+        if ((SECONDS >= deadline)); then
+            say "gave up after ${timeout}s waiting for $what"
+            return 1
+        fi
+        sleep 2
+    done
+}
+
+if [[ -s /var/mmfs/gen/mmsdrfs ]]; then
+    say "the node is configured already (/var/mmfs/gen/mmsdrfs)"
+else
+    wait_for "$name to be an address of this node" is_local "$name"
+    if [[ -s $dir/mmsdrfs ]]; then
+        install -d -m 0700 /var/mmfs/ssl /var/mmfs/ssl/stage
+        for key in "$dir"/genkeyData*; do
+            [[ -e $key ]] && install -m 0600 "$key" /var/mmfs/ssl/stage/
+        done
+        say "restoring $name from $dir/mmsdrfs"
+        "$mm/mmsdrrestore" -F "$dir/mmsdrfs"
+    elif [[ -n $server ]]; then
+        say "restoring $name from $server"
+        "$mm/mmsdrrestore" -p "$server" -R "$copy"
+    else
+        say "no configuration: neither $dir/mmsdrfs nor a configuration server"
+        exit 1
+    fi
+fi
+
+"$mm/mmstartup"
+
+for mount in $mounts; do
+    wait_for "$mount to be mounted" mountpoint -q "$mount"
+done

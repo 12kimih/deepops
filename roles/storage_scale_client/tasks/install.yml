@@ -1,0 +1,101 @@
+---
+# The site's package files, checked, installed in one transaction, then the portability
+# layer built for the kernel the host boots and installed as its gpfs.gplbin package.
+# Everything is staged in a directory of its own, removed at the end: in an image,
+# nothing of the build stays in what the nodes boot.
+- name: Make the staging directory
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: storage-scale-
+  register: storage_scale_client_stage
+  check_mode: false  # scratch, removed at the end; --check reads the files into it
+
+- name: Install and build in the staging directory
+  block:
+    - name: Copy the package files
+      ansible.builtin.copy:
+        src: "{{ storage_scale_client_source }}/{{ item }}"
+        dest: "{{ storage_scale_client_stage.path }}/{{ item }}"
+        owner: root
+        group: root
+        mode: "0600"
+      loop: "{{ _storage_scale_client_files }}"
+      when: storage_scale_client_install_needed | bool
+
+    # IBM: "rpm --import SpectrumScale_public_key.pgp", then "rpm -K" each package. Into a
+    # keyring of the staging directory's own: the check is IBM's, and the host's (the
+    # image's) rpm database keeps no key the role would have to take back.
+    - name: Check IBM's signature on each file
+      when:
+        - storage_scale_client_install_needed | bool
+        - storage_scale_client_gpg_key | length > 0
+      block:
+        - name: Copy IBM's public key
+          ansible.builtin.copy:
+            src: "{{ storage_scale_client_gpg_key }}"
+            dest: "{{ storage_scale_client_stage.path }}/SpectrumScale_public_key.pgp"
+            owner: root
+            group: root
+            mode: "0600"
+
+        - name: Make the staging keyring
+          ansible.builtin.command:
+            argv: [rpmdb, --dbpath, "{{ storage_scale_client_stage.path }}/rpmdb", --initdb]
+          changed_when: false  # the staging directory's own, removed at the end
+
+        - name: Import the key into the staging keyring
+          ansible.builtin.command:
+            argv: [rpmkeys, --dbpath, "{{ storage_scale_client_stage.path }}/rpmdb", --import,
+                   "{{ storage_scale_client_stage.path }}/SpectrumScale_public_key.pgp"]
+          changed_when: false  # the staging directory's own, removed at the end
+
+        - name: Check each file's signature
+          ansible.builtin.command:
+            argv: [rpmkeys, --dbpath, "{{ storage_scale_client_stage.path }}/rpmdb", --checksig,
+                   "{{ storage_scale_client_stage.path }}/{{ item }}"]
+          loop: "{{ _storage_scale_client_files }}"
+          register: storage_scale_client_signatures
+          changed_when: false
+          check_mode: false  # read-only; --check needs the result
+          # rpmkeys exits 0 for a file with a digest and no signature too: the line says.
+          failed_when: >-
+            storage_scale_client_signatures.rc != 0
+            or storage_scale_client_signatures.stdout is not search(':\\s.*signatures OK\\s*$')
+
+    # What the files require that none of them provides (ksh, perl's modules, libaio,
+    # python3, ...), from the distribution by name first: the files' own transaction then
+    # brings nothing from a repository.
+    - name: Read what the package files require from the distribution
+      ansible.builtin.command:
+        argv: "{{ ['bash', '-c', _storage_scale_client_requires_sh, 'bash'] + _storage_scale_client_files }}"
+        chdir: "{{ storage_scale_client_stage.path }}"
+      register: storage_scale_client_requires
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+      when: storage_scale_client_install_needed | bool
+
+    - name: Install what the package files require
+      repo_package:
+        use: dnf
+        name: "{{ storage_scale_client_requires.stdout_lines }}"
+        state: present
+      when:
+        - storage_scale_client_install_needed | bool
+        - storage_scale_client_requires.stdout_lines | length > 0
+
+    - name: Install the client's packages
+      ansible.builtin.include_tasks: transaction.yml
+      vars:
+        storage_scale_client_transaction_files: "{{ _storage_scale_client_files | map('regex_replace', '^', storage_scale_client_stage.path ~ '/') | list }}"
+      when: storage_scale_client_install_needed | bool
+
+    - name: Build the portability layer
+      ansible.builtin.include_tasks: gpl.yml
+      when: storage_scale_client_build_needed | bool or storage_scale_client_install_needed | bool
+
+  always:
+    - name: Remove the staging directory
+      ansible.builtin.file:
+        path: "{{ storage_scale_client_stage.path }}"
+        state: absent
+      check_mode: false  # the scratch made above, under --check too

@@ -1,0 +1,21 @@
+---
+# The Storage Scale client without IBM's packages, which no repository or CI may hold:
+# every refusal before a change (no source, nothing to verify the files by, a kernel IBM
+# did not test the release with, one of another Enterprise Linux major, a source without
+# the files) and the join unit.
+#
+# With STORAGE_SCALE_CLIENT_RPMS naming a directory of the release's package files on the
+# Docker host, with their SHA256SUMS beside them (taken from a source the operator
+# verified), the container is also built as a node image is (deepops_image_build):
+# a wrong digest refused, then the client installed from the files and its portability
+# layer built for a kernel other than the running one, the vault's
+# storage_scale_client_test_kernel that prepare.yml installs. The release lists no
+# Enterprise Linux 10 kernel: there the install is refused at the kernel.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        storage_scale_client_test_rpms: "{{ lookup('ansible.builtin.env', 'STORAGE_SCALE_CLIENT_RPMS') }}"
+        # Rocky Linux 9.7's last kernel, from the Rocky Linux vault.
+        storage_scale_client_test_kernel: 5.14.0-611.55.1.el9_7.x86_64
+        storage_scale_client_test_vault: https://dl.rockylinux.org/vault/rocky/9.7

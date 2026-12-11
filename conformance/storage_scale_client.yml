@@ -1,0 +1,125 @@
+---
+# The IBM Storage Scale (GPFS) client (roles/storage_scale_client): IBM's packages from
+# the site's own copy, the portability layer built for the kernel the host boots, and on
+# stateless Warewulf nodes a unit that restores the node's configuration and starts GPFS
+# at boot. Written for Rocky Linux 9 and 10 from the IBM Storage Scale 5.2.3 documents,
+# the FAQ's tables of 5.2.3 PTFs, and what the release's packages ship (5.2.3-6.5, as a
+# storage vendor's bundle carries it: 5.2.3 PTF 6, efix 5).
+upstreams:
+  - name: IBM Storage Scale
+    pin: roles/storage_scale_client/defaults/main.yml#storage_scale_client_version
+    scheme: semver
+    version: "5.2.3-6.5"
+    roles: [storage_scale_client]
+    release_notes: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=summary-changes"
+    documents:
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=summary-changes", title: "Summary of changes for IBM Storage Scale 5.2.3 (RHEL 9.6 from 5.2.3.1; nothing on 9.7 or 10)", read: 2026-12-11}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_manuallyinstallingonlinux_packages.html, title: "Installing IBM Storage Scale packages on Linux systems (the packages every node installs)", read: 2026-12-11}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_verifysignature.html, title: "Verifying signature of IBM Storage Scale packages", read: 2026-12-11}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_linsoft.html, title: "Software requirements (Linux: ksh, Python 3, the portability layer's build packages)", read: 2026-12-11}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_bldgpl.html, title: "Building the GPFS portability layer on Linux nodes", read: 2026-12-11}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_mmbuildgpl.html, title: "Using the mmbuildgpl command to build the GPFS portability layer on Linux nodes (--build-package, MM_INSTALL_ONLY, uninstalling the prior layer)", read: 2026-12-11}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_autoconfig.html, title: "Using the Autoconfig tool to build the GPFS portability layer on Linux nodes", read: 2026-12-11}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmbuildgpl-command", title: "mmbuildgpl command", read: 2026-12-11}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsdrrestore-command", title: "mmsdrrestore command (-p, -F, -R; restoring a node's configuration)", read: 2026-12-11}
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_uninstall.html, title: "Uninstalling IBM Storage Scale", read: 2026-12-11}
+      - {url: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html, title: "IBM Storage Scale FAQ (Q2.2 clone distributions; the tested software versions and latest tested kernels for Linux of each 5.2.3 PTF)", read: 2026-12-11}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/kernel/kernel.go, title: "Warewulf v4.7.2: the kernel an image's nodes boot (the newest, unless the node names one)", read: 2026-12-11}
+    requirements:
+      - id: site-source
+        text: 'IBM Storage Scale is licensed software, from IBM Fix Central or the storage vendor''s bundle, installed on Linux "by using the rpm command" from the extracted packages. The role installs from the site''s directory (storage_scale_client_source, no default) and refuses to run without it; it never downloads.'
+        source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_manuallyinstallingonlinux_packages.html
+        code: [roles/storage_scale_client/defaults/main.yml#storage_scale_client_source, "roles/storage_scale_client/tasks/present.yml#Check the settings", "roles/storage_scale_client/tasks/present.yml#Require every package file"]
+        verdict: conforms
+      - id: client-packages
+        text: 'Every node installs the base, the portability layer''s source, the edition''s license package, GSKit, the messages and compression (`rpm -ivh gpfs.base*.rpm gpfs.gpl*rpm gpfs.license*rpm gpfs.gskit*rpm gpfs.msg*rpm gpfs.compression*rpm`, with gpfs.adv and gpfs.crypto for the editions that have them). The protocol, GUI, Java and performance-monitoring packages are not a client''s. The license package is the site''s edition (gpfs.license.da for Data Access).'
+        source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_manuallyinstallingonlinux_packages.html
+        code: [roles/storage_scale_client/defaults/main.yml#storage_scale_client_packages, roles/storage_scale_client/defaults/main.yml#storage_scale_client_license_package, roles/storage_scale_client/vars/main.yml#_storage_scale_client_wanted]
+        expect:
+          storage_scale_client_packages: {contains: [gpfs.base, gpfs.gpl, gpfs.msg.en_US, gpfs.gskit, gpfs.compression]}
+          storage_scale_client_license_package: gpfs.license.da
+        verdict: conforms
+      - id: verify-signature
+        text: '"rpm --import SpectrumScale_public_key.pgp", then "rpm -K" each package; the installation images carry the key. For a manual installation the check is optional. The role requires it, or each file''s sha256 from a source the site verified (a vendor bundle carries no key), and checks before any install, in a keyring of its own staging directory so the host''s rpm database keeps no key.'
+        source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_verifysignature.html
+        code: ["roles/storage_scale_client/tasks/install.yml#Import the key into the staging keyring", "roles/storage_scale_client/tasks/install.yml#Check each file's signature", "roles/storage_scale_client/tasks/present.yml#Check each file against the site's digest", roles/storage_scale_client/defaults/main.yml#storage_scale_client_gpg_key, roles/storage_scale_client/defaults/main.yml#storage_scale_client_checksums]
+        verdict: conforms
+      - id: software-requirements
+        text: 'Building the portability layer on Red Hat Enterprise Linux needs the kernel''s development package (kernel-devel), cpp, gcc, gcc-c++, binutils and elfutils-libelf-devel; ksh and Python 3 are required. The source''s configure also checks kernel-headers, and its makefile runs make and rpmbuild. The packages'' own requirements (ksh, perl modules, libaio, net-tools) are installed by name from the distribution first, so the files'' transaction brings nothing from a repository.'
+        source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_linsoft.html
+        code: [roles/storage_scale_client/vars/main.yml#_storage_scale_client_build_packages, "roles/storage_scale_client/tasks/present.yml#Install what builds the portability layer", "roles/storage_scale_client/tasks/install.yml#Install what the package files require"]
+        verdict: conforms
+      - id: gpl-package
+        text: 'The portability layer is built with mmbuildgpl, or by the source''s own steps ("make LINUX_KERNEL_RELEASE=<release> Autoconfig", "make World", "make InstallImages"), and "--build-package" ("make rpm") makes the gpfs.gplbin-<kernel> package to install. The role runs the source''s steps on a copy of /usr/lpp/mmfs/src and installs the package, which holds mmfs26.ko, mmfslinux.ko and tracedev.ko under /lib/modules/<kernel>/extra.'
+        source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_mmbuildgpl.html
+        code: ["roles/storage_scale_client/tasks/gpl.yml#Configure the build for the kernel", "roles/storage_scale_client/tasks/gpl.yml#Build the portability layer", "roles/storage_scale_client/tasks/gpl.yml#Package it as gpfs.gplbin", "roles/storage_scale_client/tasks/gpl.yml#Install the portability layer", "roles/storage_scale_client/tasks/gpl.yml#Require the kernel modules"]
+        verdict: conforms
+      - id: gpl-other-kernel
+        text: 'The shipped README builds for another kernel with "mmbuildgpl --build-package --kernel-release" and says "The procedure is only supported for the RHEL release, and customized_kernel_release should be lower than the running one"; its config/configure refuses a target kernel newer than the running one or of another RHEL minor release, except for a containerized build (its contbuild attribute), "where the target kernel we want to build for does not match the kernel that the container is running on". A node image is that case: the build server runs its own kernel. The role passes contbuild=1 whenever the target is not the running kernel.'
+        source: "observed: /usr/lpp/mmfs/src/README and config/configure (findKernelHeader) of gpfs.gpl-5.2.3-6.5; built for 5.14.0-611.55.1.el9_7 in a Rocky Linux 9 container on a 5.14.0-427 el9_4 host, modinfo vermagic of the target kernel"
+        code: ["roles/storage_scale_client/tasks/gpl.yml#Configure the build for the kernel", "roles/storage_scale_client/tasks/kernel.yml#Name the kernel the portability layer is for"]
+        verdict: deviates
+        reason: IBM documents a different-kernel build only for an older kernel of the same minor release; an image's kernel is usually newer than the build server's. The containerized-build path of IBM's own configure is the one for a target kernel the build host does not run, and the kernel check still holds the target to the FAQ's tested kernels.
+      - id: gpl-install-only
+        text: 'MM_INSTALL_ONLY installs a gpfs.gplbin package built for a kernel other than the running one (its scripts then run no depmod for uname -r): the role sets it inside an image and runs depmod for the image''s kernel.'
+        source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_mmbuildgpl.html
+        code: [roles/storage_scale_client/vars/main.yml#_storage_scale_client_alt_root_env, "roles/storage_scale_client/tasks/gpl.yml#Index the kernel's modules"]
+        verdict: conforms
+      - id: gpl-prior
+        text: '"Before you install a new GPFS portability layer, make sure to uninstall the prior version", and "You must rebuild the portability layer after any kernel changes" (FAQ). The layer is the package of one kernel: a kernel without it is built for, and the layers of other kernels are removed.'
+        source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_mmbuildgpl.html
+        code: ["roles/storage_scale_client/tasks/present.yml#Note what the run changes", "roles/storage_scale_client/tasks/gpl.yml#Remove the portability layers of other kernels"]
+        verdict: conforms
+      - id: tested-kernels
+        text: 'The FAQ''s "Tested software versions and latest tested kernels for Linux" table of 5.2.3 PTFs (x86_64) lists RHEL 9.4 5.14.0-427.121.1.el9_4, 9.6 5.14.0-570.116.1.el9_6 and 9.7 5.14.0-611.55.1.el9_7, and no RHEL 10; "Kernel errata can be applied to the current kernel version". The role accepts a kernel of a listed release stream and minor release and refuses any other before it changes anything, so Rocky Linux 10 is refused until a release lists its kernels.'
+        source: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html
+        code: [roles/storage_scale_client/defaults/main.yml#storage_scale_client_tested_kernels, "roles/storage_scale_client/tasks/kernel.yml#Check IBM tested the release with the kernel"]
+        verdict: conforms
+      - id: clone-distribution
+        text: 'FAQ Q2.2: distributions built from RHEL sources (Rocky Linux) are not tested by IBM, which "will not be able to provide support for any problems specific to the use of the latter".'
+        source: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html
+        code: [roles/storage_scale_client/defaults/main.yml#storage_scale_client_tested_kernels]
+        verdict: deviates
+        reason: deepops deploys Rocky Linux; the role holds it to the kernels IBM tested on RHEL, and a problem specific to Rocky Linux is the site's.
+      - id: alternate-root
+        text: 'gpfs.base''s %pre (on an upgrade) and %preun unmount GPFS file systems, stop a running mmfsd and unload its modules, and skip all of it "if /proc/cmdline does not exist, since that is a signal that the rpm is being installed in an alternate root directory"; gpfs.gpl''s and gpfs.gplbin''s read GPFS_BG and MM_INSTALL_ONLY for the same purpose. Inside a node image (a chroot whose /proc is the build server''s), the role runs each transaction in a mount namespace of its own with an empty /proc and both set, so the scripts never reach the build server''s GPFS.'
+        source: "observed: rpm -qp --scripts of gpfs.base, gpfs.gpl and gpfs.gplbin 5.2.3-6.5"
+        code: [roles/storage_scale_client/vars/main.yml#_storage_scale_client_alt_root, roles/storage_scale_client/vars/main.yml#_storage_scale_client_alt_root_env, "roles/storage_scale_client/tasks/transaction.yml#Install IBM's package files in the image", "roles/storage_scale_client/tasks/remove.yml#Remove IBM's packages from the image"]
+        verdict: conforms
+      - id: daemon-down
+        text: 'On a host the same scripts unmount the file systems and stop the daemon when the packages change. The role refuses to install, upgrade or remove the client while mmfsd runs: the node is drained and shut down (mmshutdown) first.'
+        source: "observed: rpm -qp --scripts of gpfs.base 5.2.3-6.5"
+        code: ["roles/storage_scale_client/tasks/present.yml#Refuse to change the client under a running daemon", "roles/storage_scale_client/tasks/absent.yml#Refuse to remove the client under a running daemon"]
+        verdict: conforms
+      - id: boot-units
+        text: 'gpfs.base''s %post enables mmautoload and mmccrmonitor (systemctl enable, which works without a running systemd); mmautoload starts GPFS at boot when the node is configured and autoload is set. Inside an image the role keeps them enabled.'
+        source: "observed: rpm -qp --scripts of gpfs.base 5.2.3-6.5; /etc/systemd/system/multi-user.target.wants after an install in an alternate root"
+        code: [roles/storage_scale_client/vars/main.yml#_storage_scale_client_ibm_units, "roles/storage_scale_client/tasks/present.yml#Enable IBM's boot units in the image"]
+        verdict: conforms
+      - id: restore-node
+        text: 'mmsdrrestore restores a node''s configuration: with -F from a local copy of the mmsdrfs file, with -p from another node through the remote copy command (-R, rcp or scp). In a CCR cluster the node also needs the cluster''s key files (/var/mmfs/ssl/stage/genkeyData<N>), which the script copies from another node only when they are missing; it finds the node by its local addresses. A stateless node''s /var/mmfs is empty at every boot: the join unit waits for the node''s admin name to be a local address, places the key files and runs mmsdrrestore -F from the files the runtime overlay brings (no remote shell, no root key on the node), or -p from the configuration server, then mmstartup.'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsdrrestore-command"
+        code: [roles/storage_scale_client/files/storage-scale-join, roles/storage_scale_client/templates/storage-scale-join.service.j2, roles/storage_scale_client/defaults/main.yml#storage_scale_client_join_dir, roles/storage_scale_client/defaults/main.yml#storage_scale_client_join_server]
+        verdict: conforms
+      - id: uninstall
+        text: 'Uninstalling: `rpm -e` of gpfs.gpl, gpfs.license, gpfs.msg.en_US, gpfs.compression, gpfs.gskit, gpfs.base (and the gplbin), then remove /var/mmfs and /usr/lpp/mmfs. The role removes the packages, the layer and its own unit; /var/mmfs stays, and what IBM''s scripts left under /usr/lpp/mmfs (no package''s files) stays.'
+        source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_uninstall.html
+        code: ["roles/storage_scale_client/tasks/absent.yml#Remove IBM's packages from the image", "roles/storage_scale_client/tasks/absent.yml#Remove what this component installed"]
+        verdict: deviates
+        reason: /var/mmfs is the node's cluster configuration, data the component rule never removes (taking a node out of the cluster is the storage administrator's mmdelnode); /usr/lpp/mmfs is a package's directory, never a tree item of a record.
+    assumptions:
+      - id: node-defined
+        kind: other
+        text: 'The storage administrator has added every node to the cluster (mmaddnode) and designated its license (mmchlicense); the role runs no cluster command.'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsdrrestore-command"
+        code: [roles/storage_scale_client/defaults/main.yml#storage_scale_client_join_node_name]
+      - id: newest-kernel
+        kind: other
+        text: 'Warewulf boots the newest non-debug kernel of an image unless the node names one: the role builds for the newest installed kernel, or for storage_scale_client_kernel.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/kernel/kernel.go
+        code: ["roles/storage_scale_client/tasks/kernel.yml#Name the kernel the portability layer is for", roles/storage_scale_client/defaults/main.yml#storage_scale_client_kernel]
+      - id: kernel-devel-repo
+        kind: other
+        text: 'The host''s (the image''s) repositories carry kernel-devel of the kernel built for: an older minor release''s is in the Rocky Linux vault, which the site adds.'
+        source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_linsoft.html
+        code: [roles/storage_scale_client/vars/main.yml#_storage_scale_client_build_packages]

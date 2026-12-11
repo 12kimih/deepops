@@ -21,7 +21,8 @@ deepops_platforms:
     facts: {distribution: Ubuntu, distribution_version: "24.04"}
     release: noble
     image: "geerlingguy/docker-ubuntu2404-ansible:latest@sha256:01adc699145ab47eb196b5aa7b056af80548502f8bc99e230afcffb6700cac3d"
-    pending: []
+    pending:
+      - storage_scale_client
   ubuntu-26.04:
     name: Ubuntu 26.04
     facts: {distribution: Ubuntu, distribution_version: "26.04"}
@@ -141,6 +142,7 @@ deepops_platforms:
       - sssd_client
       - stale_files
       - standalone-container-registry
+      - storage_scale_client
       - submit_holds
       - warewulf
   rocky-9:
