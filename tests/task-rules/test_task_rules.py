@@ -185,6 +185,11 @@
    everything again on every run (2026-12-11). Join a list into one word if one is meant.
 40. Whether the play builds a node image is decided once, in roles/deepops_paths
    (deepops_image_build): nothing else tests the connection for a chroot.
+41. A `validate` command holds no `%` but its `%s`: Ansible puts the file in with
+   Python's % formatting, and any other % is a directive. slurm.conf's check, a shell's
+   ${conf%/*}, failed every write with "unsupported format character" while --check,
+   which validates nothing, passed; the controller stayed stopped mid-upgrade
+   (2026-12-11). Spell it without one (dirname), or double it.
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -299,6 +304,13 @@ def condition_strings(task):
 # The facts behind deepops_image_build (a chroot connection), read only where it is
 # defined (rule 40).
 HOST_KINDS_HOME = "roles/deepops_paths/defaults/main.yml"
+
+
+def stray_percent(command):
+    """Whether a validate command holds a % that is not its %s nor a doubled %%."""
+    return "%" in re.sub(r"%[%s]", "", command)
+
+
 HOST_KIND_FACTS = re.compile(
     r"\bansible_connection\b(?!\s*:)[^\n]*\bchroot\b"
 )  # a read, not the play setting it
@@ -1604,6 +1616,21 @@ class TaskRules(unittest.TestCase):
             5,
         ):
             self.assertFalse(makes_list(word), word)
+
+    def test_a_validate_command_holds_no_other_percent(self):
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, ansible_files()):
+            for task in tasks(path):
+                _, args = module(task)
+                command = args.get("validate") if isinstance(args, dict) else None
+                if isinstance(command, str) and stray_percent(command):
+                    offenders.append(f"{rel(path)}: {task.get('name')}: {command[:80]}")
+        self.assertEqual(offenders, [], "spell it without % or double it (rule 41)")
+        scan.check(self)
+        for stray in ("sh -c 'ln -s a \"${conf%/*}/b\"' %s", "%d %s", "x %"):
+            self.assertTrue(stray_percent(stray), stray)
+        for fine in ("visudo -cf %s", "sh -c 'printf %%s x' %s", '"$(dirname -- "$c")" %s'):
+            self.assertFalse(stray_percent(fine), fine)
 
     def test_templates_in_yaml_hold_single_backslashes(self):
         jinja = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
