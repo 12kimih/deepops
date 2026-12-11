@@ -15,10 +15,17 @@
   ansible.builtin.stat:
     path: /sys/fs/cgroup/cgroup.controllers
   register: slurm_cgroup_v2
+  when: not deepops_image_build | bool
+
+# In a node image /sys is the build server's: the node boots systemd's default, the
+# unified hierarchy (RHEL 9 and Ubuntu since 21.10), under Warewulf's kernel arguments.
+- name: Note the hierarchy the host runs
+  ansible.builtin.set_fact:
+    slurm_cgroup_unified: "{{ deepops_image_build | bool or slurm_cgroup_v2.stat.exists }}"
 
 - name: Refuse per-job private directories on cgroup v1
   ansible.builtin.assert:
-    that: slurm_cgroup_v2.stat.exists
+    that: slurm_cgroup_unified | bool
     fail_msg: >-
       {{ inventory_hostname }} runs the legacy cgroup v1 hierarchy, and Slurm's
       namespace/linux plugin (slurm_job_private_dirs) needs cgroup v2. Boot the node
@@ -40,7 +47,7 @@
     tasks_from: kernel_args
   vars:
     host_baseline_kernel_args_owner: slurm-cgroup
-    host_baseline_kernel_args: "{{ [] if slurm_cgroup_v2.stat.exists else ['cgroup_enable=memory', 'swapaccount=1'] }}"
+    host_baseline_kernel_args: "{{ [] if slurm_cgroup_unified | bool else ['cgroup_enable=memory', 'swapaccount=1'] }}"
     host_baseline_kernel_args_reason: apply the cgroup kernel options
 
 - name: Create sysconfig dir

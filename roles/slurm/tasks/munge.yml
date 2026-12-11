@@ -29,6 +29,7 @@
     path: /etc/munge/munge.key
     get_checksum: false
   register: slurm_munge_installed
+  when: not deepops_image_build | bool
 
 - name: Compare the installed MUNGE key with slurm_munge_key_file
   diff: false  # the file holds a secret; --diff would print it
@@ -38,6 +39,7 @@
   check_mode: true
   register: slurm_munge_compared
   when:
+    - not deepops_image_build | bool
     - slurm_munge_installed.stat.exists
     - slurm_munge_package is not changed
 
@@ -68,6 +70,15 @@
     group: munge
   notify:
     - Restart munge
+  when: not deepops_image_build | bool
+
+# A node image holds no key: Warewulf serves an image to any host on its network, and the
+# node's key reaches root alone through the runtime overlay at boot (roles/warewulf).
+- name: Keep the MUNGE key out of the image
+  ansible.builtin.file:
+    path: /etc/munge/munge.key
+    state: absent
+  when: deepops_image_build | bool
 
 - name: Start munge
   systemd_unit:
@@ -82,7 +93,9 @@
 # own, then decodes a credential the first controller made, which only the same key
 # can. A host with another key fails here, not as "Invalid credential" on every job.
 - name: Check MUNGE on its key
-  when: not ansible_check_mode  # nothing was installed or restarted
+  when:
+    - not ansible_check_mode  # nothing was installed or restarted
+    - not deepops_image_build | bool  # no munged runs in an image
   block:
     - name: Encode and decode a credential here
       ansible.builtin.shell:

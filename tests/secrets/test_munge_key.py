@@ -69,7 +69,7 @@ class InstalledKey(unittest.TestCase):
         "Refuse to replace a different MUNGE key",
     ]
 
-    def run_with(self, installed, site=b"site key", rotate=False, package_changed=False):
+    def run_with(self, installed, site=b"site key", rotate=False, package_changed=False, image=False):
         with tempfile.TemporaryDirectory() as tmp:
             site_file, host_file = Path(tmp) / "site.key", Path(tmp) / "munge.key"
             site_file.write_bytes(site)
@@ -82,6 +82,7 @@ class InstalledKey(unittest.TestCase):
                     "slurm_munge_key_file": str(site_file),
                     "slurm_munge_key_rotate": rotate,
                     "slurm_munge_package": {"changed": package_changed},
+                    "deepops_image_build": image,
                 },
                 replace={"/etc/munge/munge.key": str(host_file)},
             )
@@ -94,6 +95,11 @@ class InstalledKey(unittest.TestCase):
         code, out = self.run_with(b"another key")
         self.assertNotEqual(code, 0, out)
         self.assertIn("slurm_munge_key_rotate", out)
+
+    def test_a_node_image_reads_and_refuses_no_key(self):
+        """Its nodes get the key at boot (roles/warewulf, runtime overlay); it holds none."""
+        code, out = self.run_with(b"another key", image=True)
+        self.assertEqual(code, 0, out)
 
     def test_the_same_key_passes(self):
         code, out = self.run_with(b"site key")
