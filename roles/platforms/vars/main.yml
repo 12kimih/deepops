@@ -229,7 +229,6 @@ deepops_platforms:
       - scratch_space
       - serial_console
       - shared_space
-      - site_secrets
       - slurm_backup
       - slurm_metrics
       - slurm_usage_report
@@ -326,7 +325,6 @@ deepops_platforms:
       - scratch_space
       - serial_console
       - shared_space
-      - site_secrets
       - slurm_backup
       - slurm_metrics
       - slurm_usage_report

@@ -1,0 +1,36 @@
+---
+- name: Verify
+  hosts: all
+  tasks:
+    - name: Read the adopted key
+      ansible.builtin.slurp:
+        src: "{{ site_secrets_test_dir }}/adopted.key"
+      register: site_secrets_test_adopted
+      delegate_to: localhost
+      connection: local
+      become: false
+
+    # Random bytes: their size, not their text.
+    - name: Look at the new key
+      ansible.builtin.stat:
+        path: "{{ site_secrets_test_dir }}/new.key"
+      register: site_secrets_test_new
+      delegate_to: localhost
+      connection: local
+      become: false
+
+    - name: Check the host's key was adopted and the other made new
+      ansible.builtin.assert:
+        that:
+          - site_secrets_test_adopted.content | b64decode == 'installed ' ~ inventory_hostname ~ '\n'
+          - site_secrets_test_new.stat.size == 32
+          - site_secrets_test_new.stat.mode == '0600'
+        quiet: true
+
+    - name: Remove the scratch site config
+      ansible.builtin.file:
+        path: "{{ site_secrets_test_dir }}"
+        state: absent
+      delegate_to: localhost
+      connection: local
+      become: false

@@ -1,0 +1,22 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install the key the host already holds
+      ansible.builtin.copy:
+        content: "installed {{ inventory_hostname }}\n"
+        dest: /etc/deepops-test.key
+        owner: root
+        group: root
+        mode: "0400"
+
+    - name: Start with an empty site config
+      ansible.builtin.file:
+        path: "{{ site_secrets_test_dir }}"
+        state: "{{ item }}"
+        mode: "0700"
+      loop: [absent, directory]
+      delegate_to: localhost
+      connection: local
+      become: false
