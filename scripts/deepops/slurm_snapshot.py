@@ -542,6 +542,10 @@ ENTITY_IGNORED = {
         "ControlHost": "the controller registers its own address; a move puts it elsewhere",
         "ControlPort": "the controller's port, registered at its start",
         "RPC": "the controller's protocol version: an upgrade raises it",
+        # slurmdb_setup_cluster_flags (src/common/slurmdb_defs.c), sent on each
+        # registration (clusteracct_storage_p_register_ctld).
+        "Flags": "the controller's build options, registered at its start (MultipleSlurmd: built "
+        "with --enable-multiple-slurmd): another build changes them",
         "TRES": "the resources of the nodes registered now, not a record",
         "NodeCount": "the nodes registered now",
         "NodeName": "the nodes registered now",
@@ -570,6 +574,40 @@ TIME_FIELDS = ("Submit", "Eligible", "Start", "End")
 # compared and is named in the report; a field whose meaning a release changes shows as
 # one field differing on many jobs, which --ignore-field accepts once it is understood
 # (SchedMD's RELEASE_NOTES of each release say which).
+
+
+def _exit_code_before_25_11(value):
+    """ExitCode as sacct before 25.11 shows it: a code of 128 or more less 128."""
+    code, sep, signal = value.partition(":")
+    return f"{int(code) - 128}{sep}{signal}" if code.isdigit() and int(code) >= 128 else value
+
+
+# What a release changed in how sacct shows a value the database keeps as it was: from
+# that release on, NEW's value is shown as OLD's sacct would show it, and compared so,
+# each named in the report. OLD's own text cannot be moved forward where the older
+# display lost what the newer keeps (both 7 and 135 showed as 7).
+SACCT_DISPLAY = (
+    # CHANGELOG/slurm-25.11.md: "Don't subtract 128 from sacct returned exit codes for the
+    # codes above 128"; 25.05.9's src/sacct/print.c subtracted it from 128 too
+    # (tmp_int >= 128). DerivedExitCode was never shown less 128.
+    ((25, 11), "ExitCode", _exit_code_before_25_11),
+)
+
+
+def sacct_version(directory):
+    """The (major, minor) of the sacct that exported DIRECTORY (versions.txt), or None."""
+    path = Path(directory) / "versions.txt"
+    text = path.read_text(errors="replace") if path.is_file() else ""
+    found = re.search(r"^sacct --version: slurm (\d+)\.(\d+)", text, re.M)
+    return (int(found[1]), int(found[2])) if found else None
+
+
+def sacct_display(old, new):
+    """The display changes between OLD's and NEW's sacct: [(release, field, function)]."""
+    a, b = sacct_version(old), sacct_version(new)
+    if a is None or b is None:
+        return []
+    return [(since, field, show) for since, field, show in SACCT_DISPLAY if a < since <= b]
 
 
 def record_key(rec):
@@ -606,10 +644,11 @@ def zone_converter(old_zone, new_zone):
     return convert
 
 
-def read_jobs(directory, columns, convert=None, wanted=None):
+def read_jobs(directory, columns, convert=None, wanted=None, display=()):
     """Every job record of DIRECTORY: {key: (final, hard digest, soft digest, identity
     digest)} over COLUMNS, the later month's record where one appears twice; with WANTED
-    (a set of keys), {key: {column: value}} of those alone. Also (unparsed, ids)."""
+    (a set of keys), {key: {column: value}} of those alone. Also (unparsed, ids).
+    DISPLAY (sacct_display) shows each named field as the older sacct would."""
     delimiter = meta(directory).get("sacct_delimiter", LEGACY_DELIMITER)
     out, unparsed, ids = {}, 0, {}
     soft = [c for c in RESOLVED if c in columns]
@@ -626,6 +665,9 @@ def read_jobs(directory, columns, convert=None, wanted=None):
                 for c in TIME_FIELDS:
                     if c in rec:
                         rec[c] = convert(rec[c])
+            for _, field, show in display:
+                if field in rec:
+                    rec[field] = show(rec[field])
             key = record_key(rec)
             if wanted is not None:
                 if key in wanted:
@@ -729,8 +771,9 @@ def compare(old, new, ignore_fields=()):
     ignore = set(ignore_fields)
     columns = [c for c in old_cols if c in new_cols and c not in ignore]
     convert = zone_converter(meta(old).get("time_zone"), meta(new).get("time_zone"))
+    display = sacct_display(old, new)
     old_jobs, old_unparsed, _ = read_jobs(old, columns, convert)
-    new_jobs, new_unparsed, new_ids = read_jobs(new, columns)
+    new_jobs, new_unparsed, new_ids = read_jobs(new, columns, display=display)
     missing, changed, renamed = [], [], 0
     for key, (fin, hard, soft, ident) in old_jobs.items():
         if not fin:
@@ -748,7 +791,7 @@ def compare(old, new, ignore_fields=()):
     if changed:
         wanted = set(changed)
         a, _, _ = read_jobs(old, columns, convert, wanted)
-        b, _, _ = read_jobs(new, columns, None, wanted)
+        b, _, _ = read_jobs(new, columns, None, wanted, display)
         for key in changed:
             for c in columns:
                 if c not in RESOLVED and a[key].get(c) != b[key].get(c):
@@ -772,6 +815,7 @@ def compare(old, new, ignore_fields=()):
             "ignored": sorted(ignore),
         },
         "time_zones_converted": convert is not None,
+        "shown_as_old": [f"{field} (sacct {'.'.join(map(str, since))})" for since, field, _ in display],
         "examples": {
             "missing": ["{}@{}".format(*k) for k in sorted(missing, key=lambda k: job_order(k[0]))[:20]],
             "changed": ["{}@{}".format(*k) for k in sorted(changed, key=lambda k: job_order(k[0]))[:20]],
@@ -815,6 +859,8 @@ def print_compare(report):
                         ("ignored", "fields ignored (--ignore-field)")):  # fmt: skip
         if nc[kind]:
             print(f"  {label}, not compared: {', '.join(nc[kind])}")
+    if j["shown_as_old"]:
+        print(f"  NEW shown as OLD's sacct shows it (a release's display): {', '.join(j['shown_as_old'])}")
     s = report["sshare"]
     if s:
         print(f"sshare: {s['rows']} rows; {s['missing']} missing; usage decayed {s['decayed']}, "
