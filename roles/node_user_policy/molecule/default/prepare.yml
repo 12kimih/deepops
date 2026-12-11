@@ -1,0 +1,33 @@
+---
+# cron and polkit as a node has them, an operator and a user, the user's crontab and
+# lingering turned on for the user before the policy.
+- name: Prepare
+  hosts: all
+  become: true
+  vars:
+    _family:
+      Debian: {packages: [cron, polkitd], spool: /var/spool/cron/crontabs}
+      RedHat: {packages: [cronie, polkit], spool: /var/spool/cron}
+  tasks:
+    - name: Install cron and polkit
+      ansible.builtin.package:
+        name: "{{ _family[ansible_facts.os_family].packages }}"
+        state: present
+        update_cache: true
+
+    - name: Add an operator and a user
+      ansible.builtin.user:
+        name: "{{ item }}"
+        shell: /bin/bash
+      loop: [op1, user2]
+
+    - name: Give the user a crontab
+      ansible.builtin.command:
+        argv: [crontab, -u, user2, -]
+        stdin: "0 * * * * true\n"
+        creates: "{{ _family[ansible_facts.os_family].spool }}/user2"
+
+    - name: Have the user linger
+      ansible.builtin.command:
+        argv: [loginctl, enable-linger, user2]
+        creates: /var/lib/systemd/linger/user2
