@@ -62,7 +62,12 @@
                  or package_repos_repo.key_src | default('') | length > 0))
     fail_msg: >-
       package_repos_repo needs a name (lowercase, digits, . _ -), state present|absent and, to
-      add a repository, uris and a signing key: key_url with key_checksum, or key_src.
+      add a repository, uris and a signing key: key_url with key_checksum, or key_src. It has
+      name {{ package_repos_repo.name | default('') | to_json }}, state
+      {{ package_repos_repo.state | default('present') | to_json }}, uris
+      {{ package_repos_repo.uris | default('') | to_json }}, key_url
+      {{ package_repos_repo.key_url | default('') | to_json }}, key_src
+      {{ package_repos_repo.key_src | default('') | to_json }}.
     quiet: true
 
 # Its files, resolved and claimed by its name (tasks/claim.yml), before they are written.
