@@ -242,6 +242,14 @@ class DeployRecords(unittest.TestCase):
             self.assertIn("always", last.get("tags", []), f"{name}: a run with --tags records too")
 
 
+class CleanEnv(unittest.TestCase):
+    def test_a_child_repository_sees_the_caller_s_config_never_this_index(self):
+        env = {"GIT_DIR": "/r/.git", "GIT_INDEX_FILE": "/r/.git/index", "GIT_CONFIG_COUNT": "1",
+               "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*", "PATH": "/bin"}  # fmt: skip
+        kept = {k for k in env if not k.startswith("GIT_") or S.CALLER_CONFIG.fullmatch(k)}
+        self.assertEqual(kept, {"GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "PATH"})
+
+
 class Owners(unittest.TestCase):
     def test_this_repository(self):
         found = S.owners()
