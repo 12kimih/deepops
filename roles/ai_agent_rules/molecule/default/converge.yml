@@ -1,0 +1,14 @@
+---
+# The rules fetched on the controller from a file beside this play, pinned by its hash.
+# No host watches the pin here (roles/pin_watch is its own role).
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    ai_agent_rules_url: "file://{{ playbook_dir }}/rules.md"
+    ai_agent_rules_sha256: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/rules.md', rstrip=false) | hash('sha256') }}"
+    ai_agent_rules_watch_host: ""
+  tasks:
+    - name: "Include ai_agent_rules"
+      ansible.builtin.include_role:
+        name: "ai_agent_rules"
