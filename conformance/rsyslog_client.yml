@@ -1,18 +1,33 @@
 ---
 # Each host's forwarding to the log server (roles/rsyslog_client): the distribution's
 # rsyslog. From the upstream conformance audit of 2026-12-06 (monitoring group, rsyslog
-# section). The role's meta lists no platforms: the pin is the Ubuntu releases the
-# cluster is built for.
+# section) for Ubuntu 24.04 (rsyslog 8.2312.0), read again on 2026-12-12 for Rocky Linux
+# 9.7 (rsyslog 8.2506.0) and 10.3 (8.2604.0) with Red Hat's client procedure (RHEL 9;
+# RHEL 10's documentation no longer carries it) and the distribution's SELinux policy;
+# its molecule scenario passes on all three.
 upstreams:
   - name: rsyslog (client)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, rocky-9, rocky-10]
     roles: [rsyslog_client]
     release_notes: https://github.com/rsyslog/rsyslog/releases
     documents:
       - {url: https://docs.rsyslog.com/doc/configuration/modules/omfwd.html, title: "omfwd: syslog forwarding output module (current docs)", read: 2026-12-06}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/assembly_configuring-a-remote-logging-solution_security-hardening", title: "RHEL 9 Security hardening, 16.4 Configuring remote logging to a server over TCP", read: 2026-12-12}
+      - {url: "https://github.com/fedora-selinux/selinux-policy/blob/c9s/policy/modules/system/logging.te", title: "selinux-policy logging.te, CentOS Stream 9 (the ports syslogd_t connects to)", read: 2026-12-12}
+      - {url: "https://github.com/fedora-selinux/selinux-policy/blob/c10s/policy/modules/system/logging.te", title: "selinux-policy logging.te, CentOS Stream 10 (the same ports)", read: 2026-12-12}
     requirements:
+      - id: el-forward
+        text: 'Red Hat forwards over TCP with one omfwd action in a file of /etc/rsyslog.d: queue.type="linkedlist", a queue.filename in the global workDirectory (Rocky''s rsyslog.conf sets /var/lib/rsyslog), action.resumeRetryCount="-1" and queue.saveOnShutdown="on".'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/assembly_configuring-a-remote-logging-solution_security-hardening"
+        code: [roles/rsyslog_client/templates/99-forward-syslog.conf#omfwd, roles/rsyslog_client/vars/main.yml#_rsyslog_client_file]
+        verdict: conforms
+      - id: el-selinux-port
+        text: 'A client needs "the specified port is permitted in SELinux" (semanage port -a -t syslogd_port_t); the policy lets syslogd_t connect to rsh_port_t (tcp 514), syslogd_port_t (601, 20514) and syslog_tls_port_t (6514, 10514) as they are.'
+        source: "https://github.com/fedora-selinux/selinux-policy/blob/c9s/policy/modules/system/logging.te"
+        code: [roles/rsyslog_client/tasks/present.yml#Let rsyslogd reach the log server's port under SELinux, roles/rsyslog_client/vars/main.yml#_rsyslog_client_selinux_ports, roles/deepops_paths/defaults/main.yml#deepops_selinux_packages]
+        verdict: conforms
       - id: forward-queue
         text: '"Always define a queue (queue.type="linkedList") to avoid blocking if the remote server is unavailable"; tune queue.size for long outages; "If you need reliable delivery, do NOT use plain TCP syslog transport. Use RELP instead." The one omfwd action has no queue, over plain TCP, so logs are lost or block while the server is down.'
         source: https://docs.rsyslog.com/doc/configuration/modules/omfwd.html

@@ -1,18 +1,24 @@
 ---
-# The NFS mounts of a client (roles/nfs_client), with Ubuntu's nfs-common (the shared
-# part, roles/nfs_common, is judged in nfs.yml). From the upstream conformance audit
-# (storage group, section 1). Man pages are the installed ones of the audited packages.
+# The NFS mounts of a client (roles/nfs_client), with Ubuntu's nfs-common and the RHEL
+# family's nfs-utils (the shared part, roles/nfs_common, is judged in nfs.yml). From the
+# upstream conformance audit (storage group, section 1), read again on 2026-12-12 for
+# Rocky Linux 9.7 (nfs-utils 2.5.4, systemd 252) and 10.3 (nfs-utils 2.8.3, systemd
+# 257): each package's own nfs(5) and systemd's pages at its version say the same as
+# Ubuntu's, and the molecule scenario passes on all three. Man pages are the packages'.
 upstreams:
   - name: NFS client (nfs-common)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, rocky-9, rocky-10]
     roles: [nfs_client]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
       - {url: "https://ubuntu.com/server/docs/how-to/networking/install-nfs/", title: "Ubuntu Server, Network File System (NFS)", read: 2026-12-06}
       - {url: "man:nfs(5)", title: "nfs(5), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:systemd.mount(5)", title: "systemd.mount(5), systemd 255.4-1ubuntu8.19 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:nfs(5)", title: "nfs(5), nfs-utils 2.5.4-38.el9_7.3 (Rocky Linux 9.7) and 2.8.3-9.el10 (Rocky Linux 10.3)", read: 2026-12-12}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/systemd.mount.html, title: systemd.mount(5) (systemd 252; 257 the same on nofail and _netdev), read: 2026-12-12}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/systemd-fstab-generator.html, title: "systemd-fstab-generator(8) (systemd 252 and 257: fstab becomes units at boot and at each reload)", read: 2026-12-12}
     requirements:
       - id: fstab-reload
         text: After editing /etc/fstab, run systemctl daemon-reload.
