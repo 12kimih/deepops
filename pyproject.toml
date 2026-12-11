@@ -57,8 +57,10 @@ extend-exclude = ["submodules", "roles/galaxy", "collections", ".venv*"]
 
 [tool.ruff.lint]
 # ruff's defaults plus invalid escapes. Line length is the formatter's job; E501 would
-# only flag the long strings, URLs and comments it rightly leaves whole.
-select = ["E4", "E7", "E9", "F", "W6"]
+# only flag the long strings, URLs and comments it rightly leaves whole. FA102: an
+# annotation Python 3.9 cannot evaluate (str | None) without postponed evaluation; the
+# git hooks run the guards on the distro Python, and one failed every push there.
+select = ["E4", "E7", "E9", "F", "W6", "FA102"]
 
 [tool.ruff.lint.per-file-ignores]
 # Ansible modules put DOCUMENTATION, EXAMPLES and RETURN before their imports.

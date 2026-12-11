@@ -2,6 +2,8 @@
 file back to an older version of itself, undoing commits in between, is refused unless
 it says it reverts; ordinary edits pass."""
 
+from __future__ import annotations
+
 import os
 import subprocess
 import sys

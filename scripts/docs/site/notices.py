@@ -16,6 +16,8 @@ site and posts each notice in the announcement channel once, on its date
 chat (site.json chat.channels empty) exports none.
 """
 
+from __future__ import annotations
+
 import json
 import re
 import subprocess
