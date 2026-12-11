@@ -79,6 +79,8 @@ import sys
 import tokenize
 from pathlib import Path
 
+from ansible.plugins.inventory import detect_range, expand_hostname_range
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
 import settings  # noqa: E402
@@ -560,7 +562,9 @@ def inventory_groups(text):
             children.setdefault(name, set())
             section = {None: hosts, "children": children}.get(kind), name
         elif section and section[0] is not None and line.strip() and not line.lstrip().startswith(("#", ";")):
-            section[0][section[1]].add(line.split()[0])
+            entry = line.split()[0]
+            # A host pattern (node[01:28]) is the hosts Ansible's INI inventory makes of it.
+            section[0][section[1]].update(expand_hostname_range(entry) if detect_range(entry) else [entry])
     return groups, hosts, children
 
 

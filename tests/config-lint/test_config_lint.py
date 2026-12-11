@@ -183,6 +183,16 @@ class IdleVars(Configs):
         tree = [t for label, t, _ in cl.configs() if label == "config"][0]
         self.assertEqual(cl.idle_vars(tree), {})
 
+    def test_a_host_pattern_holds_the_hosts_ansible_makes_of_it(self):
+        """node[01:03] is node01 to node03 (Ansible's INI host ranges), not one host."""
+        (self.site / "inventory").write_text("[slurm-node]\nnode[01:03]\n")
+        (self.site / "host_vars").mkdir(exist_ok=True)
+        for name in ("node02", "node04"):
+            (self.site / "host_vars" / f"{name}.yml").write_text("a_setting: 1\n")
+        self.write(site="a_setting: 1\n")
+        tree = [t for label, t, _ in cl.configs() if label == "config"][0]
+        self.assertEqual(cl.idle_vars(tree), {"host_vars/node04.yml": "host node04 is not in the inventory"})
+
     def test_another_config_is_no_reader(self):
         self.assertEqual(cl.config_of("config.example/group_vars/all.yml"), "config.example")
         self.assertEqual(cl.config_of(f"{cl.EXAMPLE}/inventory"), "config.example")
