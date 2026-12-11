@@ -30,7 +30,18 @@
   failed_when: false  # none yet
 
 # The packages judged now replace what the record said of them; one no longer in rc
-# (purged by hand, installed again) leaves it.
+# (purged by hand, installed again) leaves it. Its directory may not be there yet: a
+# role's first removal can come before anything else wrote deepops' state (enroot's flavor
+# change, 2026-12-10).
+- name: Create the directory of the record
+  ansible.builtin.file:
+    path: "{{ _host_baseline_purge_held_record | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: _host_baseline_purge_held | length > 0
+
 - name: Record the packages left removed but not purged
   ansible.builtin.copy:
     dest: "{{ _host_baseline_purge_held_record }}"

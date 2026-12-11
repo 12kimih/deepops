@@ -27,6 +27,9 @@
         owner: root
         group: root
         mode: "0755"
+      # The fetch below runs under --check too, into this directory: a preview of a
+      # first deploy failed with "Destination /var/cache/deepops does not exist".
+      check_mode: false
 
     - name: Fetch the EPEL release package
       ansible.builtin.get_url:  # no fixed checksum: verified by signature below
@@ -52,3 +55,11 @@
         use: dnf
         name: "{{ deepops_cache_dir }}/epel-release.rpm"
         state: present
+      register: package_repos_epel_install
+
+    # Under --check epel-release is not installed, so EPEL's packages are unknown to dnf:
+    # repo_package previews an install from it instead of failing the run (as repo.yml).
+    - name: Note EPEL as a repository this preview adds unindexed
+      ansible.builtin.set_fact:
+        package_repos_unrefreshed: "{{ package_repos_unrefreshed | default([]) | union(['epel']) }}"
+      when: ansible_check_mode and package_repos_epel_install is changed

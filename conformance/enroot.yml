@@ -1,6 +1,9 @@
 ---
 # enroot, NVIDIA's unprivileged container runtime (roles/enroot). Written from the
-# upstream conformance audit of 2026-12-06 (containers group) and the +caps fix.
+# upstream conformance audit of 2026-12-06 (containers group) and the +caps fix; read
+# again on 2026-12-10 for the RHEL family, Rocky Linux 9 (9.9) and 10 (10.3): the
+# installation and requirements pages, the packages' own metadata (pkg/deb, pkg/rpm),
+# enroot-check's tests (src/bundle.sh), and the distributions' pages on user namespaces.
 upstreams:
   - name: enroot
     pin: roles/enroot/defaults/main.yml#enroot_version
@@ -9,25 +12,42 @@ upstreams:
     roles: [enroot]
     release_notes: https://github.com/NVIDIA/enroot/releases/tag/v4.2.1
     documents:
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/README.md, title: README, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md, title: Installation, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md, title: Requirements, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/configuration.md, title: Configuration, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/README.md, title: README, read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md, title: Installation, read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md, title: Requirements, read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/configuration.md, title: Configuration, read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/usage.md, title: Usage, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/standard-hooks.md, title: Standard hooks, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/import.md, title: enroot import, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/load.md, title: enroot load, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/create.md, title: enroot create, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/start.md, title: enroot start, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/deb/PACKAGE+caps.postinst, title: +caps package scripts (deb), read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/rpm/SPECS/enroot.spec, title: RPM spec, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/deb/PACKAGE+caps.postinst, title: +caps package scripts (deb), read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/rpm/SPECS/enroot.spec, title: RPM spec, read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/deb/PACKAGE+caps.prerm, title: +caps package prerm (deb), read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/deb/control, title: Debian package control (Depends, Recommends, Suggests), read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/deb/rules, title: Debian package rules (the AppArmor profile's place), read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/src/bundle.sh, title: "enroot-check's tests (bundle::check, the kernel command line by release)", read: 2026-12-10}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/7/html-single/7.4_release_notes/index", title: "RHEL 7.4 release notes (Full support for user name spaces; namespace.unpriv_enable as a Technology Preview)", read: 2026-12-10}
+      - {url: https://docs.rockylinux.org/guides/containers/rootless_podman_advanced/, title: "Rocky Linux documentation, Rootless Podman advanced (Prerequisites: Rocky Linux 9 and 10 enable unprivileged user namespaces by default)", read: 2026-12-10}
+      - {url: https://docs.fedoraproject.org/en-US/epel/getting-started/, title: "Getting started with EPEL (EL10, EL9: CRB, then epel-release)", read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/bin/enroot-aufs2ovlfs.c, title: enroot-aufs2ovlfs source, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md, title: Pyxis wiki, Setup (enroot paths), read: 2026-12-06}
     requirements:
       - id: runtime-deps
-        text: Runtime dependencies curl, gawk, jq, squashfs-tools, parallel; optional fuse-overlayfs, pigz, squashfuse ("From source").
+        text: 'Runtime dependencies ("From source", "Install the runtime dependencies"): Debian-based curl, gawk, jq, squashfs-tools, parallel; RHEL-based jq, squashfs-tools, parallel; optional on both fuse-overlayfs, libnvidia-container-tools, pigz, squashfuse.'
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md
-        code: [roles/enroot/tasks/ubuntu.yml#Ubuntu | install enroot dependencies, roles/enroot/tasks/redhat.yml#RHEL | install enroot dependencies]
+        code: [roles/enroot/vars/main.yml#enroot_dependencies, roles/enroot/tasks/install.yml#Install enroot dependencies, playbooks/container/enroot.yml]
+        verdict: conforms
+      - id: epel
+        text: 'RHEL-based distributions install from packages after "sudo dnf install -y epel-release # required on some distributions"; on Rocky Linux 9 and 10 parallel and squashfuse are only in EPEL, which needs CodeReady Builder enabled first.'
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md
+        code: ["roles/enroot/tasks/install.yml#Add EPEL (RHEL family)", "roles/package_repos/tasks/epel.yml#Enable the CodeReady Builder repository EPEL depends on"]
+        verdict: conforms
+      - id: el8-packages
+        text: 'RHEL-based distributions install the release''s .el8 RPMs, enroot-VERSION-1.el8.$(uname -m).rpm and its +caps companion (the only RPMs a release publishes); Debian-based the _$(dpkg --print-architecture).deb files.'
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md
+        code: [roles/enroot/defaults/main.yml#_enroot_files, roles/enroot/defaults/main.yml#enroot_checksums]
         verdict: conforms
       - id: caps-package
         text: The +caps package "Grants extra capabilities to unprivileged users which allows them to import and convert container images".
@@ -54,20 +74,26 @@ upstreams:
       - id: debian-userns-clone
         text: On Debian-family kernels kernel.unprivileged_userns_clone = 1 where the switch exists.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
-        code: [roles/enroot/tasks/ubuntu.yml#Ubuntu | allow unprivileged user namespaces]
+        code: [roles/enroot/tasks/present.yml#Allow unprivileged user namespaces]
         verdict: conforms
       - id: apparmor-userns
         text: Ubuntu's apparmor_restrict_unprivileged_userns must be 0 "unless {datadir}/enroot/apparmor.profile is installed"; the .deb installs the profile as /etc/apparmor.d/enroot.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
-        code: [roles/enroot/defaults/main.yml#enroot_apparmor_global_disable, roles/enroot/tasks/ubuntu.yml#Ubuntu | let enroot-nsenter create user namespaces, roles/apparmor_userns/tasks/present.yml#Load the profiles the kernel does not list or that changed]
+        code: [roles/enroot/defaults/main.yml#enroot_apparmor_global_disable, roles/enroot/vars/main.yml#_enroot_apparmor, roles/enroot/tasks/apparmor.yml#Let enroot-nsenter create user namespaces, roles/apparmor_userns/tasks/present.yml#Load the profiles the kernel does not list or that changed]
         expect: {enroot_apparmor_global_disable: false}
         verdict: conforms
       - id: rhel-kernel-args
-        text: RHEL needs namespace.unpriv_enable=1 user_namespace.enable=1 on the kernel command line.
+        text: '"On RHEL-based distributions" namespace.unpriv_enable=1 and user_namespace.enable=1 on the kernel command line.'
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
-        code: [roles/enroot/defaults/main.yml#enroot_configure_kernel_options]
-        expect: {enroot_configure_kernel_options: true}
-        verdict: conforms
+        code: [roles/enroot/tasks/kernel_args.yml#Take the enroot kernel arguments off (RHEL family)]
+        verdict: not-applicable
+        reason: >-
+          RHEL 7's: enroot-check, which the page names to check its list, tests them on
+          centos7, rhel7 and ol7 alone (src/bundle.sh, bundle::check), where the 7.4 release
+          notes add namespace.unpriv_enable as a Technology Preview; Rocky Linux 9 and 10
+          enable unprivileged user namespaces by default, their kernels define neither
+          parameter (assumption el-kernel-params), and the limits enroot needs are the
+          sysctls of requirement namespaces. Earlier ones the role added come off.
       - id: check-tool
         text: enroot-check --verify checks the host's prerequisites.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
@@ -109,9 +135,9 @@ upstreams:
         finding: containers E2
         until: 2027-01-05
       - id: upgrade
-        text: A release is installed and upgraded with apt install ./*.deb.
+        text: A release is installed and upgraded with apt install ./*.deb (Debian-based) and dnf install of its RPMs (RHEL-based), the +caps package with its flavor.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md
-        code: [roles/enroot/tasks/ubuntu.yml#Ubuntu | install enroot from the release .deb, roles/enroot/tasks/redhat.yml#RHEL | install enroot from the release .rpm]
+        code: [roles/enroot/tasks/install.yml#Install enroot from the release packages, "plugins/action/repo_package.py#\"allowerasing\": True"]
         verdict: conforms
       - id: gpu-hook
         text: GPU support needs libnvidia-container-tools 1.0 or newer.
@@ -123,7 +149,7 @@ upstreams:
         kind: config-path
         text: The .deb installs /etc/apparmor.d/enroot, which grants userns create to /usr/bin/enroot-nsenter only.
         source: "observed: dpkg -L enroot and the profile's text, Ubuntu 24.04, 4.2.1-1"
-        code: [roles/enroot/tasks/ubuntu.yml#Ubuntu | let enroot-nsenter create user namespaces, roles/apparmor_userns/tasks/present.yml#Fail without a profile its package ships]
+        code: [roles/enroot/tasks/apparmor.yml#Let enroot-nsenter create user namespaces, roles/apparmor_userns/tasks/present.yml#Fail without a profile its package ships]
       - id: helpers-capset
         kind: file-capability
         text: Both image helpers always call capset for their capabilities; the user namespace path is compiled out (#if 0).
@@ -133,7 +159,7 @@ upstreams:
         kind: maintainer-script
         text: The RPM sets the capabilities in %posttrans and takes them off in %preun (issue 79, an update lost them when it was %post).
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/rpm/SPECS/enroot.spec
-        code: [roles/enroot/tasks/capabilities.yml#Give the image helpers their capabilities again (RHEL/Rocky)]
+        code: [roles/enroot/vars/main.yml#_enroot_caps_restore_argv, roles/enroot/tasks/capabilities.yml#Give the image helpers their capabilities again]
       - id: user-leaf
         kind: path
         text: enroot creates user-$(id -u) under each path parent with umask 077 and mkdir -p as the user, and does not check who owns an existing one.
@@ -144,6 +170,26 @@ upstreams:
         text: enroot reads /etc/enroot/enroot.conf, enroot.conf.d, environ.d, hooks.d and mounts.d.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/configuration.md
         code: [roles/enroot/tasks/present.yml#Configure enroot hooks.d files]
+      - id: el-kernel-params
+        kind: other
+        text: Rocky Linux 9 and 10 kernels define no namespace.unpriv_enable or user_namespace.enable parameter; their user namespaces are on, limited by user.max_user_namespaces.
+        source: "observed: no unpriv_enable or user_namespace parameter symbol in the System.map of kernel-core 5.14.0-741.32.1.el9_9 (Rocky 9.9) and 6.12.0-264.24.1.el10_3 (Rocky 10.3), nor in /proc/kallsyms of a running Rocky 9.4 kernel"
+        code: [roles/enroot/tasks/kernel_args.yml#Take the enroot kernel arguments off (RHEL family)]
+      - id: rpm-unsigned
+        kind: other
+        text: NVIDIA signs neither the .deb nor the .el8 RPMs; dnf installs them as files only where localpkg_gpgcheck is off, its default.
+        source: "observed: the dnf module refusing enroot+caps-4.2.1-1.el8.x86_64.rpm, 'is not signed', Rocky Linux 9.9"
+        code: [roles/enroot/defaults/main.yml#enroot_checksums, "plugins/action/repo_package.py#def _localpkg_gpgcheck"]
+      - id: curl-minimal
+        kind: other
+        text: A minimal Rocky Linux 9 has curl-minimal, which provides the curl the RPM requires and conflicts with the curl package.
+        source: "observed: the enroot RPM installed beside curl-minimal-7.76.1-43.el9, Rocky Linux 9.9 container image"
+        code: [roles/enroot/vars/main.yml#enroot_dependencies]
+      - id: rpm-apparmor
+        kind: config-path
+        text: The RPM leaves apparmor.profile in /usr/share/enroot; only the .deb installs it as /etc/apparmor.d/enroot.
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/deb/rules
+        code: [roles/enroot/vars/main.yml#_enroot_apparmor]
     commands:
       - {command: "enroot import docker://IMAGE", needs: [caps-package, caps-scripts]}
       - {command: "enroot load docker://IMAGE", needs: [caps-package, caps-scripts, native-overlayfs]}

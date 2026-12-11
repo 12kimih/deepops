@@ -453,9 +453,7 @@ CHECK_GATED_OK = {
      "Mark the install incomplete until it is redone ({{ build_record_path | basename }})"):
         "bookkeeping of a build the preview did not run",
     ("roles/deploy_record/tasks/main.yml", "Record this deploy on the host"): "a preview deploys nothing",
-    ("roles/enroot/tasks/redhat.yml", "RHEL | install enroot from the release .rpm"):
-        "the package file is fetched only by the run",
-    ("roles/enroot/tasks/ubuntu.yml", "Ubuntu | install enroot from the release .deb"):
+    ("roles/enroot/tasks/install.yml", "Install enroot from the release packages"):
         "the package file is fetched only by the run",
     ("playbooks/generic/software.yml", "Install each vendor package"):
         "the package file is copied to the host only by the run",

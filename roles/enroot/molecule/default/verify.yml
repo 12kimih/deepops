@@ -1,0 +1,51 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Read the image helpers' file capabilities
+      ansible.builtin.command:
+        argv: [getcap, /usr/bin/enroot-aufs2ovlfs, /usr/bin/enroot-mksquashovlfs]
+      register: getcap
+      changed_when: false
+
+    - name: Run enroot
+      ansible.builtin.command:
+        argv: [enroot, version]
+      register: version
+      changed_when: false
+
+    - name: Read the component record
+      ansible.builtin.slurp:
+        src: /etc/ansible/facts.d/deepops_components.fact
+      register: record
+
+    - name: Read the per-user directories file
+      ansible.builtin.slurp:
+        src: /etc/tmpfiles.d/enroot.conf
+      register: tmpfiles
+
+    - name: Read the configuration
+      ansible.builtin.slurp:
+        src: /etc/enroot/enroot.conf.d/90-deepops.conf
+      register: conf
+
+    - name: Assert the hardened flavor alone is installed, its helpers capable and configured
+      vars:
+        _caps: "{{ getcap.stdout | file_capabilities }}"
+      ansible.builtin.assert:
+        that:
+          - "'enroot-hardened' in ansible_facts.packages"
+          - "'enroot-hardened+caps' in ansible_facts.packages"
+          - "'enroot' not in ansible_facts.packages"
+          - "'enroot+caps' not in ansible_facts.packages"
+          - _caps['/usr/bin/enroot-aufs2ovlfs'] | sort == ['cap_mknod', 'cap_sys_admin']
+          - _caps['/usr/bin/enroot-mksquashovlfs'] == ['cap_sys_admin']
+          - version.stdout | trim == '4.2.1'
+          - (record.content | b64decode | from_json).components.enroot.state == 'present'
+          - (tmpfiles.content | b64decode) is search('(?m)^d /run/enroot/user-2001 0700 2001 2001 -$')
+          - (conf.content | b64decode) is search('(?m)^ENROOT_MOUNT_HOME y$')
