@@ -154,7 +154,12 @@ releases' own packaging and documents, and says where each step comes from.
   and conflicts with `warewulf-common`, `warewulf-cluster`, `warewulf-vnfs`,
   `warewulf-provision` and `warewulf-ipmi`, the Warewulf 3 packages: dnf refuses the
   install while any is there. Remove them (and Warewulf 3's httpd provisioning
-  configuration) before the play runs.
+  configuration) before the play runs, with `dnf remove --noautoremove` and the
+  packages' names (OpenHPC's `warewulf-*-ohpc`), after `--assumeno` shows what goes:
+  without it dnf also removes what they pulled in that nothing else depends on
+  (`clean_requirements_on_remove`, on by default), which can be a service's database
+  (MariaDB, installed with Warewulf 3's local database and used by slurmdbd since),
+  the DHCP or TFTP server Warewulf 4 needs again, or httpd.
 - **The node database does not carry over.** Warewulf 3 keeps nodes in a MySQL or
   MariaDB database edited with `wwsh` (its `database.conf`); Warewulf 4 reads only
   `nodes.conf`, and `wwctl upgrade nodes` upgrades a 4.x file, not a 3.x database. Take
