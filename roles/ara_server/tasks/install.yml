@@ -1,0 +1,177 @@
+---
+# The server's own environment, root's, under ara_server_install_dir: ARA and gunicorn at
+# the versions the checkout's uv.lock pins, every dependency at its locked version and
+# hash (uv export), on the interpreter its requires-python names, all installed by the
+# repository's own uv. One version source, uv.lock, as the checkout's .venv has it; and
+# nothing a system service runs sits in a home, where SELinux lets systemd execute
+# nothing (user_home_t, data_home_t) and which may be an NFS mount.
+- name: Require the uv the repository runs with
+  ansible.builtin.assert:
+    that: ara_server_uv is match('/')
+    fail_msg: >-
+      ara_server_uv is "{{ ara_server_uv }}", not the path of a uv: run the play through
+      `uv run ansible-playbook`, which names the uv it runs as UV, or set ara_server_uv.
+    quiet: true
+
+# On the controller, in the checkout, as the person running the play: what uv.lock pins
+# (--locked: a lock out of date with pyproject.toml stops here).
+- name: Read the locked versions of the run history's server
+  ansible.builtin.command:
+    argv: ["{{ ara_server_uv }}", export, --locked, --quiet, --no-dev, --no-emit-project, --format, requirements.txt]
+    chdir: "{{ ara_server_checkout }}"
+  register: ara_server_lock
+  changed_when: false
+  check_mode: false  # read-only
+  delegate_to: localhost
+  become: false
+
+- name: Read uv's own version
+  ansible.builtin.command:
+    argv: ["{{ ara_server_uv }}", --version]
+  register: ara_server_uv_version
+  changed_when: false
+  check_mode: false  # read-only
+  delegate_to: localhost
+  become: false
+
+# The build's key: everything that goes into it (the pins and hashes, the interpreter
+# asked for, the uv that resolves both), so any change is a new build beside the old.
+- name: Note what the build is made of
+  vars:
+    _pins: "{{ dict(ara_server_lock.stdout | regex_findall(_ara_server_pin)) }}"
+    _python: "{{ lookup('ansible.builtin.file', ara_server_checkout ~ '/uv.lock') | regex_findall(_ara_server_requires_python) | first }}"
+  ansible.builtin.set_fact:
+    ara_server_version: "{{ _pins['ara'] }}"
+    ara_server_python: "{{ _python }}"
+    ara_server_requirements: >-
+      {%- set out = [] -%}
+      {%- for name, extras in _ara_server_packages.items() -%}
+      {%- set _ = out.append(name ~ extras ~ '==' ~ _pins[name]) -%}
+      {%- endfor -%}
+      {{ out }}
+    ara_server_build_key: >-
+      {{ [ara_server_lock.stdout, _python, ara_server_uv_version.stdout] | join('\n')
+         | hash('sha256') | truncate(16, true, '') }}
+
+- name: Create the directory of the server's builds
+  ansible.builtin.file:
+    path: "{{ ara_server_install_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Look for the build
+  ansible.builtin.stat:
+    path: "{{ _ara_server_built }}"
+  register: ara_server_built
+
+- name: Build the server's environment
+  when: not ara_server_built.stat.exists
+  vars:
+    # The interpreter goes into the build (uv's managed Python, as the checkout's .venv
+    # has it), with no link to it outside; files are copied, never hard-linked from the
+    # cache (a link would keep the cache's SELinux label); no uv.toml of the host applies.
+    # The cache is the scratch directory's (--cache-dir), gone with it.
+    _ara_server_uv_env:
+      UV_PYTHON_INSTALL_DIR: "{{ _ara_server_build }}/python"
+      UV_PYTHON_INSTALL_BIN: "0"
+      UV_LINK_MODE: copy
+      UV_NO_CONFIG: "1"
+  block:
+    # A build without its mark was cut short: made again from nothing.
+    - name: Remove what an interrupted build left
+      ansible.builtin.file:
+        path: "{{ _ara_server_build }}"
+        state: absent
+
+    - name: Make a scratch directory for uv, its cache and the pins
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: deepops-ara-build.
+      register: ara_server_scratch
+      check_mode: false  # scratch, gone at the end: a preview's later steps read it
+
+    - name: Copy the repository's uv there
+      ansible.builtin.copy:
+        src: "{{ ara_server_uv }}"
+        dest: "{{ ara_server_scratch.path }}/uv"
+        mode: "0755"
+
+    - name: Write the locked pins and the server's distributions
+      ansible.builtin.copy:
+        content: "{{ item.content }}"
+        dest: "{{ ara_server_scratch.path }}/{{ item.name }}"
+        mode: "0644"
+      loop:
+        - {name: constraints.txt, content: "{{ ara_server_lock.stdout }}\n"}
+        - {name: requirements.txt, content: "{{ ara_server_requirements | join('\n') }}\n"}
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Make the environment on the interpreter uv.lock asks for
+      change_command:
+        argv:
+          - "{{ ara_server_scratch.path }}/uv"
+          - venv
+          - --quiet
+          - --cache-dir
+          - "{{ ara_server_scratch.path }}/cache"
+          - --managed-python
+          - --python
+          - "{{ ara_server_python }}"
+          - "{{ _ara_server_venv }}"
+        chdir: /
+      environment: "{{ _ara_server_uv_env }}"
+
+    - name: Install the server at the locked versions and hashes
+      change_command:
+        argv:
+          - "{{ ara_server_scratch.path }}/uv"
+          - pip
+          - install
+          - --quiet
+          - --cache-dir
+          - "{{ ara_server_scratch.path }}/cache"
+          - --python
+          - "{{ _ara_server_venv }}/bin/python"
+          - --require-hashes
+          - --requirements
+          - "{{ ara_server_scratch.path }}/requirements.txt"
+          - --constraints
+          - "{{ ara_server_scratch.path }}/constraints.txt"
+        chdir: /
+      environment: "{{ _ara_server_uv_env }}"
+
+    # Made with the labels of where uv wrote first (its cache and scratch: tmp_t); the
+    # policy's for this path (bin_t, usr_t, as for any program under /opt) let systemd
+    # run the server.
+    - name: Give the build the labels SELinux has for its path
+      change_command:
+        argv: [restorecon, -R, "{{ _ara_server_build }}"]
+      when: deepops_selinux | bool
+
+    - name: Mark the build whole
+      ansible.builtin.copy:
+        content: "{{ (ara_server_requirements + [ara_server_python, ara_server_uv_version.stdout]) | join('\n') }}\n"
+        dest: "{{ _ara_server_built }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+  always:
+    - name: Remove the scratch directory
+      ansible.builtin.file:
+        path: "{{ ara_server_scratch.path }}"
+        state: absent
+      check_mode: false  # the preview's own scratch
+      when: ara_server_scratch.path is defined
+
+- name: Install the step that links the run history before each start
+  ansible.builtin.copy:
+    src: adopt_database.py
+    dest: "{{ _ara_server_adopt }}"
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart the ARA server

@@ -95,7 +95,7 @@ class Adopt(unittest.TestCase):
 class Unit(unittest.TestCase):
     def test_the_move_runs_before_each_start_while_nothing_records(self):
         self.assertIn(
-            "ExecStartPre={{ ara_server_venv }}/bin/python -I {{ role_path }}/files/adopt_database.py "
+            "ExecStartPre={{ _ara_server_venv }}/bin/python -I {{ _ara_server_adopt }} "
             "{{ ara_server_base_dir }} {{ ara_server_data_dir }}",
             UNIT,
         )

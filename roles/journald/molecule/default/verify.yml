@@ -1,0 +1,64 @@
+---
+# The journal's directory as systemd's tmpfiles.d gives it, journald writing there (the
+# flush moved it off /run), the drop-in read last, and a retention run that writes its
+# metrics.
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the journal's directory
+      ansible.builtin.stat:
+        path: /var/log/journal
+      register: journald_test_dir
+
+    - name: The directory is root's and systemd-journal's, setgid
+      ansible.builtin.assert:
+        that:
+          - journald_test_dir.stat.isdir
+          - journald_test_dir.stat.pw_name == 'root'
+          - journald_test_dir.stat.gr_name == 'systemd-journal'
+          - journald_test_dir.stat.mode == '2755'
+
+    - name: Read the system journal's files
+      ansible.builtin.command:
+        argv: [journalctl, --system, --header, --no-pager]
+      register: journald_test_header
+      changed_when: false
+
+    - name: Journald writes the system journal to disk
+      ansible.builtin.assert:
+        that: >-
+          journald_test_header.stdout is search('File path: /var/log/journal/[0-9a-f]+/system[.]journal')
+        fail_msg: "{{ journald_test_header.stdout_lines | select('search', 'File path') | list }}"
+
+    - name: Read the configuration journald runs with
+      ansible.builtin.command:
+        argv: [systemd-analyze, cat-config, systemd/journald.conf]
+      register: journald_test_config
+      changed_when: false
+
+    - name: The role's drop-in is read last
+      ansible.builtin.assert:
+        that: >-
+          (journald_test_config.stdout_lines | select('match', '^# /') | list | last)
+          == '# /etc/systemd/journald.conf.d/zz-deepops-journald.conf'
+        fail_msg: "{{ journald_test_config.stdout_lines | select('match', '^# /') | list }}"
+
+    - name: Measure the journal's reach now
+      ansible.builtin.systemd_service:
+        name: journal-retention.service
+        state: started
+      changed_when: false
+
+    - name: Read the metrics it wrote
+      ansible.builtin.slurp:
+        src: /run/prometheus/journal-retention.prom
+      register: journald_test_metrics
+
+    - name: The metrics give the journal's reach
+      ansible.builtin.assert:
+        that:
+          - (journald_test_metrics.content | b64decode) is search('journald_retention_last_success_timestamp_seconds(\{\})? [0-9]+')
+          - (journald_test_metrics.content | b64decode) is search('journald_entries_since_seconds(\{\})? [0-9]+')
+        fail_msg: "{{ journald_test_metrics.content | b64decode }}"

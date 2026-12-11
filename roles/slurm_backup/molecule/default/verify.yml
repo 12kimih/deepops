@@ -1,0 +1,54 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timers
+      ansible.builtin.systemd_service:
+        name: "slurm-backup-{{ item }}.timer"
+      loop: [backup, restore-test]
+      register: slurm_backup_test_timers
+
+    - name: Both timers are enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - slurm_backup_test_timers.results | map(attribute='status.UnitFileState') | unique | list == ['enabled']
+          - slurm_backup_test_timers.results | map(attribute='status.ActiveState') | unique | list == ['active']
+
+    # Oneshots: each start returns when the run has ended.
+    - name: Back up, then test the restore
+      ansible.builtin.systemd_service:
+        name: "slurm-backup@{{ item }}.service"
+        state: started
+      loop: [backup, restore-test]
+      changed_when: false
+
+    - name: Find the daily set
+      ansible.builtin.find:
+        paths: /srv/slurm-backup/slurm/daily
+        file_type: directory
+      register: slurm_backup_test_sets
+
+    - name: Check the set's checksums
+      ansible.builtin.command:
+        argv: [sha256sum, --check, --strict, SHA256SUMS]
+        chdir: "{{ slurm_backup_test_sets.files[0].path }}"
+      register: slurm_backup_test_sums
+      changed_when: false
+
+    - name: Read the metrics both wrote
+      ansible.builtin.slurp:
+        src: /run/prometheus/slurm-backup.prom
+      register: slurm_backup_test_metrics
+
+    - name: One set, every file of it whole, and both runs succeeded
+      vars:
+        metrics: "{{ slurm_backup_test_metrics.content | b64decode }}"
+      ansible.builtin.assert:
+        that:
+          - slurm_backup_test_sets.files | length == 1
+          - slurm_backup_test_sums.stdout_lines | length >= 2
+          - metrics is search('slurm_backup_last_status\\{destination="/srv/slurm-backup"\\} 1')
+          - metrics is search('slurm_backup_restore_test_status\\{\\} 1')
+        fail_msg: "{{ slurm_backup_test_sums.stdout_lines }} {{ metrics }}"

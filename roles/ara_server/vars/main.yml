@@ -1,3 +1,18 @@
 ---
+# What the server's environment holds, each with its extras: ARA's server and the WSGI
+# server, at the versions uv.lock pins, every dependency at its locked version and hash.
+_ara_server_packages: {ara: "[server]", gunicorn: ""}
+# A pin of uv export's requirements.txt (name==version, then hashes or a marker), and
+# uv.lock's requires-python: the interpreter the build asks uv for.
+_ara_server_pin: '(?m)^([a-z0-9._-]+)==([^ ;\\]+)'
+_ara_server_requires_python: '(?m)^requires-python = "([^"]+)"'
+# The build in use, by its key (tasks/install.yml): the interpreter uv installed for it
+# and the environment over it, both under the build's directory, so a build goes whole.
+_ara_server_build: "{{ ara_server_install_dir }}/{{ ara_server_build_key | default('') }}"
+_ara_server_venv: "{{ _ara_server_build }}/venv"
+# Written last: a build without it was interrupted and is made again.
+_ara_server_built: "{{ _ara_server_build }}/built"
+# The step the unit runs before each start, beside the builds.
+_ara_server_adopt: "{{ ara_server_install_dir }}/adopt_database.py"
 # What this role writes, for its claim (roles/component_record tasks_from: claim).
 ara_server_items: "{{ ['file:/etc/systemd/system/' ~ ara_server_unit] if ara_server_state != 'absent' else [] }}"

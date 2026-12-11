@@ -1,0 +1,42 @@
+---
+# The builds under ara_server_install_dir that no operator's unit names: each unit runs
+# the build it was written with, so one operator's new build never takes another's
+# server away; theirs moves at their next run of the playbook.
+- name: Find the ARA server units
+  find_present:
+    paths: /etc/systemd/system
+    patterns: "deepops-ara-*.service"
+  register: ara_server_units_found
+
+- name: Read which build each runs
+  ansible.builtin.slurp:
+    src: "{{ item.path }}"
+  loop: "{{ ara_server_units_found.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: ara_server_units_read
+
+- name: Find the builds
+  find_present:
+    paths: "{{ ara_server_install_dir }}"
+    file_type: directory
+  register: ara_server_builds_found
+
+- name: Remove the builds no unit runs
+  vars:
+    _named: >-
+      {{ ara_server_units_read.results | map(attribute='content') | map('b64decode') | join('\n')
+         | regex_findall(ara_server_install_dir ~ '/([0-9a-f]{16})/') | unique }}
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ ara_server_builds_found.files | selectattr('path', 'search', '/[0-9a-f]{16}$') }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when: item.path | basename not in _named
+
+- name: Remove the directory once no server runs from it
+  ansible.builtin.file:
+    path: "{{ ara_server_install_dir }}"
+    state: absent
+  when: ara_server_units_read.results | map(attribute='content') | map('b64decode') | select('search', ara_server_install_dir ~ '/') | list | length == 0

@@ -1,0 +1,35 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timer
+      ansible.builtin.systemd_service:
+        name: gpu-diag-idle.timer
+      register: gpu_diag_idle_test_timer
+
+    - name: The timer is enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - gpu_diag_idle_test_timer.status.UnitFileState == 'enabled'
+          - gpu_diag_idle_test_timer.status.ActiveState == 'active'
+
+    - name: Read the work directory and the published metrics
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/var/lib/gpu-diag-idle, /run/prometheus/gpu-diag-idle.prom, /etc/tmpfiles.d/deepops-textfile-gpu-diag-idle.conf]
+      register: gpu_diag_idle_test_files
+
+    - name: The work directory is root's alone, the metrics and their boot restore are there
+      ansible.builtin.assert:
+        that:
+          - gpu_diag_idle_test_files.results[0].stat.isdir
+          - gpu_diag_idle_test_files.results[0].stat.mode == '0700'
+          - gpu_diag_idle_test_files.results[1].stat.exists
+          - gpu_diag_idle_test_files.results[2].stat.exists
+
+    - name: Check the configuration with the program
+      ansible.builtin.command:
+        argv: [/usr/local/sbin/gpu-diag-idle, publish, /etc/gpu-diag-idle.json]
+      changed_when: false

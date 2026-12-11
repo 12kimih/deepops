@@ -1,0 +1,5 @@
+---
+# The GPU allocation metrics installed on a host without Slurm: the command, its timer
+# and the dashboard. Its runs need scontrol and a controller, so none runs here.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

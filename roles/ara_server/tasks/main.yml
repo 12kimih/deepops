@@ -1,32 +1,4 @@
 ---
-- name: Require the gunicorn that serves ARA in the checkout's environment
-  ansible.builtin.stat:
-    path: "{{ ara_server_venv }}/bin/gunicorn"
-  register: ara_server_gunicorn
-  when: ara_server_state == 'present'
-
-- name: Refuse an environment without gunicorn
-  ansible.builtin.assert:
-    that: ara_server_gunicorn.stat.executable | default(false)
-    fail_msg: "{{ ara_server_venv }}/bin/gunicorn is missing: run `uv sync --locked` in the checkout first."
-    quiet: true
-  when: ara_server_state == 'present'
-
-# The ARA the environment holds (uv.lock's): the unit names it, so a changed version
-# rewrites the unit and restarts the server on the new code.
-- name: Read the ARA version of the checkout's environment
-  ansible.builtin.command:
-    argv: ["{{ ara_server_venv }}/bin/python", -I, -c, "import importlib.metadata as m; print(m.version('ara'))"]
-  register: ara_server_version_read
-  changed_when: false
-  check_mode: false  # read-only
-  when: ara_server_state == 'present'
-
-- name: Note the ARA version
-  ansible.builtin.set_fact:
-    ara_server_version: "{{ ara_server_version_read.stdout | trim }}"
-  when: ara_server_state == 'present'
-
 # The first version listened on TCP for every user of the host: gone before its
 # replacement starts.
 - name: Stop the retired ARA server units
@@ -42,6 +14,10 @@
     path: "/etc/systemd/system/{{ item }}"
     state: absent
   loop: "{{ ara_server_retired_units }}"
+
+- name: Install the server's environment
+  ansible.builtin.include_tasks: install.yml
+  when: ara_server_state == 'present'
 
 # The directory ~/.ara/server, the link to the database, goes in: the unit moves the
 # history and makes the link before every start (files/adopt_database.py), but its
@@ -64,6 +40,7 @@
     restart_due_handler: Restart the ARA server
   when: ara_server_state == 'present'
 
+# It names the build it runs, so a new build rewrites it and restarts the server on it.
 - name: Write the ARA server unit
   ansible.builtin.template:
     src: deepops-ara.service.j2
@@ -93,6 +70,14 @@
     path: "/etc/systemd/system/{{ ara_server_unit }}"
     state: absent
   when: ara_server_state == 'absent'
+
+# Every operator's unit names its own build: the server restarted onto this one first,
+# then each build no unit names goes, and with the last unit the directory.
+- name: Restart the server onto its build before the old ones go
+  ansible.builtin.meta: flush_handlers
+
+- name: Remove the builds no server runs
+  ansible.builtin.include_tasks: builds.yml
 
 - name: Record what this role writes
   ansible.builtin.include_role:

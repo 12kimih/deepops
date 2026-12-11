@@ -151,13 +151,11 @@ deepops_platforms:
     image: "geerlingguy/docker-rockylinux9-ansible:latest@sha256:bf9cfa0ab99bbb0897a8d281f0b4cbcc8ae2a2cb45dc0913babcbfa9ec261616"
     pending:
       - alertmanager
-      - ara_server
       - bmc
       - break_glass
       - bubblewrap
       - cluster_bot
       - cluster_tools
-      - container_storage_gc
       - disk_quota
       - dns_resolver
       - docker-login
@@ -166,15 +164,11 @@ deepops_platforms:
       - egress_policy
       - enroot
       - fail2ban
-      - gpu_diag_idle
       - host_drift
-      - host_evidence
       - ingress_policy
       - io_fairness
-      - io_usage
       - job_notice
       - job_scratch
-      - journald
       - k8s-internal-container-registry
       - kerberos_client
       - ldap_server
@@ -222,8 +216,6 @@ deepops_platforms:
       - runai
       - scratch_space
       - shared_space
-      - slurm_metrics
-      - slurm_usage_report
       - ssh_rate
       - sssd_client
       - standalone-container-registry
@@ -234,13 +226,11 @@ deepops_platforms:
     image: "geerlingguy/docker-rockylinux10-ansible:latest@sha256:2d302c179e3b5b41acbe10a40758cbdfc9a997adcdc2a66950115e70f270aa1a"
     pending:
       - alertmanager
-      - ara_server
       - bmc
       - break_glass
       - bubblewrap
       - cluster_bot
       - cluster_tools
-      - container_storage_gc
       - disk_quota
       - dns_resolver
       - docker-login
@@ -249,15 +239,11 @@ deepops_platforms:
       - egress_policy
       - enroot
       - fail2ban
-      - gpu_diag_idle
       - host_drift
-      - host_evidence
       - ingress_policy
       - io_fairness
-      - io_usage
       - job_notice
       - job_scratch
-      - journald
       - k8s-internal-container-registry
       - kerberos_client
       - ldap_server
@@ -306,8 +292,6 @@ deepops_platforms:
       - runai
       - scratch_space
       - shared_space
-      - slurm_metrics
-      - slurm_usage_report
       - ssh_rate
       - sssd_client
       - standalone-container-registry
