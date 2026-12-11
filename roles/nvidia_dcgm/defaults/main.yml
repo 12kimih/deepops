@@ -5,19 +5,20 @@
 dcgm_state: present
 
 # DCGM 4, built per CUDA major: the one matching the driver branch (NVIDIA's DCGM
-# install guide picks it from the driver's CUDA version; dcgm_driver_cuda_major is
-# that, known before the driver loads: on a DGX the DGX driver branch's, as DGX OS 7
-# ships datacenter-gpu-manager-4-cuda13 with its R580). The recommended packages it
-# pulls in carry the diagnostics. The 3.x package supports CUDA 12 at most: on a CUDA 13 driver
-# `dcgmi diag` stops with "Detected unsupported Cuda version". A driver branch can name
-# the oldest DCGM it works with: R620 "is compatible only with Data Center GPU Manager
+# install guide picks it from the driver's CUDA version, "Select a CUDA Runtime Package";
+# dcgm_driver_cuda_major is that, known before the driver loads: on a DGX the DGX driver
+# branch's, as DGX OS 7 ships datacenter-gpu-manager-4-cuda13 with its R580). The
+# recommended packages it pulls in carry the diagnostics. The 3.x package supports CUDA
+# 12 at most (its diagnostics are built for CUDA 10 to 12): on a CUDA 13 driver `dcgmi
+# diag` stops with "Detected unsupported Cuda version". A driver branch can name the
+# oldest DCGM it works with: R620 "is compatible only with Data Center GPU Manager
 # (DCGM) versions 4.3.x or newer"; the CUDA 13 build starts at 4.4.0 in NVIDIA's
 # repository, so whichever release a host has meets it.
-# One exception from the same guide: "Maxwell, Volta, and Pascal GPUs on driver 580
-# should use the -cuda12 package", so a host whose GPUs are older than Turing (compute
-# capability below 7.5) on a CUDA 13 driver gets the CUDA 12 build (tasks/main.yml reads
-# the GPUs into _dcgm_cuda_major).
-# https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html
+# One exception from the same guide: "On Maxwell, Pascal, and Volta systems using driver
+# version 580, set CUDA_VERSION=12", so a host whose GPUs are older than Turing (compute
+# capability below 7.5) on a CUDA 13 driver gets the CUDA 12 build (tasks/present.yml
+# reads the GPUs into _dcgm_cuda_major).
+# https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
 _dcgm_cuda_major: "{{ dcgm_driver_cuda_major }}"
 dcgm_pkg_name: "datacenter-gpu-manager-4-cuda{{ _dcgm_cuda_major }}"
 # Removed first: the 3.x series and every DCGM 4 package built for another CUDA major

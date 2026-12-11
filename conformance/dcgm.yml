@@ -1,9 +1,11 @@
 ---
 # NVIDIA DCGM, the host engine and dcgmi (roles/nvidia_dcgm), from the CUDA repository.
-# From the upstream conformance audit of 2026-12-06 (NVIDIA group, section 5; the
-# exporter is in dcgm_exporter.yml). The package is unversioned within its major
-# (datacenter-gpu-manager-<major>-cuda<CUDA major>): the record follows the DCGM major in
-# the package name.
+# First written from the upstream conformance audit of 2026-12-06 (NVIDIA group, section
+# 5; the exporter is in dcgm_exporter.yml); read again on 2026-12-10 from DCGM's current
+# documentation (4.8.0), which moved the installation out of the user guide's "Getting
+# started" into "Install DCGM". Two records: the DCGM major in the package name, and its
+# installation on each platform deepops deploys to (the platforms nvidia_dcgm is ported
+# to), read there in that platform's package manager.
 upstreams:
   - name: "DCGM (major in the package name)"
     pin: roles/nvidia_dcgm/defaults/main.yml#dcgm_pkg_name
@@ -13,21 +15,25 @@ upstreams:
     roles: [nvidia_dcgm]
     release_notes: https://docs.nvidia.com/datacenter/dcgm/latest/release-notes/changelog.html
     documents:
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html, title: DCGM User Guide (Getting started), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html, title: "Install DCGM (Supported Platforms, Requirements, Package Installation, Start and Verify DCGM, Installed Components)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/learn/getting-started-for-system-administrators/index.html, title: Getting Started for System Administrators, read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/learn/getting-started-for-system-administrators/systemd-service.html, title: Customizing the systemd Service, read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/reference/command-line-reference/nv-hostengine.html, title: "nv-hostengine (options, transport and client addresses, daemon and systemd mode, state and restarts)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html, title: "DCGM User Guide, Getting Started (the former installation page, still served)", read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html, title: DCGM User Guide (Feature overview; the tail not read), read: 2026-12-06}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/dcgm-diagnostics.html, title: DCGM User Guide (Diagnostics), read: 2026-12-06}
-      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/release-notes/changelog.html, title: DCGM changelog (4.8.0 back to about 4.6.0), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/release-notes/changelog.html, title: "DCGM release notes (4.8.0 back to 4.6.0)", read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html, title: Driver release notes 620.70.10 (the DCGM it needs), read: 2026-12-10}
     requirements:
       - id: purge-3x
-        text: Purge datacenter-gpu-manager and datacenter-gpu-manager-config first.
-        source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html
-        code: [roles/nvidia_dcgm/defaults/main.yml#dcgm_other_pkgs, roles/nvidia_dcgm/tasks/install-ubuntu.yml#Ubuntu | remove the DCGM packages of another series]
+        text: '"Remove any installations of the datacenter-gpu-manager and datacenter-gpu-manager-config packages" before DCGM 4 goes on (Install Packages); DCGM 4 built for another CUDA major goes the same way.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/defaults/main.yml#dcgm_other_pkgs, roles/nvidia_dcgm/tasks/present.yml#Remove the DCGM packages of another series]
         verdict: conforms
       - id: cuda-major-package
-        text: apt-get install --install-recommends datacenter-gpu-manager-4-cuda${CUDA_VERSION}, CUDA_VERSION the major of the CUDA user-mode driver.
-        source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html
-        code: [roles/nvidia_dcgm/defaults/main.yml#dcgm_pkg_name, roles/nvidia_dcgm/tasks/install-ubuntu.yml#Ubuntu | install package]
+        text: '"Set CUDA_VERSION to the major version" of the CUDA user-mode driver and install datacenter-gpu-manager-4-cuda${CUDA_VERSION} (Select a CUDA Runtime Package); nvidia_driver_cuda_major is the driver branch''s CUDA major.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/defaults/main.yml#dcgm_pkg_name, roles/nvidia_dcgm/tasks/present.yml#Install the DCGM package for the driver's CUDA major]
         verdict: conforms
       - id: driver-minimum
         text: '"This GPU Driver release is compatible only with Data Center GPU Manager (DCGM) versions 4.3.x or newer. Earlier versions of DCGM are not compatible" (R620). The role installs the build for the driver''s CUDA major, datacenter-gpu-manager-4-cuda13 on R620, whose first release in NVIDIA''s repository is 4.4.0 (4.8.0 the newest); no older DCGM 4 can be that package.'
@@ -35,58 +41,160 @@ upstreams:
         code: [roles/nvidia_dcgm/defaults/main.yml#dcgm_pkg_name, roles/nvidia_dcgm/defaults/main.yml#dcgm_other_pkgs]
         verdict: conforms
       - id: old-gpus-cuda12
-        text: '"Maxwell, Volta, and Pascal ... on driver 580 should install the CUDA 12 package".'
-        source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html
+        text: '"On Maxwell, Pascal, and Volta systems using driver version 580, set CUDA_VERSION=12".'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
         code: [roles/nvidia_dcgm/tasks/present.yml#Use the CUDA 12 build for GPUs older than Turing on a CUDA 13 driver]
         verdict: conforms
+      - id: recommends
+        text: '"Install the runtime package for the selected CUDA major version and its recommended packages"; "Installing the recommended packages provides additional DCGM functionality which is not present in the DCGM opensource product" (the proprietary packages, the diagnostics among them).'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/tasks/present.yml#Install the DCGM package for the driver's CUDA major]
+        verdict: conforms
+      - id: stop-before-replace
+        text: '"Stop DCGM before replacing an existing installation" (Stop an Existing DCGM Service): the service is stopped when the package is not installed yet or packages of another series are; a 3.x engine left running from its removed program is stopped by host_baseline.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/tasks/present.yml#Note whether the DCGM packages change, roles/nvidia_dcgm/tasks/present.yml#Stop the DCGM service before its packages are replaced]
+        verdict: conforms
       - id: enable-verify
-        text: systemctl --now enable nvidia-dcgm, then verify with dcgmi discovery -l; the role enables and starts the service but runs no dcgmi discovery -l.
-        source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html
-        code: [roles/nvidia_dcgm/tasks/present.yml]
-        verdict: open
-        finding: nvidia F22
-        until: 2027-01-05
+        text: '"sudo systemctl enable --now nvidia-dcgm", then "Use dcgmi to confirm that the host engine discovered the supported GPUs" (dcgmi discovery -l) (Start and Verify DCGM); the role asks over the socket it moved the listener to ("use the matching --host address", Customizing the systemd Service).'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/tasks/present.yml#Start the nvidia-dcgm service, roles/nvidia_dcgm/tasks/present.yml#Check the host engine answers on its socket]
+        verdict: conforms
       - id: gpu-less-host
-        text: DCGM serves GPUs; the role skips hosts without GPUs unless dcgm_state is absent, so a GPU-less host keeps an earlier DCGM and its enabled root service.
-        source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html
-        code: [roles/nvidia_dcgm/tasks/main.yml, roles/nvidia_dcgm/defaults/main.yml#dcgm_state]
-        verdict: open
-        finding: nvidia F19
-        until: 2027-01-05
+        text: DCGM manages the supported GPUs and NVSwitches of a host (Supported Platforms); a host the GPU fact shows without GPUs converges to absent, so an earlier DCGM and its root service do not stay there (its packages released from its own record as they go, whatever deepops_components says).
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/vars/main.yml#dcgm_effective_state, roles/nvidia_dcgm/tasks/main.yml, roles/component_record/tasks/main.yml#Remove packages]
+        verdict: conforms
       - id: upgrade-together
-        text: '4.7.1: "Upgrade diagnostic clients and the hostengine together"; the package has no maintainer script that restarts nv-hostengine and the role does not restart it when the package changes.'
+        text: '4.7.1: "The hostengine now rejects older diagnostic run messages. Upgrade diagnostic clients and the hostengine together"; the package restarts nothing, so the role restarts the engine when its package changed.'
         source: https://docs.nvidia.com/datacenter/dcgm/latest/release-notes/changelog.html
-        code: [roles/nvidia_dcgm/tasks/present.yml]
-        verdict: open
-        finding: nvidia F20
-        until: 2027-01-05
+        code: [roles/nvidia_dcgm/tasks/present.yml#Start the nvidia-dcgm service]
+        verdict: conforms
+      - id: dropin-execstart
+        text: 'A drop-in replaces the host-engine command with an empty ExecStart= first and "must deliberately preserve every packaged option that is still required": -n, --service-account nvidia-dcgm, the absolute executable path (Customizing the systemd Service, "Example: replace the host-engine command").'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/learn/getting-started-for-system-administrators/systemd-service.html
+        code: [roles/nvidia_dcgm/vars/main.yml#dcgm_socket_dropin, roles/nvidia_dcgm/tasks/present.yml#Put the host engine on a socket only root can reach]
+        verdict: conforms
+      - id: unix-socket
+        text: '-d "Use a Unix-domain socket and open no TCP listener"; "Unix-socket ownership and mode come from the host-engine user, containing directory, and process umask"; a client names it unix:///absolute/path (nv-hostengine, Transport selection; Transport and client addresses).'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/reference/command-line-reference/nv-hostengine.html
+        code: [roles/deepops_paths/defaults/main.yml#dcgm_hostengine_socket, roles/nvidia_dcgm/tasks/present.yml#Put the host engine on a socket only root can reach, roles/nvidia_dcgm/tasks/present.yml#Check the host engine answers on its socket]
+        verdict: conforms
       - id: claim-3x-cuda12
-        text: 'The role says the 3.x package supports CUDA 12 at most and that on a CUDA 13 driver dcgmi diag stops with "Detected unsupported Cuda version"; the error text was not found in the pages read.'
-        source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html
+        text: 'The role says the 3.x package supports CUDA 12 at most and that on a CUDA 13 driver dcgmi diag stops with "Detected unsupported Cuda version": 3.3.9''s diagnostics are built for CUDA 10, 11 and 12 only, and its nvvs carries that message.'
+        source: "observed: datacenter-gpu-manager 1:3.3.9-1 from the CUDA rhel9 repository, unpacked (plugin directories cuda10, cuda11, cuda12; usr/share/nvidia-validation-suite/nvvs)"
         code: [roles/nvidia_dcgm/defaults/main.yml#dcgm_pkg_name]
-        verdict: open
-        finding: nvidia F21 unverified claim (G-C1)
-        until: 2027-01-05
+        verdict: conforms
       - id: claim-service-name
-        text: The role's comment says dcgm.service was the 2.x/3.x name; the 3.x unit was nvidia-dcgm.service too (with Conflicts=dcgm.service).
-        source: "observed: the nvidia-dcgm.service unit of datacenter-gpu-manager 1:3.3.9, Ubuntu 24.04"
-        code: [roles/nvidia_dcgm/tasks/present.yml]
-        verdict: open
-        finding: nvidia F21 (G-C3 partly wrong)
-        until: 2027-01-05
+        text: The role's comment says DCGM 4 ships nvidia-dcgm.service with dcgm.service as its alias and 3.x shipped both as units; 3.3.9 ships nvidia-dcgm.service and a deprecated dcgm.service (each Conflicts= the other), 4.8.0's nv-hostengine nvidia-dcgm.service with Alias=dcgm.service.
+        source: "observed: the units of datacenter-gpu-manager 1:3.3.9-1 and nv-hostengine 1:4.8.0-2, CUDA rhel9 and rhel10 repositories"
+        code: [roles/nvidia_dcgm/tasks/present.yml#Start the nvidia-dcgm service]
+        verdict: conforms
     assumptions:
       - id: service
         kind: service
-        text: DCGM 4's nv-hostengine package ships nvidia-dcgm.service with Alias=dcgm.service.
-        source: "observed: unpacked nv-hostengine 1:4.8.0-1, Ubuntu 24.04"
+        text: DCGM 4's nv-hostengine package ships nvidia-dcgm.service (ExecStart=/usr/bin/nv-hostengine -n --service-account nvidia-dcgm, Alias=dcgm.service), the same unit on Ubuntu and the RHEL family.
+        source: "observed: unpacked nv-hostengine 1:4.8.0-1, Ubuntu 24.04, and 1:4.8.0-2, rhel9 and rhel10"
         code: [roles/nvidia_dcgm/tasks/present.yml#Start the nvidia-dcgm service, roles/nvidia_dcgm/vars/main.yml#dcgm_items]
       - id: no-maintainer-scripts
         kind: maintainer-script
-        text: nv-hostengine has no maintainer scripts; an upgrade does not restart the running host engine.
-        source: "observed: unpacked nv-hostengine 1:4.8.0-1, Ubuntu 24.04"
+        text: nv-hostengine has no maintainer scripts or scriptlets, so an upgrade does not restart the running host engine; on the RHEL family libdcgm's %post only adds the nvidia-dcgm system user and /var/log/nvidia-dcgm, and nothing enables the unit (no %systemd_post).
+        source: "observed: unpacked nv-hostengine 1:4.8.0-1, Ubuntu 24.04; rpm -qp --scripts of nv-hostengine, libdcgm, dcgmi, datacenter-gpu-manager-4-core, -cuda13 and -proprietary 1:4.8.0-2, rhel9 and rhel10"
         code: [roles/nvidia_dcgm/tasks/present.yml#Start the nvidia-dcgm service]
       - id: old-gpus-claim
         kind: other
-        text: '"Maxwell, Volta, and Pascal GPUs on driver 580 should use the -cuda12 package" (the role''s comment, same meaning as the guide).'
-        source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html
+        text: 'The role''s comment quotes the guide: "On Maxwell, Pascal, and Volta systems using driver version 580, set CUDA_VERSION=12".'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
         code: [roles/nvidia_dcgm/defaults/main.yml#_dcgm_cuda_major]
+      - id: datacenter-driver
+        kind: other
+        text: '"Install a supported NVIDIA Datacenter Driver" and, on NVSwitch systems, Fabric Manager with NSCQ or NVSDM of the driver''s major (NVIDIA Software): the driver role installs them (nvidia_driver_fabricmanager); this role installs none.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_driver/defaults/main.yml#nvidia_driver_fabricmanager]
+      - id: system-resources
+        kind: other
+        text: '"Minimum System Memory (Host RAM) >= 16GB", "Minimum CPU Cores >= Number of GPUs" (System Resources): GPU nodes have both; the role does not check them.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/vars/main.yml#dcgm_effective_state]
+
+  - name: "DCGM installation on each platform (CUDA repository, apt and dnf)"
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-10, rocky-9, ubuntu-24.04]
+    roles: [nvidia_dcgm]
+    release_notes: https://docs.nvidia.com/datacenter/dcgm/latest/release-notes/changelog.html
+    documents:
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html, title: "Install DCGM (Linux Distributions; Package Repository and Privileges; Install Packages: Ubuntu LTS and Debian, RHEL, Rocky Linux, and Fedora)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: "CUDA Installation Guide for Linux v13.5 (2.1 System Requirements, Table 1 codenames; 4.2 Red Hat Enterprise Linux / AlmaLinux / Rocky Linux / Oracle Linux; 4.7 Ubuntu)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/rocky-linux.html, title: "NVIDIA Driver Installation Guide, Rocky Linux (Network Repository Installation)", read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/ubuntu.html, title: "NVIDIA Driver Installation Guide, Ubuntu (Network Repository Installation)", read: 2026-12-10}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst, title: "dnf(8), dnf 4.20.0 (Clean Command: expire-cache; Makecache Command)", read: 2026-12-10}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/command_ref.rst, title: "dnf(8), dnf 4.14.0 (the same sections)", read: 2026-12-10}
+    requirements:
+      - id: distributions
+        text: 'DCGM supports "RHEL 9.y/Rocky Linux 9.y", "RHEL 10.y/Rocky Linux 10.y" and "Ubuntu 24.04 LTS" on x86_64 and aarch64 (Linux Distributions).'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/platforms/vars/main.yml#rocky-9, roles/platforms/vars/main.yml#rocky-10, roles/platforms/vars/main.yml#ubuntu-24.04]
+        verdict: conforms
+      - id: repository-rhel
+        text: '"Configure the system package manager to use the NVIDIA repository ... See the CUDA Installation Guide": dnf config-manager --add-repo https://developer.download.nvidia.com/compute/cuda/repos/<distro>/<arch>/cuda-<distro>.repo, <distro> rhel9 for Rocky Linux 9 and rhel10 for Rocky Linux 10 (Table 1), sbsa on aarch64; the role writes the .repo file''s baseurl, gpgcheck and gpgkey itself, the key of each release as NVIDIA''s .repo file names it.'
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/package_repos/defaults/main.yml#package_repos_cuda_dir, roles/package_repos/defaults/main.yml#package_repos_cuda_rhel_gpgkeys, "roles/package_repos/tasks/cuda.yml#Add the CUDA repository (RHEL family)"]
+        verdict: conforms
+      - id: repository-ubuntu
+        text: 'Network repository on Ubuntu: install cuda-keyring_1.1-1_all.deb from the <distro>/<arch> directory (ubuntu2404), then apt update.'
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/package_repos/tasks/cuda.yml#Install the CUDA keyring, roles/package_repos/tasks/cuda.yml#Point the CUDA repository source at package_repos_cuda_url]
+        verdict: conforms
+      - id: remove-3x-dnf
+        text: 'RHEL, Rocky Linux: "sudo dnf list --installed datacenter-gpu-manager ... && sudo dnf remove --assumeyes datacenter-gpu-manager", the same for datacenter-gpu-manager-config: host_baseline removes them by dnf, with what they alone pulled in.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/tasks/present.yml#Remove the DCGM packages of another series, roles/nvidia_dcgm/defaults/main.yml#dcgm_other_pkgs]
+        verdict: conforms
+      - id: purge-3x-apt
+        text: 'Ubuntu: "sudo dpkg --list datacenter-gpu-manager ... && sudo apt purge --yes datacenter-gpu-manager", the same for datacenter-gpu-manager-config: host_baseline removes and purges them.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/tasks/present.yml#Remove the DCGM packages of another series]
+        verdict: conforms
+      - id: refresh-dnf
+        text: '"Update the package registry cache. $ sudo dnf clean expire-cache" ("Marks the repository metadata expired. DNF will re-validate the cache for each repository the next time it is used", dnf(8)), before the packages change; the dnf module''s update_cache is makecache, which "Tries to avoid downloading whenever possible (e.g. when the local metadata hasn''t expired yet)".'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/tasks/present.yml#Mark dnf's repository metadata expired before DCGM is installed]
+        verdict: conforms
+      - id: refresh-apt
+        text: '"Update the package registry cache $ sudo apt-get update", before the packages change.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/tasks/present.yml#Install the DCGM package for the driver's CUDA major]
+        verdict: conforms
+      - id: install-dnf
+        text: '"sudo dnf install --assumeyes --setopt=install_weak_deps=True datacenter-gpu-manager-4-cuda${CUDA_VERSION}".'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/tasks/present.yml#Install the DCGM package for the driver's CUDA major]
+        verdict: conforms
+      - id: install-apt
+        text: '"sudo apt-get install --yes --install-recommends datacenter-gpu-manager-4-cuda${CUDA_VERSION}".'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/tasks/present.yml#Install the DCGM package for the driver's CUDA major]
+        verdict: conforms
+      - id: optional-packages
+        text: The multi-node diagnostic plugin (datacenter-gpu-manager-4-multinode-cuda<major>) and the development files are installed "If needed".
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
+        code: [roles/nvidia_dcgm/defaults/main.yml#dcgm_pkg_name]
+        verdict: not-applicable
+        reason: Optional; deepops runs single-node diagnostics only and builds nothing against DCGM.
+    assumptions:
+      - id: rhel-dependencies
+        kind: other
+        text: On Rocky Linux 9.9 and 10.3, datacenter-gpu-manager-4-cuda13 1:4.8.0-2 with its weak dependencies resolves from BaseOS, AppStream and the CUDA repository alone, so DCGM needs neither CRB nor EPEL (the driver's guide asks for them for the driver's packages, roles/nvidia_driver).
+        source: "observed: dnf install --assumeno --setopt=install_weak_deps=True datacenter-gpu-manager-4-cuda13 on rockylinux/rockylinux:9 (9.9) and :10 (10.3), CUDA rhel9 and rhel10 repositories, 2026-12-10"
+        code: [roles/nvidia_dcgm/tasks/present.yml#Add the CUDA repository]
+      - id: rhel-repository-key
+        kind: config-path
+        text: NVIDIA's cuda-rhel9.repo names gpgkey D42D0685.pub and cuda-rhel10.repo CDF6BA43.pub (x86_64 and sbsa), and each repository's DCGM packages are signed with that key (key IDs d42d0685, cdf6ba43).
+        source: "observed: cuda-rhel9.repo and cuda-rhel10.repo for x86_64 and sbsa, and rpm -qp of datacenter-gpu-manager-4-core 1:4.8.0-2 from each, 2026-12-10"
+        code: [roles/package_repos/defaults/main.yml#package_repos_cuda_rhel_gpgkeys]
+      - id: package-names
+        kind: other
+        text: The RHEL family's repository names DCGM's packages as Ubuntu's does (datacenter-gpu-manager-4-cuda<major>, -cuda<major>-*, -proprietary-cuda<major>, -multinode-cuda<major>, libdcgm, nv-hostengine, dcgmi), and datacenter-gpu-manager-4-core conflicts with the 3.x datacenter-gpu-manager.
+        source: "observed: dnf repoquery of the CUDA rhel9 and rhel10 repositories, 2026-12-10"
+        code: [roles/nvidia_dcgm/defaults/main.yml#dcgm_other_pkgs, roles/nvidia_dcgm/vars/main.yml#dcgm_items]

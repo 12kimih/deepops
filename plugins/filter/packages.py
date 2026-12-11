@@ -49,16 +49,22 @@ def packages_named(record):
     return sorted({str(n) for names in record["named"].values() for n in names or []})
 
 
-def packages_recorded(items, desired):
+def packages_recorded(items, desired, released=()):
     """The packages the component records (ITEMS: {"package:<name>": [owner, ...]}) hold
     for a component that stays: one whose desired state on this host (DESIRED,
     deepops_components) is not absent. Components retired together that share a package
     (the NIS client and server, both recording yp-tools) can then go in either order; one
     absent while the other stays keeps the package protected. An owner DESIRED does not
-    name counts as staying."""
+    name counts as staying. RELEASED names the owners the removal itself is for (the
+    component that is going, whatever DESIRED says: a host whose facts retire it, as a
+    node without GPUs retires DCGM): their record never protects what they remove, a
+    pattern they record (datacenter-gpu-manager*) least of all."""
+    gone = set(released or [])
     out = []
     for item, owners in (items or {}).items():
-        if str(item).startswith("package:") and any((desired or {}).get(o) != "absent" for o in owners or []):
+        if str(item).startswith("package:") and any(
+            (desired or {}).get(o) != "absent" and o not in gone for o in owners or []
+        ):
             out.append(str(item)[len("package:") :])
     return sorted(out)
 

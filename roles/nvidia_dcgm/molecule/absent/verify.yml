@@ -3,14 +3,16 @@
   hosts: all
   gather_facts: false
   tasks:
-    - name: Read the DCGM packages and those only DCGM pulled in
-      ansible.builtin.command: >-
-        dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'datacenter-gpu-manager*' dcgmi libdcgm nv-hostengine
-      register: dcgm_pkgs
-      changed_when: false
-      failed_when: false
+    # package_facts reads dpkg's or rpm's database, whichever the platform has.
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+        manager: auto
 
+    # The DCGM packages and those only DCGM pulled in.
     - name: Assert none of them is installed
       ansible.builtin.assert:
-        that: dcgm_pkgs.stdout_lines | select('match', '.i ') | list | length == 0
-        fail_msg: "still installed: {{ dcgm_pkgs.stdout_lines | select('match', '.i ') | list }}"
+        that: _left | length == 0
+        fail_msg: "still installed: {{ _left }}"
+      vars:
+        _left: >-
+          {{ ansible_facts.packages | select('match', '^(datacenter-gpu-manager.*|dcgmi|libdcgm|nv-hostengine)$') | list }}

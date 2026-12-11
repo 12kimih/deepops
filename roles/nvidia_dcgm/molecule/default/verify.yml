@@ -3,11 +3,10 @@
   hosts: all
   gather_facts: false
   tasks:
-    - name: Read the installed DCGM packages
-      ansible.builtin.command: dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n' 'datacenter-gpu-manager*'
-      register: dcgm_pkgs
-      changed_when: false
-      failed_when: false
+    # package_facts reads dpkg's or rpm's database, whichever the platform has.
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+        manager: auto
 
     - name: Read the component record
       ansible.builtin.slurp:
@@ -17,5 +16,6 @@
     - name: Assert DCGM is installed and recorded
       ansible.builtin.assert:
         that:
-          - dcgm_pkgs.stdout_lines | select('search', '^datacenter-gpu-manager-4-cuda\\d+ ii') | list | length == 1
+          - ansible_facts.packages | select('match', '^datacenter-gpu-manager-4-cuda\\d+$') | list | length == 1
+          - "'nv-hostengine' in ansible_facts.packages"
           - "'dcgm' in (record.content | b64decode | from_json).components"
