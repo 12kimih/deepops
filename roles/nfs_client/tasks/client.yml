@@ -140,11 +140,12 @@
   tags:
     - nfs
 
-- name: RedHat | Enable nfs home directory usage
+# Key-based logins to homes on NFS need the boolean where a policy is loaded.
+- name: Let SELinux confined services use home directories on NFS
   ansible.posix.seboolean:
-    name: "use_nfs_home_dirs"
+    name: use_nfs_home_dirs
     state: true
     persistent: true
-  when: ansible_facts.os_family == "RedHat"
+  when: deepops_selinux | bool
   tags:
     - nfs

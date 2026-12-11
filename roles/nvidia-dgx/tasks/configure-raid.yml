@@ -81,8 +81,7 @@
       ansible.builtin.command: restorecon {{ dgx_raid_mount_path }}
       changed_when: true
       when:
-        - ansible_facts.os_family == 'RedHat'
-        - (ansible_facts.selinux is defined) and (ansible_facts.selinux.status != "disabled")
+        - deepops_selinux | bool
 
   # Whatever the script did, on every OS: a stopped cache is not left behind.
   always:

@@ -3,7 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: nvidia-dgx}
   - role: docker_restart  # the handler: Restart dockerd
-  - role: deepops_paths  # deepops_cache_dir, deepops_state_dir
+  - role: deepops_paths  # deepops_cache_dir, deepops_state_dir, deepops_selinux
   - role: nvidia_versions  # nvidia_dgx_driver_branch
 
 galaxy_info:
