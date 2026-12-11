@@ -1,37 +1,68 @@
 ---
 - name: Verify
   hosts: all
-  gather_facts: false
+  gather_facts: true
   tasks:
-    - name: Read the effective apt configuration
-      ansible.builtin.command: apt-config dump
-      register: apt_config
-      changed_when: false
+    # Debian family: unattended-upgrades and needrestart (tasks/debian.yml).
+    - name: Verify unattended-upgrades and needrestart
+      when: ansible_facts.os_family == "Debian"
+      block:
+        - name: Read the effective apt configuration
+          ansible.builtin.command: apt-config dump
+          register: apt_config
+          changed_when: false
 
-    - name: Check that only security archives are allowed and nothing reboots
-      ansible.builtin.assert:
-        that:
-          - "'-security' in apt_config.stdout"
-          - "'-updates\"' not in apt_config.stdout"
-          - "'Unattended-Upgrade::Automatic-Reboot \"false\"' in apt_config.stdout"
-          - "'Package-Blacklist:: \"^linux' in apt_config.stdout"
+        - name: Check that only security archives are allowed and nothing reboots
+          ansible.builtin.assert:
+            that:
+              - "'-security' in apt_config.stdout"
+              - "'-updates\"' not in apt_config.stdout"
+              - "'Unattended-Upgrade::Automatic-Reboot \"false\"' in apt_config.stdout"
+              - "'Package-Blacklist:: \"^linux' in apt_config.stdout"
 
-    - name: Dry-run an unattended upgrade
-      ansible.builtin.command: unattended-upgrade --dry-run --debug
-      register: dry_run
-      changed_when: false
+        - name: Dry-run an unattended upgrade
+          ansible.builtin.command: unattended-upgrade --dry-run --debug
+          register: dry_run
+          changed_when: false
 
-    - name: Check that unattended-upgrades read the policy
-      ansible.builtin.assert:
-        that:
-          - "'Allowed origins are' in dry_run.stdout + dry_run.stderr"
-          - "'-security' in dry_run.stdout + dry_run.stderr"
+        - name: Check that unattended-upgrades read the policy
+          ansible.builtin.assert:
+            that:
+              - "'Allowed origins are' in dry_run.stdout + dry_run.stderr"
+              - "'-security' in dry_run.stdout + dry_run.stderr"
 
-    - name: Read the needrestart drop-in
-      ansible.builtin.slurp:
-        src: /etc/needrestart/conf.d/50-deepops.conf
-      register: needrestart_conf
+        - name: Read the needrestart drop-in
+          ansible.builtin.slurp:
+            src: /etc/needrestart/conf.d/50-deepops.conf
+          register: needrestart_conf
 
-    - name: Check that needrestart only lists services
-      ansible.builtin.assert:
-        that: "\"$nrconf{restart} = 'l';\" in (needrestart_conf.content | b64decode)"
+        - name: Check that needrestart only lists services
+          ansible.builtin.assert:
+            that: "\"$nrconf{restart} = 'l';\" in (needrestart_conf.content | b64decode)"
+
+    # RedHat family: dnf-automatic (tasks/redhat.yml), as dnf-automatic(8) reads it.
+    - name: Verify dnf-automatic
+      when: ansible_facts.os_family == "RedHat"
+      block:
+        - name: Read dnf-automatic's configuration
+          ansible.builtin.slurp:
+            src: /etc/dnf/automatic.conf
+          register: automatic_conf
+
+        - name: Check that it applies security fixes only, never reboots, and holds the kernel back
+          ansible.builtin.assert:
+            that:
+              - automatic_conf.content | b64decode is search('(?m)^upgrade_type\s*=\s*security$')
+              - automatic_conf.content | b64decode is search('(?m)^apply_updates\s*=\s*yes$')
+              - automatic_conf.content | b64decode is search('(?m)^reboot\s*=\s*never$')
+              - automatic_conf.content | b64decode is search('(?m)^\[base\]$')
+              - automatic_conf.content | b64decode is search('(?m)^excludepkgs\s*=\s*\S')
+
+        - name: Read whether dnf-automatic's timer starts at boot
+          ansible.builtin.command: systemctl is-enabled dnf-automatic.timer
+          register: automatic_timer
+          changed_when: false
+
+        - name: Check that the timer is enabled
+          ansible.builtin.assert:
+            that: automatic_timer.stdout == "enabled"
