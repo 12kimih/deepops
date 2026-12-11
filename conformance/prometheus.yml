@@ -89,3 +89,54 @@ upstreams:
       - {command: "scripts/validation/validate_monitoring.py --json", needs: [endpoint-untrusted, rule-files, reload-sighup], smoke: scripts/validation/validate_monitoring.py}
     own_settings:
       prometheus_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.
+
+  # The host's side of the same container on the RHEL family: where the Docker module's
+  # Python package comes from, what SELinux does to the container and what firewalld does
+  # to its port. Read on 2026-12-11 for Rocky Linux 9.9 and 10.3; image, flags and Docker
+  # are the first record's, the same on each platform.
+  - name: Prometheus's container on the host (EPEL's python3-docker, SELinux, host firewall)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: Ubuntu's host side is the first record's audit (Ubuntu's own python3-docker, Docker's default AppArmor profile).
+    roles: [prometheus]
+    release_notes: https://wiki.rockylinux.org/releases/release_notes/10_3/
+    documents:
+      - {url: https://docs.docker.com/engine/storage/bind-mounts/, title: "Bind mounts (Configure the SELinux label: z, Z; --mount cannot relabel)", read: 2026-12-11}
+      - {url: https://docs.docker.com/reference/cli/dockerd/, title: "dockerd (--selinux-enabled; the daemon.json example, selinux-enabled false)", read: 2026-12-11}
+      - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls/, title: "Packet filtering and firewalls (no rules for host networking)", read: 2026-12-11}
+      - {url: https://docs.rockylinux.org/guides/security/firewalld/, title: "Rocky Linux: iptables guide to firewalld (the included firewall; the public zone)", read: 2026-12-11}
+      - {url: https://github.com/firewalld/firewalld/blob/v2.4.3/doc/xml/firewalld.richlanguage.xml, title: "firewalld.richlanguage(5), firewalld 2.4.3 (source address, service; Example 3)", read: 2026-12-11}
+    requirements:
+      - id: docker-module-package
+        text: 'Rocky Linux''s own repositories have no python3-docker; EPEL builds it (5.0.2-4.el9 for EL 9, 7.1.0-11.el10_3 for EL 10). EPEL is added as roles/package_repos adds it (its own record: CodeReady Builder first, then epel-release), before the package is installed.'
+        source: "observed: dnf repoquery python3-docker on Rocky Linux 9.9 and 10.3, before and after epel-release (found in epel only)"
+        code: ["roles/prometheus/tasks/present.yml#Add EPEL, where python3-docker comes from on the RHEL family", roles/package_repos/tasks/epel.yml, roles/prometheus/tasks/present.yml#Install python3 docker module]
+        verdict: conforms
+      - id: no-relabel
+        text: '"Bind-mounting a system directory such as /home or /usr with the Z option renders your host machine inoperable", and "It is not possible to modify the SELinux label using the --mount flag": the configuration directory is bound read-only with --mount and the TSDB is a named volume; SELinux stays enforcing and nothing is relabelled.'
+        source: https://docs.docker.com/engine/storage/bind-mounts/
+        code: [roles/prometheus/tasks/present.yml#Run Prometheus, roles/container_service/templates/container.service.j2]
+        verdict: conforms
+      - id: firewall-scope
+        text: 'firewalld "is the recommended and included firewall with Rocky Linux", and its public zone "accepts only selected incoming connections"; Docker adds no rule for host networking, so prometheus_port (firewalld''s prometheus service, 9090/tcp, observed) is closed to other hosts until opened. The role opens no port; the monitoring docs open the service to the cluster''s networks alone (a rich rule''s source address, Example 3). Prometheus''s scrapes are its own outgoing connections.'
+        source: https://docs.rockylinux.org/guides/security/firewalld/
+        code: [docs/slurm-cluster/slurm-monitor.md]
+        verdict: conforms
+    assumptions:
+      - id: daemon-selinux-default
+        kind: other
+        text: 'dockerd''s --selinux-enabled ("Enable selinux support") is off unless set, and roles/docker writes no selinux-enabled: Docker labels no container, and container-selinux 2.250.0 (Rocky Linux 9.9 and 10.3) runs what the runtime (container_runtime_t) starts from its image store (container_ro_file_t) as spc_t, an unconfined domain, so the container reads the etc_t configuration and writes its volume (container_var_lib_t) as on Ubuntu. A site that turns selinux-enabled on runs it as container_t, for which the configuration bind is not labelled.'
+        source: https://docs.docker.com/reference/cli/dockerd/
+        code: [roles/docker/defaults/main.yml#docker_daemon_options, roles/prometheus/tasks/present.yml#Run Prometheus]
+      - id: host-network-no-rules
+        kind: port
+        text: '"Docker creates firewall rules for bridge networks. No rules are created for ipvlan, macvlan or host networking": the container runs with --network host, so the host''s firewall filters prometheus_port as a host process''s.'
+        source: https://docs.docker.com/engine/network/packet-filtering-firewalls/
+        code: [roles/prometheus/tasks/present.yml#Run Prometheus, roles/prometheus_paths/defaults/main.yml#prometheus_port]
+      - id: nobody-group
+        kind: other
+        text: The passwords Prometheus signs in with are group 65534, the container's user nobody's; Rocky Linux names gid 65534 nobody (Ubuntu nogroup), the same number on each.
+        source: "observed: getent group on Rocky Linux 9.9 and 10.3 (nobody:x:65534:)"
+        code: [roles/prometheus/tasks/present.yml#Install the passwords Prometheus signs in with]

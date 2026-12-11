@@ -229,7 +229,6 @@ deepops_platforms:
       - people
       - podman
       - power_policy
-      - prometheus
       - prometheus-ipmi-exporter
       - prometheus-slurm-exporter
       - pyxis
@@ -340,7 +339,6 @@ deepops_platforms:
       - people
       - podman
       - power_policy
-      - prometheus
       - prometheus-ipmi-exporter
       - prometheus-slurm-exporter
       - pyxis
