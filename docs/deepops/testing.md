@@ -312,7 +312,9 @@ leave room for, and says so; on a host that runs many, raise the cap
 (`sysctl -w fs.inotify.max_user_instances=1024`, or a file in `/etc/sysctl.d/`).
 Where Docker keeps its storage in memory (a diskless host's tmpfs root), every file a
 container writes is memory charged to that container, and a scenario that writes a node
-image outgrows the 4g default and is killed: the tool then gives each container 16g
+image or installs a CUDA toolkit outgrows the 4g default and is killed: the tool then
+gives each of the containers it runs at once an equal share of what that storage has
+free (its free space or the host's available memory, the lesser), never under 4g
 (`DEEPOPS_MOLECULE_MEMORY` chooses otherwise).
 
 ### Defining Molecule tests for a role

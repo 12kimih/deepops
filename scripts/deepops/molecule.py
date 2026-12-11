@@ -26,8 +26,9 @@ there under its Galaxy name, and two runs of one role at once raced to make that
 ("File exists"), as did runs from two checkouts of one user. Two runs at once on one
 Docker host thus never share. -j runs no more at once than root's inotify instances leave
 room for (INOTIFY_PER_RUN), as each container's systemd stops without them; where
-Docker keeps its storage in memory (tmpfs), each container may use MEMORY_ON_TMPFS, as
-what it writes is memory (DEEPOPS_MOLECULE_MEMORY chooses otherwise). Each container gets the CPUs this run may use
+Docker keeps its storage in memory (tmpfs), what a container writes is memory, so each
+may use its share of the memory that storage has free (memory_share; DEEPOPS_MOLECULE_MEMORY
+chooses otherwise). Each container gets the CPUs this run may use
 (DEEPOPS_MOLECULE_CPUS, from cluster_tools' cpus.py; set it to choose), shared out among
 the runs -j makes at once, each of which writes its output to a log of its own. The container
 has SYS_ADMIN and the host's cgroup tree, so `test` refuses on a host DeepOps deployed
@@ -60,11 +61,13 @@ from cluster_tools import cpus  # noqa: E402
 # its first task as Ansible's "Failed to create temporary directory".
 INOTIFY_PER_RUN = 16
 INOTIFY_LIMIT = Path("/proc/sys/fs/inotify/max_user_instances")
-# Each container's memory where Docker keeps its storage in memory (a diskless host's
-# tmpfs root): every file a container writes is then memory charged to it, which the
-# default (.config/molecule/config.yml, 4g) leaves too little of for a scenario that
-# writes a node image (warewulf's, some 4 GB), and the kernel kills it (rc -9).
-MEMORY_ON_TMPFS = "16g"
+# Where Docker keeps its storage in memory (a diskless host's tmpfs root), every file a
+# container writes is memory charged to it: the default (.config/molecule/config.yml,
+# MEMORY_FLOOR) is too little for a scenario that writes a node image (warewulf's, some
+# 4 GB) or installs a CUDA toolkit (its runfile, the unpacked copy and the tree, some
+# 20 GB), and the kernel kills it (rc -9; a fixed 16g did that to CUDA's, 2026-12). Each
+# container may use an equal share of what the storage has free, never less than the floor.
+MEMORY_FLOOR = 4 << 30
 
 # ROLE/SCENARIO: why CI does not run it. None is excluded today.
 EXCLUDED = {}
@@ -174,11 +177,13 @@ def inotify_room():
     return (limit - used) // INOTIFY_PER_RUN, limit
 
 
-def docker_storage_in_memory():
-    """Whether this host's Docker keeps its storage on tmpfs; False where Docker runs
-    elsewhere (DOCKER_HOST) or cannot say."""
+def docker_memory_room():
+    """The bytes this host's Docker can still write where it keeps its storage on tmpfs:
+    the lesser of the file system's free space and the memory the kernel has available.
+    None where the storage is no tmpfs, or Docker runs elsewhere (DOCKER_HOST) or cannot
+    say."""
     if os.environ.get("DOCKER_HOST", "unix://").split("://")[0] != "unix":
-        return False
+        return None
     try:
         root = subprocess.run(
             ["docker", "info", "--format", "{{.DockerRootDir}}"], capture_output=True, text=True, check=True
@@ -189,9 +194,19 @@ def docker_storage_in_memory():
             text=True,
             check=True,
         ).stdout.split()
-    except (OSError, subprocess.CalledProcessError):
-        return False
-    return fstype[:1] == ["tmpfs"]
+        if fstype[:1] != ["tmpfs"]:
+            return None
+        disk = os.statvfs(root)
+        meminfo = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
+        available = int(meminfo["MemAvailable"].split()[0]) * 1024
+    except (OSError, subprocess.CalledProcessError, KeyError, ValueError):
+        return None
+    return min(disk.f_bavail * disk.f_frsize, available)
+
+
+def memory_share(room, jobs):
+    """Each of JOBS containers' memory, as Docker takes it, from ROOM free bytes."""
+    return f"{max(room // jobs, MEMORY_FLOOR) >> 30}g"
 
 
 def test(names, jobs=1):
@@ -224,10 +239,12 @@ def test(names, jobs=1):
         jobs = room[0]
     share = str(max(1, cpus.usable(("DEEPOPS_MOLECULE_CPUS",)) // jobs))
     memory = os.environ.get("DEEPOPS_MOLECULE_MEMORY", "")
-    if not memory and docker_storage_in_memory():
-        memory = MEMORY_ON_TMPFS
+    room = None if memory else docker_memory_room()
+    if room is not None:
+        memory = memory_share(room, jobs)
         print(
-            f"Docker keeps its storage in memory here (tmpfs): each container may use {memory}",
+            f"Docker keeps its storage in memory here (tmpfs, {room >> 30}g free): "
+            f"each of {jobs} containers may use {memory}",
             file=sys.stderr,
         )
     images = {key: entry["image"] for key, entry in platforms().items()}
