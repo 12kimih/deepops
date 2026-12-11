@@ -49,9 +49,7 @@
   ansible.builtin.set_fact:
     maintenance_fleet_state:
       kernel: "{{ maintenance_kernel.stdout }}"
-      packages: "{{ dict(ansible_facts.packages | dict2items | map(attribute='key')
-                    | zip(ansible_facts.packages | dict2items | map(attribute='value')
-                          | map('map', attribute='version') | map('join', ','))) }}"
+      packages: "{{ ansible_facts.packages | fleet_package_versions }}"
       sysctl: "{{ dict(maintenance_consistency_sysctls.keys() | list | zip(maintenance_sysctl.stdout_lines | default([]))) }}"
       nvidia_loaded: "{{ maintenance_running.stdout_lines[0] | default('') | nvidia_module_loaded }}"
       nvidia_on_disk: >-

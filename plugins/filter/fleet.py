@@ -25,7 +25,29 @@ module is compared like a package: between the hosts that have one.
 One value must differ instead: /etc/machine-id. Hosts cloned from one image share it
 until it is regenerated, and systemd (journald, networkd's DHCP identity, D-Bus) then
 takes them for one machine.
+
+    {{ ansible_facts.packages | fleet_package_versions }}  -> {name: version}
+
+package_facts gives an rpm package's version and release apart (and its epoch), a
+Debian package's version whole (its revision in it): the versions compared are the
+whole ones, or two builds of one upstream version (1.2-1.el9, 1.2-3.el9) read as equal.
 """
+
+
+def fleet_package_versions(packages):
+    """package_facts' {name: [entries]} -> {name: "v1,v2"}, each entry's whole version."""
+    out = {}
+    for name, entries in packages.items():
+        versions = []
+        for e in entries:
+            version = str(e.get("version", ""))
+            if e.get("release"):
+                version = f"{version}-{e['release']}"
+            if e.get("epoch"):
+                version = f"{e['epoch']}:{version}"
+            versions.append(version)
+        out[name] = ",".join(versions)
+    return out
 
 
 def _spread(values):
@@ -84,4 +106,4 @@ def fleet_drift(states):
 
 class FilterModule:
     def filters(self):
-        return {"fleet_drift": fleet_drift}
+        return {"fleet_drift": fleet_drift, "fleet_package_versions": fleet_package_versions}

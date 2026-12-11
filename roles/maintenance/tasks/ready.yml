@@ -28,6 +28,20 @@
       failed_when: false
       check_mode: false  # read-only
 
+# dnf(8) check: "Checks the local packagedb and produces information on any problems it
+# finds" (dependencies, duplicates, obsoleted, provides): a problem is what it prints, or
+# its failing.
+- name: Check the installed packages' dependencies (RHEL family)
+  ansible.builtin.command:
+    argv: [dnf, -q, check]
+  environment:
+    LC_ALL: C
+  register: maintenance_ready_dnf
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only
+  when: ansible_facts.os_family == 'RedHat'
+
 - name: Read the running kernel's files in /boot
   find_present:
     paths: /boot
@@ -91,6 +105,7 @@
     _problems: >-
       {{ (['dpkg --audit: ' ~ maintenance_ready_dpkg.stdout | trim] if maintenance_ready_dpkg.stdout | default('') | trim | length > 0 else [])
          + (['apt-get check: ' ~ (maintenance_ready_apt.stdout ~ ' ' ~ maintenance_ready_apt.stderr) | trim] if maintenance_ready_apt.rc | default(0) != 0 else [])
+         + (['dnf check: ' ~ (maintenance_ready_dnf.stdout ~ ' ' ~ maintenance_ready_dnf.stderr) | trim] if maintenance_ready_dnf.rc | default(0) != 0 or maintenance_ready_dnf.stdout | default('') | trim | length > 0 else [])
          + (maintenance_ready_mdstat.content | default('') | b64decode | mdstat_problems)
          + ((maintenance_ready_raid.content | b64decode | raid_metrics_problems(now(fmt='%s') | int, maintenance_ready_raid_max_age))
             if maintenance_ready_raid.content is defined else [])

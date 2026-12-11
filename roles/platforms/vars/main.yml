@@ -184,7 +184,6 @@ deepops_platforms:
       - lmod
       - login_private_dirs
       - maas-controller
-      - maintenance
       - maintenance_window
       - mofed
       - move-home-dirs
@@ -282,7 +281,6 @@ deepops_platforms:
       - lmod
       - login_private_dirs
       - maas-controller
-      - maintenance
       - maintenance_window
       - mofed
       - move-home-dirs

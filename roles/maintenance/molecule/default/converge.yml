@@ -1,0 +1,22 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Check the host is fit for an upgrade
+      ansible.builtin.include_role:
+        name: maintenance
+        tasks_from: ready
+
+    - name: Upgrade every package
+      ansible.builtin.include_role:
+        name: maintenance
+        tasks_from: upgrade
+
+    - name: Ask for a reboot, as a role whose change needs one does
+      ansible.builtin.include_role:
+        name: maintenance
+        tasks_from: reboot_request
+      vars:
+        maintenance_reason: load the test's module
+        maintenance_reboot_requester: test

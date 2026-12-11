@@ -1,6 +1,15 @@
 ---
 # The one full upgrade both the rolling maintenance (roles/maintenance) and Slurm's
 # RebootProgram run, and that RebootProgram. Debian family.
+
+# Not on a fresh Ubuntu host (/usr/local/libexec). No owner or mode, as for the cluster
+# commands there (roles/cluster_tools_lib command.yml): a new one is root's with 0755.
+- name: Create the directory of the upgrade and reboot commands
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+  loop: ["{{ _os_updates_upgrade_command | dirname }}", "{{ _os_updates_reboot_command | dirname }}"]
+
 - name: Install the full upgrade command
   ansible.builtin.template:
     src: deepops-upgrade.j2
