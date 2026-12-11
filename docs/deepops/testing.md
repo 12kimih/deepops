@@ -308,6 +308,10 @@ next container's systemd stops at once and its run fails at its first task ("Fai
 create temporary directory"). The tool runs no more at once than the free instances
 leave room for, and says so; on a host that runs many, raise the cap
 (`sysctl -w fs.inotify.max_user_instances=1024`, or a file in `/etc/sysctl.d/`).
+Where Docker keeps its storage in memory (a diskless host's tmpfs root), every file a
+container writes is memory charged to that container, and a scenario that writes a node
+image outgrows the 4g default and is killed: the tool then gives each container 16g
+(`DEEPOPS_MOLECULE_MEMORY` chooses otherwise).
 
 ### Defining Molecule tests for a role
 
