@@ -1,0 +1,19 @@
+---
+# What differs between the OS families (conformance/locale.yml):
+#   packages  what gives locale_lang and the time zone database. Debian and Ubuntu
+#             build a locale from the locales package (locale-gen); the RHEL family
+#             ships glibc's locales built, one language a package,
+#             glibc-langpack-<language> (C.UTF-8 is glibc's own on both).
+#   generate  whether the locale is built on the host (locale-gen) once installed.
+_locale_os:
+  Debian:
+    packages: [locales, tzdata]
+    generate: true
+  RedHat:
+    packages: "{{ ([] if _locale_builtin else ['glibc-langpack-' ~ _locale_language]) + ['tzdata'] }}"
+    generate: false
+locale_os: "{{ _locale_os[ansible_facts.os_family] }}"
+# locale(7)'s language[_territory][.codeset][@modifier]: the language alone, lower case.
+_locale_language: "{{ locale_lang | regex_replace('[_.@].*$', '') | lower }}"
+# C.UTF-8 needs no language pack and no generation.
+_locale_builtin: "{{ locale_lang is match('C[.]') }}"

@@ -184,7 +184,6 @@ deepops_platforms:
       - kerberos_client
       - ldap_server
       - lmod
-      - locale
       - login_private_dirs
       - login_shells
       - maas-controller
@@ -290,7 +289,6 @@ deepops_platforms:
       - kerberos_client
       - ldap_server
       - lmod
-      - locale
       - login_private_dirs
       - login_shells
       - maas-controller

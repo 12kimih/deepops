@@ -1,0 +1,38 @@
+---
+# The locale is one glibc has, every login reads it as LANG, and the clock is the zone's.
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: true
+  tasks:
+    - name: List the locales glibc has
+      ansible.builtin.command:
+        argv: [locale, -a]
+      register: locale_all
+      changed_when: false
+
+    - name: Read the locale in a shell started with it
+      ansible.builtin.command:
+        argv: [env, -i, LANG=de_DE.UTF-8, PATH=/usr/bin:/bin, locale]
+      register: locale_used
+      changed_when: false
+
+    - name: Read the login default
+      ansible.builtin.slurp:
+        src: /etc/locale.conf
+      register: locale_conf
+
+    - name: Read the time zone
+      ansible.builtin.stat:
+        path: /etc/localtime
+      register: locale_localtime
+
+    - name: Check the locale, the login default and the time zone
+      ansible.builtin.assert:
+        that:
+          - "'de_DE.utf8' in locale_all.stdout_lines"
+          - locale_used.stderr == ''
+          - "'LC_CTYPE=\"de_DE.UTF-8\"' in locale_used.stdout_lines"
+          - locale_conf.content | b64decode is search('(?m)^LANG=de_DE.UTF-8$')
+          - locale_localtime.stat.lnk_target is search('zoneinfo/Europe/Berlin$')
+        fail_msg: "{{ locale_all.stdout_lines }} {{ locale_used }} {{ locale_conf.content | b64decode }} {{ locale_localtime.stat }}"

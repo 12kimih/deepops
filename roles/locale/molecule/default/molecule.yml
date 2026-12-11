@@ -1,0 +1,9 @@
+---
+# A full locale, which each family must install (Rocky Linux: its language pack) or
+# generate (Ubuntu: locale-gen), and a time zone other than the images' UTC.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        locale_lang: de_DE.UTF-8
+        locale_timezone: Europe/Berlin

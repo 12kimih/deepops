@@ -1,0 +1,54 @@
+---
+# Every host's locale and time zone (roles/locale): glibc's locales, the login default
+# LANG and tzdata, the distribution's own packages. Read on 2026-12-11 for Rocky Linux
+# 9.9 (glibc 2.34, systemd 252) and 10.3 (glibc 2.39, systemd 257), each manual page the
+# installed one of its release, the upstream text of its version.
+upstreams:
+  - name: glibc locales, locale.conf and the time zone (Rocky Linux packages)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: >-
+      The role's Ubuntu path (locales and locale-gen) came before the records and was not
+      read for this one, which was written in the Rocky Linux port.
+    roles: [locale]
+    release_notes: https://sourceware.org/glibc/wiki/Release
+    documents:
+      - {url: https://www.freedesktop.org/software/systemd/man/252/locale.conf.html, title: "locale.conf(5), systemd 252 (Rocky Linux 9.9's 252-79.el9_9.1)", read: 2026-12-11}
+      - {url: https://www.freedesktop.org/software/systemd/man/257/locale.conf.html, title: "locale.conf(5), systemd 257 (Rocky Linux 10.3's 257-33.el10; the same text)", read: 2026-12-11}
+      - {url: https://www.freedesktop.org/software/systemd/man/257/localectl.html, title: "localectl(1), systemd 257 (set-locale; 252 the same)", read: 2026-12-11}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/timedatectl.html, title: "timedatectl(1), systemd 252 (set-timezone; 257 the same)", read: 2026-12-11}
+    requirements:
+      - id: locale-conf
+        text: >-
+          "The /etc/locale.conf file configures system-wide locale settings. It is read at
+          early boot by systemd(1)", "a newline-separated list of environment-like
+          shell-compatible variable assignments"; LANG= is one of them, LC_ALL may not be
+          set there. The role writes LANG= in it, as localectl set-locale would.
+        source: https://www.freedesktop.org/software/systemd/man/252/locale.conf.html
+        code: [roles/locale/tasks/main.yml#Set the default LANG, roles/locale/defaults/main.yml#locale_lang]
+        verdict: conforms
+      - id: language-pack
+        text: >-
+          The RHEL family's glibc ships its locales built, one language a package,
+          glibc-langpack-<language> (glibc-langpack-de gives de_DE.utf8 and the other de_*
+          locales; C.utf8 is glibc-common's), so nothing is generated on the host.
+        source: "observed: dnf install glibc-langpack-de and locale -a on Rocky Linux 9.9 and 10.3 (the role's scenario, 2026-12-11); rpm -qf /usr/lib/locale/C.utf8: glibc-common"
+        code: [roles/locale/vars/main.yml#_locale_os, roles/locale/tasks/main.yml#Install the locale's packages and the time zone database]
+        verdict: conforms
+      - id: timezone
+        text: >-
+          timedatectl set-timezone: "Set the system time zone to the specified value ... This
+          call will alter the /etc/localtime symlink", from the tz database tzdata installs.
+          community.general.timezone runs timedatectl where systemd runs.
+        source: https://www.freedesktop.org/software/systemd/man/252/timedatectl.html
+        code: [roles/locale/tasks/main.yml#Set the time zone, roles/locale/defaults/main.yml#locale_timezone]
+        verdict: conforms
+    assumptions:
+      - id: tzdata-name
+        kind: other
+        text: The time zone database is the package tzdata on both releases, as on Ubuntu.
+        source: "observed: rpm -q tzdata (tzdata-2026f-1.el9_8, tzdata-2026f-1.el10_2) on Rocky Linux 9.9 and 10.3"
+        code: [roles/locale/vars/main.yml#_locale_os]
+    commands: []
