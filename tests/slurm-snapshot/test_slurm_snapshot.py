@@ -621,6 +621,35 @@ class Config(unittest.TestCase):
         self.assertEqual(record["RealMemory"], 100000)
 
 
+class Included(unittest.TestCase):
+    """slurm.conf(5): an Include line's file is read in its place (%c the cluster name,
+    a relative name from slurm.conf's directory); one the snapshot lacks is reported."""
+
+    def test_an_included_file_is_drafted_and_a_missing_one_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            conf = base / "etc"
+            conf.mkdir()
+            (conf / "slurm.conf").write_text(
+                SLURM_CONF
+                + "include %c-urgent.conf\nInclude /etc/slurm/extra.conf\nInclude /opt/elsewhere.conf\n"
+            )
+            (conf / f"{CLUSTER}-urgent.conf").write_text("PartitionName=urgent Nodes=ALL PriorityTier=900\n")
+            (conf / "extra.conf").write_text("PartitionName=extra Nodes=ALL\n")
+            for name, text in (("gres.conf", GRES_CONF), ("cgroup.conf", CGROUP_CONF)):
+                (conf / name).write_text(text)
+            snapshot, out = base / "snap", base / "draft"
+            self.assertTrue(export(snapshot, FakeSlurm(), {"etc": conf})[0])
+            snap.config(snapshot, PASSWD, out, homes_exist=HOMES.__contains__)
+            group = yaml.safe_load((out / "group_vars" / "slurm-cluster.yml").read_text())
+            names = [p["PartitionName"] for p in group["slurm_partitions"]]
+            self.assertIn("urgent", names)
+            self.assertIn("extra", names)
+            report = (out / "NOT-EXPRESSED.txt").read_text()
+            self.assertIn("Include /opt/elsewhere.conf: not in the snapshot", report)
+            self.assertNotIn("include is not", report)
+
+
 class Drafted(unittest.TestCase):
     def test_a_login_either_yaml_misreads_is_written_quoted(self):
         """PyYAML quotes what YAML 1.1 misreads (no, on); 1e3 it leaves bare, a number to
