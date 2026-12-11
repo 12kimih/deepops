@@ -24,6 +24,7 @@ it lands, and its message includes those of the commits it merges.
 from __future__ import annotations
 
 import argparse
+import functools
 import re
 import subprocess
 import sys
@@ -48,20 +49,71 @@ def git(*args: str, check: bool = True) -> str:
     ).stdout
 
 
-def blob(rev: str, path: str) -> str | None:
-    out = subprocess.run(
-        ["git", "rev-parse", "--verify", "-q", f"{rev}:{path}"],
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
+def raw_changes(fields: list[str]) -> list[tuple[str, str, str | None, str | None]]:
+    """(status, path, blob before, blob after) from `--raw --no-abbrev -z` fields, None
+    where the file was not there. -z keeps paths as they are: without it git quotes a
+    name that is not ASCII ("caf\\351"), which then names no file and passes."""
+    out = []
+    for meta, path in zip(fields[0::2], fields[1::2]):
+        _, _, old, new, status = meta.lstrip("\n:").split(" ")
+        out.append((status[0], path, None if set(old) == {"0"} else old, None if set(new) == {"0"} else new))
+    return out
+
+
+def first_parent_log(*args: str) -> list[tuple[str, list[tuple[str, str, str | None, str | None]]]]:
+    """Each commit `git log --first-parent` lists, newest first, with what it changed
+    against its first parent (a merge: what it lands)."""
+    out = git(
+        "log",
+        "--first-parent",
+        "--diff-merges=first-parent",
+        "--no-renames",
+        "--raw",
+        "--no-abbrev",
+        "-z",
+        "--format=%x01%H",
+        *args,
     )
-    return out.stdout.strip() or None
+    commits = []
+    for record in out.split("\x01")[1:]:
+        rev, _, rest = record.partition("\0")
+        commits.append((rev, raw_changes(rest.split("\0")[:-1] if rest else [])))
+    return commits
+
+
+class History:
+    """A first-parent line read once (`git log` over all of it takes a fraction of a
+    second, where one log per path and commit read it hundreds of times), and each path's
+    changes on it. Every commit on the line has its parent there too."""
+
+    def __init__(self, tip: str) -> None:
+        self.position: dict[str, int] = {}
+        self.line: list[str] = []
+        self.by_path: dict[str, list[tuple[int, str, str, str | None]]] = {}
+        for k, (rev, changes) in enumerate(first_parent_log(tip)):
+            self.position[rev] = k
+            self.line.append(rev)
+            for status, path, old, _ in changes:
+                self.by_path.setdefault(path, []).append((k, rev, status, old))
+
+    def changes(self, parent: str, path: str) -> list[tuple[str, str, str | None]]:
+        """(commit, status, blob just before it) for each commit on PARENT's first-parent
+        line that changed PATH, newest first."""
+        start = self.position[parent]
+        return [(rev, status, old) for k, rev, status, old in self.by_path.get(path, []) if k >= start]
+
+    def recent(self, parent: str) -> set[str]:
+        start = self.position[parent]
+        return set(self.line[start : start + RECENT])
 
 
 def subject(rev: str) -> str:
     return f"{rev[:12]} {git('log', '-1', '--format=%s', rev).strip()}"
 
 
+# A commit's diff never changes, and each one a path's newer commits compare with is
+# asked again for each of them.
+@functools.cache
 def hunks(old: str, new: str, path: str) -> list[tuple[Counter, Counter]]:
     """Each hunk of `git diff old new -- path` as (removed lines, added lines); none when
     either side is missing (a root commit has no parent to compare with)."""
@@ -118,7 +170,7 @@ def named(message: str, revs: list[str]) -> bool:
     return any(rev.startswith(word) for word in words for rev in revs)
 
 
-def findings_for(commit: str) -> tuple[list[str], list[str]]:
+def findings_for(commit: str, history: History) -> tuple[list[str], list[str]]:
     """(refusals, warnings) for one commit. A whole file back to an older version, or a
     recently deleted one back as it was, is a refusal, with the newer files the same
     commit deletes; an exactly inverted hunk alone is a warning (in history it marked
@@ -135,18 +187,16 @@ def findings_for(commit: str) -> tuple[list[str], list[str]]:
         else git("log", "-1", "--format=%B", commit)
     )
     back, deleted, inverted = [], [], []  # (text, the commits it undoes)
-    # -z: paths as they are; without it git quotes a name that is not ASCII ("caf\351"),
-    # which then names no file and the check passes it by.
-    fields = git("diff-tree", "-r", "-z", "--no-commit-id", "--no-renames", "--name-status", parent, commit)
-    fields = fields.split("\0")
-    changes = list(zip(fields[0:-1:2], fields[1::2]))
-    recent = set(git("rev-list", "--first-parent", "-n", str(RECENT), parent).split())
-    for status, path in changes:
+    fields = git(
+        "diff-tree", "-r", "-z", "--no-commit-id", "--no-renames", "--raw", "--no-abbrev", parent, commit
+    )
+    recent = history.recent(parent)
+    for status, path, _, new in raw_changes(fields.split("\0")[:-1]):
+        earlier = history.changes(parent, path)
         if status == "M":
-            new = blob(commit, path)
-            touching = git("log", "--first-parent", "--format=%H", parent, "--", path).split()
-            for k, rev in enumerate(touching):
-                if blob(f"{rev}^", path) == new:
+            touching = [rev for rev, _, _ in earlier]
+            for k, (_, _, before) in enumerate(earlier):
+                if before == new:
                     undone = touching[: k + 1]
                     text = ", ".join(subject(r) for r in undone)
                     back.append((f"{path} goes back to its content before {text}", undone))
@@ -157,15 +207,13 @@ def findings_for(commit: str) -> tuple[list[str], list[str]]:
                     inverted.append((f"{path} undoes a change of {subject(rev)}", [rev]))
         elif status == "A":
             # A recently deleted file back exactly as it was: a stale tree resurrects it.
-            gone = git(
-                "log", "--first-parent", "--diff-filter=D", "-n", "1", "--format=%H", parent, "--", path
-            ).strip()
-            if gone in recent and blob(f"{gone}^", path) == blob(commit, path):
-                back.append((f"{path} comes back as it was before {subject(gone)} deleted it", [gone]))
+            gone = next(((rev, old) for rev, s, old in earlier if s == "D"), None)
+            if gone and gone[0] in recent and gone[1] == new:
+                back.append((f"{path} comes back as it was before {subject(gone[0])} deleted it", [gone[0]]))
         elif status == "D":
-            added = git("log", "--first-parent", "--diff-filter=A", "--format=%H", parent, "--", path).split()
-            if added and added[0] in recent:
-                deleted.append((f"{path} is deleted, added by {subject(added[0])}", [added[0]]))
+            added = next((rev for rev, s, _ in earlier if s == "A"), None)
+            if added in recent:
+                deleted.append((f"{path} is deleted, added by {subject(added)}", [added]))
     back, inverted = ([f for f in found if not named(message, f[1])] for found in (back, inverted))
     head = subject(commit)
     if back:  # a stale tree: everything it undid is part of the refusal
@@ -175,8 +223,17 @@ def findings_for(commit: str) -> tuple[list[str], list[str]]:
 
 def check(revs: list[str]) -> tuple[list[str], list[str]]:
     refused, warned = [], []
-    for commit in git("rev-list", "--reverse", *revs).split():
-        r, w = findings_for(commit)
+    # One history per line the commits lie on, read from its newest commit: the branch
+    # a merge brought in is its own line, which the merge's first parent never passes.
+    newest_first = git("rev-list", "--topo-order", *revs).split()
+    histories: dict[str, History] = {}
+    for commit in newest_first:
+        if commit not in histories:
+            history = History(commit)
+            for rev in history.line:
+                histories.setdefault(rev, history)
+    for commit in reversed(newest_first):
+        r, w = findings_for(commit, histories[commit])
         refused += r
         warned += w
     return refused, warned
