@@ -1,5 +1,5 @@
 ---
-# Docker Engine from Docker's apt repository (roles/docker), with the roles that change
+# Docker Engine from Docker's apt and dnf repositories (roles/docker), with the roles that change
 # its daemon.json (docker_daemon_json), restart it (docker_restart), set its socket group
 # (docker_socket_group) and log root into registries (docker-login). Written from the
 # upstream conformance audit of 2026-12-06 (containers group, section 4).
@@ -12,8 +12,10 @@ upstreams:
     release_notes: https://docs.docker.com/engine/release-notes/29/
     patches:
       - {version: "29.10.1", notes: "https://docs.docker.com/engine/release-notes/29/#29101", read: 2026-12-06, note: "security fixes only (containers D1)"}
+      - {version: "29.10.2", notes: "https://github.com/moby/moby/releases/tag/docker-v29.10.2", read: 2026-12-11, note: "security and bug fixes (CLI TLS key exchange, Go 1.27.5, BuildKit 0.35.2, containerd 2.4.3 static); nothing the roles set changes"}
     documents:
       - {url: https://docs.docker.com/engine/install/ubuntu.md, title: Install Docker Engine on Ubuntu, read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/install/rockylinux/, title: "Install Docker Engine on Rocky Linux (Rocky Linux 8, 9, 10)", read: 2026-12-11}
       - {url: https://docs.docker.com/engine/install/linux-postinstall.md, title: Linux post-installation steps, read: 2026-12-06}
       - {url: https://docs.docker.com/engine/security.md, title: Docker Engine security, read: 2026-12-06}
       - {url: https://docs.docker.com/engine/security/protect-access.md, title: Protect the Docker daemon socket, read: 2026-12-06}
@@ -44,6 +46,15 @@ upstreams:
           - roles/docker/tasks/ubuntu.yml#Add the Docker apt repository
           - roles/docker/tasks/ubuntu.yml#Install Docker Engine + plugins
         expect:
+          docker_packages: {contains: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]}
+        verdict: conforms
+      - id: install-rocky
+        text: 'On Rocky Linux (8, 9, 10; Docker publishes packages for it from 29.10.0) remove docker, docker-client, docker-client-latest, docker-common, docker-latest, docker-latest-logrotate, docker-logrotate, docker-engine, podman and runc; add https://download.docker.com/linux/rocky/docker-ce.repo (baseurl https://download.docker.com/linux/rocky/$releasever/$basearch/stable, gpgkey .../linux/rocky/gpg, fingerprint 060A 61C5 1B55 8A7F 742B 77AA C52F EB6B 621E 9F35, the RHEL tree''s); dnf install docker-ce-VERSION docker-ce-cli-VERSION containerd.io docker-buildx-plugin docker-compose-plugin, which does not start Docker. The role writes that repository itself (roles/package_repos) and enables the service.'
+        source: https://docs.docker.com/engine/install/rockylinux/
+        code: [roles/docker/defaults/main.yml#docker_conflicting_packages, roles/docker/defaults/main.yml#docker_rocky_repo_base_url, roles/docker/vars/main.yml#_docker_rpm_repos, "roles/docker/tasks/redhat.yml#Add the Docker CE dnf repository", "roles/docker/tasks/redhat.yml#Install Docker Engine + plugins"]
+        expect:
+          docker_conflicting_packages: {contains: {RedHat: [docker, docker-client, docker-client-latest, docker-common, docker-latest, docker-latest-logrotate, docker-logrotate, docker-engine, podman, runc]}}
+          docker_rocky_repo_base_url: https://download.docker.com/linux/rocky
           docker_packages: {contains: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]}
         verdict: conforms
       - id: firewall-nft

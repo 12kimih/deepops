@@ -610,7 +610,9 @@ docker_ubuntu_repo_gpgkey: "http://package-server/keys/docker-ubuntu.asc"
 nvidia_container_toolkit_repo_base_url: "http://package-server/repos/nvidia.github.io/libnvidia-container"
 nvidia_container_toolkit_repo_gpg_url: "http://package-server/keys/libnvidia-container.asc"
 
-docker_rh_repo_base_url: "http://package-server/repos/download.docker.com/linux/rhel"   # <base>/9/x86_64/stable
+docker_rocky_repo_base_url: "http://package-server/repos/download.docker.com/linux/rocky"   # Rocky Linux: <base>/9/x86_64/stable
+docker_rocky_repo_gpgkey: "http://package-server/keys/docker-rpm.asc"
+docker_rh_repo_base_url: "http://package-server/repos/download.docker.com/linux/rhel"   # RHEL: <base>/9/x86_64/stable
 docker_rh_repo_gpgkey: "http://package-server/keys/docker-rpm.asc"
 
 docker_insecure_registries:

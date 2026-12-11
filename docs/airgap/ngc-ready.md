@@ -139,9 +139,12 @@ docker_ubuntu_repo_gpgkey: "http://<your-package-mirror>/<your-path-to-docker-ce
 **Enterprise Linux**
 
 ```yaml
-# Mirrors of https://download.docker.com/linux/rhel and https://nvidia.github.io/libnvidia-container
-docker_rh_repo_base_url: "http://<your-package-mirror>/<your-path-to-docker-ce>"
-docker_rh_repo_gpgkey: "http://<your-package-mirror>/<your-path-to-docker-ce>/gpg"
+# Mirrors of https://download.docker.com/linux/rocky (Rocky Linux), .../linux/rhel (RHEL)
+# and https://nvidia.github.io/libnvidia-container
+docker_rocky_repo_base_url: "http://<your-package-mirror>/<your-path-to-docker-ce-rocky>"
+docker_rocky_repo_gpgkey: "http://<your-package-mirror>/<your-path-to-docker-ce-rocky>/gpg"
+docker_rh_repo_base_url: "http://<your-package-mirror>/<your-path-to-docker-ce-rhel>"
+docker_rh_repo_gpgkey: "http://<your-package-mirror>/<your-path-to-docker-ce-rhel>/gpg"
 nvidia_container_toolkit_repo_base_url: "http://<your-package-mirror>/<your-path-to-libnvidia-container>"
 ```
 

@@ -7,7 +7,8 @@ docker_state: present
 # Install Docker CE from Docker's official repository, following the official docs:
 #   Ubuntu: https://docs.docker.com/engine/install/ubuntu/
 #   Debian: https://docs.docker.com/engine/install/debian/
-#   RHEL:   https://docs.docker.com/engine/install/rhel/ (RHEL 8-10 and its rebuilds)
+#   RHEL:   https://docs.docker.com/engine/install/rhel/
+#   Rocky Linux: https://docs.docker.com/engine/install/rockylinux/ (from 29.10.0)
 #
 # The Docker Engine release every node runs (docker-ce and docker-ce-cli, as the docs
 # pin them; the plugins and containerd.io follow the repository). Pinned so nodes
@@ -15,7 +16,7 @@ docker_state: present
 # only across patch releases (YY.MM.x). os_updates never upgrades docker-ce* on its own.
 # https://docs.docker.com/engine/release-notes/
 # upstream: deb https://download.docker.com/linux/ubuntu/dists/noble/stable/binary-amd64/Packages docker-ce
-docker_engine_version: "29.10.1"
+docker_engine_version: "29.10.2"
 #
 # The full Docker Engine package set per the docs (engine + CLI + containerd + the
 # buildx and compose plugins).
@@ -39,7 +40,7 @@ docker_conflicting_packages:
 docker_apt_lock_timeout: 300
 
 # The signing keys, checked on download (sha256) and by fingerprint, as the install docs
-# give them. Ubuntu and Debian share one key; the RHEL tree has its own.
+# give them. Ubuntu and Debian share one key; the RHEL and Rocky Linux trees another.
 docker_apt_key_checksum: "sha256:1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570"
 docker_apt_key_fingerprint: "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
 docker_rh_key_checksum: "sha256:e6c650e0700b1bf4868b693b30761b926844befc8a0acb7ac0dd9b1faf1b7423"
@@ -52,11 +53,14 @@ docker_ubuntu_repo_gpgkey: "{{ docker_ubuntu_repo_base_url }}/gpg"
 docker_debian_repo_base_url: "https://download.docker.com/linux/debian"
 docker_debian_repo_gpgkey: "{{ docker_debian_repo_base_url }}/gpg"
 
-# RHEL-family dnf repo, written here (not a downloaded .repo file, which could change
-# its settings): the rhel tree the RHEL install docs use; a mirror keeps its layout
-# ($releasever/$basearch/stable).
+# The dnf repository per distribution, written here (not a downloaded .repo file, which
+# could change its settings): the tree each install page names, Rocky Linux's own since
+# Docker publishes one (29.10.0), RHEL's for RHEL; a mirror keeps the layout
+# ($releasever/$basearch/stable). Kubespray's docker role reads the RHEL names too.
 docker_rh_repo_base_url: "https://download.docker.com/linux/rhel"
 docker_rh_repo_gpgkey: "{{ docker_rh_repo_base_url }}/gpg"
+docker_rocky_repo_base_url: "https://download.docker.com/linux/rocky"
+docker_rocky_repo_gpgkey: "{{ docker_rocky_repo_base_url }}/gpg"
 
 # Manage + start the docker service after install.
 docker_service_enabled: true

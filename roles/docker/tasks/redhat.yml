@@ -1,7 +1,8 @@
 ---
-# Follows https://docs.docker.com/engine/install/rhel/ (RHEL 8-10 and its rebuilds):
-# remove the conflicting packages, add the repository (roles/package_repos: written
-# there, so no dnf config-manager plugin is needed), then install the Engine + plugins.
+# Follows the distribution's install page (https://docs.docker.com/engine/install/rhel/,
+# .../rockylinux/): remove the conflicting packages, add the repository (roles/
+# package_repos: written there, so no dnf config-manager plugin is needed), then install
+# the Engine + plugins.
 - name: Remove the packages that conflict with Docker Engine
   ansible.builtin.include_role:
     name: host_baseline
@@ -16,8 +17,8 @@
   vars:
     package_repos_repo:
       name: docker
-      uris: "{{ docker_rh_repo_base_url }}/$releasever/$basearch/stable"
-      key_url: "{{ docker_rh_repo_gpgkey }}"
+      uris: "{{ _docker_rpm_repo.base_url }}/$releasever/$basearch/stable"
+      key_url: "{{ _docker_rpm_repo.gpgkey }}"
       key_checksum: "{{ docker_rh_key_checksum }}"
       key_fingerprint: "{{ docker_rh_key_fingerprint }}"
       legacy_files: [/etc/yum.repos.d/docker-ce.repo]  # this role wrote it before
