@@ -27,14 +27,23 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # The commands the full check runs from outside .venv, as <command>:<Debian/Ubuntu
-# package>. scripts/setup.sh and CI install the missing ones (--missing-tools prints
-# their packages); golang-go may be older than go.mod asks, go then fetches that toolchain.
-tools=(lua5.4:lua5.4 go:golang-go gofmt:golang-go)
+# package>:<RHEL-family package>, the provisioning machine being one of either
+# (docs/deepops/platforms.md). scripts/setup.sh and CI install the missing ones
+# (--missing-tools prints their packages, for this machine's family); golang-go or
+# golang may be older than go.mod asks, go then fetches that toolchain. Lua 5.4, the
+# interpreter slurmctld embeds, is lua5.4 on Debian and Ubuntu and lua on the RHEL
+# family (5.4 on Rocky Linux 9 and 10).
+# shellcheck source=/dev/null
+os_family="$(. /etc/os-release && case " ${ID:-} ${ID_LIKE:-} " in *" rhel "*|*" fedora "*) echo rhel ;; *) echo debian ;; esac)"
+if [ "${os_family}" = rhel ]; then lua=lua; else lua=lua5.4; fi
+tools=("${lua}:lua5.4:lua" go:golang-go:golang gofmt:golang-go:golang)
 missing_tools() {
-    local tool seen=" "
+    local tool package seen=" "
     for tool in "${tools[@]}"; do
         command -v "${tool%%:*}" >/dev/null && continue
-        [[ "${seen}" == *" ${tool#*:} "* ]] || { seen+="${tool#*:} "; echo "${tool#*:}"; }
+        package="${tool#*:}"
+        if [ "${os_family}" = rhel ]; then package="${package#*:}"; else package="${package%%:*}"; fi
+        [[ "${seen}" == *" ${package} "* ]] || { seen+="${package} "; echo "${package}"; }
     done
 }
 if [ "${1:-}" = "--missing-tools" ]; then missing_tools; exit 0; fi
@@ -192,7 +201,8 @@ fi
 if ! "${fast}" && ! "${config_only}"; then
     mapfile -t missing < <(missing_tools)
     if [ "${#missing[@]}" -gt 0 ]; then
-        echo "Missing tools; run scripts/setup.sh, or: sudo apt-get install ${missing[*]}" >&2
+        if [ "${os_family}" = rhel ]; then installer="dnf install"; else installer="apt-get install"; fi
+        echo "Missing tools; run scripts/setup.sh, or: sudo ${installer} ${missing[*]}" >&2
         exit 2
     fi
     # One check per file, side by side, as for tests/ (together they took four minutes).
@@ -210,7 +220,7 @@ if ! "${fast}" && ! "${config_only}"; then
     step "job_submit.lua tests (Lua 5.4, as slurmctld runs it)" \
         bash -c 'set -euo pipefail; out=$(mktemp); trap "rm -f $out" EXIT
             "$1" roles/slurm/tests/render_job_submit.py roles/slurm/tests/job_submit_policy.yml > "$out"
-            lua5.4 roles/slurm/tests/job_submit_test.lua "$out"' _ "${python}"
+            "$2" roles/slurm/tests/job_submit_test.lua "$out"' _ "${python}" "${lua}"
     # The Slurm exporter is Go; nothing else would run its tests.
     step "Slurm exporter: gofmt, vet, tests" bash -c \
         'cd roles/prometheus-slurm-exporter/files/exporter && test -z "$(gofmt -l .)" && go vet ./... && go test ./...'
