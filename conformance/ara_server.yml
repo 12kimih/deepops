@@ -45,6 +45,13 @@ upstreams:
         source: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/api-security.rst
         code: [roles/ara_server/defaults/main.yml#ara_server_socket, roles/ara_server/defaults/main.yml#ara_server_runtime_dir]
         verdict: conforms
+      - id: selinux-home-exec
+        text: 'The unit (a system service, started by systemd as init_t) runs gunicorn and python from the checkout''s .venv, in the operator''s home. Under SELinux enforcing, Rocky Linux''s default, those files are user_home_t (the venv) and data_home_t (uv''s interpreter): the policy lets init_t execute neither and has no transition from them (only home_bin_t, ~/bin, is executable), so systemd cannot start the unit (status 203/EXEC) on a Rocky Linux controller that enforces. The role stays pending on Rocky Linux 9 and 10 until the server runs there: by labelling (which an NFS home cannot hold), a user service of the operator''s own systemd, or an interpreter outside the home.'
+        source: "observed: sesearch -A -s init_t -c file -p execute and -T -s init_t -c process, matchpathcon of a home's .venv/bin and ~/.local/share/uv/python, Rocky Linux 9.9 (selinux-policy 38.1.86) and 10.3 (42.1.27)"
+        code: [roles/ara_server/templates/deepops-ara.service.j2#ExecStart=, roles/ara_server/defaults/main.yml#ara_server_venv]
+        verdict: open
+        finding: "Rocky Linux port (2026-12-11): systemd cannot execute the server from a home under SELinux enforcing"
+        until: 2027-01-05
       - id: allowed-hosts
         text: The default ARA_ALLOWED_HOSTS (127.0.0.1, localhost, ::1) covers the client's http://localhost endpoint.
         source: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/api-configuration.rst
