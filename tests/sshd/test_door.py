@@ -22,6 +22,7 @@ import in_tree  # noqa: E402
 import unrecorded  # noqa: E402
 from ansible_yaml import render, role_variables  # noqa: E402
 from repo_scan import tracked  # noqa: E402
+import controller_platform  # noqa: E402
 
 people = in_tree.load("plugins/filter/people.py")
 SSHD = shutil.which("sshd") or "/usr/sbin/sshd"
@@ -160,6 +161,7 @@ class Rendered(unittest.TestCase):
         self.assertEqual(self.effective(config, 22)["port"], ["22"])
 
 
+@controller_platform.ported("sshd")
 class KeysTasks(unittest.TestCase):
     """tasks/door.yml on localhost, under --check (root owns the files on a host): door or
     not, the directory and one file per account are written, a key file of an account no

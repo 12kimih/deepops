@@ -13,7 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import unrecorded  # noqa: E402
+import controller_platform  # noqa: E402
 
 FAKE = """\
 #!{python}
@@ -50,6 +52,7 @@ PLAY = """\
 ENTRY, NUMBER = "XXaXXXXXXXXXXXX", "XXXaXXXXXXXXXXX"
 
 
+@controller_platform.ported("bmc")
 class Settle(unittest.TestCase):
     def role(self, reads, privs, *extra):
         with tempfile.TemporaryDirectory() as d:

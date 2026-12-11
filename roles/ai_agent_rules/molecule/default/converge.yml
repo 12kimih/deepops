@@ -12,3 +12,4 @@
     - name: "Include ai_agent_rules"
       ansible.builtin.include_role:
         name: "ai_agent_rules"
+        public: true  # the role needs its dependencies' values in what it includes (tests/include-scope)

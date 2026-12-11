@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import local_scratch  # noqa: E402
 import unrecorded  # noqa: E402
 from repo_scan import tracked  # noqa: E402
+import controller_platform  # noqa: E402
 
 # The roles a job's containers run on.
 RUNTIMES = ("enroot", "podman")
@@ -152,6 +153,7 @@ class PeopleTag(unittest.TestCase):
         )  # fmt: skip
         return done.returncode, re.findall(r"(?m)^TASK \[(?:\w+ : )?(.*?)\] \*", done.stdout), done.stdout
 
+    @controller_platform.ported(*RUNTIMES)
     def test_a_roster_change_reaches_the_per_person_tasks_alone(self):
         base = local_scratch.directory("people-tag-dirs")
         self.addCleanup(local_scratch.remove, base)
@@ -167,6 +169,7 @@ class PeopleTag(unittest.TestCase):
         for name in ran + podman:
             self.assertNotRegex(name, r"(?i)install|package|record|release")
 
+    @controller_platform.ported(*RUNTIMES)
     def test_a_shared_parent_is_refused_before_any_change(self):
         for role, settings in (
             ("enroot", {"enroot_data_path": "/tmp/enroot-$(id -u)"}),

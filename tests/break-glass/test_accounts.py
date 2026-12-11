@@ -6,6 +6,7 @@ whether the directory would have answered in its place.
 """
 
 import json
+import pwd
 import subprocess
 import sys
 import tempfile
@@ -61,14 +62,16 @@ class Accounts(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             got = json.loads(out.read_text())
         self.assertEqual(got["env"], ["NO", "NO"], "the directory's accounts count as none")
-        self.assertEqual(got["accounts"]["daemon"]["uid"], 1, "the host's own ID, not the roster's")
+        # daemon is 1 on Debian, 2 on the RHEL family: whatever this host gives it.
+        own = pwd.getpwnam("daemon").pw_uid
+        self.assertEqual(got["accounts"]["daemon"]["uid"], own, "the host's own ID, not the roster's")
         return got["accounts"]
 
     def test_a_host_without_the_account_gets_it_where_the_login_must_need_no_directory(self):
         made = self.accounts("/var/lib/break-glass")
         self.assertEqual(sorted(made), ["daemon", "lastresort"])
         self.assertEqual(made["lastresort"], {
-            "uid": 4002, "shell": "/bin/bash", "home": "/var/lib/break-glass/lastresort", "system": False,
+            "uid": 4002, "gid": 4002, "shell": "/bin/bash", "home": "/var/lib/break-glass/lastresort", "system": False,
             "comment": "Last Resort",
         })  # fmt: skip
         self.assertIn("lastresort", self.accounts(door=2200))

@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import local_scratch  # noqa: E402
 import unrecorded  # noqa: E402
+import controller_platform  # noqa: E402
 
 PLAY = """
 - hosts: localhost
@@ -40,6 +41,7 @@ containerEdits: {}
 """
 
 
+@controller_platform.ported("podman")
 class Cdi(unittest.TestCase):
     def run_cdi(self, spec=GOOD, mode=0o644, toolkit=True, check=False, spec_path=True):
         base = local_scratch.directory("podman-cdi")

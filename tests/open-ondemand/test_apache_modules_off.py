@@ -15,7 +15,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import unrecorded  # noqa: E402
+import controller_platform  # noqa: E402
 
 A2ENMOD = r"""#!/bin/sh
 # a2enmod / a2dismod stand-in: a module is on while $MODS/<name>.load exists.
@@ -67,6 +69,7 @@ PLAY = """
 """
 
 
+@controller_platform.ported("open_ondemand")
 class ModulesOff(unittest.TestCase):
     def run_block(self, on, off_list, configtest_fails=False):
         with tempfile.TemporaryDirectory() as d:
