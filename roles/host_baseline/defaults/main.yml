@@ -9,7 +9,9 @@
 # any system service still running a removed program is stopped. Other roles remove
 # packages only through here (include_role: host_baseline, tasks_from: absent).
 #
-# Names may use apt wildcards ("mysql-server*"). Usually set per host role with an
+# Names may use shell wildcards ("mysql-server*"), matched against the installed
+# packages (dpkg-query's, or rpm's on the RHEL family, where dnf removes them and what
+# they alone pulled in, and nothing is purged). Usually set per host role with an
 # expression on inventory groups, e.g. a database package absent everywhere but the
 # controller. Empty = nothing removed.
 host_baseline_absent_packages: []
@@ -51,6 +53,18 @@ host_baseline_protected_packages:
   - libgles2
   - libglx0
   - libopengl0
+  # The RHEL family's names for the same (a name another family's host lacks matches
+  # nothing there). dnf protects only itself, setup and yum (/etc/dnf/protected.d) and
+  # the running kernel (dnf.conf(5) protected_packages, protect_running_kernel).
+  - rpm
+  - dnf
+  - kernel
+  - kernel-core
+  - kernel-modules*
+  - grub2-*
+  - shim-*
+  - NetworkManager
+  - libglvnd*
   - libvulkan1
 
 # Packages installed by name that nothing claims (tasks_from: manual_packages): every
