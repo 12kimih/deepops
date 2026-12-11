@@ -1,0 +1,28 @@
+---
+- name: Check the assembled file, then take the component's lines away
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the hosts file
+      ansible.builtin.slurp:
+        src: /etc/hosts.deepops-test
+      register: hosts_test_file
+
+    - name: Check it lists localhost, this host by its address, the site's entry and the fragment
+      ansible.builtin.assert:
+        that:
+          - _text is search('(?m)^127\.0\.0\.1\s+localhost\.localdomain\s+localhost$')
+          - _text is search('(?m)^' ~ (ansible_facts.default_ipv4.address | regex_escape) ~ '\s+.*\s' ~ (inventory_hostname | regex_escape) ~ '$')
+          - _text is search('(?m)^192\.0\.2\.10\s+storage-test storage$')
+          - _text is search('(?m)^192\.0\.2\.20 registry-test$')
+        fail_msg: "{{ _text }}"
+      vars:
+        _text: "{{ hosts_test_file.content | b64decode }}"
+
+    - name: Take the component's lines away
+      ansible.builtin.include_role:
+        name: deepops_hosts
+        tasks_from: fragment
+      vars:
+        hosts_fragment_name: test
+        hosts_fragment_lines: []

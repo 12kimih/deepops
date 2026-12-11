@@ -1,0 +1,16 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Write the hosts file
+      ansible.builtin.include_role:
+        name: deepops_hosts
+
+    - name: Add a component's lines
+      ansible.builtin.include_role:
+        name: deepops_hosts
+        tasks_from: fragment
+      vars:
+        hosts_fragment_name: test
+        hosts_fragment_lines: ["192.0.2.20 registry-test"]
