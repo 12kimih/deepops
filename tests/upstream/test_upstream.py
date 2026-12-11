@@ -40,5 +40,26 @@ class Tags(unittest.TestCase):
         self.assertIsNone(upstream.newest_tag(["x"], pattern))
 
 
+class Images(unittest.TestCase):
+    PINS = [
+        ("rockylinux/rockylinux:9", "a", "roles/x/defaults/main.yml:1"),
+        ("rockylinux/rockylinux:10", "b", "roles/x/defaults/main.yml:2"),
+        ("quay.io/prometheus/prometheus:v3.15.0", "c", "roles/y/defaults/main.yml:1"),
+    ]
+
+    def test_an_image_pinned_per_major_is_compared_within_each(self):
+        """rockylinux:9, the build image of the rocky-9 platform, was reported behind :10,
+        and warewulf-rockylinux:9.9 behind 10.3: a platform's image moves within its major."""
+        self.assertEqual(upstream.majors(self.PINS), {"rockylinux/rockylinux": {"9", "10"}})
+        tags = ["8", "9", "10", "9.7", "9.9", "10.3"]
+        for tag, newest in (("9", "9"), ("9.7", "9.9"), ("10.1", "10.3")):
+            shape = upstream.within_major(upstream.image_shape(tag), tag)
+            self.assertEqual(max((t for t in tags if shape.fullmatch(t)), key=upstream.numbers), newest)
+
+    def test_an_image_pinned_once_moves_to_any_newer_release(self):
+        shape = upstream.image_shape("v3.15.0")
+        self.assertTrue(shape.fullmatch("v4.0.0"))
+
+
 if __name__ == "__main__":
     unittest.main()

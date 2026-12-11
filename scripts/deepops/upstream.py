@@ -25,7 +25,9 @@ pin says where its releases are published, so the pin and its source sit togethe
 
 Container images need no line: every repo:tag@sha256 pin (scripts/deepops/image_pins.py)
 is compared with the newest tag of the same shape in its registry (v3.15.0 with vN.N.N,
-4.6.1-4.8.4-distroless with N.N.N-N.N.N-distroless). A line above an image pin narrows
+4.6.1-4.8.4-distroless with N.N.N-N.N.N-distroless). An image pinned at more than one
+major (a build image per platform: rockylinux:9 and :10) is a pin per major, each
+compared within its own: 9 is not behind 10. A line above an image pin narrows
 it (`# upstream: registry REGEX`, e.g. Ubuntu's LTS releases only) or holds it
 (`# upstream: hold REASON`). Python's pins are pyproject.toml's.
 The standard library, PyYAML and packaging (the locked .venv).
@@ -238,6 +240,26 @@ def image_shape(tag):
     )
 
 
+def majors(pins):
+    """{image: the leading numbers its tags are pinned at}, for each image pinned at
+    more than one: those are compared within their own major."""
+    seen = {}
+    for ref, _sha, _where in pins:
+        image, tag = ref.rsplit(":", 1)
+        lead = re.match(r"\D*(\d+)", tag)
+        seen.setdefault(image, set()).add(lead.group(1) if lead else None)
+    return {image: leads for image, leads in seen.items() if len(leads) > 1}
+
+
+def within_major(shape, tag):
+    """SHAPE with TAG's leading number fixed: 9.9 -> 9\\.\\d+."""
+    lead = re.match(r"(\D*)(\d+)", tag)
+    if not lead:
+        return shape
+    pattern = shape.pattern.replace(r"\d+", re.escape(lead.group(2)), 1)
+    return re.compile(pattern)
+
+
 def report():
     rows = []
     for name, value, kind, args, where in annotated_pins() + python_pins():
@@ -256,18 +278,23 @@ def report():
                 row.update(status="unknown", error=f"{type(e).__name__}: {e}"[:200])
         rows.append(row)
     seen = {r["where"] for r in rows}  # an image pin with its own upstream line is reported once
-    for ref, _sha, where in image_pins.pins():
+    pins = image_pins.pins()
+    per_major = majors(pins)
+    for ref, _sha, where in pins:
         image, tag = ref.rsplit(":", 1)
-        if image in seen or where in seen:
+        key = ref if image in per_major else image
+        if key in seen or where in seen:
             continue
-        seen.add(image)
-        row = {"pin": image, "current": tag, "where": where, "source": "registry"}
+        seen.add(key)
+        row = {"pin": key, "current": tag, "where": where, "source": "registry"}
         kind, args = annotation_above(where) or ("registry", "")
         if kind == "hold":
             rows.append({**row, "status": "held", "source": f"hold {args}"})
             continue
         try:
             shape = re.compile(args) if kind == "registry" and args else image_shape(tag)
+            if image in per_major and not (kind == "registry" and args):
+                shape = within_major(shape, tag)
             same = [t for t in image_pins.tags(ref) if shape.fullmatch(t)]
             latest = max(same, key=numbers) if same else None
             row.update(
