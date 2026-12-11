@@ -166,20 +166,25 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    OpenHPC's (`slurm_distro_packages`), or the retired source build. Another build's
    packages are replaced only here, never by a plain deploy, even at the same version.
 2. `slurm-master[0]`: builds and publishes the packages.
-3. Controllers: stops every `slurmctld` (with HA, both at once: a backup controller
-   left running would take over and keep writing the shared StateSaveLocation), then
-   `slurmdbd`, then a backup on the DbdHost (`slurm-backup@backup.service`: the
-   accounting database, StateSaveLocation and the MUNGE key; `slurm_backup_destinations`
-   must be set), taken with all of them stopped as upgrades.html prefers (a failed
-   backup starts them again and stops the run). Then, one controller at a time, it
-   installs, starts `slurmdbd` on the DbdHost (the first start of a new
-   major release converts the database first; the role waits up to
-   `slurm_dbd_wait_timeout`) and then `slurmctld`; checks `scontrol version` and
-   `ping`, `sinfo`, `sacct`, the accounting cluster and, with the Lua plugin, a
-   test-only submission through `job_submit.lua`. Running jobs keep running. A
-   test-only submission only weighs nodes in service, so while every node is drained
-   (a maintenance window) Slurm refuses it with "Requested node configuration is not
-   available"; the check accepts that refusal then, and reports the node states.
+3. Controllers: while one of them is behind `slurm_version`, stops every `slurmctld`
+   (with HA, both at once: a backup controller left running would take over and keep
+   writing the shared StateSaveLocation), then `slurmdbd`, then a backup on the DbdHost
+   (`slurm-backup@backup.service`: the accounting database, StateSaveLocation and the
+   MUNGE key; `slurm_backup_destinations` must be set), taken with all of them stopped
+   as upgrades.html prefers (a failed backup starts them again and stops the run). A
+   rerun on controllers that already have the version (after a run that stopped past
+   their install, or on a converged cluster) stops and backs up nothing: the role starts
+   what is stopped, as any deploy does. Then, one controller at a time, it installs,
+   starts `slurmdbd` on the DbdHost (the first start of a new major release converts the
+   database first; the role waits up to `slurm_dbd_wait_timeout`) and then `slurmctld`;
+   checks `scontrol version` and `ping`, `sinfo`, `sacct`, the accounting cluster and,
+   with the Lua plugin, a test-only submission through `job_submit.lua`. Running jobs
+   keep running. A test-only submission only weighs nodes in service, so while every
+   node is drained (a maintenance window) Slurm refuses it with "Requested node
+   configuration is not available"; with the default partition closed (INACTIVE, DOWN or
+   DRAIN) it refuses with "Required partition not available". Both come after
+   `job_submit.lua` has run, so the check accepts each while its cause holds, and
+   reports the node and partition states.
 4. Compute nodes, `maintenance_serial` at a time (roles/maintenance): drain and wait
    for the node's jobs, install (pyxis with it) and restart `slurmd`, check
    `slurmd`, the GPUs, DCGM and NHC, resume the node. A failing node stops the run
