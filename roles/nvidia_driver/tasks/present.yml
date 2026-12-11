@@ -7,24 +7,24 @@
   ansible.builtin.assert:
     that: >-
       nvidia_driver_kernel_modules == 'open'
-      or nvidia_driver_branch | int < nvidia_driver_open_only_branch | int
+      or nvidia_driver_branch | int < nvidia_driver_open_only_min_branch | int
     fail_msg: >-
       nvidia_driver_kernel_modules is {{ nvidia_driver_kernel_modules }}, but NVIDIA ships driver branch
-      {{ nvidia_driver_branch }} with the open kernel modules only (from {{ nvidia_driver_open_only_branch }} on).
+      {{ nvidia_driver_branch }} with the open kernel modules only (from {{ nvidia_driver_open_only_min_branch }} on).
       Set nvidia_driver_kernel_modules: open for Turing and newer GPUs; GPUs older than Turing need
-      nvidia_driver_branch: "{{ nvidia_driver_last_pre_turing_branch }}" for this host.
+      nvidia_driver_branch: "{{ nvidia_driver_pre_turing_max_branch }}" for this host.
     quiet: true
 
 - name: Refuse GPUs the driver branch does not support
   ansible.builtin.assert:
     that: >-
-      nvidia_driver_branch | int <= nvidia_driver_last_pre_turing_branch | int
+      nvidia_driver_branch | int <= nvidia_driver_pre_turing_max_branch | int
       or _nvidia_driver_old_gpus | length == 0
     fail_msg: >-
       {{ inventory_hostname }} has GPUs older than Turing (Maxwell, Pascal or Volta; PCI device IDs
       {{ _nvidia_driver_old_gpus | join(', ') }}), which driver branch {{ nvidia_driver_branch }} does not
-      support: the last branch for them is {{ nvidia_driver_last_pre_turing_branch }}. Set
-      nvidia_driver_branch: "{{ nvidia_driver_last_pre_turing_branch }}" and nvidia_driver_kernel_modules: proprietary
+      support: the last branch for them is {{ nvidia_driver_pre_turing_max_branch }}. Set
+      nvidia_driver_branch: "{{ nvidia_driver_pre_turing_max_branch }}" and nvidia_driver_kernel_modules: proprietary
       for this host (host_vars, or a group of such hosts).
     quiet: true
   vars:

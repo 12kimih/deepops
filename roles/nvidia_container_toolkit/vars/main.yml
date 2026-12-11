@@ -4,7 +4,7 @@
 # 2026), after 1.17.8 (CVE-2025-23266, -23267), 1.17.4 (CVE-2025-23359), 1.17.1
 # (CVE-2024-0135 to -0137), 1.17.0 (CVE-2024-0134) and 1.16.2 (CVE-2024-0132, -0133).
 # A pin below it is refused (tasks/main.yml).
-nvidia_container_toolkit_fixed_version: "1.19.1"
+nvidia_container_toolkit_min_version: "1.19.1"
 
 # NVIDIA's install guide, for each package manager ("With apt", "With dnf"): its
 # prerequisites, less curl, which only fetches the key and the repository file that

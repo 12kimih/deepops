@@ -1,0 +1,42 @@
+---
+# os_updates_rocky_minor: the distribution's repository files (the rocky-repos package's,
+# %config(noreplace), so an upgrade of it leaves them) read that minor's vault tree. Each
+# repository there keeps the path its stock baseurl names under $contentdir/$releasever,
+# so only that prefix changes, and the mirror list, which serves the newest minor alone,
+# goes out of use. Run again with another minor, it moves the prefix.
+- name: Check the minor release a Rocky Linux host is held to
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == "Rocky"
+      - os_updates_rocky_minor is match('^[0-9]+[.][0-9]+$')
+      - os_updates_rocky_minor.split('.')[0] == ansible_facts.distribution_major_version
+      - os_updates_rocky_minor is version(ansible_facts.distribution_version, '>=')
+    fail_msg: >-
+      os_updates_rocky_minor ({{ os_updates_rocky_minor }}) holds Rocky Linux to a minor
+      release of the major it runs, not older than the one it runs
+      ({{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}).
+    quiet: true
+
+- name: Find the distribution's repository files
+  ansible.builtin.find:
+    paths: /etc/yum.repos.d
+    patterns: "rocky*.repo"
+  register: os_updates_rocky_repos
+
+- name: Stop using the mirror list, which serves the newest minor only
+  ansible.builtin.replace:
+    path: "{{ item.path }}"
+    regexp: '^mirrorlist='
+    replace: '#mirrorlist='
+  loop: "{{ os_updates_rocky_repos.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Read the minor's vault tree
+  ansible.builtin.replace:
+    path: "{{ item.path }}"
+    regexp: '{{ _os_updates_rocky_baseurl }}'
+    replace: 'baseurl=https://dl.rockylinux.org/vault/rocky/{{ os_updates_rocky_minor }}/'
+  loop: "{{ os_updates_rocky_repos.files }}"
+  loop_control:
+    label: "{{ item.path }}"

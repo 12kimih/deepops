@@ -12,11 +12,11 @@
     that: >-
       nvidia_container_toolkit_version | length == 0
       or nvidia_container_toolkit_version | regex_replace('-[^-]*$', '')
-         is version(nvidia_container_toolkit_fixed_version, '>=')
+         is version(nvidia_container_toolkit_min_version, '>=')
     fail_msg: >-
       nvidia_container_toolkit_version {{ nvidia_container_toolkit_version }} is older than
-      {{ nvidia_container_toolkit_fixed_version }}, the release with NVIDIA's last security fix
-      for the toolkit (vars/main.yml, nvidia_container_toolkit_fixed_version).
+      {{ nvidia_container_toolkit_min_version }}, the release with NVIDIA's last security fix
+      for the toolkit (vars/main.yml, nvidia_container_toolkit_min_version).
     quiet: true
   when: nvidia_container_toolkit_state == 'present'
 

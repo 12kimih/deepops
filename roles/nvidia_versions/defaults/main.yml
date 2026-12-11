@@ -5,7 +5,7 @@
 # Driver branch to install: R620, the newest long-term support branch (to September
 # 2029; R580, the one before it, to June 2028). It runs Turing and newer GPUs with the
 # open kernel modules only; hosts with older GPUs stay on the last branch for them
-# (nvidia_driver_last_pre_turing_branch), as a host or group setting.
+# (nvidia_driver_pre_turing_max_branch), as a host or group setting.
 # upstream: manual https://docs.nvidia.com/datacenter/tesla/drivers/supported-drivers-and-cuda-toolkit-versions.html (the newest long-term support branch)
 nvidia_driver_branch: "620"
 
@@ -14,12 +14,12 @@ nvidia_driver_branch: "620"
 # "Turing, Hopper, NVIDIA Ampere, Ada Lovelace and Blackwell" from 615 on. A host with
 # such a GPU (plugins/filter/nvidia.py, nvidia_pre_turing) is refused a newer branch.
 # https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html
-nvidia_driver_last_pre_turing_branch: 580
+nvidia_driver_pre_turing_max_branch: 580
 # The first branch NVIDIA ships without the proprietary kernel modules: "Package
 # installation of the proprietary kernel module flavor is deprecated and starting in
 # 615 is no longer provided" (the 620 release notes); the 620 Driver Installation Guide:
 # "The open kernel modules are now the only kernel module flavor provided".
-nvidia_driver_open_only_branch: 615
+nvidia_driver_open_only_min_branch: 615
 
 # The driver branch each CUDA release (major.minor) ships with: CUDA toolkit release
 # notes, "CUDA Toolkit and Corresponding Driver Branch" (13.5 R620, 13.4 R615, 13.3 R610,

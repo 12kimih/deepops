@@ -15,7 +15,8 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from repo_scan import tracked  # noqa: E402
 
 # A version pin: a *_version or *_branch setting whose value is a literal version
-# (minimums such as runai_gpu_operator_min_version are requirements, not pins).
+# (thresholds such as runai_gpu_operator_min_version or nvidia_driver_open_only_min_branch
+# are requirements or facts of an upstream's history, not pins).
 PIN = re.compile(r'^([a-z_][a-z0-9_]*(?:_version|_branch)):\s*"?(v?\d+(?:\.\d+)*(?:-[\w.~]+)?)"?\s*$')
 SOURCE = re.compile(r"^\s*#\s*upstream:\s*(git|pypi|helm|deb|oci|cuda|manual|hold)\b")
 
@@ -30,7 +31,7 @@ class UpstreamSources(unittest.TestCase):
             lines = path.read_text().splitlines()
             for number, line in enumerate(lines, 1):
                 m = PIN.match(line)
-                if not m or m.group(1).endswith("_min_version"):
+                if not m or re.search(r"_(?:min|max)_(?:version|branch)$", m.group(1)):
                     continue
                 pins += 1
                 if not (number > 1 and SOURCE.match(lines[number - 2])):

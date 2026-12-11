@@ -60,7 +60,7 @@ upstreams:
         text: 'Each bulletin asks to "install the software update as described in the installation section": CVE-2024-0132 and -0133 fixed in 1.16.2, CVE-2024-0134 in 1.17.0, CVE-2024-0135 to -0137 in 1.17.1, CVE-2025-23359 in 1.17.4, CVE-2025-23266 and -23267 in 1.17.8, CVE-2026-24260 ("All versions up to and including 1.19.0") in 1.19.1. The pin is 1.20.2-1, the newest release; a pin older than 1.19.1 is refused.'
         source: https://github.com/NVIDIA/product-security/blob/main/2026/5850/5850.md
         code:
-          - roles/nvidia_container_toolkit/vars/main.yml#nvidia_container_toolkit_fixed_version
+          - roles/nvidia_container_toolkit/vars/main.yml#nvidia_container_toolkit_min_version
           - "roles/nvidia_container_toolkit/tasks/main.yml#Check the pinned version has NVIDIA's security fixes"
         verdict: conforms
       - id: docker-runtime
