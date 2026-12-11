@@ -44,6 +44,23 @@
       fingerprint: "{{ _openhpc_repos.fingerprint }}"
       repos: [OpenHPC, OpenHPC-updates]
 
+# OpenHPC builds Slurm too (slurm-ohpc, slurm-slurmd-ohpc, and the ohpc-slurm-server and
+# ohpc-slurm-client groups that pull them in), under names of its own that dnf would not
+# take for SchedMD's: installed beside this role's packages they claim the same paths.
+# deepops builds Slurm itself (roles/slurm), so OpenHPC's is kept out, as EPEL's is
+# (roles/slurm tasks/packages.yml, upgrades.html "EPEL Repository"). The file is the
+# release package's (%config(noreplace)).
+- name: Exclude OpenHPC's Slurm
+  community.general.ini_file:
+    path: /etc/yum.repos.d/OpenHPC.repo
+    section: "{{ item }}"
+    option: exclude
+    value: "{{ openhpc_repos_exclude | join(' ') }}"
+    no_extra_spaces: true
+    create: false
+    mode: "0644"
+  loop: [OpenHPC, OpenHPC-updates]
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

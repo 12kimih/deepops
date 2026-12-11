@@ -25,4 +25,7 @@ openhpc_repos_packages: [ohpc-release]
 # and its download.
 openhpc_repos_items: >-
   {{ openhpc_repos_packages | map('regex_replace', '^', 'package:') | list
-     + ['file:' ~ deepops_cache_dir ~ '/ohpc-release.rpm'] }}
+     + ['file:' ~ deepops_cache_dir ~ '/ohpc-release.rpm', 'edit:/etc/yum.repos.d/OpenHPC.repo'] }}
+# The packages kept out of OpenHPC's repositories: its Slurm build, which deepops builds
+# itself (tasks/present.yml), and the groups that pull it in.
+openhpc_repos_exclude: ["slurm*", "ohpc-slurm*", "pdsh-mod-slurm*"]
