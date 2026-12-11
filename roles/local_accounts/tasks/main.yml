@@ -80,7 +80,11 @@
     group: "{{ item.key }}"
     comment: "{{ item.value.comment | default(omit) }}"
     shell: "{{ item.value.shell }}"
-    groups: "{{ item.value.groups }}"
+    # A preview created none of the groups above, and the module refuses a group the host
+    # lacks for an account it has: there it names the groups the host has now.
+    groups: >-
+      {{ item.value.groups | select('in', ansible_facts.getent_group) | list
+         if ansible_check_mode else item.value.groups }}
     append: true
     home: "{{ item.value.home | default(omit) }}"
     create_home: "{{ item.value.create_home and item.key not in _homes_present }}"

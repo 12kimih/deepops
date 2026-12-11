@@ -1,0 +1,21 @@
+---
+# A site's numbers name accounts and groups declared here, and only their numbers: any
+# other key would add a half-declared account or change more than its IDs.
+- name: Check the site's numbers are of declared accounts and groups
+  ansible.builtin.assert:
+    that:
+      - _unknown | length == 0
+      - _other_keys | length == 0
+    fail_msg: >-
+      system_account_ids and system_group_ids give numbers to accounts and groups
+      roles/system_accounts declares, and nothing else: undeclared {{ _unknown | join(', ') or 'none' }};
+      keys other than uid and gid (an account) or gid (a group) {{ _other_keys | join(', ') or 'none' }}.
+    quiet: true
+  vars:
+    _unknown: >-
+      {{ (system_account_ids.keys() | difference(system_accounts_declared.keys()))
+         + (system_group_ids.keys() | difference(system_groups_declared.keys())) }}
+    _other_keys: >-
+      {{ (system_account_ids.values() | map('list') | flatten | reject('in', ['uid', 'gid']) | list)
+         + (system_group_ids.values() | map('list') | flatten | reject('in', ['gid']) | list) | unique }}
+  tags: [always]

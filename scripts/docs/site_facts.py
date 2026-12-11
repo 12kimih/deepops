@@ -117,6 +117,7 @@ from pathlib import Path
 import jinja2
 import jinja2.meta
 import jinja2.nativetypes
+from ansible.plugins.filter.core import combine as ansible_combine
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -345,6 +346,9 @@ _JINJA = jinja2.nativetypes.NativeEnvironment(undefined=jinja2.StrictUndefined, 
 # The role defaults use it everywhere (slurm_health_check_program: "... if slurm_install_nhc
 # | bool ..."): without it every value that follows from one stays unresolved.
 _JINJA.filters["bool"] = to_bool  # Ansible's (plugins/module_utils/deepops_bool.py)
+# Ansible's own, for the mappings a site completes (system_accounts: the declared
+# accounts with the site's system_account_ids).
+_JINJA.filters["combine"] = ansible_combine
 
 
 @functools.cache
