@@ -1,4 +1,9 @@
 ---
+# With ansible-core 2.22 every run first prints that the oneline and tree callbacks are
+# deprecated: ansible-compat's `ansible-config dump` loads every builtin plugin's
+# settings (ansible-lint#5239, fixed by #5240, not released 2026-12-11). Nothing here
+# uses either callback; the fix is a newer ansible-lint, through uv.lock. Muting
+# ANSIBLE_DEPRECATION_WARNINGS for the run would hide this tree's own deprecations too.
 # Project-level ansible-lint configuration for ansible-lint 26.x
 # Profile levels: min, basic, moderate, safety, shared, production
 #
