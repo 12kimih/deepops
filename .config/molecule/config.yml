@@ -17,8 +17,10 @@ platforms:
   # the Docker host's own BMC address through its /dev/ipmi0). systemd needs only
   # SYS_ADMIN and the cgroup tree. SYS_PTRACE lets root read another user's
   # /proc/<pid>/exe, as on a node: without it start-stop-daemon --exec finds no daemon
-  # and an init script's stop silently leaves it running (slapd). Both act only inside
-  # the container. With the host's cgroup namespace systemd stays inside
+  # and an init script's stop silently leaves it running (slapd). NET_ADMIN, which root
+  # on a node has, configures the container's own network namespace: dnsmasq refuses to
+  # serve DHCP without it (Warewulf on Rocky Linux 10). All three act only inside the
+  # container. With the host's cgroup namespace systemd stays inside
   # the container's own docker-<id>.scope. /dev holds only the standard nodes, kernel
   # modules cannot be loaded and /proc/sys is read-only, as a role on a real node expects
   # of a host without that hardware.
@@ -34,6 +36,7 @@ platforms:
     capabilities:
       - SYS_ADMIN
       - SYS_PTRACE
+      - NET_ADMIN
     security_opts:
       - apparmor=unconfined
     cgroupns_mode: host
