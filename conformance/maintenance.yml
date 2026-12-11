@@ -1,0 +1,72 @@
+---
+# A maintenance run's package steps on the RHEL family (roles/maintenance, tasks_from
+# ready, upgrade and consistency): dnf's check, its full upgrade and its reboot hint.
+# Read for the Rocky Linux 9 and 10 port of 2026-12-11.
+upstreams:
+  - name: dnf (upgrade and reboot hint)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    # Rocky Linux 9 ships dnf 4.14.0 and dnf-plugins-core 4.3.0, 10 dnf 4.20.0 and
+    # dnf-plugins-core 4.7.0.
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: >-
+      The RHEL family's upgrade; on Ubuntu it is apt's, the one full upgrade of
+      roles/os_updates (tasks_from upgrade_command).
+    roles: [maintenance]
+    release_notes: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst
+    documents:
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst, title: "dnf(8), dnf 4.20.0 (Upgrade, Check-Update and Check commands, --nobest)", read: 2026-12-11}
+      - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/command_ref.rst, title: "dnf(8), dnf 4.14.0 (the same sections)", read: 2026-12-11}
+      - {url: https://github.com/rpm-software-management/dnf-plugins-core/blob/4.3.0/doc/needs_restarting.rst, title: "dnf needs-restarting, dnf-plugins-core 4.3.0", read: 2026-12-11}
+      - {url: https://github.com/rpm-software-management/dnf-plugins-core/blob/4.7.0/doc/needs_restarting.rst, title: "dnf needs-restarting, dnf-plugins-core 4.7.0", read: 2026-12-11}
+      - {url: https://docs.ansible.com/projects/ansible-core/2.20/collections/ansible/builtin/package_facts_module.html, title: "ansible.builtin.package_facts (the rpm entries' version, release, epoch)", read: 2026-12-11}
+    requirements:
+      - id: ready-check
+        text: '"dnf check: Checks the local packagedb and produces information on any problems it finds" (dependencies, duplicates, obsoleted, provides; "the default is to check everything"): a host where it reports one is not fit for the upgrade, as apt-get check and dpkg --audit decide on the Debian family.'
+        source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst
+        code: ["roles/maintenance/tasks/ready.yml#Check the installed packages' dependencies (RHEL family)", "roles/maintenance/tasks/ready.yml#Refuse a host that is not fit for an upgrade and reboot"]
+        verdict: conforms
+      - id: upgrade-all
+        text: '"dnf upgrade: Updates each package to the latest version that is both available and resolvable": every package is upgraded, holding the host''s units around it; --nobest ("transactions are not limited to best candidates only") only when the site sets maintenance_dnf_nobest.'
+        source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst
+        code: ["roles/maintenance/tasks/upgrade.yml#Upgrade every package (RHEL family)"]
+        verdict: conforms
+      - id: reboot-hint
+        text: '"-r, --reboothint: Only report whether a reboot is required (exit code 1) or not (exit code 0)": exit 1 writes the reboot request the reboot step and os_updates read; any other code fails the run.'
+        source: https://github.com/rpm-software-management/dnf-plugins-core/blob/4.7.0/doc/needs_restarting.rst
+        code: ["roles/maintenance/tasks/upgrade.yml#Ask dnf whether a reboot is needed", "roles/maintenance/tasks/upgrade.yml#Ask for the reboot"]
+        verdict: conforms
+      - id: stateful-databases
+        text: 'The RHEL family''s upgrade neither backs up nor stops the databases maintenance_stateful_packages names, as the Debian family''s does: stateful_before.yml says their packages'' scriptlets restart the server on the new version, which no document read here confirms.'
+        source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst
+        code: [roles/maintenance/defaults/main.yml#maintenance_stateful_packages, roles/maintenance/tasks/stateful_before.yml]
+        verdict: open
+        finding: maintenance stateful databases unverified on the RHEL family (EL port, 2026-12-11)
+        until: 2027-01-11
+      - id: whole-versions
+        text: 'package_facts returns an rpm package''s version, release and epoch apart: hosts are compared on the whole version, or two builds of one version read as the same.'
+        source: https://docs.ansible.com/projects/ansible-core/2.20/collections/ansible/builtin/package_facts_module.html
+        code: ["roles/maintenance/tasks/consistency.yml#Record this host's state", plugins/filter/fleet.py]
+        verdict: conforms
+      - id: upgrade-tested
+        kind: other
+        text: After the upgrade dnf check-update finds nothing ("exit code will be 100 when there are updates available"), and a second run changes nothing.
+        source: "observed: roles/maintenance/molecule/default on the Rocky Linux 9 (9.9) and 10 (10.3) images of roles/platforms"
+        code: [roles/maintenance/molecule/default/verify.yml]
+        verdict: conforms
+    assumptions:
+      - id: release-file-packages
+        kind: other
+        text: maintenance_consistency_packages names the packages a role installs from a release file rather than a repository (no upgrade levels them), each with the playbook that does; tests/fleet keeps the list complete.
+        source: "observed: roles/enroot and roles/nvidia-mig-manager install from release files, tests/fleet/test_fleet.py"
+        code: [roles/maintenance/defaults/main.yml#maintenance_consistency_packages]
+    own_settings:
+      maintenance_dnf_nobest: deepops' own choice of dnf's --nobest for the upgrade (the DGX software guides ask for it), off by default.
+      maintenance_force_reboot: deepops' own switch to reboot when no package asked for it.
+      maintenance_reboot_now: deepops' own switch to reboot at once on a node nobody uses yet, instead of leaving the request.
+      maintenance_reboot_by_hand: deepops' own switch leaving the reboot to the operator, with the units kept up written down.
+      maintenance_reboot_undrained: deepops' own switch to reboot a Slurm node that still takes jobs.
+      maintenance_undrained_ok: deepops' own switch (set by a step's caller) to go ahead on a node not drained.
+      maintenance_detach_nfs: deepops' own switch to unmount network filesystems before the reboot.
+      maintenance_stateful_unbacked_ok: deepops' own switch to upgrade such a database with no backup unit on the host.

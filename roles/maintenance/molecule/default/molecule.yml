@@ -1,0 +1,15 @@
+---
+# The steps of a maintenance run that need no Slurm and no reboot, on each package
+# family: the host is fit for an upgrade (ready), every package is upgraded holding the
+# host's units (upgrade: apt's full upgrade, or dnf's, which asks for a reboot itself when
+# dnf needs-restarting says so), and a role asks for a reboot (reboot_request) without
+# one happening. A second run changes nothing.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        # The container's root is the test host's: room for an upgrade, not for five
+        # gigabytes of one.
+        maintenance_ready_free_gb: 1
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

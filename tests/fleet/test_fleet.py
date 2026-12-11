@@ -57,6 +57,22 @@ class FleetDrift(unittest.TestCase):
         )
         self.assertEqual(drift, ["package curl: 8.4 on b; 8.5 on a"])
 
+    def test_an_rpm_s_release_and_epoch_are_part_of_its_version(self):
+        rpm = {"curl": [{"version": "7.76.1", "release": "29.el9", "epoch": None, "source": "rpm"}]}
+        rebuilt = {"curl": [{"version": "7.76.1", "release": "31.el9", "epoch": None, "source": "rpm"}]}
+        epoch = {"perl-libs": [{"version": "5.32.1", "release": "481.el9", "epoch": 4, "source": "rpm"}]}
+        deb = {"curl": [{"version": "8.5.0-2ubuntu10.6", "arch": "amd64", "source": "apt"}]}
+        self.assertEqual(fleet.fleet_package_versions(rpm), {"curl": "7.76.1-29.el9"})
+        self.assertEqual(fleet.fleet_package_versions(epoch), {"perl-libs": "4:5.32.1-481.el9"})
+        self.assertEqual(fleet.fleet_package_versions(deb), {"curl": "8.5.0-2ubuntu10.6"})
+        drift = fleet.fleet_drift(
+            {
+                "a": state(packages=fleet.fleet_package_versions(rpm)),
+                "b": state(packages=fleet.fleet_package_versions(rebuilt)),
+            }
+        )
+        self.assertEqual(drift, ["package curl: 7.76.1-29.el9 on a; 7.76.1-31.el9 on b"])
+
     def test_a_driver_loaded_at_another_version_than_installed_is(self):
         drift = fleet.fleet_drift(
             {

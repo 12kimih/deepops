@@ -1,0 +1,39 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the reboot request and the role waiting for it
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: [/var/run/reboot-required, /var/lib/deepops/reboot-requested-by/test]
+      register: maintenance_test_requests
+
+    - name: Check the reboot is asked for, by the test, and the host did not reboot
+      ansible.builtin.assert:
+        that:
+          - maintenance_test_requests.results[1].content | b64decode == 'load the test\'s module\n'
+          - ansible_facts.uptime_seconds > 0
+
+    # Nothing is left to upgrade: the upgrade took every package.
+    - name: Read the upgrades still pending (Debian)
+      ansible.builtin.command:
+        argv: [apt-get, -s, -q, dist-upgrade]
+      register: maintenance_test_pending_apt
+      changed_when: false
+      when: ansible_facts.os_family == 'Debian'
+
+    - name: Read the upgrades still pending (RHEL family)
+      ansible.builtin.command:
+        argv: [dnf, -q, check-update]
+      register: maintenance_test_pending_dnf
+      changed_when: false
+      failed_when: maintenance_test_pending_dnf.rc not in [0, 100]
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Check no package is left to upgrade
+      ansible.builtin.assert:
+        that: >-
+          maintenance_test_pending_apt.stdout | default('') is search('(?m)^0 upgraded, 0 newly installed')
+          if ansible_facts.os_family == 'Debian' else maintenance_test_pending_dnf.rc == 0
+        fail_msg: "{{ maintenance_test_pending_apt.stdout | default(maintenance_test_pending_dnf.stdout | default('')) }}"
