@@ -82,6 +82,15 @@ uv run scripts/deepops/vault_set.py slurm_db_password   # typed twice, never sho
 # paste the printed `slurm_db_password: !vault |` block into config/group_vars/<group>.yml
 ```
 
+A secret a running service already has (a cluster deepops takes over: the accounting
+database's password in its `slurmdbd.conf`) is vaulted from that file, never typed or
+shown; `--stdin` takes one line from a pipe:
+
+```bash
+sudo sed -n 's/^StoragePass=//p' /etc/slurm/slurmdbd.conf \
+  | uv run scripts/deepops/vault_set.py slurm_db_password --stdin
+```
+
 Read a value back with `uv run scripts/deepops/vault_show.py slurm_db_password`
 (`--host <node>` checks that host's host_vars first). `ansible -m debug` cannot do it:
 it prints vaulted values as `$REDACTED$` since ansible-core 2.19.
