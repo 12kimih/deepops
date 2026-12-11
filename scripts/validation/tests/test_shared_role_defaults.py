@@ -360,15 +360,33 @@ def passed_vars(node):
 
 
 def empty_fallbacks_only(role, name):
-    """Whether every use of NAME in ROLE falls back to an empty literal."""
+    """Whether every use of NAME in ROLE falls back to an empty literal: the uses
+    role_reads finds (a YAML file's values, a template's text), not a comment."""
     use = re.compile(rf"(?<![\w.]){re.escape(name)}(?!\w)(\s*\|\s*(?:default|d)\(\s*([^),]*))?")
     for path in tracked(f"roles/{role}/**"):
-        if "/molecule/" in path.as_posix():
+        rel = path.relative_to(ROOT).as_posix()
+        if "/molecule/" in rel:
             continue
-        for m in use.finditer(path.read_text(errors="ignore")):
+        text = path.read_text(errors="ignore")
+        if path.suffix in (".yml", ".yaml") and "/templates/" not in rel:
+            text = "\n".join(strings(yaml.safe_load(text)))
+        for m in use.finditer(text):
             if m.group(2) is None or m.group(2).strip() not in EMPTY:
                 return False
     return True
+
+
+def strings(node):
+    """Every string in NODE, a parsed YAML document: its keys and its values."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield from strings(k)
+            yield from strings(v)
+    elif isinstance(node, list):
+        for item in node:
+            yield from strings(item)
+    elif isinstance(node, str):
+        yield node
 
 
 def ansible_sources():

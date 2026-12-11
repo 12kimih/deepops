@@ -179,7 +179,7 @@ Enroot and Pyxis have neither problem -- they are rootless, scoped to the job, a
 GPU-aware:
 
 ```sh
-srun --container-image=ubuntu:22.04 nvidia-smi
+srun --container-image=ubuntu:24.04 nvidia-smi
 ```
 
 Use `docker_socket_group` only for workloads Enroot genuinely cannot run, such as

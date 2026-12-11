@@ -17,6 +17,7 @@
     - name: Mount the image and reach it
       ansible.builtin.include_role:
         name: warewulf
+        public: true  # its include arguments read its own variables
         tasks_from: image_open
 
 - name: Apply the roles to the image
@@ -29,7 +30,7 @@
       ansible.builtin.include_role:
         name: "{{ warewulf_image_role.name }}"
         tasks_from: "{{ warewulf_image_role.tasks_from | default('main') }}"
-      loop: "{{ warewulf_image_roles }}"
+      loop: "{{ warewulf_image_apply }}"  # roles/warewulf image_open (add_host)
       loop_control:
         loop_var: warewulf_image_role
 
@@ -41,4 +42,5 @@
     - name: Unmount the image and build it
       ansible.builtin.include_role:
         name: warewulf
+        public: true  # its include arguments read its own variables
         tasks_from: image_close
