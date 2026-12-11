@@ -167,7 +167,6 @@ deepops_platforms:
       - easy-build
       - egress_policy
       - enroot
-      - facts
       - fail2ban
       - gpu_diag_idle
       - host_drift
@@ -264,7 +263,6 @@ deepops_platforms:
       - easy-build
       - egress_policy
       - enroot
-      - facts
       - fail2ban
       - gpu_diag_idle
       - host_drift
