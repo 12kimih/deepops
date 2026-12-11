@@ -224,7 +224,6 @@ deepops_platforms:
       - scratch_space
       - serial_console
       - shared_space
-      - slurm_backup
       - slurm_metrics
       - slurm_usage_report
       - ssh_rate
@@ -314,7 +313,6 @@ deepops_platforms:
       - scratch_space
       - serial_console
       - shared_space
-      - slurm_backup
       - slurm_metrics
       - slurm_usage_report
       - ssh_rate
