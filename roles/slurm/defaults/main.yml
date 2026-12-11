@@ -43,15 +43,6 @@ slurm_force_rebuild: false
 # crosses only to convert the state (tasks/convert.yml).
 slurm_upgrade_max_majors: "{{ 3 if slurm_version is version('24.11', '>=') else 2 }}"
 
-# The repository: a flat, signed repository on storage every node mounts, written
-# only by the build host (slurm-master[0]) as root, so that host must be able to
-# (the NFS server, or a local disk exported to the nodes). It is the build host's
-# platform's: an apt repository (Packages, InRelease) of the Debian packages, or a dnf
-# repository (createrepo_c's repodata/) of the RPMs, every RPM and the repomd.xml
-# signed. apt and dnf check the signatures against slurm_repo_signing_pubkey_file
-# (roles/slurm_paths), so whoever can write the share cannot hand the nodes a package.
-# The nodes run the build host's platform: the packages link its libraries.
-slurm_repo_dir: "{{ sm_prefix }}/.slurm-repo"
 
 # The build: an unprivileged account unpacks and builds; root only installs the build
 # dependencies and publishes the result. Never under a world-writable directory.

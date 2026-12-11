@@ -71,6 +71,17 @@ slurm_munge_key_file: "{{ inventory_dir }}/files/munge/munge.key"
 # trusts. Replacing the pair is a deliberate step (docs/slurm-cluster/slurm-upgrade.md).
 slurm_repo_signing_key_file: "{{ inventory_dir }}/files/slurm/repo-signing.key"
 slurm_repo_signing_pubkey_file: "{{ inventory_dir }}/files/slurm/repo-signing.asc"
+
+# The Slurm package repository (roles/slurm; a node image's build reads it too,
+# roles/warewulf): a flat, signed repository on storage every node mounts, written
+# only by the build host (slurm-master[0]) as root, so that host must be able to
+# (the NFS server, or a local disk exported to the nodes). It is the build host's
+# platform's: an apt repository (Packages, InRelease) of the Debian packages, or a dnf
+# repository (createrepo_c's repodata/) of the RPMs, every RPM and the repomd.xml
+# signed. apt and dnf check the signatures against slurm_repo_signing_pubkey_file
+# (above), so whoever can write the share cannot hand the nodes a package.
+# The nodes run the build host's platform: the packages link its libraries.
+slurm_repo_dir: "{{ sm_prefix }}/.slurm-repo"
 # The declarations roles/site_secrets reads (its defaults say the format).
 slurm_site_secrets:
   - path: "{{ slurm_munge_key_file }}"
