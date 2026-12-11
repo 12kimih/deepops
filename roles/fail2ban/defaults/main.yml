@@ -6,9 +6,9 @@
 # administrator approves; roles/cluster_bot_access).
 fail2ban_state: present
 
-# [DEFAULT] settings of the site's jail.d/deepops.local, over the distribution's
-# defaults (Debian: nftables bans, the systemd journal): bantime (-1 bans for good),
-# findtime, maxretry. fail2ban's own: 10m, 10m, 5. jail.conf documents the escalating
+# [DEFAULT] settings of the site's jail.d/deepops.local, beside its nftables bans
+# (templates/deepops.local.j2), over the distribution's defaults: bantime (-1 bans for
+# good), findtime, maxretry. fail2ban's own: 10m, 10m, 5. jail.conf documents the escalating
 # ban beside them: bantime.increment (true: each new ban of an address lasts bantime
 # times 1, 2, 4, ... by bantime.formula) and bantime.maxtime, its cap.
 #   fail2ban_settings: {bantime: 1h, bantime.increment: true, bantime.maxtime: 4w, findtime: 3d, maxretry: 5}
