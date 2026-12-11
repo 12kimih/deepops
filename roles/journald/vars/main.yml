@@ -11,6 +11,16 @@ _journald_dir_mode: "2755"
 # SystemKeepFree in whole megabytes: journald_system_keep_free_share of the filesystem
 # _journald_dir is on (ansible_facts.mount_points, tasks/main.yml reads them); "" with
 # share 0, or where that filesystem's size did not come (a mount that did not answer).
+# Whether the journal stays on disk here. Not where its directory is in memory, as on a
+# node a Warewulf image boots (its root the kernel's rootfs; in the image, roles/facts
+# gives its nodes' mounts): a persistent journal would take the host's memory and still
+# be gone at the next boot, so it stays volatile (journald.conf(5), Storage=volatile: in
+# /run/log/journal, at journald's own runtime sizes), and nothing measures a retention
+# it cannot have.
+_journald_memory_filesystems: [tmpfs, ramfs, rootfs]
+_journald_persistent: >-
+  {{ ansible_facts.mount_points[_journald_dir | mount_point(ansible_facts.mount_points)].fstype
+     not in _journald_memory_filesystems }}
 _journald_keep_free: >-
   {%- set fs = ansible_facts.mount_points[_journald_dir | mount_point(ansible_facts.mount_points)] -%}
   {{- ((fs.size_total * (journald_system_keep_free_share | float) / 1048576) | int ~ 'M')
@@ -24,5 +34,6 @@ _journald_tmpfiles_rules: /etc/tmpfiles.d/deepops-*.conf
 # What this role writes, for its claim (roles/component_record tasks_from: claim); the
 # command's claim is the shared writer's (cluster_tools_lib tasks_from: command).
 journald_items: >-
-  {{ ['file:' ~ _journald_dropin, 'file:' ~ _journald_textfile]
-     + _journald_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list }}
+  {{ ['file:' ~ _journald_dropin]
+     + ((['file:' ~ _journald_textfile] + _journald_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list)
+        if _journald_persistent | bool else []) }}

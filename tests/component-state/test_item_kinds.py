@@ -27,6 +27,7 @@ FACTS = {
     "memtotal_mb": 64000, "processor_vcpus": 8, "processor_count": 1, "processor_cores": 8,
     "default_ipv4": {"address": "192.0.2.1", "interface": "eth0"}, "ansible_local": {}, "packages": {},
     "mounts": [], "product_name": "", "virtualization_type": "",
+    "mount_points": {"/": {"mount": "/", "fstype": "xfs", "size_total": 100 * 2**30}},
 }  # fmt: skip
 # Roles whose items are an argument or what the host answers, with the reason.
 UNRENDERED = {

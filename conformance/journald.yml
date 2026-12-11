@@ -44,6 +44,11 @@ upstreams:
         source: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-configuring_persistent_logging_by_using_the_journald_rhel_system_role
         code: [roles/journald/templates/journald.conf.j2#Storage=persistent]
         verdict: conforms
+      - id: storage-volatile-in-memory
+        text: '"If \"volatile\", journal log data will be stored only in memory, i.e. below the /run/log/journal hierarchy (which is created if needed)", and the runtime limits take the same defaults ("The first pair defaults to 10% and the second to 15% of the size of the respective file system, but each of the calculated default values is capped to 4G"). Where the journal''s directory is itself in memory (a node booted from a Warewulf image, whose root is a tmpfs, or a live host on one), persistent storage would hold the journal in the host''s memory up to SystemMaxUse and lose it at each boot; the role writes Storage=volatile there, with journald''s runtime defaults, and installs no retention check.'
+        source: https://www.freedesktop.org/software/systemd/man/252/journald.conf.html
+        code: [roles/journald/vars/main.yml#_journald_persistent, roles/journald/templates/journald.conf.j2#Storage=volatile]
+        verdict: conforms
       - id: journal-directory
         text: '"On systems where /var/log/journal/ does not exist yet but where persistent logging is desired ... it is sufficient to create the directory, and ensure it has the correct access modes and ownership: mkdir -p /var/log/journal; systemd-tmpfiles --create --prefix /var/log/journal". Journal files are "owned and readable by the systemd-journal system group", with ACLs for adm and wheel; journald itself would make the directory 0755 without them (system_journal_open).'
         source: https://www.freedesktop.org/software/systemd/man/252/systemd-journald.service.html
