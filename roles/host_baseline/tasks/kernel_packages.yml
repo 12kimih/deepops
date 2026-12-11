@@ -1,7 +1,8 @@
 ---
 # Packages built per kernel (Debian family), the one way roles install them: for each
 # kind in host_baseline_kernel_packages (tools, headers), the flavour's metapackage,
-# which brings the kind for every kernel an upgrade installs, and the running kernel's.
+# which brings the kind for every kernel an upgrade installs, and the booted kernel's
+# (roles/deepops_paths kernel: the running one, a node image's own in an image).
 # The metapackage is held at the version of the installed kernel metapackage: apt
 # upgrades the packages built from one source (linux-meta) together, so a newer one
 # would bring a new kernel with it; os_updates upgrades them all at once.
@@ -12,18 +13,23 @@
   ansible.builtin.package_facts:
     manager: apt
 
-- name: Install each kind for the kernel flavour and the running kernel
+- name: Name the kernel this host boots
+  ansible.builtin.include_role:
+    name: deepops_paths
+    tasks_from: kernel
+
+- name: Install each kind for the kernel flavour and the kernel the host boots
   repo_package:
     use: apt
     name: >-
       {{ host_baseline_kernel_packages | map('regex_replace', '^', 'linux-')
-         | product(['-' ~ _flavour ~ _held, '-' ~ ansible_facts.kernel])
+         | product(['-' ~ _flavour ~ _held, '-' ~ deepops_kernel])
          | map('join') | list }}
     state: present
     update_cache: true
     cache_valid_time: 3600
   vars:
-    _flavour: "{{ ansible_facts.packages | kernel_flavour(ansible_facts.kernel) }}"
+    _flavour: "{{ ansible_facts.packages | kernel_flavour(deepops_kernel) }}"
     _meta: "{{ ansible_facts.packages['linux-image-' ~ _flavour] | default([]) }}"
     _held: "{{ ('=' ~ _meta[0].version) if _meta | length > 0 else '' }}"
 

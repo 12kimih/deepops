@@ -170,9 +170,39 @@ class KernelDefault(unittest.TestCase):
         ]
         self.assertEqual(kernel.kernel_default(paths), "5.14.0-503.el9.x86_64")
 
+    def test_a_node_image_boots_its_newest_as_warewulf_picks_it(self):
+        paths = [
+            "/lib/modules/5.14.0-611.5.1.el9_7.x86_64/vmlinuz",
+            "/lib/modules/5.14.0-611.55.1.el9_7.x86_64/vmlinuz",
+            "/lib/modules/5.14.0-611.55.1.el9_7.x86_64/vmlinuz",
+            "/lib/modules/5.14.0-687.1.1.el9_8.x86_64+debug/vmlinuz",
+            "/boot/vmlinuz-0-rescue-0123",
+            "/usr/lib/modules/5.14.0-1.el9.x86_64/initramfs.img",
+        ]
+        self.assertEqual(kernel.kernel_default(paths), "5.14.0-611.55.1.el9_7.x86_64")
+
     def test_no_kernel_is_an_error(self):
         with self.assertRaises(ValueError):
             kernel.kernel_default(["/boot/initrd.img"])
+
+
+class DkmsMissing(unittest.TestCase):
+    IMAGE = "5.14.0-611.55.1.el9_7.x86_64"
+
+    def test_the_newest_version_not_installed_for_the_kernel(self):
+        lines = [
+            "nvidia/620.70.06, 5.14.0-427.24.1.el9_4.x86_64, x86_64: installed",
+            "nvidia/620.70.10: added",
+        ]
+        self.assertEqual(kernel.dkms_missing(lines, "nvidia", self.IMAGE), "620.70.10")
+
+    def test_installed_for_the_kernel_or_held_not_at_all_is_nothing(self):
+        self.assertEqual(
+            kernel.dkms_missing([f"nvidia/620.70.10, {self.IMAGE}, x86_64: installed"], "nvidia", self.IMAGE),
+            "",
+        )
+        self.assertEqual(kernel.dkms_missing([], "nvidia", self.IMAGE), "")
+        self.assertEqual(kernel.dkms_missing(["nvidia-fs/2.20.5: added"], "nvidia", self.IMAGE), "")
 
 
 class Stateful(unittest.TestCase):

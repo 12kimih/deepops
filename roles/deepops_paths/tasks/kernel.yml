@@ -1,0 +1,30 @@
+---
+# deepops_kernel: the kernel this host's kernel modules and kernel packages are for (a
+# release as uname -r prints it). On a host, the running one. In a node image
+# (deepops_image_build), the one the image boots: uname -r and ansible_facts.kernel
+# there are the build server's, and Warewulf boots the image's newest kernel
+# (plugins/filter/kernel.py kernel_default, as Warewulf's internal/pkg/kernel finds it).
+- name: Find the kernels the image holds
+  find_present:
+    paths: [/boot, /lib/modules]
+    patterns: ["vmlinuz-*", "Image-*", vmlinuz, vmlinuz.gz]
+    recurse: true
+    depth: 2
+    file_type: any
+  register: deepops_kernel_images
+  when: deepops_image_build | bool
+
+- name: Require a kernel in the image
+  ansible.builtin.assert:
+    that: deepops_kernel_images.files | map(attribute='path') | map('kernel_release') | select | list | length > 0
+    fail_msg: >-
+      No kernel is installed in the image: Warewulf boots none, and nothing can be built
+      for it (install the distribution's kernel package in the image first).
+    quiet: true
+  when: deepops_image_build | bool
+
+- name: Name the kernel this host's modules are for
+  ansible.builtin.set_fact:
+    deepops_kernel: >-
+      {{ (deepops_kernel_images.files | map(attribute='path') | kernel_default)
+         if deepops_image_build | bool else ansible_facts.kernel }}

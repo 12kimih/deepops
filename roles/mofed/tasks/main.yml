@@ -27,10 +27,15 @@
     cache_valid_time: 3600
   when: ansible_facts.os_family == "Debian"
 
+- name: Name the kernel this host boots
+  ansible.builtin.include_role:
+    name: deepops_paths
+    tasks_from: kernel
+
 - name: Install the kernel headers, DKMS and compiler (RHEL family)
   repo_package:
     use: dnf
-    name: ["kernel-devel-{{ ansible_facts.kernel }}", "kernel-headers", dkms, gcc, make]
+    name: ["kernel-devel-{{ deepops_kernel }}", "kernel-headers", dkms, gcc, make]
     state: present
   when: ansible_facts.os_family == "RedHat"
 

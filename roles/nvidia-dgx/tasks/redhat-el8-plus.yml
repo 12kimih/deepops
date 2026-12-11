@@ -34,12 +34,17 @@
     state: present
     disable_gpg_check: true
 
+- name: Name the kernel this host boots
+  ansible.builtin.include_role:
+    name: deepops_paths
+    tasks_from: kernel
+
 - name: Install kernel development packages for DGX driver builds
   repo_package:
     use: dnf
     name:
-      - "kernel-devel-{{ ansible_facts.kernel }}"
-      - "kernel-headers-{{ ansible_facts.kernel }}"
+      - "kernel-devel-{{ deepops_kernel }}"
+      - "kernel-headers-{{ deepops_kernel }}"
     state: present
   when: ansible_facts.distribution_major_version == '9' or 'dkms' in dgx_redhat_driver_branch
 

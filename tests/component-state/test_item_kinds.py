@@ -39,6 +39,9 @@ FILES = {"copy": "dest", "template": "dest", "get_url": "dest", "systemd_dropin"
          "blockinfile": "path", "marked_file": "path", "assemble": "dest"}  # fmt: skip
 # The shared roles that make a caller's paths.
 WRITERS = {"managed_dir", "python_venv", "download", "container_service"}
+# The shared roles a caller includes for the facts they decide (deepops_kernel), which
+# its items may name.
+DECIDERS = {"deepops_paths"}
 DIRS = {"unarchive": "dest", "git": "dest"}
 STATES = {"directory": "directory", "link": "file", "hard": "file", "touch": "file"}
 
@@ -115,7 +118,7 @@ class Scan:
                 except Exception as e:
                     if last:
                         self.unrendered[role] = str(e).split("\n")[0]
-            elif depth < 1 and task._role_name in WRITERS:
+            elif depth < 1 and task._role_name in WRITERS | DECIDERS:
                 # Its arguments as the caller means them (the included role is private).
                 given = {}
                 for key, value in (task.vars or {}).items():
