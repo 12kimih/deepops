@@ -1170,10 +1170,29 @@ class Draft:
 
         return self.INCLUDE.sub(inline, text)
 
-    def role_defaults(self):
+    def role_defaults(self, role="slurm"):
+        """The defaults a play of ROLE sees: its own over those of every role it depends on
+        (meta/main.yml, depth first, as Ansible loads them). The role's alone missed the
+        settings it reads from its dependencies (the ports, in slurm_paths), and the draft
+        restated their defaults as the site's own."""
         import yaml_load
 
-        return yaml_load.load((ROOT / "roles" / "slurm" / "defaults" / "main.yml").read_text())
+        merged, seen = {}, set()
+
+        def load(name):
+            if name in seen:
+                return
+            seen.add(name)
+            meta = ROOT / "roles" / name / "meta" / "main.yml"
+            deps = (yaml_load.load(meta.read_text()) or {}).get("dependencies") if meta.exists() else None
+            for dep in deps or []:
+                load(dep["role"] if isinstance(dep, dict) else dep)
+            defaults = ROOT / "roles" / name / "defaults" / "main.yml"
+            if defaults.exists():
+                merged.update(yaml_load.load(defaults.read_text()) or {})
+
+        load(role)
+        return merged
 
     def same(self, conf, key, a, b):
         def norm(v):
@@ -1216,6 +1235,12 @@ class Draft:
                 if var == "slurm_cluster_name":
                     continue
                 if var and spelt not in ("JobSubmitPlugins",):
+                    # A value equal to the setting's default states nothing; a default
+                    # that is a template (worked out at deploy) is never taken as equal.
+                    default = defaults.get(var)
+                    plain = default is not None and "{{" not in str(default)
+                    if plain and str(default).strip().lower() == str(value).strip().lower():
+                        continue
                     group[var] = typed(value)
                 elif var:
                     group[var] = value
