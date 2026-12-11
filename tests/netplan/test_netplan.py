@@ -21,6 +21,7 @@ import unrecorded  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import host_guard  # noqa: E402
 import in_tree  # noqa: E402
+import controller_platform  # noqa: E402
 
 changes = in_tree.load("plugins/filter/netplan.py").netplan_connection_changes
 
@@ -43,6 +44,7 @@ PLAY = """
 """
 
 
+@controller_platform.ported("netplan")
 class Netplan(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

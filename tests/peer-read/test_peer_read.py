@@ -22,6 +22,7 @@ import unrecorded  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import host_guard  # noqa: E402
+import controller_platform  # noqa: E402
 
 PY = shutil.which("python3") or sys.executable
 SSH = host_guard.real("ssh") or "ssh"  # past the guard: with ProxyCommand=false nothing is reached
@@ -223,6 +224,7 @@ class MacBinding(Run):
         return super().play(text, *args, check=check, **{**nets, **extra})
 
 
+@controller_platform.ported("sshd")
 class HostBased(Run):
     def setUp(self):
         super().setUp()

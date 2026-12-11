@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import local_scratch  # noqa: E402
 import unrecorded  # noqa: E402
+import controller_platform  # noqa: E402
 
 ENTRY = (
     "required /usr/lib/x86_64-linux-gnu/slurm/spank_pyxis.so runtime_path=/run/pyxis execute_entrypoint=0 "
@@ -76,6 +77,7 @@ class PyxisNeedsEnroot(unittest.TestCase):
         self.assertFalse(self.entry.exists())
         self.assertIn("Pyxis is not configured on localhost", " ".join(out.split()))
 
+    @controller_platform.ported("enroot")
     def test_enroot_is_not_removed_from_under_the_entry(self):
         self.entry.parent.mkdir()
         self.entry.write_text(ENTRY)

@@ -419,10 +419,15 @@ class NeededPackagesStay(unittest.TestCase):
                  "Package: libgl1\nArchitecture: i386\nAuto-Installed: 1\n"  # fmt: skip
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "extended_states").write_text(states)
+            # The program asks dpkg for the native architecture: a Debian host's, here a
+            # stand-in's, whatever the host the check runs on is.
+            Path(tmp, "dpkg").write_text("#!/bin/sh\necho amd64\n")
+            Path(tmp, "dpkg").chmod(0o755)
             out = subprocess.run(
                 ["awk", "-v", "drop=libopengl0 libgl1", (ROOT / "plugins/apt/paragraphs-without.awk").read_text(),
                  str(Path(tmp, "extended_states"))],
                 capture_output=True, text=True, check=True, timeout=bounds.CHILD,
+                env={**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}"},
             ).stdout  # fmt: skip
         self.assertNotIn("libopengl0", out)
         self.assertIn("zlib1g", out)
