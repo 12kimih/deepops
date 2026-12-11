@@ -9,6 +9,11 @@
 # unit re-binds; restarting docker.service does not restart docker.socket. try-restart
 # re-binds only a socket already running, so a node without socket activation is never
 # switched over to it. man systemctl(1), man systemd.socket(5)
+#
+# A unit that does not run is left alone, with no change reported: it reads its files
+# when it starts, as roles/restart_due counts it. systemctl's try- verbs leave a stopped
+# unit too, but fail on one not installed (exit 5, "Unit docker.service not found"): a
+# host given daemon.json keys before Docker, as an image build or a staged role is.
 - name: Reload systemd for dockerd
   systemd_unit:
     daemon_reload: true
@@ -17,13 +22,15 @@
 
 - name: Restart the docker socket unit
   change_command:
-    cmd: systemctl try-restart docker.socket
+    argv: [systemctl, try-restart, docker.socket]
+    unless: [sh, -c, "! systemctl --quiet is-active docker.socket"]
   when: docker_daemon_restart | bool
 
 # try-: a dockerd stopped on purpose stays stopped and reads the change when it starts.
 - name: Restart dockerd
   change_command:
     argv: [systemctl, try-restart, docker.service]
+    unless: [sh, -c, "! systemctl --quiet is-active docker.service"]
   when: docker_daemon_restart | bool
 
 - name: Note that dockerd restarted
@@ -37,6 +44,7 @@
 - name: Reload dockerd
   change_command:
     argv: [systemctl, try-reload-or-restart, docker.service]
+    unless: [sh, -c, "! systemctl --quiet is-active docker.service"]
   when: not docker_restart_done | default(false)
 
 # The note holds for this flush only: a reload notified after it is sent.

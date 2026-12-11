@@ -8,5 +8,4 @@
         name: nvidia_container_toolkit
       vars:
         nvidia_container_toolkit_state: absent
-        docker_daemon_restart: false
         nvidia_container_toolkit_cdi: false  # the refresh writes no spec without a GPU
