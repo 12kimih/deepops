@@ -2,12 +2,14 @@
 # The distribution's kernel settings files (/etc/sysctl.conf and /etc/sysctl.d) as their
 # packages ship them. Roles once removed their keys' lines from them (now a role's file
 # is applied last instead), and people added lines by hand (/etc/sysctl.conf on two
-# nodes, 2026-11-23), which left dpkg conffiles changed: dpkg keeps a changed conffile at
-# every upgrade, so the package's own updates to it never arrived, and a hand line
-# decides a kernel setting nothing records. A changed one is written again from the
-# installed version's package, checked against the checksum dpkg recorded; a file the
-# administrator deleted stays deleted (dpkg's way to drop a conffile), which a reinstall
-# with --force-confmiss would bring back with the rest of the package's.
+# nodes, 2026-11-23), which left the package manager's configuration files changed: dpkg
+# keeps a changed conffile at every upgrade, and rpm one marked %config(noreplace) (the
+# package's version goes beside it, .rpmnew), so the package's own updates to it never
+# arrived, and a hand line decides a kernel setting nothing records. A changed one is
+# written again from the installed version's package, checked against the digest the
+# package manager recorded (vars/main.yml, by family); a file the administrator deleted
+# stays deleted (dpkg's way to drop a conffile), which a reinstall with --force-confmiss
+# would bring back with the rest of the package's.
 #
 # What putting a file back drops is shown first, and refused while it would change what
 # boot applies: a setting the file has and its package's version lacks must be set by
@@ -15,16 +17,7 @@
 # moves such a setting into the role that owns it, or deletes the line.
 - name: Find the distribution's kernel settings files changed on the host
   ansible.builtin.shell:
-    cmd: >-
-      set -o pipefail;
-      owners=$(dpkg-query -S /etc/sysctl.d /etc/sysctl.conf | sed 's/: .*//; s/,//g' | tr ' ' '\n' | sort -u);
-      for package in $owners; do
-      version=$(dpkg-query -W -f='${Version}' "$package");
-      dpkg --verify "$package" | awk '$2 == "c" && substr($1, 3, 1) == "5" && $3 ~ "^/etc/sysctl([.]d/|[.]conf$)" { print $3 }' |
-      while read -r file; do
-      echo "$package $file $version $(dpkg-query -W -f='${Conffiles}' "$package" | awk -v f="$file" '$1 == f { print $2 }')";
-      done;
-      done
+    cmd: "{{ _host_baseline_sysctl_changed[ansible_facts.os_family] }}"
     executable: /bin/bash
   register: host_baseline_sysctl_changed
   changed_when: false
@@ -39,16 +32,13 @@
       changed_when: false
       check_mode: false  # read-only; --check needs the result
 
-    # The directory is root's own, so apt is told to fetch as root: left to its
-    # sandbox user it cannot write there and warns at every run.
     - name: Read the changed files as their packages ship them
       ansible.builtin.shell:
         cmd: >-
           set -euo pipefail;
           dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT; cd "$dir";
-          apt-get download -q -o APT::Sandbox::User=root {{ (item.0 ~ '=' ~ item.2) | quote }} >/dev/null;
-          dpkg-deb --fsys-tarfile ./*.deb | tar -xO {{ ('.' ~ item.1) | quote }} > shipped;
-          test "$(md5sum < shipped | cut -d' ' -f1)" = {{ item.3 | quote }};
+          set -- {{ item | map('quote') | join(' ') }};
+          {{ _host_baseline_sysctl_fetch[ansible_facts.os_family] }};
           cat shipped
         executable: /bin/bash
       loop: "{{ host_baseline_sysctl_changed.stdout_lines | map('split', ' ') | list }}"
@@ -105,10 +95,9 @@
     cmd: >-
       set -euo pipefail;
       dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT; cd "$dir";
-      apt-get download -q -o APT::Sandbox::User=root {{ (item.0 ~ '=' ~ item.2) | quote }};
-      dpkg-deb --fsys-tarfile ./*.deb | tar -xO {{ ('.' ~ item.1) | quote }} > shipped;
-      test "$(md5sum < shipped | cut -d' ' -f1)" = {{ item.3 | quote }};
-      cat shipped > {{ item.1 | quote }}
+      set -- {{ item | map('quote') | join(' ') }};
+      {{ _host_baseline_sysctl_fetch[ansible_facts.os_family] }};
+      cat shipped > "$2"
     executable: /bin/bash
   loop: "{{ host_baseline_sysctl_changed.stdout_lines | map('split', ' ') | list }}"
   loop_control:

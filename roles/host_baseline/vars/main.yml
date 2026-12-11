@@ -56,8 +56,54 @@ _host_baseline_purge_held: >-
       | selectattr('key', 'in', host_baseline_purge.removed)
       | rejectattr('key', 'in', host_baseline_purge.purge + (host_baseline_purge.held | list))
       | items2dict) | combine(host_baseline_purge.held) }}
-# The pin that keeps the site's absent packages out (tasks/main.yml).
+# The pin that keeps the site's absent packages out (tasks/main.yml): apt's file, and on the
+# RHEL family a block of dnf's [main] settings, named by its marker.
 _host_baseline_absent_pin: /etc/apt/preferences.d/deepops-absent
+_host_baseline_dnf_conf: /etc/dnf/dnf.conf
+_host_baseline_dnf_marker: deepops host_baseline_absent_packages
+# The distribution's kernel settings files changed on the host (tasks/sysctl_distribution.yml),
+# one line each: the package, the file, the version to fetch and the digest the package
+# shipped. dpkg --verify and rpm -V print the same columns: the third flag 5 when the
+# content differs, c for a configuration file. rpm -qf answers "file ... is not owned by
+# any package" for a site's own file, which the space drops; rpm -V exits 1 when it
+# finds one changed.
+_host_baseline_sysctl_changed:
+  Debian: >-
+    set -o pipefail;
+    owners=$(dpkg-query -S /etc/sysctl.d /etc/sysctl.conf | sed 's/: .*//; s/,//g' | tr ' ' '\n' | sort -u);
+    for package in $owners; do
+    version=$(dpkg-query -W -f='${Version}' "$package");
+    dpkg --verify "$package" | awk '$2 == "c" && substr($1, 3, 1) == "5" && $3 ~ "^/etc/sysctl([.]d/|[.]conf$)" { print $3 }' |
+    while read -r file; do
+    echo "$package $file $version $(dpkg-query -W -f='${Conffiles}' "$package" | awk -v f="$file" '$1 == f { print $2 }')";
+    done;
+    done
+  RedHat: >-
+    set -o pipefail;
+    owners=$(rpm -qf --queryformat '%{NAME}\n' /etc/sysctl.conf /etc/sysctl.d/* | grep -v ' ' | sort -u);
+    for package in $owners; do
+    version=$(rpm -q --queryformat '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' "$package" | head -n 1);
+    { rpm -V "$package" || true; } | awk '$2 == "c" && substr($1, 3, 1) == "5" && $3 ~ "^/etc/sysctl([.]d/|[.]conf$)" { print $3 }' |
+    while read -r file; do
+    echo "$package $file $version $(rpm -q --queryformat '[%{FILEDIGESTS} %{FILENAMES}\n]' "$package" | awk -v f="$file" '$2 == f { print $1 }')";
+    done;
+    done
+# One such file as its package ships it, written to ./shipped (a scratch directory) and
+# checked against that digest; $1 to $4 are the line's fields. apt is told to fetch as
+# root: the directory is root's own, and left to its sandbox user it cannot write there
+# and warns at every run. rpm records sha256 on Rocky Linux 9 and 10 (md5 is dpkg's);
+# rpm2archive - reads the package on stdin and writes its files as a gzip tar archive on
+# stdout, in rpm 4.16 as in 4.19 (given a file, 4.16 writes it beside the package and
+# 4.19 to stdout); rpm2cpio's would need cpio, which a minimal host lacks.
+_host_baseline_sysctl_fetch:
+  Debian: >-
+    apt-get download -q -o APT::Sandbox::User=root "$1=$3" >/dev/null;
+    dpkg-deb --fsys-tarfile ./*.deb | tar -xO ".$2" > shipped;
+    test "$(md5sum < shipped | cut -d' ' -f1)" = "$4"
+  RedHat: >-
+    dnf download -q --destdir . "$3" >/dev/null;
+    rpm2archive - < ./*.rpm | tar -xzO ".$2" > shipped;
+    test "$(sha256sum < shipped | cut -d' ' -f1)" = "$4"
 # The names a role's kernel settings had before they moved to deepops_sysctl_prefix<role>
 # .conf (tasks_from: sysctl): removed once every setting there is set the same in the
 # role's file, so only the role's own earlier file goes, never a site's of that name. The
@@ -74,4 +120,6 @@ _host_baseline_sysctl_retired:
 # claim). /etc/fstab is the system's: an edit: item, when mount options are declared.
 host_baseline_items: >-
   {{ (['file:' ~ _host_baseline_absent_pin] if ansible_facts.os_family == 'Debian' else [])
+     + (['edit:' ~ _host_baseline_dnf_conf]
+        if ansible_facts.os_family == 'RedHat' and host_baseline_absent_packages | length > 0 else [])
      + (['edit:/etc/fstab'] if host_baseline_mount_options | length > 0 or host_baseline_mount_atime | length > 0 else []) }}

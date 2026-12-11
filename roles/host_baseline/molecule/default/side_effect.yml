@@ -1,11 +1,11 @@
 ---
-- name: Check the units are off, then drop them from the list
+- name: Check the units are off and the absent package kept out, then drop both
   hosts: all
   become: true
   tasks:
     - name: Read the units' state
       ansible.builtin.command:
-        argv: [systemctl, is-enabled, cron.service]
+        argv: [systemctl, is-enabled, "{{ masked_test.unit }}"]
       register: masked_state
       changed_when: false
       failed_when: false
@@ -15,12 +15,31 @@
         src: /var/lib/deepops/masked-units/test
       register: masked_first
 
-    - name: Check cron is masked and only it is recorded (nosuch.service is not installed)
+    - name: Check the unit is masked and only it is recorded (nosuch.service is not installed)
       ansible.builtin.assert:
         that:
           - masked_state.stdout_lines == ['masked']
-          - masked_first.content | b64decode == 'cron.service\n'
+          - masked_first.content | b64decode == masked_test.unit ~ '\n'
         fail_msg: "{{ masked_state.stdout_lines }}"
+
+    # apt: Pin-Priority -1 leaves the package no candidate; dnf: excludepkgs filters out
+    # every package of that name (its words, not those for a name no repository has).
+    - name: Try to install the package declared absent
+      ansible.builtin.command:
+        argv: >-
+          {{ ['apt-get', 'install', '-s', '-q', absent_test_package] if ansible_facts.os_family == 'Debian'
+             else ['dnf', 'install', '--assumeno', absent_test_package] }}
+      register: absent_install
+      changed_when: false
+      failed_when: false
+
+    - name: Check the package manager refused it
+      ansible.builtin.assert:
+        that:
+          - absent_install.rc != 0
+          - (absent_install.stdout ~ absent_install.stderr)
+            is search('has no installation candidate' if ansible_facts.os_family == 'Debian' else 'filtered out by exclude filtering')
+        fail_msg: "rc={{ absent_install.rc }} {{ absent_install.stdout }} {{ absent_install.stderr }}"
 
     - name: Drop them from the test owner's list
       ansible.builtin.include_role:
@@ -29,3 +48,9 @@
       vars:
         host_baseline_masked_owner: test
         host_baseline_masked_units: []
+
+    - name: Run the role, nothing declared absent
+      ansible.builtin.include_role:
+        name: host_baseline
+      vars:
+        host_baseline_absent_packages: []

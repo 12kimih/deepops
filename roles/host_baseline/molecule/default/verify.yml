@@ -2,11 +2,10 @@
 - name: Verify
   hosts: all
   become: true
-  gather_facts: false
   tasks:
     - name: Read the units' state
       ansible.builtin.command:
-        argv: [systemctl, is-enabled, cron.service, e2scrub_reap.service]
+        argv: [systemctl, is-enabled, "{{ masked_test.unit }}", "{{ masked_test.hand }}"]
       register: unmasked_state
       changed_when: false
       failed_when: false
@@ -16,9 +15,27 @@
         src: /var/lib/deepops/masked-units/test
       register: masked_record
 
-    - name: Check cron is back at its preset, the hand mask stayed, the record is empty
+    - name: Check the unit is back at its preset, the hand mask stayed, the record is empty
       ansible.builtin.assert:
         that:
           - unmasked_state.stdout_lines == ['enabled', 'masked']
           - masked_record.content | b64decode == ''
         fail_msg: "{{ unmasked_state.stdout_lines }} record={{ masked_record.content | b64decode }}"
+
+    - name: Look for apt's pin
+      ansible.builtin.stat:
+        path: /etc/apt/preferences.d/deepops-absent
+      register: absent_pin
+
+    - name: Read dnf's settings
+      ansible.builtin.slurp:
+        src: /etc/dnf/dnf.conf
+      register: dnf_conf
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Check the pin is gone with the list
+      ansible.builtin.assert:
+        that:
+          - not absent_pin.stat.exists
+          - "'deepops' not in (dnf_conf.content | default('') | b64decode)"
+          - "'excludepkgs' not in (dnf_conf.content | default('') | b64decode)"

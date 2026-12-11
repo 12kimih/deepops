@@ -1,6 +1,20 @@
 ---
 # tasks_from: masked on a host with systemd: an owner's units are stopped and masked
 # (one no package installs is skipped), a unit masked by hand stays, and a unit dropped from
-# the list is unmasked and back at its preset.
+# the list is unmasked and back at its preset. The role's own run: a package the site
+# declares absent cannot be installed again (apt's pin, or dnf's exclude), and an empty
+# list takes the pin away.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        masked_test_units:
+          Debian: {package: cron, unit: cron.service, hand: e2scrub_reap.service}
+          RedHat: {package: cronie, unit: crond.service, hand: dnf-makecache.timer}
+        masked_test: "{{ masked_test_units[ansible_facts.os_family] }}"
+        # A real package (not a virtual one: Ubuntu's telnet is provided by inetutils-telnet,
+        # which a pin on the name leaves installable) in both families' archives, installed in
+        # neither image.
+        absent_test_package: zip
 scenario:
   test_sequence: [destroy, syntax, create, prepare, converge, idempotence, side_effect, verify, destroy]

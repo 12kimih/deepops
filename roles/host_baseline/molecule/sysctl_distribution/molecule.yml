@@ -1,0 +1,18 @@
+---
+# tasks_from sysctl_distribution (the role runs it on a host, not in a container): a
+# distribution's /etc/sysctl.conf changed by hand is written again from its package,
+# fetched by the package manager and checked against the digest it recorded, and a second
+# run finds nothing changed. dnf installs a file's package by the file's path; apt has
+# no such install, and procps ships Ubuntu's.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        sysctl_test_install:
+          Debian: [apt-get, install, -y, -q, procps]
+          RedHat: [dnf, install, -y, -q, /etc/sysctl.conf]
+        sysctl_test_verify:
+          Debian: [dpkg, --verify, procps]
+          RedHat: [rpm, -Vf, /etc/sysctl.conf]
+scenario:
+  test_sequence: [destroy, syntax, create, prepare, converge, idempotence, verify, destroy]

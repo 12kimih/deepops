@@ -577,5 +577,42 @@ class RemovalJudged(unittest.TestCase):
         self.assertIn("will gain: lynx", said)
 
 
+_dnf_spec = importlib.util.spec_from_file_location("dnf_filter", ROOT / "plugins" / "filter" / "dnf.py")
+_dnf = importlib.util.module_from_spec(_dnf_spec)
+_dnf_spec.loader.exec_module(_dnf)
+
+
+class DnfAbsentPin(unittest.TestCase):
+    """The RHEL family's absent pin: a block of dnf.conf's [main] (tasks/main.yml)."""
+
+    MARKER = "deepops host_baseline_absent_packages"
+
+    def test_an_exclude_of_main_outside_the_block_is_named(self):
+        conf = (
+            "[main]\ngpgcheck=1\n# BEGIN deepops host_baseline_absent_packages\nexcludepkgs=snapd\n"
+            "# END deepops host_baseline_absent_packages\nExclude = kernel*\n#excludepkgs=x\n"
+            "[updates]\nexcludepkgs=y\n"
+        )
+        self.assertEqual(_dnf.dnf_main_excludes(conf, self.MARKER), ["Exclude = kernel*"])
+        self.assertEqual(_dnf.dnf_main_excludes("[main]\ngpgcheck=1\n", self.MARKER), [])
+
+    def test_the_block_follows_main_and_the_removal_sees_past_it(self):
+        tasks = yaml.safe_load((ROOT / "roles/host_baseline/tasks/main.yml").read_text())
+        [pin] = [t for t in tasks if t["name"] == "Keep the packages declared absent out (RHEL family)"]
+        [write] = [
+            t["ansible.builtin.blockinfile"] for t in pin["block"] if "ansible.builtin.blockinfile" in t
+        ]
+        self.assertIn("main", write["insertafter"])
+        self.assertIn("_host_baseline_dnf_marker", write["marker"])
+        absent = yaml.safe_load(ABSENT.read_text())
+        [removal] = [
+            b
+            for t in absent
+            for b in t.get("block", [])
+            if b.get("name") == "Remove what of them is on the host"
+        ]
+        self.assertEqual(removal["module_defaults"], {"ansible.builtin.dnf": {"disable_excludes": "main"}})
+
+
 if __name__ == "__main__":
     unittest.main()

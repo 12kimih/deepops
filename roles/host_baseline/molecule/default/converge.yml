@@ -9,4 +9,10 @@
         tasks_from: masked
       vars:
         host_baseline_masked_owner: test
-        host_baseline_masked_units: [cron.service, nosuch.service]
+        host_baseline_masked_units: ["{{ masked_test.unit }}", nosuch.service]
+
+    - name: Run the role, a package declared absent
+      ansible.builtin.include_role:
+        name: host_baseline
+      vars:
+        host_baseline_absent_packages: ["{{ absent_test_package }}"]

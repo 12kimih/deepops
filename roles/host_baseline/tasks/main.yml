@@ -30,6 +30,43 @@
     - ansible_facts.os_family == 'Debian'
     - host_baseline_absent_packages | length == 0
 
+# The RHEL family's: dnf.conf(5) excludepkgs in [main] ("Exclude packages of this
+# repository, specified by a name or a glob ... from all operations"), so an install that
+# would bring one back finds no such package and fails. dnf reads [main] from dnf.conf
+# alone, so the list is a block of its own there; a second excludepkgs (or exclude) of
+# [main] would silently replace one or the other (the last wins), so one set by hand
+# stops the run. An empty list removes the block. dnf hides an excluded package that is
+# installed too: the removal (tasks_from: absent) plans and removes with
+# --disableexcludes=main.
+- name: Keep the packages declared absent out (RHEL family)
+  when: ansible_facts.os_family == 'RedHat'
+  block:
+    - name: Read dnf's settings (RHEL family)
+      ansible.builtin.slurp:
+        src: "{{ _host_baseline_dnf_conf }}"
+      register: host_baseline_dnf_conf
+
+    - name: Refuse an exclude of dnf's [main] set outside the role's block (RHEL family)
+      ansible.builtin.assert:
+        that: _other | length == 0
+        fail_msg: >-
+          {{ _host_baseline_dnf_conf }} on {{ inventory_hostname }} sets {{ _other | join('; ') }}
+          in [main], which host_baseline_absent_packages' excludepkgs would replace or be
+          replaced by. Declare those packages in host_baseline_absent_packages and delete
+          the line, then run again.
+        quiet: true
+      vars:
+        _other: >-
+          {{ host_baseline_dnf_conf.content | b64decode | dnf_main_excludes(_host_baseline_dnf_marker) }}
+
+    - name: Write the packages declared absent into dnf's exclude list (RHEL family)
+      ansible.builtin.blockinfile:
+        path: "{{ _host_baseline_dnf_conf }}"
+        marker: "# {mark} {{ _host_baseline_dnf_marker }}"
+        insertafter: '^\[main\]\s*$'
+        block: "excludepkgs={{ host_baseline_absent_packages | join(',') }}"
+        state: "{{ 'present' if host_baseline_absent_packages | length > 0 else 'absent' }}"
+
 - name: Remove the mount units a removed snapd left
   ansible.builtin.include_tasks: snap_units.yml
   when: not deepops_containerized | bool
@@ -51,9 +88,7 @@
 
 - name: Keep the distribution's sysctl.d files as shipped
   ansible.builtin.include_tasks: sysctl_distribution.yml
-  when:
-    - ansible_facts.os_family == "Debian"
-    - not deepops_containerized | bool
+  when: not deepops_containerized | bool
 
 - name: Keep the site's unused units off
   ansible.builtin.include_tasks: masked.yml
