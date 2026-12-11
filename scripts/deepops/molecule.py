@@ -25,7 +25,9 @@ Ansible home of its own (ANSIBLE_HOME, beside that directory): molecule links th
 there under its Galaxy name, and two runs of one role at once raced to make that link
 ("File exists"), as did runs from two checkouts of one user. Two runs at once on one
 Docker host thus never share. -j runs no more at once than root's inotify instances leave
-room for (INOTIFY_PER_RUN), as each container's systemd stops without them. Each container gets the CPUs this run may use
+room for (INOTIFY_PER_RUN), as each container's systemd stops without them; where
+Docker keeps its storage in memory (tmpfs), each container may use MEMORY_ON_TMPFS, as
+what it writes is memory (DEEPOPS_MOLECULE_MEMORY chooses otherwise). Each container gets the CPUs this run may use
 (DEEPOPS_MOLECULE_CPUS, from cluster_tools' cpus.py; set it to choose), shared out among
 the runs -j makes at once, each of which writes its output to a log of its own. The container
 has SYS_ADMIN and the host's cgroup tree, so `test` refuses on a host DeepOps deployed
@@ -58,6 +60,11 @@ from cluster_tools import cpus  # noqa: E402
 # its first task as Ansible's "Failed to create temporary directory".
 INOTIFY_PER_RUN = 16
 INOTIFY_LIMIT = Path("/proc/sys/fs/inotify/max_user_instances")
+# Each container's memory where Docker keeps its storage in memory (a diskless host's
+# tmpfs root): every file a container writes is then memory charged to it, which the
+# default (.config/molecule/config.yml, 4g) leaves too little of for a scenario that
+# writes a node image (warewulf's, some 4 GB), and the kernel kills it (rc -9).
+MEMORY_ON_TMPFS = "16g"
 
 # ROLE/SCENARIO: why CI does not run it. None is excluded today.
 EXCLUDED = {}
@@ -167,6 +174,26 @@ def inotify_room():
     return (limit - used) // INOTIFY_PER_RUN, limit
 
 
+def docker_storage_in_memory():
+    """Whether this host's Docker keeps its storage on tmpfs; False where Docker runs
+    elsewhere (DOCKER_HOST) or cannot say."""
+    if os.environ.get("DOCKER_HOST", "unix://").split("://")[0] != "unix":
+        return False
+    try:
+        root = subprocess.run(
+            ["docker", "info", "--format", "{{.DockerRootDir}}"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        fstype = subprocess.run(
+            ["findmnt", "--noheadings", "--output", "FSTYPE", "--target", root],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    return fstype[:1] == ["tmpfs"]
+
+
 def test(names, jobs=1):
     chosen, error = select(names)
     if error:
@@ -196,6 +223,13 @@ def test(names, jobs=1):
         print(f"{room[0]} runs at once, not {jobs}: {raise_it}", file=sys.stderr)
         jobs = room[0]
     share = str(max(1, cpus.usable(("DEEPOPS_MOLECULE_CPUS",)) // jobs))
+    memory = os.environ.get("DEEPOPS_MOLECULE_MEMORY", "")
+    if not memory and docker_storage_in_memory():
+        memory = MEMORY_ON_TMPFS
+        print(
+            f"Docker keeps its storage in memory here (tmpfs): each container may use {memory}",
+            file=sys.stderr,
+        )
     images = {key: entry["image"] for key, entry in platforms().items()}
 
     def run(name):
@@ -208,6 +242,7 @@ def test(names, jobs=1):
             DEEPOPS_MOLECULE_INSTANCE=instance(role, platform),
             DEEPOPS_MOLECULE_IMAGE=images[platform],
             DEEPOPS_MOLECULE_CPUS=share,
+            **({"DEEPOPS_MOLECULE_MEMORY": memory} if memory else {}),
             MOLECULE_EPHEMERAL_DIRECTORY=str(work),
             ANSIBLE_HOME=str(work.with_suffix(".ansible")),
         )

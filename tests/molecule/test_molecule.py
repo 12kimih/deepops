@@ -219,6 +219,14 @@ class Molecule(unittest.TestCase):
         self.assertIn("refused: fs.inotify.max_user_instances (128) leaves root room for 0", err)
         self.assertEqual(run_tool([], records=[], options=["-j", "3"], room=(5, 1024))[2], "")
 
+    def test_containers_get_more_memory_where_docker_storage_is_memory(self):
+        calls, err = (lambda r: (r[1], r[2]))(run_tool(["a"], records=[], tmpfs=True))
+        self.assertEqual([c["memory"] for c in calls], [TOOL.MEMORY_ON_TMPFS])
+        self.assertIn("storage in memory", err)
+        self.assertEqual([c["memory"] for c in run_tool(["a"], records=[])[1]], [None])
+        with mock.patch.dict("os.environ", {"DEEPOPS_MOLECULE_MEMORY": "6g"}):
+            self.assertEqual([c["memory"] for c in run_tool(["a"], records=[], tmpfs=True)[1]], ["6g"])
+
     def test_the_inotify_room_is_this_host_s(self):
         room = TOOL.inotify_room()
         if room is not None:
@@ -276,10 +284,11 @@ def list_output():
     ).stdout
 
 
-def run_tool(names, records, platforms=None, options=(), room=None):
+def run_tool(names, records, platforms=None, options=(), room=None, tmpfs=False):
     """molecule.py test OPTIONS NAMES over scenarios a/default, b/absent, b/default on
-    PLATFORMS (default one, p) with RECORDS present and ROOM, inotify_room's answer
-    (default unknown): (exit code, the molecule runs, stderr). Nothing is started;
+    PLATFORMS (default one, p) with RECORDS present, ROOM, inotify_room's answer
+    (default unknown), and TMPFS, whether Docker's storage is in memory: (exit code, the
+    molecule runs, stderr). Nothing is started;
     working directories go to a temporary cache."""
     calls = []
 
@@ -292,6 +301,7 @@ def run_tool(names, records, platforms=None, options=(), room=None):
                 "work": env["MOLECULE_EPHEMERAL_DIRECTORY"],
                 "home": env["ANSIBLE_HOME"],
                 "cpus": env["DEEPOPS_MOLECULE_CPUS"],
+                "memory": env.get("DEEPOPS_MOLECULE_MEMORY"),
             }
         )
         assert env["DEEPOPS_MOLECULE_IMAGE"] == "i"
@@ -305,6 +315,7 @@ def run_tool(names, records, platforms=None, options=(), room=None):
         mock.patch.object(TOOL, "scenarios", return_value=["a/default", "b/absent", "b/default"]),
         mock.patch.object(TOOL, "host_records", return_value=records),
         mock.patch.object(TOOL, "inotify_room", return_value=room),
+        mock.patch.object(TOOL, "docker_storage_in_memory", return_value=tmpfs),
         mock.patch.object(TOOL, "platforms", return_value=platforms or {"p": {"pending": [], "image": "i"}}),
         mock.patch.object(TOOL.subprocess, "run", fake_run),
         mock.patch.object(TOOL.unrecorded, "env", lambda **kw: kw),
