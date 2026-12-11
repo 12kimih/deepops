@@ -28,9 +28,18 @@ class Limits(unittest.TestCase):
     def run_step(self, command, limit):
         """(status, log, whether a time was kept) of COMMAND run as a step."""
         with tempfile.TemporaryDirectory() as logs:
+            # run_one returns once the step's own shell ends, which can be at the first TERM
+            # of a round, while the watcher still ends the rest of what it listed: it is
+            # given end_marked's own bound (75 rounds of 0.2 s) to finish before it stops,
+            # as check.sh's watcher runs on; what outlives that is left, and fails.
             script = f"""set -euo pipefail; logs={logs}; names=(step); commands=("$1"); limits=({limit})
 {FUNCTIONS}
-watch_steps 0.2 & watcher=$!; disown "$watcher"; run_one 0 & wait; kill "$watcher"
+watch_steps 0.2 & watcher=$!; disown "$watcher"; run_one 0 & wait
+for _ in $(seq 75); do
+    grep -qzxF -- "DEEPOPS_HOST_GUARD_LOG=$logs/0.host" /proc/[0-9]*/environ 2>/dev/null || break
+    sleep 0.2
+done
+kill "$watcher"
 """
             subprocess.run(
                 ["bash", "-c", script, "_", command], check=True, capture_output=True, timeout=bounds.CHILD
