@@ -7,14 +7,14 @@
 # a non-functional driver (nvidia-smi could not communicate with the module) and
 # which had no open-module support on RHEL/Rocky.
 #
-# References:
+# References (conformance/nvidia_driver.yml holds every document read):
 #   Open vs proprietary modules (the open ones run Turing and newer; from 615 they are
 #   the only flavour NVIDIA ships: "The proprietary kernel modules have been removed"):
-#     https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/recent-updates.html
+#     https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/kernel-modules.html
 #   Ubuntu packaged "-server" / "-server-open" meta-packages:
 #     https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/
-#   RHEL/Rocky dnf module streams (nvidia-driver:<branch>-open + nvidia-open):
-#     https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/red-hat-enterprise-linux.html
+#   Rocky Linux (NVIDIA's CUDA repository; a dnf module stream on 9, a version lock on 10):
+#     https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/rocky-linux.html
 
 # present or absent (docs/deepops/component-state.md): a deploy passes the state from
 # deepops_components. absent removes the driver from a drained node and asks for a
@@ -50,10 +50,12 @@ nvidia_driver_server_branch: true
 #   "nvidia-driver-535-server"       (data-center, proprietary)
 nvidia_driver_package: ""
 
-# RHEL/Rocky override of the dnf module stream and meta-package. Leave empty to
-# construct from the toggles, e.g. stream "nvidia-driver:620-open" + package
-# "nvidia-open" (open), or "nvidia-driver:580-dkms" + "cuda-drivers" (proprietary,
-# branches before 615 only).
+# Rocky Linux override of the dnf module stream (Rocky 9 only; Rocky 10 has none) and of
+# the metapackage. Leave empty to construct them from the toggles: stream
+# "nvidia-driver:620-open" + package "nvidia-open" (open), or "nvidia-driver:580-dkms" +
+# "cuda-drivers" (proprietary, branches before 615 only), both DKMS. "nvidia-driver:580"
+# is the precompiled proprietary stream: modules prebuilt for the RHEL kernels, no
+# headers, DKMS or EPEL.
 nvidia_driver_rhel_module_stream: ""
 nvidia_driver_rhel_package: ""
 
@@ -108,6 +110,3 @@ nvidia_driver_persistenced: true
 # libnvidia-fmdrv) and its packages no longer enable the service: the role enables it.
 # https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html
 nvidia_driver_fabricmanager: false
-
-# Rocky Linux: the CodeReady Builder repository's name.
-nvidia_driver_rhel_crb_repo: crb

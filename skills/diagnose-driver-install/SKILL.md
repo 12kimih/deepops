@@ -61,10 +61,11 @@ lsmod | grep nvidia
   (`dpkg -l 'linux-modules-nvidia-*' | grep "$(uname -r)"`); a missing one
   means a kernel the driver's modules do not cover yet: kernels change only
   in `playbooks/utilities/apt-upgrade.yml`, which brings their modules.
-- With `nvidia_repo` (and on RHEL), DKMS builds the module: an error for the
-  running kernel → usually missing headers (`linux-headers-$(uname -r)`) or
-  a kernel updated after the driver install. Install headers or reboot into
-  the matching kernel, then rerun the driver play.
+- With `nvidia_repo` (and on Rocky Linux), DKMS builds the module: an error for
+  the running kernel → usually missing headers (`linux-headers-$(uname -r)`;
+  on Rocky `kernel-devel-matched-$(uname -r)`, which the role installs) or a
+  kernel updated after the driver install (`dkms status -m nvidia`). Install
+  headers or reboot into the matching kernel, then rerun the driver play.
 - Module loaded but `nvidia-smi` fails → check `dmesg` for RmInitAdapter or
   fallen-off-the-bus errors; these are hardware/firmware territory.
 
