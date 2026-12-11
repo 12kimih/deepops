@@ -1,0 +1,167 @@
+# Warewulf: stateless nodes booted from a node image
+
+[Warewulf 4](https://warewulf.org/docs/) boots cluster nodes over the network from a node
+image, each with the settings its entry in the node registry gives it. `roles/warewulf`
+installs it on one Enterprise Linux head node, builds the registry from the inventory,
+imports a node image from the Warewulf project's own images by digest, and serves the
+nodes the Slurm client's settings (configless `slurmd`, MUNGE's key) in site overlays, as
+the OpenHPC 4.2.1 guide sets up a Rocky Linux 10 cluster with Warewulf and Slurm. It is a
+component, off by default (`slurm_enable_warewulf`). What it reads and why is in
+[conformance/warewulf.yml](../../conformance/warewulf.yml).
+
+| | |
+|---|---|
+| Release | Warewulf 4.7.2, the GitHub release RPM (the Enterprise Linux quickstart's preferred install) |
+| Platforms | Written for Rocky Linux 9 (ISC dhcpd and tftp-server) and Rocky Linux 10 (dnsmasq for both), as the RPM requires them; still pending on both ([platforms](../deepops/platforms.md)) until its tests have run there |
+| Not on | Ubuntu: Warewulf publishes no Ubuntu package; present stops there before it changes the host |
+| Playbooks | `playbooks/provisioning/warewulf.yml` (the server), `playbooks/provisioning/warewulf-image.yml` (changing an image) |
+
+## Setting it up
+
+The server is one host of the cluster, usually the head node, in `[warewulf-server]`;
+the nodes it boots are in `[warewulf-node]`:
+
+```ini
+[warewulf-server]
+login
+
+[warewulf-node]
+gpu01 warewulf_hwaddr=02:00:00:00:00:01 warewulf_ipaddr=10.0.2.1
+gpu02 warewulf_hwaddr=02:00:00:00:00:02 warewulf_ipaddr=10.0.2.2
+```
+
+`warewulf_hwaddr` is the MAC address of the interface the node boots from, and
+`warewulf_ipaddr` its address on the provisioning network (default `ansible_host`). The
+role refuses a node without a MAC address and two nodes with the same address. In
+`config/group_vars/slurm-cluster.yml`:
+
+```yaml
+slurm_enable_warewulf: true
+warewulf_ipaddr: 10.0.0.1        # the server on the provisioning network
+warewulf_netmask: 255.255.252.0
+warewulf_netdev: eth0            # the nodes' boot interface, where it has a fixed name
+warewulf_gateway: 10.0.0.1
+warewulf_dns_servers: [10.0.0.1]
+warewulf_fstab:                  # what every node mounts
+  - {spec: "10.0.0.1:/home", file: /home, vfstype: nfs, mntops: "defaults,nofail"}
+```
+
+Then `ansible-playbook -l slurm-cluster playbooks/slurm-cluster.yml`, or the play alone:
+
+```bash
+ansible-playbook -K -l slurm-cluster playbooks/provisioning/warewulf.yml --check --diff
+ansible-playbook -K -l slurm-cluster playbooks/provisioning/warewulf.yml
+```
+
+The server needs MUNGE's account (roles/slurm makes it on every Slurm host) and the
+site's key (`slurm_munge_key_file`, docs/slurm-cluster/munge-key.md). Without Slurm on
+the nodes, set `warewulf_slurm: false`.
+
+## What the role sets up
+
+- **The package.** The release's el9 or el10 RPM, fetched and checked against the
+  release's own sha256, installed with dnf, which brings in DHCP, TFTP, NFS and iPXE.
+- **warewulf.conf.** The packaged file with the site's address and netmask, secure mode
+  on (the runtime overlay goes only to root on a node), the `static` DHCP template (a
+  lease for each node of the registry, no dynamic range) and Warewulf's own NFS server
+  off: the cluster's NFS server is roles/nfs or the site's, mounted through
+  `warewulf_fstab`. On Rocky Linux 10 it comments out `interface=lo` in
+  `/etc/dnsmasq.conf`, as the dnsmasq page says.
+- **nodes.conf.** The packaged `default` profile, a `nodes` profile (`warewulf_profile`)
+  as OpenHPC's, and every node of `[warewulf-node]`. `wwctl node set` and `wwctl profile
+  set` change the same file: the next run writes the inventory's back. Further profile
+  fields go in `warewulf_profile_settings`.
+- **Site overlays.** `deepops-nodeconfig` (system): `/etc/sysconfig/slurmd.ww`, which
+  points slurmd at the controller from the profile's `slurmctld` tag
+  (`warewulf_slurmctld`, the server by default), and drop-ins that start sshd, its key
+  generation and munge after wwclient. `deepops-secrets` (runtime): MUNGE's key, munge's
+  own, 0400. The profile moves the SSH host keys to the runtime overlay too.
+- **The node image.** `ghcr.io/warewulf/warewulf-rockylinux` of the server's release,
+  by digest (`warewulf_images`, `warewulf_node_image`), imported with `--syncuser` under
+  the name `rockylinux-<tag>` and built. An imported image is never imported again: a new
+  pin is a new name, and the site's changes stay in the old one until it moves them.
+- **Services.** warewulfd enabled and running; after a change to warewulf.conf,
+  nodes.conf or the overlays, `wwctl configure` of TFTP, DHCP, NFS (when on) and SSH,
+  a restart of warewulfd and `wwctl overlay build`. Where firewalld is installed, its
+  warewulf, dhcp and tftp services. With roles/ingress_policy, the provisioning network
+  must be one of `cluster_networks`.
+- **/etc/hosts.** `wwctl configure --all` would render Warewulf's host overlay's
+  `/etc/hosts.ww` into `/etc/hosts`, which roles/deepops_hosts writes. The role keeps a
+  site copy of the host overlay without that file (`wwctl overlay delete host
+  /etc/hosts.ww`, cloned again for a new release), runs the configure steps one by one
+  without `hostfile`, and lists the nodes and the `warewulf` name in a hosts-file
+  fragment instead.
+
+The image itself needs what the overlays expect: slurmd and munge installed and enabled,
+munge's own key removed (OpenHPC 4.2.1 section 5.4). The image play below does it.
+
+## Changing an image
+
+An imported image is a directory on the server (`/var/lib/warewulf/chroots/<name>/rootfs`)
+that `wwctl image shell` and `wwctl image exec` enter: they mount `/dev`, `/sys`, `/proc`,
+`/run` and the server's `resolv.conf` in it, run the command, run the image's
+`/etc/warewulf/image_exit.sh` and build the image. `playbooks/provisioning/warewulf-image.yml`
+does the same with deepops roles in place of the command: it mounts what exec mounts
+(`warewulf_image_mounts`), reaches the image through Ansible's chroot connection
+(`community.general.chroot`), applies the roles of `warewulf_image_roles`, then runs the
+exit script, unmounts and runs `wwctl image build`. The chroot connection runs on the
+controller, so the playbook runs on the Warewulf server, as root:
+
+```bash
+sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -c local -l warewulf-server \
+  -e '{"warewulf_image_roles": [{"name": "package_repos", "tasks_from": "epel"}]}'
+```
+
+The example adds EPEL to the image with roles/package_repos. A role in an image runs
+against the image's own facts (its distribution and release), so the platforms check
+applies to the image's release. Only what a role writes and installs belongs in an
+image: a role that starts or restarts services, applies kernel settings or reads the
+running host (its mounts, its GPUs) acts on nothing real inside a chroot, and no role is
+ported to run there yet. A run that fails while the roles run leaves the image mounted
+and not built: run it again.
+
+## Migrating from Warewulf 3
+
+Warewulf publishes no guide from Warewulf 3 to 4; what follows is derived from the two
+releases' own packaging and documents, and says where each step comes from.
+
+- **The packages exclude each other.** The 4.7.2 spec declares `Conflicts: warewulf < 4`
+  and conflicts with `warewulf-common`, `warewulf-cluster`, `warewulf-vnfs`,
+  `warewulf-provision` and `warewulf-ipmi`, the Warewulf 3 packages: dnf refuses the
+  install while any is there. Remove them (and Warewulf 3's httpd provisioning
+  configuration) before the play runs.
+- **The node database does not carry over.** Warewulf 3 keeps nodes in a MySQL or
+  MariaDB database edited with `wwsh` (its `database.conf`); Warewulf 4 reads only
+  `nodes.conf`, and `wwctl upgrade nodes` upgrades a 4.x file, not a 3.x database. Take
+  each node's name, boot interface MAC address and address from `wwsh node print` into
+  the inventory (`[warewulf-node]`, `warewulf_hwaddr`, `warewulf_ipaddr`); the role
+  writes `nodes.conf` from it.
+- **VNFS images and bootstraps do not carry over as they are.** Warewulf 3 boots a VNFS
+  built from a chroot (`wwvnfs`) with a separate bootstrap kernel (`wwbootstrap`);
+  Warewulf 4 boots an image that holds its own kernel and init (Images). A Warewulf 3
+  chroot directory can be imported (`wwctl image import <dir> <name>`, Images, local
+  directories), but it was never built to boot under Warewulf 4: start from the
+  project's image the role imports and apply the site's changes with the image play.
+- **Distributed files become overlays.** Warewulf 3's `wwsh file` objects (passwd and
+  group, the MUNGE key, slurm.conf) map to the `syncuser` runtime overlay for accounts,
+  `deepops-secrets` for MUNGE's key, and configless Slurm in place of a copied
+  slurm.conf.
+- **One DHCP server on the network.** Both releases answer DHCP and TFTP on the
+  provisioning network, so the change is a window: stop Warewulf 3's services, run the
+  play, then reboot the nodes. Warewulf 4's `wwctl configure dhcp` writes the DHCP
+  server's configuration over Warewulf 3's.
+
+## Removing it
+
+Removal is explicit (the nodes boot from it): name `warewulf` in
+`deepops_component_removals`. absent removes the package, warewulf.conf, nodes.conf, the
+role's site overlays and its hosts-file lines, and gives dnsmasq its `interface=lo` back.
+The node images, the overlay images Warewulf built and the keys under
+`/etc/warewulf/keys` are data and stay.
+
+## Upstream direction
+
+Warewulf's development documents (after 4.7) give each service of the host overlay a
+name of its own in `warewulf.conf` (`wwctl upgrade config`), which would let a site turn
+off the `/etc/hosts` rendering instead of keeping a copy of the host overlay. 4.7.2,
+the newest release, has no such setting.

@@ -1,0 +1,241 @@
+---
+# Warewulf 4, the stateless provisioning server (roles/warewulf), with its node images
+# from the Warewulf project's own images and the Slurm client's settings in site overlays
+# as OpenHPC 4.2.1 (Rocky Linux 10, Warewulf, Slurm) sets them up. Written for Rocky
+# Linux 9 and 10 from the v4.7.2 documents (the userdocs at the release's tag, the same
+# text warewulf.org publishes for v4.7) and the release's own packaging.
+upstreams:
+  - name: Warewulf
+    pin: roles/warewulf/defaults/main.yml#warewulf_version
+    scheme: semver
+    version: "4.7.2"
+    roles: [warewulf]
+    release_notes: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/release/v4.7.2.rst
+    documents:
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/el-quickstart.rst, title: "Enterprise Linux Quickstart (install, firewalld, warewulf.conf, warewulfd, configure --all, image import, nodes, overlay build)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/installation.rst, title: "Server Installation (Binary RPMs, Rocky Linux 9; Starting warewulfd)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/configuration.rst, title: "Server Configuration (warewulf.conf: warewulf, dhcp, tftp, nfs, ssh, image mounts, api)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/dnsmasq.rst, title: Using dnsmasq, read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/security.rst, title: "Security (provisioning security, secure mode, firewalld, nftables, TLS)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/upgrade.rst, title: Upgrading Warewulf, read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/bootloaders.rst, title: Bootloaders (iPXE and GRUB), read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/nodes.rst, title: "Node Configuration (nodes.conf, wwctl node, import)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/profiles.rst, title: "Node Profiles (default profile, precedence, negation)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/network.rst, title: "Node Network (network devices, network tags)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst, title: "Images (OCI registry import, modifying images, building, excludes)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/syncuser.rst, title: Syncuser, read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/overlays.rst, title: "Overlays (structure, system and runtime, site and distribution overlays, permissions)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/templates.rst, title: Overlay templates, read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/troubleshooting/known-issues.rst, title: Known issues, read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/release/v4.7.0.rst, title: Release notes v4.7.0, read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/release/v4.7.1.rst, title: Release notes v4.7.1, read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/release/v4.7.2.rst, title: Release notes v4.7.2, read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/warewulf.spec.in, title: "The RPM spec (Requires per EL release, use_dnsmasq from EL10, %pre, %post, %files modes)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/etc/warewulf.conf-el10, title: "The packaged warewulf.conf of EL10 (etc/warewulf.conf, EL9's, differs in the dhcp and tftp systemd names)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/etc/nodes.conf, title: The packaged nodes.conf (the default profile), read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/node/datastructure.go, title: "nodes.conf's fields (the YAML names Warewulf reads)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/app/wwctl/configure/main.go, title: "wwctl configure --all: TLS, warewulfd, TFTP, DHCP, NFS, SSH, then hostfile", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/host/rootfs/etc/hosts.ww, title: "The host overlay's /etc/hosts template (IncludeBlock of /etc/hosts, then the nodes)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/releases/tag/v4.7.2, title: "The v4.7.2 release (el9 and el10 RPMs, x86_64 and aarch64, and their sha256 digests)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf-node-images/blob/main/README.md, title: "Warewulf node images (ghcr.io/warewulf/warewulf-rockylinux; rockylinux-9 and -10 Containerfile, image_exit.sh, excludes)", read: 2026-12-10}
+      - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC 4.2.1 Install Guide, Rocky 10, Warewulf + Slurm (sections 2.4, 5.1 to 5.7, 7.1, 7.3)", read: 2026-12-10}
+      - {url: https://github.com/openhpc/ohpc/blob/v4.2.1.GA/components/admin/examples/SOURCES/slurmd.ww, title: "OpenHPC's slurmd.ww (configless slurmd from the slurmctld tag)", read: 2026-12-10}
+    requirements:
+      - id: install-rpm
+        text: '"The preferred way to install Warewulf on Enterprise Linux is using the RPMs published in GitHub releases" (dnf install of warewulf-4.7.2-1.el9.x86_64.rpm). The release publishes el9 and el10 RPMs for x86_64 and aarch64, built from the one spec; the quickstart still says "Packages are available for el8 and el9", so on Rocky Linux 10 the release''s el10 RPM is the package and the OpenHPC 4.2.1 guide (Rocky 10, warewulf-ohpc 4.7.1) the platform''s guide for the rest.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/el-quickstart.rst
+        code: ["roles/warewulf/tasks/present.yml#Fetch the release RPM", "roles/warewulf/tasks/present.yml#Install Warewulf", roles/warewulf/defaults/main.yml#warewulf_checksums, roles/warewulf/vars/main.yml#warewulf_platforms]
+        verdict: conforms
+      - id: rpm-requires
+        text: 'The spec requires nfs-utils and ipxe-bootimgs-x86/-aarch64, and tftp-server with dhcp-server below EL10, dnsmasq from EL10 on (use_dnsmasq); the EL10 package ships the warewulf.conf whose dhcp and tftp "systemd name" is dnsmasq. dnf installs them with the package.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/warewulf.spec.in
+        code: [roles/warewulf/vars/main.yml#warewulf_platforms, roles/warewulf/templates/warewulf.conf.j2]
+        verdict: conforms
+      - id: warewulf-conf
+        text: 'Edit /etc/warewulf/warewulf.conf: ipaddr, netmask and network of the cluster''s private network; "Re-run both of these commands when making changes to warewulf.conf": `wwctl configure --all` and `systemctl restart warewulfd`. The role writes the packaged file with the site''s network and runs each configure step after a change.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/configuration.rst
+        code: [roles/warewulf/templates/warewulf.conf.j2, "roles/warewulf/tasks/services.yml#Configure the services with the settings", roles/warewulf/defaults/main.yml#warewulf_ipaddr, roles/warewulf/defaults/main.yml#warewulf_netmask]
+        verdict: conforms
+      - id: configure-all
+        text: '`wwctl configure --all` runs TLS, warewulfd, TFTP, DHCP, NFS, SSH, then hostfile, which renders the host overlay''s /etc/hosts.ww into /etc/hosts. The role runs tftp, dhcp, nfs (when enabled) and ssh by themselves and restarts warewulfd through systemd, without hostfile: roles/deepops_hosts writes /etc/hosts, and the role''s site host overlay has no hosts.ww (hostfile would fail on it).'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/app/wwctl/configure/main.go
+        code: ["roles/warewulf/tasks/services.yml#Configure DHCP, TFTP, NFS and SSH", "roles/warewulf/tasks/services.yml#Restart warewulfd"]
+        verdict: deviates
+        reason: The cluster's /etc/hosts has one writer (roles/deepops_hosts, from fragments); the nodes are listed through its fragment (warewulf_hosts) with the address and name hosts.ww gives each node's primary device. TLS is off (the default), so its step does nothing.
+      - id: host-overlay-hosts
+        text: '"Any modification of a distribution overlay with wwctl actually makes changes to an automatically-generated site overlay cloned from the distribution overlay"; "A site overlay always takes precedence over a distribution overlay with the same name." The role deletes /etc/hosts.ww from the host overlay with `wwctl overlay delete`, and clones it again for a new release, since the site copy shadows the new distribution overlay whole.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/overlays.rst
+        code: ["roles/warewulf/tasks/overlays.yml#Clone the distribution's host overlay and delete its hosts file there", "roles/warewulf/tasks/overlays.yml#Remove the clone of the earlier release", roles/warewulf/vars/main.yml#warewulf_host_overlay_source]
+        verdict: conforms
+      - id: warewulfd
+        text: '"systemctl enable --now warewulfd" before `wwctl configure` (and OpenHPC: "Enable and start the warewulfd service before using wwctl").'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/el-quickstart.rst
+        code: ["roles/warewulf/tasks/services.yml#Run warewulfd"]
+        verdict: conforms
+      - id: firewalld
+        text: '"If the Warewulf server is running firewalld, the following services must be added": warewulf, dhcp, nfs, tftp, permanent, then reload. The role adds them where firewalld is installed (nfs only while Warewulf serves NFS: "they may be omitted ... when managed manually"), and at once while it runs.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/security.rst
+        code: ["roles/warewulf/tasks/services.yml#Let the nodes reach Warewulf's services through firewalld"]
+        verdict: conforms
+      - id: secure
+        text: '"If the Warewulf server is configured with warewulf:secure: true, then it will only provide the runtime overlay to a wwclient communicating from a privileged (< 1024) TCP port"; OpenHPC 4.2.1 sets it before warewulfd first starts and puts the munge key and the SSH host keys in runtime overlays.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/security.rst
+        code: [roles/warewulf/defaults/main.yml#warewulf_secure, roles/warewulf/templates/warewulf.conf.j2]
+        expect: {warewulf_secure: true}
+        verdict: conforms
+      - id: dhcp-static
+        text: '"Specifying template: static populates dhcpd.conf with static leases for each host, bypassing the DHCP range. (Run wwctl configure dhcp to update dhcpd.conf when nodes are added, removed, or changed.)" OpenHPC 4.2.1 sets the static template. The role runs configure dhcp whenever nodes.conf changes.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/configuration.rst
+        code: [roles/warewulf/defaults/main.yml#warewulf_dhcp_template, "roles/warewulf/tasks/services.yml#Read the settings and the overlays"]
+        verdict: conforms
+      - id: nfs-separate
+        text: '"nfs:enabled: Whether Warewulf should configure an NFS server on the cluster network. Set to false when not required or when managing NFS separately." The cluster''s NFS server is roles/nfs (or the site''s), and the nodes mount it through the profile''s fstab resources.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/configuration.rst
+        code: [roles/warewulf/defaults/main.yml#warewulf_nfs, roles/warewulf/defaults/main.yml#warewulf_fstab]
+        expect: {warewulf_nfs: false}
+        verdict: conforms
+      - id: dnsmasq-listen
+        text: 'Using dnsmasq: "In certain distributions, such as Rocky Linux 9, dnsmasq is configured to listen locally via the interface=lo option by default. Replace this entry in /etc/dnsmasq.conf ... or remove/comment out the interface option entirely"; then `wwctl configure --all` and a restart of warewulfd. On Rocky Linux 10, where the package uses dnsmasq, the role comments it out with its mark.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/dnsmasq.rst
+        code: ["roles/warewulf/tasks/present.yml#Let dnsmasq listen beyond lo", "roles/warewulf/tasks/absent.yml#Let dnsmasq listen on lo alone again"]
+        verdict: conforms
+      - id: nodes-conf
+        text: 'nodes.conf "can be edited directly or managed with configuration management; but its internal structure is technically undocumented and subject to change"; "When nodes.conf is edited directly, warewulfd must be restarted." The role writes it from the inventory with the field names of the release''s node package, then restarts warewulfd and configures DHCP.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/nodes.rst
+        code: [roles/warewulf/templates/nodes.conf.j2, plugins/filter/warewulf.py, "roles/warewulf/tasks/present.yml#Write the node registry", "roles/warewulf/tasks/services.yml#Restart warewulfd"]
+        verdict: conforms
+      - id: default-profile
+        text: 'The packaged nodes.conf''s default profile (runtime overlays hosts and ssh.authorized_keys, the system overlays, kernel args quiet crashkernel=no net.ifnames=1, init /sbin/init, root initramfs, ipxe template default, ipmi template); each node includes it. Its fstab resources mount the server''s /home and /opt, which the role does not export (nfs-separate): warewulf_fstab instead.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/etc/nodes.conf
+        code: [roles/warewulf/templates/nodes.conf.j2, roles/warewulf/defaults/main.yml#warewulf_kernel_args]
+        verdict: conforms
+      - id: nodes-profile
+        text: 'OpenHPC 4.2.1 5.2: a "nodes" profile on top of default, system overlays nodeconfig,localtime,~ssh.host_keys and runtime overlays syncuser,secrets,ssh.host_keys, the default network''s netdev, netmask, gateway and DNS tag; "~" removes an overlay inherited from a profile (Node Profiles). DNS servers are DNS1, DNS2 network tags (Node Network).'
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+        code: [plugins/filter/warewulf.py, roles/warewulf/defaults/main.yml#warewulf_profile]
+        verdict: conforms
+      - id: overlay-files
+        text: 'An overlay is a directory holding a rootfs (Structure); "Overlay files are distributed to cluster nodes with the same user, group, and mode that they have on the Warewulf server" (Permissions); "Site overlays are often stored at /var/lib/warewulf/overlays/". The role writes the site overlays'' files there with their owners and modes.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/overlays.rst
+        code: ["roles/warewulf/tasks/overlays.yml#Make the site overlays' directories", roles/warewulf/vars/main.yml#warewulf_overlay_dir]
+        verdict: conforms
+      - id: slurm-configless
+        text: 'OpenHPC 4.2.1 5.6: slurmd.ww (SLURMD_OPTIONS=''--conf-server {{.Tags.slurmctld}}'') at /etc/sysconfig/slurmd.ww in the nodeconfig overlay, the profile''s slurmctld tag the controller; munge.key in the secrets runtime overlay, /etc/munge and the key owned by munge''s uid and gid, 0700 and 0400; munge and sshd start after wwclient (a wait-wwclient.conf drop-in each, 5.5 and 5.6).'
+        source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
+        code: [roles/warewulf/defaults/main.yml#warewulf_slurm, roles/warewulf/files/slurmd.ww, "roles/warewulf/tasks/overlays.yml#Hand the nodes MUNGE's key in the runtime overlay", "roles/warewulf/tasks/overlays.yml#Have the services that read the runtime overlay wait for it", roles/warewulf/defaults/main.yml#warewulf_slurmctld]
+        expect: {warewulf_slurm: true}
+        verdict: conforms
+      - id: image-import
+        text: '`wwctl image import docker://ghcr.io/warewulf/warewulf-rockylinux:9 rockylinux-9 --build` (the quickstart) and `... :10 rocky-10 --syncuser` (OpenHPC 5.3); "Most images in Docker Hub are not bootable ... The Warewulf project maintains a set of example OS images". The role imports the project''s image of the server''s release by digest, with --syncuser, then builds it (Building Images; OpenHPC builds it in 5.7.2).'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst
+        code: ["roles/warewulf/tasks/image.yml#Import the node image", "roles/warewulf/tasks/image.yml#Build the node image", roles/warewulf/defaults/main.yml#warewulf_images, plugins/filter/warewulf.py]
+        verdict: conforms
+      - id: overlay-build
+        text: '"Overlay autobuild has been broken at various times prior to v4.5.6; so it''s a reasonable practice to rebuild overlays manually after changes to the cluster": `wwctl overlay build`.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/el-quickstart.rst
+        code: ["roles/warewulf/tasks/services.yml#Build the overlays"]
+        verdict: conforms
+      - id: image-exec
+        text: 'An imported image "remains mutable, and can be modified on the Warewulf server" with `wwctl image shell` or exec, which mount /dev, /sys, /proc and /run and warewulf.conf''s image mounts in it, run /etc/warewulf/image_exit.sh at the end and build the image. The image play enters it the same way through a chroot connection and ends the same way.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst
+        code: [roles/warewulf/tasks/image_open.yml, roles/warewulf/tasks/image_close.yml, roles/warewulf/defaults/main.yml#warewulf_image_mounts, playbooks/provisioning/warewulf-image.yml]
+        verdict: conforms
+      - id: tls
+        text: '"TLS can be enabled by setting tls: true"; "The kernel and system image are always transferred unencrypted." Off by default; the role does not turn it on.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/security.rst
+        code: [roles/warewulf/templates/warewulf.conf.j2]
+        verdict: not-applicable
+        reason: The default (off), as the quickstart and OpenHPC 4.2.1 leave it; the runtime overlay is kept to root by secure mode.
+      - id: release-4-7
+        text: '4.7.0: `wwctl unset`, routes, TLS; 4.7.1: `wwctl node import` reloads warewulfd, dsa key type removed; 4.7.2: files are served only within their directories, tags fixed in `wwctl node add`, EL8 dracut fixed. None changes a file or command the role uses.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/release/v4.7.2.rst
+        code: [roles/warewulf/defaults/main.yml#warewulf_ssh_key_types]
+        verdict: conforms
+    assumptions:
+      - id: rpm-files
+        kind: config-path
+        text: The package owns /etc/warewulf/warewulf.conf (noreplace) and /etc/warewulf/nodes.conf (noreplace, 0640, group warewulf, the group %pre creates), the distribution overlays under /usr/share/warewulf/overlays, and /var/lib/warewulf/chroots and overlays.
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/warewulf.spec.in
+        code: [roles/warewulf/vars/main.yml#warewulf_nodes_file, roles/warewulf/vars/main.yml#warewulf_chroot_dir]
+      - id: rpm-post
+        kind: maintainer-script
+        text: '%post runs %systemd_post warewulfd.service and %firewalld_reload (the warewulf firewalld service file); %preun and %postun stop and restart warewulfd.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/warewulf.spec.in
+        code: ["roles/warewulf/tasks/services.yml#Run warewulfd"]
+      - id: port
+        kind: port
+        text: warewulfd listens on TCP 9873 (warewulf:port); nodes reach it, DHCP (UDP 67) and TFTP (UDP 69) on the provisioning network. With roles/ingress_policy that network is one of cluster_networks, which it lets in on every port.
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/security.rst
+        code: [roles/warewulf/templates/warewulf.conf.j2]
+      - id: image-paths
+        kind: path
+        text: An image's root is /var/lib/warewulf/chroots/<name>/rootfs and its built file /var/lib/warewulf/provision/images/<name>.img (internal/pkg/image config.go).
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst
+        code: [roles/warewulf/tasks/image.yml]
+      - id: oci-digest
+        kind: other
+        text: 'An image reference with both a tag and a digest is refused by the image library wwctl uses (containers/image), so the role imports repository@digest and keeps the tag for the name.'
+        source: "observed: wwctl image import of ghcr.io/warewulf/warewulf-rockylinux by digest, Rocky Linux 9 and 10, 4.7.2"
+        code: [plugins/filter/warewulf.py]
+
+  # The node images the role imports: the Warewulf project's own, one per Rocky Linux
+  # release, by digest. The newest tag is the version; a new point release of either is
+  # a feature release here (the nodes' whole operating system moves).
+  - name: Warewulf node images (warewulf-rockylinux)
+    pin: roles/warewulf/defaults/main.yml#warewulf_images
+    version_from: "warewulf-rockylinux:(\\d+\\.\\d+)@"
+    scheme: semver
+    version: "10.3"
+    roles: [warewulf]
+    release_notes: https://github.com/warewulf/warewulf-node-images/commits/main
+    documents:
+      - {url: https://github.com/warewulf/warewulf-node-images/blob/main/README.md, title: "Warewulf node images (the built examples on the GitHub container registry)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf-node-images/blob/main/rockylinux-9/Containerfile, title: "rockylinux-9 Containerfile", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf-node-images/blob/main/rockylinux-10/Containerfile, title: "rockylinux-10 Containerfile (kernel, NetworkManager, nfs-utils, openssh; selinux-policy removed; excludes and image_exit.sh in /etc/warewulf)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf-node-images/blob/main/rockylinux-10/image_exit.sh, title: "rockylinux-10 image_exit.sh (dnf clean all, machine-id emptied)", read: 2026-12-10}
+    requirements:
+      - id: built-examples
+        text: '"These containers are published on the GitHub container registry": Rocky Linux 9 and 10 among the built examples. The role imports the one of the server''s release, by digest.'
+        source: https://github.com/warewulf/warewulf-node-images/blob/main/README.md
+        code: [roles/warewulf/defaults/main.yml#warewulf_images, roles/warewulf/defaults/main.yml#warewulf_node_image]
+        verdict: conforms
+      - id: no-slurm
+        text: 'The image holds the kernel, NetworkManager, nfs-utils and OpenSSH, and no Slurm or MUNGE: the overlays'' slurmd.ww and munge key take effect once the site installs them in the image (OpenHPC 4.2.1 5.4 adds ohpc-slurm-client to its image).'
+        source: https://github.com/warewulf/warewulf-node-images/blob/main/rockylinux-10/Containerfile
+        code: [playbooks/provisioning/warewulf-image.yml]
+        verdict: conforms
+      - id: image-exit
+        text: 'The image''s /etc/warewulf/image_exit.sh (dnf clean all, an empty machine-id) runs when `wwctl image exec` or shell ends; the image play runs it before the build.'
+        source: https://github.com/warewulf/warewulf-node-images/blob/main/rockylinux-10/image_exit.sh
+        code: ["roles/warewulf/tasks/image_close.yml#Run the image's exit script"]
+        verdict: conforms
+
+  # The services the Warewulf package requires from the distribution (DHCP, TFTP, NFS,
+  # iPXE), installed with it by dnf, and dnsmasq's own settings file the role edits.
+  # Read for rocky-9 and rocky-10, where the role stays pending until its tests have run
+  # there: version names them once they are taken off the pending lists.
+  - name: The distribution's DHCP, TFTP and iPXE packages under Warewulf
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: []
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: >-
+      Warewulf publishes no Ubuntu package and documents no Ubuntu install (its Debian
+      quickstart builds from source on Debian 12): the role refuses present on Ubuntu
+      before it changes the host, and its absent finds nothing there.
+    roles: [warewulf]
+    release_notes: https://wiki.rockylinux.org/releases/release_notes/10_3/
+    documents:
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/warewulf.spec.in, title: "The Warewulf RPM spec (the distribution packages it requires per EL release)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/dnsmasq.rst, title: "Using dnsmasq (Rocky Linux's dnsmasq.conf)", read: 2026-12-10}
+    requirements:
+      - id: el9-services
+        text: 'Below EL10 the spec requires tftp-server and dhcp-server (ISC dhcpd), named in the packaged warewulf.conf as the services tftp and dhcpd.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/warewulf.spec.in
+        code: [roles/warewulf/vars/main.yml#warewulf_platforms]
+        verdict: conforms
+      - id: el10-dnsmasq
+        text: 'From EL10 on the spec requires dnsmasq (use_dnsmasq) for both DHCP and TFTP; Rocky Linux''s /etc/dnsmasq.conf listens on lo alone (interface=lo), which the dnsmasq page says to replace or comment out.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/dnsmasq.rst
+        code: [roles/warewulf/vars/main.yml#warewulf_dnsmasq_mark, "roles/warewulf/tasks/present.yml#Let dnsmasq listen beyond lo"]
+        verdict: conforms

@@ -1,0 +1,36 @@
+---
+# The nodes stop booting from this server: the registry, the settings, the site overlays
+# and the package go. The node images, the overlay images Warewulf built and its keys
+# (/var/lib/warewulf, /etc/warewulf/keys) are data and stay; the services the package
+# brought in (DHCP, TFTP, NFS) go with it where nothing else needs them, as dnf removes
+# unneeded dependencies (clean_requirements_on_remove).
+- name: Take the nodes out of the hosts file
+  ansible.builtin.include_role:
+    name: deepops_hosts
+    tasks_from: fragment
+  vars:
+    hosts_fragment_name: warewulf
+    hosts_fragment_lines: []
+
+- name: Look for dnsmasq's settings
+  ansible.builtin.stat:
+    path: "{{ warewulf_dnsmasq_conf }}"
+  register: warewulf_dnsmasq_file
+
+# Rocky Linux's own dnsmasq.conf again, listening on lo.
+- name: Let dnsmasq listen on lo alone again
+  ansible.builtin.lineinfile:
+    path: "{{ warewulf_dnsmasq_conf }}"
+    regexp: "^{{ warewulf_dnsmasq_mark | regex_escape }}$"
+    line: interface=lo
+    backrefs: true  # no such line: the file is left as it is
+  when: warewulf_dnsmasq_file.stat.exists
+
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: warewulf
+    component_record_action: absent
+    component_record_items: "{{ warewulf_items }}"
+    component_record_exclusive_packages: [warewulf]

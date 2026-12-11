@@ -1,0 +1,42 @@
+# {{ ansible_managed }} (roles/warewulf)
+# The packaged warewulf.conf of this platform with the site's network, secure mode, DHCP
+# template and NFS from the role's settings. After a change the role runs `wwctl
+# configure` and restarts warewulfd, as Server Configuration asks.
+{% set conf = {
+  'ipaddr': warewulf_ipaddr,
+  'netmask': warewulf_netmask,
+  'network': warewulf_ipaddr | warewulf_network(warewulf_netmask),
+  'warewulf': {
+    'secure': warewulf_secure,
+    'update interval': 60,
+    'autobuild overlays': true,
+    'host overlay': true,
+    'systemd name': 'warewulfd',
+  },
+  'dhcp': {
+    'enabled': true,
+    'template': warewulf_dhcp_template,
+    'systemd name': _warewulf_platform.dhcp_service,
+  },
+  'tftp': {
+    'enabled': true,
+    'systemd name': _warewulf_platform.tftp_service,
+    'ipxe': {
+      '00:09': 'ipxe-snponly-x86_64.efi',
+      '00:00': 'undionly.kpxe',
+      '00:0B': 'arm64-efi/snponly.efi',
+      '00:07': 'ipxe-snponly-x86_64.efi',
+    },
+  },
+  'nfs': {
+    'enabled': warewulf_nfs,
+    'export paths': warewulf_nfs_exports,
+    'systemd name': 'nfs-server',
+  },
+  'image mounts': [{'source': '/etc/resolv.conf', 'dest': '/etc/resolv.conf', 'readonly': true}],
+  'ssh': {'key types': warewulf_ssh_key_types},
+} %}
+{% if warewulf_dhcp_template != 'static' %}
+{%   set _ = conf.dhcp.update({'range start': warewulf_dhcp_range_start, 'range end': warewulf_dhcp_range_end}) %}
+{% endif %}
+{{ conf | to_nice_yaml(indent=2, sort_keys=false) }}

@@ -1,0 +1,144 @@
+---
+# The host overlay as a site overlay without /etc/hosts.ww. Every `wwctl configure` of
+# DHCP, NFS or SSH renders the whole host overlay onto the server, its /etc/hosts too,
+# and roles/deepops_hosts writes that file from its fragments: two writers would undo
+# each other on every run. `wwctl overlay delete host /etc/hosts.ww` is Warewulf's own way
+# ("Any modification of a distribution overlay ... makes changes to an
+# automatically-generated site overlay cloned from the distribution overlay"); the nodes
+# are listed through the hosts file's fragment instead (tasks/present.yml). A site
+# overlay shadows the distribution's whole, so a new release is cloned afresh.
+- name: Read which release the host overlay was cloned from
+  ansible.builtin.slurp:
+    src: "{{ warewulf_host_overlay_source }}"
+  register: warewulf_host_overlay_from
+  failed_when: false
+
+- name: Look for a site host overlay
+  ansible.builtin.stat:
+    path: "{{ warewulf_host_overlay }}"
+  register: warewulf_host_overlay_dir
+
+- name: Refuse a host overlay the site made
+  ansible.builtin.assert:
+    that: not warewulf_host_overlay_dir.stat.exists or warewulf_host_overlay_from.content is defined
+    fail_msg: >-
+      {{ warewulf_host_overlay }} is a site host overlay roles/warewulf did not make: the
+      role keeps its own there (without /etc/hosts.ww). Move the site's changes into
+      another overlay and remove it.
+    quiet: true
+
+- name: Clone the host overlay without the hosts file
+  when: >-
+    not warewulf_host_overlay_dir.stat.exists
+    or (warewulf_host_overlay_from.content | default('') | b64decode | trim) != warewulf_version
+  block:
+    - name: Remove the clone of the earlier release
+      ansible.builtin.file:
+        path: "{{ warewulf_host_overlay }}"
+        state: absent
+
+    # Before the clone: a run that stops after it still knows the overlay is the role's.
+    - name: Note the release it was cloned from
+      ansible.builtin.copy:
+        content: "{{ warewulf_version }}\n"
+        dest: "{{ warewulf_host_overlay_source }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Clone the distribution's host overlay and delete its hosts file there
+      change_command:
+        argv: [wwctl, overlay, delete, host, /etc/hosts.ww]
+
+# OpenHPC 4.2.1's nodeconfig and secrets overlays (sections 5.2, 5.5, 5.6), written as
+# files: an overlay is a directory with a rootfs (Overlays, Structure), and its files
+# reach the nodes "with the same user, group, and mode that they have on the Warewulf
+# server" (Permissions).
+- name: Make the site overlays' directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/etc/sysconfig"
+    - "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs/etc"
+
+# sshd and its host key generation, and munge, start once wwclient has applied the
+# runtime overlay, which holds their keys (OpenHPC 4.2.1, 5.5 and 5.6). The drop-ins are
+# the nodes', in the overlay: the server's systemd has nothing to reload.
+- name: Have the services that read the runtime overlay wait for it
+  systemd_dropin:
+    path: "{{ item }}"
+    content: |
+      # Managed by roles/warewulf: start after wwclient applied the runtime overlay.
+      [Unit]
+      Wants=wwclient.service
+      After=wwclient.service
+    daemon_reload: false
+  loop: "{{ _warewulf_wait_dropins }}"
+
+# Configless slurmd: --conf-server from the profile's slurmctld tag, OpenHPC's slurmd.ww.
+- name: Point slurmd at the controller
+  ansible.builtin.copy:
+    src: slurmd.ww
+    dest: "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/etc/sysconfig/slurmd.ww"
+    owner: root
+    group: root
+    mode: "0644"
+  when: warewulf_slurm
+
+- name: Read munge's account on the server
+  ansible.builtin.getent:
+    database: passwd
+    key: munge
+    fail_key: false
+  when: warewulf_slurm
+
+# The node's munge account is the server's: the syncuser overlay gives the nodes the
+# server's accounts (Syncuser), and the key goes out with its owner's number.
+- name: Require munge's account here
+  ansible.builtin.assert:
+    that: ansible_facts.getent_passwd.munge is not none
+    fail_msg: >-
+      No munge account on this server: the key is handed to the nodes as munge's, by
+      number. Install munge here (roles/slurm on slurm-cluster) or set warewulf_slurm false.
+    quiet: true
+  when: warewulf_slurm
+
+- name: Make the key's directory, munge's alone
+  ansible.builtin.file:
+    path: "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs/etc/munge"
+    state: directory
+    owner: munge
+    group: munge
+    mode: "0700"
+  when: warewulf_slurm
+
+# 0400: munged only reads it (roles/slurm's key on the controller is the same).
+- name: Hand the nodes MUNGE's key in the runtime overlay
+  diff: false  # the file holds a secret; --diff would print it
+  ansible.builtin.copy:
+    src: "{{ slurm_munge_key_file }}"
+    dest: "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs/etc/munge/munge.key"
+    owner: munge
+    group: munge
+    mode: "0400"
+  when: warewulf_slurm
+
+- name: Remove the Slurm client's files where the nodes run no Slurm
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/etc/sysconfig/slurmd.ww"
+    - "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs/etc/munge"
+  when: not warewulf_slurm
+
+- name: Let munge on the nodes start without waiting for wwclient
+  systemd_dropin:
+    path: "{{ _warewulf_units_dir }}/munge.service.d/wait-wwclient.conf"
+    state: absent
+    daemon_reload: false
+  when: not warewulf_slurm

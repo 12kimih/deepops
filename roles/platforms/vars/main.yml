@@ -141,6 +141,7 @@ deepops_platforms:
       - stale_files
       - standalone-container-registry
       - submit_holds
+      - warewulf
   rocky-9:
     name: Rocky Linux 9
     facts: {distribution: Rocky, distribution_major_version: "9"}
@@ -257,6 +258,7 @@ deepops_platforms:
       - stale_files
       - standalone-container-registry
       - submit_holds
+      - warewulf
   rocky-10:
     name: Rocky Linux 10
     facts: {distribution: Rocky, distribution_major_version: "10"}
@@ -373,3 +375,4 @@ deepops_platforms:
       - stale_files
       - standalone-container-registry
       - submit_holds
+      - warewulf

@@ -1,0 +1,23 @@
+---
+# The site's MUNGE key on the controller (the site_secrets play's), and munge's account on
+# the server, which a Slurm head node has from roles/slurm.
+- name: Prepare
+  hosts: warewulf-server
+  become: true
+  tasks:
+    - name: Write a MUNGE key on the controller
+      ansible.builtin.copy:
+        content: "{{ 'test-munge-key-' * 64 }}"
+        dest: "{{ slurm_munge_key_file }}"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: Make munge's account
+      ansible.builtin.user:
+        name: munge
+        system: true
+        create_home: false
+        shell: /sbin/nologin
+      when: ansible_facts.os_family == 'RedHat'
