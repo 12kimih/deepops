@@ -144,6 +144,11 @@ deepops_image_build: "{{ (ansible_connection | default('')) is search('chroot') 
 # types are set in both, so they hold once the host enforces. A host with SELinux
 # disabled loads none and refuses them; a deploy after it is enabled sets them.
 deepops_selinux: "{{ (ansible_facts.selinux | default({})).status | default('disabled') == 'enabled' }}"
+# What sets them there: semanage and its Python bindings, which Ansible's
+# community.general.seport and sefcontext and ansible.posix.seboolean (persistent) use
+# (policycoreutils-python-utils, which brings python3-libsemanage). Installed with the
+# role that sets them, and only where a policy is loaded.
+deepops_selinux_packages: "{{ ['policycoreutils-python-utils'] if deepops_selinux | bool else [] }}"
 
 # The DCGM host engine's socket (roles/nvidia_dcgm), in a directory only root may enter:
 # its clients are root's (the diagnostics of roles/gpu_diag_idle, roles/maintenance and

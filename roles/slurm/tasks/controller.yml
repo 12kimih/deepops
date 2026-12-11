@@ -4,7 +4,7 @@
 # and keeps no database of its own.
 - name: Install the accounting database and what manages it
   repo_package:
-    name: "{{ _slurm_controller_packages[ansible_facts.os_family] + (_slurm_dbd_packages[ansible_facts.os_family] if is_dbd_host else []) }}"
+    name: "{{ deepops_selinux_packages + (_slurm_dbd_packages[ansible_facts.os_family] if is_dbd_host else []) }}"
     state: present
   register: slurm_db_install
 

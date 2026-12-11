@@ -24,7 +24,6 @@ sshd_effective_argv: [sshd, -T, -C, "user=root,host=localhost,addr=127.0.0.1,lad
 #   list_files    the command that lists the package's files (its own drop-ins stay)
 #   mode          the mode the package gives its configuration files, which the role's
 #                 drop-in and every file it puts back take too
-#   selinux_tools what semanage port and the seport module need (deepops_selinux)
 _sshd_os:
   Debian:
     packages: [openssh-server]
@@ -36,7 +35,6 @@ _sshd_os:
     verify: []
     list_files: [dpkg-query, -L, openssh-server]
     mode: "0644"
-    selinux_tools: []
   RedHat:
     packages: [openssh-server, openssh-clients]
     service: sshd
@@ -47,7 +45,6 @@ _sshd_os:
     verify: [rpm, -V, --nomtime, openssh-server]
     list_files: [rpm, -ql, openssh-server]
     mode: "0600"
-    selinux_tools: [policycoreutils-python-utils]
 sshd_os: "{{ _sshd_os[ansible_facts.os_family] }}"
 # ssh-keysign, which a host-based client signs with, by platform where it is a package of
 # its own (Rocky Linux 10's openssh-keysign, AppStream); elsewhere the client's package
@@ -58,7 +55,7 @@ sshd_packages: >-
   {{ sshd_os.packages
      + ((_sshd_keysign_packages[ansible_facts | platform(deepops_platforms)] | default([]))
         if sshd_hostbased_group | length > 0 else [])
-     + (sshd_os.selinux_tools if deepops_selinux | bool else []) }}
+     + deepops_selinux_packages }}
 # The package's own drop-ins (Rocky Linux's 50-redhat.conf, and on 10 its
 # 40-redhat-crypto-policies.conf): its configuration as sshd_config is, never set aside.
 sshd_package_dropins: >-
