@@ -34,12 +34,16 @@
   ansible.builtin.debug:
     msg: "{{ slurm_conf_differences | map('slurm_conf_difference_line') | list }}"
 
+# A line one side writes at Slurm's own value and the other leaves out, or spells
+# otherwise, is listed "the same to Slurm" and is no difference.
 - name: Refuse any difference
+  vars:
+    _differ: "{{ slurm_conf_differences | rejectattr('same', 'defined') | list }}"
   ansible.builtin.assert:
-    that: slurm_conf_differences | length == 0
+    that: _differ | length == 0
     fail_msg: >-
       The role's rendering differs from the site's own files in
-      {{ slurm_conf_differences | length }} settings (listed above). Set each in slurm_conf,
+      {{ _differ | length }} settings (listed above). Set each in slurm_conf,
       slurm_node_policy, slurm_node_conf, slurm_gres, slurm_partitions or the other files'
       settings (docs/slurm-cluster/slurm-conf.md), or decide the role's value is right.
     quiet: true

@@ -192,7 +192,14 @@ PUBLIC = {
         "dashboards",
     },
     "paths": {"scratch", "software", "shared", "shared_data"},
-    "slurm": {"kill_wait_seconds", "preempt_grace_seconds", "sigkill_after_seconds"},
+    "slurm": {
+        "kill_wait_seconds",
+        "preempt_grace_seconds",
+        "sigkill_after_seconds",
+        "preempt_user_signal",
+        "default_time_seconds",
+        "max_time_seconds",
+    },
     "dates": None,  # any name the site's schedule gives, its value a date
     "times": None,  # those with an hour
     "windows": None,  # those that are windows, each {start, end}
@@ -688,7 +695,7 @@ def slurm_values(config):
 
     out = {field: seconds(key) for field, key in SLURM_SECONDS.items() if seconds(key) is not None}
     kill_wait = seconds("KillWait")
-    kill_wait = _slurm_conf.KILL_WAIT if kill_wait is None else kill_wait
+    kill_wait = int(_slurm_conf.slurm_default("slurm.conf", "KillWait")) if kill_wait is None else kill_wait
     spec = accounting_spec(config)
     qos = accounting.desired_qos(spec, kill_wait) if spec else {}
     graces = {qos[n]["grace_time"] for q in qos.values() for n in q["preempt"] if n in qos}
@@ -696,7 +703,52 @@ def slurm_values(config):
     out.update(
         kill_wait_seconds=kill_wait, preempt_grace_seconds=grace, sigkill_after_seconds=grace + kill_wait
     )
+    out.update(partition_times(config, path))
+    # Whether a preempted job gets its --signal at once rather than SIGTERM (slurm.conf(5)
+    # PreemptParameters=send_user_signal): what the pages tell people to trap.
+    preempt = values.get("preemptparameters") or ""
+    preempt = preempt if isinstance(preempt, (list, tuple)) else str(preempt).split(",")
+    out["preempt_user_signal"] = "send_user_signal" in [str(p).strip() for p in preempt]
     return out
+
+
+# The partitions' time limits the pages state (a job without --time gets DefaultTime, and
+# none runs past MaxTime): published where every partition has one and the same.
+PARTITION_TIMES = {"default_time_seconds": "DefaultTime", "max_time_seconds": "MaxTime"}
+
+
+def partition_times(config, path):
+    """{field: seconds} of PARTITION_TIMES where every partition agrees: read from the
+    site's own slurm.conf template while it has one, else from the partitions roles/slurm
+    renders (slurm_partitions over slurm_partition_defaults). A limit the partitions
+    differ on, or none sets, is left out (the pages then state none)."""
+    if path == ROLE_SLURM_CONF:
+        s = settings(config)
+        base = {str(k).lower(): v for k, v in (s.get("slurm_partition_defaults") or {}).items()}
+        parts = [
+            {**base, **{str(k).lower(): v for k, v in p.items()}} for p in s.get("slurm_partitions") or []
+        ]
+        found = {key: [_resolve(p.get(key.lower()), s) for p in parts] for key in PARTITION_TIMES.values()}
+    else:
+        text = path.read_text()
+        found = {}
+        for key in PARTITION_TIMES.values():
+            values = _slurm_conf.slurm_partition_values(text, key)
+            found[key] = [values.get(n) for n in _partition_names(text)]
+    out = {}
+    for field, key in PARTITION_TIMES.items():
+        if any(v is None or "{{" in str(v) for v in found[key]):  # unset, or Ansible's to resolve
+            continue
+        seconds = {_slurm_conf.slurm_time_seconds(v) for v in found[key]}
+        if len(seconds) == 1 and None not in seconds:
+            out[field] = seconds.pop()
+    return out
+
+
+def _partition_names(text):
+    """The partitions slurm.conf text TEXT defines, DEFAULT left out."""
+    return [name for (part, name) in _slurm_conf.slurm_conf_parse(text, "slurm.conf")["records"]
+            if part == "partition" and name.upper() != "DEFAULT"]  # fmt: skip
 
 
 def slurm_conf_settings(config):

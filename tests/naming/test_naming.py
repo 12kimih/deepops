@@ -79,6 +79,7 @@ GENERAL_RULE_FILES = {
     "gpu.yml",
     "host.yml",
     "monitoring.yml",
+    "pin-watch.yml",  # roles/pin_watch, a helper the declaring roles include, as tls.yml's
     "power.yml",
     "slurm.yml",
     "targets.yml",

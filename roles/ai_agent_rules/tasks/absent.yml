@@ -10,3 +10,10 @@
     component_record_action: absent
     component_record_items: "{{ ai_agent_rules_items }}"
     component_record_legacy: "{{ ai_agent_rules_legacy }}"
+
+# The pin's declaration went with the record: the watch publishes without it.
+- name: Publish the pinned downloads without the rules
+  ansible.builtin.include_role:
+    name: pin_watch
+    tasks_from: refresh
+  when: inventory_hostname == ai_agent_rules_watch_host

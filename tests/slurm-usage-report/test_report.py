@@ -575,7 +575,7 @@ class ConfigTests(unittest.TestCase):
             Path(f"{d}/c.json").write_text(json.dumps(old))
             cfg = report.load_config(f"{d}/c.json")
         self.assertEqual(cfg["io_mounts"], [])
-        self.assertEqual(cfg["io_share"], 0.4)
+        self.assertNotIn("io_share", cfg, "2026-12-09: the share is Prometheus' (io_report.judged_share)")
 
     def test_a_config_written_before_disk_time_still_loads(self):
         """Before 2026-12-01 io_mounts mapped each mount to its throughput and io_top_jobs
@@ -617,7 +617,7 @@ class ConfigTests(unittest.TestCase):
                              ({"notice_repeat_hours": {"resource": 0}}, "notice_repeat_hours"),
                              ({"notice_repeat_hours": {"daily": 1}}, "unknown tiers"),
                              ({"notice_repeat_hours": 1}, "notice_repeat_hours"), ({"people": "alice"}, "people"),
-                             ({"io_share": 1.5}, "io_share"), ({"io_minutes": 2}, "io_minutes"),
+                             ({"io_minutes": 2}, "io_minutes"),
                              ({"io_busy": 0}, "io_busy"), ({"io_mounts": ["home"]}, "io_mounts")):  # fmt: skip
             with self.subTest(change=change), self.assertRaisesRegex(report.ConfigError, word):
                 self.load(**change)

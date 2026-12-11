@@ -60,8 +60,41 @@ local function logged(pattern)
     end
     return false
 end
-local function submit(d) LOG = {} return slurm_job_submit(d, {}, 1000) end
-local function modify(d, rec, uid) LOG = {} return slurm_job_modify(d, rec or {}, {}, uid or 1000) end
+-- A job_desc or job_rec as slurmctld hands it over (job_submit_lua.c, slurm_lua.c):
+-- "gres" is no field of its own. It reads tres_per_node, and a write puts "gres/"
+-- before each token (gres_prepend_tres_type, src/interfaces/gres.c). A table given
+-- with "gres" holds it in tres_per_node after any tres_per_node, the order sbatch
+-- builds (--gpus-per-node, then --gres; slurm_opt.c).
+local function prepend_gres(v)
+    return (("gres/" .. v):gsub(",", ",gres/"):gsub("gres/gres/", "gres/"))
+end
+local function as_slurm(d)
+    if getmetatable(d) ~= nil then return d end
+    local g = rawget(d, "gres")
+    if g ~= nil then
+        rawset(d, "gres", nil)
+        local tpn = rawget(d, "tres_per_node")
+        rawset(d, "tres_per_node", (tpn and (tpn .. ",") or "") .. prepend_gres(g))
+    end
+    return setmetatable(d, {
+        __index = function(t, k)
+            if k == "gres" then return rawget(t, "tres_per_node") end
+        end,
+        __newindex = function(t, k, v)
+            if k == "gres" then
+                rawset(t, "tres_per_node", v ~= "" and prepend_gres(v) or nil)
+            else
+                rawset(t, k, v)
+            end
+        end,
+    })
+end
+local function submit(d) LOG = {} return slurm_job_submit(as_slurm(d), {}, 1000) end
+local function modify(d, rec, uid)
+    LOG = {}
+    return slurm_job_modify(as_slurm(d), as_slurm(rec or {}), {}, uid or 1000)
+end
+local function submit_as_root(d) LOG = {} return slurm_job_submit(as_slurm(d), {}, 0) end
 
 -- Two GPU types, one partition each: the most common cluster shape, and the one the
 -- section A bypass applies to.
@@ -79,38 +112,38 @@ print("== A. quota bypass: explicit partition + untyped GPU request ==")
 with_site(TWO_TYPES)
 t = {partition = "gpu-a100", gres = "gpu:4"}
 check("A1 --partition + --gres=gpu:N", submit(t), slurm.SUCCESS)
-check("A1 type stamped on", t.gres, "gpu:a100:4")
+check("A1 type stamped on", t.gres, "gres/gpu:a100:4")
 check("A1 partition respected", t.partition, "gpu-a100")
 t = {partition = "gpu-h100", gres = "gpu:2"}
 check("A2 other type's partition", submit(t), slurm.SUCCESS)
-check("A2 stamped with that type", t.gres, "gpu:h100:2")
+check("A2 stamped with that type", t.gres, "gres/gpu:h100:2")
 t = {partition = "gpu-a100", tres_per_node = "gres/gpu=4"}
 check("A3 --gpus-per-node", submit(t), slurm.SUCCESS)
-check("A3 stamped", t.tres_per_node, "gres/gpu:a100=4")
+check("A3 stamped", t.tres_per_node, "gres/gpu:a100:4")
 t = {partition = "gpu-a100", tres_per_job = "gres/gpu=8"}
 check("A4 --gpus / -G", submit(t), slurm.SUCCESS)
-check("A4 stamped and held per node", t.tres_per_node, "gres/gpu:a100=8")
+check("A4 stamped and held per node", t.tres_per_node, "gres/gpu:a100:8")
 check("A4 on one node", t.max_nodes, 1)
 t = {partition = "gpu-h100", tres_per_task = "gres/gpu=1"}
 check("A5 --gpus-per-task", submit(t), slurm.SUCCESS)
-check("A5 stamped", t.tres_per_task, "gres/gpu:h100=1")
+check("A5 stamped", t.tres_per_task, "gres/gpu:h100:1")
 t = {partition = "gpu-a100", tres_per_socket = "gres/gpu=2", sockets_per_node = 2}
 check("A6 --gpus-per-socket", submit(t), slurm.SUCCESS)
-check("A6 stamped", t.tres_per_socket, "gres/gpu:a100=2")
+check("A6 stamped", t.tres_per_socket, "gres/gpu:a100:2")
 
 print("== B. default routing when no partition was given ==")
 t = {gres = "gpu:4"}
 check("B1 untyped gres", submit(t), slurm.SUCCESS)
 check("B1 default partition", t.partition, "gpu-a100")
-check("B1 default type stamped", t.gres, "gpu:a100:4")
+check("B1 default type stamped", t.gres, "gres/gpu:a100:4")
 t = {tres_per_job = "gres/gpu=4"}
 check("B2 untyped --gpus", submit(t), slurm.SUCCESS)
 check("B2 default partition", t.partition, "gpu-a100")
-check("B2 stamped", t.tres_per_node, "gres/gpu:a100=4")
+check("B2 stamped", t.tres_per_node, "gres/gpu:a100:4")
 t = {gres = "gpu:h100:2"}
 check("B3 typed request routes by type", submit(t), slurm.SUCCESS)
 check("B3 partition from type", t.partition, "gpu-h100")
-check("B3 request untouched", t.gres, "gpu:h100:2")
+check("B3 request untouched", t.gres, "gres/gpu:h100:2")
 t = {cpus_per_task = 8}
 check("B4 CPU-only job", submit(t), slurm.SUCCESS)
 check("B4 gets CPU partitions", t.partition, "cpu,gpu-a100,gpu-h100")
@@ -121,7 +154,7 @@ check("B5 untouched", t.partition, "cpu")
 print("== C. already-typed requests are never rewritten ==")
 t = {partition = "gpu-a100", gres = "gpu:a100:4"}
 check("C1 typed gres", submit(t), slurm.SUCCESS)
-check("C1 unchanged", t.gres, "gpu:a100:4")
+check("C1 unchanged", t.gres, "gres/gpu:a100:4")
 t = {partition = "gpu-h100", tres_per_node = "gres/gpu:h100=2"}
 check("C2 typed tres_per_node", submit(t), slurm.SUCCESS)
 check("C2 unchanged", t.tres_per_node, "gres/gpu:h100=2")
@@ -141,22 +174,22 @@ check("D4 GPU request on a GPU-less partition", submit(t), slurm.ERROR)
 print("== E. every GPU token keeps its own count ==")
 t = {partition = "gpu-a100", gres = "gpu:4", tres_per_task = "gres/gpu=1"}
 check("E1 two GPU flags on one job", submit(t), slurm.SUCCESS)
-check("E1 gres count preserved", t.gres, "gpu:a100:4")
-check("E1 per-task count preserved", t.tres_per_task, "gres/gpu:a100=1")
+check("E1 gres count preserved", t.gres, "gres/gpu:a100:4")
+check("E1 per-task count preserved", t.tres_per_task, "gres/gpu:a100:1")
 t = {partition = "gpu-a100", tres_per_task = "cpu=4,gres/gpu=2"}
 check("E2 --tres-per-task with cpu", submit(t), slurm.SUCCESS)
-check("E2 only the gpu token touched", t.tres_per_task, "cpu=4,gres/gpu:a100=2")
+check("E2 only the gpu token touched", t.tres_per_task, "cpu=4,gres/gpu:a100:2")
 t = {partition = "gpu-a100", gres = "gpu:2,shard:8"}
 check("E3 gres with another resource", submit(t), slurm.SUCCESS)
-check("E3 other resource untouched", t.gres, "gpu:a100:2,shard:8")
+check("E3 other resource untouched", t.gres, "gres/gpu:a100:2,gres/shard:8")
 t = {partition = "gpu-a100", gres = "gpu"}
 check("E4 bare 'gpu' means one", submit(t), slurm.SUCCESS)
-check("E4 stamped as 1", t.gres, "gpu:a100:1")
+check("E4 stamped as 1", t.gres, "gres/gpu:a100:1")
 
 print("== F. resources whose name merely contains 'gpu' are not GPU requests ==")
 t = {partition = "cpu", gres = "mygpu:2"}
 check("F1 mygpu", submit(t), slurm.SUCCESS)
-check("F1 untouched", t.gres, "mygpu:2")
+check("F1 untouched", t.gres, "gres/mygpu:2")
 check("F1 partition untouched", t.partition, "cpu")
 t = {gres = "gpufoo:1"}
 check("F2 gpufoo", submit(t), slurm.SUCCESS)
@@ -165,16 +198,16 @@ check("F2 treated as a CPU job", t.partition, "cpu,gpu-a100,gpu-h100")
 print("== G. scontrol update cannot strip the type back off ==")
 t = {tres_per_node = "gres/gpu=4"}
 check("G1 update to an untyped request", modify(t, {partition = "gpu-a100"}, 0), slurm.SUCCESS)
-check("G1 re-stamped from the job's partition", t.tres_per_node, "gres/gpu:a100=4")
+check("G1 re-stamped from the job's partition", t.tres_per_node, "gres/gpu:a100:4")
 t = {gres = "gpu:2"}
 check("G2 update on an h100 job", modify(t, {partition = "gpu-h100"}, 0), slurm.SUCCESS)
-check("G2 stamped", t.gres, "gpu:h100:2")
+check("G2 stamped", t.gres, "gres/gpu:h100:2")
 t = {partition = "gpu-h100", gres = "gpu:2"}
 check("G3 update moves partition too", modify(t, {partition = "gpu-a100"}, 0), slurm.SUCCESS)
-check("G3 uses the new partition", t.gres, "gpu:h100:2")
+check("G3 uses the new partition", t.gres, "gres/gpu:h100:2")
 t = {gres = "gpu:a100:4"}
 check("G4 already typed", modify(t, {partition = "gpu-a100"}, 0), slurm.SUCCESS)
-check("G4 unchanged", t.gres, "gpu:a100:4")
+check("G4 unchanged", t.gres, "gres/gpu:a100:4")
 -- Above as root, who may change a GPU job and still gets the type stamped; anyone
 -- else may not change a GPU job's GPUs at all, so nothing can strip the type off.
 t = {tres_per_node = "gres/gpu=4"}
@@ -199,17 +232,17 @@ local FORCE_GPU_PARTITION = false
 local GPU_JOBS_USE_DEFAULTS = false]])
 t = {partition = "h100-short", gres = "gpu:2"}
 check("H1 untyped on a secondary partition", submit(t), slurm.SUCCESS)
-check("H1 stamped from it", t.gres, "gpu:h100:2")
+check("H1 stamped from it", t.gres, "gres/gpu:h100:2")
 t = {partition = "h100-debug", tres_per_job = "gres/gpu=1"}
 check("H2 third partition of the type", submit(t), slurm.SUCCESS)
-check("H2 stamped", t.tres_per_node, "gres/gpu:h100=1")
+check("H2 stamped", t.tres_per_node, "gres/gpu:h100:1")
 t = {gres = "gpu:h100:4"}
 check("H3 typed, no partition", submit(t), slurm.SUCCESS)
 check("H3 routes to every partition of the type", t.partition,
       "h100-long,h100-short,h100-debug")
 t = {partition = "h100-short,h100-long", gres = "gpu:1"}
 check("H4 two partitions, same type", submit(t), slurm.SUCCESS)
-check("H4 resolvable, stamped", t.gres, "gpu:h100:1")
+check("H4 resolvable, stamped", t.gres, "gres/gpu:h100:1")
 t = {partition = "h100-short,a100", gres = "gpu:1"}
 check("H5 two partitions, different types", submit(t), slurm.ERROR)
 
@@ -223,9 +256,12 @@ local FORCE_GPU_PARTITION = false
 local GPU_JOBS_USE_DEFAULTS = false]])
 t = {partition = "mixed-gpu", gres = "gpu:2"}
 check("I1 unresolvable partition allowed", submit(t), slurm.SUCCESS)
-check("I1 left untyped by design", t.gres, "gpu:2")
+check("I1 left untyped by design", t.gres, "gres/gpu:2")
 check("I1 user is told", logged("^Note:"), true)
 check("I1 partition untouched", t.partition, "mixed-gpu")
+-- Without strictness an untyped request is still held to the per-node counts.
+t = {partition = "mixed-gpu", gres = "gpu:3"}
+check("I2 untyped, 3 per node refused", submit(t), slurm.ERROR)
 
 print("== J. each rule can be disabled with \"\" ==")
 with_site([[
@@ -243,7 +279,7 @@ check("J2 typed request still routes", submit(t), slurm.SUCCESS)
 check("J2 partition from type", t.partition, "gpu")
 t = {gres = "gpu:2"}
 check("J3 untyped, no default, strict: rejected", submit(t), slurm.ERROR)
-check("J3 left untyped", t.gres, "gpu:2")
+check("J3 left untyped", t.gres, "gres/gpu:2")
 
 print("== K. GPU type names as NVIDIA autodetect emits them ==")
 with_site([[
@@ -257,7 +293,7 @@ local FORCE_GPU_PARTITION = false
 local GPU_JOBS_USE_DEFAULTS = false]])
 t = {partition = "a100", gres = "gpu:8"}
 check("K1 underscore type", submit(t), slurm.SUCCESS)
-check("K1 stamped", t.gres, "gpu:a100_80gb:8")
+check("K1 stamped", t.gres, "gres/gpu:a100_80gb:8")
 t = {gres = "gpu:rtx-a6000:1"}
 check("K2 hyphen type", submit(t), slurm.SUCCESS)
 check("K2 routed", t.partition, "rtx")
@@ -288,14 +324,14 @@ check("L1 widened to the whole type", t.partition, A10)
 check("L1 user is told", logged("ignored partition 'a10%-1'"), true)
 t = {partition = "a10-2", gres = "gpu:2"}
 check("L2 untyped on one partition", submit(t), slurm.SUCCESS)
-check("L2 typed from it", t.gres, "gpu:a10:2")
+check("L2 typed from it", t.gres, "gres/gpu:a10:2")
 check("L2 widened", t.partition, A10)
 t = {partition = "a30-1", gres = "gpu:a10:1"}
 check("L3 type and partition disagree", submit(t), slurm.SUCCESS)
 check("L3 the type wins", t.partition, A10)
 t = {partition = "nosuch", gres = "gpu:1"}
 check("L4 untyped on a GPU-less partition", submit(t), slurm.SUCCESS)
-check("L4 falls back to the default type", t.gres, "gpu:a10:1")
+check("L4 falls back to the default type", t.gres, "gres/gpu:a10:1")
 check("L4 routed by it", t.partition, A10)
 t = {partition = A10, gres = "gpu:a30:1"}
 check("L5 typed, named the wrong type's partitions", submit(t), slurm.SUCCESS)
@@ -344,7 +380,7 @@ check("M8 dropped", t.pn_min_cpus, NO_VAL16)
 check("M8 max_cpus dropped", t.max_cpus, NO_VAL)
 t = {tres_per_task = "cpu=8,gres/gpu=1", num_tasks = 4}
 check("M9 --tres-per-task=cpu=8,gres/gpu=1", submit(t), slurm.SUCCESS)
-check("M9 GPU token typed, cpu token gone", t.tres_per_task, "gres/gpu:a10=1")
+check("M9 GPU token typed, cpu token gone", t.tres_per_task, "gres/gpu:a10:1")
 -- What sbatch sends for options left unset: the NO_VAL family, not nil.
 t = {gres = "gres/gpu:a10:4", cpus_per_task = NO_VAL16, pn_min_cpus = NO_VAL16,
      shared = NO_VAL16, num_tasks = NO_VAL, ntasks_per_node = NO_VAL16,
@@ -460,7 +496,7 @@ t = {gres = "gpu:a10:4"}
 check("O8 user adds GPUs to a CPU job", modify(t, CPU_REC), slurm.ERROR)
 t = {gres = "gpu:4"}
 check("O9 root may, and it is still typed", modify(t, CPU_REC, 0), slurm.SUCCESS)
-check("O9 stamped", t.gres, "gpu:a10:4")
+check("O9 stamped", t.gres, "gres/gpu:a10:4")
 t = {cpus_per_task = 64, min_mem_per_node = 300000}
 check("O10 CPU job resizes freely", modify(t, CPU_REC), slurm.SUCCESS)
 check("O10 kept", t.cpus_per_task, 64)
@@ -470,14 +506,14 @@ t = {gres = "gpu:2"}
 check("O11 a user may not change a GPU job's GPUs", modify(t, GPU_REC), slurm.ERROR)
 t = {gres = "gpu:2"}
 check("O11 root may, and it is stamped", modify(t, GPU_REC, 0), slurm.SUCCESS)
-check("O11 stamped from the job's partitions", t.gres, "gpu:a10:2")
+check("O11 stamped from the job's partitions", t.gres, "gres/gpu:a10:2")
 t = {min_nodes = 1}
 check("O12 a user may not change a GPU job's nodes", modify(t, {partition = A10, tres_per_node = "gres/gpu:a10:8", min_nodes = 2}), slurm.ERROR)
 -- An all-digit type is a type: one not configured here is refused by name, never
 -- silently rewritten to the default type as an untyped count would be.
 t = {gres = "gpu:4090:2"}
 check("O13 an all-digit GPU type is read as a type", modify(t, GPU_REC), slurm.ERROR)
-check("O13 not rewritten", t.gres, "gpu:4090:2")
+check("O13 not rewritten", t.gres, "gres/gpu:4090:2")
 
 print("== Q. GPUs per node are 1, 2, 4 or 8 ==")
 local function shape(name, req, want)
@@ -498,7 +534,7 @@ shape("Q6 --gpus-per-socket=3 x 2 sockets refused", {tres_per_socket = "gres/gpu
 check("Q7 the user is told the allowed counts", logged("1, 2, 4, 8"), true)
 t = {tres_per_job = "gres/gpu:a10=16", min_nodes = 2}
 check("Q8 a total over -N becomes the per-node request", submit(t), slurm.SUCCESS)
-check("Q8 per node", t.tres_per_node, "gres/gpu:a10=8")
+check("Q8 per node", t.tres_per_node, "gres/gpu:a10:8")
 check("Q8 the total is gone", t.tres_per_job, "")
 check("Q8 held to the nodes it was checked for", t.max_nodes, 2)
 t = {tres_per_task = "gres/gpu:a10=1", num_tasks = 4}
@@ -515,13 +551,11 @@ check("Q11 the user reads the rule", logged("A job takes 1, 2, 4, 8 GPUs per nod
 check("Q11 no internal failure", logged("failed internally"), false)
 -- root takes any count (a node's every GPU, 7 on one), with its type stamped and routed.
 t = {gres = "gpu:a10:7"}
-LOG = {}
-check("Q12 root may take 7 GPUs on a node", slurm_job_submit(t, {}, 0), slurm.SUCCESS)
+check("Q12 root may take 7 GPUs on a node", submit_as_root(t), slurm.SUCCESS)
 check("Q12 root's job is routed like any", t.partition, A10)
 check("Q12 a user may not", submit({gres = "gpu:a10:7"}), slurm.ERROR)
 t = {gres = "gpu:7"}
-LOG = {}
-check("Q12 root's untyped request gets the type", slurm_job_submit(t, {}, 0), slurm.SUCCESS)
+check("Q12 root's untyped request gets the type", submit_as_root(t), slurm.SUCCESS)
 check("Q12 the type is stamped", t.gres:find("a10", 1, true) ~= nil or (t.tres_per_node or ""):find("a10", 1, true) ~= nil, true)
 -- root's totals are not checked, so they are not pinned either: a split it never
 -- accepted would be cut (9 over 2 nodes as 4 each) and its node count fixed.
@@ -541,6 +575,81 @@ check("Q14 --gpus=a10:0 is a CPU job", submit(t), slurm.SUCCESS)
 check("Q14 not routed to the type's partition", t.partition, "cpu")
 t = {gres = "gpu:a10:0,gpu:h100:0", partition = "cpu"}
 check("Q14 two zero tokens are still read", submit(t), slurm.ERROR)
+
+print("== T. every way Slurm reads a GPU request, read the same way ==")
+-- slurmctld reads the GPU tokens of tres_per_node/job/task/socket with
+-- slurm_get_next_tres (src/common/slurm_protocol_defs.c) and keeps one record per
+-- (gpu, type) (_get_next_job_gres, src/interfaces/gres.c): a later token of the same
+-- type replaces the count, a count of 0 asks for nothing, a type beside an untyped GPU
+-- is refused (_merge_generic_data), and --ntasks-per-gpu alone adds untyped GPUs.
+-- GPUs named twice in one field (sbatch writes --gres and --gpus-per-node both into
+-- tres_per_node) are refused, so no count is dropped unseen; an untyped GPU in another
+-- field than a typed one gets the type.
+shape("T1 typed and untyped GPU in one --gres refused", {gres = "gpu:a10:1,gpu:4"}, slurm.ERROR)
+check("T1 the user is told GPUs are named twice", logged("more than once"), true)
+t = {tres_per_node = "gres/gpu:a10:1", tres_per_task = "gres/gpu:1", num_tasks = 1}
+check("T2 typed per node, untyped per task", submit(t), slurm.SUCCESS)
+check("T2 the per-task GPU gets the type", t.tres_per_task, "gres/gpu:a10:1")
+t = {gres = "gpu:a10:1", tres_per_job = "gres/gpu:8"}
+check("T3 typed per node, untyped total gets the type", submit(t), slurm.SUCCESS)
+check("T3 the per-node request kept", t.tres_per_node, "gres/gpu:a10:1")
+check("T3 the total gets the type", t.tres_per_job, "gres/gpu:a10:8")
+shape("T4 the same type twice refused", {gres = "gpu:a10:2,gpu:a10:3"}, slurm.ERROR)
+shape("T5 the same type twice refused, the last count allowed or not",
+      {gres = "gpu:a10:3,gpu:a10:2", num_tasks = 2}, slurm.ERROR)
+t = {gres = "gpu:4,gpu:2", partition = "a10-1"}
+check("T7 an untyped GPU twice refused", submit(t), slurm.ERROR)
+t = {tres_per_node = "gres/gpu:a10:1", gres = "gpu:a10:4", num_tasks = 4}
+check("T8 --gpus-per-node with --gres refused", submit(t), slurm.ERROR)
+t = {num_tasks = 4, ntasks_per_tres = 1}
+check("T9 --ntasks-per-gpu alone refused", submit(t), slurm.ERROR)
+check("T9 the user is told to request the GPUs", logged("^%-%-ntasks%-per%-gpu without GPUs"), true)
+shape("T10 --ntasks-per-gpu with only a 0 GPU token refused",
+      {gres = "gpu:a10:0", num_tasks = 4, ntasks_per_tres = 1}, slurm.ERROR)
+shape("T11 --ntasks-per-gpu unset (NO_VAL16) is a CPU job",
+      {num_tasks = 4, ntasks_per_tres = NO_VAL16}, slurm.SUCCESS)
+shape("T12 a count with a unit suffix refused", {gres = "gpu:a10:1k"}, slurm.ERROR)
+check("T12 the user is told why", logged("count is not a plain number"), true)
+shape("T12b a count with a unit suffix in capitals refused", {gres = "gpu:a10:2KiB"}, slurm.ERROR)
+shape("T12c ten digits refused", {gres = "gpu:a10:1000000000"}, slurm.ERROR)
+t = {gres = "gpu:4090ti"}
+check("T12d a type led by digits is a type", submit(t), slurm.ERROR)
+check("T12d refused by name", logged("Unknown GPU type '4090ti'"), true)
+shape("T12e all digits after the last ':' is a count", {gres = "gpu:4"}, slurm.SUCCESS)
+shape("T13 GRES in capitals refused", {tres_per_node = "GRES/gpu:a10:1"}, slurm.ERROR)
+shape("T14 gres:gpu refused", {tres_per_task = "gres:gpu:1", num_tasks = 1}, slurm.ERROR)
+shape("T15 bare gpu token in a TRES field refused", {tres_per_job = "gpu:4"}, slurm.ERROR)
+shape("T16 GPU in capitals refused", {gres = "GPU:a10:1"}, slurm.ERROR)
+shape("T17 two types in one token refused", {gres = "gpu:a10:x:y"}, slurm.ERROR)
+shape("T18 an empty type refused", {gres = "gpu::2"}, slurm.ERROR)
+shape("T19 a missing count refused", {gres = "gpu:a10:"}, slurm.ERROR)
+shape("T20 '=' with no number refused", {tres_per_node = "gres/gpu=a10"}, slurm.ERROR)
+-- Legitimate spellings, each as Slurm reads it.
+t = {tres_per_node = "gres/gpu:a10=2"}
+check("T21 count after '='", submit(t), slurm.SUCCESS)
+t = {gres = "gpu:a10"}
+check("T22 a type with no count is one GPU", submit(t), slurm.SUCCESS)
+check("T22 routed by it", t.partition, A10)
+t = {tres_per_task = "license/lic1:1,gres/gpu:a10:1", num_tasks = 2}
+check("T23 a license beside the GPU token", submit(t), slurm.SUCCESS)
+check("T23 license kept", t.tres_per_task, "license/lic1:1,gres/gpu:a10:1")
+t = {tres_per_job = "gres/gpu:a10:16", min_nodes = 2, gres = "nic:1"}
+check("T24 a total over -N beside another per-node GRES", submit(t), slurm.SUCCESS)
+check("T24 the other GRES is kept", t.tres_per_node, "gres/nic:1,gres/gpu:a10:8")
+check("T25 a 0 count asks for no GPU: a CPU job", submit({gres = "gpu:a10:0"}), slurm.SUCCESS)
+-- scontrol update: a field given replaces the job's whole value.
+t = {tres_per_node = "gres/gpu:a10:0"}
+check("T26 a user may not set a GPU job's GPUs to 0", modify(t, GPU_REC), slurm.ERROR)
+t = {tres_per_node = "gres/nic:1"}
+check("T27 a user may not replace the field holding the GPUs", modify(t, GPU_REC), slurm.ERROR)
+t = {tres_per_task = "gres/nic:1"}
+check("T28 a field without the job's GPUs may change", modify(t, GPU_REC), slurm.SUCCESS)
+t = {tres_per_node = "gres/gpu:a10:4,gres/gpu:2"}
+check("T29 root's update mixing typed and untyped refused", modify(t, GPU_REC, 0), slurm.ERROR)
+t = {ntasks_per_tres = 1}
+check("T30 --ntasks-per-gpu cannot add GPUs to a CPU job", modify(t, CPU_REC, 0), slurm.ERROR)
+t = {tres_per_node = "gres/gpu:a10:1k"}
+check("T31 an unreadable update refused", modify(t, GPU_REC, 0), slurm.ERROR)
 
 print("== P. a Lua runtime error rejects instead of failing open ==")
 local broken = setmetatable({}, {__index = function() error("boom") end})
@@ -580,15 +689,16 @@ do
     check("R8 root moves any", modify({qos = "low"}, waiting, 0), slurm.SUCCESS)
     t = {partition = "cpu"}
     check("R5 an interactive CPU session is not concerned", submit(t), slurm.SUCCESS)
+    t = {num_tasks = 1, ntasks_per_tres = 1}
+    check("R5b srun --ntasks-per-gpu is no way round it", submit(t), slurm.ERROR)
     -- The weekly GPU diagnostics as srun sends them (cluster_tools.gpu_diag_idle
     -- diag_args): root, no batch script, no --qos, a node's every GPU, exclusive.
     local function diagnosis()
         return {gres = "gpu:a100:7", min_nodes = 1, num_tasks = 1, shared = 0,
                 reservation = "gpu-diag-n1", name = "gpu-diag"}
     end
-    LOG = {}
     t = diagnosis()
-    check("R6 root's diagnosis runs without a team QoS", slurm_job_submit(t, {}, 0), slurm.SUCCESS)
+    check("R6 root's diagnosis runs without a team QoS", submit_as_root(t), slurm.SUCCESS)
     check("R6 and is routed like any", t.partition, "gpu-a100")
     check("R7 a user's same srun is refused", submit(diagnosis()), slurm.ERROR)
     PLUGIN = saved
@@ -620,8 +730,7 @@ do
     t = {partition = "cpu", user_id = 1001}
     check("S2 someone else submits", submit(t), slurm.SUCCESS)
     t = {partition = "cpu", user_id = 1000}
-    LOG = {}
-    check("S3 root submitting for a held person is refused", slurm_job_submit(t, {}, 0), slurm.ERROR)
+    check("S3 root submitting for a held person is refused", submit_as_root(t), slurm.ERROR)
     write(now, {})
     t = {partition = "cpu"}
     check("S4 read at most once a minute", submit(t), slurm.ERROR)
@@ -641,7 +750,7 @@ do
     os.time, PLUGIN = real_time, saved
 end
 
-print("== T. read as slurmctld reads it, refused where it cannot be ==")
+print("== U. read as slurmctld reads it, refused where it cannot be ==")
 -- A job_desc as job_submit_lua.c hands it over: "gres" is no field of its own, it reads
 -- tres_per_node and writes it back with "gres/" before each token (gres_prepend_tres_type,
 -- src/interfaces/gres.c). Values are the wire forms of Slurm 26.05 (xfmt_tres: ':' before
@@ -667,51 +776,51 @@ end
 with_site(TWO_TYPES)
 -- R1: --gpus=<type> without a count is one GPU of that type, never a type renamed.
 t = real_desc({tres_per_job = "gres/gpu:a100"})
-check("T1 --gpus=a100 (no count)", submit(t), slurm.SUCCESS)
-check("T1 one a100 per node", t.tres_per_node, "gres/gpu:a100=1")
-check("T1 the total is gone", t.tres_per_job, "")
+check("U1 --gpus=a100 (no count)", submit(t), slurm.SUCCESS)
+check("U1 one a100 per node", t.tres_per_node, "gres/gpu:a100:1")
+check("U1 the total is gone", t.tres_per_job, "")
 t = real_desc({tres_per_job = "gres/gpu:h100:4"})
-check("T1 --gpus=h100:4", submit(t), slurm.SUCCESS)
-check("T1 four h100 per node", t.tres_per_node, "gres/gpu:h100=4")
+check("U1 --gpus=h100:4", submit(t), slurm.SUCCESS)
+check("U1 four h100 per node", t.tres_per_node, "gres/gpu:h100:4")
 -- O1: a type named in one option, left out of another: the untyped one gets the type.
 t = real_desc({tres_per_node = "gres/gpu:a100:4", tres_per_task = "gres/gpu=1"})
-check("T2 --gres=gpu:a100:4 --gpus-per-task=1", submit(t), slurm.SUCCESS)
-check("T2 the per-task GPUs are a100 too", t.tres_per_task, "gres/gpu:a100=1")
-check("T2 the per-node request kept", t.gres, "gres/gpu:a100:4")
+check("U2 --gres=gpu:a100:4 --gpus-per-task=1", submit(t), slurm.SUCCESS)
+check("U2 the per-task GPUs are a100 too", t.tres_per_task, "gres/gpu:a100:1")
+check("U2 the per-node request kept", t.gres, "gres/gpu:a100:4")
 -- O1, O2: GPUs named twice in one option (Slurm keeps the last count): refused.
 t = real_desc({tres_per_node = "gres/gpu:a100:1,gres/gpu:4"})
-check("T3 typed and untyped in one option refused", submit(t), slurm.ERROR)
-check("T3 told why", logged("more than once"), true)
+check("U3 typed and untyped in one option refused", submit(t), slurm.ERROR)
+check("U3 told why", logged("more than once"), true)
 t = real_desc({tres_per_node = "gres/gpu:a100:2,gres/gpu:a100:3"})
-check("T4 the same type twice refused", submit(t), slurm.ERROR)
+check("U4 the same type twice refused", submit(t), slurm.ERROR)
 LOG = {}
-check("T4 root too", slurm_job_submit(real_desc({tres_per_node = "gres/gpu:a100:2,gres/gpu:a100:3"}), {}, 0),
+check("U4 root too", slurm_job_submit(real_desc({tres_per_node = "gres/gpu:a100:2,gres/gpu:a100:3"}), {}, 0),
       slurm.ERROR)
 t = real_desc({tres_per_node = "gres/gpu:a100:2,gres/shard:8"})
-check("T5 one GPU token beside another resource", submit(t), slurm.SUCCESS)
+check("U5 one GPU token beside another resource", submit(t), slurm.SUCCESS)
 -- A GPU token of another shape is refused, not guessed at.
 t = real_desc({tres_per_node = "gres/gpu:a100:1k"})
-check("T6 a count with a unit suffix refused", submit(t), slurm.ERROR)
-check("T6 told it cannot be read", logged("is not a GPU request this cluster reads"), true)
+check("U6 a count with a unit suffix refused", submit(t), slurm.ERROR)
+check("U6 told it cannot be read", logged("is not a GPU request this cluster reads"), true)
 t = real_desc({tres_per_job = "gres/gpu:a100:x:2"})
-check("T6 a type holding ':' refused", submit(t), slurm.ERROR)
+check("U6 a type holding ':' refused", submit(t), slurm.ERROR)
 -- The same in scontrol update, root included.
 t = real_desc({tres_per_node = "gres/gpu:a100:1,gres/gpu:a100:8"})
-check("T7 update naming GPUs twice refused", modify(t, {partition = "gpu-a100"}, 0), slurm.ERROR)
+check("U7 update naming GPUs twice refused", modify(t, {partition = "gpu-a100"}, 0), slurm.ERROR)
 t = real_desc({tres_per_node = "gres/gpu:a100:2", tres_per_task = "gres/gpu=1"})
-check("T7 root's update with a typed and an untyped option", modify(t, {partition = "gpu-a100"}, 0), slurm.SUCCESS)
-check("T7 the untyped one stamped", t.tres_per_task, "gres/gpu:a100=1")
+check("U7 root's update with a typed and an untyped option", modify(t, {partition = "gpu-a100"}, 0), slurm.SUCCESS)
+check("U7 the untyped one stamped", t.tres_per_task, "gres/gpu:a100:1")
 -- --ntasks-per-gpu alone: slurmctld would add untyped GPUs (gres.c); refused.
 t = real_desc({num_tasks = 4, ntasks_per_tres = 1})
-check("T10 --ntasks-per-gpu without GPUs refused", submit(t), slurm.ERROR)
-check("T10 told to request typed GPUs", logged("asks Slurm for GPUs of no type"), true)
+check("U10 --ntasks-per-gpu without GPUs refused", submit(t), slurm.ERROR)
+check("U10 told to request typed GPUs", logged("asks Slurm for GPUs of no type"), true)
 LOG = {}
-check("T10 root too", slurm_job_submit(real_desc({num_tasks = 4, ntasks_per_tres = 1}), {}, 0), slurm.ERROR)
-check("T10 nor added to a CPU job by update", modify({ntasks_per_tres = 1}, {partition = "cpu"}), slurm.ERROR)
+check("U10 root too", slurm_job_submit(real_desc({num_tasks = 4, ntasks_per_tres = 1}), {}, 0), slurm.ERROR)
+check("U10 nor added to a CPU job by update", modify({ntasks_per_tres = 1}, {partition = "cpu"}), slurm.ERROR)
 t = real_desc({num_tasks = 4, ntasks_per_tres = slurm.NO_VAL16, partition = "cpu"})
-check("T10 unset is a CPU job", submit(t), slurm.SUCCESS)
+check("U10 unset is a CPU job", submit(t), slurm.SUCCESS)
 t = real_desc({tres_per_job = "gres/gpu:a100:4", ntasks_per_tres = 1})
-check("T10 with typed GPUs it is a GPU job's layout", submit(t), slurm.SUCCESS)
+check("U10 with typed GPUs it is a GPU job's layout", submit(t), slurm.SUCCESS)
 -- A hook that returns no number: slurmctld would accept it (job_submit_lua.c,
 -- "non-numeric return code"); guarded() refuses it.
 do
@@ -719,8 +828,8 @@ do
     PLUGIN, n = PLUGIN:gsub("return guarded%(job_submit, ", "return guarded(function() end, ", 1)
     assert(n == 1, "no guarded(job_submit, ...) call in " .. plugin_path)
     with_site(TWO_TYPES)
-    check("T8 a hook returning nothing is refused", submit({partition = "cpu"}), slurm.ERROR)
-    check("T8 user is told", logged("failed internally"), true)
+    check("U8 a hook returning nothing is refused", submit({partition = "cpu"}), slurm.ERROR)
+    check("U8 user is told", logged("failed internally"), true)
     PLUGIN = saved
 end
 -- R2: a later component of a heterogeneous job carries no script, batch or not.
@@ -730,15 +839,15 @@ do
     assert(n == 1, "no INTERACTIVE_GPU_QOS line in " .. plugin_path)
     with_site(TWO_TYPES)
     t = real_desc({tres_per_node = "gres/gpu:a100:1", het_job_offset = 1})
-    check("T9 a later het component with GPUs, no team QoS", submit(t), slurm.ERROR)
-    check("T9 told it is the het component rule", logged("later component of a heterogeneous job"), true)
+    check("U9 a later het component with GPUs, no team QoS", submit(t), slurm.ERROR)
+    check("U9 told it is the het component rule", logged("later component of a heterogeneous job"), true)
     t = real_desc({tres_per_node = "gres/gpu:a100:1", het_job_offset = 1, qos = "high_t1"})
-    check("T9 on a team QoS accepted", submit(t), slurm.SUCCESS)
+    check("U9 on a team QoS accepted", submit(t), slurm.SUCCESS)
     t = real_desc({tres_per_node = "gres/gpu:a100:1", het_job_offset = 0, script = "#!/bin/sh\n"})
-    check("T9 the first component of an sbatch het job", submit(t), slurm.SUCCESS)
+    check("U9 the first component of an sbatch het job", submit(t), slurm.SUCCESS)
     t = real_desc({tres_per_node = "gres/gpu:a100:1", het_job_offset = slurm.NO_VAL})
-    check("T9 a plain srun keeps the interactive message", submit(t), slurm.ERROR)
-    check("T9 interactive message", logged("Interactive GPU jobs"), true)
+    check("U9 a plain srun keeps the interactive message", submit(t), slurm.ERROR)
+    check("U9 interactive message", logged("Interactive GPU jobs"), true)
     PLUGIN = saved
 end
 

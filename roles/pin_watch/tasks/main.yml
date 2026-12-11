@@ -1,0 +1,83 @@
+---
+- name: Check the pinned download's declaration
+  ansible.builtin.assert:
+    that:
+      - pin_watch_name is match('^[a-z_][a-z0-9_]*$')
+      - pin_watch_url is match('^https://')
+      - pin_watch_sha256 is match('^[0-9a-f]{64}$')
+    fail_msg: >-
+      pin_watch needs pin_watch_name (lowercase, digits, underscores), pin_watch_url (https)
+      and pin_watch_sha256 (64 lowercase hex digits), not {{ pin_watch_name }},
+      {{ pin_watch_url }} and {{ pin_watch_sha256 }}.
+    quiet: true
+
+- name: Install the pinned download watch
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _pin_watch_command }}"
+      module: cluster_tools.pin_watch
+
+- name: Install the pinned download watch's units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [pin-watch.service, pin-watch.timer]
+  register: pin_watch_units
+
+- name: Enable the pinned download watch's timer
+  systemd_unit:
+    name: pin-watch.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ pin_watch_units is changed }}"
+
+# The textfile directory is a tmpfs: the last run's metrics come back at boot.
+- name: Restore the pinned download metrics at every boot
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: restore
+  vars:
+    textfile_keep_name: "{{ _pin_watch_name }}"
+
+- name: Create the directory of the pinned download declarations
+  ansible.builtin.file:
+    path: "{{ pin_watch_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Declare the pinned download {{ pin_watch_name }}
+  ansible.builtin.copy:
+    dest: "{{ pin_watch_dir }}/{{ pin_watch_name }}.json"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ {'url': pin_watch_url, 'sha256': pin_watch_sha256} | to_nice_json }}\n"
+
+# Resolved here: an include's vars are evaluated inside the included role.
+- name: List the pinned download watch's files
+  ansible.builtin.set_fact:
+    pin_watch_items: "{{ _pin_watch_files }}"
+  tags: [always]
+
+- name: Record the pinned download watch
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: pin_watch
+    component_record_items: "{{ pin_watch_items }}"
+  tags: [always]
+
+# Right away, so a new pin is compared without waiting a day.
+- name: Compare the pinned downloads now
+  ansible.builtin.include_tasks: refresh.yml

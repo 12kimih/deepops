@@ -48,9 +48,13 @@ CONFIG_KEYS = {
     "textfile": str,
     "docs_url": str,
 }
-# The warn level: warn_fraction of refuse_sessions (warn_sessions), or, in a config
-# written before it, warn_sessions as given.
-CONFIG_OPTIONAL = {"warn_fraction": (int, float), "warn_sessions": int}
+# The warn level, as a fraction of refuse_sessions (warn_sessions): optional only to the
+# shared check (tests/cluster-tools-lib/test_config.py), load_config refuses a config
+# without it.
+CONFIG_OPTIONAL = {"warn_fraction": (int, float)}
+# warn_sessions: the level as a count, which the role worked out apart from the docs
+# (2026-12-09); every config since gives warn_fraction.
+CONFIG_RETIRED = {"warn_sessions": "2026-12-10"}
 REFUSE = 77  # the gate's one refusal; any other exit allows
 # refuse: past the level a new login is refused; warn: counted, shown and told, never
 # refused (a first deploy that measures before it acts).
@@ -68,11 +72,10 @@ def warn_sessions(refuse, fraction):
 
 
 def load_config(path):
-    cfg = require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
-    if "warn_fraction" in cfg:
-        cfg["warn_sessions"] = warn_sessions(cfg["refuse_sessions"], cfg["warn_fraction"])
-    elif "warn_sessions" not in cfg:
+    cfg = require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
+    if "warn_fraction" not in cfg:
         raise ValueError(f"{path}: warn_fraction is missing")
+    cfg["warn_sessions"] = warn_sessions(cfg["refuse_sessions"], cfg["warn_fraction"])
     if cfg["mode"] not in MODES:
         raise ValueError(f"{path}: mode is one of {', '.join(MODES)}")
     if not 0 < cfg["warn_sessions"] <= cfg["refuse_sessions"]:

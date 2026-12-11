@@ -72,11 +72,13 @@ PLAIN = {
     "partition": "a Slurm partition",
     "per": "a fixed unit word",
     "phase": "a maintenance phase word",
+    "pinned": "the first 12 hex digits of a pinned SHA-256",
     "place": "a Slack place word",
     "port": "a port number",
     "project": "a project (shared space) name",
     "project_id": "a quota project id",
     "proto": "tcp or udp",
+    "published": "the first 12 hex digits of a published file's SHA-256",
     "read": "a RAID read policy word",
     "result": "a fixed result word",
     "rhost": "the remote address of a login",
@@ -107,6 +109,10 @@ PLAIN = {
 
 # (writer, label): why the value is no command line and no path under a home directory.
 REVIEWED = {
+    (CT + "pin_watch.py", "name"): (
+        "a pinned download's declaration name, refused unless lowercase letters, digits and underscores "
+        "(pin_watch.NAME)"
+    ),
     ("roles/break_glass/templates/break-glass-session.j2", "how"): (
         "how a last-resort session was let in: sshd's method, the login whose sudo opened it, or the comment of "
         "an administrator's key in the site config; quotes, backslashes and line breaks removed"

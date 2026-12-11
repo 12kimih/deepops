@@ -73,7 +73,8 @@ ABSENT_OK = {
     "after the first run": r"slurm_backup_(restore_test_)?(status|last_\w+)",
     # A component's source digest, recorded by its first whole deploy since digests were.
     "after the first whole deploy": r"os_updates_component_source_info",
-    "optional component": r".+_tls_cert_not_after_seconds",  # a service that serves TLS (rules/tls.yml)
+    # A service that serves TLS (rules/tls.yml); a pinned download a role declares (rules/pin-watch.yml).
+    "optional component": r".+_tls_cert_not_after_seconds|pinned_download_\w+",
     # Usage is counted from the start; limits exist once the site sets some, and project
     # series only where it declares projects (roles/disk_quota).
     "only with limits": r"disk_quota_limit_(bytes|inodes)|disk_quota_project_\w+",
@@ -174,6 +175,7 @@ SOURCES = {
     "nfs_client": r"nfs_client_\w+",  # the mounts the retry could not make (roles/nfs_client)
     "people": r"people_purge_\w+",  # when a leaver's files fall due (roles/people)
     "tls": r"\w+_tls_cert_\w+",  # each service's certificate (rules/tls.yml)
+    "pin_watch": r"pinned_download_\w+",  # each pinned download against its URL (roles/pin_watch)
     "prometheus": r"prometheus_\w+|up|scrape_\w+|ALERTS|ALERTS_FOR_STATE",
     "alertmanager": r"alertmanager_\w+",
     "process": r"process_\w+",  # every exporter's own process

@@ -73,6 +73,35 @@ def lines(text):
     return [x for x in text.splitlines() if x and not x.startswith("#")]
 
 
+class Retention(unittest.TestCase):
+    """Owner 2026-12-10: every kind of accounting record kept 24 months, archived first;
+    one figure (slurm_db_keep_months)."""
+
+    def dbd(self, **site):
+        values = variables(site)
+        values["slurm_db_password"] = "x"
+        return [x for x in lines(rendered("slurmdbd.conf", values)) if x.startswith(("Purge", "Archive"))]
+
+    def test_one_figure_for_every_record_each_archived_first(self):
+        got = self.dbd(slurm_db_keep_months=24, slurm_db_archive_dir="/srv/archive")
+        self.assertIn("ArchiveDir=/srv/archive", got)
+        for purge, archive in sc.DB_RECORDS:
+            self.assertIn(f"{purge}=24months", got)
+            self.assertIn(f"{archive}=YES", got)
+        self.assertEqual(len(got), 1 + 2 * len(sc.DB_RECORDS))
+
+    def test_none_by_default_and_a_sites_own_key_wins(self):
+        self.assertEqual(self.dbd(), [])
+        got = self.dbd(slurm_db_keep_months=24, slurm_dbd_conf={"PurgeStepAfter": "6months"})
+        self.assertIn("PurgeStepAfter=6months", got)
+
+    def test_refused_where_it_cannot_mean_anything(self):
+        with self.assertRaises(sc.Error):
+            sc.slurm_dbd_retention(-1, "/a")
+        with self.assertRaises(sc.Error):
+            sc.slurm_dbd_retention(24, "relative")
+
+
 class Settings(unittest.TestCase):
     def test_a_later_layer_wins_and_null_leaves_a_key_out(self):
         out = sc.slurm_settings(
@@ -191,7 +220,9 @@ class Equivalence(unittest.TestCase):
         for conf in FILES:
             with self.subTest(conf=conf):
                 diff = sc.slurm_conf_diff((FIXTURES / conf).read_text(), rendered(conf, values), conf)
-                self.assertEqual([sc.slurm_conf_difference_line(d) for d in diff], [])
+                # A site file that writes Slurm's default out says the same as a rendering
+                # that leaves it out (the role restates none).
+                self.assertEqual([sc.slurm_conf_difference_line(d) for d in diff if not d.get("same")], [])
 
     def test_a_setting_left_out_is_a_difference(self):
         own = {k: v for k, v in self.settings["group_vars"]["slurm_conf"].items() if k != "MinJobAge"}
@@ -200,10 +231,90 @@ class Equivalence(unittest.TestCase):
         diff = sc.slurm_conf_diff(
             (FIXTURES / "slurm.conf").read_text(), rendered("slurm.conf", values), "slurm.conf"
         )
-        self.assertEqual([(d["key"], d["old"], d["new"]) for d in diff], [("MinJobAge", "120", "300")])
+        self.assertEqual(
+            [(d["key"], d["old"], d["new"]) for d in diff if not d.get("same")], [("MinJobAge", "120", None)]
+        )
+
+    def test_a_default_written_out_or_left_out_is_the_same_to_slurm(self):
+        """Owner 2026-12-10: the role restates no Slurm default. Dropping such a line
+        (a plugin of none included) is listed, the same to Slurm, and refused nowhere."""
+        old = "AuthType=auth/munge\nSwitchType=switch/none\nSlurmctldPort=6817\nMinJobAge=120\n"
+        diff = sc.slurm_conf_diff(old, "MinJobAge=120\n", "slurm.conf")
+        self.assertEqual(
+            [sc.slurm_conf_difference_line(d) for d in diff],
+            ["slurm.conf: AuthType: auth/munge -> (unset), the same to Slurm",
+             "slurm.conf: SlurmctldPort: 6817 -> (unset), the same to Slurm",
+             "slurm.conf: SwitchType: switch/none -> (unset), the same to Slurm"],
+        )  # fmt: skip
+        self.assertEqual(sc.slurm_conf_risky(diff), [])
+        changed = sc.slurm_conf_diff("AuthType=auth/munge\n", "AuthType=auth/slurm\n", "slurm.conf")
+        self.assertEqual(len(sc.slurm_conf_risky(changed)), 1, "a real change of a risky key stays refused")
+        secret = sc.slurm_conf_diff("AccountingStoragePass=/var/run/munge/munge.socket.2\n", "", "slurm.conf")
+        self.assertEqual(sc.slurm_conf_difference_line(secret[0]),
+                         "slurm.conf: AccountingStoragePass: (secret) -> (unset), the same to Slurm")  # fmt: skip
+
+    def test_a_spelling_or_default_the_system_reads_alike_is_the_same(self):
+        """The hand-kept files' spellings against the role's: /var/run is /run, a bare
+        AuthInfo is a socket, a bare JobAcctGatherFrequency is the task interval, DbdAddr
+        left out is DbdHost, and a partition's State=UP and OverSubscribe=NO are Slurm's."""
+        cases = [
+            (
+                "slurm.conf",
+                "SlurmctldPidFile=/var/run/slurmctld/x.pid\n",
+                "SlurmctldPidFile=/run/slurmctld/x.pid\n",
+            ),
+            ("slurm.conf", "JobAcctGatherFrequency=30\nPriorityCalcPeriod=5\nPriorityMaxAge=7-0\n", ""),
+            (
+                "slurmdbd.conf",
+                "AuthInfo=/var/run/munge/munge.socket.2\nDbdHost=m\nDbdAddr=m\n",
+                "DbdHost=m\n",
+            ),
+            (
+                "slurm.conf",
+                "PartitionName=p Nodes=n1 State=UP OverSubscribe=NO\n",
+                "PartitionName=p Nodes=n1\n",
+            ),
+        ]
+        for conf, old, new in cases:
+            with self.subTest(conf=conf, old=old):
+                diff = sc.slurm_conf_diff(old, new, conf)
+                self.assertTrue(
+                    all(d.get("same") for d in diff), [sc.slurm_conf_difference_line(d) for d in diff]
+                )
+                self.assertEqual(sc.slurm_conf_risky(diff), [])
+        # Listed all the same: slurmctld shows the value as written, and the restart's guard
+        # lets a setting change only where a difference names it (2026-12-10, ARA 1141:
+        # the pid files' spelling vanished from the list and the guard undid the switch).
+        pid = sc.slurm_conf_diff(cases[0][1], cases[0][2], "slurm.conf")
+        self.assertEqual([(d["key"], d["old"], d["new"], d.get("same")) for d in pid],
+                         [("SlurmctldPidFile", "/var/run/slurmctld/x.pid", "/run/slurmctld/x.pid", True)])  # fmt: skip
+        moved = sc.slurm_conf_diff("DbdHost=m\nDbdAddr=other\n", "DbdHost=m\n", "slurmdbd.conf")
+        self.assertFalse(moved[0].get("same"), "an address other than DbdHost is a change")
+
+    def test_a_port_at_slurms_default_is_left_out(self):
+        self.assertEqual(sc.slurm_unless_default(6817, "slurm.conf", "SlurmctldPort"), "")
+        self.assertEqual(sc.slurm_unless_default(7817, "slurm.conf", "SlurmctldPort"), 7817)
 
 
 class Role(unittest.TestCase):
+    def test_no_default_restates_slurms_own(self):
+        """Owner 2026-12-10: deepops' defaults state only what differs from Slurm's
+        (plugins/filter/slurm_conf.py DEFAULTS, NONE_IS_UNSET): 15 such keys had to be
+        nulled one by one by a site that wanted Slurm's defaults."""
+        v = role_variables("slurm")
+        for conf, defaults in (
+            ("slurm.conf", "slurm_conf_defaults"),
+            ("cgroup.conf", "slurm_cgroup_conf_defaults"),
+            ("slurmdbd.conf", "slurm_dbd_conf_defaults"),
+        ):
+            for key, value in (v[defaults] or {}).items():
+                with self.subTest(conf=conf, key=key):
+                    self.assertNotEqual(str(value), sc.slurm_default(conf, key), "Slurm's default already")
+                    self.assertFalse(
+                        key.lower() in sc.NONE_IS_UNSET.get(conf, ()) and "none" in str(value).lower(),
+                        "a plugin of none is no plugin",
+                    )
+
     def test_every_default_is_a_slurm_key_and_none_is_the_roles(self):
         v = role_variables("slurm")
         for conf, defaults, computed in (
@@ -224,7 +335,7 @@ class Role(unittest.TestCase):
             conf,
         )
         self.assertIn(
-            "PartitionName=batch Default=YES DefMemPerCPU=0 MaxTime=INFINITE Nodes=ALL OverSubscribe=NO State=UP",
+            "PartitionName=batch Default=YES DefMemPerCPU=0 Nodes=ALL",
             conf,
         )
 

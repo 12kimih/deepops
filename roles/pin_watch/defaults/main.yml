@@ -1,0 +1,21 @@
+---
+# pin_watch -- whether each download a role pins by its SHA-256 is still the one its URL
+# publishes, as node_exporter metrics (cluster_tools.pin_watch): the role that installs
+# such a file declares it, and a daily timer publishes pinned_download_readable,
+# pinned_download_published_matches and pinned_download_info for each one, which
+# roles/prometheus' rules/pin-watch.yml alert on when the published file moved past the pin.
+#
+#   - ansible.builtin.include_role:
+#       name: pin_watch
+#     vars:
+#       pin_watch_name: ai_agent_rules                   # the series' name label
+#       pin_watch_url: "{{ ai_agent_rules_url }}"         # https only
+#       pin_watch_sha256: "{{ ai_agent_rules_sha256 }}"   # the reviewed version's digest
+#
+# The declaration is a file, pin_watch_dir/<name>.json, which the declaring component
+# lists in its record (file:{{ pin_watch_dir }}/<name>.json), so it goes with the
+# component; tasks_from: refresh then publishes without it. The collector, its units and
+# its kept textfile are shared and stay. Declare it on one host: each would fetch the URL.
+pin_watch_name: ""
+pin_watch_url: ""
+pin_watch_sha256: ""

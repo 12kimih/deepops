@@ -15,6 +15,11 @@ kept; a /regex/ cannot take one and is refused.
 
 The installed packages of the globs apt's simulation (apt-get -s) upgrades or removes
 (plugins/module_utils/apt_simulation.py, the reading repo_package refuses by).
+
+    {{ plan.stdout | apt_takes_only_metapackages(files.stdout, packages) }}  -> true
+
+Whether removing PACKAGES (apt-get -s purge, dpkg-query -L of them) takes exactly them and
+they ship nothing but documentation: no file any running process uses goes.
 """
 
 import sys
@@ -23,7 +28,7 @@ from pathlib import Path
 from ansible.errors import AnsibleFilterError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
-from apt_simulation import held_changes  # noqa: E402
+from apt_simulation import held_changes, takes_only_metapackages  # noqa: E402
 
 
 def apt_pin_packages(patterns):
@@ -43,4 +48,8 @@ def apt_pin_packages(patterns):
 
 class FilterModule:
     def filters(self):
-        return {"apt_pin_packages": apt_pin_packages, "apt_held_changes": held_changes}
+        return {
+            "apt_pin_packages": apt_pin_packages,
+            "apt_held_changes": held_changes,
+            "apt_takes_only_metapackages": takes_only_metapackages,
+        }

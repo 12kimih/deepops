@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 from cluster_tools import prom, ssh_rate  # noqa: E402
 
 NOW = 1_800_000_000
-CFG = {"mode": "refuse", "window_minutes": 10, "warn_sessions": 3, "refuse_sessions": 5, "block_minutes": 10,
+CFG = {"mode": "refuse", "window_minutes": 10, "warn_fraction": 0.6, "refuse_sessions": 5, "block_minutes": 10,
        "block_max_minutes": 60, "exempt_users": ["boss"], "state_dir": "", "textfile": "", "docs_url": "https://d/"}  # fmt: skip
 
 
@@ -92,8 +92,11 @@ class Pam(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
-        self.cfg = {**CFG, "state_dir": os.path.join(self.dir.name, "state"),
-                    "textfile": os.path.join(self.dir.name, "ssh-rate.prom")}  # fmt: skip
+        # Read as the gate reads its file: the warn level worked out from the fraction.
+        path = Path(self.dir.name) / "ssh-rate.json"
+        path.write_text(__import__("json").dumps({**CFG, "state_dir": os.path.join(self.dir.name, "state"),
+                                                  "textfile": os.path.join(self.dir.name, "ssh-rate.prom")}))  # fmt: skip
+        self.cfg = ssh_rate.load_config(path)
         person = pwd.struct_passwd(("kim", "x", 5000, 5000, "", "/home/kim", "/bin/bash"))
         service = pwd.struct_passwd(("svc", "x", 120, 120, "", "/", "/bin/false"))
         accounts = {"kim": person, "svc": service, "boss": person}
@@ -173,16 +176,15 @@ class WarnLevel(unittest.TestCase):
         ]
         self.assertEqual(got, [90, 23, 5, 1, 7], "10 x 0.7 is 7.000000000000001, still 7")
 
-    def test_a_config_gives_the_fraction_or_an_older_one_the_sessions(self):
+    def test_a_config_gives_the_fraction_and_a_count_it_once_gave_is_ignored(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "c.json"
-            base = {k: v for k, v in CFG.items() if k != "warn_sessions"}
-            path.write_text(__import__("json").dumps({**base, "warn_fraction": 0.5}))
+            path.write_text(__import__("json").dumps({**CFG, "warn_fraction": 0.5}))
             self.assertEqual(ssh_rate.load_config(path)["warn_sessions"], 3)
-            path.write_text(__import__("json").dumps(CFG))
-            self.assertEqual(ssh_rate.load_config(path)["warn_sessions"], CFG["warn_sessions"])
-            path.write_text(__import__("json").dumps(base))
-            with self.assertRaisesRegex(ValueError, "warn_fraction is missing"):
+            path.write_text(__import__("json").dumps({**CFG, "warn_sessions": 1}))
+            self.assertEqual(ssh_rate.load_config(path)["warn_sessions"], 3, "retired: the fraction decides")
+            path.write_text(__import__("json").dumps({k: v for k, v in CFG.items() if k != "warn_fraction"}))
+            with self.assertRaisesRegex(Exception, "warn_fraction is missing"):
                 ssh_rate.load_config(path)
 
 
