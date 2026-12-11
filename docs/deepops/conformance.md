@@ -225,6 +225,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | gpu_operator | GPU Operator driver | `620.70.10` | pending |  |
 | grafana | Grafana | `13.4.0` | 8 requirements | `auth-proxy` (monitoring Grafana RISK (auth proxy header spoofable by local users), 2026-12-31 user)<br>`provisioning-folders-claim` (monitoring Grafana unverified claim (provisioning and folders), 2027-01-05 other)<br>`user-path` (monitoring Grafana NO-SMOKE-TEST (portal user path), 2026-12-31 user) |
 | host_baseline | apt (absent pins and package removal) | `ubuntu-24.04` | 9 requirements | `rc-purge-unguarded` (os-base HB-1, 2027-01-05 other)<br>`postrm-blind-spots` (os-base HB-2, 2027-01-05 other)<br>`guard-scope` (os-base HB-3, 2027-01-05 other)<br>`ufw-prerm` (os-base HB unverified claim (ufw prerm), 2027-01-05 other)<br>`xfs-remount` (os-base HB unverified claim (XFS remount), 2027-01-05 other) |
+| host_baseline | dnf and rpm (package removal) | `` | 6 requirements | `no-purge` (rpm scriptlets are not judged before a removal (EL port, 2026-12-10), 2027-01-05 other) |
 | host_baseline | systemd-sysctl and procps sysctl (sysctl.d) | `ubuntu-24.04` | 5 requirements | `key-syntax` (os-base sysctl key normalisation, 2027-01-05 other)<br>`coredump-postinst` (os-base sysctl core_pattern reset by systemd-coredump upgrade, 2027-01-05 other) |
 | hpcsdk | NVIDIA HPC SDK | `26` | 4 requirements |  |
 | hpcsdk | NVIDIA HPC SDK (minor) | `9` | 1 requirements |  |
@@ -262,6 +263,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | os_updates | unattended-upgrades | `ubuntu-24.04` | 11 requirements | `held-services` (os-base OSU-1, 2027-01-05 other)<br>`reboot-program-timeout` (os-base OSU-2, 2027-01-05 other)<br>`reexec-hang` (os-base OSU unverified claim (daemon-reexec hang), 2027-01-05 other) |
 | os_updates | needrestart | `ubuntu-24.04` | 2 requirements | `outdated-services-seen` (os-base OSU-3, 2027-01-05 other) |
 | os_updates | Ubuntu archive sources (apt) | `ubuntu-24.04` | 4 requirements |  |
+| package_repos | dnf repositories, CRB and EPEL (package_repos) | `rocky-9, rocky-10` | 11 requirements |  |
 | podman | Podman (Ubuntu package) | `ubuntu-24.04` | 10 requirements | `network-backend` (containers M2, 2027-01-05 other)<br>`short-names` (containers M1, 2026-12-31 user)<br>`apparmor-runtime` (containers M3 unverified claim, 2026-12-31 user) |
 | prometheus | Prometheus | `v3.16.0` | 10 requirements | `slurm-scrape-interval` (monitoring Prometheus DEVIATION (slurmctld scrape interval), 2027-01-05 other)<br>`backups` (monitoring Prometheus DEVIATION (no TSDB backup), 2027-01-05 other) |
 | pyxis | Pyxis | `0.24.0` | 13 requirements | `helper-deps` (containers P2 unverified claim, 2027-01-05 other)<br>`run-size` (containers P3 unverified claim, 2027-01-05 other)<br>`job-private-tmp` (cannot verify: only a real Pyxis job on a node shows it, and the registry path cannot run until enroot's fix (containers E1) is deployed, 2027-01-05 other) |

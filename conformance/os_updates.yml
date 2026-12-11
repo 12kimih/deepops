@@ -144,6 +144,11 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-10, rocky-9]
+    unaudited_reason: >-
+      Ubuntu's archive only: tasks_from ubuntu acts on Ubuntu, and on Rocky Linux the
+      distribution's own repository files stay as the OS has them (rhel-family below);
+      package_repos' dnf path is conformance/package_repos.yml.
     roles: [package_repos]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man5/sources.list.5.html
     documents:
