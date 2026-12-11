@@ -9,6 +9,7 @@ import copy
 import os
 import stat
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -143,6 +144,7 @@ class FakeSlurm:
         self.sshare_usage = {"alice": "1000", "bob": "500"}
         self.cluster_row = {"Cluster": CLUSTER, "ControlHost": "10.0.0.1", "RPC": "9984"}
         self.calls = []
+        self.version = "23.11.0"
 
     def table(self, fmt, rows):
         names = [HEADER.get(f, f) for f in fmt.split(",")]
@@ -214,7 +216,7 @@ class FakeSlurm:
         self.calls.append(argv)
         cmd, args = argv[0], argv[1:]
         if args == ["--version"]:
-            return 0, "slurm 23.11.0\n", ""
+            return 0, f"slurm {self.version}\n", ""
         if cmd == "scontrol":
             return 0, CONFIG if args == ["show", "config"] else "", ""
         if cmd == "sacctmgr":
@@ -344,6 +346,7 @@ class Compare(unittest.TestCase):
         if change:
             change(fake)
         path = Path(self.tmp.name) / "new"
+        shutil.rmtree(path, ignore_errors=True)  # each call's export is a new one
         self.assertTrue(export(path, fake)[0])
         return snap.compare(self.old, path)
 
@@ -377,6 +380,37 @@ class Compare(unittest.TestCase):
         report = self.new(change)
         self.assertTrue(report["ok"], report)
         self.assertEqual(report["jobs"]["fields_not_compared"]["only_new"], ["QOSReq"])
+
+    def test_a_release_that_shows_a_value_differently_compares_it_as_the_older_shows_it(self):
+        # sacct before 25.11 showed an exit code of 128 or more less 128 (print.c); the
+        # database kept it whole, and 25.11 shows it so.
+        def exits(shown):
+            def change(f):
+                f.fields.append("ExitCode")
+                for j, code in zip(f.jobs, shown):
+                    j["rec"]["ExitCode"] = code
+
+            return change
+
+        older = ["7:0", "0:0", "126:0", "1:0", "0:9", "0:0", "0:0"]
+        self.old = Path(self.tmp.name) / "old-exits"
+        fake = FakeSlurm()
+        exits(older)(fake)
+        self.assertTrue(export(self.old, fake)[0])
+
+        def newer(f, shown):
+            f.version = "26.05.6"
+            exits(shown)(f)
+
+        report = self.new(lambda f: newer(f, ["135:0", "128:0", "254:0", "1:0", "0:9", "0:0", "0:0"]))
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(report["jobs"]["shown_as_old"], ["ExitCode (sacct 25.11)"])
+        # A code that differs in what both would show is still a change.
+        report = self.new(lambda f: newer(f, ["135:0", "0:0", "254:0", "2:0", "0:9", "0:0", "0:0"]))
+        self.assertEqual((report["ok"], report["jobs"]["changed_by_field"]), (False, {"ExitCode": 1}))
+        # Both before 25.11: compared as shown.
+        report = self.new(lambda f: exits(["135:0", "0:0", "126:0", "1:0", "0:9", "0:0", "0:0"])(f))
+        self.assertEqual((report["ok"], report["jobs"]["shown_as_old"]), (False, []))
 
     def test_a_name_resolved_differently_is_reported_not_lost(self):
         def change(f):
