@@ -13,6 +13,8 @@ import os
 import subprocess
 import sys
 
+# dpkg's per-package files (<package>.list, its scripts): the one place it is named.
+DPKG_INFO = "/var/lib/dpkg/info"
 UCF_REGISTRY = "/var/lib/ucf/registry"
 UCF_HASHFILE = "/var/lib/ucf/hashfile"
 # Paths read from a file or a command are decoded as the OS decodes file names
@@ -57,7 +59,7 @@ def owned_paths():
     let stale_files remove every kernel's modules but the running one's. Empty only
     where neither dpkg nor rpm is."""
     paths = set()
-    info = "/var/lib/dpkg/info"
+    info = DPKG_INFO
     if os.path.isdir(info):
         for name in os.listdir(info):
             if name.endswith(".list"):

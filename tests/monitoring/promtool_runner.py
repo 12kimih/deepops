@@ -1,8 +1,11 @@
 """Run promtool for the monitoring tests.
 
-Uses $PROMTOOL or promtool on PATH; otherwise the promtool inside the Prometheus image
-the role deploys (prometheus_container), so tests check against the deployed version
-and nobody pins promtool separately. Skips when neither promtool nor docker exists.
+Uses $PROMTOOL or promtool on PATH when it is the version of the Prometheus image the
+role deploys (prometheus_container); otherwise the promtool inside that image, so tests
+check against the deployed version and nobody pins promtool separately. A promtool of
+another version is not used: its query engine answers differently (a host's 2.43 gave
+other subquery counts than 3.x), so a test would pass or fail by host. Skips when
+neither such a promtool nor docker exists.
 """
 
 import os
@@ -47,13 +50,28 @@ def prometheus_image():
     return re.search(r'^prometheus_container:\s*"?([^"\s]+)"?', defaults, re.MULTILINE).group(1)
 
 
+def prometheus_version():
+    """The deployed image's version, from its tag (v3.16.0: 3.16.0)."""
+    return re.search(r":v?([0-9][^@]*)", prometheus_image()).group(1)
+
+
+def local_promtool():
+    """$PROMTOOL or promtool on PATH, when it is the deployed version; else None."""
+    tool = shutil.which(os.environ.get("PROMTOOL", "promtool"))
+    if not tool:
+        return None
+    said = subprocess.run([tool, "--version"], capture_output=True, text=True, check=False).stdout
+    found = re.search(r"version (\S+)", said)
+    return tool if found and found.group(1) == prometheus_version() else None
+
+
 def run(args, cwd, mounts=()):
     """promtool <args> in cwd; mounts are extra directories the args refer to."""
-    tool = shutil.which(os.environ.get("PROMTOOL", "promtool"))
+    tool = local_promtool()
     if tool:
         return subprocess.run([tool, *args], cwd=cwd, capture_output=True, text=True, check=False)
     if not containers.available():
-        raise unittest.SkipTest("promtool not found: set PROMTOOL or install docker")
+        raise unittest.SkipTest(f"no promtool {prometheus_version()}: set PROMTOOL or install docker")
     dirs = sorted({str(Path(d).resolve()) for d in (cwd, *mounts)})
     # Copies: the daemon does not see a login's own /tmp and /var/tmp, where a test's
     # files and the checkout may be (local_scratch).

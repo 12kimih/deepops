@@ -21,10 +21,11 @@ def _read(path):
     return data if isinstance(data, dict) else {}
 
 
-def info(path=PATH):
+def info(path=None):
     """The site facts as a dict; {} when the file is absent or unreadable. Keys with no
-    value are absent, so `info().get("docs_url")` is the whole test."""
-    return dict(_read(path))
+    value are absent, so `info().get("docs_url")` is the whole test. Without PATH, the
+    module's PATH as it is at the call, so a test can point every reader elsewhere."""
+    return dict(_read(path or PATH))
 
 
 def natural(name):
@@ -36,5 +37,5 @@ def host_key(name, path=None):
     """A sort key that lists hosts in the inventory's order (the site facts' hosts), so
     every message and command shows them alike; a host it does not name comes after them,
     in natural order."""
-    order = info(path or PATH).get("hosts") or []
+    order = info(path).get("hosts") or []
     return (0, order.index(name), []) if name in order else (1, 0, natural(name))

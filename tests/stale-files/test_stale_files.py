@@ -310,10 +310,19 @@ class Evidence(unittest.TestCase):
                 {"/etc/a.conf": "0123", "/etc/b.conf": "89ab", "/etc/default/grub": "cdef"},
             )
 
+    def dpkg(self, registry):
+        """A Debian host's databases: dpkg's (one package, one file) and ucf's REGISTRY,
+        whichever packaging the host running the test has (ucf is read on Debian only)."""
+        self.put("dpkg/info/pkg.list", "/usr/bin/pkg\n")
+        patches = [mock.patch.object(pf, "DPKG_INFO", str(self.tmp / "dpkg/info")),
+                   mock.patch.object(pf, "UCF_REGISTRY", str(registry))]  # fmt: skip
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
     def test_ucf_kept_configuration_counts_as_owned(self):
-        registry = self.put("ucf/registry", "openssh-server \t /etc/ssh/sshd_config\n")
-        with mock.patch.object(pf, "UCF_REGISTRY", registry):
-            self.assertIn("/etc/ssh/sshd_config", mod.owned_paths())
+        self.dpkg(self.put("ucf/registry", "openssh-server \t /etc/ssh/sshd_config\n"))
+        self.assertIn("/etc/ssh/sshd_config", mod.owned_paths())
 
     def test_a_name_that_is_not_utf8_is_owned_as_the_os_spells_it(self):
         # A package's file named in Latin-1: read with errors="replace" it would not equal
@@ -323,8 +332,8 @@ class Evidence(unittest.TestCase):
         (self.tmp / "ucf").mkdir()
         registry = self.tmp / "ucf" / "registry"
         registry.write_bytes(b"pkg \t " + name + b"\n")
-        with mock.patch.object(pf, "UCF_REGISTRY", str(registry)):
-            owned = mod.owned_paths()
+        self.dpkg(registry)
+        owned = mod.owned_paths()
         walked = [p for p in mod.files_in([str(self.tmp)]) if p.endswith(".conf")]
         self.assertEqual(walked, [os.fsdecode(name)])
         self.assertTrue(mod.owned_below(walked[0], owned))
