@@ -237,6 +237,32 @@ Some metrics may legitimately be absent, and are listed under `absent_ok` instea
 - series that exist only while in use
 - results that appear only after the first run
 
+### Prometheus on Rocky Linux
+
+It runs the same pinned container as on Ubuntu. What differs is the host's:
+
+- **python3-docker comes from EPEL.** Rocky Linux's own repositories do not build it;
+  the role adds EPEL first, as `roles/package_repos` does for every role (CodeReady
+  Builder, then `epel-release`).
+- **SELinux stays enforcing.** Docker's own SELinux support (`selinux-enabled` in
+  `daemon.json`) is off, as Docker leaves it and `roles/docker` keeps it: the container
+  runs unconfined (`spc_t`) and uses `/etc/prometheus` and its volume as on Ubuntu.
+  Nothing is relabelled. With `selinux-enabled` turned on it would run confined and
+  could not use that directory.
+- **firewalld filters its port.** Docker adds no firewall rule for a host-network
+  container, and firewalld's default zone does not let `prometheus_port` in. Open it to
+  the cluster's own networks alone, for the users' tools and `validate_monitoring.py` on
+  other hosts, with firewalld's predefined service for it (`prometheus`, 9090/tcp):
+
+  ```bash
+  sudo firewall-cmd --permanent --zone=public \
+    --add-rich-rule='rule family="ipv4" source address="<cluster-network>/<prefix>" service name="prometheus" accept'
+  sudo firewall-cmd --reload
+  ```
+
+  Prometheus's scrapes are its own outgoing connections; the exporters' hosts open
+  theirs ([node-exporter on Rocky Linux](#node-exporter-on-rocky-linux)).
+
 ## Alertmanager
 
 Prometheus evaluates the alert rules in `roles/prometheus/files/rules/`, grouped by area:

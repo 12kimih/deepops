@@ -175,6 +175,13 @@
       deepops_slurm_gpus_per_node_allowed_mask {{ ns.mask }}
       {% endif %}
 
+# The RHEL family ships no python3-docker: EPEL builds it for EL 9 and 10.
+- name: Add EPEL, where python3-docker comes from on the RHEL family
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: epel
+  when: ansible_facts.os_family == 'RedHat'
+
 - name: Install python3 docker module
   repo_package:
     name: python3-docker
