@@ -26,7 +26,7 @@ pin says where its releases are published, so the pin and its source sit togethe
 Container images need no line: every repo:tag@sha256 pin (scripts/deepops/image_pins.py)
 is compared with the newest tag of the same shape in its registry (v3.15.0 with vN.N.N,
 4.6.1-4.8.4-distroless with N.N.N-N.N.N-distroless). An image pinned at more than one
-major (a build image per platform: rockylinux:9 and :10) is a pin per major, each
+major (a build image per platform: Rocky Linux's 9 and 10) is a pin per major, each
 compared within its own: 9 is not behind 10. A line above an image pin narrows
 it (`# upstream: registry REGEX`, e.g. Ubuntu's LTS releases only) or holds it
 (`# upstream: hold REASON`). Python's pins are pyproject.toml's.
