@@ -445,6 +445,8 @@ class Plays(unittest.TestCase):
         done = self.booted(["systemd-journald.service"])
         if "but its newest kernel" in flat(done.stdout):
             self.skipTest("this host itself runs another kernel than its newest")
+        if "asks for a reboot again" in flat(done.stdout):
+            self.skipTest("this host itself waits for a reboot (/var/run/reboot-required)")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertTrue(Path(f"{self.dir}/note.json.verified").exists())
 

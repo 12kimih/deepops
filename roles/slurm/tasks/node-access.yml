@@ -223,10 +223,11 @@
   tags:
     - config
 
-- name: Restore pam_systemd.so in RHEL without pam_slurm_adopt
+# Every line the role commented out carries its marker: each comes back as it was.
+- name: Restore the password-auth lines pam_slurm_adopt conflicts with (RHEL family)
   ansible.builtin.replace:
     path: /etc/pam.d/password-auth
-    regexp: "^# (.*pam_systemd.so.*) # ANSIBLE MANAGED \\(ansible-role-slurm\\)$"
+    regexp: "^# (.*) # ANSIBLE MANAGED \\(ansible-role-slurm\\)$"
     replace: "\\1"
   when:
     - ansible_facts.os_family == "RedHat"

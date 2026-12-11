@@ -152,19 +152,32 @@ class TurnedOff(unittest.TestCase):
             if same_name(t.get("name"), "Turn pam_systemd back on without pam_slurm_adopt (Debian)")
         )
         self.assertIs(on["vars"]["pam_profile_enabled"], True)
-        off = next(t for t in tasks if "RHEL as it conflicts" in str(t.get("name")))
+        off = next(
+            t
+            for t in tasks
+            if same_name(
+                t.get("name"),
+                "Comment out the password-auth lines pam_slurm_adopt conflicts with (RHEL family)",
+            )
+        )
         back = next(
             t
             for t in tasks
-            if same_name(t.get("name"), "Restore pam_systemd.so in RHEL without pam_slurm_adopt")
+            if same_name(
+                t.get("name"), "Restore the password-auth lines pam_slurm_adopt conflicts with (RHEL family)"
+            )
         )
-        line = "session optional pam_systemd.so"
-        commented = re.sub(off["replace"]["regexp"], off["replace"]["replace"].replace("\\1", "\\g<1>"), line)
-        self.assertNotEqual(commented, line)
-        restored = re.sub(
-            back["replace"]["regexp"], back["replace"]["replace"].replace("\\1", "\\g<1>"), commented
+
+        def sub(task, regexp, line):
+            return re.sub(regexp, task["replace"]["replace"].replace("\\1", "\\g<1>"), line)
+
+        # Both lines the page names go, and both come back as they were.
+        for line in ("session optional pam_systemd.so", "account sufficient pam_localuser.so"):
+            commented = next(c for c in (sub(off, r, line) for r in off["loop"]) if c != line)
+            self.assertEqual(sub(back, back["replace"]["regexp"], commented), line)
+        self.assertEqual(
+            sub(back, back["replace"]["regexp"], "# a comment of the site's"), "# a comment of the site's"
         )
-        self.assertEqual(restored, line)
 
 
 if __name__ == "__main__":
