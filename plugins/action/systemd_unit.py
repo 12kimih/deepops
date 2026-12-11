@@ -34,6 +34,14 @@ the start itself.
 A start or restart that failed carries the unit's last journal lines, so the run says
 why (systemctl says only "see journalctl"): a textfile producer a deploy runs at once
 (roles/textfile_keep, tasks_from: refresh) fails the deploy with what it printed.
+
+In a node image (the Warewulf image play's chroot connection, the test of
+deepops_image_build) no systemd runs: a unit's state there is its links, which systemctl
+edits offline, and its units start when the image boots. A start, stop, reload or
+daemon-reload would reach the build server's systemd (systemctl ignores them in a
+chroot), and systemd_service warns on every call there, so the task masks, unmasks,
+enables and disables with systemctl alone, a link it created or removed being the
+change, and leaves the rest; every role's service tasks and handlers work in an image.
 """
 
 from __future__ import annotations
@@ -69,6 +77,47 @@ done
 echo "$state"
 """
 STATES = {"started": "start", "stopped": "stop", "restarted": "restart", "reloaded": "reload"}
+# What a unit's links can be set to in an image, systemd_service's order: mask, then enable.
+OFFLINE = (("masked", "mask", "unmask"), ("enabled", "enable", "disable"))
+# systemctl is-enabled: states whose links enable leaves as they are (no [Install], or
+# enabled through another unit or a generator).
+NOT_LINKED = {"static", "indirect", "generated", "transient", "alias"}
+
+
+def in_image(transport):
+    """Whether the connection reaches a node image's root (deepops_image_build)."""
+    return "chroot" in str(transport or "")
+
+
+def offline_commands(args):
+    """The systemctl commands that set the task's links in an image, in order."""
+    name = args.get("name")
+    if not name:
+        return []
+    return [[word if args[key] else other, name] for key, word, other in OFFLINE if args.get(key) is not None]
+
+
+def link_changes(command_result):
+    """The links systemctl reported creating or removing (none when it failed)."""
+    if command_result.get("rc"):
+        return []
+    text = f"{command_result.get('stdout', '')}\n{command_result.get('stderr', '')}"
+    return [
+        line.strip() for line in text.splitlines() if line.strip().startswith(("Created symlink", "Removed"))
+    ]
+
+
+def offline_would_change(command, state):
+    """Whether COMMAND ([verb, unit]) changes a unit `systemctl is-enabled` reports as
+    STATE (its first line; "not-found" when there is none)."""
+    verb = command[0]
+    if verb == "mask":
+        return state != "masked"
+    if verb == "unmask":
+        return state == "masked"
+    if state in NOT_LINKED:
+        return False
+    return state not in ("enabled", "enabled-runtime") if verb == "enable" else state.startswith("enabled")
 
 
 def describe(args):
@@ -82,14 +131,6 @@ def describe(args):
     if args.get("state") in STATES:
         steps.append(f"{STATES[args['state']]} {name}")
     return steps
-
-
-def links_created(command_result):
-    """The symlinks systemctl enable reported creating (none when it failed)."""
-    if command_result.get("rc"):
-        return []
-    text = f"{command_result.get('stdout', '')}\n{command_result.get('stderr', '')}"
-    return [line.strip() for line in text.splitlines() if line.strip().startswith("Created symlink")]
 
 
 def ordering_cycles(text):
@@ -128,11 +169,20 @@ def settle_failure(rc, stdout):
 
 
 class ActionModule(ActionBase):
+    _reading = False
+
+    def _update_module_args(self, module_name, module_args, task_vars, *args, **kwargs):
+        super()._update_module_args(module_name, module_args, task_vars, *args, **kwargs)
+        if self._reading:  # a read-only query: it runs in a preview too
+            module_args["_ansible_check_mode"] = False
+
     def run(self, tmp=None, task_vars=None):
         del tmp
         result = super().run(task_vars=task_vars)
         args = dict(self._task.args)
         settle = int(args.pop("settle", SETTLE))
+        if in_image(getattr(self._connection, "transport", "")):
+            return self.offline(args, result, task_vars)
         result.update(
             self._execute_module(
                 module_name="ansible.legacy.systemd_service", module_args=args, task_vars=task_vars
@@ -161,28 +211,12 @@ class ActionModule(ActionBase):
                 module_args={"argv": ["systemctl", "enable", args["name"]]},
                 task_vars=task_vars,
             )
-            if links_created(linked):
+            created = [line for line in link_changes(linked) if line.startswith("Created symlink")]
+            if created:
                 result["changed"] = True
-                result["links"] = links_created(linked)
-        if (
-            (args.get("enabled") is True or args.get("daemon_reload"))
-            and not result.get("failed")
-            and not self._task.check_mode
-        ):
-            verified = self._execute_module(
-                module_name="ansible.legacy.command",
-                module_args={"argv": ["systemd-analyze", "verify", "default.target"]},
-                task_vars=task_vars,
-            )
-            cycles = ordering_cycles(f"{verified.get('stdout', '')}\n{verified.get('stderr', '')}")
-            if cycles:
-                result["failed"] = True
-                result["cycles"] = cycles
-                result["msg"] = (
-                    "systemd's boot ordering has a cycle; at boot it drops a start job to break it, "
-                    "so a unit on it would not start. Fix the After=/Before= of the units named: "
-                    + " | ".join(cycles)
-                )
+                result["links"] = created
+        if (args.get("enabled") is True or args.get("daemon_reload")) and not self._task.check_mode:
+            self.check_cycles(result, task_vars)
         if settle > 0 and not self._task.check_mode and watched(args, result):
             watch = self._execute_module(
                 module_name="ansible.legacy.command",
@@ -197,6 +231,9 @@ class ActionModule(ActionBase):
                     f"{args['name']} did not stay up after the {args['state'][:-2]}: {failure['state']}. "
                     "Its journal: " + " | ".join(failure["journal"][-8:])
                 )
+        return self.missing_in_check(args, result)
+
+    def missing_in_check(self, args, result):
         if self._task.check_mode and result.get("failed") and MISSING in str(result.get("msg", "")):
             # Stopping or disabling what is not there is already done.
             steps = [s for s in describe(args) if not s.startswith(("stop ", "disable "))]
@@ -208,4 +245,59 @@ class ActionModule(ActionBase):
                 "msg": f"would {line}" if steps else line,
                 "diff": {"prepared": "".join(f"would {s}\n" for s in steps)},
             }
+        return result
+
+    def check_cycles(self, result, task_vars):
+        """Fail RESULT on an ordering cycle among the units the host (or image) boots."""
+        if result.get("failed"):
+            return
+        verified = self.command(["systemd-analyze", "verify", "default.target"], task_vars)
+        cycles = ordering_cycles(f"{verified.get('stdout', '')}\n{verified.get('stderr', '')}")
+        if cycles:
+            result["failed"] = True
+            result["cycles"] = cycles
+            result["msg"] = (
+                "systemd's boot ordering has a cycle; at boot it drops a start job to break it, "
+                "so a unit on it would not start. Fix the After=/Before= of the units named: "
+                + " | ".join(cycles)
+            )
+
+    def command(self, argv, task_vars):
+        return self._execute_module(
+            module_name="ansible.legacy.command", module_args={"argv": argv}, task_vars=task_vars
+        )
+
+    def offline(self, args, result, task_vars):
+        """The task in a node image: its links set with systemctl, the rest left."""
+        left = describe({k: args.get(k) for k in ("name", "daemon_reload", "state")})
+        result.update(changed=False, links=[])
+        for command in offline_commands(args):
+            if self._task.check_mode:
+                self._reading = True
+                try:
+                    state = self.command(["systemctl", "is-enabled", command[1]], task_vars)
+                finally:
+                    self._reading = False
+                state = ((state.get("stdout") or "").splitlines() or ["not-found"])[0].strip() or "not-found"
+                if state == "not-found":
+                    result["changed"] = True
+                    result.setdefault("diff", {"prepared": ""})["prepared"] += (
+                        f"would {command[0]} {command[1]} once this run installs it\n"
+                    )
+                elif offline_would_change(command, state):
+                    result["changed"] = True
+                continue
+            done = self.command(["systemctl", *command], task_vars)
+            if done.get("rc"):
+                result["failed"] = True
+                result["msg"] = (
+                    f"systemctl {' '.join(command)} in the image: {(done.get('stderr') or done.get('stdout') or '').strip()}"
+                )
+                return result
+            result["links"] += link_changes(done)
+        result["changed"] = result["changed"] or bool(result["links"])
+        if args.get("enabled") is True and not self._task.check_mode:
+            self.check_cycles(result, task_vars)
+        if left:
+            result["msg"] = f"in a node image, left to its boot: {', '.join(left)}"
         return result

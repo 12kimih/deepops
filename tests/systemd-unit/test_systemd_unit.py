@@ -70,20 +70,62 @@ def run(*extra, play=PLAY):
     return {t["task"]["name"]: t["hosts"]["localhost"] for t in tasks}
 
 
-class LinksCreated(unittest.TestCase):
-    """An enabled unit is enabled again: only systemctl's report of links it created is a
-    change (a unit whose [Install] gained a target gets that link)."""
+sys.path.insert(0, str(ROOT / "plugins" / "action"))
+import systemd_unit  # noqa: E402
 
-    def test_only_created_links_are_a_change(self):
-        sys.path.insert(0, str(ROOT / "plugins" / "action"))
-        from systemd_unit import links_created
 
+class LinkChanges(unittest.TestCase):
+    """An enabled unit is enabled again: only systemctl's report of links it made is a
+    change (a unit whose [Install] gained a target gets that link); in an image, a link
+    removed by disable or unmask is one too."""
+
+    def test_only_links_made_or_removed_are_a_change(self):
         created = "Created symlink /etc/systemd/system/docker.service.wants/x.service -> /etc/systemd/system/x.service."
-        self.assertEqual(links_created({"rc": 0, "stdout": "", "stderr": created}), [created])
-        self.assertEqual(links_created({"rc": 0, "stdout": "", "stderr": ""}), [])
+        removed = 'Removed "/etc/systemd/system/multi-user.target.wants/x.service".'
+        self.assertEqual(systemd_unit.link_changes({"rc": 0, "stdout": "", "stderr": created}), [created])
+        self.assertEqual(systemd_unit.link_changes({"rc": 0, "stdout": "", "stderr": removed}), [removed])
+        self.assertEqual(systemd_unit.link_changes({"rc": 0, "stdout": "", "stderr": ""}), [])
         self.assertEqual(
-            links_created({"rc": 1, "stdout": "", "stderr": "Refusing to operate on alias name"}), []
+            systemd_unit.link_changes({"rc": 1, "stdout": "", "stderr": "Refusing to operate on alias name"}),
+            [],
         )
+
+
+class Offline(unittest.TestCase):
+    """In a node image a unit's links are set with systemctl; nothing is started."""
+
+    def test_only_a_chroot_connection_is_an_image(self):
+        self.assertTrue(systemd_unit.in_image("community.general.chroot"))
+        self.assertFalse(systemd_unit.in_image("ansible.builtin.ssh"))
+        self.assertFalse(systemd_unit.in_image(None))
+
+    def test_links_in_systemd_service_order_and_nothing_else(self):
+        args = {
+            "name": "x.service",
+            "enabled": True,
+            "masked": False,
+            "state": "started",
+            "daemon_reload": True,
+        }
+        self.assertEqual(
+            systemd_unit.offline_commands(args), [["unmask", "x.service"], ["enable", "x.service"]]
+        )
+        self.assertEqual(
+            systemd_unit.offline_commands({"name": "x.service", "enabled": False}), [["disable", "x.service"]]
+        )
+        self.assertEqual(systemd_unit.offline_commands({"name": "x.service", "state": "restarted"}), [])
+        self.assertEqual(systemd_unit.offline_commands({"daemon_reload": True}), [])
+
+    def test_a_preview_from_what_is_enabled(self):
+        would = systemd_unit.offline_would_change
+        self.assertTrue(would(["enable", "x"], "disabled"))
+        self.assertFalse(would(["enable", "x"], "enabled"))
+        self.assertFalse(would(["enable", "x"], "static"), "a unit with no [Install] gets no link")
+        self.assertTrue(would(["disable", "x"], "enabled"))
+        self.assertFalse(would(["disable", "x"], "disabled"))
+        self.assertTrue(would(["mask", "x"], "enabled"))
+        self.assertFalse(would(["unmask", "x"], "enabled"))
+        self.assertTrue(would(["unmask", "x"], "masked"))
 
 
 # What systemd-analyze verify default.target printed on a GPU node (ARA 344,
