@@ -268,8 +268,11 @@ PACKAGE_DIRS = {
     "/etc/warewulf": "warewulf", "/var/lib/warewulf": "warewulf",
 }  # fmt: skip
 
-# A backslash in a Python string literal that does not start a known escape.
-INVALID_ESCAPE = re.compile(r"\\(?:\\|[\n'\"abfnrtv0-7xuUN]|(.))", re.S)
+# A backslash in a Python string literal that does not start a known escape. An octal
+# one (\1, \2) is valid Python but never meant in a condition: it is a regular
+# expression's backreference, unescaped to a control character (the kernel stream check
+# of storage_scale_client compared "\x02" and refused every kernel, 2026-12).
+INVALID_ESCAPE = re.compile(r"\\(?:\\|[\n'\"abfnrtvxuUN]|(.))", re.S)
 CONDITION_KEYS = ("when", "changed_when", "failed_when", "until")
 
 
@@ -1516,6 +1519,8 @@ class TaskRules(unittest.TestCase):
         scan.check(self)
         self.assertEqual(invalid_escapes(r"x is match('^[^@\s]+$')"), [r"\s"])
         self.assertEqual(invalid_escapes(r"x is match('^[^@\\s]+\t$')"), [])
+        self.assertEqual(invalid_escapes(r"x | regex_replace(r, '\2') == y"), [r"\2"])
+        self.assertEqual(invalid_escapes(r"x | regex_replace(r, '\\2') == y"), [])
 
     def test_templates_in_yaml_hold_single_backslashes(self):
         jinja = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
