@@ -5,6 +5,9 @@
 # document below read again for it. The Driver Installation Guide's "latest" edition is
 # the 620 one (versions1.json: preferred 620). The branch's packages were read from the
 # archives' indexes and from its unpacked Ubuntu packages (observed sources).
+# Rocky Linux (9 and 10) read 2026-12-10, with the 580.196.11 packages of NVIDIA's rhel9
+# and rhel10 repositories: the observed RPM sources below are 580's until a 620 install
+# on Rocky reads them again.
 # Not in requirements: the deployed point release behind the branch's newest (F2, held
 # by design until the maintenance upgrade; the Ubuntu archive has 620.70.06, NVIDIA's
 # newest is 620.70.10).
@@ -26,7 +29,7 @@ upstreams:
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/recent-updates.html, title: Driver Installation Guide (Recent updates), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/kernel-modules.html, title: Driver Installation Guide (Kernel modules), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/ubuntu.html, title: Driver Installation Guide (Ubuntu), read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/version-locking.html, title: Driver Installation Guide (Version locking), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/version-locking.html, title: Driver Installation Guide (Version locking (APT; DNF read 2026-12-10)), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/compute-only-and-desktop-installation.html, title: Driver Installation Guide (Compute-only and desktop installation), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/post-installation-actions.html, title: Driver Installation Guide (Post-installation actions), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/removing-the-driver.html, title: Driver Installation Guide (Removing the driver), read: 2026-12-10}
@@ -40,6 +43,19 @@ upstreams:
       - {url: https://docs.nvidia.com/datacenter/tesla/drivers/releases.json, title: Data center driver releases (620 an LTS branch; newest 620.70.10), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/drivers/latest/supported-drivers-and-cuda-toolkit-versions.html, title: Supported drivers and CUDA toolkit versions (branch lifecycles), read: 2026-12-10}
       - {url: https://developer.nvidia.com/nvidia-development-tools-solutions-err_nvgpuctrperm-permission-issue-performance-counters, title: ERR_NVGPUCTRPERM (access to GPU performance counters), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/rocky-linux.html, title: Driver Installation Guide (Rocky Linux), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/advanced-options.html, title: Driver Installation Guide (Advanced options; modularity profiles), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/driver-assistant.html, title: Driver Installation Guide (Driver helper script), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/610/rocky-linux.html, title: Driver Installation Guide 610 (Rocky Linux; proprietary modules and precompiled streams), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/610/kernel-modules.html, title: Driver Installation Guide 610 (Kernel modules; table 6 proprietary modules), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/610/red-hat-enterprise-linux.html, title: Driver Installation Guide 610 (Red Hat Enterprise Linux; precompiled proprietary modules), read: 2026-12-10}
+      - {url: https://github.com/rpm-software-management/dnf-plugins-core/blob/4.7.0/doc/versionlock.rst, title: "dnf versionlock(8), dnf-plugins-core 4.7.0 (Rocky 10; 4.3.0's is the same text)", read: 2026-12-10}
+      - {url: https://github.com/rpm-software-management/dnf-plugins-core/blob/4.7.0/plugins/versionlock.py, title: dnf versionlock plugin source (how a lock line is parsed), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/versions1.json, title: Driver Installation Guide editions (620 615 610 only), read: 2026-12-10}
+      - {url: https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/, title: Ubuntu Server (NVIDIA drivers installation), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/tesla/drivers/releases.json, title: Data center driver releases, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/tesla/drivers/latest/supported-drivers-and-cuda-toolkit-versions.html, title: Supported drivers and CUDA toolkit versions (branch lifecycles), read: 2026-12-06}
+      - {url: https://developer.nvidia.com/nvidia-development-tools-solutions-err_nvgpuctrperm-permission-issue-performance-counters, title: ERR_NVGPUCTRPERM (access to GPU performance counters), read: 2026-12-06}
     requirements:
       # Ubuntu 24.04, Canonical archive, open modules (the default path).
       - id: server-branch
@@ -149,26 +165,59 @@ upstreams:
         source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/kernel-modules.html
         code: ["roles/nvidia_driver/tasks/ubuntu.yml#Install the NVIDIA driver from the NVIDIA repo (Ubuntu, nvidia_repo)"]
         verdict: conforms
-      - id: rhel-streams
-        text: DNF module streams exist only on RHEL 8 and 9; RHEL 10 is a flat repository where a branch is selected with dnf versionlock (kernel-modules.html, table 5).
-        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/red-hat-enterprise-linux.html
-        code: [roles/nvidia_driver/tasks/redhat.yml, roles/nvidia_driver/defaults/main.yml#nvidia_driver_rhel_module_stream, roles/nvidia_driver/defaults/main.yml#nvidia_driver_rhel_package, roles/nvidia_driver/meta/main.yml]
-        verdict: open
-        finding: nvidia F6
-        until: 2027-01-05
-      - id: rhel-epel
-        text: 'RHEL: "Any such third-party repositories must be added ... or missing dependencies will prevent the installation", that is CRB and EPEL (dkms comes from EPEL).'
-        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/red-hat-enterprise-linux.html
-        code: [roles/nvidia_driver/tasks/redhat.yml, roles/nvidia_driver/defaults/main.yml#nvidia_driver_rhel_crb_repo]
-        verdict: open
-        finding: nvidia F7
-        until: 2027-01-05
+      # Rocky Linux 9 and 10, NVIDIA's CUDA repository (tasks/redhat.yml).
+      - id: rhel-network-repo
+        text: 'Rocky Linux, "Network Repository Installation": "dnf config-manager --add-repo https://developer.download.nvidia.com/compute/cuda/repos/<distribution>/<arch>/cuda-<distribution>.repo" (sbsa for aarch64; rhel9, rhel10 for Rocky Linux 9, 10: Introduction, table 1), then "dnf clean expire-cache". The role writes the repository that .repo file defines (its baseurl, gpgcheck=1 and gpgkey, D42D0685.pub in rhel9, CDF6BA43.pub in rhel10) under package_repos_cuda_url, so a mirror replaces it; dnf expires the metadata of a repository whose file is newer (package_repos record, no-refresh).'
+        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/rocky-linux.html
+        code: ["roles/package_repos/tasks/cuda.yml#Add the CUDA repository (RHEL family)", roles/package_repos/defaults/main.yml#package_repos_cuda_rhel_gpgkeys, "roles/nvidia_driver/tasks/redhat.yml#Add the CUDA repository (RHEL family)"]
+        verdict: conforms
       - id: rhel-kernel-devel
-        text: RHEL 9/10 install kernel-devel-matched and kernel-headers; RHEL 8 kernel-devel-$(uname -r) and kernel-headers.
+        text: 'Rocky Linux, "Preparation": "The kernel headers and development packages for the currently running kernel can be installed with: Rocky Linux 9/10: dnf install kernel-devel-matched kernel-headers" (kernel-64k-devel-matched with the 64k kernel on aarch64); "the kernel headers and development packages for the running version of the kernel be installed at the time of the driver installation" (Pre-installation Actions). The matched metapackage is named at the running kernel''s version: unversioned it is the newest, which brings a newer kernel to a node running an older one.'
+        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/rocky-linux.html
+        code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_kernel_devel, "roles/nvidia_driver/tasks/redhat.yml#Install the running kernel's headers and development packages (RHEL family)"]
+        verdict: conforms
+      - id: rhel-epel
+        text: 'Rocky Linux, "Satisfy third-party package dependencies": "Any such third-party repositories must be added to the package manager repository database before installing the NVIDIA driver rpm packages ... Rocky Linux 9/10: dnf config-manager --set-enabled crb; dnf install epel-release" (dkms, which kmod-nvidia-open-dkms requires, is EPEL''s). roles/package_repos enables crb, then installs epel-release from the EPEL permalink (EPEL''s own recommendation over a distribution''s copy, package_repos record): the same repository.'
+        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/rocky-linux.html
+        code: ["roles/nvidia_driver/tasks/redhat.yml#Add EPEL and CodeReady Builder, which DKMS comes from", roles/package_repos/tasks/epel.yml]
+        verdict: conforms
+      - id: rhel-streams
+        text: 'The branch: "DNF module enablement ... only for the following distributions: Rocky Linux 8, Rocky Linux 9": dnf module enable nvidia-driver:<stream> ("Example DKMS streams: 580-open or open-dkms"; proprietary "580-dkms or latest-dkms", 610 edition). Rocky Linux 10 is a flat repository: "dnf versionlock \*nvidia\*580\*; dnf install nvidia-open" (Kernel modules, table 5, "Install a specific branch").'
+        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/kernel-modules.html
+        code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_module_streams, roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_stream, roles/nvidia_driver/tasks/redhat.yml#Enable the NVIDIA driver dnf module stream, roles/nvidia_driver/tasks/redhat.yml#Lock the NVIDIA driver packages to the branch]
+        verdict: conforms
+      - id: rhel-versionlock
+        text: 'Version locking, DNF 4 (Rocky Linux 9 and 10): "Make sure the python3-dnf-plugin-versionlock package is installed"; "An alternative is to manually edit the configuration file /etc/dnf/plugins/versionlock.list ... to stick the driver to a particular branch, and no longer to a specific version"; "Make sure every package that you want to lock onto a specific branch has the appropriate line". The role locks the branch, one line per package that NVIDIA''s lock command selects (*nvidia*<branch>*) or the role names (cuda-drivers, libnvsdm carry no "nvidia"), and removes its lines with the driver ("Delete the entries ... to remove the lock").'
+        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/version-locking.html
+        code: ["roles/nvidia_driver/tasks/redhat.yml#Install dnf's versionlock plugin", "roles/nvidia_driver/tasks/redhat.yml#Read the branch's packages in the CUDA repository", roles/nvidia_driver/tasks/redhat.yml#Lock the NVIDIA driver packages to the branch, roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_lock_selectors, "roles/nvidia_driver/tasks/absent.yml#Remove the driver branch's lock (Rocky 10)"]
+        verdict: conforms
+      - id: rhel-metapackage
+        text: 'Rocky Linux, "Driver Installation": "Open Kernel Modules: dnf install nvidia-open"; the 610 edition''s "Proprietary Kernel Modules: dnf install cuda-drivers" (on Rocky Linux 10 after the same lock, its table 6). The full driver, as on every other install method.'
+        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/rocky-linux.html
+        code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_target, roles/nvidia_driver/defaults/main.yml#nvidia_driver_rhel_package, roles/nvidia_driver/tasks/redhat.yml#Install the NVIDIA driver (RHEL family)]
+        expect: {nvidia_driver_rhel_package: ""}
+        verdict: conforms
+      - id: rhel-precompiled
+        text: '"Precompiled streams do not require kernel headers or DKMS"; precompiled open modules are Red Hat''s, for RHEL 10 from its Extensions repository (subscription-manager), and the precompiled proprietary streams ("580 or latest", 610 edition) serve RHEL 8/9 on x86_64. Rocky Linux has neither Extensions repository: DKMS by default, a precompiled stream only by nvidia_driver_rhel_module_stream, which then skips the headers and EPEL.'
         source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/red-hat-enterprise-linux.html
-        code: [roles/nvidia_driver/tasks/redhat.yml#Install matching kernel headers and development packages (RHEL/Rocky)]
+        code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_dkms, roles/nvidia_driver/defaults/main.yml#nvidia_driver_rhel_module_stream]
+        verdict: conforms
+      - id: rhel-switch
+        text: 'Rocky Linux 8/9, "When upgrading the driver to a different stream: dnf module reset nvidia-driver; dnf module enable nvidia-driver:<stream>; dnf update --allowerasing" (610: "dnf install nvidia-open --allowerasing" from the proprietary modules); Rocky Linux 10: adjust the lock, then dnf update.'
+        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/rocky-linux.html
+        code: [roles/nvidia_driver/tasks/redhat.yml#Decide whether the driver switches (RHEL family), roles/nvidia_driver/tasks/purge.yml, roles/nvidia_driver/tasks/redhat.yml#Reset the NVIDIA driver dnf module]
         verdict: deviates
-        reason: kernel-devel for the running kernel plus kernel-headers on every major gives the same result as kernel-devel-matched on RHEL 9/10.
+        reason: A switch removes the other driver's packages first, on a drained node (purge.yml), then resets and enables the stream (or rewrites the lock) and installs; no --allowerasing swap runs beside jobs. The end state is the guide's.
+      - id: rhel-removal
+        text: 'Removing the driver: Rocky Linux 8/9 "dnf module remove --all nvidia-driver; dnf module reset nvidia-driver"; Rocky Linux 10 "dnf remove nvidia-driver\*".'
+        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/removing-the-driver.html
+        code: [roles/nvidia_driver/tasks/absent.yml#Remove what this component installed, roles/nvidia_driver/vars/main.yml#_nvidia_driver_packages, roles/nvidia_driver/tasks/absent.yml#Reset the NVIDIA driver dnf module (Rocky 9)]
+        verdict: conforms
+      - id: rhel-fabricmanager
+        text: 'NVSwitch: Rocky Linux 8/9, "For driver branches 615 and earlier: dnf module install nvidia-driver:$stream/fm"; 620 and later "dnf install nvidia-fabricmanager-direct libnvidia-nscq nvidia-imex-direct; dnf install libnvsdm # x86_64 only"; Rocky Linux 10 "dnf install nvidia-fabricmanager libnvidia-nscq libnvsdm nvidia-imex".'
+        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html
+        code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_fabricmanager_packages, roles/nvidia_driver/tasks/redhat.yml#Install NVIDIA Fabric Manager and NSCQ (RHEL family)]
+        verdict: conforms
       - id: fabricmanager
         text: Fabric Manager packages are nvidia-fabricmanager-${BRANCH} and libnvidia-nscq-${BRANCH} (620 on Ubuntu 24.04 and 26.04, each depending on the -server driver's exact version), "meant to match the -server drivers in the Ubuntu archive"; of the target's branch they are never taken for another driver's leftovers.
         source: https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/
@@ -220,16 +269,15 @@ upstreams:
         expect: {nvidia_driver_kernel_modules: open}
         verdict: conforms
       - id: claim-vendor-persistenced
-        text: '"the distribution units leave persistence mode off" holds for Ubuntu''s unit; NVIDIA''s own packages carry "a systemd preset to enable it automatically" and the daemon "starts with persistence mode enabled for all devices"; their unit and a nvidia-persistenced user there are not shown.'
-        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/post-installation-actions.html
-        code: [roles/nvidia_driver/defaults/main.yml#nvidia_driver_persistenced]
-        verdict: open
-        finding: nvidia F9 unverified claim (C4)
-        until: 2027-01-05
+        text: 'The comment on the role''s persistence unit: Ubuntu''s unit leaves persistence mode off; NVIDIA''s own packages carry "a systemd preset to enable it automatically", and their unit (Rocky) runs the daemon as User=nvidia-persistenced (made by the package''s sysusers.d file) with no option, persistence mode on, its default, and no wait for the device files. The role''s unit runs the same daemon, user and mode on every platform.'
+        source: "observed: nvidia-persistenced 580.196.11-1.el9 and .el10 (/usr/lib/systemd/system/nvidia-persistenced.service, /usr/lib/sysusers.d/nvidia-persistenced.conf) and nvidia-driver-cuda's 70-nvidia-driver-cuda.preset"
+        code: [roles/nvidia_driver/defaults/main.yml#nvidia_driver_persistenced, "roles/nvidia_driver/tasks/present.yml#Own the persistence daemon's unit, persistence mode on"]
+        expect: {nvidia_driver_persistenced: true}
+        verdict: conforms
       - id: claim-rhel-fm-profile
         text: 'The role says that through 615 the enabled stream''s fm profile names the Fabric Manager packages and the 620 streams have none. The guide: "For driver branches 615 and earlier: dnf module install nvidia-driver:$stream/fm"; "For driver branches 620 and later, install the driver profile and NVSwitch components separately"; the RHEL 9 repository''s modules.yaml has an fm profile in 615-open and none in 620-open (nvidia F9 C10 closed).'
         source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html
-        code: [roles/nvidia_driver/tasks/redhat.yml#Install NVIDIA Fabric Manager and NSCQ (RHEL/Rocky)]
+        code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_fabricmanager_packages]
         verdict: conforms
       - id: claim-module-license
         text: 'The role tells the flavour by the modinfo license, open "Dual MIT/GPL" and proprietary "NVIDIA"; the guide says only "dual licensed MIT/GPLv2" (modinfo not read on a node).'
@@ -284,9 +332,34 @@ upstreams:
         text: 'On hardware-coherent platforms (Grace: GH200, GB200, GB300) R620 "defaults to Coherent Driver-based Memory Management (CDMM) instead of onlining GPU memory to the operating system as a NUMA node", a node-wide module parameter (NVreg_CoherentGPUMemoryMode) that "should be selected before upgrading". The role sets no mode: such a host moves to CDMM with the switch unless the site writes the option.'
         source: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html
         code: [roles/nvidia_driver/tasks/present.yml]
+      - id: rhel-dkms-build
+        kind: maintainer-script
+        text: 'kmod-nvidia-open-dkms''s %post runs "dkms build ... --force || :" and "dkms install ... --force || :" for the running kernel: a failed build does not fail the install, so the role requires a module on disk after it.'
+        source: "observed: rpm -qp --scripts kmod-nvidia-open-dkms-580.196.11-1.el9 and .el10"
+        code: [roles/nvidia_driver/tasks/present.yml#Require an NVIDIA kernel module on disk after the install]
+      - id: rhel-dkms-kernel
+        kind: other
+        text: 'EPEL''s dkms requires "(kernel-devel-matched if kernel-core)", which the running kernel''s matched package installed first meets: the driver install brings no kernel (refused if it would).'
+        source: "observed: dnf repoquery --requires dkms (3.4.4-1.el10_3), Rocky Linux 10.3"
+        code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_kernel_packages, roles/nvidia_driver/tasks/redhat.yml#Install the NVIDIA driver (RHEL family)]
+      - id: rhel-lock-lines
+        kind: config-path
+        text: 'The versionlock plugin parses each line of versionlock.list as a package spec (NEVRA, NEVR, NEV, NA or name) and skips lines starting with "#". NVIDIA''s branch example lines with a glob before the epoch ("kmod-nvidia-open*3:580*", "libnvidia*3:580*", "nvidia-driver*3:580*", "nvidia-libXNVCtrl*3:580*") parse as none ("Versionlock plugin: could not parse pattern"); "<name>-<epoch>:<branch>.*" parses, and with it nvidia-open, cuda-drivers and the Fabric Manager set resolve to 580 while libnvidia-container and nvidia-driver-assistant are untouched.'
+        source: "observed: dnf -v install --assumeno on Rocky Linux 10.3 (dnf 4.20.0, dnf-plugins-core 4.7.0) with NVIDIA's rhel10 repository, 2026-12-10"
+        code: [roles/nvidia_driver/tasks/redhat.yml#Read the branch's packages in the CUDA repository, roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_lock_marker]
+      - id: rhel-fm-preset
+        kind: service
+        text: On 580 the driver's preset (70-nvidia-driver-cuda.preset) enables nvidia-persistenced, nvidia-fabricmanager and nvidia-imex; from 620 "the Fabric Manager and IMEX packages are standalone and are no longer part of the driver preset".
+        source: "observed: nvidia-driver-cuda 580.196.11-1.el10 (/usr/lib/systemd/system-preset/70-nvidia-driver-cuda.preset)"
+        code: [roles/nvidia_driver/tasks/present.yml#Enable NVIDIA Fabric Manager at boot]
+      - id: rhel10-fm-620
+        kind: other
+        text: NVIDIA's rhel10 repository carries nvidia-fabricmanager up to 615 only (the 620 Fabric Manager is nvidia-fabricmanager-direct), while the guide's Rocky Linux 10 line names nvidia-fabricmanager for every branch; on 620 the lock then finds no nvidia-fabricmanager of the branch and the install fails rather than mixing branches.
+        source: "observed: the rhel10/x86_64 repository's primary metadata, 2026-12-10"
+        code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_fabricmanager_packages]
     commands:
       - command: "nvidia-smi (inside a Slurm job)"
-        needs: [modules-then-metapackage, open-modules, reboot-same-version, persistence-daemon]
+        needs: [modules-then-metapackage, open-modules, reboot-same-version, persistence-daemon, rhel-metapackage, rhel-kernel-devel]
         smoke: "scripts/validation/validate_slurm.py#nvidia-smi --query-gpu=name,driver_version"
       - command: "python -c 'import torch; print(torch.cuda.is_available())' (inside a Slurm job)"
         needs: [modules-then-metapackage, open-modules, reboot-same-version]

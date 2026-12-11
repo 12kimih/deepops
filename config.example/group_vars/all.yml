@@ -467,7 +467,8 @@
 # toggles above (e.g. "nvidia-driver-620-server-open"). Set explicitly for any
 # other combination, e.g. "nvidia-driver-580" or "nvidia-driver-570-open".
 #nvidia_driver_package: ""
-# RHEL/Rocky package/stream overrides (empty = build from toggles):
+# Rocky Linux package/stream overrides (empty = build from toggles; the stream on Rocky 9
+# only, e.g. "nvidia-driver:580" for the precompiled proprietary modules):
 #nvidia_driver_rhel_module_stream: ""
 #nvidia_driver_rhel_package: ""
 # Purge the NVIDIA packages that are not the target driver's (another branch, kernel

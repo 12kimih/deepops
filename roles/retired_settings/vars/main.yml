@@ -53,6 +53,7 @@ retired_settings:
   nvidia_driver_rhel_cuda_repo_baseurl: package_repos_cuda_base in roles/package_repos
   nvidia_driver_rhel_cuda_repo_gpgkey: package_repos_cuda_base in roles/package_repos
   nvidia_driver_ubuntu_repo_release: package_repos_cuda_release in roles/package_repos
+  nvidia_driver_rhel_crb_repo: package_repos_crb_repo in roles/package_repos (tasks_from epel enables it before EPEL)
   nvidia_cuda_ubuntu_repo_release: package_repos_cuda_release in roles/package_repos
   nvidia_dcgm_ubuntu_repo_release: package_repos_cuda_release in roles/package_repos
   epel_package: package_repos_epel_* in roles/package_repos

@@ -1,11 +1,13 @@
 ---
 - name: Verify
   hosts: all
-  gather_facts: false
+  gather_facts: true
   tasks:
     - name: Read the NVIDIA packages left
       ansible.builtin.shell:
-        cmd: dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' '*nvidia*' 2>/dev/null | awk '$1 !~ /^.n/ {print $2}'
+        cmd: >-
+          {{ "dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' '*nvidia*' 2>/dev/null | awk '$1 !~ /^.n/ {print $2}'"
+             if ansible_facts.os_family == 'Debian' else "rpm -qa --qf '%{NAME}\n' '*nvidia*'" }}
       register: left
       changed_when: false
 
@@ -25,3 +27,18 @@
           - left.stdout_lines == []
           - files.results | map(attribute='stat.exists') | list == [false, false, true, false]
         fail_msg: "left: {{ left.stdout_lines }}"
+
+    - name: Read the enabled NVIDIA driver module stream and the version lock (Rocky)
+      ansible.builtin.shell:
+        cmd: >-
+          dnf -q module list --enabled nvidia-driver 2>/dev/null;
+          grep -s 'roles/nvidia_driver' /etc/dnf/plugins/versionlock.list; true
+      register: held
+      changed_when: false
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Assert nothing holds the driver's branch any more (Rocky)
+      ansible.builtin.assert:
+        that: held.stdout | trim == ''
+        fail_msg: "{{ held.stdout }}"
+      when: ansible_facts.os_family == 'RedHat'
