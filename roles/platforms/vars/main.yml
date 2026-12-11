@@ -185,7 +185,6 @@ deepops_platforms:
       - nfsd_usage
       - nginx-docker-registry-cache
       - nginx-docker-registry-cache-client
-      - nhc
       - nis_client
       - nis_server
       - nvidia-dcgm-exporter
@@ -260,7 +259,6 @@ deepops_platforms:
       - nfsd_usage
       - nginx-docker-registry-cache
       - nginx-docker-registry-cache-client
-      - nhc
       - nis_client
       - nis_server
       - nvidia-dcgm-exporter
