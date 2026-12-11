@@ -1,0 +1,97 @@
+#!/usr/bin/python3
+"""Files of an installed package as its own package file holds them, as JSON.
+
+    package-config PACKAGE PATH...
+
+Prints {"PATH": "text", ...} for each PATH of the installed version of PACKAGE. rpm keeps
+no copy of a configuration file a person changed (rpm(8): verify compares sizes and
+digests only), so the version installed is fetched again, never installed: dnf
+reinstall --downloadonly --downloaddir (dnf(8): reinstall "fails if some of the packages
+are either not installed or not available (i.e. there is no repository where to
+download the same RPM)"); then rpm2archive - turns its payload into a tar stream
+(rpm2archive(8)), read here. The directory it was fetched into goes again. Exit 1 naming
+what failed: a version no repository has any more, a PATH the package does not ship.
+roles/sshd; Python 3, standard library only.
+"""
+
+import json
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+TIMEOUT = 600  # a download from a slow mirror
+
+
+def run(argv, **kwargs):
+    return subprocess.run(argv, capture_output=True, timeout=TIMEOUT, check=False, **kwargs)
+
+
+def installed(package):
+    """NAME-VERSION-RELEASE.ARCH of the installed PACKAGE (EPOCH: before VERSION when it has one)."""
+    done = run(
+        ["rpm", "-q", "--qf", "%{NAME}-%|EPOCH?{%{EPOCH}:}:{}|%{VERSION}-%{RELEASE}.%{ARCH}\\n", package]
+    )
+    lines = done.stdout.decode().split()
+    if done.returncode != 0 or len(lines) != 1:
+        raise RuntimeError(
+            f"{package} is not installed once: {done.stdout.decode()}{done.stderr.decode()}".strip()
+        )
+    return lines[0]
+
+
+def files_from_archive(stream, paths):
+    """{path: text} of PATHS found in the tar STREAM (members named ./etc/...)."""
+    wanted, found = set(paths), {}
+    with tarfile.open(fileobj=stream, mode="r|*") as archive:
+        for member in archive:
+            name = "/" + member.name.removeprefix("./").removeprefix("/")
+            if name in wanted and member.isfile():
+                found[name] = archive.extractfile(member).read().decode()
+    return found
+
+
+def fetch(package, paths):
+    nevra = installed(package)
+    work = Path(tempfile.mkdtemp(prefix="package-config."))
+    try:
+        done = run(["dnf", "-q", "-y", "reinstall", "--downloadonly", "--downloaddir", str(work), nevra])
+        rpms = sorted(work.glob("*.rpm"))
+        if done.returncode != 0 or len(rpms) != 1:
+            raise RuntimeError(
+                f"dnf could not fetch {nevra} again (no repository has it any more?): "
+                f"{done.stderr.decode().strip() or done.stdout.decode().strip()}"
+            )
+        with rpms[0].open("rb") as rpm:
+            proc = subprocess.Popen(["rpm2archive", "-"], stdin=rpm, stdout=subprocess.PIPE)
+            try:
+                found = files_from_archive(proc.stdout, paths)
+            finally:
+                proc.stdout.close()
+                proc.wait(timeout=TIMEOUT)
+        if proc.returncode != 0:
+            raise RuntimeError(f"rpm2archive could not read {rpms[0].name}")
+        missing = sorted(set(paths) - set(found))
+        if missing:
+            raise RuntimeError(f"{nevra} ships no {', '.join(missing)}")
+        return found
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    try:
+        print(json.dumps(fetch(argv[0], argv[1:]), sort_keys=True))
+    except (RuntimeError, OSError, subprocess.SubprocessError, tarfile.TarError) as e:
+        print(e)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

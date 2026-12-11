@@ -8,6 +8,10 @@
 # ssh.socket binds them, while the old socket still listens; and a socket or an sshd
 # that then does not answer puts the previous files back, moves the socket back and
 # fails the run. sshd -t only checks the syntax, never whether systemd can bind.
+# Where sshd.service listens itself (the RHEL family), Red Hat applies a configuration
+# with "systemctl reload sshd" and new ports with "systemctl restart sshd"
+# (sessions stay: KillMode=process); a port it cannot bind shows in its answers, and the
+# previous files go back with another restart.
 #
 # Needs sshd_before and sshd_after (sshd -T), sshd_socket (is-enabled ssh.socket),
 # sshd_socket_listens (its Listen) and the registered results restore.yml reads.
@@ -18,13 +22,14 @@
     _listen_held: "{{ sshd_socket_listens.stdout_lines | default([]) | select('search', '[(]Stream[)]') | map('regex_replace', ' [(]Stream[)]$', '') | list }}"
     _listen_before: "{{ _listen_held if _socket | bool and _listen_held | length > 0 else _listen_configured }}"
     _listen_after: "{{ sshd_after.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^listenaddress ', '') | list }}"
-    _service: "{{ 'ssh' if ansible_facts.os_family == 'Debian' else 'sshd' }}"
+    _service: "{{ sshd_os.service }}"
     _changed: "{{ sshd_dropin is changed or sshd_main is changed or sshd_aside is changed }}"
     _move: "{{ _socket | bool and _listen_before | sort != _listen_after | sort }}"
+    _rebind: "{{ not _socket | bool and _listen_before | sort != _listen_after | sort }}"
   block:
     - name: Read how ssh.socket binds
       ansible.builtin.command:
-        argv: [systemctl, show, -P, FreeBind, -P, BindIPv6Only, ssh.socket]
+        argv: [systemctl, show, -P, FreeBind, -P, BindIPv6Only, "{{ sshd_os.socket }}"]
       register: sshd_socket_binds
       changed_when: false
       check_mode: false  # read-only
@@ -45,7 +50,7 @@
     # The sessions in place are their own processes and stay (ssh.service KillMode=process).
     - name: Move ssh.socket to the new ports and addresses
       systemd_unit:
-        name: ssh.socket
+        name: "{{ sshd_os.socket }}"
         state: restarted
         daemon_reload: true
       register: sshd_socket_moved
@@ -62,10 +67,10 @@
       check_mode: false  # read-only
       when: _changed | bool and not _move | bool
 
-    - name: Reload sshd
+    - name: Reload sshd, or restart it for new ports
       systemd_unit:
         name: "{{ _service }}"
-        state: reloaded
+        state: "{{ 'restarted' if _rebind | bool else 'reloaded' }}"
       register: sshd_reloaded
       when:
         - _changed | bool and not _move | bool
@@ -88,17 +93,19 @@
 
     - name: Move ssh.socket back to the previous ports and addresses
       systemd_unit:
-        name: ssh.socket
+        name: "{{ sshd_os.socket }}"
         state: restarted
         daemon_reload: true
       register: sshd_socket_back
       ignore_errors: true
       when: sshd_socket_moved is defined and sshd_socket_moved is not skipped
 
+    # sshd.service listening itself restarts: an sshd that could bind none of the new
+    # ports has exited, and the restart starts it again (KillMode=process: sessions stay).
     - name: Reload sshd with the previous configuration
       systemd_unit:
         name: "{{ _service }}"
-        state: reloaded
+        state: "{{ 'reloaded' if _socket | bool else 'restarted' }}"
       ignore_errors: true
       when: sshd_reloaded is defined and sshd_reloaded is not skipped
 

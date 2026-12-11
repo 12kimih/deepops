@@ -1,8 +1,9 @@
 ---
 # Put back what this run changed in sshd's configuration (the rescue of tasks/main.yml
 # and tasks/apply.yml): the drop-ins it set aside, then the files it replaced from the
-# copies it kept, then a drop-in that was not there before. Paths come from what the
-# writing tasks registered.
+# copies it kept, then each file it wrote that was not there before (the site's drop-in
+# on a first run, a package's drop-in a person had removed). Paths come from what the
+# writing tasks registered (sshd_written).
 - name: Put the drop-ins set aside back
   change_command:
     argv: [mv, --, "{{ sshd_aside_dir }}/{{ item.item | basename }}", "{{ item.item | dirname }}/"]
@@ -15,13 +16,15 @@
     src: "{{ item.backup_file }}"
     dest: "{{ item.dest }}"
     remote_src: true
-    mode: "0644"
-  loop: "{{ [sshd_dropin | default({}), sshd_main | default({})] | selectattr('backup_file', 'defined') | list }}"
+    mode: "{{ sshd_os.mode }}"
+  loop: "{{ sshd_written | selectattr('backup_file', 'defined') | list }}"
   loop_control:
     label: "{{ item.dest }}"
 
-- name: Remove a drop-in that was not there before
+- name: Remove a file that was not there before
   ansible.builtin.file:
-    path: "{{ sshd_dropin.dest }}"
+    path: "{{ item.dest }}"
     state: absent
-  when: sshd_dropin | default({}) is changed and sshd_dropin.backup_file is not defined
+  loop: "{{ sshd_written | select('changed') | rejectattr('backup_file', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.dest }}"
