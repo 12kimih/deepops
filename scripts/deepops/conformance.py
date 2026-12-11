@@ -372,6 +372,9 @@ def holds(value, want):
     [...]}} checks each named list."""
     if isinstance(want, dict) and set(want) <= {"contains", "excludes"}:
         if isinstance(value, dict):
+            # A list against a mapping names no family: it never holds.
+            if not all(isinstance(want.get(how) or {}, dict) for how in ("contains", "excludes")):
+                return False
             return all(
                 holds(value.get(key), {how: items})
                 for how in ("contains", "excludes")
