@@ -67,6 +67,12 @@ warewulf_profile: nodes
 warewulf_netdev: ""
 warewulf_gateway: ""
 warewulf_dns_servers: []
+# Further network devices of every node, {network name: nodes.conf's fields} (Node
+# Configuration, Network: type, device, netmask, mtu, ...), as `wwctl node set --netname`
+# adds one: IPoIB is {ib: {type: infiniband, device: ibp75s0, netmask: ...}} here and
+# {ib: {ipaddr: ...}} in each node's host_vars, which sets the fields where it differs.
+# IPoIB needs type infiniband for NetworkManager to configure it.
+warewulf_network_devices: {}
 # The kernel arguments of the default profile (the packaged ones).
 warewulf_kernel_args: [quiet, crashkernel=no, net.ifnames=1]
 # The NFS mounts every node makes (nodes.conf resources: fstab), as {spec, file,

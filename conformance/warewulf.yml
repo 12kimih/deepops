@@ -104,6 +104,11 @@ upstreams:
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/nodes.rst
         code: [roles/warewulf/templates/nodes.conf.j2, plugins/filter/warewulf.py, "roles/warewulf/tasks/present.yml#Write the node registry", "roles/warewulf/tasks/services.yml#Restart warewulfd"]
         verdict: conforms
+      - id: network-devices
+        text: 'A node "can have multiple network interfaces, differentiated by specifying --netname" (nodes.conf: network devices, by name), each with nodes.conf''s NetDev fields; "the use of eth0, eth1, etc. as interface is strongly discouraged. We recommend the use of the original predictable names assigned to the interfaces (e.g., eno1)"; and "To correctly configure IPoIB with NetworkManager it is required that type is set to infiniband." The role writes the boot device as "default" and the further ones of warewulf_network_devices, the profile''s shared fields and each node''s own, refusing a field NetDev does not have.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/network.rst
+        code: [plugins/filter/warewulf.py, roles/warewulf/defaults/main.yml#warewulf_network_devices, roles/warewulf/templates/nodes.conf.j2]
+        verdict: conforms
       - id: default-profile
         text: 'The packaged nodes.conf''s default profile (runtime overlays hosts and ssh.authorized_keys, the system overlays, kernel args quiet crashkernel=no net.ifnames=1, init /sbin/init, root initramfs, ipxe template default, ipmi template); each node includes it. Its fstab resources mount the server''s /home and /opt, which the role does not export (nfs-separate): warewulf_fstab instead.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/etc/nodes.conf

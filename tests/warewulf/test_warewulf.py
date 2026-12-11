@@ -92,6 +92,42 @@ class Nodes(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "same"):
                 _ww.warewulf_nodes(hv, ["a", "b"], "nodes")
 
+    IB = {"ib": {"type": "infiniband", "device": "ibp1s0", "netmask": "255.255.255.0"}}
+
+    def test_a_further_device_gives_each_node_only_what_differs(self):
+        """IPoIB on every node: the profile has the device, its type and netmask, a node
+        its address; a node's own device name wins where its hardware differs."""
+        hv = {
+            "n1": {**HOSTVARS["n1"], "warewulf_network_devices": {"ib": {"ipaddr": "198.51.100.1"}}},
+            "n2": {
+                **HOSTVARS["n2"],
+                "warewulf_network_devices": {**self.IB, "ib": {**self.IB["ib"], "device": "ibs8f0", "ipaddr": "198.51.100.2"}},
+            },
+            "n3": {"warewulf_hwaddr": "02:00:00:00:00:03", "ansible_host": "192.0.2.13", "warewulf_network_devices": self.IB},
+        }  # fmt: skip
+        nodes = _ww.warewulf_nodes(hv, ["n1", "n2", "n3"], "nodes", self.IB)
+        self.assertEqual(nodes["n1"]["network devices"]["ib"], {"ipaddr": "198.51.100.1"})
+        self.assertEqual(nodes["n2"]["network devices"]["ib"], {"device": "ibs8f0", "ipaddr": "198.51.100.2"})
+        # A node that only inherits the group's value has nothing of its own.
+        self.assertEqual(list(nodes["n3"]["network devices"]), ["default"])
+
+    def test_a_further_device_is_checked(self):
+        for devices in (
+            {"default": {"ipaddr": "198.51.100.1"}},
+            {"ib": {"ipadr": "198.51.100.1"}},
+            {"ib": "x"},
+        ):
+            with self.subTest(devices=devices), self.assertRaises(ValueError):
+                _ww.warewulf_nodes(
+                    {"n": {**HOSTVARS["n1"], "warewulf_network_devices": devices}}, ["n"], "nodes"
+                )
+        two = {
+            h: {**HOSTVARS[h], "warewulf_network_devices": {"ib": {"ipaddr": "198.51.100.1"}}}
+            for h in ("n1", "n2")
+        }
+        with self.assertRaisesRegex(ValueError, "same address 198.51.100.1"):
+            _ww.warewulf_nodes(two, ["n1", "n2"], "nodes")
+
 
 class Profile(unittest.TestCase):
     BASE = {"image": "rockylinux-9.9", "system_overlay": "sys", "runtime_overlay": "run"}
@@ -122,6 +158,10 @@ class Profile(unittest.TestCase):
             },  # fmt: skip
         )
         self.assertEqual(profile["tags"], {"slurmctld": "192.0.2.1"})
+
+    def test_further_devices_are_the_profiles_beside_the_boot_one(self):
+        profile = _ww.warewulf_profile_fields({**self.BASE, "netdev": "eno1", "network_devices": Nodes.IB})
+        self.assertEqual(profile["network devices"], {"default": {"device": "eno1"}, **Nodes.IB})
 
     def test_unset_fields_are_left_out_and_the_sites_win(self):
         profile = _ww.warewulf_profile_fields(
