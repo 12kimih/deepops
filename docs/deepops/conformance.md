@@ -209,6 +209,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | dcgm | DCGM (major in the package name) | `4` | 13 requirements |  |
 | dcgm | DCGM installation on each platform (CUDA repository, apt and dnf) | `rocky-10, rocky-9, ubuntu-24.04` | 10 requirements |  |
 | dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | 6 requirements | `host-engine` (nvidia F17, 2027-01-05 other)<br>`profiling-conflict` (nvidia F16, 2026-12-31 user)<br>`claim-counters-file` (nvidia F21 unverified claim (G-C5), 2027-01-05 other)<br>`claim-host-label` (cannot verify: the series carry instance, no Hostname label was present to check (nvidia G-C4), 2027-01-05 other) |
+| default_target | systemd (the default target) | `rocky-10, rocky-9, ubuntu-24.04` | 2 requirements |  |
 | deploy_defaults | NGC CUDA container (validation) | `13.5.1-base-ubuntu24.04` | pending |  |
 | deploy_defaults | NGC PyTorch container (validation) | `26.11-py3` | pending |  |
 | deploy_defaults | NGC TensorFlow container (validation) | `25.02-tf2-py3` | pending |  |
@@ -296,7 +297,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | sshd | OpenSSH server | `ubuntu-24.04` | 12 requirements | `socket-rollback` (identity SSH-1, 2026-12-31 user)<br>`hosts-equiv` (identity SSH-2, 2027-01-05 other)<br>`accept-env` (identity SSH-3 unverified claim, 2027-01-05 other) |
 | sssd_client | SSSD | `ubuntu-24.04` | 13 requirements | `server-side-access` (identity LDAP-3, 2027-01-05 other)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05 other)<br>`nss-databases` (identity section 5 (nsswitch) unverified claim, 2027-01-05 other) |
 | standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 8 requirements |  |
-| warewulf | Warewulf | `4.7.2` | 21 requirements |  |
+| warewulf | Warewulf | `4.7.2` | 22 requirements |  |
 | warewulf | Warewulf node images (warewulf-rockylinux) | `10.3` | 3 requirements |  |
 | warewulf | The distribution's DHCP, TFTP and iPXE packages under Warewulf | `` | 2 requirements |  |
 <!-- END GENERATED: conformance -->

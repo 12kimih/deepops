@@ -1,0 +1,37 @@
+---
+# The target every host boots into (roles/default_target): systemd's default.target
+# alias, read and set with systemctl. The distribution's systemd, unpinned: Ubuntu
+# 24.04's 255, Rocky Linux 9's 252 and 10's 257. Read on 2026-12-11 from each release's
+# installed systemctl(1), whose text is the upstream page of its version.
+upstreams:
+  - name: systemd (the default target)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-10, rocky-9, ubuntu-24.04]
+    roles: [default_target]
+    release_notes: https://github.com/systemd/systemd/blob/main/NEWS
+    documents:
+      - {url: https://www.freedesktop.org/software/systemd/man/255/systemctl.html, title: "systemctl(1), systemd 255 (Ubuntu 24.04's 255.4-1ubuntu8)", read: 2026-12-11}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/systemctl.html, title: "systemctl(1), systemd 252 (Rocky Linux 9.9's 252-79.el9_9.1)", read: 2026-12-11}
+      - {url: https://www.freedesktop.org/software/systemd/man/257/systemctl.html, title: "systemctl(1), systemd 257 (Rocky Linux 10.3's 257-33.el10)", read: 2026-12-11}
+    requirements:
+      - id: get-default
+        text: 'get-default: "Return the default target to boot into. This returns the target unit name default.target is aliased (symlinked) to." The same in 252, 255 and 257.'
+        source: https://www.freedesktop.org/software/systemd/man/252/systemctl.html
+        code: [roles/default_target/tasks/main.yml#Read the current default target]
+        verdict: conforms
+      - id: set-default
+        text: 'set-default TARGET: "Set the default target to boot into. This sets (symlinks) the default.target alias to the given target unit." The same in 252, 255 and 257.'
+        source: https://www.freedesktop.org/software/systemd/man/257/systemctl.html
+        code: [roles/default_target/tasks/main.yml#Set the default target, roles/default_target/defaults/main.yml#default_target]
+        verdict: conforms
+    assumptions:
+      - id: targets
+        kind: other
+        text: >-
+          multi-user.target and graphical.target are units of systemd itself on every
+          platform (Rocky Linux's images boot graphical.target where a desktop is
+          installed); the role only moves the alias.
+        source: "observed: systemctl get-default and set-default multi-user.target in the molecule containers of Ubuntu 24.04, Rocky Linux 9.9 and 10.3 (2026-12-11)"
+        code: [roles/default_target/molecule/default/verify.yml]
+    commands: []
