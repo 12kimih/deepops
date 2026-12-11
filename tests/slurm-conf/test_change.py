@@ -98,6 +98,14 @@ class Reads(unittest.TestCase):
         self.assertEqual((got["cpus"], got["partitions"], got["state"]), (8, "p", ["DRAIN", "MIXED"]))
         self.assertFalse({"alloc_cpus", "cpu_load"} & set(got))
 
+    def test_an_include_is_a_setting_of_its_own(self):
+        """slurm.conf(5) Include <file>: the parse keeps the name, so adding or moving one
+        is a difference, not a key with no value."""
+        got = sc.slurm_conf_parse("ClusterName=c\nInclude a.conf\n", "slurm.conf")
+        self.assertEqual(got["global"]["include"], ["a.conf"])
+        changed = diff("ClusterName=c\nInclude a.conf\n", "ClusterName=c\nInclude b.conf\n")
+        self.assertEqual([(d["key"], d["old"], d["new"]) for d in changed], [("include", "a.conf", "b.conf")])
+
     def test_a_partitions_every_field_flat(self):
         got = se.records({"partitions": [partition()]}, "partitions")["p"]
         self.assertEqual((got["nodes.configured"], got["maximums.time.number"]), ("n1", 60))
@@ -582,7 +590,12 @@ class Role(unittest.TestCase):
             for t in load("roles/slurm/tasks/controller.yml")
             if same_name(t.get("name"), "Configure slurm.conf")
         )
-        self.assertIn("SLURM_CONF=%s", task["template"]["validate"])
+        validate = task["template"]["validate"]
+        # The copy Ansible made (%s, the script's $0) is what Slurm's parser reads; the
+        # files slurm.conf includes are linked beside it (slurm_conf_includes).
+        self.assertIn("conf=$0;", validate)
+        self.assertIn("SLURM_CONF=$conf exec", validate)
+        self.assertIn("' %s ", validate)
 
     def test_the_restart_and_the_nodes_fetch_are_each_verified(self):
         block, _rescue = self.restart()

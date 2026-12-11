@@ -413,6 +413,14 @@ slurm_namespace_undrained_ok: false
 # How often slurmd runs the health check (slurm_health_check_program), in seconds.
 slurm_health_check_interval: 300
 
+# Files the site keeps beside slurm.conf, read at its end ("Include <name>",
+# slurm.conf(5)), which the role neither writes nor removes: settings another tool
+# of the site edits (partitions whose access it changes). Each a bare file name in
+# slurm_config_dir, which is how configless Slurm ships it to the nodes
+# (configless_slurm.html: "no path separators and the file is located adjacent to
+# slurm.conf"); the controller must have it before slurm.conf names it.
+slurm_conf_includes: []
+
 # The files the role installs: its own templates, which render the settings above. A
 # site may point one at its own complete template instead (then the settings above do
 # not apply to that file); roles/slurm/tasks/conf-compare.yml lists what differs.

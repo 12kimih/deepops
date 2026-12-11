@@ -90,6 +90,14 @@ class SlurmConf(unittest.TestCase):
         self.assertEqual(moved["SlurmctldPort"], "7817")
         self.assertEqual(conf["MpiDefault"], "pmix")
 
+    def test_the_sites_own_files_are_included_at_the_end_by_bare_name(self):
+        """slurm_conf_includes: Include <name> after the partitions, nothing without it."""
+        self.assertNotIn("Include", rendered("slurm_conf_template"))
+        lines = rendered("slurm_conf_template", slurm_conf_includes=["urgent.conf"]).splitlines()
+        self.assertEqual([line for line in lines if line.startswith("Include")], ["Include urgent.conf"])
+        last = max(i for i, line in enumerate(lines) if line.startswith("PartitionName="))
+        self.assertGreater(lines.index("Include urgent.conf"), last)
+
     def test_one_task_a_core_only_where_a_core_runs_more_threads(self):
         """Owner 2026-12-10: CR_ONE_TASK_PER_CORE only changes nodes with more than one
         thread a core (slurm.conf(5)); it follows the nodes rather than being kept or dropped."""
