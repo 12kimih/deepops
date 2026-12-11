@@ -52,8 +52,8 @@ pin). Each component's update steps are in [update-deepops.md](update-deepops.md
 | nvidia_hpc_sdk | `hpcsdk_major_version` | `26` |  |
 | nvidia_hpc_sdk | `hpcsdk_minor_version` | `9` |  |
 | nvidia_versions | `nvidia_driver_branch` | `620` |  |
-| nvidia_versions | `nvidia_driver_last_pre_turing_branch` | `580` |  |
-| nvidia_versions | `nvidia_driver_open_only_branch` | `615` |  |
+| nvidia_versions | `nvidia_driver_pre_turing_max_branch` | `580` |  |
+| nvidia_versions | `nvidia_driver_open_only_min_branch` | `615` |  |
 | nvidia_versions | `nvidia_dgx_driver_branch` | `580` |  |
 | open_ondemand | `open_ondemand_version` | `4.2.6` |  |
 | open_ondemand | `open_ondemand_dex_version` | `2.45.1.2` |  |

@@ -16,7 +16,7 @@ nvidia_container_toolkit_repo_gpg_checksum: "sha256:c880576d6cf75a48e5027a871bac
 # Pin the toolkit to an exact package version for reproducibility (set "" to
 # track the latest). All packages in the set are pinned to the same version, the
 # Debian and the RPM packages alike ("1.20.2-1"). A pin older than the release with
-# NVIDIA's last security fix (nvidia_container_toolkit_fixed_version) is refused.
+# NVIDIA's last security fix (nvidia_container_toolkit_min_version) is refused.
 # https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
 # upstream: deb https://nvidia.github.io/libnvidia-container/stable/deb/amd64/Packages nvidia-container-toolkit
 nvidia_container_toolkit_version: "1.20.2-1"

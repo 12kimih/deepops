@@ -32,8 +32,8 @@ nvidia_driver_state: present
 
 # Kernel module flavor: "open" (default, Turing and newer; adds the "-open"
 # suffix / "-open" dnf stream) or "proprietary" (omits it; Maxwell, Pascal and Volta,
-# which only branches up to nvidia_driver_last_pre_turing_branch support: from
-# nvidia_driver_open_only_branch on NVIDIA ships no proprietary modules, and the role
+# which only branches up to nvidia_driver_pre_turing_max_branch support: from
+# nvidia_driver_open_only_min_branch on NVIDIA ships no proprietary modules, and the role
 # refuses the combination).
 nvidia_driver_kernel_modules: "open"
 

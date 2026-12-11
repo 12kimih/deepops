@@ -30,7 +30,7 @@ class CudaDriver(unittest.TestCase):
         defaults = yaml.safe_load((ROOT / "roles/nvidia_versions/defaults/main.yml").read_text())
         nv.cuda_release_for_driver(TABLE, defaults["nvidia_driver_branch"])
         self.assertGreater(
-            int(defaults["nvidia_driver_branch"]), defaults["nvidia_driver_last_pre_turing_branch"]
+            int(defaults["nvidia_driver_branch"]), defaults["nvidia_driver_pre_turing_max_branch"]
         )
 
     def test_ordering_is_numeric(self):

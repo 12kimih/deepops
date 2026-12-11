@@ -105,12 +105,12 @@ upstreams:
       - id: open-only-branches
         text: '"Package installation of the proprietary kernel module flavor is deprecated and starting in 615 is no longer provided"; the RHEL 9 repository has no -dkms stream from 615 (615-open, 620-open only). The role refuses nvidia_driver_kernel_modules: proprietary on such a branch.'
         source: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html
-        code: [roles/nvidia_versions/defaults/main.yml#nvidia_driver_open_only_branch, roles/nvidia_driver/tasks/present.yml#Refuse the proprietary kernel modules on a branch without them]
+        code: [roles/nvidia_versions/defaults/main.yml#nvidia_driver_open_only_min_branch, roles/nvidia_driver/tasks/present.yml#Refuse the proprietary kernel modules on a branch without them]
         verdict: conforms
       - id: supported-gpus
         text: 'R620 supports CUDA 13.x "for NVIDIA Turing, Hopper, NVIDIA Ampere architecture, NVIDIA Ada Lovelace architecture, and NVIDIA Blackwell architecture GPUs" (H100, H200, HGX H100/H200 8-GPU among its products); the 580 release notes list Maxwell, Pascal and Volta products (V100, P100, M60), no release from 590 on does. The role refuses the branch on a host with a GPU older than Turing.'
         source: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html
-        code: [roles/nvidia_versions/defaults/main.yml#nvidia_driver_last_pre_turing_branch, roles/nvidia_driver/tasks/present.yml#Refuse GPUs the driver branch does not support, plugins/filter/nvidia.py#def nvidia_pre_turing]
+        code: [roles/nvidia_versions/defaults/main.yml#nvidia_driver_pre_turing_max_branch, roles/nvidia_driver/tasks/present.yml#Refuse GPUs the driver branch does not support, plugins/filter/nvidia.py#def nvidia_pre_turing]
         verdict: conforms
       - id: hopper-vbios
         text: '"This version of the GPU driver will fail to initialize on systems with Hopper GPUs subrevision = 3 and VBIOS versions older than 96.00.68.00.xx." The role reads no VBIOS before a switch: the guide (docs/deepops/update-deepops.md) asks for the check, and a GPU the new driver does not initialize fails the role''s nvidia-smi check after the reboot (the switch playbook leaves that node drained).'
@@ -231,7 +231,7 @@ upstreams:
       - id: rhel-fabricmanager-620
         text: 'RHEL 8/9, "For driver branches 620 and later": dnf install nvidia-fabricmanager-direct libnvidia-nscq nvidia-imex-direct, and libnvsdm (x86_64 only); through 615, the stream''s /fm profile.'
         source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html
-        code: [roles/nvidia_driver/tasks/redhat.yml#Install NVIDIA Fabric Manager and NSCQ (RHEL/Rocky)]
+        code: [roles/nvidia_driver/tasks/redhat.yml#Install NVIDIA Fabric Manager and NSCQ (RHEL family)]
         verdict: deviates
         reason: The role installs Fabric Manager and NSCQ only. IMEX serves multi-node NVLink domains and libnvsdm the NVLink5 (fourth-generation NVSwitch) systems, whose NVLSM the role does not set up on any branch or distribution; for NVSwitch HGX baseboards before NVLink5 (HGX A100, H100, H200) the Fabric Manager User Guide says of the core package "For bare metal, you can install just this package".
       # From the claims, the lifecycle and section 5.
