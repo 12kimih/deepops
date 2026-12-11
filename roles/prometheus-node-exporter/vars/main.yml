@@ -3,6 +3,25 @@
 # through the host's root mount.
 node_exporter_expected: >-
   {{ inventory_hostname in deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals) }}
+# What the host's mandatory access control would keep from the exporter, lifted for its
+# container alone (docker run --security-opt), by the family's system: AppArmor on
+# Ubuntu, SELinux (enforcing from the install) on Rocky Linux. Never by switching the
+# host's system off.
+# - AppArmor: Docker's default profile blocks D-Bus, which the systemd collector needs.
+# - SELinux: Docker "does not change the labels set by the OS", and without a label the
+#   container may use "the security system might prevent the processes running inside
+#   the container from using the content" (docker run reference): the host's /, /proc,
+#   /sys and D-Bus socket, none labelled for containers, to a confined container_t
+#   process (the daemon running with selinux-enabled). label=disable, "Turn off label
+#   confinement for the container", sets it no process label. Relabelling them (:z, :Z)
+#   is no option: "Bind-mounting a system directory such as /home or /usr with the Z
+#   option renders your host machine inoperable", and --mount cannot relabel at all.
+#   With the daemon's SELinux support off (Docker's default, which roles/docker keeps)
+#   Docker labels nothing and the flag changes nothing; it keeps the exporter reading
+#   the host when a site turns that support on.
+node_exporter_security_options: >-
+  {{ {'Debian': ['apparmor=unconfined'] if 'systemd' in node_exporter_extra_collectors else [],
+      'RedHat': ['label=disable']}[ansible_facts.os_family] }}
 # What this component installs, for its record (roles/component_record).
 node_exporter_items:
   - "unit:{{ node_exporter_svc_name }}"
