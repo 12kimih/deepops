@@ -30,6 +30,14 @@ Tail realtime timestamp: Fri 2026-11-27 18:09:26 KST (6613e6abdbfd3)
 """
 DEFAULTS = load("roles/journald/defaults/main.yml")
 VARS = load("roles/journald/vars/main.yml")
+TASKS = load("roles/journald/tasks/main.yml")
+HANDLERS = load("roles/journald/handlers/main.yml")
+MAIN_CONFIGS = [
+    Path(d, "journald.conf")
+    for d in ("/etc/systemd", "/run/systemd", "/usr/local/lib/systemd", "/usr/lib/systemd")
+]
+# systemd's own tmpfiles.d file, which sets the journal directory's owner, mode and ACLs.
+SYSTEMD_TMPFILES = Path("/usr/lib/tmpfiles.d/systemd.conf")
 
 
 # A host whose /var/log sits on a 100G root, /home elsewhere.
@@ -120,8 +128,11 @@ class DropIn(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             files = [line[2:] for line in done.stdout.splitlines() if line.startswith("# /")]
             self.assertTrue(files[-1].endswith(Path(VARS["_journald_dropin"]).name), files)
-        shipped = Path("/etc/systemd/journald.conf")
-        if shipped.exists():  # the package lists every key it takes, commented
+        # The package lists every key it takes, commented, in the main file: /etc's up to
+        # systemd 255, /usr/lib's on the RHEL family's 257 (the first found is read,
+        # journald.conf(5) of 257).
+        shipped = next((p for p in MAIN_CONFIGS if p.exists()), None)
+        if shipped:
             known = {
                 line[1:].split("=")[0]
                 for line in shipped.read_text().splitlines()
@@ -130,6 +141,50 @@ class DropIn(unittest.TestCase):
             for line in dropin().splitlines():
                 if "=" in line and not line.startswith("#"):
                     self.assertIn(line.split("=")[0], known, line)
+
+
+def task(name, where=TASKS):
+    return next(t for t in where if t.get("name") == name)
+
+
+class OnDisk(unittest.TestCase):
+    """The RHEL family's systemd ships no /var/log/journal, so its journal is a ring
+    buffer in /run until the role makes the directory as systemd-journald.service(8)
+    says, and journald then stays in /run until it is asked to flush."""
+
+    def test_the_directory_is_made_then_given_systemds_access_rules(self):
+        made = task("Create the journal's directory on disk")
+        self.assertEqual(made["file"]["path"], "{{ _journald_dir }}")
+        self.assertEqual(made["file"]["state"], "directory")
+        rules = task("Give the journal's directory systemd's own access rules")
+        self.assertEqual(
+            rules["change_command"]["argv"],
+            ["systemd-tmpfiles", "--create", "--prefix", "{{ _journald_dir }}"],
+        )
+        self.assertEqual(rules["when"], f"{made['register']} is changed")
+        names = [t.get("name") for t in TASKS]
+        self.assertLess(names.index(made["name"]), names.index("Size the system journal"))
+        self.assertEqual(VARS["_journald_dir"], "/var/log/journal")
+
+    @unittest.skipUnless(SYSTEMD_TMPFILES.exists(), "no systemd tmpfiles.d here")
+    def test_the_directory_is_as_systemds_tmpfiles_d_has_it(self):
+        """The role's owner and mode are systemd's own, so neither the tmpfiles run it
+        follows nor one at boot changes them back."""
+        lines = [line.split() for line in SYSTEMD_TMPFILES.read_text().splitlines()]
+        rule = next(f for f in lines if f[:2] == ["z", VARS["_journald_dir"]])
+        self.assertEqual(rule[2:5], [VARS["_journald_dir_mode"], "root", VARS["_journald_dir_group"]])
+        made = task("Create the journal's directory on disk")["file"]
+        self.assertEqual(
+            (made["owner"], made["group"], made["mode"]),
+            ("root", "{{ _journald_dir_group }}", "{{ _journald_dir_mode }}"),
+        )
+
+    def test_every_restart_is_followed_by_a_flush(self):
+        restart = task("Restart journald", HANDLERS)
+        flush = task("Move the journal to disk", HANDLERS)
+        self.assertEqual(flush["change_command"]["argv"], ["journalctl", "--flush"])
+        self.assertEqual(flush["listen"], restart["name"])
+        self.assertLess(HANDLERS.index(restart), HANDLERS.index(flush), "handlers run in the order written")
 
 
 if __name__ == "__main__":
