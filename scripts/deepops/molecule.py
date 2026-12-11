@@ -186,12 +186,17 @@ def docker_memory_room():
         return None
     try:
         root = subprocess.run(
-            ["docker", "info", "--format", "{{.DockerRootDir}}"], capture_output=True, text=True, check=True
+            ["docker", "info", "--format", "{{.DockerRootDir}}"],
+            capture_output=True,
+            text=True,
+            errors="surrogateescape",  # a path
+            check=True,
         ).stdout.strip()
         fstype = subprocess.run(
             ["findmnt", "--noheadings", "--output", "FSTYPE", "--target", root],
             capture_output=True,
             text=True,
+            errors="replace",
             check=True,
         ).stdout.split()
         if fstype[:1] != ["tmpfs"]:
