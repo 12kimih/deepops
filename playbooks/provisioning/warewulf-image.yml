@@ -5,10 +5,12 @@
 # warewulf_image_roles, each {name, tasks_from}; only what a role writes and installs
 # belongs in an image (docs/slurm-cluster/warewulf.md, Changing an image). The example:
 #
-#   sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -c local -l warewulf-server \
+#   sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -c local -l warewulf-server,warewulf-image \
 #     -e '{"warewulf_image_roles": [{"name": "package_repos", "tasks_from": "epel"}]}'
 #
-# A run that fails while the roles run leaves the image mounted and unbuilt: run it again.
+# A limit names the group warewulf-image too: the image is a host the play adds, and a
+# limit without it leaves the image out (the close then refuses to build). A run that
+# fails while the roles run leaves the image mounted and unbuilt: run it again.
 - name: Open the node image
   hosts: "{{ hostlist | default('warewulf-server') }}"
   become: true
@@ -26,13 +28,21 @@
   roles:
     - role: deploy_defaults
   tasks:
+    # Public, as a play's roles are in the cluster playbooks (ansible.cfg, private_role_vars):
+    # a role's dependencies' defaults then reach the roles it includes in turn (roles/slurm's
+    # repository key, from slurm_paths, in package_repos), as they do on a node.
     - name: Apply each role
       ansible.builtin.include_role:
         name: "{{ warewulf_image_role.name }}"
         tasks_from: "{{ warewulf_image_role.tasks_from | default('main') }}"
+        public: true
       loop: "{{ warewulf_image_apply }}"  # roles/warewulf image_open (add_host)
       loop_control:
         loop_var: warewulf_image_role
+
+    - name: Note the roles ran in the image
+      ansible.builtin.set_fact:
+        warewulf_image_applied: true
 
 - name: Close and build the node image
   hosts: "{{ hostlist | default('warewulf-server') }}"

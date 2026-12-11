@@ -128,10 +128,12 @@ does the same with deepops roles in place of the command: it mounts what exec mo
 (`warewulf_image_mounts`), reaches the image through Ansible's chroot connection
 (`community.general.chroot`), applies the roles of `warewulf_image_roles`, then runs the
 exit script, unmounts and runs `wwctl image build`. The chroot connection runs on the
-controller, so the playbook runs on the Warewulf server, as root:
+controller, so the playbook runs on the Warewulf server, as root. The image is a host the
+play adds, in the groups of the nodes that boot it (so the cluster's settings reach it as
+they reach a node), and in the group `warewulf-image`, which a limit must name too:
 
 ```bash
-sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -c local -l warewulf-server \
+sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -c local -l warewulf-server,warewulf-image \
   -e '{"warewulf_image_roles": [{"name": "package_repos", "tasks_from": "epel"}]}'
 ```
 
