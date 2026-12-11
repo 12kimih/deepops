@@ -246,6 +246,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | lmod | Lmod | `9.5.1` | 14 requirements | `rhel-packages` (cannot verify: no RHEL host to run it on; the deviation from TACC's list is unwritten, 2027-01-05 other) |
 | locale | glibc locales, locale.conf and the time zone (Rocky Linux packages) | `rocky-9, rocky-10` | 3 requirements |  |
 | login_private_dirs | pam_namespace (libpam-modules) | `ubuntu-24.04` | 6 requirements | `last-in-session` (storage L1, 2026-12-31 user)<br>`outside-session` (cannot verify: not checked against Open OnDemand's nginx_stage (storage L2), 2027-01-05 other) |
+| login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 4 requirements |  |
 | mofed | NVIDIA DOCA (MOFED) | `3.2.3` | 3 requirements | `driver-after-ofed` (nvidia M3, parked other)<br>`install-guide` (nvidia 10.4 unverified claim (DOCA-Host installation guide not read), parked other) |
 | mofed | nvidia_peermem (ships with the driver branch) | `620` | 3 requirements | `load-peermem` (nvidia M1, parked other)<br>`claim-r470` (nvidia 10.4 unverified claim (R470.42.01), parked other) |
 | netapp-trident | Trident | `26.10.2` | pending |  |

@@ -1,15 +1,22 @@
 ---
 # A login of every supported shell reads all of /etc/profile.d; a shell started without
 # one (a command over ssh, `zsh -c`) reads the cluster's own files alone and prints
-# nothing; a shell outside the supported ones is refused.
+# nothing; a shell outside the supported ones is refused. On the RHEL family bash reads
+# no system file without a login: the user's ~/.bashrc (the skeleton's, HOME below) reads
+# /etc/bashrc, which reads all of /etc/profile.d with its standard output dropped, so
+# the other file's variable is set too and what it prints on stderr shows.
 - name: Verify
   hosts: all
   become: true
   gather_facts: true
   vars_files: [../../../user_environment_defaults/vars/main.yml]
   vars:
-    clean: [env, -i, PATH=/usr/bin:/bin, HOME=/tmp, TERM=dumb, "SSH_CLIENT=192.0.2.1 50000 22"]
+    clean: [env, -i, PATH=/usr/bin:/bin, HOME=/etc/skel, TERM=dumb, "SSH_CLIENT=192.0.2.1 50000 22"]
     login_shells_probe: 'printf %s "${DEEPOPS_CLUSTER:-}|${DEEPOPS_OTHER:-}"'
+    # What each shell started without a login prints of the probe, and on stderr.
+    login_shells_expected:
+      Debian: {bash: ['seen|', ''], zsh: ['seen|', '']}
+      RedHat: {bash: ['seen|seen', 'noise'], zsh: ['seen|', '']}
   tasks:
     - name: Publish a test variable in a file of the cluster's and in another one
       ansible.builtin.copy:
@@ -34,12 +41,14 @@
       changed_when: false
       loop: "{{ user_environment_shells | map('regex_replace', '^', '/bin/') | list }}"
 
-    - name: Check a login read all of /etc/profile.d and a command only the cluster's file, silently
+    - name: Check a login read all of /etc/profile.d and a command the cluster's file, as the family reads it
+      vars:
+        _want: "{{ user_environment_shells | map('extract', login_shells_expected[ansible_facts.os_family]) | list }}"
       ansible.builtin.assert:
         that:
           - login_shells_login.results | map(attribute='stdout_lines') | map('last') | unique | list == ['seen seen']
-          - login_shells_command.results | map(attribute='stdout') | unique | list == ['seen|']
-          - login_shells_command.results | map(attribute='stderr') | unique | list == ['']
+          - login_shells_command.results | map(attribute='stdout') | list == _want | map('first') | list
+          - login_shells_command.results | map(attribute='stderr') | list == _want | map('last') | list
         fail_msg: "{{ login_shells_login.results | map(attribute='stdout') | list }} {{ login_shells_command.results | map(attribute='stdout') | list }} {{ login_shells_command.results | map(attribute='stderr') | list }}"
 
     - name: Remove the test files

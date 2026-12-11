@@ -4,8 +4,11 @@
 # any early return. bash(1), INVOCATION, as Ubuntu 24.04 builds it: an interactive shell
 # that is not a login reads /etc/bash.bashrc, and so does a shell sshd runs a command
 # with ("it reads and executes commands from /etc/bash.bashrc and ~/.bashrc"). zsh(1),
-# STARTUP/SHUTDOWN FILES: every zsh reads zshenv first. RHEL has none for bash: its
-# /etc/bashrc, which a user's ~/.bashrc reads, sources all of /etc/profile.d itself.
+# STARTUP/SHUTDOWN FILES: every zsh reads zshenv first. The RHEL family's bash reads no
+# system file without a login, so it has no hook: a shell sshd runs a command with reads
+# ~/.bashrc, the skeleton's reads /etc/bashrc, and that reads all of /etc/profile.d,
+# standard output dropped unless interactive (Rocky Linux 9 and 10's bash and
+# /etc/bashrc, conformance/login_shells.yml).
 login_shells_startup:
   bash:
     binary: /bin/bash
