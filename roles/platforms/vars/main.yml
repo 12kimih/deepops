@@ -210,7 +210,6 @@ deepops_platforms:
       - nvidia_driver
       - nvidia_ecc
       - nvidia_hpc_sdk
-      - nvidia_power_limit
       - open_ondemand
       - openmpi
       - pcie_acs
@@ -303,7 +302,6 @@ deepops_platforms:
       - nvidia_driver
       - nvidia_ecc
       - nvidia_hpc_sdk
-      - nvidia_power_limit
       - open_ondemand
       - openmpi
       - os_updates
