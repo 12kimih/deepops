@@ -1,0 +1,36 @@
+---
+# What the role finds on the software tree's host in a deploy: a `module` command in
+# every login shell with the tree's module directory on its path (roles/lmod), and the
+# host compiler each module gives nvcc (roles/cuda_host_compiler). The role checks every
+# module as a user with them. Of Lmod only its command matters here, so the
+# distribution's own package stands in on every platform (roles/lmod builds its own
+# release, and is not ported to every platform this role is).
+- name: Prepare
+  hosts: all
+  become: true
+  roles:
+    - deepops_paths  # sm_module_path
+  tasks:
+    - name: Add EPEL, where the RHEL family's Lmod comes from
+      ansible.builtin.include_role:
+        name: package_repos
+        tasks_from: epel
+      when: ansible_facts.os_family == "RedHat"
+
+    - name: Install the distribution's Lmod
+      repo_package:
+        name: "{{ 'lmod' if ansible_facts.os_family == 'Debian' else 'Lmod' }}"
+        state: present
+        update_cache: true
+
+    - name: Put the tree's module directory on every login shell's module path
+      ansible.builtin.copy:
+        dest: /etc/profile.d/z99-cuda-test-modules.sh
+        content: "module use {{ sm_module_path | quote }}\n"
+        mode: "0644"
+
+    - name: Install the host compilers the CUDA modules need
+      ansible.builtin.include_role:
+        name: cuda_host_compiler
+      vars:
+        cuda_host_compiler_state: present

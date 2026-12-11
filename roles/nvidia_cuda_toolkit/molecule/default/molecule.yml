@@ -1,0 +1,19 @@
+---
+# One toolkit, the smallest download that takes every path: CUDA 13.5 on an R595 driver
+# (CUDA 13.2) is newer than the driver, so its tree gets the platform's forward
+# compatibility package (NVIDIA's matrix supports 595 for 13.5) and is the default only
+# by cuda_toolkit_default_from: newest. Present, a rerun that changes nothing, the tree,
+# its compat libraries and modules checked, a toolkit NVIDIA does not ship for the
+# platform refused (verify); then absent, a rerun of it, and what it removed checked
+# (side_effect). The run needs some 20 GB of disk in the container (runfile, its
+# unpacked copy, the tree): cuda_install_free_gb is lowered to that.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        nvidia_driver_branch: "595"
+        cuda_toolkit_oldest: "13.5"
+        cuda_toolkit_default_from: newest
+        cuda_install_free_gb: 20
+scenario:
+  test_sequence: [destroy, syntax, create, prepare, converge, idempotence, verify, side_effect, destroy]

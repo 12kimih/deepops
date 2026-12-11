@@ -5,7 +5,7 @@ dependencies:
   - role: deepops_paths  # deepops_dir, sm_* module paths
   - role: cuda_toolkit_defaults  # cuda_versions, cuda_releases, cuda_toolkit_host_gcc
   - role: nvidia_versions  # nvidia_driver_branch, nvidia_driver_cuda_release
-  - role: retired_settings  # nvidia_cuda_toolkit_install
+  - role: retired_settings  # nvidia_cuda_toolkit_install, cuda_toolkit_compat_url
 
 galaxy_info:
   namespace: deepops

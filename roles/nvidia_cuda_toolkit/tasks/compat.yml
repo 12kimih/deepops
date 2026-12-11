@@ -8,15 +8,16 @@
 # and the ones it is older than. Exact both ways: a tree whose toolkit no longer needs
 # them (the driver branch moved up) loses its compat directory.
 # https://docs.nvidia.com/deploy/cuda-compatibility/forward-compatibility.html
+# The package is the platform's own, from its repository, and unpacked by its family's
+# tool (cuda_toolkit_platform, roles/cuda_toolkit_defaults).
 
-- name: Refuse to unpack the compat packages without dpkg-deb
-  ansible.builtin.assert:
-    that: ansible_facts.os_family == "Debian"
-    fail_msg: >-
-      The forward compatibility packages are unpacked with dpkg-deb (Debian family);
-      this host is {{ ansible_facts.os_family }}.
-    quiet: true
-  when: cuda_offered | selectattr('compat') | list | length > 0
+- name: Install what unpacking the compat packages needs
+  repo_package:
+    name: "{{ cuda_toolkit_platform.unpack_packages }}"
+    state: present
+  when:
+    - cuda_toolkit_platform.unpack_packages | length > 0
+    - cuda_offered | selectattr('compat') | list | length > 0
 
 - name: Read which compat package each tree holds
   ansible.builtin.slurp:
@@ -37,7 +38,7 @@
     cuda_compat: "{{ cuda_compat_held_one.item }}"
   when:
     - not ansible_check_mode
-    - (cuda_compat_held_one.content | default('') | b64decode | trim) != cuda_compat_held_one.item.compat_deb
+    - (cuda_compat_held_one.content | default('') | b64decode | trim) != cuda_compat_held_one.item.compat_package.package
 
 - name: Find the compat directories in the software tree
   find_present:

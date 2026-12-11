@@ -1,0 +1,11 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Install the CUDA toolkits into the software tree
+      ansible.builtin.include_role:
+        name: nvidia_cuda_toolkit
+        public: true  # deepops_paths (a dependency) supplies its directories
+      vars:
+        cuda_toolkit_state: present

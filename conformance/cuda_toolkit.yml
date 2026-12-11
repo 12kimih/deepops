@@ -12,11 +12,32 @@ upstreams:
     patches:
       - {version: "13.5.1", notes: "https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html", read: 2026-12-10, note: "Update 1: compiler and library fixes, NVML fields; same R620 branch, PTX ISA 9.5, runfile name pattern; nothing below changes"}
     documents:
-      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: CUDA Installation Guide for Linux (v13.5), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: "CUDA Installation Guide for Linux (v13.5): the installation methods, Table 8 Advanced Setup Scenarios (extracting the installers), 15.1 a different location; read again for RHEL 9 and 10", read: 2026-12-11}
+      - {url: https://docs.nvidia.com/deploy/cuda-compatibility/forward-compatibility.html, title: CUDA forward compatibility, read: 2026-12-06}
       - {url: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html, title: CUDA minor version compatibility, read: 2026-12-06}
       - {url: https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/cuda-platform.html, title: CUDA Programming Guide, the CUDA platform, read: 2026-12-06}
       - {url: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html, title: CUDA 12.3.2 Installation Guide (compilers), read: 2026-12-06}
     requirements:
+      - id: runfile-every-distribution
+        text: '"The CUDA Toolkit can be installed using either of two different installation mechanisms: distribution-specific packages (RPM and Deb packages), or a distribution-independent package (runfile packages)"; a non-interactive runfile install takes --toolkitpath to change the install location, while "The RPM and Deb packages cannot be installed to a custom install location directly using the package managers" (15.1). The toolkits live in the shared tree, so the runfile installs them on Ubuntu and Rocky Linux alike, and the nodes that mount the tree install none.'
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: ["roles/nvidia_cuda_toolkit/tasks/install_one.yml#Install the toolkit (never the driver) for {{ cuda_toolkit.version }}", roles/cuda_toolkit_defaults/vars/main.yml#cuda_toolkit_platforms]
+        verdict: conforms
+      - id: compat-extract
+        text: 'Table 8, "Extract the contents of the installers": "The RPM packages can be extracted by running: rpm2cpio package.rpm | cpio -idmv"; "The Deb packages can be extracted by running: dpkg-deb -x package.deb output_dir". The forward compatibility package is unpacked so into the toolkit''s tree, never installed (the forward compatibility document: "This package only provides the libraries, and does not configure the system to find such libraries"), the verbose flag left out.'
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/cuda_toolkit_defaults/vars/main.yml#cuda_toolkit_platforms, "roles/nvidia_cuda_toolkit/tasks/compat_one.yml#Unpack the compat package of {{ cuda_compat.version }}", roles/nvidia_cuda_toolkit/tasks/compat.yml#Install what unpacking the compat packages needs]
+        verdict: conforms
+      - id: compat-own-repository
+        text: Each platform takes the forward compatibility package of its own CUDA repository (Ubuntu's ubuntu2404 for every Ubuntu release, each RHEL release its rhel<N>), verified by the sha256 that repository's index gives it (Packages, repodata primary), pinned in the catalog.
+        source: "observed: the CUDA repositories' indexes, scripts/deepops/cuda_releases.py"
+        code: [roles/cuda_toolkit_defaults/defaults/main.yml#cuda_releases, roles/cuda_toolkit_defaults/defaults/main.yml#cuda_toolkit_repos_url, "roles/nvidia_cuda_toolkit/tasks/compat_one.yml#Download the compat package of {{ cuda_compat.version }}"]
+        verdict: conforms
+      - id: rhel-shipped
+        text: On the RHEL family a toolkit is offered only where NVIDIA ships it for the release (cuda-toolkit-<X>-<Y> at its version in the release's repository; RHEL 10's starts at 13.0), and a site's own list naming another is refused.
+        source: "observed: the rhel9 and rhel10 repositories' primary indexes, scripts/deepops/cuda_releases.py"
+        code: [roles/cuda_toolkit_defaults/defaults/main.yml#cuda_versions, plugins/filter/cuda_toolkit.py#cuda_shipped, "roles/nvidia_cuda_toolkit/tasks/present.yml#Refuse toolkits NVIDIA does not ship for this platform"]
+        verdict: conforms
       - id: runfile-options
         text: Runfile advanced options --silent --toolkit --toolkitpath=<path> --override --no-man-page --tmpdir=<path>.
         source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
@@ -59,6 +80,11 @@ upstreams:
         code: [roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_install_free_gb]
         verdict: conforms
     assumptions:
+      - id: compat-layout
+        kind: path
+        text: Both the deb and the RPM of cuda-compat-<X>-<Y> hold the libraries under usr/local/cuda-<X>.<Y>/compat, libcuda.so.1 among them.
+        source: "observed: rpm -qpl of cuda-compat-13-5 (rhel9) and dpkg-deb -c of cuda-compat-13-5 (ubuntu2404), 2026-12-11"
+        code: ["roles/nvidia_cuda_toolkit/tasks/compat_one.yml#Put the libraries in place for {{ cuda_compat.version }}"]
       - id: runfile-name
         kind: path
         text: Each runfile is cuda_<version>[_<driver>]_linux.run under developer.download.nvidia.com/compute/cuda/<version>/local_installers.

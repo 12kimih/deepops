@@ -4,3 +4,32 @@
 # Installation Guide's "Native Linux Distribution Support" table names each platform's
 # default GCC).
 cuda_toolkit_gxx_package: "{{ 'g++' if ansible_facts.os_family == 'Debian' else 'gcc-c++' }}"
+
+# What differs by family in the toolkits of the install host: the toolkits are the same
+# runfiles on both (the CUDA Installation Guide's runfile installs on every distribution,
+# --toolkitpath placing each in the shared tree), the rest is NVIDIA's repository of the
+# platform.
+#   shipped_in       the repository whose toolkits bound what is offered (a catalog
+#                    entry's `shipped`); empty: the catalog reads no availability for
+#                    the family, every release is offered
+#   compat_repo      the repository the forward compatibility packages come from (the
+#                    catalog's `compat`; under cuda_toolkit_repos_url): one for every
+#                    Ubuntu release, each RHEL release its own
+#   unpack           how one is unpacked into "$into" from "$package", never installed:
+#                    dpkg-deb for a deb, the guide's "rpm2cpio package.rpm | cpio -idmv"
+#                    for an RPM (Advanced Setup, extracting an RPM without installing it)
+#   unpack_packages  what unpack needs besides the package manager's own tools
+#                    (rpm2cpio is rpm's, cpio is not); left installed, like any tool
+# https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+cuda_toolkit_platforms:
+  Debian:
+    shipped_in: ""
+    compat_repo: ubuntu2404
+    unpack: dpkg-deb -x "$package" "$into"
+    unpack_packages: []
+  RedHat:
+    shipped_in: "rhel{{ ansible_facts.distribution_major_version }}"
+    compat_repo: "rhel{{ ansible_facts.distribution_major_version }}"
+    unpack: cd "$into" && rpm2cpio "$package" | cpio -idm --quiet
+    unpack_packages: [cpio]
+cuda_toolkit_platform: "{{ cuda_toolkit_platforms[ansible_facts.os_family] }}"
