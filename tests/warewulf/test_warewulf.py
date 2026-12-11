@@ -72,6 +72,15 @@ class Nodes(unittest.TestCase):
         )
         self.assertEqual(_ww.warewulf_hosts(nodes), ["192.0.2.11 n1", "192.0.2.12 n2"])
 
+    def test_the_boot_device_name_only_where_it_differs_from_the_profiles(self):
+        hv = {
+            h: {**HOSTVARS[h], "warewulf_netdev": HOSTVARS[h].get("warewulf_netdev", "eno1")}
+            for h in HOSTVARS
+        }
+        nodes = _ww.warewulf_nodes(hv, ["n1", "n2"], "nodes", None, "eno1")
+        self.assertNotIn("device", nodes["n1"]["network devices"]["default"])
+        self.assertEqual(nodes["n2"]["network devices"]["default"]["device"], "eth1")
+
     def test_no_nodes(self):
         self.assertEqual(_ww.warewulf_nodes(HOSTVARS, [], "nodes"), {})
         self.assertEqual(_ww.warewulf_hosts({}), [])

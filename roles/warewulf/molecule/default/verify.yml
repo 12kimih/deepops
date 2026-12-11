@@ -53,15 +53,30 @@
         src: /etc/hosts
       register: warewulf_hosts
 
+    # What the role stored for each node; wwctl node list shows it merged with the
+    # node's profiles.
+    - name: Read the node configuration
+      ansible.builtin.slurp:
+        src: /etc/warewulf/nodes.conf
+      register: warewulf_nodes_conf
+
     - name: Check the server, its nodes, its overlays and its image
       ansible.builtin.assert:
         that:
           - nodes.n1['network devices']['default']['hwaddr'] == '02:00:00:00:00:01'
           - nodes.n2['network devices']['default']['hwaddr'] == '02:00:00:00:00:02'
           - nodes.n2['network devices']['default']['device'] == 'eth1'
+          - nodes.n1['network devices']['ib']['ipaddr'] == '198.51.100.1'
+          - nodes.n1['network devices']['ib']['device'] == 'ibp1s0'
+          - nodes.n2['network devices']['ib']['ipaddr'] == '198.51.100.2'
+          - nodes.n2['network devices']['ib']['device'] == 'ibs8f0'
+          # A node names its device only where it differs from the profile's.
+          - "'device' not in stored.n1['network devices']['ib']"
+          - stored.n2['network devices']['ib']['device'] == 'ibs8f0'
           - "'deepops-secrets' in profile['runtime overlay']"
           - profile['tags']['slurmctld'] == warewulf_ipaddr
           - profile['network devices']['default']['tags']['DNS1'] == '192.0.2.53'
+          - "profile['network devices']['ib'] == {'type': 'infiniband', 'device': 'ibp1s0', 'netmask': '255.255.255.0'}"
           - warewulf_images_listed.stdout is search('rockylinux-')
           - key.stat.mode == '0400' and key.stat.pw_name == 'munge'
           - slurmd.stat.exists and munge_wait.stat.exists
@@ -71,6 +86,7 @@
           - (warewulf_hosts.content | b64decode) is search(nodes.n1['network devices']['default']['ipaddr'] ~ ' n1')
       vars:
         nodes: "{{ warewulf_nodes_listed.stdout | from_yaml }}"
+        stored: "{{ (warewulf_nodes_conf.content | b64decode | from_yaml)['nodes'] }}"
         profile: "{{ (warewulf_profile_listed.stdout | from_yaml)['nodes'] }}"
         key: "{{ warewulf_files.results[0] }}"
         slurmd: "{{ warewulf_files.results[1] }}"
