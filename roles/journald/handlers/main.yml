@@ -5,3 +5,14 @@
   systemd_unit:
     name: systemd-journald
     state: restarted
+
+# A journald writes to disk only once asked to flush ("journald will initially use
+# volatile storage, until a call to journalctl --flush", journald.conf(5) Storage=).
+# systemd-journal-flush.service asks at boot, but where the journal was volatile then (the
+# RHEL family's default) the ask found no directory and journald never recorded it as
+# done, so after the restart it would stay in /run until the next boot. Where the journal
+# is on disk already, the flush "exits cleanly without executing any operation".
+- name: Move the journal to disk
+  change_command:
+    argv: [journalctl, --flush]
+  listen: Restart journald
