@@ -16,8 +16,12 @@ slurm_version: "26.05.6"
 slurm_src_url: "https://download.schedmd.com/slurm/slurm-{{ slurm_version }}.tar.bz2"
 # The release tarball per version (roles/download); add one when changing slurm_version.
 # 26.05.6: sha256sum of the download, whose sha512 matches Fedora's sources file.
+# 25.05.9, the last 25.05 and the intermediate release from 23.11 or 24.05 (docs/
+# slurm-cluster/slurm-upgrade.md): sha256sum of the download, whose files are those of
+# SchedMD's tag slurm-25-05-9-1 (no distribution packages 25.05).
 slurm_checksums:
   "26.05.6": "sha256:386a0d624fa7c730cf4dfa9171bf6dc66b6816b5683242c5271879999a54a9a7"
+  "25.05.9": "sha256:7be633820df896df819ac2e9f2ebd0824de509515e5fb78ba1c19da2453b39ed"
 # The package version: the shipped debian/changelog's, with the revision of what
 # packages-build.yml changes in it. Raise slurm_deb_packaging with any change to what
 # the packages hold: the repository holds one build per version, so only a new version
@@ -33,9 +37,11 @@ slurm_rpm_release: "1.deepops{{ slurm_rpm_packaging }}"
 slurm_rpm_dist: ".el{{ ansible_facts.distribution_major_version }}"
 # Rebuild the packages even when the repository already holds this version.
 slurm_force_rebuild: false
-# The most major releases one upgrade may cross. SchedMD allows three from 24.11 on
-# (https://slurm.schedmd.com/upgrades.html); two keeps each step well inside that.
-slurm_upgrade_max_majors: 2
+# The most major releases one upgrade may cross: Slurm's compatibility window
+# (https://slurm.schedmd.com/upgrades.html), the three previous major releases from 24.11
+# on and two before. Further needs an intermediate release, which the upgrade playbook
+# crosses only to convert the state (tasks/convert.yml).
+slurm_upgrade_max_majors: "{{ 3 if slurm_version is version('24.11', '>=') else 2 }}"
 
 # The repository: a flat, signed repository on storage every node mounts, written
 # only by the build host (slurm-master[0]) as root, so that host must be able to
@@ -140,6 +146,10 @@ slurm_required_plugins:
   - metrics_openmetrics.so
   - mpi_pmix.so
   - task_cgroup.so
+# The first release to ship a required plugin, where it is newer than the oldest an
+# upgrade crosses (convert.yml): a build of an older release is not asked for it.
+slurm_required_plugins_since:
+  metrics_openmetrics.so: "25.11"
 
 # Packages per kind of host and OS family, installed at this version: Quick Start
 # Administrator Guide, "Installing Packages" (the RPM and DEB names of each node type).

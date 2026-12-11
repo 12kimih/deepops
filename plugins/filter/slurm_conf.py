@@ -18,6 +18,10 @@ alphabetical as slurm.conf(5) lists them; a list is joined with commas, except f
 Slurm takes more than once (SlurmctldHost, Prolog), which gets a line per item; true and
 false are YES and NO; a value with blanks is quoted.
 
+Release. The tables are of one release, the one every file is rendered for:
+slurm_conf_predates(version) says VERSION is of an older major release, which an upgrade
+crosses only to convert Slurm's state (roles/slurm/tasks/convert.yml).
+
 Reading. slurm_conf_parse(text, conf) -> {"global": {key: [values]}, "records": {(kind,
 name): {key: value}}}, keys lower-case, quotes stripped, comments and Jinja-free text
 only. slurm_conf_diff(old, new, conf) lists every setting that differs: for the
@@ -105,6 +109,22 @@ def _key(conf, part, key):
 
 def _order(key):
     return key.lower()
+
+
+def _release(version):
+    """The major release (YY, MM) of a Slurm version, such as 26.05.6."""
+    try:
+        year, month = str(version).split(".")[:2]
+        return int(year), int(month)
+    except ValueError:
+        raise Error(f"slurm_conf: {version!r} is no Slurm version (YY.MM.P)") from None
+
+
+def slurm_conf_predates(version):
+    """Whether VERSION is of a major release older than the one the parameter tables,
+    and so every file roles/slurm renders, are written for: an upgrade through it only
+    converts what Slurm keeps (roles/slurm/tasks/convert.yml)."""
+    return _release(version) < _release(PARAMETERS["version"])
 
 
 def slurm_settings(layers, conf, part="global", fixed=None):
@@ -767,4 +787,5 @@ class FilterModule:
             "slurm_dbd_retention": slurm_dbd_retention,
             "slurm_time_seconds": slurm_time_seconds,
             "slurm_partition_values": slurm_partition_values,
+            "slurm_conf_predates": slurm_conf_predates,
         }
