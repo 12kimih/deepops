@@ -24,37 +24,56 @@ how to rename a cluster.
 per version on `slurm-master[0]` from the release tarball, checked against
 `slurm_checksums`, with the `debian/` directory the release ships
 ([Slurm's procedure](https://slurm.schedmd.com/quickstart_admin.html#debuild)), in a
-throwaway Docker container of the host's own release (`slurm_deb_build_image`), never on
+throwaway Docker container of the host's own platform (`slurm_build_images`), never on
 the host: nothing the host has installed (an older Slurm under `/usr/local`, other
 libraries) can reach the packages. Root in the container installs the build
 dependencies with `mk-build-deps`; the unprivileged account `slurmbuild` runs
 `dpkg-buildpackage` on the tree, which stays on the host. The build uses the distribution's PMIx, hwloc,
 Lua 5.4, curl, InfiniBand (ibmad, ibumad), MUNGE, MariaDB and PAM libraries and
 NVIDIA's `cuda-nvml-dev-<slurm_nvml_cuda_version>` (the NVML header and link stub;
-never `/usr/local/cuda`), and stops if a plugin in `slurm_deb_required_plugins` is
+never `/usr/local/cuda`), and stops if a plugin in `slurm_required_plugins` is
 missing or `job_submit_lua.so` does not link Lua 5.4. dpkg never starts or restarts a
 Slurm daemon (the build passes `--no-start`): the role restarts them in Slurm's order.
 SchedMD's `debian/` directory packages none of the contribs its RPMs ship
 (`slurm-contribs`: `seff`, `smail`, `sjobexitmod`, `sjstat`, and `sgather`); the build
 adds them as `slurm-smd-contribs`, installed on every host.
 
+On Rocky Linux the same host builds SchedMD's RPMs instead, as the guide's "Building
+RPMs" says: `rpmbuild -ta` of the tarball as `slurmbuild`, with the options listed at
+the top of the shipped `slurm.spec` (`slurm_rpm_build_with`: cgroup v2, hwloc, Lua, NUMA,
+PMIx; NVML from `cuda-nvml-devel-<version>`), the build dependencies installed by root
+with `dnf builddep` of the source package (CodeReady Builder enabled in the container).
+They are the RPMs of the guide's "Installing Packages" table (`slurm`, `slurm-perlapi`,
+`slurm-slurmctld`, `slurm-slurmd`, ...), released `1.deepops<slurm_rpm_packaging>.el<N>`;
+`slurm-contribs` (with `seff`) is installed on every host. rpm restarts a daemon that
+runs when its package is upgraded (slurm.spec's own scriptlets): the upgrade playbook
+stops slurmdbd and slurmctld first and upgrades the nodes after the controller. EPEL
+carries Slurm under the same names, so the role adds `exclude=slurm*` to EPEL's
+`[epel]` section, as the Upgrade Guide's "EPEL Repository" asks, and removes an EPEL
+Slurm a host has. The nodes run the build host's platform: the packages link its
+libraries.
+
 The packages are versioned `<slurm_version>-1+deepops<slurm_deb_packaging>`. The
 repository holds one build per version, so a change to what the build puts in the
-packages raises `slurm_deb_packaging`: the next run builds the new version and moves
+packages raises `slurm_deb_packaging` (`slurm_rpm_packaging`): the next run builds the new version and moves
 every host to it, a change within the release that needs no upgrade playbook.
 
 pyxis (`slurm_pyxis_version`) is built in the same container from NVIDIA's own
 `debian/` directory, against the `slurm-smd-dev` of this version, as
 `nvslurm-plugin-pyxis` version `<pyxis>-1+slurm<slurm_deb_version>`: it depends on
 exactly that `slurm-smd` (instead of enroot, which `roles/enroot` installs from
-NVIDIA's releases) and is installed in the same apt transaction as Slurm wherever
+NVIDIA's releases); on Rocky Linux from the release's `pyxis.spec` (`make rpm`), released
+`1.slurm<slurm_version>.<Slurm's release>` and requiring exactly that `slurm`. It is
+installed in the same apt or dnf transaction as Slurm wherever
 `slurm_install_enroot` and `slurm_install_pyxis` are on. A SPANK plugin loads only in
 the Slurm it was built for, so the two always change together; nothing is compiled
 on the nodes. The same run rewrites `plugstack.conf.d/pyxis.conf` to the plugin's
 path (`slurm_pyxis_*` options), or removes the entry and the package where pyxis is
 switched off: a `required` SPANK plugin that cannot load stops `slurmd`.
 
-The packages go into a flat apt repository in `slurm_repo_dir` (default
+The packages go into a flat apt repository (on Rocky Linux a dnf repository:
+`createrepo_c`, every RPM signed and the `repomd.xml` signed, checked by dnf with
+`gpgcheck` and `repo_gpgcheck`, `includepkgs` in place of the pin) in `slurm_repo_dir` (default
 `/sw/.slurm-repo`, on the shared software filesystem), signed with
 the key in `slurm_repo_signing_key_file`. Every node trusts that key for that repository only
 (`signed-by`), installs exactly `slurm_deb_version`, and an apt pin keeps any upgrade

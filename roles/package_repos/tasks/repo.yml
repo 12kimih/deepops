@@ -25,6 +25,8 @@
 #         module_hotfixes: false        # RHEL family, optional: the repository's packages
 #                                       # are not filtered by a module stream
 #         priority: 99                  # RHEL family, optional (lower wins, dnf.conf(5))
+#         includepkgs: [name-1.0-1.el9] # RHEL family, optional: the only packages dnf
+#                                       # sees there, names or globs (dnf.conf(5))
 #         signed: packages              # RHEL family: what the key signs, packages (the
 #                                       # default: gpgcheck) or metadata (repo_gpgcheck,
 #                                       # NVIDIA's container toolkit), or [packages,
@@ -279,6 +281,7 @@
             gpgkey: "file://{{ package_repos_rpm_key }}"
             module_hotfixes: "{{ package_repos_r.module_hotfixes | default(omit) }}"
             priority: "{{ package_repos_r.priority | default(omit) }}"
+            includepkgs: "{{ package_repos_r.includepkgs | default(omit) }}"
             state: present
           vars:
             _signed: "{{ [package_repos_r.signed | default('packages')] | flatten }}"

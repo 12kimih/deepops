@@ -24,6 +24,13 @@ class Vocabularies(unittest.TestCase):
         self.assertEqual(arch.multiarch_tuple("armv7l"), "arm-linux-gnueabihf")
         self.assertEqual(arch.cuda_architecture("aarch64"), "sbsa")
 
+    def test_lib_dir(self):
+        self.assertEqual(
+            arch.lib_dir({"architecture": "x86_64", "os_family": "Debian"}), "/usr/lib/x86_64-linux-gnu"
+        )
+        self.assertEqual(arch.lib_dir({"architecture": "aarch64", "os_family": "RedHat"}), "/usr/lib64")
+        self.assertEqual(arch.lib_dir({"architecture": "armv7l", "os_family": "RedHat"}), "/usr/lib")
+
     def test_an_unknown_architecture_keeps_its_name(self):
         self.assertEqual(arch.deb_architecture("riscv64"), "riscv64")
         self.assertEqual(arch.multiarch_tuple("riscv64"), "riscv64-linux-gnu")

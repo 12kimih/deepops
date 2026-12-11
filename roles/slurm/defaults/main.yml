@@ -2,12 +2,15 @@
 # Shared Slurm and DeepOps paths (commands, plugin dir, config dir, host groups, state
 # location, ClusterName, the secret files): roles/slurm_paths and roles/deepops_paths.
 
-# Slurm comes as SchedMD's Debian packages (slurm-smd*), built once per version from
-# the checksummed release tarball with the debian/ directory it ships
-# (https://slurm.schedmd.com/quickstart_admin.html#debuild), published to a signed
-# apt repository on shared storage, and installed on every node at exactly this
-# version. Changing the version of an installed cluster is the upgrade playbook's
-# job (playbooks/slurm-cluster/slurm-upgrade.yml); the role refuses it otherwise.
+# Slurm comes as SchedMD's own packages for the hosts' platform, built once per version
+# from the checksummed release tarball as its Quick Start Administrator Guide says
+# (https://slurm.schedmd.com/quickstart_admin.html): on Ubuntu the slurm-smd Debian
+# packages of the debian/ directory it ships ("Building Debian Packages"), on Rocky
+# Linux the RPMs of the slurm.spec it ships, rpmbuild -ta ("Building RPMs"). They are
+# published to a signed repository on shared storage (apt or dnf) and installed on
+# every node at exactly this version. Changing the version of an installed cluster is
+# the upgrade playbook's job (playbooks/slurm-cluster/slurm-upgrade.yml); the role
+# refuses it otherwise.
 # upstream: git https://github.com/SchedMD/slurm slurm-(\d+)-(\d+)-(\d+)-1
 slurm_version: "26.05.6"
 slurm_src_url: "https://download.schedmd.com/slurm/slurm-{{ slurm_version }}.tar.bz2"
@@ -21,45 +24,69 @@ slurm_checksums:
 # builds again and moves the hosts to it (a same-release change, no upgrade playbook).
 slurm_deb_packaging: 2  # 2: slurm-smd-contribs
 slurm_deb_version: "{{ slurm_version }}-1+deepops{{ slurm_deb_packaging }}"
+# The RPMs' release: slurm.spec's own (Release: %{rel}%{?extraver}%{?dist}, rel 1), its
+# extraver naming deepops' build, raised as slurm_deb_packaging is. The dist tag is the
+# one Rocky Linux's rpm macros give every package built there (rpm --eval %{?dist}:
+# .el9, .el10), which the build checks its packages carry.
+slurm_rpm_packaging: 1
+slurm_rpm_release: "1.deepops{{ slurm_rpm_packaging }}"
+slurm_rpm_dist: ".el{{ ansible_facts.distribution_major_version }}"
 # Rebuild the packages even when the repository already holds this version.
 slurm_force_rebuild: false
 # The most major releases one upgrade may cross. SchedMD allows three from 24.11 on
 # (https://slurm.schedmd.com/upgrades.html); two keeps each step well inside that.
 slurm_upgrade_max_majors: 2
 
-# The apt repository: a flat, signed repository on storage every node mounts, written
+# The repository: a flat, signed repository on storage every node mounts, written
 # only by the build host (slurm-master[0]) as root, so that host must be able to
-# (the NFS server, or a local disk exported to the nodes). apt checks its signature
-# against slurm_repo_signing_pubkey_file (roles/slurm_paths), so whoever can write the
-# share cannot hand the nodes a package.
+# (the NFS server, or a local disk exported to the nodes). It is the build host's
+# platform's: an apt repository (Packages, InRelease) of the Debian packages, or a dnf
+# repository (createrepo_c's repodata/) of the RPMs, every RPM and the repomd.xml
+# signed. apt and dnf check the signatures against slurm_repo_signing_pubkey_file
+# (roles/slurm_paths), so whoever can write the share cannot hand the nodes a package.
+# The nodes run the build host's platform: the packages link its libraries.
 slurm_repo_dir: "{{ sm_prefix }}/.slurm-repo"
 
 # The build: an unprivileged account unpacks and builds; root only installs the build
 # dependencies and publishes the result. Never under a world-writable directory.
 # The build account, from roles/system_accounts (its home is the build directory).
-slurm_deb_build_user: slurmbuild
-# The container the build runs in: this host's own release, so the packages link what
-# the nodes have (pulled through the site's registry mirror, if any). Pinned per release
-# by its multi-arch index digest (Docker Hub, 2026-11-21).
-slurm_deb_build_images:
-  "24.04": "ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289"
-slurm_deb_build_image: "{{ slurm_deb_build_images[ansible_facts.distribution_version] }}"
-slurm_deb_build_container: deepops-slurm-build
+slurm_build_user: slurmbuild
+# The container the build runs in, by platform (roles/platforms): the build host's own,
+# so the packages link what the nodes have (pulled through the site's registry mirror,
+# if any). Each pinned by its multi-arch index digest (Docker Hub; ubuntu 2026-11-21,
+# rockylinux/rockylinux, the Rocky project's own images, 2026-12-10).
+slurm_build_images:
+  ubuntu-24.04: "ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289"
+  rocky-9: "rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4"
+  rocky-10: "rockylinux/rockylinux:10@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8"
+slurm_build_image: "{{ slurm_build_images[ansible_facts | platform(deepops_platforms)] }}"
+slurm_build_container: deepops-slurm-build
 # Build dependencies besides the Build-Depends of the shipped debian/control: NUMA,
 # readline, eBPF (cgroup/v2 device constraint), InfiniBand counters
 # (acct_gather_interconnect/ofed). Lua 5.4 replaces the control file's 5.3: the
 # release Ubuntu ships as current, which job_submit.lua is tested with.
 slurm_deb_build_extra_deps: [libbpf-dev, libibmad-dev, libibumad-dev, libnuma-dev, libreadline-dev]
 slurm_deb_lua_dev: liblua5.4-dev
+# The RPM build's options, as the top of slurm.spec lists them (rpmbuild --with NAME):
+# cgroup v2 (its eBPF device constraint and dbus), hwloc, Lua, NUMA and PMIx, each
+# required, so a missing library fails the build instead of dropping the plugin. With
+# them slurm.spec declares its own build dependencies (dnf builddep), the distribution's
+# Lua 5.4 (pkgconfig(lua)) among them.
+slurm_rpm_build_with: [cgroupv2, hwloc, lua, numa, pmix]
+# Build dependencies slurm.spec does not declare: InfiniBand counters
+# (acct_gather_interconnect/ofed, libibmad and libibumad), which rdma-core-devel holds.
+slurm_rpm_build_extra_deps: [rdma-core-devel]
 # NVML (AutoDetect=nvml) builds against NVIDIA's cuda-nvml-dev package (header and
-# link stub, no driver) from the CUDA repository, of the CUDA release the driver branch
-# ships with (roles/nvidia_versions): a newer header could call functions the driver
-# lacks. The library itself comes from the driver on each GPU node.
+# link stub, no driver; cuda-nvml-devel on the RHEL family) from the CUDA repository,
+# of the CUDA release the driver branch ships with (roles/nvidia_versions): a newer
+# header could call functions the driver lacks. The library itself comes from the
+# driver on each GPU node.
 slurm_nvml_cuda_version: "{{ nvidia_driver_cuda_release }}"
-# pyxis, NVIDIA's SPANK plugin for containers, is built from its own debian/ directory
-# with the Slurm packages (against the slurm-smd-dev just built) and published with
+# pyxis, NVIDIA's SPANK plugin for containers, is built with the Slurm packages
+# (against the slurm-smd-dev or slurm-devel just built) from NVIDIA's own packaging in
+# its release, its debian/ directory or its pyxis.spec ("make rpm"), and published with
 # them. A SPANK plugin must match the Slurm it loads in, so its package version names
-# that Slurm and it depends on exactly that slurm-smd.
+# that Slurm and it depends on exactly that slurm-smd or slurm.
 # upstream: git https://github.com/NVIDIA/pyxis v(\d+)\.(\d+)\.(\d+)
 slurm_pyxis_version: 0.24.0
 slurm_pyxis_tarball_url: "https://github.com/NVIDIA/pyxis/archive/v{{ slurm_pyxis_version }}.tar.gz"
@@ -68,6 +95,8 @@ slurm_pyxis_checksums:
   "0.24.0": "sha256:9c4cdb79a67301d8ea05951aa4d2c205f40cf6145e338214b0191add8b36d6c4"
 slurm_pyxis_package: nvslurm-plugin-pyxis
 slurm_pyxis_deb_version: "{{ slurm_pyxis_version }}-1+slurm{{ slurm_deb_version | replace('-', '.') }}"
+# pyxis.spec's release (1.<Slurm's major>) names the whole Slurm build instead.
+slurm_pyxis_rpm_release: "1.slurm{{ slurm_version }}.{{ slurm_rpm_release }}"
 # pyxis is on every Slurm host when both switches are on, and removed (package and
 # plugstack entry) from every host otherwise; the entry waits for enroot to run there
 # (tasks/plugstack.yml).
@@ -87,16 +116,18 @@ slurm_pyxis_container_scope: job
 slurm_pyxis_sbatch_support: 1
 slurm_pyxis_use_enroot_load: 1  # single-step `enroot load` (requires enroot >= 4.0.0)
 
-# The contribs the build adds as slurm-smd-contribs (SchedMD's debian/ has none of
-# them): the contribs/ directories it installs, the commands and manual pages packaged.
-slurm_deb_contribs:
+# The contributed commands: the Debian build adds them as slurm-smd-contribs (SchedMD's
+# debian/ has none of them): the contribs/ directories it installs, the commands and
+# manual pages packaged. slurm.spec ships them itself (slurm-contribs, sgather in slurm),
+# and the build checks the commands are there.
+slurm_contribs:
   dirs: [seff, sgather, sjobexit]
   commands: [seff, sgather, sjobexitmod, sjstat, smail]
   manpages: [man1/sgather.1]
 
 # Plugins the packages must contain: a missing build dependency drops its plugin
 # without failing the build, so the build checks for these.
-slurm_deb_required_plugins:
+slurm_required_plugins:
   - acct_gather_interconnect_ofed.so
   - auth_munge.so
   - cgroup_v2.so
@@ -106,18 +137,33 @@ slurm_deb_required_plugins:
   - mpi_pmix.so
   - task_cgroup.so
 
-# Packages per kind of host, installed at slurm_deb_version. slurm-smd-dev is on
-# every host: the headers anything built against Slurm needs; slurm-smd-contribs
-# too: seff and the other contributed commands.
-slurm_packages_common: [slurm-smd, slurm-smd-client, slurm-smd-contribs, slurm-smd-dev]
-slurm_packages_controller: [slurm-smd-slurmctld, slurm-smd-slurmdbd]
-slurm_packages_compute: [slurm-smd-slurmd, slurm-smd-libpam-slurm-adopt, slurm-smd-libpmi2-0]
+# Packages per kind of host and OS family, installed at this version: Quick Start
+# Administrator Guide, "Installing Packages" (the RPM and DEB names of each node type).
+# The headers anything built against Slurm needs (slurm-smd-dev, slurm-devel) are on
+# every host, and so are the contributed commands, seff among them (slurm-smd-contribs,
+# which the Debian build adds, and slurm.spec's slurm-contribs, with the Perl API
+# seff reads accounting through).
+slurm_packages_common:
+  Debian: [slurm-smd, slurm-smd-client, slurm-smd-contribs, slurm-smd-dev]
+  RedHat: [slurm, slurm-contribs, slurm-devel, slurm-perlapi]
+slurm_packages_controller:
+  Debian: [slurm-smd-slurmctld, slurm-smd-slurmdbd]
+  RedHat: [slurm-slurmctld, slurm-slurmdbd]
+slurm_packages_compute:
+  Debian: [slurm-smd-slurmd, slurm-smd-libpam-slurm-adopt, slurm-smd-libpmi2-0]
+  RedHat: [slurm-slurmd, slurm-pam_slurm, slurm-libpmi]
 # Hosts with neither slurmd nor slurmctld (login nodes): sackd fetches the
 # configuration from slurmctld for their commands.
-slurm_packages_client: [slurm-smd-sackd]
-# The PMIx library mpi/pmix loads at run time (the packages build against the
-# distribution's libpmix-dev but do not depend on it), on every host srun runs on.
-slurm_pmix_runtime_package: "{{ 'libpmix2t64' if ansible_facts.distribution_version is version('24.04', '>=') else 'libpmix2' }}"
+slurm_packages_client:
+  Debian: [slurm-smd-sackd]
+  RedHat: [slurm-sackd]
+# The PMIx library mpi/pmix loads at run time, on every host srun runs on: the Debian
+# packages build against the distribution's libpmix-dev but do not depend on it, and
+# slurm.spec makes only slurmctld and slurmd require it (Requires: pmix = the version
+# built against), not the slurm package that holds mpi_pmix.so.
+slurm_pmix_runtime_package:
+  Debian: libpmix2t64
+  RedHat: pmix
 # Set only by playbooks/slurm-cluster/slurm-upgrade.yml: lets the role change the
 # installed Slurm version (or replace the source build), in the order the playbook runs it.
 slurm_upgrade: false
@@ -129,10 +175,17 @@ slurm_dbd_wait_timeout: 3600
 slurm_conf_servers: >-
   {{ (groups['slurm-master'] if slurm_enable_ha else groups['slurm-master'][:1])
      | map('regex_replace', '$', ':' ~ slurm_slurmctld_port) | join(',') }}
-# Distribution packages removed first, per OS family, so none shadows the packages.
+# The distribution's Slurm packages, which SchedMD does not maintain and which conflict
+# with its own (quickstart_admin.html), removed first per OS family: shell patterns of
+# names, each installed at a version this role did not build (no slurm_build_mark in
+# it). On the RHEL family they are EPEL's, named as SchedMD's RPMs are (slurm,
+# slurm-slurmd ...), which upgrades.html ("EPEL Repository") also excludes from EPEL.
 slurm_distro_packages:
   Debian: [slurm, slurm-wlm, slurmctld, slurmdbd, slurmd]
-  RedHat: [slurm]
+  RedHat: [slurm, slurm-*]
+# The mark in the version of every package this role builds (slurm_deb_version,
+# slurm_rpm_release).
+slurm_build_mark: deepops
 
 # The retired source build (make install under /usr/local, its own hwloc and PMIx),
 # which the upgrade playbook removes from a host before installing the packages.

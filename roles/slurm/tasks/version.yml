@@ -1,12 +1,13 @@
 ---
-# Which Slurm the host runs now: the slurm-smd package, or the retired source build
-# under slurm_source_build_prefix. Then refuse what Slurm does not support (going
+# Which Slurm the host runs now: the Slurm package (slurm-smd, or on the RHEL family the
+# slurm RPM of this role's build), or the retired source build under
+# slurm_source_build_prefix. Then refuse what Slurm does not support (going
 # back a version, crossing too many major releases) and any version change outside
 # the upgrade playbook, which orders it (slurmdbd, slurmctld, slurmd).
 - name: Read the installed Slurm package
   ansible.builtin.command:
-    argv: [dpkg-query, -W, "-f=${db:Status-Abbrev} ${binary:Package} ${Version}\n", slurm-smd]
-  register: slurm_installed_deb
+    argv: "{{ _slurm_pkg.installed }}"
+  register: slurm_installed_pkg
   changed_when: false
   failed_when: false
   check_mode: false  # read-only; --check needs the result
@@ -27,12 +28,17 @@
 
 - name: Note the installed Slurm
   vars:
-    # Installed by the package's state (plugins/module_utils/dpkg_status.py): a held
-    # package (hi) counts; matching ii alone skipped the version guards for it.
+    # Debian: installed by the package's state (plugins/module_utils/dpkg_status.py): a
+    # held package (hi) counts; matching ii alone skipped the version guards for it. RHEL
+    # family: rpm keeps installed packages only, and a slurm RPM this role did not build
+    # (EPEL's, of the same name) is the distribution's, which packages.yml removes.
     _deb: >-
-      {{ slurm_installed_deb.stdout_lines | dpkg_status | selectattr('state', 'eq', 'i')
-         | map(attribute='fields') | first | default([]) }}
-    _deb_version: "{{ (_deb[1] | regex_replace('-[^-]*$', '')) if _deb | length == 2 else '' }}"
+      {{ slurm_installed_pkg.stdout_lines | dpkg_status | selectattr('state', 'eq', 'i')
+         | map(attribute='fields') | first | default([]) if ansible_facts.os_family == 'Debian' else [] }}
+    _versions: >-
+      {{ ([_deb[1]] if _deb | length == 2 else []) if ansible_facts.os_family == 'Debian'
+         else slurm_installed_pkg.stdout_lines | select('search', '^[0-9]\S*-\S*' ~ slurm_build_mark) | list }}
+    _deb_version: "{{ (_versions | first | regex_replace('-[^-]*$', '')) if _versions | length > 0 else '' }}"
     _source_version: "{{ (slurm_source_version.stdout | default('')).split() | last | default('') }}"
   ansible.builtin.set_fact:
     slurm_source_build: "{{ slurm_source_version is not skipped }}"
@@ -64,7 +70,7 @@
       or (slurm_installed_version == slurm_version and not slurm_source_build | bool)
     fail_msg: >-
       {{ inventory_hostname }} runs Slurm {{ slurm_installed_version }}{{ ' (the retired source
-      build)' if slurm_source_build | bool else '' }}, not the slurm-smd {{ slurm_version }}
+      build)' if slurm_source_build | bool else '' }}, not the {{ _slurm_pkg.main }} {{ slurm_version }}
       packages. Changing it needs the daemons upgraded in order with a backup first:
       playbooks/slurm-cluster/slurm-upgrade.yml (docs/slurm-cluster/slurm-upgrade.md).
     quiet: true

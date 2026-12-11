@@ -1,23 +1,13 @@
 ---
-# Slurm comes as SchedMD's Debian packages; there is no RPM path (yet).
-- name: Require a Debian-family host
+# What differs between the platforms (the packages, their names, how they are built,
+# published and read) is in the table _slurm_pkg_formats (vars/main.yml), keyed by the
+# host's OS family: every platform of roles/platforms runs the same tasks.
+- name: Check the host's package format is one the role builds
   ansible.builtin.assert:
-    that: ansible_facts.os_family == 'Debian'
+    that: ansible_facts.os_family in _slurm_pkg_formats
     fail_msg: >-
-      roles/slurm installs SchedMD's Debian packages (slurm-smd); {{ ansible_facts.distribution }}
-      is not Debian-family, and the RPM build is not implemented.
+      roles/slurm builds and installs Slurm as Debian packages or RPMs; {{ ansible_facts.distribution }}
+      ({{ ansible_facts.os_family }}) uses neither.
     quiet: true
-  tags:
-    - always
-
-- name: Gather os specific variables
-  ansible.builtin.include_vars: "{{ item }}"
-  with_first_found:
-    - files:
-        - "{{ ansible_facts.distribution | lower }}.yml"
-        - "{{ ansible_facts.os_family | lower }}.yml"
-      paths:
-        - ../vars
-      skip: true
   tags:
     - always

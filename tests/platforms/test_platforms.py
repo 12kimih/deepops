@@ -141,11 +141,16 @@ class ReleaseTables(unittest.TestCase):
 
     def test_ubuntu_tables(self):
         for path, name in (
-            ("roles/slurm/defaults/main.yml", "slurm_deb_build_images"),
             ("roles/nvidia-dgx/vars/main.yml", "dgx_ubuntu_releases"),
         ):
             with self.subTest(table=name):
                 self.assertLessEqual(self.keys(path, name), releases("Ubuntu"))
+
+    def test_platform_tables(self):
+        """A table keyed by platform (the keys of deepops_platforms) names no other."""
+        for path, name in (("roles/slurm/defaults/main.yml", "slurm_build_images"),):
+            with self.subTest(table=name):
+                self.assertLessEqual(self.keys(path, name), set(TABLE))
 
     def test_el_tables(self):
         for name in ("dgx_redhat_repo_setup_rpms", "dgx_redhat_subscription_repos"):

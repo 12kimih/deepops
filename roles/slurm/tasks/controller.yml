@@ -2,28 +2,10 @@
 # The accounting database (MariaDB, slurmdbd, sacctmgr) runs on the DbdHost alone
 # (is_dbd_host, roles/slurm_paths): a second controller (slurm_enable_ha) points at it
 # and keeps no database of its own.
-- name: Install dependencies (Debian)
+- name: Install the accounting database and what manages it
   repo_package:
-    use: apt
-    update_cache: true
-    cache_valid_time: 3600
-    name: "{{ item }}"
+    name: "{{ _slurm_controller_packages[ansible_facts.os_family] + (_slurm_dbd_packages[ansible_facts.os_family] if is_dbd_host else []) }}"
     state: present
-  with_items:
-    - mariadb-server
-    - python3-pymysql
-  when:
-    - ansible_facts.os_family == "Debian"
-    - is_dbd_host
-
-- name: Install dependencies (RedHat)
-  repo_package:
-    use: dnf
-    name: "{{ item }}"
-    state: present
-  # policycoreutils-python-utils on every controller: the retirement below needs it.
-  with_items: "{{ (['mariadb-server', 'python3-PyMySQL'] if is_dbd_host else []) + ['policycoreutils-python-utils'] }}"
-  when: ansible_facts.os_family == "RedHat"
 
 # Earlier versions labelled all of /lib64 mysqld_db_t "so mysql reads libaio": every
 # system library then carried a database type other confined services may be denied,

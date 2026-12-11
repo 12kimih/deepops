@@ -1,0 +1,22 @@
+# The dnf repository (tasks/packages-build.yml): "current" when every package there is
+# signed by the key on stdin (rpmkeys(8) --checksig prints "signatures OK"; for an
+# unsigned package, digests only), no package is newer than the index (createrepo_c's
+# repodata/), and that key signed its repomd.xml (repomd.xml.asc, which dnf's
+# repo_gpgcheck reads).
+set -eu
+[ -f {{ (slurm_repo_dir ~ '/repodata/repomd.xml') | quote }} ] || { echo stale; exit 0; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cat > "$work/key.asc"
+rpmdb --dbpath "$work/db" --initdb
+rpmkeys --dbpath "$work/db" --import "$work/key.asc"
+cd {{ slurm_repo_dir | quote }}
+[ -z "$(find . -maxdepth 1 -name '*.rpm' -newer repodata/repomd.xml)" ] || { echo stale; exit 0; }
+for f in *.rpm; do
+  [ -e "$f" ] || continue
+  rpmkeys --dbpath "$work/db" --checksig "$f" | grep -q ' signatures OK$' || { echo unsigned; exit 0; }
+done
+mkdir -m 0700 "$work/gpg"
+gpg --homedir "$work/gpg" --batch --quiet --import "$work/key.asc"
+gpg --homedir "$work/gpg" --batch --quiet --verify repodata/repomd.xml.asc repodata/repomd.xml 2>/dev/null || { echo unsigned; exit 0; }
+echo current

@@ -1,0 +1,30 @@
+# The dnf repository (tasks/packages-build.yml): every package not yet signed signed by
+# the key on stdin (rpmsign(8) --addsign), the index made anew (createrepo_c) and its
+# repomd.xml signed (detached and armored: repomd.xml.asc), each signature checked
+# against the key the nodes trust; then the new repodata/ replaces the old. A package is
+# in no index before it is signed, so no node is offered an unsigned one.
+set -eu
+work=$(mktemp -d {{ deepops_cache_dir }}/slurm-repo-sign.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+mkdir -m 0700 "$work/sign" "$work/check" "$work/index"
+gpg --homedir "$work/sign" --batch --quiet --import
+key=$(gpg --homedir "$work/sign" --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+gpg --homedir "$work/check" --batch --quiet --import {{ deepops_cache_dir }}/slurm-repo.asc
+rpmdb --dbpath "$work/db" --initdb
+rpmkeys --dbpath "$work/db" --import {{ deepops_cache_dir }}/slurm-repo.asc
+cd {{ slurm_repo_dir | quote }}
+for f in *.rpm; do
+  [ -e "$f" ] || continue
+  rpmkeys --dbpath "$work/db" --checksig "$f" | grep -q ' signatures OK$' && continue
+  rpmsign --define "_gpg_path $work/sign" --define "_gpg_name $key" --addsign "$f"
+  rpmkeys --dbpath "$work/db" --checksig "$f" | grep -q ' signatures OK$'
+done
+createrepo_c --quiet --outputdir "$work/index" .
+gpg --homedir "$work/sign" --batch --yes --detach-sign --armor -o "$work/index/repodata/repomd.xml.asc" "$work/index/repodata/repomd.xml"
+gpg --homedir "$work/check" --batch --verify "$work/index/repodata/repomd.xml.asc" "$work/index/repodata/repomd.xml"
+rm -rf repodata.new repodata.old
+cp -r "$work/index/repodata" repodata.new
+chmod -R u=rwX,go=rX repodata.new
+[ ! -d repodata ] || mv repodata repodata.old
+mv repodata.new repodata
+rm -rf repodata.old
