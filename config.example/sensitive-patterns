@@ -2,6 +2,11 @@
 # commit messages). Read by deepops scripts/deepops/sensitive_guard.py: its git hooks
 # block matches, and `replace-text` turns this file into git-filter-repo input to scrub
 # history. Rules apply in order; each REPLACEMENT is the generic value to use instead.
+# A rule names what only this site has: its domain, public addresses, storage, partition
+# and account names. A name any cluster may use (node01, login01, a private range, a
+# deepops role) says nothing of the site and matches the public tree, which then fails
+# scripts/check.sh: `scripts/deepops/sensitive_guard.py tree` reports nothing with a
+# rule worth keeping.
 #
 #   literal:TEXT==>REPLACEMENT
 #   regex:PATTERN==>REPLACEMENT        Python re, (?i) for case-insensitive

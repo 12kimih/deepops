@@ -151,6 +151,11 @@ message (commit-msg) and every commit a push would publish (pre-push).
 - Site rules live in the site's private config repository, `config/sensitive-patterns`
   (copy [`config.example/sensitive-patterns`](../../config.example/sensitive-patterns)),
   so the list itself is never published. Each rule names its generic replacement.
+- A rule names only what identifies the site (its domain, public addresses, storage,
+  partition and account names). A name every example cluster uses (`node01`,
+  `login01`, a private range, a role's name) identifies nothing, and matches the
+  public tree: `scripts/check.sh` runs `sensitive_guard.py tree`, which must report
+  nothing with the site's rules in place.
 - Findings print the place and the rule, never the matched text. Mark a deliberate
   line with `sensitive-guard: allow`.
 
