@@ -132,37 +132,12 @@ ansible-playbook -K playbooks/slurm-cluster/slurm-upgrade.yml
 A plain deploy (`slurm.yml`, `slurm-cluster.yml`) refuses to change an installed
 version.
 
-### How far one upgrade may go
-
-From 24.11 on a release takes the three major releases before it
-([upgrades.html](https://slurm.schedmd.com/upgrades.html): "Slurm is compatible with
-the three previous major releases"); 26.11 takes 26.05, 25.11 and 25.05. deepops
-crosses at most `slurm_upgrade_max_majors` (two) in one run, so from an older release
-it is one step per run, each with its own export and comparison:
-
-| Installed | Steps to 26.11 with the default (2) | With `-e slurm_upgrade_max_majors=3` |
-|-----------|-------------------------------------|---------------------------------------|
-| 26.05, 25.11 | 26.11 | 26.11 |
-| 25.05 | 25.11 (or 26.05), 26.11 | 26.11 |
-| 24.11 | 25.11, 26.11 | 25.11 (or 26.05), 26.11 |
-| 23.11 | 24.11, 25.11, 26.11 | 25.05, 26.11 |
-
-A three-major step is Slurm's to allow, not deepops' default: set it for that one run
-only, after reading the release notes of every release it skips. Before going to 26.11:
-
-- the database server must be MySQL 8.0.21 or MariaDB 10.2.7 or newer (slurmdbd 26.11
-  checks it at start), upgraded before slurmdbd;
-- with the Step Manager, a heterogeneous job needs every component on 26.11;
-- `PrivateData` in `slurm.conf` no longer reaches slurmdbd: what `sacct`, `sacctmgr`
-  and `sreport` hide is `slurmdbd.conf`'s own `PrivateData`.
-
 ### What the playbook does
 
 Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
 
 1. Every host: refuses a downgrade, and a jump of more than `slurm_upgrade_max_majors`
-   major releases (two; Slurm itself allows three since 24.11, see
-   [How far one upgrade may go](#how-far-one-upgrade-may-go)).
+   major releases (two; Slurm itself allows three since 24.11).
 2. `slurm-master[0]`: builds and publishes the packages.
 3. Controllers: stops every `slurmctld` (with HA, both at once: a backup controller
    left running would take over and keep writing the shared StateSaveLocation), then
@@ -204,8 +179,7 @@ Nothing is lost between the backup and the stop: the daemons were already stoppe
 The playbook checks that Slurm runs; whether the accounting database still holds
 everything it held is a comparison of two exports, one before the upgrade and one
 after (`scripts/deepops/slurm_snapshot.py`). An export reads only what any user may
-read (with `PrivateData` unset: slurm.conf's for `scontrol`, and from 26.11
-slurmdbd.conf's for the database), as whoever runs it, so it needs no privilege and
+read (with `PrivateData` unset), as whoever runs it, so it needs no privilege and
 changes nothing:
 
 ```bash

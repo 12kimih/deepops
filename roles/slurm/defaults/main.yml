@@ -9,12 +9,12 @@
 # version. Changing the version of an installed cluster is the upgrade playbook's
 # job (playbooks/slurm-cluster/slurm-upgrade.yml); the role refuses it otherwise.
 # upstream: git https://github.com/SchedMD/slurm slurm-(\d+)-(\d+)-(\d+)-1
-slurm_version: "26.11.0"
+slurm_version: "26.05.6"
 slurm_src_url: "https://download.schedmd.com/slurm/slurm-{{ slurm_version }}.tar.bz2"
 # The release tarball per version (roles/download); add one when changing slurm_version.
-# 26.11.0: sha256sum of the download, whose sha512 matches Fedora's sources file.
+# 26.05.6: sha256sum of the download, whose sha512 matches Fedora's sources file.
 slurm_checksums:
-  "26.11.0": "sha256:24673268f18ef653a2869d491bbb25c7d883c7ea796933706e745aa883aab033"
+  "26.05.6": "sha256:386a0d624fa7c730cf4dfa9171bf6dc66b6816b5683242c5271879999a54a9a7"
 # The package version: the shipped debian/changelog's, with the revision of what
 # packages-build.yml changes in it. Raise slurm_deb_packaging with any change to what
 # the packages hold: the repository holds one build per version, so only a new version
@@ -24,9 +24,7 @@ slurm_deb_version: "{{ slurm_version }}-1+deepops{{ slurm_deb_packaging }}"
 # Rebuild the packages even when the repository already holds this version.
 slurm_force_rebuild: false
 # The most major releases one upgrade may cross. SchedMD allows three from 24.11 on
-# (https://slurm.schedmd.com/upgrades.html: 26.11 takes 26.05, 25.11 and 25.05); two
-# keeps each step well inside that. A hop of three (25.05 to 26.11, 23.11 to 25.05) is
-# Slurm's to allow: set 3 for that one upgrade run (docs/slurm-cluster/slurm-upgrade.md).
+# (https://slurm.schedmd.com/upgrades.html); two keeps each step well inside that.
 slurm_upgrade_max_majors: 2
 
 # The apt repository: a flat, signed repository on storage every node mounts, written
@@ -115,10 +113,11 @@ slurm_packages_common: [slurm-smd, slurm-smd-client, slurm-smd-contribs, slurm-s
 slurm_packages_controller: [slurm-smd-slurmctld, slurm-smd-slurmdbd]
 slurm_packages_compute: [slurm-smd-slurmd, slurm-smd-libpam-slurm-adopt, slurm-smd-libpmi2-0]
 # Hosts with neither slurmd nor slurmctld (login nodes): sackd fetches the
-# configuration from slurmctld for their commands. The PMIx library mpi/pmix loads at
-# run time comes with slurm-smd, which depends on it from 26.11 (debian/control:
-# "libpmix2t64 | libpmix2").
+# configuration from slurmctld for their commands.
 slurm_packages_client: [slurm-smd-sackd]
+# The PMIx library mpi/pmix loads at run time (the packages build against the
+# distribution's libpmix-dev but do not depend on it), on every host srun runs on.
+slurm_pmix_runtime_package: "{{ 'libpmix2t64' if ansible_facts.distribution_version is version('24.04', '>=') else 'libpmix2' }}"
 # Set only by playbooks/slurm-cluster/slurm-upgrade.yml: lets the role change the
 # installed Slurm version (or replace the source build), in the order the playbook runs it.
 slurm_upgrade: false

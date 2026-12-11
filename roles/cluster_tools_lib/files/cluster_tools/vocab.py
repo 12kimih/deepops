@@ -305,8 +305,6 @@ _REASON_RULES = (
             "QOSMin*",
             "PartitionTimeLimit",
             "PartitionNodeLimit",
-            # 26.11: more CPUs than the partition has (PartitionConfig before).
-            "PartitionCpuLimit",
             "PartitionConfig",
             "MaxMemPerLimit",
         ),
@@ -338,8 +336,6 @@ _REASON_RULES = (
             "NodeDown",
             "Constraints",
             "MaxPoweredUpNodes",
-            # 26.11: a hierarchical resource (HRES) the job needs is disabled.
-            "HRESDisabled",
         ),
     ),
     ("start", ("Dependency", "BeginTime")),

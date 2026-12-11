@@ -2,7 +2,7 @@
 
 slurm.conf names a program and Slurm runs it with an argv of its own: MailProg as
 `MailProg -s SUBJECT USER`, nothing more, in an environment holding the job's variables
-alone, no PATH (Slurm 26.11.0 src/slurmctld/agent.c _run_mail_env and _build_mail_env,
+alone, no PATH (Slurm 26.05.6 src/slurmctld/agent.c _mail_proc and _build_mail_env,
 src/slurmctld/job_mgr.c job_common_env_vars). No argument of ours rides along (roles/
 slurm checks MailProg equals the command), so a command that needs one passes it itself
 (cluster_tools_lib_command.args). job-notice, wanting its config first and given none,
@@ -44,7 +44,7 @@ END_ENV = {
     "SLURM_JOB_NODELIST": "node1", "SLURM_JOB_PARTITION": "batch",
     "SLURM_JOB_START_TIME": "1000", "SLURM_JOB_END_TIME": "4723",
     "SLURM_JOB_EXIT_CODE": "0", "SLURM_JOB_EXIT_CODE2": "0:0", "SLURM_JOB_DERIVED_EC": "0",
-    "SLURM_JOB_RC": "0", "SLURM_JOB_STATE": "COMPLETED", "SLURM_JOB_MAIL_TYPE": "Ended",
+    "SLURM_JOB_STATE": "COMPLETED", "SLURM_JOB_MAIL_TYPE": "Ended",
     "SLURM_JOB_RUN_TIME": "01:02:03", "SLURM_JOB_EXIT_CODE_MAX": "0",
 }  # fmt: skip
 SLURM_CALLS = {

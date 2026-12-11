@@ -1,6 +1,6 @@
 {
- "slurm_version": "26.11.0",
- "source": "SchedMD/slurm slurm-26-11-0-1: src/plugins/data_parser/v0.0.46/parsers.c, src/common/job_state_reason.c, src/plugins/metrics/openmetrics/openmetrics.c",
+ "slurm_version": "26.05.6",
+ "source": "SchedMD/slurm slurm-26-05-6-1: src/plugins/data_parser/v0.0.45/parsers.c, src/common/job_state_reason.c, src/plugins/metrics/openmetrics/openmetrics.c",
  "node_states": [
   "INVALID",
   "UNKNOWN",
@@ -35,9 +35,7 @@
   "POWER_DOWN_ASAP",
   "POWER_DOWN_FORCE",
   "DYNAMIC_NORM",
-  "BLOCKED",
-  "DEGRADED",
-  "RESUME_KEEP_TRES"
+  "BLOCKED"
  ],
  "partition_states": [
   "INACTIVE",
@@ -83,7 +81,6 @@
   "Dependency",
   "Resources",
   "PartitionNodeLimit",
-  "PartitionCpuLimit",
   "PartitionTimeLimit",
   "PartitionDown",
   "PartitionInactive",
@@ -295,8 +292,7 @@
   "MaxMemoryRunMinsPerUser",
   "MaxUnknownRunMinsPerUser",
   "MaxPoweredUpNodes",
-  "MpiPortsBusy",
-  "HRESDisabled"
+  "MpiPortsBusy"
  ],
  "metrics": {
   "nodes": [
@@ -460,15 +456,9 @@
    "slurm_bf_depth_mean",
    "slurm_bf_depth_tot",
    "slurm_bf_depth_try_tot",
-   "slurm_bf_exit_config_changed",
    "slurm_bf_exit_end",
-   "slurm_bf_exit_job_changed",
    "slurm_bf_exit_max_job_start",
    "slurm_bf_exit_max_job_test",
-   "slurm_bf_exit_node_changed",
-   "slurm_bf_exit_node_unavail",
-   "slurm_bf_exit_part_changed",
-   "slurm_bf_exit_resv_changed",
    "slurm_bf_exit_state_changed",
    "slurm_bf_exit_table_limit",
    "slurm_bf_exit_timeout",

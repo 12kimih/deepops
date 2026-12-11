@@ -365,7 +365,7 @@
   tags:
     - config
 
-# namespace.yaml(5), 26.11: "If any parameters in namespace.yaml are changed while slurm
+# namespace.yaml(5), 26.05: "If any parameters in namespace.yaml are changed while slurm
 # is running, then slurmd on the respective nodes will need to be restarted for changes
 # to take effect (scontrol reconfigure is not sufficient). Additionally this can be
 # disruptive to jobs already running on the node. So care must be taken to make sure no

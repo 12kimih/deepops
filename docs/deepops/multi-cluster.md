@@ -37,9 +37,7 @@ with nothing of it forked into deepops:
 3. **Slurm moves onto deepops' SchedMD build** (`.deb` or `.rpm` per platform) through
    the upgrade playbook, inside SchedMD's compatibility window
    (`slurm_upgrade_max_majors`; from 24.11 a release takes the three before it), one
-   step at a time when the installed release is older than that
-   ([the steps from each release](../slurm-cluster/slurm-upgrade.md#how-far-one-upgrade-may-go)).
-   An export of the old release reads only the fields its sacctmgr has. After each step
+   step at a time when the installed release is older than that. After each step
    `slurm_snapshot.py compare` proves every association, QoS and job is still there
    ([slurm-upgrade.md](../slurm-cluster/slurm-upgrade.md#proving-nothing-was-lost)).
 4. **Accounts keep their numbers.** Draft the roster from the old account source

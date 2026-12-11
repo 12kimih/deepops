@@ -6,8 +6,7 @@ lost none of it, and draft deepops' config from it.
   uv run scripts/deepops/slurm_snapshot.py compare OLD NEW [--json] [--ignore-field FIELD ...]
   uv run scripts/deepops/slurm_snapshot.py config SNAPSHOT --passwd FILE [--group FILE] --out DIR [--json]
 
-export: read-only, as whoever runs it (PrivateData=none lets any user read all of it:
-slurm.conf's for scontrol, and from 26.11 slurmdbd.conf's for sacct and sacctmgr):
+export: read-only, as whoever runs it (PrivateData=none lets any user read all of it):
 the versions and `scontrol show config`; partitions, nodes and reservations (`scontrol
 show ... -o`); every sacctmgr entity in the form it takes, with explicit format lists and
 the header kept, so each file says what its columns are; `sshare -a -l -P`; `sacctmgr dump`
@@ -89,26 +88,13 @@ def _spec_fields():
 
 # Every QoS and association setting deepops' accounting file can state (its one table),
 # besides what names a row: what a draft reads, so a setting the table gains is exported.
-# Only those the cluster's own sacctmgr takes (its release, from `sacctmgr --version`):
-# an export reads the cluster before its upgrade, and sacctmgr stops at a format field it
-# does not know ("Unknown field"; TresDecayHalfLife is 26.11's).
 _SPEC = _spec_fields()
-
-
-def assoc_format(release=None):
-    return ",".join(
-        ["Cluster", "Account", "User", "Partition", "ParentName"]
-        + [f.name for f in _SPEC.fields(_SPEC.ASSOC, release)]
-        + ["Comment", "ID"]
-    )
-
-
-def qos_format(release=None):
-    return ",".join(["Name", "ID"] + [f.name for f in _SPEC.fields(_SPEC.QOS, release)])
-
-
-ASSOC_FORMAT = assoc_format()
-QOS_FORMAT = qos_format()
+ASSOC_FORMAT = ",".join(
+    ["Cluster", "Account", "User", "Partition", "ParentName"]
+    + [f.name for f in _SPEC.fields(_SPEC.ASSOC)]
+    + ["Comment", "ID"]
+)
+QOS_FORMAT = ",".join(["Name", "ID"] + [f.name for f in _SPEC.fields(_SPEC.QOS)])
 # (file name, sacctmgr arguments, whether every cluster has rows of it). -P without -n:
 # the header stays, so a file says what its columns are and survives a format change.
 SACCTMGR = [
@@ -130,11 +116,11 @@ SACCTMGR = [
          "Partition,Share,Priority,QOS,DefaultQOS,GrpTRES,MaxTRES,MaxJobs,MaxSubmit,MaxWall"],
         True,
     ),
-    ("assoc", ["show", "assoc", "format={assoc}"], True),
+    ("assoc", ["show", "assoc", f"format={ASSOC_FORMAT}"], True),
     # wopl: each association's own values, not those it inherits (what the accounting
     # module reads, and what a draft must declare).
-    ("assoc-own", ["show", "assoc", "wopl", "format={assoc}"], True),
-    ("qos", ["show", "qos", "format={qos}"], True),
+    ("assoc-own", ["show", "assoc", "wopl", f"format={ASSOC_FORMAT}"], True),
+    ("qos", ["show", "qos", f"format={QOS_FORMAT}"], True),
     ("tres", ["show", "tres", "format=Type,Name,ID"], True),
     (
         "event-cluster",
@@ -186,7 +172,6 @@ class Export:
         self.today = today or datetime.now().date()
         self.privileged = []
         self.problems = []
-        self.release = None  # sacctmgr's, from versions()
 
     def write(self, rel, text):
         path = self.dir / rel
@@ -214,9 +199,6 @@ class Export:
                      ["sacct", "--version"], ["sshare", "--version"]):  # fmt: skip
             rc, out, err = self.run(argv)
             lines.append(f"{' '.join(argv)}: {(out or err).strip()}")
-            if argv[0] == "sacctmgr":
-                m = re.search(r"\b\d+\.\d+(?:\.\d+)?\b", out)
-                self.release = m.group(0) if m else None
         self.write("versions.txt", "\n".join(lines) + "\n")
         rc, config, err = self.command("scontrol-config.txt", ["scontrol", "show", "config"])
         if not config.strip():
@@ -233,9 +215,7 @@ class Export:
 
     def sacctmgr(self, cluster):
         rows = {}
-        formats = {"assoc": assoc_format(self.release), "qos": qos_format(self.release)}
         for name, args, must in SACCTMGR:
-            args = [a.format(**formats) if a.startswith("format={") else a for a in args]
             rc, out, err = self.command(
                 f"sacctmgr-{name}.txt", ["sacctmgr", "-P", *args], f"sacctmgr-{name}.err"
             )

@@ -63,7 +63,7 @@ Example JSON:
 ```json
 {
   "ok": true,
-  "slurm_version": "26.11.0",
+  "slurm_version": "26.05.1",
   "controller_reachable": true,
   "nodes_total": 1,
   "nodes_available": 1,
