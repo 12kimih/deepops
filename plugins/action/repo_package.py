@@ -49,6 +49,15 @@ new changes nothing that runs and is not refused. apt's answer is its simulation
 (module_utils/dnf_transaction.py: a held package in the remove set is upgraded,
 downgraded or removed).
 
+A package a task names is the host's own once installed, as apt-get install makes it
+(the apt module marks every named package manual). The dnf module leaves a package that
+is present already as it was: installed as another package's dependency, it stays one,
+and leaves with that package (dnf's clean_requirements_on_remove, on by default, and
+autoremove): Warewulf 3's removal would have taken the hub's MariaDB, the Slurm
+accounting database the slurm role installs by name, which Warewulf 3 had pulled in
+first (2026-12-12). After a dnf install repo_package marks each named package that is
+installed as a dependency as installed by the user (dnf mark install; dnf5 mark user).
+
 `files` (in place of `name`) is a list of package files on the host installed in one
 transaction, as `apt install ./a.deb ./b.deb` and `dnf install ./a.rpm ./b.rpm` do: an
 upgrade, a downgrade, or a package that replaces one it conflicts with. The apt module's
@@ -142,6 +151,31 @@ def named(names):
         base = name.split("=", 1)[0].split(":", 1)[0].strip()
         if base and not any(c in base for c in "*?[") and base not in out:
             out.append(base)
+    return out
+
+
+def dnf_specs(names):
+    """The specs of a dnf task's `name` that name installed packages: not a group or
+    module (@), a file or URL, or a glob."""
+    return [
+        n
+        for n in names_of(names)
+        if not n.startswith("@") and "/" not in n and not any(c in n for c in "*?[")
+    ]
+
+
+# The reasons dnf removes a package for when nothing needs it any more.
+DEPENDENCY_REASONS = ("dependency", "weak-dependency")
+
+
+def dependencies_of(repoquery_out):
+    """The packages `repoquery --installed --qf '%{name} %{reason}'` lists as installed
+    for another package, in order."""
+    out = []
+    for line in str(repoquery_out or "").splitlines():
+        name, _, reason = line.strip().partition(" ")
+        if reason.strip() in DEPENDENCY_REASONS and name not in out:
+            out.append(name)
     return out
 
 
@@ -353,11 +387,14 @@ def with_removals(result, removals, simulated):
 
 class ActionModule(ActionBase):
     _previewing = False
+    _reading = False
 
     def _update_module_args(self, module_name, module_args, task_vars, *args, **kwargs):
         super()._update_module_args(module_name, module_args, task_vars, *args, **kwargs)
         if self._previewing:  # the module's own answer, asked before a run acts
             module_args["_ansible_check_mode"] = True
+        elif self._reading:  # a read-only query: it runs in a preview too
+            module_args["_ansible_check_mode"] = False
 
     def run(self, tmp=None, task_vars=None):
         del tmp
@@ -423,7 +460,44 @@ class ActionModule(ActionBase):
         # A delegated install is another host's: its note would land in this host's fact.
         if installs and not done.get("failed") and not self._task.delegate_to:
             self._note(result, args, use, task_vars)
+            if use != "apt":
+                self._own(result, args, use, task_vars)
         return result
+
+    def _own(self, result, args, use, task_vars):
+        """Each named package installed as a dependency, marked installed by the user."""
+        specs = dnf_specs(args.get("name") or args.get("pkg"))
+        if not specs:
+            return
+        self._reading = True
+        try:
+            query = self._execute_module(
+                module_name="ansible.legacy.command",
+                module_args={
+                    "argv": [use, "-q", "repoquery", "--installed", "--qf", "%{name} %{reason}\n", *specs]
+                },
+                task_vars=task_vars,
+            )
+        finally:
+            self._reading = False
+        deps = dependencies_of(query.get("stdout")) if query.get("rc") == 0 else []
+        if not deps:
+            return
+        result["changed"] = True
+        result["repo_package_owned"] = deps
+        if self._task.check_mode:
+            result.setdefault("diff", {}).setdefault("prepared", "")
+            result["diff"]["prepared"] += "".join(f"would mark {d} installed by the user\n" for d in deps)
+            return
+        marked = self._execute_module(
+            module_name="ansible.legacy.command",
+            module_args={"argv": [use, "-y", "-q", "mark", "user" if use == "dnf5" else "install", *deps]},
+            task_vars=task_vars,
+        )
+        if marked.get("rc"):
+            result.update(
+                failed=True, msg=f"{use} mark {', '.join(deps)}: {(marked.get('stderr') or '').strip()}"
+            )
 
     def _install_files(self, result, args, use, task_vars):
         """`files`: the package files in one transaction."""

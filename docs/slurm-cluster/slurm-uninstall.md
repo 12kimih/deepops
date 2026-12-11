@@ -152,7 +152,10 @@ them when removing one node. Remove them only once, after all controllers and
 compute nodes are retired and a restorable backup has been made.
 
 Stop and disable munge, then remove its package and key only if nothing else
-needs it:
+needs it. On the RHEL family, `dnf remove` also takes every package that was
+installed only as a dependency of what goes (`clean_requirements_on_remove`):
+run it with `--assumeno` first, and add `--noautoremove` when that list holds
+anything still in use. This applies to each `dnf remove` below.
 
 ```bash
 apt-get purge -y munge libmunge-dev   # Ubuntu

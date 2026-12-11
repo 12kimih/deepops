@@ -175,6 +175,23 @@ class Refuse(unittest.TestCase):
         self.assertIn("kernels change everywhere at once", failed["msg"])
 
 
+class Own(unittest.TestCase):
+    """A package a dnf task names is the host's own, not a dependency left behind."""
+
+    def test_only_specs_of_installed_packages_are_asked(self):
+        self.assertEqual(
+            rp.dnf_specs(["mariadb-server", "@nvidia-driver:620-open", "/tmp/x.rpm", "https://h/x.rpm", "kmod-*", "kernel-devel-matched-5.14.0-611.55.1.el9_7.x86_64"]),
+            ["mariadb-server", "kernel-devel-matched-5.14.0-611.55.1.el9_7.x86_64"],
+        )  # fmt: skip
+        self.assertEqual(rp.dnf_specs("a, b"), ["a", "b"])
+
+    def test_dependencies_are_marked_and_the_user_s_and_unknown_are_not(self):
+        # dnf4 ends each line itself (blank lines between), dnf5 does not.
+        out = "mariadb-server dependency\n\npython3-PyMySQL user\n\nlibx weak-dependency\nrpm-only unknown\n"
+        self.assertEqual(rp.dependencies_of(out), ["mariadb-server", "libx"])
+        self.assertEqual(rp.dependencies_of(""), [])
+
+
 class PreviewVerdict(unittest.TestCase):
     """A real run's stop before it installs, from the apt module's preview."""
 
