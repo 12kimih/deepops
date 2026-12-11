@@ -38,6 +38,17 @@
     label: "{{ item.item.key }}"
   when: people_dirs_skel | default(false) | bool
 
+# useradd labels a home it makes for SELinux; one made here has the label its parent's
+# rules give it, which may not be the policy's for a home (user_home_dir_t, user_home_t
+# within, which sshd reads ~/.ssh by). restorecon(8) sets the policy's labels.
+- name: Give the new directories the SELinux policy's labels under {{ people_dirs_root }}
+  change_command:
+    argv: "{{ ['restorecon', '-R'] + people_dirs_found.results | rejectattr('stat.exists')
+              | map(attribute='item.key') | map('regex_replace', '^', people_dirs_root ~ '/') | list }}"
+  when:
+    - (ansible_facts.selinux | default({})).status | default('disabled') == 'enabled'
+    - people_dirs_found.results | rejectattr('stat.exists') | list | length > 0
+
 - name: Take away permissions beyond the directories' mode under {{ people_dirs_root }}
   ansible.builtin.file:
     path: "{{ item.stat.path }}"

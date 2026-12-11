@@ -8,6 +8,18 @@
   tags:
     - people
 
+# login.defs(5) HOME_MODE: "The mode for new home directories", which useradd gives a
+# home it makes. Set before any account is made, so a new person's home has
+# people_home_mode from the first run: the distributions ship another (Rocky Linux
+# 0700, Ubuntu 0750), and the ceiling below keeps a stricter mode as it is.
+- name: Make useradd create homes with the people's mode
+  ansible.builtin.lineinfile:
+    path: /etc/login.defs
+    regexp: '^#?\s*HOME_MODE\s'
+    line: "HOME_MODE\t{{ people_home_mode }}"
+  tags:
+    - people
+
 # The roster UID, their own group with its GID (people_gid), the name as the comment
 # and the shell; an existing account or group with another number stops the run
 # (roles/local_accounts).
@@ -52,14 +64,6 @@
   tags:
     - people
 
-- name: Make useradd create homes with the same mode
-  ansible.builtin.lineinfile:
-    path: /etc/login.defs
-    regexp: '^#?\s*HOME_MODE\s'
-    line: "HOME_MODE\t{{ people_home_mode }}"
-  tags:
-    - people
-
 # Expiry blocks every login PAM checks, SSH keys included; a locked password alone
 # would not. Only accounts that exist are locked; a left person is never created. Their
 # day (people_login_ends) is 1, 1970-01-02, which no one sets by hand: the lock's marker.
@@ -69,7 +73,7 @@
     name: "{{ item }}"
     password_lock: true
     expires: "{{ people_login_ends[item] * 86400 }}"
-    shell: /usr/sbin/nologin
+    shell: "{{ _people_nologin }}"
   loop: "{{ people | people_left | select('in', ansible_facts.getent_passwd) | list }}"
   tags:
     - people

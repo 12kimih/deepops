@@ -1,0 +1,33 @@
+---
+# The accounts the host has before deepops: dave's, made with the distribution's own
+# tools, and carol's, with a password, before she left.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Make the groups as the site made them
+      ansible.builtin.group:
+        name: "{{ item.name }}"
+        gid: "{{ item.gid }}"
+      loop:
+        - {name: dave, gid: 1500}
+        - {name: carol, gid: 1003}
+
+    - name: Make dave's and carol's accounts
+      ansible.builtin.command:
+        argv: [useradd, -m, -u, "{{ item.uid }}", -g, "{{ item.name }}", -s, "{{ item.shell }}", "{{ item.name }}"]
+        creates: "/home/{{ item.name }}"
+      loop:
+        - {name: dave, uid: 1004, shell: /bin/sh}
+        - {name: carol, uid: 1003, shell: /bin/bash}
+
+    - name: Give carol a password
+      ansible.builtin.user:
+        name: carol
+        # openssl passwd -6 -salt molecule not-a-real-password
+        password: "$6$molecule$poSupATvsMpBdCNlOpM.odjyhO/qOM0rLdcKGvPOwtJ7uyEXzlH9RIgQy.Npc9VekJj1Jy1hXvH4OcpyNUWme1"
+
+    - name: Open dave's home as he chose
+      ansible.builtin.file:
+        path: /home/dave
+        mode: "0755"

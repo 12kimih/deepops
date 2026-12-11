@@ -221,7 +221,6 @@ deepops_platforms:
       - openhpc_repos
       - openmpi
       - pcie_acs
-      - people
       - podman
       - power_policy
       - prometheus-ipmi-exporter
@@ -326,7 +325,6 @@ deepops_platforms:
       - openmpi
       - os_updates
       - pcie_acs
-      - people
       - podman
       - power_policy
       - prometheus-ipmi-exporter

@@ -1,0 +1,52 @@
+---
+# alice has the roster's account and a home of people_home_mode from the first run; dave's
+# account and home are as they were; carol's account is locked and expired, not removed.
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Read the local accounts and groups
+      ansible.builtin.getent:
+        database: "{{ item }}"
+        service: files
+      loop: [passwd, group]
+
+    - name: Read the shadow entries
+      ansible.builtin.command:
+        argv: [awk, -F, ":", '{ print $1, substr($2, 1, 1), ($8 == "" ? "-" : $8) }', /etc/shadow]
+      register: people_shadow
+      changed_when: false
+
+    - name: Read the homes
+      ansible.builtin.stat:
+        path: "/home/{{ item }}"
+      loop: [alice, dave, carol]
+      register: people_homes
+
+    - name: Read useradd's mode for new homes
+      ansible.builtin.command:
+        argv: [awk, '$1 == "HOME_MODE" { print $2 }', /etc/login.defs]
+      register: people_home_mode_line
+      changed_when: false
+
+    - name: Check the accounts, their homes and the lock
+      vars:
+        _pw: "{{ ansible_facts.getent_passwd }}"
+        _shadow: "{{ dict(people_shadow.stdout_lines | map('split') | map('first') | zip(people_shadow.stdout_lines | map('split'))) }}"
+        _home: "{{ dict(people_homes.results | map(attribute='item') | zip(people_homes.results | map(attribute='stat'))) }}"
+      ansible.builtin.assert:
+        that:
+          - _pw.alice[1:3] == ['1001', '1001'] and _pw.alice[4:] == ['/home/alice', '/bin/bash']
+          - _pw.alice[3] == 'Alice Example'
+          - ansible_facts.getent_group.alice[1] == '1001'
+          - _home.alice.mode == '0750' and _home.alice.pw_name == 'alice' and _home.alice.gr_name == 'alice'
+          - _pw.dave[1:3] == ['1004', '1500'] and _pw.dave[4:] == ['/home/dave', '/bin/sh']
+          - ansible_facts.getent_group.dave[1] == '1500'
+          - _home.dave.mode == '0755'
+          - _pw.carol[5] == '/usr/sbin/nologin'
+          - _shadow.carol[1:] == ['!', '1']
+          - _home.carol.exists
+          - _shadow.alice[2] == '-' and _shadow.dave[2] == '-'
+          - people_home_mode_line.stdout == '0750'
+        fail_msg: "{{ _pw | dict2items | selectattr('key', 'in', ['alice', 'dave', 'carol']) | list }} {{ _shadow }} {{ _home | dict2items | map(attribute='value.mode') | list }}"

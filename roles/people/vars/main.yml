@@ -3,6 +3,10 @@
 # useradd's HOME_MODE is a line in the package's /etc/login.defs, which has no drop-in
 # directory: an edit: item, never removed. And the textfile of when each person's files
 # here fall due (tasks/purge_metric.yml, roles/textfile_keep), where one is written.
+# The shell of a locked account: util-linux's nologin(8), the file /usr/sbin/nologin on
+# both families (Rocky Linux 9's own accounts name it /sbin/nologin, the same file
+# through the /sbin link; Rocky Linux 10's and Ubuntu's this path).
+_people_nologin: /usr/sbin/nologin
 people_items:
   - "edit:/etc/login.defs"
   - "file:{{ node_exporter_prom_dir }}/people-purge.prom"
