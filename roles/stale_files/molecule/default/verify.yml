@@ -1,0 +1,37 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Look for the leftovers, the hand copy and the file
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /usr/local/lib/python3.1
+        - "{{ stale_test_file }}.{{ stale_test.offer }}"
+        - "{{ stale_test_file }}.{{ stale_test.replaced }}"
+        - "{{ stale_test_file }}.bak"
+        - "{{ stale_test_file }}"
+      register: stale_test_found
+
+    - name: Check the leftovers are gone, the hand copy and the file stay
+      ansible.builtin.assert:
+        that: stale_test_found.results | map(attribute='stat.exists') | list == [false, false, false, true, true]
+        fail_msg: >-
+          present: {{ stale_test_found.results | selectattr('stat.exists') | map(attribute='item') | join(', ') }}
+
+    # A report reads the same rules and the audit, and removes nothing.
+    - name: Report what stays
+      ansible.builtin.include_role:
+        name: stale_files
+      vars:
+        stale_files_state: report
+        stale_files_report: [/usr/local]
+
+    - name: Check the report removed nothing and lists the hand copy
+      ansible.builtin.assert:
+        that:
+          - stale_files_result is not changed
+          - stale_files_result.stale == {}
+          - (stale_test_file ~ '.bak') in stale_files_result.audit.prompt_copies
+        fail_msg: "report: {{ stale_files_result | to_json }}"

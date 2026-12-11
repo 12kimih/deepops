@@ -72,6 +72,27 @@ stale_files_host_rules:
     glob: /usr/local/share/perl/*
     version: '/perl/(\d+\.\d+\.\d+)$'
     interpreter: ["/usr/bin/perl{0}", "/usr/local/bin/perl{0}"]
+  # The RHEL family's site trees (an upgrade to the next major release replaces
+  # python3.9 and perl 5.32): pip puts a module with compiled code under lib64
+  # (sysconfig platlib, /usr/local/lib64/python3.9/site-packages), and perl names its
+  # trees by major.minor (perl -V:sitelib, /usr/local/share/perl5/5.32; sitearch under
+  # lib64), its interpreter by the whole version (/usr/bin/perl5.32.1).
+  - name: python of a release no longer installed (lib64)
+    type: runtime
+    glob: /usr/local/lib64/python3.*
+    version: 'python(\d+\.\d+)$'
+    interpreter: ["/usr/bin/python{0}", "/usr/local/bin/python{0}"]
+    dirs: [/usr/local/bin]
+  - name: perl modules of a release no longer installed (perl5)
+    type: runtime
+    glob: /usr/local/share/perl5/*
+    version: '/perl5/(\d+\.\d+)$'
+    interpreter: ["/usr/bin/perl{0}.*", "/usr/local/bin/perl{0}.*"]
+  - name: perl modules of a release no longer installed (perl5, lib64)
+    type: runtime
+    glob: /usr/local/lib64/perl5/*
+    version: '/perl5/(\d+\.\d+)$'
+    interpreter: ["/usr/bin/perl{0}.*", "/usr/local/bin/perl{0}.*"]
   # DCGM 3 (the datacenter-gpu-manager package) installed its bindings and samples
   # under /usr/local/dcgm; DCGM 4 (datacenter-gpu-manager-4-*) uses none of it, and a
   # removal that was not a purge, or a hand install, left the tree behind (a node with
@@ -139,8 +160,9 @@ stale_files_host_rules:
     dirs: [/etc]
     pattern: '.+\.\d+\.\d{4}-\d\d-\d\d@\d\d:\d\d:\d\d~'
   # What a package upgrade leaves beside a configuration file: the version it replaced
-  # (.dpkg-old, .ucf-old, .update-old) goes, and its own version (.dpkg-dist, .ucf-dist)
-  # once the file is the package's or a role's; an editor's copy once it equals the file
+  # (.dpkg-old, .ucf-old, .update-old; rpm's .rpmsave, .rpmorig) goes, and its own version
+  # (.dpkg-dist, .ucf-dist; rpm's .rpmnew) once the file is the package's or a role's;
+  # an editor's copy once it equals the file
   # (host_audit.superseded_copy). The run's record keeps what each held. Between deploys
   # each dpkg run removes the packages' own (roles/os_updates, package-copies).
   - name: prompt copies that hold nothing the host needs

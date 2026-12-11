@@ -304,11 +304,58 @@ class Evidence(unittest.TestCase):
         out = " /etc/a.conf 0123\n /etc/gone.conf 4567 obsolete\n\n /etc/b.conf 89ab\n"
         hashfile = self.put("ucf/hashfile", "cdef  /etc/default/grub\n")
         run = mock.Mock(return_value=mock.Mock(stdout=out))
-        with mock.patch.object(pf, "UCF_HASHFILE", hashfile):
+        (self.tmp / "dpkg/info").mkdir(parents=True)
+        with (
+            mock.patch.object(pf, "UCF_HASHFILE", hashfile),
+            mock.patch.object(pf, "DPKG_INFO", str(self.tmp / "dpkg/info")),
+        ):
             self.assertEqual(
                 pf.shipped_checksums(run),
                 {"/etc/a.conf": "0123", "/etc/b.conf": "89ab", "/etc/default/grub": "cdef"},
             )
+
+    def test_shipped_checksums_read_rpm_s_config_files_where_dpkg_is_not(self):
+        sha = "ab" * 32
+        out = (
+            f"cn {sha} /etc/ssh/sshd_config\n"  # %config(noreplace)
+            f"c {sha} /etc/with space.conf\n"
+            f" {sha} /usr/bin/ssh\n"  # no flags: not a configuration file
+            "c  /etc/ssh\n"  # a directory: no digest
+            "cmng  /etc/crypto-policies/back-ends/gnutls.config\n"  # a ghost
+        )
+        run = mock.Mock(return_value=mock.Mock(stdout=out))
+        with mock.patch.object(pf, "DPKG_INFO", str(self.tmp / "no/dpkg")):
+            self.assertEqual(
+                pf.shipped_checksums(run), {"/etc/ssh/sshd_config": sha, "/etc/with space.conf": sha}
+            )
+        self.assertEqual(run.call_args.args[0][:2], ["rpm", "-qa"])
+
+    def test_the_rhel_family_s_trees_are_read_by_their_own_names(self):
+        # Rocky Linux 9: pip's compiled modules under lib64, perl's trees by major.minor,
+        # its interpreter by the whole version (perl5.32.1).
+        rules = {r["name"]: r for r in role_defaults("stale_files")["stale_files_host_rules"]}
+        perl = rules["perl modules of a release no longer installed (perl5)"]
+        self.put("share/perl5/5.32/Foo.pm")
+        self.put("share/perl5/5.40/Foo.pm")
+        self.put("bin/perl5.40.2", "ELF", 0o755)
+        rule = {
+            **perl,
+            "glob": str(self.tmp / "share/perl5/*"),
+            "interpreter": [str(self.tmp / "bin") + "/" + os.path.basename(p) for p in perl["interpreter"]],
+        }
+        self.assertEqual(mod.match_rule(rule), [str(self.tmp / "share/perl5/5.32")])
+        python = rules["python of a release no longer installed (lib64)"]
+        self.put("lib64/python3.9/site-packages/x.so")
+        self.put("lib64/python3.12/site-packages/x.so")
+        self.put("bin/python3.12", "ELF", 0o755)
+        tool = self.put("bin/tool", f"#!{self.tmp}/bin/python3.9\n", 0o755)
+        rule = {
+            **python,
+            "glob": str(self.tmp / "lib64/python3.*"),
+            "interpreter": [str(self.tmp / "bin") + "/" + os.path.basename(p) for p in python["interpreter"]],
+            "dirs": [str(self.tmp / "bin")],
+        }
+        self.assertEqual(mod.match_rule(rule), sorted([str(self.tmp / "lib64/python3.9"), tool]))
 
     def dpkg(self, registry):
         """A Debian host's databases: dpkg's (one package, one file) and ucf's REGISTRY,
@@ -385,7 +432,7 @@ class Evidence(unittest.TestCase):
         [rule] = [
             r
             for r in role_defaults("stale_files")["stale_files_host_rules"]
-            if r.get("glob", "").endswith("python3.*")
+            if r.get("glob") == "/usr/local/lib/python3.*"
         ]
         rule = {
             **rule,
