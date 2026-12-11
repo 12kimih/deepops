@@ -19,7 +19,6 @@
         name: nvidia_container_toolkit
       vars:
         nvidia_container_toolkit_state: present
-        docker_daemon_restart: false
         nvidia_container_toolkit_cdi: false  # the refresh writes no spec without a GPU
 
     - name: Make nvidia Docker's default runtime, as nvidia-ctk --set-as-default did
