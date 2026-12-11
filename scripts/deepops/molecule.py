@@ -24,7 +24,8 @@ state, and one run created or destroyed the other's container. Each run also has
 Ansible home of its own (ANSIBLE_HOME, beside that directory): molecule links the role
 there under its Galaxy name, and two runs of one role at once raced to make that link
 ("File exists"), as did runs from two checkouts of one user. Two runs at once on one
-Docker host thus never share. Each container gets the CPUs this run may use
+Docker host thus never share. -j runs no more at once than root's inotify instances leave
+room for (INOTIFY_PER_RUN), as each container's systemd stops without them. Each container gets the CPUs this run may use
 (DEEPOPS_MOLECULE_CPUS, from cluster_tools' cpus.py; set it to choose), shared out among
 the runs -j makes at once, each of which writes its output to a log of its own. The container
 has SYS_ADMIN and the host's cgroup tree, so `test` refuses on a host DeepOps deployed
@@ -48,6 +49,15 @@ from repo_files import ROOT, tracked  # noqa: E402
 # (rich.py, config.py) would hide the PyPI packages and the modules of those names.
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 from cluster_tools import cpus  # noqa: E402
+
+# What one run's container takes of root's inotify instances: systemd as its init, with
+# journald, udevd and logind, holds about a dozen (11, Rocky Linux 10's systemd 257). The
+# kernel bounds them per user (fs.inotify.max_user_instances, 128 by default), and every
+# container's processes are root's: past the bound the next container's systemd stops at
+# once ("Failed to allocate manager object: Too many open files"), and its run fails at
+# its first task as Ansible's "Failed to create temporary directory".
+INOTIFY_PER_RUN = 16
+INOTIFY_LIMIT = Path("/proc/sys/fs/inotify/max_user_instances")
 
 # ROLE/SCENARIO: why CI does not run it. None is excluded today.
 EXCLUDED = {}
@@ -136,6 +146,27 @@ def names_of(run):
     return {run, scenario, role, f"{role}@{platform}"}
 
 
+def inotify_room():
+    """How many more runs' containers root's inotify instances leave room for on this
+    host, with its limit: (room, limit). None where the containers run elsewhere
+    (DOCKER_HOST) or the limit cannot be read. Instances this user cannot see (another
+    user's processes, when not root) are not counted."""
+    if os.environ.get("DOCKER_HOST", "unix://").split("://")[0] != "unix":
+        return None
+    try:
+        limit = int(INOTIFY_LIMIT.read_text())
+    except (OSError, ValueError):
+        return None
+    used = 0
+    for fds in Path("/proc").glob("[0-9]*/fd"):
+        try:
+            if fds.parent.stat().st_uid == 0:
+                used += sum(os.readlink(fd) == "anon_inode:inotify" for fd in fds.iterdir())
+        except OSError:  # gone, or another user's
+            continue
+    return (limit - used) // INOTIFY_PER_RUN, limit
+
+
 def test(names, jobs=1):
     chosen, error = select(names)
     if error:
@@ -152,6 +183,18 @@ def test(names, jobs=1):
     # molecule and ansible-* from the same environment as this interpreter.
     path = f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}"
     jobs = max(1, min(jobs, len(chosen)))
+    room = inotify_room()
+    if room is not None and room[0] < jobs:
+        raise_it = (
+            f"fs.inotify.max_user_instances ({room[1]}) leaves root room for {max(room[0], 0)} more "
+            f"systemd containers; `sysctl -w fs.inotify.max_user_instances=<n>` raises it "
+            "(docs/deepops/testing.md)"
+        )
+        if room[0] < 1:
+            print(f"refused: {raise_it}", file=sys.stderr)
+            return 2
+        print(f"{room[0]} runs at once, not {jobs}: {raise_it}", file=sys.stderr)
+        jobs = room[0]
     share = str(max(1, cpus.usable(("DEEPOPS_MOLECULE_CPUS",)) // jobs))
     images = {key: entry["image"] for key, entry in platforms().items()}
 

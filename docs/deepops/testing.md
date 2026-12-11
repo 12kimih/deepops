@@ -302,6 +302,12 @@ Each run has a container named after its role and platform and a working directo
 its own, so any runs can go at once on one Docker host, of one scenario on several
 platforms too. With `-j N` the tool runs N at once, shares this run's CPUs among them
 and writes each run's output to a log beside its working directory (it prints the path).
+Each container's systemd holds about a dozen of root's inotify instances, which the
+kernel caps per user (`fs.inotify.max_user_instances`, 128 by default): past the cap the
+next container's systemd stops at once and its run fails at its first task ("Failed to
+create temporary directory"). The tool runs no more at once than the free instances
+leave room for, and says so; on a host that runs many, raise the cap
+(`sysctl -w fs.inotify.max_user_instances=1024`, or a file in `/etc/sysctl.d/`).
 
 ### Defining Molecule tests for a role
 

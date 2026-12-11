@@ -202,6 +202,23 @@ class Molecule(unittest.TestCase):
         self.assertEqual(sorted(c["cmd"][-1] for c in calls), ["absent", "default", "default"])
         self.assertEqual({c["cpus"] for c in calls}, {"4"})
 
+    def test_runs_at_once_fit_root_s_inotify_instances(self):
+        code, calls, err = run_tool([], records=[], options=["-j", "3"], room=(2, 128))
+        self.assertEqual((code, len(calls)), (0, 3))
+        self.assertEqual({c["cpus"] for c in calls}, {"4"})
+        self.assertIn("2 runs at once, not 3: fs.inotify.max_user_instances (128)", err)
+        code, calls, err = run_tool([], records=[], options=["-j", "3"], room=(0, 128))
+        self.assertEqual((code, calls), (2, []))
+        self.assertIn("refused: fs.inotify.max_user_instances (128) leaves root room for 0", err)
+        self.assertEqual(run_tool([], records=[], options=["-j", "3"], room=(5, 1024))[2], "")
+
+    def test_the_inotify_room_is_this_host_s(self):
+        room = TOOL.inotify_room()
+        if room is not None:
+            self.assertGreater(room[1], 0)
+        with mock.patch.dict("os.environ", {"DOCKER_HOST": "tcp://docker.example:2376"}):
+            self.assertIsNone(TOOL.inotify_room())
+
     def test_test_refuses_on_a_deployed_host_and_unknown_names(self):
         with tempfile.TemporaryDirectory() as tmp:
             record = Path(tmp) / "deepops_components.fact"
@@ -252,10 +269,11 @@ def list_output():
     ).stdout
 
 
-def run_tool(names, records, platforms=None, options=()):
+def run_tool(names, records, platforms=None, options=(), room=None):
     """molecule.py test OPTIONS NAMES over scenarios a/default, b/absent, b/default on
-    PLATFORMS (default one, p) with RECORDS present: (exit code, the molecule runs,
-    stderr). Nothing is started; working directories go to a temporary cache."""
+    PLATFORMS (default one, p) with RECORDS present and ROOM, inotify_room's answer
+    (default unknown): (exit code, the molecule runs, stderr). Nothing is started;
+    working directories go to a temporary cache."""
     calls = []
 
     def fake_run(cmd, cwd, env, **_output):
@@ -279,6 +297,7 @@ def run_tool(names, records, platforms=None, options=()):
         mock.patch.dict("os.environ", {"XDG_CACHE_HOME": cache.name, "DEEPOPS_MOLECULE_CPUS": "8"}),
         mock.patch.object(TOOL, "scenarios", return_value=["a/default", "b/absent", "b/default"]),
         mock.patch.object(TOOL, "host_records", return_value=records),
+        mock.patch.object(TOOL, "inotify_room", return_value=room),
         mock.patch.object(TOOL, "platforms", return_value=platforms or {"p": {"pending": [], "image": "i"}}),
         mock.patch.object(TOOL.subprocess, "run", fake_run),
         mock.patch.object(TOOL.unrecorded, "env", lambda **kw: kw),
