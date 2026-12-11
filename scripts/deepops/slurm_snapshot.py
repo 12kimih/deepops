@@ -1125,13 +1125,50 @@ class Draft:
 
     def conf_text(self, name):
         """The text of config file NAME the snapshot holds (the directory SLURM_CONF names
-        first, then the configless cache), its continued lines joined; (None, None)."""
+        first, then the configless cache), its continued lines joined and, in slurm.conf,
+        each file it includes in its place; (None, None)."""
         for rel in (f"conf/etc/{name}", f"conf/cache/{name}", f"etc-slurm/{name}"):
             path = self.snap / rel
             if path.is_file():
                 # slurm.conf(5): a line ending in "\\" continues on the next.
-                return re.sub(r"\\\n", " ", path.read_text(errors="replace")), rel
+                text = re.sub(r"\\\n", " ", path.read_text(errors="replace"))
+                if name == "slurm.conf":
+                    text = self.included(text, path.parent, set())
+                return text, rel
         return None, None
+
+    # slurm.conf(5): 'If a line begins with the word "Include" followed by whitespace and
+    # then a file name, that file will be included inline'; INCLUDE MODIFIERS: %c is the
+    # cluster name, and a name that does not start with a slash is relative to the
+    # directory holding slurm.conf.
+    INCLUDE = re.compile(r"^include\s+(\S+)\s*$", re.I | re.M)
+
+    def included(self, text, held, seen):
+        """TEXT with each Include line replaced by the file it names, as the snapshot
+        holds it in HELD (the copy of slurm.conf's directory); a file the snapshot does
+        not hold is reported, never dropped in silence."""
+        original = Path(self.config.get("slurm_conf") or "/etc/slurm/slurm.conf").parent
+
+        def inline(m):
+            name = m.group(1).replace("%c", self.cluster)
+            path = Path(name)
+            try:
+                rel = path.relative_to(original) if path.is_absolute() else path
+            except ValueError:
+                rel = None
+            copy = held / rel if rel is not None else None
+            if copy is None or not copy.is_file() or copy in seen:
+                why = (
+                    "included twice"
+                    if copy in seen
+                    else "not in the snapshot (outside slurm.conf's directory?)"
+                )
+                self.miss("slurm", f"slurm.conf: Include {m.group(1)}: {why}: carry what it sets by hand")
+                return ""
+            body = re.sub(r"\\\n", " ", copy.read_text(errors="replace"))
+            return self.included(body, held, seen | {copy})
+
+        return self.INCLUDE.sub(inline, text)
 
     def role_defaults(self):
         import yaml_load
@@ -1200,7 +1237,11 @@ class Draft:
             except self.conf.Error as e:
                 self.miss("slurm", f"slurm.conf: {spelt}={value}: {e}")
                 continue
+            # What deepops sets, or else Slurm's own default (the one table of them,
+            # plugins/filter/slurm_conf.py DEFAULTS): a value equal to it states nothing.
             default = defaults["slurm_conf_defaults"].get(name)
+            if default is None:
+                default = self.conf.DEFAULTS["slurm.conf"].get(name.lower())
             if default is not None and self.same("slurm.conf", name, default, value):
                 continue
             conf[name] = typed(value)
