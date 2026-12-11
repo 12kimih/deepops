@@ -1,0 +1,6 @@
+---
+# The distribution's default C++ compiler package, which every CUDA module whose nvcc
+# accepts its GCC uses: Debian's g++ metapackage, the RHEL family's gcc-c++ (the CUDA
+# Installation Guide's "Native Linux Distribution Support" table names each platform's
+# default GCC).
+cuda_toolkit_gxx_package: "{{ 'g++' if ansible_facts.os_family == 'Debian' else 'gcc-c++' }}"

@@ -1,0 +1,5 @@
+---
+# present, a rerun that changes nothing, the compilers checked (verify); then absent, a
+# rerun of it, and what it removed checked (side_effect).
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, side_effect, destroy]

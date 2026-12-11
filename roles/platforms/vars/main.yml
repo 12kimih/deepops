@@ -157,7 +157,6 @@ deepops_platforms:
       - cluster_tools
       - container_storage_gc
       - coredump
-      - cuda_host_compiler
       - deepops_hosts
       - disk_quota
       - dns_resolver
@@ -251,7 +250,6 @@ deepops_platforms:
       - cluster_tools
       - container_storage_gc
       - coredump
-      - cuda_host_compiler
       - deepops_hosts
       - disk_quota
       - dns_resolver

@@ -1,10 +1,25 @@
 ---
 # The host compiler each offered toolkit uses on this host (cuda_host_compilers,
 # plugins/filter/cuda_toolkit.py), from what the distribution carries: the default g++
-# and, on the Debian family, the versioned g++-N packages (none are looked for elsewhere
-# yet). Sets cuda_toolkit_compilers: cuda_versions, each entry with its compiler (gcc,
-# gcc_package, ccbin) or why it has none (no_compiler). Read-only: both roles that need
-# the answer run it, the toolkit host for the modulefiles and every host for the packages.
+# (cuda_toolkit_gxx_package) and, on the Debian family, the versioned g++-N packages. The
+# RHEL family's other compilers are its GCC Toolsets, each newer than the release's
+# default GCC (Rocky Linux 9: GCC 11, gcc-toolset-12 to 16; 10: GCC 14, gcc-toolset-15
+# and 16): a toolkit refuses the default only for being too new, so it would refuse
+# every toolset too, and none is looked for. Sets cuda_toolkit_compilers: cuda_versions,
+# each entry with its compiler (gcc, gcc_package, ccbin) or why it has none
+# (no_compiler). Read-only but for apt's package index: both roles that need the answer
+# run it, the toolkit host for the modulefiles and every host for the packages.
+
+# apt-cache answers from the package index only: on a host without one yet (a fresh
+# install) or a stale one it lists no versioned g++, and the older toolkits went
+# unoffered until a later run. dnf reads its repositories' metadata itself. Refreshing
+# the index changes nothing installed.
+- name: Refresh the package index the choice reads (Debian family)
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  changed_when: false
+  when: ansible_facts.os_family == "Debian"
 
 # apt-cache pkgnames matches a prefix literally (policy and show read "g++-15" as a regular
 # expression and answer for clang-15).
@@ -17,8 +32,8 @@
 
 - name: Read the version of the distribution's default g++
   ansible.builtin.command: >-
-    {{ 'apt-cache show --no-all-versions g++' if ansible_facts.os_family == 'Debian'
-       else 'dnf repoquery --quiet --latest-limit 1 --queryformat %{version} gcc-c++' }}
+    {{ 'apt-cache show --no-all-versions' if ansible_facts.os_family == 'Debian'
+       else 'dnf repoquery --quiet --latest-limit 1 --queryformat %{version}' }} {{ cuda_toolkit_gxx_package }}
   register: _cuda_gxx_default
   changed_when: false
   check_mode: false  # read-only
@@ -26,9 +41,8 @@
 - name: Choose the host compiler of each toolkit
   ansible.builtin.set_fact:
     cuda_toolkit_compilers: >-
-      {{ cuda_versions | cuda_host_compilers(cuda_toolkit_host_gcc, _cuda_gxx_default.stdout | cuda_gcc_major(_gxx), _available) }}
+      {{ cuda_versions | cuda_host_compilers(cuda_toolkit_host_gcc, _cuda_gxx_default.stdout | cuda_gcc_major(cuda_toolkit_gxx_package), _available) }}
   vars:
-    _gxx: "{{ 'g++' if ansible_facts.os_family == 'Debian' else 'gcc-c++' }}"
     _available: >-
       {{ _cuda_gxx_names.stdout_lines | default([]) | select('match', '^g\+\+-[0-9]+$')
          | map('regex_replace', '^g\+\+-', '') | map('int') | list }}
