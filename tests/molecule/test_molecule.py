@@ -231,10 +231,27 @@ class Molecule(unittest.TestCase):
         with mock.patch.dict("os.environ", {"DEEPOPS_MOLECULE_MEMORY": "6g"}):
             self.assertEqual([c["memory"] for c in run_tool(["a"], records=[], tmpfs=100 << 30)[1]], ["6g"])
 
-    def test_the_memory_room_is_this_host_s(self):
-        room = TOOL.docker_memory_room()
-        if room is not None:
-            self.assertGreater(room, 0)
+    def test_the_memory_room_is_the_lesser_of_free_storage_and_memory(self):
+        # docker info and findmnt answered by stand-ins: a check never asks the host's
+        # Docker (tests/lib/host_guard.py).
+        def answered(fstype, disk_free, available_kib):
+            def run(argv, **kw):
+                out = {"docker": "/var/lib/docker\n", "findmnt": f"{fstype}\n"}[argv[0]]
+                return subprocess.CompletedProcess(argv, 0, stdout=out)
+
+            disk = mock.Mock(f_bavail=disk_free // 4096, f_frsize=4096)
+            meminfo = f"MemTotal: 1 kB\nMemAvailable: {available_kib} kB\n"
+            with (
+                mock.patch.object(TOOL.subprocess, "run", side_effect=run),
+                mock.patch.object(TOOL.os, "statvfs", return_value=disk),
+                mock.patch.object(TOOL.Path, "read_text", return_value=meminfo),
+                mock.patch.dict("os.environ", {"DOCKER_HOST": "unix:///run/docker.sock"}),
+            ):
+                return TOOL.docker_memory_room()
+
+        self.assertEqual(answered("tmpfs", 100 << 30, 8 << 20), 8 << 30)
+        self.assertEqual(answered("tmpfs", 2 << 30, 8 << 20), 2 << 30)
+        self.assertIsNone(answered("xfs", 100 << 30, 8 << 20))
         with mock.patch.dict("os.environ", {"DOCKER_HOST": "tcp://docker.example:2376"}):
             self.assertIsNone(TOOL.docker_memory_room())
 
