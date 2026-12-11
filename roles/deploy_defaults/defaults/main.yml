@@ -36,6 +36,9 @@ ldap_suffix: ""
 # directory holds them, on the account source (the host with /home on its own disk)
 people_manage_accounts: false
 slurm_install_nhc: true
+# The OpenHPC package repository on the Rocky Linux hosts, for *-ohpc packages
+# (roles/openhpc_repos): OpenHPC 3.x on Rocky Linux 9, 4.x on 10; none for Ubuntu
+slurm_enable_openhpc_repos: false
 slurm_cluster_install_openmpi: false
 slurm_install_lmod: true
 slurm_install_hpcsdk: false

@@ -246,6 +246,9 @@ groups:
         labels: {component: open_ondemand, playbook: playbooks/slurm-cluster/open-ondemand.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: openhpc_repos, playbook: playbooks/generic/openhpc-repos.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: openmpi, playbook: playbooks/slurm-cluster/openmpi.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

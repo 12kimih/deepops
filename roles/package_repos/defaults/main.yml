@@ -4,6 +4,10 @@
 #   tasks_from: crb    the distribution's CodeReady Builder repository on the RHEL family
 #                      (a no-op elsewhere)
 #   tasks_from: epel   EPEL on the RHEL family, CRB first (a no-op elsewhere)
+#   tasks_from: release_package
+#                      a vendor's release package on the RHEL family (its .repo file and
+#                      key in one RPM: epel-release, ohpc-release), fetched and checked
+#                      against the key's published fingerprint before dnf installs it
 #   tasks_from: cuda   NVIDIA's CUDA repository (drivers, CUDA, DCGM): the cuda-keyring
 #                      package on Ubuntu, a dnf repository on the RHEL family
 #   tasks_from: ubuntu Ubuntu's own archive from mirrors (package_repos_ubuntu_mirrors)

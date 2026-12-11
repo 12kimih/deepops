@@ -1,0 +1,26 @@
+---
+# present, absent or kept (docs/deepops/component-state.md): the OpenHPC package
+# repository, set up as OpenHPC's install guide for the platform says (section 2.3, the
+# EL repositories it needs: CRB and EPEL; section 3.1, its ohpc-release package; Appendix
+# F, its signing key), so roles can install OpenHPC's *-ohpc packages. Nothing of
+# OpenHPC's own is installed here. A deploy sets it from deepops_components
+# (slurm_enable_openhpc_repos, off by default).
+openhpc_repos_state: present
+
+# The OpenHPC release line OpenHPC publishes for each Enterprise Linux release the
+# platforms table runs (roles/platforms/vars/main.yml: Rocky Linux 9 and 10, by major
+# version), as that line's install guide (Rocky <N>, Warewulf/Slurm edition) gives it;
+# a host without a row (Ubuntu) has none, and present refuses there. One row each:
+#   release      the line's newest release, whose guide its record read
+#                (conformance/openhpc_repos.yml): a newer one on the same line needs
+#                nothing on the hosts, its repository takes "rolling updates"
+#                (Appendix B, "Upgrading OpenHPC Packages")
+#   tree         the line, as the repository and its release package name it
+#                (OpenHPC/<tree>/EL_<N>/<arch>/ohpc-release-<tree>-<package>.el<N>.<arch>.rpm,
+#                section 3.1)
+#   package      the release package's release number in that name
+#   fingerprint  the key the line's packages are signed with (Appendix F, "Package
+#                Signatures")
+openhpc_repos_releases:
+  "9": {release: "3.6", tree: "3", package: "1", fingerprint: 6E19BE11D9A082C00A7DB41A7AC05F0940A90CC8}
+  "10": {release: "4.2.1", tree: "4", package: "1", fingerprint: 5E333CA3A1BDBBC9DF149D7409ADFAE4D722A692}
