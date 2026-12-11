@@ -207,6 +207,48 @@ class Diff(unittest.TestCase):
         )
         self.assertEqual([(d["key"], d["old"], d["new"]) for d in gres], [("Cores", "0-3", "0-7")])
 
+    def test_nodes_listed_together_or_apart_compare_node_by_node(self):
+        # slurm.conf(5): a NodeName list gives each node the same values; Sockets is
+        # SocketsPerBoard on one board; CPUs left out is the product; State is UNKNOWN.
+        old = "NodeName=n[1-2] Sockets=2 CoresPerSocket=4 ThreadsPerCore=2 RealMemory=9 State=UNKNOWN\n"
+        new = "".join(
+            f"NodeName={n} CPUs=16 SocketsPerBoard=2 CoresPerSocket=4 ThreadsPerCore=2 RealMemory=9\n"
+            for n in ("n1", "n2")
+        )
+        diff = sc.slurm_conf_diff(old, new, "slurm.conf")
+        self.assertEqual({d["where"] for d in diff}, {"node n1", "node n2"})
+        self.assertTrue(all(d.get("same") for d in diff), diff)
+        self.assertEqual(sc.slurm_conf_risky(diff), [])
+        fewer = sc.slurm_conf_diff(old, new.replace("CPUs=16", "CPUs=8", 1), "slurm.conf")
+        self.assertEqual([r["change"] for r in sc.slurm_conf_risky(fewer)], ["node n1: CPUs=8"])
+        gone = sc.slurm_conf_diff(old, new.splitlines()[0] + "\n", "slurm.conf")
+        self.assertIn("node n2: NodeName=(unset)", [r["change"] for r in sc.slurm_conf_risky(gone)])
+        defaults = "NodeName=DEFAULT RealMemory=9\nNodeName=n1 CPUs=2\n"
+        self.assertIn(("node", "DEFAULT"), sc.slurm_conf_parse(defaults, "slurm.conf")["records"])
+
+    def test_a_gres_line_naming_several_nodes_is_one_per_node(self):
+        old = "NodeName=g[1-2] Name=gpu Type=a File=/dev/nvidia[0-7]\n"
+        new = "NodeName=g1 Name=gpu Type=a File=/dev/nvidia[0-7]\nNodeName=g2 Name=gpu Type=a File=/dev/nvidia[0-7]\n"
+        self.assertEqual(sc.slurm_conf_diff(old, new, "gres.conf"), [])
+
+    def test_a_line_continued_with_a_backslash_is_one_line(self):
+        # parse_config.c _get_next_line: the comment goes first, then an odd number of
+        # trailing backslashes joins the next line, less the last backslash.
+        old = "PartitionName=p Nodes=n1 MaxTime=1-0 \\\n   PriorityTier=3 \\  \n   QOS=q\n"
+        new = "PartitionName=p Nodes=n1 MaxTime=1-0 PriorityTier=3 QOS=q\n"
+        self.assertEqual(sc.slurm_conf_diff(old, new, "slurm.conf"), [])
+        self.assertEqual(
+            sc._logical_lines("A=1 \\\\\nB=2\nC=3 # d \\\nE=4\nF=\\# g\n"),
+            ["A=1 \\\\", "B=2", "C=3 ", "E=4", "F=\\# g"],
+        )
+
+    def test_the_cluster_name_in_either_case_is_one_name(self):
+        diff = sc.slurm_conf_diff("ClusterName=Site_A\n", "ClusterName=site_a\n", "slurm.conf")
+        self.assertTrue(diff[0].get("same"))
+        self.assertEqual(sc.slurm_conf_risky(diff), [])
+        other = sc.slurm_conf_diff("ClusterName=site_a\n", "ClusterName=site_b\n", "slurm.conf")
+        self.assertEqual(len(sc.slurm_conf_risky(other)), 1)
+
 
 class Equivalence(unittest.TestCase):
     """fixtures/: a site's own files, and the settings that say the same."""

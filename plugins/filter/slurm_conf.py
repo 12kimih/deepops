@@ -65,6 +65,7 @@ roles/slurm passes it to the slurm_accounting module (preempted_grace_time).
 """
 
 import json
+import math
 import re
 import shlex
 import sys
@@ -301,6 +302,25 @@ def slurm_cluster(hosts, nodes, partitions, partition_defaults=None, manage_gpus
     return out
 
 
+def _logical_lines(text):
+    """TEXT's lines as Slurm reads them (parse_config.c _get_next_line): each line's
+    comment dropped (a # after an even number of backslashes), then a line ending in an
+    odd number of backslashes, blanks after them aside, joined to the next one without
+    its last backslash."""
+    out, held = [], ""
+    for raw in str(text).splitlines():
+        line = re.sub(r"(?<!\\)((?:\\\\)*)#.*", r"\1", raw)
+        ends = re.search(r"(\\+)\s*$", line)
+        if ends and len(ends.group(1)) % 2 == 1:
+            held += line[: ends.end(1) - 1]
+            continue
+        out.append(held + line)
+        held = ""
+    if held:
+        out.append(held)
+    return out
+
+
 def _tokens(line):
     """The key=value words of LINE, quotes removed, a comment dropped; blanks around "="
     are allowed, as Slurm allows them."""
@@ -332,7 +352,7 @@ def slurm_conf_parse(text, conf):
     name): {key: value}}}, keys lower-case."""
     out = {"global": {}, "records": {}}
     firsts = {v.lower(): k for k, v in RECORDS.get(conf, {}).items()}
-    for raw in str(text).splitlines():
+    for raw in _logical_lines(text):
         tokens = _tokens(raw)
         if not tokens:
             continue
@@ -352,11 +372,22 @@ def slurm_conf_parse(text, conf):
             )
             continue
         fields = {k.lower(): _canonical_value(conf, part, k.lower(), v) for k, _, v in pairs}
-        if conf == "gres.conf":
-            name = tuple(fields.get(k, "") for k in ("nodename", "name", "type", "file"))
-        else:
-            name = fields[RECORDS[conf][part].lower()]
-        out["records"][(part, name)] = fields
+        # A line naming several nodes (NodeName=n[01-20]) says the same of each: one
+        # record per node, so a file that lists them together and one that lists them
+        # apart compare node by node. NodeName=DEFAULT is the defaults, kept whole.
+        nodes = fields.get("nodename", "")
+        each = (
+            nodes.split(",")
+            if (part == "node" or conf == "gres.conf") and "," in nodes and nodes.lower() != "default"
+            else [nodes]
+        )
+        for node in each:
+            one = {**fields, "nodename": node} if "nodename" in fields else fields
+            if conf == "gres.conf":
+                name = tuple(one.get(k, "") for k in ("nodename", "name", "type", "file"))
+            else:
+                name = one[RECORDS[conf][part].lower()]
+            out["records"][(part, name)] = one
     return out
 
 
@@ -392,8 +423,9 @@ def slurm_conf_diff(old, new, conf):
         )
         for key in sorted(set(x) | set(y)):
             if x.get(key) != y.get(key):
-                same = not whole and _normal(conf, key, x.get(key), name[0]) == _normal(
-                    conf, key, y.get(key), name[0]
+                same = not whole and (
+                    _normal(conf, key, x.get(key), name[0]) == _normal(conf, key, y.get(key), name[0])
+                    or (name[0] == "node" and _same_shape(x, y, key))
                 )
                 out.append({
                     "conf": conf, "where": where, "key": _spelt(conf, name[0], key),
@@ -508,6 +540,39 @@ def _normal(conf, key, value, part="global", values=None):
     return value
 
 
+# A node's processors, which slurm.conf(5) lets a line give in more than one way: Sockets
+# on a node with no Boards is SocketsPerBoard (one board), and CPUs left out is boards x
+# sockets x cores x threads (each 1 left out). Each key is the part of the shape it gives.
+NODE_SHAPE = {
+    "boards": "boards", "sockets": "sockets", "socketsperboard": "sockets",
+    "corespersocket": "cores", "threadspercore": "threads", "cpus": "cpus",
+}  # fmt: skip
+
+
+def _node_shape(record):
+    """RECORD's {boards, sockets (per board), cores, threads, cpus} as Slurm reads them;
+    None where it gives no sockets (Slurm then works them out from CPUs) or no number."""
+    try:
+        shape = {
+            "boards": int(record.get("boards") or 1),
+            "sockets": int(record.get("socketsperboard") or record.get("sockets") or 0),
+            "cores": int(record.get("corespersocket") or 1),
+            "threads": int(record.get("threadspercore") or 1),
+        }
+        if not shape["sockets"]:
+            return None
+        shape["cpus"] = int(record.get("cpus") or math.prod(shape.values()))
+    except ValueError:
+        return None
+    return shape
+
+
+def _same_shape(x, y, key):
+    """Whether node records X and Y give the part of the shape KEY gives alike."""
+    a, b = _node_shape(x), _node_shape(y)
+    return key in NODE_SHAPE and a is not None and b is not None and a[NODE_SHAPE[key]] == b[NODE_SHAPE[key]]
+
+
 def _spelling(key, value):
     """VALUE in one spelling of the several Slurm or the system reads alike."""
     if key.endswith("pidfile") and value.startswith("/var/run/"):
@@ -516,6 +581,8 @@ def _spelling(key, value):
         return "socket=" + value  # the old form, a bare socket (src/interfaces/auth.c)
     if key == "jobacctgatherfrequency" and value.isdigit():
         return "task=" + value  # a bare number is the task interval (slurm.conf(5))
+    if key == "clustername":
+        return value.lower()  # read_config.c lowers it as it reads it, as sacctmgr does
     return value
 
 
@@ -595,7 +662,9 @@ DEFAULTS = {
     "cgroup.conf": {"allowedramspace": "100", "allowedswapspace": "0"},
 }
 # The same for a record's keys: {file: {part: {key (lower-case): value}}}.
-RECORD_DEFAULTS = {"slurm.conf": {"partition": {"oversubscribe": "NO", "state": "UP"}}}
+RECORD_DEFAULTS = {
+    "slurm.conf": {"partition": {"oversubscribe": "NO", "state": "UP"}, "node": {"state": "UNKNOWN"}}
+}
 # Plugin keys whose "<kind>/none" is no plugin at all: read_config.c sets any value holding
 # "none" to unset, the default.
 NONE_IS_UNSET = {"slurm.conf": {"switchtype", "jobcomptype"}}
@@ -752,7 +821,7 @@ def _pairs(line):
 
 def slurm_conf_cluster(conf):
     nodes, partitions = [], []
-    for line in str(conf).splitlines():
+    for line in _logical_lines(conf):
         if line.startswith("NodeName=") and "{%" not in line.split()[0]:
             kv = _pairs(line)
             nodes.append({"name": kv["NodeName"], "cpus": int(kv.get("CPUs", 0) or 0),

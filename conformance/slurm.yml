@@ -50,8 +50,8 @@ upstreams:
       - id: plugin-prereqs
         text: Install each plugin's development libraries before building, or the plugin is silently not built ("Installing Prerequisites").
         source: https://slurm.schedmd.com/quickstart_admin.html
-        code: [roles/slurm/defaults/main.yml#slurm_deb_build_extra_deps, roles/slurm/defaults/main.yml#slurm_rpm_build_extra_deps, roles/slurm/defaults/main.yml#slurm_required_plugins, roles/slurm/tasks/packages-build.yml#Check the packages hold every required plugin]
-        expect: {slurm_required_plugins: {contains: [auth_munge.so, cgroup_v2.so, job_submit_lua.so, mpi_pmix.so, task_cgroup.so]}}
+        code: [roles/slurm/defaults/main.yml#slurm_deb_build_extra_deps, roles/slurm/defaults/main.yml#slurm_rpm_build_extra_deps, roles/slurm/vars/main.yml#_slurm_rpm_build_with_requires, roles/slurm/defaults/main.yml#slurm_required_plugins, roles/slurm/tasks/packages-build.yml#Check the packages hold every required plugin]
+        expect: {slurm_required_plugins: {contains: [auth_munge.so, cgroup_v2.so, job_submit_lua.so, mpi_pmix.so, serializer_json.so, task_cgroup.so]}}
         verdict: conforms
       - id: apt-together
         text: Install with apt or dnf rather than dpkg or rpm, and upgrade all Slurm packages of a system together ("Handling Dependencies"; upgrades.html NOTE); the packages of each node type are the guide's RPM and DEB names ("Installing Packages").
@@ -266,6 +266,17 @@ upstreams:
         text: job_submit.lua sits in the slurm.conf directory, must be fast (it runs under slurmctld's locks) and is reloaded when its mtime changes.
         source: https://slurm.schedmd.com/job_submit_plugins.html
         code: [roles/slurm/tasks/job_submit.yml#Render job_submit.lua, roles/slurm/templates/etc/slurm/job_submit.lua.j2]
+        verdict: conforms
+      - id: node-list-and-shape
+        text: 'A NodeName may be a host list, its values the same for each node; Sockets and SocketsPerBoard are mutually exclusive and Sockets is read as SocketsPerBoard where Boards is used; CPUs left out is the product of Boards, Sockets, CoresPerSocket and ThreadsPerCore; Boards, Sockets, CoresPerSocket and ThreadsPerCore default to 1 and a node''s State to UNKNOWN.'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [plugins/filter/slurm_conf.py#slurm_conf_parse, plugins/filter/slurm_conf.py#NODE_SHAPE, plugins/filter/slurm_conf.py#RECORD_DEFAULTS]
+        verdict: conforms
+        reason: a node listed with others and the same node on a line of its own, or its processors given in another of these ways, compare as the same node.
+      - id: cluster-name-case
+        text: slurmctld lowers ClusterName as it reads it ("some databases are case sensitive"), as sacctmgr does.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/common/read_config.c
+        code: [plugins/filter/slurm_conf.py#_spelling]
         verdict: conforms
       - id: authinfo-format
         text: slurmdbd.conf documents AuthInfo as socket=<path>; a bare socket path (and AccountingStoragePass naming the socket) is the old format.
