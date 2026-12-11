@@ -138,11 +138,13 @@ link it there):
 
 | Variable | The role reads | So the mirror holds |
 |---|---|---|
-| `docker_rh_repo_base_url` (key: `<base>/gpg`) | `<base>/$releasever/$basearch/stable` | `<base>/9/x86_64/stable/` with `repodata/` |
+| `docker_rocky_repo_base_url` (key: `<base>/gpg`), Rocky Linux | `<base>/$releasever/$basearch/stable` | `<base>/9/x86_64/stable/` with `repodata/` |
+| `docker_rh_repo_base_url` (key: `<base>/gpg`), RHEL | `<base>/$releasever/$basearch/stable` | `<base>/9/x86_64/stable/` with `repodata/` |
 | `nvidia_container_toolkit_repo_base_url` | `<base>/stable/rpm/$basearch` | `<base>/stable/rpm/x86_64/` |
 | `package_repos_cuda_base` | `<base>/rhel<N>/x86_64/` and its keys there | `<base>/rhel9/x86_64/` with the `.pub` key files |
 
 ```yaml
+docker_rocky_repo_base_url: http://<my-package-server>/repos/docker/linux/rocky
 docker_rh_repo_base_url: http://<my-package-server>/repos/docker/linux/rhel
 nvidia_container_toolkit_repo_base_url: http://<my-package-server>/repos/libnvidia-container
 package_repos_cuda_base: http://<my-package-server>/repos/cuda/repos
