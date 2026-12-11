@@ -67,22 +67,27 @@ upstreams:
       - id: epel-crb-first
         text: '"First enable the distribution''s equivalent of the CRB repository, then install the epel-release package. $ dnf config-manager --set-enabled crb $ dnf install https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm" (Other RHEL 9 compatible distributions; CentOS Stream 10 the same with -10).'
         source: https://docs.fedoraproject.org/en-US/epel/getting-started/
-        code: ["roles/package_repos/tasks/epel.yml#Enable the CodeReady Builder repository EPEL depends on", "roles/package_repos/tasks/epel.yml#Install the verified EPEL release package"]
+        code: ["roles/package_repos/tasks/epel.yml#Enable the CodeReady Builder repository EPEL depends on", "roles/package_repos/tasks/epel.yml#Install the EPEL release package, checked against the EPEL key", "roles/package_repos/tasks/release_package.yml#Install the verified release package"]
         verdict: conforms
       - id: epel-permalink
         text: '"some distributions include copies of EPEL release packages in their default repositories ... The EPEL project recommends using the official permalinks on this page": the release package comes from the permalink on Rocky Linux too, not its extras copy.'
         source: https://docs.fedoraproject.org/en-US/epel/getting-started/
-        code: [roles/package_repos/defaults/main.yml#package_repos_epel_release, "roles/package_repos/tasks/epel.yml#Fetch the EPEL release package"]
+        code: [roles/package_repos/defaults/main.yml#package_repos_epel_release, "roles/package_repos/tasks/release_package.yml#Fetch the release package"]
         verdict: conforms
       - id: epel-key
         text: '"All EPEL packages are signed with an official EPEL gpg-key. The public key IDs can be found at https://getfedora.org/security/": EPEL 9 FF8A D134 4597 106E CE81 3B91 8A38 72BF 3228 467C, EPEL 10 7D8D 15CB FC4E 6268 8591 FB26 33D9 8517 E37E D158; the key is imported only with that fingerprint.'
         source: https://fedoraproject.org/security/
-        code: [roles/package_repos/defaults/main.yml#package_repos_epel_key_fingerprints, "roles/package_repos/tasks/epel.yml#Trust the EPEL signing key"]
+        code: [roles/package_repos/defaults/main.yml#package_repos_epel_key_fingerprints, "roles/package_repos/tasks/epel.yml#Install the EPEL release package, checked against the EPEL key", "roles/package_repos/tasks/release_package.yml#Trust the signing key"]
         verdict: conforms
       - id: local-package-signature
         text: '"localpkg_gpgcheck: Whether to perform a GPG signature check on local packages (packages in a file, not in a repository). The default is False", so the downloaded release package is checked with rpmkeys --checksig ("checks all the digests and signatures contained in PACKAGE_FILE") before dnf installs it.'
         source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst
-        code: ["roles/package_repos/tasks/epel.yml#Check the package is signed by the EPEL key"]
+        code: ["roles/package_repos/tasks/release_package.yml#Check the package is signed by that key"]
+        verdict: conforms
+      - id: key-erase
+        text: '"public keys can be erased after importing just like packages", each the package gpg-pubkey-<key ID> (rpm -e gpg-pubkey-db42a60e), so a release package''s key is untrusted again once its package is gone.'
+        source: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpmkeys.8
+        code: ["roles/package_repos/tasks/release_package.yml#Stop trusting the signing key"]
         verdict: conforms
     assumptions:
       - id: releasever-major
@@ -97,9 +102,9 @@ upstreams:
         code: [roles/package_repos/tasks/epel.yml]
       - id: checksig-output
         kind: other
-        text: rpm --checksig prints "digests signatures OK" for a package whose signature an imported key verifies.
-        source: "observed: rpm --checksig of epel-release-latest-9 and -10 on Rocky Linux 9.9 (rpm 4.16.1.3) and 10.3 (rpm 4.19.1.1)"
-        code: ["roles/package_repos/tasks/epel.yml#Check the package is signed by the EPEL key"]
+        text: 'rpm --checksig -v prints a line per signature naming the key that made it, "Header V3 RSA/SHA256 Signature, key ID <the fingerprint''s last 8 digits>: OK" (V4 for a newer key), and NOT OK or NOKEY where an imported key does not verify it, so the check holds the signers to the one key the request names.'
+        source: "observed: rpm --checksig -v of epel-release-latest-9 and -10 and of ohpc-release-3-1.el9 and 4-1.el10 on Rocky Linux 9.9 (rpm 4.16.1.3) and 10.3 (rpm 4.19.1.1)"
+        code: ["roles/package_repos/tasks/release_package.yml#Check the package is signed by that key"]
       - id: dnf-results
         kind: other
         text: 'ansible.builtin.dnf lists its resolved transaction in results as "Installed: NEVRA" (dnf''s install set) and "Removed: NEVRA" (its remove set, which holds the version an upgrade or downgrade replaces), in check mode as in a run; repo_package reads installs, refusals and held packages from it.'

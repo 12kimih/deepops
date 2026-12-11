@@ -1,0 +1,6 @@
+---
+# present, a rerun that changes nothing, the repository checked (verify); then absent, a
+# rerun of it, and present again (side_effect). On Ubuntu present refuses and absent has
+# nothing to do.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, side_effect, destroy]

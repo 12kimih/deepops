@@ -1,0 +1,28 @@
+---
+# This host's row of openhpc_repos_releases ({} for none: Ubuntu, or an EL release
+# without an OpenHPC line).
+_openhpc_repos: >-
+  {{ (openhpc_repos_releases[ansible_facts.distribution_major_version] | default({}))
+     if ansible_facts.os_family == 'RedHat' else {} }}
+# The release package as section 3.1 installs it, from OpenHPC's build server (over TLS:
+# it serves the same files there), for this host's architecture (x86_64, aarch64).
+_openhpc_repos_major: "{{ ansible_facts.distribution_major_version }}"
+openhpc_repos_release_url: >-
+  https://repos.openhpc.community/OpenHPC/{{ _openhpc_repos.tree }}/EL_{{ _openhpc_repos_major }}/{{
+  ansible_facts.architecture }}/ohpc-release-{{ _openhpc_repos.tree }}-{{ _openhpc_repos.package }}.el{{
+  _openhpc_repos_major }}.{{ ansible_facts.architecture }}.rpm
+# The line's signing key, as the release package ships it: the file of its source at the
+# release's tag (components/admin/ohpc-release/SOURCES), trusted only with the fingerprint
+# of the row.
+openhpc_repos_key_url: >-
+  https://raw.githubusercontent.com/openhpc/ohpc/v{{ _openhpc_repos.release }}.GA/components/admin/ohpc-release/SOURCES/RPM-GPG-KEY-OpenHPC-{{
+  _openhpc_repos.tree }}
+# The package that holds the repository's .repo file and key; ohpc-release is its name
+# in every line. Not adopted by absent (component_record_exclusive_packages): a site
+# that installed it by hand keeps it.
+openhpc_repos_packages: [ohpc-release]
+# What this component installs, for its record (roles/component_record): the package
+# and its download.
+openhpc_repos_items: >-
+  {{ openhpc_repos_packages | map('regex_replace', '^', 'package:') | list
+     + ['file:' ~ deepops_cache_dir ~ '/ohpc-release.rpm'] }}

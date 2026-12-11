@@ -1,0 +1,53 @@
+---
+# OpenHPC publishes repositories for Enterprise Linux (3.x: EL 9; 4.x: EL 10), none for
+# Ubuntu: a host without a row would get no *-ohpc package, so the run says so here.
+- name: Check OpenHPC publishes a repository for this platform
+  ansible.builtin.assert:
+    that: _openhpc_repos | length > 0
+    fail_msg: >-
+      OpenHPC publishes no repository for {{ ansible_facts.distribution }}
+      {{ ansible_facts.distribution_version }} (openhpc_repos_releases: Enterprise Linux
+      {{ openhpc_repos_releases.keys() | join(' and ') }}): leave slurm_enable_openhpc_repos
+      off for this host.
+    quiet: true
+
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: openhpc_repos
+    component_record_action: begin
+    component_record_items: "{{ openhpc_repos_items }}"
+    component_record_version: "{{ _openhpc_repos.tree }}-{{ _openhpc_repos.package }}"
+
+# Section 2.3: besides OpenHPC's own, the host needs the BaseOS, AppStream, Extras, CRB
+# and EPEL repositories; CRB is off in a standard install, and ohpc-release requires
+# epel-release. package_repos sets both up the one way every role does (CRB, then EPEL's
+# release package checked against its key).
+- name: Enable CodeReady Builder and EPEL
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: epel
+
+# Section 3.1 installs ohpc-release from the build server, which "includes GPG keys for
+# package signing and enabling the repository"; Appendix F gives the key's fingerprint
+# and rpm --checksig to verify a package, the release package first.
+- name: Install the OpenHPC release package, checked against the line's key
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: release_package
+  vars:
+    package_repos_release:
+      name: ohpc-release
+      url: "{{ openhpc_repos_release_url }}"
+      key: "{{ openhpc_repos_key_url }}"
+      fingerprint: "{{ _openhpc_repos.fingerprint }}"
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: openhpc_repos
+    component_record_action: present
+    component_record_items: "{{ openhpc_repos_items }}"
+    component_record_version: "{{ _openhpc_repos.tree }}-{{ _openhpc_repos.package }}"
