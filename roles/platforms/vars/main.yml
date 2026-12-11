@@ -213,7 +213,6 @@ deepops_platforms:
       - nvidia_hpc_sdk
       - nvidia_power_limit
       - open_ondemand
-      - openhpc_repos
       - openmpi
       - pcie_acs
       - podman
@@ -308,7 +307,6 @@ deepops_platforms:
       - nvidia_hpc_sdk
       - nvidia_power_limit
       - open_ondemand
-      - openhpc_repos
       - openmpi
       - os_updates
       - pcie_acs
