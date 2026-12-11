@@ -55,6 +55,13 @@
     state: absent
   when: ansible_facts.os_family == 'RedHat'
 
+# The network repository as NVIDIA gives it (`dnf config-manager --add-repo
+# .../cuda-<distro>.repo`, CUDA Installation Guide 4.2.3; the Driver Installation Guide's
+# "Rocky Linux", "Network Repository Installation"), written here with the same baseurl,
+# gpgcheck and gpgkey as NVIDIA's .repo file so that a mirror (package_repos_cuda_base)
+# needs no step on the hosts. The driver guide's `dnf clean expire-cache` after adding has
+# no step either: dnf fetches a new repository's metadata on first use and expires a
+# repository's once its .repo file is newer (check_config_file_age, dnf.conf(5)).
 - name: Add the CUDA repository (RHEL family)
   ansible.builtin.yum_repository:
     name: cuda
@@ -62,4 +69,15 @@
     baseurl: "{{ package_repos_cuda_url }}/"
     gpgkey: "{{ package_repos_cuda_url }}/{{ package_repos_cuda_rhel_gpgkeys[package_repos_cuda_release | string] }}"
     gpgcheck: true
+  register: package_repos_cuda_yum
   when: ansible_facts.os_family == 'RedHat'
+
+# As tasks/repo.yml notes its repositories: under --check the repository is neither
+# written nor indexed, so an install from it (repo_package) is previewed as the change it
+# will be rather than failing for a package dnf or apt cannot know yet.
+- name: Note the CUDA repository if this preview adds it unindexed
+  ansible.builtin.set_fact:
+    package_repos_unrefreshed: "{{ package_repos_unrefreshed | default([]) | union(['cuda']) }}"
+  when:
+    - ansible_check_mode
+    - package_repos_cuda_yum is changed or package_repos_cuda_source is changed

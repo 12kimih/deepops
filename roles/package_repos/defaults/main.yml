@@ -72,8 +72,11 @@ package_repos_cuda_files:
 package_repos_cuda_keyring_checksums:
   ubuntu2404/x86_64: "sha256:d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba"
   ubuntu2404/sbsa: "sha256:6ea7d2737648936820e85677177957a0f6521b840d98eb0bbae0a4f003fa7249"
-# The key NVIDIA signs each RHEL release's repository with, as the .repo file it publishes
-# there names it (cuda-rhel<N>.repo, gpgkey; the same for x86_64 and sbsa, 2026-12-10).
+# RHEL family: the key each release's repository is signed with, as NVIDIA's own .repo
+# file for that release names it (cuda-rhel9.repo: D42D0685.pub, cuda-rhel10.repo:
+# CDF6BA43.pub, x86_64 and sbsa alike; developer.download.nvidia.com, 2026-12). Keyed by
+# package_repos_cuda_release: a release's packages carry its key's ID, so the key follows
+# the repository a host uses, not the host's own release.
 package_repos_cuda_rhel_gpgkeys:
   "9": D42D0685.pub
   "10": CDF6BA43.pub

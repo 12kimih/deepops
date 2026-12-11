@@ -205,7 +205,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | coredump | systemd-coredump | `ubuntu-24.04` | 6 requirements | `stored-cores-age` (monitoring coredump CONTRADICTS-DOCS (cores stay two weeks), 2027-01-05 other)<br>`job-core-limit` (monitoring coredump unverified claim (job core size limit), 2026-12-31 user)<br>`user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2026-12-31 user) |
 | cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 4 requirements | `repo-driver-packages` (nvidia F12, 2027-01-05 other) |
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 8 requirements |  |
-| dcgm | DCGM (major in the package name) | `4` | 9 requirements | `enable-verify` (nvidia F22, 2027-01-05 other)<br>`gpu-less-host` (nvidia F19, 2027-01-05 other)<br>`upgrade-together` (nvidia F20, 2027-01-05 other)<br>`claim-3x-cuda12` (nvidia F21 unverified claim (G-C1), 2027-01-05 other)<br>`claim-service-name` (nvidia F21 (G-C3 partly wrong), 2027-01-05 other) |
+| dcgm | DCGM (major in the package name) | `4` | 12 requirements |  |
+| dcgm | DCGM installation on each platform (CUDA repository, apt and dnf) | `rocky-10, rocky-9, ubuntu-24.04` | 10 requirements |  |
 | dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | 6 requirements | `host-engine` (nvidia F17, 2027-01-05 other)<br>`profiling-conflict` (nvidia F16, 2026-12-31 user)<br>`claim-counters-file` (nvidia F21 unverified claim (G-C5), 2027-01-05 other)<br>`claim-host-label` (cannot verify: the series carry instance, no Hostname label was present to check (nvidia G-C4), 2027-01-05 other) |
 | deploy_defaults | NGC CUDA container (validation) | `13.5.1-base-ubuntu24.04` | pending |  |
 | deploy_defaults | NGC PyTorch container (validation) | `26.11-py3` | pending |  |
