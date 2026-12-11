@@ -12,6 +12,7 @@
 #         url: https://.../ohpc-release-3-1.el9.x86_64.rpm
 #         key: https://.../RPM-GPG-KEY-OpenHPC-3   # its signing key (a URL or a path)
 #         fingerprint: 6E19BE11D9A082C00A7DB41A7AC05F0940A90CC8   # as the vendor publishes it
+#         repos: [OpenHPC, OpenHPC-updates]   # the repository IDs its .repo file adds
 #         state: present          # absent: stop trusting the key (name and fingerprint only)
 #
 # absent untrusts the key the package was checked with; the package itself goes with the
@@ -31,9 +32,12 @@
       - _state in ['present', 'absent']
       - _state == 'absent' or package_repos_release.url | default('') | length > 0
       - _state == 'absent' or package_repos_release.key | default('') | length > 0
+      - _state == 'absent' or (package_repos_release.repos | default([]) is sequence
+                               and package_repos_release.repos | default([]) is not string
+                               and package_repos_release.repos | default([]) | length > 0)
     fail_msg: >-
       package_repos_release needs a name, its key's 40-digit fingerprint and a state of
-      present (with a url and the key) or absent.
+      present (with a url, the key and the repository IDs it adds) or absent.
     quiet: true
   vars:
     _state: "{{ package_repos_release.state | default('present') }}"
@@ -64,6 +68,9 @@
         owner: root
         group: root
         mode: "0755"
+      # The fetch below runs under --check too, into this directory: a preview of a
+      # first deploy failed with "Destination /var/cache/deepops does not exist".
+      check_mode: false
 
     - name: Fetch the release package
       ansible.builtin.get_url:  # no fixed checksum: verified by signature below
@@ -98,3 +105,12 @@
         use: dnf
         name: "{{ deepops_cache_dir }}/{{ package_repos_release.name }}.rpm"
         state: present
+      register: package_repos_release_install
+
+    # Under --check the package is not installed, so its repositories' packages are
+    # unknown to dnf: repo_package previews an install from them instead of failing the
+    # run (as repo.yml).
+    - name: Note the repositories this preview adds unindexed
+      ansible.builtin.set_fact:
+        package_repos_unrefreshed: "{{ package_repos_unrefreshed | default([]) | union(package_repos_release.repos) }}"
+      when: ansible_check_mode and package_repos_release_install is changed

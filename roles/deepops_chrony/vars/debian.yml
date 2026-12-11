@@ -2,9 +2,12 @@
 chrony_service_name: chrony
 chrony_config_location: /etc/chrony/chrony.conf
 chrony_config_driftfile: /var/lib/chrony/chrony.drift
-chrony_config_keyfile: /etc/chrony/chrony.keys
-# The package's drop-in directories (chrony.conf of Ubuntu 24.04 and Debian 12): kept,
-# so a file a site or another package puts there still takes effect.
+# The package's drop-in directories (its chrony.conf on Ubuntu 24.04): kept, so a file a
+# site or another package puts there still takes effect.
 chrony_config_confdir: /etc/chrony/conf.d
 chrony_config_sourcedir: /etc/chrony/sources.d
 chrony_config_ntsdumpdir: /var/lib/chrony
+# No other time daemon is left to stop: chrony, systemd-timesyncd, ntpsec and openntpd
+# each provide and conflict with time-daemon, so apt takes the one installed out as it
+# installs chrony.
+chrony_other_daemons: []

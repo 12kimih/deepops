@@ -3,14 +3,16 @@
 # deepops_components: present on every host of the deploy while chrony_install is on,
 # left alone with chrony_install false (the site manages time sync). absent, only when
 # the site names chrony in deepops_component_removals, hands time sync back to the OS:
-# systemd-timesyncd on Ubuntu and Debian. On the RHEL family chrony is the OS's own
-# time service and stays.
+# systemd-timesyncd on Ubuntu. On Rocky Linux chrony is the OS's own time service and
+# stays.
 chrony_state: present
 chrony_service_state: started
 chrony_service_enabled: true
 
 # Where time comes from, as chrony.conf(5) source lines (pool, server or peer, with
-# their options). A pool name resolves to several servers, each used as a source.
+# their options). A pool name resolves to several servers, each used as a source. None
+# may smear leap seconds: every host reads the leap seconds from the time zone database
+# (vars/main.yml chrony_platform_config), which chrony.conf(5) forbids to their clients.
 chrony_upstream:
   - pool 0.pool.ntp.org iburst maxsources 2
   - pool 1.pool.ntp.org iburst maxsources 2
