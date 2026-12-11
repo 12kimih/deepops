@@ -106,8 +106,15 @@ class Molecule(unittest.TestCase):
         for path in [BASE, *tracked("roles/*/molecule/*/molecule.yml")]:
             with self.subTest(path=str(path.relative_to(ROOT))):
                 text = re.sub(r"\$\$", "", path.read_text())
-                for name in re.findall(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)", text):
-                    self.assertRegex(name, r"^(DEEPOPS|MOLECULE)_", f"${name} is expanded by molecule")
+                # Every $ left is a placeholder: a regex's end anchor ($') is refused as
+                # an invalid one, a $basearch expanded to nothing.
+                for line in text.splitlines():
+                    for found in re.finditer(r"\$(\{?)(.{0,40})", line):
+                        self.assertRegex(
+                            found.group(2),
+                            r"^(DEEPOPS|MOLECULE)_",
+                            f"{line.strip()}: write a literal $ as $$",
+                        )
 
     def test_the_platform_is_a_node_for_service_starts(self):
         """The image's policy-rc.d refuses every start a package asks for; a node has
