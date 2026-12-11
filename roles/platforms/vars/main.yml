@@ -162,7 +162,6 @@ deepops_platforms:
       - docker_socket_group
       - easy-build
       - egress_policy
-      - enroot
       - fail2ban
       - host_drift
       - ingress_policy
@@ -181,7 +180,6 @@ deepops_platforms:
       - netplan
       - nfs
       - nfs-client-provisioner
-      - nfs_client
       - nfsd_usage
       - nginx-docker-registry-cache
       - nginx-docker-registry-cache-client
@@ -197,7 +195,6 @@ deepops_platforms:
       - nvidia-network-operator
       - nvidia-peer-memory
       - nvidia_cuda
-      - nvidia_driver
       - nvidia_ecc
       - nvidia_hpc_sdk
       - open_ondemand
@@ -211,7 +208,6 @@ deepops_platforms:
       - raid_metrics
       - raid_policy
       - rolling_updates
-      - rsyslog_client
       - runai
       - scratch_space
       - shared_space
@@ -236,7 +232,6 @@ deepops_platforms:
       - docker_socket_group
       - easy-build
       - egress_policy
-      - enroot
       - fail2ban
       - host_drift
       - ingress_policy
@@ -255,7 +250,6 @@ deepops_platforms:
       - netplan
       - nfs
       - nfs-client-provisioner
-      - nfs_client
       - nfsd_usage
       - nginx-docker-registry-cache
       - nginx-docker-registry-cache-client
@@ -271,7 +265,6 @@ deepops_platforms:
       - nvidia-network-operator
       - nvidia-peer-memory
       - nvidia_cuda
-      - nvidia_driver
       - nvidia_ecc
       - nvidia_hpc_sdk
       - open_ondemand
@@ -286,7 +279,6 @@ deepops_platforms:
       - raid_metrics
       - raid_policy
       - rolling_updates
-      - rsyslog_client
       - runai
       - scratch_space
       - shared_space

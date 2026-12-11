@@ -18,8 +18,25 @@
 
 - name: Ensure rsyslog is installed
   repo_package:
-    name: rsyslog
+    name: "{{ ['rsyslog'] + (deepops_selinux_packages if _rsyslog_client_selinux_port else []) }}"
     state: present
+  register: rsyslog_client_install
+
+# Under SELinux rsyslogd (syslogd_t) connects only to the ports the policy gives it
+# (_rsyslog_client_selinux_ports): Red Hat's client procedure has "the specified port
+# is permitted in SELinux" first, as syslogd_port_t, or every line waits in the queue.
+# A port the policy gives it already keeps its type (tcp 514 is rsh_port_t). A preview
+# whose install has yet to bring the tools cannot ask the policy.
+- name: Let rsyslogd reach the log server's port under SELinux
+  community.general.seport:
+    ports: "{{ rsyslog_client_tcp_port | string }}"
+    proto: tcp
+    setype: syslogd_port_t
+    state: present
+    ignore_selinux_state: true  # deepops_selinux decides: permissive too
+  when:
+    - _rsyslog_client_selinux_port | bool
+    - not (ansible_check_mode and rsyslog_client_install is changed)
 
 - name: Configure syslog forwarding
   ansible.builtin.template:
