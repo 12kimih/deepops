@@ -591,6 +591,8 @@ class Config(unittest.TestCase):
         self.assertEqual(g["slurm_cluster_name"], CLUSTER)
         self.assertEqual(g["slurm_return_to_service"], 1)
         self.assertEqual(g["slurm_state_save_location"], "/var/spool/slurm/ctld")
+        # The defaults of the roles slurm depends on (slurm_paths: the ports, SlurmUser).
+        self.assertFalse({"slurm_slurmctld_port", "slurm_username"} & set(g), "equal to their defaults")
         self.assertEqual(g["slurm_conf"]["PriorityWeightQOS"], 1000)
         self.assertNotIn("TaskPlugin", g["slurm_conf"])  # deepops' default, spelt otherwise
         self.assertNotIn("SelectType", g["slurm_conf"])
