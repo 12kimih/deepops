@@ -24,6 +24,11 @@ class Commands(unittest.TestCase):
         cfg = self.dir / "usage.json"
         cfg.write_text(json.dumps({"prometheus_url": ""}))
         self.env = {"CLUSTER_TOOLS_USAGE_CONFIG": str(cfg)}
+        # usage io reads Prometheus' share first (none: unknown, 3); one that is never
+        # asked, since Slurm is read before it.
+        with_prometheus = self.dir / "usage-prometheus.json"
+        with_prometheus.write_text(json.dumps({"prometheus_url": "http://127.0.0.1:9"}))
+        self.prometheus = {"CLUSTER_TOOLS_USAGE_CONFIG": str(with_prometheus)}
         self.slurm_readers = [
             ("sq", ()),
             ("sq", ("--json",)),
@@ -50,7 +55,7 @@ class Commands(unittest.TestCase):
             if (module, args) in (("usage", ()), ("usage", ("submit",))):
                 continue  # each rule it cannot read is a "?" row, whatever the cause (3)
             with self.subTest(command=(module, *args)):
-                done = self.run_cmd(module, args, path=False)
+                done = self.run_cmd(module, args, self.prometheus if args == ("io",) else None, path=False)
                 self.assertEqual(done.returncode, exits.CANNOT_RUN, done.stderr)
                 self.assertIn("not found", done.stderr)
 

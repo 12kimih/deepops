@@ -103,7 +103,7 @@ class Audit(unittest.TestCase):
         plain = self.put("tmpfiles.d/z.conf", "d /run/z\n")
         self.put("etc/.resolv.conf.resolved.bak")
         hand = self.put("etc/hosts.bak")
-        with mock.patch.object(ha, "DPKG_INFO", str(self.tmp / "info")):
+        with mock.patch.object(ha.package_files, "DPKG_INFO", str(self.tmp / "info")):
             self.assertEqual(ha.unowned_config([str(self.tmp / "tmpfiles.d")], set(), ()), [other, plain])
             self.assertEqual(ha.prompt_copies(str(self.tmp / "etc")), [hand])
             (self.tmp / "info/screen.postinst").unlink()  # the package went

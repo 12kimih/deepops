@@ -46,9 +46,19 @@ def call(*args, **kw):
     return subprocess.run([engine(), *args], env=env, **kw)
 
 
+@functools.cache
 def available():
-    """Whether this host has a docker command (as shutil.which("docker") said)."""
-    return engine() is not None
+    """Whether this process can use the Docker daemon: a docker command, and a daemon
+    that answers it. A command alone said yes where docker is for administrators only
+    (the socket refuses others), and every test that then ran a container failed
+    instead of being skipped."""
+    if engine() is None:
+        return False
+    try:
+        said = call("version", "--format", "{{.Server.Version}}", capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return False
+    return said.returncode == 0 and bool(said.stdout.strip())
 
 
 def words(args, valued=VALUED):

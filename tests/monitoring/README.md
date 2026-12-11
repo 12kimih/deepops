@@ -11,9 +11,11 @@ Run without a cluster:
 cd tests/monitoring && python3 -m unittest discover -s . -v
 ```
 
-promtool comes from `$PROMTOOL`, else `promtool` on PATH, else the Prometheus image the
-role deploys (`prometheus_container`) through docker (`promtool_runner.py`), so the
-checks use the deployed version. Without promtool or docker the tests are skipped.
+promtool comes from `$PROMTOOL`, else `promtool` on PATH, when it is the version of the
+Prometheus image the role deploys (`prometheus_container`); else from that image through
+docker (`promtool_runner.py`), so the checks use the deployed version (another version's
+query engine answers differently). Without such a promtool or docker the tests are
+skipped.
 
 ## GPU Nodes dashboard checks
 
