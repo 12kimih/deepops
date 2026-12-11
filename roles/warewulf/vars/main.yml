@@ -24,6 +24,42 @@ warewulf_nodes_file: /etc/warewulf/nodes.conf
 # Distribution Overlays).
 warewulf_overlay_dir: /var/lib/warewulf/overlays
 warewulf_chroot_dir: /var/lib/warewulf/chroots
+# An image's root (Images: chroots/<name>/rootfs), and beside it the mount points the
+# image play made for its run (tasks/image_open.yml: files), which image_close removes.
+_warewulf_image_rootfs: "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs"
+# What the image play mounts in the image's root: the site's warewulf_image_mounts, and
+# with Slurm the server's Slurm package repository read-only, which the image's .repo
+# file names (roles/slurm) and no node image holds.
+_warewulf_image_mounts: >-
+  {{ warewulf_image_mounts
+     + ([{'fstype': 'none', 'src': slurm_repo_dir, 'dest': slurm_repo_dir, 'opts': 'bind,ro'}]
+        if warewulf_slurm | bool else []) }}
+# The root a node runs from (nodes.conf root): the image unpacked into the initramfs, in
+# memory (the kernel's rootfs).
+_warewulf_node_root: initramfs
+# The mounts a node booted from the image has, as roles/facts sets a host's (in an image
+# the play cannot ask the node's kernel): its root, then warewulf_fstab's.
+_warewulf_node_mounts: >-
+  {%- set out = [{'mount': '/', 'device': 'rootfs', 'fstype': 'rootfs'}
+                 if _warewulf_node_root == 'initramfs' else {'mount': '/', 'device': 'tmpfs', 'fstype': 'tmpfs'}] -%}
+  {%- for entry in warewulf_fstab -%}
+  {%- set _ = out.append({'mount': entry.file, 'device': entry.spec, 'fstype': entry.vfstype,
+                          'options': entry.mntops | default('defaults')}) -%}
+  {%- endfor -%}
+  {{ out }}
+# The processes whose root is the image ($1): `none` ($0) succeeds when there are none,
+# `end` sends them TERM, waits up to 10 s, then KILL to what is left.
+_warewulf_image_procs: >-
+  in_image() { for p in /proc/[0-9]*; do r=$(readlink "$p/root" 2>/dev/null) || continue;
+  case "$r" in "$1"|"$1"/*) echo "${p#/proc/}";; esac; done; };
+  case "$0" in none) [ -z "$(in_image "$1")" ];;
+  end) for pid in $(in_image "$1"); do kill -TERM "$pid" 2>/dev/null; done;
+  i=0; while [ -n "$(in_image "$1")" ] && [ $i -lt 10 ]; do sleep 1; i=$((i+1)); done;
+  for pid in $(in_image "$1"); do kill -KILL "$pid" 2>/dev/null; done;
+  sleep 1; [ -z "$(in_image "$1")" ];; esac
+# The image as a host of the play (the chroot connection's), added by image_open.
+_warewulf_image_host: "warewulf-image-{{ warewulf_image_name }}"
+_warewulf_image_made_points: "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/deepops-mount-points"
 # The site overlays this role writes: the system overlay of configuration any node may
 # read, and the runtime overlay of what only root on a node may (OpenHPC's nodeconfig and
 # secrets).

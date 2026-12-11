@@ -12,7 +12,7 @@
                        'ifupdown', 'NetworkManager', 'wicked', 'ignition'],
     'kernel': {'args': warewulf_kernel_args},
     'init': '/sbin/init',
-    'root': 'initramfs',
+    'root': _warewulf_node_root,
     'ipxe template': 'default',
     'ipmi': {'template': 'ipmitool.tmpl'},
     'resources': {'fstab': warewulf_fstab},

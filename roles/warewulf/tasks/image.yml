@@ -13,7 +13,7 @@
       - "{{ warewulf_images[warewulf_node_platform] | warewulf_image_source }}"
       - "{{ warewulf_image_name }}"
       - --syncuser
-    creates: "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs"
+    creates: "{{ _warewulf_image_rootfs }}"
 
 - name: Build the node image
   change_command:

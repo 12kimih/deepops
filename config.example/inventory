@@ -80,6 +80,11 @@ kube_node
 [warewulf-node]
 #gpu01
 
+# The node image as a host (playbooks/provisioning/warewulf-image.yml adds it at run
+# time, reached by chroot on the server): always empty here, named so a limit can name
+# it (-l warewulf-server,warewulf-image).
+[warewulf-image]
+
 # The stateful hosts that mount the site's IBM Storage Scale (GPFS) file systems, already
 # nodes of its cluster (roles/storage_scale_client, slurm_enable_storage_scale_client).
 # Stateless nodes get the client in their image instead (warewulf_image_roles). Leave

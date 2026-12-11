@@ -3,21 +3,63 @@
 # as `wwctl image exec` ends: the image's exit script (the project's images clean dnf's
 # cache and truncate machine-id there), the mounts undone, then the image built for the
 # nodes (Images, Building Images). The nodes boot it at their next boot.
+# A build of an image the roles never reached would pass for one they changed.
+- name: Require the roles to have run in the image
+  ansible.builtin.assert:
+    that: hostvars[_warewulf_image_host].warewulf_image_applied | default(false)
+    fail_msg: >-
+      The roles did not run in the image {{ warewulf_image_name }}: a limit that leaves out
+      the group warewulf-image skips them (-l warewulf-server,warewulf-image). The image
+      stays mounted and unbuilt: run the playbook again.
+    quiet: true
+
 - name: Look for the image's exit script
   ansible.builtin.stat:
-    path: "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs/etc/warewulf/image_exit.sh"
+    path: "{{ _warewulf_image_rootfs }}/etc/warewulf/image_exit.sh"
   register: warewulf_image_exit
 
 - name: Run the image's exit script
   change_command:
-    argv: [chroot, "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs", /bin/sh, /etc/warewulf/image_exit.sh]
+    argv: [chroot, "{{ _warewulf_image_rootfs }}", /bin/sh, /etc/warewulf/image_exit.sh]
   when: warewulf_image_exit.stat.exists
+
+# `wwctl image exec` runs in a PID namespace of its own, so whatever started inside ends
+# with it; a chroot connection has none, and an agent a role's tools started (gpg-agent
+# and scdaemon, from a repository key's import) keeps running there and holds the
+# image's /dev. Each process whose root is the image is asked to end, then made to.
+- name: End what the roles left running in the image
+  change_command:
+    argv: [sh, -c, "{{ _warewulf_image_procs }}", end, "{{ _warewulf_image_rootfs }}"]
+    unless: [sh, -c, "{{ _warewulf_image_procs }}", none, "{{ _warewulf_image_rootfs }}"]
 
 - name: Unmount what the roles needed
   change_command:
-    argv: [umount, "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs{{ item.dest }}"]
-    unless: [sh, -c, '! mountpoint -q "$1"', sh, "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs{{ item.dest }}"]
-  loop: "{{ warewulf_image_mounts | reverse | list }}"
+    argv: [umount, "{{ _warewulf_image_rootfs }}{{ item.dest }}"]
+    unless: [sh, -c, '! mountpoint -q "$1"', sh, "{{ _warewulf_image_rootfs }}{{ item.dest }}"]
+  loop: "{{ _warewulf_image_mounts | reverse | list }}"
+
+- name: Unmount the image's root from itself
+  change_command:
+    argv: [umount, "{{ _warewulf_image_rootfs }}"]
+    unless: [sh, -c, '! mountpoint -q "$1"', sh, "{{ _warewulf_image_rootfs }}"]
+
+- name: Read the files the play made in the image to mount on
+  ansible.builtin.slurp:
+    src: "{{ _warewulf_image_made_points }}"
+  register: warewulf_image_made_read
+  failed_when: false  # none made: no file
+
+# Each is empty once unmounted: what the roles wrote through it went to the server's own.
+- name: Remove the files the play made to mount on
+  ansible.builtin.file:
+    path: "{{ _warewulf_image_rootfs }}{{ item }}"
+    state: absent
+  loop: "{{ (warewulf_image_made_read.content | default('') | b64decode).splitlines() | select | list }}"
+
+- name: Forget them
+  ansible.builtin.file:
+    path: "{{ _warewulf_image_made_points }}"
+    state: absent
 
 - name: Build the image
   change_command:
