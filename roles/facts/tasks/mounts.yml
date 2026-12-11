@@ -8,9 +8,19 @@
 # a node mounts by its device name. A filesystem that does not answer within
 # facts_mount_timeout (a hung NFS server) keeps its entry without its size, with
 # Ansible's warning naming it.
+#
+# A node image's are its nodes': built in a chroot, its /proc is the server's, so the
+# image play names the mounts a node booted from it has (roles/warewulf, image_open:
+# deepops_image_mounts), set here as the same facts, without sizes.
 - name: Read the mounts as the kernel has them
   ansible.builtin.mount_facts:
     sources: [dynamic]
     timeout: "{{ facts_mount_timeout }}"
     on_timeout: warn
     include_aggregate_mounts: false
+  when: not deepops_image_build | bool
+
+- name: Note the mounts the image's nodes have
+  mount_table:
+    mounts: "{{ deepops_image_mounts }}"
+  when: deepops_image_build | bool

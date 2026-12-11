@@ -238,7 +238,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | hpcsdk | NVIDIA HPC SDK | `26` | 4 requirements |  |
 | hpcsdk | NVIDIA HPC SDK (minor) | `9` | 1 requirements |  |
 | ipmi_exporter | IPMI exporter | `v1.10.1` | 3 requirements | `local-metrics-container` (monitoring IPMI exporter DEVIATION (local metrics from a root container), 2027-01-05 other)<br>`remote-endpoint` (monitoring IPMI exporter DEVIATION (multi-target endpoint open), 2027-01-05 other) |
-| journald | systemd-journald | `ubuntu-24.04, rocky-9, rocky-10` | 9 requirements |  |
+| journald | systemd-journald | `ubuntu-24.04, rocky-9, rocky-10` | 10 requirements |  |
 | k8s-internal-container-registry | twuni docker-registry chart | `2.1.0` | pending |  |
 | k8s_gpu_feature_discovery | GPU Feature Discovery chart | `0.20.2` | pending |  |
 | k8s_gpu_plugin | NVIDIA device plugin chart | `0.20.2` | pending |  |

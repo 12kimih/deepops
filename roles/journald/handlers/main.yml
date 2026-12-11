@@ -11,8 +11,10 @@
 # systemd-journal-flush.service asks at boot, but where the journal was volatile then (the
 # RHEL family's default) the ask found no directory and journald never recorded it as
 # done, so after the restart it would stay in /run until the next boot. Where the journal
-# is on disk already, the flush "exits cleanly without executing any operation".
+# is on disk already, the flush "exits cleanly without executing any operation". A
+# volatile journal has no disk to move to (and in an image no journald runs to ask).
 - name: Move the journal to disk
   change_command:
     argv: [journalctl, --flush]
   listen: Restart journald
+  when: _journald_persistent | bool

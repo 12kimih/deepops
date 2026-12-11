@@ -42,18 +42,24 @@ SYSTEMD_TMPFILES = Path("/usr/lib/tmpfiles.d/systemd.conf")
 
 # A host whose /var/log sits on a 100G root, /home elsewhere.
 MOUNTS = [
-    {"mount": "/", "size_total": 100 * 2**30},
-    {"mount": "/home", "size_total": 2000 * 2**30},
+    {"mount": "/", "fstype": "xfs", "size_total": 100 * 2**30},
+    {"mount": "/home", "fstype": "nfs", "size_total": 2000 * 2**30},
 ]
+# A diskless node's: its root a tmpfs; and a node image's, as roles/facts gives its nodes'
+# (the kernel's rootfs, no size).
+MEMORY_ROOT = [{"mount": "/", "fstype": "tmpfs", "size_total": 252 * 2**30}]
+NODE_IMAGE = [{"mount": "/", "fstype": "rootfs"}, {"mount": "/opt/apps", "fstype": "nfs"}]
 
 
 def dropin(mounts=MOUNTS, **overrides):
     """The drop-in on a host with MOUNTS, as ansible_facts.mount_points has them."""
     text = (ROOT / "roles/journald/templates/journald.conf.j2").read_text()
     facts = {"mount_points": {m["mount"]: m for m in mounts}}
-    return render(
-        text, {**DEFAULTS, **VARS, "ansible_facts": facts, "ansible_managed": "Ansible managed", **overrides}
-    )
+    values = {
+        **DEFAULTS, **VARS, "ansible_facts": facts, "ansible_managed": "Ansible managed",
+        **overrides,
+    }  # fmt: skip
+    return render(text, values)
 
 
 class Retention(unittest.TestCase):
@@ -89,6 +95,22 @@ class Retention(unittest.TestCase):
 
 
 class DropIn(unittest.TestCase):
+    def test_a_journal_in_memory_stays_volatile_at_journalds_own_sizes(self):
+        """A persistent journal on a tmpfs root holds up to 32G of the node's memory and is
+        gone at the next boot anyway."""
+        for text in (dropin(MEMORY_ROOT), dropin(NODE_IMAGE)):
+            self.assertIn("Storage=volatile", text)
+            self.assertNotIn("Storage=persistent", text)
+            self.assertNotIn("SystemMaxUse", text)
+            self.assertNotIn("SystemKeepFree", text)
+
+    def test_nothing_measures_the_retention_of_a_volatile_journal(self):
+        """journal-retention would report a reach short of journald_retention_days, and
+        JournalRetentionShort fire, on every host that keeps none."""
+        facts = {"mount_points": {m["mount"]: m for m in MEMORY_ROOT}}
+        items = render(VARS["journald_items"], {**DEFAULTS, **VARS, "ansible_facts": facts})
+        self.assertEqual(items, ["file:" + VARS["_journald_dropin"]])
+
     def test_the_size_decides_never_the_file_count_or_an_age(self):
         text = dropin()
         self.assertIn("SystemMaxFiles=10000", text)
@@ -104,16 +126,26 @@ class DropIn(unittest.TestCase):
         self.assertIn("SystemKeepFree=15360M", dropin())
         self.assertIn(
             "SystemKeepFree=",
-            dropin([{"mount": "/", "size_total": 2**30}, {"mount": "/var/log", "size_total": 50 * 2**30}]),
+            dropin(
+                [
+                    {"mount": "/", "fstype": "xfs", "size_total": 2**30},
+                    {"mount": "/var/log", "fstype": "xfs", "size_total": 50 * 2**30},
+                ]
+            ),
         )
         self.assertIn(
             "SystemKeepFree=7680M",
-            dropin([{"mount": "/", "size_total": 2**30}, {"mount": "/var/log", "size_total": 50 * 2**30}]),
+            dropin(
+                [
+                    {"mount": "/", "fstype": "xfs", "size_total": 2**30},
+                    {"mount": "/var/log", "fstype": "xfs", "size_total": 50 * 2**30},
+                ]
+            ),
         )
 
     def test_without_the_size_or_a_share_journald_keeps_its_own(self):
         """A filesystem that did not answer in time has no size (roles/facts mounts)."""
-        self.assertNotIn("SystemKeepFree", dropin([{"mount": "/"}]))
+        self.assertNotIn("SystemKeepFree", dropin([{"mount": "/", "fstype": "xfs"}]))
         self.assertNotIn("SystemKeepFree", dropin(journald_system_keep_free_share=0))
 
     @unittest.skipUnless(shutil.which("systemd-analyze"), "no systemd-analyze here")

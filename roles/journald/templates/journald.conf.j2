@@ -1,10 +1,17 @@
 {{ ansible_managed | comment }}
-# roles/journald: the system journal sized to reach back journald_retention_days
-# ({{ journald_retention_days }}) on this host; journal-retention.timer checks it.
+# roles/journald: the system journal of this host.
 [Journal]
+{% if _journald_persistent | bool %}
+# Sized to reach back journald_retention_days ({{ journald_retention_days }}) on disk;
+# journal-retention.timer checks it.
 Storage=persistent
 SystemMaxUse={{ journald_system_max_use }}
 SystemMaxFiles={{ journald_system_max_files }}
 {% if _journald_keep_free %}
 SystemKeepFree={{ _journald_keep_free }}
+{% endif %}
+{% else %}
+# The journal's directory is in memory on this host: the journal stays there, at
+# journald's runtime sizes, and is gone at each boot.
+Storage=volatile
 {% endif %}

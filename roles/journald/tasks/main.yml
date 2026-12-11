@@ -8,6 +8,12 @@
       - "{{ _journald_dropin }}"
     restart_due_handler: Restart journald
 
+# Where the journal's directory is: _journald_persistent is decided from it.
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+
 # journald keeps the journal on disk only where its directory exists (Storage=auto,
 # journald.conf(5)), and the RHEL family's systemd ships without one: there "the systemd
 # journal stores logs only in a small ring buffer in /run/log/journal", gone at every
@@ -24,11 +30,12 @@
     group: "{{ _journald_dir_group }}"
     mode: "{{ _journald_dir_mode }}"
   register: journald_dir
+  when: _journald_persistent | bool
 
 - name: Give the journal's directory systemd's own access rules
   change_command:
     argv: [systemd-tmpfiles, --create, --prefix, "{{ _journald_dir }}"]
-  when: journald_dir is changed
+  when: journald_dir is changed  # skipped where the journal stays volatile
 
 - name: Create journald's drop-in directory
   ansible.builtin.file:
@@ -37,11 +44,6 @@
     owner: root
     group: root
     mode: "0755"
-
-- name: Read the mounts as the kernel has them
-  ansible.builtin.include_role:
-    name: facts
-    tasks_from: mounts
 
 - name: Size the system journal
   ansible.builtin.template:
@@ -60,6 +62,7 @@
     cluster_tools_lib_command:
       dest: "{{ _journald_command }}"
       module: cluster_tools.journald
+  when: _journald_persistent | bool
 
 - name: Install the journal retention units
   ansible.builtin.template:
@@ -70,6 +73,7 @@
     mode: "0644"
   loop: "{{ _journald_units }}"
   register: journald_units
+  when: _journald_persistent | bool
 
 - name: Measure the journal's reach every 15 minutes
   systemd_unit:
@@ -77,6 +81,7 @@
     enabled: true
     state: "{{ 'restarted' if journald_units is changed else 'started' }}"
     daemon_reload: true
+  when: _journald_persistent | bool
 
 - name: Record what this role writes
   ansible.builtin.include_role:
