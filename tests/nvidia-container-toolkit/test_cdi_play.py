@@ -12,6 +12,11 @@ The specification's path is an inventory variable here, below a register's prece
 as the role default is on a node (an extra var would hide the defect). The units are
 the host's systemctl, read only: the runs that need them are --check runs, where
 systemd_unit reports a unit not installed as a change.
+
+The feature flags are one line of the package's environment file
+(/etc/nvidia-container-toolkit/nvidia-cdi-refresh.env, where NVIDIA's documents set
+them): a preview shows the line added to the package's text, and with CDI off a run
+takes the line out and keeps the rest of the file.
 """
 
 import json
@@ -55,15 +60,25 @@ PLAY = """
         msg: "SPEC2={{ nvidia_container_toolkit_cdi_spec | to_json }}"
 """
 
+# The start of the file nvidia-container-toolkit-base 1.20.2-1 installs (Debian and RPM).
+PACKAGE_ENV = """# This file can be used to override the configuration of the
+#   nvidia-ctk cdi generate
+# command invoked by the nvidia-cdi-refresh.service.
+# NVIDIA_CTK_CDI_OUTPUT_FILE_PATH=/var/run/cdi/nvidia.yaml
+"""
+
 
 class Cdi(unittest.TestCase):
-    def run_cdi(self, spec_present, cdi=True, check=True):
+    def run_cdi(self, spec_present, cdi=True, check=True, env_text=None):
         base = local_scratch.directory("toolkit-cdi")
         self.addCleanup(local_scratch.remove, base)
         spec = base / "cdi" / "nvidia.yaml"
         spec.parent.mkdir()
         if spec_present:
             spec.write_text("cdiVersion: 0.5.0\nkind: nvidia.com/gpu\ndevices: []\n")
+        self.env_file = base / "nvidia-cdi-refresh.env"
+        if env_text is not None:
+            self.env_file.write_text(env_text)
         (base / "play.yml").write_text(PLAY)
         (base / "inventory").write_text(
             f"localhost ansible_connection=local nvidia_container_toolkit_cdi_spec={spec}\n"
@@ -71,9 +86,7 @@ class Cdi(unittest.TestCase):
         extra = {
             "record": str(base / "record.json"),
             "nvidia_container_toolkit_cdi": cdi,
-            "nvidia_container_toolkit_cdi_dropin": str(
-                base / "nvidia-cdi-refresh.service.d" / "50-flags.conf"
-            ),
+            "nvidia_container_toolkit_cdi_env": str(self.env_file),
             "nvidia_container_toolkit_apt_hook": str(base / "90-cdi-refresh"),
         }
         env = unrecorded.env(
@@ -82,7 +95,7 @@ class Cdi(unittest.TestCase):
         )  # fmt: skip
         done = subprocess.run(
             [str(Path(sys.executable).with_name("ansible-playbook")), "-i", str(base / "inventory"),
-             str(base / "play.yml"), "-e", json.dumps(extra)] + (["--check"] if check else []),
+             str(base / "play.yml"), "-e", json.dumps(extra)] + (["--check", "--diff"] if check else []),
             cwd=ROOT, capture_output=True, text=True, env=env, timeout=unrecorded.TIMEOUT,
         )  # fmt: skip
         out = done.stdout + done.stderr
@@ -93,12 +106,14 @@ class Cdi(unittest.TestCase):
         record = json.loads((base / "record.json").read_text())["items"]
         return out, record, str(spec)
 
+    def did(self, out, task):
+        """What TASK did (ok, changed, skipping)."""
+        start = re.search(rf"TASK \[nvidia_container_toolkit : {re.escape(task)}\]", out).end()
+        return re.compile(r"^(ok|changed|skipping|fatal):", re.M).search(out, start).group(1)
+
     def generated(self, out):
         """What the task that makes a missing specification did."""
-        m = re.search(
-            r"TASK \[nvidia_container_toolkit : Generate the CDI specification\][^\n]*\n(\w+):", out
-        )
-        return m.group(1)
+        return self.did(out, "Generate the CDI specification")
 
     def test_a_present_specification_stays_the_path_and_the_record_names_it(self):
         out, record, spec = self.run_cdi(spec_present=True)
@@ -117,6 +132,22 @@ class Cdi(unittest.TestCase):
         out, record, spec = self.run_cdi(spec_present=False, cdi=False, check=False)
         self.assertEqual(self.generated(out), "skipping")
         self.assertIn(f"file:{spec}", record)
+
+    def test_the_flags_are_a_line_added_to_the_package_environment_file(self):
+        out, record, _ = self.run_cdi(spec_present=True, env_text=PACKAGE_ENV)
+        flags = "NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS=no-additional-gids-for-device-nodes"
+        self.assertEqual(self.did(out, "Give the specification's generation its feature flags"), "changed")
+        self.assertIn(f"+{flags}", out)
+        self.assertEqual(self.did(out, "Generate the CDI specification again with them"), "changed")
+        self.assertIn(f"edit:{self.env_file}", record)
+        self.assertEqual(self.env_file.read_text(), PACKAGE_ENV, "a preview changed the file")
+
+    def test_with_cdi_off_the_flags_line_goes_and_the_package_text_stays(self):
+        flags = "NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS=no-additional-gids-for-device-nodes\n"
+        out, record, _ = self.run_cdi(spec_present=True, cdi=False, check=False, env_text=PACKAGE_ENV + flags)
+        self.assertEqual(self.did(out, "Give the specification's generation its feature flags"), "changed")
+        self.assertEqual(self.env_file.read_text(), PACKAGE_ENV)
+        self.assertNotIn(f"edit:{self.env_file}", record)
 
 
 if __name__ == "__main__":

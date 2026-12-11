@@ -8,6 +8,12 @@
   hosts: all
   become: true
   tasks:
+    # The play before gathered the facts before it wrote the GPU fact, and smart gathering
+    # (ansible.cfg) keeps them for this play: read the local facts again.
+    - name: Read the GPU fact the play before wrote
+      ansible.builtin.setup:
+        gather_subset: ['!all', '!min', local]
+
     - name: Install the NVIDIA Container Toolkit
       ansible.builtin.include_role:
         name: nvidia_container_toolkit

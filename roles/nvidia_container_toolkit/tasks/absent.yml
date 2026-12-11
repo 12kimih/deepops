@@ -1,10 +1,15 @@
 ---
-# Docker forgets the runtime first (its keys go, other owners' stay), then the packages,
-# the repository and the CDI specification go through the record.
+# Docker forgets the runtime first (its keys go, other owners' stay), then the packages
+# and the CDI specification go through the record, then the repository.
 - name: Docker | drop the NVIDIA runtime
   ansible.builtin.include_tasks: docker.yml
   vars:
     nvidia_container_toolkit_docker_wanted: false
+
+# Resolved here, where this role's dependencies are in scope (see present.yml).
+- name: List what this component installed
+  ansible.builtin.set_fact:
+    nvidia_container_toolkit_record_items: "{{ nvidia_container_toolkit_items }}"
 
 - name: Remove what this component installed
   ansible.builtin.include_role:
@@ -12,5 +17,24 @@
   vars:
     component_record_name: nvidia_container_toolkit
     component_record_action: absent
-    component_record_items: "{{ nvidia_container_toolkit_items }}"
+    component_record_items: "{{ nvidia_container_toolkit_record_items }}"
     component_record_exclusive_packages: "{{ nvidia_container_toolkit_packages }}"
+
+# The repository's files are also its claim's (roles/package_repos, tasks/claim.yml),
+# which the removal above leaves: they stayed on every host the toolkit left. Where
+# deepops added the repository (the record holds that claim) it goes the way it came;
+# one a person added is left.
+- name: Read which repositories deepops added here
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
+
+- name: Remove the NVIDIA Container Toolkit repository
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: repo
+  vars:
+    package_repos_repo: "{{ nvidia_container_toolkit_package_repo | combine({'state': 'absent'}) }}"
+  when: >-
+    "package_repo:nvidia-container-toolkit"
+    in component_record_read['items'] | default({}) | dict2items | map(attribute='value') | flatten

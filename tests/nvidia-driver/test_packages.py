@@ -9,7 +9,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from ansible_yaml import ROOT, condition, load, render, role_defaults  # noqa: E402
-from repo_scan import ansible_files  # noqa: E402
+from repo_scan import ansible_files, role_var_files  # noqa: E402
 
 ROLE = ROOT / "roles/nvidia_driver"
 VARS = yaml.safe_load((ROLE / "vars/main.yml").read_text())
@@ -102,7 +102,9 @@ class GraphicsDispatchers(unittest.TestCase):
 class ArchivePin(unittest.TestCase):
     """The archive-only pin refuses the CUDA repository's NVIDIA packages; a version takes
     the first record matching it, in the files' name order, so the pin is read after every
-    pin a role writes (package_repos: <repository>.pref), which hold their own packages."""
+    pin a role writes (package_repos: <repository>.pref), which hold their own packages.
+    A repository is declared in a task's package_repos_repo or, one per family, in a role's
+    vars (name, uris and pin together)."""
 
     def test_the_pin_is_read_after_every_repository_pin(self):
         pin = Path(VARS["nvidia_driver_archive_pin"])
@@ -114,13 +116,15 @@ class ArchivePin(unittest.TestCase):
                 repo = node.get("package_repos_repo")
                 if isinstance(repo, dict) and "pin" in repo:
                     names.add(repo["name"])
+                if {"name", "uris", "pin"} <= node.keys():
+                    names.add(node["name"])
                 for value in node.values():
                     walk(value)
             elif isinstance(node, list):
                 for value in node:
                     walk(value)
 
-        for path in ansible_files():
+        for path in ansible_files() + role_var_files():
             walk(yaml.safe_load(path.read_text()))
         self.assertIn("nvidia-container-toolkit", names)
         for name in names:
