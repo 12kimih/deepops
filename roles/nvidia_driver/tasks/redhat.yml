@@ -1,12 +1,12 @@
 ---
 # Rocky Linux 9 and 10: the driver from NVIDIA's CUDA network repository, step by step as
 # the Driver Installation Guide's Rocky Linux section gives it (conformance/nvidia_driver.yml):
-# Preparation (the running kernel's headers and development packages; CRB and EPEL, which
+# Preparation (the booted kernel's headers and development packages; CRB and EPEL, which
 # the driver's packages depend on), Network Repository Installation, the branch (a DNF
 # module stream on Rocky 9, a version lock on Rocky 10, vars/main.yml), then the full
 # driver's metapackage: nvidia-open for the open modules, cuda-drivers for the
-# proprietary ones (580 and older). The modules are built by DKMS for the running kernel,
-# or come prebuilt on a precompiled stream (nvidia_driver_rhel_module_stream).
+# proprietary ones (580 and older). The modules are built by DKMS for the kernel the host
+# boots, or come prebuilt on a precompiled stream (nvidia_driver_rhel_module_stream).
 - name: Add the CUDA repository (RHEL family)
   ansible.builtin.include_role:
     name: package_repos
@@ -21,10 +21,10 @@
     tasks_from: epel
   when: nvidia_driver_rhel_dkms | bool
 
-# Installed first, at the running kernel's version, so DKMS builds for the kernel that
-# runs; kept in step by the maintenance upgrade (the matched metapackage is upgraded with
-# the kernel it names).
-- name: Install the running kernel's headers and development packages (RHEL family)
+# Installed first, at the version of the kernel the host boots (deepops_kernel), so DKMS
+# builds for it; kept in step by the maintenance upgrade (the matched metapackage is
+# upgraded with the kernel it names).
+- name: Install the headers and development packages of the kernel the host boots (RHEL family)
   repo_package:
     use: dnf
     name: ["{{ nvidia_driver_rhel_kernel_devel }}", kernel-headers]
@@ -142,6 +142,29 @@
     refuse: "{{ nvidia_driver_kernel_packages }}"
     refuse_reason: "{{ nvidia_driver_kernel_refusal }}"
   register: nvidia_driver_install
+
+# The DKMS package's scriptlet builds and installs with no kernel named (dkms build,
+# dkms install -m nvidia -v <version>), which dkms takes as the running one, and ends
+# quietly when that fails: in a node image the running kernel is the build server's, and
+# the image would boot without the module. The module is installed here for the kernel
+# the host boots by name; on a host that is the running kernel, done already.
+- name: Read the NVIDIA module DKMS holds (RHEL family)
+  ansible.builtin.command:
+    argv: [dkms, status, -m, nvidia]
+  register: nvidia_driver_dkms_status
+  changed_when: false
+  failed_when: false  # no dkms yet under --check: nothing to build
+  check_mode: false  # read-only; --check needs the result
+  when: nvidia_driver_rhel_dkms | bool
+
+- name: Build and install the NVIDIA module for the kernel the host boots (RHEL family)
+  change_command:
+    argv: [dkms, install, "nvidia/{{ _version }}", -k, "{{ deepops_kernel }}"]
+  vars:
+    _version: "{{ nvidia_driver_dkms_status.stdout_lines | default([]) | dkms_missing('nvidia', deepops_kernel) }}"
+  when:
+    - nvidia_driver_rhel_dkms | bool
+    - _version | length > 0
 
 # Fabric Manager (opt-in, NVSwitch HGX), branch-matched to the driver
 # (nvidia_driver_rhel_fabricmanager_packages).

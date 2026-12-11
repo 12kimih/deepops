@@ -30,6 +30,14 @@
   vars:
     _nvidia_driver_old_gpus: "{{ ansible_facts.ansible_local.gpus.device_ids | default([]) | nvidia_pre_turing }}"
 
+# The kernel the modules are for: the running one on a host, the one a node image boots
+# in an image (whose /proc, uname -r and services are the build server's: there the role
+# installs, builds and enables, and checks what is on disk for that kernel).
+- name: Name the kernel this host boots
+  ansible.builtin.include_role:
+    name: deepops_paths
+    tasks_from: kernel
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record
@@ -68,16 +76,19 @@
   changed_when: false
   failed_when: false
   check_mode: false
+  when: not deepops_image_build | bool
 
 - name: Read the on-disk NVIDIA kernel module version
-  ansible.builtin.command: modinfo -F version nvidia
+  ansible.builtin.command:
+    argv: [modinfo, -k, "{{ deepops_kernel }}", -F, version, nvidia]
   register: nvidia_driver_ondisk_version
   changed_when: false
   failed_when: false
   check_mode: false
 
 - name: Read the on-disk NVIDIA kernel module license (open or proprietary)
-  ansible.builtin.command: modinfo -F license nvidia
+  ansible.builtin.command:
+    argv: [modinfo, -k, "{{ deepops_kernel }}", -F, license, nvidia]
   register: nvidia_driver_ondisk_license
   changed_when: false
   failed_when: false
@@ -90,12 +101,12 @@
 - name: Determine whether the NVIDIA driver needs a reboot
   ansible.builtin.set_fact:
     nvidia_driver_reboot_needed: >-
-      {{ (ansible_check_mode and nvidia_driver_install is defined and
+      {{ not deepops_image_build | bool and ((ansible_check_mode and nvidia_driver_install is defined and
           ((nvidia_driver_install.repo_package_installs | nvidia_module_packages | length > 0)
            if nvidia_driver_install.repo_package_installs is defined
            else nvidia_driver_install is changed)) or
          (nvidia_driver_module_on_disk | length > 0 and
-          nvidia_driver_module_on_disk != (nvidia_driver_loaded_version.stdout | default('') | nvidia_module_loaded)) }}
+          nvidia_driver_module_on_disk != (nvidia_driver_loaded_version.stdout | default('') | nvidia_module_loaded))) }}
 
 - name: Ask for a reboot to load the new NVIDIA kernel module
   ansible.builtin.include_role:
@@ -118,6 +129,7 @@
   changed_when: false
   failed_when: false
   check_mode: false
+  when: not deepops_image_build | bool
 
 - name: Determine whether the NVIDIA kernel module is loaded and current
   ansible.builtin.set_fact:
@@ -129,9 +141,10 @@
 - name: Require an NVIDIA kernel module on disk after the install
   ansible.builtin.fail:
     msg: >-
-      No NVIDIA kernel module is installed on {{ inventory_hostname }} after the driver
-      install (modinfo nvidia: {{ nvidia_driver_ondisk_version.stderr | default('') | trim }}).
-      Check the DKMS build or the kernel module package for the running kernel.
+      No NVIDIA kernel module is installed on {{ inventory_hostname }} for kernel
+      {{ deepops_kernel }} after the driver install (modinfo nvidia:
+      {{ nvidia_driver_ondisk_version.stderr | default('') | trim }}). Check the DKMS
+      build or the kernel module package for that kernel.
   when:
     - not ansible_check_mode
     - (nvidia_driver_ondisk_version.stdout | default('') | trim) | length == 0
@@ -141,7 +154,9 @@
     path: /var/run/reboot-required
   register: nvidia_driver_reboot_pending
   check_mode: false
-  when: not (nvidia_driver_module_loaded | bool)
+  when:
+    - not deepops_image_build | bool
+    - not (nvidia_driver_module_loaded | bool)
 
 - name: Require the NVIDIA module loaded when no reboot is pending
   ansible.builtin.fail:
@@ -151,6 +166,7 @@
       See `dmesg | grep -i nvidia` (open vs proprietary modules, Secure Boot).
   when:
     - not ansible_check_mode
+    - not deepops_image_build | bool
     - not (nvidia_driver_module_loaded | bool)
     - (nvidia_driver_ondisk_version.stdout | default('') | trim) | length > 0
     - not nvidia_driver_reboot_pending.stat.exists

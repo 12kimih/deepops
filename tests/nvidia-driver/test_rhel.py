@@ -1,7 +1,8 @@
 """What roles/nvidia_driver installs on Rocky Linux, after NVIDIA's Driver Installation
 Guide (conformance/nvidia_driver.yml): a module stream on Rocky 9, a version lock on
-Rocky 10, DKMS against the running kernel's matched development package, and Fabric
-Manager by platform and branch."""
+Rocky 10, DKMS against the matched development package of the kernel the host boots
+(built for it by name, an image's own in a node image), and Fabric Manager by platform
+and branch."""
 
 import re
 import sys
@@ -22,6 +23,7 @@ def values(major="9", kernel="5.14.0-611.5.1.el9_7.x86_64", arch="x86_64", **set
         **role_defaults("nvidia_driver"),
         **VARS,
         "nvidia_driver_branch": "580",
+        "deepops_kernel": kernel,  # roles/deepops_paths kernel
         **settings,
         "ansible_facts": {
             "os_family": "RedHat",
@@ -74,6 +76,25 @@ class Streams(unittest.TestCase):
 
 
 class Dkms(unittest.TestCase):
+    def test_the_module_is_installed_for_the_booted_kernel_by_name(self):
+        install = task("Build and install the NVIDIA module for the kernel the host boots (RHEL family)")
+        image = "5.14.0-611.55.1.el9_7.x86_64"
+        # In an image: added by the package, built for the server's kernel at most.
+        lines = [
+            "nvidia/620.70.06, 5.14.0-427.24.1.el9_4.x86_64, x86_64: installed",
+            "nvidia/620.70.10: added",
+        ]
+        scope = {
+            **values(kernel=image),
+            **install["vars"],
+            "nvidia_driver_dkms_status": {"stdout_lines": lines},
+        }
+        self.assertTrue(condition(install["when"], scope))
+        self.assertEqual(
+            render(" ".join(install["change_command"]["argv"]), scope),
+            f"dkms install nvidia/620.70.10 -k {image}",
+        )
+
     def test_dkms_needs_epel_and_the_running_kernel_s_development_package(self):
         self.assertTrue(var("nvidia_driver_rhel_dkms"))
         self.assertTrue(var("nvidia_driver_rhel_dkms", major="10"))
@@ -91,7 +112,7 @@ class Dkms(unittest.TestCase):
     def test_a_precompiled_stream_needs_neither(self):
         self.assertFalse(var("nvidia_driver_rhel_dkms", nvidia_driver_rhel_module_stream="nvidia-driver:580"))
         for name in ("Add EPEL and CodeReady Builder, which DKMS comes from",
-                     "Install the running kernel's headers and development packages (RHEL family)"):  # fmt: skip
+                     "Install the headers and development packages of the kernel the host boots (RHEL family)"):  # fmt: skip
             self.assertFalse(
                 condition(task(name)["when"], values(nvidia_driver_rhel_module_stream="nvidia-driver:580"))
             )
