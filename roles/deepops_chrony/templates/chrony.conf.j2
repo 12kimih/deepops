@@ -16,8 +16,11 @@ confdir {{ chrony_config_confdir }}
 server {{ chrony_serve_addresses[host] or host }} iburst
 {% endfor %}
 {% endif %}
+# NTP servers from DHCP.
+sourcedir {{ chrony_dhcp_sourcedir }}
 {% else %}
-# From the cluster's time servers ({{ chrony_serve_hosts | join(', ') }}).
+# From the cluster's time servers ({{ chrony_serve_hosts | join(', ') }}) only, not from
+# DHCP's.
 {% for host in chrony_serve_hosts %}
 server {{ chrony_serve_addresses[host] or host }} iburst
 {% endfor %}
@@ -26,7 +29,9 @@ server {{ chrony_serve_addresses[host] or host }} iburst
 sourcedir {{ chrony_config_sourcedir }}
 {% endif %}
 
-keyfile {{ chrony_config_keyfile }}
+{% if chrony_platform.keyfile %}
+keyfile {{ chrony_platform.keyfile }}
+{% endif %}
 driftfile {{ chrony_config_driftfile }}
 ntsdumpdir {{ chrony_config_ntsdumpdir }}
 logdir {{ chrony_config_logdir }}
@@ -38,15 +43,16 @@ rtcsync
 # Step the clock (rather than slew it) if it is off by more than a second, in the first
 # three updates only; after that a running clock is only slewed.
 makestep 1 3
-# The leap second table from the time zone database, so leap seconds are handled.
-leapsectz right/UTC
+# The TAI-UTC offset and the leap seconds ahead, from the time zone database. A host
+# whose sources smear leap seconds must not have it (chrony.conf(5), leapsectz).
+{{ chrony_platform.leap }}
 # Log a clock adjustment larger than half a second to syslog.
 logchange 0.5
 
 # Commands only from this host.
 bindcmdaddress 127.0.0.1
 bindcmdaddress ::1
-{% if chrony_serve_hosts and chrony_serves %}
+{% if chrony_serves_clients %}
 
 # Serve the cluster; keep serving at a fixed stratum when every upstream source is lost.
 {% for network in chrony_serve_networks %}

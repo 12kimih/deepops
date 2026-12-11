@@ -1,6 +1,6 @@
 ---
 # A host is never left without time sync: where chrony runs, the OS's own service comes
-# back first (on Ubuntu and Debian, systemd-timesyncd conflicts with chrony, so apt takes
+# back first (on Ubuntu, systemd-timesyncd conflicts with chrony, so apt takes
 # chrony out as it installs it), then the record drops chrony.
 - name: Refuse to remove the OS's own time service
   ansible.builtin.assert:

@@ -1,5 +1,6 @@
 """chrony.conf as roles/deepops_chrony renders it: upstream everywhere by default, or
-the cluster's own time servers serving the rest."""
+the cluster's own time servers serving the rest; on each platform what its packaged
+chrony.conf keeps (conformance/chrony.yml)."""
 
 import shutil
 import subprocess
@@ -11,7 +12,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from ansible_yaml import ROOT, load, render, role_defaults  # noqa: E402
+from ansible_yaml import ROOT, condition, load, render, role_variables  # noqa: E402
 
 ROLE = ROOT / "roles/deepops_chrony"
 TEMPLATE = (ROLE / "templates/chrony.conf.j2").read_text()
@@ -19,25 +20,40 @@ FACTS = {
     "master": {"default_ipv4": {"address": "192.0.2.1"}, "all_ipv4_addresses": ["192.0.2.1", "10.0.0.1"]},
     "n1": {"default_ipv4": {"address": "192.0.2.11"}, "all_ipv4_addresses": ["192.0.2.11", "10.0.0.11"]},
 }
+# Each platform the role is written for: the family whose vars file it reads, its facts.
+PLATFORMS = {
+    "ubuntu-24.04": ("debian", {"os_family": "Debian", "distribution": "Ubuntu", "distribution_version": "24.04"}),
+    "rocky-9": ("redhat", {"os_family": "RedHat", "distribution": "Rocky", "distribution_major_version": "9"}),
+    "rocky-10": ("redhat", {"os_family": "RedHat", "distribution": "Rocky", "distribution_major_version": "10"}),
+}  # fmt: skip
 
 
-def conf(host="n1", os="debian", **settings):
-    values = {
-        **role_defaults("deepops_chrony"),
-        **yaml.safe_load((ROLE / "vars/main.yml").read_text()),
-        **yaml.safe_load((ROLE / f"vars/{os}.yml").read_text()),
+def variables(host="n1", platform="ubuntu-24.04", **settings):
+    family, facts = PLATFORMS[platform]
+    return {
+        **role_variables("deepops_chrony"),
+        **yaml.safe_load((ROLE / f"vars/{family}.yml").read_text()),
         "cluster_networks": ["10.0.0.0/16"],
         **settings,
         "inventory_hostname": host,
         "hostvars": {h: {"ansible_facts": f} for h, f in FACTS.items()},
-        "ansible_facts": {"os_family": "Debian" if os == "debian" else "RedHat"},
+        "ansible_facts": facts,
         "ansible_managed": "Ansible managed",
     }
-    return [line for line in render(TEMPLATE, values).splitlines() if line and not line.startswith("#")]
+
+
+def conf(host="n1", platform="ubuntu-24.04", **settings):
+    text = render(TEMPLATE, variables(host, platform, **settings))
+    return [line for line in text.splitlines() if line and not line.startswith("#")]
 
 
 def directives(lines, name):
     return [line.split(None, 1)[1] for line in lines if line.split()[0] == name]
+
+
+def task(name):
+    tasks = yaml.safe_load((ROLE / "tasks/present.yml").read_text())
+    return next(t for t in tasks if t["name"] == name)
 
 
 class Upstream(unittest.TestCase):
@@ -51,9 +67,34 @@ class Upstream(unittest.TestCase):
     def test_the_distributions_directories_and_leap_seconds_are_kept(self):
         lines = conf()
         self.assertEqual(directives(lines, "confdir"), ["/etc/chrony/conf.d"])
-        self.assertEqual(directives(lines, "sourcedir"), ["/etc/chrony/sources.d"])
+        self.assertEqual(directives(lines, "sourcedir"), ["/run/chrony-dhcp", "/etc/chrony/sources.d"])
         self.assertEqual(directives(lines, "leapsectz"), ["right/UTC"])
-        self.assertEqual(directives(conf(os="redhat"), "confdir"), [], "RHEL's chrony.conf has none")
+        self.assertEqual(directives(lines, "keyfile"), ["/etc/chrony/chrony.keys"])
+        for platform in ("rocky-9", "rocky-10"):
+            with self.subTest(platform=platform):
+                lines = conf(platform=platform)
+                self.assertEqual(directives(lines, "confdir"), [], "Rocky Linux's chrony.conf has none")
+                self.assertEqual(directives(lines, "sourcedir"), ["/run/chrony-dhcp"])
+                self.assertEqual(directives(lines, "driftfile"), ["/var/lib/chrony/drift"])
+
+    def test_each_rocky_release_keeps_its_own_key_file_and_leap_seconds(self):
+        # Rocky Linux 9's chrony.conf names /etc/chrony.keys and leapsectz right/UTC;
+        # 10's neither (it names leapseclist, commented), and its package installs no
+        # key file.
+        nine, ten = conf(platform="rocky-9"), conf(platform="rocky-10")
+        self.assertEqual(directives(nine, "keyfile"), ["/etc/chrony.keys"])
+        self.assertEqual(directives(nine, "leapsectz") + directives(nine, "leapseclist"), ["right/UTC"])
+        self.assertEqual(directives(ten, "keyfile") + directives(ten, "leapsectz"), [])
+        self.assertEqual(directives(ten, "leapseclist"), ["/usr/share/zoneinfo/leap-seconds.list"])
+
+    def test_every_platform_the_role_runs_on_has_its_settings(self):
+        table = yaml.safe_load((ROOT / "roles/platforms/vars/main.yml").read_text())["deepops_platforms"]
+        ported = {
+            k for k, e in table.items() if e["pending"] != "all" and "deepops_chrony" not in e["pending"]
+        }
+        settings = set(yaml.safe_load((ROLE / "vars/main.yml").read_text())["chrony_platform_config"])
+        self.assertLessEqual(ported, settings)
+        self.assertLessEqual(settings, set(table))
 
     def test_no_directive_chrony_dropped(self):
         # chrony 4 warns about each and ignores it; they only hid real warnings.
@@ -99,11 +140,18 @@ class Serving(unittest.TestCase):
         self.assertEqual(len(directives(lines, "pool")), 3)
         self.assertEqual(directives(lines, "allow"), ["10.0.0.0/16"])
         self.assertEqual(directives(lines, "local"), ["stratum 10 orphan"])
+        self.assertIn("/run/chrony-dhcp", directives(lines, "sourcedir"))
 
     def test_the_rest_take_time_from_it_inside_the_cluster(self):
         lines = conf("n1", **self.SERVED)
         self.assertEqual(directives(lines, "server"), ["10.0.0.1 iburst"])
         self.assertEqual(directives(lines, "pool") + directives(lines, "allow"), [])
+        for platform in PLATFORMS:
+            with self.subTest(platform=platform):
+                sourcedirs = directives(conf("n1", platform, **self.SERVED), "sourcedir")
+                self.assertNotIn(
+                    "/run/chrony-dhcp", sourcedirs, "a client of the cluster's servers takes none of DHCP's"
+                )
 
     def test_several_servers_poll_one_another_for_orphan_mode(self):
         # chrony.conf(5), local orphan: "Each server needs to be configured to poll all
@@ -120,6 +168,20 @@ class Serving(unittest.TestCase):
     def test_a_server_without_facts_is_named(self):
         lines = conf("n1", chrony_serve_hosts=["master", "ntp1"])
         self.assertEqual(directives(lines, "server"), ["10.0.0.1 iburst", "ntp1 iburst"])
+
+    def test_only_a_serving_host_opens_the_ntp_port(self):
+        # The Rocky Linux guide's firewall-cmd --add-service=ntp, where firewalld is.
+        opens = task("Open the NTP port in firewalld")
+        self.assertEqual(opens["ansible.posix.firewalld"]["service"], "ntp")
+        found = {"chrony_firewalld_ntp": {"stat": {"exists": True}}}
+        for host, settings, expected in (
+            ("master", self.SERVED, True),
+            ("n1", self.SERVED, False),
+            ("n1", {}, False),
+        ):
+            with self.subTest(host=host, settings=settings):
+                values = variables(host, "rocky-9", **settings) | found
+                self.assertEqual(condition(opens["when"], values), expected)
 
 
 if __name__ == "__main__":

@@ -42,6 +42,7 @@
       url: "{{ openhpc_repos_release_url }}"
       key: "{{ openhpc_repos_key_url }}"
       fingerprint: "{{ _openhpc_repos.fingerprint }}"
+      repos: [OpenHPC, OpenHPC-updates]
 
 - name: Record the component as present
   ansible.builtin.include_role:

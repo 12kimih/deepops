@@ -16,8 +16,12 @@
     component_record_action: begin
     component_record_items: "{{ chrony_items }}"
 
-- name: Installation
-  ansible.builtin.include_tasks: "{{ ansible_facts.os_family | lower }}.yml"
+- name: Install chrony
+  repo_package:
+    name: chrony
+    state: present
+    update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+    cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
 
 # chronyd reads the candidate before it is installed (chronyd(8), -p: "verify the syntax
 # of the configuration", its confdir included): one it refuses is never restarted on.
@@ -31,6 +35,46 @@
     validate: chronyd -p -f %s
   notify:
     - Restart chrony
+
+# A serving host's clients reach it through the host firewall where firewalld keeps one
+# (Rocky Linux's default): its ntp service, UDP 123, in the default zone, permanently and
+# at once where firewalld runs. Only opened: on a host that serves no more, chronyd allows
+# nobody and keeps the port closed itself (chrony.conf(5), port).
+- name: Look for firewalld's NTP service
+  ansible.builtin.stat:
+    path: /usr/lib/firewalld/services/ntp.xml
+  register: chrony_firewalld_ntp
+  when: chrony_serves_clients | bool
+
+- name: Open the NTP port in firewalld
+  ansible.posix.firewalld:
+    service: ntp
+    permanent: true
+    immediate: true
+    offline: true
+    state: enabled
+  when:
+    - chrony_serves_clients | bool
+    - chrony_firewalld_ntp.stat.exists
+
+# One time daemon a host: where packages do not keep the others out (vars/redhat.yml),
+# the ones installed are stopped and masked.
+- name: Look for the other time daemons
+  systemd_unit:
+    name: "{{ item }}"
+  loop: "{{ chrony_other_daemons }}"
+  register: chrony_other_daemon_units
+  check_mode: true  # read-only; a unit not installed is LoadState not-found, no failure
+
+- name: Stop and mask the other time daemons
+  systemd_unit:
+    name: "{{ item.item }}"
+    state: stopped
+    masked: true
+  loop: "{{ chrony_other_daemon_units.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.status.LoadState | default('not-found') != 'not-found'
 
 - name: Start and enable chrony service
   systemd_unit:
