@@ -190,53 +190,87 @@ class PackageBuild(unittest.TestCase):
 class VersionCheck(unittest.TestCase):
     SUPPORTED = find(VERSION, "Refuse a Slurm version change Slurm does not support")
     PLAYBOOK = find(VERSION, "Refuse a version change outside the upgrade playbook")
+    CONVERSION = find(VERSION, "Refuse a release the configuration is not written for, but to convert state")
+    NOTE = find(VERSION, "Note the installed Slurm")
 
     def supported(self, installed, wanted):
         values = variables(slurm_installed_version=installed, slurm_version=wanted)
         values.update(self.SUPPORTED["vars"])
         return condition(self.SUPPORTED["assert"]["that"], values)
 
-    def allowed(self, installed, wanted, upgrade, source=False):
+    def allowed(self, installed, wanted, upgrade, source=False, foreign=()):
         values = variables(
             slurm_installed_version=installed,
             slurm_version=wanted,
             slurm_upgrade=upgrade,
             slurm_source_build=source,
+            slurm_foreign_packages=list(foreign),
         )
         return condition(self.PLAYBOOK["assert"]["that"], values)
+
+    def converts(self, installed, wanted, upgrade):
+        values = variables(slurm_installed_version=installed, slurm_version=wanted, slurm_upgrade=upgrade)
+        values["slurm_state_conversion"] = render(self.NOTE["set_fact"]["slurm_state_conversion"], values)
+        return condition(self.CONVERSION["assert"]["that"], values)
+
+    def noted(self, facts, lines):
+        """(slurm_installed_version, slurm_foreign_packages) of what the query printed."""
+        values = variables(
+            ansible_facts=facts,
+            slurm_installed_pkg={"rc": 0, "stdout_lines": lines},
+            slurm_source_version={"stdout": ""},
+        )
+        values.update(self.NOTE["vars"])
+        facts_set = self.NOTE["set_fact"]
+        return tuple(
+            render(facts_set[k], values) for k in ("slurm_installed_version", "slurm_foreign_packages")
+        )
 
     def test_one_or_two_majors_up(self):
         self.assertTrue(self.supported("25.11.6", "26.05.6"))
         self.assertTrue(self.supported("25.05.3", "26.05.6"))
         self.assertTrue(self.supported("26.05.5", "26.05.6"))
 
-    def test_three_majors_up_is_refused(self):
-        self.assertFalse(self.supported("24.11.7", "26.05.6"))
+    def test_slurm_s_compatibility_window(self):
+        """The three previous major releases from 24.11 on, two before (upgrades.html)."""
+        self.assertTrue(self.supported("24.11.7", "26.05.6"))
+        self.assertTrue(self.supported("23.11.6", "25.05.9"))
+        self.assertFalse(self.supported("24.05.8", "26.05.6"))
+        self.assertFalse(self.supported("23.11.6", "26.05.6"))
+        self.assertTrue(self.supported("23.02.7", "24.05.8"))
+        self.assertFalse(self.supported("22.05.11", "23.11.6"))
 
     def test_down_is_refused(self):
         self.assertFalse(self.supported("26.05.6", "25.11.6"))
         self.assertFalse(self.supported("26.05.7", "26.05.6"))
 
     def test_a_packaging_revision_is_no_version_change(self):
-        note = find(VERSION, "Note the installed Slurm")
         # dpkg-query's ${db:Status-Abbrev} is three characters: two spaces after "ii".
         for status, version in (("ii ", "26.05.6"), ("hi ", "26.05.6"), ("rc ", ""), ("un ", "")):
-            line = f"{status} slurm-smd {'26.05.6-1' if version else ''}"
-            self.assertEqual(self.installed(note, UBUNTU, [line]), version, line)
+            line = f"{status} slurm-smd {'26.05.6-1+deepops2' if version else ''}"
+            self.assertEqual(self.noted(UBUNTU, [line]), (version, []), line)
         self.assertTrue(self.allowed("26.05.6", "26.05.6", upgrade=False))
 
-    def installed(self, note, facts, lines):
-        values = variables(ansible_facts=facts, slurm_installed_pkg={"rc": 0, "stdout_lines": lines})
-        for name in ("_deb", "_versions"):
-            values[name] = render(note["vars"][name], values)
-        return render(note["vars"]["_deb_version"], values)
+    def test_every_build_of_slurm_counts(self):
+        """Slurm's state does not care who built the daemons that wrote it: OpenHPC's,
+        EPEL's or the distribution's Slurm is the installed one, and only the upgrade
+        playbook replaces it, within Slurm's window."""
+        self.assertEqual(self.noted(ROCKY, ["slurm 26.05.6-1.deepops1.el9"]), ("26.05.6", []))
+        self.assertEqual(self.noted(ROCKY, ["slurm 22.05.11-1.el9"]), ("22.05.11", ["slurm"]))
+        ohpc = ["slurm-ohpc 23.11.6-310.ohpc.5.1", "slurm-slurmctld-ohpc 23.11.6-310.ohpc.5.1"]
+        self.assertEqual(self.noted(ROCKY, ohpc), ("23.11.6", ["slurm-ohpc", "slurm-slurmctld-ohpc"]))
+        self.assertEqual(self.noted(UBUNTU, ["ii  slurmd 23.11.4-1.2"]), ("23.11.4", ["slurmd"]))
+        self.assertEqual(self.noted(ROCKY, []), ("", []))
+        self.assertFalse(self.allowed("23.11.6", "23.11.6", upgrade=False, foreign=["slurm-ohpc"]))
+        self.assertTrue(self.allowed("23.11.6", "25.05.9", upgrade=True, foreign=["slurm-ohpc"]))
 
-    def test_on_the_rhel_family_only_this_roles_build_counts(self):
-        """EPEL's slurm RPM has the name of SchedMD's: the distribution's, removed."""
-        note = find(VERSION, "Note the installed Slurm")
-        self.assertEqual(self.installed(note, ROCKY, ["26.05.6-1.deepops1.el9"]), "26.05.6")
-        self.assertEqual(self.installed(note, ROCKY, ["22.05.11-1.el9"]), "")
-        self.assertEqual(self.installed(note, ROCKY, ["package slurm is not installed"]), "")
+    def test_an_older_release_only_converts_a_running_cluster(self):
+        """The role writes its configuration for the parameter tables' release; an older
+        one is only crossed by an upgrade (tasks/convert.yml)."""
+        self.assertTrue(self.converts("23.11.6", "25.05.9", upgrade=True))
+        self.assertFalse(self.converts("23.11.6", "25.05.9", upgrade=False))
+        self.assertFalse(self.converts("", "25.05.9", upgrade=True))
+        self.assertTrue(self.converts("", DEFAULTS["slurm_version"], upgrade=False))
 
     def test_a_change_needs_the_upgrade_playbook(self):
         self.assertFalse(self.allowed("25.11.6", "26.05.6", upgrade=False))

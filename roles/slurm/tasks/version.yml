@@ -1,15 +1,18 @@
 ---
-# Which Slurm the host runs now: the Slurm package (slurm-smd, or on the RHEL family the
-# slurm RPM of this role's build), or the retired source build under
-# slurm_source_build_prefix. Then refuse what Slurm does not support (going
-# back a version, crossing too many major releases) and any version change outside
-# the upgrade playbook, which orders it (slurmdbd, slurmctld, slurmd).
-- name: Read the installed Slurm package
+# Which Slurm the host runs now: its Slurm packages, whoever built them (this role's
+# carry slurm_build_mark in their version; the distribution's, EPEL's or OpenHPC's are
+# slurm_distro_packages), or the retired source build under slurm_source_build_prefix.
+# Slurm's state does not care who built the daemons that wrote it, so every one counts.
+# Then refuse what Slurm does not support (going back a version, crossing too many major
+# releases), any change of version or of build outside the upgrade playbook, which
+# orders it (slurmdbd, slurmctld, slurmd), and a release older than the one the role's
+# configuration is written for anywhere but an upgrade through it (convert.yml).
+- name: Read the installed Slurm packages
   ansible.builtin.command:
-    argv: "{{ _slurm_pkg.installed }}"
+    argv: "{{ _slurm_pkg.installed + ([_slurm_pkg.main] + slurm_distro_packages[ansible_facts.os_family]) | unique }}"
   register: slurm_installed_pkg
   changed_when: false
-  failed_when: false
+  failed_when: false  # a name nothing installed matches
   check_mode: false  # read-only; --check needs the result
 
 - name: Look for the retired source build
@@ -28,21 +31,36 @@
 
 - name: Note the installed Slurm
   vars:
-    # Debian: installed by the package's state (plugins/module_utils/dpkg_status.py): a
-    # held package (hi) counts; matching ii alone skipped the version guards for it. RHEL
-    # family: rpm keeps installed packages only, and a slurm RPM this role did not build
-    # (EPEL's, of the same name) is the distribution's, which packages.yml removes.
-    _deb: >-
+    # "name version" of each installed package. Debian: by the package's state
+    # (plugins/module_utils/dpkg_status.py), a held one (hi) too; the RHEL family's rpm
+    # lists installed packages only.
+    _packages: >-
       {{ slurm_installed_pkg.stdout_lines | dpkg_status | selectattr('state', 'eq', 'i')
-         | map(attribute='fields') | first | default([]) if ansible_facts.os_family == 'Debian' else [] }}
+         | map(attribute='fields') | map('join', ' ') | list
+         if ansible_facts.os_family == 'Debian' else slurm_installed_pkg.stdout_lines }}
+    # Slurm's version, without the epoch and the packaging's revision or release.
     _versions: >-
-      {{ ([_deb[1]] if _deb | length == 2 else []) if ansible_facts.os_family == 'Debian'
-         else slurm_installed_pkg.stdout_lines | select('search', '^[0-9]\S*-\S*' ~ slurm_build_mark) | list }}
-    _deb_version: "{{ (_versions | first | regex_replace('-[^-]*$', '')) if _versions | length > 0 else '' }}"
+      {{ _packages | select('match', '^\S+ ([0-9]+:)?[0-9][^ -]*-')
+         | map('regex_replace', '^\S+ (?:[0-9]+:)?([^ -]+)-.*$', '\1') | unique | list }}
     _source_version: "{{ (slurm_source_version.stdout | default('')).split() | last | default('') }}"
   ansible.builtin.set_fact:
     slurm_source_build: "{{ slurm_source_version is not skipped }}"
-    slurm_installed_version: "{{ _deb_version if _deb_version | length > 0 else _source_version }}"
+    slurm_installed_versions: "{{ _versions }}"
+    slurm_installed_version: "{{ _versions | first if _versions | length > 0 else _source_version }}"
+    # Another build's packages, which this role's replace (packages.yml).
+    slurm_foreign_packages: >-
+      {{ _packages | reject('search', '^\S+ \S*' ~ slurm_build_mark) | map('split') | map('first') | list }}
+    # A release older than the one the configuration is written for: an upgrade through it
+    # converts Slurm's state only (convert.yml). A fact, for the upgrade's later plays.
+    slurm_state_conversion: "{{ slurm_version | slurm_conf_predates }}"
+
+- name: Refuse Slurm packages of more than one version
+  ansible.builtin.assert:
+    that: slurm_installed_versions | length <= 1
+    fail_msg: >-
+      {{ inventory_hostname }} has Slurm packages of {{ slurm_installed_versions | join(' and ') }}
+      installed: remove the ones of the version its daemons do not run, then run again.
+    quiet: true
 
 # Two major releases a year since 24.05 (May and November); an older, irregular release
 # counts as further away than it is, which only refuses sooner.
@@ -67,12 +85,28 @@
     that: >-
       slurm_upgrade | bool
       or slurm_installed_version | length == 0
-      or (slurm_installed_version == slurm_version and not slurm_source_build | bool)
+      or (slurm_installed_version == slurm_version and not slurm_source_build | bool
+          and slurm_foreign_packages | length == 0)
     fail_msg: >-
       {{ inventory_hostname }} runs Slurm {{ slurm_installed_version }}{{ ' (the retired source
-      build)' if slurm_source_build | bool else '' }}, not the {{ _slurm_pkg.main }} {{ slurm_version }}
-      packages. Changing it needs the daemons upgraded in order with a backup first:
-      playbooks/slurm-cluster/slurm-upgrade.yml (docs/slurm-cluster/slurm-upgrade.md).
+      build)' if slurm_source_build | bool else '' }}{{ (" (" ~ slurm_foreign_packages | join(", ")
+      ~ ", another build than this role's)") if slurm_foreign_packages | length > 0 else "" }}, not the
+      {{ _slurm_pkg.main }} {{ slurm_version }} packages. Changing it needs the daemons upgraded in
+      order with a backup first: playbooks/slurm-cluster/slurm-upgrade.yml
+      (docs/slurm-cluster/slurm-upgrade.md).
+    quiet: true
+
+# Every file the role writes is Slurm's newest release's (slurm_conf_predates); an older
+# one only converts the state of a cluster that already runs, on its own configuration.
+- name: Refuse a release the configuration is not written for, but to convert state
+  ansible.builtin.assert:
+    that: >-
+      not slurm_state_conversion | bool
+      or (slurm_upgrade | bool and slurm_installed_version | length > 0)
+    fail_msg: >-
+      Slurm {{ slurm_version }} is older than the release roles/slurm writes its configuration
+      for: an upgrade of a cluster that runs an older Slurm still goes through it (convert.yml),
+      a deploy never does. Leave slurm_version at the role's default here.
     quiet: true
 
 # For the build host (slurm_pyxis_wanted_anywhere): role defaults are not visible in

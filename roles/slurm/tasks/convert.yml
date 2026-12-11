@@ -1,0 +1,62 @@
+---
+# An upgrade through a release older than the one this role's configuration is written
+# for (slurm_state_conversion, version.yml): Slurm's way across more major releases than
+# one upgrade may cross (upgrades.html, "Compatibility Window"). Only what Slurm keeps
+# changes, on a controller: slurmdbd converts the accounting database and slurmctld its
+# StateSaveLocation, each on its first start of the release. Both run on the
+# configuration the controller has, which this role does not render for that release;
+# the nodes keep their slurmd, which the release still takes (version.yml checks each
+# host). The next upgrade, to the role's own release, writes the configuration.
+# Called by playbooks/slurm-cluster/slurm-upgrade.yml in place of the role's main tasks.
+- name: Setup role
+  ansible.builtin.include_tasks: setup-role.yml
+
+- name: Refuse to convert outside an upgrade
+  ansible.builtin.assert:
+    that:
+      - slurm_upgrade | bool
+      - is_controller | bool
+    fail_msg: >-
+      Converting to Slurm {{ slurm_version }} is a step of
+      playbooks/slurm-cluster/slurm-upgrade.yml, on the controllers only.
+    quiet: true
+
+# pyxis is built for the role's own release only; slurmctld loads no SPANK plugin.
+- name: Install the release's packages
+  ansible.builtin.include_tasks: packages.yml
+  vars:
+    slurm_pyxis_wanted: false
+
+- name: Let slurmdbd finish the database conversion
+  ansible.builtin.include_tasks: service-files.yml
+
+- name: Apply the package change
+  ansible.builtin.meta: flush_handlers
+
+- name: Convert the accounting database
+  when: is_dbd_host
+  block:
+    - name: Start slurmdbd
+      systemd_unit:
+        name: slurmdbd
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    # The packaged unit is Type=simple: slurmdbd converts the database before it listens.
+    - name: Wait for slurmdbd to be available
+      ansible.builtin.wait_for:
+        port: "{{ slurm_slurmdbd_port }}"
+        delay: 5
+        timeout: "{{ slurm_dbd_wait_timeout }}"
+
+- name: Convert the controller's state
+  systemd_unit:
+    name: slurmctld
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Check the converted controller
+  ansible.builtin.include_tasks: upgrade-verify.yml
+  when: not ansible_check_mode

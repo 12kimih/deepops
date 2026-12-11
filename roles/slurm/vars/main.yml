@@ -9,10 +9,12 @@ _slurm_build_account: "{{ system_accounts[slurm_build_user] }}"
 #                       index and signature (templates/slurm-repo-<format>-*.sh.j2)
 #   version, pyxis_version  appended to a package name to ask for this build
 #                       (apt name=version, dnf name-version-release)
-#   main                the package every host has, whose version is the installed Slurm
-#   installed           the command printing the installed version of main
+#   main                the package of this build every host has
+#   installed           the command printing "name version" (on Debian after the
+#                       package's status) per installed package of the names and shell
+#                       patterns appended to it: the Slurm a host runs (version.yml)
 #   named               the command printing "name version" per installed package of
-#                       the shell patterns appended to it
+#                       the shell patterns appended to it, files left or not
 #   main_file, contribs_file, pyxis_file  package files of this build: the first in
 #                       the repository, the build is published
 #   files, pyxis_files  the shell patterns of this build's package files
@@ -32,7 +34,7 @@ _slurm_pkg_formats:
     version: "={{ slurm_deb_version }}"
     pyxis_version: "={{ slurm_pyxis_deb_version }}"
     main: slurm-smd
-    installed: [dpkg-query, -W, "-f=${db:Status-Abbrev} ${binary:Package} ${Version}\n", slurm-smd]
+    installed: [dpkg-query, -W, "-f=${db:Status-Abbrev} ${binary:Package} ${Version}\n"]
     named: [dpkg-query, -W, "-f=${Package} ${Version}\n"]
     main_file: "slurm-smd_{{ slurm_deb_version }}_{{ ansible_facts.architecture | deb_architecture }}.deb"
     contribs_file: "slurm-smd-contribs_{{ slurm_deb_version }}_all.deb"
@@ -54,7 +56,7 @@ _slurm_pkg_formats:
     version: "-{{ slurm_version }}-{{ slurm_rpm_release }}{{ slurm_rpm_dist }}"
     pyxis_version: "-{{ slurm_pyxis_version }}-{{ slurm_pyxis_rpm_release }}{{ slurm_rpm_dist }}"
     main: slurm
-    installed: [rpm, -q, --queryformat, "%{VERSION}-%{RELEASE}\n", slurm]
+    installed: [rpm, -qa, --queryformat, "%{NAME} %{VERSION}-%{RELEASE}\n"]
     named: [rpm, -qa, --queryformat, "%{NAME} %{VERSION}-%{RELEASE}\n"]
     main_file: "slurm{{ _slurm_rpm_file_tail }}"
     contribs_file: "slurm-contribs{{ _slurm_rpm_file_tail }}"

@@ -98,7 +98,7 @@
   ansible.builtin.set_fact:
     slurm_build_slurm: "{{ slurm_force_rebuild | bool or not slurm_repo_has_version.stat.exists }}"
     slurm_build_pyxis: >-
-      {{ slurm_pyxis_wanted_anywhere | bool
+      {{ slurm_pyxis_wanted_anywhere | bool and not slurm_version | slurm_conf_predates
          and (slurm_force_rebuild | bool or not slurm_repo_has_version.stat.exists or not slurm_repo_has_pyxis.stat.exists) }}
 
 - name: Build the packages
@@ -302,7 +302,8 @@
       vars:
         _paths: "{{ slurm_built_contents.results[0].stdout }}"
         _requires: "{{ slurm_built_requires.results | map(attribute='stdout') | join('\n') }}"
-        _missing: "{{ slurm_required_plugins | reject('in', _paths) | list }}"
+        _later: "{{ slurm_required_plugins_since | dict2items | rejectattr('value', 'version', slurm_version, '<=') | map(attribute='key') }}"
+        _missing: "{{ slurm_required_plugins | reject('in', _paths) | reject('in', _later) | list }}"
       when: slurm_build_slurm
 
     - name: Check the packages hold every contributed command

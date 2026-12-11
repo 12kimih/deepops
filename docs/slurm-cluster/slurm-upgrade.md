@@ -12,6 +12,7 @@ how to rename a cluster.
     - [Your own slurm.conf template](#your-own-slurmconf-template)
   - [Upgrading Slurm](#upgrading-slurm)
     - [What the playbook does](#what-the-playbook-does)
+    - [Crossing more releases than Slurm's window](#crossing-more-releases-than-slurms-window)
     - [Going back](#going-back)
     - [Proving nothing was lost](#proving-nothing-was-lost)
     - [Drafting deepops config from an export](#drafting-deepops-config-from-an-export)
@@ -160,7 +161,10 @@ version.
 Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
 
 1. Every host: refuses a downgrade, and a jump of more than `slurm_upgrade_max_majors`
-   major releases (two; Slurm itself allows three since 24.11).
+   major releases (Slurm's own window: three from 24.11 on, two before). The installed
+   Slurm is whatever built it: this role's packages, the distribution's, EPEL's or
+   OpenHPC's (`slurm_distro_packages`), or the retired source build. Another build's
+   packages are replaced only here, never by a plain deploy, even at the same version.
 2. `slurm-master[0]`: builds and publishes the packages.
 3. Controllers: stops every `slurmctld` (with HA, both at once: a backup controller
    left running would take over and keep writing the shared StateSaveLocation), then
@@ -188,6 +192,27 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    single-GPU job with `srun` (waiting at most 300 s for it, then cancelling it) and
    must report `"ok": true` with `gpu_job_ok: true`. A cluster with no free GPU then
    fails this last step; the upgrade itself is done, and the validator can be run again.
+
+### Crossing more releases than Slurm's window
+
+A cluster further behind than Slurm's window (from 23.11, say, to 26.05) goes through
+an intermediate release, as upgrades.html asks: run the playbook twice, first with
+`-e slurm_version=<intermediate>` (its tarball's SHA256 in `slurm_checksums`), then
+with the role's own release. Every file this role renders is written for its own
+release (the parameter tables, `plugins/filter/slurm_parameters.json`), so an older
+one only converts the state Slurm keeps (`roles/slurm/tasks/convert.yml`): steps 1 to
+3 run on the controllers, with the backup, and each controller installs the
+intermediate packages, starts `slurmdbd` (which converts the accounting database) and
+`slurmctld` (which converts StateSaveLocation) on the configuration it already has,
+and passes the controller checks. No node, login host or job is touched (steps 4 to
+7): their `slurmd` is still inside the intermediate release's window, and the second
+run upgrades them with the role's configuration. A plain deploy refuses a release
+older than the role's.
+
+```bash
+ansible-playbook -K playbooks/slurm-cluster/slurm-upgrade.yml -e slurm_version=25.05.9
+ansible-playbook -K playbooks/slurm-cluster/slurm-upgrade.yml
+```
 
 ### Going back
 
