@@ -1,12 +1,15 @@
 ---
 # Administrator sudo through a directory netgroup (roles/cluster_sudoers): Ubuntu's sudo
 # 1.9.15p5, unpinned. From the upstream conformance audit (identity group, section 10).
-# Man pages are the installed ones of the audited package.
+# Man pages are the installed ones of the audited package. Rocky Linux 9.9 and 10.3's sudo
+# 1.9.17p2, read on 2026-12-11, is the second record.
 upstreams:
   - name: sudo
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-10, rocky-9]
+    unaudited_reason: The Rocky Linux package is the record below.
     roles: [cluster_sudoers]
     release_notes: https://www.sudo.ws/releases/stable/
     documents:
@@ -41,6 +44,74 @@ upstreams:
         verdict: conforms
     commands:
       - {command: "sudo -l -n (an administrator: (ALL : ALL) ALL from the netgroup rule)", needs: [user-netgroups, validate-writes, drop-in-names]}
+    own_settings:
+      cluster_sudoers_nopasswd: deepops' policy choice whether the administrators' rule asks for a password, no sudo capability
+      cluster_sudoers_require_netgroup: deepops' own guard that refuses a rule whose netgroup does not resolve on the node
+      cluster_sudoers_prune: deepops' own switch to delete sudoers drop-ins it did not write, instead of only reporting them
+      cluster_sudoers_local_members_allow_empty: deepops' own guard that refuses an empty administrator list taking every roster person out of the local groups
+      cluster_sudoers_mail: deepops' switch whether to write its Defaults !mailerpath file (no-mail names the sudo setting it writes)
+  - name: sudo (Rocky Linux package)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: The Ubuntu package is the record above.
+    roles: [cluster_sudoers]
+    release_notes: https://www.sudo.ws/releases/stable/
+    documents:
+      - {url: "man:sudoers(5)", title: "sudoers(5), sudo-1.9.17p2-4.el9_9.3 (Rocky Linux 9.9) and sudo-1.9.17-10.p2.el10_3.13 (10.3)", read: 2026-12-11}
+      - {url: "man:visudo(8)", title: "visudo(8), the same packages", read: 2026-12-11}
+      - {url: "man:gpasswd(1)", title: "gpasswd(1), shadow-utils-4.9-17.el9 and shadow-utils-4.15.0-13.el10", read: 2026-12-11}
+      - {url: "file:/etc/sudoers", title: "/etc/sudoers of the same sudo packages: root's and %wheel's rules, #includedir (9) and @includedir (10) /etc/sudoers.d", read: 2026-12-11}
+    requirements:
+      - id: drop-in-names
+        text: sudo skips drop-in names that "end in `~' or contain a `.' character".
+        source: "man:sudoers(5)"
+        code: [roles/cluster_sudoers/defaults/main.yml#cluster_sudoers_file, roles/cluster_sudoers/tasks/main.yml#Assert the sudoers filename is one sudo will actually read, plugins/filter/sudoers.py#sudoers_dropin_name]
+        verdict: conforms
+      - id: includedir
+        text: >-
+          The package's /etc/sudoers reads /etc/sudoers.d (#includedir on 9, @includedir
+          on 10, the same directive), so the role's drop-ins are read as on Ubuntu.
+        source: "file:/etc/sudoers"
+        code: [roles/cluster_sudoers/tasks/main.yml#Install the administrator sudoers rule]
+        verdict: conforms
+      - id: stock-rules
+        text: >-
+          /etc/sudoers grants "root ALL=(ALL) ALL" and "%wheel ALL=(ALL) ALL": root's
+          rule is the one the role checks before removing a bootstrap's sudoers.d/root,
+          and wheel is the administrators' local group (deepops_admin_group).
+        source: "file:/etc/sudoers"
+        code: [roles/cluster_sudoers/tasks/main.yml#Check that /etc/sudoers itself gives root everything, roles/deepops_paths/defaults/main.yml#deepops_admin_group]
+        verdict: conforms
+      - id: no-mail
+        text: 'mailerpath: "negate to prevent sudo from sending mail"; mail_no_user "is on by default", so a host without a mailer tells sudo to send none.'
+        source: "man:sudoers(5)"
+        code: [roles/cluster_sudoers/tasks/main.yml#Tell sudo to send no mail]
+        verdict: conforms
+      - id: user-netgroups
+        text: '"User netgroups are matched using the user and domain members only; the host member is not used when matching."'
+        source: "man:sudoers(5)"
+        code: [roles/cluster_sudoers/defaults/main.yml#cluster_sudoers_netgroup, plugins/filter/directory.py#netgroups]
+        verdict: conforms
+      - id: visudo-check
+        text: visudo -c "will also check the file ownership and permissions".
+        source: "man:visudo(8)"
+        code: [roles/cluster_sudoers/tasks/main.yml#Verify the whole sudoers configuration still parses, roles/cluster_sudoers/tasks/main.yml#Install the administrator sudoers rule]
+        verdict: conforms
+      - id: group-members
+        text: 'gpasswd -M "Set the list of group members"; it "only operates on the /etc/group and /etc/gshadow files".'
+        source: "man:gpasswd(1)"
+        code: [roles/cluster_sudoers/tasks/main.yml#Set the local groups' members]
+        verdict: conforms
+    assumptions:
+      - id: package-owner
+        kind: other
+        text: A drop-in a package installed is told by rpm -qf, as dpkg-query -S tells it on Ubuntu.
+        source: "observed: rpm -qf on /etc/sudoers.d files on Rocky Linux 9.9 and 10.3 (2026-12-11)"
+        code: [roles/cluster_sudoers/tasks/main.yml#List sudoers drop-ins and whether a package owns each]
+    commands:
+      - {command: "sudo -l -n (an administrator: (ALL : ALL) ALL from the netgroup rule, or wheel's)", needs: [user-netgroups, includedir, drop-in-names]}
     own_settings:
       cluster_sudoers_nopasswd: deepops' policy choice whether the administrators' rule asks for a password, no sudo capability
       cluster_sudoers_require_netgroup: deepops' own guard that refuses a rule whose netgroup does not resolve on the node

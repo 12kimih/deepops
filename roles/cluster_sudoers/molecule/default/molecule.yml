@@ -1,0 +1,14 @@
+---
+# The administrators' rule from a netgroup (no directory here, so its lookup is not
+# required), the local administrator groups kept to the roster's administrators, sudo told
+# to send no mail, and root's own leftover rule from a bootstrap run removed.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        cluster_sudoers_netgroup: admins
+        cluster_sudoers_require_netgroup: false
+        cluster_sudoers_local_groups: ["{{ deepops_admin_group }}", adm]
+        cluster_sudoers_local_members: [alice]
+        cluster_sudoers_local_people: [alice, bob]
+        cluster_sudoers_mail: false

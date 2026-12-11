@@ -154,7 +154,6 @@ deepops_platforms:
       - break_glass
       - bubblewrap
       - cluster_bot
-      - cluster_sudoers
       - cluster_tools
       - cluster_tools_lib
       - container_storage_gc
@@ -261,7 +260,6 @@ deepops_platforms:
       - break_glass
       - bubblewrap
       - cluster_bot
-      - cluster_sudoers
       - cluster_tools
       - cluster_tools_lib
       - container_storage_gc

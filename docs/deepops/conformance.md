@@ -203,6 +203,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cluster_bot | slack-sdk | `3.50.0` | pending |  |
 | cluster_bot | ruamel.yaml | `0.19.1` | pending |  |
 | cluster_sudoers | sudo | `ubuntu-24.04` | 5 requirements |  |
+| cluster_sudoers | sudo (Rocky Linux package) | `rocky-9, rocky-10` | 7 requirements |  |
 | coredump | systemd-coredump | `ubuntu-24.04` | 6 requirements | `stored-cores-age` (monitoring coredump CONTRADICTS-DOCS (cores stay two weeks), 2027-01-05 other)<br>`job-core-limit` (monitoring coredump unverified claim (job core size limit), 2026-12-31 user)<br>`user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2026-12-31 user) |
 | cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 4 requirements | `repo-driver-packages` (nvidia F12, 2027-01-05 other) |
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 8 requirements |  |
