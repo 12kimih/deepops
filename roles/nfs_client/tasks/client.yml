@@ -131,16 +131,15 @@
   tags:
     - nfs
 
-- name: RedHat | Install management prereq
+# Key-based logins to homes on NFS need the boolean where a policy is loaded.
+- name: Install what sets SELinux booleans
   repo_package:
-    use: dnf
-    name: "python3-libsemanage"
+    name: "{{ deepops_selinux_packages }}"
     state: present
-  when: ansible_facts.os_family == "RedHat"
+  when: deepops_selinux_packages | length > 0
   tags:
     - nfs
 
-# Key-based logins to homes on NFS need the boolean where a policy is loaded.
 - name: Let SELinux confined services use home directories on NFS
   ansible.posix.seboolean:
     name: use_nfs_home_dirs
