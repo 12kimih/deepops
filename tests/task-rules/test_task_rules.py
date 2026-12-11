@@ -178,6 +178,11 @@
    facts leave out every filesystem whose source is no device path, a tmpfs or overlay
    root (a Warewulf node's) and IBM Storage Scale's among them, so a role found no
    filesystem under /var/log/journal on such a node (2026-12-11).
+39. An argv item is one word: a template that makes a list (a list, a list added to,
+   a filter that returns one) is the whole argv, never an item of it. Ansible turns an
+   item that is a list into its text, one word: storage_scale_client asked rpm for a
+   package named "['gpfs.base', ...]", found none installed, and installed and built
+   everything again on every run (2026-12-11). Join a list into one word if one is meant.
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -287,6 +292,31 @@ def condition_strings(task):
         for cond in value if isinstance(value, list) else [value]:
             if isinstance(cond, str):
                 yield cond
+
+
+# Filters whose result is a list (Jinja's and Ansible's).
+LIST_FILTERS = {
+    "list", "map", "select", "reject", "selectattr", "rejectattr", "sort", "unique",
+    "flatten", "difference", "union", "intersect", "symmetric_difference", "batch", "slice",
+}  # fmt: skip
+
+
+def makes_list(item):
+    """Whether ITEM, an argv item, is a single template whose value is a list."""
+    if not isinstance(item, str):
+        return False
+    try:
+        body = JINJA.parse(item).body
+    except jinja2.TemplateSyntaxError:
+        return False
+    if len(body) != 1 or not isinstance(body[0], nodes.Output) or len(body[0].nodes) != 1:
+        return False
+    node = body[0].nodes[0]
+    if isinstance(node, nodes.Add):
+        return isinstance(node.left, nodes.List) or isinstance(node.right, nodes.List)
+    if isinstance(node, nodes.Filter):
+        return node.name in LIST_FILTERS
+    return isinstance(node, nodes.List)
 
 
 def invalid_escapes(cond):
@@ -1521,6 +1551,29 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(invalid_escapes(r"x is match('^[^@\\s]+\t$')"), [])
         self.assertEqual(invalid_escapes(r"x | regex_replace(r, '\2') == y"), [r"\2"])
         self.assertEqual(invalid_escapes(r"x | regex_replace(r, '\\2') == y"), [])
+
+    def test_an_argv_item_is_one_word(self):
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, ansible_files()):
+            for task in tasks(path):
+                _, args = module(task)
+                argv = args.get("argv") if isinstance(args, dict) else None
+                for item in argv if isinstance(argv, list) else []:
+                    if makes_list(item):
+                        offenders.append(f"{rel(path)}: {task.get('name')}: {str(item)[:80]}")
+        self.assertEqual(offenders, [], "make the whole argv the list (rule 39)")
+        scan.check(self)
+        for listy in ("{{ a + [b] }}", "{{ [a, b] }}", "{{ x | map('quote') | list }}", "{{ [a] + b }}"):
+            self.assertTrue(makes_list(listy), listy)
+        for word in (
+            "{{ x | join(',') }}",
+            "{{ a ~ b }}",
+            "{{ x }}",
+            "a{{ x | list }}",
+            "{{ x | first }}",
+            5,
+        ):
+            self.assertFalse(makes_list(word), word)
 
     def test_templates_in_yaml_hold_single_backslashes(self):
         jinja = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
