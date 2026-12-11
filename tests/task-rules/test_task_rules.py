@@ -172,6 +172,12 @@
    ExecStartPost that moved the finished file moved an empty one: neighbour-metrics
    never reported, and its service never failed (2026-12-07). A program writes its own
    file (cluster_tools.files write_atomic).
+38. Which filesystem a path is on, or whether one is mounted, is read from
+   ansible_facts.mount_points (roles/facts tasks_from: mounts, ansible.builtin.mount_facts),
+   never from ansible_facts.mounts or a setup of the mounts subset: Ansible's own mount
+   facts leave out every filesystem whose source is no device path, a tmpfs or overlay
+   root (a Warewulf node's) and IBM Storage Scale's among them, so a role found no
+   filesystem under /var/log/journal on such a node (2026-12-11).
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -412,6 +418,10 @@ INJECTED_INDIRECT = re.compile(
 )
 
 
+# Rule 38: Ansible's own mount facts, read or gathered.
+OWN_MOUNT_FACTS = re.compile(r"ansible_facts(?:\.mounts\b|\[['\"]mounts['\"]\])|gather_subset:.*\bmounts\b")
+
+
 def fact_files():
     """Everything a fact could be read in: tasks, handlers, playbooks, role variables
     and templates."""
@@ -577,6 +587,14 @@ class TaskRules(unittest.TestCase):
                 if INJECTED.search(line) or INJECTED_INDIRECT.search(line)
             ]
         self.assertEqual(offenders, [], "read these through ansible_facts")
+        scan.check(self)
+
+    def test_mounts_come_from_the_kernel(self):
+        """Rule 38."""
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, fact_files()):
+            offenders += [f"{rel(path)}:{n}" for n, line in lines_of(path) if OWN_MOUNT_FACTS.search(line)]
+        self.assertEqual(offenders, [], "read ansible_facts.mount_points (roles/facts tasks_from: mounts)")
         scan.check(self)
 
     def test_the_rules_see_what_they_claim(self):

@@ -55,6 +55,11 @@
     name: component_record
     tasks_from: read
 
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+
 - name: Install NHC config
   ansible.builtin.template:
     src: "{{ nhc_config_template }}"

@@ -48,8 +48,9 @@ MOUNTS = [
 
 
 def dropin(mounts=MOUNTS, **overrides):
+    """The drop-in on a host with MOUNTS, as ansible_facts.mount_points has them."""
     text = (ROOT / "roles/journald/templates/journald.conf.j2").read_text()
-    facts = {"mounts": mounts} if mounts is not None else {}
+    facts = {"mount_points": {m["mount"]: m for m in mounts}}
     return render(
         text, {**DEFAULTS, **VARS, "ansible_facts": facts, "ansible_managed": "Ansible managed", **overrides}
     )
@@ -110,8 +111,9 @@ class DropIn(unittest.TestCase):
             dropin([{"mount": "/", "size_total": 2**30}, {"mount": "/var/log", "size_total": 50 * 2**30}]),
         )
 
-    def test_without_the_fact_or_a_share_journald_keeps_its_own(self):
-        self.assertNotIn("SystemKeepFree", dropin(None))
+    def test_without_the_size_or_a_share_journald_keeps_its_own(self):
+        """A filesystem that did not answer in time has no size (roles/facts mounts)."""
+        self.assertNotIn("SystemKeepFree", dropin([{"mount": "/"}]))
         self.assertNotIn("SystemKeepFree", dropin(journald_system_keep_free_share=0))
 
     @unittest.skipUnless(shutil.which("systemd-analyze"), "no systemd-analyze here")

@@ -12,7 +12,7 @@
     _host_baseline_mount_pending: >-
       {{ (host_baseline_mount_remount.results | default([]) | selectattr('failed', 'defined') | selectattr('failed')
           | map(attribute='item.item.path') | list
-          + (host_baseline_mount_wanted | mount_options_pending(ansible_facts.mounts | default([]))))
+          + (host_baseline_mount_wanted | mount_options_pending(ansible_facts.mount_points)))
          | unique | sort }}
   block:
     - name: Read /etc/fstab
@@ -76,9 +76,9 @@
     # A remount can succeed and still leave an option off (XFS takes its quota options
     # only when it mounts): what the kernel now has is read back, not assumed.
     - name: Read the mounts as the kernel has them now
-      ansible.builtin.setup:
-        gather_subset: [mounts]
-      when: host_baseline_mount_remount.results | default([]) | length > 0
+      ansible.builtin.include_role:
+        name: facts
+        tasks_from: mounts
 
     - name: Ask for a reboot for the options a remount could not take
       ansible.builtin.include_role:

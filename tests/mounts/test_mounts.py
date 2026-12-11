@@ -12,7 +12,7 @@ import in_tree  # noqa: E402
 _mounts = in_tree.load("plugins/filter/mounts.py")
 fstab_entries, mount_point = _mounts.fstab_entries, _mounts.mount_point
 
-MOUNTS = [{"mount": m} for m in ("/", "/var", "/var/tmp", "/boot/efi", "/raid")]
+MOUNTS = {m: {"mount": m} for m in ("/", "/var", "/var/tmp", "/boot/efi", "/raid")}
 
 
 class MountPoint(unittest.TestCase):
@@ -30,7 +30,14 @@ class MountPoint(unittest.TestCase):
         with self.assertRaises(ValueError):
             mount_point("var/tmp", MOUNTS)
         with self.assertRaises(ValueError):
-            mount_point("/srv", [{"mount": "/var"}])
+            mount_point("/srv", {"/var": {"mount": "/var"}})
+
+    def test_ansible_s_own_mount_list_is_refused(self):
+        """ansible_facts.mounts leaves out a tmpfs root and Storage Scale's mounts."""
+        with self.assertRaisesRegex(ValueError, "ansible_facts.mount_points"):
+            mount_point("/var", [{"mount": "/"}])
+        with self.assertRaisesRegex(ValueError, "ansible_facts.mount_points"):
+            _mounts.mount_options_pending({"/": "noatime"}, [])
 
 
 FSTAB = """# /etc/fstab: static file system information.
@@ -84,20 +91,20 @@ class MountOptionsPending(unittest.TestCase):
     }
 
     def test_an_xfs_quota_the_remount_left_off(self):
-        mounts = [{"mount": "/scratch", "fstype": "xfs", "options": "rw,relatime,attr2,inode64,noquota"},
-                  {"mount": "/home", "fstype": "ext4", "options": "rw,usrjquota=aquota.user,jqfmt=vfsv1"}]  # fmt: skip
+        mounts = {"/scratch": {"mount": "/scratch", "fstype": "xfs", "options": "rw,relatime,attr2,inode64,noquota"},
+                  "/home": {"mount": "/home", "fstype": "ext4", "options": "rw,usrjquota=aquota.user,jqfmt=vfsv1"}}  # fmt: skip
         self.assertEqual(self.pending(self.DECLARED, mounts), ["/scratch"])
 
     def test_on_once_mounted_with_it_in_any_spelling(self):
-        mounts = [{"mount": "/scratch", "fstype": "xfs", "options": "rw,relatime,usrquota"}]
+        mounts = {"/scratch": {"mount": "/scratch", "fstype": "xfs", "options": "rw,relatime,usrquota"}}
         self.assertEqual(self.pending({"/scratch": "uquota"}, mounts), [])
         self.assertEqual(self.pending(self.DECLARED, mounts), [])
 
     def test_ext4_and_unmounted_are_not_its_concern(self):
         self.assertEqual(
-            self.pending(self.DECLARED, [{"mount": "/home", "fstype": "ext4", "options": "rw"}]), []
+            self.pending(self.DECLARED, {"/home": {"mount": "/home", "fstype": "ext4", "options": "rw"}}), []
         )
-        self.assertEqual(self.pending(self.DECLARED, []), [])
+        self.assertEqual(self.pending(self.DECLARED, {}), [])
 
 
 class AccessTime(unittest.TestCase):

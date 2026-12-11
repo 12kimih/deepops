@@ -1,9 +1,9 @@
 """Mounts: the mount point a path lives on, and the entries of an fstab.
 
-"/var/spool/slurmd-private" | mount_point(ansible_facts.mounts)  -> "/" (or "/var" ...)
+"/var/spool/slurmd-private" | mount_point(ansible_facts.mount_points)  -> "/" (or "/var" ...)
 fstab_text | fstab_entries   -> [{src, path, fstype, opts, dump, passno}, ...]
-projects | project_filesystems(ansible_facts.mounts) -> each with its "filesystem"
-declared | mount_options_pending(ansible_facts.mounts) -> mount points still without
+projects | project_filesystems(ansible_facts.mount_points) -> each with its "filesystem"
+declared | mount_options_pending(ansible_facts.mount_points) -> mount points still without
     an option the kernel takes only when it mounts (an XFS quota)
 entries | mount_atime(policy, declared) -> {mount point: options} with only the
     access-time option of each entry's options set to the policy's
@@ -14,6 +14,11 @@ The deepest mount at or above the path, by whole path components: /var/tmpfoo is
 not under /var/tmp. The path need not exist yet. Tools that check a filesystem by
 its mount point (NHC's check_fs_free, df's mount column) need this one: given any
 other directory, NHC's check matches nothing and passes.
+
+MOUNTS is always ansible_facts.mount_points, the kernel's mounts by mount point that
+roles/facts tasks_from: mounts reads (ansible.builtin.mount_facts). Ansible's own
+ansible_facts.mounts leaves out every filesystem whose source is no device path (a tmpfs
+or overlay root, IBM Storage Scale's), so a list of it is refused.
 """
 
 import sys
@@ -27,13 +32,22 @@ def _parts(path):
     return [p for p in str(path).split("/") if p]
 
 
+def _points(mounts):
+    """MOUNTS, the mount_points mapping ({mount point: entry}); a list is refused."""
+    if not isinstance(mounts, dict):
+        raise ValueError(
+            "give the kernel's mounts, ansible_facts.mount_points (roles/facts tasks_from: mounts): "
+            "ansible_facts.mounts leaves out tmpfs, overlay and Storage Scale filesystems"
+        )
+    return mounts
+
+
 def mount_point(path, mounts):
     if not str(path).startswith("/"):
         raise ValueError(f"{path!r} is not an absolute path")
     want = _parts(path)
     best = None
-    for entry in mounts or []:
-        mount = entry.get("mount") if isinstance(entry, dict) else entry
+    for mount in _points(mounts):
         parts = _parts(mount)
         if want[: len(parts)] == parts and (best is None or len(parts) > len(_parts(best))):
             best = mount
@@ -98,7 +112,7 @@ def mount_options_pending(declared, mounts):
     """The mount points of DECLARED ({mount point: options}) whose mounted filesystem
     lacks an option of MOUNT_TIME_ONLY that the declaration names: they take it only at
     the next mount (a reboot)."""
-    live = {m["mount"]: m for m in mounts or [] if isinstance(m, dict) and "mount" in m}
+    live = _points(mounts)
     pending = []
     for path, options in sorted((declared or {}).items()):
         entry = live.get(path)

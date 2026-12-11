@@ -1,0 +1,16 @@
+---
+# The host's mounts as the kernel has them now, by mount point (ansible_facts.mount_points,
+# from ansible.builtin.mount_facts): every role that asks which filesystem a path is on,
+# or whether one is mounted, reads these, and reads them just before (a deploy mounts
+# and remounts). Ansible's own ansible_facts.mounts leaves out every filesystem whose
+# source is no device path (module_utils/facts/hardware/linux.py, get_mount_facts): a
+# tmpfs or overlay root (a Warewulf node's, a container's) and IBM Storage Scale's, which
+# a node mounts by its device name. A filesystem that does not answer within
+# facts_mount_timeout (a hung NFS server) keeps its entry without its size, with
+# Ansible's warning naming it.
+- name: Read the mounts as the kernel has them
+  ansible.builtin.mount_facts:
+    sources: [dynamic]
+    timeout: "{{ facts_mount_timeout }}"
+    on_timeout: warn
+    include_aggregate_mounts: false

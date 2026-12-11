@@ -3,3 +3,7 @@
 # component playbook includes this role so it also works alone; in one deploy the later
 # includes then end at once instead of repeating the install and the regather.
 facts_ready: false
+
+# Seconds tasks_from: mounts waits for each filesystem's size (statvfs): Ansible's own
+# gather_timeout, which its setup module gives the same call.
+facts_mount_timeout: 10
