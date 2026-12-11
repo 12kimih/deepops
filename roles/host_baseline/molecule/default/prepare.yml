@@ -3,13 +3,13 @@
   hosts: all
   become: true
   tasks:
-    - name: Install cron, a unit enabled by its preset
-      ansible.builtin.apt:
-        name: cron
+    - name: Install a cron daemon, a unit enabled by its preset
+      ansible.builtin.package:
+        name: "{{ masked_test.package }}"
         state: present
         update_cache: true
 
     - name: Mask a unit by hand, which no owner listed
       ansible.builtin.command:
-        argv: [systemctl, mask, e2scrub_reap.service]
+        argv: [systemctl, mask, "{{ masked_test.hand }}"]
       changed_when: true

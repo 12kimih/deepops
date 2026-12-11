@@ -1,0 +1,9 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Put the distribution's kernel settings files back
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: sysctl_distribution

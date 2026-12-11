@@ -1,0 +1,26 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Refresh apt's lists (Debian)
+      ansible.builtin.apt:
+        update_cache: true
+      when: ansible_facts.os_family == 'Debian'
+
+    - name: Install the package of /etc/sysctl.conf
+      ansible.builtin.command:
+        argv: "{{ sysctl_test_install[ansible_facts.os_family] }}"
+      changed_when: true
+
+    - name: Change it by hand, as a site once did
+      ansible.builtin.lineinfile:
+        path: /etc/sysctl.conf
+        line: "# a line added by hand"
+
+    - name: Read the package's verdict on it
+      ansible.builtin.command:
+        argv: "{{ sysctl_test_verify[ansible_facts.os_family] }}"
+      register: sysctl_test_changed
+      changed_when: false
+      failed_when: sysctl_test_changed.stdout is not search('(?m)^..5.* c /etc/sysctl[.]conf$')

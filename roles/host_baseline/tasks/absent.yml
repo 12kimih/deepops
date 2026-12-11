@@ -56,9 +56,14 @@
           else host_baseline_rpm.stdout_lines | packages_matching(host_baseline_absent_packages) }}
 
     # Everything below needs something declared absent on the host, and only that: one
-    # guard, so no task reads a fact noted for a removal that is not happening.
+    # guard, so no task reads a fact noted for a removal that is not happening. dnf hides
+    # what dnf.conf's [main] excludes, installed or not (the site's absent pin, main.yml):
+    # its plan and its removal see past it (dnf.conf(5) --disableexcludes=main), or a
+    # package installed again by hand would be "nothing to do".
     - name: Remove what of them is on the host
       when: host_baseline_present | length > 0
+      module_defaults:
+        ansible.builtin.dnf: {disable_excludes: main}
       block:
         - name: Read the component record
           ansible.builtin.include_role:

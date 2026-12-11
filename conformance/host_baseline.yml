@@ -1,13 +1,17 @@
 ---
 # What must not be on a host, and the one way roles set kernel settings
-# (roles/host_baseline): apt's pins and package removal, dnf's removal, and sysctl.d. From the upstream
-# conformance audit of 2026-12-06 (os-base group, "Host baseline" and "Kernel modules and
-# sysctl"). The sysctl man pages were read installed; their noble pages are the same text.
+# (roles/host_baseline): apt's pins and package removal, dnf's excludes and removal, and
+# sysctl.d. From the upstream conformance audit of 2026-12-06 (os-base group, "Host
+# baseline" and "Kernel modules and sysctl"), and the Rocky Linux port of 2026-12-11. The
+# sysctl man pages were read installed; their noble pages are the same text.
 upstreams:
   - name: apt (absent pins and package removal)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: >-
+      The Debian family's pin and removal; on Rocky Linux they are dnf's (the record below).
     roles: [host_baseline]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man5/apt_preferences.5.html
     documents:
@@ -103,14 +107,12 @@ upstreams:
   - name: dnf and rpm (package removal)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    # host_baseline is still pending on Rocky Linux (its sysctl, kernel_args, masked,
-    # mount_options, the absent pin and stale_files are not ported): the record holds the
-    # removal (tasks_from absent) read for Rocky Linux 9 (dnf 4.14.0, rpm 4.16.1.3) and
-    # 10 (dnf 4.20.0, rpm 4.19.1.1), and lists them once the role leaves pending there.
-    version: []
+    # Read for Rocky Linux 9 (dnf 4.14.0, rpm 4.16.1.3) and 10 (dnf 4.20.0, rpm 4.19.1.1):
+    # the removal (tasks_from absent) and the absent pin (dnf.conf's excludepkgs).
+    version: [rocky-9, rocky-10]
     unaudited: [ubuntu-24.04]
     unaudited_reason: >-
-      The RHEL family's half of the removal; on Ubuntu it is apt's (the record above).
+      The RHEL family's half of the removal and the pin; on Ubuntu they are apt's (the record above).
     roles: [host_baseline]
     release_notes: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/command_ref.rst
     documents:
@@ -120,6 +122,10 @@ upstreams:
       - {url: https://github.com/rpm-software-management/dnf/blob/4.14.0/doc/conf_ref.rst, title: "dnf.conf(5), dnf 4.14.0 (the same options)", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpm.8, title: "rpm(8), rpm 4.16 (query options, erase options)", read: 2026-12-10}
       - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/man/rpm.8.md, title: "rpm(8), rpm 4.19.1.1 (the same options)", read: 2026-12-10}
+      - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/manual/spec.md, title: "rpm 4.19.1.1 spec file format (%config(noreplace))", read: 2026-12-11}
+      - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.x/doc/rpm2archive.8, title: "rpm2archive(8), rpm 4.16 (read installed)", read: 2026-12-11}
+      - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/man/rpm2archive.8.md, title: "rpm2archive(8), rpm 4.19.1.1", read: 2026-12-11}
+      - {url: https://github.com/rpm-software-management/dnf-plugins-core/blob/4.3.0/doc/download.rst, title: "dnf download (dnf-plugins-core), --destdir", read: 2026-12-11}
     requirements:
       - id: remove-with-dependents
         text: '"dnf remove: Removes the specified packages from the system along with any packages depending on the packages being removed ... If clean_requirements_on_remove is enabled (the default), also removes any dependencies that are no longer needed": the plan is that transaction, its every removal checked against the protected list before anything goes.'
@@ -153,6 +159,21 @@ upstreams:
         verdict: open
         finding: rpm scriptlets are not judged before a removal (EL port, 2026-12-10)
         until: 2027-01-10
+      - id: absent-exclude
+        text: '"excludepkgs: Exclude packages of this repository, specified by a name or a glob and separated by a comma, from all operations. Can be disabled using --disableexcludes command line switch" (an option "for both [main] and Repo"): the site''s absent list is excludepkgs in [main], so no install brings one back; dnf reads [main] from dnf.conf alone, so it is a block of its own there, and an empty list takes it out.'
+        source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst
+        code: ["roles/host_baseline/tasks/main.yml#Write the packages declared absent into dnf's exclude list (RHEL family)", roles/host_baseline/vars/main.yml#_host_baseline_dnf_marker]
+        verdict: conforms
+      - id: sysctl-as-shipped
+        text: '"The %config(noreplace) indicates that the file in the package should be installed with extension .rpmnew if there is already a modified file": a kernel settings file changed by hand never takes its package''s updates. rpm -V marks it (digest flag 5, c), and it is written again from the installed version''s package: dnf download --destdir, rpm2archive - ("an rpm stream is read from standard in", a gzip tar archive written to standard out), checked against the FILEDIGESTS rpm recorded.'
+        source: https://github.com/rpm-software-management/rpm/blob/rpm-4.19.1.1-release/docs/manual/spec.md
+        code: [roles/host_baseline/vars/main.yml#_host_baseline_sysctl_changed, roles/host_baseline/vars/main.yml#_host_baseline_sysctl_fetch, roles/host_baseline/tasks/sysctl_distribution.yml]
+        verdict: conforms
+      - id: removal-past-excludes
+        text: 'dnf applies the [main] excludes to installed packages too ("from all operations"): the removal plans and removes with --disableexcludes=main (the dnf module''s disable_excludes), or a package installed again by hand would be "Nothing to do".'
+        source: https://github.com/rpm-software-management/dnf/blob/4.20.0/doc/conf_ref.rst
+        code: ["roles/host_baseline/tasks/absent.yml#Remove what of them is on the host"]
+        verdict: conforms
     assumptions:
       - id: module-autoremove
         kind: other
@@ -162,17 +183,29 @@ upstreams:
       - id: removal-tested
         kind: other
         text: The removal frees what the package alone pulled in, keeps a needed package named whole, refuses a protected pattern's package and leaves a leaf unneeded already.
-        source: "observed: roles/host_baseline/molecule/absent on rockylinux/rockylinux:9 (9.9) and :10 (10.3) without systemd"
+        source: "observed: roles/host_baseline/molecule/absent on the Rocky Linux 9 (9.9) and 10 (10.3) images of roles/platforms, with systemd"
         code: [roles/host_baseline/molecule/absent/converge.yml]
+      - id: exclude-last-wins
+        kind: config-path
+        text: 'With excludepkgs twice in [main], dnf keeps the last line only (dnf config-manager --dump shows one value); an installed package excluded in [main] is not listed and its removal is "Nothing to do" without --disableexcludes=main. So an exclude of [main] set outside the role''s block stops the run.'
+        source: "observed: dnf 4.14.0 on the Rocky Linux 9.9 image of roles/platforms (dnf.conf with two excludepkgs lines; zip excluded and installed)"
+        code: ["roles/host_baseline/tasks/main.yml#Refuse an exclude of dnf's [main] set outside the role's block (RHEL family)", plugins/filter/dnf.py]
+        verdict: conforms
   - name: systemd-sysctl and procps sysctl (sysctl.d)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    # Rocky Linux 9 ships systemd 252 and procps-ng 3.3.17, 10 systemd 257 and procps-ng
+    # 4.0.4: the same sysctl.d(5) text (its precedence from standard-conf.xml), and
+    # 3.3.17's sysctl --system reads a file name once, the first directory's.
+    version: [ubuntu-24.04, rocky-9, rocky-10]
     roles: [host_baseline]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man5/sysctl.d.5.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man5/sysctl.d.5.html, title: sysctl.d(5) (systemd 255), read: 2026-12-06}
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/sysctl.8.html, title: sysctl(8) (procps 4.0.4), read: 2026-12-06}
+      - {url: https://github.com/systemd/systemd/blob/v252/man/sysctl.d.xml, title: "sysctl.d(5), systemd 252 (Rocky Linux 9; read installed, systemd-252-32.el9_4)", read: 2026-12-11}
+      - {url: https://github.com/systemd/systemd/blob/v257/man/sysctl.d.xml, title: "sysctl.d(5), systemd 257 (Rocky Linux 10)", read: 2026-12-11}
+      - {url: https://gitlab.com/procps-ng/procps/-/blob/v3.3.17/sysctl.8, title: "sysctl(8), procps-ng 3.3.17 (Rocky Linux 9; read installed, --system)", read: 2026-12-11}
     requirements:
       - id: precedence
         text: '"All configuration files are sorted by their filename in lexicographic order, regardless of which of the directories they reside in ... the lexicographically latest name will take precedence"; deepops files sort last (zz-deepops-).'

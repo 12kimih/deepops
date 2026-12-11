@@ -1,0 +1,16 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the package's verdict on /etc/sysctl.conf
+      ansible.builtin.command:
+        argv: "{{ sysctl_test_verify[ansible_facts.os_family] }}"
+      register: sysctl_test_verified
+      changed_when: false
+      failed_when: false
+
+    - name: Check it is as the package ships it
+      ansible.builtin.assert:
+        that: sysctl_test_verified.stdout is not search('(?m)^..5.* /etc/sysctl[.]conf$')
+        fail_msg: "{{ sysctl_test_verified.stdout }}"
