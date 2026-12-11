@@ -227,6 +227,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
 | gpu_operator | GPU Operator driver | `620.70.10` | pending |  |
 | grafana | Grafana | `13.4.0` | 8 requirements | `auth-proxy` (monitoring Grafana RISK (auth proxy header spoofable by local users), 2026-12-31 user)<br>`provisioning-folders-claim` (monitoring Grafana unverified claim (provisioning and folders), 2027-01-05 other)<br>`user-path` (monitoring Grafana NO-SMOKE-TEST (portal user path), 2026-12-31 user) |
+| grafana | Grafana's container on the host (SELinux, host firewall, the host's Python) | `rocky-9, rocky-10` | 2 requirements |  |
 | host_baseline | apt (absent pins and package removal) | `ubuntu-24.04` | 9 requirements | `rc-purge-unguarded` (os-base HB-1, 2027-01-05 other)<br>`postrm-blind-spots` (os-base HB-2, 2027-01-05 other)<br>`guard-scope` (os-base HB-3, 2027-01-05 other)<br>`ufw-prerm` (os-base HB unverified claim (ufw prerm), 2027-01-05 other)<br>`xfs-remount` (os-base HB unverified claim (XFS remount), 2027-01-05 other) |
 | host_baseline | dnf and rpm (package removal) | `` | 6 requirements | `no-purge` (rpm scriptlets are not judged before a removal (EL port, 2026-12-10), 2027-01-05 other) |
 | host_baseline | systemd-sysctl and procps sysctl (sysctl.d) | `ubuntu-24.04` | 5 requirements | `key-syntax` (os-base sysctl key normalisation, 2027-01-05 other)<br>`coredump-postinst` (os-base sysctl core_pattern reset by systemd-coredump upgrade, 2027-01-05 other) |

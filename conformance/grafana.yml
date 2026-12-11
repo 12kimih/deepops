@@ -92,3 +92,54 @@ upstreams:
       - {command: "GET /grafana/api/user through the portal (expects the user's own login, role Viewer)", needs: [auth-proxy, user-path]}
     own_settings:
       grafana_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.
+
+  # The host's side of the same container on the RHEL family: what SELinux does to it,
+  # what firewalld does to its port, and the host's Python the reconcile runs on. Read on
+  # 2026-12-11 for Rocky Linux 9.9 and 10.3; image, settings and Docker are the first
+  # record's, the same on each platform.
+  - name: Grafana's container on the host (SELinux, host firewall, the host's Python)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: Ubuntu's host side is the first record's audit (Docker's default AppArmor profile, Ubuntu's python3).
+    roles: [grafana]
+    release_notes: https://wiki.rockylinux.org/releases/release_notes/10_3/
+    documents:
+      - {url: https://docs.docker.com/engine/storage/bind-mounts/, title: "Bind mounts (Configure the SELinux label: z, Z; --mount cannot relabel)", read: 2026-12-11}
+      - {url: https://docs.docker.com/reference/cli/dockerd/, title: "dockerd (--selinux-enabled; the daemon.json example, selinux-enabled false)", read: 2026-12-11}
+      - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls/, title: "Packet filtering and firewalls (no rules for host networking)", read: 2026-12-11}
+      - {url: https://docs.rockylinux.org/guides/security/firewalld/, title: "Rocky Linux: iptables guide to firewalld (the included firewall; the public zone)", read: 2026-12-11}
+      - {url: https://github.com/firewalld/firewalld/blob/v2.4.3/doc/xml/firewalld.richlanguage.xml, title: "firewalld.richlanguage(5), firewalld 2.4.3 (source address, service; Example 3)", read: 2026-12-11}
+    requirements:
+      - id: no-relabel
+        text: '"Bind-mounting a system directory such as /home or /usr with the Z option renders your host machine inoperable", and "It is not possible to modify the SELinux label using the --mount flag": the configuration and the data directory are bound with --mount; SELinux stays enforcing and nothing is relabelled.'
+        source: https://docs.docker.com/engine/storage/bind-mounts/
+        code: [roles/grafana/tasks/present.yml#Run Grafana, roles/container_service/templates/container.service.j2]
+        verdict: conforms
+      - id: firewall-scope
+        text: 'firewalld "is the recommended and included firewall with Rocky Linux", and its public zone "accepts only selected incoming connections"; Docker adds no rule for host networking, so grafana_port (firewalld''s grafana service, 3000/tcp, observed) is closed to other hosts until opened. The role opens no port; the monitoring docs open the service to the cluster''s networks alone (a rich rule''s source address, Example 3), where people reach Grafana on its port rather than through the portal.'
+        source: https://docs.rockylinux.org/guides/security/firewalld/
+        code: [docs/slurm-cluster/slurm-monitor.md]
+        verdict: conforms
+    assumptions:
+      - id: daemon-selinux-default
+        kind: other
+        text: 'dockerd''s --selinux-enabled ("Enable selinux support") is off unless set, and roles/docker writes no selinux-enabled: Docker labels no container, and container-selinux 2.250.0 (Rocky Linux 9.9 and 10.3) runs what the runtime (container_runtime_t) starts from its image store (container_ro_file_t) as spc_t, an unconfined domain, so the container reads its etc_t configuration and writes grafana_data_dir (var_lib_t) as on Ubuntu. A site that turns selinux-enabled on runs it as container_t, for which neither bind is labelled.'
+        source: https://docs.docker.com/reference/cli/dockerd/
+        code: [roles/docker/defaults/main.yml#docker_daemon_options, roles/grafana/tasks/present.yml#Run Grafana]
+      - id: host-network-no-rules
+        kind: port
+        text: '"Docker creates firewall rules for bridge networks. No rules are created for ipvlan, macvlan or host networking": the container runs with --network host, so the host''s firewall filters grafana_port as a host process''s.'
+        source: https://docs.docker.com/engine/network/packet-filtering-firewalls/
+        code: [roles/grafana/tasks/present.yml#Run Grafana, roles/prometheus_paths/defaults/main.yml#grafana_port]
+      - id: portal-socket
+        kind: other
+        text: 'Grafana listens on a socket instead of its port only behind the portal''s Apache (grafana_auth_proxy_header), roles/open_ondemand, not ported to Rocky Linux: the proxy''s group there (apache, grafana_socket_group) and httpd''s access to the socket under SELinux (container-selinux lets every domain connect to spc_t''s stream sockets) are judged when that role is.'
+        source: "observed: sesearch -A -s httpd_t -t spc_t -c unix_stream_socket on Rocky Linux 9.9 and 10.3 (allow domain spc_t:unix_stream_socket connectto)"
+        code: [roles/grafana/defaults/main.yml#grafana_socket_group, roles/prometheus_paths/defaults/main.yml#grafana_socket]
+      - id: host-python
+        kind: other
+        text: The reconcile runs on the host's python3 (3.9 on Rocky Linux 9, 3.12 on 10); its tests pass on 3.9, the oldest.
+        source: "observed: tests/grafana-reconcile under Python 3.9.18 of Rocky Linux 9"
+        code: [roles/grafana/tasks/present.yml#Reconcile dashboards and folders]
