@@ -48,12 +48,6 @@ drafts and reports by it too, so a setting it lacks shows there as not expressed
   `grace_time` is seconds. A TRES map is TRES to count (`{gres/gpu: 8, cpu: 64}`);
   memory (`mem`, `gres/gpumem`, a burst buffer) is MiB or carries a unit, `256G`,
   compared in MiB. The `*_mins` maps count TRES-minutes.
-- `tres_decay_half_life` (Slurm 26.11 on) is a TRES map of half-lives: how fast each
-  TRES's `grp_tres_mins` usage decays, overriding `PriorityDecayHalfLife` for it. A
-  bare number is seconds (unlike the times above), a Slurm time is converted, and `0`
-  never decays, which makes that `grp_tres_mins` an allocation that does not
-  replenish. An older sacctmgr is not asked for it; a file setting it there fails the
-  run until Slurm is upgraded.
 - Each TRES a limit names must be tracked (`AccountingStorageTRES`): slurmctld counts
   no other, so such a limit holds nothing and fails the run. With
   `require_gres_totals: true`, a maximum on a typed GPU (`gres/gpu:a100`) needs one on
@@ -100,7 +94,6 @@ drafts and reports by it too, so a setting it lacks shows there as not expressed
 | `min_prio_threshold` | `MinPrioThresh` | count | none (cleared) |
 | `min_tres_per_job` | `MinTRES` | TRES map (minimum) | none (cleared) |
 | `usage_threshold` | `UsageThreshold` | number | none (cleared) |
-| `tres_decay_half_life` | `TresDecayHalfLife` | TRES map (seconds) | none (cleared) |
 | `description` | `Description` | text | left as it is |
 <!-- END GENERATED: accounting-fields:qos -->
 
@@ -129,7 +122,6 @@ preempted job gets as long to stop as one at its time limit.
 | `max_tres_mins_per_job` | `MaxTRESMins` | TRES map | none (cleared) |
 | `max_tres_per_node` | `MaxTRESPerNode` | TRES map | none (cleared) |
 | `max_wall` | `MaxWall` | time (minutes) | none (cleared) |
-| `tres_decay_half_life` | `TresDecayHalfLife` | TRES map (seconds) | none (cleared) |
 | `default_qos` | `DefaultQOS` | name | left as it is |
 <!-- END GENERATED: accounting-fields:association -->
 

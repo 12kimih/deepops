@@ -5,7 +5,7 @@
 # On a major upgrade slurmdbd converts the accounting database before it is ready,
 # which can take far longer than systemd's start timeout; killed part-way, the
 # conversion is left half done. Its start is therefore never timed out (Slurm's upgrade
-# guide), should the unit wait for readiness (the 26.11 one is Type=simple and does not).
+# guide), should the unit wait for readiness (the 26.05 one is Type=simple and does not).
 # Only systemd reads it; slurmdbd needs no restart for this.
 - name: Let slurmdbd finish a database conversion
   systemd_dropin:
