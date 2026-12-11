@@ -1,19 +1,34 @@
 ---
-# The handler's package where it is one of its own (RHEL ships it in systemd). On Ubuntu
-# it takes the place of apport-core-dump-handler, which apt removes for it (both provide
+# The handler's package. On Ubuntu systemd-coredump, the component's own: it takes the
+# place of apport-core-dump-handler, which apt removes for it (both provide
 # core-dump-handler and conflict on it): apport itself, and the ubuntu-server
 # metapackage that depends on it, stay, and so does apport's daily /var/crash cleanup.
-coredump_packages_by_family:
+# On Rocky Linux 9 and 10 the handler, its sysctl file (50-coredump.conf) and its
+# tmpfiles rule are systemd-udev's (rpm -qf), the system's device manager: installed
+# where a host lacks it (a container), never removed with the component.
+_coredump_handler_packages:
   Debian: [systemd-coredump]
-  RedHat: []
-coredump_packages: "{{ coredump_packages_by_family[ansible_facts.os_family] | default([]) }}"
+  RedHat: [systemd-udev]
+_coredump_os_packages: [systemd-udev]
+coredump_handler_packages: "{{ _coredump_handler_packages[ansible_facts.os_family] | default([]) }}"
+# The packages that are the component's own, removed with it.
+coredump_packages: "{{ coredump_handler_packages | reject('in', _coredump_os_packages) | list }}"
 coredump_conf_file: /etc/systemd/coredump.conf.d/deepops.conf
 coredump_sysctl_file: "{{ deepops_sysctl_prefix }}coredump.conf"
-# The kernel's core pattern, the package's (/usr/lib/sysctl.d/50-coredump.conf) but with
-# %c, the crashing process's core size limit, where the package passes the largest
-# number there is: systemd-coredump stores a core only up to that limit, so the user's
-# ulimit -c decides again, as core(5) has it.
-coredump_core_pattern: "|/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h %d"
+# The kernel's core pattern: the handler package's own (its 50-coredump.conf), with %c,
+# the crashing process's core size limit, as its third-to-last fixed argument:
+# systemd-coredump stores a core only up to that limit, so the user's ulimit -c decides,
+# as core(5) has it. Ubuntu's package passes the largest number there is in its place,
+# so the role writes the pattern with %c. Rocky Linux's passes %c already, and what
+# else it passes follows the handler of that release (9.4's ends at %h, 9.9's and 10.3's
+# add %d and %F): it is read from the installed package (tasks/present.yml), never copied.
+coredump_package_sysctl_file: /usr/lib/sysctl.d/50-coredump.conf
+_coredump_core_patterns:
+  Debian: "|/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h %d"
+coredump_core_pattern: >-
+  {{ _coredump_core_patterns[ansible_facts.os_family]
+     | default(coredump_package_sysctl.content | default('') | b64decode
+               | regex_search('(?m)^\s*kernel\.core_pattern\s*=\s*(\S.*?)\s*$', '\1') | default([''], true) | first) }}
 # The core pattern boot applies without this component's file (tasks/absent.yml), read
 # from `systemd-analyze cat-config sysctl.d`: the distribution's own where it ships one
 # (RHEL's systemd: its pipe to systemd-coredump), else the kernel's, `core`.

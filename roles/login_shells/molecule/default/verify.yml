@@ -49,7 +49,10 @@
           - login_shells_login.results | map(attribute='stdout_lines') | map('last') | unique | list == ['seen seen']
           - login_shells_command.results | map(attribute='stdout') | list == _want | map('first') | list
           - login_shells_command.results | map(attribute='stderr') | list == _want | map('last') | list
-        fail_msg: "{{ login_shells_login.results | map(attribute='stdout') | list }} {{ login_shells_command.results | map(attribute='stdout') | list }} {{ login_shells_command.results | map(attribute='stderr') | list }}"
+        fail_msg: >-
+          {{ login_shells_login.results | map(attribute='stdout') | list }}
+          {{ login_shells_command.results | map(attribute='stdout') | list }}
+          {{ login_shells_command.results | map(attribute='stderr') | list }}
 
     - name: Remove the test files
       ansible.builtin.file:

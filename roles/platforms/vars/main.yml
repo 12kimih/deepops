@@ -158,7 +158,6 @@ deepops_platforms:
       - cluster_bot
       - cluster_tools
       - container_storage_gc
-      - coredump
       - disk_quota
       - dns_resolver
       - docker-login
@@ -179,7 +178,6 @@ deepops_platforms:
       - k8s-internal-container-registry
       - kerberos_client
       - ldap_server
-      - lmod
       - login_private_dirs
       - maas-controller
       - maintenance_window
@@ -223,12 +221,10 @@ deepops_platforms:
       - rsyslog_client
       - runai
       - scratch_space
-      - serial_console
       - shared_space
       - slurm_metrics
       - slurm_usage_report
       - ssh_rate
-      - sshd
       - sssd_client
       - standalone-container-registry
       - submit_holds
@@ -245,7 +241,6 @@ deepops_platforms:
       - cluster_bot
       - cluster_tools
       - container_storage_gc
-      - coredump
       - disk_quota
       - dns_resolver
       - docker-login
@@ -266,7 +261,6 @@ deepops_platforms:
       - k8s-internal-container-registry
       - kerberos_client
       - ldap_server
-      - lmod
       - login_private_dirs
       - maas-controller
       - maintenance_window
@@ -311,12 +305,10 @@ deepops_platforms:
       - rsyslog_client
       - runai
       - scratch_space
-      - serial_console
       - shared_space
       - slurm_metrics
       - slurm_usage_report
       - ssh_rate
-      - sshd
       - sssd_client
       - standalone-container-registry
       - submit_holds

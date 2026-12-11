@@ -5,6 +5,8 @@ provisioner:
       all:
         sshd_manage: true
         sshd_ports: [22, 2222]
-        sshd_settings: {LoginGraceTime: 20, X11Forwarding: false}
+        # PasswordAuthentication: what cloud-init's drop-in (prepare) set, carried by the
+        # site's own, so setting that drop-in aside changes no way in (tasks/main.yml).
+        sshd_settings: {LoginGraceTime: 20, X11Forwarding: false, PasswordAuthentication: false}
 scenario:
   test_sequence: [destroy, syntax, create, prepare, converge, idempotence, side_effect, verify, destroy]

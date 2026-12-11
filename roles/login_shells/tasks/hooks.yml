@@ -15,8 +15,8 @@
   ansible.builtin.set_fact:
     _login_shells_hooked: >-
       {{ login_shells_binaries.results | selectattr('stat.exists') | map(attribute='item')
-         | select('in', login_shells_startup | dict2items
-                        | selectattr('value.rc.' ~ ansible_facts.os_family, 'defined') | map(attribute='key'))
+         | select('in', user_environment_system_rc | dict2items
+                        | selectattr('value.' ~ ansible_facts.os_family, 'defined') | map(attribute='key'))
          | list }}
   tags: [always]
 
@@ -34,7 +34,7 @@
 
 - name: Read the cluster's environment in each shell started without a login
   ansible.builtin.blockinfile:
-    path: "{{ login_shells_startup[item].rc[ansible_facts.os_family] }}"
+    path: "{{ user_environment_system_rc[item][ansible_facts.os_family] }}"
     marker: "# {mark} DeepOps: the cluster environment without a login (roles/login_shells)"
     insertbefore: BOF
     block: "{{ login_shells_startup[item].hook }}"

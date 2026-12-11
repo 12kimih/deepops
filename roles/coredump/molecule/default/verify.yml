@@ -2,6 +2,10 @@
 - name: Verify
   hosts: all
   become: true
+  vars:
+    # The handler's package, and whether it is the component's own (removed with it).
+    handler: "{{ 'systemd-coredump' if ansible_facts.os_family == 'Debian' else 'systemd-udev' }}"
+    handler_owned: "{{ ansible_facts.os_family == 'Debian' }}"
   tasks:
     - name: Read the installed packages
       ansible.builtin.package_facts:
@@ -25,20 +29,28 @@
       ansible.builtin.assert:
         that: coredump_hook_mask.stat.islnk and coredump_hook_mask.stat.lnk_source == '/dev/null'
         quiet: true
+      when: ansible_facts.os_family == 'Debian'
+
+    # The core pattern is the role's own check, in converge, against the installed
+    # package: a container writes no kernel settings (host_baseline, deepops_containerized).
+    - name: Check the handler is installed, configured and recorded
+      ansible.builtin.assert:
+        that:
+          - handler in ansible_facts.packages
+          - "'MaxUse=1G' in coredump_conf.content | b64decode"
+          - "'ansible_managed' not in coredump_conf.content | b64decode"
+          - record.components.coredump.state == 'present'
+          - (record['items']['package:' ~ handler] | default([])) == (['coredump'] if handler_owned else [])
+          - record['items']['file:/etc/systemd/coredump.conf.d/deepops.conf'] == ['coredump']
+      vars:
+        record: "{{ coredump_record.content | b64decode | from_json }}"
 
     - name: Check systemd-coredump replaced apport's core handler and apport stayed
       ansible.builtin.assert:
         that:
-          - "'systemd-coredump' in ansible_facts.packages"
           - "'apport-core-dump-handler' not in ansible_facts.packages"
           - "'apport' in ansible_facts.packages"
-          - "'MaxUse=1G' in coredump_conf.content | b64decode"
-          - "'ansible_managed' not in coredump_conf.content | b64decode"
-          - record.components.coredump.state == 'present'
-          - record['items']['package:systemd-coredump'] == ['coredump']
-          - record['items']['file:/etc/systemd/coredump.conf.d/deepops.conf'] == ['coredump']
-      vars:
-        record: "{{ coredump_record.content | b64decode | from_json }}"
+      when: ansible_facts.os_family == 'Debian'
 
     - name: Remove the component
       ansible.builtin.include_role:
@@ -59,11 +71,11 @@
         path: /etc/systemd/coredump.conf.d/deepops.conf
       register: coredump_conf_after
 
-    - name: Check absent took the handler, its settings and its record entry
+    - name: Check absent took the handler (where the component's own), its settings and its record entry
       ansible.builtin.assert:
         that:
-          - "'systemd-coredump' not in ansible_facts.packages"
-          - "'apport' in ansible_facts.packages"
+          - (handler in ansible_facts.packages) != handler_owned
+          - ansible_facts.os_family != 'Debian' or 'apport' in ansible_facts.packages
           - not coredump_conf_after.stat.exists
           - "'coredump' not in record.components"
           - record['items'] | dict2items | selectattr('value', 'contains', 'coredump') | list | length == 0

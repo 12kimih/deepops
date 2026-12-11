@@ -1,0 +1,14 @@
+---
+# The kernel's console on the serial line too (the last console= is /dev/console), while
+# the role is on: what the boot loader gets, or, where it is not the role's
+# (serial_console_boot_loader), what the running kernel is checked for.
+serial_console_kernel_args: >-
+  {{ ['console=tty0', 'console=' ~ serial_console_port ~ ',' ~ serial_console_speed ~ 'n8']
+     if serial_console_enabled | bool else [] }}
+# GRUB's serial terminal, and its menu, while the role is on.
+serial_console_grub_settings: >-
+  {{ {} if not serial_console_enabled | bool else {'GRUB_TERMINAL': 'console serial',
+      'GRUB_SERIAL_COMMAND': 'serial --speed=' ~ serial_console_speed ~ ' --unit='
+        ~ (serial_console_port | regex_replace('^ttyS', '')) ~ ' --word=8 --parity=no --stop=1'}
+     | combine({'GRUB_TIMEOUT': serial_console_grub_timeout | string, 'GRUB_TIMEOUT_STYLE': 'menu'}
+               if serial_console_grub_menu | bool else {}) }}

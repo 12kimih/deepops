@@ -2,38 +2,72 @@
 - name: Verify
   hosts: all
   become: true
-  gather_facts: false
   # The version the role pins, not a copy that a bump would leave behind.
-  vars_files: [../../defaults/main.yml]
+  vars_files: [../../defaults/main.yml, ../../../user_environment_defaults/vars/main.yml]
+  vars:
+    debian: "{{ ansible_facts.os_family == 'Debian' }}"
   tasks:
-    # The role's own check, again, from outside the run that installed it.
+    # The role's own check, again, from outside the run that installed it. A shell that
+    # reads no system file without a login is checked from a skeleton's home.
     - name: Ask every shell, in every way it starts, for Lmod's version
       ansible.builtin.script:
-        cmd: ../../files/lmod-shell-check.py --version {{ lmod_version }} --shells bash,zsh --ssh-reads-system-rc true
+        cmd: >-
+          ../../files/lmod-shell-check.py --version {{ lmod_version }} --shells bash,zsh
+          --user-rc-only {{ user_environment_system_rc | dict2items
+                            | rejectattr('value.' ~ ansible_facts.os_family, 'defined')
+                            | map(attribute='key') | join(',') | quote }}
         executable: python3
       changed_when: false
 
-    - name: Read the hooks' place in bash.bashrc
+    - name: Read the hooks' place in bash.bashrc (Debian)
       ansible.builtin.command:
         argv: [grep, -n, -e, "DeepOps: the cluster environment", -e, "DeepOps: Lmod", -e, 'PS1" ] && return', /etc/bash.bashrc]
       register: lmod_bashrc
       changed_when: false
+      when: debian | bool
 
-    - name: Check the bash hook comes before the early return, once
+    - name: Check the bash hook comes before the early return, once (Debian)
       ansible.builtin.assert:
         that:
           - lmod_bashrc.stdout_lines | length == 3
           - "'BEGIN DeepOps: the cluster environment without a login' in lmod_bashrc.stdout_lines[0]"
           - "'return' in lmod_bashrc.stdout_lines[2]"
         fail_msg: "{{ lmod_bashrc.stdout }}"
+      when: debian | bool
 
     - name: Read the initial module path
       ansible.builtin.command:
-        argv: [/bin/bash, -lc, 'echo $MODULEPATH']
+        argv: [runuser, -u, nobody, --, /bin/bash, -lc, 'echo $MODULEPATH']
       register: lmod_modulepath
       changed_when: false
 
-    - name: Check the shared tree is on it
+    - name: Check both trees are on it, in their order
       ansible.builtin.assert:
-        that: "'/sw/modules/all' in lmod_modulepath.stdout"
+        that: lmod_modulepath.stdout is search('/sw/modules/all:.*/opt/ohpc/pub/modulefiles')
         fail_msg: "MODULEPATH is {{ lmod_modulepath.stdout }}"
+
+    # The other tree's Tcl modulefiles, through this Lmod: its default environment, the
+    # compiler's own tree of MPI builds, and swapping the compiler family out again.
+    - name: Load the other tree's default environment as a user
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - nobody
+          - --
+          - /bin/bash
+          - -lc
+          - >-
+            module --redirect load ohpc && module --redirect --terse list && echo "MPI_DIR=$MPI_DIR"
+            && module --redirect unload gnu14 && echo "after=${MPI_DIR:-none}"
+      register: lmod_ohpc
+      changed_when: false
+
+    - name: Check the tree's modules load and unload as their families say
+      ansible.builtin.assert:
+        that:
+          - "'gnu14/14.2.0' in lmod_ohpc.stdout_lines"
+          - "'openmpi5/5.0.7' in lmod_ohpc.stdout_lines"
+          - "'MPI_DIR=/opt/ohpc/pub/mpi/openmpi5-gnu14/5.0.7' in lmod_ohpc.stdout_lines"
+          - lmod_ohpc.stdout_lines[-1] == 'after=none'
+        fail_msg: "{{ lmod_ohpc.stdout }} {{ lmod_ohpc.stderr }}"

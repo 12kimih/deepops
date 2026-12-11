@@ -205,6 +205,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cluster_sudoers | sudo | `ubuntu-24.04` | 5 requirements |  |
 | cluster_sudoers | sudo (Rocky Linux package) | `rocky-9, rocky-10` | 7 requirements |  |
 | coredump | systemd-coredump | `ubuntu-24.04` | 6 requirements | `stored-cores-age` (monitoring coredump CONTRADICTS-DOCS (cores stay two weeks), 2027-01-05 other)<br>`job-core-limit` (monitoring coredump unverified claim (job core size limit), 2026-12-31 user)<br>`user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2026-12-31 user) |
+| coredump | systemd-coredump (Rocky Linux package) | `rocky-9, rocky-10` | 6 requirements |  |
 | cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 4 requirements | `repo-driver-packages` (nvidia F12, 2027-01-05 other) |
 | cuda_host_compiler | CUDA host compilers (each platform's GCC packages) | `rocky-10, rocky-9, ubuntu-24.04` | 3 requirements |  |
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 12 requirements |  |
@@ -244,7 +245,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | k8s_nfs_client | nfs-subdir-external-provisioner chart | `4.0.18` | pending |  |
 | kerberos_client | MIT Kerberos client (krb5-user) | `` | 5 requirements | `role-state` (identity KRB-1, parked other)<br>`pam-profile` (cannot verify: the profile's Default: was not read, the package is not installed (identity KRB-2 b), parked user)<br>`selinux-package` (identity KRB-2 c, parked other)<br>`boolean-syntax` (cannot verify: the krb5.conf page does not say whether True is read as true (identity KRB-2 d), parked user) |
 | ldap_server | OpenLDAP slapd | `ubuntu-24.04` | 14 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05 other)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05 other)<br>`hash-scheme` (identity LDAP-5, 2027-01-05 other)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05 other) |
-| lmod | Lmod | `9.5.1` | 14 requirements | `rhel-packages` (cannot verify: no RHEL host to run it on; the deviation from TACC's list is unwritten, 2027-01-05 other) |
+| lmod | Lmod | `9.5.1` | 15 requirements |  |
 | locale | glibc locales, locale.conf and the time zone (Rocky Linux packages) | `rocky-9, rocky-10` | 3 requirements |  |
 | login_private_dirs | pam_namespace (libpam-modules) | `ubuntu-24.04` | 6 requirements | `last-in-session` (storage L1, 2026-12-31 user)<br>`outside-session` (cannot verify: not checked against Open OnDemand's nginx_stage (storage L2), 2027-01-05 other) |
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 4 requirements |  |
@@ -296,6 +297,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | runai | Gateway API CRDs | `v1.4.0` | pending |  |
 | runai | kgateway | `v2.2.9` | pending |  |
 | serial_console | GRUB serial terminal and kernel console | `ubuntu-24.04` | 7 requirements | `mkconfig-new` (os-base serial console unverified claim (grub.cfg.new), 2027-01-05 other) |
+| serial_console | GRUB serial terminal and kernel console (Rocky Linux) | `rocky-9, rocky-10` | 6 requirements |  |
 | slurm | Slurm | `26.05.6` | 54 requirements | `mysql-settings` (scheduler S1, 2026-12-31 user)<br>`adopt-deny` (scheduler S2, 2026-12-31 user)<br>`sshd-usepam` (cannot verify: the repository does not manage sshd's UsePAM or AuthenticationMethods (Ubuntu defaults UsePAM yes, KbdInteractiveAuthentication no) and the compute nodes were not reachable, 2027-01-05 other)<br>`firewall-slurmd` (cannot verify: the ingress policy is another group's role, 2027-01-05 other)<br>`prolog-no-slurm-commands` (scheduler S3, 2027-01-05 other)<br>`prologflags-serial` (scheduler S4, 2027-01-05 other)<br>`namespace-restart` (scheduler S5, 2027-01-05 other)<br>`cuda-device-order` (scheduler S12, 2027-01-05 other)<br>`reboot-resume-timeout` (scheduler S17, 2027-01-05 other)<br>`metrics-interval` (scheduler S6, 2027-01-05 other)<br>`db-placeholder-password` (scheduler S14, 2027-01-05 other)<br>`prolog-timeout-claim` (scheduler 1.4 unverified claim (PrologEpilogTimeout default), 2027-01-05 other)<br>`adopt-fatal-claim` (scheduler 1.4 unverified claim (pam_slurm_adopt fatal), 2027-01-05 other)<br>`removeipc-claim` (scheduler 1.4 unverified claim (RemoveIPC, Slurm FAQ not read), 2027-01-05 other)<br>`autodetect-claim` (scheduler 1.4 unverified claim (AutoDetect=nvml), 2027-01-05 other) |
 | slurm | Build images (Slurm packages) | `rocky-10, rocky-9, ubuntu-24.04` | pending |  |
 | slurm | MUNGE | `rocky-10, rocky-9, ubuntu-24.04` | 4 requirements |  |
@@ -303,6 +305,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | slurm_exporter | Ubuntu build image (Slurm exporter) | `24.04` | pending |  |
 | slurm_exporter | Go build image (Slurm exporter) | `1.27` | pending |  |
 | sshd | OpenSSH server | `ubuntu-24.04` | 12 requirements | `socket-rollback` (identity SSH-1, 2026-12-31 user)<br>`hosts-equiv` (identity SSH-2, 2027-01-05 other)<br>`accept-env` (identity SSH-3 unverified claim, 2027-01-05 other) |
+| sshd | OpenSSH server (Rocky Linux package) | `rocky-9, rocky-10` | 21 requirements | `el-hosts-equiv` (identity SSH-2, 2026-12-31 user) |
 | sssd_client | SSSD | `ubuntu-24.04` | 13 requirements | `server-side-access` (identity LDAP-3, 2027-01-05 other)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05 other)<br>`nss-databases` (identity section 5 (nsswitch) unverified claim, 2027-01-05 other) |
 | stale_files | rpm (configuration file copies) | `rocky-9, rocky-10` | 4 requirements |  |
 | standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 8 requirements |  |

@@ -28,7 +28,7 @@ upstreams:
           sources every /etc/profile.d/*.sh with its output dropped unless interactive. So
           bash has no hook on the RHEL family: the cluster's files are read that way.
         source: "man:bash(1)"
-        code: [roles/login_shells/vars/main.yml#login_shells_startup, roles/login_shells/molecule/default/verify.yml]
+        code: [roles/user_environment_defaults/vars/main.yml#user_environment_system_rc, roles/login_shells/molecule/default/verify.yml, roles/lmod/files/lmod-shell-check.py]
         verdict: conforms
       - id: zsh-zshenv
         text: >-
@@ -36,7 +36,7 @@ upstreams:
           it is "run for all instances of zsh", so the hook goes there (the RHEL family's
           path, /etc/zsh/zshenv on Debian).
         source: "man:zsh(1)"
-        code: [roles/login_shells/vars/main.yml#login_shells_startup, roles/login_shells/tasks/hooks.yml#Read the cluster's environment in each shell started without a login]
+        code: [roles/user_environment_defaults/vars/main.yml#user_environment_system_rc, roles/login_shells/tasks/hooks.yml#Read the cluster's environment in each shell started without a login]
         verdict: conforms
       - id: zsh-login
         text: >-

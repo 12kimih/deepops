@@ -2,13 +2,11 @@
 - name: Verify
   hosts: all
   become: true
-  gather_facts: false
+  # The package's name on this OS family, as the role has it.
+  vars_files: [../../../nfs_common/vars/main.yml]
   tasks:
-    - name: Read the nfs-common package status
-      ansible.builtin.command:
-        argv: [dpkg-query, -W, -f, '${db:Status-Abbrev}', nfs-common]
-      register: nfs_client_pkg
-      changed_when: false
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
 
     - name: Read whether the detach unit is enabled
       ansible.builtin.command:
@@ -26,9 +24,9 @@
         record: "{{ nfs_client_record.content | b64decode | from_json }}"
       ansible.builtin.assert:
         that:
-          - nfs_client_pkg.stdout is match('ii')
+          - nfs_common_package in ansible_facts.packages
           - nfs_client_enabled.stdout == 'enabled'
           - "'nfs_client' in record.components"
-          - "'nfs_client' in record['items']['package:nfs-common'] | default([])"
+          - "'nfs_client' in record['items']['package:' ~ nfs_common_package] | default([])"
           - "'nfs_client' in record['items']['unit:nfs-detach-on-shutdown.service'] | default([])"
-        fail_msg: "{{ nfs_client_pkg.stdout }} {{ nfs_client_enabled.stdout }} {{ record }}"
+        fail_msg: "{{ nfs_common_package in ansible_facts.packages }} {{ nfs_client_enabled.stdout }} {{ record }}"

@@ -1,3 +1,10 @@
 ---
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        # The shared tree, then a tree another Lmod's packages keep (prepare.yml: laid
+        # out as OpenHPC's /opt/ohpc/pub is), as a site that keeps it lists it.
+        lmod_module_paths: [/sw/modules/all, /opt/ohpc/pub/modulefiles]
 scenario:
   test_sequence: [destroy, syntax, create, prepare, converge, idempotence, side_effect, verify, destroy]

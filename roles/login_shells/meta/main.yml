@@ -10,4 +10,4 @@ dependencies:
   - role: platforms
     vars: {platforms_role: login_shells}
   - role: people_defaults  # the roster the default reads
-  - role: user_environment_defaults  # user_environment_shells, user_environment_files
+  - role: user_environment_defaults  # user_environment_shells, user_environment_files, user_environment_system_rc

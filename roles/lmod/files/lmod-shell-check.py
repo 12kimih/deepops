@@ -2,20 +2,26 @@
 """Check that `module` works in every way each given shell starts, as a user meets it:
 an unprivileged account (nobody) with a clean environment. A shell not installed is
 skipped. Prints each case that fails and exits 1; roles/lmod runs it after installing.
-A shell started without a login gets `module` from roles/login_shells' hook.
+A shell started without a login gets `module` from roles/login_shells' hook in the
+system file it reads then; a shell that reads none on this OS family (--user-rc-only:
+the RHEL family's bash) gets it from the user's own rc file, so its starts without a
+login are checked from a home made from the skeleton (/etc/skel), as useradd makes one.
 
-  lmod-shell-check.py --version 9.5.1 --shells bash,zsh --ssh-reads-system-rc true
+  lmod-shell-check.py --version 9.5.1 --shells bash,zsh --user-rc-only bash
 """
 
 import argparse
 import os
 import pwd
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 
 # How each shell starts: (case, argv after the shell). "ssh" is a command run over ssh:
-# stdin a socket and SSH_CLIENT set, which is how bash recognizes it.
+# stdin a socket and SSH_CLIENT set, which is how bash recognizes it. The starts without
+# a login, which read the system file roles/login_shells hooks (or the user's own).
 CASES = {
     "bash": [
         ("login", ["-l", "-c"]),
@@ -30,18 +36,32 @@ CASES = {
         ("bash script started from a login", ["-l", "-c", "bash -c {cmd}"]),
     ],
 }
+WITHOUT_LOGIN = {"interactive", "ssh command", "not interactive"}
+SKELETON = "/etc/skel"
 BINARIES = {"bash": "/bin/bash", "zsh": "/bin/zsh"}
 COMMAND = "module --version"
 
 
-def run(shell: str, case: str, args: list[str], user: pwd.struct_passwd) -> subprocess.CompletedProcess:
+def skeleton_home(user: pwd.struct_passwd) -> str:
+    """A new home for USER as useradd makes one: the skeleton's files, the user's own."""
+    home = tempfile.mkdtemp(prefix="lmod-shell-check.")
+    shutil.copytree(SKELETON, home, dirs_exist_ok=True, symlinks=True)
+    for directory, dirs, files in os.walk(home):
+        for name in [directory] + [os.path.join(directory, n) for n in dirs + files]:
+            os.lchown(name, user.pw_uid, user.pw_gid)
+    return home
+
+
+def run(
+    shell: str, case: str, args: list[str], user: pwd.struct_passwd, home: str
+) -> subprocess.CompletedProcess:
     if "{cmd}" in args[-1]:
         argv = [BINARIES[shell], *args[:-1], args[-1].format(cmd=f"'{COMMAND}'")]
     else:
         argv = [BINARIES[shell], *args, COMMAND]
     env = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
-        "HOME": user.pw_dir,
+        "HOME": home,
         "USER": user.pw_name,
         "LOGNAME": user.pw_name,
         "TERM": "dumb",
@@ -78,21 +98,29 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", required=True)
     parser.add_argument("--shells", required=True)
-    parser.add_argument("--ssh-reads-system-rc", choices=["true", "false"], required=True)
+    parser.add_argument("--user-rc-only", default="", help="shells that read no system file without a login")
     parser.add_argument("--user", default="nobody")
     opts = parser.parse_args()
     user = pwd.getpwnam(opts.user)
+    user_rc_only = set(filter(None, opts.user_rc_only.split(",")))
+    home = skeleton_home(user) if user_rc_only else None
     failed = []
-    for shell in filter(None, opts.shells.split(",")):
-        if not os.path.exists(BINARIES[shell]):
-            continue
-        for case, args in CASES[shell]:
-            if case == "ssh command" and opts.ssh_reads_system_rc == "false":
-                continue  # bash reads only the user's ~/.bashrc there
-            out = run(shell, case, args, user)
-            text = out.stdout + out.stderr
-            if f"Version {opts.version}" not in text:
-                failed.append(f"{shell} ({case}): {text.strip()[-300:] or f'exit {out.returncode}'}")
+    try:
+        for shell in filter(None, opts.shells.split(",")):
+            if not os.path.exists(BINARIES[shell]):
+                continue
+            for case, args in CASES[shell]:
+                own = shell in user_rc_only and case in WITHOUT_LOGIN
+                out = run(shell, case, args, user, home if own else user.pw_dir)
+                text = out.stdout + out.stderr
+                if f"Version {opts.version}" not in text:
+                    where = " (a home from the skeleton)" if own else ""
+                    failed.append(
+                        f"{shell} ({case}{where}): {text.strip()[-300:] or f'exit {out.returncode}'}"
+                    )
+    finally:
+        if home:
+            shutil.rmtree(home, ignore_errors=True)
     if failed:
         print(
             f"Lmod {opts.version} is missing in (a shell without a login: is roles/login_shells deployed?):"

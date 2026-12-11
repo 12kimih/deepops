@@ -34,7 +34,7 @@
           - "'port 2222' in sshd_effective.stdout_lines"
           - "'logingracetime 20' in sshd_effective.stdout_lines"
           - "'x11forwarding no' in sshd_effective.stdout_lines"
-          - "'passwordauthentication yes' in sshd_effective.stdout_lines"
+          - "'passwordauthentication no' in sshd_effective.stdout_lines"
           - debian | bool or 'printmotd no' in sshd_effective.stdout_lines
         fail_msg: "{{ sshd_effective.stdout_lines | select('match', '^(port|logingracetime|x11forwarding|passwordauthentication|printmotd) ') | list }}"
 

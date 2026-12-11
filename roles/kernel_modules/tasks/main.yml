@@ -17,6 +17,17 @@
     # A refusal is the module's rc (failed_when keeps an optional one from failing).
     _loaded: "{{ kernel_modules_loaded.results | rejectattr('rc', 'defined') | map(attribute='item') | list }}"
 
+# systemd reads the directory whether or not a package made it: Rocky Linux ships it in
+# systemd-udev, which a host without devices to manage (a container) may lack.
+- name: Create the directory of the boot-time modules
+  ansible.builtin.file:
+    path: /etc/modules-load.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: kernel_modules_boot | length > 0
+
 # systemd-modules-load reads these at boot (modules-load.d(5)). community.general.modprobe
 # could write them too (persistent), but shows no diff and writes no mark.
 - name: Load the modules at every boot

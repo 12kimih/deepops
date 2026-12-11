@@ -1,18 +1,13 @@
 ---
-# How each supported shell (user_environment_shells) starts without a login, by OS
-# family: the rc file it reads then, where tasks/hooks.yml puts the hook first, before
-# any early return. bash(1), INVOCATION, as Ubuntu 24.04 builds it: an interactive shell
-# that is not a login reads /etc/bash.bashrc, and so does a shell sshd runs a command
-# with ("it reads and executes commands from /etc/bash.bashrc and ~/.bashrc"). zsh(1),
-# STARTUP/SHUTDOWN FILES: every zsh reads zshenv first. The RHEL family's bash reads no
-# system file without a login, so it has no hook: a shell sshd runs a command with reads
-# ~/.bashrc, the skeleton's reads /etc/bashrc, and that reads all of /etc/profile.d,
-# standard output dropped unless interactive (Rocky Linux 9 and 10's bash and
-# /etc/bashrc, conformance/login_shells.yml).
+# How each supported shell (user_environment_shells) starts without a login: the hook
+# tasks/hooks.yml puts first, before any early return, in the system file the shell
+# reads then (user_environment_system_rc). A shell with none on this OS family has no
+# hook: the RHEL family's bash, whose skeleton ~/.bashrc reads /etc/bashrc, and that all
+# of /etc/profile.d, standard output dropped unless interactive (Rocky Linux 9 and 10's
+# bash and /etc/bashrc, conformance/login_shells.yml).
 login_shells_startup:
   bash:
     binary: /bin/bash
-    rc: {Debian: /etc/bash.bashrc}
     # In a login, /etc/profile already read /etc/profile.d; a shell started from one that
     # read the files inherits their variables, and bash its exported functions (module).
     hook: |
@@ -24,7 +19,6 @@ login_shells_startup:
       fi
   zsh:
     binary: /bin/zsh
-    rc: {Debian: /etc/zsh/zshenv, RedHat: /etc/zshenv}
     # In a login, zprofile reads /etc/profile.d (tasks/main.yml); under -f (NO_RCS) zsh
     # reads no other startup file and zshenv skips this too, as zsh(1) asks of it. A zsh
     # started from one that read the files inherits their variables but no function, so
