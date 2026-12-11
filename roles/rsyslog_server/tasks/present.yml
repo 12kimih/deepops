@@ -22,9 +22,9 @@
     state: present
 
 # Checked before it is installed (a broken file would stop all logging at the next
-# restart), and rsyslog restarts for it: that is what reads it. AppArmor lets rsyslogd
-# read only /etc/rsyslog.d, so the candidate is checked from there, under a name
-# without .conf that rsyslog never includes.
+# restart), and rsyslog restarts for it: that is what reads it. Checked from
+# /etc/rsyslog.d (rsyslog_validate: the only directory Ubuntu's AppArmor profile lets
+# rsyslogd read), under a name without .conf that rsyslog never includes.
 - name: Configure syslog listener
   ansible.builtin.template:
     src: "01-deepops-listen.conf"
@@ -36,23 +36,14 @@
   notify:
     - Restart rsyslog
 
-- name: Create directory for clients logs in ubuntu
+# Owned by the account rsyslogd writes as (rsyslog_server_log_owner).
+- name: Create the directory of the clients' logs
   ansible.builtin.file:
     path: "{{ rsyslog_log_file_path }}"
     state: directory
-    owner: "syslog"
-    group: "syslog"
+    owner: "{{ rsyslog_server_log_owner }}"
+    group: "{{ rsyslog_server_log_owner }}"
     mode: "0755"
-  when: ansible_facts['distribution'] == "Ubuntu"
-
-- name: Create directory for clients logs in rhel
-  ansible.builtin.file:
-    path: "{{ rsyslog_log_file_path }}"
-    state: directory
-    owner: "root"
-    group: "root"
-    mode: "0755"
-  when: ansible_facts.os_family == "RedHat"
 
 - name: Expire old client logs
   ansible.builtin.copy:

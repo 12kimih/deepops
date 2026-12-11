@@ -1,17 +1,24 @@
 ---
 # The head node's rsyslog listener for the other hosts' logs (roles/rsyslog_server, with
 # roles/rsyslog_defaults): the distribution's rsyslog. From the upstream conformance audit
-# of 2026-12-06 (monitoring group, rsyslog section).
+# of 2026-12-06 (monitoring group, rsyslog section) for Ubuntu 24.04 (8.2312); read again
+# on 2026-12-11 for Rocky Linux 9.9 and 10.3 (both 8.2604), the packages' own files and
+# SELinux policy observed in their images. Red Hat's remote logging chapter (RHEL 9
+# security hardening, RHEL 10 risk reduction) refused the reads (HTTP 403): rhel-guide.
 upstreams:
   - name: rsyslog (server)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, rocky-9, rocky-10]
     roles: [rsyslog_server, rsyslog_defaults]
     release_notes: https://github.com/rsyslog/rsyslog/releases
     documents:
       - {url: https://docs.rsyslog.com/doc/configuration/input_directives/rsconf1_allowedsender.html, title: "$AllowedSender (current docs)", read: 2026-12-06}
       - {url: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html, title: tmpfiles.d(5) (systemd 255), read: 2026-12-06}
+      - {url: https://docs.rsyslog.com/doc/reference/parameters/imtcp-allowedsender.html, title: "imtcp AllowedSender (Introduced 8.2608.0)", read: 2026-12-11}
+      - {url: https://docs.rockylinux.org/books/admin_guide/17-log/, title: "Rocky Linux admin guide, Log management (rsyslog: dnf install, /etc/rsyslog.conf and rsyslog.d, imjournal; 2026-03-26)", read: 2026-12-11}
+      - {url: https://docs.rockylinux.org/guides/security/firewalld/, title: "Rocky Linux: iptables guide to firewalld (the included firewall; the public zone; --reload)", read: 2026-12-11}
+      - {url: https://github.com/firewalld/firewalld/blob/v2.4.3/doc/xml/firewalld.richlanguage.xml, title: "firewalld.richlanguage(5), firewalld 2.4.3 (rule, source address, port; Example 3)", read: 2026-12-11}
     requirements:
       - id: retention
         text: '"If not specified, the age-by field defaults to abcmABM", so access time counts for files and directories; the 90-day rule on the client logs keeps every directory someone reads (relatime renews atime once a day), and the logs are not removed. Aging by modification only (mM:90d) is the likely fix; the mechanism needs root to confirm.'
@@ -29,12 +36,10 @@ upstreams:
         finding: monitoring rsyslog DEVIATION (unused UDP listener)
         until: 2027-01-05
       - id: allowed-sender-legacy
-        text: '"newer configurations should use the modern imtcp and imudp AllowedSender parameters"; the listener uses the legacy $AllowedSender.'
-        source: https://docs.rsyslog.com/doc/configuration/input_directives/rsconf1_allowedsender.html
+        text: '"newer configurations should use the modern imtcp and imudp AllowedSender parameters"; imtcp''s AllowedSender is "Introduced 8.2608.0", after every packaged rsyslog deepops runs (Ubuntu 24.04''s 8.2312, Rocky Linux 9.9''s and 10.3''s 8.2604), so the listener keeps the legacy $AllowedSender, the one these versions read.'
+        source: https://docs.rsyslog.com/doc/reference/parameters/imtcp-allowedsender.html
         code: [roles/rsyslog_server/templates/01-deepops-listen.conf#$AllowedSender, roles/rsyslog_server/defaults/main.yml#rsyslog_allowed_senders]
-        verdict: open
-        finding: "cannot verify: whether the imtcp and imudp AllowedSender parameters exist in 8.2312 (only the current docs were read)"
-        until: 2027-01-05
+        verdict: conforms
       - id: validated-dropins
         text: A candidate drop-in is checked inside the whole configuration (rsyslogd -N1) before it replaces the running one.
         source: "observed: the role and the deployed drop-ins, Ubuntu 24.04, rsyslog 8.2312.0-3ubuntu9.6"
@@ -45,5 +50,36 @@ upstreams:
         source: "observed: the role and the deployed drop-ins, Ubuntu 24.04, rsyslog 8.2312.0-3ubuntu9.6"
         code: [roles/rsyslog_server/defaults/main.yml#rsyslog_log_file_path_pattern]
         verdict: conforms
-    own_settings:
-      rsyslog_enable_journal: The audit read no document on imjournal; off because journald already forwards to rsyslog on Ubuntu and RHEL's rsyslog.conf loads imjournal itself (loading it here too logged every line twice), as the role's comment says.
+      - id: rhel-package
+        text: 'On Rocky Linux "If rsyslog is missing from your operating system, run the following command: dnf install -y rsyslog"; its configuration is /etc/rsyslog.conf, with "/etc/rsyslog.d/ - Directory for storing additional configuration files" (Rocky Linux 9.9 and 10.3 include /etc/rsyslog.d/*.conf from rsyslog.conf, observed).'
+        source: https://docs.rockylinux.org/books/admin_guide/17-log/
+        code: [roles/rsyslog_server/tasks/present.yml#Ensure rsyslog is installed, roles/rsyslog_server/vars/main.yml#_rsyslog_server_file]
+        verdict: conforms
+      - id: rhel-journal
+        text: 'rsyslog on Rocky Linux "does not collect logs from journald using sockets, but integrates through the input module (imjournal)": the packaged rsyslog.conf loads imjournal with its StateFile and turns imuxsock''s system socket off (8.2604 on 9.9 and 10.3, observed). The listener loads no imjournal of its own (rsyslog_enable_journal false), so no line is read twice.'
+        source: https://docs.rockylinux.org/books/admin_guide/17-log/
+        code: [roles/rsyslog_server/defaults/main.yml#rsyslog_enable_journal, roles/rsyslog_server/templates/01-deepops-listen.conf#imjournal]
+        expect: {rsyslog_enable_journal: false}
+        verdict: conforms
+      - id: rhel-guide
+        text: 'Red Hat''s procedure for a server receiving logs over TCP (RHEL 9 Security hardening, "Configuring a server for remote logging over TCP"; RHEL 10 Risk reduction and recovery operations, chapter 5) is the distribution''s own document for this listener; docs.redhat.com answered every read with HTTP 403, so its steps (SELinux port, firewall, the drop-in) are judged here from the package and policy instead (rhel-selinux-port, rhel-log-tree, rhel-firewall).'
+        source: https://docs.rockylinux.org/books/admin_guide/17-log/
+        code: [roles/rsyslog_server/tasks/present.yml#Configure syslog listener]
+        verdict: open
+        finding: "cannot verify: Red Hat's remote logging chapter for RHEL 9 and 10 refused automated reads (HTTP 403)"
+        until: 2027-01-05
+      - id: rhel-selinux-port
+        text: 'SELinux enforcing (Rocky''s default): rsyslogd runs as syslogd_t, and 514/tcp is rsh_port_t, which syslogd_t may name_bind (allow syslogd_t rsh_port_t:tcp_socket { name_bind name_connect }), so the default port needs no semanage. Another rsyslog_server_tcp_port must be syslogd_port_t (601 and 20514 for tcp as shipped), or added to it with semanage port; otherwise the bind is refused and the listener check fails the run.'
+        source: "observed: semanage port -l and sesearch on Rocky Linux 9.9 (selinux-policy-targeted 38.1.86) and 10.3 (42.1.27)"
+        code: [roles/rsyslog_server/defaults/main.yml#rsyslog_server_tcp_port, roles/rsyslog_server/tasks/present.yml#Check the listener accepts connections, docs/misc/syslog.md]
+        verdict: conforms
+      - id: rhel-log-tree
+        text: 'The clients'' tree is owned by the account rsyslogd writes as: Ubuntu''s rsyslog.conf drops to syslog ($PrivDropToUser syslog, $PrivDropToGroup syslog), Rocky Linux''s drops no privileges and has no syslog account (root). Under SELinux the tree is var_log_t, as everything under /var/log (matchpathcon), a logfile type syslogd_t may create directories and files in.'
+        source: "observed: /etc/rsyslog.conf of rsyslog 8.2312.0-3ubuntu9.7 (Ubuntu 24.04) and 8.2604 (Rocky Linux 9.9, 10.3); matchpathcon and sesearch on both Rocky Linux releases"
+        code: [roles/rsyslog_server/vars/main.yml#rsyslog_server_log_owner, "roles/rsyslog_server/tasks/present.yml#Create the directory of the clients' logs"]
+        verdict: conforms
+      - id: rhel-firewall
+        text: 'firewalld "is the recommended and included firewall with Rocky Linux", and its public zone "accepts only selected incoming connections" (on Rocky Linux 10.3, firewalld 2.4.3: ssh, dhcpv6-client and cockpit, observed; the same on 9.9 by the node_exporter record): 514/tcp (firewalld''s rsh service; its syslog service is 514/udp) is closed to the clients until opened. The role opens no port; the syslog docs open it to the cluster''s own sources with a rich rule (rule family source address, port port protocol, accept), --permanent and then --reload.'
+        source: https://docs.rockylinux.org/guides/security/firewalld/
+        code: [docs/misc/syslog.md]
+        verdict: conforms
