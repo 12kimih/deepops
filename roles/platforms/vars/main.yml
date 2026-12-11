@@ -229,7 +229,6 @@ deepops_platforms:
       - raid_metrics
       - raid_policy
       - rolling_updates
-      - root_access
       - rsyslog_client
       - runai
       - scratch_space
@@ -333,7 +332,6 @@ deepops_platforms:
       - raid_metrics
       - raid_policy
       - rolling_updates
-      - root_access
       - rsyslog_client
       - runai
       - scratch_space

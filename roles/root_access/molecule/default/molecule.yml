@@ -1,0 +1,18 @@
+---
+# One container in two parts: the target, and the break-glass host whose root key it
+# lets in (the same container reached a second time under another name, connecting from
+# a documentation address).
+provisioner:
+  inventory:
+    hosts:
+      all:
+        children:
+          break_glass:
+            hosts:
+              break-glass:
+                ansible_connection: community.docker.docker
+                ansible_host: ${DEEPOPS_MOLECULE_INSTANCE:-instance}-${MOLECULE_SCENARIO_NAME}
+                root_access_source: 192.0.2.10
+    group_vars:
+      all:
+        root_access_from_hosts: [break-glass]

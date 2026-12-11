@@ -1,0 +1,29 @@
+---
+# Root's key pair on the break-glass host, and a key added by hand on the target, which
+# the rendered file drops.
+- name: Prepare
+  hosts: break_glass
+  become: true
+  tasks:
+    - name: Install the OpenSSH client
+      ansible.builtin.package:
+        name: "{{ 'openssh-client' if ansible_facts.os_family == 'Debian' else 'openssh-clients' }}"
+        state: present
+        update_cache: true
+
+    - name: Make root's SSH directory
+      ansible.builtin.file:
+        path: /root/.ssh
+        state: directory
+        mode: "0700"
+
+    - name: Make root's key pair
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, "", -C, break-glass, -f, /root/.ssh/id_ed25519]
+        creates: /root/.ssh/id_ed25519.pub
+
+    - name: Add a key by hand
+      ansible.builtin.copy:
+        dest: /root/.ssh/authorized_keys
+        content: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIByHandByHandByHandByHandByHandByHandByHand hand\n"
+        mode: "0600"
