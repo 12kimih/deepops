@@ -41,7 +41,7 @@ _warewulf_units_dir: "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/r
 _warewulf_wait_units: "{{ ['sshd.service', 'sshd-keygen@.service'] + (['munge.service'] if warewulf_slurm else []) }}"
 _warewulf_wait_dropins: "{{ _warewulf_wait_units | map('regex_replace', '^(.*)$', _warewulf_units_dir ~ '/\\1.d/wait-wwclient.conf') | list }}"
 
-warewulf_image_name: "{{ warewulf_images[warewulf_node_image] | warewulf_image_name }}"
+warewulf_image_name: "{{ warewulf_images[warewulf_node_platform] | warewulf_image_name }}"
 
 # What this component installs, for its record (roles/component_record). The images and
 # the overlay images Warewulf builds are data: never items.

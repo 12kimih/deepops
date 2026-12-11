@@ -10,7 +10,7 @@
       - wwctl
       - image
       - import
-      - "{{ warewulf_images[warewulf_node_image] | warewulf_image_source }}"
+      - "{{ warewulf_images[warewulf_node_platform] | warewulf_image_source }}"
       - "{{ warewulf_image_name }}"
       - --syncuser
     creates: "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs"
