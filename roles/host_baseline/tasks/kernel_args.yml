@@ -20,6 +20,22 @@
       quotes.
     quiet: true
 
+# A node image's nodes boot by Warewulf, with the server's kernel arguments
+# (warewulf_kernel_args): the image's boot loader is never used, so an argument asked
+# for here would silently not reach them.
+- name: Refuse kernel arguments and boot loader settings in a node image
+  ansible.builtin.assert:
+    that:
+      - host_baseline_kernel_args | length == 0
+      - host_baseline_kernel_args_grub | length == 0
+    fail_msg: >-
+      {{ host_baseline_kernel_args_owner }} asks for kernel arguments or boot loader
+      settings ({{ (host_baseline_kernel_args + host_baseline_kernel_args_grub.keys() | list) | join(' ') }})
+      in a node image, whose nodes boot with the Warewulf server's: add the arguments to
+      warewulf_kernel_args instead.
+    quiet: true
+  when: deepops_image_build | bool
+
 # Resolved here: inside roles/maintenance the parent role is this one.
 - name: Note the role asking
   ansible.builtin.set_fact:
@@ -29,10 +45,10 @@
   ansible.builtin.slurp:
     src: /proc/cmdline
   register: host_baseline_cmdline
-  when: not deepops_containerized | bool
+  when: _host_baseline_boot_loader | bool
 
 - name: Set the boot loader settings (Debian family)
-  when: ansible_facts.os_family == 'Debian' and not deepops_containerized | bool
+  when: ansible_facts.os_family == 'Debian' and _host_baseline_boot_loader | bool
   vars:
     _file: /etc/default/grub.d/deepops-{{ host_baseline_kernel_args_owner }}.cfg
     _wanted: "{{ host_baseline_kernel_args | length > 0 or host_baseline_kernel_args_grub | length > 0 }}"
@@ -98,7 +114,7 @@
 # grubby edits every installed kernel's entry; what this role added is recorded, so an
 # argument it no longer wants is taken out again (the Debian drop-in is its own record).
 - name: Set the kernel arguments (RHEL family)
-  when: ansible_facts.os_family == 'RedHat' and not deepops_containerized | bool
+  when: ansible_facts.os_family == 'RedHat' and _host_baseline_boot_loader | bool
   vars:
     _record: "{{ deepops_state_dir }}/kernel-args/{{ host_baseline_kernel_args_owner }}"
     _recorded: "{{ (host_baseline_kernel_args_record.content | default('') | b64decode).split() }}"
@@ -192,6 +208,6 @@
     maintenance_reason: "{{ host_baseline_kernel_args_reason }}"
     maintenance_reboot_requester: "{{ host_baseline_kernel_args_requester }}"
   when:
-    - not deepops_containerized | bool
+    - _host_baseline_boot_loader | bool
     - host_baseline_kernel_args_reason | length > 0
     - host_baseline_kernel_args | reject('in', (host_baseline_cmdline.content | default('') | b64decode).split()) | list | length > 0

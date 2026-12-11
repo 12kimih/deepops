@@ -123,3 +123,6 @@ host_baseline_items: >-
      + (['edit:' ~ _host_baseline_dnf_conf]
         if ansible_facts.os_family == 'RedHat' and host_baseline_absent_packages | length > 0 else [])
      + (['edit:/etc/fstab'] if host_baseline_mount_options | length > 0 or host_baseline_mount_atime | length > 0 else []) }}
+# Whether the host boots from a boot loader of its own (tasks/kernel_args.yml): not a
+# container, and not a node image, whose nodes Warewulf boots with its own arguments.
+_host_baseline_boot_loader: "{{ not (deepops_containerized | bool or deepops_image_build | bool) }}"
