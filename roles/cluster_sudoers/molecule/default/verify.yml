@@ -1,0 +1,62 @@
+---
+# sudo reads the rule and the no-mail setting, the distribution's stock rule for its
+# administrators' group (sudo, wheel on the RHEL family) grants alice and no longer bob,
+# and root's leftover rule is gone.
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Check the whole sudoers configuration
+      ansible.builtin.command:
+        argv: [visudo, -c]
+      changed_when: false
+
+    - name: Read the administrators' rule
+      ansible.builtin.slurp:
+        src: /etc/sudoers.d/cluster-admins
+      register: rule
+
+    - name: Read the local groups
+      ansible.builtin.getent:
+        database: group
+        service: files
+
+    - name: Read what sudo grants each person
+      ansible.builtin.command:
+        argv: [sudo, -l, -U, "{{ item }}"]
+      environment:
+        LC_ALL: C
+      register: grants
+      changed_when: false
+      loop: [alice, bob]
+
+    - name: Read what sudo is told of mail
+      ansible.builtin.command:
+        argv: [sudo, -V]
+      environment:
+        LC_ALL: C
+      register: sudo_settings
+      changed_when: false
+
+    - name: Look for root's leftover rule
+      ansible.builtin.stat:
+        path: /etc/sudoers.d/root
+      register: root_rule
+
+    - name: Check the rule, the groups, the grants, the mail setting and root's rule
+      vars:
+        admin_group: "{{ 'wheel' if ansible_facts.os_family == 'RedHat' else 'sudo' }}"
+      ansible.builtin.assert:
+        that:
+          - rule.content | b64decode is search('(?m)^[+]admins ALL=[(]ALL:ALL[)] ALL$')
+          # A member the roster does not name (Ubuntu's image has its user `ubuntu` there) stays.
+          - "'alice' in ansible_facts.getent_group[admin_group][2].split(',')"
+          - "'bob' not in ansible_facts.getent_group[admin_group][2].split(',')"
+          - "'alice' in ansible_facts.getent_group['adm'][2].split(',')"
+          - "'bob' not in ansible_facts.getent_group['adm'][2].split(',')"
+          - "grants.results[0].stdout is search('[(]ALL( : ALL)?[)] ALL')"
+          - grants.results[1].stdout is search('not allowed to run sudo')
+          - sudo_settings.stdout is not search('Path to mail program')
+          - not root_rule.stat.exists
+        fail_msg: "{{ ansible_facts.getent_group[admin_group] }} {{ grants.results | map(attribute='stdout') | list }}"

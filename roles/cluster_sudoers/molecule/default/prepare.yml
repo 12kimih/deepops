@@ -1,0 +1,30 @@
+---
+# Two roster people with local accounts, bob a former administrator still in the groups,
+# and the rule a bootstrap run as root left.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install sudo
+      ansible.builtin.package:
+        name: sudo
+        state: present
+        update_cache: true
+
+    - name: Add the people's local accounts
+      ansible.builtin.user:
+        name: "{{ item }}"
+        shell: /bin/bash
+      loop: [alice, bob]
+
+    - name: Leave bob in the administrators' groups
+      ansible.builtin.user:
+        name: bob
+        groups: ["{{ 'wheel' if ansible_facts.os_family == 'RedHat' else 'sudo' }}", adm]
+        append: true
+
+    - name: Leave root's own rule from a bootstrap run as root
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/root
+        content: "root ALL=(ALL) NOPASSWD:ALL\n"
+        mode: "0440"

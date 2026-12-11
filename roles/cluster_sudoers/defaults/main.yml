@@ -11,14 +11,16 @@
 # therefore grants sudo inside jobs on every compute node but not over SSH to those
 # same nodes, and membership on a compute node does the reverse.
 #
-# The group cannot be made consistent either: `sudo` is gid 27, in the OS's own range,
-# which no directory publishes. A netgroup is matched by NAME through innetgr(3), so
-# neither the range nor the numeric gid path applies. Publish it with
-# directory_netgroups (roles/directory_defaults).
+# The group cannot be made consistent either: the administrators' group
+# (deepops_admin_group: `sudo`, gid 27 on Debian and Ubuntu; `wheel`, gid 10 on the RHEL
+# family) is in the OS's own range, which no directory publishes. A netgroup is matched
+# by NAME through innetgr(3), so neither the range nor the numeric gid path applies.
+# Publish it with directory_netgroups (roles/directory_defaults).
 #
-# The stock `%sudo ALL=(ALL:ALL) ALL` rule in /etc/sudoers is left alone, so a LOCAL
-# account in the local sudo group with a local password keeps sudo when the directory
-# is unreachable. See cluster_sudoers_local_groups below to keep that group in step.
+# The distribution's stock rule for that group in /etc/sudoers (`%sudo ALL=(ALL:ALL)
+# ALL`, `%wheel ALL=(ALL) ALL`) is left alone, so a LOCAL account in it with a local
+# password keeps sudo when the directory is unreachable. See
+# cluster_sudoers_local_groups below to keep that group in step.
 cluster_sudoers_netgroup: ""
 
 # The local groups the administrators are in: the group the stock `%sudo` rule grants
@@ -87,9 +89,10 @@ cluster_sudoers_keep:
   - root
   - 90-cloud-init-users
 
-# Whether sudo mails the administrator (a wrong password, a user not in sudoers: the
-# distribution's sudoers turns mail_badpass on). true leaves sudo's own settings. On a
-# host with no mail program each such attempt only logs that the mailer could not be
-# run, so a site that keeps none sets false: sudo is told to send no mail (Defaults
-# !mailerpath, sudoers(5)) in a file of its own, which goes when this is true again.
+# Whether sudo mails the administrator (a user not in sudoers, mail_no_user, on by
+# default; a wrong password where the distribution's sudoers turns mail_badpass on, as
+# Ubuntu's does). true leaves sudo's own settings. On a host with no mail program each
+# such attempt only logs that the mailer could not be run, so a site that keeps none
+# sets false: sudo is told to send no mail (Defaults !mailerpath, sudoers(5)) in a file
+# of its own, which goes when this is true again.
 cluster_sudoers_mail: true
