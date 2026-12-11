@@ -162,15 +162,15 @@ class Jail(unittest.TestCase):
 class RemoteipGuard(unittest.TestCase):
     """The role's own guard tasks, run on localhost with the module's path moved."""
 
-    def run_guard(self, log, remoteip_present, login="ldap"):
+    def run_guard(self, log, remoteip_present, login="ldap", platform_known=True):
         tasks = yaml_load.load((ROLE / "tasks/present.yml").read_text(encoding="utf-8"))
         block = next(t for t in tasks if t.get("name") == "Prepare the portal jail")
-        guard = {"name": block["name"], "when": block["when"], "block": block["block"][:3]}
+        guard = {"name": block["name"], "when": block["when"], "block": block["block"][:4]}
         with tempfile.TemporaryDirectory() as d:
             remoteip = Path(d) / "remoteip.load"
             if remoteip_present:
                 remoteip.write_text("LoadModule remoteip_module /usr/lib/apache2/modules/mod_remoteip.so\n")
-            given = {"fail2ban_portal_log": log, "fail2ban_apache_remoteip": str(remoteip),
+            given = {"fail2ban_portal_log": log, "fail2ban_apache_remoteip": str(remoteip) if platform_known else "",
                      "open_ondemand_login": login}  # fmt: skip
             play = [{"hosts": "localhost", "gather_facts": False, "vars": given, "tasks": [guard]}]
             (Path(d) / "play.yml").write_text(json.dumps(play))
@@ -184,7 +184,7 @@ class RemoteipGuard(unittest.TestCase):
     def test_apache_without_remoteip_passes(self):
         rc, out = self.run_guard("/var/log/apache2/portal_access_ssl.log", False)
         self.assertEqual(rc, 0, out)
-        self.assertIn("ok=3", out)
+        self.assertIn("ok=4", out)
         self.assertEqual(self.run_guard("/var/log/apache2/portal_access_ssl.log", False, "ldap")[0], 0)
 
     def test_a_portal_without_a_password_is_refused(self):
@@ -194,6 +194,13 @@ class RemoteipGuard(unittest.TestCase):
         self.assertNotEqual(rc, 0, out)
         self.assertIn("signs in with slack", out)
 
+    def test_a_platform_without_the_portals_apache_is_refused(self):
+        """Rocky Linux: roles/open_ondemand is not ported there, and its httpd loads
+        mod_remoteip by default, so the module's file would say nothing."""
+        rc, out = self.run_guard("/var/log/apache2/portal_access_ssl.log", False, platform_known=False)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("no Apache paths", out)
+
     def test_apache_with_remoteip_is_refused(self):
         rc, out = self.run_guard("/var/log/apache2/portal_access_ssl.log", True)
         self.assertNotEqual(rc, 0, out)
@@ -202,7 +209,7 @@ class RemoteipGuard(unittest.TestCase):
     def test_without_the_portal_jail_nothing_is_checked(self):
         rc, out = self.run_guard("", True)
         self.assertEqual(rc, 0, out)
-        self.assertIn("skipped=3", out)
+        self.assertIn("skipped=4", out)
 
 
 if __name__ == "__main__":

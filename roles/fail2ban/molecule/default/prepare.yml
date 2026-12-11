@@ -1,11 +1,20 @@
 ---
-# A host set up by hand, as the site's were: jail.conf copied to jail.local and edited.
+# A host set up by hand, as the site's were: fail2ban installed as its own instructions
+# say (its wiki, How to install fail2ban packages: on the RHEL family EPEL's fail2ban,
+# whose jail.d/00-firewalld.conf bans through firewalld's rich rules), and jail.conf
+# copied to jail.local and edited.
 - name: Prepare
   hosts: all
   become: true
   tasks:
+    - name: Add EPEL (RHEL family)
+      ansible.builtin.include_role:
+        name: package_repos
+        tasks_from: epel
+      when: ansible_facts.os_family == 'RedHat'
+
     - name: Install fail2ban
-      ansible.builtin.apt:
+      ansible.builtin.package:
         name: [fail2ban, openssh-server]
         state: present
         update_cache: true

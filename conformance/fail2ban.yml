@@ -1,8 +1,14 @@
 ---
-# fail2ban's bans after repeated failed logins (roles/fail2ban): Ubuntu's fail2ban 1.0.2,
-# unpinned. From the upstream conformance audit (identity group, section 8). The
-# requirements come from the installed package's own files (jail.conf, filter.d,
-# jail.d/defaults-debian.conf, its Python source), which are observed: sources.
+# fail2ban's bans after repeated failed logins (roles/fail2ban), each platform's own
+# package, unpinned: Ubuntu's fail2ban 1.0.2, and EPEL's fail2ban-server 1.1.0 (1.1.0-6 on
+# EPEL 9 and 10, 2026-12-10) on Rocky Linux. fail2ban's newest release is 1.1.1
+# (2026-08-15), which no platform ships yet. The Ubuntu record is from the upstream
+# conformance audit (identity group, section 8), its requirements from the installed
+# package's own files (jail.conf, filter.d, jail.d/defaults-debian.conf, its Python
+# source), which are observed: sources; the Rocky Linux record from fail2ban's
+# documents for 1.1.0, EPEL's packaging and firewalld's documents (the port of
+# 2026-12-10). Rocky Linux's documentation has no fail2ban guide (its search index,
+# 2026-12-10, names fail2ban only in passing, in "firewalld for beginners").
 upstreams:
   - name: fail2ban
     pin: roles/platforms/vars/main.yml#deepops_platforms
@@ -12,6 +18,9 @@ upstreams:
     release_notes: https://github.com/fail2ban/fail2ban/releases
     documents:
       - {url: "https://github.com/fail2ban/fail2ban/releases", title: "fail2ban releases", read: 2026-12-06}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.1/ChangeLog", title: "fail2ban ChangeLog, 1.1.1 (action.d/nftables.conf without grep -P)", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/issues/4137", title: "gh-4137: nftables action: grep -P causes SELinux denial for execmem (fixed by commit 8506e4a)", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/man/jail.conf.5", title: "jail.conf(5), fail2ban 1.1.0 (action.d/*.local)", read: 2026-12-10}
     requirements:
       - id: local-files
         text: Customize in jail.local or jail.d/*.local, never in jail.conf (jail.conf's header).
@@ -24,9 +33,14 @@ upstreams:
         code: [roles/fail2ban/tasks/present.yml#Let fail2ban check the configuration]
         verdict: conforms
       - id: debian-defaults
-        text: Debian's defaults (jail.d/defaults-debian.conf) ban with nftables and read the systemd journal; the role keeps them and uses the all-ports ban action for sshd.
+        text: Debian's defaults (jail.d/defaults-debian.conf) ban with nftables (banaction nftables, banaction_allports nftables[type=allports]) and read the systemd journal; the role's drop-in sets the same two ban actions on every platform, keeps the journal, and uses the all-ports ban action for sshd.
         source: "observed: /etc/fail2ban/jail.d/defaults-debian.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
-        code: [roles/fail2ban/templates/deepops.local.j2#banaction_allports]
+        code: ["roles/fail2ban/templates/deepops.local.j2#banaction = nftables", roles/fail2ban/templates/deepops.local.j2#banaction_allports]
+        verdict: conforms
+      - id: nftables-stop
+        text: 'Ubuntu''s 1.0.2 action.d/nftables.conf finds a set''s rule and an empty table at a jail''s stop with grep -oP and grep -qP, the two lines fail2ban 1.1.1 rewrote with sed -E and grep -E ("action fixed for SELinux without execmem permission", gh-4137). The role installs 1.1.1''s two lines as action.d/nftables.local ("if you desire local changes create an [actionname].local file in the /etc/fail2ban/action.d directory", jail.conf(5)) on every platform, so a stop runs the same commands everywhere; Ubuntu runs no SELinux, so there they change only the tool.'
+        source: https://github.com/fail2ban/fail2ban/issues/4137
+        code: [roles/fail2ban/files/nftables.local, roles/fail2ban/vars/main.yml#fail2ban_nftables_local, "roles/fail2ban/tasks/present.yml#Install the nftables ban action's fix", tests/fail2ban/test_nftables_stop.py]
         verdict: conforms
       - id: permanent-bans
         text: 'Permanent bans survive a restart: _getCurrentBans reads table bips with bantime <= -1, and _purge_bips keeps bantime != -1 ("Permanent banned ips will be never removed").'
@@ -68,3 +82,117 @@ upstreams:
         code: [roles/fail2ban/templates/deepops.local.j2]
     own_settings:
       fail2ban_portal: deepops' own switch for the portal jail (a site's policy whether failed portal logins count toward the SSH ban); no fail2ban capability.
+  - name: fail2ban (EPEL package)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    # Read for rocky-9 and rocky-10 (2026-12-10); the role stays pending on both until its
+    # scenario has run there, and this list names them when it leaves pending.
+    version: []
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: The Ubuntu package is the record above.
+    roles: [fail2ban]
+    release_notes: https://github.com/fail2ban/fail2ban/blob/1.1.1/ChangeLog
+    documents:
+      - {url: "https://github.com/fail2ban/fail2ban/wiki/How-to-install-fail2ban-packages", title: "fail2ban wiki: How to install fail2ban packages (CentOS / RHEL based)", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/wiki/Proper-fail2ban-configuration", title: "fail2ban wiki: Proper fail2ban configuration", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/README.md", title: "fail2ban 1.1.0 README (Installation, Configuration)", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/man/jail.conf.5", title: "jail.conf(5), fail2ban 1.1.0", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/man/fail2ban-client.1", title: "fail2ban-client(1), fail2ban 1.1.0", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/config/jail.conf", title: "jail.conf, fail2ban 1.1.0 ([DEFAULT] banaction, backend; [sshd])", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/config/paths-fedora.conf", title: "paths-fedora.conf, fail2ban 1.1.0", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/config/action.d/nftables.conf", title: "action.d/nftables.conf, fail2ban 1.1.0", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/config/action.d/firewallcmd-rich-rules.conf", title: "action.d/firewallcmd-rich-rules.conf, -allports.conf, -ipset.conf, -common.conf, fail2ban 1.1.0", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.0/files/fail2ban.service.in", title: "fail2ban.service, fail2ban 1.1.0", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/blob/1.1.1/ChangeLog", title: "fail2ban ChangeLog, 1.1.0 and 1.1.1", read: 2026-12-10}
+      - {url: "https://github.com/fail2ban/fail2ban/issues/4137", title: "gh-4137: nftables action: grep -P causes SELinux denial for execmem (Rocky Linux 9.6, 1.1.0-6.el9; fixed by commit 8506e4a)", read: 2026-12-10}
+      - {url: "https://bugzilla.redhat.com/show_bug.cgi?id=2369545", title: "RHBZ 2369545: fail2ban SELinux execmem access denial (EPEL 9; CLOSED NEXTRELEASE)", read: 2026-12-10}
+      - {url: "https://src.fedoraproject.org/rpms/fail2ban/blob/epel9/f/fail2ban.spec", title: "fail2ban.spec, EPEL 9 and EPEL 10 branches (1.1.0-6; the two branches' files are the same)", read: 2026-12-10}
+      - {url: "https://src.fedoraproject.org/rpms/fail2ban/blob/epel9/f/fail2ban.te", title: "fail2ban.te and fail2ban.fc, the fail2ban-selinux policy (1.5.1)", read: 2026-12-10}
+      - {url: "https://src.fedoraproject.org/rpms/fail2ban/blob/epel9/f/fail2ban-partof.patch", title: "fail2ban-partof.patch, fail2ban-nftables.patch, 3782.patch, 54c0effc.patch (EPEL's patches)", read: 2026-12-10}
+      - {url: "https://firewalld.org/2018/07/nftables-backend", title: "firewalld: nftables backend", read: 2026-12-10}
+      - {url: "https://firewalld.org/documentation/man-pages/firewalld.conf.html", title: "firewalld.conf(5)", read: 2026-12-10}
+      - {url: "https://firewalld.org/documentation/man-pages/firewalld.direct.html", title: "firewalld.direct(5)", read: 2026-12-10}
+    requirements:
+      - id: epel
+        text: '"CentOS / CentOS Stream / RHEL Based Operating Systems: ... install the EPEL repository ... Install Fail2Ban" (fail2ban''s wiki): EPEL is added as its own getting started page says (roles/package_repos tasks_from epel, CodeReady Builder first), before the install.'
+        source: https://github.com/fail2ban/fail2ban/wiki/How-to-install-fail2ban-packages
+        code: ["roles/fail2ban/tasks/present.yml#Add EPEL, where fail2ban comes from on the RHEL family", roles/package_repos/tasks/epel.yml]
+        verdict: conforms
+      - id: server-package
+        text: 'The wiki installs fail2ban, EPEL''s metapackage: "Requires: fail2ban-firewalld ... fail2ban-sendmail ... fail2ban-server" (fail2ban.spec). The role installs fail2ban-server, "the core server components for Fail2Ban with minimal dependencies. You can install this directly if you want to have a small installation and know what you are doing."'
+        source: https://src.fedoraproject.org/rpms/fail2ban/blob/epel9/f/fail2ban.spec
+        code: [roles/fail2ban/vars/main.yml#fail2ban_platform_config]
+        verdict: deviates
+        reason: 'fail2ban-firewalld requires firewalld, a firewall the role would otherwise not bring to a host, and sets banaction_allports = firewallcmd-rich-rules, whose rule names each of the jail''s ports ("port port=''$p''"), so a ban would no longer cut an address off from every port (allports below); fail2ban-sendmail requires /usr/sbin/sendmail, an MTA on every node, for mail actions no jail of the role uses (action = %(action_)s, ban only).'
+      - id: selinux-policy
+        text: 'fail2ban-server "Requires: (fail2ban-selinux if selinux-policy-targeted)": its SELinux module (fail2ban_t; reads every log and the journal, runs nft through iptables_domtrans, talks to firewalld over D-Bus, reads Apache''s logs) comes with the server wherever the targeted policy is installed; the role installs nothing more for SELinux and labels nothing itself.'
+        source: https://src.fedoraproject.org/rpms/fail2ban/blob/epel9/f/fail2ban.spec
+        code: [roles/fail2ban/vars/main.yml#fail2ban_platform_config]
+        verdict: conforms
+      - id: banaction
+        text: 'jail.conf''s [DEFAULT] bans with "banaction = iptables-multiport" and "banaction_allports = iptables-allports"; fail2ban-server requires nftables and not iptables, and "you can''t use iptables if your system does not support it" (Proper fail2ban configuration). The role''s drop-in sets banaction = nftables and banaction_allports = nftables[type=allports], read after jail.conf.'
+        source: https://github.com/fail2ban/fail2ban/wiki/Proper-fail2ban-configuration
+        code: ["roles/fail2ban/templates/deepops.local.j2#banaction = nftables", roles/fail2ban/templates/deepops.local.j2#banaction_allports]
+        verdict: conforms
+      - id: allports
+        text: 'sshd''s jail cuts a banned address off from every port (banaction_allports): nftables[type=allports] matches "meta l4proto { tcp }" with the address set in a chain of its own table (inet f2b-table, hook input, priority -1). Of firewalld''s actions, firewallcmd-rich-rules adds one rule per port of the jail, and firewallcmd-allports and firewallcmd-ipset use the direct interface, which "has been deprecated" (firewalld.direct(5)) and "always use[s] the traditional iptables" backend (firewalld.conf(5) FirewallBackend).'
+        source: https://firewalld.org/documentation/man-pages/firewalld.direct.html
+        code: [roles/fail2ban/templates/deepops.local.j2#banaction_allports]
+        verdict: conforms
+      - id: beside-firewalld
+        text: 'Where firewalld runs (Rocky Linux''s default), nftables bans stand beside it: "firewalld will scope all of its rules, sets, and chains to the firewalld table" and "will only flush rules in the firewalld table" on a restart or reload, "firewall rules created outside of firewalld ... will take precedence over firewalld''s rules", and "In the drop case processing always stops immediately" (firewalld: nftables backend). EPEL''s unit is PartOf=firewalld.service (fail2ban-partof.patch): a firewalld restart restarts fail2ban, which sets its bans again.'
+        source: https://firewalld.org/2018/07/nftables-backend
+        code: ["roles/fail2ban/templates/deepops.local.j2#banaction = nftables"]
+        verdict: conforms
+      - id: journal-backend
+        text: 'paths-fedora.conf reads sshd from the journal ("These services will log to the journal via syslog, so use the journal by default. ... sshd_backend = systemd"), and fail2ban-server requires python3-systemd; the systemd backend takes the filter''s journalmatch, with no logpath (jail.conf(5) Backends). The role keeps it for sshd; fail2ban-systemd, which only sets [DEFAULT] backend=systemd for jails the role does not enable, is not installed.'
+        source: https://github.com/fail2ban/fail2ban/blob/1.1.0/config/paths-fedora.conf
+        code: ["roles/fail2ban/templates/deepops.local.j2#[sshd]"]
+        verdict: conforms
+      - id: local-files
+        text: '"You should avoid to change .conf files ... create new files with a .local extension" and "Please don''t copy it: cp /etc/fail2ban/jail.conf /etc/fail2ban/jail.local" (Proper fail2ban configuration): the role writes jail.d/deepops.local and removes a jail.local that is a copy of jail.conf.'
+        source: https://github.com/fail2ban/fail2ban/wiki/Proper-fail2ban-configuration
+        code: [roles/fail2ban/vars/main.yml#fail2ban_dropin, "roles/fail2ban/tasks/present.yml#Remove the copy, which overrides every default"]
+        verdict: conforms
+      - id: test-config
+        text: '"-t, --test test configuration" (fail2ban-client(1)), before the restart.'
+        source: https://github.com/fail2ban/fail2ban/blob/1.1.0/man/fail2ban-client.1
+        code: [roles/fail2ban/tasks/present.yml#Let fail2ban check the configuration]
+        verdict: conforms
+      - id: start-enable
+        text: '"Start and enable Fail2ban: systemctl start fail2ban; systemctl enable fail2ban" (the wiki): EPEL''s %systemd_post enables nothing by itself.'
+        source: https://github.com/fail2ban/fail2ban/wiki/How-to-install-fail2ban-packages
+        code: [roles/fail2ban/tasks/present.yml#Run fail2ban]
+        verdict: conforms
+      - id: nftables-execmem
+        text: 'EPEL''s 1.1.0 action.d/nftables.conf runs grep -oP and grep -qP when a jail stops with bans in place, and SELinux denies fail2ban_t the execmem PCRE''s JIT asks for ("avc: denied { execmem } for ... comm=grep scontext=system_u:system_r:fail2ban_t", gh-4137 on Rocky Linux 9.6 with 1.1.0-6.el9). fail2ban 1.1.1 rewrote the two lines with sed -E and grep -E; the role installs them as action.d/nftables.local (jail.conf(5): "create an [actionname].local file in the /etc/fail2ban/action.d directory and override the required settings").'
+        source: https://github.com/fail2ban/fail2ban/issues/4137
+        code: [roles/fail2ban/files/nftables.local, "roles/fail2ban/tasks/present.yml#Install the nftables ban action's fix", tests/fail2ban/test_nftables_stop.py]
+        verdict: conforms
+      - id: portal-jail
+        text: 'The portal jail reads Apache''s access log of roles/open_ondemand, which is not ported to Rocky Linux; there Apache is httpd, its logs under /var/log/httpd ("apache_access_log = /var/log/httpd/*access_log", paths-fedora.conf), not the paths and module file the role reads on Ubuntu.'
+        source: https://github.com/fail2ban/fail2ban/blob/1.1.0/config/paths-fedora.conf
+        code: ["roles/fail2ban/tasks/present.yml#Refuse a portal jail where the portal's Apache is not known", roles/fail2ban/vars/main.yml#fail2ban_platform_config]
+        verdict: not-applicable
+        reason: The role refuses the portal jail on Rocky Linux until roles/open_ondemand is ported there and the jail's Apache paths and header check are read for httpd.
+    assumptions:
+      - id: drop-in-order
+        kind: config-path
+        text: 'fail2ban reads "jail.conf, jail.d/*.conf (in alphabetical order), jail.local, jail.d/*.local (in alphabetical order)": jail.d/deepops.local is read after a hand-installed fail2ban-firewalld''s jail.d/00-firewalld.conf, so its ban actions win.'
+        source: https://github.com/fail2ban/fail2ban/blob/1.1.0/man/jail.conf.5
+        code: [roles/fail2ban/vars/main.yml#fail2ban_dropin]
+      - id: auth-limit-lines
+        kind: other
+        text: 'EPEL''s filter.d/sshd.conf (1.1.0 with 3782.patch and 54c0effc.patch: _daemon sshd(?:-session)?, journalmatch _SYSTEMD_UNIT=sshd.service + _COMM=sshd + _COMM=sshd-session, for OpenSSH 9.8 and later on Rocky Linux 10) counts "maximum authentication attempts exceeded" in every mode and never "Failed publickey" for a valid user, as Ubuntu''s; tests/fail2ban/test_sshd_failures.py runs it against the installed filter, not yet run with EPEL''s.'
+        source: https://src.fedoraproject.org/rpms/fail2ban/blob/epel9/f/fail2ban.spec
+        code: [roles/fail2ban/defaults/main.yml#fail2ban_sshd_count_auth_limit, tests/fail2ban/test_sshd_failures.py]
+      - id: service
+        kind: service
+        text: 'The unit is fail2ban.service (ExecStart=/usr/bin/fail2ban-server -xf start, ExecStop and ExecReload through fail2ban-client), After= and PartOf=firewalld.service.'
+        source: https://github.com/fail2ban/fail2ban/blob/1.1.0/files/fail2ban.service.in
+        code: [roles/fail2ban/handlers/main.yml#Restart fail2ban, roles/fail2ban/tasks/present.yml#Run fail2ban]
+      - id: upgrade-restart
+        kind: maintainer-script
+        text: '"%postun server: %systemd_postun_with_restart fail2ban.service" and "%preun server: %systemd_preun fail2ban.service": an upgrade restarts a running fail2ban, a removal stops and disables it.'
+        source: https://src.fedoraproject.org/rpms/fail2ban/blob/epel9/f/fail2ban.spec
+        code: [roles/fail2ban/tasks/absent.yml]
