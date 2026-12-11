@@ -161,7 +161,6 @@ deepops_platforms:
       - coredump
       - cuda_host_compiler
       - deepops_hosts
-      - default_target
       - disk_quota
       - dns_resolver
       - docker
@@ -269,7 +268,6 @@ deepops_platforms:
       - coredump
       - cuda_host_compiler
       - deepops_hosts
-      - default_target
       - disk_quota
       - dns_resolver
       - docker
