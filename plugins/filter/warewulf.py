@@ -3,7 +3,7 @@
 ref | warewulf_image_name     -> "rockylinux-9.9" (the name an image is imported under)
 ref | warewulf_image_source   -> "docker://ghcr.io/warewulf/warewulf-rockylinux@sha256:..."
 ipaddr | warewulf_network(netmask) -> "10.0.0.0"
-hostvars | warewulf_nodes(hosts, profile, devices) -> the `nodes` of nodes.conf
+hostvars | warewulf_nodes(hosts, profile, devices, netdev) -> the `nodes` of nodes.conf
 nodes | warewulf_hosts        -> ["10.0.2.1 n1", ...], the nodes' hosts-file lines
 settings | warewulf_profile_fields -> the deepops profile of nodes.conf
 
@@ -147,12 +147,13 @@ def warewulf_profile_fields(settings):
     return profile
 
 
-def warewulf_nodes(hostvars, hosts, profile, devices=None):
+def warewulf_nodes(hostvars, hosts, profile, devices=None, netdev=None):
     """{name: node} for nodes.conf: each host of HOSTS with the default profile and
     PROFILE, and its boot device's address and hardware address from its HOSTVARS
     (warewulf_ipaddr, else ansible_host; warewulf_hwaddr; warewulf_netdev where it
-    differs from the profile's), and the fields of its further network devices
-    (warewulf_network_devices) that differ from DEVICES, the profile's. A host without
+    differs from NETDEV, the profile's), and the fields of its further network devices
+    (warewulf_network_devices) that differ from DEVICES, the profile's: a node carries
+    only what is its own. A host without
     a hardware address, or two hosts with one address, are refused: a node nobody can
     tell apart never boots its own image."""
     shared = _devices(devices, "the profile")
@@ -184,10 +185,13 @@ def warewulf_nodes(hostvars, hosts, profile, devices=None):
             if (key, value) in seen:
                 raise ValueError(f"{host} and {seen[(key, value)]} have the same {key} {value}")
             seen[(key, value)] = host
-        netdev = {"hwaddr": hwaddr, "ipaddr": ipaddr}
-        if hv.get("warewulf_netdev"):
-            netdev["device"] = str(hv["warewulf_netdev"])
-        nodes[str(host)] = {"profiles": ["default", str(profile)], "network devices": {NETNAME: netdev} | own}
+        node_netdev = {"hwaddr": hwaddr, "ipaddr": ipaddr}
+        if hv.get("warewulf_netdev") and str(hv["warewulf_netdev"]) != str(netdev or ""):
+            node_netdev["device"] = str(hv["warewulf_netdev"])
+        nodes[str(host)] = {
+            "profiles": ["default", str(profile)],
+            "network devices": {NETNAME: node_netdev} | own,
+        }
     return nodes
 
 

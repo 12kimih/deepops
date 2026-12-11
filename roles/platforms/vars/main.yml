@@ -232,7 +232,6 @@ deepops_platforms:
       - sssd_client
       - standalone-container-registry
       - submit_holds
-      - warewulf
   rocky-10:
     name: Rocky Linux 10
     facts: {distribution: Rocky, distribution_major_version: "10"}
@@ -323,4 +322,3 @@ deepops_platforms:
       - sssd_client
       - standalone-container-registry
       - submit_holds
-      - warewulf

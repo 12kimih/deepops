@@ -34,6 +34,9 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/etc/warewulf.conf-el10, title: "The packaged warewulf.conf of EL10 (etc/warewulf.conf, EL9's, differs in the dhcp and tftp systemd names)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/etc/nodes.conf, title: The packaged nodes.conf (the default profile), read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/node/datastructure.go, title: "nodes.conf's fields (the YAML names Warewulf reads)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/util/util.go, title: "util.go (BuildFsImage: the image written by cpio, compressed by pigz or gzip)", read: 2026-12-11}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/configure/ssh.go, title: "configure/ssh.go (ssh-keygen for the cluster's keys)", read: 2026-12-11}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/warewulfd/daemon.go, title: "warewulfd/daemon.go (DaemonReload: /usr/sbin/service warewulfd reload)", read: 2026-12-11}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/app/wwctl/configure/main.go, title: "wwctl configure --all: TLS, warewulfd, TFTP, DHCP, NFS, SSH, then hostfile", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/host/rootfs/etc/hosts.ww, title: "The host overlay's /etc/hosts template (IncludeBlock of /etc/hosts, then the nodes)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/releases/tag/v4.7.2, title: "The v4.7.2 release (el9 and el10 RPMs, x86_64 and aarch64, and their sha256 digests)", read: 2026-12-10}
@@ -50,6 +53,11 @@ upstreams:
         text: 'The spec requires nfs-utils and ipxe-bootimgs-x86/-aarch64, and tftp-server with dhcp-server below EL10, dnsmasq from EL10 on (use_dnsmasq); the EL10 package ships the warewulf.conf whose dhcp and tftp "systemd name" is dnsmasq. dnf installs them with the package.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/warewulf.spec.in
         code: [roles/warewulf/vars/main.yml#warewulf_platforms, roles/warewulf/templates/warewulf.conf.j2]
+        verdict: conforms
+      - id: server-tools
+        text: 'wwctl runs programs on the server its spec does not require of the warewulf package: cpio for every image (util.go BuildFsImage: exec.Command("cpio", ...), compressed with pigz or gzip; the spec requires cpio only of warewulf-dracut), ssh-keygen in `configure ssh` (configure/ssh.go), and /usr/sbin/service to reload warewulfd after node changes (warewulfd/daemon.go DaemonReload, eleven callers). A server without one fails there (exec: "cpio": executable file not found). The role installs their packages, cpio, openssh and initscripts-service on Rocky Linux 9 and 10, beside the package; restorecon (util/selinux.go) runs only where SELinux is enabled, whose policy tools bring it.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/util/util.go
+        code: ["roles/warewulf/tasks/present.yml#Install what Warewulf runs and does not require", roles/warewulf/vars/main.yml#warewulf_server_tools]
         verdict: conforms
       - id: warewulf-conf
         text: 'Edit /etc/warewulf/warewulf.conf: ipaddr, netmask and network of the cluster''s private network; "Re-run both of these commands when making changes to warewulf.conf": `wwctl configure --all` and `systemctl restart warewulfd`. The role writes the packaged file with the site''s network and runs each configure step after a change.'
@@ -222,7 +230,7 @@ upstreams:
   - name: The distribution's DHCP, TFTP and iPXE packages under Warewulf
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: []
+    version: [rocky-9, rocky-10]
     unaudited: [ubuntu-24.04]
     unaudited_reason: >-
       Warewulf publishes no Ubuntu package and documents no Ubuntu install (its Debian

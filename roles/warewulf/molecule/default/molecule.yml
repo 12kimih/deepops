@@ -14,20 +14,26 @@ provisioner:
               ${DEEPOPS_MOLECULE_INSTANCE:-instance}-${MOLECULE_SCENARIO_NAME}: {}
           warewulf-node:
             hosts:
-              # Addresses on the server's network (read when nodes.conf is written).
+              # Each on the server's network, at this host number: converge.yml gives it
+              # its address from the server's (a node's variable read through hostvars
+              # cannot itself read hostvars).
               n1:
                 warewulf_hwaddr: "02:00:00:00:00:01"
-                warewulf_ipaddr: "{{ hostvars[groups['warewulf-server'][0]].warewulf_ipaddr | regex_replace('\\.\\d+$', '.201') }}"
+                scenario_host_number: 201
+                warewulf_network_devices: {ib: {ipaddr: 198.51.100.1}}
               n2:
                 warewulf_hwaddr: "02-00-00-00-00-02"
-                warewulf_ipaddr: "{{ hostvars[groups['warewulf-server'][0]].warewulf_ipaddr | regex_replace('\\.\\d+$', '.202') }}"
+                scenario_host_number: 202
                 warewulf_netdev: eth1
+                warewulf_network_devices: {ib: {ipaddr: 198.51.100.2, device: ibs8f0}}
     group_vars:
       all:
         # The container's own address: DHCP and TFTP listen on it.
         warewulf_ipaddr: "{{ ansible_facts.default_ipv4.address }}"
         warewulf_netmask: "{{ ansible_facts.default_ipv4.netmask }}"
         warewulf_dns_servers: [192.0.2.53]
+        # IPoIB on every node: the profile's device, each node its address.
+        warewulf_network_devices: {ib: {type: infiniband, device: ibp1s0, netmask: 255.255.255.0}}
         # The key prepare.yml writes on the controller.
         slurm_munge_key_file: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/munge.key"
 scenario:

@@ -28,7 +28,7 @@
 # stop the run after the package is in.
 - name: Read the nodes from the inventory
   ansible.builtin.set_fact:
-    warewulf_node_entries: "{{ hostvars | warewulf_nodes(groups['warewulf-node'] | default([]), warewulf_profile, warewulf_network_devices) }}"
+    warewulf_node_entries: "{{ hostvars | warewulf_nodes(groups['warewulf-node'] | default([]), warewulf_profile, warewulf_network_devices, warewulf_netdev) }}"
 
 - name: Require the site's MUNGE key
   ansible.builtin.assert:
@@ -76,6 +76,13 @@
     disable_gpg_check: true
     allow_downgrade: true
   when: not ansible_check_mode or warewulf_rpm_file.stat.exists
+
+# Programs wwctl runs on the server that the package does not require (vars/main.yml).
+- name: Install what Warewulf runs and does not require
+  repo_package:
+    use: dnf
+    name: "{{ warewulf_server_tools }}"
+    state: present
 
 # Everything below writes into the package's directories, as its group, or runs wwctl: a
 # preview on a host without Warewulf ends at the install it would make.

@@ -11,6 +11,13 @@ warewulf_platforms:
 _warewulf_platform: "{{ warewulf_platforms[ansible_facts | platform(deepops_platforms)] | default({}) }}"
 _warewulf_rpm: "warewulf-{{ warewulf_version }}-{{ warewulf_release }}.{{ _warewulf_platform.dist }}.{{ ansible_facts.architecture }}.rpm"
 
+# The programs wwctl execs on the server that the package's spec does not require, each
+# by its package on Rocky Linux 9 and 10: cpio builds every image (gzip, which compresses
+# it, is in every install); ssh-keygen (openssh) makes the nodes' keys in `configure ssh`;
+# /usr/sbin/service (initscripts-service) reloads warewulfd after a node is added,
+# changed or imported. restorecon runs only where SELinux is on, which brings it.
+warewulf_server_tools: [cpio, openssh, initscripts-service]
+
 warewulf_conf_file: /etc/warewulf/warewulf.conf
 warewulf_nodes_file: /etc/warewulf/nodes.conf
 # Site overlays live here; one of a distribution overlay's name shadows it (Overlays,
