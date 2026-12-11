@@ -3,7 +3,7 @@
 ref | warewulf_image_name     -> "rockylinux-9.9" (the name an image is imported under)
 ref | warewulf_image_source   -> "docker://ghcr.io/warewulf/warewulf-rockylinux@sha256:..."
 ipaddr | warewulf_network(netmask) -> "10.0.0.0"
-hostvars | warewulf_nodes(hosts, profile) -> the `nodes` of nodes.conf
+hostvars | warewulf_nodes(hosts, profile, devices) -> the `nodes` of nodes.conf
 nodes | warewulf_hosts        -> ["10.0.2.1 n1", ...], the nodes' hosts-file lines
 settings | warewulf_profile_fields -> the deepops profile of nodes.conf
 
@@ -11,7 +11,11 @@ nodes.conf is Warewulf's node registry, "edited directly or managed with configu
 management" (Node Configuration). Each node is a host of [warewulf-node]: its name is
 the inventory name, its address on the provisioning network warewulf_ipaddr (default
 ansible_host) and its boot interface's hardware address warewulf_hwaddr, both from its
-host_vars; the profile holds what every node shares. Field names are nodes.conf's own
+host_vars; the profile holds what every node shares. Further network devices (IPoIB, a
+second network) are warewulf_network_devices, {network name: nodes.conf's fields}: the
+server's value is the profile's, what every node shares (device, type, netmask), and a
+node's own the fields where it differs (its address), as `wwctl node set --netname`
+sets them (Node Configuration, Network). Field names are nodes.conf's own
 (internal/pkg/node/datastructure.go, v4.7.2): "network devices", "image name",
 "system overlay", "runtime overlay".
 """
@@ -26,6 +30,22 @@ MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
 IMAGE_NAME = re.compile(r"^[\w.:-]+$")
 # The network device every node boots on, as the quickstarts and OpenHPC name it.
 NETNAME = "default"
+# A network device's fields in nodes.conf (internal/pkg/node/datastructure.go NetDev,
+# v4.7.2): a name outside them is a typo Warewulf would drop without a word.
+NETDEV_FIELDS = (
+    "type",
+    "onboot",
+    "device",
+    "hwaddr",
+    "ipaddr",
+    "netmask",
+    "gateway",
+    "ipaddr6",
+    "prefixlen6",
+    "gateway6",
+    "mtu",
+    "tags",
+)
 
 
 def _split(ref):
@@ -74,22 +94,52 @@ def _profile_netdev(settings):
     return netdev
 
 
+def _devices(devices, where):
+    """{network name: {field: str}} of DEVICES (warewulf_network_devices), checked: the
+    boot device is the role's own settings, and only nodes.conf's fields are taken."""
+    out = {}
+    for name, fields in (devices or {}).items():
+        if name == NETNAME:
+            raise ValueError(
+                f"{where}: {NETNAME!r} is the boot device: warewulf_netdev, _hwaddr, _ipaddr set it"
+            )
+        if not isinstance(fields, dict):
+            raise ValueError(f"{where}: network device {name!r} is a mapping of nodes.conf's fields")
+        unknown = sorted(set(fields) - set(NETDEV_FIELDS))
+        if unknown:
+            raise ValueError(
+                f"{where}: network device {name!r}: {', '.join(unknown)} not one of {', '.join(NETDEV_FIELDS)}"
+            )
+        out[str(name)] = {str(key): _field(key, value) for key, value in fields.items()}
+    return out
+
+
+def _field(key, value):
+    """A field as nodes.conf holds it: text, tags a mapping of text, a hardware address
+    in lower case as --hwaddr takes it."""
+    if key == "tags":
+        return {str(k): str(v) for k, v in value.items()}
+    return str(value).lower() if key == "hwaddr" else str(value)
+
+
 def warewulf_profile_fields(settings):
     """The deepops profile, as OpenHPC 4.2.1's "nodes" profile (sections 5.2, 5.5,
     5.6): the image, the site overlays (system: the node configuration, the server's
     time zone, not the SSH host keys; runtime: the users, the secrets, the SSH host
     keys), the boot network's shared settings, the Slurm controller's tag, then the
     site's own fields (settings["extra"]) over it. SETTINGS: image, system_overlay,
-    runtime_overlay, netdev, netmask, gateway, dns_servers, slurmctld, extra."""
+    runtime_overlay, netdev, netmask, gateway, dns_servers, network_devices, slurmctld,
+    extra."""
     profile = {
         "comment": "deepops: every node of [warewulf-node] (roles/warewulf)",
         "image name": str(settings["image"]),
         "system overlay": [str(settings["system_overlay"]), "localtime", "~ssh.host_keys"],
         "runtime overlay": ["syncuser", str(settings["runtime_overlay"]), "ssh.host_keys"],
     }
-    netdev = _profile_netdev(settings)
-    if netdev:
-        profile["network devices"] = {NETNAME: netdev}
+    devices = {NETNAME: _profile_netdev(settings)} | _devices(settings.get("network_devices"), "the profile")
+    devices = {name: fields for name, fields in devices.items() if fields}
+    if devices:
+        profile["network devices"] = devices
     if settings.get("slurmctld"):
         profile["tags"] = {"slurmctld": str(settings["slurmctld"])}
     for key, value in (settings.get("extra") or {}).items():
@@ -97,12 +147,15 @@ def warewulf_profile_fields(settings):
     return profile
 
 
-def warewulf_nodes(hostvars, hosts, profile):
+def warewulf_nodes(hostvars, hosts, profile, devices=None):
     """{name: node} for nodes.conf: each host of HOSTS with the default profile and
     PROFILE, and its boot device's address and hardware address from its HOSTVARS
     (warewulf_ipaddr, else ansible_host; warewulf_hwaddr; warewulf_netdev where it
-    differs from the profile's). A host without a hardware address, or two hosts with
-    one address, are refused: a node nobody can tell apart never boots its own image."""
+    differs from the profile's), and the fields of its further network devices
+    (warewulf_network_devices) that differ from DEVICES, the profile's. A host without
+    a hardware address, or two hosts with one address, are refused: a node nobody can
+    tell apart never boots its own image."""
+    shared = _devices(devices, "the profile")
     nodes, seen = {}, {}
     for host in hosts or []:
         hv = hostvars[host]
@@ -116,14 +169,25 @@ def warewulf_nodes(hostvars, hosts, profile):
             raise ValueError(
                 f"{host}: warewulf_ipaddr (or ansible_host) is its IPv4 address, not {ipaddr!r}"
             ) from None
-        for key, value in (("hardware address", hwaddr), ("address", ipaddr)):
+        own = {
+            name: {k: v for k, v in fields.items() if shared.get(name, {}).get(k) != v}
+            for name, fields in _devices(hv.get("warewulf_network_devices"), host).items()
+        }
+        own = {name: fields for name, fields in own.items() if fields}
+        claims = [("hardware address", hwaddr), ("address", ipaddr)] + [
+            (key, fields[field])
+            for fields in own.values()
+            for key, field in (("hardware address", "hwaddr"), ("address", "ipaddr"))
+            if fields.get(field)
+        ]
+        for key, value in claims:
             if (key, value) in seen:
                 raise ValueError(f"{host} and {seen[(key, value)]} have the same {key} {value}")
             seen[(key, value)] = host
         netdev = {"hwaddr": hwaddr, "ipaddr": ipaddr}
         if hv.get("warewulf_netdev"):
             netdev["device"] = str(hv["warewulf_netdev"])
-        nodes[str(host)] = {"profiles": ["default", str(profile)], "network devices": {NETNAME: netdev}}
+        nodes[str(host)] = {"profiles": ["default", str(profile)], "network devices": {NETNAME: netdev} | own}
     return nodes
 
 

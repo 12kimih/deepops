@@ -46,6 +46,26 @@ warewulf_fstab:                  # what every node mounts
   - {spec: "10.0.0.1:/home", file: /home, vfstype: nfs, mntops: "defaults,nofail"}
 ```
 
+Name each interface by the predictable name the kernel and udev give it (`eno1`,
+`ibp65s0`; `udevadm test-builtin net_id /sys/class/net/<if>` prints it on a running
+host), never `eth0`: Warewulf renames the interface with the node's MAC address to the
+name given, and one of the kernel's own `eth` names may already be taken (Node Network).
+Further networks, IPoIB or a second Ethernet, are `warewulf_network_devices`, each
+with nodes.conf's fields: what every node shares in `group_vars`, each node's own
+fields (its address, a device name its hardware gives otherwise) in its `host_vars`:
+
+```yaml
+warewulf_network_devices:        # group_vars
+  ib: {type: infiniband, device: ibp65s0, netmask: 255.255.255.0}
+```
+
+```yaml
+warewulf_network_devices:        # host_vars/gpu01.yml
+  ib: {ipaddr: 10.0.3.1}
+```
+
+IPoIB needs `type: infiniband` for NetworkManager to configure it.
+
 Then `ansible-playbook -l slurm-cluster playbooks/slurm-cluster.yml`, or the play alone:
 
 ```bash
