@@ -196,9 +196,15 @@ class Programs(unittest.TestCase):
         """(what ran, the roles noted as left)."""
         variables = {f"{role}_only_if_missing": False, **variables}  # roles/docker_restart's, for Docker
         with tempfile.TemporaryDirectory() as tmp:
-            for part in ("tasks", "defaults"):
-                os.makedirs(f"{tmp}/roles/{role}/{part}")
-                shutil.copy(ROOT / "roles" / role / part / "main.yml", f"{tmp}/roles/{role}/{part}/main.yml")
+            # The role's own files as it runs them (tasks, defaults, vars, templates): a copy
+            # of named parts broke when a role gained vars/main.yml. Not its meta: the test
+            # is of the role's own choice, without its dependencies. present and absent are
+            # stubbed below.
+            shutil.copytree(
+                ROOT / "roles" / role,
+                f"{tmp}/roles/{role}",
+                ignore=shutil.ignore_patterns("molecule", "meta", "__pycache__"),
+            )
             for state in ("present", "absent"):
                 Path(tmp, "roles", role, "tasks", f"{state}.yml").write_text(
                     f"- ansible.builtin.debug: {{msg: RAN-{state}}}\n"
