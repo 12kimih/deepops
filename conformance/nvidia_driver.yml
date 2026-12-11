@@ -20,6 +20,7 @@ upstreams:
     release_notes: https://docs.nvidia.com/datacenter/tesla/index.html
     documents:
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html, title: Release notes 620.70.10 (Linux; the branch's newest release), read: 2026-12-10}
+      - {url: https://github.com/dkms-project/dkms/blob/v3.4.4/dkms.8.in, title: "dkms(8), 3.4.4 (EPEL 9's dkms, which kmod-nvidia-open-dkms requires at >= 3.1.8)", read: 2026-12-12}
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-580-196-11/index.html, title: Release notes 580.196.11 (the GPUs R580 supports; against R620's), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-615-71-10/index.html, title: Release notes 615.71.10 (the GPU and API support lists only), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/index.html, title: Driver Installation Guide (the 620 edition; for branch 620), read: 2026-12-10}
@@ -174,7 +175,12 @@ upstreams:
       - id: rhel-kernel-devel
         text: 'Rocky Linux, "Preparation": "The kernel headers and development packages for the currently running kernel can be installed with: Rocky Linux 9/10: dnf install kernel-devel-matched kernel-headers" (kernel-64k-devel-matched with the 64k kernel on aarch64); "the kernel headers and development packages for the running version of the kernel be installed at the time of the driver installation" (Pre-installation Actions). The matched metapackage is named at the running kernel''s version: unversioned it is the newest, which brings a newer kernel to a node running an older one.'
         source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/rocky-linux.html
-        code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_kernel_devel, "roles/nvidia_driver/tasks/redhat.yml#Install the running kernel's headers and development packages (RHEL family)"]
+        code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_rhel_kernel_devel, "roles/nvidia_driver/tasks/redhat.yml#Install the headers and development packages of the kernel the host boots (RHEL family)"]
+        verdict: conforms
+      - id: rhel-dkms-install-kernel
+        text: 'dkms(8), install: "Installs a built module/version combo onto the kernel it was built for. If the kernel option is not specified it assumes the currently running kernel. If the module has not been built, dkms will try to build it." The role installs nvidia/<version> with -k, the kernel the host boots (roles/deepops_paths kernel: the running one on a host, the image''s in a node image), and reads what DKMS holds with dkms status.'
+        source: https://github.com/dkms-project/dkms/blob/v3.4.4/dkms.8.in
+        code: ["roles/nvidia_driver/tasks/redhat.yml#Build and install the NVIDIA module for the kernel the host boots (RHEL family)", plugins/filter/kernel.py#dkms_missing, roles/deepops_paths/tasks/kernel.yml]
         verdict: conforms
       - id: rhel-epel
         text: 'Rocky Linux, "Satisfy third-party package dependencies": "Any such third-party repositories must be added to the package manager repository database before installing the NVIDIA driver rpm packages ... Rocky Linux 9/10: dnf config-manager --set-enabled crb; dnf install epel-release" (dkms, which kmod-nvidia-open-dkms requires, is EPEL''s). roles/package_repos enables crb, then installs epel-release from the EPEL permalink (EPEL''s own recommendation over a distribution''s copy, package_repos record): the same repository.'
@@ -334,12 +340,12 @@ upstreams:
         code: [roles/nvidia_driver/tasks/present.yml]
       - id: rhel-dkms-build
         kind: maintainer-script
-        text: 'kmod-nvidia-open-dkms''s %post runs "dkms build ... --force || :" and "dkms install ... --force || :" for the running kernel: a failed build does not fail the install, so the role requires a module on disk after it.'
-        source: "observed: rpm -qp --scripts kmod-nvidia-open-dkms-580.196.11-1.el9 and .el10"
-        code: [roles/nvidia_driver/tasks/present.yml#Require an NVIDIA kernel module on disk after the install]
+        text: 'kmod-nvidia-open-dkms''s %post runs "dkms build -m nvidia -v <version> -q --force || :" and "dkms install -m nvidia -v <version> -q --force || :", no kernel named (dkms takes the running one): a failed build does not fail the install, and in a node image (a chroot) the running kernel is the build server''s. The role installs the module for the kernel the host boots by name (rhel-dkms-install-kernel) and requires it on disk for that kernel after the install.'
+        source: "observed: rpm -qp --scripts kmod-nvidia-open-dkms-580.196.11-1.el9 and .el10, and kmod-nvidia-open-dkms-620.70.10-1.el9 (2026-12-12)"
+        code: [roles/nvidia_driver/tasks/present.yml#Require an NVIDIA kernel module on disk after the install, "roles/nvidia_driver/tasks/redhat.yml#Build and install the NVIDIA module for the kernel the host boots (RHEL family)"]
       - id: rhel-dkms-kernel
         kind: other
-        text: 'EPEL''s dkms requires "(kernel-devel-matched if kernel-core)", which the running kernel''s matched package installed first meets: the driver install brings no kernel (refused if it would).'
+        text: 'EPEL''s dkms requires "(kernel-devel-matched if kernel-core)", which the booted kernel''s matched package installed first meets: the driver install brings no kernel (refused if it would).'
         source: "observed: dnf repoquery --requires dkms (3.4.4-1.el10_3), Rocky Linux 10.3"
         code: [roles/nvidia_driver/vars/main.yml#nvidia_driver_kernel_packages, roles/nvidia_driver/tasks/redhat.yml#Install the NVIDIA driver (RHEL family)]
       - id: rhel-lock-lines

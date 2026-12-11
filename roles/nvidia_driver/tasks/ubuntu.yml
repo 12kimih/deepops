@@ -29,7 +29,7 @@
   vars:
     _branch: "{{ nvidia_driver_ubuntu_branch }}"
     _flavoured: "{{ _branch ~ ('-open' if nvidia_driver_kernel_modules == 'open' else '') }}"
-    _kernel_flavour: "{{ ansible_facts.packages | kernel_flavour(ansible_facts.kernel) }}"
+    _kernel_flavour: "{{ ansible_facts.packages | kernel_flavour(deepops_kernel) }}"
   when: nvidia_driver_install_method == 'ubuntu_repo'
 
 # The package whose presence (at the branch) means this driver is installed.

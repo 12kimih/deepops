@@ -107,13 +107,14 @@ nvidia_driver_rhel_target: >-
 # whose precompiled modules are Red Hat's (a RHEL subscription's Extensions repository).
 nvidia_driver_rhel_dkms: >-
   {{ not nvidia_driver_rhel_module_streams | bool or nvidia_driver_rhel_stream is search('-(open|dkms)$') }}
-# The running kernel's headers and development packages, by the metapackage the guide
-# names (kernel-devel-matched, kernel-64k-devel-matched for the 64k kernel on aarch64), at
-# the running kernel's version: unversioned it is the newest, which brings a newer kernel
-# when the node runs an older one.
+# The headers and development packages of the kernel the host boots (deepops_kernel:
+# the running one, a node image's own in an image), by the metapackage the guide names
+# (kernel-devel-matched, kernel-64k-devel-matched for the 64k kernel on aarch64), at that
+# kernel's version: unversioned it is the newest, which brings a newer kernel when the
+# node runs an older one.
 nvidia_driver_rhel_kernel_devel: >-
-  {{ ('kernel-64k-devel-matched-' if ansible_facts.kernel is search('\+64k$') else 'kernel-devel-matched-')
-     ~ (ansible_facts.kernel | regex_replace('\+64k$', '')) }}
+  {{ ('kernel-64k-devel-matched-' if deepops_kernel is search('\+64k$') else 'kernel-devel-matched-')
+     ~ (deepops_kernel | regex_replace('\+64k$', '')) }}
 # Fabric Manager, NSCQ, NVSDM and IMEX, as the guide's NVSwitch section lists them: on a
 # stream, through 615 its fm profile, from 620 the packages NVIDIA releases apart from the
 # driver (libnvsdm on x86_64 only); on Rocky 10 the four by name, held to the branch by
