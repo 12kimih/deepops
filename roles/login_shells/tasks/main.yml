@@ -2,22 +2,15 @@
 - name: Check the login shells
   ansible.builtin.import_tasks: supported.yml
 
-# A shell is never removed here: an account may still log in with it.
-- name: Install the login shells (Debian family)
+# A shell is never removed here: an account may still log in with it. The packages are
+# named alike on both families, and each adds /bin/<shell> and /usr/bin/<shell> to
+# /etc/shells (conformance/login_shells.yml).
+- name: Install the login shells
   repo_package:
-    use: apt
     name: "{{ login_shells }}"
     state: present
-    update_cache: true
-    cache_valid_time: 3600
-  when: ansible_facts.os_family == "Debian"
-
-- name: Install the login shells (RHEL family)
-  repo_package:
-    use: dnf
-    name: "{{ login_shells }}"
-    state: present
-  when: ansible_facts.os_family == "RedHat"
+    update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+    cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
 
 # bash reads /etc/profile, which reads /etc/profile.d/*.sh, and RHEL's zsh reads it too
 # (/etc/zprofile). Debian's zsh reads none of it, so a zsh login had no module command

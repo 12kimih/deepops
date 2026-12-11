@@ -1,0 +1,69 @@
+---
+# The login shells installed on every host and how each reads the cluster's environment
+# (roles/login_shells): the distribution's bash and zsh. Read on 2026-12-11 for Rocky
+# Linux 9.9 (bash 5.1.8, zsh 5.8) and 10.3 (bash 5.2.26, zsh 5.9), from their installed
+# manual pages and the startup files their packages ship.
+upstreams:
+  - name: bash and zsh (Rocky Linux packages)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: >-
+      The role's Ubuntu path (/etc/bash.bashrc, /etc/zsh) came before the records and was
+      not read for this one, which was written in the Rocky Linux port.
+    roles: [login_shells]
+    release_notes: https://tiswww.case.edu/php/chet/bash/NEWS
+    documents:
+      - {url: "man:bash(1)", title: "bash(1), INVOCATION: bash-5.1.8-9.el9 (Rocky Linux 9.9) and bash-5.2.26-6.el10 (10.3)", read: 2026-12-11}
+      - {url: "man:zsh(1)", title: "zsh(1), STARTUP/SHUTDOWN FILES: zsh-5.8-9.el9 and zsh-5.9-15.el10", read: 2026-12-11}
+      - {url: "file:/etc/bashrc", title: "/etc/bashrc of Rocky Linux 9.9 and 10.3 (setup package): the non-login branch", read: 2026-12-11}
+      - {url: "file:/etc/zprofile", title: "/etc/zprofile of zsh-5.8-9.el9 and zsh-5.9-15.el10: sources /etc/profile", read: 2026-12-11}
+    requirements:
+      - id: bash-ssh-command
+        text: >-
+          bash(1): when run by sshd "it reads and executes commands from ~/.bashrc, if that
+          file exists and is readable"; Rocky Linux's bash reads no system file without a
+          login, and the skeleton's ~/.bashrc reads /etc/bashrc, whose non-login branch
+          sources every /etc/profile.d/*.sh with its output dropped unless interactive. So
+          bash has no hook on the RHEL family: the cluster's files are read that way.
+        source: "man:bash(1)"
+        code: [roles/login_shells/vars/main.yml#login_shells_startup, roles/login_shells/molecule/default/verify.yml]
+        verdict: conforms
+      - id: zsh-zshenv
+        text: >-
+          zsh(1): "Commands are first read from /etc/zshenv; this cannot be overridden", and
+          it is "run for all instances of zsh", so the hook goes there (the RHEL family's
+          path, /etc/zsh/zshenv on Debian).
+        source: "man:zsh(1)"
+        code: [roles/login_shells/vars/main.yml#login_shells_startup, roles/login_shells/tasks/hooks.yml#Read the cluster's environment in each shell started without a login]
+        verdict: conforms
+      - id: zsh-login
+        text: >-
+          Rocky Linux's /etc/zprofile, which a zsh login reads, sources /etc/profile (and so
+          /etc/profile.d) itself: the role adds its loop to Debian's zprofile only.
+        source: "file:/etc/zprofile"
+        code: [roles/login_shells/tasks/main.yml#Read /etc/profile.d in a zsh login (Debian)]
+        verdict: conforms
+      - id: profile-d-output
+        text: >-
+          /etc/bashrc sources each /etc/profile.d/*.sh as `. "$i" >/dev/null` when not
+          interactive: standard output is dropped, what a file prints on stderr shows.
+        source: "file:/etc/bashrc"
+        code: [roles/login_shells/molecule/default/verify.yml]
+        verdict: conforms
+    assumptions:
+      - id: package-names
+        kind: other
+        text: >-
+          The shells are the packages bash and zsh, whose %post adds /usr/bin/zsh and
+          /bin/zsh to /etc/shells (bash's paths are setup's).
+        source: "observed: rpm -q --scripts zsh and /etc/shells on Rocky Linux 9.9 and 10.3 (2026-12-11)"
+        code: [roles/login_shells/tasks/main.yml#Install the login shells]
+      - id: bin-paths
+        kind: path
+        text: /bin is a link to usr/bin on both releases, so /bin/bash and /bin/zsh name the installed shells.
+        source: "observed: ls -l /bin on Rocky Linux 9.9 and 10.3"
+        code: [roles/login_shells/vars/main.yml#login_shells_startup]
+    commands:
+      - {command: "ssh NODE module avail (a command without a login, bash or zsh)", needs: [bash-ssh-command, zsh-zshenv]}

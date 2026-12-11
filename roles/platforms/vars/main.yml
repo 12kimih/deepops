@@ -185,7 +185,6 @@ deepops_platforms:
       - ldap_server
       - lmod
       - login_private_dirs
-      - login_shells
       - maas-controller
       - maintenance
       - maintenance_window
@@ -290,7 +289,6 @@ deepops_platforms:
       - ldap_server
       - lmod
       - login_private_dirs
-      - login_shells
       - maas-controller
       - maintenance
       - maintenance_window
