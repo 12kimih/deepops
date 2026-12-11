@@ -275,7 +275,9 @@ and pull request, one CI job each: the matrix is `scripts/deepops/molecule.py li
 a hand list, and a scenario CI leaves out is in its `EXCLUDED` with the reason. Molecule
 runs only in CI or on a workstation: `scripts/check.sh` and the commit hooks never start
 it, and `molecule.py test` refuses on a host DeepOps deployed (one with its component or
-deploy record), because the container gets `SYS_ADMIN` and the host's cgroup tree.
+deploy record), because the container gets `SYS_ADMIN` and the host's cgroup tree
+(and `SYS_PTRACE` and `NET_ADMIN`, which act only inside the container's own process
+and network namespaces).
 
 Molecule runs the role in a Docker container with systemd, so services start and
 restart as on a node. The container is never privileged and gets no host devices: it

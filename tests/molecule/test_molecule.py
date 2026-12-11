@@ -67,12 +67,13 @@ class Molecule(unittest.TestCase):
     def test_the_platform_cannot_reach_the_host(self):
         """A privileged container, or one given host devices, lets a role configure the
         Docker host's own hardware (the bmc scenario set the host BMC's address), and its
-        writable /proc/sys lets the image's systemd-sysctl set the host kernel's keys."""
+        writable /proc/sys lets the image's systemd-sysctl set the host kernel's keys.
+        NET_ADMIN reaches only the container's own network: never the host's."""
         (platform,) = load(BASE)["platforms"]
         self.assertFalse(platform.get("privileged", False))
         self.assertFalse([o for o in platform.get("security_opts", []) if "systempaths" in o])
         self.assertFalse(platform.get("devices"))
-        self.assertLessEqual(set(platform.get("capabilities", [])), {"SYS_ADMIN", "SYS_PTRACE"})
+        self.assertLessEqual(set(platform.get("capabilities", [])), {"SYS_ADMIN", "SYS_PTRACE", "NET_ADMIN"})
         self.assertNotIn("network_mode", platform)
 
     def test_the_platform_takes_only_the_run_s_share(self):
