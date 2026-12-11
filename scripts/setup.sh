@@ -125,11 +125,13 @@ case "$(readlink .callback_plugins 2>/dev/null)" in
     */ara/plugins/callback) rm -f .callback_plugins ;;
 esac
 # The tools scripts/check.sh runs from outside .venv, the missing ones (CI does the same).
-mapfile -t CHECK_DEB < <(scripts/check.sh --missing-tools)
-if [ "${#CHECK_DEB[@]}" -gt 0 ] ; then
+# --missing-tools names them for this machine's family.
+mapfile -t CHECK_TOOLS < <(scripts/check.sh --missing-tools)
+if [ "${#CHECK_TOOLS[@]}" -gt 0 ] ; then
     case "$ID" in
-        ubuntu*|debian*) as_sudo "${APT_RUN[@]}" -yq install --no-install-recommends "${CHECK_DEB[@]}" ;;
-        *) echo "NOTE: scripts/check.sh also needs (Debian names): ${CHECK_DEB[*]}" >&2 ;;
+        ubuntu*|debian*) as_sudo "${APT_RUN[@]}" -yq install --no-install-recommends "${CHECK_TOOLS[@]}" ;;
+        rocky) as_sudo dnf -y -q install "${CHECK_TOOLS[@]}" ;;
+        *) echo "NOTE: scripts/check.sh also needs: ${CHECK_TOOLS[*]}" >&2 ;;
     esac
 fi
 # git hooks live in the clone's common directory, shared by all its worktrees, and run
