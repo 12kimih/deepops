@@ -1,0 +1,29 @@
+---
+# root's authorized_keys holds the break-glass host's key, from its address, and nothing
+# else, with the modes sshd's StrictModes asks of it.
+- name: Verify
+  hosts: all:!break_glass
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read root's public key and authorized_keys
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: [/root/.ssh/id_ed25519.pub, /root/.ssh/authorized_keys]
+      register: keys
+
+    - name: Read the modes
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/root/.ssh, /root/.ssh/authorized_keys]
+      register: modes
+
+    - name: Check the file
+      vars:
+        _pub: "{{ keys.results[0].content | b64decode | trim }}"
+        _lines: "{{ keys.results[1].content | b64decode | split('\n') | reject('match', '#') | select | list }}"
+      ansible.builtin.assert:
+        that:
+          - _lines == ['from="192.0.2.10" ' ~ _pub]
+          - modes.results | map(attribute='stat.mode') | list == ['0700', '0600']
+        fail_msg: "{{ _lines }}"

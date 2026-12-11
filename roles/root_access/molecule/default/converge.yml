@@ -1,0 +1,6 @@
+---
+- name: Converge
+  hosts: all:!break_glass
+  become: true
+  roles:
+    - role: root_access

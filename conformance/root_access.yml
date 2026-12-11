@@ -1,0 +1,60 @@
+---
+# The break-glass path for root over SSH (roles/root_access): root's authorized_keys as
+# the distribution's OpenSSH server reads it. Read on 2026-12-11 for Rocky Linux 9.9 and
+# 10.3, both OpenSSH 9.9p1, from the installed sshd(8) and sshd_config(5).
+upstreams:
+  - name: OpenSSH server, root's authorized_keys (Rocky Linux package)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: >-
+      The role's Ubuntu path came before the records and was not read for this one, which
+      was written in the Rocky Linux port (conformance/sshd.yml reads Ubuntu's sshd).
+    roles: [root_access]
+    release_notes: https://www.openssh.com/releasenotes.html
+    documents:
+      - {url: "man:sshd(8)", title: "sshd(8), openssh-server-9.9p1-17.el9_9 (Rocky Linux 9.9) and 9.9p1-34.el10_3 (10.3)", read: 2026-12-11}
+      - {url: "man:sshd_config(5)", title: "sshd_config(5), the same packages", read: 2026-12-11}
+      - {url: https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/auth.c, title: "OpenSSH 9.9p1 auth.c, auth_log(): the Accepted line", read: 2026-12-11}
+    requirements:
+      - id: authorized-keys-file
+        text: >-
+          AUTHORIZED_KEYS FILE FORMAT: the default files are ~/.ssh/authorized_keys and
+          ~/.ssh/authorized_keys2, one key a line, "lines starting with a `#' are ignored as
+          comments". The role renders root's authorized_keys whole and removes both under
+          root_access_state absent.
+        source: "man:sshd(8)"
+        code: [roles/root_access/vars/main.yml#_root_access_content, roles/root_access/tasks/absent.yml#Remove root's authorized keys]
+        verdict: conforms
+      - id: from-option
+        text: >-
+          from="pattern-list": "either the canonical name of the remote host or its IP address
+          must be present"; a name matches only through DNS (UseDNS), so the role requires an
+          address for each break-glass host.
+        source: "man:sshd(8)"
+        code: [roles/root_access/tasks/present.yml#Require an address for each break-glass host, plugins/filter/ssh_trust.py#root_access_key_lines]
+        verdict: conforms
+      - id: strict-modes
+        text: 'StrictModes (default yes): sshd checks "file modes and ownership of the user''s files and home directory before accepting login": ~/.ssh 0700 and the file 0600, root''s.'
+        source: "man:sshd_config(5)"
+        code: [roles/root_access/tasks/present.yml#Create root's SSH directory, roles/root_access/tasks/present.yml#Allow exactly the break-glass hosts' root keys]
+        verdict: conforms
+    assumptions:
+      - id: accepted-log
+        kind: other
+        text: >-
+          sshd logs each login as auth_log's "%s %s%s%s for %s%.100s from %.200s port %d
+          ssh2%s%s" ("Accepted publickey for root from ADDRESS port PORT ssh2: TYPE
+          SHA256:..."), which the role reads to keep this run's own root login.
+        source: https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P1/auth.c
+        code: [roles/root_access/tasks/present.yml#Read how sshd let this run's root login in]
+      - id: session-process
+        kind: other
+        text: >-
+          Both releases' OpenSSH 9.9p1 runs each session as /usr/libexec/openssh/sshd-session
+          (OpenSSH 9.8 and later), whose journal entries carry _COMM=sshd-session; the role
+          reads sshd's and sshd-session's.
+        source: "observed: rpm -ql openssh-server on Rocky Linux 9.9 and 10.3 (2026-12-11)"
+        code: [roles/root_access/tasks/present.yml#Read how sshd let this run's root login in]
+    commands: []
