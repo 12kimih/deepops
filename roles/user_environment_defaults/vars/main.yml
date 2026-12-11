@@ -22,3 +22,12 @@ user_environment_files:
   hpcsdk: z95_nvhpc.sh
   login_shells: zz-cluster-environment.sh
 user_environment_marker: CLUSTER_ENVIRONMENT
+# The system file each supported shell reads when started without a login, by OS family
+# (roles/login_shells hooks it). bash(1), INVOCATION, as Ubuntu 24.04 builds it: an
+# interactive shell that is not a login reads /etc/bash.bashrc, and so does a shell sshd
+# runs a command with. zsh(1), STARTUP/SHUTDOWN FILES: every zsh reads zshenv first. The
+# RHEL family's bash reads none: only the user's ~/.bashrc, whose skeleton (/etc/skel)
+# reads /etc/bashrc, and that all of /etc/profile.d (conformance/login_shells.yml).
+user_environment_system_rc:
+  bash: {Debian: /etc/bash.bashrc}
+  zsh: {Debian: /etc/zsh/zshenv, RedHat: /etc/zshenv}

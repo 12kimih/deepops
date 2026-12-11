@@ -24,14 +24,10 @@
 - name: Check it is gone
   hosts: all
   become: true
-  gather_facts: false
+  vars_files: [../../../nfs_common/vars/main.yml]
   tasks:
-    - name: Read the nfs-common package status
-      ansible.builtin.command:
-        argv: [dpkg-query, -W, -f, '${db:Status-Abbrev}', nfs-common]
-      register: nfs_client_pkg
-      changed_when: false
-      failed_when: false
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
 
     - name: Look for the detach unit
       ansible.builtin.stat:
@@ -46,10 +42,12 @@
     - name: Check removal took all three
       ansible.builtin.assert:
         that:
-          - nfs_client_pkg.stdout is not match('ii')
+          - nfs_common_package not in ansible_facts.packages
           - not nfs_client_unit.stat.exists
           - "'/mnt/molecule' not in nfs_client_fstab.content | b64decode"
-        fail_msg: "left behind: nfs-common {{ nfs_client_pkg.stdout }}, unit {{ nfs_client_unit.stat.exists }}"
+        fail_msg: >-
+          left behind: {{ nfs_common_package if nfs_common_package in ansible_facts.packages else 'no package' }},
+          unit {{ nfs_client_unit.stat.exists }}
 
 - name: Remove it again
   hosts: all

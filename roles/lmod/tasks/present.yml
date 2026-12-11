@@ -129,15 +129,20 @@
 # As a user would meet it: an unprivileged account with a clean environment, in every
 # way each supported shell installed here starts (login, interactive, a command over
 # ssh, a script). The shells without a login need roles/login_shells' hook
-# (playbooks/generic/software.yml). It proves what this run wrote, so a preview, which
-# wrote nothing, has nothing to prove.
+# (playbooks/generic/software.yml), or, for a shell that reads no system file then
+# (user_environment_system_rc), the skeleton's rc file. It proves what this run wrote,
+# so a preview, which wrote nothing, has nothing to prove.
 - name: Check every shell finds this Lmod
   ansible.builtin.script:
     cmd: >-
       lmod-shell-check.py --version {{ lmod_version | quote }}
       --shells {{ user_environment_shells | join(',') | quote }}
-      --ssh-reads-system-rc {{ (ansible_facts.os_family == 'Debian') | string | lower }}
+      --user-rc-only {{ user_environment_shells | reject('in', _with_system_rc) | join(',') | quote }}
     executable: python3
+  vars:
+    _with_system_rc: >-
+      {{ user_environment_system_rc | dict2items
+         | selectattr('value.' ~ ansible_facts.os_family, 'defined') | map(attribute='key') | list }}
   changed_when: false
   when: not ansible_check_mode
 

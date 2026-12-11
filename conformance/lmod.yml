@@ -28,12 +28,16 @@ upstreams:
         code: [roles/lmod/vars/debian.yml#lmod_build_deps, roles/lmod/tasks/present.yml#Install Lmod's prerequisites (Debian)]
         verdict: conforms
       - id: rhel-packages
-        text: RHEL packages lua, lua-devel, lua-posix, lua-term (TACC's list adds lua-bitop, lua-json, lua-lpeg), tcl, tcl-devel; the role's RHEL list has no lua-bitop, lua-json or lua-lpeg and says nothing about it ("Lmod ships with lua-term and JSON4lua", README.old).
+        text: RHEL packages lua, lua-devel, lua-posix, lua-term (TACC's list adds lua-bitop, lua-json, lua-lpeg), tcl, tcl-devel.
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
         code: [roles/lmod/vars/redhat.yml#lmod_build_deps]
-        verdict: open
-        finding: "cannot verify: no RHEL host to run it on; the deviation from TACC's list is unwritten"
-        until: 2027-01-05
+        verdict: deviates
+        reason: 'No source of 9.5.1 requires bit, bit32 or lpeg, and Lmod ships its own JSON module (tools/json.lua; "Lmod ships with lua-term and JSON4lua", README.old), so lua-bitop, lua-json and lua-lpeg are left out; lua-filesystem is added, as configure.ac checks lfs.'
+      - id: c-compiler
+        text: 'configure.ac calls AC_PROG_CC, so configure stops without a C compiler ("no acceptable C compiler found in $PATH"), whichever interpreter is chosen; the fast Tcl interpreter (--with-fastTCLInterp=yes, the default) also needs the Tcl development package.'
+        source: https://github.com/TACC/Lmod/archive/refs/tags/9.5.1.tar.gz
+        code: [roles/lmod/vars/redhat.yml#lmod_build_deps, roles/lmod/vars/debian.yml#lmod_build_deps]
+        verdict: conforms
       - id: profile-links
         text: Link init/profile into /etc/profile.d as z00_lmod.sh.
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
@@ -90,7 +94,7 @@ upstreams:
       - id: bashrc-ssh-claim
         text: 'bash(1) of Ubuntu 24.04, INVOCATION: "If bash determines it is being run non-interactively in this fashion [by sshd], it reads and executes commands from /etc/bash.bashrc and ~/.bashrc"; README.Debian: bash is "compiled with a special option (-DSYS_BASHRC) that makes bash read /etc/bash.bashrc". bash tells sshd by SSH_CLIENT (the binary holds the name; env -i SSH_CLIENT=... bash -xc true traces bash.bashrc, without it nothing).'
         source: "observed: man bash and /usr/share/doc/bash/README.Debian.gz, bash 5.2.21-2ubuntu4, Ubuntu 24.04"
-        code: [roles/login_shells/vars/main.yml#login_shells_startup]
+        code: [roles/user_environment_defaults/vars/main.yml#user_environment_system_rc]
         verdict: conforms
     assumptions:
       - id: cve-fix
@@ -117,7 +121,7 @@ upstreams:
         kind: config-path
         text: '"The system zshenv file is sourced on all shell invocations."'
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
-        code: [roles/login_shells/vars/main.yml#login_shells_startup]
+        code: [roles/user_environment_defaults/vars/main.yml#user_environment_system_rc]
     commands:
       - {command: "module avail; module avail cuda; module spider cuda", needs: [modulespath, profile-links]}
       - {command: "module load cuda; module load cuda/VERSION; module list; module show cuda/VERSION", needs: [modulespath, profile-links]}

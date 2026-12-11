@@ -1,0 +1,55 @@
+---
+# A module tree another Lmod wrote, as OpenHPC's shared tree is laid out (/opt/ohpc/pub:
+# Tcl modulefiles, a compiler that puts its own tree of MPI builds on MODULEPATH, and the
+# "ohpc" module that loads the default environment). The site lists it in
+# lmod_module_paths (molecule.yml); the role names no such path.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Make the tree's directories
+      ansible.builtin.file:
+        path: "/opt/ohpc/pub/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - modulefiles/gnu14
+        - moduledeps/gnu14/openmpi5
+        - compiler/gcc/14.2.0/bin
+        - mpi/openmpi5-gnu14/5.0.7/bin
+
+    - name: Write the tree's modulefiles
+      ansible.builtin.copy:
+        dest: "/opt/ohpc/pub/{{ item.path }}"
+        content: "{{ item.content }}"
+        mode: "0644"
+      loop:
+        - path: modulefiles/gnu14/14.2.0
+          content: |
+            #%Module1.0#####################################################################
+            proc ModulesHelp { } {
+            puts stderr "GNU compiler collection"
+            }
+            module-whatis "Name: GNU Compiler Collection"
+            set     version             14.2.0
+            prepend-path    PATH                /opt/ohpc/pub/compiler/gcc/$version/bin
+            family "compiler"
+            prepend-path    MODULEPATH          /opt/ohpc/pub/moduledeps/gnu14
+        - path: moduledeps/gnu14/openmpi5/5.0.7
+          content: |
+            #%Module1.0#####################################################################
+            module-whatis "Name: openmpi5 built with gnu14 toolchain"
+            set     version             5.0.7
+            prepend-path    PATH                /opt/ohpc/pub/mpi/openmpi5-gnu14/$version/bin
+            setenv          MPI_DIR             /opt/ohpc/pub/mpi/openmpi5-gnu14/$version
+            family "MPI"
+        - path: modulefiles/ohpc
+          content: |
+            #%Module1.0#####################################################################
+            module-whatis "Name: OpenHPC default environment"
+            if [ module-info mode load ] {
+                if { ![ is-loaded gnu14 ] } { module load gnu14 }
+                if { ![ is-loaded openmpi5 ] } { module load openmpi5 }
+            }
+      loop_control:
+        label: "{{ item.path }}"

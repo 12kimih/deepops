@@ -2,12 +2,16 @@
 # The serial console over the BMC's SOL (roles/serial_console, through roles/host_baseline
 # kernel_args): GRUB's serial terminal from Ubuntu 24.04 (2.12) and the kernel's console=.
 # From the upstream conformance audit of 2026-12-06 (os-base group, "Serial console and
-# GRUB"). The GNU GRUB manual online documents the newest GRUB (2.16).
+# GRUB"). The GNU GRUB manual online documents the newest GRUB (2.16). The Rocky Linux
+# record (9 and 10, read 2026-12-11) follows Red Hat's kernel guides, whose boot path is
+# grubby on BLS entries, and the scenario's runs of Rocky's own grubby.
 upstreams:
   - name: GRUB serial terminal and kernel console
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: The RHEL family boots through grubby and BLS entries, the next record.
     roles: [serial_console]
     release_notes: https://www.gnu.org/software/grub/manual/grub/grub.html
     documents:
@@ -52,5 +56,66 @@ upstreams:
         verdict: open
         finding: os-base serial console unverified claim (grub.cfg.new)
         until: 2027-01-05
+    own_settings:
+      serial_console_enabled: deepops' own switch, off by default because which port SOL is wired to is a BIOS setting the site confirms; no GRUB capability.
+  - name: GRUB serial terminal and kernel console (Rocky Linux)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: Ubuntu's grub.d path is the record above.
+    roles: [serial_console]
+    release_notes: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-configuring_kernel_command_line_parameters
+    documents:
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/managing_monitoring_and_updating_the_kernel/Red_Hat_Enterprise_Linux-9-Managing_monitoring_and_updating_the_kernel-en-US.pdf", title: "RHEL 9 Managing, monitoring, and updating the kernel, chapter 4 (4.2 boot entries, 4.5 all boot entries, 4.6 serial console, 4.7 the GRUB configuration file)", read: 2026-12-11}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-changing_kernel_command_line_parameters_for_all_boot_entries", title: "RHEL 10: Change kernel command-line parameters for all boot entries", read: 2026-12-11}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-configuring_grub_2_settings_to_enable_serial_console_connection", title: "RHEL 10: Configure GRUB settings to enable serial console connection", read: 2026-12-11}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v5.14/Documentation/admin-guide/kernel-parameters.txt", title: "Linux v5.14 kernel-parameters.txt (Rocky Linux 9's kernel), console=", read: 2026-12-11}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.12/Documentation/admin-guide/kernel-parameters.txt", title: "Linux v6.12 kernel-parameters.txt (Rocky Linux 10's kernel), console=", read: 2026-12-11}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v5.14/Documentation/admin-guide/serial-console.rst", title: Linux v5.14 serial-console.rst, read: 2026-12-11}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.12/Documentation/admin-guide/serial-console.rst", title: Linux v6.12 serial-console.rst, read: 2026-12-11}
+      - {url: https://www.gnu.org/software/grub/manual/grub/grub.html, title: GNU GRUB manual (GRUB_TERMINAL), read: 2026-12-11}
+    requirements:
+      - id: el-all-entries
+        text: '"grubby --update-kernel=ALL --args=..." adds a parameter "to each /boot/loader/entries/<entry>.conf file", and --remove-args takes one out of each; "There is no need to update boot menu for the systems the use the GRUB boot loader" (RHEL 10; RHEL 9 4.5).'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-changing_kernel_command_line_parameters_for_all_boot_entries"
+        code: ["roles/host_baseline/tasks/kernel_args.yml#Add the kernel arguments to every installed kernel", "roles/host_baseline/tasks/kernel_args.yml#Take out the kernel arguments no longer wanted", roles/serial_console/vars/main.yml#serial_console_kernel_args]
+        verdict: conforms
+      - id: el-later-kernels
+        text: '"When installing a newer version of the kernel in Red Hat Enterprise Linux 10 systems, the grubby tool passes the kernel command-line arguments from the previous kernel version"; grubby --update-kernel=ALL also writes them to /etc/kernel/cmdline and GRUB_CMDLINE_LINUX in /etc/default/grub, which later kernels take theirs from.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-changing_kernel_command_line_parameters_for_all_boot_entries"
+        code: ["roles/host_baseline/tasks/kernel_args.yml#Add the kernel arguments to every installed kernel", roles/serial_console/molecule/default/verify.yml]
+        verdict: conforms
+      - id: el-grub-serial
+        text: 'Add GRUB_TERMINAL and GRUB_SERIAL_COMMAND ("serial --speed=... --unit=0 --word=8 --parity=no --stop=1") to /etc/default/grub, then "grub2-mkconfig -o /boot/grub2/grub.cfg", which "applies to both, BIOS and UEFI based machines" (RHEL 10; RHEL 9 4.6).'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-configuring_grub_2_settings_to_enable_serial_console_connection"
+        code: ["roles/host_baseline/tasks/kernel_args.yml#Set the other boot loader settings", "roles/host_baseline/tasks/kernel_args.yml#Rebuild the boot configuration", roles/serial_console/vars/main.yml#serial_console_grub_settings]
+        verdict: conforms
+      - id: el-grub-terminal-both
+        text: Red Hat's example sets GRUB_TERMINAL="serial", which "configures GRUB to use the serial command line instead of the graphical interface"; the role sets "console serial", a list GRUB_TERMINAL takes (GNU GRUB manual).
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/administer-configuring_grub_2_settings_to_enable_serial_console_connection"
+        code: [roles/serial_console/vars/main.yml#serial_console_grub_settings]
+        verdict: deviates
+        reason: The menu stays on the local console (a crash cart, the BMC's video redirection) as well as on SOL.
+      - id: el-bls-kept
+        text: 'grub2-mkconfig rewrites the BLS entries'' arguments from GRUB_CMDLINE_LINUX only when given --update-bls-cmdline (RHEL 9 4.7); the role''s rebuild passes no such option, so the entries keep what grubby gave them.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/managing_monitoring_and_updating_the_kernel/Red_Hat_Enterprise_Linux-9-Managing_monitoring_and_updating_the_kernel-en-US.pdf"
+        code: ["roles/host_baseline/tasks/kernel_args.yml#Rebuild the boot configuration"]
+        verdict: conforms
+      - id: el-kernel-console
+        text: 'console=ttyS<n>,<baud><parity><bits> (kernel-parameters.txt); "the last device will be used when you open /dev/console" when each device type is named once (serial-console.rst, v6.12), so console=tty0 console=ttyS1,115200n8 makes the serial line /dev/console.'
+        source: "https://raw.githubusercontent.com/torvalds/linux/v6.12/Documentation/admin-guide/serial-console.rst"
+        code: [roles/serial_console/vars/main.yml#serial_console_kernel_args]
+        verdict: conforms
+    assumptions:
+      - id: el-one-console-each
+        kind: other
+        text: The host's arguments name no other console of either type; another console=ttyS or console=tty beside the role's falls under the kernel's rules for a type named twice (only the first of each type gets output; /dev/console the first registered).
+        source: "https://raw.githubusercontent.com/torvalds/linux/v6.12/Documentation/admin-guide/serial-console.rst"
+      - id: el-grubby-observed
+        kind: other
+        text: grubby updates the BLS entries, /etc/kernel/cmdline and GRUB_CMDLINE_LINUX together on --update-kernel=ALL.
+        source: "observed: the serial_console scenario, grubby 8.40-69.el9 (Rocky Linux 9) and 8.40-83.el10 (Rocky Linux 10)"
+        code: [roles/serial_console/molecule/default/verify.yml]
     own_settings:
       serial_console_enabled: deepops' own switch, off by default because which port SOL is wired to is a BIOS setting the site confirms; no GRUB capability.

@@ -23,12 +23,14 @@
         - /sw/modules/all
       register: lmod_paths
 
+    # Each family's rc files (roles/login_shells): a file the family has not is no match
+    # (grep -s; its exit says only that some file was missing, the list is what counts).
     - name: Read the shells' rc files for the hooks
       ansible.builtin.command:
-        argv: [grep, -l, "DeepOps: Lmod", /etc/bash.bashrc, /etc/zsh/zshenv]
+        argv: [grep, -ls, "DeepOps: Lmod", /etc/bash.bashrc, /etc/zsh/zshenv, /etc/zshenv]
       register: lmod_hooks
       changed_when: false
-      failed_when: lmod_hooks.rc > 1
+      failed_when: false
 
     - name: Check removal took Lmod and kept the trees
       vars:

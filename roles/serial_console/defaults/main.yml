@@ -9,6 +9,16 @@ serial_console_enabled: false
 serial_console_port: ttyS1
 serial_console_speed: 115200
 
+# Whether this host's boot loader is the role's to change: the kernel arguments (Debian
+# family: a grub.d drop-in, then update-grub; RHEL family: grubby on every installed
+# kernel's BLS entry) and GRUB's own settings. false on a host booted over the network
+# with its kernel arguments given elsewhere: a Warewulf 4 node ([warewulf-node],
+# roles/warewulf) boots the kernel and the arguments nodes.conf gives it, so there the
+# role changes nothing and only says whether the running kernel has the console; the
+# site lists the console= arguments in warewulf_kernel_args instead
+# (docs/slurm-cluster/warewulf.md).
+serial_console_boot_loader: "{{ inventory_hostname not in groups['warewulf-node'] | default([]) }}"
+
 # GRUB's own menu on the serial line too, so a stuck node can be booted with different
 # kernel arguments. A hidden zero-second menu cannot be caught over a serial line.
 serial_console_grub_menu: true

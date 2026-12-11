@@ -1,6 +1,7 @@
 ---
-# A server install's crash handling: apport with its core handler, which the component
-# replaces.
+# A server install's crash handling: on Ubuntu apport with its core handler, which the
+# component replaces. Rocky Linux has no other handler (no abrt from 9 on); its container
+# image lacks systemd-udev, which ships systemd-coredump there, so the role installs it.
 - name: Prepare
   hosts: all
   become: true
@@ -9,3 +10,4 @@
       ansible.builtin.apt:
         name: [apport, apport-core-dump-handler]
         update_cache: true
+      when: ansible_facts.os_family == 'Debian'

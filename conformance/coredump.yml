@@ -6,6 +6,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: The Rocky Linux package is the record below.
     roles: [coredump]
     release_notes: https://launchpad.net/ubuntu/noble/+source/systemd/+changelog
     documents:
@@ -52,3 +54,49 @@ upstreams:
         verdict: conforms
     commands:
       - {command: "srun bash -c 'ulimit -c unlimited; sh -c \"kill -SEGV $$\"; coredumpctl list --since=-5min --no-legend'", needs: [job-core-limit, user-path, size-bounds]}
+  - name: systemd-coredump (Rocky Linux package)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: The Ubuntu package is the record above.
+    roles: [coredump]
+    release_notes: https://git.rockylinux.org/staging/rpms/systemd
+    documents:
+      - {url: https://www.freedesktop.org/software/systemd/man/252/coredump.conf.html, title: "coredump.conf(5) (systemd 252, Rocky Linux 9)", read: 2026-12-11}
+      - {url: https://www.freedesktop.org/software/systemd/man/252/systemd-coredump.html, title: "systemd-coredump(8) (systemd 252, Rocky Linux 9)", read: 2026-12-11}
+      - {url: https://www.freedesktop.org/software/systemd/man/257/coredump.conf.html, title: "coredump.conf(5) (systemd 257, Rocky Linux 10)", read: 2026-12-11}
+      - {url: https://www.freedesktop.org/software/systemd/man/257/systemd-coredump.html, title: "systemd-coredump(8) (systemd 257, Rocky Linux 10)", read: 2026-12-11}
+    requirements:
+      - id: handler-package
+        text: systemd-coredump, its 50-coredump.conf (the core pattern) and the tmpfiles rule of /var/lib/systemd/coredump are systemd-udev's, the system's device manager, which every installed host has; abrt, Red Hat's earlier handler, is not in Rocky Linux 9 or 10.
+        source: "observed: rpm -qf /usr/lib/systemd/systemd-coredump /usr/lib/sysctl.d/50-coredump.conf, systemd-udev-252-79.el9_9.1 (Rocky Linux 9.9) and systemd-udev-257-33.el10 (10.3)"
+        code: [roles/coredump/vars/main.yml#_coredump_handler_packages, roles/coredump/vars/main.yml#_coredump_os_packages, roles/coredump/tasks/present.yml#Install systemd-coredump]
+        verdict: conforms
+      - id: core-pattern
+        text: 'The package''s 50-coredump.conf pipes each crash to systemd-coredump with %c, the core size limit, which systemd-coredump(8) honours ("the core dump will only be processed when the related resource limits are sufficient"). What else it passes follows the handler of the release: %P %u %g %s %t %c %h in 9.4 (systemd-udev 252-32), %P %u %g %s %t %c %h %d %F in 9.9 (252-79) and 10.3 (257-33). The role''s file sets the installed package''s own pattern, read from it and checked to pass %c, so the user''s ulimit -c decides as on Ubuntu.'
+        source: "observed: /usr/lib/sysctl.d/50-coredump.conf, Rocky Linux 9.4, 9.9 and 10.3"
+        code: [roles/coredump/vars/main.yml#coredump_core_pattern, roles/coredump/tasks/present.yml#Read the handler package's core pattern, roles/coredump/tasks/present.yml#Check the pattern hands each crash to systemd-coredump within the core size limit, roles/coredump/tasks/present.yml#Hand crashes to systemd-coredump within the core size limit]
+        verdict: conforms
+      - id: absent-pattern
+        text: Without the role's file boot applies the package's pattern again, a pipe to the handler that stays installed; absent sets that pattern at once.
+        source: "observed: systemd-analyze cat-config sysctl.d, Rocky Linux 9.9 and 10.3"
+        code: [roles/coredump/vars/main.yml#coredump_core_pattern_without, roles/coredump/tasks/absent.yml#Give the core pattern back as boot sets it]
+        verdict: conforms
+      - id: size-bounds
+        text: 'ProcessSizeMax and ExternalSizeMax default to 32G on 64-bit systems, MaxUse and KeepFree to 10% and 15% of the filesystem. The role adds no settings by default, and the default''s comment says so.'
+        source: https://www.freedesktop.org/software/systemd/man/252/coredump.conf.html
+        code: [roles/coredump/defaults/main.yml#coredump_settings, roles/coredump/tasks/present.yml#Configure systemd-coredump]
+        verdict: conforms
+      - id: distribution-size-settings
+        text: Rocky Linux 9.9's /etc/systemd/coredump.conf sets ProcessSizeMax=1G and ExternalSizeMax=1G; 9.4's sets nothing (only the defaults, commented); 10.3 ships no such file. The role's default comment names 9.9's.
+        source: "observed: /etc/systemd/coredump.conf, Rocky Linux 9.4, 9.9 and 10.3"
+        code: [roles/coredump/defaults/main.yml#coredump_settings]
+        verdict: conforms
+      - id: stored-cores-age
+        text: 'The package''s tmpfiles rule is "d /var/lib/systemd/coredump 0755 root root 2w" in Rocky Linux 9.9 and 10.3, three days ("3d") in 9.4: stored cores stay that long, as the role''s comment says.'
+        source: "observed: /usr/lib/tmpfiles.d/systemd.conf, Rocky Linux 9.4, 9.9 and 10.3"
+        code: [roles/coredump/defaults/main.yml#coredump_state]
+        verdict: conforms
+    commands:
+      - {command: "srun bash -c 'ulimit -c unlimited; sh -c \"kill -SEGV $$\"; coredumpctl list --since=-5min --no-legend'", needs: [core-pattern, size-bounds]}

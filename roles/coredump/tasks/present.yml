@@ -9,9 +9,26 @@
 
 - name: Install systemd-coredump
   repo_package:
-    name: "{{ coredump_packages }}"
+    name: "{{ coredump_handler_packages }}"
     state: present
-  when: coredump_packages | length > 0
+
+- name: Read the handler package's core pattern
+  ansible.builtin.slurp:
+    src: "{{ coredump_package_sysctl_file }}"
+  register: coredump_package_sysctl
+  failed_when: false  # judged below
+  when: ansible_facts.os_family not in _coredump_core_patterns
+
+# A preview before the package is installed has no pattern to read yet.
+- name: Check the pattern hands each crash to systemd-coredump within the core size limit
+  ansible.builtin.assert:
+    that: >-
+      coredump_core_pattern is match('[|]/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c( |$)')
+      or (ansible_check_mode and 'content' not in coredump_package_sysctl)
+    fail_msg: >-
+      {{ coredump_package_sysctl_file }} sets kernel.core_pattern to "{{ coredump_core_pattern }}":
+      not a pipe to systemd-coredump that passes the crashing process's core size limit (%c).
+    quiet: true
 
 - name: Hand crashes to systemd-coredump within the core size limit
   ansible.builtin.include_role:

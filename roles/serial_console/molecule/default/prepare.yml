@@ -10,8 +10,45 @@
         content: |
           GRUB_TIMEOUT_STYLE=hidden
           GRUB_TIMEOUT=0
-          GRUB_CMDLINE_LINUX=""
+          GRUB_CMDLINE_LINUX="ro"
           # BEGIN ANSIBLE MANAGED -- serial console
           GRUB_TERMINAL="console serial"
           # END ANSIBLE MANAGED -- serial console
         mode: "0644"
+
+    # The RHEL family's kernels are BLS entries grubby edits; the container has no
+    # kernel, so it gets the entry an installed one would have (no grub.cfg is built).
+    - name: Install grubby (RHEL family)
+      ansible.builtin.dnf:
+        name: grubby
+        state: present
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Make the directory of the boot entries (RHEL family)
+      ansible.builtin.file:
+        path: /boot/loader/entries
+        state: directory
+        mode: "0755"
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Give the container an installed kernel's boot entry (RHEL family)
+      ansible.builtin.copy:
+        dest: /boot/loader/entries/molecule-6.0.0-1.x86_64.conf
+        content: |
+          title Rocky Linux (6.0.0-1.x86_64)
+          version 6.0.0-1.x86_64
+          linux /vmlinuz-6.0.0-1.x86_64
+          initrd /initramfs-6.0.0-1.x86_64.img
+          options root=/dev/sda1 ro
+          grub_users $grub_users
+          grub_arg --unrestricted
+          grub_class rocky
+        mode: "0644"
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Give it the kernel the entry names (RHEL family)
+      ansible.builtin.copy:
+        dest: /boot/vmlinuz-6.0.0-1.x86_64
+        content: ""
+        mode: "0755"
+      when: ansible_facts.os_family == 'RedHat'

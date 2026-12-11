@@ -1,6 +1,7 @@
 ---
 # The docs' Ubuntu/Debian package list (Lua 5.3, luaposix, Tcl), with luafilesystem from
-# the source's INSTALL and the build tools.
+# the source's INSTALL and the build tools: configure needs a C compiler (AC_PROG_CC),
+# make and bc.
 lmod_build_deps:
   - lua5.3
   - lua-bit32
@@ -15,6 +16,7 @@ lmod_build_deps:
   - tcl8.6
   - tcl8.6-dev
   - libtcl8.6
+  - gcc
   - make
   - bc
 lmod_distro_packages: [lmod]

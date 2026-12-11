@@ -1,0 +1,13 @@
+---
+# A host whose boot loader is not the role's (a Warewulf node): switched off there, the
+# role takes nothing out of the boot configuration verify reads.
+- name: Switch it off where the boot loader is not the role's
+  hosts: all
+  become: true
+  tasks:
+    - name: Run the role off, with the boot loader not its own
+      ansible.builtin.include_role:
+        name: serial_console
+      vars:
+        serial_console_enabled: false
+        serial_console_boot_loader: false

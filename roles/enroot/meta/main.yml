@@ -1,5 +1,6 @@
 ---
 galaxy_info:
+  namespace: deepops
   role_name: enroot
   author: DeepOps
   description: Install and configure NVIDIA enroot (unprivileged container runtime)

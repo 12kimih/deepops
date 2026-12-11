@@ -6,11 +6,12 @@
     path: /etc/default/grub
     marker: "# {mark} ANSIBLE MANAGED -- serial console"
     state: absent
+  when: serial_console_boot_loader | bool
   tags:
     - serial_console
 
 # The kernel's console on the serial line too, and GRUB's terminal, while it is enabled;
-# none of it when not (kernel_args removes the file). From the next boot either way (no
+# none of it when not (kernel_args removes it). From the next boot either way (no
 # reboot is asked for).
 - name: Configure the serial console
   ansible.builtin.include_role:
@@ -20,14 +21,36 @@
       tags: [serial_console]
   vars:
     host_baseline_kernel_args_owner: serial-console
-    host_baseline_kernel_args: >-
-      {{ ['console=tty0', 'console=' ~ serial_console_port ~ ',' ~ serial_console_speed ~ 'n8']
-         if serial_console_enabled | bool else [] }}
-    host_baseline_kernel_args_grub: >-
-      {{ {} if not serial_console_enabled | bool else {'GRUB_TERMINAL': 'console serial',
-          'GRUB_SERIAL_COMMAND': 'serial --speed=' ~ serial_console_speed ~ ' --unit='
-            ~ (serial_console_port | regex_replace('^ttyS', '')) ~ ' --word=8 --parity=no --stop=1'}
-         | combine({'GRUB_TIMEOUT': serial_console_grub_timeout | string, 'GRUB_TIMEOUT_STYLE': 'menu'}
-                   if serial_console_grub_menu | bool else {}) }}
+    host_baseline_kernel_args: "{{ serial_console_kernel_args }}"
+    host_baseline_kernel_args_grub: "{{ serial_console_grub_settings }}"
+  when: serial_console_boot_loader | bool
+  tags:
+    - serial_console
+
+# A host whose kernel arguments come from elsewhere (serial_console_boot_loader false: a
+# Warewulf node's from nodes.conf): nothing is changed, and a kernel booted without the
+# console is said, with where its arguments are given.
+- name: Read the running kernel's arguments
+  ansible.builtin.slurp:
+    src: /proc/cmdline
+  register: serial_console_cmdline
+  when:
+    - not serial_console_boot_loader | bool
+    - serial_console_kernel_args | length > 0
+  tags:
+    - serial_console
+
+- name: Say the running kernel lacks the console
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }}'s boot loader is not this role's (serial_console_boot_loader):
+      the running kernel lacks {{ _missing | join(' ') }}. Give them where its kernel
+      arguments come from (a Warewulf node: warewulf_kernel_args, roles/warewulf) and
+      boot it again.
+  vars:
+    _missing: "{{ serial_console_kernel_args | reject('in', (serial_console_cmdline.content | b64decode).split()) | list }}"
+  when:
+    - serial_console_cmdline is not skipped
+    - _missing | length > 0
   tags:
     - serial_console

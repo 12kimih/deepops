@@ -3,7 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: lmod}
   - role: deepops_paths  # deepops_dir, sm_* module paths
-  - role: user_environment_defaults  # user_environment_files, user_environment_shells
+  - role: user_environment_defaults  # user_environment_files, user_environment_shells, user_environment_system_rc
 
 galaxy_info:
   namespace: deepops
