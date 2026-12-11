@@ -206,6 +206,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cluster_sudoers | sudo (Rocky Linux package) | `rocky-9, rocky-10` | 7 requirements |  |
 | coredump | systemd-coredump | `ubuntu-24.04` | 6 requirements | `stored-cores-age` (monitoring coredump CONTRADICTS-DOCS (cores stay two weeks), 2027-01-05 other)<br>`job-core-limit` (monitoring coredump unverified claim (job core size limit), 2026-12-31 user)<br>`user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2026-12-31 user) |
 | cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 4 requirements | `repo-driver-packages` (nvidia F12, 2027-01-05 other) |
+| cuda_host_compiler | CUDA host compilers (each platform's GCC packages) | `rocky-10, rocky-9, ubuntu-24.04` | 3 requirements |  |
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 8 requirements |  |
 | dcgm | DCGM (major in the package name) | `4` | 13 requirements |  |
 | dcgm | DCGM installation on each platform (CUDA repository, apt and dnf) | `rocky-10, rocky-9, ubuntu-24.04` | 10 requirements |  |

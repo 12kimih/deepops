@@ -3,5 +3,3 @@
 # compilers the modules need. The default g++ is installed but not recorded: people build
 # with it whether or not CUDA modules are offered, so removing the component leaves it.
 cuda_host_compiler_items: "{{ _cuda_host_compiler_packages | map('regex_replace', '^', 'package:') | list }}"
-# The default compiler's package.
-cuda_host_compiler_default_package: "{{ 'g++' if ansible_facts.os_family == 'Debian' else 'gcc-c++' }}"

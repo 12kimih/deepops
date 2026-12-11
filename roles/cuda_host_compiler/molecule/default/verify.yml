@@ -1,0 +1,40 @@
+---
+# Every toolkit offered (roles/cuda_toolkit_defaults, at the default driver branch) has a
+# compiler its nvcc accepts on this host, installed: the distribution's default g++, or
+# the versioned one the record names. The offer reaches back to CUDA 11.8, whose nvcc
+# takes GCC 11 at most: Ubuntu 24.04's default is GCC 13, so it takes versioned ones;
+# the default of Rocky Linux 9 (GCC 11) and 10 (GCC 14, for the toolkits that accept it)
+# serves every toolkit offered there.
+- name: Verify
+  hosts: all
+  tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Read the component record
+      ansible.builtin.slurp:
+        src: /etc/ansible/facts.d/deepops_components.fact
+      register: chc_record
+
+    - name: Read the default compiler's version
+      ansible.builtin.command:
+        argv: [g++, -dumpversion]
+      register: chc_default
+      changed_when: false
+
+    - name: Check the default compiler and every recorded versioned one are installed
+      ansible.builtin.assert:
+        that:
+          - _default_package in ansible_facts.packages
+          - _versioned | reject('in', ansible_facts.packages) | list | length == 0
+          - (_versioned | length > 0) == (ansible_facts.os_family == 'Debian')
+          - chc_default.stdout is match('[0-9]+')
+          - _component.state == 'present'
+        fail_msg: >-
+          default {{ _default_package }} {{ chc_default.stdout }}; recorded {{ _component }};
+          installed {{ ansible_facts.packages | select('match', '^(g\+\+|gcc-c\+\+)') | list }}
+      vars:
+        _default_package: "{{ 'g++' if ansible_facts.os_family == 'Debian' else 'gcc-c++' }}"
+        _component: "{{ (chc_record.content | b64decode | from_json).components.cuda_host_compiler }}"
+        _versioned: "{{ _component.version | default('') | split(',') | select | list }}"

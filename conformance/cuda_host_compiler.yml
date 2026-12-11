@@ -1,0 +1,42 @@
+---
+# The host compilers the CUDA modules give nvcc (roles/cuda_host_compiler): each platform's
+# own GCC packages, chosen per toolkit by roles/cuda_toolkit_defaults (tasks/host_compilers.yml).
+# Read for every platform the role is ported to, from the CUDA Installation Guide's
+# compiler support and its table of each distribution's default GCC.
+upstreams:
+  - name: "CUDA host compilers (each platform's GCC packages)"
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-10, rocky-9, ubuntu-24.04]
+    roles: [cuda_host_compiler]
+    release_notes: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
+    documents:
+      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: "CUDA Installation Guide for Linux (v13.5): 2.3 Host Compiler Support Policy, Table 2 Native Linux Distribution Support, Table 3 Supported Compilers", read: 2026-12-11}
+      - {url: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html, title: "CUDA 12.3.2 Installation Guide (an older release's compiler range: GCC 6.x to 12.2)", read: 2026-12-06}
+    requirements:
+      - id: major-check
+        text: '"NVCC performs a version check on the host compiler''s major version and so newer minor versions of the compilers listed above will be supported, but major versions falling outside the range will not be supported" (2.3); each release''s Table 3 gives its GCC range (x86_64: 6.x to 16.x for 13.5).'
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/cuda_toolkit_defaults/defaults/main.yml#cuda_toolkit_host_gcc, "roles/cuda_toolkit_defaults/tasks/host_compilers.yml#Choose the host compiler of each toolkit"]
+        verdict: conforms
+      - id: default-gcc
+        text: 'Table 2 names each distribution''s default GCC: Ubuntu 24.04 13.3.0, RHEL 9 / Rocky Linux 9 11.5.0, RHEL 10 / Rocky Linux 10 14.3.1. A toolkit that accepts it builds with it: the role installs the distribution''s default compiler package everywhere (g++ on Ubuntu, gcc-c++ on Rocky Linux).'
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/cuda_toolkit_defaults/vars/main.yml#cuda_toolkit_gxx_package, "roles/cuda_toolkit_defaults/tasks/host_compilers.yml#Read the version of the distribution's default g++", "roles/cuda_host_compiler/tasks/present.yml#Install the host compilers"]
+        verdict: conforms
+      - id: older-gcc
+        text: A toolkit whose range ends below the default GCC needs an older one (CUDA 11.8 takes GCC 11 at most, 12.0 to 12.3 GCC 12, by their guides' Table 3). Ubuntu 24.04 carries versioned g++-N packages; the module gives nvcc that compiler (NVCC_CCBIN, or -ccbin before 12.5).
+        source: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html
+        code: ["roles/cuda_toolkit_defaults/tasks/host_compilers.yml#List the versioned g++ packages the distribution carries", roles/cuda_host_compiler/vars/main.yml#cuda_host_compiler_items, roles/nvidia_cuda_toolkit/templates/cuda.lua.j2#NVCC_CCBIN]
+        verdict: conforms
+    assumptions:
+      - id: rhel-toolsets-newer
+        kind: other
+        text: 'The RHEL family''s other GCCs are its GCC Toolsets, all newer than the release''s default (Rocky Linux 9: GCC 11.5, gcc-toolset-12 to 16; Rocky Linux 10: GCC 14, gcc-toolset-15 and 16), so a toolkit that refuses the default refuses them too and no toolset is looked for; at the default driver branch every toolkit offered accepts GCC 11, and on Rocky Linux 10 those from 12.8 accept GCC 14.'
+        source: "observed: dnf repoquery gcc-c++ and gcc-toolset-*-gcc-c++ over Rocky Linux 9 AppStream, and the Rocky Linux 10 AppStream primary index (gcc-c++ 14.4.1, gcc-toolset-15 and 16), 2026-12-11"
+        code: [roles/cuda_toolkit_defaults/tasks/host_compilers.yml]
+      - id: versioned-names
+        kind: other
+        text: Ubuntu names each versioned compiler g++-<major> (a package and the command it installs), which apt-cache pkgnames lists by that prefix.
+        source: "observed: apt-cache pkgnames g++- on Ubuntu 24.04 (g++-9 to g++-14)"
+        code: ["roles/cuda_toolkit_defaults/tasks/host_compilers.yml#List the versioned g++ packages the distribution carries", "plugins/filter/cuda_toolkit.py"]

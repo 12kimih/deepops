@@ -24,21 +24,14 @@
     msg: "{{ cuda_toolkit_compilers | rejectattr('gcc') | map(attribute='no_compiler') | list }}"
   when: cuda_toolkit_compilers | rejectattr('gcc') | list | length > 0
 
-- name: Install the host compilers (Debian family)
+# The distribution's own packages: its default compiler (gcc-c++ on the RHEL family, the
+# g++ metapackage on Debian's) and the versioned g++-N the older toolkits need.
+- name: Install the host compilers
   repo_package:
-    use: apt
-    name: "{{ [cuda_host_compiler_default_package] + _cuda_host_compiler_packages }}"
+    name: "{{ [cuda_toolkit_gxx_package] + _cuda_host_compiler_packages }}"
     state: present
-    update_cache: true
-    cache_valid_time: 3600
-  when: ansible_facts.os_family == "Debian"
-
-- name: Install the host compiler (RHEL family)
-  repo_package:
-    use: dnf
-    name: "{{ [cuda_host_compiler_default_package] + _cuda_host_compiler_packages }}"
-    state: present
-  when: ansible_facts.os_family == "RedHat"
+    update_cache: "{{ ansible_facts.os_family == 'Debian' }}"
+    cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"
 
 - name: Record the component as present
   ansible.builtin.include_role:

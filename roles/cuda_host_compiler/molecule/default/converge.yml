@@ -1,0 +1,9 @@
+---
+- name: Converge
+  hosts: all
+  tasks:
+    - name: Install the host compilers the CUDA modules need
+      ansible.builtin.include_role:
+        name: cuda_host_compiler
+      vars:
+        cuda_host_compiler_state: present
