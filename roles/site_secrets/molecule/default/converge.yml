@@ -1,0 +1,7 @@
+---
+- name: Converge
+  hosts: all
+  tasks:
+    - name: Include site_secrets
+      ansible.builtin.include_role:
+        name: site_secrets

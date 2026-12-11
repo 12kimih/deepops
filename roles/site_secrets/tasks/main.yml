@@ -47,7 +47,7 @@
   ansible.builtin.assert:
     that: item.unasked | length == 0
     fail_msg: >-
-      {{ item.decl.path }} is missing and no host of this run holds {{ item.decl.adopt }}, but
+      {{ item.decl.path }} is missing and no host of this run holds {{ item.decl.adopt | default('') }}, but
       {{ item.unasked | join(', ') }} did not answer (left out by --limit, or unreachable) and
       may hold the cluster's copy, so none is generated. Run without --limit, or include
       {{ site_secrets_adopt_from or 'those hosts' }}: docs/slurm-cluster/munge-key.md.

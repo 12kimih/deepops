@@ -1,0 +1,15 @@
+---
+# On a host of each family: an installed key is adopted into the site config (stat's
+# sha256 of it, then slurp), a missing one with nothing to adopt is made new, and a
+# second run touches neither. The site config is a scratch directory on the controller,
+# one per instance; the files are not vaulted, so no vault password is needed.
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        site_secrets_test_dir: "/tmp/deepops-site-secrets-test/{{ inventory_hostname }}"
+        site_secrets:
+          - {path: "{{ site_secrets_test_dir }}/adopted.key", kind: random, length: 32, vault: false, adopt: /etc/deepops-test.key}
+          - {path: "{{ site_secrets_test_dir }}/new.key", kind: random, length: 32, vault: false}
+scenario:
+  test_sequence: [destroy, syntax, create, prepare, converge, idempotence, verify, destroy]
