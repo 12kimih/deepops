@@ -1,0 +1,84 @@
+---
+# The operator's server runs from its root-owned build, answers ARA's API on their socket
+# alone, and holds the history it moved from the home onto the host's disk.
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the server's unit
+      ansible.builtin.slurp:
+        src: /etc/systemd/system/deepops-ara-operator.service
+      register: ara_server_test_unit
+
+    - name: Read whether the server runs
+      ansible.builtin.command:
+        argv: [systemctl, is-active, deepops-ara-operator.service]
+      register: ara_server_test_active
+      changed_when: false
+      failed_when: false
+
+    - name: Read the socket
+      ansible.builtin.stat:
+        path: /run/deepops-ara-operator/ara.sock
+      register: ara_server_test_socket
+
+    - name: Read where the history's directory leads
+      ansible.builtin.stat:
+        path: /home/operator/.ara/server
+      register: ara_server_test_history
+
+    - name: Find the directory the history moved from
+      ansible.builtin.find:
+        paths: /home/operator/.ara
+        patterns: server.moved-*
+        file_type: directory
+      register: ara_server_test_moved
+
+    - name: Ask the API for its runs as the operator, through the socket
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import http.client, socket, sys
+            class Unix(http.client.HTTPConnection):
+                def connect(self):
+                    self.sock = socket.socket(socket.AF_UNIX)
+                    self.sock.connect(sys.argv[1])
+            c = Unix("localhost")
+            c.request("GET", "/api/v1/playbooks")
+            print(c.getresponse().status)
+          - /run/deepops-ara-operator/ara.sock
+      register: ara_server_test_api
+      changed_when: false
+      become_user: operator
+
+    - name: Read the run the database held before the server
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import sqlite3, sys
+            print(sqlite3.connect(sys.argv[1]).execute("SELECT name FROM deepops_test_runs").fetchone()[0])
+          - /var/lib/deepops-ara-operator/ansible.sqlite
+      register: ara_server_test_kept
+      changed_when: false
+
+    - name: Check the server
+      vars:
+        _unit: "{{ ara_server_test_unit.content | b64decode }}"
+      ansible.builtin.assert:
+        that:
+          - ara_server_test_active.stdout == 'active'
+          - _unit is search('(?m)^ExecStart=/opt/deepops/ara/[0-9a-f]{16}/venv/bin/gunicorn ')
+          - _unit is not search('(?m)^Exec[A-Za-z]*=[-+!@:]*/home/')
+          - ara_server_test_socket.stat.issock
+          - ara_server_test_socket.stat.pw_name == 'operator'
+          - ara_server_test_history.stat.islnk
+          - ara_server_test_history.stat.lnk_target == '/var/lib/deepops-ara-operator'
+          - ara_server_test_moved.matched == 1
+          - ara_server_test_api.stdout == '200'
+          - ara_server_test_kept.stdout == 'before the server'
+        quiet: true

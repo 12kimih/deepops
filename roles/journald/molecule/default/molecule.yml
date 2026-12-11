@@ -1,0 +1,6 @@
+---
+# The journal on disk, sized by the drop-in, as journald makes it on each family (Ubuntu
+# ships /var/log/journal; the RHEL family's journal is volatile until the role makes it),
+# and the retention check run once.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

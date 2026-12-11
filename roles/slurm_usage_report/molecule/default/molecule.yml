@@ -1,0 +1,6 @@
+---
+# The report installed where the cluster tells nobody (no Slack token): the rules'
+# enforcer alone, its hourly and I/O runs, the configuration checked by the report
+# itself. The runs need Slurm and Prometheus, so none runs here.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

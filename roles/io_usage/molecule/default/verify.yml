@@ -1,0 +1,39 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timer
+      ansible.builtin.systemd_service:
+        name: io-usage.timer
+      register: io_usage_test_timer
+
+    - name: The timer is enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - io_usage_test_timer.status.UnitFileState == 'enabled'
+          - io_usage_test_timer.status.ActiveState == 'active'
+
+    - name: Count once
+      ansible.builtin.systemd_service:
+        name: io-usage.service
+        state: started
+      changed_when: false
+
+    - name: Read how it ended
+      ansible.builtin.systemd_service:
+        name: io-usage.service
+      register: io_usage_test_run
+
+    - name: Read the metrics it wrote
+      ansible.builtin.slurp:
+        src: /run/prometheus/io-usage.prom
+      register: io_usage_test_metrics
+
+    - name: It succeeded and said so
+      ansible.builtin.assert:
+        that:
+          - io_usage_test_run.status.Result == 'success'
+          - (io_usage_test_metrics.content | b64decode) is search('io_usage_last_success_timestamp_seconds')
+        fail_msg: "{{ io_usage_test_run.status.Result }}: {{ io_usage_test_metrics.content | b64decode }}"

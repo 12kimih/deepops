@@ -1,0 +1,20 @@
+---
+# A backup and a restore test for real on each family: the distribution's MariaDB holds
+# an accounting database, the controller's state directory a file, and the one
+# destination is a local directory. The backup's set is checked, the restore test loads
+# it into a scratch database, and both say so in their metrics.
+provisioner:
+  inventory:
+    hosts:
+      all:
+        children:
+          # The one instance is the first controller, so the DbdHost (roles/slurm_paths).
+          slurm-master:
+            hosts:
+              ${DEEPOPS_MOLECULE_INSTANCE:-instance}-${MOLECULE_SCENARIO_NAME}: {}
+    group_vars:
+      all:
+        slurm_backup_destinations:
+          - {path: /srv/slurm-backup, daily: 2, weekly: 1}
+scenario:
+  test_sequence: [destroy, syntax, create, prepare, converge, idempotence, verify, destroy]

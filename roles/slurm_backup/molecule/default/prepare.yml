@@ -1,0 +1,43 @@
+---
+# What the controller holds before a backup: the distribution's MariaDB, root over its
+# unix socket as roles/slurm leaves it, with an accounting database of one table and
+# row, and the state directory with a file in it.
+- name: Prepare
+  hosts: all
+  become: true
+  roles:
+    - role: slurm_paths  # slurm_accounting_database: the database's one name
+  tasks:
+    - name: Install MariaDB
+      ansible.builtin.package:
+        name: mariadb-server
+        state: present
+        update_cache: true  # an image ships no package lists (Debian family)
+
+    - name: Run MariaDB
+      ansible.builtin.systemd_service:
+        name: mariadb
+        state: started
+
+    - name: Make the accounting database with one table and row
+      ansible.builtin.command:
+        argv:
+          - mariadb
+          - -e
+          - >-
+            CREATE DATABASE IF NOT EXISTS {{ slurm_accounting_database }};
+            CREATE TABLE IF NOT EXISTS {{ slurm_accounting_database }}.cluster_table (name VARCHAR(64) PRIMARY KEY);
+            INSERT IGNORE INTO {{ slurm_accounting_database }}.cluster_table VALUES ('test');
+      changed_when: true
+
+    - name: Make the controller's state directory
+      ansible.builtin.file:
+        path: /var/spool/slurmctld
+        state: directory
+        mode: "0755"
+
+    - name: Put a state file in it
+      ansible.builtin.copy:
+        dest: /var/spool/slurmctld/node_state
+        content: "state\n"
+        mode: "0600"

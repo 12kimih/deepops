@@ -1,0 +1,37 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timer
+      ansible.builtin.systemd_service:
+        name: slurm-gpu-metrics.timer
+      register: slurm_metrics_test_timer
+
+    - name: The timer is enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - slurm_metrics_test_timer.status.UnitFileState == 'enabled'
+          - slurm_metrics_test_timer.status.ActiveState == 'active'
+
+    - name: Read the command and the dashboard
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/usr/local/libexec/slurm-gpu-metrics, /etc/grafana/dashboards/slurm_metrics/slurm-gpu-allocation.json]
+      register: slurm_metrics_test_files
+
+    - name: Both are there, the command executable
+      ansible.builtin.assert:
+        that:
+          - slurm_metrics_test_files.results[0].stat.executable
+          - slurm_metrics_test_files.results[1].stat.exists
+
+    - name: Read the service
+      ansible.builtin.systemd_service:
+        name: slurm-gpu-metrics.service
+      register: slurm_metrics_test_service
+
+    - name: Check systemd loaded it
+      ansible.builtin.assert:
+        that: slurm_metrics_test_service.status.LoadState == 'loaded'

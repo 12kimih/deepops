@@ -1,0 +1,5 @@
+---
+# The evidence installed with its timer and run once on a host without GPUs, Slurm or a
+# BMC: it reads the processes, cgroups and units and writes its metrics.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

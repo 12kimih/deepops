@@ -1,0 +1,6 @@
+---
+# The cleanup installed with its daily timer, run once over a host with no store and no
+# dockerd (each tool's configuration missing, as on a node without it): it removes
+# nothing and writes its metrics.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

@@ -1,0 +1,43 @@
+---
+# An operator whose history is still a directory of its own in the home, as before the
+# server: a database the unit must move to the host's disk before its first start.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Make the operator
+      ansible.builtin.user:
+        name: operator
+        uid: 1500
+        home: /home/operator
+        shell: /bin/bash
+
+    - name: Make the history's directory in the home
+      ansible.builtin.file:
+        path: /home/operator/.ara/server
+        state: directory
+        owner: operator
+        mode: "0700"
+        recurse: false
+
+    - name: Make the .ara directory the operator's
+      ansible.builtin.file:
+        path: /home/operator/.ara
+        state: directory
+        owner: operator
+        mode: "0700"
+
+    - name: Put a database there with a run in it
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import sqlite3, sys
+            db = sqlite3.connect(sys.argv[1])
+            db.execute("CREATE TABLE deepops_test_runs (name TEXT)")
+            db.execute("INSERT INTO deepops_test_runs VALUES ('before the server')")
+            db.commit()
+          - /home/operator/.ara/server/ansible.sqlite
+        creates: /home/operator/.ara/server/ansible.sqlite
+      become_user: operator

@@ -7,7 +7,7 @@
 # server the run records offline, as before: slower, nothing lost.
 ara_server_state: present
 # Whose history it serves: the person running the playbook (their ~/.ara/server, the one
-# the offline client writes too), with the checkout's own .venv.
+# the offline client writes too); the unit runs as them.
 ara_server_user: "{{ lookup('ansible.builtin.env', 'USER') }}"
 ara_server_home: "{{ lookup('ansible.builtin.env', 'HOME') }}"
 ara_server_base_dir: "{{ ara_server_home }}/.ara/server"
@@ -20,7 +20,16 @@ ara_server_base_dir: "{{ ara_server_home }}/.ara/server"
 # starts (files/adopt_database.py).
 ara_server_state_dir: "deepops-ara-{{ ara_server_user }}"
 ara_server_data_dir: "/var/lib/{{ ara_server_state_dir }}"
-ara_server_venv: "{{ playbook_dir | dirname | dirname }}/.venv"
+# What it runs: ARA and gunicorn at the versions the checkout's uv.lock pins, with the
+# interpreter its requires-python names, installed by the uv the repository runs with
+# (`uv run` names it in UV; its version is pyproject.toml's required-version) into a
+# root-owned environment of their own under a system path: a system service never runs
+# from a home (SELinux lets systemd execute nothing there, and a home may be NFS). Each
+# build is a directory named by what went into it, so a changed pin builds a new one
+# and the unit moves to it; builds no unit names go. docs/deepops/ansible.md.
+ara_server_checkout: "{{ role_path | dirname | dirname }}"
+ara_server_uv: "{{ lookup('ansible.builtin.env', 'UV') }}"
+ara_server_install_dir: /opt/deepops/ara
 # sqlite takes one writer at a time: workers beyond a couple only wait on its lock.
 ara_server_workers: 2
 # The worker's timeout (gunicorn --timeout), the middle one of a request's nested timeouts:

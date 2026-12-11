@@ -1,0 +1,6 @@
+---
+# The counts installed with their timer and run once on a host without Slurm: the
+# slices' I/O waits and the logins' I/O are read from the cgroup tree, and the metrics
+# written.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

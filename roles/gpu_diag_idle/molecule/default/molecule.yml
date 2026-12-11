@@ -1,0 +1,6 @@
+---
+# The weekly diagnostics installed on a host without Slurm or GPUs: the timer waits, the
+# configuration passes the program's own check, and the metrics of the (still empty)
+# kept results are published; no pass runs here.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

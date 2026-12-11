@@ -29,8 +29,8 @@ MANAGE = Path(sys.executable).parent / "ara-manage"
 class Unit(unittest.TestCase):
     def test_the_schema_is_migrated_after_the_move_and_before_the_server(self):
         lines = [line for line in UNIT.splitlines() if line.startswith(("ExecStartPre=", "ExecStart="))]
-        self.assertIn("adopt_database.py", lines[0])
-        self.assertEqual(lines[1], "ExecStartPre={{ ara_server_venv }}/bin/ara-manage migrate")
+        self.assertIn("{{ _ara_server_adopt }}", lines[0])
+        self.assertEqual(lines[1], "ExecStartPre={{ _ara_server_venv }}/bin/ara-manage migrate")
         self.assertTrue(lines[2].startswith("ExecStart="))
 
     def test_settings_are_left_to_their_default(self):

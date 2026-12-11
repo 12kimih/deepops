@@ -1,0 +1,39 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timer
+      ansible.builtin.systemd_service:
+        name: container-storage-gc.timer
+      register: container_storage_gc_test_timer
+
+    - name: The timer is enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - container_storage_gc_test_timer.status.UnitFileState == 'enabled'
+          - container_storage_gc_test_timer.status.ActiveState == 'active'
+
+    - name: Run the cleanup once
+      ansible.builtin.systemd_service:
+        name: container-storage-gc.service
+        state: started
+      changed_when: false
+
+    - name: Read how it ended
+      ansible.builtin.systemd_service:
+        name: container-storage-gc.service
+      register: container_storage_gc_test_run
+
+    - name: Read the metrics it wrote
+      ansible.builtin.slurp:
+        src: /run/prometheus/container-storage-gc.prom
+      register: container_storage_gc_test_metrics
+
+    - name: It succeeded and said so
+      ansible.builtin.assert:
+        that:
+          - container_storage_gc_test_run.status.Result == 'success'
+          - (container_storage_gc_test_metrics.content | b64decode) is search('container_storage_gc_last_success_timestamp_seconds [0-9]+')
+        fail_msg: "{{ container_storage_gc_test_run.status.Result }}: {{ container_storage_gc_test_metrics.content | b64decode }}"

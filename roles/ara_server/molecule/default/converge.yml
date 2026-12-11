@@ -1,0 +1,8 @@
+---
+# As playbooks/utilities/ara-server.yml runs it.
+- name: Converge
+  hosts: all
+  become: true
+  gather_subset: ["!all", selinux]
+  roles:
+    - role: ara_server

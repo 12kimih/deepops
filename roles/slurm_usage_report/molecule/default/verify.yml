@@ -1,0 +1,40 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timers
+      ansible.builtin.systemd_service:
+        name: "{{ item }}.timer"
+      loop: [slurm-usage-report, slurm-usage-report-io]
+      register: slurm_usage_report_test_timers
+
+    - name: The enforcer's two timers are enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - slurm_usage_report_test_timers.results | map(attribute='status.UnitFileState') | unique | list == ['enabled']
+          - slurm_usage_report_test_timers.results | map(attribute='status.ActiveState') | unique | list == ['active']
+
+    - name: Read the runs that only tell people
+      ansible.builtin.stat:
+        path: "/etc/systemd/system/slurm-usage-report-{{ item }}.timer"
+      loop: [weekly, disk, ssh, alerts]
+      register: slurm_usage_report_test_tellers
+
+    - name: None is installed where nobody is told
+      ansible.builtin.assert:
+        that: slurm_usage_report_test_tellers.results | selectattr('stat.exists') | list | length == 0
+
+    - name: Check the configuration with the report's own check
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -I
+          - -c
+          - import sys; sys.path.insert(0, sys.argv[1]); from cluster_tools.config import main; sys.exit(main(sys.argv[2:]))
+          - /usr/local/lib/cluster-tools
+          - check
+          - cluster_tools.usage_report
+          - /etc/cluster-tools/slurm-usage-report.json
+      changed_when: false

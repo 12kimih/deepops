@@ -193,7 +193,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | Component | Upstream | Version | Record | Open (finding, due and class) |
 |---|---|---|---|---|
 | alertmanager | Alertmanager | `v0.35.0` | 10 requirements | `idle-timeout-fix` (monitoring Alertmanager STALE-VERSION (v0.35.1 idle timeout fix), 2027-01-05 other)<br>`api-auth` (monitoring Alertmanager RISK (unauthenticated API open to users), 2026-12-31 risk)<br>`repeat-vs-retention` (monitoring Alertmanager CONTRADICTS-DOCS (repeat_interval beyond data.retention), 2027-01-05 other)<br>`reload` (monitoring Alertmanager DEVIATION (restart instead of reload), 2027-01-05 other) |
-| ara_server | ARA Records Ansible (server) | `1.8.0` | 7 requirements | `migrate-before-start` (monitoring ARA RISK (no SQL migration before the server starts), 2026-12-31 risk)<br>`selinux-home-exec` (Rocky Linux port (2026-12-11): systemd cannot execute the server from a home under SELinux enforcing, 2027-01-05 other) |
+| ara_server | ARA Records Ansible (server) | `1.8.0` | 7 requirements | `migrate-before-start` (monitoring ARA RISK (no SQL migration before the server starts), 2026-12-31 risk) |
 | bmc | ipmitool | `ubuntu-24.04` | 10 requirements | `cipher-suite` (os-base BMC cipher suite pinned to 3: its reason is an unverified claim contradicted by lanplus.c, 2027-01-05 other)<br>`exec-quotes` (os-base BMC unverified claim (exec honours only double quotes), 2027-01-05 other)<br>`kcs-password-format` (cannot verify: the IPMI 2.0 specification could not be fetched (KCS without credentials, 16 or 20-byte passwords), 2027-01-05 other)<br>`raw-layouts` (cannot verify: the IPMI 2.0 specification could not be fetched (raw command layouts), 2027-01-05 other) |
 | bmc | systemd-shutdown (cold reboot hook) | `ubuntu-24.04` | 3 requirements | `parallel-mdadm` (cannot verify: whether a cold-reboot host has an external-metadata RAID array (the node was unreachable), 2027-01-05 other) |
 | bubblewrap | bubblewrap (Ubuntu package) | `ubuntu-24.04` | 4 requirements |  |
@@ -238,7 +238,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | hpcsdk | NVIDIA HPC SDK | `26` | 4 requirements |  |
 | hpcsdk | NVIDIA HPC SDK (minor) | `9` | 1 requirements |  |
 | ipmi_exporter | IPMI exporter | `v1.10.1` | 3 requirements | `local-metrics-container` (monitoring IPMI exporter DEVIATION (local metrics from a root container), 2027-01-05 other)<br>`remote-endpoint` (monitoring IPMI exporter DEVIATION (multi-target endpoint open), 2027-01-05 other) |
-| journald | systemd-journald | `ubuntu-24.04` | 9 requirements |  |
+| journald | systemd-journald | `ubuntu-24.04, rocky-9, rocky-10` | 9 requirements |  |
 | k8s-internal-container-registry | twuni docker-registry chart | `2.1.0` | pending |  |
 | k8s_gpu_feature_discovery | GPU Feature Discovery chart | `0.20.2` | pending |  |
 | k8s_gpu_plugin | NVIDIA device plugin chart | `0.20.2` | pending |  |

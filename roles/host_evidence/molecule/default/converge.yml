@@ -1,0 +1,7 @@
+---
+# As its playbook runs it: a play role, its dependencies' variables public.
+- name: Converge
+  hosts: all
+  become: true
+  roles:
+    - role: host_evidence

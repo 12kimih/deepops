@@ -11,7 +11,9 @@
 - name: The ARA server and the deploy locks on the deepops host
   hosts: localhost
   connection: local
-  gather_facts: false
+  # The facts its roles read: the platform (roles/platforms), and SELinux, which
+  # roles/deepops_paths decides from (deepops_selinux: the build's labels).
+  gather_subset: ["!all", selinux]
   become: true
   roles:
     - role: ara_server

@@ -1,0 +1,40 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timer
+      ansible.builtin.systemd_service:
+        name: host-evidence.timer
+      register: host_evidence_test_timer
+
+    - name: The timer is enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - host_evidence_test_timer.status.UnitFileState == 'enabled'
+          - host_evidence_test_timer.status.ActiveState == 'active'
+
+    - name: Read the host once
+      ansible.builtin.systemd_service:
+        name: host-evidence.service
+        state: started
+      changed_when: false
+
+    - name: Read how it ended
+      ansible.builtin.systemd_service:
+        name: host-evidence.service
+      register: host_evidence_test_run
+
+    - name: Read the metrics it wrote
+      ansible.builtin.slurp:
+        src: /run/prometheus/host-evidence.prom
+      register: host_evidence_test_metrics
+
+    - name: It succeeded and said so
+      ansible.builtin.assert:
+        that:
+          - host_evidence_test_run.status.Result == 'success'
+          - (host_evidence_test_metrics.content | b64decode) is search('host_evidence_last_success_timestamp_seconds')
+          - (host_evidence_test_metrics.content | b64decode) is search('host_evidence_jobs_only')
+        fail_msg: "{{ host_evidence_test_run.status.Result }}: {{ host_evidence_test_metrics.content | b64decode }}"
