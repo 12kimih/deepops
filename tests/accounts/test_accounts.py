@@ -22,7 +22,7 @@ def load(name):
 
 accounts, people = load("accounts"), load("people")
 _SYSTEM = yaml.safe_load((ROOT / "roles/system_accounts/defaults/main.yml").read_text())
-SYSTEM, GROUPS = _SYSTEM["system_accounts"], _SYSTEM["system_groups"]
+SYSTEM, GROUPS = _SYSTEM["system_accounts_declared"], _SYSTEM["system_groups_declared"]
 EXAMPLE = yaml.safe_load((ROOT / "config.example" / "people.yml").read_text())["people"]
 # Tasks that use the user or group module outside roles/local_accounts, each with why:
 # none creates an account of its own (left to the OS, its number differs per host).

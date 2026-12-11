@@ -13,8 +13,8 @@
 #
 # The accounts are local on every host, never in the directory, so services start when
 # the directory is down. Their IDs must not be a person's (roles/people refuses a roster
-# UID or GID taken here). A site that needs other numbers sets the whole mapping.
-system_accounts:
+# UID or GID taken here).
+system_accounts_declared:
   slurm:
     uid: 22078
     home: /local/slurm
@@ -57,6 +57,16 @@ system_accounts:
 # its own declaration above (groups), so the role that creates the account adds it.
 #   cluster-metrics  writes node_exporter_unprivileged_dir (roles/prometheus_paths): the
 #                    textfiles of producers that do not run as root
-system_groups:
+system_groups_declared:
   cluster-metrics:
     gid: 22083
+
+# A site's own numbers, only where they differ from those declared above: {name: {uid:
+# N, gid: N}} for an account (gid defaults to its uid), {name: {gid: N}} for a group. A
+# host whose account came before deepops keeps its IDs (roles/local_accounts never
+# renumbers one), so the site names them here and every host gets the same.
+system_account_ids: {}
+system_group_ids: {}
+# The accounts and groups with the site's numbers: what every role reads.
+system_accounts: "{{ system_accounts_declared | combine(system_account_ids, recursive=true) }}"
+system_groups: "{{ system_groups_declared | combine(system_group_ids, recursive=true) }}"

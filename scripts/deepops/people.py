@@ -49,10 +49,30 @@ people = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(people)
 
 
-def system_ids():
-    """The UIDs and GIDs roles/system_accounts reserves (people_reserved_ids)."""
+def site_settings(config, name, default=None):
+    """Setting NAME as CONFIG's group_vars give it (all.yml, then slurm-cluster.yml), or
+    DEFAULT."""
+    value = default
+    for file in ("all.yml", "slurm-cluster.yml"):
+        path = config / "group_vars" / file
+        if path.is_file():
+            value = (yaml_load.load_config(path.read_text()) or {}).get(name, value)
+    return value
+
+
+def merged(declared, ids):
+    """DECLARED with each entry's numbers from IDS (the role's combine, recursive)."""
+    return {name: {**(declared.get(name) or {}), **(ids.get(name) or {})} for name in {*declared, *ids}}
+
+
+def system_ids(config=CONFIG):
+    """The UIDs and GIDs of the service accounts and their groups (roles/system_accounts,
+    people_reserved_ids), with the numbers CONFIG gives them (system_account_ids,
+    system_group_ids)."""
     data = yaml_load.load((ROOT / "roles" / "system_accounts" / "defaults" / "main.yml").read_text())
-    return set(people.people_reserved_ids(data.get("system_accounts") or {}, data.get("system_groups") or {}))
+    accounts = merged(data["system_accounts_declared"], site_settings(config, "system_account_ids", {}) or {})
+    groups = merged(data["system_groups_declared"], site_settings(config, "system_group_ids", {}) or {})
+    return set(people.people_reserved_ids(accounts, groups))
 
 
 def people_defaults():
@@ -99,11 +119,7 @@ def accounting_file(config):
     as Ansible does with CONFIG as inventory_dir), or None when the site manages none."""
     import jinja2
 
-    value = ""
-    for name in ("all.yml", "slurm-cluster.yml"):
-        path = config / "group_vars" / name
-        if path.is_file():
-            value = (yaml_load.load_config(path.read_text()) or {}).get("slurm_accounting_file", value)
+    value = site_settings(config, "slurm_accounting_file", "")
     if not value:
         return None
     rendered = jinja2.Environment(undefined=jinja2.StrictUndefined).from_string(value)  # noqa: S701
@@ -115,7 +131,9 @@ def add(path, login, account, name=None, slack=None):
     declared = None
     if accounting is not None and accounting.is_file():
         declared = (yaml_load.load(accounting.read_text()) or {}).get("accounts") or {}
-    done = edit(path, lambda t: people.roster_add(t, login, account, name, slack, system_ids(), declared))
+    done = edit(
+        path, lambda t: people.roster_add(t, login, account, name, slack, system_ids(path.parent), declared)
+    )
     if done is None:
         return 1
     print(f"added {login} (uid {done.uid}, account {account})")
@@ -170,10 +188,11 @@ def main(argv):
     if not files:
         print("no roster to check: pass FILE, or create config.example/people.yml", file=sys.stderr)
         return 1
-    failed, d, reserved = False, people_defaults(), system_ids()
+    failed, d = False, people_defaults()
     for path in files:
+        # The numbers of the configuration the roster is in.
         problems = people.check(yaml_load.load(path.read_text()), int(d["people_uid_min"]),
-                                int(d["people_uid_max"]), reserved)  # fmt: skip
+                                int(d["people_uid_max"]), system_ids(path.parent))  # fmt: skip
         for problem in problems:
             print(f"{path}: {problem}", file=sys.stderr)
         failed |= bool(problems)

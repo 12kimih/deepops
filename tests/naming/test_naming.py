@@ -183,7 +183,7 @@ class Naming(unittest.TestCase):
 
     def test_a_service_accounts_home_is_its_name(self):
         accounts = yaml.safe_load((ROLES / "system_accounts/defaults/main.yml").read_text())[
-            "system_accounts"
+            "system_accounts_declared"
         ]
         odd = {
             n: a["home"] for n, a in accounts.items() if a.get("home") not in (f"/var/lib/{n}", f"/home/{n}")
