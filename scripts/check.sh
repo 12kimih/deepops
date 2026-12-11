@@ -185,13 +185,14 @@ lint_cpus="$("${python}" roles/cluster_tools_lib/files/cluster_tools/cpus.py)"
 lint_cpus=$((lint_cpus < 4 ? lint_cpus : 4))
 # ansible-lint renders every template, which nothing else in --fast does; on all of
 # the repository it takes minutes, so --fast lints the Ansible files this branch
-# changes (against main, and what is staged), the full check all of them.
+# changes (against main, and what is staged), the full check all of them. Named files
+# escape .ansible-lint's exclude_paths, so --fast drops those first (lint_paths.py).
 if "${fast}"; then
     base="$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)"
     mapfile -t changed_ansible < <(
         { git diff --name-only --diff-filter=d "${base}" -- roles playbooks
           git diff --cached --name-only --diff-filter=d -- roles playbooks; } \
-            | grep -E '[.]ya?ml$' | grep -v '/files/' | sort -u
+            | grep -E '[.]ya?ml$' | grep -v '/files/' | sort -u | "${python}" scripts/deepops/lint_paths.py
     )
     if [ "${#changed_ansible[@]}" -gt 0 ]; then
         step "ansible-lint (the changed Ansible files)" env PYTHON_CPU_COUNT="${lint_cpus}" ansible-lint -q "${changed_ansible[@]}"
