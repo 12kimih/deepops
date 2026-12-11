@@ -1,0 +1,33 @@
+---
+# The lock directory is the administrators' group's (sudo on Ubuntu, wheel on the RHEL
+# family: deepops_admin_group), setgid and sticky, and systemd-tmpfiles makes it again as
+# at a boot, when /run is empty.
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    admin_group: "{{ {'Debian': 'sudo', 'RedHat': 'wheel'}[ansible_facts.os_family] }}"
+  tasks:
+    - name: Remove the lock directory, as a boot leaves /run
+      ansible.builtin.file:
+        path: /run/deepops-locks
+        state: absent
+      changed_when: false
+
+    - name: Make what tmpfiles.d says, as at a boot
+      ansible.builtin.command:
+        argv: [systemd-tmpfiles, --create, /etc/tmpfiles.d/deepops-deploy-lock.conf]
+      changed_when: false
+
+    - name: Read the lock directory
+      ansible.builtin.stat:
+        path: /run/deepops-locks
+      register: deploy_lock_dir
+
+    - name: The administrators' group holds it, setgid and sticky, closed to others
+      ansible.builtin.assert:
+        that:
+          - deploy_lock_dir.stat.isdir
+          - deploy_lock_dir.stat.pw_name == 'root'
+          - deploy_lock_dir.stat.gr_name == admin_group
+          - deploy_lock_dir.stat.mode == '3770'

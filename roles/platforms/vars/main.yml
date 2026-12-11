@@ -163,7 +163,6 @@ deepops_platforms:
       - cuda_host_compiler
       - deepops_hosts
       - default_target
-      - deploy_lock
       - disk_quota
       - dns_resolver
       - docker
@@ -275,7 +274,6 @@ deepops_platforms:
       - cuda_host_compiler
       - deepops_hosts
       - default_target
-      - deploy_lock
       - disk_quota
       - dns_resolver
       - docker
