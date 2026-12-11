@@ -1,0 +1,88 @@
+---
+# The roster's local accounts and homes (roles/people, through roles/local_accounts):
+# the distribution's account tools, shadow-utils. Read on 2026-12-11 for Rocky Linux 9.9
+# (shadow-utils 4.9) and 10.3 (4.15), from the installed manual pages and the files the
+# packages ship (login.defs, /etc/default/useradd).
+upstreams:
+  - name: shadow-utils (Rocky Linux package)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: >-
+      The role's Ubuntu path (passwd 4.13) came before the records and was not read for
+      this one, which was written in the Rocky Linux port.
+    roles: [people]
+    release_notes: https://github.com/shadow-maint/shadow/releases
+    documents:
+      - {url: "man:login.defs(5)", title: "login.defs(5), shadow-utils-4.9-17.el9 (Rocky Linux 9.9) and shadow-utils-4.15.0-13.el10 (10.3)", read: 2026-12-11}
+      - {url: "man:useradd(8)", title: "useradd(8), the same packages", read: 2026-12-11}
+      - {url: "man:usermod(8)", title: "usermod(8), the same packages (-e: 4.15 also takes -1)", read: 2026-12-11}
+      - {url: "file:/etc/login.defs", title: "/etc/login.defs as the same packages ship it (HOME_MODE 0700, UID_MIN 1000, USERGROUPS_ENAB yes)", read: 2026-12-11}
+      - {url: https://man7.org/linux/man-pages/man8/restorecon.8.html, title: "restorecon(8) (SELinux userspace): restore files' default SELinux security contexts, -R recursive", read: 2026-12-11}
+    requirements:
+      - id: home-mode
+        text: >-
+          login.defs HOME_MODE: "The mode for new home directories ... useradd and newusers
+          use this to set the mode of the home directory they create." The packages ship
+          0700 (Ubuntu 0750), so the role sets people_home_mode there before it makes any
+          account: a new home has it from the first run.
+        source: "man:login.defs(5)"
+        code: [roles/people/tasks/main.yml#Make useradd create homes with the people's mode, roles/people_defaults/defaults/main.yml#people_home_mode]
+        verdict: conforms
+      - id: lock-and-expire
+        text: >-
+          usermod -L "puts a '!' in front of the encrypted password ... if you wish to lock
+          the account (not only access with a password), you should also set the
+          EXPIRE_DATE to 1": a person who left is locked and expires on day 1.
+        source: "man:usermod(8)"
+        code: [roles/people/tasks/main.yml#Lock the accounts of people who have left]
+        verdict: conforms
+      - id: unlock-and-expiry
+        text: >-
+          usermod -U "removes the '!' in front of the encrypted password ... you should also
+          set the EXPIRE_DATE"; -e "An empty EXPIRE_DATE argument will disable the
+          expiration" (4.15: "-1 or an empty string"). A person back from left gets both.
+        source: "man:usermod(8)"
+        code: [roles/people/tasks/main.yml#Set when each active person's login ends]
+        verdict: conforms
+      - id: home-selinux
+        text: >-
+          useradd: "The directory where the user's home directory is created must exist and
+          have proper SELinux context". useradd labels the home it makes; one the role makes
+          itself (a directory account's) is given the policy's labels with restorecon -R.
+        source: "man:useradd(8)"
+        code: ["roles/people/tasks/person_dirs.yml#Give the new directories the SELinux policy's labels under {{ people_dirs_root }}"]
+        verdict: conforms
+      - id: create-home
+        text: '-m: "The files and directories contained in the skeleton directory ... will be copied to the home directory"; a home the role makes is filled from /etc/skel the same way.'
+        source: "man:useradd(8)"
+        code: ["roles/people/tasks/person_dirs.yml#Fill the new directories from /etc/skel under {{ people_dirs_root }}"]
+        verdict: conforms
+    assumptions:
+      - id: nologin
+        kind: path
+        text: >-
+          util-linux's nologin is the file /usr/sbin/nologin on both releases (Rocky Linux 9's
+          own accounts name it /sbin/nologin, the same file through the /sbin link; 10's name
+          /usr/sbin/nologin, as Ubuntu's do).
+        source: "observed: ls -l /sbin/nologin /usr/sbin/nologin, rpm -qf, /etc/passwd on Rocky Linux 9.9 and 10.3 (2026-12-11)"
+        code: [roles/people/vars/main.yml#_people_nologin]
+      - id: default-shell
+        kind: path
+        text: >-
+          useradd's default shell is /bin/bash on both releases (/etc/default/useradd
+          SHELL=/bin/bash), the roster's people_default_shell, and /etc/shells lists /bin/bash
+          and /usr/bin/bash: an account made before deepops keeps the shell the roster gives it.
+        source: "observed: /etc/default/useradd and /etc/shells on Rocky Linux 9.9 and 10.3 (2026-12-11)"
+        code: [roles/people_defaults/defaults/main.yml#people_default_shell]
+      - id: shadow-lock-marker
+        kind: other
+        text: >-
+          A new account's password field is "!!" on the RHEL family ("!" on Ubuntu); the
+          lock's "!" before a hash is told from it by the character after it.
+        source: "observed: /etc/shadow after useradd on Rocky Linux 9.9 and 10.3"
+        code: [roles/people/tasks/main.yml#Read the local accounts' expiry]
+    commands: []
+    own_settings:
+      people_local_accounts_enabled: deepops' switch between local accounts and a directory that holds them (only the homes are kept here then)
