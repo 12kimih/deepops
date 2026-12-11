@@ -1,13 +1,17 @@
 ---
 - name: Verify
   hosts: all
-  gather_facts: false
+  gather_facts: true
+  gather_subset: ['!all', '!min', distribution]
+  vars:
+    toolkit_packages: [nvidia-container-toolkit, nvidia-container-toolkit-base, libnvidia-container-tools, libnvidia-container1]
+    # NVIDIA's repository as this family's package manager reads it.
+    toolkit_source:
+      Debian: /etc/apt/sources.list.d/nvidia-container-toolkit.sources
+      RedHat: /etc/yum.repos.d/nvidia-container-toolkit.repo
   tasks:
-    - name: Read the installed toolkit packages
-      ansible.builtin.command:
-        argv: [dpkg-query, -W, -f, "${Package} ${db:Status-Abbrev}\n", "nvidia-container-toolkit*", "libnvidia-container*"]
-      register: nct_pkgs
-      changed_when: false
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
 
     - name: Read the component record
       ansible.builtin.slurp:
@@ -19,15 +23,39 @@
         src: /etc/docker/daemon.json
       register: daemon
 
-    - name: Assert the toolkit is installed, recorded and registered with Docker
+    - name: Read the repository source
+      ansible.builtin.slurp:
+        src: "{{ toolkit_source[ansible_facts.os_family] }}"
+      register: source
+
+    # dpkg's version holds the revision, rpm's has it apart (release).
+    - name: Assert the toolkit is installed at one version, recorded and registered with Docker
       vars:
         _daemon: "{{ daemon.content | b64decode | from_json }}"
         _record: "{{ record.content | b64decode | from_json }}"
+        _source: "{{ source.content | b64decode }}"
+        _installed: "{{ toolkit_packages | map('extract', ansible_facts.packages) | map('first') | list }}"
+        _versions: "{{ _installed | map(attribute='version') | unique }}"
+        _releases: "{{ _installed | map(attribute='release', default='') | unique }}"
       ansible.builtin.assert:
         that:
-          - nct_pkgs.stdout_lines | select('search', ' ii $') | list | length == 4
+          - toolkit_packages is subset(ansible_facts.packages)
+          - _versions | length == 1 and _releases | length == 1
+          - (_versions[0] ~ ('-' ~ _releases[0] if _releases[0] | length > 0 else ''))
+            == _record.components.nvidia_container_toolkit.version
           - _record.components.nvidia_container_toolkit.state == 'present'
           - _daemon.runtimes.nvidia.path == 'nvidia-container-runtime'
           - "'default-runtime' not in _daemon"
           - _daemon['live-restore']
           - _daemon['default-shm-size'] == '1G'
+          - "'nvidia.github.io/libnvidia-container/stable/' in _source"
+        fail_msg: "versions {{ _versions }} {{ _releases }}, record {{ _record.components.nvidia_container_toolkit | default('none') }}"
+
+    # The .repo file's settings NVIDIA's own file has (stable/rpm/nvidia-container-toolkit.repo).
+    - name: Assert the repository checks the metadata signature, as NVIDIA's .repo file does
+      ansible.builtin.assert:
+        that:
+          - source.content | b64decode is search('(?m)^repo_gpgcheck ?= ?(1|True|true)$')
+          - source.content | b64decode is search('(?m)^gpgcheck ?= ?(0|False|false)$')
+          - source.content | b64decode is search('(?m)^baseurl ?= ?\S+/stable/rpm/\$basearch$')
+      when: ansible_facts.os_family == 'RedHat'

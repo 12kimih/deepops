@@ -1,0 +1,31 @@
+---
+# NVIDIA's install guide, the same steps for apt and dnf: its prerequisites, its
+# production repository, then the four packages at one version.
+# https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+- name: Install the repository prerequisites
+  repo_package:
+    name: "{{ _nvidia_container_toolkit_prerequisites[ansible_facts.os_family] }}"
+    state: present
+    update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+  when: nvidia_container_toolkit_repo_base_url | length > 0
+
+# roles/package_repos, the one way a repository is added, from this family's declaration
+# (vars/main.yml).
+- name: Add the NVIDIA Container Toolkit repository
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: repo
+  vars:
+    package_repos_repo: "{{ nvidia_container_toolkit_package_repo }}"
+
+- name: Install the NVIDIA Container Toolkit
+  repo_package:
+    # An empty version installs the latest.
+    name: "{{ nvidia_container_toolkit_packages | map('regex_replace', '$', _version_suffix) | list }}"
+    state: present
+    update_cache: "{{ package_repos_changed }}"
+  vars:
+    _version_suffix: >-
+      {{ (_nvidia_container_toolkit_version_separator[ansible_facts.os_family] ~ nvidia_container_toolkit_version)
+         if nvidia_container_toolkit_version | length > 0 else '' }}
+  environment: "{{ proxy_env }}"

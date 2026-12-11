@@ -1,19 +1,21 @@
 ---
+# Resolved here, where this role's dependencies (nvidia_container_toolkit_cdi_spec) are
+# in scope: an include argument is evaluated inside the included role, and a play that
+# includes this role (rather than listing it) left the specification undefined there.
+- name: List what this component installs
+  ansible.builtin.set_fact:
+    nvidia_container_toolkit_record_items: "{{ nvidia_container_toolkit_items }}"
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record
   vars:
     component_record_name: nvidia_container_toolkit
     component_record_action: begin
-    component_record_items: "{{ nvidia_container_toolkit_items }}"
+    component_record_items: "{{ nvidia_container_toolkit_record_items }}"
 
-- name: Ubuntu | install NVIDIA Container Toolkit
-  ansible.builtin.include_tasks: ubuntu.yml
-  when: ansible_facts.distribution == "Ubuntu"
-
-- name: Red Hat | install NVIDIA Container Toolkit
-  ansible.builtin.include_tasks: redhat.yml
-  when: ansible_facts.os_family == "RedHat"
+- name: Install the NVIDIA Container Toolkit from NVIDIA's repository
+  ansible.builtin.include_tasks: install.yml
 
 - name: Keep the CDI specification for CDI clients
   ansible.builtin.include_tasks: cdi.yml
@@ -29,5 +31,5 @@
   vars:
     component_record_name: nvidia_container_toolkit
     component_record_action: present
-    component_record_items: "{{ nvidia_container_toolkit_items }}"
+    component_record_items: "{{ nvidia_container_toolkit_record_items }}"
     component_record_version: "{{ nvidia_container_toolkit_version }}"

@@ -5,11 +5,19 @@
     fail_msg: "nvidia_container_toolkit_state must be present, absent or kept, not {{ nvidia_container_toolkit_state }}."
     quiet: true
 
-- name: Verify supported distribution
+# NVIDIA's security bulletins for the toolkit name the release that fixes each
+# vulnerability; a host is never given one older than the last of them.
+- name: Check the pinned version has NVIDIA's security fixes
   ansible.builtin.assert:
-    that:
-      - ansible_facts.distribution == "Ubuntu" or ansible_facts.os_family == "RedHat"
-    fail_msg: "The nvidia_container_toolkit role supports Ubuntu and Red Hat family hosts only."
+    that: >-
+      nvidia_container_toolkit_version | length == 0
+      or nvidia_container_toolkit_version | regex_replace('-[^-]*$', '')
+         is version(nvidia_container_toolkit_fixed_version, '>=')
+    fail_msg: >-
+      nvidia_container_toolkit_version {{ nvidia_container_toolkit_version }} is older than
+      {{ nvidia_container_toolkit_fixed_version }}, the release with NVIDIA's last security fix
+      for the toolkit (vars/main.yml, nvidia_container_toolkit_fixed_version).
+    quiet: true
   when: nvidia_container_toolkit_state == 'present'
 
 # Looked for as a program, not in the record: a host may have it from elsewhere.

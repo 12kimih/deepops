@@ -218,7 +218,6 @@ deepops_platforms:
       - nvidia-mig-manager
       - nvidia-network-operator
       - nvidia-peer-memory
-      - nvidia_container_toolkit
       - nvidia_cuda
       - nvidia_cuda_toolkit
       - nvidia_driver
@@ -334,7 +333,6 @@ deepops_platforms:
       - nvidia-mig-manager
       - nvidia-network-operator
       - nvidia-peer-memory
-      - nvidia_container_toolkit
       - nvidia_cuda
       - nvidia_cuda_toolkit
       - nvidia_driver

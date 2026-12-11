@@ -1,13 +1,22 @@
 ---
 # The CDI specification podman and other CDI clients use (--device nvidia.com/gpu=all).
-# Since 1.18 the package's nvidia-cdi-refresh units write /var/run/cdi/nvidia.yaml on
-# install, driver changes and boot; they are kept on, and a missing spec is made now.
+# Since 1.18.0 the package's nvidia-cdi-refresh units write /var/run/cdi/nvidia.yaml on
+# toolkit and driver installs and upgrades and at boot; "When working as expected, the
+# nvidia-cdi-refresh.path service is enabled and active, and the
+# nvidia-cdi-refresh.service is enabled and has run at least once", which the packages'
+# scripts set up on install (the Debian postinst, the RPM's preset) and these tasks keep.
 # https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html
 - name: Keep the CDI specification refreshed
   systemd_unit:
     name: nvidia-cdi-refresh.path
     enabled: true
     state: started
+  when: nvidia_container_toolkit_cdi | bool
+
+- name: Refresh the CDI specification at boot
+  systemd_unit:
+    name: nvidia-cdi-refresh.service
+    enabled: true
   when: nvidia_container_toolkit_cdi | bool
 
 # The units refresh on driver changes only, but the specification names files of other
@@ -28,24 +37,32 @@
     - nvidia_container_toolkit_cdi | bool
     - ansible_facts.os_family == "Debian"
 
-# Absent (no content: systemd_dropin refuses one) with CDI off or no flags.
+# "To customize the behavior of the nvidia-cdi-refresh service, add environment variables
+# to /etc/nvidia-container-toolkit/nvidia-cdi-refresh.env" (cdi-support.html), the
+# feature flags as NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS (troubleshooting.html). The file
+# is the package's (a configuration file apt and dnf keep through upgrades once
+# changed): one line of it is set, the package's comments kept. The line goes with CDI
+# off or no flags.
 - name: Give the specification's generation its feature flags
-  systemd_dropin:
-    path: "{{ nvidia_container_toolkit_cdi_dropin }}"
-    content: "{{ _flags_dropin if _flags_wanted else omit }}"
+  ansible.builtin.lineinfile:
+    path: "{{ nvidia_container_toolkit_cdi_env }}"
+    regexp: "^NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS="
+    line: "NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS={{ nvidia_container_toolkit_cdi_feature_flags | join(',') }}"
     state: "{{ 'present' if _flags_wanted else 'absent' }}"
+    # Under --check the package, and so its file, may not be installed yet.
+    create: "{{ _flags_wanted }}"
+    mode: "0644"  # the package's
   vars:
     _flags_wanted: "{{ nvidia_container_toolkit_cdi | bool and nvidia_container_toolkit_cdi_feature_flags | length > 0 }}"
-    _flags_dropin: |
-      # deepops (roles/nvidia_container_toolkit, nvidia_container_toolkit_cdi_feature_flags)
-      [Service]
-      Environment=NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS={{ nvidia_container_toolkit_cdi_feature_flags | join(',') }}
   register: nvidia_container_toolkit_cdi_flags
 
+# "Modifications to the environment file require a systemd reload and restarting the
+# service to take effect."
 - name: Generate the CDI specification again with them
   systemd_unit:
     name: nvidia-cdi-refresh.service
     state: restarted
+    daemon_reload: true
   when:
     - nvidia_container_toolkit_cdi | bool
     - nvidia_container_toolkit_cdi_flags is changed
