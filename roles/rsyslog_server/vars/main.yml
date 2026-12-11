@@ -1,6 +1,10 @@
 ---
 # The listener drop-in, named once: written, checked and recorded by this path.
 _rsyslog_server_file: /etc/rsyslog.d/01-deepops-listen.conf
+# The account rsyslogd writes the clients' logs as, which owns their tree: Ubuntu's
+# rsyslog.conf drops its privileges to syslog ($PrivDropToUser, $PrivDropToGroup);
+# the RHEL family's drops none, and has no syslog account: root.
+rsyslog_server_log_owner: "{{ {'Debian': 'syslog', 'RedHat': 'root'}[ansible_facts.os_family] }}"
 # What this component installs, for its record (roles/component_record). rsyslog itself
 # ships with the OS and stays when the component goes; the client logs are data.
 rsyslog_server_items:

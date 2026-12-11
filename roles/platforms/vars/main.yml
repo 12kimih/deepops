@@ -240,7 +240,6 @@ deepops_platforms:
       - rolling_updates
       - root_access
       - rsyslog_client
-      - rsyslog_server
       - runai
       - scratch_space
       - serial_console
@@ -354,7 +353,6 @@ deepops_platforms:
       - rolling_updates
       - root_access
       - rsyslog_client
-      - rsyslog_server
       - runai
       - scratch_space
       - serial_console
