@@ -237,6 +237,7 @@ class Gate(unittest.TestCase):
             holds(value, {"contains": {"Debian": ["podman"]}, "excludes": {"RedHat": ["podman"]}})
         )
         self.assertFalse(holds(value, {"contains": {"Suse": ["podman"]}}))
+        self.assertFalse(holds(value, {"contains": ["podman"]}), "a list names no family")
 
     def test_a_conforming_requirement_on_a_switch_must_say_the_value(self):
         self.edit("conformance/app.yml", "        expect: {app_install_extra: true}\n", "")
