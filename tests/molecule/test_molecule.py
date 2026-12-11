@@ -99,6 +99,18 @@ class Molecule(unittest.TestCase):
                 provisioner = data.get("provisioner", {})
                 self.assertFalse({"name", "ansible_args", "env"} & set(provisioner), f"{where}: provisioner")
 
+    def test_a_dollar_reaches_the_role_as_written(self):
+        """molecule expands $NAME and ${NAME} in molecule.yml from its environment before
+        anything reads the file, an unset one to nothing: a dnf baseurl's $basearch
+        reached the role as "", and dnf asked a URL that is not there. A $ meant for the
+        file's reader is written $$; only the run's own DEEPOPS_ and MOLECULE_ variables
+        are expanded."""
+        for path in [BASE, *tracked("roles/*/molecule/*/molecule.yml")]:
+            with self.subTest(path=str(path.relative_to(ROOT))):
+                text = re.sub(r"\$\$", "", path.read_text())
+                for name in re.findall(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)", text):
+                    self.assertRegex(name, r"^(DEEPOPS|MOLECULE)_", f"${name} is expanded by molecule")
+
     def test_the_platform_is_a_node_for_service_starts(self):
         """The image's policy-rc.d refuses every start a package asks for; a node has
         none. The platform removes it once: a scenario's own copy (six once wrote

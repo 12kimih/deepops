@@ -20,7 +20,7 @@ provisioner:
             legacy_files: [/etc/apt/sources.list.d/nodesource.list]
           RedHat:
             name: nodesource
-            uris: https://rpm.nodesource.com/pub_22.x/nodistro/nodejs/$basearch
+            uris: https://rpm.nodesource.com/pub_22.x/nodistro/nodejs/$$basearch
             key_url: https://rpm.nodesource.com/gpgkey/ns-operations-public.key
             key_checksum: "sha256:cfb2b38ceed5893e02d77a9fb3755f70eeea40e5740505fd02307f0814bc3519"
             key_fingerprint: 242B813831AF09562B6C46F76B88DA4E3AF28A14
