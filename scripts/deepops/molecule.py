@@ -3,9 +3,9 @@
 
 Usage:
   molecule.py list                      the runs CI makes, ROLE/SCENARIO@PLATFORM, as JSON
-  molecule.py test [NAME..]             `molecule test` of each run NAME selects (default:
+  molecule.py test [-j N] [NAME..]      `molecule test` of each run NAME selects (default:
                                         every one); NAME is ROLE, ROLE/SCENARIO, ROLE@PLATFORM
-                                        or ROLE/SCENARIO@PLATFORM
+                                        or ROLE/SCENARIO@PLATFORM; -j: N runs at once
 
 Every scenario lives in roles/<role>/molecule/<scenario>/ and starts from
 .config/molecule/config.yml (the driver and Ansible paths, and one platform whose image
@@ -17,9 +17,13 @@ passing there. CI runs each as a job of its own, so one failure never hides the 
 with its reason; every other one is listed.
 
 Running through here names each run's container after the role and the platform
-(DEEPOPS_MOLECULE_INSTANCE), so two runs at once on one Docker host never share, or
-destroy, a container, and gives the container as many CPUs as this run may use
-(DEEPOPS_MOLECULE_CPUS, from cluster_tools' cpus.py; set it to choose). The container
+(DEEPOPS_MOLECULE_INSTANCE), and gives each run a working directory of its own
+(MOLECULE_EPHEMERAL_DIRECTORY, under molecule's cache): molecule keys its own by the
+scenario's name alone, so one scenario on two platforms at once shared its inventory and
+state, and one run created or destroyed the other's container. Two runs at once on one
+Docker host thus never share. Each container gets the CPUs this run may use
+(DEEPOPS_MOLECULE_CPUS, from cluster_tools' cpus.py; set it to choose), shared out among
+the runs -j makes at once, each of which writes its output to a log of its own. The container
 has SYS_ADMIN and the host's cgroup tree, so `test` refuses on a host DeepOps deployed
 (one that has its component or deploy record): never on a cluster's own machines. CI and
 local runs take the same path: the list is the repository's, never a hand copy.
@@ -29,6 +33,7 @@ import json
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -84,6 +89,13 @@ def instance(role, platform):
     return "-".join(["molecule", role.replace("_", "-"), platform.replace(".", "")]).lower()
 
 
+def workdir(role, scenario, platform):
+    """The working directory of one run (MOLECULE_EPHEMERAL_DIRECTORY): molecule's cache,
+    one directory per role, scenario and platform."""
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return cache / "molecule" / "deepops" / f"{instance(role, platform)}-{scenario}"
+
+
 def host_records():
     """The records of a DeepOps deploy present on this host."""
     import yaml_load
@@ -121,7 +133,7 @@ def names_of(run):
     return {run, scenario, role, f"{role}@{platform}"}
 
 
-def test(names):
+def test(names, jobs=1):
     chosen, error = select(names)
     if error:
         print(error, file=sys.stderr)
@@ -136,23 +148,36 @@ def test(names):
         return 2
     # molecule and ansible-* from the same environment as this interpreter.
     path = f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}"
-    failed = []
-    usable = str(cpus.usable(("DEEPOPS_MOLECULE_CPUS",)))
+    jobs = max(1, min(jobs, len(chosen)))
+    share = str(max(1, cpus.usable(("DEEPOPS_MOLECULE_CPUS",)) // jobs))
     images = {key: entry["image"] for key, entry in platforms().items()}
-    for name in chosen:
+
+    def run(name):
         scenario_path, _, platform = name.partition("@")
         role, scenario = scenario_path.split("/")
+        work = workdir(role, scenario, platform)
+        work.mkdir(parents=True, exist_ok=True)
         env = unrecorded.env(  # a test, not a run to keep
             PATH=path,
             DEEPOPS_MOLECULE_INSTANCE=instance(role, platform),
             DEEPOPS_MOLECULE_IMAGE=images[platform],
-            DEEPOPS_MOLECULE_CPUS=usable,
+            DEEPOPS_MOLECULE_CPUS=share,
+            MOLECULE_EPHEMERAL_DIRECTORY=str(work),
         )
-        print(f"==> {name}", flush=True)
-        if subprocess.run(
-            ["molecule", "test", "-s", scenario], cwd=ROOT / "roles" / role, env=env
-        ).returncode:
-            failed.append(name)
+        argv, cwd = ["molecule", "test", "-s", scenario], ROOT / "roles" / role
+        if jobs == 1:
+            print(f"==> {name}", flush=True)
+            return subprocess.run(argv, cwd=cwd, env=env).returncode
+        log = work.with_suffix(".log")
+        print(f"==> {name} ({log})", flush=True)
+        with log.open("w") as out:
+            code = subprocess.run(argv, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT).returncode
+        print(f"{'failed' if code else 'passed'}: {name}", flush=True)
+        return code
+
+    with ThreadPoolExecutor(jobs) as pool:
+        codes = list(pool.map(run, chosen))
+    failed = [name for name, code in zip(chosen, codes) if code]
     if failed:
         print(f"failed: {' '.join(failed)}", file=sys.stderr)
     return 1 if failed else 0
@@ -161,6 +186,7 @@ def test(names):
 def main(argv):
     parser = cli.parser(__doc__)
     parser.add_argument("command", choices=["list", "test"])
+    parser.add_argument("-j", "--jobs", type=int, default=1, help="test: how many runs at once (default 1)")
     parser.add_argument(
         "names", nargs="*", metavar="ROLE[/SCENARIO]", help="test: what to run (default: every one)"
     )
@@ -170,7 +196,9 @@ def main(argv):
             parser.error("list takes no ROLE")
         print(json.dumps(listed()))
         return 0
-    return test(args.names)
+    if args.jobs < 1:
+        parser.error("--jobs takes a positive number")
+    return test(args.names, args.jobs)
 
 
 if __name__ == "__main__":
