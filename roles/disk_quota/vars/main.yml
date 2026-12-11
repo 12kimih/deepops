@@ -18,7 +18,7 @@ _disk_quota_cfg:
   release: "{{ _disk_quota_roster | list | sort }}"
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"
   inodes_per_tib: "{{ disk_quota_inodes_per_tib | int }}"
-  projects: "{{ disk_quota_projects | project_filesystems(ansible_facts.mounts) }}"
+  projects: "{{ disk_quota_projects | project_filesystems(ansible_facts.mount_points) }}"
   textfile: "{{ _disk_quota_textfile }}"
   scan: "{{ disk_quota_scan }}"
   scan_textfile: "{{ _disk_quota_scan_textfile }}"

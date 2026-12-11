@@ -21,6 +21,11 @@
       dest: "{{ _disk_quota_command }}"
       module: cluster_tools.disk_quota
 
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+
 # Names the roster's users and their limits: root's to read.
 - name: Write the disk quota configuration
   ansible.builtin.copy:

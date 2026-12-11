@@ -46,11 +46,15 @@
       failed_when: false
       check_mode: false
 
+    - name: Read the mounts as the kernel has them
+      ansible.builtin.include_role:
+        name: facts
+        tasks_from: mounts
+
     - name: Refuse to populate a local directory when shared storage is absent
       ansible.builtin.assert:
         that: >-
-          ansible_facts.mounts | selectattr('mount', 'equalto', model_cache_mount)
-          | selectattr('fstype', 'in', ['nfs', 'nfs4']) | list | length == 1
+          ansible_facts.mount_points[model_cache_mount].fstype | default('') in ['nfs', 'nfs4']
           or (model_cache_exports.rc == 0
               and model_cache_mount in model_cache_exports.stdout_lines | map('split') | map('first') | list)
         fail_msg: >-

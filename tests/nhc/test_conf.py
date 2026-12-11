@@ -21,7 +21,7 @@ FACTS = {
     "hostname": "node1",
     "memtotal_mb": 1000,
     "interfaces": ["lo", "eth0"],
-    "mounts": [{"mount": "/"}, {"mount": "/boot"}, {"mount": "/var/spool"}],
+    "mount_points": {m: {"mount": m} for m in ("/", "/boot", "/var/spool")},
     "ansible_local": {
         "gpus": {"count": 0},
         "topology": {"cpu_topology": {"sockets": 2, "physical_cores": 8, "logical_cpus": 16}},

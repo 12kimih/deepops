@@ -38,6 +38,11 @@
     group: root
     mode: "0755"
 
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+
 - name: Size the system journal
   ansible.builtin.template:
     src: journald.conf.j2

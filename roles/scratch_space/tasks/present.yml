@@ -9,9 +9,14 @@
 
 # The mount point is host_baseline's and the filesystem's: a scratch space that is not
 # mounted would put people's directories on the root filesystem.
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+
 - name: Check the scratch filesystem is mounted
   ansible.builtin.assert:
-    that: scratch_space_root in (ansible_facts.mounts | map(attribute='mount'))
+    that: scratch_space_root in ansible_facts.mount_points
     fail_msg: >-
       {{ scratch_space_root }} is not a mounted filesystem on {{ inventory_hostname }}:
       mount it (host_baseline_mount_options) before its directories are made.

@@ -9,13 +9,12 @@ _journald_dir: /var/log/journal
 _journald_dir_group: systemd-journal
 _journald_dir_mode: "2755"
 # SystemKeepFree in whole megabytes: journald_system_keep_free_share of the filesystem
-# _journald_dir is on (ansible_facts.mounts); "" without that fact or with share 0.
-_journald_mounts: "{{ ansible_facts.mounts | default([]) }}"
+# _journald_dir is on (ansible_facts.mount_points, tasks/main.yml reads them); "" with
+# share 0, or where that filesystem's size did not come (a mount that did not answer).
 _journald_keep_free: >-
-  {%- set fs = _journald_mounts | selectattr('mount', 'equalto', _journald_dir | mount_point(_journald_mounts))
-     | list if _journald_mounts | length > 0 else [] -%}
-  {{- ((fs[0].size_total * (journald_system_keep_free_share | float) / 1048576) | int ~ 'M')
-      if fs | length > 0 and journald_system_keep_free_share | float > 0 else '' -}}
+  {%- set fs = ansible_facts.mount_points[_journald_dir | mount_point(ansible_facts.mount_points)] -%}
+  {{- ((fs.size_total * (journald_system_keep_free_share | float) / 1048576) | int ~ 'M')
+      if fs.size_total is defined and journald_system_keep_free_share | float > 0 else '' -}}
 _journald_command: /usr/local/libexec/journal-retention
 _journald_textfile: "{{ node_exporter_prom_dir }}/journal-retention.prom"
 _journald_units: [journal-retention.service, journal-retention.timer]

@@ -22,7 +22,7 @@ def config(**overrides):
         **role_defaults("disk_quota"),
         **VARS,
         "people": PEOPLE,
-        "ansible_facts": {"mounts": [{"mount": "/"}]},
+        "ansible_facts": {"mount_points": {"/": {"mount": "/"}}},
         **overrides,
     }
     return json.loads(render("{{ _disk_quota_cfg | to_json }}", values))
@@ -70,10 +70,10 @@ class Config(unittest.TestCase):
             config(disk_quota_filesystems=["/"])
 
     def test_each_project_carries_the_filesystem_it_lives_on(self):
-        mounts = [{"mount": "/"}, {"mount": "/home"}]
+        mounts = {m: {"mount": m} for m in ("/", "/home")}
         cfg = config(
             disk_quota_projects={"/home/shared/datasets": {"id": 101, "block_hard": "20T"}},
-            ansible_facts={"mounts": mounts},
+            ansible_facts={"mount_points": mounts},
         )
         self.assertEqual(
             cfg["projects"],
