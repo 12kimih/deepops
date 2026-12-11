@@ -264,3 +264,10 @@ retired_settings:
   cuda_dgx_2_version: cuda_dgx_version in roles/nvidia_cuda (one toolkit for every DGX model, the DGX driver branch's CUDA release by default)
   cuda_dgx_a100_version: cuda_dgx_version in roles/nvidia_cuda (one toolkit for every DGX model, the DGX driver branch's CUDA release by default)
   cuda_dgx_override_version: cuda_dgx_version in roles/nvidia_cuda (one toolkit for every DGX model, the DGX driver branch's CUDA release by default)
+  slurm_deb_build_user: slurm_build_user in roles/slurm, the build account of either package format
+  slurm_deb_build_images: slurm_build_images in roles/slurm, keyed by platform (roles/platforms; ubuntu-24.04 for "24.04")
+  slurm_deb_build_image: slurm_build_image in roles/slurm, the image of the build host's platform in slurm_build_images
+  slurm_deb_build_container: slurm_build_container in roles/slurm
+  slurm_deb_required_plugins: slurm_required_plugins in roles/slurm, checked in the packages of either format
+  slurm_deb_contribs: slurm_contribs in roles/slurm (its commands are checked in the RPMs too)
+  package_repos_cuda_rhel_gpgkey: package_repos_cuda_rhel_gpgkeys in roles/package_repos, by RHEL release (Rocky Linux 10's repository is signed with another key)

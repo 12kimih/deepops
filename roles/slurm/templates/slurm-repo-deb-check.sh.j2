@@ -1,0 +1,12 @@
+# The apt repository (tasks/packages-build.yml): "current" when the index lists exactly
+# the packages there and an InRelease the key on stdin signed hashes it.
+set -eu
+[ -d {{ slurm_repo_dir | quote }} ] || { echo stale; exit 0; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd {{ slurm_repo_dir | quote }}
+apt-ftparchive packages . | cmp -s - Packages || { echo stale; exit 0; }
+gpg --homedir "$work" --batch --quiet --import
+gpg --homedir "$work" --batch --quiet --verify InRelease 2>/dev/null || { echo unsigned; exit 0; }
+grep -q "$(sha256sum Packages | cut -d' ' -f1)" InRelease || { echo stale; exit 0; }
+echo current

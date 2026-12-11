@@ -4,24 +4,24 @@
 - name: Find the Slurm packages
   find_present:
     paths: "{{ slurm_repo_dir }}"
-    patterns: "*_{{ slurm_deb_version }}_*.deb"
-  register: slurm_stale_debs
+    patterns: "{{ _slurm_pkg.files }}"
+  register: slurm_stale_pkgs
 
 # Without them the rules that tell a leftover by name match nothing, silently: a report
 # then lists every leftover as unclaimed and a run keeps them (2026-11-20, a report run
 # before the repository held the packages of a new slurm_deb_version).
 - name: Require the Slurm packages of this version in the repository
   ansible.builtin.assert:
-    that: slurm_stale_debs.matched > 0
+    that: slurm_stale_pkgs.matched > 0
     fail_msg: >-
-      {{ slurm_repo_dir }} holds no package of Slurm {{ slurm_deb_version }}, whose names tell
-      a leftover by name. Build them first: playbooks/slurm-cluster/slurm.yml.
+      {{ slurm_repo_dir }} holds no package of Slurm {{ slurm_version }} ({{ _slurm_pkg.files }}),
+      whose names tell a leftover by name. Build them first: playbooks/slurm-cluster/slurm.yml.
     quiet: true
 
 - name: List what the Slurm packages install
   ansible.builtin.command:
-    argv: [dpkg-deb, --contents, "{{ item.path }}"]
-  loop: "{{ slurm_stale_debs.files }}"
+    argv: "{{ _slurm_pkg.contents + [item.path] }}"
+  loop: "{{ slurm_stale_pkgs.files }}"
   loop_control:
     label: "{{ item.path | basename }}"
   register: slurm_stale_contents
@@ -30,13 +30,18 @@
 
 - name: Note the packages' command and manual page names
   vars:
-    # dpkg-deb --contents: permissions, owner, size, date, time, path (-> target).
-    _all: "{{ slurm_stale_contents.results | map(attribute='stdout_lines') | flatten | map('split') | map(attribute=5) | unique }}"
+    # dpkg-deb --contents: permissions, owner, size, date, time, path (-> target); rpm
+    # -qlp: the path. Each path from path_root (".", or "").
+    _field: "{{ _slurm_pkg.path_field }}"
+    _root: "{{ _slurm_pkg.path_root | regex_escape }}"
+    _all: >-
+      {{ slurm_stale_contents.results | map(attribute='stdout_lines') | flatten | map('split')
+         | map(attribute=_field) | unique }}
     _own: >-
-      {{ slurm_stale_contents.results | rejectattr('item.path', 'search', '/slurm-smd-(torque|openlava)_')
-         | map(attribute='stdout_lines') | flatten | map('split') | map(attribute=5) | unique }}
+      {{ slurm_stale_contents.results | rejectattr('item.path', 'search', _slurm_pkg.addons)
+         | map(attribute='stdout_lines') | flatten | map('split') | map(attribute=_field) | unique }}
   ansible.builtin.set_fact:
-    slurm_package_commands: "{{ _all | select('match', '[.]/usr/s?bin/[^/]+$') | map('basename') | unique | list }}"
+    slurm_package_commands: "{{ _all | select('match', _root ~ '/usr/s?bin/[^/]+$') | map('basename') | unique | list }}"
     slurm_package_manpages: >-
-      {{ _own | select('match', '[.]/usr/share/man/man[0-9]/[^/]+[.]gz$')
-         | map('regex_replace', '^[.]/usr/share/man/', '') | map('regex_replace', '[.]gz$', '') | list }}
+      {{ _own | select('match', _root ~ '/usr/share/man/man[0-9]/[^/]+[.]gz$')
+         | map('regex_replace', '^' ~ _root ~ '/usr/share/man/', '') | map('regex_replace', '[.]gz$', '') | list }}

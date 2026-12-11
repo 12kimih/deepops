@@ -19,14 +19,21 @@ upstreams:
       - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/debian/control, title: Debian packaging control file, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Home.md, title: Pyxis wiki, Home, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md, title: Pyxis wiki, Setup, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Installation.md, title: Pyxis wiki, Installation, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Installation.md, title: Pyxis wiki, Installation, read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis.spec, title: RPM packaging spec file and the Makefile's rpm target, read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Usage.md, title: Pyxis wiki, Usage, read: 2026-12-06}
     requirements:
       - id: built-for-slurm
         text: Pyxis is compiled against the exact Slurm release deployed; otherwise slurmd reports "Incompatible plugin version".
         source: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/README.md
-        code: [roles/slurm/defaults/main.yml#slurm_pyxis_package, roles/slurm/defaults/main.yml#slurm_pyxis_deb_version, roles/slurm/tasks/packages-build.yml#Make pyxis depend on this Slurm]
+        code: [roles/slurm/defaults/main.yml#slurm_pyxis_package, roles/slurm/defaults/main.yml#slurm_pyxis_deb_version, roles/slurm/defaults/main.yml#slurm_pyxis_rpm_release, roles/slurm/tasks/packages-build-deb.yml#Make pyxis depend on this Slurm, roles/slurm/tasks/packages-build-rpm.yml#Make pyxis depend on this Slurm]
         verdict: conforms
+      - id: rhel-packages
+        text: '"RHEL-based distributions: Generating RPM packages is not supported for now, it is recommended to install without packages."'
+        source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Installation.md
+        code: [roles/slurm/tasks/packages-build-rpm.yml#Build the pyxis package]
+        verdict: deviates
+        reason: The release ships pyxis.spec and a Makefile rpm target, which the build uses (make rpm), its Release and Requires changed to name exactly this Slurm build; a package lets dnf install and upgrade the plugin in the same transaction as the Slurm it loads in, which a make install could not.
       - id: installed-everywhere
         text: The plugin is installed on the login nodes and the compute nodes.
         source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Installation.md

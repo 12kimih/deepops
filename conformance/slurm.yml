@@ -3,6 +3,8 @@
 # on. From the upstream conformance audit of 2026-12-06 (scheduler group, sections 1-3).
 # The 26.05 pages were read from the pinned release tarball's doc/ tree, which is what
 # slurm.schedmd.com serves for that release; the man pages and sources from the tarball.
+# The RHEL family's RPM build (Rocky Linux 9 and 10) from the same tarball's slurm.spec
+# and doc/html pages, read again for it on 2026-12-10.
 upstreams:
   - name: "Slurm"
     pin: "roles/slurm/defaults/main.yml#slurm_version"
@@ -12,15 +14,16 @@ upstreams:
     release_notes: https://github.com/SchedMD/slurm/blob/slurm-26.05/NEWS
     documents:
       - {url: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2, title: "Release tarball 26.05.6 (doc/man, debian/, etc/, src/)", read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/quickstart_admin.html, title: Quick Start Administrator Guide (26.05), read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/upgrades.html, title: Upgrade Guide (26.05), read: 2026-12-06}
+      - {url: "https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#slurm.spec", title: "Release tarball 26.05.6: slurm.spec and auxdir/x_ac_*.m4 (the RPM build)", read: 2026-12-10}
+      - {url: https://slurm.schedmd.com/quickstart_admin.html, title: Quick Start Administrator Guide (26.05), read: 2026-12-10}
+      - {url: https://slurm.schedmd.com/upgrades.html, title: Upgrade Guide (26.05), read: 2026-12-10}
       - {url: https://slurm.schedmd.com/accounting.html, title: "Accounting, MySQL configuration (26.05)", read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/pam_slurm_adopt.html, title: pam_slurm_adopt (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/pam_slurm_adopt.html, title: pam_slurm_adopt (26.05), read: 2026-12-10}
       - {url: https://slurm.schedmd.com/cgroup_v2.html, title: cgroup v2 plugin (26.05), read: 2026-12-06}
       - {url: https://slurm.schedmd.com/configless_slurm.html, title: Configless Slurm (26.05), read: 2026-12-06}
       - {url: https://slurm.schedmd.com/prolog_epilog.html, title: Prolog and Epilog Guide (26.05), read: 2026-12-06}
       - {url: https://slurm.schedmd.com/job_submit_plugins.html, title: Job Submit Plugin API (26.05), read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.05), read: 2026-12-10}
       - {url: https://slurm.schedmd.com/metrics.html, title: Metrics (26.05), read: 2026-12-06}
       - {url: https://slurm.schedmd.com/preempt.html, title: Preemption (26.05), read: 2026-12-06}
       - {url: https://slurm.schedmd.com/gres.html, title: Generic Resource Scheduling (26.05), read: 2026-12-06}
@@ -31,24 +34,40 @@ upstreams:
       - id: debuild
         text: Build DEB packages with SchedMD's debian/ directory (build-essential, fakeroot, devscripts, equivs, mk-build-deps, debuild -b -uc -us).
         source: https://slurm.schedmd.com/quickstart_admin.html#debuild
-        code: [roles/slurm/tasks/packages-build.yml#Build the packages]
+        code: [roles/slurm/tasks/packages-build-deb.yml#Build the packages]
+        verdict: conforms
+      - id: rpmbuild
+        text: 'On the RHEL family build the RPMs with rpmbuild -ta of the distributed tarball ("Building RPMs"), the options as "near the top of the slurm.spec file": --with cgroupv2, hwloc, lua, numa and pmix, NVML by _with_nvml PATH; the release is slurm.spec''s %{rel}%{?extraver}%{?dist}.'
+        source: https://slurm.schedmd.com/quickstart_admin.html
+        code: [roles/slurm/tasks/packages-build-rpm.yml#Build the packages, roles/slurm/defaults/main.yml#slurm_rpm_build_with, roles/slurm/defaults/main.yml#slurm_rpm_release]
+        expect: {slurm_rpm_build_with: {contains: [cgroupv2, hwloc, lua, numa, pmix]}}
+        verdict: conforms
+      - id: rpm-build-deps
+        text: 'Install the build dependencies with the package manager ("Handling Dependencies"): dnf builddep of the source RPM, whose BuildRequires slurm.spec wrote for the options.'
+        source: https://slurm.schedmd.com/quickstart_admin.html
+        code: [roles/slurm/tasks/packages-build-rpm.yml#Install the build dependencies in the container, roles/slurm/defaults/main.yml#slurm_rpm_build_extra_deps]
         verdict: conforms
       - id: plugin-prereqs
         text: Install each plugin's development libraries before building, or the plugin is silently not built ("Installing Prerequisites").
         source: https://slurm.schedmd.com/quickstart_admin.html
-        code: [roles/slurm/defaults/main.yml#slurm_deb_build_extra_deps, roles/slurm/defaults/main.yml#slurm_deb_required_plugins, roles/slurm/tasks/packages-build.yml#Check the packages hold every required plugin]
-        expect: {slurm_deb_required_plugins: {contains: [auth_munge.so, cgroup_v2.so, job_submit_lua.so, mpi_pmix.so, task_cgroup.so]}}
+        code: [roles/slurm/defaults/main.yml#slurm_deb_build_extra_deps, roles/slurm/defaults/main.yml#slurm_rpm_build_extra_deps, roles/slurm/defaults/main.yml#slurm_required_plugins, roles/slurm/tasks/packages-build.yml#Check the packages hold every required plugin]
+        expect: {slurm_required_plugins: {contains: [auth_munge.so, cgroup_v2.so, job_submit_lua.so, mpi_pmix.so, task_cgroup.so]}}
         verdict: conforms
       - id: apt-together
-        text: Install with apt rather than dpkg, and upgrade all Slurm packages of a system together ("Handling Dependencies"; upgrades.html NOTE).
+        text: Install with apt or dnf rather than dpkg or rpm, and upgrade all Slurm packages of a system together ("Handling Dependencies"; upgrades.html NOTE); the packages of each node type are the guide's RPM and DEB names ("Installing Packages").
         source: https://slurm.schedmd.com/quickstart_admin.html
         code: [roles/slurm/tasks/packages.yml#Install the Slurm packages, roles/slurm/defaults/main.yml#slurm_packages_common]
         verdict: conforms
       - id: distro-conflict
-        text: The distribution's Slurm packages conflict with slurm-smd.
+        text: The distribution's Slurm packages conflict with SchedMD's; on the RHEL family EPEL's carry the RPMs' names, so only those of a version this role did not build go.
         source: https://slurm.schedmd.com/quickstart_admin.html
-        code: [roles/slurm/defaults/main.yml#slurm_distro_packages, "roles/slurm/tasks/packages.yml#Remove the distribution's Slurm, which would conflict with the packages"]
-        expect: {slurm_distro_packages: {Debian: [slurm, slurm-wlm, slurmctld, slurmdbd, slurmd], RedHat: [slurm]}}
+        code: [roles/slurm/defaults/main.yml#slurm_distro_packages, "roles/slurm/tasks/packages.yml#Read the distribution's Slurm packages", "roles/slurm/tasks/packages.yml#Remove the distribution's Slurm, which would conflict with the packages"]
+        expect: {slurm_distro_packages: {Debian: [slurm, slurm-wlm, slurmctld, slurmdbd, slurmd], RedHat: [slurm, slurm-*]}}
+        verdict: conforms
+      - id: epel-exclude
+        text: '"we recommend you modify the EPEL Repository configuration to exclude all Slurm packages from automatic updates": exclude=slurm* under [epel] in /etc/yum.repos.d/epel.repo ("EPEL Repository").'
+        source: https://slurm.schedmd.com/upgrades.html
+        code: [roles/slurm/tasks/packages.yml#Exclude Slurm from EPEL]
         verdict: conforms
       - id: slurm-user
         text: SlurmUser exists on all nodes with one UID; its log and pid directories are created writable by SlurmUser.
@@ -106,9 +125,9 @@ upstreams:
         expect: {slurm_enable_pam_slurm_adopt: true, slurm_restrict_node_access: true}
         verdict: conforms
       - id: pam-systemd-off
-        text: pam_systemd is disabled in every PAM file sshd includes.
+        text: pam_systemd is disabled in every PAM file sshd includes; on the RHEL family "#account sufficient pam_localuser.so" and "#-session optional pam_systemd.so" in the included password-auth.
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
-        code: [roles/slurm/tasks/node-access.yml#Turn pam_systemd off for pam_slurm_adopt (Debian)]
+        code: [roles/slurm/tasks/node-access.yml#Turn pam_systemd off for pam_slurm_adopt (Debian), roles/slurm/tasks/node-access.yml#Comment out the password-auth lines pam_slurm_adopt conflicts with (RHEL family)]
         verdict: conforms
       - id: adopt-deny
         text: '"Production environments should consider setting both action_adopt_failure and action_generic_failure to deny after successful testing; otherwise, plugin failures may allow users to log in unconfined." The module line sets neither, in the restricting and the unrestricted variant.'
@@ -224,12 +243,12 @@ upstreams:
       - id: recompile-plugins
         text: Plugins built against Slurm are rebuilt after a major upgrade ("Customized Slurm Plugins").
         source: https://slurm.schedmd.com/upgrades.html
-        code: [roles/slurm/defaults/main.yml#slurm_pyxis_deb_version, roles/slurm/tasks/packages-build.yml#Make pyxis depend on this Slurm]
+        code: [roles/slurm/defaults/main.yml#slurm_pyxis_deb_version, roles/slurm/defaults/main.yml#slurm_pyxis_rpm_release, roles/slurm/tasks/packages-build-deb.yml#Make pyxis depend on this Slurm, roles/slurm/tasks/packages-build-rpm.yml#Make pyxis depend on this Slurm]
         verdict: conforms
       - id: no-dpkg-restart
-        text: The daemons are not restarted by dpkg in the middle of an ordered upgrade (--no-start --no-stop-on-upgrade; handlers in Slurm's order).
+        text: The daemons are not restarted by dpkg in the middle of an ordered upgrade (--no-start --no-stop-on-upgrade; handlers in Slurm's order). The RPMs keep slurm.spec's %systemd_postun_with_restart, which restarts a running daemon when its package is upgraded; the upgrade playbook has stopped slurmdbd and slurmctld and upgrades the nodes after the controller, so the order holds.
         source: https://slurm.schedmd.com/upgrades.html
-        code: [roles/slurm/tasks/packages-build.yml#Leave the daemons to the role]
+        code: [roles/slurm/tasks/packages-build-deb.yml#Leave the daemons to the role, roles/slurm/tasks/packages-build-rpm.yml#Build in the container, playbooks/slurm-cluster/slurm-upgrade.yml]
         verdict: conforms
       - id: reboot-resume-timeout
         text: '"A node will be marked DOWN if it doesn''t reboot within ResumeTimeout"; rolling updates need RebootProgram to be the upgrading reboot (deepops-reboot), which no task checks and a site''s own slurm.conf copy does not take from slurm_reboot_program, and an upgrade plus a GPU server''s reboot can outlast ResumeTimeout.'
@@ -322,6 +341,21 @@ upstreams:
         text: The shipped debian/control builds with Lua 5.3, has libdbus-1-dev, and no libbpf or libnuma build dependency.
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#debian/control
         code: [roles/slurm/defaults/main.yml#slurm_deb_build_extra_deps, roles/slurm/defaults/main.yml#slurm_deb_lua_dev]
+      - id: slurm-spec
+        kind: other
+        text: "slurm.spec 26.05.6: Release %{rel}%{?extraver}%{?dist} with rel 1; the packages slurm (the commands, sgather and the plugins in %{_libdir}/slurm), slurm-perlapi, slurm-devel, slurm-contribs (seff, sjobexitmod, sjstat, smail), slurm-sackd, slurm-slurmctld, slurm-slurmd, slurm-slurmdbd, slurm-libpmi, slurm-pam_slurm (pam_slurm_adopt in /lib64/security, configure's default where it exists); slurmctld and slurmd Require pmix = the version built against; libnvidia-ml, libpmix and libevent are kept out of the requirements; debuginfo is off."
+        source: "https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#slurm.spec"
+        code: [roles/slurm/defaults/main.yml#slurm_rpm_release, roles/slurm/defaults/main.yml#slurm_packages_common, roles/slurm/vars/main.yml#slurm_pam_lib_dir, roles/slurm/defaults/main.yml#slurm_pmix_runtime_package]
+      - id: dist-tag
+        kind: other
+        text: Rocky Linux 9 and 10 build with the dist tag .el9 and .el10 and %{_libdir} /usr/lib64 (rpm --eval in rockylinux/rockylinux:9 and :10).
+        source: "observed: rpm --eval '%{?dist} %{_libdir}', rockylinux/rockylinux 9.7 and 10.1 images, 2026-12-10"
+        code: [roles/slurm/defaults/main.yml#slurm_rpm_dist, plugins/filter/arch.py#lib_dir]
+      - id: dnf-includepkgs
+        kind: other
+        text: dnf (4, Rocky Linux 9 and 10) reads a repository's includepkgs as NEVRA globs, so "*-26.05.6-1.deepops1.el9" offers this build alone; repo_gpgcheck checks repomd.xml.asc of a file:// repository against the gpgkey.
+        source: "observed: dnf repoquery --repo deepops-slurm and dnf install, rockylinux/rockylinux:9 and :10, 2026-12-10"
+        code: [roles/slurm/vars/main.yml#_slurm_repo, roles/package_repos/tasks/repo.yml]
       - id: slurmd-unit
         kind: service
         text: The packaged slurmd.service has Delegate=yes and KillMode=process.
@@ -399,22 +433,21 @@ upstreams:
       slurm_enable_prolog_epilog: Installs deepops' own prolog, epilog and task prolog scripts; Slurm runs none by default.
       slurm_clear_old_prolog_epilog: Deletes files earlier deepops versions left in the prolog and epilog directories.
       slurm_munge_key_rotate: Lets deepops replace a host's MUNGE key that differs from the site's (a planned rotation); no Slurm capability.
-  - name: "Ubuntu build images (Slurm packages)"
-    pin: "roles/slurm/defaults/main.yml#slurm_deb_build_images"
-    version_from: "\"(\\d+\\.\\d+)\": \"ubuntu:"
-    scheme: calendar
-    version: "24.04"
+  - name: "Build images (Slurm packages)"
+    pin: "roles/slurm/defaults/main.yml#slurm_build_images"
+    scheme: distro
+    version: [rocky-10, rocky-9, ubuntu-24.04]
     release_notes: https://documentation.ubuntu.com/release-notes/
     audit: pending
-    reason: "The containers the Slurm packages are built in, one per Ubuntu release; their contents are not installed on hosts."
+    reason: "The containers the Slurm packages are built in, one per platform (ubuntu, and the Rocky project's rockylinux/rockylinux); their contents are not installed on hosts."
   - name: "MUNGE"
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [rocky-10, rocky-9, ubuntu-24.04]
     roles: [slurm]
     release_notes: https://github.com/dun/munge/tags
     documents:
-      - {url: https://github.com/dun/munge/wiki/Installation-Guide, title: MUNGE Installation Guide, read: 2026-12-06}
+      - {url: https://github.com/dun/munge/wiki/Installation-Guide, title: MUNGE Installation Guide, read: 2026-12-10}
     requirements:
       - id: key-mode
         text: 'The key "permissions should be set to 0600".'
@@ -448,26 +481,42 @@ upstreams:
         text: Ubuntu's package runs munged as munge.service; Ubuntu 24.04 ships upstream 0.5.15 (0.5.15-4ubuntu0.1).
         source: "observed: systemctl cat munge and dpkg -l munge, Ubuntu 24.04, 0.5.15-4ubuntu0.1"
         code: [roles/slurm/tasks/munge.yml#Start munge]
+      - id: service-el
+        kind: service
+        text: Rocky Linux's munge package (AppStream; 0.5.13 on 9, 0.5.15 on 10) installs munge.service and the munge account, and its munge-devel (CodeReady Builder on 9) is what slurm.spec builds with.
+        source: "observed: rpm -ql munge and dnf repoquery, rockylinux/rockylinux:9 and :10, 2026-12-10"
+        code: [roles/slurm/tasks/munge.yml#Start munge, roles/slurm/tasks/packages-build-rpm.yml#Install the packaging tools in the container]
   - name: "PMIx and hwloc (Slurm runtime)"
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [rocky-10, rocky-9, ubuntu-24.04]
     roles: [slurm]
     release_notes: https://slurm.schedmd.com/mpi_guide.html
     documents:
-      - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.05), read: 2026-12-10}
       - {url: https://github.com/NVIDIA/pyxis/wiki/Setup, title: "Pyxis wiki, Setup (PMIx)", read: 2026-12-06}
       - {url: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2, title: "Slurm release tarball 26.05.6 (debian/control)", read: 2026-12-06}
     requirements:
       - id: runtime-library
-        text: Slurm builds against the distribution's libpmix-dev and libhwloc-dev, and its packages do not depend on the PMIx runtime library, so the role installs it (libpmix2t64 on 24.04) on every host srun runs on.
+        text: Slurm builds against the distribution's libpmix-dev and libhwloc-dev (pmix-devel and hwloc-devel on the RHEL family), and its packages do not depend on the PMIx runtime library where mpi_pmix.so is (slurm.spec has only slurmctld and slurmd require pmix), so the role installs it (libpmix2t64 on Ubuntu 24.04, pmix on Rocky Linux) on every host srun runs on.
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#debian/control
         code: [roles/slurm/defaults/main.yml#slurm_pmix_runtime_package, roles/slurm/tasks/packages.yml#Install the Slurm packages]
+        expect: {slurm_pmix_runtime_package: {Debian: libpmix2t64, RedHat: pmix}}
         verdict: conforms
       - id: hwloc-version
-        text: The MPI guide warns against hwloc 2.5.0 to 2.7.0; Ubuntu 24.04 ships 2.10.0.
+        text: The MPI guide warns against hwloc 2.5.0 to 2.7.0; Ubuntu 24.04 ships 2.10.0, Rocky Linux 9 2.4.1 and 10 2.11.1.
         source: https://slurm.schedmd.com/mpi_guide.html
-        code: [roles/slurm/defaults/main.yml#slurm_deb_build_images]
+        code: [roles/slurm/defaults/main.yml#slurm_build_images]
+        verdict: conforms
+      - id: pmix-versions
+        text: Slurm 22.05+ supports PMIx v2 to v5; Rocky Linux 9 ships PMIx 3.2.3, 10 ships 4.2.8, Ubuntu 24.04 5.0.1.
+        source: https://slurm.schedmd.com/mpi_guide.html
+        code: [roles/slurm/defaults/main.yml#slurm_build_images, roles/slurm/defaults/main.yml#slurm_rpm_build_with]
+        verdict: conforms
+      - id: libpmi-conflict
+        text: '"If installing Slurm with RPMs, the slurm-libpmi package will conflict with the pmix-libpmi package if it is installed": the role installs slurm-libpmi on the compute nodes and no PMIx libpmi package (pmix-pmi on Rocky Linux 9).'
+        source: https://slurm.schedmd.com/mpi_guide.html
+        code: [roles/slurm/defaults/main.yml#slurm_packages_compute]
         verdict: conforms
       - id: pyxis-pmix-env
         text: The pyxis wiki's PMIx settings for containers in slurmd's environment, PMIX_MCA_ptl=^usock, PMIX_MCA_psec=none, PMIX_SYSTEM_TMPDIR=/var/empty, PMIX_MCA_gds=hash.
@@ -485,7 +534,7 @@ upstreams:
         kind: other
         text: With the distribution's PMIx 5.0.1, srun --mpi=list shows pmix with plugin version pmix_v5.
         source: "observed: srun --mpi=list, Ubuntu 24.04, Slurm 26.05.6, libpmix2t64 5.0.1"
-        code: [roles/slurm/defaults/main.yml#slurm_deb_required_plugins]
+        code: [roles/slurm/defaults/main.yml#slurm_required_plugins]
       - id: libraries-not-held
         kind: other
         text: libpmix2t64 and libhwloc15 follow Ubuntu's updates (same ABI within a release); running daemons keep the library they mapped, new steps load the new one.

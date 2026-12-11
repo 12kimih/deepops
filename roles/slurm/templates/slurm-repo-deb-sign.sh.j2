@@ -1,0 +1,18 @@
+# The apt repository (tasks/packages-build.yml): the index, then Release (its hashes)
+# signed by the key on stdin, checked against the key the nodes trust before it is
+# published.
+set -eu
+work=$(mktemp -d {{ deepops_cache_dir }}/slurm-repo-sign.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+mkdir -m 0700 "$work/sign" "$work/check" "$work/index"
+gpg --homedir "$work/sign" --batch --quiet --import
+cd {{ slurm_repo_dir | quote }}
+apt-ftparchive packages . > "$work/index/Packages"
+gzip -9n -c "$work/index/Packages" > "$work/index/Packages.gz"
+cd "$work/index"
+apt-ftparchive -o APT::FTPArchive::Release::Origin=deepops -o APT::FTPArchive::Release::Label=slurm release . > "$work/Release"
+gpg --homedir "$work/sign" --batch --yes --clearsign -o "$work/index/InRelease" "$work/Release"
+gpg --homedir "$work/check" --batch --quiet --import {{ deepops_cache_dir }}/slurm-repo.asc
+gpg --homedir "$work/check" --batch --verify "$work/index/InRelease"
+install -m 0644 "$work/index/Packages" "$work/index/Packages.gz" {{ slurm_repo_dir | quote }}/
+install -m 0644 "$work/index/InRelease" {{ slurm_repo_dir | quote }}/

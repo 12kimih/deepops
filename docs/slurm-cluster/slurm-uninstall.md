@@ -124,7 +124,7 @@ apt-get update
 ```
 
 On `slurm-master[0]`, also remove the package build (`/var/cache/deepops/build/slurm-deb`, the user
-`slurmbuild`, the build image `slurm_deb_build_image`).
+`slurmbuild`, the build image `slurm_build_image`).
 
 A node that still has the older source build (`make install` under `/usr/local`, with
 `/opt/deepops/{pmix,hwloc}`): the upgrade playbook removes it

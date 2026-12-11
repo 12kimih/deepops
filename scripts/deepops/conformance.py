@@ -49,7 +49,7 @@ Version schemes (what counts as a patch release, needing only its release notes 
   branch    one number or name (a driver branch): every change is a feature release
   distro    the platforms the record's roles are ported to (its pin
             roles/platforms/vars/main.yml#deepops_platforms: ubuntu-24.04), or the keys of
-            a mapping of releases (slurm_deb_build_images: 24.04): every new one is a
+            a mapping keyed by them (slurm_build_images: rocky-9): every new one is a
             feature release, its documents read for that platform
 """
 
@@ -236,7 +236,7 @@ def pin_value(tree, record):
         value = tree.top(path)
         for part in key.split("."):
             value = (value or {}).get(part) if isinstance(value, dict) else None
-        if isinstance(value, dict):  # releases as keys: slurm_deb_build_images
+        if isinstance(value, dict):  # platforms or releases as keys: slurm_build_images
             return sorted(str(k) for k in value)
         raise ValueError(f"pin {record['pin']}: not {PLATFORMS} or a mapping of releases")
     if path.endswith((".yml", ".yaml")):
