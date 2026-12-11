@@ -140,6 +140,10 @@ deepops_containerized: "{{ ansible_facts.virtualization_type | default('') in de
 # connection, where nothing runs that the image will run, and the build server's kernel
 # and services are what uname -r, /proc and systemd see.
 deepops_image_build: "{{ (ansible_connection | default('')) is search('chroot') }}"
+# Whether SELinux loads a policy here, enforcing or permissive: labels, booleans and port
+# types are set in both, so they hold once the host enforces. A host with SELinux
+# disabled loads none and refuses them; a deploy after it is enabled sets them.
+deepops_selinux: "{{ (ansible_facts.selinux | default({})).status | default('disabled') == 'enabled' }}"
 
 # The DCGM host engine's socket (roles/nvidia_dcgm), in a directory only root may enter:
 # its clients are root's (the diagnostics of roles/gpu_diag_idle, roles/maintenance and

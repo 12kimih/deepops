@@ -5,6 +5,7 @@ dependencies:
   - role: people_defaults  # people, people_home_root, people_default_shell, people_home_mode
   - role: system_accounts  # system_accounts: the IDs a person may not take
   - role: prometheus_paths  # node_exporter_prom_keep_dir: the due files' textfile
+  - role: deepops_paths  # deepops_selinux
 
 galaxy_info:
   namespace: deepops

@@ -46,7 +46,7 @@
     argv: "{{ ['restorecon', '-R'] + people_dirs_found.results | rejectattr('stat.exists')
               | map(attribute='item.key') | map('regex_replace', '^', people_dirs_root ~ '/') | list }}"
   when:
-    - (ansible_facts.selinux | default({})).status | default('disabled') == 'enabled'
+    - deepops_selinux | bool
     - people_dirs_found.results | rejectattr('stat.exists') | list | length > 0
 
 - name: Take away permissions beyond the directories' mode under {{ people_dirs_root }}

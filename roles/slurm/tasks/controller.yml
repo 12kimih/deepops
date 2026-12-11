@@ -32,8 +32,7 @@
     state: absent
   register: slurm_lib64_context
   when:
-    - ansible_facts.os_family == "RedHat"
-    - (ansible_facts.selinux is defined) and (ansible_facts.selinux.status != "disabled")
+    - deepops_selinux | bool
 
 - name: Give /lib64 back the policy's labels
   change_command:

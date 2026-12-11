@@ -24,7 +24,7 @@ sshd_effective_argv: [sshd, -T, -C, "user=root,host=localhost,addr=127.0.0.1,lad
 #   list_files    the command that lists the package's files (its own drop-ins stay)
 #   mode          the mode the package gives its configuration files, which the role's
 #                 drop-in and every file it puts back take too
-#   selinux_tools what semanage port and the seport module need (sshd_selinux)
+#   selinux_tools what semanage port and the seport module need (deepops_selinux)
 _sshd_os:
   Debian:
     packages: [openssh-server]
@@ -58,11 +58,7 @@ sshd_packages: >-
   {{ sshd_os.packages
      + ((_sshd_keysign_packages[ansible_facts | platform(deepops_platforms)] | default([]))
         if sshd_hostbased_group | length > 0 else [])
-     + (sshd_os.selinux_tools if sshd_selinux | bool else []) }}
-# SELinux loads a policy here (enforcing or permissive): sshd's ports get the type sshd may
-# bind (ssh_port_t). Permissive too, so the ports hold once it enforces; a host with
-# SELinux disabled loads no policy, and a deploy after it is enabled labels them.
-sshd_selinux: "{{ (ansible_facts.selinux | default({})).status | default('disabled') == 'enabled' }}"
+     + (sshd_os.selinux_tools if deepops_selinux | bool else []) }}
 # The package's own drop-ins (Rocky Linux's 50-redhat.conf, and on 10 its
 # 40-redhat-crypto-policies.conf): its configuration as sshd_config is, never set aside.
 sshd_package_dropins: >-

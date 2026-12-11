@@ -40,9 +40,9 @@
         proto: tcp
         setype: ssh_port_t
         state: present
-        ignore_selinux_state: true  # sshd_selinux decides: permissive too
+        ignore_selinux_state: true  # deepops_selinux decides: permissive too
       when:
-        - sshd_selinux | bool
+        - deepops_selinux | bool
         - not (ansible_check_mode and sshd_install is changed)
 
     # Where firewalld keeps the host's firewall (Rocky Linux's default), each port beside
