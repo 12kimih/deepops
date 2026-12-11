@@ -11,7 +11,9 @@
 #   - sackd: the controllers answer this node's commands (scontrol ping)
 # NodeName is the inventory name (templates/etc/slurm/slurm.conf).
 - name: Check that the node runs on the controller's configuration
-  when: not ansible_check_mode
+  when:
+    - not ansible_check_mode
+    - not deepops_image_build | bool  # no daemon runs in an image; its nodes start theirs at boot
   block:
     - name: Wait for the daemon's copy of the configuration
       ansible.builtin.wait_for:
