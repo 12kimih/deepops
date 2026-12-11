@@ -227,7 +227,6 @@ deepops_platforms:
       - open_ondemand
       - openhpc_repos
       - openmpi
-      - os_updates
       - pcie_acs
       - people
       - podman

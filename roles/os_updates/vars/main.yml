@@ -14,7 +14,8 @@ _os_updates_reboot_command: "{{ os_updates_reboot_program }}"
 # What this role writes, for its claim in the component record (roles/component_record
 # tasks_from: claim): the hand-change report and stale_files read it as deepops' own.
 # 20auto-upgrades is unattended-upgrades' own file (its debconf answer) and dnf-automatic's
-# config the package's: edit: items, never removed.
+# config the package's, and the rocky-repos files os_updates_rocky_minor holds: edit: items,
+# never removed.
 os_updates_items: >-
   {{ (['file:/etc/apt/apt.conf.d/51deepops-phased-updates', 'file:/etc/apt/apt.conf.d/52deepops-unattended-upgrades',
        'file:/etc/apt/apt.conf.d/53deepops-package-cache', 'file:/etc/apt/apt.conf.d/54deepops-os-updates-metrics',
@@ -24,4 +25,7 @@ os_updates_items: >-
        'file:' ~ _os_updates_reboot_command]
       + ['service', 'timer', 'publish.service', 'components.service']
         | map('regex_replace', '^', 'file:/etc/systemd/system/os-updates-metrics.') | list)
-     if ansible_facts.os_family == 'Debian' else ['edit:/etc/dnf/automatic.conf'] }}
+     if ansible_facts.os_family == 'Debian'
+     else ['edit:/etc/dnf/automatic.conf']
+          + (os_updates_rocky_repos.files | default([]) | map(attribute='path') | map('regex_replace', '^', 'edit:') | list
+             if os_updates_rocky_minor | length > 0 else []) }}

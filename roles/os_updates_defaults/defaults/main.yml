@@ -61,3 +61,23 @@ deepops_component_record_readers:
     textfile: os-updates-components.prom
     playbook: playbooks/generic/os-updates.yml
     "on": "{{ os_updates_policy != 'unmanaged' and os_updates_metrics | bool }}"
+
+# The Rocky Linux minor release a host is held to ("9.7"), or "" to leave its
+# repositories as the distribution ships them, following the newest. Rocky updates only
+# its newest minor; when the next one ships the previous moves to the vault
+# (dl.rockylinux.org/vault/rocky/<minor>), which never changes again
+# (docs.rockylinux.org/releases). A host held to one so gets exactly that minor's
+# packages, the kernel included: software tested against one minor (a parallel file
+# system's kernel module, a driver) keeps running. The price is that minor's end: no
+# more fixes, security ones included. Moving it to a newer minor and running
+# `dnf distro-sync` moves the host. Rocky Linux only; set per group or host. A Slurm
+# build host held so builds in that minor's image, its repositories held the same way
+# (roles/slurm slurm_build_images).
+os_updates_rocky_minor: ""
+# A stock baseurl of the rocky-repos files (commented out, under the mirror list) or one
+# pointed at a vault tree before: the part before the repository's own path. One
+# pattern for every copy of those files deepops rewrites: a host's (roles/os_updates)
+# and a package build container's (roles/slurm).
+os_updates_rocky_baseurl_pattern: '^#?baseurl=https?://dl[.]rockylinux[.]org/(?:[$]contentdir/[$]releasever|vault/rocky/[0-9]+[.][0-9]+)/'
+# The vault tree of os_updates_rocky_minor, which the pattern's prefix becomes.
+os_updates_rocky_vault_url: "https://dl.rockylinux.org/vault/rocky/{{ os_updates_rocky_minor }}/"
