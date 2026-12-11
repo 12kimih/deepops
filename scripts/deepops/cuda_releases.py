@@ -8,10 +8,15 @@ and verified; this script only regenerates it from NVIDIA's own listings:
 
   versions   https://developer.download.nvidia.com/compute/cuda/redist/ (redistrib_X.Y.Z.json)
   runfiles   <base>/<X.Y.Z>/docs/sidebar/md5sum.txt (NVIDIA's only checksum for them)
-  compat     the CUDA repository's package index (COMPAT_REPO/Packages.gz): the newest
-             cuda-compat-<X>-<Y> of each minor (NVIDIA's forward compatibility libraries,
-             a newer toolkit's user-mode driver for an older kernel driver) with its sha256
-             and the driver version it carries
+  compat     each CUDA repository's package index: the newest cuda-compat-<X>-<Y> of each
+             minor (NVIDIA's forward compatibility libraries, a newer toolkit's user-mode
+             driver for an older kernel driver) with its sha256 and the driver version it
+             carries; the Debian family's from DEBIAN_REPO (Packages.gz), the RHEL
+             family's from each RHEL release's own (rhel<N>, repodata's primary index)
+  shipped    the RHEL releases whose repository ships the release's toolkit
+             (cuda-toolkit-<X>-<Y> at its version; RHEL 10's starts at 13.0), for every
+             Enterprise Linux major of the platforms table (roles/platforms): the role
+             offers a toolkit on the RHEL family only where NVIDIA ships it
 
 The runfile name cannot be derived from the version: up to 13.3 it carries the bundled
 driver version (cuda_13.3.1_610.43.02_linux.run), from 13.4 it does not.
@@ -25,17 +30,23 @@ import gzip
 import re
 import sys
 import urllib.request
+import xml.etree.ElementTree as ET  # noqa: S405 (NVIDIA's repository metadata over https)
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
+import platforms  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULTS = ROOT / "roles" / "cuda_toolkit_defaults" / "defaults" / "main.yml"
 BASE = "https://developer.download.nvidia.com/compute/cuda"
-# One repository directory for the compat packages: they hold the same libraries for every
-# distribution (roles/nvidia_cuda_toolkit unpacks them; it never installs them).
-COMPAT_REPO = f"{BASE}/repos/ubuntu2404/x86_64"
+# The repositories' root (cuda_toolkit_repos_url in the role defaults): a repository is
+# <REPOS>/<dir>/x86_64. The Debian family takes its compat packages from one directory:
+# they hold the same libraries for every Ubuntu release (roles/nvidia_cuda_toolkit
+# unpacks them; it never installs them).
+REPOS = f"{BASE}/repos"
+DEBIAN_REPO = "ubuntu2404"
+REPO_NS = {"repo": "http://linux.duke.edu/metadata/repo", "c": "http://linux.duke.edu/metadata/common"}
 OLDEST = (11, 0)  # the catalog reaches back this far; sites choose with cuda_toolkit_oldest
 BEGIN = "# BEGIN GENERATED: cuda_releases (scripts/deepops/cuda_releases.py)"
 END = "# END GENERATED: cuda_releases"
@@ -93,15 +104,66 @@ def compat_in(packages_text):
     return {k: (name, sha, version.partition("-")[0]) for k, (version, name, sha) in best.items()}
 
 
-def render(entries, compat=None):
+def rhel_dirs(table):
+    """The RHEL repository directory (rhel<N>) of every Enterprise Linux major in the
+    platforms table (deepops_platforms), oldest first."""
+    majors = {e["facts"].get("distribution_major_version") for e in table.values()} - {None}
+    return [f"rhel{m}" for m in sorted(majors, key=int)]
+
+
+def primary_href(repomd_xml):
+    """Where a repository's repomd.xml puts its primary index."""
+    for data in ET.fromstring(repomd_xml).findall("repo:data", REPO_NS):  # noqa: S314
+        if data.get("type") == "primary":
+            return data.find("repo:location", REPO_NS).get("href")
+    raise LookupError("repomd.xml names no primary index")
+
+
+def _rpm_version(version):
+    """Sortable form of an rpm version-release: "620.70.10-1.el9" -> ((620, 70, 10), (1, 9))."""
+    upstream, _, release = version.partition("-")
+    return tuple(map(int, re.findall(r"\d+", upstream))), tuple(map(int, re.findall(r"\d+", release)))
+
+
+def rhel_in(primary_xml):
+    """(toolkits, compat) of a RHEL repository's primary index: the (X, Y, Z) of every
+    cuda-toolkit-X-Y it ships, and compat_in's mapping of its cuda-compat-X-Y packages."""
+    toolkits, best = set(), {}
+    for package in ET.fromstring(primary_xml).findall("c:package", REPO_NS):  # noqa: S314
+        name, v = package.find("c:name", REPO_NS).text, package.find("c:version", REPO_NS)
+        if re.fullmatch(r"cuda-toolkit-\d+-\d+", name):
+            toolkits.add(tuple(map(int, v.get("ver").split("."))))
+            continue
+        m = re.fullmatch(r"cuda-compat-(\d+)-(\d+)", name)
+        checksum = package.find("c:checksum", REPO_NS)
+        if not m or checksum is None or checksum.get("type") != "sha256":
+            continue
+        minor, version = (int(m.group(1)), int(m.group(2))), f"{v.get('ver')}-{v.get('rel')}"
+        if minor not in best or _rpm_version(version) > _rpm_version(best[minor][0]):
+            name = package.find("c:location", REPO_NS).get("href").rsplit("/", 1)[-1]
+            best[minor] = (version, name, checksum.text)
+    return toolkits, {k: (name, sha, version.partition("-")[0]) for k, (version, name, sha) in best.items()}
+
+
+def render(entries, compat=None, shipped=None):
+    """The generated block: ENTRIES [(version, runfile, md5)]; COMPAT {repository
+    directory: compat_in's mapping}; SHIPPED {RHEL repository directory: the versions
+    whose toolkit it ships}."""
     lines = [BEGIN, "cuda_releases:"]
     for version, runfile, md5 in entries:
-        v = ".".join(map(str, version))
-        extra = ""
-        if (compat or {}).get(version[:2]):
-            name, sha, driver = compat[version[:2]]
-            extra = f', compat_deb: "{name}", compat_checksum: "sha256:{sha}", compat_driver: "{driver}"'
-        lines.append(f'  - {{version: "{v}", runfile: "{runfile}", checksum: "md5:{md5}"{extra}}}')
+        lines += [
+            f'  - version: "{".".join(map(str, version))}"',
+            f'    runfile: "{runfile}"',
+            f'    checksum: "md5:{md5}"',
+            f"    shipped: [{', '.join(d for d, versions in (shipped or {}).items() if version in versions)}]",
+        ]
+        packages = [(d, found[version[:2]]) for d, found in (compat or {}).items() if version[:2] in found]
+        if packages:
+            lines.append("    compat:")
+        for directory, (name, sha, driver) in packages:
+            lines.append(
+                f'      {directory}: {{package: "{name}", checksum: "sha256:{sha}", driver: "{driver}"}}'
+            )
     return "\n".join(lines + [END])
 
 
@@ -124,7 +186,14 @@ def main(argv):
         runfile, md5 = runfile_in(fetch(f"{BASE}/{'.'.join(map(str, v))}/docs/sidebar/md5sum.txt"), v)
         entries.append((v, runfile, md5))
     text = DEFAULTS.read_text()
-    block = render(entries, compat_in(fetch(f"{COMPAT_REPO}/Packages.gz")))
+    compat = {DEBIAN_REPO: compat_in(fetch(f"{REPOS}/{DEBIAN_REPO}/x86_64/Packages.gz"))}
+    shipped = {}
+    for directory in rhel_dirs(platforms.table()):
+        repo = f"{REPOS}/{directory}/x86_64"
+        shipped[directory], compat[directory] = rhel_in(
+            fetch(f"{repo}/{primary_href(fetch(f'{repo}/repodata/repomd.xml'))}")
+        )
+    block = render(entries, compat, shipped)
     if args.check:
         if current_block(text) != block:
             print(

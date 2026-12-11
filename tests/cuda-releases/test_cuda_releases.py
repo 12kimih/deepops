@@ -64,16 +64,77 @@ class Compat(unittest.TestCase):
 
     def test_rendered_beside_its_toolkit(self):
         block = cr.render(
-            [((13, 5, 0), "cuda_13.5.0_linux.run", "6c"), ((13, 0, 3), "r.run", "13")],
-            {(13, 5): ("c.deb", "bb", "620.70.10")},
+            [((13, 5, 0), "cuda_13.5.0_linux.run", "6c"), ((12, 9, 1), "r.run", "13")],
+            {
+                "ubuntu2404": {(13, 5): ("c.deb", "bb", "620.70.10")},
+                "rhel10": {(13, 5): ("c.rpm", "cc", "620.70.10")},
+            },
+            {"rhel9": {(13, 5, 0), (12, 9, 1)}, "rhel10": {(13, 5, 0)}},
         )
         rows = yaml.safe_load(block.replace(cr.BEGIN, "").replace(cr.END, ""))["cuda_releases"]
-        self.assertEqual(rows[0]["compat_checksum"], "sha256:bb")
-        self.assertNotIn("compat_deb", rows[1])
+        self.assertEqual(
+            rows[0]["compat"],
+            {
+                "ubuntu2404": {"package": "c.deb", "checksum": "sha256:bb", "driver": "620.70.10"},
+                "rhel10": {"package": "c.rpm", "checksum": "sha256:cc", "driver": "620.70.10"},
+            },
+        )
+        self.assertEqual(rows[0]["shipped"], ["rhel9", "rhel10"])
+        self.assertEqual(rows[1]["shipped"], ["rhel9"])
+        self.assertNotIn("compat", rows[1])
 
-    def test_the_role_downloads_from_the_index_it_was_read_from(self):
+    def test_the_role_downloads_from_the_repositories_they_were_read_from(self):
         defaults = yaml.safe_load(cr.DEFAULTS.read_text())
-        self.assertEqual(defaults["cuda_toolkit_compat_url"], cr.COMPAT_REPO)
+        platforms = yaml.safe_load((ROOT / "roles/cuda_toolkit_defaults/vars/main.yml").read_text())[
+            "cuda_toolkit_platforms"
+        ]
+        self.assertEqual(defaults["cuda_toolkit_repos_url"], cr.REPOS)
+        self.assertEqual(platforms["Debian"]["compat_repo"], cr.DEBIAN_REPO)
+        self.assertEqual(
+            platforms["RedHat"]["compat_repo"], "rhel{{ ansible_facts.distribution_major_version }}"
+        )
+        self.assertEqual(platforms["RedHat"]["shipped_in"], platforms["RedHat"]["compat_repo"])
+
+
+class Rhel(unittest.TestCase):
+    PRIMARY = """<?xml version="1.0" encoding="UTF-8"?>
+<metadata xmlns="http://linux.duke.edu/metadata/common" xmlns:rpm="http://linux.duke.edu/metadata/rpm">
+<package type="rpm"><name>cuda-toolkit-13-5</name><version epoch="0" ver="13.5.0" rel="1"/>
+  <checksum type="sha256" pkgid="YES">00</checksum><location href="cuda-toolkit-13-5-13.5.0-1.x86_64.rpm"/></package>
+<package type="rpm"><name>cuda-toolkit-13-5</name><version epoch="0" ver="13.5.1" rel="1"/>
+  <checksum type="sha256" pkgid="YES">01</checksum><location href="cuda-toolkit-13-5-13.5.1-1.x86_64.rpm"/></package>
+<package type="rpm"><name>cuda-toolkit-config-common</name><version epoch="0" ver="13.5.1" rel="1"/>
+  <checksum type="sha256" pkgid="YES">02</checksum><location href="x.rpm"/></package>
+<package type="rpm"><name>cuda-compat-13-5</name><version epoch="0" ver="620.70.6" rel="1.el10"/>
+  <checksum type="sha256" pkgid="YES">aa</checksum><location href="cuda-compat-13-5-620.70.6-1.el10.x86_64.rpm"/></package>
+<package type="rpm"><name>cuda-compat-13-5</name><version epoch="0" ver="620.70.10" rel="1.el10"/>
+  <checksum type="sha256" pkgid="YES">bb</checksum><location href="cuda-compat-13-5-620.70.10-1.el10.x86_64.rpm"/></package>
+<package type="rpm"><name>cuda-compat-13-5-dev</name><version epoch="0" ver="999" rel="1"/>
+  <checksum type="sha256" pkgid="YES">ee</checksum><location href="d.rpm"/></package>
+</metadata>"""
+    REPOMD = """<?xml version="1.0" encoding="UTF-8"?>
+<repomd xmlns="http://linux.duke.edu/metadata/repo" xmlns:rpm="http://linux.duke.edu/metadata/rpm">
+<data type="filelists"><location href="repodata/f-filelists.xml.gz"/></data>
+<data type="primary"><location href="repodata/p-primary.xml.gz"/></data>
+</repomd>"""
+
+    def test_toolkits_shipped_and_the_newest_compat_package(self):
+        toolkits, compat = cr.rhel_in(self.PRIMARY)
+        self.assertEqual(toolkits, {(13, 5, 0), (13, 5, 1)})
+        self.assertEqual(
+            compat, {(13, 5): ("cuda-compat-13-5-620.70.10-1.el10.x86_64.rpm", "bb", "620.70.10")}
+        )
+
+    def test_the_primary_index_named_by_repomd(self):
+        self.assertEqual(cr.primary_href(self.REPOMD), "repodata/p-primary.xml.gz")
+
+    def test_every_rhel_release_of_the_platforms_table(self):
+        table = {
+            "ubuntu-24.04": {"facts": {"distribution": "Ubuntu", "distribution_version": "24.04"}},
+            "rocky-10": {"facts": {"distribution": "Rocky", "distribution_major_version": "10"}},
+            "rocky-9": {"facts": {"distribution": "Rocky", "distribution_major_version": "9"}},
+        }
+        self.assertEqual(cr.rhel_dirs(table), ["rhel9", "rhel10"])
 
 
 class Catalog(unittest.TestCase):
@@ -91,6 +152,14 @@ class Catalog(unittest.TestCase):
             with self.subTest(version=r["version"]):
                 self.assertRegex(r["runfile"], rf"^cuda_{re.escape(r['version'])}(_[0-9.]+)?_linux\.run$")
                 self.assertRegex(r["checksum"], r"^md5:[0-9a-f]{32}$")
+
+    def test_rhel_10_ships_from_13_0_and_rhel_9_every_offered_minor(self):
+        for r in self.releases:
+            version = tuple(map(int, r["version"].split(".")))
+            with self.subTest(version=r["version"]):
+                self.assertEqual("rhel10" in r["shipped"], version >= (13, 0))
+                if version[:2] >= (11, 8):
+                    self.assertIn("rhel9", r["shipped"])
 
     def test_the_default_range_starts_inside_the_catalog(self):
         minors = {r["version"].rsplit(".", 1)[0] for r in self.releases}

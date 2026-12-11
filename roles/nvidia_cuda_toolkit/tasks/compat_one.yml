@@ -1,29 +1,33 @@
 ---
-# One toolkit's compat package (cuda_compat, an entry of cuda_offered): download it,
-# unpack it beside the tree, put its libraries in place of the tree's compat directory,
-# mark which package they came from, drop the package.
+# One toolkit's compat package (cuda_compat, an entry of cuda_offered; its
+# compat_package, from the platform's repository): download it, unpack it beside the
+# tree, put its libraries in place of the tree's compat directory, mark which package
+# they came from, drop the package.
 - name: Download the compat package of {{ cuda_compat.version }}
   ansible.builtin.include_role:
     name: download
   vars:
-    download_url: "{{ cuda_toolkit_compat_url }}/{{ cuda_compat.compat_deb }}"
-    download_checksum: "{{ cuda_compat.compat_checksum }}"
-    download_dest: "{{ cuda_cache_dir }}/{{ cuda_compat.compat_deb }}"
+    download_url: "{{ cuda_toolkit_repos_url }}/{{ cuda_toolkit_platform.compat_repo }}/x86_64/{{ cuda_compat.compat_package.package }}"
+    download_checksum: "{{ cuda_compat.compat_package.checksum }}"
+    download_dest: "{{ cuda_cache_dir }}/{{ cuda_compat.compat_package.package }}"
 
 - name: Remove what an earlier attempt left for {{ cuda_compat.version }}
   ansible.builtin.file:
     path: "{{ cuda_install_root }}/.{{ cuda_compat.version }}.compat"
     state: absent
 
+# The family's unpacker (cuda_toolkit_platform, roles/cuda_toolkit_defaults).
 - name: Unpack the compat package of {{ cuda_compat.version }}
-  change_command:
-    argv:
-      - dpkg-deb
-      - -x
-      - "{{ cuda_cache_dir }}/{{ cuda_compat.compat_deb }}"
-      - "{{ cuda_install_root }}/.{{ cuda_compat.version }}.compat"
+  change_shell:
+    cmd: >-
+      set -euo pipefail;
+      package={{ (cuda_cache_dir ~ '/' ~ cuda_compat.compat_package.package) | quote }};
+      into={{ (cuda_install_root ~ '/.' ~ cuda_compat.version ~ '.compat') | quote }};
+      mkdir "$into";
+      {{ cuda_toolkit_platform.unpack }}
+    executable: /bin/bash
 
-# The package holds the libraries under usr/local/cuda-<minor>/compat.
+# Either package holds the libraries under usr/local/cuda-<minor>/compat.
 - name: Put the libraries in place for {{ cuda_compat.version }}
   change_shell:
     cmd: >-
@@ -32,12 +36,12 @@
                    ~ (cuda_compat.version | cuda_minor) ~ '/compat') | quote }};
       tree={{ (cuda_install_root ~ '/' ~ cuda_compat.version) | quote }};
       test -e "$unpacked/libcuda.so.1";
-      printf '%s\n' {{ cuda_compat.compat_deb | quote }} > "$unpacked/.deepops-compat";
+      printf '%s\n' {{ cuda_compat.compat_package.package | quote }} > "$unpacked/.deepops-compat";
       rm -rf "$tree/compat";
       mv -T "$unpacked" "$tree/compat";
       rm -rf {{ (cuda_install_root ~ '/.' ~ cuda_compat.version ~ '.compat') | quote }}
 
 - name: Remove the compat package of {{ cuda_compat.version }}
   ansible.builtin.file:
-    path: "{{ cuda_cache_dir }}/{{ cuda_compat.compat_deb }}"
+    path: "{{ cuda_cache_dir }}/{{ cuda_compat.compat_package.package }}"
     state: absent

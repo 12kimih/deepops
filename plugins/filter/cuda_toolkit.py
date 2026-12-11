@@ -1,10 +1,15 @@
 """Which CUDA toolkits a cluster offers as modules, and the host compiler each one uses.
 
-    {{ cuda_releases | cuda_toolkits_offered(oldest, driver_release, driver_branch, compat_branches) }}
-        -> the catalog entries offered, each with newer_than_driver and compat
+    {{ cuda_releases | cuda_toolkits_offered(oldest, driver_release, driver_branch,
+                                             compat_branches, platform) }}
+        -> the catalog entries offered, each with newer_than_driver, compat_package
+           and compat
 
-Every catalog minor from OLDEST through the driver's CUDA major is offered: people need
-the version their framework was built with. The driver's CUDA release
+Every catalog minor from OLDEST through the driver's CUDA major that NVIDIA ships for the
+platform is offered: people need the version their framework was built with. PLATFORM
+(cuda_toolkit_platform, roles/cuda_toolkit_defaults) names the NVIDIA repository whose
+availability bounds it (shipped_in: a catalog entry's `shipped`; empty for none) and the
+one its compat packages come from (compat_repo). The driver's CUDA release
 (nvidia_driver_cuda_release, roles/nvidia_versions) splits them. Up to it, a toolkit is
 fully supported. Past it, the toolkit runs on the driver only by NVIDIA's minor version
 compatibility: code built for the GPU's architecture runs, PTX the driver would compile
@@ -44,25 +49,37 @@ def cuda_minor(version):
     return _text(_minor(version))
 
 
-def cuda_toolkits_offered(releases, oldest, driver_release, driver_branch="", compat_branches=None):
-    """The catalog entries offered, each with newer_than_driver and, for a newer one,
-    compat: whether NVIDIA's forward compatibility package of its release (compat_deb in
-    the catalog) supports the driver's branch (COMPAT_BRANCHES, NVIDIA's matrix)."""
+def cuda_shipped(release, platform=None):
+    """Whether NVIDIA ships RELEASE (a catalog entry) for PLATFORM (its shipped_in
+    repository among the entry's `shipped`; every release where it names none)."""
+    repo = (platform or {}).get("shipped_in", "")
+    return not repo or repo in (release.get("shipped") or [])
+
+
+def cuda_toolkits_offered(
+    releases, oldest, driver_release, driver_branch="", compat_branches=None, platform=None
+):
+    """The catalog entries offered, each with newer_than_driver, compat_package (the
+    platform's forward compatibility package of its release, {} for none: its `compat`
+    in the catalog under PLATFORM's compat_repo) and, for a newer one, compat: whether
+    that package supports the driver's branch (COMPAT_BRANCHES, NVIDIA's matrix)."""
     driver = _minor(driver_release)
     supported = {_minor(k): {int(b) for b in v} for k, v in (compat_branches or {}).items()}
+    repo = (platform or {}).get("compat_repo", "")
     out = []
     for r in releases or []:
         minor = _minor(r["version"])
-        if minor < _minor(oldest) or minor[0] > driver[0]:
+        if minor < _minor(oldest) or minor[0] > driver[0] or not cuda_shipped(r, platform):
             continue
         newer = minor > driver
+        package = (r.get("compat") or {}).get(repo) or {}
         compat = bool(
             newer
-            and r.get("compat_deb")
+            and package
             and str(driver_branch).isdigit()
             and int(driver_branch) in supported.get(minor, set())
         )
-        out.append(dict(r, newer_than_driver=newer, compat=compat))
+        out.append(dict(r, newer_than_driver=newer, compat_package=package, compat=compat))
     return out
 
 
@@ -131,6 +148,7 @@ class FilterModule:
     def filters(self):
         return {
             "cuda_minor": cuda_minor,
+            "cuda_shipped": cuda_shipped,
             "cuda_toolkits_offered": cuda_toolkits_offered,
             "cuda_default_toolkit": cuda_default_toolkit,
             "cuda_host_compilers": cuda_host_compilers,

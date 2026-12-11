@@ -35,6 +35,32 @@
   loop_control:
     label: "{{ item.version }}"
 
+# On the RHEL family NVIDIA ships a release for some RHEL releases only (the catalog's
+# shipped: RHEL 10's start at 13.0). cuda_versions offers only those; a site's own list
+# naming another is refused.
+- name: Refuse toolkits NVIDIA does not ship for this platform
+  ansible.builtin.assert:
+    that: item | cuda_shipped(cuda_toolkit_platform)
+    fail_msg: >-
+      NVIDIA ships no CUDA {{ item.version }} for {{ cuda_toolkit_platform.shipped_in }}
+      (it ships {{ cuda_releases | selectattr('shipped', 'contains', cuda_toolkit_platform.shipped_in)
+                   | map(attribute='version') | join(', ') }}): drop it from cuda_versions.
+    quiet: true
+  loop: "{{ cuda_versions }}"
+  loop_control:
+    label: "{{ item.version }}"
+
+- name: Say which catalog releases NVIDIA does not ship for this platform
+  ansible.builtin.debug:
+    msg: >-
+      Not offered, NVIDIA ships none for {{ cuda_toolkit_platform.shipped_in }}:
+      {{ _not_shipped | map(attribute='version') | join(', ') }}
+  vars:
+    _not_shipped: >-
+      {{ cuda_releases | selectattr('version', 'version', cuda_toolkit_oldest, '>=')
+         | rejectattr('shipped', 'contains', cuda_toolkit_platform.shipped_in) | list }}
+  when: cuda_toolkit_platform.shipped_in | length > 0 and _not_shipped | length > 0
+
 - name: Say which catalog releases the driver keeps out
   ansible.builtin.debug:
     msg: >-

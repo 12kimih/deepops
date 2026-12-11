@@ -1,0 +1,38 @@
+---
+# absent removes the trees the role recorded (toolkits, modulefiles, cache) and its
+# record; a second absent finds nothing to do.
+- name: Remove the CUDA toolkits
+  hosts: all
+  become: true
+  tasks:
+    - name: Make the component absent
+      ansible.builtin.include_role:
+        name: nvidia_cuda_toolkit
+        public: true  # deepops_paths (a dependency) supplies its directories
+      vars:
+        cuda_toolkit_state: absent
+
+    - name: Make it absent again
+      ansible.builtin.include_role:
+        name: nvidia_cuda_toolkit
+        public: true  # deepops_paths (a dependency) supplies its directories
+      vars:
+        cuda_toolkit_state: absent
+
+    - name: Look for the trees
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: ["{{ cuda_install_root }}", "{{ cuda_modroot }}/cuda", "{{ cuda_cache_dir }}"]
+      register: cuda_trees
+
+    - name: Read the component record
+      ansible.builtin.slurp:
+        src: /etc/ansible/facts.d/deepops_components.fact
+      register: cuda_record
+
+    - name: Check the trees and the record went
+      ansible.builtin.assert:
+        that:
+          - cuda_trees.results | selectattr('stat.exists') | list | length == 0
+          - "'cuda_toolkit' not in (cuda_record.content | b64decode | from_json).components | default({})"
+        fail_msg: "{{ cuda_trees.results | selectattr('stat.exists') | map(attribute='item') | list }}"

@@ -26,10 +26,22 @@ RELEASES = DEFAULTS["cuda_releases"]
 GCC = DEFAULTS["cuda_toolkit_host_gcc"]
 BRANCH = VERSIONS["nvidia_cuda_release_driver_branch"]
 COMPAT = VERSIONS["nvidia_cuda_compat_driver_branches"]
+PLATFORMS = yaml.safe_load((ROOT / "roles/cuda_toolkit_defaults/vars/main.yml").read_text())[
+    "cuda_toolkit_platforms"
+]
+UBUNTU = PLATFORMS["Debian"]
 
 
-def offered(oldest="11.8", release="13.0", branch=580):
-    return ct.cuda_toolkits_offered(RELEASES, oldest, release, branch, COMPAT)
+def rhel(major):
+    """cuda_toolkit_platform on a RHEL release."""
+    return {
+        k: v.replace("{{ ansible_facts.distribution_major_version }}", major) if isinstance(v, str) else v
+        for k, v in PLATFORMS["RedHat"].items()
+    }
+
+
+def offered(oldest="11.8", release="13.0", branch=580, platform=UBUNTU):
+    return ct.cuda_toolkits_offered(RELEASES, oldest, release, branch, COMPAT, platform)
 
 
 def minors(entries):
@@ -74,6 +86,33 @@ class Offered(unittest.TestCase):
         # On R595 (CUDA 13.2) 13.3 to 13.5 are newer; the matrix lists 595 for them.
         on595 = {ct.cuda_minor(e["version"]): e["compat"] for e in offered(release="13.2", branch=595)}
         self.assertEqual([m for m, c in on595.items() if c], ["13.3", "13.4", "13.5"])
+
+    def test_the_rhel_family_offers_what_nvidia_ships_for_its_release(self):
+        self.assertEqual(minors(offered(platform=rhel("10")))[0], "13.0")
+        self.assertEqual(minors(offered(platform=rhel("9"))), minors(offered()))
+        self.assertFalse(ct.cuda_shipped({"version": "12.9.1", "shipped": ["rhel9"]}, rhel("10")))
+        self.assertTrue(ct.cuda_shipped({"version": "12.9.1", "shipped": []}, UBUNTU))
+
+    def test_each_platform_takes_the_compat_package_of_its_repository(self):
+        for platform, suffix in (
+            (UBUNTU, "_amd64.deb"),
+            (rhel("9"), ".el9.x86_64.rpm"),
+            (rhel("10"), ".el10.x86_64.rpm"),
+        ):
+            on580 = [e for e in offered(platform=platform) if e["compat"]]
+            with self.subTest(suffix=suffix):
+                self.assertEqual(minors(on580), ["13.1", "13.2", "13.3", "13.4", "13.5"])
+                for e in on580:
+                    self.assertTrue(e["compat_package"]["package"].endswith(suffix))
+
+        # 12.3 (in NVIDIA's matrix for R535) has a package in RHEL 9's repository, none
+        # in Ubuntu's.
+        def on535(platform):
+            entries = offered(oldest="12.0", release="12.2", branch=535, platform=platform)
+            return {ct.cuda_minor(e["version"]): e["compat"] for e in entries}
+
+        self.assertFalse(on535(UBUNTU)["12.3"])
+        self.assertTrue(on535(rhel("9"))["12.3"])
 
     def test_the_default_policy(self):
         self.assertEqual(ct.cuda_default_toolkit(offered(), "driver"), "13.0")
@@ -146,20 +185,25 @@ class Tables(unittest.TestCase):
             nv.cuda_release_for_driver(BRANCH, newest + 5)
 
     def test_every_compat_release_in_the_matrix_has_its_package(self):
-        packaged = {ct.cuda_minor(r["version"]) for r in RELEASES if r.get("compat_deb")}
-        # The repository directory the packages come from starts at 12.4: a toolkit
-        # without one gets no compat libraries (cuda_toolkits_offered).
-        self.assertEqual(set(COMPAT) - packaged, {"12.3"})
+        def packaged(repo):
+            return {ct.cuda_minor(r["version"]) for r in RELEASES if repo in (r.get("compat") or {})}
+
+        # Ubuntu's repository directory the packages come from starts at 12.4: a toolkit
+        # without one gets no compat libraries (cuda_toolkits_offered). RHEL 9's has
+        # them all, RHEL 10's one for every release it ships.
+        self.assertEqual(set(COMPAT) - packaged("ubuntu2404"), {"12.3"})
+        self.assertEqual(set(COMPAT) - packaged("rhel9"), set())
+        shipped10 = {ct.cuda_minor(r["version"]) for r in RELEASES if "rhel10" in r["shipped"]}
+        self.assertEqual(packaged("rhel10"), shipped10)
         for r in RELEASES:
-            if r.get("compat_deb"):
-                with self.subTest(version=r["version"]):
+            for repo, package in (r.get("compat") or {}).items():
+                with self.subTest(version=r["version"], repo=repo):
+                    minor = ct.cuda_minor(r["version"]).replace(".", "-")
+                    separator = "_" if repo == "ubuntu2404" else "-"
                     self.assertTrue(
-                        r["compat_deb"].startswith(
-                            f"cuda-compat-{ct.cuda_minor(r['version']).replace('.', '-')}_"
-                        )
+                        package["package"].startswith(f"cuda-compat-{minor}{separator}{package['driver']}-")
                     )
-                    self.assertRegex(r["compat_checksum"], r"^sha256:[0-9a-f]{64}$")
-                    self.assertTrue(r["compat_deb"].split("_")[1].startswith(r["compat_driver"]))
+                    self.assertRegex(package["checksum"], r"^sha256:[0-9a-f]{64}$")
 
     def test_the_modules_property_is_one_lmod_knows(self):
         paths = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())

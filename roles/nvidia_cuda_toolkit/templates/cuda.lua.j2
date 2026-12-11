@@ -42,13 +42,13 @@ prepend_path("NVCC_PREPEND_FLAGS", "-ccbin={{ item.ccbin }}", " ")
 {% if item.newer_than_driver %}
 {%   if item.compat %}
 
--- NVIDIA's forward compatibility libraries (cuda-compat, driver {{ item.compat_driver }}): a newer
+-- NVIDIA's forward compatibility libraries (cuda-compat, driver {{ item.compat_package.driver }}): a newer
 -- user-mode driver over the older kernel driver, first on the library path. Never over a
 -- kernel driver at or past their own: "older forward compatibility packages are not
 -- supported on new driver versions. Therefore the module load scripts should proactively
 -- query the system for whether the compatibility package can be used". A host without
 -- the driver (a login node) gets them, so a build there finds what a job will.
-local compat_driver = "{{ item.compat_driver }}"
+local compat_driver = "{{ item.compat_package.driver }}"
 local function older(a, b)
   local x, y = {}, {}
   for n in a:gmatch("%d+") do x[#x + 1] = tonumber(n) end

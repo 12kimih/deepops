@@ -1,0 +1,87 @@
+---
+# The toolkit in its tree with the platform's own compat package unpacked into it (a deb
+# on the Debian family, the RHEL release's RPM on the RHEL family), nothing of it
+# host-wide, and its module as a user meets it: the default, nvcc on the path, the
+# compat libraries first. On the RHEL family a toolkit NVIDIA does not ship for the
+# release is refused before anything is downloaded.
+- name: Verify
+  hosts: all
+  become: true
+  roles:
+    - deepops_paths  # sm_prefix, sm_module_path
+  tasks:
+    - name: Read the role's paths
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../../defaults/main.yml"
+
+    - name: Look for the toolkit, its compat libraries and the host-wide files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ cuda_install_root }}/13.5.1/bin/nvcc"
+        - "{{ cuda_install_root }}/13.5.1/compat/libcuda.so.1"
+        - "{{ cuda_modroot }}/cuda/13.5.lua"
+        - /usr/local/cuda
+        - /etc/ld.so.conf.d/cuda-13-5.conf
+      register: cuda_paths
+
+    - name: Read which compat package the tree holds
+      ansible.builtin.slurp:
+        src: "{{ cuda_install_root }}/13.5.1/compat/.deepops-compat"
+      register: cuda_compat_marker
+
+    - name: Load the default module as a user and ask nvcc its version
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - nobody
+          - --
+          - bash
+          - -lc
+          - module load cuda && module -t list 2>&1 && nvcc --version && echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH"
+        chdir: /
+      register: cuda_user
+      changed_when: false
+
+    - name: Check the tree, its compat package and the module
+      ansible.builtin.assert:
+        that:
+          - cuda_paths.results[:3] | rejectattr('stat.exists') | list | length == 0
+          - cuda_paths.results[3:] | selectattr('stat.exists') | list | length == 0
+          - _package is match('cuda-compat-13-5[-_]')
+          - _package is search(_suffix ~ '$')
+          - cuda_user.stdout is search('(?m)^cuda/13\.5')
+          - cuda_user.stdout is search('release 13\.5')
+          - cuda_user.stdout is search('LD_LIBRARY_PATH=' ~ (cuda_install_root | regex_escape) ~ '/13\.5\.1/compat')
+        fail_msg: "{{ cuda_paths.results | map(attribute='stat.exists') | list }} {{ _package }} {{ cuda_user.stdout }}"
+      vars:
+        _package: "{{ cuda_compat_marker.content | b64decode | trim }}"
+        _suffix: >-
+          {{ '_amd64\.deb' if ansible_facts.os_family == 'Debian'
+             else '\.el' ~ ansible_facts.distribution_major_version ~ '\.x86_64\.rpm' }}
+
+    - name: A toolkit NVIDIA does not ship for the RHEL release is refused
+      when: ansible_facts.os_family == "RedHat"
+      block:
+        - name: Apply the role with a toolkit shipped nowhere
+          ansible.builtin.include_role:
+            name: nvidia_cuda_toolkit
+            public: true  # deepops_paths (a dependency) supplies its directories
+          vars:
+            cuda_toolkit_state: present
+            cuda_versions:
+              - {version: "13.5.1", runfile: none.run, checksum: "md5:0", shipped: [], newer_than_driver: true, compat: false}
+
+        - name: Never reached
+          ansible.builtin.fail:
+            msg: the role went on with a toolkit NVIDIA does not ship for this release
+      rescue:
+        - name: Check the refusal stopped it
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name == "Refuse toolkits NVIDIA does not ship for this platform"
+              - _msg is search('NVIDIA ships no CUDA 13\.5\.1 for rhel' ~ ansible_facts.distribution_major_version)
+            fail_msg: "{{ ansible_failed_task.name }}: {{ _msg }}"
+          vars:
+            _msg: "{{ ansible_failed_result.results | default([ansible_failed_result]) | map(attribute='msg') | join(' ') }}"
