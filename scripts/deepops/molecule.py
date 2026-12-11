@@ -20,7 +20,10 @@ Running through here names each run's container after the role and the platform
 (DEEPOPS_MOLECULE_INSTANCE), and gives each run a working directory of its own
 (MOLECULE_EPHEMERAL_DIRECTORY, under molecule's cache): molecule keys its own by the
 scenario's name alone, so one scenario on two platforms at once shared its inventory and
-state, and one run created or destroyed the other's container. Two runs at once on one
+state, and one run created or destroyed the other's container. Each run also has an
+Ansible home of its own (ANSIBLE_HOME, beside that directory): molecule links the role
+there under its Galaxy name, and two runs of one role at once raced to make that link
+("File exists"), as did runs from two checkouts of one user. Two runs at once on one
 Docker host thus never share. Each container gets the CPUs this run may use
 (DEEPOPS_MOLECULE_CPUS, from cluster_tools' cpus.py; set it to choose), shared out among
 the runs -j makes at once, each of which writes its output to a log of its own. The container
@@ -163,6 +166,7 @@ def test(names, jobs=1):
             DEEPOPS_MOLECULE_IMAGE=images[platform],
             DEEPOPS_MOLECULE_CPUS=share,
             MOLECULE_EPHEMERAL_DIRECTORY=str(work),
+            ANSIBLE_HOME=str(work.with_suffix(".ansible")),
         )
         argv, cwd = ["molecule", "test", "-s", scenario], ROOT / "roles" / role
         if jobs == 1:

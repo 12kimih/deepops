@@ -187,10 +187,13 @@ class Molecule(unittest.TestCase):
 
     def test_each_run_has_a_working_directory_of_its_own(self):
         """molecule keys its working directory by the scenario's name alone: one scenario
-        on two platforms at once shared it, and one run made the other's container."""
+        on two platforms at once shared it, and one run made the other's container. Its
+        Ansible home, where molecule links the role, is the run's own too: two runs of a
+        role at once raced to make that link."""
         two = {"p": {"pending": [], "image": "i"}, "q": {"pending": [], "image": "i"}}
         calls = run_tool(["a/default"], records=[], platforms=two)[1]
         self.assertEqual(len({c["work"] for c in calls}), 2)
+        self.assertEqual(len({c["home"] for c in calls} - {c["work"] for c in calls}), 2)
         self.assertEqual({c["cpus"] for c in calls}, {"8"})
 
     def test_runs_at_once_share_the_cpus_and_all_run(self):
@@ -262,6 +265,7 @@ def run_tool(names, records, platforms=None, options=()):
                 "cwd": cwd,
                 "instance": env["DEEPOPS_MOLECULE_INSTANCE"],
                 "work": env["MOLECULE_EPHEMERAL_DIRECTORY"],
+                "home": env["ANSIBLE_HOME"],
                 "cpus": env["DEEPOPS_MOLECULE_CPUS"],
             }
         )
