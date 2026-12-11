@@ -197,16 +197,16 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | bmc | ipmitool | `ubuntu-24.04` | 10 requirements | `cipher-suite` (os-base BMC cipher suite pinned to 3: its reason is an unverified claim contradicted by lanplus.c, 2027-01-05 other)<br>`exec-quotes` (os-base BMC unverified claim (exec honours only double quotes), 2027-01-05 other)<br>`kcs-password-format` (cannot verify: the IPMI 2.0 specification could not be fetched (KCS without credentials, 16 or 20-byte passwords), 2027-01-05 other)<br>`raw-layouts` (cannot verify: the IPMI 2.0 specification could not be fetched (raw command layouts), 2027-01-05 other) |
 | bmc | systemd-shutdown (cold reboot hook) | `ubuntu-24.04` | 3 requirements | `parallel-mdadm` (cannot verify: whether a cold-reboot host has an external-metadata RAID array (the node was unreachable), 2027-01-05 other) |
 | bubblewrap | bubblewrap (Ubuntu package) | `ubuntu-24.04` | 4 requirements |  |
-| chrony | chrony | `ubuntu-24.04` | 9 requirements |  |
+| chrony | chrony | `ubuntu-24.04` | 10 requirements |  |
 | chrony | chrony (Rocky Linux package) | `rocky-9, rocky-10` | 15 requirements |  |
-| cluster_bot | slack-bolt | `1.30.0` | pending |  |
-| cluster_bot | slack-sdk | `3.48.0` | pending |  |
+| cluster_bot | slack-bolt | `1.31.1` | pending |  |
+| cluster_bot | slack-sdk | `3.50.0` | pending |  |
 | cluster_bot | ruamel.yaml | `0.19.1` | pending |  |
 | cluster_sudoers | sudo | `ubuntu-24.04` | 5 requirements |  |
 | coredump | systemd-coredump | `ubuntu-24.04` | 6 requirements | `stored-cores-age` (monitoring coredump CONTRADICTS-DOCS (cores stay two weeks), 2027-01-05 other)<br>`job-core-limit` (monitoring coredump unverified claim (job core size limit), 2026-12-31 user)<br>`user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2026-12-31 user) |
 | cuda | CUDA toolkit (system, the driver branch's CUDA major) | `620` | 4 requirements | `repo-driver-packages` (nvidia F12, 2027-01-05 other) |
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 8 requirements |  |
-| dcgm | DCGM (major in the package name) | `4` | 12 requirements |  |
+| dcgm | DCGM (major in the package name) | `4` | 13 requirements |  |
 | dcgm | DCGM installation on each platform (CUDA repository, apt and dnf) | `rocky-10, rocky-9, ubuntu-24.04` | 10 requirements |  |
 | dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | 6 requirements | `host-engine` (nvidia F17, 2027-01-05 other)<br>`profiling-conflict` (nvidia F16, 2026-12-31 user)<br>`claim-counters-file` (nvidia F21 unverified claim (G-C5), 2027-01-05 other)<br>`claim-host-label` (cannot verify: the series carry instance, no Hostname label was present to check (nvidia G-C4), 2027-01-05 other) |
 | deploy_defaults | NGC CUDA container (validation) | `13.5.1-base-ubuntu24.04` | pending |  |
@@ -221,7 +221,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | easybuild | EasyBuild | `5.4.2` | 11 requirements | `sdist-claim` (user-env E1 unverified claim (sdists use setup.py), parked other)<br>`completed-claim` (user-env E1 unverified claim (eb COMPLETED line), parked other) |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04` | 10 requirements | `flush-others` (os-base F3, 2027-01-05 other)<br>`dynamic-sets` (os-base F6, 2027-01-05 other) |
-| enroot | enroot | `4.2.1` | 17 requirements | `check-tool` (containers E5, 2027-01-05 other)<br>`credentials` (containers E2, 2026-12-31 user) |
+| enroot | enroot | `4.2.1` | 19 requirements | `check-tool` (containers E5, 2027-01-05 other)<br>`credentials` (containers E2, 2026-12-31 user) |
 | fail2ban | fail2ban | `ubuntu-24.04` | 7 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
 | fail2ban | fail2ban (EPEL package) | `` | 12 requirements |  |
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
@@ -254,16 +254,16 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nhc | LBNL Node Health Check | `1.5.1` | 4 requirements | `cycle-claim` (scheduler S13 unverified claim, 2027-01-05 other) |
 | node_exporter | node_exporter | `v1.13.1` | 8 requirements | `tmpfiles-order-claim` (monitoring node_exporter unverified claim (tmpfiles ordering), 2027-01-05 other) |
 | node_exporter | node_exporter's container on the host (AppArmor, SELinux, host firewall) | `ubuntu-24.04, rocky-9, rocky-10` | 5 requirements |  |
-| nvidia-dgx | DGX OS 7 driver branch (in the driver package name) | `580` | 10 requirements | `system-packages` (nvidia X2, parked other)<br>`kernel-and-tools` (nvidia X3, parked other)<br>`driver-pinning` (nvidia X4, parked other)<br>`doca-ofed` (nvidia X8, parked other)<br>`persistenced-user` (nvidia 12.2 (persistenced as root), parked other)<br>`other-platforms` (cannot verify: the DGX Red Hat user guide was not read (nvidia section 12.1), parked other) |
+| nvidia-dgx | DGX driver branch (DGX OS 7's driver package, the Red Hat module stream) | `580` | 10 requirements | `system-packages` (nvidia X2, parked other)<br>`kernel-and-tools` (nvidia X3, parked other)<br>`driver-pinning` (nvidia X4, parked other)<br>`doca-ofed` (nvidia X8, parked other)<br>`persistenced-user` (nvidia 12.2 (persistenced as root), parked other)<br>`other-platforms` (cannot verify: the DGX Red Hat user guide was not read (nvidia section 12.1), parked other) |
 | nvidia-mig-manager | mig-parted | `0.15.2` | pending |  |
 | nvidia-network-operator | Network Operator chart | `26.10.0` | pending |  |
 | nvidia-network-operator | Kubeflow MPI Operator | `v0.8.2` | pending |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.2-1` | 12 requirements |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit's distribution packages (prerequisites and libraries) | `rocky-10, rocky-9, ubuntu-24.04` | 2 requirements |  |
-| nvidia_driver | NVIDIA GPU driver | `580` | 28 requirements | `repo-headers` (nvidia F7, 2027-01-05 other)<br>`rhel-streams` (nvidia F6, 2027-01-05 other)<br>`rhel-epel` (nvidia F7, 2027-01-05 other)<br>`lts-branch` (nvidia F1, 2027-01-05 other)<br>`archive-pin-reach` (nvidia F4, 2027-01-05 other)<br>`removal-list` (nvidia F5, 2027-01-05 other)<br>`profiling-counters` (nvidia F16, 2026-12-31 user)<br>`claim-open-default` (nvidia F9 unverified claim (C2), 2027-01-05 other)<br>`claim-vendor-persistenced` (nvidia F9 unverified claim (C4), 2027-01-05 other)<br>`claim-rhel-fm-profile` (nvidia F9 unverified claim (C10), 2027-01-05 other)<br>`claim-module-license` (nvidia F9 unverified claim (C11), 2027-01-05 other) |
+| nvidia_driver | NVIDIA GPU driver | `620` | 40 requirements | `hopper-vbios` (R620 release notes (Hopper VBIOS), 2027-01-05 other)<br>`repo-headers` (nvidia F7, 2027-01-05 other)<br>`archive-pin-reach` (nvidia F4, 2027-01-05 other)<br>`removal-list` (nvidia F5, 2027-01-05 other)<br>`profiling-counters` (nvidia F16, 2026-12-31 user)<br>`claim-module-license` (nvidia F9 unverified claim (C11), 2027-01-05 other) |
 | open_ondemand | Open OnDemand | `4.2.5` | 24 requirements | `export-none` (user-env O3, 2026-12-31 user)<br>`allowlist-scope` (user-env O6 (C6), 2026-12-31 user)<br>`upgrade` (user-env O5, 2027-01-05 other)<br>`rebuild-branch` (user-env O1, 2027-01-05 other)<br>`restart-puns-claim` (user-env C11 unverified claim, 2027-01-05 other)<br>`apt-delay-claim` (user-env C12 unverified claim, 2027-01-05 other)<br>`sudoers-claim` (user-env C13 unverified claim, 2027-01-05 other)<br>`a2dismod-claim` (user-env C14 unverified claim, 2027-01-05 other)<br>`nav-bar-claim` (user-env C15 unverified claim, 2027-01-05 other) |
 | open_ondemand | ondemand-dex | `2.45.1.2` | 10 requirements | `remote-user-claim` (user-env O6 (C3), 2027-01-05 other)<br>`telemetry-all-interfaces` (user-env O4, 2027-01-05 other) |
-| open_ondemand | Node.js (NodeSource) | `22.23.5-1nodesource1` | 1 requirements |  |
+| open_ondemand | Node.js (NodeSource) | `22.24.0-1nodesource1` | 1 requirements |  |
 | openhpc_repos | OpenHPC 3.x repository (Rocky Linux 9) | `3.6` | 6 requirements |  |
 | openhpc_repos | OpenHPC 4.x repository (Rocky Linux 10) | `4.2.1` | 6 requirements |  |
 | openmpi | Open MPI | `5.0.11` | 3 requirements | `external-pmix` (scheduler 8 deviation (internal PMIx), its reason an unverified claim, parked other)<br>`v5-configure-claim` (scheduler 8 unverified claim (v5 configure options), parked other) |
@@ -272,7 +272,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | os_updates | Ubuntu archive sources (apt) | `ubuntu-24.04` | 4 requirements |  |
 | package_repos | dnf repositories, CRB and EPEL (package_repos) | `rocky-9, rocky-10` | 12 requirements |  |
 | podman | Podman (Ubuntu package) | `ubuntu-24.04` | 10 requirements | `network-backend` (containers M2, 2027-01-05 other)<br>`short-names` (containers M1, 2026-12-31 user)<br>`apparmor-runtime` (containers M3 unverified claim, 2026-12-31 user) |
-| prometheus | Prometheus | `v3.16.0` | 9 requirements | `slurm-scrape-interval` (monitoring Prometheus DEVIATION (slurmctld scrape interval), 2027-01-05 other)<br>`backups` (monitoring Prometheus DEVIATION (no TSDB backup), 2027-01-05 other) |
+| prometheus | Prometheus | `v3.16.0` | 10 requirements | `slurm-scrape-interval` (monitoring Prometheus DEVIATION (slurmctld scrape interval), 2027-01-05 other)<br>`backups` (monitoring Prometheus DEVIATION (no TSDB backup), 2027-01-05 other) |
 | pyxis | Pyxis | `0.24.0` | 14 requirements | `helper-deps` (containers P2 unverified claim, 2027-01-05 other)<br>`run-size` (containers P3 unverified claim, 2027-01-05 other)<br>`job-private-tmp` (cannot verify: only a real Pyxis job on a node shows it, and the registry path cannot run until enroot's fix (containers E1) is deployed, 2027-01-05 other) |
 | raid_metrics | Broadcom StorCLI | `ubuntu-24.04` | 9 requirements | `paused-check-later` (cannot verify: neither 2022 guide says; raid-one-check acts on the state it finds every 5 minutes, 2027-01-05 other)<br>`last-run-date` (cannot verify: the 2013 manual does not settle what show patrolread and show cc print on current firmware (storage R4), 2027-01-05 other)<br>`current-manual` (cannot verify: the 2022 guides were read for the background checks only, and the latest storcli and its release notes not at all, 2027-01-05 other) |
 | rsyslog_client | rsyslog (client) | `ubuntu-24.04` | 3 requirements | `forward-queue` (monitoring rsyslog CONTRADICTS-DOCS (forwarding without a queue), 2027-01-05 other) |
@@ -283,15 +283,15 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | runai | Gateway API CRDs | `v1.4.0` | pending |  |
 | runai | kgateway | `v2.2.9` | pending |  |
 | serial_console | GRUB serial terminal and kernel console | `ubuntu-24.04` | 7 requirements | `mkconfig-new` (os-base serial console unverified claim (grub.cfg.new), 2027-01-05 other) |
-| slurm | Slurm | `26.05.6` | 50 requirements | `mysql-settings` (scheduler S1, 2026-12-31 user)<br>`adopt-deny` (scheduler S2, 2026-12-31 user)<br>`sshd-usepam` (cannot verify: the repository does not manage sshd's UsePAM or AuthenticationMethods (Ubuntu defaults UsePAM yes, KbdInteractiveAuthentication no) and the compute nodes were not reachable, 2027-01-05 other)<br>`firewall-slurmd` (cannot verify: the ingress policy is another group's role, 2027-01-05 other)<br>`prolog-no-slurm-commands` (scheduler S3, 2027-01-05 other)<br>`prologflags-serial` (scheduler S4, 2027-01-05 other)<br>`namespace-restart` (scheduler S5, 2027-01-05 other)<br>`cuda-device-order` (scheduler S12, 2027-01-05 other)<br>`upgrade-backup` (scheduler S8, 2027-01-05 other)<br>`reboot-resume-timeout` (scheduler S17, 2027-01-05 other)<br>`metrics-interval` (scheduler S6, 2027-01-05 other)<br>`db-placeholder-password` (scheduler S14, 2027-01-05 other)<br>`prolog-timeout-claim` (scheduler 1.4 unverified claim (PrologEpilogTimeout default), 2027-01-05 other)<br>`adopt-fatal-claim` (scheduler 1.4 unverified claim (pam_slurm_adopt fatal), 2027-01-05 other)<br>`removeipc-claim` (scheduler 1.4 unverified claim (RemoveIPC, Slurm FAQ not read), 2027-01-05 other)<br>`autodetect-claim` (scheduler 1.4 unverified claim (AutoDetect=nvml), 2027-01-05 other) |
+| slurm | Slurm | `26.05.6` | 52 requirements | `mysql-settings` (scheduler S1, 2026-12-31 user)<br>`adopt-deny` (scheduler S2, 2026-12-31 user)<br>`sshd-usepam` (cannot verify: the repository does not manage sshd's UsePAM or AuthenticationMethods (Ubuntu defaults UsePAM yes, KbdInteractiveAuthentication no) and the compute nodes were not reachable, 2027-01-05 other)<br>`firewall-slurmd` (cannot verify: the ingress policy is another group's role, 2027-01-05 other)<br>`prolog-no-slurm-commands` (scheduler S3, 2027-01-05 other)<br>`prologflags-serial` (scheduler S4, 2027-01-05 other)<br>`namespace-restart` (scheduler S5, 2027-01-05 other)<br>`cuda-device-order` (scheduler S12, 2027-01-05 other)<br>`reboot-resume-timeout` (scheduler S17, 2027-01-05 other)<br>`metrics-interval` (scheduler S6, 2027-01-05 other)<br>`db-placeholder-password` (scheduler S14, 2027-01-05 other)<br>`prolog-timeout-claim` (scheduler 1.4 unverified claim (PrologEpilogTimeout default), 2027-01-05 other)<br>`adopt-fatal-claim` (scheduler 1.4 unverified claim (pam_slurm_adopt fatal), 2027-01-05 other)<br>`removeipc-claim` (scheduler 1.4 unverified claim (RemoveIPC, Slurm FAQ not read), 2027-01-05 other)<br>`autodetect-claim` (scheduler 1.4 unverified claim (AutoDetect=nvml), 2027-01-05 other) |
 | slurm | Build images (Slurm packages) | `rocky-10, rocky-9, ubuntu-24.04` | pending |  |
 | slurm | MUNGE | `rocky-10, rocky-9, ubuntu-24.04` | 4 requirements |  |
 | slurm | PMIx and hwloc (Slurm runtime) | `rocky-10, rocky-9, ubuntu-24.04` | 6 requirements |  |
 | slurm_exporter | Ubuntu build image (Slurm exporter) | `24.04` | pending |  |
 | slurm_exporter | Go build image (Slurm exporter) | `1.27` | pending |  |
-| sshd | OpenSSH server | `ubuntu-24.04` | 11 requirements | `socket-rollback` (identity SSH-1, 2026-12-31 user)<br>`hosts-equiv` (identity SSH-2, 2027-01-05 other)<br>`accept-env` (identity SSH-3 unverified claim, 2027-01-05 other) |
-| sssd_client | SSSD | `ubuntu-24.04` | 12 requirements | `server-side-access` (identity LDAP-3, 2027-01-05 other)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05 other)<br>`nss-databases` (identity section 5 (nsswitch) unverified claim, 2027-01-05 other) |
-| standalone_container_registry | CNCF Distribution (registry image) | `3.1.2` | 8 requirements |  |
+| sshd | OpenSSH server | `ubuntu-24.04` | 12 requirements | `socket-rollback` (identity SSH-1, 2026-12-31 user)<br>`hosts-equiv` (identity SSH-2, 2027-01-05 other)<br>`accept-env` (identity SSH-3 unverified claim, 2027-01-05 other) |
+| sssd_client | SSSD | `ubuntu-24.04` | 13 requirements | `server-side-access` (identity LDAP-3, 2027-01-05 other)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05 other)<br>`nss-databases` (identity section 5 (nsswitch) unverified claim, 2027-01-05 other) |
+| standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 8 requirements |  |
 | warewulf | Warewulf | `4.7.2` | 21 requirements |  |
 | warewulf | Warewulf node images (warewulf-rockylinux) | `10.3` | 3 requirements |  |
 | warewulf | The distribution's DHCP, TFTP and iPXE packages under Warewulf | `` | 2 requirements |  |
