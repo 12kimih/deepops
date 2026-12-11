@@ -16,6 +16,10 @@
 # The accounting database's server settings Slurm asks for (accounting.html): the buffer
 # pool as a share of the controller's memory, within 4 GiB and the cap; any server
 # variable by name (bytes for sizes; null drops one of the role's).
+# How long the accounting database keeps every kind of record, in months, each archived
+# into the directory before it is purged (0: everything kept, Slurm's default).
+#slurm_db_keep_months: 0
+#slurm_db_archive_dir: /var/spool/slurmdbd-archive
 #slurm_db_buffer_pool_percent: 5
 #slurm_db_buffer_pool_max_mb: 16384
 #slurm_db_server_settings: {}

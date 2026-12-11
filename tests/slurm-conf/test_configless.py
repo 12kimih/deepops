@@ -85,8 +85,19 @@ class SlurmConf(unittest.TestCase):
         conf = settings(rendered("slurm_conf_template"))
         self.assertIn("enable_configless", conf["SlurmctldParameters"].split(","))
         self.assertEqual(conf["MetricsType"], "metrics/openmetrics")
-        self.assertEqual(conf["SlurmctldPort"], str(DEFAULTS["slurm_slurmctld_port"]))
+        self.assertNotIn("SlurmctldPort", conf, "Slurm's default port is left out")
+        moved = settings(rendered("slurm_conf_template", slurm_slurmctld_port=7817))
+        self.assertEqual(moved["SlurmctldPort"], "7817")
         self.assertEqual(conf["MpiDefault"], "pmix")
+
+    def test_one_task_a_core_only_where_a_core_runs_more_threads(self):
+        """Owner 2026-12-10: CR_ONE_TASK_PER_CORE only changes nodes with more than one
+        thread a core (slurm.conf(5)); it follows the nodes rather than being kept or dropped."""
+        smt = settings(rendered("slurm_conf_template"))["SelectTypeParameters"].split(",")
+        self.assertEqual(smt, ["CR_Core_Memory", "CR_CORE_DEFAULT_DIST_BLOCK", "CR_ONE_TASK_PER_CORE"])
+        one = {"node01": {**FACTS, "slurm_node_conf": {"ThreadsPerCore": 1, "CPUs": 4}}}
+        plain = settings(rendered("slurm_conf_template", hostvars=one))["SelectTypeParameters"].split(",")
+        self.assertEqual(plain, ["CR_Core_Memory", "CR_CORE_DEFAULT_DIST_BLOCK"])
 
     def test_health_check_reaches_allocated_nodes(self):
         conf = settings(rendered("slurm_conf_template", slurm_health_check_program="/usr/sbin/nhc"))

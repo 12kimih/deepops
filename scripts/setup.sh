@@ -54,6 +54,12 @@ as_user() {
     fi
 }
 
+# Every apt-get run of deepops carries its mark (roles/deepops_paths deepops_apt_mark), so
+# apt's history tells it from a person's (roles/host_drift: the checks' lua5.4 read as a
+# hand install on the head node, 2026-12-09).
+APT_MARK="$(sed -n 's/^deepops_apt_mark: "\(.*\)"$/\1/p' roles/deepops_paths/defaults/main.yml)"
+APT_RUN=(apt-get -o "${APT_MARK:?roles/deepops_paths/defaults/main.yml names no deepops_apt_mark}=setup.sh")
+
 # Install software dependencies
 # The provisioning machine runs one of the platforms deepops deploys to
 # (docs/deepops/platforms.md) or anything else with these installed by hand.
@@ -67,8 +73,8 @@ case "$ID" in
         as_sudo dnf -y -q install "${DEPS_EL[@]}"
         ;;
     ubuntu)
-        as_sudo apt-get -q update
-        as_sudo apt-get -yq install "${DEPS_DEB[@]}"
+        as_sudo "${APT_RUN[@]}" -q update
+        as_sudo "${APT_RUN[@]}" -yq install "${DEPS_DEB[@]}"
         ;;
     *)
         # Not an error: this branch is an escape hatch. Everything after this
@@ -122,7 +128,7 @@ esac
 mapfile -t CHECK_DEB < <(scripts/check.sh --missing-tools)
 if [ "${#CHECK_DEB[@]}" -gt 0 ] ; then
     case "$ID" in
-        ubuntu*|debian*) as_sudo apt-get -yq install --no-install-recommends "${CHECK_DEB[@]}" ;;
+        ubuntu*|debian*) as_sudo "${APT_RUN[@]}" -yq install --no-install-recommends "${CHECK_DEB[@]}" ;;
         *) echo "NOTE: scripts/check.sh also needs (Debian names): ${CHECK_DEB[*]}" >&2 ;;
     esac
 fi

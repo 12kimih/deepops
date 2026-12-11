@@ -1,0 +1,12 @@
+---
+dependencies:
+  - role: cluster_tools_lib  # cluster_tools.pin_watch
+  - role: prometheus_paths  # pin_watch_dir, node_exporter_prom_dir, node_exporter_prom_keep_dir
+
+galaxy_info:
+  namespace: deepops
+  role_name: pin_watch
+  author: DeepOps
+  description: Whether the downloads the roles pin are still the ones published, as node_exporter metrics
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

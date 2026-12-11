@@ -7,6 +7,8 @@ the worktrees share.
                                                  name), with what no commit holds
     worktree.py env [PATH] [--quiet]             point PATH's .venv (default: here) at
                                                  the environment of its uv.lock
+    worktree.py remove PATH                      the worktree and its branch once main holds
+                                                 its commits and nothing in it is unsaved
     worktree.py envs                             the environments and who uses each
     worktree.py prune                            remove the environments nobody uses
 
@@ -19,7 +21,9 @@ file limit on the disk). A worktree's .venv is now a link to an environment name
 the hash of its uv.lock (and .python-version), kept beside the clone
 (<clone>.venvs/<hash>, or DEEPOPS_WORKTREE_ENVS): worktrees at the same lock share one,
 and a branch that changes the lock gets its own at its next check (scripts/check.sh and
-the commit hooks run `env --quiet` first), never a change under the others. A checkout
+the commit hooks run `env --quiet` first), never a change under the others. Removing one
+takes its compiled Python too where Python keeps it apart (PYTHONPYCACHEPREFIX mirrors
+every path it ran from: 86,000 files of removed worktrees, 2026-12-09). A checkout
 whose .venv is a directory of its own (scripts/setup.sh's) is left as it is. Standard
 library only: it runs before uv has made any environment.
 """
@@ -160,6 +164,34 @@ def env(args):
     point(Path(args.path), quiet=args.quiet)
 
 
+def remove(args):
+    """PATH and its branch, once origin/main (fetched) holds its commits and it has no
+    change, staged, unstaged or untracked, that no commit holds; its compiled Python under
+    PYTHONPYCACHEPREFIX goes with it."""
+    path = Path(args.path).absolute()
+    clone = clone_root(path)
+    if path == clone:
+        raise SystemExit(f"{path} is the clone's own checkout")
+    left = git(path, "status", "--porcelain", "--untracked-files=normal")
+    if left:
+        raise SystemExit(f"{path} has changes no commit holds:\n{left}")
+    git(clone, "fetch", "--quiet", "origin", "main")
+    head = git(path, "rev-parse", "HEAD")
+    if subprocess.run(["git", "-C", os.fspath(clone), "merge-base", "--is-ancestor", head, "origin/main"],
+                      capture_output=True).returncode != 0:  # fmt: skip
+        raise SystemExit(f"{path}: origin/main does not hold {head[:12]}; push it first")
+    branch = git(path, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
+    # --force: a worktree with an initialized submodule is refused without it, and the
+    # checks above already proved nothing in it is lost.
+    git(clone, "worktree", "remove", "--force", os.fspath(path))
+    if branch:
+        git(clone, "branch", "-D", branch)
+    prefix = os.environ.get("PYTHONPYCACHEPREFIX")
+    if prefix:
+        shutil.rmtree(Path(prefix) / path.relative_to(path.anchor), ignore_errors=True)
+    print(f"removed {path}" + (f" and {branch}" if branch else ""))
+
+
 def users(clone, root):
     """{environment: [the checkouts whose .venv links to it]} for every one in ROOT."""
     found = (
@@ -233,6 +265,9 @@ def main(argv=None):
     one.add_argument("path", nargs="?", default=".")
     one.add_argument("--quiet", action="store_true")
     one.set_defaults(run=env)
+    one = commands.add_parser("remove", help="a worktree main holds, its branch and its compiled Python")
+    one.add_argument("path")
+    one.set_defaults(run=remove)
     commands.add_parser("envs", help="the environments and who uses each").set_defaults(run=envs)
     commands.add_parser("prune", help="remove the environments nobody uses").set_defaults(run=prune)
     args = parser.parse_args(argv)

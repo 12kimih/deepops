@@ -1764,6 +1764,26 @@ tests:
               summary: "n1 has reported no egress policy metrics for 15 minutes"
               description: "`systemctl status egress-policy-metrics.timer` and `journalctl -u egress-policy-metrics` on the host."
 
+  - name: a pinned download whose published file moved says so with both digests
+    interval: 1m
+    input_series:
+      - series: 'pinned_download_published_matches{host="ctl", instance="ctl:9100", name="ai_agent_rules"}'
+        values: '0x70'
+      - series: 'pinned_download_info{host="ctl", instance="ctl:9100", name="ai_agent_rules", pinned="acc3cd8cf092", published="8bc9430bb7bb"}'
+        values: '1x70'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PinnedDownloadMoved
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: PinnedDownloadMoved
+        exp_alerts:
+          - exp_labels: {severity: info, name: ai_agent_rules, host: ctl, instance: "ctl:9100"}
+            exp_annotations:
+              evidence: "Digests: pinned acc3cd8cf092, published 8bc9430bb7bb."
+              summary: "The published ai_agent_rules is no longer the version the cluster pins"
+              description: "What its URL serves now differs from the pinned SHA-256, so every host keeps the older version. Read the published file, put its SHA-256 in the pin (for the agent rules ai_agent_rules_sha256) and deploy its playbook."
+
   - name: an unreadable TLS certificate warns, and never reads as expired
     interval: 1m
     input_series:

@@ -225,9 +225,8 @@ def main(argv=None):
             api, user, args.hours, args.top, part.get("mounts"), hosts, int(part.get("minutes") or 15)
         )
         row = rules.io(user, cfg, api)
-        text = table([row], theme, f"shared storage load of {user}") + render(
-            data, theme, float(part.get("share") or 1)
-        )
+        judged = io_report.judged(api) or {"share": 1}  # the rule's share, Prometheus'
+        text = table([row], theme, f"shared storage load of {user}") + render(data, theme, judged["share"])
         return emit("usage io", user, [row], args, theme, text, **data)
 
     return run_main("usage io", body)

@@ -212,6 +212,13 @@ slurm_db_username: slurm
 # set in the running server where MariaDB allows it, so no deploy restarts it; one it
 # allows only at a start waits for the next reboot, asked for as any role asks for one.
 # slurm_db_server_settings replaces or adds variables by name (null drops one).
+# How long the accounting database keeps its records, in months, every kind alike (jobs,
+# their steps, node events, reservations, suspensions, changes, usage): slurmdbd purges
+# what is older each month, archiving it first into slurm_db_archive_dir, which `sacctmgr
+# archive load` reads back (slurmdbd.conf(5) Purge*After, Archive*). 0 keeps everything,
+# Slurm's default.
+slurm_db_keep_months: 0
+slurm_db_archive_dir: /var/spool/slurmdbd-archive
 slurm_db_buffer_pool_percent: 5
 slurm_db_buffer_pool_max_mb: 16384
 slurm_db_server_settings: {}
@@ -246,49 +253,40 @@ slurm_manage_gpus: true
 # Slurm's config files, rendered by the role (docs/slurm-cluster/slurm-conf.md): for each,
 # deepops' recommended settings (*_defaults) under the site's own (slurm_conf and the
 # like), both mappings of Slurm's own keys; a key set to null is left out, so Slurm's
-# default applies. Every key is checked against Slurm's parameter list for
+# default applies. Neither restates a Slurm default: a key Slurm assumes already is left
+# out (plugins/filter/slurm_conf.py DEFAULTS reads one left out as its default). Every key is checked against Slurm's parameter list for
 # slurm_version (plugins/filter/slurm_parameters.json). The values the role works out
 # (hosts, ports, paths, the features it turns on) are its own and cannot be overridden
 # (roles/slurm/vars/main.yml, _slurm_*_computed).
 # https://slurm.schedmd.com/slurm.conf.html
 slurm_conf_defaults:
-  AccountingStoragePass: /var/run/munge/munge.socket.2
   AccountingStorageType: accounting_storage/slurmdbd
-  AuthType: auth/munge
   # Slurm waits for a prolog or epilog for ever by default; one stuck on a hung NFS
   # server or controller would hold the node in COMPLETING. Past this it drains instead.
   PrologEpilogTimeout: 600
   # A launch waits for the prolog (PrologFlags=Alloc): as long as the prolog may run.
   BatchStartTimeout: 600
-  InactiveLimit: 0
   JobAcctGatherType: jobacct_gather/cgroup
-  JobCompType: jobcomp/none
   KillWait: 120
   # Scheduler, job, node and partition metrics on slurmctld's port, /metrics/<set>, for
   # Prometheus. https://slurm.schedmd.com/metrics.html
   MetricsType: metrics/openmetrics
-  MinJobAge: 300
   # PMIx (the distribution's libpmix)
   MpiDefault: pmix
-  ProctrackType: proctrack/cgroup
   PropagateResourceLimitsExcept: MEMLOCK
-  SchedulerType: sched/backfill
-  SelectType: select/cons_tres
-  SelectTypeParameters: [CR_Core_Memory, CR_CORE_DEFAULT_DIST_BLOCK, CR_ONE_TASK_PER_CORE]
-  SlurmctldDebug: info
+  # Cores and memory are what a job holds; a job's tasks are laid out block by block, so
+  # they stay on its GPUs' socket. Where a node runs more than one thread a core, each
+  # task takes a whole core (CR_ONE_TASK_PER_CORE: no effect at one thread a core).
+  SelectTypeParameters: >-
+    {{ ['CR_Core_Memory', 'CR_CORE_DEFAULT_DIST_BLOCK']
+       + (['CR_ONE_TASK_PER_CORE'] if hostvars | slurm_threads_per_core(groups['slurm-node']) | int > 1 else []) }}
   # The nodes fetch slurm.conf, gres.conf, cgroup.conf and plugstack.conf from slurmctld
   # (slurmd --conf-server); none keeps a copy. A site's list keeps enable_configless.
   # https://slurm.schedmd.com/configless_slurm.html
   SlurmctldParameters: [enable_configless]
   SlurmctldPidFile: /run/slurmctld/slurmctld.pid
-  SlurmctldTimeout: 120
-  SlurmdDebug: info
   SlurmdPidFile: /run/slurm/slurmd.pid
-  SlurmdSpoolDir: /var/spool/slurmd
-  SlurmdTimeout: 300
-  SwitchType: switch/none
   TaskPlugin: affinity,cgroup
-  WaitTime: 0
 slurm_conf: {}
 # Each node's line: what the role measures (CPUs, boards, sockets, cores, threads,
 # RealMemory, Gres, TmpDisk), under slurm_node_policy (group_vars: CoreSpecCount,
@@ -307,7 +305,9 @@ slurm_partitions:
     Nodes: ALL
     Default: true
     DefMemPerCPU: 0
-    State: UP
+    # Without GPUs to share, each job takes whole nodes (Exclusive=NODE, which Slurm 26.05
+    # has in place of OverSubscribe=EXCLUSIVE).
+    Exclusive: "{{ '' if slurm_manage_gpus | bool else 'NODE' }}"
     OverSubscribe: "{{ slurm_oversubscribe }}"
     MaxTime: "{{ slurm_max_job_timelimit }}"
     DefaultTime: "{{ slurm_default_job_timelimit }}"
@@ -325,8 +325,6 @@ slurm_gres_conf_defaults:
 slurm_gres_conf: {}
 # slurmdbd.conf(5)
 slurm_dbd_conf_defaults:
-  AuthType: auth/munge
-  DebugLevel: info
   PidFile: /run/slurmdbd/slurmdbd.pid
   StorageType: accounting_storage/mysql
   # A user name as the login is: slurmdbd otherwise lowers it (sacctmgr(1) "user"), and
@@ -394,14 +392,13 @@ slurm_accounting_revoke: []
 # slurm_job_submit_template and slurm_job_submit_policy).
 slurm_job_submit_plugins: ""
 
-# Partition OverSubscribe value used by the bundled slurm.conf template ("NO",
-# "EXCLUSIVE", "YES" or "FORCE"; see OverSubscribe in slurm.conf(5)). Default: "NO"
-# when slurm_manage_gpus is true, otherwise "EXCLUSIVE".
-slurm_oversubscribe: "{{ (slurm_manage_gpus == true) | ternary('NO', 'EXCLUSIVE') }}"
+# The default partition's OverSubscribe ("YES", "FORCE"; slurm.conf(5)); empty: left
+# out, Slurm's NO.
+slurm_oversubscribe: ""
 
 # Maximum run time limit for jobs. Format is minutes, minutes:seconds, hours:minutes:seconds, days-hours, days-hours:minutes, days-hours:minutes:seconds or "UNLIMITED". Time resolution is one minute and second values are rounded up to the next minute. This limit does not apply to jobs executed by SlurmUser or user root.
-# Sets: MaxTime={{ slurm_max_job_timelimit }}
-slurm_max_job_timelimit: INFINITE
+# Sets: MaxTime={{ slurm_max_job_timelimit }} (empty: left out, Slurm's UNLIMITED)
+slurm_max_job_timelimit: ""
 
 # Run time limit used for jobs that don't specify a value. If not set then MaxTime will be used. Format is the same as for MaxTime.
 # Sets: DefaultTime={{ slurm_default_job_timelimit }} (empty: left out)

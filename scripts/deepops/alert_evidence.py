@@ -87,6 +87,7 @@ DASHBOARDS = {
     "submit-holds.yml": "scheduler()",
     "targets.yml": "hosts()",
     "tls.yml": None,
+    "pin-watch.yml": None,
 }
 
 FORMATS = {

@@ -65,6 +65,16 @@
         group: root
         mode: "0644"
 
+    # The pin compared daily with what the URL publishes, on one host (roles/pin_watch).
+    - name: Watch the published rules against the pin
+      ansible.builtin.include_role:
+        name: pin_watch
+      vars:
+        pin_watch_name: ai_agent_rules
+        pin_watch_url: "{{ ai_agent_rules_url }}"
+        pin_watch_sha256: "{{ ai_agent_rules_sha256 }}"
+      when: inventory_hostname == ai_agent_rules_watch_host
+
     # The files and the directories made for them are this role's own: absent removes
     # them (a directory only once empty).
     - name: Record what this role writes

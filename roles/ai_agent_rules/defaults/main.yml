@@ -10,13 +10,19 @@
 # the pin. To approve a new version:
 #   curl -fsSL "$URL" -o rules.md   # read it, then
 #   sha256sum rules.md              # put the hash in ai_agent_rules_sha256 and redeploy
-# The download happens on the Ansible controller at deploy time; nodes fetch nothing.
+# The download happens on the Ansible controller at deploy time. One host compares the
+# pin with the published file daily (ai_agent_rules_watch_host, roles/pin_watch): the
+# alert PinnedDownloadMoved says when it is time to review a new version.
 # No-op until both are set.
 ai_agent_rules_url: ""
 # present, absent (the files it installed go, and their directories once empty) or kept
 # (do nothing).
 ai_agent_rules_state: present
 ai_agent_rules_sha256: ""
+# The host that compares the pin with what the URL publishes now, daily (roles/pin_watch:
+# the alert PinnedDownloadMoved says when the published rules moved past the pin, which
+# nothing said before, 2026-12-09); one host, since each would fetch the same file. "": none.
+ai_agent_rules_watch_host: "{{ (groups['slurm-master'] | default([]) + groups['all'])[0] }}"
 ai_agent_rules_claude_file: /etc/claude-code/CLAUDE.md
 # This role owns the whole file: Codex admin requirements belong in this role.
 ai_agent_rules_codex_file: /etc/codex/requirements.toml

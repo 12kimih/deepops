@@ -1,4 +1,7 @@
 ---
+dependencies:
+  - role: prometheus_paths  # pin_watch_dir, its declaration of the pinned rules
+
 galaxy_info:
   namespace: deepops
   role_name: ai_agent_rules

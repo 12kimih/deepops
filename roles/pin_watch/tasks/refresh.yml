@@ -1,0 +1,26 @@
+---
+# Publish now: after a declaration was written, or removed with its component. A host
+# the collector never reached has nothing to publish.
+- name: Look for the pinned download watch
+  ansible.builtin.stat:
+    path: /etc/systemd/system/pin-watch.service
+    get_checksum: false
+  register: pin_watch_installed
+
+- name: Look for declared downloads
+  find_present:
+    paths: "{{ pin_watch_dir }}"
+    patterns: "*.json"
+  register: pin_watch_declared
+  when: pin_watch_installed.stat.exists
+
+- name: Publish the pinned downloads
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: refresh
+  vars:
+    textfile_keep_producers:
+      - name: pin-watch.service
+        textfile: "{{ _pin_watch_name }}.prom"
+        empty: "{{ pin_watch_declared.matched == 0 }}"  # the last declaration went
+  when: pin_watch_installed.stat.exists
