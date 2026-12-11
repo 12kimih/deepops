@@ -58,9 +58,21 @@
         -e '{"slurm_conf_accepted_changes": {{ _risky | map(attribute='change') | list | to_json }}}'
     quiet: true
 
+# A run reads it with the packages it installed (packages.yml, before this file). A
+# preview installs nothing: where the host has another release than the run installs,
+# its commands are not the ones the run reads with (25.05.9's built without a JSON
+# serializer could not), so the preview says the run reads it instead.
+- name: Say the run reads slurmctld's state with the release it installs
+  ansible.builtin.debug:
+    msg: >-
+      This host has Slurm {{ slurm_installed_version }} and the run installs {{ slurm_version }}: what
+      slurmctld holds is read by the run, with the commands it installs, not by this preview.
+  when: ansible_check_mode and slurm_installed_version != slurm_version
+
 - name: Read what slurmctld holds before the change
   slurm_conf_guard:
     state: snapshot
     bin: "{{ slurm_install_prefix }}/bin"
   register: slurm_effective_before
   check_mode: false  # read-only
+  when: not (ansible_check_mode and slurm_installed_version != slurm_version)

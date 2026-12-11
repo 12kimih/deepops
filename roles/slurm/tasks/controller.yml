@@ -6,6 +6,20 @@
   repo_package:
     name: "{{ _slurm_controller_packages[ansible_facts.os_family] + (_slurm_dbd_packages[ansible_facts.os_family] if is_dbd_host else []) }}"
     state: present
+  register: slurm_db_install
+
+# A preview installs nothing: where the database or its module's driver is still to be
+# installed, the steps that talk to the database wait for the run that installs them.
+- name: Note whether the database waits for the run that installs it
+  ansible.builtin.set_fact:
+    slurm_db_preview_pending: "{{ ansible_check_mode and slurm_db_install is changed }}"
+
+- name: Say the database is judged once it is installed
+  ansible.builtin.debug:
+    msg: >-
+      The accounting database or its Ansible driver is installed by this run, not by a
+      preview: its settings and its slurm account are judged by the run itself.
+  when: is_dbd_host and slurm_db_preview_pending | bool
 
 # Earlier versions labelled all of /lib64 mysqld_db_t "so mysql reads libaio": every
 # system library then carried a database type other confined services may be denied,
@@ -40,7 +54,7 @@
 # The settings Slurm's accounting guide asks of the database, applied without a restart.
 - name: Configure the accounting database
   ansible.builtin.include_tasks: database.yml
-  when: is_dbd_host
+  when: is_dbd_host and not slurm_db_preview_pending | bool
 
 # The database is MariaDB, whose modules are ansible.mariadb's (ansible.mysql warns
 # that it drops MariaDB in 6.0.0). The password is refused here, at its first use, when
@@ -58,7 +72,7 @@
     login_user: root
     login_unix_socket: "{{ _slurm_db_socket }}"
   become: true
-  when: is_dbd_host
+  when: is_dbd_host and not slurm_db_preview_pending | bool
 
 
 # Config is root's and Slurm only reads it (slurmdbd.conf, a file, is the one Slurm
@@ -258,7 +272,7 @@
     dest: "{{ slurm_config_dir }}/slurm.conf"
     mode: "0644"
     validate: >-
-      /bin/sh -c 'conf=$0; for f in "$@"; do ln -sfn "{{ slurm_config_dir }}/$f" "${conf%/*}/$f" || exit 1; done;
+      /bin/sh -c 'conf=$0; for f in "$@"; do ln -sfn "{{ slurm_config_dir }}/$f" "$(dirname -- "$conf")/$f" || exit 1; done;
       SLURM_CONF=$conf exec {{ slurm_install_prefix }}/bin/scontrol show hostnames localhost' %s {{ slurm_conf_includes | map('quote') | join(' ') }}
   notify:
     - Restart slurmctld
@@ -526,7 +540,8 @@
   when: is_dbd_host
 
 # Without an accounting file (slurm_accounting_file), one flat account holds the users
-# named in slurm_acct_users. With a file, the slurm_accounting module below owns every
+# named in slurm_acct_users, unless the site keeps its accounts itself (slurm_acct_account
+# empty). With a file, the slurm_accounting module below owns every
 # account and association, and these two tasks would fight it. Both name this cluster:
 # sacctmgr adds an account or a user to every cluster in the database by default, a
 # name retired by a rename among them.
@@ -534,6 +549,7 @@
   when:
     - slurm_accounting_file | length == 0
     - is_dbd_host
+    - slurm_acct_account | length > 0
   change_command:
     argv: [sacctmgr, -i, add, account, "{{ slurm_acct_account }}", "cluster={{ slurm_cluster_name }}",
            Description=Compute Accounts, "Organization={{ slurm_acct_organization }}"]
@@ -554,6 +570,7 @@
   when:
     - slurm_accounting_file | length == 0
     - is_dbd_host
+    - slurm_acct_account | length > 0
   change_command:
     argv: [sacctmgr, -i, create, user, "{{ item }}", "account={{ slurm_acct_account }}",
            "cluster={{ slurm_cluster_name }}", adminlevel=None]

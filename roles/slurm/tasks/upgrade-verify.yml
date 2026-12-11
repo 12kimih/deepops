@@ -5,8 +5,17 @@
 # A will-run request only weighs nodes that are neither DOWN nor DRAINED
 # (job_scheduler.c, job_start_data), so with every node out of service (a drained
 # maintenance window) it is refused with ESLURM_REQUESTED_NODE_CONFIG_UNAVAILABLE
-# after job_submit.lua passed it, and slurmctld logs nothing. That refusal is accepted
-# only while no node is in service; any other refusal fails the check.
+# after job_submit.lua passed it, and slurmctld logs nothing. With the default
+# partition, where it goes, closed (INACTIVE, DOWN or DRAIN: a maintenance window that
+# stops submissions too) it is refused with ESLURM_PARTITION_NOT_AVAIL, again after
+# job_submit: the RPC runs validate_job_create_req (job_submit_g_submit) before
+# job_allocate judges the partition (proc_req.c, job_mgr.c). Each refusal is accepted
+# only while no node is in service, or the default partition is closed, and said. A state conversion (convert.yml) runs on the site's
+# configuration as it is, its plugin stack too, whose plugins were built for the release
+# before: Slurm refuses one of another release ("Incompatible Slurm plugin", plugin.c)
+# and plugins are rebuilt for each release (upgrades.html), which the next upgrade, to
+# the role's release, does with the stack it writes. There that refusal is accepted and
+# said; any other refusal fails the check.
 - name: Ask the controllers whether they are up
   ansible.builtin.include_tasks: controller_healthy.yml
 
@@ -14,6 +23,13 @@
   ansible.builtin.command:
     argv: ["{{ slurm_install_prefix }}/bin/sinfo", -h, -o, "%T %D"]
   register: slurm_verify_nodes
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Read the partitions' availability
+  ansible.builtin.command:
+    argv: ["{{ slurm_install_prefix }}/bin/sinfo", -h, -o, "%P %a"]
+  register: slurm_verify_partitions
   changed_when: false
   check_mode: false  # read-only; --check needs the result
 
@@ -55,7 +71,15 @@
     _in_service: "{{ slurm_verify_nodes.stdout_lines | map('split') | map('first')
                      | select('in', ['idle', 'mixed', 'allocated', 'completing', 'planned'])
                      | list | length > 0 }}"
+    # sinfo marks the default partition with * (%P); up takes submissions, inactive,
+    # down and drain do not.
+    _open: "{{ slurm_verify_partitions.stdout_lines | select('match', '^[^ ]+[*] up$') | list | length > 0 }}"
+    _running: >-
+      {{ slurm_verify_config.stdout | regex_search('(?m)^SLURM_VERSION *= *(.*)$', '\1') | first | default('version unknown') }}
     _submit_out: "{{ (slurm_verify_submit.stdout | default('')) ~ (slurm_verify_submit.stderr | default('')) }}"
+    _old_plugins: >-
+      {{ _submit_out | regex_findall('Incompatible Slurm plugin (\S+) version') | unique | list
+         if slurm_state_conversion | default(false) | bool else [] }}
   ansible.builtin.assert:
     that:
       - slurm_verify_config.stdout is search('^SLURM_VERSION *= *' ~ slurm_version ~ '$', multiline=True)
@@ -65,11 +89,22 @@
       - >-
         slurm_verify_submit is skipped or slurm_verify_submit.rc == 0 or
         (not _in_service and _submit_out is search('Requested node configuration is not available'))
+        or (not _open and _submit_out is search('Required partition not available'))
+        or _old_plugins | length > 0
     fail_msg: >-
-      After the upgrade: slurmctld {{ slurm_verify_config.stdout | regex_search('(?m)^SLURM_VERSION *= *(.*)$', '\1') | first | default('version unknown') }}; ping:
+      After the upgrade: slurmctld {{ _running }}; ping:
       {{ slurm_ctld_ping.stdout | trim }}; clusters: {{ slurm_verify_clusters.stdout_lines | join(', ') }};
-      nodes: {{ slurm_verify_nodes.stdout_lines | join(', ') }}; test-only submission: {{ _submit_out }}
+      nodes: {{ slurm_verify_nodes.stdout_lines | join(', ') }}; partitions:
+      {{ slurm_verify_partitions.stdout_lines | join(', ') }}; test-only submission: {{ _submit_out }}
     success_msg: >-
-      {{ 'No node is in service (' ~ slurm_verify_nodes.stdout_lines | join(', ') ~ '): the test-only
-      submission passed job_submit and was refused only for want of a node.'
-      if slurm_verify_submit is not skipped and slurm_verify_submit.rc != 0 else 'Controller checked.' }}
+      {{ ('The plugin stack here loads ' ~ _old_plugins | join(', ') ~ ', built for the release before:
+      sbatch and srun on this host refuse every job until the upgrade to the role\'s release builds
+      them again and writes the stack, and the test-only submission never reached job_submit.')
+         if _old_plugins | length > 0
+      else ('The default partition is closed (' ~ slurm_verify_partitions.stdout_lines | join(', ') ~ '):
+      the test-only submission passed job_submit and was refused only for want of a partition.')
+         if slurm_verify_submit is not skipped and slurm_verify_submit.rc != 0 and not _open
+      else ('No node is in service (' ~ slurm_verify_nodes.stdout_lines | join(', ') ~ '): the test-only
+      submission passed job_submit and was refused only for want of a node.')
+         if slurm_verify_submit is not skipped and slurm_verify_submit.rc != 0
+      else 'Controller checked.' }}

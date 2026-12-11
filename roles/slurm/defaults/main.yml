@@ -84,8 +84,10 @@ slurm_deb_lua_dev: liblua5.4-dev
 # Lua 5.4 (pkgconfig(lua)) among them.
 slurm_rpm_build_with: [cgroupv2, hwloc, lua, numa, pmix]
 # Build dependencies slurm.spec does not declare: InfiniBand counters
-# (acct_gather_interconnect/ofed, libibmad and libibumad), which rdma-core-devel holds.
-slurm_rpm_build_extra_deps: [rdma-core-devel]
+# (acct_gather_interconnect/ofed, libibmad and libibumad), which rdma-core-devel holds,
+# and json-c, which serializer/json builds against (the spec asks for it with slurmrestd
+# alone; the Debian packaging always): the role reads slurmctld through scontrol --json.
+slurm_rpm_build_extra_deps: [rdma-core-devel, pkgconfig(json-c)]
 # NVML (AutoDetect=nvml) builds against NVIDIA's cuda-nvml-dev package (header and
 # link stub, no driver; cuda-nvml-devel on the RHEL family) from the CUDA repository,
 # of the CUDA release the driver branch ships with (roles/nvidia_versions): a newer
@@ -145,6 +147,7 @@ slurm_required_plugins:
   - job_submit_lua.so
   - metrics_openmetrics.so
   - mpi_pmix.so
+  - serializer_json.so
   - task_cgroup.so
 # The first release to ship a required plugin, where it is newer than the oldest an
 # upgrade crosses (convert.yml): a build of an older release is not asked for it.
@@ -290,7 +293,9 @@ slurm_db_buffer_pool_max_mb: 16384
 slurm_db_server_settings: {}
 slurm_db_password: AlsoReplaceWithASecurePasswordInTheVault
 
-# sacctmgr accounting account new users are added to, and its Organization label.
+# sacctmgr accounting account new users are added to, and its Organization label. Empty
+# where the site keeps its accounts itself (sacctmgr, or a tool of its own) and no
+# accounting file: deepops then adds no account and no user to the database.
 slurm_acct_account: compute-account
 slurm_acct_organization: deepops
 # Users added to slurm_acct_account when no accounting file is used. It used to be

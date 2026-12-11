@@ -66,7 +66,12 @@ class DbdHost(unittest.TestCase):
             "roles/slurm/tasks/service-files.yml": ["Let slurmdbd finish a database conversion"],
             "roles/slurm/handlers/main.yml": ["Restart slurmdbd"],
         }  # fmt: skip
-        site = {"ansible_facts": {"os_family": "Debian"}, "slurm_accounting_file": ""}
+        # slurm_db_preview_pending: a run, not a preview of one (controller.yml sets it).
+        site = {
+            "ansible_facts": {"os_family": "Debian"},
+            "slurm_accounting_file": "",
+            "slurm_db_preview_pending": False,
+        }
         for path, names in tasks.items():
             for name in names:
                 task, whens = named(path, name)
@@ -126,33 +131,56 @@ class DbdHost(unittest.TestCase):
 
 
 class UpgradeBackup(unittest.TestCase):
+    GATE = "Stop and back up the controllers behind slurm_version"
+
     def plays(self):
         return load("playbooks/slurm-cluster/slurm-upgrade.yml")
 
+    def stop_play(self, plays):
+        """The play that stops and backs up the controllers, and its gated block."""
+        index = next(i for i, p in enumerate(plays) if any(
+            same_name(t.get("name"), self.GATE) for t in p.get("tasks") or []))  # fmt: skip
+        gate = next(t for t in plays[index]["tasks"] if same_name(t.get("name"), self.GATE))
+        return index, gate
+
     def test_every_controller_stops_before_the_serial_upgrade(self):
         plays = self.plays()
-        backup = next(i for i, p in enumerate(plays) if any(
-            same_name(t.get("name"), "Back up the controller now") for t in p.get("tasks") or []))  # fmt: skip
+        backup, gate = self.stop_play(plays)
         upgrade = next(i for i, p in enumerate(plays) if any(
             same_name(t.get("name"), "Upgrade the controller") for t in p.get("tasks") or []))  # fmt: skip
         self.assertLess(backup, upgrade)
         self.assertNotIn("serial", plays[backup])
         self.assertEqual(plays[backup]["hosts"], "slurm-master")
         self.assertTrue(plays[backup]["any_errors_fatal"])
-        names = [t.get("name") for t in plays[backup]["tasks"]]
+        names = [t.get("name") for t in gate["block"]]
         order = [names.index(n) for n in (
             "Stop every slurmctld for the upgrade", "Stop slurmdbd for the upgrade",
             "Refuse to back up while a Slurm daemon runs", "Back up the controller now")]  # fmt: skip
         self.assertEqual(order, sorted(order))
-        stop = plays[backup]["tasks"][names.index("Stop every slurmctld for the upgrade")]
+        stop = gate["block"][names.index("Stop every slurmctld for the upgrade")]
         self.assertEqual(stop["systemd_unit"]["name"], "slurmctld")
         self.assertNotIn("loop", stop)
 
-    def test_a_failed_backup_starts_every_controller_again(self):
+    def test_only_a_controller_behind_the_version_stops_the_controllers(self):
         plays = self.plays()
-        play = next(p for p in plays if any(
-            same_name(t.get("name"), "Back up the controller now") for t in p.get("tasks") or []))  # fmt: skip
-        block = next(t for t in play["tasks"] if same_name(t.get("name"), "Back up the controller now"))
+        note = next(t for p in plays for t in p.get("tasks") or []
+                    if same_name(t.get("name"), "Note whether this host is behind slurm_version"))  # fmt: skip
+        _, gate = self.stop_play(plays)
+        for installed, behind in (("25.05.9", True), ("26.05.6", False), ("", True)):
+            fact = render(note["set_fact"]["slurm_upgrade_behind"],
+                          {"slurm_installed_version": installed, "slurm_version": "26.05.6"})  # fmt: skip
+            self.assertIs(fact, behind, installed)
+        masters = {"groups": {"slurm-master": ["ctl01", "ctl02"]}}
+        for hostvars, stops in (
+            ({"ctl01": {"slurm_upgrade_behind": False}, "ctl02": {"slurm_upgrade_behind": True}}, True),
+            ({"ctl01": {"slurm_upgrade_behind": False}, "ctl02": {"slurm_upgrade_behind": False}}, False),
+            ({"ctl01": {"slurm_upgrade_behind": False}, "ctl02": {}}, True),  # not read: behind
+        ):
+            self.assertIs(condition(gate["when"], {**masters, "hostvars": hostvars}), stops, hostvars)
+
+    def test_a_failed_backup_starts_every_controller_again(self):
+        _, gate = self.stop_play(self.plays())
+        block = next(t for t in gate["block"] if same_name(t.get("name"), "Back up the controller now"))
         start = next(
             t
             for t in block["rescue"]

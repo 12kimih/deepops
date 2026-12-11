@@ -60,9 +60,9 @@ _slurm_pkg_formats:
     named: [rpm, -qa, --queryformat, "%{NAME} %{VERSION}-%{RELEASE}\n"]
     main_file: "slurm{{ _slurm_rpm_file_tail }}"
     contribs_file: "slurm-contribs{{ _slurm_rpm_file_tail }}"
-    pyxis_file: "{{ slurm_pyxis_package }}-{{ slurm_pyxis_version }}-{{ slurm_pyxis_rpm_release }}{{ slurm_rpm_dist }}.{{ ansible_facts.architecture | rpm_architecture }}.rpm"
+    pyxis_file: "{{ _slurm_pyxis_rpm_file }}"
     files: "*{{ _slurm_rpm_file_tail }}"
-    pyxis_files: "{{ slurm_pyxis_package }}-{{ slurm_pyxis_version }}-{{ slurm_pyxis_rpm_release }}{{ slurm_rpm_dist }}.{{ ansible_facts.architecture | rpm_architecture }}.rpm"
+    pyxis_files: "{{ _slurm_pyxis_rpm_file }}"  # one file, named in full
     contents: [rpm, -qlp]
     path_field: 0
     path_root: ""
@@ -75,7 +75,24 @@ _slurm_pkg_formats:
     repo_tools: [createrepo_c, rpm-sign, gnupg2]
     nvml_package: "cuda-nvml-devel-{{ slurm_nvml_cuda_version | replace('.', '-') }}"
 _slurm_rpm_file_tail: "-{{ slurm_version }}-{{ slurm_rpm_release }}{{ slurm_rpm_dist }}.{{ ansible_facts.architecture | rpm_architecture }}.rpm"
+_slurm_pyxis_rpm_file: >-
+  {{ slurm_pyxis_package }}-{{ slurm_pyxis_version }}-{{ slurm_pyxis_rpm_release }}{{ slurm_rpm_dist }}.{{ ansible_facts.architecture | rpm_architecture }}.rpm
 _slurm_pkg: "{{ _slurm_pkg_formats[ansible_facts.os_family] }}"
+
+# What each rpmbuild --with option builds against, as the pinned release's slurm.spec
+# declares it (26.05.6: BuildRequires inside %if %{with NAME}), by capability. dnf
+# builddep installs what the spec being built declares, and an older release's spec, the
+# one a conversion builds (tasks/convert.yml), declares less: 25.05.9's has no cgroupv2
+# option (its configure builds cgroup/v2 only where it finds dbus) and requires pmix, the
+# library, not its headers, so configure found no PMIx. Installed besides builddep, the
+# same libraries are there for every release, and the build still checks each required
+# plugin was built (packages-build.yml).
+_slurm_rpm_build_with_requires:
+  cgroupv2: [kernel-headers, pkgconfig(dbus-1)]
+  hwloc: [pkgconfig(hwloc)]
+  lua: [pkgconfig(lua)]
+  numa: [pkgconfig(numa)]
+  pmix: [pkgconfig(pmix)]
 
 # The controller's accounting database (MariaDB), the Python library Ansible's
 # community.mysql modules manage it with, and on the RHEL family the SELinux tools

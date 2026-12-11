@@ -114,7 +114,8 @@
       when: slurm_build_slurm
 
     # The NVML package and the InfiniBand counters' libraries are no BuildRequires of
-    # slurm.spec (NVML is found by path, ofed by its headers).
+    # slurm.spec (NVML is found by path, ofed by its headers); what each option builds
+    # against is installed for any release's spec (_slurm_rpm_build_with_requires).
     - name: Install the build dependencies in the container
       community.docker.docker_container_exec:
         container: "{{ _in_container.container }}"
@@ -124,8 +125,10 @@
           - -ec
           - |
             dnf -y -q builddep {{ _srpm | quote }}
-            dnf -y -q install {{ ([_slurm_pkg.nvml_package] + slurm_rpm_build_extra_deps) | map('quote') | join(' ') }}
+            dnf -y -q install {{ ([_slurm_pkg.nvml_package] + slurm_rpm_build_extra_deps + _with_requires) | map('quote') | join(' ') }}
       changed_when: true
+      vars:
+        _with_requires: "{{ slurm_rpm_build_with | map('extract', _slurm_rpm_build_with_requires) | flatten | unique }}"
       when: slurm_build_slurm
 
     - name: Build the packages
