@@ -124,6 +124,12 @@
   vars:
     _found: "{{ docker_retiring_found.results | selectattr('stat.exists') | map(attribute='item') | list }}"
 
+# For every role that sets daemon.json keys later in the run: a preview still finds the
+# files in place.
+- name: Note the unit files this run retires
+  ansible.builtin.set_fact:
+    docker_units_retiring: "{{ _docker_retiring }}"
+
 - name: Retire the unit files
   when: docker_retiring_found.results | selectattr('stat.exists') | list | length > 0
   block:
@@ -158,7 +164,6 @@
                    if docker_build_cache_max | length > 0 else {}) }}
     # dockerd picks up a changed unit only when it restarts.
     docker_daemon_json_unit_changed: "{{ (host_baseline_set_aside | default({})) is changed }}"
-    docker_daemon_json_retiring: "{{ _docker_retiring }}"
 
 # A dockerd that made its own API socket (a retired unit passing -H unix://...) removes
 # the socket file when it stops, and the package's dockerd that follows serves the

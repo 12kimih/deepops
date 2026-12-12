@@ -8,7 +8,7 @@ docker_daemon_json_drop_if: {}
 # Whether a run may restart dockerd: docker_daemon_restart (roles/docker_restart).
 # The caller changed docker.service's unit files: dockerd restarts even when no key did.
 docker_daemon_json_unit_changed: false
-# Unit files the caller removes in this run (gone already, or under --check still there):
-# the flag check leaves them out.
-docker_daemon_json_retiring: []
+# Unit files this run retires (roles/docker notes them; gone already, or under --check
+# still there), whichever role's keys are judged: the flag check leaves them out.
+docker_daemon_json_retiring: "{{ docker_units_retiring | default([]) }}"
 docker_daemon_json_record_dir: "{{ deepops_state_dir }}/docker-daemon-json"

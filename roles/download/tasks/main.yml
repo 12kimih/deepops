@@ -74,8 +74,18 @@
         state: directory
         owner: "{{ download_owner }}"
         mode: "0755"
+      register: download_unpack_dir
+
+    # Under --check a directory not there yet is not made either, and unarchive refuses
+    # one that is missing (the archive itself was fetched by an earlier run).
+    - name: Report the unpacking --check cannot try
+      ansible.builtin.debug:
+        msg: "would unpack {{ download_dest }} into {{ download_unpack }}"
+      changed_when: true
+      when: ansible_check_mode and download_unpack_dir is changed
 
     - name: Unpack the verified archive
+      when: not (ansible_check_mode and download_unpack_dir is changed)
       ansible.builtin.unarchive:
         src: "{{ download_dest }}"
         dest: "{{ download_unpack }}"

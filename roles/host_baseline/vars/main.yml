@@ -91,15 +91,22 @@ _host_baseline_sysctl_changed:
 # One such file as its package ships it, written to ./shipped (a scratch directory) and
 # checked against that digest; $1 to $4 are the line's fields. apt is told to fetch as
 # root: the directory is root's own, and left to its sandbox user it cannot write there
-# and warns at every run. rpm records sha256 on Rocky Linux 9 and 10 (md5 is dpkg's);
+# and warns at every run. The archive keeps a release's first version and its newest update
+# alone (apt-cache madison lists them), so a host an update behind asks for one that is
+# gone: each version there is tried, the installed one first, until its file has the
+# digest, which is what makes it the file the host was shipped. rpm records sha256 on Rocky Linux 9 and 10 (md5 is dpkg's);
 # rpm2archive - reads the package on stdin and writes its files as a gzip tar archive on
 # stdout, in rpm 4.16 as in 4.19 (given a file, 4.16 writes it beside the package and
 # 4.19 to stdout); rpm2cpio's would need cpio, which a minimal host lacks.
 _host_baseline_sysctl_fetch:
   Debian: >-
-    apt-get download -q -o APT::Sandbox::User=root "$1=$3" >/dev/null;
-    dpkg-deb --fsys-tarfile ./*.deb | tar -xO ".$2" > shipped;
-    test "$(md5sum < shipped | cut -d' ' -f1)" = "$4"
+    for v in "$3" $(apt-cache madison "$1" | awk -v i="$3" '$3 != i && !seen[$3]++ { print $3 }'); do
+    rm -f ./*.deb;
+    apt-get download -q -o APT::Sandbox::User=root "$1=$v" >/dev/null || continue;
+    dpkg-deb --fsys-tarfile ./*.deb | tar -xO ".$2" > shipped || continue;
+    if test "$(md5sum < shipped | cut -d' ' -f1)" = "$4"; then found=$v; break; fi;
+    done;
+    test -n "${found:-}" || { echo "no version of $1 in the archive ships $2 as $3 did; upgrade $1 first" >&2; exit 1; }
   RedHat: >-
     dnf download -q --destdir . "$3" >/dev/null;
     rpm2archive - < ./*.rpm | tar -xzO ".$2" > shipped;

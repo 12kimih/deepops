@@ -44,7 +44,9 @@ first, as for `refuse`; a preview reads its own answer). A role owns the held st
 list's globs) of the packages it installs by name: the task's own names, and what the
 host's component record (or this run's note) has under the task's role; it upgrades its
 own stack (the driver role, libnvidia-* with nvidia-driver-*). A held package installed
-new changes nothing that runs and is not refused. apt's answer is its simulation
+new changes nothing that runs and is not refused. `replaces` names the held packages the
+install is meant to take out (chrony conflicts with systemd-timesyncd, which apt removes
+for it): those alone, not the rest of their stack. apt's answer is its simulation
 (module_utils/apt_simulation.py), dnf's the transaction its module lists
 (module_utils/dnf_transaction.py: a held package in the remove set is upgraded,
 downgraded or removed).
@@ -311,10 +313,11 @@ def held_owned(task_names, items, note, who):
     return owned
 
 
-def held_unowned(changed, held, owned):
-    """The packages of CHANGED in no stack (glob of HELD) a package of OWNED is in."""
+def held_unowned(changed, held, owned, replaces=()):
+    """The packages of CHANGED in no stack (glob of HELD) a package of OWNED is in, but
+    those the install is meant to take out (REPLACES)."""
     stacks = [g for g in held if any(fnmatchcase(o, g) for o in owned)]
-    return [n for n in changed if not any(fnmatchcase(n, g) for g in stacks)]
+    return [n for n in changed if n not in replaces and not any(fnmatchcase(n, g) for g in stacks)]
 
 
 def held_refusal(changed):
@@ -340,7 +343,7 @@ def refusal(refused, reason):
     }
 
 
-def preview_verdict(previewed, use, refuse, reason, held, owned):
+def preview_verdict(previewed, use, refuse, reason, held, owned, replaces=()):
     """What stops a real run before it installs, from the module's own preview of the
     install (PREVIEWED, USE's), or None. A preview that failed says nothing of what the install
     brings: the run stops on it rather than install unjudged, which would bring a refused
@@ -357,7 +360,7 @@ def preview_verdict(previewed, use, refuse, reason, held, owned):
     refused = refused_in(installs_in(use, previewed), refuse)
     if refused:
         return refusal(refused, reason)
-    changed = held_unowned(held_in(use, previewed, held), held, owned)
+    changed = held_unowned(held_in(use, previewed, held), held, owned, replaces)
     if changed:
         return held_refusal(changed)
     return None
@@ -412,6 +415,7 @@ class ActionModule(ActionBase):
         if use not in MODULES:
             raise AnsibleActionFail(f"repo_package: use must be one of {', '.join(MODULES)}, not {use!r}")
         refuse, reason = list(args.pop("refuse", None) or []), args.pop("refuse_reason", "")
+        replaces = list(args.pop("replaces", None) or [])
         if refuse and not reason:
             raise AnsibleActionFail("repo_package: refuse needs a refuse_reason")
         pending = list(task_vars.get("package_repos_unrefreshed") or [])
@@ -439,7 +443,7 @@ class ActionModule(ActionBase):
                 )
             finally:
                 self._previewing = False
-            stop = preview_verdict(previewed, use, refuse, reason, held, owned)
+            stop = preview_verdict(previewed, use, refuse, reason, held, owned, replaces)
             if stop:
                 result.update(stop)
                 return result
@@ -451,7 +455,9 @@ class ActionModule(ActionBase):
         elif self._task.check_mode and not done.get("failed"):
             done["repo_package_installs"] = installs_in(use, done)
         refused = refused_in(done.get("repo_package_installs") or [], refuse)
-        changed = held_unowned(held_in(use, done, held), held, owned) if self._task.check_mode else []
+        changed = []
+        if self._task.check_mode:
+            changed = held_unowned(held_in(use, done, held), held, owned, replaces)
         if refused:  # the preview of a run that refuses before installing
             done = {**refusal(refused, reason), "repo_package_installs": done["repo_package_installs"]}
         elif changed:
