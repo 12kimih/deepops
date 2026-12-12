@@ -26,7 +26,7 @@
 # nobody declared fails only at the window's start, in the host's log.
 - name: Check the window's channel
   ansible.builtin.assert:
-    that: maintenance_window_channel in [''] + (slack_channels.values() | list)
+    that: maintenance_window_channel in [''] + slack_channels.values() | list + slack_channel_ids.values() | list
     fail_msg: >-
       maintenance_window_channel is {{ maintenance_window_channel }}, not one of
       slack_channels ({{ slack_channels.values() | select | join(', ') }}) nor "" (no lines).

@@ -786,14 +786,14 @@ def schedule(config):
 def chat_channels(settings_):
     """slack_channels for the docs, each a #name as people find it in Slack (the docs print
     them: scripts/docs/site/blocks.py channel_name). A channel ID (C...) names nothing to a
-    reader; the one a tool should take by ID, so a rename breaks nothing, is the alert
-    channel's (slack_alert_channel, roles/slack_defaults), which the docs never print."""
+    reader; the IDs the tools post by, so a rename breaks nothing, are a setting of their
+    own (slack_channel_ids, roles/slack_defaults), which the docs never print."""
     channels = settings_.get("slack_channels")
     ids = sorted(role for role, name in (channels or {}).items() if not str(name).startswith("#"))
     if ids:
         raise SystemExit(
             f"slack_channels: {', '.join(ids)} not a #name; the user docs show it to people. Keep the "
-            "names there, and give the alert channel's ID in slack_alert_channel"
+            "names there, and give the IDs in slack_channel_ids"
         )
     return channels
 
@@ -801,9 +801,12 @@ def chat_channels(settings_):
 def events(settings_):
     """{event: the role of the channel it is said in}: a maintenance window's lines go
     where maintenance_window_channel says, by default the status channel."""
-    channels = settings_.get("slack_channels") or {}
     said = settings_.get("maintenance_window_channel")
-    role = next((r for r, name in channels.items() if name == said), "status")
+    given = [
+        *(settings_.get("slack_channels") or {}).items(),
+        *(settings_.get("slack_channel_ids") or {}).items(),
+    ]
+    role = next((r for r, channel in given if channel == said), "status")
     return {"maintenance": role}
 
 

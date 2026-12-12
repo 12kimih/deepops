@@ -11,7 +11,7 @@ name in a purpose or topic. "[[url:NAME]]" is a service's address (NAME from
 service_urls), which the public site never holds: the bot's config gives it, and a line
 or bookmark whose address the bot has not is left out.
 
-round_(fetch, slack, names, state_path, today, log, urls) converges each channel the site
+round_(fetch, slack, names, state_path, today, log, urls, pinned) converges each channel the site
 describes and the config names:
 - the purpose and the topic, set only when they differ;
 - the canvas: created once, its ID kept; replaced in full when its text changed and once
@@ -183,9 +183,12 @@ def _bookmarks(slack, cid, wanted, path, role, urls):
         st["bookmarks"][role] = {title: b["id"] for title, b in mine.items()}
 
 
-def round_(fetch, slack, names, state_path, today, log, urls=None):
+def round_(fetch, slack, names, state_path, today, log, urls=None, pinned=None):
+    """PINNED: the site's {ROLE: channel ID} (slack_channel_ids), which a rename in Slack
+    never breaks; a channel without one is found by its name."""
     guides = (fetch() or {}).get("channels") or {}
     ids = channel_ids(slack)
+    ids.update({names[r].lstrip("#"): cid for r, cid in (pinned or {}).items() if names.get(r)})
     for role, spec in sorted(guides.items()):
         name = names.get(role, "")
         if not name:

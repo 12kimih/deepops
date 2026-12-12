@@ -104,6 +104,12 @@ CONFIG_KEYS = {
 }  # fmt: skip
 
 
+def help_channel(cfg):
+    """The help channel as people read it (its #name; a config written before it had only
+    where the bot posts, then the name too)."""
+    return cfg.get("help_channel") or cfg["channels"]["help"]
+
+
 def load(path):
     """The bot's config (roles/cluster_bot) with its two tokens; ConfigError (one line
     naming the file and the key) when it cannot be used."""
@@ -236,7 +242,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
             prefs.muted(login),
             engine.features,
             cfg["command"],
-            cfg["channels"]["help"],
+            help_channel(cfg),
             cfg.get("admin_group", ""),
             home_blocks.links(cfg.get("connect") or {}),
             cfg.get("cluster_commands") or [],
@@ -402,7 +408,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         client.chat_postEphemeral(
             channel=body["channel_id"], user=body["user_id"],
             **rich.message(commands.help_lines(
-                command, engine.features, home_blocks.help_footer(channels["help"], cfg.get("admin_group", "")),
+                command, engine.features, home_blocks.help_footer(help_channel(cfg), cfg.get("admin_group", "")),
                 cfg.get("cluster_commands") or [],
             )),
         )  # fmt: skip
@@ -759,6 +765,7 @@ def main(argv=None):
                 dates.day(date.today()),
                 lambda line: print(f"cluster-bot: channel guides: {line}", file=sys.stderr),
                 guides.service_urls(cfg.get("connect") or {}),
+                kept.get("ids"),
             )
 
         every(GUIDES_EVERY, "channel guides", guides_round, done)

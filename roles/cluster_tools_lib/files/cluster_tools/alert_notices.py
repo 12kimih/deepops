@@ -29,7 +29,7 @@ CONFIG holds channel (slack_alert_channel: an ID, C..., or a #name, looked up) a
 token_file (the bot token's file, which only root reads). The token needs chat:write,
 channels:history and groups:history (the channel's messages and threads), users:read
 (bots.info: which messages are the token's own) and, for a #name only, channels:read
-and groups:read (cluster_bot.commands ALERT_SCOPES). Python 3.9 or newer, standard
+and groups:read (cluster_bot.commands POST_SCOPES). Python 3.9 or newer, standard
 library only.
 """
 

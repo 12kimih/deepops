@@ -16,7 +16,7 @@
 # deepops_components.
 slurm_usage_report_state: present
 slurm_usage_report_token: "{{ slack_bot_token }}"
-slurm_usage_report_channel: "{{ slack_channels.status }}"
+slurm_usage_report_channel: "{{ slack_channel_targets.status }}"
 slurm_usage_report_schedule: hourly
 # The weekly summary (systemd OnCalendar): Monday morning, before the week's work.
 slurm_usage_report_weekly_schedule: "Mon *-*-* 09:00:00"
@@ -24,7 +24,7 @@ slurm_usage_report_weekly_schedule: "Mon *-*-* 09:00:00"
 # jobs held) in each of repeat_weeks weeks in a row is reported to admin_channel with
 # the weeks' numbers, their jobs now and what to do. Loose to start; tighten from the
 # weekly numbers. "" (admin_channel) turns the notice off.
-slurm_usage_report_admin_channel: "{{ slack_channels.admin }}"
+slurm_usage_report_admin_channel: "{{ slack_channel_targets.admin }}"
 slurm_usage_report_repeat_idle_gpu_hours: 50
 slurm_usage_report_repeat_idle_share: 0.5
 slurm_usage_report_repeat_weeks: 2

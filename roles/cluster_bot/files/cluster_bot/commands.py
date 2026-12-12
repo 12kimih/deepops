@@ -9,10 +9,10 @@
                                    the bot host's cluster_tools_commands), each with what
                                    its own definition says (COMMAND.summary_ko)
     manifest(command, name)        -> the Slack app manifest (python -m cluster_bot.commands)
-    alerts_manifest(name)          -> the manifest of an app that only posts alerts
+    posts_manifest(name)          -> the manifest of an app that only posts alerts
     SCOPES, API_SCOPES             the bot token's scopes, each with why, from the Web API
                                    methods the repository calls (a test scans for them)
-    ALERT_SCOPES                   the scopes of an alert-only app (alerts_manifest)
+    POST_SCOPES                    the scopes of a post-only app (posts_manifest)
     doc_lines(command)             -> one Markdown line per subcommand, for the docs
 
 Slack slash commands are not namespaced: the most recently installed app's wins, and
@@ -117,18 +117,21 @@ SCOPES = {
 }
 
 
-# An app that only posts the administrators' alerts (a cluster that runs no cluster bot):
-# Alertmanager through the bot token (alertmanager_slack_bot) and the first notices'
-# keeper beside it (cluster_tools.alert_notices, roles/alertmanager), nothing else. Each
-# scope is one of SCOPES, for the methods those two call (a test runs a round and maps
-# them through API_SCOPES). The read scopes cover a public or a private channel, given by
-# ID or by #name; with an ID, channels:read and groups:read go unused.
-ALERT_SCOPES = {
-    "chat:write": "post the alerts and edit each group's message (Alertmanager); keep each first notice",
-    "channels:history": "read the alert channel's notices and their threads, to keep each first one",
+# An app that only posts (a cluster that runs no cluster bot and tells no person by DM):
+# the administrators' alerts, by Alertmanager through the bot token
+# (alertmanager_slack_bot) and the first notices' keeper beside it
+# (cluster_tools.alert_notices, roles/alertmanager), and the status reports
+# (cluster_tools.usage_report: a day's one message, kept and pinned). Each scope is one of
+# SCOPES, for the methods those call (a test runs them and maps the methods through
+# API_SCOPES). The read scopes cover a public or a private channel, given by ID or by
+# #name; with an ID, channels:read and groups:read go unused.
+POST_SCOPES = {
+    "chat:write": "post the alerts and reports, and edit each group's and each day's message",
+    "pins:write": "pin the day's report in the status channel",
+    "channels:history": "read the channels' own messages and threads: each first notice, each day's report",
     "groups:history": "the same for a private channel",
-    "users:read": "the bot's own app (bots.info): which notices are the token's",
-    "channels:read": "find the alert channel's ID by its #name (unused with an ID)",
+    "users:read": "the bot's own app (bots.info): which messages are the token's",
+    "channels:read": "find a channel's ID by its #name (unused with an ID)",
     "groups:read": "the same for a private channel",
 }
 
@@ -198,7 +201,7 @@ def help_lines(command, features, footer="", cluster=()):
 
 
 # The app's name where no deploy gives it (cluster_bot_app_name in roles/cluster_bot:
-# <cluster_info.name>-bot): one app per cluster, the same name whatever it does.
+# cluster-bot-<cluster_info.short>): one app per cluster, the same name whatever it does.
 APP_NAME = "cluster-bot"
 # The message shortcut that deletes one of the bot's messages (cluster_bot.remove): its
 # callback_id, the name in a message's menu and the description under it.
@@ -249,15 +252,15 @@ def manifest(command, name=APP_NAME, extra_scopes=()):
     }
 
 
-def alerts_manifest(name=APP_NAME):
-    """The manifest of an app that only posts alerts (ALERT_SCOPES): a bot user and its
+def posts_manifest(name=APP_NAME):
+    """The manifest of an app that only posts (POST_SCOPES): a bot user and its
     scopes, no slash command, shortcut, events, interactivity or Socket Mode (nothing
     listens); every other setting as Slack creates an app, stated, so an import changes
     none. One app per cluster: the notices' records and the tidy's keys name no cluster."""
     return {
         "display_information": {"name": name},
         "features": {"bot_user": {"display_name": name, "always_online": False}},
-        "oauth_config": {"scopes": {"bot": sorted(ALERT_SCOPES)}, "pkce_enabled": False},
+        "oauth_config": {"scopes": {"bot": sorted(POST_SCOPES)}, "pkce_enabled": False},
         "settings": {
             "org_deploy_enabled": False,
             "socket_mode_enabled": False,
@@ -274,17 +277,17 @@ def doc_lines(command):
 
 USAGE = (
     "usage: python -m cluster_bot.commands manifest /COMMAND [APP NAME [EXTRA SCOPE ...]]"
-    " | manifest --alerts-only [APP NAME] | docs /COMMAND"
+    " | manifest --posts-only [APP NAME] | docs /COMMAND"
 )
 
 
 def main(argv=None):
     """python -m cluster_bot.commands manifest /COMMAND [APP NAME [EXTRA SCOPE ...]] |
-    manifest --alerts-only [APP NAME] | docs /COMMAND: the manifest (JSON, which Slack's
-    manifest editor takes), the alert-only app's (alerts_manifest), or the doc lines."""
+    manifest --posts-only [APP NAME] | docs /COMMAND: the manifest (JSON, which Slack's
+    manifest editor takes), the post-only app's (posts_manifest), or the doc lines."""
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:2] == ["manifest", "--alerts-only"] and len(argv) <= 3:
-        print(json.dumps(alerts_manifest(*argv[2:]), indent=2))
+    if argv[:2] == ["manifest", "--posts-only"] and len(argv) <= 3:
+        print(json.dumps(posts_manifest(*argv[2:]), indent=2))
         return 0
     if len(argv) < 2 or argv[0] not in ("manifest", "docs") or not argv[1].startswith("/"):
         print(USAGE, file=sys.stderr)

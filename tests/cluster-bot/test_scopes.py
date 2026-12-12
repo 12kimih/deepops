@@ -91,34 +91,44 @@ class Scopes(unittest.TestCase):
 
 
 class AppName(unittest.TestCase):
-    """One app per cluster, named <cluster_info.name>-bot whatever it does: in a shared
-    workspace each cluster's posts show whose they are, and an alert-only app keeps its
+    """One app per cluster, named cluster-bot-<cluster_info.short> whatever it does: in a shared
+    workspace each cluster's posts show whose they are, and a post-only app keeps its
     name when it takes the bot's scopes."""
 
     def test_the_deploy_names_the_app_after_the_cluster(self):
         template = role_defaults("cluster_bot")["cluster_bot_app_name"]
-        for name, want in (("c1-cluster", "c1-cluster-bot"), ("", commands.APP_NAME)):
-            with self.subTest(name=name):
-                self.assertEqual(render(template, {"cluster_info": {"name": name}}), want)
+        for info, want in (({"short": "c1"}, "cluster-bot-c1"), ({"short": ""}, commands.APP_NAME),
+                           ({"name": "c1-cluster"}, commands.APP_NAME)):  # fmt: skip
+            with self.subTest(info=info):
+                self.assertEqual(render(template, {"cluster_info": info}), want)
 
     def test_both_manifests_default_to_the_same_name(self):
         self.assertEqual(commands.manifest("/c")["display_information"]["name"], commands.APP_NAME)
-        self.assertEqual(commands.alerts_manifest()["display_information"]["name"], commands.APP_NAME)
+        self.assertEqual(commands.posts_manifest()["display_information"]["name"], commands.APP_NAME)
 
 
-class AlertsOnly(unittest.TestCase):
-    """A cluster whose Slack app only posts the administrators' alerts (the second cluster
-    of a shared workspace): Alertmanager through the bot token and the first notices'
-    keeper beside it, nothing that listens, and no scope beyond what those call."""
+class PostsOnly(unittest.TestCase):
+    """A cluster whose Slack app only posts (the second cluster of a shared workspace): the
+    administrators' alerts, with the first notices' keeper, and the status reports;
+    nothing that listens, and no scope beyond what those call."""
 
-    def test_the_manifest_has_the_alert_scopes_and_nothing_that_listens(self):
-        manifest = commands.alerts_manifest("c1-alerts")
-        self.assertEqual(manifest["display_information"]["name"], "c1-alerts")
-        self.assertEqual(manifest["oauth_config"]["scopes"]["bot"], sorted(commands.ALERT_SCOPES))
+    def test_the_manifest_has_the_posting_scopes_and_nothing_that_listens(self):
+        manifest = commands.posts_manifest("cluster-bot-c1")
+        self.assertEqual(manifest["display_information"]["name"], "cluster-bot-c1")
+        self.assertEqual(manifest["oauth_config"]["scopes"]["bot"], sorted(commands.POST_SCOPES))
         self.assertEqual(set(manifest["features"]), {"bot_user"}, "no slash command, shortcut or Home tab")
         self.assertFalse(manifest["settings"]["socket_mode_enabled"])
         self.assertNotIn("event_subscriptions", manifest["settings"])
-        self.assertLessEqual(set(commands.ALERT_SCOPES), set(commands.SCOPES), "each one the bot's too")
+        self.assertLessEqual(set(commands.POST_SCOPES), set(commands.SCOPES), "each one the bot's too")
+
+    @staticmethod
+    def scopes(methods):
+        """The scopes METHODS need (API_SCOPES)."""
+        needed = set()
+        for method in methods:
+            scope = commands.API_SCOPES[method]
+            needed.update(scope if isinstance(scope, tuple) else [scope] if scope else [])
+        return needed
 
     def test_the_scopes_are_what_a_round_calls(self):
         """One round of cluster_tools.alert_notices on a channel by #name, then by ID, its
@@ -147,24 +157,43 @@ class AlertsOnly(unittest.TestCase):
 
             ch.call, ch.wire = record, wire
             alert_notices.round_(slack, channel, 1500.0, set(), lambda line: None)
-            needed = set()
-            for method in called:
-                scope = commands.API_SCOPES[method]
-                needed.update(scope if isinstance(scope, tuple) else [scope] if scope else [])
+            needed = self.scopes(called)
             with self.subTest(channel=channel):
-                self.assertLessEqual(needed, set(commands.ALERT_SCOPES))
+                self.assertLessEqual(needed, set(commands.POST_SCOPES))
                 if channel.startswith("#"):
                     self.assertIn("conversations.list", called, "a name is looked up")
                 self.assertIn("conversations.replies", called)
                 self.assertIn("bots.info", called)
 
+    def test_the_scopes_are_what_a_status_report_calls(self):
+        """A day's message kept, its hour's record appended and its pin moved, as
+        cluster_tools.usage_report does."""
+        from cluster_tools.slack import append, keep, pin_only
+        from fake_slack import FakeChannel, poster
+
+        ch, called = FakeChannel(), {"chat.postMessage"}
+        slack, call = poster(ch), ch.call
+
+        def record(method, **p):
+            called.add(method)
+            return call(method, **p)
+
+        ch.call = record
+        for day in ("2026-01-01", "2026-01-02"):
+            kept = keep(slack, "CSTATUS", f"gpu-day {day}", (day, []), None)
+            kept = keep(slack, "CSTATUS", f"gpu-day {day}", (f"{day} later", []), None, kept)
+            append(slack, kept["channel"], kept["ts"], [("hour", [])], f"gpu-day {day} 01:00")
+            pin_only(slack, kept["channel"], kept["ts"], "gpu-day", 0)
+        self.assertLessEqual({"chat.update", "pins.add", "pins.remove"}, called)
+        self.assertLessEqual(self.scopes(called), set(commands.POST_SCOPES))
+
     def test_the_command_prints_it(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(commands.main(["manifest", "--alerts-only", "c1-alerts"]), 0)
-        self.assertEqual(json.loads(out.getvalue()), commands.alerts_manifest("c1-alerts"))
+            self.assertEqual(commands.main(["manifest", "--posts-only", "cluster-bot-c1"]), 0)
+        self.assertEqual(json.loads(out.getvalue()), commands.posts_manifest("cluster-bot-c1"))
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(commands.main(["manifest", "--alerts-only", "a", "b"]), 2)
+            self.assertEqual(commands.main(["manifest", "--posts-only", "a", "b"]), 2)
 
 
 if __name__ == "__main__":

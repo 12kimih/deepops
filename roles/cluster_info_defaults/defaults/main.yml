@@ -9,6 +9,10 @@
 # config (they are private); derive a value from its own setting, never restate it.
 cluster_info:
   name: ""  # system ID, e.g. <org>-<kind>
+  # The one word that tells the cluster from the operator's others, e.g. <org>: what each
+  # cluster has of its own outside it ends with it (cluster-bot-<short>, #infra-alerts-<short>,
+  # cluster-config-<short>, cluster-docs-<short>: docs/deepops/multi-cluster.md).
+  short: ""
   title: ""  # the name people see: the commands' header (sq), the login banner
   docs_url: ""  # public user docs
   login_host: ""  # what users ssh to

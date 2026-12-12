@@ -27,7 +27,7 @@ _maintenance_window_cfg:
   title: "{{ maintenance_window_title }}"
   token_file: "{{ _maintenance_window_token }}"
   channel: "{{ maintenance_window_channel }}"
-  admin_channel: "{{ slack_channels.admin }}"
+  admin_channel: "{{ slack_channel_targets.admin }}"
   admin_group_id: "{{ slack_admin_group_id }}"
   members: "{{ slack_members }}"
   # Whom it tells (cluster_person_notices, roles/deploy_defaults): none sends no DM.

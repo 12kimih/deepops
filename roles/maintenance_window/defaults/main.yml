@@ -48,7 +48,7 @@ maintenance_window_armed: true
 # maintenance_window_state absent.
 maintenance_window_mode: enforce
 # Where the start, an extension and the end are said (a slack_channels role).
-maintenance_window_channel: "{{ slack_channels.status }}"
+maintenance_window_channel: "{{ slack_channel_targets.status }}"
 # Logins whose key file must be readable again before the end is said: a proof that
 # people can log in, without logging in as anyone. Empty: only the SSH ports are tried.
 maintenance_window_login_users: []

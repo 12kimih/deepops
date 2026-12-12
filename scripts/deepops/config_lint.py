@@ -56,9 +56,9 @@ copies     no site file equals config.example's: but for the inventory and its v
            file is what the tools read while the site has none (scripts/common.sh
            deepops_config_file), so a copy says nothing and hides the next update.
            --fix deletes it.
-channel-ids a warning, never a failure: slack_alert_channel set to a #name rather than the
-           channel's ID (C...). Alertmanager, the first notices' keeper and the bot's
-           tidy all take an ID, which a rename never breaks; a name is looked up and
+channel-ids a warning, never a failure: a channel of slack_channels with no ID in
+           slack_channel_ids, or slack_alert_channel set to a #name. Everything that
+           posts takes an ID, which a rename never breaks; a name is looked up and
            stops working the day the channel is renamed (roles/slack_defaults).
 
 Only paths and line numbers are printed for config/, which is private.
@@ -893,7 +893,8 @@ def check_broadcast():
 
 
 # A setting a tool takes a Slack channel by: its ID is the recommended form (a rename then
-# breaks nothing), and a #name is only warned of (ADVISORY).
+# breaks nothing), and a #name is only warned of (ADVISORY). The channels by purpose keep
+# their names for people to read (slack_channels) beside their IDs (slack_channel_ids).
 CHANNEL_SETTINGS = ("slack_alert_channel",)
 CHANNEL_NAME = re.compile(r"^\s*(%s):\s*['\"]?#" % "|".join(CHANNEL_SETTINGS))
 
@@ -901,10 +902,25 @@ CHANNEL_NAME = re.compile(r"^\s*(%s):\s*['\"]?#" % "|".join(CHANNEL_SETTINGS))
 def check_channel_ids():
     problems = []
     for label, tree, private in configs():
-        for rel in tree.files():
-            if rel.split("/", 1)[0] not in ("group_vars", "host_vars"):
-                continue
-            for number, line in enumerate((tree.text(rel) or "").splitlines(), 1):
+        files = [rel for rel in tree.files() if rel.split("/", 1)[0] in ("group_vars", "host_vars")]
+        values = {rel: settings.load(tree.text(rel) or "") or {} for rel in settings.var_files(files)}
+        ids = {role for v in values.values() for role in v.get("slack_channel_ids") or {}}
+        for rel in files:
+            lines = (tree.text(rel) or "").splitlines()
+            lacking = sorted(set(values.get(rel, {}).get("slack_channels") or {}) - ids)
+            if lacking:
+                number = next((n for n, line in enumerate(lines, 1) if line.startswith("slack_channels:")), 1)
+                problems.append(
+                    found(
+                        "channel-ids",
+                        f"{label}/{rel}",
+                        number,
+                        f"slack_channels {', '.join(lacking)}: no ID in slack_channel_ids (C..., in the "
+                        "channel's details in Slack), which a rename never breaks",
+                        private,
+                    )
+                )
+            for number, line in enumerate(lines, 1):
                 found_ = CHANNEL_NAME.match(line)
                 if found_:
                     problems.append(

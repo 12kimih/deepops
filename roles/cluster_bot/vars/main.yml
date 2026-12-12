@@ -67,7 +67,9 @@ _cluster_bot_addresses: "{{ hostvars | cluster_addresses(_cluster_bot_reaches, c
 _cluster_bot_cfg:
   bot_token_file: "{{ _cluster_bot_tokens.bot }}"
   app_token_file: "{{ _cluster_bot_tokens.app }}"
-  channels: {help: "{{ slack_channels.help }}", admin: "{{ slack_channels.admin }}"}
+  channels: {help: "{{ slack_channel_targets.help }}", admin: "{{ slack_channel_targets.admin }}"}
+  # The help channel as people read it, in the help and on the Home tab.
+  help_channel: "{{ slack_channels.help | default('') }}"
   command: "{{ cluster_bot_command }}"
   # What the owner imports into the Slack app when a scope is missing (cluster_bot.scopes).
   manifest: "{{ _cluster_bot_manifest }}"
@@ -100,7 +102,7 @@ _cluster_bot_cfg:
   # (cluster_bot.notices): the docs site publishes them as notices.json.
   notices:
     url: "{{ (cluster_bot_connect.docs_url | regex_replace('/+$', '') ~ '/notices.json') if cluster_bot_connect.docs_url | length > 0 else '' }}"
-    channel: "{{ slack_channels.announce }}"
+    channel: "{{ slack_channel_targets.announce }}"
     mention: "{{ slack_announce_mention }}"
     seen: "{{ _cluster_bot_home }}/notices-posted.json"
     pinned: "{{ _cluster_bot_home }}/notices-pinned.json"
@@ -108,13 +110,15 @@ _cluster_bot_cfg:
   # posted what, and the messages no round of today's code manages: the bot's deleted,
   # an integration's listed to delete by hand (Slack lets only an admin), named as known.
   tidy:
-    channels: "{{ slack_channels }}"
+    channels: "{{ slack_channel_targets }}"
     known: "{{ cluster_bot_known_integrations }}"
   # Each channel's guide (cluster_bot.channels): purpose, topic, canvas and bookmarks,
-  # from the docs site's channels.json, for the channels slack_channels names.
+  # from the docs site's channels.json, for the channels slack_channels names (what their text shows), each
+  # found by its ID where the site gives it.
   guides:
     url: "{{ (cluster_bot_connect.docs_url | regex_replace('/+$', '') ~ '/channels.json') if cluster_bot_connect.docs_url | length > 0 else '' }}"
     channels: "{{ slack_channels }}"
+    ids: "{{ slack_channel_ids }}"
     state: "{{ _cluster_bot_home }}/channel-guides.json"
   connect: "{{ cluster_bot_connect }}"
   prefs_file: "{{ cluster_bot_prefs_file }}"

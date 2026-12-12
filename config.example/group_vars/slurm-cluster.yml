@@ -103,13 +103,16 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  admin: "#alerts"
 #  help: "#help"
 #  announce: "#announcements"
+# Their IDs (C..., at the foot of a channel's details in Slack), by the same keys: what
+# everything that posts uses, so renaming a channel in Slack breaks nothing.
+#slack_channel_ids: {}
+#slack_channel_ids: {status: C0123456789, admin: C0123456780}  # example
 # Whether a person is told of a rule at all is cluster_person_notices
 # (cluster_notify_medium, all.yml, with slack_bot_token); the settings below say where
 # the administrators see alerts and reports, which none keeps.
-# Where the alerts go (Alertmanager, the first notices' keeper, the bot's tidy): by
-# default the admin channel's name. Give its ID (C..., in the channel's details in
-# Slack), which a rename never breaks; config_lint and a deploy warn of a #name here.
-#slack_alert_channel: "{{ slack_channels.admin }}"
+# Where the alerts go (Alertmanager, the first notices' keeper, the bot's tidy): the
+# admin channel, unless a site gives another's ID.
+#slack_alert_channel: "{{ slack_channel_targets.admin }}"
 #slack_alert_channel: "C0123456789"  # example
 # Who each announcement in the announce channel notifies, its first word as Slack's API
 # writes it (@here, @channel, a user group by its S... ID, or "" for no one).
@@ -119,7 +122,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slack_alert_repeat_hours: 24
 # Where the tools' and the cluster bot's DMs to people are logged for the administrators:
 # a daily thread, mentioning no one (cluster_tools.slack.dm); "" logs none.
-#slack_dm_log_channel: "{{ slack_channels.admin }}"
+#slack_dm_log_channel: "{{ slack_channel_targets.admin }}"
 # The administrators' Slack user group: the @handle people tag in the help channel, and
 # its ID (S..., the web client shows it), with which notices for them mention the group.
 #slack_admin_group: ""
@@ -131,7 +134,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 # keeps for other tools (incoming-webhook for Alertmanager's webhook).
 #slack_app_token: ""
 #cluster_bot_command: /cluster
-#cluster_bot_app_name: "{{ (cluster_info.name ~ '-bot') if cluster_info.name | default('', true) else 'cluster-bot' }}"
+#cluster_bot_app_name: "{{ ['cluster-bot', cluster_info.short | default('', true)] | select | join('-') }}"
 #cluster_bot_extra_scopes: []
 # The integrations posting in the bot's channels, by bot_id, each with what it is:
 # `cluster-bot tidy` names them in its survey and lists their leftover messages to delete
@@ -678,6 +681,7 @@ hpcsdk_install_in_path: false
 # dashboard_url (grafana_root_url) and prometheus_url (the prometheus component's host).
 #cluster_info:  # example
 #  name: "my-cluster"  # system ID, <org>-<kind>
+#  short: "my"  # what its Slack app, channels and repositories end with
 #  title: "My cluster"  # the name people see: sq's header, the login banner
 #  docs_url: "https://docs.example.edu/cluster/"  # public user docs
 #  login_host: "cluster.example.edu"  # what users ssh to

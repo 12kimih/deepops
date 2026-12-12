@@ -85,7 +85,7 @@ own code, so a notice the bot could not show fails where it is written.
 
 ## A new site
 
-1. Create the repository (`<cluster>-cluster-docs`) with the files above; start from an
+1. Create the repository (`cluster-docs-<short>`) with the files above; start from an
    existing site's `pyproject.toml`, `.pre-commit-config.yaml` and `zensical.toml`.
 2. Write `data/site.json` from the cluster's config, then `uv run pre-commit run --all-files`
    (the first run writes the blocks and the workflow).

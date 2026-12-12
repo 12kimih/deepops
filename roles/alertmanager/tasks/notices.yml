@@ -3,7 +3,7 @@
 # through the bot (alertmanager_slack_bot) Alertmanager edits a group's message into each
 # later notice and posts the first nowhere else. The role that turns the edits on keeps
 # what they would take away, beside Alertmanager, with the bot token alone: a cluster
-# whose Slack app only posts alerts (cluster_bot.commands ALERT_SCOPES) runs no cluster
+# whose Slack app only posts (cluster_bot.commands POST_SCOPES) runs no cluster
 # bot, and a copy kept by that bot was lost wherever it did not run (the review of
 # 2026-12-10). Installed either way; run only while the bot posts.
 - name: Install the alert notices command

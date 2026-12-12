@@ -352,7 +352,7 @@ class Config(unittest.TestCase):
         from ansible_yaml import load
 
         cfg = load("roles/cluster_bot/vars/main.yml")["_cluster_bot_cfg"]
-        self.assertEqual(cfg["tidy"]["channels"], "{{ slack_channels }}")
+        self.assertEqual(cfg["tidy"]["channels"], "{{ slack_channel_targets }}")
         self.assertIn("cluster_bot_known_integrations", cfg["tidy"]["known"])
         self.assertEqual(load("roles/cluster_bot/defaults/main.yml")["cluster_bot_known_integrations"], {})
         retired = load("roles/retired_settings/vars/main.yml")["retired_settings"]

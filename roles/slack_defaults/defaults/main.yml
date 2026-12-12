@@ -33,6 +33,12 @@ slack_channels:
   admin: "#alerts"
   help: "#help"
   announce: "#announcements"
+# The same channels' IDs (C..., at the foot of a channel's details in Slack), by the same
+# keys: everything that posts or reads takes the ID where one is given, which a rename in
+# Slack never breaks; a #name is looked up, and every post to it fails the day the channel
+# is renamed (config_lint warns of each channel without one). The names above stay what
+# people read (the user docs, the bot's help).
+slack_channel_ids: {}
 
 # Who every announcement in the announce channel notifies (a user docs' notice, which the
 # cluster bot posts: cluster_bot.notices), opening the notice's closing line (owner
@@ -43,11 +49,9 @@ slack_announce_mention: "<!here>"
 
 # Where Alertmanager posts the alerts (roles/alertmanager), where each alert group's first
 # notice is kept in its thread (cluster_tools.alert_notices) and where `cluster-bot tidy`
-# reads the alert threads: one setting, read by all three. Its ID (C..., the channel's
-# details in Slack show it) is the recommended form: a renamed channel then breaks
-# nothing, where a #name is looked up by name and stops working the day it changes
-# (config_lint and a deploy warn of it). The user docs print slack_channels, never this.
-slack_alert_channel: "{{ slack_channels.admin }}"
+# reads the alert threads: one setting, read by all three. The administrators' channel,
+# unless a site sends the alerts elsewhere: then its ID.
+slack_alert_channel: "{{ slack_channel_targets.admin }}"
 # How often an alert still unresolved is said again, in hours: its group's message shows
 # it as it stands, and any change (a host added or recovered, all resolved) is said at
 # once, so this is only the reminder (owner 2026-12-02: once a day, every severity alike).
@@ -60,7 +64,7 @@ slack_alert_repeat_hours: 24
 # see what people were told and can help them (cluster_tools.slack.dm): one message a
 # day in this channel, each DM whole in a reply in its thread, mentioning no one. A person's own
 # job start and end notices are not logged. Empty logs none.
-slack_dm_log_channel: "{{ slack_channels.admin }}"
+slack_dm_log_channel: "{{ slack_channel_targets.admin }}"
 # The administrators' Slack user group. Its @handle is what people tag in the help channel,
 # and what the bot's help text and the docs name ("@sysadmin"; empty: "the
 # administrators"). Its ID (the group's S... ID, as Slack's API and a mention write it) is

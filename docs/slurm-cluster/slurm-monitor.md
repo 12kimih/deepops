@@ -476,7 +476,7 @@ mention no one.
 
 Every notice's title opens with the cluster's system ID in brackets (`[<cluster>]`), so
 the notices of several clusters in one workspace read apart
-([multi-cluster.md](../deepops/multi-cluster.md#slack-alerts-from-several-clusters)).
+([multi-cluster.md](../deepops/multi-cluster.md#slack-from-several-clusters)).
 Prometheus puts it on every alert it sends as the `cluster` label (`external_labels`,
 from `cluster_info.name`, `roles/cluster_info_defaults`); with no name set there is no
 label and the title has no prefix. An external label is added only to what leaves
@@ -499,19 +499,20 @@ its journal (`journalctl -u alert-notices`).
 The token needs `chat:write` (Alertmanager posts and edits; the service keeps the first
 notice), `channels:history` and `groups:history` (the channel's notices and threads, public
 or private), `users:read` (`bots.info`: which notices are the token's own) and, for a
-channel given by `#name`, `channels:read` and `groups:read` (`cluster_bot.commands`
-`ALERT_SCOPES`). The cluster bot's manifest holds them all. For a cluster whose Slack app
-only posts alerts, the manifest of exactly those, with no slash command, events or Socket
+channel given by `#name`, `channels:read` and `groups:read`; the status reports add
+`pins:write`, for the day's pinned message (`cluster_bot.commands` `POST_SCOPES`). The
+cluster bot's manifest holds them all. For a cluster whose Slack app only posts, alerts and
+reports, the manifest of exactly those, with no slash command, events or Socket
 Mode (nothing listens, so no app-level token):
 
 ```bash
 cd roles/cluster_bot/files
-PYTHONPATH=../../cluster_tools_lib/files python3 -m cluster_bot.commands manifest --alerts-only <cluster>-bot
+PYTHONPATH=../../cluster_tools_lib/files python3 -m cluster_bot.commands manifest --posts-only cluster-bot-<short>
 ```
 
 Create the app from it (or import it into the existing one), install it, set its bot
-token as `slack_bot_token` (vaulted) and invite it to the channel. Use one Slack app per
-cluster ([multi-cluster.md](../deepops/multi-cluster.md#slack-alerts-from-several-clusters)). A group that
+token as `slack_bot_token` (vaulted) and invite it to each channel. Use one Slack app per
+cluster ([multi-cluster.md](../deepops/multi-cluster.md#slack-from-several-clusters)). A group that
 fires again after it resolved starts a new message, so an alert must not resolve on a
 missed scrape: every alert but `Watchdog` has `keep_firing_for`, `15m` but where said
 below (Prometheus keeps it firing that long after its condition last held;
@@ -528,9 +529,10 @@ node exporters' filesystem collector also leaves network filesystems out (`node_
 while its server stalls, which is what timed the scrapes out. Each notice lists every alert it
 carries, firing ones with when they started and resolved ones with when they fired and
 ended (Slack date tokens, in each reader's time zone). The channel is
-`slack_alert_channel` (`roles/slack_defaults`), read by all of them. Give it as the
-channel's ID (`C...`, in its details in Slack), which a rename never breaks; a `#name`
-is looked up by name, and `config_lint.py` and a deploy warn of one.
+`slack_alert_channel` (`roles/slack_defaults`), read by all of them: the administrators'
+channel by its ID (`slack_channel_ids.admin`: `C...`, in its details in Slack), which a
+rename never breaks; a `#name` is looked up by name, and `config_lint.py` and a deploy
+warn of one.
 
 The config is checked with `amtool` before it is written. Visit
 http://\<slurm-metric ip\>:9093 to view alerts and silences.
@@ -636,12 +638,14 @@ unit's journal on every cluster. Each run writes its last success
 (`slurm_usage_report_last_success_timestamp_seconds{run}`, `SlurmUsageReportRunStale`).
 
 Where the cluster tells nobody (`cluster_person_notices` false: `cluster_notify_medium`
-none, or no bot token; the published policy page is the notice) the report is the rules' enforcer alone, installed all the
-same: no status message, no DM and no repeat; a job is cancelled the run that finds its
+none, or no bot token; the published policy page is the notice) no person gets a DM,
+and a job is cancelled the run that finds its
 GPUs idle `slurm_usage_report_cancel_after_hours` (`slurm_usage_report_idle_hours` or
-more), with no warning, and the I/O rule's cancel comes at its added-up time; only these
-two runs are installed, and the administrators' channel still gets what it gets where a
-token is set. The three DMs (the notice, the warning, the cancel done)
+more), with no warning, and the I/O rule's cancel comes at its added-up time. The
+channels are switches of their own: with a bot token and `slack_channels.status` the
+hourly, weekly and daily reports are posted all the same, naming people as text, and the
+administrators' channel gets what it gets. With neither, only the two runs that act
+are installed. The three DMs (the notice, the warning, the cancel done)
 share one frame (`usage_report.idle_text`): how many jobs; each with how long its GPUs
 have been idle by the rule's own clock, the highest utilisation any of them reached in
 the rule's window and, while the cancel is on, the time it goes if that lasts; then the

@@ -90,8 +90,17 @@ class Broadcast(Configs):
 
 
 class ChannelIds(Configs):
-    """slack_alert_channel by #name stops working the day the channel is renamed: a
-    warning, never a failure, so a site moves to the ID when it can."""
+    """A channel taken by #name stops working the day it is renamed: a warning, never a
+    failure, so a site moves to the IDs when it can."""
+
+    def test_a_channel_by_purpose_wants_its_id_beside_its_name(self):
+        self.write("x: 1\n", "y: 1\nslack_channels: {status: '#s', admin: '#a'}\n")
+        self.assertEqual(cl.check_channel_ids(), ["channel-ids: config/group_vars/all.yml:2"])
+        self.write(
+            "x: 1\n",
+            "slack_channels: {status: '#s', admin: '#a'}\nslack_channel_ids: {status: C01, admin: C02}\n",
+        )
+        self.assertEqual(cl.check_channel_ids(), [])
 
     def test_a_name_is_warned_of_and_an_id_or_a_comment_is_not(self):
         self.write("#slack_alert_channel: '#alerts'\n", 'slack_alert_channel: "#ops-alerts"\n')

@@ -6,8 +6,28 @@ own; the same deepops deploys every one of them.
 | Repository | Holds | Visibility |
 |------------|-------|------------|
 | deepops | the code: roles, playbooks, tools, the docs site toolkit | public |
-| `<cluster>-cluster-config` | the inventory, group_vars, host_vars, people, schedule, vaulted secrets, the sensitive-pattern list | private |
-| `<cluster>-cluster-docs` | the user docs' pages and `data/site.json` ([docs-site.md](docs-site.md)) | public |
+| `cluster-config-<short>` | the inventory, group_vars, host_vars, people, schedule, vaulted secrets, the sensitive-pattern list | private |
+| `cluster-docs-<short>` | the user docs' pages and `data/site.json` ([docs-site.md](docs-site.md)) | public |
+
+## One name for each cluster's own things
+
+`<short>` is the cluster's one word (`cluster_info.short`, `roles/cluster_info_defaults`).
+What every cluster has one of outside itself is named by what it is, then `<short>`, so
+the same things of every cluster sort together and a new cluster's names are known before
+it exists:
+
+| What | Name |
+|------|------|
+| config repository | `cluster-config-<short>` |
+| user docs repository, and its address | `cluster-docs-<short>` |
+| Slack app and its bot | `cluster-bot-<short>` (`cluster_bot_app_name`) |
+| administrators' alerts | `#infra-alerts-<short>` (`slack_channels.admin`) |
+| status reports | `#infra-status-<short>` (`slack_channels.status`) |
+
+`cluster_info.name` stays the system ID (Prometheus' `cluster` label, the deploy locks):
+changing it on a running cluster would cut its metrics and silences in two. GitHub
+forwards a renamed repository's git and web addresses until another takes the old name,
+but never its Pages address: keep a small site of redirects under the old one.
 
 ## One checkout per cluster
 
@@ -71,10 +91,20 @@ its settings, or becomes a setting deepops lacks, added with a default that keep
 other cluster as it is. The site's own plan and its findings live in its config
 repository, never here.
 
-## Slack alerts from several clusters
+## Slack from several clusters
 
-Clusters may share one Slack workspace, each posting its administrators' alerts into a
-channel of its own (`slack_alert_channel`, `roles/slack_defaults`).
+Clusters may share one Slack workspace, each posting its administrators' alerts and its
+status reports into channels of its own (`slack_channels`, `roles/slack_defaults`),
+through an app of its own.
+
+- **An app with a bot token, never an incoming webhook.** A webhook can only post: the
+  message it made can be neither edited nor deleted, its channel is fixed when it is
+  created, and its URL is a secret each channel needs another of. With the bot token
+  (`chat.postMessage`, `chat.update`, `chat.delete`) one alert stays one message, edited
+  as it changes and turned green when it ends; a report is redrawn in place; a wrong post
+  is taken back; and one token with named scopes serves every channel. Socket Mode, an
+  outbound connection, brings the buttons and commands with no port open.
+  `alertmanager_slack_api_url` stays for a workspace that allows no app.
 
 - **Name each cluster.** `cluster_info.name` (`roles/cluster_info_defaults`, the system
   ID the deploy locks also take) is the `cluster` label Prometheus puts on every alert it
@@ -82,22 +112,25 @@ channel of its own (`slack_alert_channel`, `roles/slack_defaults`).
   channel, which Slack names wherever it shows a notice, so the titles do not repeat it;
   clusters that share one channel set `alertmanager_slack_title_cluster: true`, and each
   title opens with the name (`[<cluster>] :red_circle: Critical: ...`).
-- **Give each alert channel by its ID** (`C...`, in the channel's details in Slack):
-  Alertmanager, the first notices' keeper (`alert-notices.service`) and the cluster
-  bot's tidy all take an ID, which a rename never breaks; a `#name` is looked up and
-  stops working the day the channel is renamed. `config_lint.py` and a deploy warn of a
-  name there. `slack_channels` keeps the names: the user docs print them to people, and
-  refuse an ID there.
+- **Give every channel its ID** (`slack_channel_ids`: `C...`, in the channel's details in
+  Slack), by the keys of `slack_channels`: everything that posts takes the ID
+  (`slack_channel_targets`), which a rename never breaks; a `#name` is looked up, and
+  every post to it fails the day the channel is renamed. `config_lint.py` warns of a
+  channel without one. `slack_channels` keeps the names: the user docs print them to
+  people, and refuse an ID there.
+- **Whom the cluster tells is not where it reports.** `cluster_notify_medium: none` sends no
+  person a DM; the alerts and the status reports go to their channels all the same,
+  wherever a bot token is set.
 - **One Slack app per cluster.** What tells a message as the cluster's own is the app's
   bot (`cluster_tools.slack.is_own`), and the records and keys it keeps (the first
   notices' `alert-first <ts>`, the day logs', the tidy's) name no cluster: two clusters
   sharing an app would read, copy and tidy each other's messages. A cluster that runs no
-  cluster bot and only posts alerts takes an app with the alert scopes alone
-  (`python3 -m cluster_bot.commands manifest --alerts-only <cluster>-bot`,
+  cluster bot and only posts, alerts and reports, takes an app with those scopes alone
+  (`python3 -m cluster_bot.commands manifest --posts-only cluster-bot-<short>`,
   [slurm-monitor.md](../slurm-cluster/slurm-monitor.md#alertmanager)); its first notices
   are kept by `alert-notices.service` beside Alertmanager, not by the bot. Name each
-  app `<cluster_info.name>-bot` (`cluster_bot_app_name`), the same whatever it does, so
-  its posts show whose they are and an alert-only app keeps its name when it takes the
+  app `cluster-bot-<short>` (`cluster_bot_app_name`), the same whatever it does, so
+  its posts show whose they are and a post-only app keeps its name when it takes the
   bot's scopes.
 - **A webhook posts to its own channel.** With `alertmanager_slack_api_url` the
   incoming webhook's channel, chosen when it was created, is where the alerts land,

@@ -57,7 +57,7 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(info_file, site.PATH)
         self.assertEqual(
             set(load(ROOT / "roles/cluster_info_defaults/defaults/main.yml")["cluster_info"]),
-            {"name", "title", "docs_url", "login_host", "ssh_port"},
+            {"name", "short", "title", "docs_url", "login_host", "ssh_port"},
         )
         self.assertEqual(
             set(defaults["cluster_tools_lib_derived_info"]),

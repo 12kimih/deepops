@@ -312,8 +312,8 @@ class Dates(unittest.TestCase):
         )
 
     def test_the_docs_show_channels_by_name_never_an_id(self):
-        """A channel ID (C...) names nothing to a reader; the alert channel's, which a tool
-        takes by ID, lives in slack_alert_channel, which the docs never read."""
+        """A channel ID (C...) names nothing to a reader; the IDs the tools post by are in
+        slack_channel_ids, which the docs never print."""
         names = {"status": "#s", "help": "#h"}
         self.assertEqual(sf.chat_channels({"slack_channels": names}), names)
         self.assertIsNone(sf.chat_channels({}))
@@ -330,6 +330,8 @@ class Dates(unittest.TestCase):
             sf.events({"slack_channels": {"status": "#s", "help": "#h"}, "maintenance_window_channel": "#h"}),
             {"maintenance": "help"},
         )
+        by_id = {"slack_channels": {"help": "#h"}, "slack_channel_ids": {"help": "C1"}}
+        self.assertEqual(sf.events({**by_id, "maintenance_window_channel": "C1"}), {"maintenance": "help"})
         self.assertEqual(
             sf.public({"events": {"maintenance": "status", "other": "x"}})["events"],
             {"maintenance": "status"},

@@ -21,7 +21,9 @@ def messenger(cfg):
     administrators' DM log, the counts (cfg dm_log {channel, metrics}) and each channel's
     role (channels, guides), so every post is declared, counted and folded alike."""
     log = cfg["dm_log"]
-    places = {name: role for role, name in ((cfg.get("guides") or {}).get("channels") or {}).items() if name}
+    guides = cfg.get("guides") or {}
+    places = {(guides.get("ids") or {}).get(role) or name: role
+              for role, name in (guides.get("channels") or {}).items() if name}  # fmt: skip
     places.update({name: role for role, name in cfg["channels"].items() if name})
     if (cfg.get("notices") or {}).get("channel"):  # the announcements' channel, kept by docs notices
         places[cfg["notices"]["channel"]] = "announce"

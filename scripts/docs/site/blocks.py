@@ -829,8 +829,8 @@ def table(header, rows):
 
 def channel_name(data, role):
     """The channel of ROLE as people find it in Slack, its #name (slack_channels). An ID
-    (C...) names nothing to a reader, so it is never printed: a tool that wants a channel
-    by ID takes it from its own setting (slack_alert_channel), which the docs never show."""
+    (C...) names nothing to a reader, so it is never printed: the tools take the IDs
+    from a setting of their own (slack_channel_ids), which the docs never show."""
     name = str(data["chat"]["channels"][role])
     if not name.startswith("#"):
         raise SystemExit(
