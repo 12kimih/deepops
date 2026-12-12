@@ -1,0 +1,34 @@
+---
+- name: Verify
+  hosts: all
+  tasks:
+    # sshd's account stack: common-account on the Debian family, password-auth on RHEL's.
+    - name: Read the account stack sshd includes
+      ansible.builtin.slurp:
+        src: "{{ '/etc/pam.d/common-account' if ansible_facts.os_family == 'Debian' else '/etc/pam.d/password-auth' }}"
+      register: ssh_rate_stack
+
+    - name: Assert the gate is in it
+      ansible.builtin.assert:
+        that: ssh_rate_stack.content | b64decode is search('pam_exec\.so .*/usr/local/libexec/ssh-rate-gate account')
+        fail_msg: "{{ ssh_rate_stack.content | b64decode }}"
+
+    - name: Run the gate as PAM would for a login
+      ansible.builtin.command:
+        argv: [/usr/local/libexec/ssh-rate-gate, account]
+      environment:
+        PAM_SERVICE: sshd
+        PAM_USER: root
+        PAM_RHOST: 192.0.2.1
+      changed_when: false
+
+    - name: Read the metrics timer
+      ansible.builtin.systemd_service:
+        name: ssh-rate-metrics.timer
+      register: ssh_rate_timer
+
+    - name: Assert the timer is on
+      ansible.builtin.assert:
+        that:
+          - ssh_rate_timer.status.ActiveState == 'active'
+          - ssh_rate_timer.status.UnitFileState == 'enabled'

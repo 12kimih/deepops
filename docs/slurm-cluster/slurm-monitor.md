@@ -237,13 +237,13 @@ Some metrics may legitimately be absent, and are listed under `absent_ok` instea
 - series that exist only while in use
 - results that appear only after the first run
 
-### Prometheus and Grafana on Rocky Linux
+### Prometheus, Alertmanager and Grafana on Rocky Linux
 
-Both run the same pinned containers as on Ubuntu. What differs is the host's:
+They run the same pinned containers as on Ubuntu. What differs is the host's:
 
-- **python3-docker comes from EPEL.** Rocky Linux's own repositories do not build it;
-  the Prometheus role adds EPEL first, as `roles/package_repos` does for every role
-  (CodeReady Builder, then `epel-release`).
+- **No EPEL.** The containers' units make their named volumes themselves at the first
+  start, so nothing needs the Docker SDK for Python, which Rocky Linux builds only in
+  EPEL. Alertmanager listens on 127.0.0.1 only, where Prometheus reaches it.
 - **SELinux stays enforcing.** Docker's own SELinux support (`selinux-enabled` in
   `daemon.json`) is off, as Docker leaves it and `roles/docker` keeps it: the containers
   run unconfined (`spc_t`) and use `/etc/prometheus`, `/etc/grafana`, `/var/lib/grafana`

@@ -14,6 +14,16 @@
     name: pam_profile
     tasks_from: prepare
 
+# The directory first: findmnt --target names no filesystem for a path that is not there
+# (a fresh Ubuntu host has no /usr/local/libexec).
+- name: Make the directory of the gate and the decision
+  ansible.builtin.file:
+    path: "{{ _ssh_rate_gate | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 # pam_exec waits as long as its command does: what runs before the gate's timeout must
 # never sit on a filesystem that can stall (NFS), or one stall hangs every new login.
 - name: Find the filesystems the gate, the decision and its interpreter are on

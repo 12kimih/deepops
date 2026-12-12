@@ -1,0 +1,8 @@
+---
+# The limit through each platform's PAM writer (pam-auth-update on Ubuntu, authselect's
+# custom/deepops on Rocky Linux): its line in the stack sshd reads, the gate letting a
+# login in, the metrics timer; side_effect turns it off and verify finds every trace gone.
+# The decision itself is tests/cluster-tools-lib/test_ssh_rate.py, a real sshd
+# tests/ssh-rate/test_pam.py.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, side_effect, destroy]

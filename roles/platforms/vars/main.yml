@@ -150,7 +150,6 @@ deepops_platforms:
     facts: {distribution: Rocky, distribution_major_version: "9"}
     image: "geerlingguy/docker-rockylinux9-ansible:latest@sha256:bf9cfa0ab99bbb0897a8d281f0b4cbcc8ae2a2cb45dc0913babcbfa9ec261616"
     pending:
-      - alertmanager
       - bmc
       - bubblewrap
       - cluster_bot
@@ -203,7 +202,6 @@ deepops_platforms:
       - runai
       - scratch_space
       - shared_space
-      - ssh_rate
       - sssd_client
       - standalone-container-registry
       - submit_holds
@@ -212,7 +210,6 @@ deepops_platforms:
     facts: {distribution: Rocky, distribution_major_version: "10"}
     image: "geerlingguy/docker-rockylinux10-ansible:latest@sha256:2d302c179e3b5b41acbe10a40758cbdfc9a997adcdc2a66950115e70f270aa1a"
     pending:
-      - alertmanager
       - bmc
       - bubblewrap
       - cluster_bot
@@ -266,7 +263,6 @@ deepops_platforms:
       - runai
       - scratch_space
       - shared_space
-      - ssh_rate
       - sssd_client
       - standalone-container-registry
       - submit_holds
