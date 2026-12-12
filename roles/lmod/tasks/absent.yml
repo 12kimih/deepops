@@ -29,6 +29,13 @@
     - item.stat.islnk | default(false)
     - item.stat.lnk_source | default('') is match(lmod_install_prefix ~ '/lmod/')
 
+- name: Give the module system's alternative back to a packaged one
+  community.general.alternatives:
+    name: "{{ lmod_profile_alternative.name }}"
+    path: "{{ lmod_install_prefix }}/lmod/lmod/init/profile"
+    state: absent
+  when: lmod_profile_alternative | length > 0
+
 - name: Remove what earlier versions wrote for shells
   ansible.builtin.include_tasks: retired.yml
 

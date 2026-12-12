@@ -11,7 +11,8 @@
 - name: Check it is gone
   hosts: all
   become: true
-  gather_facts: false
+  gather_facts: false  # the removal's play gathered them
+  vars_files: [../../defaults/main.yml]  # lmod_install_prefix
   tasks:
     - name: Look for what must be gone and what must stay
       ansible.builtin.stat:
@@ -41,16 +42,20 @@
           - lmod_hooks.stdout_lines | length == 0
         fail_msg: "{{ dict(lmod_paths.results | map(attribute='item') | zip(exists)) }} hooks: {{ lmod_hooks.stdout_lines }}"
 
-    - name: Check a login no longer finds module, and says nothing about it
+    # Where a package needs a packaged module system (the RHEL family's openmpi,
+    # prepare.yml), that one takes the modules.sh alternative back: a login finds it, not
+    # this Lmod. Elsewhere it finds none.
+    - name: Check a login no longer finds this Lmod, and says nothing about it
       ansible.builtin.command:
-        argv: [runuser, -u, nobody, --, /bin/bash, -lc, "type module 2>/dev/null || echo none"]
+        argv: [runuser, -u, nobody, --, /bin/bash, -lc, 'echo "${LMOD_CMD:-none}"']
       register: lmod_login
       changed_when: false
 
     - name: Check the login is clean
       ansible.builtin.assert:
         that:
-          - lmod_login.stdout_lines[-1] == 'none'
+          - lmod_login.stdout_lines[-1] is not match(lmod_install_prefix ~ '/')
+          - lmod_login.stdout_lines[-1] != 'none' or ansible_facts.os_family != 'RedHat'
           - lmod_login.stderr | length == 0
         fail_msg: "{{ lmod_login.stdout }} {{ lmod_login.stderr }}"
 

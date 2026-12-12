@@ -115,16 +115,32 @@
     follow: false
   loop: "{{ lmod_init_links }}"
 
+- name: Select this Lmod's init as the module system's alternative
+  community.general.alternatives:
+    name: "{{ lmod_profile_alternative.name }}"
+    link: "{{ lmod_profile_alternative.link }}"
+    path: "{{ lmod_install_prefix }}/lmod/lmod/init/profile"
+    priority: "{{ lmod_profile_alternative.priority }}"
+    state: selected
+  when: lmod_profile_alternative | length > 0
+
 - name: Remove what earlier versions wrote for shells
   ansible.builtin.include_tasks: retired.yml
 
 # Superseded: the trees used to reach Lmod through LMOD_SITE_MODULEPATH snippets, which
-# only bash and csh login shells read; /etc/lmod/.modulespath covers every shell.
+# only bash and csh login shells read; /etc/lmod/.modulespath covers every shell. Only
+# this role's own: EPEL's Lmod ships files of the same names.
 - name: Remove the old module-path snippets
-  ansible.builtin.file:
-    path: "/etc/profile.d/{{ item }}"
-    state: absent
-  loop: [00-modulepath.sh, 00-modulepath.csh]
+  ansible.builtin.include_role:
+    name: stale_files
+  vars:
+    stale_files_state: absent
+    stale_files_rules:
+      - name: the module-path snippets earlier releases of roles/lmod wrote
+        type: files
+        dirs: [/etc/profile.d]
+        pattern: 00-modulepath\.c?sh
+        contains: with Lmod via LMOD_SITE_MODULEPATH
 
 # As a user would meet it: an unprivileged account with a clean environment, in every
 # way each supported shell installed here starts (login, interactive, a command over
