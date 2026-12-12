@@ -15,14 +15,18 @@
       - cluster_networks | networks_invalid | length == 0
       - ingress_policy_internal_sources | length > 0
       - ingress_policy_internal_sources | networks_invalid | length == 0
-      - (_ingress_policy_tcp_open + ingress_policy_udp_ports)
+      - ingress_policy_tcp_ports_from.values() | map('length') | select('equalto', 0) | list | length == 0
+      - ingress_policy_tcp_ports_from.values() | flatten | networks_invalid | length == 0
+      - sshd_listen_ports | reject('in', sshd_listen_ports | ports_outside(ingress_policy_tcp_ports_from.keys() | list)) | list | length == 0
+      - (_ingress_policy_tcp_open + ingress_policy_udp_ports + ingress_policy_tcp_ports_from.keys() | list)
         | map('string') | reject('match', '^[0-9]+(-[0-9]+)?$') | list | length == 0
       - ingress_policy_forward_protected_interfaces | reject('match', '^[A-Za-z0-9_.:@-]{1,15}$') | list | length == 0
     fail_msg: >-
       cluster_networks must list the cluster's networks as CIDRs (invalid:
       {{ cluster_networks | networks_invalid }}); ingress_policy_internal_sources must be
       addresses or networks (invalid: {{ ingress_policy_internal_sources | networks_invalid }});
-      ports are numbers or "A-B"; ingress_policy_forward_protected_interfaces are
+      ports are numbers or "A-B"; ingress_policy_tcp_ports_from gives each port its
+      sources, at least one, and none of sshd's ports; ingress_policy_forward_protected_interfaces are
       interface names.
     quiet: true
 

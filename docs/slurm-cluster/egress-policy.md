@@ -354,6 +354,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 |---|---|---|
 | `ingress_policy_state` | `present` | present applies the filter; absent removes the table and its unit (everything is let in again; ufw stays off); kept does nothing. A deploy sets it from slurm_enable_ingress_policy (docs/deepops/component-state.md). |
 | `ingress_policy_tcp_ports` | `[]` | Ports open to everyone: a number or "A-B". The SSH port and the web portal on a login host; set them per host or group. |
+| `ingress_policy_tcp_ports_from` | `{}` | Ports open to the named sources alone: a port (or "A-B") -> its addresses or networks (one person's desktop from their own address). sshd's ports are not given here. ingress_policy_tcp_ports_from: {5901: [192.0.2.7]} |
 | `ingress_policy_cluster_ssh_ports` | `[]` | Ports of sshd_ports meant for the cluster alone, not opened to everyone: reached from the cluster's networks and the trusted interfaces only, while users from outside come in on the others (a login host whose port 22 serves the cluster and another port the campus). A host that opens some of sshd_ports and not the others is refused unless the ones it keeps closed are listed here. |
 | `ingress_policy_ssh_new_per_minute` | `600` | New SSH connections from one address outside the cluster's networks, per minute, past which they are dropped (0: no limit): a ceiling against a flood only, far above what a whole lab behind one address opens. Each person's own limit is roles/ssh_rate's. |
 | `ingress_policy_ssh_new_burst` | `200` |  |

@@ -368,6 +368,14 @@ class Ingress(unittest.TestCase):
         self.assertNotIn("iifname", self.nft())
         self.assertNotIn("hook output", text)
 
+    def test_a_port_may_be_open_to_named_sources_alone(self):
+        text = self.nft(ingress_policy_tcp_ports=[22],
+                        ingress_policy_tcp_ports_from={5901: ["203.0.113.7", "2001:db8:1::/64"]})  # fmt: skip
+        self.assertIn("ip saddr { 203.0.113.7/32 } tcp dport 5901 accept", text)
+        self.assertIn("ip6 saddr { 2001:db8:1::/64 } tcp dport 5901 accept", text)
+        self.assertIn("elements = { 22 };", text, "and to nobody else")
+        self.assertNotIn("5901", self.nft())
+
     def test_a_last_resort_door_is_opened_and_metered_from_its_one_setting(self):
         """sshd_door_port (roles/network_defaults) is the port sshd listens on and the
         port this table opens and meters: one setting, read by both roles."""

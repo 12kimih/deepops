@@ -57,6 +57,11 @@ table inet ingress_policy {
 		tcp dport { {{ sshd_listen_ports | join(', ') }} } ct state new meter ssh_new6 { ip6 saddr limit rate over {{ ingress_policy_ssh_new_per_minute | int }}/minute burst {{ ingress_policy_ssh_new_burst | int }} packets } counter name "dropped_ssh_rate" drop
 {% endif %}
 		tcp dport @inbound_tcp accept
+{% for port, sources in ingress_policy_tcp_ports_from | dictsort %}
+{% for family, version in [('ip', 4), ('ip6', 6)] if sources | networks_of_version(version) %}
+		{{ family }} saddr { {{ sources | networks_of_version(version) | join(', ') }} } tcp dport {{ port }} accept
+{% endfor %}
+{% endfor %}
 		udp dport @inbound_udp accept
 		counter name "dropped_inbound"
 	}
