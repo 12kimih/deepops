@@ -26,6 +26,11 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 remote=origin
+# Every rebase here keeps merges (--rebase-merges): an integration branch that merged
+# several topic branches rebases as it is, and onto an unchanged base each commit is
+# kept as it is. A plain rebase flattened its 26 merges into one line of commits,
+# replayed them one by one, and stopped on conflicts the merges had already resolved,
+# though origin's main was an ancestor of the branch (2026-12-12).
 branch=main
 # Its check takes the check slot kept for pushes (scratch.sh check_slot_take): a push
 # never waits behind commit hooks.
@@ -136,7 +141,7 @@ make_config_tree() {
     # A killed run's tree is swept with its directory (scratch.sh); its entry goes here.
     git -C "${config}" worktree prune
     git -C "${config}" worktree add -q --detach "${config_tree}" HEAD
-    if ! git -C "${config_tree}" rebase -q "${config_base}" >/dev/null 2>&1; then
+    if ! git -C "${config_tree}" rebase -q --rebase-merges "${config_base}" >/dev/null 2>&1; then
         git -C "${config_tree}" rebase --abort >/dev/null 2>&1 || true
         echo "push.sh: the config checkout's unpushed commits do not rebase onto ${remote}/${branch}; rebase them there first" >&2
         return 1
@@ -181,7 +186,7 @@ check_on_origin() {
         echo "push.sh: nothing to push; ${remote}/${branch} already holds HEAD"
         exit 0
     fi
-    git rebase -q "${base}"
+    git rebase -q --rebase-merges "${base}"
     checked="$(git rev-parse HEAD)"
     if [[ "${checked}" == "${base}" ]]; then  # a train carried them, or a peer landed the same changes
         echo "push.sh: nothing to push; ${remote}/${branch} already holds this checkout's changes"
@@ -279,7 +284,7 @@ train() {
     else
         git worktree add -q -b "push-train-$$" "${train_tree}" "${onto}"
     fi || { drop_train_tree; return 1; }
-    if ! git -C "${train_tree}" rebase -q --onto "${onto}" "${onto}" "$(git rev-parse HEAD)" >/dev/null 2>&1; then
+    if ! git -C "${train_tree}" rebase -q --rebase-merges --onto "${onto}" "${onto}" "$(git rev-parse HEAD)" >/dev/null 2>&1; then
         git -C "${train_tree}" rebase --abort >/dev/null 2>&1 || true
         drop_train_tree
         return 1  # the push alone says what does not rebase
@@ -288,7 +293,7 @@ train() {
     for other in "${others[@]}"; do
         sha="$(sed -n 2p "${other}" 2>/dev/null | cut -d' ' -f2)"
         git cat-file -e "${sha}^{commit}" 2>/dev/null || continue
-        if git -C "${train_tree}" rebase -q --onto "${tip}" "${onto}" "${sha}" >/dev/null 2>&1 \
+        if git -C "${train_tree}" rebase -q --rebase-merges --onto "${tip}" "${onto}" "${sha}" >/dev/null 2>&1 \
             && [[ "$(git -C "${train_tree}" rev-parse HEAD)" != "${tip}" ]]; then
             tip="$(git -C "${train_tree}" rev-parse HEAD)"
             carried+=("${other}")
@@ -340,7 +345,7 @@ if [[ -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ]]; then
         echo "push.sh: nothing to push; ${remote}/${branch} already holds HEAD"
         exit 0
     fi
-    if ! git rebase -q "${remote}/${branch}"; then
+    if ! git rebase -q --rebase-merges "${remote}/${branch}"; then
         git rebase --abort >/dev/null 2>&1 || true
         echo "push.sh: this branch does not rebase onto ${remote}/${branch} (above); rebase it first; not queued" >&2
         exit 1
@@ -398,7 +403,7 @@ while ((carry > 0)); do
     train "${carry}" && made=0 || made=$?
     if ((made == 0)); then
         fetch .
-        git rebase -q "${remote}/${branch}"  # this checkout's commits are on origin now
+        git rebase -q --rebase-merges "${remote}/${branch}"  # this checkout's commits are on origin now
         exit 0
     fi
     ((made == 2)) || break
