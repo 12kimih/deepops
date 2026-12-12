@@ -155,7 +155,7 @@ _slurm_conf_computed:
   Epilog: "{{ slurm_config_dir ~ '/epilog.sh' if slurm_enable_prolog_epilog else '' }}"
   # Before every task of every step, as the job user: the job environment the parts in
   # task-prolog.d export.
-  TaskProlog: "{{ slurm_config_dir ~ '/task-prolog.sh' if slurm_enable_prolog_epilog else '' }}"
+  TaskProlog: "{{ slurm_task_prolog }}"
   # NHC as NHC's README sets it up for Slurm (HealthCheckProgram, HealthCheckInterval;
   # https://github.com/mej/nhc). The node states are this role's choice, not the README's:
   # every node, allocated ones too (ANY), each checked at its own time across the

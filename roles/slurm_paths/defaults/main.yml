@@ -9,6 +9,10 @@
 slurm_install_prefix: /usr
 slurm_plugin_dir: "{{ ansible_facts | lib_dir }}/slurm"
 slurm_config_dir: /etc/slurm
+# Set up the prolog, epilog and task prolog (roles/slurm). The task prolog's path is
+# slurm.conf's TaskProlog, which roles/pyxis binds into every container.
+slurm_enable_prolog_epilog: true
+slurm_task_prolog: "{{ slurm_config_dir ~ '/task-prolog.sh' if slurm_enable_prolog_epilog | bool else '' }}"
 # The entry that makes Slurm load Pyxis (roles/slurm writes it, where enroot runs;
 # roles/enroot is not removed while it is there).
 slurm_pyxis_entry: "{{ slurm_config_dir }}/plugstack.conf.d/pyxis.conf"

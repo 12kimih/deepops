@@ -10,7 +10,7 @@ upstreams:
     pin: "roles/slurm/defaults/main.yml#slurm_version"
     scheme: calendar
     version: "26.05.6"
-    roles: [slurm]
+    roles: [slurm, slurm_paths]
     release_notes: https://github.com/SchedMD/slurm/blob/slurm-26.05/NEWS
     documents:
       - {url: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2, title: "Release tarball 26.05.6 (doc/man, debian/, etc/, src/)", read: 2026-12-06}
@@ -94,6 +94,12 @@ upstreams:
         text: StateSaveLocation on a low-latency local disk.
         source: https://slurm.schedmd.com/quickstart_admin.html
         code: [roles/slurm/tasks/controller.yml#Create the slurm state directory]
+        verdict: conforms
+      - id: state-save-shared
+        text: '"SlurmctldHost must be specified at least once. If specified more than once, the first entry will run as the primary and all other entries as standby backups." "Every slurmctld host controller must have access to the StateSaveLocation directory, which must be readable and writable from the primary and all backup controllers at all times" (slurm.conf(5)).'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2
+        code: [roles/slurm_paths/defaults/main.yml#slurm_enable_ha, roles/slurm/vars/main.yml#_slurm_controllers, roles/slurm_paths/defaults/main.yml#slurm_state_save_location, roles/slurm/tasks/controller.yml#Refuse a state directory only this controller has]
+        expect: {slurm_enable_ha: false}  # one SlurmctldHost unless a site shares the state directory
         verdict: conforms
       - id: mysql-settings
         text: 'Review the MySQL/MariaDB settings before the first slurmdbd start: innodb_buffer_pool_size 5-50% of RAM and at least 4 GiB, innodb_log_file_size 25% of it, innodb_lock_wait_timeout=900, max_allowed_packet 16M or more, innodb_snapshot_isolation=OFF; before an upgrade "Verify that the innodb_buffer_pool_size in my.cnf is greater than the default". Nothing in the repository configures the database server.'
