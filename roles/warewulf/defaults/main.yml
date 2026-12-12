@@ -78,8 +78,9 @@ warewulf_node_platform: "{{ ansible_facts | platform(deepops_platforms) }}"
 # The profile every node of [warewulf-node] gets after Warewulf's "default" one, as
 # OpenHPC 4.2.1's "nodes" profile (sections 5.2, 5.5, 5.6): the network's netmask and
 # gateway, the Slurm overlays, the SSH host keys moved to the runtime overlay. A node's
-# own settings come from its host_vars: warewulf_hwaddr (required), warewulf_ipaddr
-# (default ansible_host), warewulf_netdev (default warewulf_netdev below).
+# own settings come from its host_vars: warewulf_hwaddr (required), warewulf_node_ipaddr
+# (default ansible_host; warewulf_ipaddr above is the server's), warewulf_node_netdev
+# (default its node set's warewulf_netdev below).
 warewulf_profile: nodes
 # Node sets: hosts of [warewulf-node] that boot their own image with their own profile,
 # login hosts beside the compute nodes. A host's set is its warewulf_node_set (in its

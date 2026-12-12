@@ -25,7 +25,7 @@ provisioner:
               n2:
                 warewulf_hwaddr: "02-00-00-00-00-02"
                 scenario_host_number: 202
-                warewulf_netdev: eth1
+                warewulf_node_netdev: eth1
                 warewulf_network_devices: {ib: {ipaddr: 198.51.100.2, device: ibs8f0}}
               # A login host: its own node set, profile and image.
               l1:

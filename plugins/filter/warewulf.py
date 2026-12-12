@@ -10,8 +10,8 @@ settings | warewulf_profile_fields -> the deepops profile of nodes.conf
 
 nodes.conf is Warewulf's node registry, "edited directly or managed with configuration
 management" (Node Configuration). Each node is a host of [warewulf-node]: its name is
-the inventory name, its address on the provisioning network warewulf_ipaddr (default
-ansible_host) and its boot interface's hardware address warewulf_hwaddr, both from its
+the inventory name, its address on the provisioning network warewulf_node_ipaddr
+(default ansible_host; warewulf_ipaddr is the server's) and its boot interface's hardware address warewulf_hwaddr, both from its
 host_vars; the profile holds what every node shares. Further network devices (IPoIB, a
 second network) are warewulf_network_devices, {network name: nodes.conf's fields}: the
 server's value is the profile's, what every node shares (device, type, netmask), and a
@@ -110,7 +110,7 @@ def _devices(devices, where):
     for name, fields in (devices or {}).items():
         if name == NETNAME:
             raise ValueError(
-                f"{where}: {NETNAME!r} is the boot device: warewulf_netdev, _hwaddr, _ipaddr set it"
+                f"{where}: {NETNAME!r} is the boot device: warewulf_netdev, warewulf_hwaddr, warewulf_node_ipaddr set it"
             )
         if not isinstance(fields, dict):
             raise ValueError(f"{where}: network device {name!r} is a mapping of nodes.conf's fields")
@@ -189,7 +189,7 @@ def warewulf_sets(hostvars, hosts, profile, image):
 def warewulf_nodes(hostvars, hosts, profile, devices=None, netdev=None, sets=None):
     """{name: node} for nodes.conf: each host of HOSTS with the default profile and its
     node set's (warewulf_node_set, else PROFILE), and its boot device's address and hardware address from its HOSTVARS
-    (warewulf_ipaddr, else ansible_host; warewulf_hwaddr; warewulf_netdev where it
+    (warewulf_node_ipaddr, else ansible_host; warewulf_hwaddr; warewulf_node_netdev where it
     differs from NETDEV, the profile's), and the fields of its further network devices
     (warewulf_network_devices) that differ from DEVICES, the profile's: a node carries
     only what is its own. A node of another set compares with its set's profile: SETS
@@ -206,12 +206,12 @@ def warewulf_nodes(hostvars, hosts, profile, devices=None, netdev=None, sets=Non
         hwaddr = str(hv.get("warewulf_hwaddr") or "").strip().lower().replace("-", ":")
         if not MAC.fullmatch(hwaddr):
             raise ValueError(f"{host}: warewulf_hwaddr is the boot interface's MAC address, not {hwaddr!r}")
-        ipaddr = str(hv.get("warewulf_ipaddr") or hv.get("ansible_host") or "").strip()
+        ipaddr = str(hv.get("warewulf_node_ipaddr") or hv.get("ansible_host") or "").strip()
         try:
             ipaddress.IPv4Address(ipaddr)
         except ValueError:
             raise ValueError(
-                f"{host}: warewulf_ipaddr (or ansible_host) is its IPv4 address, not {ipaddr!r}"
+                f"{host}: warewulf_node_ipaddr (or ansible_host) is its IPv4 address, not {ipaddr!r}"
             ) from None
         own = {
             name: {k: v for k, v in fields.items() if shared.get(name, {}).get(k) != v}
@@ -229,8 +229,8 @@ def warewulf_nodes(hostvars, hosts, profile, devices=None, netdev=None, sets=Non
                 raise ValueError(f"{host} and {seen[(key, value)]} have the same {key} {value}")
             seen[(key, value)] = host
         node_netdev = {"hwaddr": hwaddr, "ipaddr": ipaddr}
-        if hv.get("warewulf_netdev") and str(hv["warewulf_netdev"]) != str(set_netdev or ""):
-            node_netdev["device"] = str(hv["warewulf_netdev"])
+        if hv.get("warewulf_node_netdev") and str(hv["warewulf_node_netdev"]) != str(set_netdev or ""):
+            node_netdev["device"] = str(hv["warewulf_node_netdev"])
         nodes[str(host)] = {
             "profiles": ["default", node_set],
             "network devices": {NETNAME: node_netdev} | own,

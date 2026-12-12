@@ -9,7 +9,7 @@
   tasks:
     - name: Give each node its address on the server's network
       ansible.builtin.set_fact:
-        warewulf_ipaddr: "{{ warewulf_ipaddr | regex_replace('[.][0-9]+$', '.' ~ hostvars[item].scenario_host_number) }}"
+        warewulf_node_ipaddr: "{{ warewulf_ipaddr | regex_replace('[.][0-9]+$', '.' ~ hostvars[item].scenario_host_number) }}"
       delegate_to: "{{ item }}"
       delegate_facts: true
       loop: "{{ groups['warewulf-node'] }}"

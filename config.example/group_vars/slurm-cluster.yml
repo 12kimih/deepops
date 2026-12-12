@@ -374,7 +374,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 # Warewulf 4 on [warewulf-server], booting the hosts of [warewulf-node] from a node image
 # (docs/slurm-cluster/warewulf.md). The server's address on the provisioning network, and
 # per node in host_vars its boot interface's MAC address (warewulf_hwaddr) and address
-# (warewulf_ipaddr, default ansible_host).
+# (warewulf_node_ipaddr, default ansible_host).
 #slurm_enable_warewulf: false
 #warewulf_ipaddr: 192.0.2.1  # example
 #warewulf_netmask: 255.255.255.0  # example

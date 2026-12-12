@@ -24,6 +24,26 @@
       the dhcp template default needs warewulf_dhcp_range_start and _end.
     quiet: true
 
+# warewulf_ipaddr is the server's and warewulf_netdev the boot device every node set
+# shares: a node's own are warewulf_node_ipaddr and warewulf_node_netdev. A node setting
+# the shared name (as before the two were told apart) would boot otherwise than its
+# inventory says, so it is refused.
+- name: Refuse a node's own settings under the shared names
+  ansible.builtin.assert:
+    that: _warewulf_misnamed | length == 0
+    fail_msg: >-
+      {{ _warewulf_misnamed | join(', ') }}: a node's own address and boot device are
+      warewulf_node_ipaddr and warewulf_node_netdev; warewulf_ipaddr is the Warewulf
+      server's address and warewulf_netdev the boot device every node set shares.
+    quiet: true
+  vars:
+    _warewulf_nodes_hv: "{{ groups | machines('warewulf-node') | map('extract', hostvars) | list }}"
+    _warewulf_misnamed: >-
+      {{ (_warewulf_nodes_hv | selectattr('warewulf_ipaddr', 'defined') | rejectattr('warewulf_ipaddr', 'eq', warewulf_ipaddr)
+          | map(attribute='inventory_hostname') | map('regex_replace', '$', ' sets warewulf_ipaddr') | list)
+         + (_warewulf_nodes_hv | selectattr('warewulf_netdev', 'defined') | rejectattr('warewulf_netdev', 'eq', warewulf_netdev)
+          | map(attribute='inventory_hostname') | map('regex_replace', '$', ' sets warewulf_netdev') | list) }}
+
 # Before anything changes: a node without its MAC address, or two with one address, would
 # stop the run after the package is in.
 - name: Read the nodes from the inventory
