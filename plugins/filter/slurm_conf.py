@@ -727,6 +727,32 @@ def slurm_time_seconds(value):
     return n[0] * 3600 + n[1] * 60 + n[2]
 
 
+# sched/backfill's window in minutes: its default, and the most it takes (slurm.conf(5)
+# SchedulerParameters bf_window, bf_resolution).
+BACKFILL_WINDOW_DEFAULT, BACKFILL_WINDOW_MAX = 1440, 43200
+BACKFILL_RESOLUTION_DEFAULT, BACKFILL_RESOLUTION_MAX = 60, 3600
+
+
+def slurm_backfill_parameters(partitions, defaults=None):
+    """SchedulerParameters for the backfill window PARTITIONS need (slurm_partitions, each
+    over DEFAULTS, slurm_partition_defaults): bf_window "at least as long as the highest
+    allowed time limit ... to prevent job starvation", with bf_resolution raised in step,
+    as slurm.conf(5) advises when bf_window is (one window holds as many steps as
+    Slurm's defaults, 1440 minutes in 60-second steps). A partition without a MaxTime,
+    or with UNLIMITED, takes the longest window Slurm has. None while Slurm's own
+    defaults suffice (no partition allows more than a day), so the key stays out."""
+    defaults = defaults or {}
+    longest = 0
+    for part in partitions or []:
+        seconds = slurm_time_seconds({**defaults, **part}.get("MaxTime"))
+        longest = max(longest, BACKFILL_WINDOW_MAX * 60 if seconds is None else seconds)
+    window = min(BACKFILL_WINDOW_MAX, -(-longest // 60))
+    if window <= BACKFILL_WINDOW_DEFAULT:
+        return None
+    step = BACKFILL_RESOLUTION_DEFAULT * window // BACKFILL_WINDOW_DEFAULT
+    return [f"bf_window={window}", f"bf_resolution={min(BACKFILL_RESOLUTION_MAX, step)}"]
+
+
 def slurm_partition_values(conf, key):
     """{partition: its KEY} of every PartitionName line of slurm.conf text CONF that sets
     KEY (a DEFAULT line's value given to the partitions after it that do not set it)."""
@@ -855,6 +881,7 @@ class FilterModule:
             "slurm_threads_per_core": slurm_threads_per_core,
             "slurm_dbd_retention": slurm_dbd_retention,
             "slurm_time_seconds": slurm_time_seconds,
+            "slurm_backfill_parameters": slurm_backfill_parameters,
             "slurm_partition_values": slurm_partition_values,
             "slurm_conf_predates": slurm_conf_predates,
         }

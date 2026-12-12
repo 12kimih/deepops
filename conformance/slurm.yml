@@ -109,6 +109,11 @@ upstreams:
         verdict: open
         finding: scheduler S1
         until: 2027-01-05
+      - id: backfill-window
+        text: 'SchedulerParameters bf_window: "A value at least as long as the highest allowed time limit is generally advisable to prevent job starvation ... if the value of bf_window is increased, then it is generally advisable to also increase bf_resolution" (default 1440 minutes, at most 43200; bf_resolution default 60 seconds, at most 3600). The role sets both from the partitions'' longest MaxTime, the resolution in step with the window.'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [plugins/filter/slurm_conf.py#slurm_backfill_parameters, roles/slurm/defaults/main.yml#slurm_conf_defaults]
+        verdict: conforms
       - id: db-loopback
         text: 'MariaDB "listens for TCP/IP connections on all addresses" by default; bind_address names another, set at the start; "In some systems, such as Debian and Ubuntu, the bind_address is set to 127.0.0.1". The accounting database serves slurmdbd on its own host over the socket, so the role sets 127.0.0.1 on every platform.'
         source: https://mariadb.com/docs/server/server-management/variables-and-modes/server-system-variables
