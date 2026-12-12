@@ -21,7 +21,10 @@ container_user_path() {
     [ "$rc" -le 1 ] || part_log "slurm-$1" "cannot read $2 (exit $rc)"
     [ "$rc" = 0 ] || return 1
     # shellcheck disable=SC2016 # expanded by the user's shell
-    value=$(sudo -u "$SLURM_JOB_USER" bash -c 'eval echo "$1"' _ "$value") || return 1
+    value=$(runuser -u "$SLURM_JOB_USER" -- bash -c 'eval echo "$1"' _ "$value") || {
+        part_log "slurm-$1" "cannot expand $2's path as $SLURM_JOB_USER"
+        return 1
+    }
     # Never a path that could reach beyond the user's own directory.
     case "$value" in
         /*/*) ;;
@@ -76,7 +79,7 @@ enroot_clear() {
     if enroot_root_owned_above "$1"; then
         rm -rf --one-file-system -- "$1"
     else
-        sudo -u "$SLURM_JOB_USER" rm -rf --one-file-system -- "$1"
+        runuser -u "$SLURM_JOB_USER" -- rm -rf --one-file-system -- "$1"
     fi
 }
 
@@ -88,7 +91,7 @@ enroot_empty() {
     if enroot_root_only_parent "$1"; then
         find "$1" -xdev -mindepth 1 -delete
     else
-        sudo -u "$SLURM_JOB_USER" find "$1" -xdev -mindepth 1 -delete
+        runuser -u "$SLURM_JOB_USER" -- find "$1" -xdev -mindepth 1 -delete
     fi
 }
 
