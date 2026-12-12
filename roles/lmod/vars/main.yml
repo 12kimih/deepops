@@ -31,4 +31,7 @@ lmod_retired_hooks:
 # tools stay: other software may need them.
 lmod_items: >-
   {{ lmod_init_links | map('regex_replace', '^', 'file:') | list
-     + ['file:/etc/lmod/.modulespath', 'file:' ~ lmod_properties_file, 'dir:/etc/lmod'] }}
+     + ['file:/etc/lmod/.modulespath', 'file:' ~ lmod_properties_file, 'dir:/etc/lmod']
+     + (['file:' ~ lmod_default_modules_file] if lmod_default_modules | length > 0 else []) }}
+# The standard set's file, read after Lmod's init (z00) defines `module`.
+lmod_default_modules_file: "/etc/profile.d/{{ user_environment_files.lmod_defaults }}"
