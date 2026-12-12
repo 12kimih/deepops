@@ -478,9 +478,6 @@ slurm_default_job_timelimit: ""
 # node never runs a check that is not there. Set it only for another program.
 slurm_health_check_program: "{{ nhc_program if slurm_install_nhc | bool else '' }}"
 
-# Set up prolog and epilog
-slurm_enable_prolog_epilog: true
-
 # Useful to delete old files (e.g. from previous versions of deepops)
 slurm_clear_old_prolog_epilog: false
 

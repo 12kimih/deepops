@@ -2,7 +2,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: slurm}
-  - role: slurm_paths  # slurm_install_prefix, slurm_plugin_dir, slurm_config_dir, host groups
+  - role: slurm_paths  # slurm_install_prefix, slurm_plugin_dir, slurm_config_dir, slurm_task_prolog, host groups
   - role: deepops_paths  # nvidia_power_limit_conf_file, sm_prefix, deepops_selinux
   - role: facts
   - role: deploy_defaults  # slurm_install_enroot, slurm_install_pyxis, slurm_install_nhc

@@ -99,6 +99,30 @@
     owner: slurm
     mode: "0700"
 
+# "Every slurmctld host controller must have access to the StateSaveLocation directory,
+# which must be readable and writable from the primary and all backup controllers at
+# all times" (slurm.conf(5), SlurmctldHost): with more than one controller
+# (slurm_enable_ha) it is a tree every controller mounts, never a local disk.
+- name: Check the controllers share their state directory
+  when: _slurm_controllers | length > 1
+  block:
+    - name: Read the filesystem of the state directory
+      ansible.builtin.command:
+        argv: [findmnt, --noheadings, --output, FSTYPE, --target, "{{ slurm_state_save_location }}"]
+      register: slurm_state_fstype
+      changed_when: false
+      check_mode: false  # read-only
+
+    - name: Refuse a state directory only this controller has
+      ansible.builtin.assert:
+        that: slurm_state_fstype.stdout | trim | network_fstype
+        fail_msg: >-
+          {{ slurm_state_save_location }} is on {{ slurm_state_fstype.stdout | trim }} here, a
+          filesystem of this host alone, but {{ _slurm_controllers | length }} controllers
+          (slurm_enable_ha) must all read and write it: set slurm_ha_state_save_location
+          to a tree every controller mounts.
+        quiet: true
+
 # slurmctld refuses to start when ClusterName differs from the name its state was
 # saved under (StateSaveLocation/clustername), and the accounting database keeps a
 # cluster's history under its name. Renaming is its own playbook, never a side
