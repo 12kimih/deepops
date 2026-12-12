@@ -53,6 +53,8 @@
 - name: Add the release package
   when: package_repos_release.state | default('present') == 'present'
   block:
+    # The key is fetched from its URL, which times out now and then (a TLS handshake
+    # to dl.fedoraproject.org, 2026-12-12): retried as roles/download retries a file.
     - name: Trust the signing key
       ansible.builtin.rpm_key:
         key: "{{ package_repos_release.key }}"
@@ -60,6 +62,9 @@
         state: present
       environment: "{{ proxy_env }}"
       register: package_repos_release_key
+      until: package_repos_release_key is succeeded
+      retries: 5
+      delay: 10
 
     - name: Create the cache directory
       ansible.builtin.file:
