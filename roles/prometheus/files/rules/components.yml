@@ -12,6 +12,9 @@ groups:
         labels: {component: alertmanager, playbook: playbooks/slurm-cluster/alertmanager.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: apptainer, playbook: playbooks/container/apptainer.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: ara_server, playbook: playbooks/utilities/ara-server.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

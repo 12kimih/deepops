@@ -1,0 +1,11 @@
+---
+# The package and, on Ubuntu, the PPA's source and key go; EPEL stays, as other
+# components use it. Users' images and caches (~/.apptainer) are data and stay.
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: apptainer
+    component_record_action: absent
+    component_record_items: "{{ apptainer_items }}"
+    component_record_exclusive_packages: "{{ apptainer_packages }}"

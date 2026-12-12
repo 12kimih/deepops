@@ -1,0 +1,17 @@
+---
+- name: Remove Apptainer
+  hosts: all
+  become: true
+  roles:
+    - role: apptainer
+      apptainer_state: absent
+  post_tasks:
+    - name: Read what is left
+      ansible.builtin.package_facts:
+
+    - name: Check nothing of the component is left
+      ansible.builtin.assert:
+        that:
+          - (apptainer_packages | select('in', ansible_facts.packages) | list) == []
+          - not ('/etc/apt/sources.list.d/apptainer.sources' is exists)
+        quiet: true

@@ -352,6 +352,13 @@
   tags:
     - podman
 
+- name: Install Apptainer for users' SIF and Docker images
+  import_playbook: container/apptainer.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - apptainer
+
 - name: Install bubblewrap for users' own sandboxes
   import_playbook: container/bubblewrap.yml
   vars:
@@ -553,6 +560,13 @@
     deepops_phase: remove
   tags:
     - podman
+
+- name: Remove Apptainer where it is no longer wanted
+  import_playbook: container/apptainer.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - apptainer
 
 - name: Remove bubblewrap where it is no longer wanted
   import_playbook: container/bubblewrap.yml

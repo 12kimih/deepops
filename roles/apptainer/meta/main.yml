@@ -1,0 +1,13 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: apptainer}
+  - role: deepops_paths  # deepops_cache_dir
+
+galaxy_info:
+  namespace: deepops
+  role_name: apptainer
+  author: DeepOps
+  description: Apptainer, unprivileged, from each platform's documented package source
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

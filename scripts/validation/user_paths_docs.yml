@@ -5,6 +5,7 @@
 # tested. A site's own user documentation runs the same gate from its repository
 # (user_paths_coverage.py docs DIR --allow FILE), with its own list.
 pages:
+  - docs/container/apptainer.md
   - docs/container/podman.md
   - docs/slurm-cluster/gpu-graphics.md
   - docs/slurm-cluster/job-environment.md

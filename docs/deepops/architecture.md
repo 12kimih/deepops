@@ -103,6 +103,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── ai_agent_rules_defaults
 │   ├── alertmanager
 │   ├── apparmor_userns
+│   ├── apptainer
 │   ├── ara_server
 │   ├── bmc
 │   ├── break_glass

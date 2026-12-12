@@ -1,0 +1,17 @@
+---
+apptainer_packages: [apptainer]
+# Ubuntu: the project's PPA (Launchpad ~apptainer/ubuntu/ppa), as a deb822 source trusting
+# its signing key alone (roles/package_repos), the key Launchpad names for the archive.
+apptainer_ppa:
+  name: apptainer
+  uris: https://ppa.launchpadcontent.net/apptainer/ppa/ubuntu
+  components: [main]
+  key_url: "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF6B0F5193D4F3301EF491FF0AFE36534FC6218AE"
+  key_checksum: "sha256:5bbfa585ec59d5bce7146872d73eb083649494870845b65ce4645c0d400ffa7a"
+  key_fingerprint: F6B0F5193D4F3301EF491FF0AFE36534FC6218AE
+_apptainer_repo_items:
+  Debian: [file:/etc/apt/sources.list.d/apptainer.sources, file:/etc/apt/keyrings/apptainer.asc,
+           "file:{{ deepops_cache_dir }}/package-repos/apptainer.key"]
+apptainer_items: >-
+  {{ apptainer_packages | map('regex_replace', '^', 'package:') | list
+     + _apptainer_repo_items[ansible_facts.os_family] | default([]) }}

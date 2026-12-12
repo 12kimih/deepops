@@ -1,0 +1,5 @@
+---
+# Apptainer from each platform's documented source, unprivileged: a container from a SIF
+# file runs as the test's ordinary user; side_effect removes it and finds none left.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, side_effect, destroy]

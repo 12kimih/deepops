@@ -1,0 +1,21 @@
+---
+# Apptainer (roles/apptainer), unprivileged: users run SIF and Docker images with
+# `apptainer` or `singularity`, in jobs and on the login nodes. Every host it runs on
+# converges to deepops_components (present on slurm-cluster while
+# slurm_enable_apptainer is on, removed elsewhere); docs/container/apptainer.md is the
+# user guide.
+#
+#   ansible-playbook -K playbooks/container/apptainer.yml [-l <hosts>] --check --diff
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  tags:
+    - apptainer
+  roles:
+    - role: deploy_defaults
+    - role: apptainer
+      apptainer_state: "{{ deepops_components.apptainer | component_phase(deepops_phase) }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

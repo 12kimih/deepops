@@ -1,0 +1,34 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: apptainer
+    component_record_action: begin
+    component_record_items: "{{ apptainer_items }}"
+
+- name: Add EPEL (RHEL family)
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: epel
+
+- name: Add Apptainer's PPA (Ubuntu)
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: repo
+  vars:
+    package_repos_repo: "{{ apptainer_ppa }}"
+  when: ansible_facts.os_family == 'Debian'
+
+- name: Install Apptainer
+  repo_package:
+    name: "{{ apptainer_packages }}"
+    state: present
+
+- name: Record what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: apptainer
+    component_record_action: present
+    component_record_items: "{{ apptainer_items }}"
