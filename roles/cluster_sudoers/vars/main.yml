@@ -10,3 +10,6 @@ _cluster_sudoers_mail_file: /etc/sudoers.d/deepops-no-mail
 _cluster_sudoers_way_back_dir: /var/backups/deepops-sudoers/way-back
 # What playbooks/bootstrap/bootstrap-sudo.yml wrote when root ran it (tasks/main.yml).
 _cluster_sudoers_bootstrap_root: "root ALL=(ALL) NOPASSWD:ALL\n"
+# Every local group whose members a run sets (cluster_sudoers_local_groups and
+# cluster_sudoers_local_exclusive_groups).
+_cluster_sudoers_group_names: "{{ cluster_sudoers_local_groups + cluster_sudoers_local_exclusive_groups }}"

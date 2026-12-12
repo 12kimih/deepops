@@ -141,10 +141,26 @@ def cluster_sudoers_group_plan(groups, getent_group, getent_passwd, members, peo
     return out
 
 
+def local_people(getent_passwd, uid_min, uid_max):
+    """The local accounts (GETENT_PASSWD, ansible's getent passwd facts: {name: [password,
+    uid, ...]}) whose UID is a person's, from UID_MIN to UID_MAX (login.defs UID_MIN and
+    UID_MAX): every person, roster or none; root and the system's accounts are below."""
+    found = []
+    for name, entry in (getent_passwd or {}).items():
+        try:
+            uid = int((entry or [None, None])[1])
+        except (TypeError, ValueError):
+            continue
+        if int(uid_min) <= uid <= int(uid_max):
+            found.append(name)
+    return sorted(found)
+
+
 class FilterModule:
     def filters(self):
         return {
             "cluster_sudoers_group_plan": cluster_sudoers_group_plan,
+            "local_people": local_people,
             "local_accounts_check": local_accounts_check,
             "accounts_disjoint": accounts_disjoint,
             "private_group": private_group,

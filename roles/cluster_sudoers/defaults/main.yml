@@ -1,7 +1,7 @@
 ---
 # cluster_sudoers -- grant administrator sudo through a directory NETGROUP (NIS or LDAP).
-# Opt-in: while cluster_sudoers_netgroup is empty the role only removes its own rule,
-# so turning it off revokes what turning it on granted.
+# Opt-in: while cluster_sudoers_netgroup is empty the role removes its own rule, so turning
+# it off revokes what turning it on granted; the local groups below are kept either way.
 #
 # WHY A NETGROUP AND NOT A GROUP
 #
@@ -37,6 +37,14 @@ cluster_sudoers_netgroup: ""
 cluster_sudoers_local_groups: []
 cluster_sudoers_local_members: []
 cluster_sudoers_local_people: []
+# Local groups whose membership is root's own and so the administrators' alone: docker,
+# whose socket starts containers as root ("only trusted users should be allowed to
+# control your Docker daemon", Docker's security guide). Each run puts in the
+# administrators with a local account (cluster_sudoers_local_members) and takes out every
+# other person, with or without a roster: each local account with a person's UID
+# (people_uid_min to people_uid_max, roles/people_defaults). A system account (below)
+# stays. A host without the group (no Docker there) has nothing to keep. Empty = none.
+cluster_sudoers_local_exclusive_groups: []
 # An empty cluster_sudoers_local_members takes every roster person out of the groups:
 # refused, changing nothing, unless this says that is meant.
 cluster_sudoers_local_members_allow_empty: false

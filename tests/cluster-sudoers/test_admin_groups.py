@@ -51,6 +51,35 @@ class Plan(unittest.TestCase):
         self.assertEqual(plan(["sudo"], {"sudo": group()}, PASSWD, ["dave"], PEOPLE), [])
 
 
+class ExclusiveGroups(unittest.TestCase):
+    """cluster_sudoers_local_exclusive_groups: without a roster, every account with a
+    person's UID is one the plan takes out (docker: the administrators' alone)."""
+
+    GETENT = {
+        "root": ["x", "0"],
+        "dockerd-svc": ["x", "990"],
+        "alice": ["x", "1001"],
+        "bob": ["x", "1002"],
+        "nobody": ["x", "65534"],
+        "broken": ["x", "?"],
+    }
+
+    def test_local_people_are_the_person_uids(self):
+        self.assertEqual(accounts.local_people(self.GETENT, 1000, 60000), ["alice", "bob"])
+
+    def test_the_admins_stay_and_every_other_person_goes(self):
+        people = accounts.local_people(self.GETENT, 1000, 60000)
+        got = plan(["docker"], {"docker": group("bob", "dockerd-svc")}, self.GETENT, ["alice"], people)
+        self.assertEqual(
+            got, [{"group": "docker", "have": ["bob", "dockerd-svc"], "want": ["alice", "dockerd-svc"]}]
+        )
+
+    def test_the_role_plans_the_exclusive_groups_by_uid(self):
+        text = str(load("roles/cluster_sudoers/tasks/main.yml"))
+        self.assertIn("cluster_sudoers_local_exclusive_groups", text)
+        self.assertIn("local_people(people_uid_min, people_uid_max)", text)
+
+
 class Role(unittest.TestCase):
     def test_the_role_sets_each_planned_group_and_reads_one_list(self):
         tasks = load("roles/cluster_sudoers/tasks/main.yml")
@@ -94,16 +123,26 @@ class EmptyMembers(unittest.TestCase):
     adm. Refused, changing nothing, unless cluster_sudoers_local_members_allow_empty says
     it is meant; with no one to take out it passes. The role's own task and plan."""
 
-    def run_guard(self, members, allow=False, sudo="alice,syslog"):
+    def run_guard(
+        self,
+        members,
+        allow=False,
+        sudo="alice,syslog",
+        exclusive=(),
+        task="Refuse to take every administrator out",
+    ):
         variables = {
             "cluster_sudoers_local_groups": ["sudo"],
             "cluster_sudoers_local_members": members,
             "cluster_sudoers_local_members_allow_empty": allow,
             "cluster_sudoers_local_people": ["alice", "bob"],
+            "cluster_sudoers_local_exclusive_groups": list(exclusive),
+            "people_uid_min": 1000,
+            "people_uid_max": 60000,
             "fake_group": {"sudo": ["x", "27", sudo]},
             "fake_passwd": {"alice": [], "bob": [], "syslog": []},
         }
-        return role_tasks.run("roles/cluster_sudoers/tasks/main.yml", ["Refuse to take every administrator out"],
+        return role_tasks.run("roles/cluster_sudoers/tasks/main.yml", [task],
                               variables, replace={"ansible_facts.getent_group": "fake_group",
                                                   "ansible_facts.getent_passwd": "fake_passwd"})  # fmt: skip
 
@@ -121,6 +160,16 @@ class EmptyMembers(unittest.TestCase):
 
     def test_a_declared_list_passes(self):
         self.assertEqual(self.run_guard(["alice"])[0], 0)
+
+    def test_an_exclusive_group_the_host_lacks_is_left_out(self):
+        """A host without Docker has no docker group: nothing to keep there, and the
+        plan must not try to make one (gpasswd would fail, an image build with it)."""
+        code, out = self.run_guard(
+            ["alice"], sudo="bob", exclusive=["docker"], task="Report the local groups' changes"
+        )
+        self.assertEqual(code, 0, out)
+        self.assertIn("sudo on", out)
+        self.assertNotIn("docker on", out)
 
 
 if __name__ == "__main__":

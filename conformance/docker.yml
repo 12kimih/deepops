@@ -30,6 +30,11 @@ upstreams:
       - {url: https://docs.docker.com/docker-hub/image-library/mirror.md, title: Docker Hub mirror, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/moby/moby/docker-v29.10.0/daemon/config/builder.go, title: moby daemon/config/builder.go, read: 2026-12-06}
     requirements:
+      - id: trusted-users-only
+        text: '"Only trusted users should be allowed to control your Docker daemon" (Docker daemon attack surface): its socket starts containers as root, so the group that owns it is the administrators'' alone.'
+        source: https://docs.docker.com/engine/security.md
+        code: [roles/cluster_sudoers/defaults/main.yml#cluster_sudoers_local_exclusive_groups, "roles/cluster_sudoers/tasks/main.yml#Keep the administrators' local groups", plugins/filter/accounts.py#local_people]
+        verdict: conforms
       - id: conflicting-packages
         text: Remove the conflicting packages docker.io, docker-compose, docker-compose-v2, docker-doc, docker-buildx, podman-docker, containerd and runc first; the role's list lacks docker-buildx.
         source: https://docs.docker.com/engine/install/ubuntu.md

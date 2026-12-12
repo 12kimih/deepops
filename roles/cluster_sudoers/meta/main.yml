@@ -10,3 +10,4 @@ dependencies:
   - role: platforms
     vars: {platforms_role: cluster_sudoers}
   - role: deepops_paths  # deepops_component_record
+  - role: people_defaults  # people_uid_min, people_uid_max

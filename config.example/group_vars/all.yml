@@ -557,6 +557,10 @@ docker_iptables_enabled: true
 #cluster_sudoers_local_groups: ["{{ deepops_admin_group }}", adm]  # example
 #cluster_sudoers_local_members: "{{ cluster_admins }}"  # example
 #cluster_sudoers_local_people: "{{ people | list }}"  # example
+# Local groups the administrators alone may hold, roster or none: every other account
+# with a person's UID is taken out (docker: its socket is root on the host).
+#cluster_sudoers_local_exclusive_groups: []
+#cluster_sudoers_local_exclusive_groups: [docker]  # example
 # An empty member list that would take everyone out is refused unless this says it is meant.
 #cluster_sudoers_local_members_allow_empty: false
 # Remove sudoers drop-ins this role did not write. They are always reported; set this
