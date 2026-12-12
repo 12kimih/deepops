@@ -38,10 +38,10 @@ upstreams:
         code: [roles/slurm/tasks/packages-build-deb.yml#Build the packages]
         verdict: conforms
       - id: rpmbuild
-        text: 'On the RHEL family build the RPMs with rpmbuild -ta of the distributed tarball ("Building RPMs"), the options as "near the top of the slurm.spec file": --with cgroupv2, hwloc, lua, numa and pmix, NVML by _with_nvml PATH; the release is slurm.spec''s %{rel}%{?extraver}%{?dist}.'
+        text: 'On the RHEL family build the RPMs with rpmbuild -ta of the distributed tarball ("Building RPMs"), the options as "near the top of the slurm.spec file": --with cgroupv2, hwloc, lua, numa, pmix and yaml ("build with yaml serializer", which namespace/linux needs for namespace.yaml), NVML by _with_nvml PATH; the release is slurm.spec''s %{rel}%{?extraver}%{?dist}.'
         source: https://slurm.schedmd.com/quickstart_admin.html
         code: [roles/slurm/tasks/packages-build-rpm.yml#Build the packages, roles/slurm/defaults/main.yml#slurm_rpm_build_with, roles/slurm/defaults/main.yml#slurm_rpm_release]
-        expect: {slurm_rpm_build_with: {contains: [cgroupv2, hwloc, lua, numa, pmix]}}
+        expect: {slurm_rpm_build_with: {contains: [cgroupv2, hwloc, lua, numa, pmix, yaml]}}
         verdict: conforms
       - id: rpm-build-deps
         text: 'Install the build dependencies with the package manager ("Handling Dependencies"): dnf builddep of the source RPM, whose BuildRequires slurm.spec wrote for the options.'
@@ -52,7 +52,7 @@ upstreams:
         text: Install each plugin's development libraries before building, or the plugin is silently not built ("Installing Prerequisites").
         source: https://slurm.schedmd.com/quickstart_admin.html
         code: [roles/slurm/defaults/main.yml#slurm_deb_build_extra_deps, roles/slurm/defaults/main.yml#slurm_rpm_build_extra_deps, roles/slurm/vars/main.yml#_slurm_rpm_build_with_requires, roles/slurm/defaults/main.yml#slurm_required_plugins, roles/slurm/tasks/packages-build.yml#Check the packages hold every required plugin]
-        expect: {slurm_required_plugins: {contains: [auth_munge.so, cgroup_v2.so, job_submit_lua.so, mpi_pmix.so, serializer_json.so, task_cgroup.so]}}
+        expect: {slurm_required_plugins: {contains: [auth_munge.so, cgroup_v2.so, job_submit_lua.so, mpi_pmix.so, serializer_json.so, serializer_yaml.so, task_cgroup.so]}}
         verdict: conforms
       - id: apt-together
         text: Install with apt or dnf rather than dpkg or rpm, and upgrade all Slurm packages of a system together ("Handling Dependencies"; upgrades.html NOTE); the packages of each node type are the guide's RPM and DEB names ("Installing Packages").

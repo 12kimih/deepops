@@ -137,7 +137,7 @@
         user: "{{ _build_ids }}"
         env:
           HOME: "{{ _slurm_build_account.home }}"
-        argv: "{{ ['rpmbuild', '-ta'] + _rpmbuild_options + [_tarball] }}"
+        argv: "{{ _slurm_build_logged + [_slurm_build_account.home ~ '/slurm-build.log', 'rpmbuild', '-ta'] + _rpmbuild_options + [_tarball] }}"
         chdir: "{{ _slurm_build_account.home }}"
       changed_when: true
       when: slurm_build_slurm
@@ -156,7 +156,7 @@
         user: "{{ _build_ids }}"
         env:
           HOME: "{{ _slurm_build_account.home }}"
-        argv: [make, rpm]
+        argv: "{{ _slurm_build_logged + [_slurm_build_account.home ~ '/pyxis-build.log', 'make', 'rpm'] }}"
         chdir: "{{ _pyxis_tree }}"
       changed_when: true
       when: slurm_build_pyxis

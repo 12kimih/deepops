@@ -32,7 +32,7 @@ slurm_deb_version: "{{ slurm_version }}-1+deepops{{ slurm_deb_packaging }}"
 # extraver naming deepops' build, raised as slurm_deb_packaging is. The dist tag is the
 # one Rocky Linux's rpm macros give every package built there (rpm --eval %{?dist}:
 # .el9, .el10), which the build checks its packages carry.
-slurm_rpm_packaging: 1
+slurm_rpm_packaging: 2  # 2: the YAML serializer
 slurm_rpm_release: "1.deepops{{ slurm_rpm_packaging }}"
 slurm_rpm_dist: ".el{{ ansible_facts.distribution_major_version }}"
 # Rebuild the packages even when the repository already holds this version.
@@ -69,11 +69,13 @@ slurm_build_container: deepops-slurm-build
 slurm_deb_build_extra_deps: [libbpf-dev, libibmad-dev, libibumad-dev, libnuma-dev, libreadline-dev]
 slurm_deb_lua_dev: liblua5.4-dev
 # The RPM build's options, as the top of slurm.spec lists them (rpmbuild --with NAME):
-# cgroup v2 (its eBPF device constraint and dbus), hwloc, Lua, NUMA and PMIx, each
-# required, so a missing library fails the build instead of dropping the plugin. With
-# them slurm.spec declares its own build dependencies (dnf builddep), the distribution's
-# Lua 5.4 (pkgconfig(lua)) among them.
-slurm_rpm_build_with: [cgroupv2, hwloc, lua, numa, pmix]
+# cgroup v2 (its eBPF device constraint and dbus), hwloc, Lua, NUMA, PMIx and the YAML
+# serializer, each required, so a missing library fails the build instead of dropping
+# the plugin. With them slurm.spec declares its own build dependencies (dnf builddep),
+# the distribution's Lua 5.4 (pkgconfig(lua)) among them. The Debian packaging builds
+# YAML always (libyaml-dev); without it slurmd stops at start where namespace/linux
+# reads namespace.yaml ("could not find plugin for application/x-yaml", 2026-12-12).
+slurm_rpm_build_with: [cgroupv2, hwloc, lua, numa, pmix, yaml]
 # Build dependencies slurm.spec does not declare: InfiniBand counters
 # (acct_gather_interconnect/ofed, libibmad and libibumad), which rdma-core-devel holds,
 # and json-c, which serializer/json builds against (the spec asks for it with slurmrestd
@@ -139,6 +141,7 @@ slurm_required_plugins:
   - metrics_openmetrics.so
   - mpi_pmix.so
   - serializer_json.so
+  - serializer_yaml.so
   - task_cgroup.so
 # The first release to ship a required plugin, where it is newer than the oldest an
 # upgrade crosses (convert.yml): a build of an older release is not asked for it.
