@@ -53,6 +53,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_conf: {PriorityType: priority/multifactor, PriorityWeightFairshare: 1000}  # example
 #slurm_cgroup_conf: {}
 #slurm_gres_conf: {}
+#slurm_mpi_conf: {}
 #slurm_dbd_conf: {}
 # Every node's line beyond what the role measures (host_vars: slurm_node_conf, and the node's
 # gres.conf lines in slurm_gres).

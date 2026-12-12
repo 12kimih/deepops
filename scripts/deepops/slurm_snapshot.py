@@ -1379,7 +1379,8 @@ class Draft:
         group["slurm_partition_defaults"] = pdefault
         group["slurm_partitions"] = partitions
         for conf_name, var, dvar in (("cgroup.conf", "slurm_cgroup_conf", "slurm_cgroup_conf_defaults"),
-                                     ("gres.conf", "slurm_gres_conf", "slurm_gres_conf_defaults")):  # fmt: skip
+                                     ("gres.conf", "slurm_gres_conf", "slurm_gres_conf_defaults"),
+                                     ("mpi.conf", "slurm_mpi_conf", "slurm_mpi_conf_defaults")):  # fmt: skip
             text2, _ = self.conf_text(conf_name)
             if text2 is None:
                 continue

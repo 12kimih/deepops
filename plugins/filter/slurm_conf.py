@@ -1,4 +1,4 @@
-"""Slurm's config files (slurm.conf, cgroup.conf, gres.conf, slurmdbd.conf): rendered
+"""Slurm's config files (slurm.conf, cgroup.conf, gres.conf, mpi.conf, slurmdbd.conf): rendered
 from settings, read back, compared, and their timers checked. The one implementation of
 their syntax in this repository.
 

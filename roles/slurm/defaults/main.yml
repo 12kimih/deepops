@@ -348,7 +348,7 @@ slurm_conf_defaults:
   SelectTypeParameters: >-
     {{ ['CR_Core_Memory', 'CR_CORE_DEFAULT_DIST_BLOCK']
        + (['CR_ONE_TASK_PER_CORE'] if hostvars | slurm_threads_per_core(groups | machines('slurm-node')) | int > 1 else []) }}
-  # The nodes fetch slurm.conf, gres.conf, cgroup.conf and plugstack.conf from slurmctld
+  # The nodes fetch slurm.conf and the files beside it (cgroup.conf, ...) from slurmctld
   # (slurmd --conf-server); none keeps a copy. A site's list keeps enable_configless.
   # https://slurm.schedmd.com/configless_slurm.html
   SlurmctldParameters: [enable_configless]
@@ -385,6 +385,14 @@ slurm_cgroup_conf_defaults:
   ConstrainDevices: true
   ConstrainRAMSpace: true
 slurm_cgroup_conf: {}
+# mpi.conf(5), PMIx's settings. An MPI library keeps its session's files under the
+# directory PMIx names (PMIX_TMPDIR); without one set here Slurm names TmpFS
+# (src/plugins/mpi/pmix/pmixp_info.c), which with slurm_job_private_dirs is their base,
+# root's alone: Open MPI 4 under srun then waited in MPI_Init without a word. So the
+# first of those directories, the job's own; without any, TmpFS serves.
+slurm_mpi_conf_defaults:
+  PMIxCliTmpDirBase: "{{ slurm_job_private_dirs | first | default('') }}"
+slurm_mpi_conf: {}
 # gres.conf(5): slurmd finds each node's NVIDIA GPUs, their device files and CPU affinity
 # through NVML (the driver's libnvidia-ml); a node without one only logs that it found
 # none. https://slurm.schedmd.com/gres.html#AutoDetect
@@ -442,6 +450,7 @@ slurm_conf_template: "etc/slurm/slurm.conf"
 # template writes TmpDisk={{ slurm_tmp_disk[node] }} on the lines of the nodes it lists.
 slurm_tmp_disk: {}
 slurm_cgroup_conf_template: "etc/slurm/cgroup.conf"
+slurm_mpi_conf_template: "etc/slurm/mpi.conf"
 slurm_gres_conf_template: "etc/slurm/gres.conf"
 slurm_dbd_conf_template: "etc/slurm/slurmdbd.conf"
 # job_submit.lua (with slurm_job_submit_plugins: "lua"): the role's template, rendered

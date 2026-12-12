@@ -25,6 +25,7 @@
     - {conf: slurm.conf, site: "{{ slurm_conf_template }}"}
     - {conf: cgroup.conf, site: "{{ slurm_cgroup_conf_template }}"}
     - {conf: gres.conf, site: "{{ slurm_gres_conf_template }}"}
+    - {conf: mpi.conf, site: "{{ slurm_mpi_conf_template }}"}
     - {conf: slurmdbd.conf, site: "{{ slurm_dbd_conf_template }}"}
   loop_control:
     label: "{{ item.conf }}"

@@ -318,8 +318,8 @@
         group: root
         mode: "0644"
 
-# slurmd fetches slurm.conf, gres.conf, cgroup.conf, namespace.yaml and plugstack.conf
-# from slurmctld (--conf-server, above) and caches them in /run/slurm/conf, where the
+# slurmd fetches slurm.conf, gres.conf, cgroup.conf, mpi.conf, namespace.yaml and
+# plugstack.conf from slurmctld (--conf-server, above) and caches them in /run/slurm/conf, where the
 # commands on the node find them too. A local copy would be read by the commands
 # instead, and go stale.
 # Removed only once the running slurmd has that cache (node_registered.yml): every Slurm client on the node,
@@ -337,7 +337,7 @@
   ansible.builtin.file:
     path: "{{ slurm_config_dir }}/{{ item }}"
     state: absent
-  loop: [slurm.conf, cgroup.conf, gres.conf, namespace.yaml]
+  loop: [slurm.conf, cgroup.conf, gres.conf, mpi.conf, namespace.yaml]
   when: not is_controller
   tags:
     - config

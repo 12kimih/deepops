@@ -4,7 +4,7 @@ checked against Slurm's parameters, the site's settings over deepops' defaults, 
 role's own values fixed, and a site's own files compared setting by setting.
 
 The equivalence case is the one a site meets moving from its own files to the role's:
-fixtures/ holds a site's slurm.conf, cgroup.conf, gres.conf and slurmdbd.conf, and
+fixtures/ holds a site's slurm.conf, cgroup.conf, gres.conf, mpi.conf and slurmdbd.conf, and
 fixtures/settings.yml the settings that say the same; the role's templates rendered with
 them must differ in nothing (roles/slurm/tasks/conf-compare.yml runs the same check on
 a real site). Run with Ansible's Python; no host is contacted.
@@ -28,7 +28,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 spec = importlib.util.spec_from_file_location("slurm_conf", ROOT / "plugins/filter/slurm_conf.py")
 sc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sc)
-FILES = ("slurm.conf", "cgroup.conf", "gres.conf", "slurmdbd.conf")
+FILES = ("slurm.conf", "cgroup.conf", "gres.conf", "mpi.conf", "slurmdbd.conf")
 
 
 def facts(cpus=8, sockets=1, cores=4, threads=2, mb=2048, gpus=2):
@@ -347,6 +347,7 @@ class Role(unittest.TestCase):
         for conf, defaults in (
             ("slurm.conf", "slurm_conf_defaults"),
             ("cgroup.conf", "slurm_cgroup_conf_defaults"),
+            ("mpi.conf", "slurm_mpi_conf_defaults"),
             ("slurmdbd.conf", "slurm_dbd_conf_defaults"),
         ):
             for key, value in (v[defaults] or {}).items():
@@ -363,12 +364,24 @@ class Role(unittest.TestCase):
             ("slurm.conf", "slurm_conf_defaults", "_slurm_conf_computed"),
             ("cgroup.conf", "slurm_cgroup_conf_defaults", "_slurm_cgroup_conf_computed"),
             ("gres.conf", "slurm_gres_conf_defaults", "_slurm_gres_conf_computed"),
+            ("mpi.conf", "slurm_mpi_conf_defaults", "_slurm_mpi_conf_computed"),
             ("slurmdbd.conf", "slurm_dbd_conf_defaults", "_slurm_dbd_conf_computed"),
         ):
             with self.subTest(conf=conf):
                 sc.slurm_settings([v[defaults]], conf)
                 sc.slurm_settings([], conf, fixed=v[computed])
                 self.assertFalse({k.lower() for k in v[defaults]} & {k.lower() for k in v[computed]})
+
+    def test_pmix_keeps_its_files_where_every_task_can_write(self):
+        """2026-12-13: without PMIxCliTmpDirBase the pmix plugin names TmpFS, the private
+        directories' base only root writes, and Open MPI 4 hung in MPI_Init under srun."""
+        private = role_variables("slurm_paths")["slurm_job_private_dirs"]
+        self.assertEqual(
+            lines(rendered("mpi.conf", variables(slurm_job_private_dirs=private))), ["PMIxCliTmpDirBase=/tmp"]
+        )
+        self.assertEqual(lines(rendered("mpi.conf", variables())), [], "TmpFS is Slurm's own then")
+        with self.assertRaises(sc.Error):
+            sc.slurm_settings([{"PMIxTmpDirBase": "/tmp"}], "mpi.conf")
 
     def test_the_default_partition_and_node(self):
         conf = lines(rendered("slurm.conf", variables()))

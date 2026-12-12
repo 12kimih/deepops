@@ -348,12 +348,14 @@ TWICE = """
   gather_facts: false
   tasks:
     - ansible.builtin.include_role: {name: slurm, tasks_from: run-notes, handlers_from: main, public: true}
-    - ansible.builtin.slurp: {src: "{{ slurm_config_dir }}/slurm.conf"}
-      loop: [slurm.conf]
+    - ansible.builtin.slurp: {src: "{{ slurm_config_dir }}/{{ item }}"}
+      loop: [slurm.conf, mpi.conf]
       register: slurm_conf_before
+      failed_when: false
     - ansible.builtin.include_role: {name: slurm, tasks_from: conf-change}
     - ansible.builtin.copy: {src: "{{ slurm_conf_template }}", dest: "{{ slurm_config_dir }}/slurm.conf"}
       notify: [Restart slurmctld, Reconfigure slurmd]
+    - ansible.builtin.template: {src: "{{ slurm_mpi_conf_template }}", dest: "{{ slurm_config_dir }}/mpi.conf"}
     - ansible.builtin.meta: flush_handlers
     - ansible.builtin.debug:
         msg: >-
@@ -498,7 +500,8 @@ esac
         install.mkdir()
         (install / "bin").symlink_to(self.bin)
         settings = {"slurm_config_dir": str(etc), "slurm_install_prefix": str(install), "is_controller": True,
-                    "is_compute": False, "facts_ready": True, "slurm_conf_template": str(new)}  # fmt: skip
+                    "is_compute": False, "facts_ready": True, "slurm_conf_template": str(new),
+                    "slurm_mpi_conf_template": str(ROOT / "roles/slurm/templates/etc/slurm/mpi.conf")}  # fmt: skip
         done = subprocess.run(
             [str(Path(sys.executable).with_name("ansible-playbook")), "-i", "localhost,", str(play), str(play),
              "-e", json.dumps(settings)],
@@ -506,7 +509,8 @@ esac
         )  # fmt: skip
         self.assertEqual(done.returncode, 0, done.stdout[-4000:] + done.stderr[-2000:])
         self.assertEqual(re.findall(r"SAW (.*?) END", " ".join(done.stdout.split())),
-                         ["1 True True False", "0 False False False"])  # fmt: skip
+                         ["2 True True False", "0 False False False"],
+                         "slurm.conf's change and the first mpi.conf, which had no file before")  # fmt: skip
 
 
 class Role(unittest.TestCase):
@@ -523,6 +527,7 @@ class Role(unittest.TestCase):
             "Configure slurmdbd.conf",
             "Configure cgroup.conf",
             "Configure gres.conf",
+            "Configure mpi.conf",
         ):
             self.assertLess(held, names.index(write), write)
         steps = [t.get("name") for t in load("roles/slurm/tasks/conf-change.yml")]
@@ -531,7 +536,7 @@ class Role(unittest.TestCase):
             steps.index("Read what slurmctld holds before the change"),
         )
 
-    def test_the_four_files_are_compared_as_the_site_comparison_compares_them(self):
+    def test_the_files_are_compared_as_the_site_comparison_compares_them(self):
         def files(path, name):
             task = next(t for t in load(path) if same_name(t.get("name"), name))
             return sorted(i["conf"] for i in task["loop"])

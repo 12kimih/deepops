@@ -14,6 +14,7 @@ belongs to another file or was retired in this release fails the deploy, not slu
     slurm.conf node     src/common/read_config.c     _nodename_options (NodeName= lines)
     slurm.conf partition                             _partition_options (PartitionName=)
     cgroup.conf         src/interfaces/cgroup.c      options of _read_slurm_cgroup_conf
+    mpi.conf            src/plugins/mpi/pmix/mpi_pmix.c  pmix_options
     gres.conf           src/interfaces/gres.c        _gres_conf_options
     gres.conf line                                   _gres_options (Name= / NodeName= lines)
     slurmdbd.conf       src/slurmdbd/read_config.c   options of read_slurmdbd_conf
@@ -39,6 +40,7 @@ TABLES = {
     ("slurm.conf", "node"): ("src/common/read_config.c", "s_p_options_t _nodename_options[] = {"),
     ("slurm.conf", "partition"): ("src/common/read_config.c", "s_p_options_t _partition_options[] = {"),
     ("cgroup.conf", "global"): ("src/interfaces/cgroup.c", "_read_slurm_cgroup_conf(void)"),
+    ("mpi.conf", "global"): ("src/plugins/mpi/pmix/mpi_pmix.c", "s_p_options_t pmix_options[] = {"),
     ("gres.conf", "global"): ("src/interfaces/gres.c", "s_p_options_t _gres_conf_options[] = {"),
     ("gres.conf", "line"): ("src/interfaces/gres.c", "s_p_options_t _gres_options[] = {"),
     ("slurmdbd.conf", "global"): ("src/slurmdbd/read_config.c", "read_slurmdbd_conf(void)"),

@@ -366,8 +366,8 @@
         path: /etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf
         state: absent
 
-# cgroup.conf and gres.conf live only here: slurmctld serves them to every slurmd with
-# slurm.conf (configless).
+# cgroup.conf, gres.conf and mpi.conf live only here: slurmctld serves them to every
+# slurmd with slurm.conf (configless).
 - name: Configure cgroup.conf
   ansible.builtin.template:
     src: "{{ slurm_cgroup_conf_template }}"
@@ -383,6 +383,17 @@
   ansible.builtin.template:
     src: "{{ slurm_gres_conf_template }}"
     dest: "{{ slurm_config_dir }}/gres.conf"
+    mode: "0644"
+  notify:
+    - Restart slurmctld
+    - Reconfigure slurmd
+  tags:
+    - config
+
+- name: Configure mpi.conf
+  ansible.builtin.template:
+    src: "{{ slurm_mpi_conf_template }}"
+    dest: "{{ slurm_config_dir }}/mpi.conf"
     mode: "0644"
   notify:
     - Restart slurmctld

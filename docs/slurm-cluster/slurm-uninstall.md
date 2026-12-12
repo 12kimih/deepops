@@ -64,7 +64,7 @@ Files and directories (variable name in parentheses):
 | `/etc/apt/sources.list.d/deepops-slurm.sources`, `/etc/apt/keyrings/deepops-slurm.asc`, `/etc/apt/preferences.d/deepops-slurm.pref` | The Slurm repository, its key and the version hold |
 | `/sw/.slurm-repo` (`slurm_repo_dir`) | The signed package repository every node installs from (shared) |
 | `/var/cache/deepops/build/slurm-deb` (`system_accounts.slurmbuild.home`), user `slurmbuild` | The package build, on `slurm-master[0]` only |
-| `/etc/slurm` (`slurm_config_dir`) | Controller: `slurm.conf`, `cgroup.conf`, `gres.conf`, `slurmdbd.conf`, `plugstack.conf`, `job_submit.lua`. Every node: `prolog.d/`, `epilog.d/`, `shared/bin/`, `localusers.backup`, Pyxis `plugstack.conf.d/` |
+| `/etc/slurm` (`slurm_config_dir`) | Controller: `slurm.conf`, `cgroup.conf`, `gres.conf`, `mpi.conf`, `slurmdbd.conf`, `plugstack.conf`, `job_submit.lua`. Every node: `prolog.d/`, `epilog.d/`, `shared/bin/`, `localusers.backup`, Pyxis `plugstack.conf.d/` |
 | `/run/slurm/conf` | The configuration `slurmd` or `sackd` fetched from `slurmctld` (configless) |
 | `/opt/deepops/slurm/state` (`slurm_ha_state_save_location`) | State directory when `slurm_enable_ha` is set (set it to shared storage) |
 | `/var/spool/slurmctld` (`slurm_state_save_location`), `/var/spool/slurmd` | Controller and compute state |

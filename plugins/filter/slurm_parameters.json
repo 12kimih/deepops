@@ -171,6 +171,62 @@
     }
    }
   },
+  "mpi.conf": {
+   "global": {
+    "PMIxCliTmpDirBase": {
+     "defunct": false,
+     "type": "string"
+    },
+    "PMIxCollFence": {
+     "defunct": false,
+     "type": "string"
+    },
+    "PMIxDebug": {
+     "defunct": false,
+     "type": "uint32"
+    },
+    "PMIxDirectConn": {
+     "defunct": false,
+     "type": "boolean"
+    },
+    "PMIxDirectConnEarly": {
+     "defunct": false,
+     "type": "boolean"
+    },
+    "PMIxDirectConnUCX": {
+     "defunct": false,
+     "type": "boolean"
+    },
+    "PMIxDirectSameArch": {
+     "defunct": false,
+     "type": "boolean"
+    },
+    "PMIxEnv": {
+     "defunct": false,
+     "type": "string"
+    },
+    "PMIxFenceBarrier": {
+     "defunct": false,
+     "type": "boolean"
+    },
+    "PMIxNetDevicesUCX": {
+     "defunct": false,
+     "type": "string"
+    },
+    "PMIxShareServerTopology": {
+     "defunct": false,
+     "type": "boolean"
+    },
+    "PMIxTimeout": {
+     "defunct": false,
+     "type": "uint32"
+    },
+    "PMIxTlsUCX": {
+     "defunct": false,
+     "type": "string"
+    }
+   }
+  },
   "slurm.conf": {
    "global": {
     "AccountingStorageBackupHost": {

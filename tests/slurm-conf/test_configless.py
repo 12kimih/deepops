@@ -356,7 +356,9 @@ class ConfServer(unittest.TestCase):
         removed = task(
             "roles/slurm/tasks/compute.yml", "Remove local copies of the configuration slurmctld serves"
         )
-        self.assertEqual(removed["loop"], ["slurm.conf", "cgroup.conf", "gres.conf", "namespace.yaml"])
+        self.assertEqual(
+            removed["loop"], ["slurm.conf", "cgroup.conf", "gres.conf", "mpi.conf", "namespace.yaml"]
+        )
         self.assertEqual(removed["file"]["state"], "absent")
 
 

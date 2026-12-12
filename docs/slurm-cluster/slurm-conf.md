@@ -1,14 +1,15 @@
 # Slurm's config files from settings
 
-`roles/slurm` renders `slurm.conf`, `cgroup.conf`, `gres.conf` and `slurmdbd.conf` on the
-controller (the nodes fetch them, configless) from settings: mappings of Slurm's own
-keys, as the man pages spell them.
+`roles/slurm` renders `slurm.conf`, `cgroup.conf`, `gres.conf`, `mpi.conf` and
+`slurmdbd.conf` on the controller (the nodes fetch them, configless) from settings:
+mappings of Slurm's own keys, as the man pages spell them.
 
 | File | deepops' defaults | The site's own | Also |
 |---|---|---|---|
 | `slurm.conf` | `slurm_conf_defaults` | `slurm_conf` | nodes, partitions (below) |
 | `cgroup.conf` | `slurm_cgroup_conf_defaults` | `slurm_cgroup_conf` | |
 | `gres.conf` | `slurm_gres_conf_defaults` | `slurm_gres_conf` | each node's `slurm_gres` lines |
+| `mpi.conf` | `slurm_mpi_conf_defaults` | `slurm_mpi_conf` | PMIx's settings |
 | `slurmdbd.conf` | `slurm_dbd_conf_defaults` | `slurm_dbd_conf` | |
 
 The site's mapping is laid over deepops' defaults (`roles/slurm/defaults/main.yml`): a key

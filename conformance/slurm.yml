@@ -546,6 +546,11 @@ upstreams:
         source: https://slurm.schedmd.com/mpi_guide.html
         code: [roles/slurm/defaults/main.yml#slurm_packages_compute]
         verdict: conforms
+      - id: pmix-client-tmpdir
+        text: 'mpi.conf(5) PMIxCliTmpDirBase: "Directory to have PMIx use for temporary files. Defaults to not being set"; unset, the plugin gives the tasks TmpFS (slurm_get_tmp_fs, src/plugins/mpi/pmix/pmixp_info.c) as PMIX_TMPDIR. TmpFS is the jobs'' private directories'' base here, which only root writes, so it is set to the first of those directories (/tmp), each job''s own.'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/mpi.conf.5
+        code: [roles/slurm/defaults/main.yml#slurm_mpi_conf_defaults, roles/slurm/tasks/controller.yml#Configure mpi.conf]
+        verdict: conforms
       - id: pyxis-pmix-env
         text: The pyxis wiki's PMIx settings for containers in slurmd's environment, PMIX_MCA_ptl=^usock, PMIX_MCA_psec=none, PMIX_SYSTEM_TMPDIR=/var/empty, PMIX_MCA_gds=hash.
         source: https://github.com/NVIDIA/pyxis/wiki/Setup

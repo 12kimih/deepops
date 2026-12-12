@@ -133,7 +133,7 @@ _slurm_task_shell_source:
   RedHat: {package: busybox, path: /usr/sbin/busybox}
 # The controller's files slurmctld reads or serves (configless) that a run may rewrite:
 # kept before it does, put back when slurmctld refuses them (tasks/controller_restart.yml).
-slurm_controller_conf_files: [slurm.conf, job_submit.lua, cgroup.conf, gres.conf, namespace.yaml, plugstack.conf]
+slurm_controller_conf_files: [slurm.conf, job_submit.lua, cgroup.conf, gres.conf, mpi.conf, namespace.yaml, plugstack.conf]
 
 # What the role works out for its config files from the inventory and its other settings
 # (defaults/main.yml renders the rest): no site setting overrides these. An empty value
@@ -186,6 +186,7 @@ _slurm_conf_computed:
        if slurm_manage_gpus else '' }}
 _slurm_cgroup_conf_computed: {}
 _slurm_gres_conf_computed: {}
+_slurm_mpi_conf_computed: {}
 _slurm_dbd_conf_computed:
   DbdHost: "{{ slurm_dbd_host }}"
   DbdPort: "{{ slurm_slurmdbd_port | slurm_unless_default('slurmdbd.conf', 'DbdPort') }}"

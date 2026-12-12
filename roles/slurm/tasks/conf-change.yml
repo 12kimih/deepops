@@ -25,17 +25,19 @@
     _before: "{{ slurm_conf_before.results | selectattr('item', 'eq', item.conf) | first | default(slurm_dbd_conf_before) }}"
     _new: "{{ lookup('ansible.builtin.template', item.template) }}"
   ansible.builtin.set_fact:
-    slurm_conf_declared: "{{ slurm_conf_declared + (_before.content | b64decode | slurm_conf_diff(_new, item.conf)) }}"
+    slurm_conf_declared: "{{ slurm_conf_declared + (_before.content | default('') | b64decode | slurm_conf_diff(_new, item.conf)) }}"
   loop:
     - {conf: slurm.conf, template: "{{ slurm_conf_template }}"}
     - {conf: cgroup.conf, template: "{{ slurm_cgroup_conf_template }}"}
     - {conf: gres.conf, template: "{{ slurm_gres_conf_template }}"}
+    - {conf: mpi.conf, template: "{{ slurm_mpi_conf_template }}"}
     - {conf: slurmdbd.conf, template: "{{ slurm_dbd_conf_template }}"}
   loop_control:
     label: "{{ item.conf }}"
-  # slurmdbd.conf only where slurmdbd runs (is_dbd_host).
+  # slurmdbd.conf only where slurmdbd runs (is_dbd_host). A running controller may have no
+  # mpi.conf yet, which is one that sets nothing: its first settings are a change too.
   when:
-    - _before.content is defined
+    - _before.content is defined or (item.conf == 'mpi.conf' and slurm_conf_before.results[0].content is defined)
     - item.conf != 'slurmdbd.conf' or is_dbd_host
 
 - name: Show what this run changes in the Slurm config files
