@@ -325,6 +325,20 @@ def bookkeeping(record):
     }
 
 
+def _release(owners, name, keep, components):
+    """Component NAME lets go of every item of OWNERS it owns but KEEP. A shared writer's
+    claim on the one file it wrote for it (cluster_command:<path> on file:<path>) marks
+    the file deepops' own and goes with it: it does not keep the file once no component
+    needs it, or a removed role left its commands behind (2026-12-12)."""
+    for item, names in owners.items():
+        if item in keep or name not in names:
+            continue
+        names.discard(name)
+        ident = item.partition(":")[2]
+        if names and all(n.endswith(":" + ident) and n not in components for n in names):
+            names.clear()
+
+
 def apply(
     data,
     name,
@@ -372,9 +386,7 @@ def apply(
             owners.setdefault(item, set()).add(name)
     elif action == "present":
         components[name] = _with_source({"state": "present", "version": version}, source or kept)
-        for item, names in owners.items():
-            if item not in items:
-                names.discard(name)
+        _release(owners, name, items, components)
         for item in items:
             owners.setdefault(item, set()).add(name)
     else:
@@ -382,8 +394,7 @@ def apply(
         owned = {item for item in items if name in owners.get(item, ())}
         for item in adoptable(items, owned, exclusive, evidence, bool(before)):
             owners.setdefault(item, set()).add(name)
-        for names in owners.values():
-            names.discard(name)
+        _release(owners, name, (), components)
     orphans = sorted(item for item, names in owners.items() if not names)
     record = {
         "components": components,
