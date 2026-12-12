@@ -252,6 +252,26 @@ class Claims(unittest.TestCase):
         self.assertEqual(orphans["file"], [], "the claim still holds it")
         self.assertEqual(rec["items"], {"file:/etc/x": ["package_repo:x"]})
 
+    def test_a_writers_own_claim_goes_with_the_last_component(self):
+        # cluster_tools_lib claims each command it installs by the command's own name; a
+        # role that installed one and goes left it behind (ssh_rate, 2026-12-12).
+        cmd = "cluster_command:/usr/local/libexec/x"
+        rec, _, _ = run(EMPTY, "c", "present", ["file:/usr/local/libexec/x", "file:/etc/c"])
+        rec, _, _ = run(rec, cmd, "claim", ["file:/usr/local/libexec/x"])
+        gone, orphans, _ = run(rec, "c", "absent")
+        self.assertEqual(orphans["file"], ["/etc/c", "/usr/local/libexec/x"])
+        self.assertEqual(gone["items"], {})
+        dropped, orphans, _ = run(rec, "c", "present", ["file:/etc/c"])
+        self.assertEqual(orphans["file"], ["/usr/local/libexec/x"], "a version that no longer installs it")
+        # Two components share it: the claim stays with the one left.
+        both, _, _ = run(rec, "d", "present", ["file:/usr/local/libexec/x"])
+        one, orphans, _ = run(both, "c", "absent")
+        self.assertEqual(orphans["file"], ["/etc/c"])
+        self.assertEqual(one["items"], {"file:/usr/local/libexec/x": [cmd, "d"]})
+        # A command only a claim installs (a role that is no component) is never removed.
+        alone, orphans, _ = run(EMPTY, cmd, "claim", ["file:/usr/local/libexec/x"])
+        self.assertFalse(any(orphans.values()))
+
     def test_an_edited_file_is_never_an_orphan_to_remove(self):
         rec, _, _ = run(EMPTY, "c", "present", ["edit:/etc/login.defs", "file:/etc/own"])
         rec, orphans, _ = run(rec, "c", "present", [])
