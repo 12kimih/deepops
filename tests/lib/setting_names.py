@@ -101,7 +101,7 @@ def literal_templates(path):
                     found.append((line or text.count("\n", 0, offset) + 1, quoted))
 
     if path.suffix not in (".yml", ".yaml") or "/templates/" in path.as_posix():
-        look(undefined_names._RAW.sub("", path.read_text(errors="replace")))
+        look(undefined_names.unraw(path.read_text(errors="replace")))
         return found
 
     def walk(value, line=0):
@@ -113,7 +113,7 @@ def literal_templates(path):
             for item in value:
                 walk(item, line)
         elif isinstance(value, str):
-            look(undefined_names._RAW.sub("", value), line)
+            look(undefined_names.unraw(value), line)
 
     walk(load(path))
     return found

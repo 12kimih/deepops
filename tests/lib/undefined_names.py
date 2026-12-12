@@ -180,11 +180,16 @@ class Definitions:
             self.names |= set(re.findall(r"hostvars\[\"([a-z_]\w*)\"\]", path.read_text()))
 
 
+def unraw(text):
+    """TEXT without its raw blocks, which are the text itself, never read (a Go template's
+    {{ .Labels }}); their line ends stay, so every line keeps its number."""
+    return _RAW.sub(lambda m: "\n" * m.group().count("\n"), text)
+
+
 def reads_of(path):
     """(name, line) of every unguarded read in PATH: a task, handler, defaults, vars or
     playbook file, or a template."""
-    # A raw block is the text itself, never read (a Go template's {{ .Labels }}).
-    text = _RAW.sub("", path.read_text(errors="replace"))
+    text = unraw(path.read_text(errors="replace"))
     local = template_locals(text)
     found = []
 
@@ -209,7 +214,7 @@ def reads_of(path):
             for item in value:
                 walk(item, key, line)
         elif isinstance(value, str):
-            for text_, bare in _strings(value, key):
+            for text_, bare in _strings(unraw(value), key):
                 if bare:
                     add(text_, line)
                 for _, expression, _ in fact_guards.tags(text_):

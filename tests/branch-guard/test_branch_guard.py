@@ -77,9 +77,10 @@ class BranchGuard(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_a_branch_held_twice_moves_from_neither(self):
-        # checkout -B to the same commit is no move, but leaves main checked out twice;
-        # a commit in either would leave the other behind.
-        git(self.other, "checkout", "-q", "-B", "main", "main")
+        # checkout -B to the same commit is no move, but leaves main checked out twice (git
+        # refuses it unasked since 2.44); a commit in either would leave the other behind.
+        again = git(self.other, "checkout", "-q", "--ignore-other-worktrees", "-B", "main", "main")
+        self.assertEqual(again.returncode, 0, again.stderr)
         result = git(self.main, "commit", "-q", "--allow-empty", "-m", "two")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"checked out in {self.other.resolve()}\n", result.stderr)

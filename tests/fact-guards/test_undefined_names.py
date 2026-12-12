@@ -55,6 +55,12 @@ class Check(unittest.TestCase):
             ],
         )
 
+    def test_a_name_after_a_raw_block_is_found_on_its_own_line(self):
+        found = self.names({
+            "templates/a.j2": "{% raw %}{{ .One }}\n{{ .Two }}\n{% endraw %}\n{{ demo_no_such_value }}\n",
+        })  # fmt: skip
+        self.assertEqual(found, [(4, "demo_no_such_value")])
+
     def test_what_the_repository_ansible_and_the_template_define_is_not(self):
         found = self.names({
             "tasks/main.yml": """
@@ -65,6 +71,12 @@ class Check(unittest.TestCase):
                      ~ (demo_maybe | default('')) ~ (lookup('env', 'HOME') | deepops_any_filter(key=1))
                      ~ ('file:{{ deepops_cache_dir }}/x') }}
               when: demo_other is defined and demo_other is deepops_any_test
+            - name: Write another program's template
+              ansible.builtin.copy:
+                content: |
+                  {% raw %}{{ $demo_go := list "{% endraw %}{{ item.name }}{% raw %}" }}
+                  {{ join $demo_go }}{% endraw %}
+                dest: "{{ item.path }}"
             """,
             "templates/a.j2": """
             {% set demo_local = 1 %}{% for demo_k, demo_v in {}.items() %}{{ demo_k }}{% endfor %}
