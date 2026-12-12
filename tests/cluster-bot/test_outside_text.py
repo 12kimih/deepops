@@ -111,6 +111,7 @@ class Requests(unittest.TestCase):
         self.data = data.DataFeature(self.store, ["datasets"], "/home/shared")
         self.engine = Engine({"unban": self.unban, "data": self.data}, f"{tmp.name}/pending.json")
         self.dms, self.client = DMs(), mock.MagicMock()
+        self.respond = mock.Mock(return_value=mock.Mock(status_code=200))
         cfg = {**CFG, "prefs_file": f"{tmp.name}/prefs.json"}
         self.app = app.build(cfg, self.engine, None, self.unban, None, self.data, dms=self.dms)
 
@@ -136,7 +137,7 @@ class Requests(unittest.TestCase):
             (text, blocks if blocks is not None else rich.blocks(text))
             for _, text, blocks, *_ in self.dms.sent
         ]
-        for call in self.client.chat_update.call_args_list + self.client.chat_postEphemeral.call_args_list:
+        for call in self.client.chat_update.call_args_list + self.respond.call_args_list:
             out.append((call.kwargs["text"], call.kwargs["blocks"]))
         return out
 
@@ -167,7 +168,7 @@ class Requests(unittest.TestCase):
                 self.unban_fails = Failed(v)
                 message = {"ts": "5.0", "text": admin[0]["text"], "blocks": admin[0]["blocks"]}
                 self.app.handlers[("action", "request.approve")](
-                    ack=mock.Mock(), client=self.client, action={"value": key, "action_id": "request.approve"},
+                    ack=mock.Mock(), client=self.client, respond=self.respond, action={"value": key, "action_id": "request.approve"},
                     body={"user": {"id": "UBOSS"}, "channel": {"id": "C0ADMIN"}, "message": message},
                 )  # fmt: skip
                 self.assertEqual(self.client.chat_update.call_count, 1)
