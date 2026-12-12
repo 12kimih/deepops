@@ -3,18 +3,16 @@
 # "leave that alone", so the role is safe to run against any inventory.
 
 bmc_channel: 1
-bmc_user_name: ADMIN
+# bmc_user_name, bmc_ipaddr, bmc_password, bmc_cipher_suite: roles/bmc_defaults, which
+# out-of-band power control (roles/bmc_power) reads too.
 
-# BMC LAN. bmc_ipaddr is per-host (host_vars); the rest are usually site-wide.
+# BMC LAN. bmc_ipaddr (roles/bmc_defaults) is per-host; the rest are usually site-wide.
 bmc_ipsrc: static
-bmc_ipaddr: ""
 bmc_netmask: ""
 bmc_gateway: ""
 
-# Set from the host over KCS, which needs no BMC credentials -- this is how a
-# board whose factory password exists only on a sticker gets a known one. Vault
-# it. Newer BMCs require the 20-byte wire format; older ones take 16.
-bmc_password: ""
+# bmc_password (roles/bmc_defaults) is set from the host over KCS, which needs no BMC
+# credentials. Newer BMCs require the 20-byte wire format; older ones take 16.
 bmc_password_format: 20
 
 # SNMP community for the channel's v1/v2c agent, which authenticates with this string
@@ -53,12 +51,6 @@ bmc_cipher_index: auto
 # bmc_password and the controller's reach to the BMC network; false skips it.
 bmc_cipher_readback: true
 
-# Chassis power action driven out-of-band by playbooks/utilities/power.yml.
-bmc_power_action: status
-# off, cycle, reset, soft and diag stop a node's jobs, so a Slurm compute node must be
-# drained and empty first (maintenance require_drained, as for a reboot); a hung node
-# Slurm already counts DOWN passes. true acts anyway, losing its jobs.
-bmc_power_undrained: false
 
 # A host whose hardware comes back whole only from a cold start (devices that drop off
 # the bus on a warm reboot): every clean reboot ends in a chassis power cycle its own BMC
@@ -71,14 +63,6 @@ bmc_cold_reboot: false
 # hand did (gpu-class server, 2026-11-23).
 bmc_cold_reboot_off_seconds: 30
 
-# RMCP+ cipher suite for out-of-band sessions. Pinned rather than negotiated: without
-# -C, ipmitool 1.8.19 asks the BMC which suites it supports (Get Channel Cipher Suites)
-# and takes 17, else 3 (src/plugins/lanplus/lanplus.c ipmi_find_best_cipher_suite), but
-# that list is what the firmware supports, not what bmc_cipher_suites left open, so a
-# BMC listing 17 with 17 closed refuses the session. 3 (HMAC-SHA1 + AES-128) is the suite
-# the IPMI 2.0 specification requires (ipmitool's comment there); set 17 where every BMC
-# offers it and bmc_cipher_suites keeps it open.
-bmc_cipher_suite: 3
 
 # This host's leg on the BMC network, written as its own netplan file. Empty
 # leaves host networking untouched.

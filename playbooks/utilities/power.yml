@@ -1,6 +1,7 @@
 ---
 # Out-of-band chassis power control, reaching a node whose OS is gone. The work lives in
-# the bmc role so that it and this share one set of bmc_* variables.
+# the bmc_power role, which shares the BMC's address and credentials with the bmc role
+# (roles/bmc_defaults).
 #
 #   -e bmc_power_action=status|on|off|cycle|reset|soft|diag   (default status)
 #   -e hostlist=...                                          target a subset
@@ -11,8 +12,7 @@
   tasks:
     - name: Drive chassis power
       ansible.builtin.include_role:
-        name: bmc
-        tasks_from: power.yml
+        name: bmc_power
         apply:
           tags: [power]
       tags:

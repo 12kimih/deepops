@@ -1,0 +1,24 @@
+---
+# bmc_defaults -- what reaches a host's BMC, named once for the role that configures it
+# in-band (roles/bmc) and the one that drives its chassis power out-of-band
+# (roles/bmc_power), a shared-defaults role both list as a meta dependency.
+
+# The BMC account the roles use.
+bmc_user_name: ADMIN
+
+# The BMC's address, per host (host_vars).
+bmc_ipaddr: ""
+
+# The account's password: roles/bmc sets it from the host over KCS, which needs no BMC
+# credentials -- this is how a board whose factory password exists only on a sticker
+# gets a known one. Vault it.
+bmc_password: ""
+
+# RMCP+ cipher suite for out-of-band sessions. Pinned rather than negotiated: without
+# -C, ipmitool 1.8.19 asks the BMC which suites it supports (Get Channel Cipher Suites)
+# and takes 17, else 3 (src/plugins/lanplus/lanplus.c ipmi_find_best_cipher_suite), but
+# that list is what the firmware supports, not what bmc_cipher_suites left open, so a
+# BMC listing 17 with 17 closed refuses the session. 3 (HMAC-SHA1 + AES-128) is the suite
+# the IPMI 2.0 specification requires (ipmitool's comment there); set 17 where every BMC
+# offers it and bmc_cipher_suites keeps it open.
+bmc_cipher_suite: 3

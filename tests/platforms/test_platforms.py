@@ -120,10 +120,13 @@ class EveryRole(unittest.TestCase):
         for role in MANAGED:
             with self.subTest(role=role):
                 meta = yaml.safe_load((ROOT / "roles" / role / "meta/main.yml").read_text())
-                self.assertEqual(
-                    (meta.get("dependencies") or [None])[0],
-                    {"role": "platforms", "vars": {"platforms_role": role}},
-                )
+                first = (meta.get("dependencies") or [None])[0]
+                # A role acting from the machine running Ansible says so, and the check
+                # reads that machine instead (out-of-band power).
+                expected = {"platforms_role": role}
+                if (first or {}).get("vars", {}).get("platforms_from_controller") is True:
+                    expected["platforms_from_controller"] = True
+                self.assertEqual(first, {"role": "platforms", "vars": expected})
 
     def test_only_managed_roles_run_it(self):
         for path in tracked("roles"):

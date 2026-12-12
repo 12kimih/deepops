@@ -106,6 +106,8 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── apptainer
 │   ├── ara_server
 │   ├── bmc
+│   ├── bmc_defaults
+│   ├── bmc_power
 │   ├── break_glass
 │   ├── bubblewrap
 │   ├── build_record

@@ -3,11 +3,12 @@ dependencies:
   - role: platforms
     vars: {platforms_role: bmc}
   - role: deepops_paths  # deepops_system_path, the cold reboot hook's PATH
+  - role: bmc_defaults  # bmc_ipaddr, bmc_user_name, bmc_password, bmc_cipher_suite
 
 galaxy_info:
   namespace: deepops
   role_name: bmc
   author: DeepOps
-  description: A host's BMC, configured in-band, and its chassis power
+  description: A host's BMC, configured in-band
   license: BSD-3-Clause
   min_ansible_version: "2.17"
