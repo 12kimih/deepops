@@ -31,6 +31,21 @@ class Values(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 conf.slurm_time_seconds(bad)
 
+    def test_the_backfill_window_covers_the_longest_time_limit(self):
+        bf = conf.slurm_backfill_parameters
+        self.assertIsNone(bf([{"PartitionName": "a", "MaxTime": "1-00:00:00"}]), "Slurm's default suffices")
+        self.assertEqual(
+            bf([{"MaxTime": "1-0"}, {"MaxTime": "7-00:00:00"}]), ["bf_window=10080", "bf_resolution=420"]
+        )
+        self.assertEqual(
+            bf([{"PartitionName": "a"}], {"MaxTime": "30-0"}), ["bf_window=43200", "bf_resolution=1800"]
+        )
+        self.assertEqual(
+            bf([{"MaxTime": "60"}, {}]), ["bf_window=43200", "bf_resolution=1800"], "no MaxTime: unlimited"
+        )
+        self.assertEqual(bf([{"MaxTime": "INFINITE"}]), ["bf_window=43200", "bf_resolution=1800"])
+        self.assertEqual(bf([{"MaxTime": "90-0"}]), ["bf_window=43200", "bf_resolution=1800"], "Slurm's most")
+
     def test_a_partitions_value_and_the_default_lines(self):
         text = "PartitionName=DEFAULT MaxTime=7-0\nPartitionName=a Nodes=n1\nPartitionName=b Nodes=n2 MaxTime=60\n"
         self.assertEqual(conf.slurm_partition_values(text, "MaxTime"), {"a": "7-0", "b": "60"})

@@ -332,6 +332,10 @@ slurm_conf_defaults:
   # Scheduler, job, node and partition metrics on slurmctld's port, /metrics/<set>, for
   # Prometheus. https://slurm.schedmd.com/metrics.html
   MetricsType: metrics/openmetrics
+  # Backfill looks as far ahead as the longest time limit a partition allows, in steps
+  # grown with it (plugins/filter/slurm_conf.py slurm_backfill_parameters): its default
+  # day left a longer job never planned for, "to prevent job starvation".
+  SchedulerParameters: "{{ slurm_partitions | slurm_backfill_parameters(slurm_partition_defaults) }}"
   # PMIx (the distribution's libpmix)
   MpiDefault: pmix
   PropagateResourceLimitsExcept: MEMLOCK
