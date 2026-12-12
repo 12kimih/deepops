@@ -1,7 +1,14 @@
 ---
 # sshd -T for an ordinary connection: with a Match block sshd refuses to
 # print anything unless every criterion it names is given.
-sshd_effective_argv: [sshd, -T, -C, "user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport={{ sshd_ports | first }}"]
+sshd_effective_argv: >-
+  {{ ['sshd', '-T', '-C', 'user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=' ~ (sshd_ports | first)]
+     + _sshd_key_argv }}
+# An image has no host keys of its own (Warewulf's runtime overlay brings the node's at
+# boot), and sshd reads no configuration without one ("no hostkeys available"): there,
+# every sshd the role runs reads a throwaway key, made for the run and removed after it.
+_sshd_check_key: "{{ deepops_cache_dir }}/sshd-check-host-key"
+_sshd_key_argv: "{{ ['-h', _sshd_check_key] if deepops_image_build | bool else [] }}"
 # How each OS family packages and runs OpenSSH, as its packages install it
 # (conformance/sshd.yml):
 #   packages      what the role installs: the server, and ssh and ssh-keyscan
