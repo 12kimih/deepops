@@ -20,9 +20,9 @@ for key in ENROOT_RUNTIME_PATH ENROOT_CACHE_PATH ENROOT_DATA_PATH; do
     if [ ! -e "$path" ] && [ ! -L "$path" ] && enroot_root_only_parent "$path"; then
         container_make_dir "$path" || enroot_log "cannot make $path for $SLURM_JOB_USER"
     fi
-    sudo -u "$SLURM_JOB_USER" mkdir -p -m 0700 -- "$path" 2>/dev/null \
+    runuser -u "$SLURM_JOB_USER" -- mkdir -p -m 0700 -- "$path" 2>/dev/null \
         && enroot_owned_dir "$path" \
-        && sudo -u "$SLURM_JOB_USER" chmod 0700 -- "$path" \
+        && runuser -u "$SLURM_JOB_USER" -- chmod 0700 -- "$path" \
         || enroot_log "no private $key for $SLURM_JOB_USER at $path"
 done
 exit 0

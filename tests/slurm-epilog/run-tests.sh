@@ -1216,10 +1216,10 @@ echo "enroot-paths.sh -- the paths enroot.conf sets, as the job user expands the
 ed="$work/enroot"; rm -rf "$ed"; mkdir -p "$ed/bin"
 if render "shared/lib/enroot-paths.sh" "$ed/lib.sh"; then
     sed -i "s#^enroot_conf=.*#enroot_conf='$ed/enroot.conf'#" "$ed/lib.sh"
-    # sudo -u USER sh -c CMD: run CMD here, with the job user's uid standing in.
-    printf '#!/bin/sh\nshift 2\nexec "$@"\n' > "$ed/bin/sudo"
+    # runuser -u USER -- CMD: run CMD here, with the job user's uid standing in.
+    printf '#!/bin/sh\nshift 3\nexec "$@"\n' > "$ed/bin/runuser"
     printf '#!/bin/sh\necho 1001\n' > "$ed/bin/id"
-    chmod +x "$ed/bin/sudo" "$ed/bin/id"
+    chmod +x "$ed/bin/runuser" "$ed/bin/id"
     cat > "$ed/enroot.conf" <<'CONF'
 #ENROOT_RUNTIME_PATH        ${XDG_RUNTIME_DIR}/enroot
 ENROOT_RUNTIME_PATH=/run/enroot/user-$(id -u)  # enroot's own form takes both
@@ -1276,7 +1276,7 @@ fi
 # symlink in the user's place is cleared without being followed, the directory is
 # made by the user, and anything it cannot fix is logged, never a drained node.
 ep="$ed/prolog"; rm -rf "$ep"; mkdir -p "$ep/bin" "$ep/run" "$ep/target"
-printf '#!/bin/sh\nshift 2\nexec "$@"\n' > "$ep/bin/sudo"
+printf '#!/bin/sh\nshift 3\nexec "$@"\n' > "$ep/bin/runuser"
 printf '#!/bin/sh\nexit 0\n' > "$ep/bin/enroot"
 printf '#!/bin/sh\necho "$*" >> "%s/log"\n' "$ep" > "$ep/bin/logger"
 chmod +x "$ep/bin/"*
@@ -1329,7 +1329,7 @@ echo
 echo "51-all-podman-dir -- a missing store is made, one that is there is kept"
 pd="$work/podman"; rm -rf "$pd"; mkdir -p "$pd/bin" "$pd/root/store" "$pd/open"
 chmod 1777 "$pd/open"
-printf '#!/bin/sh\nshift 2\nexec "$@"\n' > "$pd/bin/sudo"
+printf '#!/bin/sh\nshift 3\nexec "$@"\n' > "$pd/bin/runuser"
 printf '#!/bin/sh\nexit 0\n' > "$pd/bin/podman"
 printf '#!/bin/sh\necho "$*" >> "%s/log"\n' "$pd" > "$pd/bin/logger"
 # The fixture's closed directories read as root's (the stand-in above all of them).
@@ -1379,7 +1379,7 @@ fi
 # next after the last-job cleanup, two overlapping, one that starts while the previous
 # one's cleanup runs, and the first on a node that lost the directories (parents closed,
 # directories removed). Without root, the stand-ins model the permissions: `stat` reads
-# the directories in ROOT_DIRS as root's, and the `sudo -u` stand-in takes the write bit
+# the directories in ROOT_DIRS as root's, and the `runuser -u` stand-in takes the write bit
 # off those closed to others while the command runs as the user.
 echo
 echo "enroot at every job end -- prolog, Pyxis's job epilog and epilog together"
@@ -1405,14 +1405,14 @@ jc_setup() {
 if [ "$2" = %u ] && grep -qxF -- "${!#}" "$ROOT_DIRS"; then echo 0; exit 0; fi
 exec /usr/bin/env -i PATH=/usr/bin:/bin stat "$@"
 STUB
-    cat > "$jc/bin/sudo" <<'STUB'
+    cat > "$jc/bin/runuser" <<'STUB'
 #!/usr/bin/env bash
-# sudo -u USER CMD...: CMD as the user, who may not write to root's directories closed
+# runuser -u USER -- CMD...: CMD as the user, who may not write to root's directories closed
 # to others (the kernel's rule for a user who is not the owner: only the other bits).
 # Only the fixture's own directories lose the bit: the ones above it (the check's
 # scratch, the account's scratch root) are every concurrent run's, which then could not
 # write a file (2026-12-07: a push train failed on Permission denied).
-shift 2
+shift 3
 saved=()
 fixture="$(dirname -- "$ROOT_DIRS")"
 while read -r d; do
@@ -1456,7 +1456,7 @@ jc_run() {
     user=$(id -un); uid=$(id -u)
     case "$2" in
         pyxis) PATH="$jc/bin:$PATH" ROOT_DIRS="$jc/root-dirs" ENROOT_CONF="$jc/enroot.conf" \
-                   "$jc/bin/sudo" -u "$user" env -u HOME "$jc/bin/enroot" list >/dev/null 2>>"$jc/pyxis.err" ;;
+                   "$jc/bin/runuser" -u "$user" -- env -u HOME "$jc/bin/enroot" list >/dev/null 2>>"$jc/pyxis.err" ;;
         *) PATH="$jc/bin:$PATH" ROOT_DIRS="$jc/root-dirs" SLURM_JOB_USER="$user" SLURM_JOB_UID="$uid" \
                bash "$jc/$2" >/dev/null 2>&1 ;;
     esac
