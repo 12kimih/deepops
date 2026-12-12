@@ -69,6 +69,11 @@ directory gives every node the same answer by every path.
 The rule **requires a password by default** (`cluster_sudoers_nopasswd: false`). Set
 `cluster_sudoers_nopasswd: true` only where the `sudo -v` check above fails.
 
+An unattended deploy has nobody to type a password. Name the login it comes in as in
+`cluster_sudoers_nopasswd_logins`: its sudo asks for none, every other administrator's still
+does. Each login must be among `cluster_sudoers_local_members`. Whoever gets into such an
+account has root, so name as few as possible.
+
 ## Safety
 
 Every rule is checked with `visudo -cf` *before* it is installed, and the whole
@@ -144,7 +149,8 @@ show it. It is therefore run by hand on a new node only (`-l <new-node>`; it ref
 run without a limit), never as part of the cluster deploy playbooks, and the grant is
 removed once the node is in the cluster.
 
-`cluster_sudoers` **reports** every drop-in it did not write, on every run. Set
+`cluster_sudoers` **reports** every drop-in it did not write, on every run, with a netgroup
+or with local groups alone. Set
 `cluster_sudoers_prune: true` to delete them, after reviewing the reported list. The
 grant of the login the run itself comes in as stays while `sudo -l -U <login>` shows it
 no other grant, and every prune is made with a way back: unless `become` works again

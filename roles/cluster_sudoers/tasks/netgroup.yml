@@ -1,0 +1,51 @@
+---
+# The administrators' rule for their directory netgroup (cluster_sudoers_netgroup).
+# sudo skips any file in sudoers.d containing a dot or ending in '~'.
+- name: Assert the sudoers filename is one sudo will actually read
+  ansible.builtin.assert:
+    that:
+      - "'.' not in cluster_sudoers_file"
+      - not cluster_sudoers_file.endswith('~')
+      - (cluster_sudoers_file | trim | length) > 0
+    fail_msg: >-
+      cluster_sudoers_file '{{ cluster_sudoers_file }}' would be ignored by sudo --
+      it must not contain '.' or end in '~'.
+
+# innetgr(3) is what sudoers `+netgroup` uses, and it reads the same nsswitch path
+# getent does. If the netgroup does not resolve here, the rule would match nobody.
+- name: Resolve the administrator netgroup on this node
+  ansible.builtin.command:
+    cmd: "getent netgroup {{ cluster_sudoers_netgroup }}"
+  register: cluster_sudoers_netgroup_lookup
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  failed_when: false
+
+- name: Assert the administrator netgroup resolves
+  ansible.builtin.assert:
+    that:
+      - cluster_sudoers_netgroup_lookup.rc == 0
+      - (cluster_sudoers_netgroup_lookup.stdout | trim | length) > 0
+    fail_msg: >-
+      Netgroup '{{ cluster_sudoers_netgroup }}' does not resolve on
+      {{ inventory_hostname }}, so `+{{ cluster_sudoers_netgroup }}` would match
+      nobody. Publish it first (directory_netgroups; with NIS the maps are rebuilt on the
+      master), check `nsswitch.conf` has a `netgroup:` line, and that this node reaches
+      its directory (`ypwhich`, or `sssctl domain-status cluster`).
+  when: cluster_sudoers_require_netgroup | bool
+
+# `validate` runs visudo against the candidate file BEFORE it is installed, so a
+# malformed rule fails this task instead of breaking sudo on the node. Mode 0440
+# because sudo refuses any sudoers file that is group- or world-WRITABLE.
+- name: Install the administrator sudoers rule
+  ansible.builtin.copy:
+    content: |
+      # Ansible managed -- edits will be overwritten (roles/cluster_sudoers).
+      # Membership lives in the netgroup '{{ cluster_sudoers_netgroup }}', not in a
+      # local group, so jobs and SSH logins get the same answer.
+      +{{ cluster_sudoers_netgroup }} {{ cluster_sudoers_privilege }} {{ 'NOPASSWD:ALL' if cluster_sudoers_nopasswd | bool else 'ALL' }}
+    dest: "/etc/sudoers.d/{{ cluster_sudoers_file }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "visudo -cf %s"

@@ -56,6 +56,7 @@
           - "'alice' in ansible_facts.getent_group['adm'][2].split(',')"
           - "'bob' not in ansible_facts.getent_group['adm'][2].split(',')"
           - "grants.results[0].stdout is search('[(]ALL( : ALL)?[)] ALL')"
+          - grants.results[0].stdout is search('NOPASSWD. ALL')
           - grants.results[1].stdout is search('not allowed to run sudo')
           - sudo_settings.stdout is not search('Path to mail program')
           - not root_rule.stat.exists

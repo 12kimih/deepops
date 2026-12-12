@@ -86,7 +86,7 @@ class Prune(unittest.TestCase):
         self.assertEqual(note("bob", ONLY), "alice,stray")
 
     def test_the_removal_is_proven_and_undone_otherwise(self):
-        tasks = load("roles/cluster_sudoers/tasks/main.yml")
+        tasks = load("roles/cluster_sudoers/tasks/prune.yml")
         block = next(t for t in tasks if same_name(t.get("name"), "Remove unmanaged sudoers drop-ins"))
         steps = [(t.get("include_role") or {}).get("tasks_from") or "remove" for t in block["block"]]
         self.assertEqual(steps, ["check", "arm", "remove", "confirm"])

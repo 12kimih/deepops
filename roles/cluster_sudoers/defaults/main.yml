@@ -1,7 +1,8 @@
 ---
 # cluster_sudoers -- grant administrator sudo through a directory NETGROUP (NIS or LDAP).
 # Opt-in: while cluster_sudoers_netgroup is empty the role removes its own rule, so turning
-# it off revokes what turning it on granted; the local groups below are kept either way.
+# it off revokes what turning it on granted; the local groups, the passwordless rule and
+# the check of other drop-ins below are kept either way.
 #
 # WHY A NETGROUP AND NOT A GROUP
 #
@@ -55,6 +56,11 @@ cluster_sudoers_local_members_allow_empty: false
 #
 #   sudo -v        # prompts and returns 0 => a password-requiring rule works here
 cluster_sudoers_nopasswd: false
+# The administrators (each among cluster_sudoers_local_members) whose sudo asks for no
+# password: the login an unattended deploy comes in as, which nothing can type one for.
+# Anyone who gets into such an account has root, so as few as possible; every other
+# administrator's sudo asks. Empty = none.
+cluster_sudoers_nopasswd_logins: []
 
 # The privilege granted. Narrow this if the admins only need specific commands --
 # `ALL=(ALL:ALL) NOPASSWD:ALL` is unrestricted root.

@@ -23,7 +23,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 import containers  # noqa: E402
+import repo_scan  # noqa: E402
 import unrecorded  # noqa: E402
+from ansible_yaml import load  # noqa: E402
 
 # Records every call; `show` answers nothing (no unit of the name), as systemctl does
 # for a unit it does not know.
@@ -179,6 +181,35 @@ class WayBack(unittest.TestCase):
         self.assertEqual(self.state.read_text(), "before\n")
         self.assertIn("systemctl stop deepops-test-way-back.timer", self.calls_made())
         self.assertFalse(self.kept.exists())
+
+
+def conditional_resets(tasks, conditional=False):
+    """The tasks that reset the connection (themselves, or through way_back's confirm)
+    inside a block with a condition."""
+    for task in tasks:
+        include = task.get("include_role") or {}
+        resets = include.get("name") == "way_back" and include.get("tasks_from") == "confirm"
+        if conditional and (resets or task.get("meta") == "reset_connection"):
+            yield task.get("name")
+        for section in ("block", "rescue", "always"):
+            yield from conditional_resets(task.get(section) or [], conditional or "when" in task)
+
+
+class Conditions(unittest.TestCase):
+    """reset_connection takes no condition, and a block's reaches the tasks of a role
+    included inside it: Ansible warned on every such run (cluster_sudoers' prune,
+    2026-12). A condition goes on the include of the file instead."""
+
+    def test_no_conditional_block_holds_a_reset(self):
+        files = [str(path.relative_to(ROOT)) for path in repo_scan.ansible_files()]
+        self.assertGreater(len(files), 100)
+        found = {rel: names for rel in files if (names := list(conditional_resets(load(rel) or [])))}
+        self.assertEqual(found, {})
+
+    def test_one_is_found(self):
+        confirm = {"name": "x", "include_role": {"name": "way_back", "tasks_from": "confirm"}}
+        self.assertEqual(list(conditional_resets([{"when": "y", "block": [confirm]}])), ["x"])
+        self.assertEqual(list(conditional_resets([{"block": [confirm]}])), [])
 
 
 class NftTableDecision(unittest.TestCase):

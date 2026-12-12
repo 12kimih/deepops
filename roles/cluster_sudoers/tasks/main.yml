@@ -62,10 +62,9 @@
     - cluster_sudoers_root_rule.stat.checksum | default('') == _cluster_sudoers_bootstrap_root | hash('sha256')
     - cluster_sudoers_root_stock.rc == 0
 
-# The local groups come before the netgroup's rule, which ends the role while it is off:
-# they are set from their own lists (empty: untouched), with a directory or none. Local
-# files only: the groups exist for when the directory cannot answer, so only accounts
-# that exist without it can use them.
+# The local groups are set from their own lists (empty: untouched), with a directory or
+# none. Local files only: the groups exist for when the directory cannot answer, so only
+# accounts that exist without it can use them.
 - name: Read the local accounts and groups
   ansible.builtin.getent:
     database: "{{ item }}"
@@ -126,67 +125,49 @@
       loop_control:
         label: "{{ item.group }}"
 
-# Off: take our rule away (and nothing else), then stop.
+# Off: take our rule away. The rest of the role runs either way: the drop-ins nothing
+# owns grant sudo whether the administrators come from a netgroup or a local group.
 - name: Remove the administrator sudoers rule while cluster_sudoers_netgroup is empty
+  ansible.builtin.file:
+    path: "/etc/sudoers.d/{{ cluster_sudoers_file }}"
+    state: absent
   when: cluster_sudoers_netgroup | length == 0
-  block:
-    - name: Remove the administrator sudoers rule
-      ansible.builtin.file:
-        path: "/etc/sudoers.d/{{ cluster_sudoers_file }}"
-        state: absent
 
-    - name: Stop here while the role is off
-      ansible.builtin.meta: end_role
+- name: Keep the administrators' netgroup rule
+  ansible.builtin.include_tasks: netgroup.yml
+  when: cluster_sudoers_netgroup | length > 0
 
-# sudo skips any file in sudoers.d containing a dot or ending in '~'.
-- name: Assert the sudoers filename is one sudo will actually read
+- name: Check that only administrators go without a password
   ansible.builtin.assert:
-    that:
-      - "'.' not in cluster_sudoers_file"
-      - not cluster_sudoers_file.endswith('~')
-      - (cluster_sudoers_file | trim | length) > 0
+    that: cluster_sudoers_nopasswd_logins | difference(cluster_sudoers_local_members) == []
     fail_msg: >-
-      cluster_sudoers_file '{{ cluster_sudoers_file }}' would be ignored by sudo --
-      it must not contain '.' or end in '~'.
+      cluster_sudoers_nopasswd_logins names
+      {{ cluster_sudoers_nopasswd_logins | difference(cluster_sudoers_local_members) | join(', ') }}, not among
+      the administrators (cluster_sudoers_local_members): nothing was changed.
+    quiet: true
 
-# innetgr(3) is what sudoers `+netgroup` uses, and it reads the same nsswitch path
-# getent does. If the netgroup does not resolve here, the rule would match nobody.
-- name: Resolve the administrator netgroup on this node
-  ansible.builtin.command:
-    cmd: "getent netgroup {{ cluster_sudoers_netgroup }}"
-  register: cluster_sudoers_netgroup_lookup
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
-  failed_when: false
-
-- name: Assert the administrator netgroup resolves
-  ansible.builtin.assert:
-    that:
-      - cluster_sudoers_netgroup_lookup.rc == 0
-      - (cluster_sudoers_netgroup_lookup.stdout | trim | length) > 0
-    fail_msg: >-
-      Netgroup '{{ cluster_sudoers_netgroup }}' does not resolve on
-      {{ inventory_hostname }}, so `+{{ cluster_sudoers_netgroup }}` would match
-      nobody. Publish it first (directory_netgroups; with NIS the maps are rebuilt on the
-      master), check `nsswitch.conf` has a `netgroup:` line, and that this node reaches
-      its directory (`ypwhich`, or `sssctl domain-status cluster`).
-  when: cluster_sudoers_require_netgroup | bool
-
-# `validate` runs visudo against the candidate file BEFORE it is installed, so a
-# malformed rule fails this task instead of breaking sudo on the node. Mode 0440
-# because sudo refuses any sudoers file that is group- or world-WRITABLE.
-- name: Install the administrator sudoers rule
+# sudo takes the last rule that matches: after the group's and the netgroup's, whose
+# password it waives (/etc/sudoers reads its drop-ins last, in the order of their names).
+- name: Install the NOPASSWD rule of the logins named
   ansible.builtin.copy:
     content: |
-      # Ansible managed -- edits will be overwritten (roles/cluster_sudoers).
-      # Membership lives in the netgroup '{{ cluster_sudoers_netgroup }}', not in a
-      # local group, so jobs and SSH logins get the same answer.
-      +{{ cluster_sudoers_netgroup }} {{ cluster_sudoers_privilege }} {{ 'NOPASSWD:ALL' if cluster_sudoers_nopasswd | bool else 'ALL' }}
-    dest: "/etc/sudoers.d/{{ cluster_sudoers_file }}"
+      # Ansible managed -- edits will be overwritten (roles/cluster_sudoers,
+      # cluster_sudoers_nopasswd_logins).
+      {% for login in cluster_sudoers_nopasswd_logins | sort %}
+      {{ login }} ALL=(ALL:ALL) NOPASSWD:ALL
+      {% endfor %}
+    dest: "{{ _cluster_sudoers_unattended_file }}"
     owner: root
     group: root
     mode: "0440"
     validate: "visudo -cf %s"
+  when: cluster_sudoers_nopasswd_logins | length > 0
+
+- name: Remove the NOPASSWD rule while no login is named
+  ansible.builtin.file:
+    path: "{{ _cluster_sudoers_unattended_file }}"
+    state: absent
+  when: cluster_sudoers_nopasswd_logins | length == 0
 
 # A drop-in installed by a package belongs to that component and removing it would
 # break it, so ownership is asked of the package manager rather than guessed from a
@@ -233,7 +214,8 @@
     cluster_sudoers_unmanaged_names: >-
       {{ cluster_sudoers_dropins.stdout_lines | select('match', '^no ')
          | map('regex_replace', '^no ', '') | list
-         | difference([cluster_sudoers_file, _cluster_sudoers_mail_file | basename])
+         | difference([cluster_sudoers_file, _cluster_sudoers_unattended_file | basename,
+                       _cluster_sudoers_mail_file | basename])
          | difference(cluster_sudoers_keep)
          | difference(cluster_sudoers_recorded) | sort }}
     cluster_sudoers_recorded: >-
@@ -312,52 +294,14 @@
         msg: >-
           /etc/sudoers.d/{{ cluster_sudoers_login.stdout | sudoers_dropin_name }} stays: it is
           the only grant sudo shows {{ cluster_sudoers_login.stdout }}, whom this run becomes
-          root as. Grant the login another way (cluster_sudoers_netgroup) first.
+          root as. Grant the login another way (cluster_sudoers_nopasswd_logins) first.
       when: cluster_sudoers_prune_now | length < cluster_sudoers_unmanaged | length
 
-# Removed with a way back (roles/way_back): the host puts the drop-ins back by itself
-# unless become works again over a new connection afterwards. A grant the count above
-# could not see as the last (another drop-in removed here, a netgroup that does not
-# resolve) cannot cut the run off root for good.
 - name: Remove unmanaged sudoers drop-ins
+  ansible.builtin.include_tasks: prune.yml
   when:
     - cluster_sudoers_prune | bool
     - cluster_sudoers_prune_now | default([]) | length > 0
-  vars:
-    way_back_name: deepops-sudoers-prune-way-back
-    way_back_dir: "{{ _cluster_sudoers_way_back_dir }}"
-    way_back_seconds: "{{ cluster_sudoers_way_back_seconds }}"
-    way_back_what: the drop-ins in /etc/sudoers.d
-    way_back_keep: >-
-      for f in {{ cluster_sudoers_prune_now | map('quote') | join(' ') }};
-      do cp -a -- "/etc/sudoers.d/$f" "$1/" || exit 1; done
-    way_back_restore: >-
-      for f in {{ cluster_sudoers_prune_now | map('quote') | join(' ') }};
-      do cp -a -- "$1/$f" /etc/sudoers.d/ || exit 1; done; echo "the removed drop-ins are back"
-  block:
-    - name: Refuse while an earlier removal is unfinished
-      ansible.builtin.include_role:
-        name: way_back
-        tasks_from: check
-
-    - name: Arm the way back of the removal
-      ansible.builtin.include_role:
-        name: way_back
-        tasks_from: arm
-
-    - name: Remove each drop-in
-      ansible.builtin.file:
-        path: "/etc/sudoers.d/{{ item }}"
-        state: absent
-      loop: "{{ cluster_sudoers_prune_now }}"
-
-    # A new connection, become included (the play's): sudo reads its rules every time.
-    - name: Prove this run still becomes root, and disarm the way back
-      ansible.builtin.include_role:
-        name: way_back
-        tasks_from: confirm
-        apply:
-          become: true
 
 # Catch a broken /etc/sudoers, or a drop-in this role does not own, before the play
 # ends. Only a parse error is fatal: visudo also exits non-zero for a drop-in whose

@@ -10,5 +10,6 @@ provisioner:
         cluster_sudoers_require_netgroup: false
         cluster_sudoers_local_groups: ["{{ deepops_admin_group }}", adm]
         cluster_sudoers_local_members: [alice]
+        cluster_sudoers_nopasswd_logins: [alice]
         cluster_sudoers_local_people: [alice, bob]
         cluster_sudoers_mail: false

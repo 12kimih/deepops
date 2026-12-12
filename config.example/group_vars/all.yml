@@ -551,6 +551,10 @@ docker_iptables_enabled: true
 # cannot be checked at all -- confirm by behaviour with `sudo -v` on a compute node as
 # the user, rather than by reasoning about which file holds the hash.
 #cluster_sudoers_nopasswd: false
+# The administrators whose sudo asks for no password, each among
+# cluster_sudoers_local_members: the login an unattended deploy comes in as.
+#cluster_sudoers_nopasswd_logins: []
+#cluster_sudoers_nopasswd_logins: [deploy]  # example
 # The administrators' local groups (deepops_admin_group, the stock rule's: sudo, wheel
 # on the RHEL family; adm to read every log), their members, and the roster's logins the
 # role may take out (a system account in them, syslog in adm, stays).

@@ -20,12 +20,17 @@ upstreams:
       - id: drop-in-names
         text: sudo skips drop-in names that "end in '~' or contain a '.' character".
         source: "man:sudoers(5)"
-        code: [roles/cluster_sudoers/defaults/main.yml#cluster_sudoers_file, roles/cluster_sudoers/tasks/main.yml#Assert the sudoers filename is one sudo will actually read, plugins/filter/sudoers.py#sudoers_dropin_name]
+        code: [roles/cluster_sudoers/defaults/main.yml#cluster_sudoers_file, roles/cluster_sudoers/tasks/netgroup.yml#Assert the sudoers filename is one sudo will actually read, plugins/filter/sudoers.py#sudoers_dropin_name]
         verdict: conforms
       - id: no-mail
         text: 'mailerpath: "negate to prevent sudo from sending mail" (Defaults !mailerpath).'
         source: "man:sudoers(5)"
         code: [roles/cluster_sudoers/tasks/main.yml#Tell sudo to send no mail]
+        verdict: conforms
+      - id: last-match
+        text: '"When multiple entries match for a user, they are applied in order. Where there are multiple matches, the last match is used (which is not necessarily the most specific match)." Files of an @includedir are "parsed in sorted lexical order": the passwordless rule (cluster-unattended) comes after the netgroup''s (cluster-admins), and after the group''s in /etc/sudoers, whose @includedir is its last line.'
+        source: "man:sudoers(5)"
+        code: [roles/cluster_sudoers/vars/main.yml#_cluster_sudoers_unattended_file, roles/cluster_sudoers/tasks/main.yml#Install the NOPASSWD rule of the logins named]
         verdict: conforms
       - id: user-netgroups
         text: '"User netgroups are matched using the user and domain members only; the host member is not used"; the netgroup holds (,user,) triples.'
@@ -40,7 +45,7 @@ upstreams:
       - id: validate-writes
         text: Every write is checked with visudo -cf before it is installed, mode 0440.
         source: "man:visudo(8)"
-        code: [roles/cluster_sudoers/tasks/main.yml#Install the administrator sudoers rule, roles/cluster_sudoers/tasks/main.yml#Tell sudo to send no mail]
+        code: [roles/cluster_sudoers/tasks/netgroup.yml#Install the administrator sudoers rule, roles/cluster_sudoers/tasks/main.yml#Install the NOPASSWD rule of the logins named, roles/cluster_sudoers/tasks/main.yml#Tell sudo to send no mail]
         verdict: conforms
     commands:
       - {command: "sudo -l -n (an administrator: (ALL : ALL) ALL from the netgroup rule)", needs: [user-netgroups, validate-writes, drop-in-names]}
@@ -67,14 +72,14 @@ upstreams:
       - id: drop-in-names
         text: sudo skips drop-in names that "end in `~' or contain a `.' character".
         source: "man:sudoers(5)"
-        code: [roles/cluster_sudoers/defaults/main.yml#cluster_sudoers_file, roles/cluster_sudoers/tasks/main.yml#Assert the sudoers filename is one sudo will actually read, plugins/filter/sudoers.py#sudoers_dropin_name]
+        code: [roles/cluster_sudoers/defaults/main.yml#cluster_sudoers_file, roles/cluster_sudoers/tasks/netgroup.yml#Assert the sudoers filename is one sudo will actually read, plugins/filter/sudoers.py#sudoers_dropin_name]
         verdict: conforms
       - id: includedir
         text: >-
           The package's /etc/sudoers reads /etc/sudoers.d (#includedir on 9, @includedir
           on 10, the same directive), so the role's drop-ins are read as on Ubuntu.
         source: "file:/etc/sudoers"
-        code: [roles/cluster_sudoers/tasks/main.yml#Install the administrator sudoers rule]
+        code: [roles/cluster_sudoers/tasks/netgroup.yml#Install the administrator sudoers rule]
         verdict: conforms
       - id: stock-rules
         text: >-
@@ -89,6 +94,11 @@ upstreams:
         source: "man:sudoers(5)"
         code: [roles/cluster_sudoers/tasks/main.yml#Tell sudo to send no mail]
         verdict: conforms
+      - id: last-match
+        text: '"When multiple entries match for a user, they are applied in order. Where there are multiple matches, the last match is used (which is not necessarily the most specific match)." Files of an @includedir are "parsed in sorted lexical order": the passwordless rule (cluster-unattended) comes after the netgroup''s (cluster-admins), and after the group''s in /etc/sudoers, whose @includedir is its last line.'
+        source: "man:sudoers(5)"
+        code: [roles/cluster_sudoers/vars/main.yml#_cluster_sudoers_unattended_file, roles/cluster_sudoers/tasks/main.yml#Install the NOPASSWD rule of the logins named]
+        verdict: conforms
       - id: user-netgroups
         text: '"User netgroups are matched using the user and domain members only; the host member is not used when matching."'
         source: "man:sudoers(5)"
@@ -97,7 +107,7 @@ upstreams:
       - id: visudo-check
         text: visudo -c "will also check the file ownership and permissions".
         source: "man:visudo(8)"
-        code: [roles/cluster_sudoers/tasks/main.yml#Verify the whole sudoers configuration still parses, roles/cluster_sudoers/tasks/main.yml#Install the administrator sudoers rule]
+        code: [roles/cluster_sudoers/tasks/main.yml#Verify the whole sudoers configuration still parses, roles/cluster_sudoers/tasks/netgroup.yml#Install the administrator sudoers rule]
         verdict: conforms
       - id: group-members
         text: 'gpasswd -M "Set the list of group members"; it "only operates on the /etc/group and /etc/gshadow files".'

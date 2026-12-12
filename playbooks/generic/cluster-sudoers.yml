@@ -10,8 +10,9 @@
 # both: publish it once in the directory (directory_netgroups) and every node answers
 # the same way. This playbook installs the matching sudoers rule.
 #
-# Until cluster_sudoers_netgroup is set in config/group_vars this only makes sure no
-# rule of ours is left behind: emptying it again removes the rule.
+# While cluster_sudoers_netgroup is empty no netgroup rule stays (emptying it again removes
+# it). The administrators' local groups, the passwordless rule and the check of drop-ins
+# nothing owns are kept either way.
 #
 # SAFETY: every rule is checked with `visudo -cf` before it is installed, and the
 # whole configuration is re-checked at the end. Even so, run this against ONE node

@@ -31,6 +31,7 @@ RECORD = {"components": {}, "items": {"file:/etc/sudoers.d/deepops-cluster-bot-a
 def unmanaged(records, dropins=()):
     values = {"cluster_sudoers_file": "deepops-admins", "cluster_sudoers_keep": ["README", "root"],
               "_cluster_sudoers_mail_file": MAIL_FILE,
+              "_cluster_sudoers_unattended_file": "/etc/sudoers.d/cluster-unattended",
               "cluster_sudoers_dropins": dict(DROPINS, stdout_lines=DROPINS["stdout_lines"] + list(dropins)),
               "cluster_sudoers_records": records}  # fmt: skip
     for name in ("cluster_sudoers_recorded", "cluster_sudoers_unmanaged_names"):  # one reads the other

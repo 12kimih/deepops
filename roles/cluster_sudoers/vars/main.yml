@@ -1,7 +1,10 @@
 ---
 # What this role writes, for its claim (roles/component_record tasks_from: claim).
-cluster_sudoers_items: "{{ _cluster_sudoers_rule_items + _cluster_sudoers_mail_items }}"
-_cluster_sudoers_rule_items: ["file:/etc/sudoers.d/{{ cluster_sudoers_file }}"]
+cluster_sudoers_items: "{{ _cluster_sudoers_rule_items + _cluster_sudoers_unattended_items + _cluster_sudoers_mail_items }}"
+_cluster_sudoers_rule_items: "{{ ['file:/etc/sudoers.d/' ~ cluster_sudoers_file] if cluster_sudoers_netgroup | length > 0 else [] }}"
+_cluster_sudoers_unattended_items: "{{ ['file:' ~ _cluster_sudoers_unattended_file] if cluster_sudoers_nopasswd_logins | length > 0 else [] }}"
+# The rule of cluster_sudoers_nopasswd_logins: a name sudo reads, after cluster-admins.
+_cluster_sudoers_unattended_file: /etc/sudoers.d/cluster-unattended
 _cluster_sudoers_mail_items: "{{ [] if cluster_sudoers_mail | bool else ['file:' ~ _cluster_sudoers_mail_file] }}"
 # Where sudo is told to send no mail (cluster_sudoers_mail false): a name sudo reads (no
 # dot), this role's own.
