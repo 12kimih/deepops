@@ -18,6 +18,7 @@ upstreams:
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/configuration.md, title: Configuration, read: 2026-12-10}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/usage.md, title: Usage, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/standard-hooks.md, title: Standard hooks, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/conf/hooks/99-mellanox.sh, title: "99-mellanox.sh, the hook (MELLANOX_VISIBLE_DEVICES unset or none: nothing)", read: 2026-12-13}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/import.md, title: enroot import, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/load.md, title: enroot load, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/create.md, title: enroot create, read: 2026-12-06}
@@ -65,6 +66,11 @@ upstreams:
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md
         code: [roles/enroot/defaults/main.yml#enroot_hardened]
         expect: {enroot_hardened: false}
+        verdict: conforms
+      - id: infiniband-in-containers
+        text: 'The 99-mellanox hook provides "IB HCA support to the container"; "Devices are controlled with the MELLANOX_VISIBLE_DEVICES environment variable" (standard-hooks.md), and the hook exits doing nothing while it is unset or none (its source).'
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/standard-hooks.md
+        code: [roles/enroot/defaults/main.yml#enroot_environ_config_files, roles/enroot/defaults/main.yml#enroot_environ_config_files_infiniband, "roles/enroot/tasks/present.yml#Configure enroot environ.d files"]
         verdict: conforms
       - id: namespaces
         text: user.max_user_namespaces and user.max_mnt_namespaces greater than 1.

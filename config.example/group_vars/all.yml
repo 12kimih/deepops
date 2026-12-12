@@ -598,17 +598,23 @@ docker_iptables_enabled: true
 # IMPORTANT: keep enroot RUNTIME/CACHE/DATA on node-LOCAL disk/NVMe, never on NFS.
 # Image import/unpack is heavy small-file random I/O; on NFS it crushes a single NFS
 # head. The enroot ROLE sets local defaults (/run/enroot, /var/lib/enroot-cache,
-# /tmp/enroot-data) AND provisions their sticky-1777 parents via tmpfiles.d so users
-# can run enroot from the CLI and under Slurm without "permission denied". Uncomment
+# /tmp/enroot-data) AND makes each person's own directory under a parent only root may
+# write to (roles/enroot_defaults), so users can run enroot from the CLI and under Slurm
+# without "permission denied". Uncomment
 # below ONLY to override -- e.g. to put cache/data on a mounted NVMe (still local!).
 # See docs/slurm-cluster/slurm-nfs.md.
 #enroot_data_path: '/mnt/nvme/enroot-data/user-$(id -u)'  # example
 #enroot_cache_path: '/mnt/nvme/enroot-cache/user-$(id -u)'  # example
-#enroot_environ_config_files: '{{ enroot_environ_config_files_dgx if ansible_facts.product_name | default('''') is search(''DGX'') else [] }}'
-#enroot_environ_config_files_dgx:
+#enroot_environ_config_files: >-
+#  {{ (enroot_environ_config_files_infiniband
+#      if ansible_facts.ansible_local.infiniband.present | default(false) | bool else [])
+#     + (enroot_environ_config_files_dgx
+#        if ansible_facts.product_name | default('') is search('DGX') else []) }}
+#enroot_environ_config_files_infiniband:
 #  - filename: 50-mellanox.env
 #    content: |
 #      MELLANOX_VISIBLE_DEVICES=all
+#enroot_environ_config_files_dgx:
 #  - filename: 50-mpi.env
 #    content: |
 #      OMPI_MCA_btl_tcp_if_exclude=lo,docker0,ib0,ib1,ib2,ib3
