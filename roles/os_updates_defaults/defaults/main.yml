@@ -60,7 +60,9 @@ deepops_component_record_readers:
   - name: os-updates-metrics.components.service
     textfile: os-updates-components.prom
     playbook: playbooks/generic/os-updates.yml
-    "on": "{{ os_updates_policy != 'unmanaged' and os_updates_metrics | bool }}"
+    # The metrics are the Debian family's (os_updates_metrics): the RHEL family's
+    # tasks install no producer, and a deploy there would name a playbook that never does.
+    "on": "{{ os_updates_policy != 'unmanaged' and os_updates_metrics | bool and ansible_facts.os_family == 'Debian' }}"
 
 # The Rocky Linux minor release a host is held to ("9.7"), or "" to leave its
 # repositories as the distribution ships them, following the newest. Rocky updates only
