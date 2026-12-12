@@ -7,6 +7,14 @@
   hosts: all
   become: true
   tasks:
+    # On the RHEL family openmpi requires a packaged module system (environment(modules):
+    # environment-modules, or EPEL's Lmod), as DCGM's ubergemm2 brings one onto a node.
+    # This Lmod must be the one every shell finds (conformance/lmod.yml).
+    - name: Install what brings a packaged module system (RHEL family)
+      ansible.builtin.dnf:
+        name: openmpi
+      when: ansible_facts.os_family == 'RedHat'
+
     - name: Make the tree's directories
       ansible.builtin.file:
         path: "/opt/ohpc/pub/{{ item }}"

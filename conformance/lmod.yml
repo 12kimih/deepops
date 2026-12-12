@@ -16,7 +16,15 @@ upstreams:
       - {url: https://lmod.readthedocs.io/en/latest/130_spider_cache.html, title: System spider cache (9.5.1 docs/source/130_spider_cache.rst), read: 2026-12-10}
       - {url: https://github.com/TACC/Lmod/blob/9.5.1/README.new, title: "README.new (9.0 to 9.5.1; the release notes, the GitHub releases of 9.5 and 9.5.1 have none)", read: 2026-12-10}
       - {url: https://github.com/TACC/Lmod/archive/refs/tags/9.5.1.tar.gz, title: "Release archive 9.5.1 (init/profile.in, cshrc.in, profile.fish.in, configure.ac, INSTALL, README.old, docs/source/025_new.rst)", read: 2026-12-10}
+      - {url: https://src.fedoraproject.org/rpms/Lmod/raw/epel9/f/Lmod.spec, title: "EPEL 9 Lmod.spec (9.4.2: Provides environment(modules), the modules.sh alternative at priority 20)", read: 2026-12-12}
+      - {url: https://gitlab.com/redhat/centos-stream/rpms/environment-modules/-/raw/c9s/environment-modules.spec, title: "CentOS Stream 9 environment-modules.spec (5.3.0: Provides environment(modules), the modules.sh alternative)", read: 2026-12-12}
+      - {url: https://gitlab.com/redhat/centos-stream/rpms/openmpi/-/raw/c9s/openmpi.spec, title: "CentOS Stream 9 openmpi.spec (Requires environment(modules))", read: 2026-12-12}
     requirements:
+      - id: rhel-modules-alternative
+        text: 'On the RHEL family a packaged module system stays where a package needs one: openmpi "Requires: environment(modules)", which EPEL''s Lmod and environment-modules each provide, and each links its init with "update-alternatives --install /etc/profile.d/modules.sh modules.sh <its init/profile> 20" (environment-modules: 40). Removing one has dnf install another; selecting this Lmod''s init as the alternative leaves the packaged one unread. OpenHPC''s lmod-ohpc writes /etc/profile.d/lmod.sh outside the alternatives and goes.'
+        source: https://src.fedoraproject.org/rpms/Lmod/raw/epel9/f/Lmod.spec
+        code: [roles/lmod/vars/main.yml#lmod_profile_alternative, "roles/lmod/tasks/present.yml#Select this Lmod's init as the module system's alternative", roles/lmod/vars/redhat.yml#lmod_distro_packages]
+        verdict: conforms
       - id: install-prefix
         text: '"./configure --prefix=/opt/apps; make install" creates <prefix>/lmod/X.Y and the link <prefix>/lmod/lmod ("Installing Lmod").'
         source: https://lmod.readthedocs.io/en/latest/030_installing.html

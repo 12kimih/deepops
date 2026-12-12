@@ -4,6 +4,16 @@
 # /etc/profile.d and roles/login_shells has every shell without a login read.
 lmod_init_links:
   - "/etc/profile.d/{{ user_environment_files.lmod }}"
+# The alternative through which the RHEL family's module systems link their init into
+# /etc/profile.d (EPEL's Lmod at priority 20, environment-modules at 40: each spec's
+# update-alternatives --install /etc/profile.d/modules.sh modules.sh): this Lmod's init
+# is selected there, so a packaged one a package needs (environment(modules)) is
+# installed but never read. The link reads this init in a login before
+# user_environment_files' own link does; its guards make the second read change
+# nothing. None on Debian, whose packaged Lmod goes (lmod_distro_packages).
+lmod_profile_alternative: >-
+  {{ {'name': 'modules.sh', 'link': '/etc/profile.d/modules.sh', 'priority': 100}
+     if ansible_facts.os_family == 'RedHat' else {} }}
 # What earlier versions wrote for shells the cluster no longer supports (tcsh, fish), and
 # the hooks they put in the shells' rc files before roles/login_shells read the
 # cluster's environment files: removed by present and absent (tasks/retired.yml).
