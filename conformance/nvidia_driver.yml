@@ -234,6 +234,11 @@ upstreams:
         source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html
         code: [roles/nvidia_driver/tasks/present.yml#Enable NVIDIA Fabric Manager at boot, roles/nvidia_driver/tasks/present.yml#Start NVIDIA Fabric Manager]
         verdict: conforms
+      - id: fabricmanager-nvswitch
+        text: 'Fabric Manager is "for NVSwitch-based single-node HGX and DGX systems" (the User Guide''s scope): the role installs it where the host, or any node a node image boots, has an NVSwitch, and its unit starts only where the driver lists one. NVIDIA''s unit and start script (2.0.0) check for no NVSwitch, so on an image''s CPU nodes it would fail.'
+        source: https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html
+        code: [roles/nvidia_driver/defaults/main.yml#nvidia_driver_fabricmanager, roles/facts/files/gpus.fact, plugins/filter/components.py#nodes_hardware, roles/nvidia_driver/tasks/present.yml#Start Fabric Manager only where the driver lists an NVSwitch]
+        verdict: conforms
       - id: rhel-fabricmanager-620
         text: 'RHEL 8/9, "For driver branches 620 and later": dnf install nvidia-fabricmanager-direct libnvidia-nscq nvidia-imex-direct, and libnvsdm (x86_64 only); through 615, the stream''s /fm profile.'
         source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html

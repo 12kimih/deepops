@@ -70,17 +70,28 @@ class LocalFacts(unittest.TestCase):
 class NodesHardware(unittest.TestCase):
     def test_the_image_has_what_any_node_has(self):
         hardware = components.nodes_hardware({
-            "n1": {"gpus": {"count": 8, "device_ids": ["0x2330"]}, "bmc": {"present": True}},
-            "n2": {"gpus": {"count": 4, "device_ids": ["0x2330", "0x1db6"]}, "bmc": {"present": False}},
+            "n1": {"gpus": {"count": 8, "device_ids": ["0x2330"], "nvswitches": 4}, "bmc": {"present": True}},
+            "n2": {"gpus": {"count": 4, "device_ids": ["0x2330", "0x1db6"]}, "bmc": {"present": False},
+                   "infiniband": {"present": True}},
             "n3": {"gpus": {"count": 0, "device_ids": []}},
         })  # fmt: skip
         self.assertEqual(
-            hardware, {"gpus": {"count": 8, "device_ids": ["0x2330", "0x1db6"]}, "bmc": {"present": True}}
+            hardware,
+            {
+                "gpus": {"count": 8, "device_ids": ["0x2330", "0x1db6"], "nvswitches": 4},
+                "bmc": {"present": True},
+                "infiniband": {"present": True},
+            },
         )
 
     def test_no_node_has_none(self):
         self.assertEqual(
-            components.nodes_hardware({}), {"gpus": {"count": 0, "device_ids": []}, "bmc": {"present": False}}
+            components.nodes_hardware({}),
+            {
+                "gpus": {"count": 0, "device_ids": [], "nvswitches": 0},
+                "bmc": {"present": False},
+                "infiniband": {"present": False},
+            },
         )
         self.assertFalse(components.has_hardware(components.nodes_hardware({"n": {}}), "gpus"))
 

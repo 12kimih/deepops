@@ -114,6 +114,9 @@ slurm_enable_dns_resolver: false
 # Crashes to systemd-coredump on every host, cores only within the crashing process's
 # core size limit (roles/coredump), in place of apport's core handler
 slurm_enable_coredump: true
+# The distribution's RDMA userspace (rdma-core), which loads IPoIB, on every host with an
+# InfiniBand adapter (roles/rdma_core; elsewhere it stays off)
+slurm_enable_rdma_core: true
 # Per-user disk quotas on the login nodes' disks and the home server's /home
 # (roles/disk_quota): off by default; needs the quota mount options in
 # host_baseline_mount_options

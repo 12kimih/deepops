@@ -1,0 +1,15 @@
+---
+- name: Remove the RDMA userspace
+  hosts: all
+  become: true
+  roles:
+    - role: rdma_core
+      rdma_core_state: absent
+  post_tasks:
+    - name: Read what is left
+      ansible.builtin.package_facts:
+
+    - name: Check nothing of the component is left
+      ansible.builtin.assert:
+        that: (rdma_core_packages | select('in', ansible_facts.packages) | list) == []
+        quiet: true

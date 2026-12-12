@@ -1,11 +1,13 @@
 #!/bin/bash
-# {"count": N, "device_ids": ["0x2330", ...]}: the NVIDIA GPUs on this host's PCI
-# buses (display controllers, VGA or 3D, of vendor 0x10de), whether or not a driver
-# has them, with each one's PCI device ID (it tells the GPU generation before a driver
-# answers). Read from sysfs, so the output is JSON on any host: lspci missing once
+# {"count": N, "device_ids": ["0x2330", ...], "nvswitches": M}: the NVIDIA GPUs on this
+# host's PCI buses (display controllers, VGA or 3D, of vendor 0x10de), whether or not a
+# driver has them, with each one's PCI device ID (it tells the GPU generation before a
+# driver answers), and its NVSwitches (bridges, class 0x0680, of the same vendor), which
+# need Fabric Manager. Read from sysfs, so the output is JSON on any host: lspci missing once
 # made it a sentence Ansible could not load.
 # SYSFS_PCI is the device directory, for the tests.
 count=0
+nvswitches=0
 ids=""
 for dev in "${SYSFS_PCI:-/sys/bus/pci/devices}"/*; do
     read -r vendor <"$dev/vendor" 2>/dev/null || continue
@@ -17,6 +19,7 @@ for dev in "${SYSFS_PCI:-/sys/bus/pci/devices}"/*; do
             count=$((count + 1))
             ids="${ids:+$ids, }\"$device\""
             ;;
+        0x0680*) nvswitches=$((nvswitches + 1)) ;;
     esac
 done
-printf '{"count": %d, "device_ids": [%s]}\n' "$count" "$ids"
+printf '{"count": %d, "device_ids": [%s], "nvswitches": %d}\n' "$count" "$ids" "$nvswitches"

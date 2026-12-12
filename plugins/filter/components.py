@@ -67,6 +67,8 @@ HARDWARE = {
     "gpus": lambda local: int((local.get("gpus") or {}).get("count") or 0) > 0,
     # bmc.fact: a BMC the firmware declares (SMBIOS type 38, ACPI SPMI) or the kernel drives.
     "bmc": lambda local: (local.get("bmc") or {}).get("present") is True,
+    # infiniband.fact: an InfiniBand adapter (PCI class 0x0207) on the PCI buses.
+    "infiniband": lambda local: (local.get("infiniband") or {}).get("present") is True,
 }
 
 
@@ -74,15 +76,21 @@ def nodes_hardware(nodes):
     """The hardware facts (HARDWARE's) of an image that NODES boot ({node: its
     ansible_local}): what any of them has, so a component one of them needs is in the
     image (roles/facts). GPUs: the most any node has, and every PCI device ID among
-    them (the driver's generation check reads them); a BMC where any node has one."""
+    them (the driver's generation check reads them), the most NVSwitches any node has
+    (Fabric Manager); a BMC, and an InfiniBand adapter, where any node has one."""
     locals_ = [n if isinstance(n, dict) else {} for n in (nodes or {}).values()]
     gpus = [n.get("gpus") or {} for n in locals_]
     ids = []
     for g in gpus:
         ids += [i for i in g.get("device_ids") or [] if i not in ids]
     return {
-        "gpus": {"count": max([int(g.get("count") or 0) for g in gpus] or [0]), "device_ids": ids},
+        "gpus": {
+            "count": max([int(g.get("count") or 0) for g in gpus] or [0]),
+            "device_ids": ids,
+            "nvswitches": max([int(g.get("nvswitches") or 0) for g in gpus] or [0]),
+        },
         "bmc": {"present": any((n.get("bmc") or {}).get("present") is True for n in locals_)},
+        "infiniband": {"present": any((n.get("infiniband") or {}).get("present") is True for n in locals_)},
     }
 
 

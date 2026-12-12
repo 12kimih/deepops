@@ -279,6 +279,9 @@ groups:
         labels: {component: raid_policy, playbook: playbooks/generic/raid-policy.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: rdma_core, playbook: playbooks/generic/rdma-core.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: rolling_updates, playbook: playbooks/slurm-cluster/rolling-updates.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

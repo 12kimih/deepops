@@ -1,0 +1,30 @@
+---
+# The distribution's RDMA userspace (roles/rdma_core): rdma-core and the verbs utilities
+# from each platform's own repositories, on hosts with an InfiniBand adapter.
+upstreams:
+  - name: rdma-core (distribution packages)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10, ubuntu-24.04]
+    roles: [rdma_core]
+    release_notes: https://github.com/linux-rdma/rdma-core/releases
+    documents:
+      - {url: https://github.com/linux-rdma/rdma-core/blob/v57.0/Documentation/udev.md, title: "rdma-core: Kernel Module Loading (v57.0, Rocky Linux 9.7's)", read: 2026-12-12}
+      - {url: https://github.com/linux-rdma/rdma-core/blob/v57.0/kernel-boot/modules/infiniband.conf, title: "rdma-core: the modules loaded for an InfiniBand device (v57.0)", read: 2026-12-12}
+      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/configuring_infiniband_and_rdma_networks/index, title: "RHEL 9: Configuring InfiniBand and RDMA networks", read: 2026-12-12}
+    requirements:
+      - id: package-loads-modules
+        text: '"The RDMA subsystem is unique since it does not load the optional RDMA hardware modules unless the system has the rdma-core package installed"; its udev rules then load each device''s protocol modules, for InfiniBand ib_ipoib and ib_umad (/etc/rdma/modules/infiniband.conf). The role installs rdma-core where the host has an InfiniBand adapter.'
+        source: https://github.com/linux-rdma/rdma-core/blob/v57.0/Documentation/udev.md
+        code: [roles/rdma_core/vars/main.yml#_rdma_core_packages, roles/rdma_core/tasks/present.yml#Install rdma-core and the verbs utilities, roles/facts/files/infiniband.fact, roles/deploy_defaults/vars/main.yml#rdma_core]
+        verdict: conforms
+      - id: rhel-packages
+        text: 'RHEL 9: "dnf install rdma-core" for the RDMA subsystem; to verify the devices "dnf install libibverbs-utils infiniband-diags" and ibv_devices. The role installs rdma-core and libibverbs-utils; infiniband-diags comes with what links its libibmad (Slurm''s interconnect plugin) and is not removed with the component.'
+        source: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/configuring_infiniband_and_rdma_networks/index
+        code: [roles/rdma_core/vars/main.yml#_rdma_core_packages]
+        verdict: conforms
+      - id: hot-plug
+        text: '"Once an RDMA device is created by the kernel then udev will cause systemd to schedule ULP module loading services (e.g. rdma-load-modules@.service)": an adapter present before the package was installed gets its modules at the next udev add event; the role replays it on a running host.'
+        source: https://github.com/linux-rdma/rdma-core/blob/v57.0/Documentation/udev.md
+        code: [roles/rdma_core/tasks/present.yml#Load the protocol modules for the adapters already present]
+        verdict: conforms

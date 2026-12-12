@@ -105,8 +105,11 @@ nvidia_driver_headless: false
 # https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/post-installation-actions.html
 nvidia_driver_persistenced: true
 # NVSwitch HGX baseboards only: install + enable Fabric Manager (branch-matched to
-# nvidia_driver_branch, or the service will refuse to start). Off by default. From 620
-# NVIDIA's repository versions it apart from the driver (2.0.x, against the driver's
-# libnvidia-fmdrv) and its packages no longer enable the service: the role enables it.
+# nvidia_driver_branch, or the service will refuse to start). On where the host (a node
+# image: any node it boots) has an NVSwitch (roles/facts gpus.fact nvswitches); where one
+# does not, the service has nothing to manage and does not start (its unit's condition on
+# the driver's NVSwitch list, vars/main.yml). From 620 NVIDIA's repository versions it
+# apart from the driver (2.0.x, against the driver's libnvidia-fmdrv) and its packages no
+# longer enable the service: the role enables it.
 # https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html
-nvidia_driver_fabricmanager: false
+nvidia_driver_fabricmanager: "{{ (ansible_facts.ansible_local.gpus.nvswitches | default(0) | int) > 0 }}"

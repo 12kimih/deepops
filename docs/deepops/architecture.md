@@ -241,6 +241,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── raid_defaults
 │   ├── raid_metrics
 │   ├── raid_policy
+│   ├── rdma_core
 │   ├── recorded_files
 │   ├── restart_due
 │   ├── retired_settings

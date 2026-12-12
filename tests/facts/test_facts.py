@@ -39,7 +39,8 @@ class Gpus(unittest.TestCase):
             write(
                 tmp,
                 {
-                    # A 3D controller on domain 0001, a VGA one, an NVIDIA bridge, another vendor's VGA.
+                    # A 3D controller on domain 0001, a VGA one, an NVSwitch (an NVIDIA bridge),
+                    # another vendor's VGA.
                     "0001:3b:00.0/vendor": "0x10de",
                     "0001:3b:00.0/class": "0x030200",
                     "0001:3b:00.0/device": "0x2330",
@@ -54,11 +55,13 @@ class Gpus(unittest.TestCase):
                     "0000:03:00.0/device": "0x2000",
                 },
             )
-            self.assertEqual(fact("gpus", SYSFS_PCI=tmp), {"count": 2, "device_ids": ["0x1db4", "0x2330"]})
+            self.assertEqual(
+                fact("gpus", SYSFS_PCI=tmp), {"count": 2, "device_ids": ["0x1db4", "0x2330"], "nvswitches": 1}
+            )
 
     def test_no_pci_devices_is_zero(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(fact("gpus", SYSFS_PCI=tmp), {"count": 0, "device_ids": []})
+            self.assertEqual(fact("gpus", SYSFS_PCI=tmp), {"count": 0, "device_ids": [], "nvswitches": 0})
 
 
 class Bmc(unittest.TestCase):
@@ -80,6 +83,24 @@ class Bmc(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             write(tmp, {"sys/firmware/dmi/entries/1-0/type": "1"})
             self.assertEqual(fact("bmc", SYSFS=f"{tmp}/sys", DEV=f"{tmp}/dev"), {"present": False})
+
+
+class Infiniband(unittest.TestCase):
+    """infiniband.fact: the component map's hardware: infiniband (plugins/filter/components.py)."""
+
+    def test_an_infiniband_controller_on_any_vendor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, {"0000:4b:00.0/class": "0x020700", "0000:4b:00.0/vendor": "0x15b3"})
+            self.assertEqual(fact("infiniband", SYSFS_PCI=tmp), {"present": True})
+
+    def test_an_ethernet_port_is_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, {"0000:4b:00.0/class": "0x020000", "0000:4b:00.0/vendor": "0x15b3"})
+            self.assertEqual(fact("infiniband", SYSFS_PCI=tmp), {"present": False})
+
+    def test_no_pci_devices_is_false(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(fact("infiniband", SYSFS_PCI=tmp), {"present": False})
 
 
 class Topology(unittest.TestCase):

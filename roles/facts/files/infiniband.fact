@@ -1,0 +1,19 @@
+#!/bin/bash
+# {"present": true|false}: whether this host has an InfiniBand adapter on its PCI buses
+# (class 0x0207, "InfiniBand controller"), whether or not a driver has it. A ConnectX
+# port in InfiniBand mode is one; in Ethernet mode it is a network controller (0x0200)
+# and needs no InfiniBand stack. The component map reads it (plugins/filter/components.py,
+# hardware: infiniband): rdma-core, which loads IPoIB, is installed only where it says true.
+# SYSFS_PCI is the PCI device directory, for the tests.
+pci="${SYSFS_PCI:-/sys/bus/pci/devices}"
+present=false
+for dev in "$pci"/*; do
+    [ -r "$dev/class" ] || continue
+    case "$(cat "$dev/class")" in
+        0x0207*)
+            present=true
+            break
+            ;;
+    esac
+done
+printf '{"present": %s}\n' "$present"

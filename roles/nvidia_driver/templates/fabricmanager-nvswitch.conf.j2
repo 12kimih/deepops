@@ -1,0 +1,4 @@
+# {{ ansible_managed }} (roles/nvidia_driver)
+[Unit]
+After=nvidia-persistenced.service
+ConditionDirectoryNotEmpty={{ nvidia_driver_fabricmanager_nvswitches }}

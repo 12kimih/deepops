@@ -1,0 +1,30 @@
+---
+# rdma-core's module lists and udev rules, and the verbs utilities, are in place. A
+# container has no adapter: the modules loading is the canary's to show.
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the InfiniBand module list
+      ansible.builtin.slurp:
+        src: /etc/rdma/modules/infiniband.conf
+      register: rdma_core_verify_modules
+
+    - name: Find rdma-core's udev rules
+      ansible.builtin.find:
+        paths: [/usr/lib/udev/rules.d, /lib/udev/rules.d]
+        patterns: ["*rdma-hw-modules.rules"]
+      register: rdma_core_verify_rules
+
+    - name: Find ibv_devinfo
+      ansible.builtin.command: sh -c 'command -v ibv_devinfo'
+      changed_when: false
+      register: rdma_core_verify_utils
+
+    - name: Check rdma-core loads IPoIB for an InfiniBand adapter
+      ansible.builtin.assert:
+        that:
+          - rdma_core_verify_modules.content | b64decode is search('(?m)^ib_ipoib$')
+          - rdma_core_verify_rules.files | length > 0
+          - rdma_core_verify_utils.stdout | length > 0
+        quiet: true

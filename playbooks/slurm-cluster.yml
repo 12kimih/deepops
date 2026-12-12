@@ -111,6 +111,12 @@
 - name: Install software
   import_playbook: generic/software.yml
 
+# Before the storage servers and clients: a file system over IPoIB needs its interface.
+- name: Load InfiniBand's protocol modules where a host has an adapter
+  import_playbook: generic/rdma-core.yml
+  vars:
+    deepops_phase: install
+
 # Every play's hosts are an inventory group named here: a play's hosts are resolved
 # before group_vars load, so a group_vars variable could not choose them (only -e can,
 # with hostlist on the component playbook). NFS servers are the whole [slurm-nfs]
@@ -672,6 +678,11 @@
 
 - name: Remove systemd-coredump where it is no longer wanted
   import_playbook: generic/coredump.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the RDMA userspace where it is no longer wanted
+  import_playbook: generic/rdma-core.yml
   vars:
     deepops_phase: remove
 

@@ -124,6 +124,7 @@ deepops_platforms:
       - pyxis
       - raid_metrics
       - raid_policy
+      - rdma_core
       - rolling_updates
       - root_access
       - rsyslog_client

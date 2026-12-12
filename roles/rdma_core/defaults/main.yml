@@ -1,0 +1,14 @@
+---
+# present, absent or kept (docs/deepops/component-state.md): the distribution's
+# rdma-core, its RDMA userspace, on every host with an InfiniBand adapter (roles/facts
+# infiniband.fact; a node image: any node it boots). "The RDMA subsystem ... does not
+# load the optional RDMA hardware modules unless the system has the rdma-core package
+# installed" (rdma-core's Documentation/udev.md): without it an InfiniBand port is up
+# but has no IPoIB interface (ib_ipoib, in /etc/rdma/modules/infiniband.conf), so no
+# address on it and nothing that reaches a server over it. Its udev rules load the
+# modules when the adapter appears, at boot or later; the verbs utilities (ibv_devinfo)
+# come with it, as Red Hat's InfiniBand guide installs them to verify the ports. NVIDIA's
+# own stack, DOCA-OFED, is roles/mofed. A deploy sets it from deepops_components
+# (slurm_enable_rdma_core).
+# https://github.com/linux-rdma/rdma-core/blob/v57.0/Documentation/udev.md
+rdma_core_state: present
