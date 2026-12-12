@@ -18,6 +18,7 @@ storage_scale_client_state: present
 # upstream: manual https://www.ibm.com/support/fixcentral/ (IBM Storage Scale; or the storage vendor's bundle)
 storage_scale_client_version: "5.2.3-6.5"
 # gpfs.gskit's own VERSION-RELEASE, the one the release ships.
+# upstream: manual https://www.ibm.com/support/fixcentral/ (gpfs.gskit, in the release's package set above)
 storage_scale_client_gskit_version: "8.0.55-19.1"
 
 # Where the site's copy of IBM's packages is: a directory on the controller holding the

@@ -215,7 +215,7 @@ run upgrades them with the role's configuration. A plain deploy refuses a releas
 older than the role's.
 
 ```bash
-ansible-playbook -K playbooks/slurm-cluster/slurm-upgrade.yml -e slurm_version=25.05.9
+ansible-playbook -K playbooks/slurm-cluster/slurm-upgrade.yml -e slurm_version=<intermediate>
 ansible-playbook -K playbooks/slurm-cluster/slurm-upgrade.yml
 ```
 
