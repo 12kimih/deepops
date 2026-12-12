@@ -26,3 +26,36 @@
       vars:
         hosts_fragment_name: test
         hosts_fragment_lines: []
+
+    # A host whose file no deploy has assembled: a component's lines join it, and the
+    # names already there stay.
+    - name: Write a hosts file deepops has not written
+      ansible.builtin.copy:
+        content: "127.0.0.1 localhost\n192.0.2.30 site-test\n"
+        dest: /etc/hosts.unmanaged-test
+        mode: "0644"
+
+    - name: Add a component's lines there
+      ansible.builtin.include_role:
+        name: deepops_hosts
+        tasks_from: fragment
+      vars:
+        hosts_file: /etc/hosts.unmanaged-test
+        hosts_fragments_dir: /etc/hosts.unmanaged-test.d
+        hosts_fragment_name: test
+        hosts_fragment_lines: ["192.0.2.20 registry-test"]
+
+    - name: Read that file
+      ansible.builtin.slurp:
+        src: /etc/hosts.unmanaged-test
+      register: hosts_unmanaged_file
+
+    - name: Check its names stayed and the component's joined them
+      ansible.builtin.assert:
+        that:
+          - _text is search('(?m)^192\.0\.2\.30 site-test$')
+          - _text is search('(?m)^127\.0\.0\.1 localhost$')
+          - _text is search('(?m)^192\.0\.2\.20 registry-test$')
+        fail_msg: "{{ _text }}"
+      vars:
+        _text: "{{ hosts_unmanaged_file.content | b64decode }}"

@@ -34,7 +34,7 @@
 - name: Install user-defined custom hosts file
   ansible.builtin.copy:
     src: "{{ hosts_file_src }}"
-    dest: "{{ hosts_fragments_dir }}/00-deepops.hosts"
+    dest: "{{ hosts_base_fragment }}"
     owner: root
     group: root
     mode: "0644"
@@ -44,7 +44,7 @@
 - name: Write this role's part of the hosts file
   ansible.builtin.template:
     src: etc_hosts.j2
-    dest: "{{ hosts_fragments_dir }}/00-deepops.hosts"
+    dest: "{{ hosts_base_fragment }}"
     owner: root
     group: root
     mode: "0644"

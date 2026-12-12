@@ -18,6 +18,21 @@
     mode: "0755"
   when: hosts_fragment_lines | length > 0
 
+# A host whose file no deploy has assembled yet (its own, or slurm_configure_etc_hosts
+# off) keeps that file as the base: the assembly below would otherwise replace it with
+# the components' fragments alone (a head node lost every name but Warewulf's,
+# 2026-12-12). The first run of this role's main writes its own base over it.
+- name: Keep the hosts file as it is as the base of the fragments
+  ansible.builtin.copy:
+    src: "{{ hosts_file }}"
+    dest: "{{ hosts_base_fragment }}"
+    remote_src: true
+    force: false
+    owner: root
+    group: root
+    mode: "0644"
+  when: hosts_fragment_lines | length > 0
+
 - name: Write the lines of {{ hosts_fragment_name }}
   ansible.builtin.copy:
     content: "# {{ hosts_fragment_name }} (roles/deepops_hosts tasks_from: fragment)\n{{ hosts_fragment_lines | join('\n') }}\n"
