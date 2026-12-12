@@ -15,6 +15,9 @@ StartLimitBurst=5
 TimeoutStartSec=0
 Restart=always
 RestartSec=10
+{% for command in _container_service.exec_condition %}
+ExecCondition={{ command | systemd_exec_line }}
+{% endfor %}
 # No API (dockerd down or its socket gone) fails the start here, plainly.
 ExecStartPre=/usr/bin/docker info --format ok
 ExecStartPre=-/usr/bin/docker stop %n

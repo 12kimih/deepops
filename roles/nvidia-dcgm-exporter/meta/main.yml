@@ -6,6 +6,7 @@ dependencies:
   - role: retired_settings  # has_gpus
   - role: prometheus_paths
   - role: deploy_defaults  # the component map: where Prometheus runs
+  - role: deepops_paths  # deepops_nvidia_gpu_condition
 
 galaxy_info:
   namespace: deepops

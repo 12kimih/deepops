@@ -15,4 +15,4 @@ dependencies:
     vars: {platforms_role: nvidia_driver}
   - role: nvidia_versions  # nvidia_driver_branch
   - role: retired_settings  # nvidia_driver_ubuntu_use_open_kernel_modules
-  - role: deepops_paths  # deepops_image_build, deepops_kernel, deepops_package_mark
+  - role: deepops_paths  # deepops_image_build, deepops_kernel, deepops_package_mark, deepops_nvidia_gpu_condition

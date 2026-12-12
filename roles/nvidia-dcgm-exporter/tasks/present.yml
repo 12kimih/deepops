@@ -67,6 +67,8 @@
       # --device nvidia.com/gpu=all reads the CDI specification, which this unit
       # writes at boot (roles/nvidia_container_toolkit).
       after: [nvidia-cdi-refresh.service]
+      # Only where there is a GPU: a node image runs it on CPU nodes too.
+      exec_condition: ["{{ deepops_nvidia_gpu_condition }}"]
       mounts:
         - {src: "{{ dcgm_exporter_config_dir }}", dst: "{{ _dcgm_exporter_config_mount }}", readonly: true}
       args: [--collectors, "{{ _dcgm_exporter_config_mount }}/{{ dcgm_exporter_counters_file }}",
