@@ -7,22 +7,22 @@ It runs as its own account (`cluster_bot_user`, from `system_accounts`) under a 
 systemd unit, and acts on other hosts only over its SSH key, whose one forced command
 there runs only the services the host offers (below).
 
-Every request is a subcommand of ONE slash command, `cluster_bot_command` (`/cluster`
-by default; just `/cluster` is the help):
+Every request is a subcommand of ONE slash command, `cluster_bot_command` (by default
+the cluster's name, `/<cluster>`; alone, it is the help):
 
 <!-- BEGIN GENERATED: bot-subcommands -->
-- `/cluster join`: ask for a cluster account
-- `/cluster leave`: give back your cluster account
-- `/cluster unban`: ask to lift a ban after failed logins
-- `/cluster project`: start a collaboration folder
-- `/cluster data`: ask for public data stored once for everyone
-- `/cluster usage`: where you stand against every rule, as the usage command shows it
-- `/cluster help`: this list
+- `/<cluster> join`: ask for a cluster account
+- `/<cluster> leave`: give back your cluster account
+- `/<cluster> unban`: ask to lift a ban after failed logins
+- `/<cluster> project`: start a collaboration folder
+- `/<cluster> data`: ask for public data stored once for everyone
+- `/<cluster> usage`: where you stand against every rule, as the usage command shows it
+- `/<cluster> help`: this list
 <!-- END GENERATED: bot-subcommands -->
 
 Slack's slash commands are not namespaced (the app installed last wins a name) and
 `/leave` is Slack's own, so the bot claims one name; a second cluster in the same
-workspace sets another. The subcommands are one table (`cluster_bot/commands.py`,
+workspace answers to its own. The subcommands are one table (`cluster_bot/commands.py`,
 `SUBCOMMANDS`) that the dispatcher, the help, the Home tab, the Slack app manifest and
 the list above all come from (`scripts/docs/generate.py`); a test requires a handler for
 each, and no command name Slack uses itself. App commands do not run inside message
@@ -32,7 +32,7 @@ Features: account requests, unban requests, collaboration folders and shared dat
 requests (below), reminders before a person's last day, the pinned ban list, the docs
 site's notices posted on their date and each channel's guide.
 
-Account requests (`/cluster join`, `/cluster leave`): a newcomer gives a login, a name, a team (the
+Account requests (`/<cluster> join`, `/<cluster> leave`): a newcomer gives a login, a name, a team (the
 accounting file's accounts without children, but `cluster_bot_join_exclude`) and an SSH
 public key; a person leaving (or an administrator, for anyone) asks to give an account
 back. Both are checked first, wait for an administrator's button, and then become a pull
@@ -82,7 +82,7 @@ administrators' messages carry no count in a title either, as "Banned addresses"
 
 What a newcomer needs before the first login (`cluster_bot_connect`: the SSH host and
 port and the guide from `cluster_info`, the portal's `open_ondemand_url`
-(roles/open_ondemand_defaults) when Open OnDemand is installed) is in the `/cluster join` reply,
+(roles/open_ondemand_defaults) when Open OnDemand is installed) is in the `/<cluster> join` reply,
 with how an account comes about, and in a DM the bot sends once the person's account
 exists on its host (checked every `REMIND_EVERY` seconds, `cluster_bot/app.py`; the first run only records the accounts there are,
 in `accounts-welcomed.json`). Slack only: these facts never go to the public docs.
@@ -97,19 +97,19 @@ people` run and its countdown starts over. A stage the deadline was already insi
 the bot first saw it is skipped (an allocation made for ten days gets no 14-day reminder;
 a bot started late does not catch up), except the last, which is always sent.
 
-Collaboration folders (`/cluster project` and the Home tab): start a project, ask to join one,
+Collaboration folders (`/<cluster> project` and the Home tab): start a project, ask to join one,
 and, as its owner, add people with a role (owner, member, viewer), change roles, take
 people out, change its purpose or ask to close it. Each is a pull request on the roster's
 `projects`; joining waits for one of the project's owners (a DM with buttons), starting
 and closing for an administrator, the rest opens at once. After a deploy everyone whose
 role changed is told. See [shared-space.md](shared-space.md#in-slack-the-cluster-bot).
 
-Shared data requests (`/cluster data`): public data stored once for everyone under
+Shared data requests (`/<cluster> data`): public data stored once for everyone under
 `/home/shared/<kind>/<name>`, approved by an administrator, downloaded by the home
 server's `shared-data` service as the shared account; the bot tells the requester when
 it is there, and runs its cleanup notices (shared-space.md#shared-data).
 
-Unban requests (`/cluster unban`): someone whose address fail2ban banned (bans are for
+Unban requests (`/<cluster> unban`): someone whose address fail2ban banned (bans are for
 good, `roles/fail2ban`) gives the address and what happened. The bot checks the address
 is banned now on a host where fail2ban runs, an administrator approves, and the ban is
 lifted on every such host (`fail2ban-client unban`, which also drops it from fail2ban's
@@ -122,7 +122,7 @@ without asking: the round keeps one pinned message of the bans now: the count,
 each host's count and the newest ban, with every ban, newest first, in its thread, as many
 replies as Slack's limits need, edited in place. The bans made and the bans lifted since
 its last look are appended to the same thread as records, never edited (mentioning no
-one: a ban needs no one to act, and a person locked out asks with `/cluster unban`): the
+one: a ban needs no one to act, and a person locked out asks with `/<cluster> unban`): the
 message shows the bans now, its thread every change. A round that could not post them
 records nothing, so the next tells the same changes. Nothing is cut. Its first look only learns the bans made before it; a host it cannot
 read keeps its bans on the list as last seen and is named there.
@@ -423,7 +423,7 @@ app's and bot user's name (`cluster_bot_app_name`, `<cluster_info.name>-bot`; im
 into an existing app renames it and keeps its tokens and webhook), interactivity, Socket Mode and every bot scope the cluster's Slack features
 need (`cluster_bot.commands.SCOPES`, each with why; a test fails when the code calls a
 Slack method whose scope is missing). The same file without a deploy:
-`cd roles/cluster_bot/files && python3 -m cluster_bot.commands manifest /cluster <cluster>-bot [EXTRA SCOPE ...]`
+`cd roles/cluster_bot/files && python3 -m cluster_bot.commands manifest /<cluster> <cluster>-bot [EXTRA SCOPE ...]`
 (`cluster_bot_extra_scopes`: scopes the app keeps for other tools, incoming-webhook when
 Alertmanager posts through the app's webhook). A cluster that only posts (alerts,
 reports) runs no bot and takes `manifest --posts-only` instead

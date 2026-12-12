@@ -17,7 +17,7 @@
 
 Slack slash commands are not namespaced: the most recently installed app's wins, and
 /leave is Slack's own (leave the channel). So the bot has ONE command, named by the site
-(cluster_bot_command, /cluster by default, so two clusters can share a workspace), and
+(cluster_bot_command, /<cluster_info.name> by default, so clusters can share a workspace), and
 every request is a subcommand of it. The dispatcher (cluster_bot.app), the help text,
 the Home tab, the manifest and the docs all come from SUBCOMMANDS: a subcommand added
 here is everywhere at once, and the tests require a handler for each.

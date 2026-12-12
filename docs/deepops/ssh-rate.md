@@ -59,7 +59,7 @@ shows only "Connection closed". So a refusal is never silent:
   it lasts (`slurm-usage-report --ssh`, every 5 minutes on the report's host);
 - the administrators get one line per refusal in their channel and the alert
   `SshLoginRefused` (`SshSessionRateHigh` at the warning level, info);
-- `usage login-node`, `/cluster usage` and the bot's Home tab show the row
+- `usage login-node`, `/<cluster> usage` and the bot's Home tab show the row
   "SSH 접속 빈도" (cluster_tools.rules `ssh-rate`).
 
 A timer (`ssh-rate-metrics`, every minute) publishes each person's count and any

@@ -102,6 +102,16 @@ class AppName(unittest.TestCase):
             with self.subTest(info=info):
                 self.assertEqual(render(template, {"cluster_info": info}), want)
 
+    def test_the_deploy_names_the_command_after_the_cluster(self):
+        template = role_defaults("cluster_bot")["cluster_bot_command"]
+        for info, want in (
+            ({"name": "c1-cluster"}, "/c1-cluster"),
+            ({"name": ""}, "/cluster"),
+            ({}, "/cluster"),
+        ):
+            with self.subTest(info=info):
+                self.assertEqual(render(template, {"cluster_info": info}), want)
+
     def test_both_manifests_default_to_the_same_name(self):
         self.assertEqual(commands.manifest("/c")["display_information"]["name"], commands.APP_NAME)
         self.assertEqual(commands.posts_manifest()["display_information"]["name"], commands.APP_NAME)

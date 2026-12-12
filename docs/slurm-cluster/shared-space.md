@@ -25,7 +25,7 @@ one.
 Read-only to everyone, writable by `shared` alone (mode 2755). Read models by their
 path; keep `HF_HOME` (tokens) in your own home.
 
-**Asking for it.** `/cluster data` in Slack opens a form: the kind (datasets, models,
+**Asking for it.** `/<cluster> data` in Slack opens a form: the kind (datasets, models,
 containers), a name (the folder), the public https URL, the size and what it is for, and
 the sha256 when the source gives one. The bot refuses an existing name or a size the
 budget cannot take (counting downloads still running); otherwise an administrator
@@ -167,7 +167,7 @@ roles as `shared_projects: "{{ people_roster.projects | default({}) }}"`.
 
 | Who | What | How | Decided by |
 |---|---|---|---|
-| anyone | start a project (they own it), with other owners, members and viewers | `/cluster project`, or the Home tab's "새 공동작업 폴더" | an administrator |
+| anyone | start a project (they own it), with other owners, members and viewers | `/<cluster> project`, or the Home tab's "새 공동작업 폴더" | an administrator |
 | anyone | join a project as a member or a viewer | Home tab, "참여 요청" | any one of its owners (a DM with buttons) |
 | an owner | add someone, change their role, take them out | Home tab, the project's menu | at once |
 | an owner | change the purpose | the project's menu | at once |

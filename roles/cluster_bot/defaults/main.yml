@@ -13,9 +13,11 @@
 # (roles/cluster_bot_access).
 cluster_bot_state: present
 
-# The bot's one slash command; its subcommands come from cluster_bot.commands. Another
-# cluster sharing the workspace takes another name.
-cluster_bot_command: /cluster
+# The bot's one slash command, the cluster's name (at most 32 characters with the slash,
+# Slack's limit): Slack gives a name two apps claim to the one installed last, so in a
+# shared workspace each cluster answers to its own. Its subcommands come from
+# cluster_bot.commands.
+cluster_bot_command: "/{{ cluster_info.name | default('', true) | default('cluster', true) }}"
 # The Slack app's and its bot user's name in the generated manifest (one app for the
 # cluster: its bot token is slack_bot_token): <cluster_info.name>-bot, whatever the app
 # does (a post-only app keeps its name when it takes the bot's scopes), so each

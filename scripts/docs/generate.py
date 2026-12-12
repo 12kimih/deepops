@@ -32,7 +32,7 @@ Generators:
                         its role, the switches and groups that place it, what it needs
                         and whether its removal is explicit
   bot-subcommands       the cluster bot's subcommands (cluster_bot.commands
-                        SUBCOMMANDS), with the default command
+                        SUBCOMMANDS), under the command /<cluster>
   exporters             what Prometheus scrapes (prometheus_exporters, roles/prometheus_paths):
                         each exporter's groups (from the registry) and port setting
   ports                 every port a role listens on or sends to (a *_port default): its
@@ -253,8 +253,8 @@ def gen_bot_subcommands(_arg, _page=None):
     ]
     from cluster_bot import commands
 
-    command = defaults("cluster_bot")["cluster_bot_command"]
-    return "\n".join(commands.doc_lines(command)) + "\n"
+    # cluster_bot_command is the cluster's own name, which deepops' pages leave open.
+    return "\n".join(commands.doc_lines("/<cluster>")) + "\n"
 
 
 def registry():
