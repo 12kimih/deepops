@@ -83,6 +83,9 @@
       ansible.builtin.include_tasks: answers.yml
       vars:
         sshd_answers_on: "{{ _listen_after }}"
+      # No sshd runs in an image (the node starts it at boot), and its addresses there are
+      # the server's own: an answer would be the server's sshd.
+      when: not deepops_image_build | bool
   rescue:
     - name: Note what failed
       ansible.builtin.set_fact:
@@ -114,7 +117,7 @@
       vars:
         sshd_answers_on: "{{ _listen_before }}"
         sshd_answers_ignore: true
-      when: _changed or _move
+      when: (_changed or _move) and not deepops_image_build | bool
 
     - name: Report the configuration put back
       ansible.builtin.fail:

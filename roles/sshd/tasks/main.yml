@@ -118,6 +118,21 @@
         mode: "0755"
       when: sshd_os.privsep_dir | length > 0
 
+    - name: Make the directory of the throwaway host key
+      ansible.builtin.file:
+        path: "{{ _sshd_check_key | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: deepops_image_build | bool
+
+    - name: Make the throwaway host key sshd reads the configuration with in an image
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, "", -C, "", -f, "{{ _sshd_check_key }}"]
+        creates: "{{ _sshd_check_key }}"
+      when: deepops_image_build | bool
+
     - name: Read the ports sshd listens on now
       ansible.builtin.command:
         argv: "{{ sshd_effective_argv }}"
@@ -245,7 +260,7 @@
 
             - name: Let sshd check the whole configuration
               ansible.builtin.command:
-                argv: [sshd, -t]
+                argv: "{{ ['sshd', '-t'] + _sshd_key_argv }}"
               register: sshd_check
               changed_when: false
               when:
@@ -304,6 +319,13 @@
           loop: "{{ sshd_written | selectattr('backup_file', 'defined') | list }}"
           loop_control:
             label: "{{ item.backup_file }}"
+  always:
+    - name: Remove the throwaway host key
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: ["{{ _sshd_check_key }}", "{{ _sshd_check_key }}.pub"]
+      when: deepops_image_build | bool
 
 - name: Record what this role writes
   ansible.builtin.include_role:
