@@ -17,8 +17,10 @@
 #
 # The image's hardware is its nodes': in the chroot /sys is the server's, so the first
 # play reads each node's own (roles/facts) over SSH, changing nothing there but the
-# fact scripts deepops gives every host. A node down is left out and named; a component
-# only it needs, or its own health check lines, wait for a run after it is up.
+# fact scripts deepops gives every host. A node down is left out and named (its one
+# unreachable try, ignored, then the play ends for it: a play that ignored it throughout
+# ran every later task on a node it never reached); a component only it needs, or its
+# own health check lines, wait for a run after it is up.
 - name: Read the hardware of the nodes the image boots
   hosts: warewulf-node
   vars:
@@ -27,8 +29,19 @@
     # for the facts and for the record alike.
     image_node_become: "{{ (ansible_user | default(lookup('ansible.builtin.env', 'USER'))) != 'root' }}"
   become: "{{ image_node_become }}"
-  gather_facts: true
-  ignore_unreachable: true
+  gather_facts: false
+  pre_tasks:
+    - name: Reach the node
+      ansible.builtin.ping:
+      ignore_unreachable: true
+      register: image_node_reached
+
+    - name: Leave out a node that is down
+      ansible.builtin.meta: end_host
+      when: image_node_reached is unreachable
+
+    - name: Gather the node's facts
+      ansible.builtin.setup:
   roles:
     - facts
   post_tasks:
