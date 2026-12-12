@@ -18,6 +18,7 @@ upstreams:
       - {url: https://slurm.schedmd.com/quickstart_admin.html, title: Quick Start Administrator Guide (26.05), read: 2026-12-10}
       - {url: https://slurm.schedmd.com/upgrades.html, title: Upgrade Guide (26.05), read: 2026-12-10}
       - {url: https://slurm.schedmd.com/accounting.html, title: "Accounting, MySQL configuration (26.05)", read: 2026-12-06}
+      - {url: https://mariadb.com/docs/server/server-management/variables-and-modes/server-system-variables, title: "MariaDB server system variables (bind_address)", read: 2026-12-12}
       - {url: https://slurm.schedmd.com/pam_slurm_adopt.html, title: pam_slurm_adopt (26.05), read: 2026-12-10}
       - {url: https://slurm.schedmd.com/cgroup_v2.html, title: cgroup v2 plugin (26.05), read: 2026-12-06}
       - {url: https://slurm.schedmd.com/configless_slurm.html, title: Configless Slurm (26.05), read: 2026-12-06}
@@ -108,6 +109,11 @@ upstreams:
         verdict: open
         finding: scheduler S1
         until: 2027-01-05
+      - id: db-loopback
+        text: 'MariaDB "listens for TCP/IP connections on all addresses" by default; bind_address names another, set at the start; "In some systems, such as Debian and Ubuntu, the bind_address is set to 127.0.0.1". The accounting database serves slurmdbd on its own host over the socket, so the role sets 127.0.0.1 on every platform.'
+        source: https://mariadb.com/docs/server/server-management/variables-and-modes/server-system-variables
+        code: [roles/slurm/vars/main.yml#_slurm_db_server_defaults, roles/slurm/tasks/database.yml]
+        verdict: conforms
       - id: cgroup-v2
         text: cgroup v2 (autodetect recommended, forcing cgroup/v2 allowed); slurmd runs under systemd with Delegate=yes; dbus and eBPF at build time.
         source: https://slurm.schedmd.com/cgroup_v2.html

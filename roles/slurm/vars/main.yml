@@ -233,6 +233,12 @@ _slurm_db_server_defaults:
   innodb_lock_wait_timeout: 900
   max_allowed_packet: 16777216
   innodb_snapshot_isolation: "OFF"
+  # The server holds only slurmdbd's database, which slurmdbd on this host reaches over the
+  # socket (slurmdbd.conf names no StorageHost): no network address of the host is to
+  # listen. MariaDB listens on every address unless told otherwise; Debian and Ubuntu's
+  # package sets 127.0.0.1, Rocky Linux's does not (server-system-variables, bind_address).
+  # The server takes it at a start, so a running one asks for a reboot.
+  bind_address: 127.0.0.1
 _slurm_db_server: >-
   {{ _slurm_db_server_defaults | combine(slurm_db_server_settings) | dict2items | rejectattr('value', 'none') | list | items2dict }}
 # Where the distribution's server reads its drop-ins, last in name order.
