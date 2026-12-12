@@ -2,6 +2,7 @@
 dependencies:
   - role: retired_settings  # cluster_tools_environment (now user_environment)
   - role: model_cache_defaults  # model_cache_hub, SHARED_HF_HUB_CACHE
+  - role: ai_agent_rules_defaults  # the rules for COPILOT_CUSTOM_INSTRUCTIONS_DIRS, AIDER_READ
 
 galaxy_info:
   namespace: deepops

@@ -3,6 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: ai_agent_rules}
   - role: prometheus_paths  # pin_watch_dir, its declaration of the pinned rules
+  - role: ai_agent_rules_defaults  # ai_agent_rules_url, ai_agent_rules_dir
 
 galaxy_info:
   namespace: deepops

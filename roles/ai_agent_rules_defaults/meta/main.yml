@@ -1,0 +1,10 @@
+---
+dependencies: []
+
+galaxy_info:
+  namespace: deepops
+  role_name: ai_agent_rules_defaults
+  author: DeepOps
+  description: Where the AI agent rules come from and where every host keeps them, named once
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

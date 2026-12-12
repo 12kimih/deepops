@@ -28,6 +28,12 @@ user_environment_defaults:
   # CUDA_DEVICE_ORDER environmental variable must be set to CUDA_DEVICE_ORDER=PCI_BUS_ID".
   # In jobs only: a login has no GPU.
   CUDA_DEVICE_ORDER: {job: PCI_BUS_ID}
+  # The cluster's AI agent rules (roles/ai_agent_rules) for the agents that read extra
+  # rules from a variable: GitHub Copilot CLI reads the AGENTS.md of each directory in
+  # COPILOT_CUSTOM_INSTRUCTIONS_DIRS, Aider adds AIDER_READ to every chat, read-only.
+  # Empty, not set: no rules on the cluster.
+  COPILOT_CUSTOM_INSTRUCTIONS_DIRS: "{{ ai_agent_rules_dir if ai_agent_rules_url | length > 0 else '' }}"
+  AIDER_READ: "{{ ai_agent_rules_dir ~ '/AGENTS.md' if ai_agent_rules_url | length > 0 else '' }}"
 
 # The site's differences, by name: an entry replaces the default of that name, null
 # drops it. Tool defaults belong here too (SINFO_FORMAT, SQUEUE_FORMAT: see `man sinfo`): unlike an
