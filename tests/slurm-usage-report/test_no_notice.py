@@ -3,6 +3,7 @@ cluster_notify_medium): each cancel comes once its condition has held its time, 
 notice, warning or message before or after it, nothing tries to reach Slack, and the
 journal says what was done (no cluster needed)."""
 
+import contextlib
 import io
 import json
 import sys
@@ -176,12 +177,107 @@ class Hourly(unittest.TestCase):
             self.assertEqual(Path(ok.format(run="hourly")).read_text(),
                              f'slurm_usage_report_last_success_timestamp_seconds{{run="hourly"}} {NOW}\n')  # fmt: skip
 
-    def test_the_runs_that_only_tell_refuse(self):
-        for argv in (["--weekly"], ["--disk"], ["--ssh"], ["--alerts"], ["--to", "#x"]):
+    def test_the_runs_with_nowhere_to_report_refuse(self):
+        for argv in (
+            ["--weekly"],
+            ["--disk"],
+            ["--ssh"],
+            ["--alerts"],
+            ["--to", "#x"],
+            ["--io", "--to", "#x"],
+        ):
             with self.subTest(argv=argv), tempfile.TemporaryDirectory() as d, \
                     self.assertRaises(SystemExit) as stop:  # fmt: skip
                 self.run_hourly(d, [], argv=argv)
             self.assertEqual(stop.exception.code, 2)
+
+
+class StatusChannel(unittest.TestCase):
+    """A cluster that tells no person may still have a status channel: the hourly, weekly
+    and daily reports go there, and nobody gets a DM."""
+
+    class Client:
+        """Posts are recorded; a DM or a member lookup fails the test."""
+
+        token, counts = "xoxb", None
+
+        def __init__(self, *_, **__):
+            self.posts = []
+
+        def post(self, channel, text, blocks=None, thread_ts=None, cls=None, **_):
+            self.posts.append((channel, cls))
+            return "1.0"
+
+        def __getattr__(self, name):
+            raise AssertionError(f"Slack.{name} called: nobody is told")
+
+    def run_(self, d, *argv, **patches):
+        cfg = dict(test_report.CONFIG, **dict(NONE, slack_token="xoxb", channel="C0STATUS"),
+                   state_file=f"{d}/state.json", cancel_after_hours=2)  # fmt: skip
+        Path(f"{d}/config.json").write_text(json.dumps(cfg))
+        client, kept = self.Client(), []
+        idle = [test_report.idle_job("7", "alice")]
+
+        def keep(slack, channel, key, *_, **__):
+            kept.append((channel, key.split()[0]))
+            return {"channel": channel, "ts": "1.0"}
+
+        gone = set()
+
+        def slurm_answer(*cmd):
+            if cmd[0] == "scancel":
+                gone.update(cmd[1:])
+            if cmd[:4] != ("scontrol", "--json", "show", "jobs"):
+                return ""
+            states = ("CANCELLED", "COMPLETING") if cmd[-1] in gone else ("RUNNING",)
+            return job_reply(cmd[-1], *states, user="alice")
+
+        data = {"jobs": idle, "nodes": {"gpu1": 8}, "reasons": [], "pending": {}}
+        fakes = {"collect_slurm": lambda now: dict(data), "collect_gpus": lambda *_: {},
+                 "analyze": lambda jobs, *_: jobs, "site_info": dict, "keep": keep,
+                 "append": lambda *_: None, "pin_only": lambda *_: None, "client": lambda *_: client,
+                 "run": slurm_answer, "day_hours": lambda *_, **__: None, **patches}  # fmt: skip
+        with contextlib.ExitStack() as stack:
+            for name, fake in fakes.items():
+                stack.enter_context(mock.patch.object(report, name, fake))
+            stack.enter_context(mock.patch.object(sys, "argv", ["r", "--config", f"{d}/config.json", *argv]))
+            stack.enter_context(mock.patch.object(report.time, "time", lambda: NOW))
+            err = stack.enter_context(mock.patch("sys.stderr", io.StringIO()))
+            stack.enter_context(mock.patch("sys.stdout", io.StringIO()))
+            code = report.main()
+        return code, kept, client.posts, err.getvalue()
+
+    def test_the_hourly_run_cancels_and_keeps_the_days_message(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, kept, posts, err = self.run_(d)
+        self.assertEqual((code, kept, posts), (0, [("C0STATUS", report.DAY_KEY.split()[0])], []), err)
+        self.assertIn("cancelled 7 of alice (gpu-idle)", err)
+
+    def test_the_weekly_report_is_posted(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, _, posts, err = self.run_(d, "--weekly", collect_week=lambda *_: [])
+        self.assertEqual((code, posts), (0, [("C0STATUS", "report")]), err)
+
+    def test_the_disk_report_names_people_past_a_level_and_tells_none(self):
+        data = {"rows": True}
+        row = ("h", "/home", "alice", {})
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(report.disk_report, "collect", lambda *_: data), \
+                mock.patch.object(report.disk_report, "over_warn", lambda _: [row]), \
+                mock.patch.object(report.disk_report, "projects_owned", lambda _: []), \
+                mock.patch.object(report.disk_report, "row_key", lambda _: "alice /home warn"), \
+                mock.patch.object(report.disk_report, "row_kind", lambda _: "disk-warn"), \
+                mock.patch.object(report.disk_report, "render", lambda *_, **__: (("t", []), [])):  # fmt: skip
+            code, kept, posts, err = self.run_(d, "--disk")
+            self.assertFalse(Path(f"{d}/disk.json").exists(), "nobody told, nothing recorded")
+        self.assertEqual((code, kept, posts), (0, [("C0STATUS", report.DISK_KEY.split()[0])], []), err)
+
+    def test_what_only_tells_a_person_still_refuses(self):
+        for argv in (["--ssh"], ["--alerts"], ["--io", "--to", "#x"]):
+            with self.subTest(argv=argv), tempfile.TemporaryDirectory() as d:
+                with self.assertRaises(SystemExit) as stop:
+                    self.run_(d, *argv)
+                self.assertEqual(stop.exception.code, 2)
 
 
 class IoNone(unittest.TestCase):

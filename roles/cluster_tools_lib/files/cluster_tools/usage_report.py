@@ -46,15 +46,18 @@ Every DM repeats by its kind's tier (cluster_tools.notices.KINDS), the hours of 
 notice_repeat_hours (owner 2026-12-03).
 
 Whom it tells is the cluster's one switch (notify_medium: cluster_notify_medium, cluster_tools.
-notices CHANNELS). On none, nobody is told: only the two runs that act stay, the
-hourly one and --io; no person gets a DM, nothing goes to the status channel, no
-notice, warning or repeat is tried, and each cancel comes once its condition has held
-its time (cluster_tools.ladder: cancel_after_hours of idle GPUs, io_cancel_after_hours
-of the disk held). Each cancel is said in the run's journal and marked in the job's
-AdminComment, as on every cluster. Where the administrators see things is not the
-person's channel: the I/O rule's day list still goes to admin_channel where one is set
-(with a bot token). The runs that only tell (--weekly, --disk, --ssh, --alerts) and
---to refuse to run there.
+notices CHANNELS). On none, nobody is told: no person gets a DM, no notice, warning or
+repeat is tried, and each cancel comes once its condition has held its time
+(cluster_tools.ladder: cancel_after_hours of idle GPUs, io_cancel_after_hours of the
+disk held). Each cancel is said in the run's journal and marked in the job's
+AdminComment, as on every cluster. The runs that only tell a person (--ssh, --alerts)
+refuse to run there.
+
+Where the cluster is seen is another matter, each channel its own switch: the status
+channel (channel) gets the hourly, weekly and daily reports wherever one is set, whether
+people are told or not, and the administrators' (admin_channel) theirs. With no status
+channel the hourly run and --io only act, and --weekly, --disk and --to, which only
+report, refuse to run.
 Standard library only.
 """
 
@@ -922,9 +925,13 @@ def report_once():
         ap.error("--at goes with --disk")
     cfg = load_config(args.config)
     tells = notices.tells(cfg["notify_medium"])
-    if not tells and (args.weekly or args.disk or args.ssh or args.alerts or args.to):
-        ap.error("this cluster tells no one (notify_medium none): only the hourly run and --io act, "
-                 "and --weekly, --disk, --ssh, --alerts and --to only tell")  # fmt: skip
+    posts = bool(cfg["channel"])
+    if not tells and (args.ssh or args.alerts or (args.io and args.to)):
+        ap.error("this cluster tells no one (notify_medium none): --ssh, --alerts and a preview of "
+                 "--io only tell a person")  # fmt: skip
+    if not tells and not posts and (args.weekly or args.disk or args.to):
+        ap.error("this cluster tells no one (notify_medium none) and has no status channel (channel): "
+                 "--weekly, --disk and --to only report")  # fmt: skip
     for name, run_ in (("weekly", weekly), ("disk", disk), ("io", io), ("ssh", ssh), ("alerts", alerts)):
         if getattr(args, name):
             run_(cfg, args)
@@ -945,7 +952,7 @@ def report_once():
         idle=analyze(report["jobs"], gpu, window, cfg["idle_util_threshold"]),
     )
     # Today's GPU-hours so far, for the day message (a preview's too); none without one.
-    report["hours"] = day_hours(cfg, dates.day(now), now) if tells else None
+    report["hours"] = day_hours(cfg, dates.day(now), now) if posts or args.to else None
     track_idle(report["idle"], state["idle"], now, window)
     # Whom this run tells: a preview tells no one, and records nothing; nor does a
     # cluster that tells no one.
@@ -958,16 +965,17 @@ def report_once():
         )
     )  # fmt: skip
     report["told"] = state["told"]
-    if not tells:
-        acted(report, cfg, slack, state, now, preview)
-        succeeded(cfg, args, "hourly")
-        return
     hot = io_recent(cfg, now - 3600)
     if preview:  # a preview notifies, cancels and records nothing
         channel = preview_channel(slack, args.to) or cfg["channel"]
-        ts = slack.post(channel, *status_card(report, cfg), cls="report")
-        for text, blocks in hour_record(report, cfg, hot=hot):
-            slack.post(channel, text, blocks, thread_ts=ts)
+        if channel:
+            ts = slack.post(channel, *status_card(report, cfg), cls="report")
+            for text, blocks in hour_record(report, cfg, hot=hot):
+                slack.post(channel, text, blocks, thread_ts=ts)
+        else:  # no status message to show: what the run would do
+            for j in report["idle"]:
+                if idle_cancel_due(j, cfg, now):
+                    print(f"would cancel {j['label']} of {j['user']} (gpu-idle)")
         return
     # From here the state is saved whatever fails: when each job turned idle and whom
     # this run notified, so a failure is not followed by notifying everyone again.
@@ -975,7 +983,8 @@ def report_once():
     try:
         cancelled = act(report, cfg, slack, state["users"], now, failures)
         cancelled += io_cancelled(cfg, state["io_recorded"])
-        record_day(slack, cfg, state, report, cancelled, hot, failures)
+        if posts:
+            record_day(slack, cfg, state, report, cancelled, hot, failures)
     finally:
         write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
     if failures:
@@ -997,24 +1006,6 @@ def succeeded(cfg, args, run_name):
         return
     values = {prom_key("slurm_usage_report_last_success_timestamp_seconds", run=run_name): int(time.time())}
     write_textfile(cfg["success_textfile"].format(run=run_name), prom_render(values))
-
-
-def acted(report, cfg, slack, state, now, preview):
-    """The hourly run of a cluster that tells no one (notify_medium none): the cancels alone
-    (act), with no status message and no DM; a preview (--dry-run) prints what would be
-    cancelled and does nothing. The state is saved whatever fails."""
-    if preview:
-        for j in report["idle"]:
-            if idle_cancel_due(j, cfg, now):
-                print(f"would cancel {j['label']} of {j['user']} (gpu-idle)")
-        return
-    failures = []
-    try:
-        act(report, cfg, slack, state["users"], now, failures)
-    finally:
-        write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
-    if failures:
-        raise RuntimeError("; ".join(failures))
 
 
 def remember_week(weeks, rows, now):
@@ -1098,7 +1089,8 @@ def weekly(cfg, args):
     weeks = state.get("weeks", {})
     preview = args.dry_run or bool(args.to)
     text, blocks = render_week(rows, cfg["idle_util_threshold"])
-    to_channel(slack, args.to, cfg["channel"], text, blocks, cls="report")
+    if cfg["channel"] or args.to:
+        to_channel(slack, args.to, cfg["channel"], text, blocks, cls="report")
     remember_week(weeks, rows, now)
     heavy = repeaters(weeks, cfg)
     if heavy and (cfg["admin_channel"] or args.to):
@@ -1148,7 +1140,8 @@ def disk(cfg, args):
     first crossing, a level going up, then each level's tier: a hard limit's daily, a warn
     level's weekly)
     are sent a DM, each recorded once it reached them; nobody is told how full a
-    filesystem is (owner 2026-12-01). A preview posts to --to and sends and records nothing;
+    filesystem is (owner 2026-12-01), and on a cluster that tells no one, nobody at all.
+    A preview posts to --to and sends and records nothing;
     one failed DM does not stop the others, and the run fails at the end naming them.
     With --at (ARGS.at), the report of that time's day as Prometheus held it then: posted
     as that day's own message (its key and date), told to no one, recorded nowhere, and
@@ -1161,11 +1154,12 @@ def disk(cfg, args):
     path, state = side_state(cfg, "disk.json")
     cache, told = state.get("users", {}), state.get("told", {})
     preview = args.dry_run or bool(args.to)
-    quiet = preview or again  # nothing told or recorded
+    tells = notices.tells(notify_of(cfg))
+    quiet = preview or again or not tells  # nothing told or recorded
     failures = []
     # The scratch cleanup's notices first, whatever the disk card has: the cleanup waits
     # on their record, which no quota counted (or a card that fails) may hold back.
-    if not again:  # the scratch cleanup's notices are of now, not of that day
+    if tells and not again:  # the scratch cleanup's notices are of now, not of that day
         failures += purge_notices(cfg, slack, cache, state, now, preview)
     if data is None:
         print("slurm-usage-report: no disk usage is counted anywhere (roles/disk_quota); nothing to post")
@@ -1193,7 +1187,7 @@ def disk(cfg, args):
     stamp = dates.day(now)
     if preview:
         post_thread(slack, preview_channel(slack, args.to) or cfg["channel"], card, thread)
-    else:
+    elif cfg["channel"]:
         # The day's one card, kept as DISK_KEY and its date (cluster_tools.slack.keep): a
         # second run that day draws it again in place, the one posted before the key
         # (its fallback, its title of then or now and the day) taken over; pinned, the

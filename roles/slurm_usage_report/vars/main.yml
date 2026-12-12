@@ -10,8 +10,9 @@ _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_
 # list, so a run without any adds nothing to its command line. run: the name its last
 # success goes by (_slurm_usage_report_success, SlurmUsageReportRunStale). quiet: a run every few
 # minutes keeps systemd's start and finish lines out of the journal. acts: the run
-# cancels what a rule says (the idle GPUs', the I/O rule's), the only runs a cluster that
-# tells nobody keeps (cluster_person_notices false: the others only tell people).
+# cancels what a rule says (the idle GPUs', the I/O rule's), which every cluster keeps.
+# tells: it only tells people, so it goes with them (cluster_person_notices). The rest
+# report to the status channel, kept wherever the site has one.
 _slurm_usage_report_all_runs:
   - {unit: "{{ _slurm_usage_report_name }}", run: hourly, args: [], schedule: "{{ slurm_usage_report_schedule }}",
      what: GPU usage report, acts: true}
@@ -22,18 +23,20 @@ _slurm_usage_report_all_runs:
   - {unit: "{{ _slurm_usage_report_name }}-io", run: io, args: [--io], schedule: "{{ slurm_usage_report_io_schedule }}",
      what: I/O notices, quiet: true, acts: true}
   - {unit: "{{ _slurm_usage_report_name }}-ssh", run: ssh, args: [--ssh], schedule: "{{ slurm_usage_report_ssh_schedule }}",
-     what: SSH rate notices, quiet: true}
+     what: SSH rate notices, quiet: true, tells: true}
   - {unit: "{{ _slurm_usage_report_name }}-alerts", run: alerts, args: [--alerts],
      schedule: "{{ slurm_usage_report_alerts_schedule }}", what: notices of the alerts that name a person,
-     quiet: true}
+     quiet: true, tells: true}
 # Whether this cluster tells a person anything (cluster_person_notices, roles/
-# deploy_defaults: slack with a bot token): where it tells nobody, the report is the
-# rules' enforcer alone, on the channel none (cluster_tools.notices): it needs no bot
-# token, keeps only the runs that act and writes no DM record; the administrators'
-# channel still gets what it gets where a token is set (slurm_usage_report_admin_channel).
+# deploy_defaults: slack with a bot token): where it tells nobody, the report runs on the
+# medium none (cluster_tools.notices) and writes no DM record. Whether the cluster has a
+# status channel to report to is a switch of its own (slack_channels.status with a bot
+# token): with neither, the report is the rules' enforcer alone.
 _slurm_usage_report_tells: "{{ cluster_person_notices }}"
+_slurm_usage_report_posts: "{{ slurm_usage_report_token | length > 0 and slurm_usage_report_channel | length > 0 }}"
 slurm_usage_report_runs: >-
   {{ _slurm_usage_report_all_runs if _slurm_usage_report_tells | bool
+     else _slurm_usage_report_all_runs | rejectattr('tells', 'defined') | list if _slurm_usage_report_posts | bool
      else _slurm_usage_report_all_runs | selectattr('acts', 'defined') | list }}
 # What this component installs, for its record (roles/component_record). Its state files
 # (when each job turned idle, whom it notified, each person's weeks) are data and stay.
@@ -46,8 +49,9 @@ slurm_usage_report_items: >-
      + slurm_usage_report_runs | map(attribute='run')
        | map('regex_replace', '^', 'file:' ~ _slurm_usage_report_success.split('{run}')[0])
        | map('regex_replace', '$', _slurm_usage_report_success.split('{run}')[1]) | list
-     + (['file:' ~ _slurm_usage_report_dm_metrics, 'file:' ~ _slurm_usage_report_dm_metrics ~ '.lock',
-         'file:' ~ _slurm_usage_report_purge_told] if _slurm_usage_report_tells | bool else []) }}
+     + (['file:' ~ _slurm_usage_report_dm_metrics, 'file:' ~ _slurm_usage_report_dm_metrics ~ '.lock']
+        if slurm_usage_report_token | length > 0 else [])
+     + (['file:' ~ _slurm_usage_report_purge_told] if _slurm_usage_report_tells | bool else []) }}
 # Each run's last success, {run} its name (cluster_tools.usage_report succeeded): root's
 # textfile directory, the runs being root's.
 _slurm_usage_report_success: "{{ node_exporter_prom_dir }}/slurm-usage-report-{run}.prom"
