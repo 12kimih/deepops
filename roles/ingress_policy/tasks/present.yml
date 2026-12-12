@@ -32,17 +32,25 @@
 
 # sshd listens on all its ports for the same logins: a host that opens some of sshd_ports
 # to everyone (where users log in from outside) and not the others leaves those who use
-# the others out, with nothing to tell it (the door, sshd_door_port, is always open).
+# the others out, with nothing to tell it (the door, sshd_door_port, is always open),
+# unless those are declared the cluster's own (ingress_policy_cluster_ssh_ports).
 - name: Refuse a host that opens only some of sshd's ports
   ansible.builtin.assert:
-    that: _closed | length in [0, sshd_ports | length]
+    that:
+      - ingress_policy_cluster_ssh_ports | reject('in', sshd_ports) | list | length == 0
+      - ingress_policy_cluster_ssh_ports | reject('in', _closed) | list | length == 0
+      - _undeclared | length in [0, sshd_ports | reject('in', ingress_policy_cluster_ssh_ports) | list | length]
     fail_msg: >-
       sshd listens on {{ sshd_ports | join(', ') }} and ingress_policy_tcp_ports opens
-      {{ sshd_ports | reject('in', _closed) | join(', ') }} to everyone but not
-      {{ _closed | join(', ') }}: open all of them, or none.
+      {{ sshd_ports | reject('in', _closed) | join(', ') or 'none' }} to everyone but not
+      {{ _closed | join(', ') or 'none' }}; ingress_policy_cluster_ssh_ports
+      ({{ ingress_policy_cluster_ssh_ports | join(', ') or 'none' }}) must name ports of
+      sshd_ports it keeps closed. Open all of them, or none, or list those meant for the
+      cluster alone there.
     quiet: true
   vars:
     _closed: "{{ sshd_ports | ports_outside(_ingress_policy_tcp_open) }}"
+    _undeclared: "{{ _closed | reject('in', ingress_policy_cluster_ssh_ports) | list }}"
 
 # Every SSH session into this host now: the one this run came in on (read without
 # become: sudo drops SSH_CONNECTION) and every established connection to a port sshd
