@@ -1,6 +1,6 @@
 ---
 # A suite left out of bmc_cipher_suites stops the role's own out-of-band calls
-# (chassis.yml, power.yml); the KCS interface this role configures through never uses
+# (roles/bmc_power); the KCS interface this role configures through never uses
 # one, so a mistake stays repairable in-band.
 - name: Require the out-of-band cipher suite among those left open, all encrypted
   ansible.builtin.assert:

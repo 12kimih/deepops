@@ -1,7 +1,6 @@
 ---
 # One chassis power action (bmc_power_action) through the host's BMC, the one place the
-# repository drives ipmitool: playbooks/utilities/power.yml and the maintenance reboot
-# of a host that must be power-cycled both come here. Refuses the machine running
+# repository drives ipmitool out-of-band (playbooks/utilities/power.yml). Refuses the machine running
 # Ansible for anything but status and on: powering it off cuts the run off; and a
 # compute node that takes or runs jobs, as a reboot does (bmc_power_undrained).
 - name: Require a BMC address and credentials
@@ -11,6 +10,7 @@
       - bmc_password | length > 0
       - bmc_power_action in ["status", "on", "off", "cycle", "reset", "soft", "diag"]
     fail_msg: "Set bmc_ipaddr and bmc_password -- see docs/deepops/bmc.md"
+    quiet: true
 
 - name: Find out whether this host is the machine running Ansible
   ansible.builtin.include_role:

@@ -1,0 +1,13 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: bmc_power, platforms_from_controller: true}
+  - role: bmc_defaults  # bmc_ipaddr, bmc_user_name, bmc_password, bmc_cipher_suite
+
+galaxy_info:
+  namespace: deepops
+  role_name: bmc_power
+  author: DeepOps
+  description: A host's chassis power, out-of-band through its BMC
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

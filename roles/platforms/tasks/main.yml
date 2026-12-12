@@ -8,8 +8,22 @@
   ansible.builtin.setup:
     gather_subset: ["!all", "!min", distribution]
   when:
+    - not platforms_from_controller | bool
     - inventory_hostname in groups['all']
     - ansible_facts.distribution is not defined
+  tags: [always]
+
+# A role that acts from the machine running Ansible (platforms_from_controller) runs
+# nothing on the host, which may be down: that machine is the one it needs ported.
+- name: Read the distribution of the machine running Ansible
+  ansible.builtin.setup:
+    gather_subset: ["!all", "!min", distribution]
+  delegate_to: localhost
+  delegate_facts: true
+  run_once: true
+  when:
+    - platforms_from_controller | bool
+    - hostvars['localhost'].ansible_facts.distribution is not defined
   tags: [always]
 
 - name: Check the host runs a platform the role is ported to
@@ -18,7 +32,9 @@
     fail_msg: "{{ platforms_refusal }}"
     quiet: true
   vars:
-    platforms_refusal: "{{ deepops_platforms | platform_refusal(ansible_facts, platforms_role, platforms_role_acts) }}"
+    platforms_refusal: >-
+      {{ deepops_platforms | platform_refusal(hostvars['localhost'].ansible_facts if platforms_from_controller | bool
+         else ansible_facts, platforms_role, platforms_role_acts) }}
     # A component role the map keeps here has nothing to do (roles/deploy_defaults).
     platforms_role_acts: >-
       {{ deepops_components | component_role_acts(deepops_component_registry, platforms_role)

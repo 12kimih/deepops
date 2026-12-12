@@ -1,0 +1,4 @@
+---
+# Whether the role this check runs for acts from the machine running Ansible, not on the
+# host (meta/argument_specs.yml): set by that role's dependency entry, never by a site.
+platforms_from_controller: false

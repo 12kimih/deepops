@@ -7,3 +7,10 @@ argument_specs:
         type: str
         required: true
         description: The managed role this check runs for, the dependent role's own name.
+      platforms_from_controller:
+        type: bool
+        default: false
+        description: >-
+          The role acts from the machine running Ansible rather than on the host (out-of-band
+          chassis power, roles/bmc_power): the check reads that machine's distribution, so
+          it passes for a host whose OS is gone.

@@ -3,7 +3,7 @@
 # privilege list (`Cipher Suite Priv Max`) maps onto suites by entry or by number,
 # depending on the firmware (plugins/filter/bmc.py), so only a session tells. One
 # session per suite the BMC lists, and suite 0 (no authentication), from the controller
-# as out-of-band power control opens them (chassis.yml), each asking only `chassis power
+# as out-of-band power control opens them (roles/bmc_power), each asking only `chassis power
 # status` at USER level: read-only, safe at any time. ipmitool 1.8.19 knows suites 0 to 17.
 #   bmc_cipher_check_fail   false reports without failing (playbooks/utilities/site-facts.yml)
 
@@ -27,7 +27,7 @@
   tags:
     - bmc
 
-# The password on stdin, as chassis.yml passes it (never on a command line).
+# The password on stdin, as roles/bmc_power passes it (never on a command line).
 - name: Open a session with each cipher suite the BMC lists
   ansible.builtin.command:
     argv: >-

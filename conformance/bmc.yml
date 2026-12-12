@@ -9,7 +9,7 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
-    roles: [bmc]
+    roles: [bmc, bmc_defaults, bmc_power]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html, title: ipmitool(1) (1.8.19), read: 2026-12-06}
@@ -28,7 +28,7 @@ upstreams:
       - id: lan-set
         text: lan set <channel> ipsrc, ipaddr, netmask and defgw ipaddr, changed only where lan print differs.
         source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
-        code: ["roles/bmc/tasks/lan.yml#Set the BMC address source", "roles/bmc/tasks/lan.yml#Set the BMC LAN address", roles/bmc/defaults/main.yml#bmc_ipaddr]
+        code: ["roles/bmc/tasks/lan.yml#Set the BMC address source", "roles/bmc/tasks/lan.yml#Set the BMC LAN address", roles/bmc_defaults/defaults/main.yml#bmc_ipaddr]
         verdict: conforms
       - id: lan-auth
         text: lan set <channel> auth <level> <type,...>; the role writes Set LAN Configuration Parameter 2 raw instead.
@@ -49,12 +49,12 @@ upstreams:
       - id: env-password
         text: '-E reads the password from IPMI_PASSWORD or IPMITOOL_PASSWORD, "IPMITOOL_PASSWORD takes precedence"; the role exports IPMI_PASSWORD only (an IPMITOOL_PASSWORD already in the controller''s environment would win).'
         source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
-        code: ["roles/bmc/tasks/chassis.yml#Chassis power {{ bmc_power_action }}"]
+        code: ["roles/bmc_power/tasks/chassis.yml#Chassis power {{ bmc_power_action }}"]
         verdict: conforms
       - id: cipher-suite
         text: '-C <ciphersuite>: "The default is 17"; 1.8.19 asks the BMC for its suite list and picks 17, else 3, falling back to 3 when the list cannot be read. The role pins 3, with the reason that ipmitool "asks for the strongest suite it knows, and a BMC that does not offer it answers invalid role instead of falling back", which lanplus.c contradicts.'
         source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/plugins/lanplus/lanplus.c
-        code: [roles/bmc/defaults/main.yml#bmc_cipher_suite]
+        code: [roles/bmc_defaults/defaults/main.yml#bmc_cipher_suite]
         verdict: open
         finding: "os-base BMC cipher suite pinned to 3: its reason is an unverified claim contradicted by lanplus.c"
         until: 2027-01-05

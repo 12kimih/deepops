@@ -1,0 +1,12 @@
+---
+# bmc_power -- a host's chassis power, driven out-of-band through its BMC from the
+# machine running Ansible (playbooks/utilities/power.yml), so it reaches a host whose OS
+# is gone: nothing here changes the host, so the platform gate checks that machine
+# (platforms_from_controller), not the host it would stop at.
+
+# Chassis power action driven out-of-band by playbooks/utilities/power.yml.
+bmc_power_action: status
+# off, cycle, reset, soft and diag stop a node's jobs, so a Slurm compute node must be
+# drained and empty first (maintenance require_drained, as for a reboot); a hung node
+# Slurm already counts DOWN passes. true acts anyway, losing its jobs.
+bmc_power_undrained: false

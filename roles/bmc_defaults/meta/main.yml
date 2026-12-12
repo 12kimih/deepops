@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  namespace: deepops
+  role_name: bmc_defaults
+  author: DeepOps
+  description: What reaches a host's BMC, named once for its in-band and out-of-band roles
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"
+dependencies: []
