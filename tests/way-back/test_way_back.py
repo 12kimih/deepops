@@ -185,7 +185,7 @@ class NftTableDecision(unittest.TestCase):
     """nft_table arms a way back only when the kernel's copy differs from the new ruleset:
     the decision as roles/nft_table/tasks/main.yml writes it."""
 
-    def decide(self, loaded, ruleset, seconds=300):
+    def decide(self, loaded, ruleset, seconds=300, image=False):
         tasks = yaml.safe_load((ROOT / "roles/nft_table/tasks/main.yml").read_text())
         expr = next(t for t in tasks if str(t.get("name", "")).startswith("Decide whether a way back"))
         play = [{"hosts": "localhost", "connection": "local", "gather_facts": False, "tasks": [
@@ -194,7 +194,7 @@ class NftTableDecision(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "play.yml").write_text(yaml.safe_dump(play))
             extra = {"nft_table_way_back_seconds": seconds, "nft_table_ruleset": ruleset,
-                     "nft_table_loaded_before": {"stdout": loaded}}  # fmt: skip
+                     "nft_table_loaded_before": {"stdout": loaded}, "deepops_image_build": image}  # fmt: skip
             done = subprocess.run(
                 ["ansible-playbook", "-i", "localhost,", str(Path(tmp, "play.yml")), "-e", json.dumps(extra)],
                 cwd=ROOT, capture_output=True, text=True, timeout=unrecorded.TIMEOUT, env=unrecorded.env(),
@@ -209,6 +209,8 @@ class NftTableDecision(unittest.TestCase):
         self.assertTrue(self.decide(f"{'0' * 64}  /etc/t.nft\n", ruleset))
         self.assertTrue(self.decide("", ruleset))  # nothing loaded yet: a first install
         self.assertFalse(self.decide("", ruleset, seconds=0))
+        # A node image: no connection to cut, and the chroot's kernel is the server's.
+        self.assertFalse(self.decide("", ruleset, image=True))
 
 
 @unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),

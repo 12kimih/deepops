@@ -42,6 +42,7 @@ class Guards(unittest.TestCase):
                  "roles": ["network_defaults"],
                  "vars_files": [str(ROOT / "roles/ingress_policy/defaults/main.yml")],
                  "vars": {"_ingress_policy_tcp_open": "{{ ingress_policy_tcp_ports }}",
+                          "_ingress_policy_lockout_check": "{{ ingress_policy_lockout_check }}",
                           "cluster_networks": ["10.0.0.0/16"]},
                  "tasks": run + [{"ansible.builtin.debug": {"msg": "PASSED"}}]}]  # fmt: skip
         with tempfile.TemporaryDirectory() as tmp:

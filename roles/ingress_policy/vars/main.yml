@@ -9,6 +9,10 @@ _ingress_policy_textfile: neighbours.prom
 # listens on (sshd_door_port, roles/network_defaults: one setting for both roles).
 _ingress_policy_tcp_open: "{{ ingress_policy_tcp_ports + ([sshd_door_port | int] if sshd_door_port | int > 0 else []) }}"
 
+# Whether the run judges the SSH sessions into the host (ingress_policy_lockout_check): a
+# node image has none, and its chroot would show the build server's.
+_ingress_policy_lockout_check: "{{ ingress_policy_lockout_check | bool and not deepops_image_build | bool }}"
+
 # The prefixes of this host's own interfaces, from its facts read in this run (MAC
 # binding reads every host's, tasks/mac_check.yml; else those the run gathered): MAC
 # binding binds only the cluster addresses inside them. A host behind a router arrives
