@@ -278,6 +278,16 @@ Evidence: Processes, The same user elsewhere, Their jobs on the node.
 
 Why: A tunnel publishes a service inside the cluster to the internet over an allowed port (or relays a login into it), past both the egress and the inbound policy. Forbidden: the administrators and the person who can stop it are both told (user_rule: the rule of cluster_tools.rules its DM is of). Each alert that tells a person stands only while its figures are young: node_exporter serves a stopped producer's last file for ever (EgressPolicyMetricsStale says that).
 
+### EgressTunnelTried
+
+{host} refuses {user} a tunnel service (severity `warning`)
+
+Tunnel programs are forbidden on the cluster. A program of {user} connects to a blocked tunnel service (dns_resolver_blocked_domains) and is refused; they are told by DM while it tries (user_rule, cluster_tools.person_alerts). It may live a second only: `crontab -u {user} -l` and `pgrep -u {user} -a` on the host show what starts it.
+
+Evidence: Tries refused, Refused on.
+
+Why: A try the policy stopped: the resolver sends a tunnel service's name to an address the table rejects and counts per uid (egress_policy_sinkhole). The program dies at once, so the processes above never show it (2026-12-13: a script had tried every minute for ten days). One that stays up is the alert above's alone: one fact, told once.
+
 ### EgressListenerExposed
 
 {user}'s {process} on {host} listens on {address} port {port}/{proto}, open from outside the cluster (severity `warning`, after `30m`)

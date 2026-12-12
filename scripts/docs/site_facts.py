@@ -555,8 +555,10 @@ def person_alerts(alerts=None):
     administrators at once), none where nothing passes it on. One with a condition of
     its own is listed in admins_alerts ([{alert, after_seconds}], by name): it can fire
     without the person's and the person's without it. An alert added to a rule file with
-    the annotation is in the docs' data with no other edit. ALERTS: the alerts to read
-    (alert_rules() by default)."""
+    the annotation is in the docs' data with no other edit. Of several alerts of one rule
+    (a tunnel program that runs, and a try that was refused) the one that holds longest
+    speaks for it: the person is told by then. ALERTS: the alerts to read (alert_rules()
+    by default)."""
     alerts = alert_rules() if alerts is None else alerts
 
     def class_user(rule):
@@ -582,6 +584,8 @@ def person_alerts(alerts=None):
         passing, own = theirs(rule["alert"])
         later = min((_seconds(r.get("for")) for r in passing), default=None)
         for rule_id, private in named.items():
+            if rule_id in out and out[rule_id]["after_seconds"] >= _seconds(rule.get("for")):
+                continue
             out[rule_id] = {
                 "alert": rule["alert"],
                 "after_seconds": _seconds(rule.get("for")),

@@ -24,7 +24,9 @@ reports them, read from /proc and the policy's nftables table:
                                                 protocol and destination port
   egress_policy_user_listener{proto,address,port,user,process,exposed}
                                                 1 per non-loopback listening socket of a user
-  egress_policy_tunnel_processes{user,process}  running tunnel programs
+  egress_policy_tunnel_processes{user,process,allowed}
+                                                running tunnel programs, ssh -R to a host
+                                                outside the cluster among them
   egress_policy_metrics_timestamp_seconds       when this was measured
 
 A user is a uid in user_uids (the policy's restricted ranges: system accounts and
@@ -37,6 +39,7 @@ name, or "program subcommand" such as "code tunnel"). The file is written atomic
 Python 3.9 or newer, standard library only.
 """
 
+import getopt
 import ipaddress
 import json
 import os
@@ -176,15 +179,44 @@ def socket_owners(proc_root, pids, inodes):
     return owners
 
 
-def tunnel_matches(names, argv, programs):
-    """The tunnel programs a process is: by name, or by program and first argument."""
-    hits = []
+SSH_OPTIONS = "1246ab:c:e:fgi:kl:m:no:p:qstvxAB:CD:E:F:GI:J:KL:MNO:P:Q:R:S:TVw:W:XYy"  # ssh(1)
+SSH_REVERSE = "ssh -R"
+
+
+def ssh_reverse(argv, hosts=()):
+    """Whether ARGV is an ssh that publishes a port of this host (or a network device) on
+    the one it logs in to: -R, -w, or -o RemoteForward/Tunnel. One to a host of the cluster
+    (HOSTS) stays inside. A forward named in the user's own ssh_config, or asked for on the
+    running connection (~C), does not show in the arguments."""
+    try:
+        options, rest = getopt.getopt(argv[1:], SSH_OPTIONS)
+    except getopt.GetoptError:
+        return False
+    if not rest or rest[0].removeprefix("ssh://").rpartition("@")[2].partition(":")[0] in hosts:
+        return False
+    return any(
+        name in ("-R", "-w")
+        or (name == "-o" and re.match(r"\s*(remoteforward|tunnel)\b", value, re.IGNORECASE))
+        for name, value in options
+    )
+
+
+def is_program(program, names):
+    """Whether one of NAMES is PROGRAM, or a release's file of it (frpc_linux_amd64_v0.3)."""
+    release = re.compile(re.escape(program) + r"[-_.](?:linux|v?[0-9])")
+    return any(name == program or release.match(name) for name in names)
+
+
+def tunnel_matches(names, argv, programs, hosts=()):
+    """The tunnel programs a process is: by name, by program and first argument, or an ssh
+    that forwards a port back (ssh_reverse)."""
+    hits = [SSH_REVERSE] if "ssh" in names and ssh_reverse(argv, hosts) else []
     for program in programs:
         name, _, sub = program.partition(" ")
         if sub:
             if argv and os.path.basename(argv[0]) == name and sub in argv[1:2]:
                 hits.append(program)
-        elif name in names:
+        elif is_program(name, names):
             hits.append(program)
     return hits
 
@@ -331,7 +363,7 @@ def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None):
     tunnels = Counter(
         (user_name(uid), hit)
         for uid, names, argv in procs.values()
-        for hit in tunnel_matches(names, argv, cfg["tunnel_programs"])
+        for hit in tunnel_matches(names, argv, cfg["tunnel_programs"], cfg.get("cluster_hosts", ()))
     )
     lines = [
         "# HELP egress_policy_loaded 1 when the egress policy's nftables table is loaded.",
@@ -396,11 +428,14 @@ def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None):
             seen.add(key)
             lines.append(series("egress_policy_user_listener", labels, 1))
     lines += [
-        "# HELP egress_policy_tunnel_processes Running tunnel programs of a user.",
+        "# HELP egress_policy_tunnel_processes Running tunnel programs of a user; allowed: what the site lets"
+        " people run.",
         "# TYPE egress_policy_tunnel_processes gauge",
     ]
     for (user, program), count in sorted(tunnels.items()):
-        lines.append(series("egress_policy_tunnel_processes", {"user": user, "process": program}, count))
+        allowed = str(program in cfg.get("tunnel_programs_allowed", ())).lower()
+        labels = {"user": user, "process": program, "allowed": allowed}
+        lines.append(series("egress_policy_tunnel_processes", labels, count))
     lines += [
         "# HELP egress_policy_metrics_timestamp_seconds When these metrics were measured.",
         "# TYPE egress_policy_metrics_timestamp_seconds gauge",
@@ -421,7 +456,9 @@ CONFIG_KEYS = {"table": str, "inbound_table": str, "user_uids": list, "tunnel_pr
 # The per-user outbound SSH limit the table is loaded with (egress_policy_ssh_rate, "N/unit",
 # and egress_policy_ssh_burst): published with the counts, so what tells a person they are
 # refused states the figures (cluster_tools.person_alerts). Absent: none is published.
-CONFIG_OPTIONAL = {"ssh_rate": str, "ssh_burst": int}
+# tunnel_programs_allowed: of tunnel_programs, what the site lets people run. cluster_hosts:
+# the cluster's host names, where an ssh -R stays inside.
+CONFIG_OPTIONAL = {"ssh_rate": str, "ssh_burst": int, "tunnel_programs_allowed": list, "cluster_hosts": list}
 RATE = re.compile(r"([0-9]+)/(second|minute|hour|day)")
 
 

@@ -8,15 +8,17 @@ dns_resolver_items:
   - "file:{{ _dns_resolver_conf }}"
   - "file:{{ _dns_resolver_resolved_dropin }}"
 # What a resolver must answer, unbound before the host is pointed at it and the stub
-# after: the root's NS, and a blocked name NXDOMAIN (resolved like any other while the
-# block is only logged). Only a listed name proves the block: any .invalid one is
-# NXDOMAIN anyway.
+# after ("RCODE ANSWERS ADDRESS", _dns_resolver_query): the root's NS, and a blocked name
+# the sinkhole or NXDOMAIN (resolved like any other while the block is only logged). Only a
+# listed name proves the block: any .invalid one is NXDOMAIN anyway.
 dns_resolver_checks: >-
-  {{ [{'name': '.', 'type': 2, 'rcode': '0'}]
+  {{ [{'name': '.', 'type': 2, 'answer': '0 '}]
      + ([{'name': dns_resolver_blocked_domains | first, 'type': 1,
-           'rcode': '3' if dns_resolver_block_action == 'always_nxdomain' else '0'}]
+           'answer': {'redirect': '0 1 ' ~ (egress_policy_sinkhole | regex_escape) ~ '$',
+                      'always_nxdomain': '3 ', 'inform': '0 '}[dns_resolver_block_action]}]
         if dns_resolver_blocked_domains | length > 0 else []) }}
-# One DNS query over UDP: SERVER NAME TYPE -> "RCODE ANSWERS". The check runs before
+# One DNS query over UDP: SERVER NAME TYPE -> "RCODE ANSWERS ADDRESS", the address of a
+# single A record (the reply's last four bytes, without EDNS), else "-". The check runs before
 # the host is pointed at the resolver, so it needs no client tool installed.
 _dns_resolver_query: |
   import random, socket, struct, sys
@@ -28,4 +30,5 @@ _dns_resolver_query: |
   s.settimeout(5)
   s.sendto(query, (server, 53))
   reply = s.recv(4096)
-  print(reply[3] & 15, struct.unpack(">H", reply[6:8])[0])
+  answers, more = struct.unpack(">H", reply[6:8])[0], struct.unpack(">HH", reply[8:12])
+  print(reply[3] & 15, answers, socket.inet_ntoa(reply[-4:]) if (qtype, answers, more) == (1, 1, (0, 0)) else "-")

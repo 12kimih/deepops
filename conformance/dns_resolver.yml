@@ -27,7 +27,7 @@ upstreams:
         finding: os-base D-F1
         until: 2027-01-05
       - id: local-zone
-        text: Blocking by name with local-zone types always_nxdomain and inform.
+        text: 'Blocking by name with local-zone types redirect ("The query is answered from the local data for the zone name", with its A record in local-data), always_nxdomain and inform.'
         source: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
         code: [roles/dns_resolver/templates/unbound.conf.j2#local-zone, roles/dns_resolver/defaults/main.yml#dns_resolver_block_action, roles/dns_resolver/defaults/main.yml#dns_resolver_blocked_domains]
         verdict: conforms

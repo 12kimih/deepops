@@ -37,9 +37,9 @@ relays over 443 when its direct paths are closed; a site that allows it
 (`egress_policy_tunnel_programs_allowed`) may open UDP 3478 (STUN) and 41641 in
 `egress_policy_allowed_udp_ports` for direct connections.
 
-This closes cloudflared's tunnel (its edge port is 7844) and ad-hoc tunnels on other
-ports. A tunnel over 443 (ngrok, VS Code's `code tunnel`) cannot be told from web
-traffic by port; the metrics below report it instead.
+This closes cloudflared's tunnel (its edge port is 7844), Gradio's `share=True` (7000) and
+ad-hoc tunnels on other ports. A tunnel over 443 (ngrok, VS Code's `code tunnel`) cannot
+be told from web traffic by port: the resolver below closes it by name.
 
 ### DNS: the local resolver
 
@@ -56,7 +56,7 @@ unbound resolves and answers NXDOMAIN for a blocked name, and after, that the st
 answers the same; `-e dns_resolver_state=absent` takes the drop-in away, resolved's
 stub answering from the links' servers again.
 
-unbound answers NXDOMAIN for `dns_resolver_blocked_domains` and every name below them:
+unbound blocks `dns_resolver_blocked_domains` and every name below them:
 the control endpoints and public URLs of tunnel and expose services (ngrok,
 trycloudflare and cfargotunnel, VS Code dev tunnels, localtunnel, localhost.run,
 serveo, bore, pinggy, zrok and others; extend with `dns_resolver_blocked_domains_site`).
@@ -65,9 +65,19 @@ The block applies to everyone on the host; users cannot go around it, because th
 egress policy lets them send DNS to this host's resolver only. Administrators and root
 are not limited and may still query another resolver directly.
 
+A blocked name is answered with `egress_policy_sinkhole` (192.0.2.53, an address no host
+has), which the egress policy rejects before any exemption. The connection carries its
+user's uid, so every try is counted for the person who made it
+(`egress_policy_user_rejected_packets{reason="tunnel"}`, the alert EgressTunnelTried),
+the administrators and root included: with NXDOMAIN a program that tried once a minute
+died within a second each time and no metric ever saw it (2026-12-13). On a host without
+the egress policy the answer is NXDOMAIN.
+
 DNS over HTTPS runs on 443 and cannot be told from web traffic by port, so a program
-that brings its own DoH resolver gets past the name block. The tunnel and listener
-metrics below are the layer that catches what it reaches.
+that brings its own resolver would get past the name block. Public resolvers are closed by
+name (`dns_resolver_doh_domains`, NXDOMAIN) and by address (`egress_policy_dns_addresses`,
+for users). One that is in neither list still answers; the tunnel and listener metrics
+below are the layer that catches what it reaches.
 
 Without the local resolver (`egress_policy_dns_local_only: true` and a non-loopback
 resolver first in `/etc/resolv.conf`) users would have no DNS, so the egress role
@@ -262,6 +272,7 @@ its user; then set `egress_policy_mode: reject`.
 | Alert | When |
 |---|---|
 | `EgressTunnelRunning` | a tunnel program (`egress_policy_tunnel_programs`, but those in `egress_policy_tunnel_programs_allowed`) runs as a user for 5 minutes |
+| `EgressTunnelTried` | a user's program connects to a blocked tunnel service; it names who, however short the try |
 | `EgressListenerExposed` | a user's socket listens on a non-loopback address, on a port no inbound filter closes, for 30 minutes |
 | `EgressSshRejected` | outbound SSH hit the per-user or node-wide limit in the last 10 minutes; its evidence names who is refused now and how many addresses each connects to |
 | `EgressSshUserRejected` | a person's own connections pass the per-user limit: they are told by DM while refused (`user_rule: outbound-ssh`); the alert stays on the dashboards (`class: user`) |
@@ -280,12 +291,12 @@ figures.
 All six are `severity: warning`: Alertmanager posts them to the Slack channel without
 the mention that critical alerts carry, so they never page; `EgressSshUserRejected`
 (`class: user`) goes to no channel, the administrators' is `EgressSshRejected`
-(`tests/monitoring-smoke` checks the routing). `EgressTunnelRunning` also tells the
-person it names, by DM, while it fires (its `user_rule` label;
+(`tests/monitoring-smoke` checks the routing). `EgressTunnelRunning` and
+`EgressTunnelTried` also tell the person they name, by DM, while they fire (its `user_rule` label;
 docs/slurm-cluster/slurm-monitor.md): tunnel programs are forbidden.
 `EgressListenerExposed` is the administrators' alone: the ingress policy closes every
 port a person opens, so it fires only where that policy is missing. A program in `egress_policy_tunnel_programs_allowed`
-is in neither the metrics nor the alert, so nobody is told of it.
+is in the metrics with `allowed="true"`, and nobody is told of it.
 
 ## Turning it on
 
@@ -331,7 +342,8 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `egress_policy_denied_networks` | `'{{ hostvars \| bmc_networks(groups \| machines) }}'` | Destinations users may never reach, on any port, the cluster's networks included: the BMC networks the inventory names (each host's bmc_mgmt_address network and every bmc_ipaddr, plugins/filter/bmc.py bmc_networks), whose web and Redfish interfaces are guarded by the BMC's login alone. The administrators (egress_policy_exempt_uids) still reach them. |
 | `egress_policy_allowed_tcp_ports` | `[80, 443]` | Destination ports users may reach outside the cluster: web (TCP only: QUIC on UDP 443 is not allowed) and NTP. |
 | `egress_policy_allowed_udp_ports` | `[123]` |  |
-| `egress_policy_dns_local_only` | `true` | Users send DNS (53, and DNS over TLS on 853) only to this host's own resolver (roles/dns_resolver, which blocks tunnel services by name), never to another resolver, internal ones included, so the block cannot be bypassed. DNS over HTTPS on 443 cannot be told from web traffic; the tunnel metrics cover what it reaches. The role refuses to run while /etc/resolv.conf does not name a loopback resolver first. false lets users query any resolver. |
+| `egress_policy_dns_local_only` | `true` | Users send DNS (53, and DNS over TLS on 853) only to this host's own resolver (roles/dns_resolver, which blocks tunnel services by name), never to another resolver, internal ones included, so the block cannot be bypassed. The role refuses to run while /etc/resolv.conf does not name a loopback resolver first. false lets users query any resolver. |
+| `egress_policy_dns_addresses` | `[8.8.8.8, 8.8.4.4, 1.1.1.1, 1.0.0.1, 1.1.1.2, 1.0.0.2, 1.1.1.3, 1.0.0.3, 104.16.248.249, 104.16.249.249, 9.9.9.9, 149.112.112.112, 208.67.222.222, 208.67.220.220, 94.140.14.14, 94.140.15.15, '2001:4860:4860::8888', '2001:4860:4860::8844', '2606:4700:4700::1111', '2606:4700:4700::1001', '2620:fe::fe', '2620:fe::9']` | Public resolvers that answer DNS over HTTPS, closed to users on every port with the above (their names: dns_resolver_doh_domains): a program with its own resolver would get past the resolver's block. |
 | `egress_policy_allow_ping` | `true` | Users may ping hosts outside the cluster (ICMP echo). |
 | `egress_policy_ssh_ports` | `[22]` | Outbound SSH outside the cluster, limited per user and destination address by a token bucket (burst, then rate), and for the whole node: a client looping on a failing login gets the cluster's address blocked by the remote site long before a person notices. New connections only; a rejected one fails at once. |
 | `egress_policy_ssh_rate` | `20/minute` |  |
@@ -345,8 +357,8 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `egress_policy_ssh_client_file` | `/etc/ssh/ssh_config.d/40-egress-policy.conf` |  |
 | `egress_policy_metrics` | `true` | Listening sockets of users and running tunnel programs, as node_exporter textfile metrics (roles/prometheus/files/rules/egress-policy.yml alerts on them). |
 | `egress_policy_metrics_interval` | `60s` |  |
-| `egress_policy_tunnel_programs` | `[cloudflared, ngrok, frpc, frps, bore, lt, localtunnel, chisel, zrok, rathole, gost, inlets, pagekite.py, tunnelto, tmole, loophole, playit, wstunnel, devtunnel, code tunnel, code-tunnel, tailscaled, zerotier-one, wireguard-go]` | Tunnel programs, by executable or script name, or "program subcommand". |
-| `egress_policy_tunnel_programs_allowed` | `[]` | Of those, what the site lets users run (left out of the metrics and the alert): a mesh VPN whose access each user's own account controls (owner 2026-12-02 allowed tailscaled), never a service that publishes a port to the internet. |
+| `egress_policy_tunnel_programs` | `[cloudflared, ngrok, frpc, frps, bore, lt, localtunnel, chisel, zrok, rathole, gost, inlets, pagekite.py, tunnelto, tmole, loophole, playit, wstunnel, devtunnel, code tunnel, code-tunnel, tailscaled, zerotier-one, wireguard-go]` | Tunnel programs, by executable or script name (a release's file name too: frpc_linux_amd64_v0.3), or "program subcommand". `ssh -R` to a host outside the cluster publishes a port of it there and is reported beside them. |
+| `egress_policy_tunnel_programs_allowed` | `[]` | Of those, what the site lets users run (in the metrics, allowed="true", without an alert): a mesh VPN whose access each user's own account controls (owner 2026-12-02 allowed tailscaled), never a service that publishes a port to the internet. |
 <!-- END GENERATED: role-variables:egress_policy -->
 
 <!-- BEGIN GENERATED: role-variables:ingress_policy -->
@@ -379,5 +391,6 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `dns_resolver_dnssec` | `true` | Validate DNSSEC (unbound's default on Ubuntu). Turn off only when the upstreams strip DNSSEC records, which makes every signed name fail. |
 | `dns_resolver_blocked_domains` | `[ngrok.io, ngrok.com, ngrok.app, ngrok.dev, ngrok-free.app, ngrok-free.dev, ngrok-agent.com, trycloudflare.com, cfargotunnel.com, argotunnel.com, devtunnels.ms, tunnels.api.visualstudio.com, loca.lt, localtunnel.me, localhost.run, lhr.life, serveo.net, serveousercontent.com, bore.pub, pinggy.io, pinggy.link, pinggy.online, zrok.io, playit.gg, localxpose.io, loclx.io, tunnelmole.com, tunnelmole.net, telebit.cloud]` | Names answered NXDOMAIN, with every name below them: tunnel and expose services (an agent's control connection and the public URLs it hands out). The tailscale control plane is not here: the administrators' tailscaled needs it, and users cannot run a tunnel through it without a tailscaled of their own, which the metrics report. |
 | `dns_resolver_blocked_domains_site` | `[]` | More names the site blocks, added to the list above. |
-| `dns_resolver_block_action` | `'{{ ''inform'' if egress_policy_mode == ''audit'' else ''always_nxdomain'' }}'` | What unbound does with a blocked name (unbound.conf(5), local-zone types): always_nxdomain answers NXDOMAIN; inform resolves it as usual and logs the name (journalctl -u unbound). It follows egress_policy_mode (roles/network_defaults), so audit blocks nothing here either: inform while it is audit, else always_nxdomain. |
+| `dns_resolver_doh_domains` | `[use-application-dns.net, dns.google, dns.google.com, cloudflare-dns.com, one.one.one.one, dns.quad9.net, doh.opendns.com, dns.adguard-dns.com, doh.cleanbrowsing.org, dns.nextdns.io, doh.mullvad.net]` | DNS over HTTPS, answered NXDOMAIN: a program that brings its own resolver would get past the list above. Clients go back to the host's resolver; use-application-dns.net is the name Firefox asks to learn that a network wants that (https://support.mozilla.org/kb/canary-domain-use-application-dnsnet). Their addresses: egress_policy_dns_addresses. |
+| `dns_resolver_block_action` | `"{{ 'inform' if egress_policy_mode == 'audit'\n   else 'redirect' if (deepops_components \| default({})).get('egress_policy') == 'present' else 'always_nxdomain' }}"` | What unbound does with a blocked name (unbound.conf(5), local-zone types): redirect answers egress_policy_sinkhole, where the egress policy rejects and counts who connects; always_nxdomain answers NXDOMAIN; inform resolves it as usual and logs the name (journalctl -u unbound). It follows egress_policy_mode (roles/network_defaults), so audit blocks nothing here either: inform while it is audit, else redirect where the egress policy runs and always_nxdomain where it does not. |
 <!-- END GENERATED: role-variables:dns_resolver -->

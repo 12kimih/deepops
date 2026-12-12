@@ -22,7 +22,8 @@ from cluster_tools import egress_metrics as em  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 
 CFG = {"table": "egress_policy", "inbound_table": "ingress_policy", "user_uids": ["1000-60000", "65536-4294967294"],
-       "tunnel_programs": ["cloudflared", "lt", "code tunnel", "tailscaled"]}  # fmt: skip
+       "tunnel_programs": ["cloudflared", "lt", "code tunnel", "tailscaled", "frpc"],
+       "tunnel_programs_allowed": ["tailscaled"], "cluster_hosts": ["n1", "n2"]}  # fmt: skip
 HEADER = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
 TABLE = {
     "nftables": [
@@ -112,6 +113,16 @@ class EgressMetricsTests(unittest.TestCase):
         self.process(201, 2001, "node", ["node", "/usr/local/bin/lt", "--port", "8000"], "/usr/bin/node")
         self.process(202, 2001, "code", ["/home/dave/code", "tunnel"], "/home/dave/code")
         self.process(203, 2001, "code", ["/home/dave/code", "serve-web"], "/home/dave/code")
+        # A release's own file name (Gradio's share), a program the site allows, and ssh -R to
+        # a host outside; one to a host of the cluster, and other forwards, publish nothing.
+        frpc = "/home/bob/.cache/frpc_linux_amd64_v0.3"
+        self.process(204, 2000, "frpc_linux_amd6", [frpc, "http", "-n", "x"], frpc)
+        self.process(
+            205, 2001, "tailscaled", ["./tailscaled", "--tun=userspace-networking"], "/home/dave/tailscaled"
+        )
+        for pid, argv in enumerate((["-NfR", "80:localhost:8888", "me@vps.example.com"], ["-R", "9:localhost:9", "n2"],
+                                    ["-L", "8888:localhost:8888", "vps.example.com"], ["vps.example.com", "ls", "-R"]), 206):  # fmt: skip
+            self.process(pid, 2000, "ssh", ["ssh", *argv], "/usr/bin/ssh")
         self.process(300, 0, "tailscaled", ["/usr/sbin/tailscaled"], "/usr/sbin/tailscaled")
         em._NAMES.update({2000: "bob", 2001: "dave"})
 
@@ -275,11 +286,21 @@ class EgressMetricsTests(unittest.TestCase):
 
     def test_tunnels_by_name_script_and_subcommand_not_root(self):
         values = self.metrics(TABLE)
-        tunnels = {dict(labels)["process"]: (dict(labels)["user"], v)
+        tunnels = {dict(labels)["process"]: (dict(labels)["user"], dict(labels)["allowed"], v)
                    for (name, labels), v in values.items() if name == "egress_policy_tunnel_processes"}  # fmt: skip
-        self.assertEqual(
-            tunnels, {"cloudflared": ("bob", "1"), "lt": ("dave", "1"), "code tunnel": ("dave", "1")}
-        )
+        self.assertEqual(tunnels, {
+            "cloudflared": ("bob", "false", "1"), "lt": ("dave", "false", "1"), "code tunnel": ("dave", "false", "1"),
+            "frpc": ("bob", "false", "1"), "ssh -R": ("bob", "false", "1"), "tailscaled": ("dave", "true", "1"),
+        })  # fmt: skip
+
+    def test_an_ssh_that_publishes_a_port(self):
+        for argv, reverse in (
+            (["ssh", "-R", "80:localhost:1", "serveo"], True), (["ssh", "-o", "RemoteForward=1 h:2", "vps"], True),
+            (["ssh", "-w", "0:0", "vps"], True), (["ssh", "ssh://me@n1:22", "-R", "1"], False),
+            (["ssh", "-R", "1:h:2", "ssh://me@n1:22"], False), (["ssh", "-D", "1080", "vps"], False),
+            (["ssh", "--bad", "vps"], False), (["ssh"], False),
+        ):  # fmt: skip
+            self.assertEqual(em.ssh_reverse(argv, ["n1"]), reverse, argv)
 
     def test_addresses_decode_in_host_order(self):
         self.assertEqual(str(em.decode_address("0100007F")), "127.0.0.1")

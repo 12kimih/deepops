@@ -40,11 +40,16 @@ cluster_mac: ""
 
 # Where users may connect outside the cluster (roles/egress_policy) and the names the
 # local resolver blocks (roles/dns_resolver), one switch for both. reject: the egress
-# policy rejects what it does not allow and the resolver answers NXDOMAIN for tunnel
-# services; audit: nothing is blocked, what reject would refuse is counted per user,
+# policy rejects what it does not allow and the resolver blocks tunnel services by name;
+# audit: nothing is blocked, what reject would refuse is counted per user,
 # protocol and port (egress_policy_audit_packets_total) and the blocked names are only
 # logged, so a site sees whom the limits would stop before they do.
 egress_policy_mode: reject
+# What the resolver answers for a tunnel service while the egress policy runs on the host:
+# an address no host has (TEST-NET-1, RFC 5737), which the policy rejects before any other
+# rule. A refused name alone tells nobody who asked it; a connection to this address has a
+# uid, so whoever tries a tunnel is counted, however short the try.
+egress_policy_sinkhole: 192.0.2.53
 
 # The ports sshd listens on (roles/sshd), which roles/ingress_policy meters too. Ubuntu 24.04+ starts sshd from ssh.socket, whose listening
 # ports a generator takes from these; a change restarts the socket, never a session. On

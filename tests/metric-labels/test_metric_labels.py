@@ -35,6 +35,7 @@ PLAIN = {
     "account": "a Slurm account",
     "address": "an IP address (a listener, a neighbour)",
     "alertname": "an alert rule's name",
+    "allowed": "true or false",
     "channel_role": "a Slack channel's role in the configuration",
     "class": "a fixed class word",
     "clock": "whether a clock is trusted",

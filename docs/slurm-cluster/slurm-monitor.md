@@ -404,6 +404,7 @@ the administrators see it:
 |---|---|---|---|---|
 | `ContainerOutsideSlurm` (computing nodes) | `container-outside-slurm` | forbidden | DM, daily (it is counted daily) | Slack, at the same time |
 | `EgressTunnelRunning` | `tunnel` | forbidden | DM, hourly | Slack, at the same time |
+| `EgressTunnelTried` | `tunnel` | forbidden | DM, hourly | Slack, at the same time |
 | `GpuProcessOutsideJob` | `gpu-outside-job` | forbidden | DM, hourly | `GpuBusyWithoutJob`, once the card is busy with no job holding it |
 | `EgressSshUserRejected` | `outbound-ssh` | a limit | DM, hourly | `EgressSshRejected` |
 | `GpuJobPerNodeCount` | `gpu-per-node` | a limit | DM, once per job and node | never (class user; nothing is cancelled) |

@@ -11,7 +11,15 @@ server:
 {% endif %}
 {% for domain in (dns_resolver_blocked_domains + dns_resolver_blocked_domains_site) | map('lower') | unique | sort %}
     local-zone: "{{ domain }}." {{ dns_resolver_block_action }}
+{% if dns_resolver_block_action == 'redirect' %}
+    local-data: "{{ domain }}. 60 IN A {{ egress_policy_sinkhole }}"
+{% endif %}
 {% endfor %}
+{% if egress_policy_mode != 'audit' %}
+{% for domain in dns_resolver_doh_domains | map('lower') | unique | sort %}
+    local-zone: "{{ domain }}." always_nxdomain
+{% endfor %}
+{% endif %}
 {% if dns_resolver_upstreams | length > 0 %}
 
 forward-zone:
