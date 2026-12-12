@@ -2,7 +2,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: pcie_acs}
-  - role: deepops_paths  # pcie_acs_program, pcie_acs_service, deepops_containerized
+  - role: deepops_paths  # pcie_acs_program, pcie_acs_service, deepops_containerized, deepops_image_build
 
 galaxy_info:
   namespace: deepops
