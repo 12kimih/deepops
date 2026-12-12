@@ -312,7 +312,8 @@ class MonitoringImages(unittest.TestCase):
         data = self.tmp / "slack-cases"
         data.mkdir()
         shutil.copy(ROOT / "roles/alertmanager/files/slack.tmpl", data)
-        shutil.copy(self.rendered / "alertmanager/templates/site.tmpl", data)
+        titled = self.render("titled", {"alertmanager_slack_title_cluster": True})
+        sites = {False: self.rendered, True: titled}
         start, end = "2026-11-29T01:00:00Z", "2026-11-29T01:20:00Z"
         since = "<!date^1795914000^{date_short_pretty} {time}|2026-11-29 01:00 UTC>"
         until = "<!date^1795915200^{date_short_pretty} {time}|2026-11-29 01:20 UTC>"
@@ -352,14 +353,17 @@ class MonitoringImages(unittest.TestCase):
                             f"&lt;!here&gt; listen* (since {since})\n> Last answered: 5m ago (&lt;!channel&gt;).\n"
                             f"No scrape for 5 minutes.{reference}")  # fmt: skip
         # The cluster the alerts came from (roles/prometheus's external label, every alert
-        # of one server alike) leads the title, so two clusters' channels read apart.
+        # of one server alike) leads the title where the site asks for it (clusters that
+        # share a channel), and is left out otherwise.
         clustered = alert("n1", "firing")
         clustered["labels"]["cluster"] = "<c1>"
         cases["cluster"] = ("firing", [clustered],
                             f"[&lt;c1&gt;] :red_circle: Critical: HostDown on n1 || *n1 is down* (since {since})"
                             f"{board.format(host='n1', **now)}\n> Last answered: 5m ago (n1).\n"
                             f"No scrape for 5 minutes.{reference}")  # fmt: skip
+        cases["cluster-untitled"] = (*cases["cluster"][:2], cases["cluster"][2].removeprefix("[&lt;c1&gt;] "))
         for name, (status, alerts, expected) in cases.items():
+            shutil.copy(sites[name == "cluster"] / "alertmanager/templates/site.tmpl", data)
             common = {"alertname": "HostDown", "severity": "critical"}
             common.update({"cluster": a["labels"]["cluster"] for a in alerts if "cluster" in a["labels"]})
             (data / f"{name}.json").write_text(json.dumps({
