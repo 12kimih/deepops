@@ -1,0 +1,10 @@
+---
+# A host has its package lists; Ubuntu's container image ships with none.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the package lists
+      ansible.builtin.apt:
+        update_cache: true
+      when: ansible_facts.os_family == 'Debian'

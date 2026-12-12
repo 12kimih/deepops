@@ -281,6 +281,12 @@
 
 # NVSwitch HGX baseboards require Fabric Manager, branch-matched to the driver.
 # https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html
+- name: Start Fabric Manager only where the driver lists an NVSwitch
+  systemd_dropin:
+    path: "{{ nvidia_driver_fabricmanager_dropin }}"
+    content: "{{ lookup('ansible.builtin.template', 'fabricmanager-nvswitch.conf.j2') }}"
+  when: nvidia_driver_fabricmanager | bool
+
 - name: Enable NVIDIA Fabric Manager at boot
   systemd_unit:
     name: nvidia-fabricmanager

@@ -1,0 +1,12 @@
+---
+# rdma-core (the udev rules and /etc/rdma/modules) and the verbs utilities, by their
+# names in each family: Red Hat's InfiniBand guide installs rdma-core, then
+# libibverbs-utils to list the devices; Ubuntu's are rdma-core and ibverbs-utils. Both
+# are the component's own, removed with it. infiniband-diags (ibstat) is not: it holds
+# libibmad, which Slurm's interconnect plugin links against (roles/slurm,
+# slurm_rpm_build_extra_deps), so it stays with what installed it.
+_rdma_core_packages:
+  Debian: [rdma-core, ibverbs-utils]
+  RedHat: [rdma-core, libibverbs-utils]
+rdma_core_packages: "{{ _rdma_core_packages[ansible_facts.os_family] | default([]) }}"
+rdma_core_items: "{{ rdma_core_packages | map('regex_replace', '^', 'package:') | list }}"

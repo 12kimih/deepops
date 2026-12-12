@@ -450,6 +450,12 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_coredump }}", group: slurm-cluster}
       - {switch: "{{ kube_enable_coredump }}", group: k8s_cluster}
+  # Only where the host, or any node an image boots, has an InfiniBand adapter.
+  rdma_core:
+    user: false
+    hardware: infiniband
+    rules:
+      - {switch: "{{ slurm_enable_rdma_core }}", group: slurm-cluster}
   # The login nodes' disks, the home server's /home and the scratch server's /scratch
   # (disk_quota_filesystems per host).
   disk_quota:

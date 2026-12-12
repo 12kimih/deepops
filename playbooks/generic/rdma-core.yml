@@ -1,0 +1,21 @@
+---
+# The distribution's RDMA userspace (roles/rdma_core), which loads IPoIB. Every host it
+# runs on converges to deepops_components (present where slurm_enable_rdma_core is on and
+# the host has an InfiniBand adapter, removed elsewhere).
+#
+#   ansible-playbook -K playbooks/generic/rdma-core.yml [-l <hosts>] --check --diff
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: rdma_core
+      rdma_core_state: "{{ deepops_components.rdma_core | component_phase(deepops_phase) }}"
+  tags:
+    - rdma-core
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
+  vars:
+    deepops_phase: install

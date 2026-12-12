@@ -1,0 +1,32 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: rdma_core
+    component_record_action: begin
+    component_record_items: "{{ rdma_core_items }}"
+
+# Its udev rules load the protocol modules for an adapter already there at the next
+# boot or when udev next sees it; a host running now gets them from the rule below.
+- name: Install rdma-core and the verbs utilities
+  repo_package:
+    name: "{{ rdma_core_packages }}"
+    state: present
+  register: rdma_core_install
+
+- name: Load the protocol modules for the adapters already present
+  change_command:
+    argv: [udevadm, trigger, --subsystem-match=infiniband, --action=add]
+  when:
+    - rdma_core_install is changed
+    - not deepops_image_build | bool
+    - not deepops_containerized | bool
+
+- name: Record what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: rdma_core
+    component_record_action: present
+    component_record_items: "{{ rdma_core_items }}"

@@ -65,7 +65,15 @@ nvidia_driver_packages_owned: "{{ _nvidia_driver_packages[ansible_facts.os_famil
 nvidia_driver_items: >-
   {{ nvidia_driver_packages_owned | map('regex_replace', '^', 'package:') | list
      + ['unit:nvidia-persistenced.service', 'file:/etc/systemd/system/nvidia-persistenced.service',
-        'file:' ~ nvidia_driver_archive_pin, 'file:/etc/apt/preferences.d/deepops-nvidia-driver'] }}
+        'file:' ~ nvidia_driver_archive_pin, 'file:/etc/apt/preferences.d/deepops-nvidia-driver',
+        'file:' ~ nvidia_driver_fabricmanager_dropin, 'dir:' ~ nvidia_driver_fabricmanager_dropin | dirname] }}
+
+# Fabric Manager's unit starts only where the driver lists an NVSwitch: NVIDIA's unit has
+# no such condition, and its program fails on a host with none (a node image's CPU nodes,
+# or GPUs without NVSwitches). The driver lists them once its module is loaded, which the
+# persistence daemon does first.
+nvidia_driver_fabricmanager_dropin: /etc/systemd/system/nvidia-fabricmanager.service.d/deepops-nvswitch.conf
+nvidia_driver_fabricmanager_nvswitches: /proc/driver/nvidia-nvswitch/devices
 
 # The module modprobe would load, "<version> <open|proprietary>" ("" when none).
 nvidia_driver_module_on_disk: >-

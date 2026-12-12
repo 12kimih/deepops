@@ -192,7 +192,8 @@ the deploy and read their state from the map:
 ```
 
 A component that names the hardware it serves (`hardware: gpus` on the DCGM exporter,
-`hardware: bmc` on the IPMI exporter) is present only on a host whose own facts
+`hardware: bmc` on the IPMI exporter, `hardware: infiniband` on rdma-core) is present
+only on a host whose own facts
 (`roles/facts`, kept between runs for `-l`) show that hardware. The host's play and
 Prometheus's scrape targets (`component_hosts` with `hostvars`) read the same facts, so
 an exporter is scraped exactly where it runs. `component_expected.py`, which reads no
