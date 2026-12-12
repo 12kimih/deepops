@@ -14,11 +14,7 @@ These instructions assume the following:
 
 - You have a NGC-Ready server. To determine if your server is NGC-Ready, please review the list of validated servers at the NGC-Ready Server documentation page - https://docs.nvidia.com/certification-programs/ngc-ready-systems/index.html
 - Your NGC-Ready Server has a compatible Linux distribution installed:
-  - Ubuntu Server 22.04 LTS
-  - Ubuntu Server 24.04 LTS
-  - Red Hat Enterprise Linux / Rocky Linux 8 or 9 when the referenced roles are validated for your server
-
-Legacy Ubuntu 20.04 and CentOS 7 environments may still work for existing deployments, but they are not current release validation targets.
+  one of DeepOps' [platforms](../deepops/platforms.md)
 
 ## Setup
 
@@ -26,7 +22,7 @@ NGC-Ready Server setup can be done from the NGC-Ready server itself or a 'contro
 
 ```bash
 # Clone code repo and install pre-requisite software
-git clone https://github.com/NVIDIA/deepops.git
+git clone https://github.com/12kimih/deepops.git
 cd deepops
 ./scripts/setup.sh
 ```

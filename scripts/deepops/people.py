@@ -40,6 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
+import settings  # noqa: E402
 import yaml_load  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,12 +51,11 @@ spec.loader.exec_module(people)
 
 
 def site_settings(config, name, default=None):
-    """Setting NAME as CONFIG's group_vars give it (all.yml, then slurm-cluster.yml), or
+    """Setting NAME as CONFIG's group_vars give it (all, then slurm-cluster), or
     DEFAULT."""
     value = default
-    for file in ("all.yml", "slurm-cluster.yml"):
-        path = config / "group_vars" / file
-        if path.is_file():
+    for group in ("all", "slurm-cluster"):
+        for path in settings.entity_files(config, "group_vars", group):
             value = (yaml_load.load_config(path.read_text()) or {}).get(name, value)
     return value
 

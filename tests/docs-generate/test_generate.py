@@ -226,6 +226,24 @@ class SiteTests(unittest.TestCase):
         self.assertIn("| `p` | `n1` (2), `n2` (4) | `gpu` 4, `t` 2 | 1-00:00:00 |", table)
         self.assertIn("GPUs in all: `gpu` 4, `t` 2", table)
 
+    def test_partitions_group_the_nodes_with_as_many_gpus(self):
+        def node(name, gres):
+            return {"name": name, "gres": gres}
+
+        cluster = {
+            "nodes": [node(f"c{n}", "") for n in (1, 2, 3)] + [node(f"g{n}", "gpu:t:8") for n in (1, 2)],
+            "partitions": [
+                {"name": "cpu", "nodes": "c[1-3]", "max_time": ""},
+                {"name": "gpu", "nodes": "g[1-2]", "max_time": "1:00:00"},
+            ],
+        }
+        site = mock.Mock(facts={"cluster": cluster})
+        table = gen.gen_partitions("", gen.Page("ko", site))
+        self.assertIn("| `cpu` | `c[1-3]` | - | - |", table)
+        self.assertIn("| `gpu` | `g[1-2]` (각 8) | `t` 16 | 1:00:00 |", table)
+        cluster["nodes"] = [node("c1", "")]
+        self.assertNotIn("GPUs in all", gen.gen_partitions("", gen.Page("en", site)), "none to add up")
+
     def test_a_deepops_page_takes_no_site_generator(self):
         with self.assertRaisesRegex(SystemExit, "site config's pages"):
             gen.body("setting:sshd_ports", gen.Page("en"))

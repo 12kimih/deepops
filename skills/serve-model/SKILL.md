@@ -30,7 +30,7 @@ or authorize a workload.
 
 ## Procedure and success gate
 
-1. Follow quickstart steps 1–2. Require cache validator exit `0` **and** `ok: true`
+1. Follow quickstart steps 1 and 2. Require cache validator exit `0` **and** `ok: true`
    as the actual reader before startup. Config alone is not a complete model;
    name every required weight shard and tokenizer file. The three files in the
    example are the set it was validated with; `finetune-model` also requires

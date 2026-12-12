@@ -1,6 +1,6 @@
 ---
 name: diagnose-driver-install
-description: Diagnose NVIDIA driver installation failures on DeepOps-managed nodes — nvidia-smi errors, "No devices were found", DKMS build failures, or GPU pods crash-looping. Use before reinstalling anything.
+description: Diagnose NVIDIA driver installation failures on DeepOps-managed nodes (nvidia-smi errors, "No devices were found", DKMS build failures, or GPU pods crash-looping). Use before reinstalling anything.
 ---
 
 # Diagnose an NVIDIA driver install
@@ -84,7 +84,7 @@ Reruns are idempotent; a healthy converged rerun reports `changed=0`.
 ## Kubernetes-specific notes
 
 GPU Operator crash-looping driver pods: `kubectl logs -n <gpu-operator
-namespace> <driver-pod>` usually names the same root causes — missing
+namespace> <driver-pod>` usually names the same root causes: missing
 headers, wrong module flavor, or a node reboot needed. Fix via the operator
 values or node state, not by installing drivers by hand on the host (the
 operator owns the driver on Kubernetes nodes unless DeepOps was configured

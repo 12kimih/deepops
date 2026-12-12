@@ -51,7 +51,7 @@ digest, even with `--preserve-digests`: conversion to an OCI index changed the
 manifest-list digest. This limitation is scoped to Skopeo 1.22.2 and that
 source-media-type/transport combination; do not assume that it applies to
 other versions, transports, or image formats. Before relying on any transport,
-reproduce the check against your own Skopeo version — the copied digest must
+reproduce the check against your own Skopeo version: the copied digest must
 equal the source digest or the transport is unsuitable for this workflow:
 
 ```bash
@@ -147,7 +147,7 @@ tar -C "${WORK_DIR}" -cf "${ARCHIVE}" \
 verification below. It defaults to `~/deepops-trusted-records` on the staging
 host; point it at storage you control (for example, a signed manifest store or
 a separate encrypted volume). Its contents must reach the offline side through
-a path you trust independently — never on the same removable media as the
+a path you trust independently, never on the same removable media as the
 image archives, because a swapped medium could then forge both.
 
 The exact manifest directory plus ordinary tar archive is intentional. A

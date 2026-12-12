@@ -10,7 +10,6 @@ Directory structure and explanation of this projects architecture
   - [scripts](#scripts)
   - [src](#src)
   - [submodules](#submodules)
-  - [virtual](#virtual)
   - [workloads](#workloads)
 
 ## config.example
@@ -40,10 +39,8 @@ Documentation for all DeepOps functionality.
 ```text
 ├── docs
 │   ├── airgap
-│   ├── cloud-native
 │   ├── container
 │   ├── deepops
-│   ├── dev
 │   ├── img
 │   ├── k8s-cluster
 │   ├── misc
@@ -315,7 +312,6 @@ Contains some source material such as GPU Dashboard for Grafana.
 <!-- BEGIN GENERATED: tree:src -->
 ```text
 ├── src
-│   ├── containers
 │   └── dashboards
 ```
 <!-- END GENERATED: tree:src -->
@@ -329,40 +325,6 @@ Submodules linked/versioned as part of KubeSpray and Packer-mass setup.
 ```
 <!-- END GENERATED: tree:submodules -->
 
-## virtual
-Various resources for setting up virtual envs used with DeepOps
-<!-- BEGIN GENERATED: tree:virtual -->
-```text
-├── virtual
-│   ├── scripts
-│   ├── vars_files
-│   ├── .gitignore
-│   ├── README.md
-│   ├── Vagrantfile-centos7
-│   ├── Vagrantfile-centos7-full
-│   ├── Vagrantfile-centos7-large-slurm
-│   ├── Vagrantfile-centos8
-│   ├── Vagrantfile-centos8-full
-│   ├── Vagrantfile-centos8-large-slurm
-│   ├── Vagrantfile-ubuntu18.04
-│   ├── Vagrantfile-ubuntu18.04-full
-│   ├── Vagrantfile-ubuntu18.04-large-slurm
-│   ├── Vagrantfile-ubuntu20.04
-│   ├── Vagrantfile-ubuntu20.04-full
-│   ├── Vagrantfile-ubuntu20.04-large-slurm
-│   ├── Vagrantfile-ubuntu22.04
-│   ├── Vagrantfile-ubuntu22.04-full
-│   ├── Vagrantfile-ubuntu22.04-large-slurm
-│   ├── cluster_up.sh
-│   ├── k8s_environment.sh
-│   ├── vagrant_shutdown.sh
-│   ├── vagrant_startup.sh
-│   ├── virtual_inventory
-│   ├── virtual_inventory_full
-│   └── virtual_inventory_large_slurm
-```
-<!-- END GENERATED: tree:virtual -->
-
 ## workloads
 Sample workloads which one can use after setting up their cluster.
 <!-- BEGIN GENERATED: tree:workloads -->
@@ -370,7 +332,6 @@ Sample workloads which one can use after setting up their cluster.
 ├── workloads
 │   ├── bit
 │   ├── examples
-│   ├── jenkins
 │   └── services
 ```
 <!-- END GENERATED: tree:workloads -->

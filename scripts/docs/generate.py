@@ -15,7 +15,7 @@ or a table cell:
     runs <!-- BEGIN GENERATED: setting:submit_holds_interval:every -->every 5 minutes<!-- END GENERATED: setting:submit_holds_interval:every -->
 
 The pages are deepops' tracked *.md (a users' docs site's left to its toolkit) and, when the site config (DEEPOPS_CONFIG_DIR,
-default config/) has them, its README.md and admin-docs/*.md. Under a commit hook the
+default config/) has them, its README.md, README.ko.md and admin-docs/*.md. Under a commit hook the
 site is read as settings.site_rev() says (what is being committed, or its HEAD).
 
 Generators:
@@ -76,11 +76,12 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+sys.path[:0] = [str(ROOT / "scripts" / "deepops"), str(ROOT / "scripts" / "docs")]
 import cli  # noqa: E402
 import conformance  # noqa: E402
 import settings  # noqa: E402
 from repo_files import tracked  # noqa: E402
+import readmes  # noqa: E402
 import yaml_load  # noqa: E402
 
 NAME = r"(?P<name>[\w:./@-]+)"
@@ -91,7 +92,7 @@ INLINE = re.compile(
     rf"(<!-- BEGIN GENERATED: {NAME} -->)(?P<body>[^\n]*?)(<!-- END GENERATED: (?P=name) -->)"
 )
 # The site's pages, under its config directory.
-SITE_PAGES = ("README.md", "admin-docs/*.md")
+SITE_PAGES = ("README.md", "README.ko.md", "admin-docs/*.md")
 # What the site generators read of a revision of the site (site_facts.py, settings.py),
 # as paths: git ls-tree takes no glob.
 SITE_FILES = (
@@ -101,6 +102,7 @@ SITE_FILES = (
     "schedule.yml",
     "files/slurm",
     "README.md",
+    "README.ko.md",
     "admin-docs",
 )
 PIN = re.compile(r"(version|_container|_image|_tag|_branch)$|_version_|_chart_version$")
@@ -514,9 +516,10 @@ def gpu_kinds(counts):
 def gen_partitions(_arg, page=None):
     site = _site(page, "partitions")
     cluster = site.facts["cluster"]  # site_facts puts cluster_tools on the path
-    from cluster_tools.slurm import hostnames, node_gpus  # a node's GPUs: the tools' own reading
+    from cluster_tools.slurm import hostlist, hostnames, node_gpus  # the tools' own reading
 
     ko = page.lang == "ko"
+    each = "각 {}" if ko else "{} each"
     nodes = {n["name"]: node_gpus(n["gres"]) for n in cluster["nodes"]}
     rows = [
         "| 파티션 | 노드 (노드당 GPU) | GPU | 최대 시간 |"
@@ -526,13 +529,13 @@ def gen_partitions(_arg, page=None):
     ]
     for part in cluster["partitions"]:
         names = hostnames(part["nodes"])
-        counts = [sum(nodes.get(n, {}).values()) for n in names]
-        if len(set(counts)) == 1 and len(names) > 1:
-            shown = ", ".join(code(n) for n in names) + (
-                f" (각 {counts[0]})" if ko else f" ({counts[0]} each)"
-            )
-        else:
-            shown = ", ".join(f"{code(n)} ({c})" for n, c in zip(names, counts))
+        alike = {}  # GPUs in a node: the nodes with that many
+        for n in names:
+            alike.setdefault(sum(nodes.get(n, {}).values()), []).append(n)
+        shown = ", ".join(
+            code(hostlist(group)) + (f" ({each.format(count) if len(group) > 1 else count})" if count else "")
+            for count, group in alike.items()
+        )
         total = {}
         for n in names:
             for kind, c in nodes.get(n, {}).items():
@@ -544,7 +547,8 @@ def gen_partitions(_arg, page=None):
         for kind, c in kinds.items():
             every_gpu[kind] = every_gpu.get(kind, 0) + c
     summary = gpu_kinds(every_gpu)
-    return "\n".join(rows) + f"\n\n{'GPU 합계' if ko else 'GPUs in all'}: {summary}\n"
+    last = f"\n\n{'GPU 합계' if ko else 'GPUs in all'}: {summary}" if summary else ""
+    return "\n".join(rows) + last + "\n"
 
 
 def gen_conformance(_arg, _page=None):
@@ -660,7 +664,10 @@ def malformed(text):
 
 
 def language(text):
-    return "ko" if re.search("[\uac00-\ud7a3]", text) else "en"
+    """ "ko" for a page with Hangul, the switch to its translation aside (readmes.py)."""
+    for switch in readmes.SWITCH.values():
+        text = text.replace(switch, "")
+    return "ko" if readmes.HANGUL.search(text) else "en"
 
 
 def docs_site(path):

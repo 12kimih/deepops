@@ -28,7 +28,7 @@ Note: Singularity should also work, but that code path has been minimally tested
 Either copy, or just reclone, the DeepOps repository to a directory on a shared filesystem owned by the user (non-root) under which the tests will be run.
 
 ```
-git clone https://github.com/NVIDIA/deepops.git
+git clone https://github.com/12kimih/deepops.git
 cd deepops/workloads/bit/hpl
 ```
 

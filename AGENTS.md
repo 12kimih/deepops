@@ -1,8 +1,8 @@
 # DeepOps agent operating guide
 
 This file is the entry point for AI agents (and new humans) operating this
-repository. DeepOps deploys and manages GPU clusters — Slurm or Kubernetes on
-NVIDIA GPU servers — using Ansible. Everything here is driven by playbooks
+repository. DeepOps deploys and manages GPU clusters (Slurm or Kubernetes on
+NVIDIA GPU servers) with Ansible. Everything here is driven by playbooks
 against an inventory you control; there is no server component.
 
 Load only what the task needs: this file for orientation and the golden
@@ -180,7 +180,7 @@ at the minimums in `roles/runai` (`runai_gpu_operator_min_version`, `runai_gpu_f
   produces `nvidia-smi: No devices were found` after a clean-looking install.
   See `skills/diagnose-driver-install/`.
 - **Kubernetes playbooks fail on syntax/imports if `submodules/kubespray` is
-  not initialized** — the error mentions missing `kubespray_defaults` roles,
+  not initialized**: the error mentions missing `kubespray_defaults` roles,
   not submodules. Run `git submodule update --init --recursive`.
 
 ## Contributing changes

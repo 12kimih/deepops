@@ -22,7 +22,6 @@ SHELLCHECK = shutil.which("shellcheck", path=str(Path(sys.executable).parent)) o
 
 # script -> why it is not clean yet
 PENDING = {
-    "virtual/vagrant_shutdown.sh": "upstream Vagrant test cluster (virtual/): fix, or retire",
     "workloads/bit/hpl/launch_hpl_experiment.sh": "upstream HPL burn-in example (workloads/bit): fix, or retire with workloads/",
     "workloads/bit/hpl/submit_hpl.sh": "upstream HPL burn-in example (workloads/bit): fix, or retire with workloads/",
     "workloads/bit/hpl/syscfg-dgx1v.sh": "upstream HPL burn-in example (workloads/bit): fix, or retire with workloads/",
@@ -31,15 +30,6 @@ PENDING = {
     "workloads/bit/hpl/syscfg-dgxa100-80gb.sh": "upstream HPL burn-in example (workloads/bit): fix, or retire with workloads/",
     "workloads/examples/k8s/dask-rapids/deploy.sh": "upstream Kubernetes example: fix, or retire with workloads/",
     "workloads/examples/k8s/users/k8s_user.sh": "upstream Kubernetes example: fix, or retire with workloads/",
-    "workloads/jenkins/scripts/get-k8s-debug.sh": "upstream NVIDIA Jenkins CI, which this fork does not run: retire, or fix",
-    "workloads/jenkins/scripts/get-slurm-debug.sh": "upstream NVIDIA Jenkins CI, which this fork does not run: retire, or fix",
-    "workloads/jenkins/scripts/jenkins-common.sh": "upstream NVIDIA Jenkins CI, which this fork does not run: retire, or fix",
-    "workloads/jenkins/scripts/test-dashboard.sh": "upstream NVIDIA Jenkins CI, which this fork does not run: retire, or fix",
-    "workloads/jenkins/scripts/test-dcgm-metrics.sh": "upstream NVIDIA Jenkins CI, which this fork does not run: retire, or fix",
-    "workloads/jenkins/scripts/test-dle-deployment.sh": "upstream NVIDIA Jenkins CI, which this fork does not run: retire, or fix",
-    "workloads/jenkins/scripts/test-kubeflow-pipeline.sh": "upstream NVIDIA Jenkins CI, which this fork does not run: retire, or fix",
-    "workloads/jenkins/scripts/test-kubeflow.sh": "upstream NVIDIA Jenkins CI, which this fork does not run: retire, or fix",
-    "workloads/jenkins/scripts/test-local-registry.sh": "upstream NVIDIA Jenkins CI, which this fork does not run: retire, or fix",
 }
 
 

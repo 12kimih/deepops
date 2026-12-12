@@ -38,17 +38,6 @@ class Vaulted(str):
 Loader.add_constructor("!vault", lambda loader, node: Vaulted(loader.construct_scalar(node)))
 
 
-def var_files(kind, name=None):
-    """The files Ansible reads for KIND (group_vars, host_vars) and NAME (a host or a
-    group; every name when None), by settings.var_files, the one rule of them: never a
-    backup, a hidden file or a note beside the vars."""
-    base = CONFIG / kind
-    if not base.is_dir():
-        return []
-    rels = sorted(p.relative_to(CONFIG).as_posix() for p in base.rglob("*") if p.is_file())
-    return [CONFIG / rel for rel, (_, entity) in settings.var_files(rels).items() if name in (None, entity)]
-
-
 def vaulted_in(files, name):
     found = []
     for path in files:
@@ -69,10 +58,10 @@ def main(argv):
     args = parser.parse_args(argv)
     # A host's own value wins; among group values, which one a host sees depends on its
     # groups, so more than one is never chosen silently.
-    host = vaulted_in(var_files("host_vars", args.host), args.name) if args.host else []
+    host = vaulted_in(settings.entity_files(CONFIG, "host_vars", args.host), args.name) if args.host else []
     if len(host) > 1:
         sys.exit(several(args.name, host, "keep one"))
-    found = host or vaulted_in(var_files("group_vars"), args.name)
+    found = host or vaulted_in(settings.entity_files(CONFIG, "group_vars"), args.name)
     if not found:
         sys.exit(
             f"{args.name}: no !vault value in {CONFIG}/group_vars{' or host_vars/' + args.host if args.host else ''}"

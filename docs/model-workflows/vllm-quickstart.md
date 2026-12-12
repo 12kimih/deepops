@@ -21,7 +21,7 @@ is needed. Review the model license before use.
   vLLM's Triton helper compiles at server start and fails with `Python.h: No such
   file` without them), available disk space for the serving packages,
   and a fresh private environment separate from both Ansible and the cache writer.
-  Python 3.12 lies in both the tagged guide's 3.10–3.13 range and the package's
+  Python 3.12 lies in both the tagged guide's 3.10 to 3.13 range and the package's
   broader `>=3.10,<3.15` metadata. This is not a claim that every listed Python
   version or GPU combination has been tested here.
 - A fully populated, immutable snapshot from the shared-cache guide. The writer

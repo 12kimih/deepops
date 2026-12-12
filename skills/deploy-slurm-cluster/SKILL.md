@@ -27,7 +27,7 @@ description: Deploy a Slurm GPU cluster with DeepOps and prove it works. Use whe
    compute nodes under `[slurm-node]` (a single machine can be both). Set
    the connection user in `[all:vars]` if not root.
 
-3. Preflight — must pass before deploying:
+3. Preflight: must pass before deploying:
 
    ```bash
    python3 scripts/validation/deepops_doctor.py --remote --json
@@ -45,10 +45,10 @@ description: Deploy a Slurm GPU cluster with DeepOps and prove it works. Use whe
    ```
 
    This installs NVIDIA drivers, builds and configures Slurm, and sets up
-   munge, NFS, and node health checks. Expect roughly 30–60 minutes on a
+   munge, NFS, and node health checks. Expect roughly 30 to 60 minutes on a
    first run.
 
-5. Validate on a cluster node — the success signal is this, not the play
+5. Validate on a cluster node: the success signal is this, not the play
    recap:
 
    ```bash

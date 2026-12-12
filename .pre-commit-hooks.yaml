@@ -39,6 +39,14 @@
   pass_filenames: false
   always_run: true
   stages: [pre-push]
+- id: readmes
+  name: README.md and README.ko.md say the same
+  # English and Korean, one layout: scripts/docs/readmes.py.
+  entry: scripts/docs/readmes.py
+  language: script
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit, manual]
 - id: docs-site
   name: docs site (generated blocks, the workflow, every check of scripts/docs/site/checks.py)
   # A cluster's user docs site: fills its generated blocks and its CI workflow from

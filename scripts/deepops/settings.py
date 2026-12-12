@@ -431,6 +431,14 @@ def var_files(rels):
     return {rel: (VAR_DIRS[sub], entity) for rel, sub, top, entity in picked if first[(sub, entity)] == top}
 
 
+def entity_files(config, sub, name=None):
+    """The files of CONFIG that Ansible reads for NAME, a group (SUB "group_vars") or a
+    host ("host_vars"); of every one when NAME is None. {path: entity}, in order."""
+    config = Path(config)
+    rels = sorted(p.relative_to(config).as_posix() for p in (config / sub).rglob("*") if p.is_file())
+    return {config / rel: entity for rel, (_, entity) in var_files(rels).items() if name in (None, entity)}
+
+
 class Config:
     """A config directory (config/ or config.example/): its inventory, and the
     group_vars and host_vars files Ansible reads (var_files), from TREE (a working tree

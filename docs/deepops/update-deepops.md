@@ -42,53 +42,29 @@ Updating a cluster deployed with DeepOps
 
 ### A note on DeepOps updates
 
-DeepOps should be considered a deployment toolkit, rather than an integrated bundle of released software. Each new release of DeepOps brings new features in terms of software that can be deployed, or the configuration options supported by the Ansible playbooks.
+DeepOps should be considered a deployment toolkit, rather than an integrated bundle of released software. A newer version brings new software that can be deployed and new settings.
 
-However, updating to a new DeepOps release doesn't necessarily require updating the software components you have deployed to a cluster, and in most cases, you don't need to update the DeepOps repository to install new software versions on your cluster.
+The versions of the components are pinned in it ([Versions](versions.md)), so updating DeepOps brings the component versions it was tested with. A site that needs another one sets it in its configuration.
 
 When updating a cluster deployed with DeepOps, we generally recommend updating individual components based on the particular features or bugfixes you want to track, rather than performing blanket updates. For example, you may want to upgrade the NVIDIA driver on a different schedule than Kubernetes.
 
-Most of the component-based upgrades detailed below do not require updating the DeepOps repository itself.
-
 ### Updating the repository
 
-Each release of DeepOps is a named tag of the Git repository, with versions using the YY.MM numbering scheme. So, for example, the March 2019 release of DeepOps is a tag named 19.03.
-
-If you don't have a local clone of the DeepOps repository, you should clone one to your local provisioning host.
+DeepOps has no release tags: `main` is the version to run, and every commit on it has passed the checks of [Testing](testing.md). Move the clone your deploys run from, and its configuration, with
 
 ```bash
-git clone https://github.com/NVIDIA/deepops
+scripts/deepops/sync.py
 ```
 
-Check out the git tag for the release you're upgrading to:
-
-```bash
-git checkout <YY.MM>
-```
-
-If you want to create a new branch to retain commits you create, you may do so (now or later) by using -b with the checkout command again. Example:
-
-```bash
-git checkout -b <new-branch-name>
-```
-
-If you've made local changes to the DeepOps repository in your own branch, you can rebase your branch onto the release to port your changes to the new release.
-
-```bash
-git checkout <your-branch>
-git rebase <YY.MM>
-```
-
-Note that if there are any conflicts between your local branch and the release, you will need to resolve those conflicts as part of the rebase process.
+It fast-forwards both and refuses while a deploy runs.
 
 ### Porting your configuration
 
-The DeepOps configuration files sometimes change from one release to the next. You should compare your existing configuration (usually in the config/ directory) to the example configuration provided by DeepOps (in config.example/) to identify new required parameters or changes in the config structure.
-
-To identify any configuration changes between releases you may run:
+Settings change between versions. Two commands show what that means for your cluster:
 
 ```bash
-git diff <old-tag> <new-tag> -- config.example/
+scripts/deepops/config_lint.py            # settings that were renamed or removed, with their new name
+scripts/deepops/settings.py diff          # what changes on each host since its last deploy
 ```
 
 ## Updating Kubernetes clusters
@@ -98,8 +74,6 @@ git diff <old-tag> <new-tag> -- config.example/
 This section assumes you are performing a disruptive upgrade to the cluster. This means that we expect you are not running any production workloads on the cluster, and should expect pods or even nodes to be restarted at will.
 
 If you plan to perform a more graceful upgrade, we recommend that you upgrade each node individually, [safely draining it before the upgrade](https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/) and then uncordoning it after.
-
-Performing these component-based upgrades does not require updating the DeepOps repository to a new release.
 
 ### Re-deploying the full cluster
 
@@ -472,8 +446,6 @@ ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=<list-of-nod
 This section assumes you are performing a disruptive upgrade to the cluster. This means that we expect you are not running any production workloads on the cluster, and should expect nodes to be restarted at will.
 
 If you plan to perform a more graceful upgrade, we recommend that you upgrade each node individually, draining it and then resuming it in Slurm.
-
-Performing these component-based upgrades does not require updating the DeepOps repository to a new release.
 
 ### Component-based upgrades
 

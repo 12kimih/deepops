@@ -6,9 +6,7 @@ metadata:
   creationTimestamp: null
   name: default
   namespace: deepops-loadbalancer
-# Default address range matches private network for the virtual cluster
-# defined in virtual/.
-# You should set this address range based on your site's infrastructure.
+# An example range: set one of your site's network that nothing else uses.
 spec:
   addresses:
   - 10.0.0.100-10.0.0.110

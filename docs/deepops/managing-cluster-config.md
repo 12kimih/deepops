@@ -3,11 +3,11 @@
 If you maintain a **public** DeepOps fork but run a **private** cluster, your
 site-specific settings (real inventory/IPs, `NodeName=` hardware lines, NFS exports,
 usernames, secrets) must never be committed to the public repo. DeepOps is already
-wired for exactly this -- no `.gitignore` or `ansible.cfg` changes are needed.
+wired for exactly this without any `.gitignore` or `ansible.cfg` changes.
 
 How it works (already in the repo):
 
-- `.gitignore` ignores `/config*/` but keeps `!/config.example/` -- so `config/` is
+- `.gitignore` ignores `/config*/` but keeps `!/config.example/`, so `config/` is
   invisible to git while the `config.example/` **template** is tracked.
 - `ansible.cfg` points `inventory = ./config/inventory,...` and sets
   `vault_password_file = ./config/.vault-pass`; Ansible does not start without that file
@@ -38,7 +38,7 @@ cd <deepops>/config
 git init -b main
 printf '.vault-pass\n*.vault-pass\nvault-password*\n' > .gitignore   # never commit the vault password
 git add -A && git commit -m "Initial private cluster config"
-gh repo create deepops-config --private --source=. --remote=origin --push
+gh repo create <cluster>-config --private --source=. --remote=origin --push
 ```
 
 The outer DeepOps repo treats `config/` as ignored and never recurses into its `.git`;
@@ -116,22 +116,9 @@ ansible-playbook -l slurm-cluster playbooks/slurm-cluster.yml
 
 Inventory and the vault password resolve automatically from `ansible.cfg`.
 
-## Pulling upstream DeepOps updates without clobbering `config/`
+## Updating DeepOps without touching `config/`
 
-`config/` is gitignored, so `git pull` / `rebase` / `checkout` physically cannot touch or
-stage it -- only the `config.example/` template changes upstream.
-
-```bash
-cd <deepops>
-git remote add upstream https://github.com/NVIDIA/deepops.git   # one-time
-git fetch upstream --tags
-git diff HEAD upstream/master -- config.example/   # spot new/changed template params
-git merge upstream/master                          # update your fork
-```
-
-Then reconcile any new keys into your private `config/group_vars/*.yml` and commit them in
-the **private** repo. Because `config/` and `config.example/` are different directories,
-upstream template edits never overwrite your live config.
+`config/` is git-ignored, so no pull, rebase or checkout of DeepOps can change or stage it. `scripts/deepops/sync.py` moves both repositories together; [Updating](update-deepops.md) has the steps and how to find settings that changed.
 
 ## Alternatives (and why the above is preferred here)
 

@@ -1,9 +1,5 @@
 # Kubernetes Examples
 
-## Kubernetes Services
-
-The [services](./services) directory contains example YAML files for Kubernetes services (logging, ingress, exporters, NFS and so on). The [deployment scripts](../../../scripts/k8s/) do not use them; they read their manifests from [workloads/services/k8s](../../services/k8s/) and `config/helm`.
-
 ## Example workloads
 
 This directory contains several yaml files that can be used to deploy various verification workloads into the cluster. These are meant for quick verification of a platform (Kubeflow, Kubernetes, Docker, etc.). They are not meant to be used as benchmarking tools. For more information on appropriate benchmarking for a GPU cluster visit the NVIDIA Developer Zone [Deep Learning Product Performance page](https://developer.nvidia.com/deep-learning-performance-training-inference).
@@ -210,6 +206,6 @@ Test set: Average loss: 0.0407, Accuracy: 9866/10000 (99%)
 
 ### Kubeflow workloads
 
-For example workloads to deploy into Kubeflow see the Kubeflow NGC integration [README](../../../src/containers/ngc/).
+For example workloads to deploy into Kubeflow, see the [NGC catalog](https://catalog.ngc.nvidia.com/).
 
 Also see the [kubeflow-pipeline-deploy](./kubeflow-pipeline-deploy) folder, which contains an example Kubeflow pipeline.

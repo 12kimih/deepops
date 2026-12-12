@@ -16,16 +16,15 @@ Single Node Slurm Deployment Guide
 
 ## Introduction
 
-The general requirements and procedure for Slurm setup via deepops is documented in the [README.md](README.md) for the slurm-cluster. The instructions below outline the steps to deviate from the general setup to enable single node DeepOps Slurm setup. The machine on which Slurm is being deployed should be up to date in a stable state with GPU drivers already installed and functional. Current release validation should target Ubuntu 22.04 or Ubuntu 24.04. Older Ubuntu, CentOS, and RHEL paths are historical compatibility references and should be validated locally before use.
+The general requirements and procedure for Slurm setup via deepops is documented in the [README.md](README.md) for the slurm-cluster. The instructions below outline the steps to deviate from the general setup to enable single node DeepOps Slurm setup. The machine on which Slurm is being deployed should be up to date in a stable state with GPU drivers already installed and functional. The supported operating systems are in [Platforms](../deepops/platforms.md).
 
 ## Deployment Procedure
 
 1. Clone the DeepOps repo.
 
    ```bash
-   git clone https://github.com/NVIDIA/deepops.git
+   git clone https://github.com/12kimih/deepops.git
    cd deepops
-   git checkout tags/<TAG>
    ```
 
 2. Set up your provisioning machine.

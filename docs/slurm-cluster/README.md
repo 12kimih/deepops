@@ -180,7 +180,7 @@ and secrets there and manage that directory as a separate **private** repo:
 
 ```sh
 scripts/setup.sh    # starts config/ from config.example (docs/deepops/configuration.md)
-cd config && git init && git remote add origin git@github.com:yourorg/deepops-config.git
+cd config && git init && git remote add origin git@github.com:yourorg/<cluster>-config.git
 ansible-vault encrypt_string --prompt --name slurm_db_password   # vault each secret inline
 ```
 

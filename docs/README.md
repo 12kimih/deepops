@@ -1,53 +1,125 @@
-# Getting Started
+# DeepOps documentation
 
-- [Getting Started](#getting-started)
-  - [Requirements](#requirements)
-  - [Steps](#steps)
-  - [Configuration](#configuration)
-  - [Modularity](#modularity)
-  - [Scripts](#scripts)
-  - [Examples](#examples)
-  - [Docs](#docs)
+Every guide, by what you want to do. New here? Start with the [main README](../README.md), then the deployment guide of your scheduler.
 
-## Requirements
+## Start
 
-- A pre-existing "provisioning" node which can be used to run Ansible and the install scripts
-- A cluster to deploy to (potentially a cluster or single server - or a [virtual one](/virtual/README.md))
+| Guide | What it covers |
+|---|---|
+| [Slurm deployment](slurm-cluster/README.md) | A Slurm cluster from the operating system up |
+| [Kubernetes deployment](k8s-cluster/README.md) | A Kubernetes cluster from the operating system up |
+| [One server](ngc-ready/README.md) | Driver, Docker and GPU containers on one server, no scheduler |
+| [Installing the operating system](pxe/README.md) | Network installation, with [MAAS](pxe/maas.md) as the worked example |
+| [Platforms](deepops/platforms.md) | Supported operating systems and what each still lacks |
+| [Without Internet access](airgap/README.md) | Mirrors of [apt](airgap/mirror-apt-repos.md), [RPM](airgap/mirror-rpm-repos.md), [image](airgap/mirror-docker-images.md) and [HTTP](airgap/mirror-http-files.md) sources, and [one server from them](airgap/ngc-ready.md) |
 
-## Steps
+## Configure
 
-1. Pick a provisioning node to deploy from. This is where the Ansible scripts should be run from and is often a development laptop that has a connection to the target cluster. On this provisioning node, clone the DeepOps repository...
+| Guide | What it covers |
+|---|---|
+| [Configuration](deepops/configuration.md) | How settings work and where each belongs |
+| [Managing the configuration](deepops/managing-cluster-config.md) | Keeping it in a private repository, with encrypted secrets |
+| [Several clusters](deepops/multi-cluster.md) | One DeepOps for many clusters, their names and Slack apps |
+| [Choosing roles and playbooks](deepops/choosing-roles-and-playbooks.md) | Every component, and which of two alike to take |
+| [Component state](deepops/component-state.md) | What switching a component off removes |
+| [Naming](deepops/naming.md) | Names of settings, files and units |
+| [Utility playbooks](deepops/utilities.md) | The playbooks run by hand |
 
-```bash
-git clone https://github.com/NVIDIA/deepops.git
-```
+## Operate
 
-2. Checkout a recent release tag. This is an optional step, but if not done, the latest development code will be used, not an official release.
+| Guide | What it covers |
+|---|---|
+| [Ansible](deepops/ansible.md) | The environment, previews and the run history |
+| [Updating](deepops/update-deepops.md) | Moving a running cluster to newer components |
+| [Versions](deepops/versions.md) | Every pinned version |
+| [Validation](deepops/validation.md) | Checks before and after a deploy |
+| [Maintenance windows](deepops/maintenance-window.md) | Planned downtime |
+| [Hand changes](deepops/host-drift.md) | Finding what was changed on a host outside DeepOps |
+| [Boot failures](deepops/boot-failures.md) | What keeps a node from starting |
+| [Remote management](deepops/bmc.md) | BMC, IPMI, power and console |
+| [RAID controllers](deepops/raid.md) | Their health and cache policy |
 
-```bash
-cd deepops
-git checkout <release-tag>   # the newest: git tag --sort=-v:refname | head -1
-```
+## People and access
 
-3. Pick one of the [Deployment Options](/README.md#deployment-requirements) mentioned in the main [README](/README.md), following the installation instructions.
+| Guide | What it covers |
+|---|---|
+| [Accounts](deepops/accounts.md) | The roster, LDAP or NIS, SSH keys, portal login |
+| [Administrator rights](slurm-cluster/cluster-sudo-netgroup.md) | `sudo` from the directory |
+| [Login sessions](deepops/ssh-rate.md) | How many new SSH sessions a person may open |
+| [Private /tmp at login](slurm-cluster/login-private-dirs.md) | Each login's own `/tmp` |
+| [Cluster bot](slurm-cluster/cluster-bot.md) | Requests in Slack |
+| [User docs site](deepops/docs-site.md) | The website a cluster's users read; [writing rules](deepops/docs-site-writing.md) and [glossary](deepops/terms.md) in Korean |
 
-## Configuration
+## Slurm
 
-To learn more about how to use this directory and customize your DeepOps cluster, see [how to configure DeepOps](./deepops/configuration.md).
+| Guide | What it covers |
+|---|---|
+| [Using Slurm](slurm-cluster/slurm-usage.md) | Commands and first jobs |
+| [Config files from settings](slurm-cluster/slurm-conf.md) | `slurm.conf` and the files beside it |
+| [GPUs through NVML](slurm-cluster/nvml.md) | How Slurm finds GPUs |
+| [Accounting](slurm-cluster/accounting.md) | Accounts, QoS and limits |
+| [Upgrades and renaming](slurm-cluster/slurm-upgrade.md) | Packages, versions and the cluster's name |
+| [Job environment](slurm-cluster/job-environment.md) | Directories, caches and containers in a job |
+| [Prolog and epilog](slurm-cluster/slurm-prolog-epilog/README.md) | Scripts before and after a job |
+| [Cleanup after a job](slurm-cluster/epilog-job-scoped-cleanup.md) | What is stopped and removed |
+| [Docker in jobs](slurm-cluster/docker-in-slurm-jobs.md) | Giving jobs Docker |
+| [Graphics and video](slurm-cluster/gpu-graphics.md) | Rendering on GPUs in a job |
+| [Performance example](slurm-cluster/slurm-perf-cluster.md) | A cluster tuned for multi-node jobs |
+| [One node](slurm-cluster/slurm-single-node.md) | Slurm on a single server |
+| [Large deployments](slurm-cluster/large-deployments.md) | Separate login, monitoring and storage servers |
+| [MUNGE key](slurm-cluster/munge-key.md) | The key all nodes share |
+| [Uninstalling](slurm-cluster/slurm-uninstall.md) | Taking Slurm off |
+| [Warewulf node images](slurm-cluster/warewulf.md) | Stateless nodes |
 
-## Modularity
+## Kubernetes
 
-Each of the deployment options in DeepOps is highly modular and does not need to be deployed as-is. It's strongly encouraged to read through the installation scripts and examine the playbooks to see which components should be disabled or replaced with custom components. Otherwise, the defaults are an opinionated approach to deploying the cluster for that deployment option.
+| Guide | What it covers |
+|---|---|
+| [Using Kubernetes](k8s-cluster/kubernetes-usage.md) | Commands and first workloads |
+| [Helm](k8s-cluster/helm.md), [ingress](k8s-cluster/ingress.md), [logging](k8s-cluster/logging.md) | Cluster services |
+| [Monitoring upgrade](k8s-cluster/monitoring-upgrade-92.md) | Moving the monitoring chart to version 92 |
+| [MIG](k8s-cluster/nvidia-mig.md) | Splitting a GPU |
+| [Network Operator](k8s-cluster/nvidia-network-operator.md), [RoCE](k8s-cluster/roce-perf-k8s.md) | Fast networks in pods |
+| [Run:ai and KAI Scheduler](k8s-cluster/runai.md) | GPU queues and fractions |
+| [Kubeflow](k8s-cluster/kubeflow.md), [RAPIDS and Dask](k8s-cluster/rapids-dask.md), [deep learning examples](k8s-cluster/deep-learning-examples.md) | Workloads |
+| [Behind a proxy](deepops/proxy-k8s-cluster.md) | Deploying through an HTTP proxy |
 
-## Scripts
+## GPUs and software
 
-Optional components are included as scripts in the [/scripts](/scripts) directory. They can also be used on an existing cluster that did not use DeepOps. For example, on an existing Kubernetes cluster, the [/scripts/k8s/deploy_kubeflow.sh](/scripts/k8s/deploy_kubeflow.sh) script can be launched to deploy Kubeflow.
+| Guide | What it covers |
+|---|---|
+| [Software modules](slurm-cluster/software-modules.md) | CUDA versions and EasyBuild through Lmod |
+| [DCGM](slurm-cluster/dcgm.md) | GPU health and diagnostics |
+| [DGX software](deepops/dgx-software-stack.md), [DGX firmware](deepops/dgx-diagnostic-firmware.md) | NVIDIA DGX systems |
+| [Apptainer](container/apptainer.md), [Podman](container/podman.md) | Running and building containers without root |
+| [Registry login](container/docker-login.md), [registry cache](container/nginx-docker-cache.md) | Pulling images |
+| [Shared model cache](model-workflows/shared-cache.md), [serving](model-workflows/vllm-quickstart.md), [fine-tuning readiness](model-workflows/finetune-readiness.md) | Models |
 
-## Examples
+## Storage
 
-Examples are included in the [/workloads/examples](/workloads/examples) directory. Each example starts with the cluster type, so [/workloads/examples/k8s/dask-rapids](/workloads/examples/k8s/dask-rapids) requires a Kubernetes cluster.
+| Guide | What it covers |
+|---|---|
+| [NFS](slurm-cluster/slurm-nfs.md), [NFS with TLS](deepops/nfs-tls.md) | Shared directories |
+| [Scratch](slurm-cluster/scratch.md) | Space that is cleaned up |
+| [Shared space](slurm-cluster/shared-space.md) | Common data and project folders |
+| [Disk quotas](deepops/disk-quota.md) | Limits per person |
+| [I/O sharing](slurm-cluster/io-fairness.md) | Keeping one job from slowing storage for all |
+| [IBM Storage Scale](slurm-cluster/storage-scale-client.md) | The client on nodes |
 
-## Docs
+## Network and monitoring
 
-The rest of the docs are in the [/docs](/docs) directory. Once a cluster is deployed,
-[utility playbooks](./deepops/utilities.md) lists the playbooks for operating it.
+| Guide | What it covers |
+|---|---|
+| [Monitoring](slurm-cluster/slurm-monitor.md) | Prometheus, Grafana, Alertmanager and the reports |
+| [Alerts](slurm-cluster/alerts.md) | Every alert, why it fires and what to do |
+| [Central logs](misc/syslog.md) | rsyslog |
+| [Node networking](deepops/netplan.md) | Addresses and links |
+| [Firewall](misc/firewall.md), [ports](misc/network-ports.md), [outgoing traffic](slurm-cluster/egress-policy.md) | What may connect to what |
+
+## Work on DeepOps
+
+| Guide | What it covers |
+|---|---|
+| [Architecture](deepops/architecture.md) | What each directory holds |
+| [Testing](deepops/testing.md) | The checks and how to add one |
+| [Conformance records](deepops/conformance.md) | What each component's own documentation asks for, and where it is met |

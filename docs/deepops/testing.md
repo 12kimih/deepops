@@ -6,7 +6,6 @@ DeepOps Testing, CI/CD, and Validation
   - [Linting](#linting)
   - [DeepOps end-to-end testing](#deepops-end-to-end-testing)
     - [Testing Method](#testing-method)
-    - [Tests](#tests)
   - [DeepOps Ansible role testing](#deepops-ansible-role-testing)
     - [Running the scenarios](#running-the-scenarios)
     - [Defining Molecule tests for a role](#defining-molecule-tests-for-a-role)
@@ -204,8 +203,6 @@ checked out. Work in another worktree on a detached HEAD or a branch of its own.
 
 Public DeepOps pull requests are validated with GitHub Actions for setup, linting, CodeQL, and every role's Molecule scenarios. Those checks catch many packaging and role-regression issues, but they do not replace deployment validation on real GPU systems.
 
-DeepOps also retains a legacy Jenkins/Vagrant test harness in the [jenkins](../../workloads/jenkins) and [virtual](../../virtual) directories. Treat those files as community-supported reference material unless maintainers explicitly say a Jenkins job is still authoritative. New release validation should record the exact environment, operating system, GPU stack, and workload checks used for the pull request or release.
-
 The goal of DeepOps validation is to prevent bugs from being introduced into the code base and to identify when changes in third-party platforms have affected the DeepOps deployment mechanisms. In general, Kubernetes and Slurm deployment issues are detected and resolved with urgency. Many components of DeepOps are third-party open source tools that may silently fail or change without notice. The team will make a best-effort to resolve these issues and include regression tests, however there may be times where a fix is unavailable. Historically, this has been an issue with Rook-Ceph and Kubeflow, and those GitHub communities are best equipped to help with resolutions.
 
 ### Testing Method
@@ -215,56 +212,8 @@ DeepOps currently uses these testing layers:
 - GitHub Actions for public pull request checks, including setup, linting, CodeQL, and every role's Molecule scenarios.
 - Focused local validation for changed playbooks, roles, scripts, and documentation before opening or updating a pull request.
 - GPU-backed deployment validation for changes that affect Slurm, Kubernetes, drivers, container runtimes, DGX platform software, or workload examples.
-- Legacy Jenkins/Vagrant jobs as reference material for operators who still run that harness.
 
-If a change requires GPU-backed validation, document the validation environment and results in the pull request. If that validation cannot be run, state the gap explicitly instead of relying on the legacy Jenkins matrix.
-
-### Tests
-
-A short description of the historical Jenkins test matrix is outlined below. The full suite of legacy jobs can be reviewed in the [jenkins](../../workloads/jenkins) directory. These rows are not a promise of current public CI coverage; check the pull request's GitHub Actions and validation notes for current status.
-
-**Validation Matrix**
-
-| Test                                                | [PR](../../workloads/jenkins/Jenkinsfile) | [Nightly](../../workloads/jenkins/Jenkinsfile-nightly) | [Nightly Multi-node](../../workloads/jenkins/Jenkinsfile-multi-nightly) | Comments                             |
-| --------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------ |
-| Ubuntu 18.04                                        | x                                         | x                                                      | x                                                                       | Legacy Jenkins/Vagrant reference only |
-| Ubuntu 20.04                                        |                                           | x                                                      | x                                                                       | Legacy Jenkins/Vagrant reference only |
-| Ubuntu 22.04                                        |                                           |                                                        |                                                                         | setup.sh GitHub Action               |
-| Ubuntu 24.04                                        |                                           |                                                        |                                                                         | setup.sh and Molecule GitHub Actions |
-| CentOS 7                                            |                                           | x                                                      | x                                                                       | Legacy Jenkins/Vagrant reference only |
-| CentOS 8                                            |                                           |                                                        | x                                                                       | Legacy Jenkins/Vagrant reference only |
-| DGX OS                                              |                                           |                                                        |                                                                         | Syntax-checked only; full validation requires DGX hardware |
-| RHEL                                                |                                           |                                                        |                                                                         | DGX software-stack role syntax-checked only; full validation requires DGX hardware and subscriptions |
-| 1 mgmt node                                         | x                                         | x                                                      |                                                                         |                                      |
-| 3 mgmt nodes                                        |                                           |                                                        | x                                                                       |                                      |
-| 1 gpu node                                          | x                                         | x                                                      |                                                                         |                                      |
-| 2 gpu nodes                                         |                                           |                                                        | x                                                                       |                                      |
-| Deploys Slurm                                       | x                                         | x                                                      | x                                                                       |                                      |
-| Verify GPU workload with srun                       | x                                         | x                                                      | x                                                                       |
-| Verify Slurm nfs mount                              | x                                         | x                                                      | x                                                                       |                                      |
-| Verify basic mpi job in Slurm                       | x                                         | x                                                      | x                                                                       |                                      |
-| Verify basic enroot job in Slurm                    | x                                         | x                                                      | x                                                                       | x                                    |
-| Verify rsyslog setup in Slurm                       | x                                         | x                                                      | x                                                                       |                                      |
-| Verify rsyslog setup in K8s                         | x                                         | x                                                      | x                                                                       |                                      |
-| Deploys K8s (No GPU Operator)                       | x                                         | x                                                      | x                                                                       |                                      |
-| Deploy & validate K8s (GPU Operator)                |                                           | x                                                      | x                                                                       |                                      |
-| Verify Device Plugin is working                     | x                                         | x                                                      | x                                                                       |
-| Verify GPU Feature Discovery is labeling nodes      | x                                         | x                                                      | x                                                                       |
-| Verify GPU workload in K8s                          | x                                         | x                                                      | x                                                                       |
-| Verifies Ingress configuration                      | x                                         | x                                                      |
-| Verifies local Docker registry                      | x                                         | x                                                      | x                                                                       |
-| Verifies local Docker mirror                        | x                                         | x                                                      | x                                                                       |
-| Verify Grafana loads (no metric verification        | x                                         | x                                                      | x                                                                       |
-| Verify GPU dashboard loads                          | x                                         | x                                                      | x                                                                       |
-| Test Kubeflow deployment (with Dex)                 |                                           | x                                                      | x                                                                       |
-| Test Kubeflow deployment (without Dex)              |                                           | x                                                      | x                                                                       |
-| Execute GPU workload with Kubeflow pipeline         |                                           | x                                                      | x                                                                       |
-| Verify GPU dashboard metrics are configured in DCGM | x                                         | x                                                      | x                                                                       | x                                    |
-| Airgap testing                                      |                                           |                                                        |                                                                         | No testing support                   |
-| Verify multinode job in K8s                         |                                           |                                                        |                                                                         | No testing support                   |
-| Verify Ceph deployment                              |                                           |                                                        |                                                                         | Support dropped                      |
-| MAAS Deployment                                     |                                           |                                                        |                                                                         | Used regularly, no automated testing |
-| MIG configuration                                   |                                           |                                                        |                                                                         | No testing support                   |
+If a change requires GPU-backed validation, document the validation environment and results in the pull request. If that validation cannot be run, say so there.
 
 ## DeepOps Ansible role testing
 

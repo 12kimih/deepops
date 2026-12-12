@@ -63,7 +63,7 @@ This playbook was first developed and tested (2021; the versions DeepOps deploys
 - Install and configure DeepOps on management node:
 
   ```bash
-  git clone https://github.com/NVIDIA/deepops.git
+  git clone https://github.com/12kimih/deepops.git
   cd deepops/
   ./scripts/setup.sh
   vi config/inventory

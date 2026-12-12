@@ -207,7 +207,7 @@ reference host; distribution repositories remain a separate prerequisite.
 
    DCGM needs no separate file mirror: the `nvidia_dcgm` role installs
    `dcgm_pkg_name` (`datacenter-gpu-manager`) from the CUDA package
-   repository, so it is covered by the CUDA repository mirror below — verify
+   repository, so it is covered by the CUDA repository mirror below: verify
    the DCGM package is present in the mirrored CUDA repo content.
 
    The default Slurm path still needs NVIDIA's CUDA repository (DCGM comes from it,

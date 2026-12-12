@@ -86,6 +86,7 @@ config_step "Galaxy collections and roles match roles/requirements.yml" "${pytho
 step "style is normalized" "${python}" scripts/deepops/normalize-ansible-style.py --check .
 # deepops' pages, and the site config's (DEEPOPS_CONFIG_DIR) when it has some.
 config_step "generated docs are current" "${python}" scripts/docs/generate.py --check
+config_step "README.md and README.ko.md say the same" "${python}" scripts/docs/readmes.py --site
 step "generated dashboards are current" "${python}" scripts/dashboards/build.py --check
 step "generated component playbook rules are current" "${python}" scripts/deepops/component_playbooks.py --check
 # Each component users use names the user-path steps proving it, and every command in

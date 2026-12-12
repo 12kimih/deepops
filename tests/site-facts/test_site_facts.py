@@ -228,6 +228,20 @@ class Cluster(unittest.TestCase):
         self.assertEqual(got["partitions"], [{"name": "p", "nodes": "n1", "max_time": "1-00:00:00"}])
         self.assertNotIn("192.0.2.1", json.dumps(got), "no address")
 
+    def test_a_hosts_file_with_an_extension_is_its_own(self):
+        """host_vars/n1.yml, as Ansible reads it: it was looked for as host_vars/n1 alone,
+        and the node shown without its GPUs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(
+                tmp,
+                "slurm_partitions: [{PartitionName: p, Nodes: n1}]\n",
+                {"n1.yml": 'slurm_gres: [{Name: gpu, Type: t, File: "/dev/nvidia[0-1]"}]\n'
+                           'disk_quota_filesystems: {"/data": {}}\n', "n1.yml~": "{}\n"},
+            )  # fmt: skip
+            (config / "inventory").write_text("[slurm-node]\nn1\n")
+            self.assertEqual([n["gres"] for n in sf.cluster(config)["nodes"]], ["gpu:t:2"])
+            self.assertEqual(sf.host_quotas(config), {"n1": {"filesystems": {"/data": {}}}})
+
     def test_the_portal_reads_the_same_filters(self):
         # open_ondemand_overview: "{{ hostvars | slurm_cluster(groups['slurm-node'], slurm_partitions, slurm_partition_defaults) }}"
         # or, of a site's own file: "{{ lookup('file', slurm_conf_template) | slurm_conf_cluster }}"

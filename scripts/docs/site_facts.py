@@ -128,6 +128,7 @@ from deepops_bool import to_bool  # noqa: E402
 import terms  # noqa: E402
 from cluster_tools import cards, disk_quota, ssh_rate, submit_holds  # noqa: E402
 from repo_files import tracked  # noqa: E402
+import settings as config_dir  # noqa: E402  (the config's files as Ansible reads them)
 import yaml_load  # noqa: E402
 import slurm_accounting_spec as accounting  # noqa: E402  (plugins/module_utils)
 
@@ -285,6 +286,21 @@ def _yaml(path):
     return copy.deepcopy(_parsed(text))  # a copy: a caller may change what it gets
 
 
+def site_vars(config, sub, *names):
+    """What the files Ansible reads for NAMES, groups (SUB "group_vars") or hosts
+    ("host_vars"), set, a later one over the others; {} without a CONFIG."""
+    out = {}
+    for name in names if config else ():
+        for path in config_dir.entity_files(config, sub, name):
+            out.update(_yaml(path))
+    return out
+
+
+def _entities(config, sub):
+    """The groups or hosts CONFIG has vars files for, sorted."""
+    return sorted(set(config_dir.entity_files(config, sub).values())) if config else []
+
+
 @functools.cache
 def _parsed(text):
     """TEXT's YAML, parsed once: every settings() reads all the role defaults again."""
@@ -298,7 +314,7 @@ def _literal(value):
     return value
 
 
-GROUPS = ("all.yml", "slurm-cluster.yml")
+GROUPS = ("all", "slurm-cluster")
 
 
 # The settings derived for every role (roles/deploy_defaults/vars/main.yml) that the
@@ -310,17 +326,15 @@ VAULTED = "(vaulted)"
 
 
 def settings(config, group=None):
-    """Every setting the role defaults and the site's group_vars/all.yml and
-    group_vars/slurm-cluster.yml give (and GROUP's file, a narrower group's, last), the
+    """Every setting the role defaults and the site's group_vars of all and
+    slurm-cluster give (and GROUP's, a narrower group's, last), the
     site's over the defaults: the literal ones, and each template string that renders
     from them (repeated while one more does)."""
     out = {}
     for defaults in tracked("roles/*/defaults/main.yml"):
         for key, value in _yaml(defaults).items():
             out.setdefault(key, value)
-    if config:
-        for name in GROUPS + ((group,) if group else ()):
-            out.update(_yaml(Path(config) / "group_vars" / name))
+    out.update(site_vars(config, "group_vars", *GROUPS, *([group] if group else [])))
     known = {k: v for k, v in out.items() if _literal(v) is not None}
     # The bot token says only whether it is set, and a vaulted one is.
     if out.get("slack_bot_token", "") is None:
@@ -423,10 +437,7 @@ def environment(config):
         for key in ("user_environment_defaults", "user_environment"):
             if key in data:
                 raw.setdefault(key, data[key])
-    every = dict(raw)
-    if config:
-        for name in ("all.yml", "slurm-cluster.yml"):
-            every.update(_yaml(Path(config) / "group_vars" / name))
+    every = {**raw, **site_vars(config, "group_vars", *GROUPS)}
     literal = settings(config)
     resolved = {}
     for key in ("user_environment_defaults", "user_environment"):
@@ -469,15 +480,14 @@ def rules_active(config):
         return [""] if on and component not in (removals or ()) else []
 
     env.filters["component_hosts"] = component_hosts
-    hosts = {p.name: _yaml(p) for p in sorted((Path(config) / "host_vars").glob("*"))} if config else {}
+    hosts = {h: site_vars(config, "host_vars", h) for h in _entities(config, "host_vars")}
     hosts[""] = {}
     inventory = {
         "people": (_yaml(Path(config) / "people.yml").get("people") or {}) if config else {},
         "groups": {"all": list(hosts)},
         "hostvars": hosts,
     }
-    groups = Path(config) / "group_vars" if config else None
-    others = sorted(p.name for p in groups.glob("*.yml") if p.name not in GROUPS) if groups else []
+    others = [g for g in _entities(config, "group_vars") if g not in GROUPS]
     out = dict.fromkeys(gates, False)
     for group in [None, *others]:
         s = current = {**settings(config, group), **inventory, "deepops_component_registry": registry}
@@ -665,11 +675,9 @@ def cluster(config):
         return _slurm_conf.slurm_conf_cluster(site.read_text())
     if not config:
         return {"nodes": [], "partitions": []}
-    import settings as site_settings  # scripts/deepops: the inventory, as Ansible reads it
-
     group = settings(config)
-    nodes = site_settings.Config(site_settings.site_tree(config)).group_hosts.get("slurm-node", [])
-    hosts = {name: {**group, **_yaml(Path(config) / "host_vars" / name)} for name in nodes}
+    nodes = config_dir.Config(config_dir.site_tree(config)).group_hosts.get("slurm-node", [])
+    hosts = {name: {**group, **site_vars(config, "host_vars", name)} for name in nodes}
     return _slurm_conf.slurm_cluster(
         hosts, nodes, group.get("slurm_partitions") or [], group.get("slurm_partition_defaults") or {},
         bool(group.get("slurm_manage_gpus", True)),
@@ -843,10 +851,10 @@ def quota_limits(config, settings_):
 def host_quotas(config):
     """{host: {filesystems, inodes_per_tib}} from the site's host_vars (private)."""
     out = {}
-    for path in sorted((Path(config) / "host_vars").glob("*")) if config else []:
-        data = _yaml(path)
+    for host in _entities(config, "host_vars"):
+        data = site_vars(config, "host_vars", host)
         if "disk_quota_filesystems" in data:
-            out[path.name] = {"filesystems": data["disk_quota_filesystems"]}
+            out[host] = {"filesystems": data["disk_quota_filesystems"]}
     return out
 
 
@@ -867,9 +875,7 @@ def services(config, settings_):
     has one), the titles of the services in its top menu, its own menu groups and the folders
     its file browser opens; the dashboards Grafana shows."""
     portal = bool(settings_.get("slurm_install_open_ondemand"))
-    raw = {}
-    for name in ("all.yml", "slurm-cluster.yml") if config else ():
-        raw.update(_yaml(Path(config) / "group_vars" / name))
+    raw = site_vars(config, "group_vars", *GROUPS)
     overview = portal and raw.get("open_ondemand_overview", settings_.get("open_ondemand_overview"))
     services_ = settings_.get("open_ondemand_proxied_services") or [] if portal else []
     return {
@@ -917,9 +923,9 @@ def threads(knobs):
 
 def login_limits(config, settings_):
     """{cpus, memory_gib, tasks, by_role, private_dirs}: the user-.slice limits the login
-    nodes give everyone (cluster_tools_user_slice_limits; group_vars/slurm-login.yml over
+    nodes give everyone (cluster_tools_user_slice_limits; slurm-login's group_vars over
     the others), those a role's holders get instead ({role: {cpus, ...}}, no names), and the directories each login has its own of (roles/login_private_dirs)."""
-    own = _yaml(Path(config) / "group_vars" / "slurm-login.yml") if config else {}
+    own = site_vars(config, "group_vars", "slurm-login")
 
     def setting(name):
         return own.get(name, settings_.get(name)) or {}
@@ -985,9 +991,7 @@ def submit_policy(p):
 def accounting_spec(config):
     """The site's accounting file (slurm_accounting_file, named under inventory_dir, the
     config itself), as roles/slurm reads it; None when it names none."""
-    raw = {}
-    for name in ("all.yml", "slurm-cluster.yml") if config else ():
-        raw.update(_yaml(Path(config) / "group_vars" / name))
+    raw = site_vars(config, "group_vars", *GROUPS)
     path = re.sub(r"\{\{\s*inventory_dir\s*\}\}", str(config), str(raw.get("slurm_accounting_file") or ""))
     return _yaml(path) if path and "{{" not in path else None
 

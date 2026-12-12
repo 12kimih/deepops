@@ -2,10 +2,7 @@
 
 # DeepOps setup/bootstrap script
 #   This script installs required dependencies on a system so it can run Ansible
-#   and initializes the DeepOps directory
-#
-# Can be run standalone with: curl -sL bit.ly/nvdeepops | bash
-#                         or: curl -sL bit.ly/nvdeepops | bash -s -- 19.07
+#   and initializes the DeepOps directory. Run it from a clone of the repository.
 
 # Determine current directory and root directory
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
@@ -15,7 +12,6 @@ ROOT_DIR="${SCRIPT_DIR}/.."
 # and Galaxy roles in roles/requirements.yml)
 # The site config directory; every tool reads DEEPOPS_CONFIG_DIR (scripts/common.sh too).
 CONFIG_DIR="${DEEPOPS_CONFIG_DIR:-${ROOT_DIR}/config}"
-DEEPOPS_TAG="${1:-master}"                      # DeepOps branch to set up
 KUBESPRAY_PYTHON="${KUBESPRAY_PYTHON:-3.13}"    # Newest Python the pinned Kubespray supports
 
 ###
@@ -91,25 +87,8 @@ case "$ID" in
         ;;
 esac
 
-# Clone DeepOps git repo if running standalone
-if ! (cd "${SCRIPT_DIR}/.." && grep -i deepops README.md >/dev/null 2>&1 ) ; then
-    if command -v git &> /dev/null ; then
-        if ! test -d deepops ; then
-            as_user git clone --branch "${DEEPOPS_TAG}" https://github.com/NVIDIA/deepops.git
-        fi
-        cd deepops || exit 1
-    else
-        echo "ERROR: Unable to check out DeepOps git repo, 'git' command not found"
-        exit
-    fi
-fi
-
-# Install the locked Python environment from the checkout (standalone runs have just cloned it)
-if (cd "${SCRIPT_DIR}/.." && grep -qi deepops README.md 2>/dev/null) ; then
-    REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-else
-    REPO_DIR="$(pwd)"
-fi
+# Install the locked Python environment
+REPO_DIR="$(cd "${ROOT_DIR}" && pwd)"
 # uv provides the Python interpreter and the locked environment (.venv); its own
 # version is the one pyproject.toml requires.
 export PATH="${HOME}/.local/bin:${PATH}"
