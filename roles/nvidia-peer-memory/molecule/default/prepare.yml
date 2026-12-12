@@ -1,0 +1,21 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Create the boot-time module directory
+      ansible.builtin.file:
+        path: /etc/modules-load.d
+        state: directory
+        mode: "0755"
+
+    - name: Write the boot file an earlier deepops wrote, and a site's own
+      ansible.builtin.copy:
+        dest: "/etc/modules-load.d/{{ item.name }}.conf"
+        content: "{{ item.content }}"
+        mode: "0644"
+      loop:
+        - {name: nv_peer_mem, content: "# Managed by roles/kernel_modules: loaded at boot for deepops.\nnv_peer_mem\n"}
+        - {name: site-module, content: "dummy\n"}
+      loop_control:
+        label: "{{ item.name }}"

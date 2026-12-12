@@ -54,24 +54,15 @@ upstreams:
     documents:
       - {url: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html, title: GPUDirect RDMA (v13.5; names no driver branch; re-read for 620), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/kernel-modules.html, title: Driver Installation Guide 620 (Kernel modules; nvidia-peermem.ko among the driver's modules), read: 2026-12-10}
-      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html, title: Driver Installation Guide 620 (Optional components; Using nvidia-peermem), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html, title: Driver Installation Guide 620 (Optional components; Using nvidia-peermem), read: 2026-12-12}
     requirements:
       - id: load-peermem
-        text: nvidia-peermem ships with the driver; "there is no service to automatically load nvidia-peermem", load it with modprobe nvidia-peermem. The role loads it only where /etc/dgx-release exists, with no reason written.
-        source: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
-        code: [roles/nvidia-peer-memory/tasks/main.yml#Check for DGX packages, roles/nvidia-peer-memory/tasks/main.yml]
-        verdict: open
-        finding: nvidia M1
-        until: 2027-01-05
-      - id: retire-nv-peer-mem
-        text: nv_peer_mem is deprecated from R470; "uninstall the nv_peer_mem package to avoid any conflict".
-        source: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
-        code: [roles/nvidia-peer-memory/tasks/main.yml#Stop and disable legacy nv_peer_mem service, roles/nvidia-peer-memory/tasks/main.yml#Unload legacy nv_peer_mem module]
+        text: 'nvidia-peermem ships with the driver; "there is no service to automatically load nvidia-peermem", load it with modprobe nvidia-peermem. "The kernel must have the required support for RDMA peer memory either through additional patches to the kernel or via MLNX_OFED as a prerequisite for loading and using nvidia-peermem", "unless the MLNX_OFED distribution is installed prior to installing the NVIDIA driver, the nvidia-peermem module will simply be built as a stub" (Driver Installation Guide 620, Using nvidia-peermem). The role loads it on a GPU host with MLNX_OFED or DOCA-OFED (ofed_info answers), or where the site says the kernel has the support.'
+        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html
+        code: [roles/nvidia-peer-memory/defaults/main.yml#nvidia_peer_memory_load, roles/nvidia-peer-memory/tasks/main.yml#Look for MLNX_OFED or DOCA-OFED, roles/nvidia-peer-memory/tasks/main.yml#Load nvidia-peermem now and at boot]
         verdict: conforms
-      - id: claim-r470
-        text: The role says driver R470.42.01 and later ship nvidia_peermem in-tree; the guide says CUDA 11.4 "Added a new kernel module, nvidia-peermem", the exact driver number is not verified.
+      - id: retire-nv-peer-mem
+        text: 'nv_peer_mem is deprecated from R470: "to load and use nvidia-peermem, users must disable the nv_peer_mem service", "it is encouraged to uninstall the nv_peer_mem package to avoid any conflict with nvidia-peermem since only one module can be loaded at any time" (rpm -e nvidia_peer_memory; dpkg -P nvidia-peer-memory nvidia-peer-memory-dkms). The role removes the package and the boot file an earlier deepops wrote for it; it no longer builds nv_peer_mem, which no driver branch deepops installs needs.'
         source: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
-        code: [roles/nvidia-peer-memory/tasks/main.yml#Check for in-tree nvidia_peermem module]
-        verdict: open
-        finding: nvidia 10.4 unverified claim (R470.42.01)
-        until: 2027-01-05
+        code: [roles/nvidia-peer-memory/tasks/main.yml#Remove the nv_peer_mem package, roles/nvidia-peer-memory/tasks/main.yml#Remove the boot file deepops wrote for nv_peer_mem]
+        verdict: conforms

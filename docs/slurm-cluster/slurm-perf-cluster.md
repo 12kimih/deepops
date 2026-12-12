@@ -277,12 +277,10 @@ srun -N <num_nodes> --mpi=pmix --exclusive --container-image=registry.example.co
 If the validation test runs, but results are suboptimal, there are many factors that could affect this. Besides hardware and cabling issues, ensure the following...
 
 ```bash
-# nvidia_peermem (the driver's in-tree GPUDirect RDMA module) should be loaded
+# With MLNX_OFED or DOCA-OFED, nvidia_peermem (the driver's GPUDirect RDMA module) should
+# be loaded: playbooks/nvidia-software/nvidia-peer-memory.yml loads it now and at every
+# boot. On the distribution's own RDMA stack it cannot load; GPUDirect RDMA uses dma-buf.
 $ lsmod | grep nvidia_peermem
-
-# if it isn't, load it on each node (playbooks/nvidia-software/nvidia-peer-memory.yml
-# loads it at every boot)
-$ sudo modprobe nvidia_peermem
 ```
 
 Try running the test from the slurm login node, but with debug output enabled...

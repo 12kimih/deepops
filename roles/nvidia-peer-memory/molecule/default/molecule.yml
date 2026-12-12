@@ -1,0 +1,10 @@
+---
+# A host where an earlier deepops loaded nv_peer_mem at boot, and the nv_peer_mem package
+# is not installed: the boot file goes, a site's file of another name stays, and no GPU
+# means nvidia-peermem is not loaded.
+# The role's directory keeps its dashed name until it becomes nvidia_peer_memory with its
+# component key (tests/naming DASHED_ROLES); Galaxy's name rule, which a dash breaks, is
+# not checked meanwhile.
+role_name_check: 2
+scenario:
+  test_sequence: [destroy, syntax, create, prepare, converge, idempotence, verify, destroy]

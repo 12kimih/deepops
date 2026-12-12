@@ -251,7 +251,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 4 requirements |  |
 | maintenance | dnf (upgrade and reboot hint) | `rocky-9, rocky-10` | 6 requirements | `stateful-databases` (maintenance stateful databases unverified on the RHEL family (EL port, 2026-12-11), 2027-01-05 other) |
 | mofed | NVIDIA DOCA (MOFED) | `3.2.3` | 3 requirements | `driver-after-ofed` (nvidia M3, parked other)<br>`install-guide` (nvidia 10.4 unverified claim (DOCA-Host installation guide not read), parked other) |
-| mofed | nvidia_peermem (ships with the driver branch) | `620` | 3 requirements | `load-peermem` (nvidia M1, parked other)<br>`claim-r470` (nvidia 10.4 unverified claim (R470.42.01), parked other) |
+| mofed | nvidia_peermem (ships with the driver branch) | `620` | 2 requirements |  |
 | netapp-trident | Trident | `26.10.2` | pending |  |
 | netapp-trident | Trident operator chart | `100.2610.2` | pending |  |
 | netplan | netplan.io | `ubuntu-24.04` | 10 requirements | `try-rollback` (os-base N1, 2027-01-05 other)<br>`state-virtual-devices` (os-base N4, 2027-01-05 other)<br>`verify-revert` (os-base N5, 2027-01-05 other)<br>`arm-first-collect` (os-base N2, 2027-01-05 other)<br>`one-host-at-a-time` (os-base N3, 2027-01-05 other)<br>`reconfigure-blip` (cannot verify: networkctl(1) does not say whether reconfigure drops a link's addresses for a moment, 2027-01-05 other) |

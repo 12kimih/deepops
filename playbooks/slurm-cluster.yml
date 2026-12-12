@@ -486,7 +486,7 @@
   tags:
     - ai-agent-rules
 
-- name: Ensure that nv_peer_mem is loaded
+- name: Load GPUDirect RDMA's peer memory module where OFED is installed
   import_playbook: nvidia-software/nvidia-peer-memory.yml
   tags:
     - nvidia-peer-memory

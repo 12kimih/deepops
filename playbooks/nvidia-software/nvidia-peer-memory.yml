@@ -10,7 +10,7 @@
     - name: Install custom facts module (provides ansible_facts.ansible_local.gpus.count)
       ansible.builtin.include_role:
         name: facts
-    - name: Configure nv_peer_mem (GPU nodes only; the role gates on GPU detection)
+    - name: Load GPUDirect RDMA's peer memory module where OFED gives it a kernel to work in
       ansible.builtin.include_role:
         name: nvidia-peer-memory
   post_tasks:
