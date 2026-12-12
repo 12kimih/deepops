@@ -94,6 +94,33 @@
     path: "{{ slurm_repo_dir }}/{{ _slurm_pkg.pyxis_file }}"
   register: slurm_repo_has_pyxis
 
+# A build already in the repository under this version and release lacks a plugin now
+# required when the build options changed without the packaging number (a same-named
+# rebuild would move no host, which has that release installed): refused here, before
+# a host is told the packages are current.
+- name: List what this version's package in the repository holds
+  ansible.builtin.command:
+    argv: "{{ _slurm_pkg.contents + [slurm_repo_dir ~ '/' ~ _slurm_pkg.main_file] }}"
+  register: slurm_repo_contents
+  changed_when: false
+  check_mode: false  # read-only
+  when: slurm_repo_has_version.stat.exists
+
+- name: Refuse a build in the repository that lacks a required plugin
+  ansible.builtin.assert:
+    that: _repo_lacks | length == 0
+    fail_msg: >-
+      {{ slurm_repo_dir }}/{{ _slurm_pkg.main_file }} lacks {{ _repo_lacks | join(', ') }}: the
+      build options changed since it was built. Raise slurm_rpm_packaging (slurm_deb_packaging
+      on Debian), so the hosts install a new release.
+    quiet: true
+  vars:
+    _later: "{{ slurm_required_plugins_since | dict2items | rejectattr('value', 'version', slurm_version, '<=') | map(attribute='key') }}"
+    _repo_lacks: "{{ slurm_required_plugins | reject('in', _later) | reject('in', slurm_repo_contents.stdout) | list }}"
+  when:
+    - slurm_repo_has_version.stat.exists
+    - not slurm_force_rebuild | bool
+
 - name: Decide what to build
   ansible.builtin.set_fact:
     slurm_build_slurm: "{{ slurm_force_rebuild | bool or not slurm_repo_has_version.stat.exists }}"

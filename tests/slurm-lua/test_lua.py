@@ -349,10 +349,13 @@ class TestCleanBuild(unittest.TestCase):
         deb = find(load("roles/slurm/tasks/packages-build-deb.yml"), "Build the packages")[
             "docker_container_exec"
         ]
-        self.assertEqual((deb["user"], deb["argv"][0]), ("{{ _build_ids }}", "dpkg-buildpackage"))
+        self.assertEqual(deb["user"], "{{ _build_ids }}")
+        self.assertIn("'dpkg-buildpackage', '-b'", deb["argv"])
+        self.assertIn("_slurm_build_logged", deb["argv"])
         rpm = find(RPM, "Build the packages")["docker_container_exec"]
         self.assertEqual(rpm["user"], "{{ _build_ids }}")
         self.assertIn("'rpmbuild', '-ta'", rpm["argv"])
+        self.assertIn("_slurm_build_logged", rpm["argv"])
 
 
 # From pyxis-0.24.0/debian (NVIDIA's packaging: the first changelog entry and the
@@ -502,21 +505,21 @@ class RpmBuild(unittest.TestCase):
         values = self.values()
         values["_nvml"] = render(find(SHARED, "Build the packages")["vars"]["_nvml"], values)
         options = render(task["vars"]["_rpmbuild_options"], values)
-        for name in ("cgroupv2", "hwloc", "lua", "numa", "pmix"):
+        for name in ("cgroupv2", "hwloc", "lua", "numa", "pmix", "yaml"):
             self.assertIn(f"--with={name}", options)
         self.assertIn(f"--define=_with_nvml --with-nvml=/usr/local/cuda-{CUDA}/targets/x86_64-linux", options)
         # slurm.spec: Release: %{rel}%{?extraver}%{?dist}, rel 1.
-        self.assertIn("--define=extraver .deepops1", options)
+        self.assertIn("--define=extraver .deepops2", options)
 
     def test_the_packages_are_named_as_the_hosts_ask(self):
         pkg = render(DEFAULTS["_slurm_pkg"], self.values())
-        self.assertEqual(pkg["version"], "-26.05.6-1.deepops1.el9")
-        self.assertEqual(pkg["main_file"], "slurm-26.05.6-1.deepops1.el9.x86_64.rpm")
+        self.assertEqual(pkg["version"], "-26.05.6-1.deepops2.el9")
+        self.assertEqual(pkg["main_file"], "slurm-26.05.6-1.deepops2.el9.x86_64.rpm")
         self.assertEqual(
-            pkg["pyxis_file"], "nvslurm-plugin-pyxis-0.24.0-1.slurm26.05.6.1.deepops1.el9.x86_64.rpm"
+            pkg["pyxis_file"], "nvslurm-plugin-pyxis-0.24.0-1.slurm26.05.6.1.deepops2.el9.x86_64.rpm"
         )
-        self.assertRegex("slurm(x86-64) = 26.05.6-1.deepops1.el9", pkg["pyxis_requires"])
-        self.assertNotRegex("slurm(x86-64) = 26.05.6-1.deepops2.el9", pkg["pyxis_requires"])
+        self.assertRegex("slurm(x86-64) = 26.05.6-1.deepops2.el9", pkg["pyxis_requires"])
+        self.assertNotRegex("slurm(x86-64) = 26.05.6-1.deepops1.el9", pkg["pyxis_requires"])
 
     def test_dnf_sees_only_this_build_in_the_repository(self):
         repo = render(
@@ -527,7 +530,7 @@ class RpmBuild(unittest.TestCase):
         self.assertEqual(repo["signed"], ["packages", "metadata"])
         self.assertEqual(
             repo["includepkgs"],
-            ["*-26.05.6-1.deepops1.el9", "nvslurm-plugin-pyxis-0.24.0-1.slurm26.05.6.1.deepops1.el9"],
+            ["*-26.05.6-1.deepops2.el9", "nvslurm-plugin-pyxis-0.24.0-1.slurm26.05.6.1.deepops2.el9"],
         )
         apt = render(
             DEFAULTS["_slurm_repo"],
@@ -541,8 +544,8 @@ class RpmBuild(unittest.TestCase):
         for name in ("Version pyxis for this Slurm", "Make pyxis depend on this Slurm"):
             task = find(RPM, name)["replace"]
             out = re.sub(render(task["regexp"], values), render(task["replace"], values), out, flags=re.M)
-        self.assertIn("Release:        1.slurm26.05.6.1.deepops1%{?dist}\n", out)
-        self.assertEqual(out.count("Requires:       slurm%{?_isa} = 26.05.6-1.deepops1%{?dist}\n"), 2)
+        self.assertIn("Release:        1.slurm26.05.6.1.deepops2%{?dist}\n", out)
+        self.assertEqual(out.count("Requires:       slurm%{?_isa} = 26.05.6-1.deepops2%{?dist}\n"), 2)
         self.assertNotIn("enroot", out)
         self.assertIn("BuildRequires:  make gcc slurm-devel\n", out)
 

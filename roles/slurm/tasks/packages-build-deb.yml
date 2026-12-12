@@ -188,7 +188,7 @@
         env:
           HOME: "{{ _slurm_build_account.home }}"
           DEB_BUILD_OPTIONS: "parallel={{ cluster_tools_lib_usable_cpus }}"
-        argv: [dpkg-buildpackage, -b, -uc, -us]
+        argv: "{{ _slurm_build_logged + [_slurm_build_account.home ~ '/slurm-build.log', 'dpkg-buildpackage', '-b', '-uc', '-us'] }}"
         chdir: "{{ _tree }}"
       changed_when: true
       when: slurm_build_slurm
@@ -214,7 +214,7 @@
         env:
           HOME: "{{ _slurm_build_account.home }}"
           DEB_BUILD_OPTIONS: "parallel={{ cluster_tools_lib_usable_cpus }}"
-        argv: [dpkg-buildpackage, -b, -uc, -us]
+        argv: "{{ _slurm_build_logged + [_slurm_build_account.home ~ '/pyxis-build.log', 'dpkg-buildpackage', '-b', '-uc', '-us'] }}"
         chdir: "{{ _pyxis_tree }}"
       changed_when: true
       when: slurm_build_pyxis

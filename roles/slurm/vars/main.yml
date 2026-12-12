@@ -87,12 +87,23 @@ _slurm_pkg: "{{ _slurm_pkg_formats[ansible_facts.os_family] }}"
 # library, not its headers, so configure found no PMIx. Installed besides builddep, the
 # same libraries are there for every release, and the build still checks each required
 # plugin was built (packages-build.yml).
+# A build's own output (the unpacked tree, every compile line: megabytes) goes to a log
+# in the build account's home, not into the task's result, which the run history stores
+# whole: ARA's server refuses a body that large (Django's 2.5 MB upload limit, 2026-12-12)
+# and the run's record lost the task. A failed build prints the log's end; the log stays
+# for the rest. argv: _slurm_build_logged + [log file] + the command.
+_slurm_build_logged:
+  - bash
+  - -c
+  - 'log=$1; shift; "$@" > "$log" 2>&1 && exit 0; rc=$?; tail -n 100 "$log" >&2; echo "the whole log: $log" >&2; exit $rc'
+  - build-log
 _slurm_rpm_build_with_requires:
   cgroupv2: [kernel-headers, pkgconfig(dbus-1)]
   hwloc: [pkgconfig(hwloc)]
   lua: [pkgconfig(lua)]
   numa: [pkgconfig(numa)]
   pmix: [pkgconfig(pmix)]
+  yaml: [pkgconfig(yaml-0.1)]
 
 # The controller's accounting database (MariaDB), the Python library Ansible's
 # community.mysql modules manage it with, and on the RHEL family the SELinux tools
