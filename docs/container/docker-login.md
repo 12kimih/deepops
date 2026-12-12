@@ -43,11 +43,11 @@ The [Kubernetes documentation](https://kubernetes.io/docs/tasks/configure-pod-co
 
 ## Slurm jobs using private registries
 
-The process for using private registries depends on your container runtime. Enroot/Pyxis is the runtime DeepOps installs and validates for Slurm; the Singularity/Apptainer notes below apply only if your site provides that runtime separately.
+The process for using private registries depends on your container runtime. Enroot/Pyxis is the runtime DeepOps installs and validates for Slurm by default; Apptainer is installed with `slurm_enable_apptainer: true`.
 
 ### Singularity
 
-DeepOps no longer installs Singularity (the wrapper role is retired; Singularity lives on upstream as [Apptainer](https://apptainer.org/), and Enroot/Pyxis is the supported Slurm runtime). If your site provides Apptainer/Singularity, it gets container pull credentials using environment variables:
+Singularity lives on upstream as [Apptainer](https://apptainer.org/) ([Apptainer](apptainer.md)), which still reads the `SINGULARITY_` variables. It gets container pull credentials using environment variables:
 
 ```bash
 export SINGULARITY_DOCKER_USERNAME=<username>

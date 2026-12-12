@@ -792,6 +792,19 @@ def enroot_import(ctx):
     return f"{out.stat().st_size // 1024} KiB"
 
 
+@step("apptainer_version", "local", covers=[r"(apptainer|singularity) (--)?version"])
+def apptainer_version(ctx):
+    """Apptainer is installed with its singularity command, and without setuid (roles/apptainer)."""
+    if not shutil.which("apptainer"):
+        raise Skip("apptainer is not installed on this host")
+    have = ctx.must(["apptainer", "--version"], what="apptainer --version")
+    ctx.must(["singularity", "--version"], what="singularity --version")
+    suid = sorted(Path("/usr/libexec/apptainer/bin").glob("starter-suid*"))
+    if suid:
+        raise Fail(f"a setuid starter is installed: {suid[0]}")
+    return have.strip()
+
+
 def container_name(ctx):
     return f"{JOB_PREFIX}-{os.getpid()}"
 
@@ -1140,7 +1153,8 @@ def policy_notices_alive(ctx):
 # A job step's PROBE is shell run inside the job (bash, set -u off, its own time bound);
 # what it prints between the suite's markers is judged by the step's function, which
 # gets (ctx, text, rc). $W is the shared work directory, $IMAGE the small image,
-# $GPU_IMAGE the GPU image, $NAME this run's job name.
+# $GPU_IMAGE the GPU image, $NAME this run's job name; $DIGEST_IMAGE and $DIGEST_GPU_IMAGE
+# the two by digest alone (Apptainer's form).
 
 
 def judge_rc(ctx, text, rc):
@@ -1182,6 +1196,7 @@ JOB_DOCS = {
     "job_modules": "module load cuda and nvcc work inside a job",
     "job_uv_tmp": "the packed uv environment unpacks into the job's /tmp and runs",
     "job_enroot": "enroot import, create, start and remove inside a job",
+    "job_apptainer": "apptainer pull of the small image into a SIF file, and exec from it",
     "job_pyxis_registry": "srun --container-image=<registry image>",
     "job_pyxis_squashfs": "srun --container-image=<file.sqsh>",
     "job_pyxis_mounts": "--container-mounts of home (read-only) and a work directory",
@@ -1193,6 +1208,7 @@ JOB_DOCS = {
     "gpu_visible": "nvidia-smi sees exactly the allocated GPU",
     "gpu_cuda_default": "a CUDA program built with the default module runs on the GPU",
     "gpu_pyxis": "a GPU container through Pyxis sees the GPU",
+    "gpu_apptainer": "a GPU container through apptainer exec --nv sees the GPU",
     "gpu_podman_cdi": "a GPU container through Podman and CDI sees exactly the allocated GPU",
     "gpu_allocation": "the GPU job got its partition's per-GPU CPUs and memory",
 }
@@ -1287,6 +1303,16 @@ job_step(
     'enroot import -o "/tmp/e-$SLURM_JOB_ID.sqsh" "docker://library/$IMAGE" && enroot create --name "$NAME"'
     ' "/tmp/e-$SLURM_JOB_ID.sqsh" && enroot start "$NAME" grep -c ID= /etc/os-release; rc=$?;'
     ' enroot remove -f "$NAME"; cp "/tmp/e-$SLURM_JOB_ID.sqsh" "$W/small.sqsh"; exit $rc',
+)
+job_step(
+    "job_apptainer",
+    "job-cpu",
+    # Apptainer takes a digest or a tag, not both ($DIGEST_IMAGE); its cache in the job's /tmp.
+    'command -v apptainer >/dev/null || { echo "apptainer=absent"; exit 0; };'
+    ' export APPTAINER_CACHEDIR="/tmp/apptainer-$SLURM_JOB_ID";'
+    ' apptainer pull -q "$W/small.sif" "docker://$DIGEST_IMAGE" &&'
+    ' apptainer exec "$W/small.sif" grep -c ID= /etc/os-release',
+    covers=[r"apptainer pull \S+\.sif docker://\S+", r"apptainer exec \S+\.sif .*"],
 )
 job_step(
     "job_pyxis_registry",
@@ -1424,6 +1450,16 @@ job_step(
     'echo "gpus=$(srun --overlap -n1 --container-image="$GPU_IMAGE" nvidia-smi -L | grep -c "^GPU ")"',
     judge_keys(gpus="1"),
     covers=[r"srun .*--gres=gpu:\S+ .*--container-image=\S+.*"],
+)
+job_step(
+    "gpu_apptainer",
+    "job-gpu",
+    'command -v apptainer >/dev/null || { echo "gpus=absent"; exit 0; };'
+    ' export APPTAINER_CACHEDIR="/tmp/apptainer-$SLURM_JOB_ID";'
+    ' apptainer pull -q "$W/cuda.sif" "docker://$DIGEST_GPU_IMAGE" &&'
+    ' echo "gpus=$(srun --overlap -n1 apptainer exec --nv "$W/cuda.sif" nvidia-smi -L | grep -c "^GPU ")"',
+    judge_keys(gpus=r"1|absent"),
+    covers=[r"srun .*apptainer exec --nv \S+ .*"],
 )
 job_step(
     "gpu_podman_cdi",
@@ -1609,6 +1645,16 @@ def no_registry_login(work):
     return path
 
 
+def digest_only(image):
+    """NAME@DIGEST of NAME:TAG@DIGEST: containers/image, which Apptainer pulls with, refuses
+    a Docker reference with both (docker_transport.go). An image without a digest is kept."""
+    name, at, digest = image.partition("@")
+    if not at:
+        return image
+    head, slash, last = name.rpartition("/")
+    return f"{head}{slash}{last.split(':', 1)[0]}@{digest}"
+
+
 def job_env(ctx, work, name, **extra):
     drop = job_set_names()
     return {
@@ -1621,6 +1667,8 @@ def job_env(ctx, work, name, **extra):
         if "." in ctx.args.gpu_image.split("/")[0]
         else ctx.args.gpu_image,
         "PY_IMAGE": ctx.args.python_image,
+        "DIGEST_IMAGE": digest_only(ctx.args.image),
+        "DIGEST_GPU_IMAGE": digest_only(ctx.args.gpu_image),
         "CPUS_COMMAND": ctx.args.cpus_command,
         **extra,
     }

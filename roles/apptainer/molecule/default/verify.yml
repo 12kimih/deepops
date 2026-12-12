@@ -1,0 +1,30 @@
+---
+# Unprivileged: no setuid starter, and the singularity command Apptainer keeps.
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the installed version through both commands
+      ansible.builtin.command: "{{ item }} --version"
+      loop: [apptainer, singularity]
+      changed_when: false
+      register: apptainer_verify_version
+
+    - name: Read Apptainer's build configuration
+      ansible.builtin.command: apptainer buildcfg
+      changed_when: false
+      register: apptainer_verify_buildcfg
+
+    - name: Find a setuid starter
+      ansible.builtin.find:
+        paths: [/usr/libexec/apptainer/bin]
+        patterns: ["starter-suid*"]
+      register: apptainer_verify_suid
+
+    - name: Check Apptainer is installed without setuid
+      ansible.builtin.assert:
+        that:
+          - apptainer_verify_version.results | map(attribute='stdout') | select('search', 'version') | list | length == 2
+          - apptainer_verify_buildcfg.stdout is search('LIBEXECDIR')
+          - apptainer_verify_suid.files | length == 0
+        quiet: true

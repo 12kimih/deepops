@@ -373,6 +373,11 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_install_enroot and slurm_install_pyxis }}", group: slurm-cluster}
     needs: [enroot]
+  # Apptainer, unprivileged, for users' SIF and Docker images in jobs and on logins.
+  apptainer:
+    user: [apptainer_version, job_apptainer, gpu_apptainer]
+    rules:
+      - {switch: "{{ slurm_enable_apptainer }}", group: slurm-cluster}
   # Rootless Podman for image builds in CPU jobs (the users' stores stay when it goes).
   podman:
     user: [podman_local, job_podman, job_podman_short_name, gpu_podman_cdi]

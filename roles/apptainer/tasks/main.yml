@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: apptainer_state in ['present', 'absent', 'kept']
+    fail_msg: "apptainer_state must be present, absent or kept, not {{ apptainer_state }}."
+    quiet: true
+
+- name: "Make Apptainer {{ apptainer_state }}"
+  ansible.builtin.include_tasks: "{{ apptainer_state }}.yml"
+  when: apptainer_state != 'kept'

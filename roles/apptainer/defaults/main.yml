@@ -1,0 +1,14 @@
+---
+# present, absent or kept (docs/deepops/component-state.md): Apptainer, the container
+# runtime of HPC sites (formerly Singularity: its `singularity` command, SIF images and
+# SINGULARITY_* variables still work), installed as its admin guide's "Install from
+# pre-built packages" says for each platform, the non-setuid installation: on the RHEL
+# family EPEL's apptainer (dnf install -y apptainer, EPEL enabled first), on Ubuntu the
+# project's PPA (ppa:apptainer/ppa, apt install -y apptainer), whose package carries the
+# AppArmor profile Ubuntu 24.04 asks of a program that makes user namespaces. Without
+# setuid it runs containers in unprivileged user namespaces, which every supported
+# platform allows; the setuid installation (apptainer-suid) is never installed, and an
+# earlier one stays the site's to remove (docs/container/apptainer.md). A deploy
+# sets it from deepops_components (slurm_enable_apptainer).
+# https://github.com/apptainer/apptainer-admindocs/blob/1.6/installation.rst
+apptainer_state: present

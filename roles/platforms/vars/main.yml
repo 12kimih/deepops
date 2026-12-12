@@ -31,6 +31,7 @@ deepops_platforms:
     pending:
       - ai_agent_rules
       - alertmanager
+      - apptainer
       - ara_server
       - bmc
       - break_glass

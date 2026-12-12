@@ -1,0 +1,31 @@
+---
+# Apptainer (roles/apptainer), unpinned: each platform's documented package source, the
+# non-setuid installation. 1.6.0 (2026-12-01) is the newest release and what EPEL 9,
+# EPEL 10 and the PPA carry (2026-12-12).
+upstreams:
+  - name: Apptainer
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10, ubuntu-24.04]
+    roles: [apptainer]
+    release_notes: https://github.com/apptainer/apptainer/releases
+    documents:
+      - {url: https://github.com/apptainer/apptainer-admindocs/blob/1.6/installation.rst, title: "Apptainer 1.6 admin guide: Installing Apptainer", read: 2026-12-12}
+      - {url: https://github.com/apptainer/apptainer-admindocs/blob/1.6/user_namespace.rst, title: "Apptainer 1.6 admin guide: User Namespaces & Fakeroot", read: 2026-12-12}
+      - {url: https://launchpad.net/~apptainer/+archive/ubuntu/ppa, title: "Launchpad: the Apptainer PPA (signing key F6B0F5193D4F3301EF491FF0AFE36534FC6218AE)", read: 2026-12-12}
+    requirements:
+      - id: epel-package
+        text: 'RHEL family: "enable the EPEL repositories" ("dnf install -y epel-release"), then "to install a non-setuid installation of Apptainer do: dnf install -y apptainer". The role adds EPEL (roles/package_repos, CodeReady Builder first) and installs apptainer.'
+        source: https://github.com/apptainer/apptainer-admindocs/blob/1.6/installation.rst
+        code: [roles/apptainer/tasks/present.yml#Add EPEL (RHEL family), roles/apptainer/vars/main.yml#apptainer_packages]
+        verdict: conforms
+      - id: ubuntu-ppa
+        text: 'Ubuntu: "Pre-built Ubuntu packages are available on PPA"; "add-apt-repository -y ppa:apptainer/ppa", "apt install -y apptainer". The role writes the same source as a deb822 file trusting only the key Launchpad names for the archive, the one way roles/package_repos adds a repository.'
+        source: https://github.com/apptainer/apptainer-admindocs/blob/1.6/installation.rst
+        code: [roles/apptainer/vars/main.yml#apptainer_ppa, roles/apptainer/tasks/present.yml#Add Apptainer's PPA (Ubuntu)]
+        verdict: conforms
+      - id: non-setuid
+        text: 'Without setuid Apptainer runs containers in unprivileged user namespaces, which need "minimum kernel >=3.8, >=4.18 recommended" and, on Ubuntu 24.04 and later, an AppArmor profile for a package "installed as root"; the setuid installation is a separate package (apptainer-suid). The role installs only apptainer.'
+        source: https://github.com/apptainer/apptainer-admindocs/blob/1.6/user_namespace.rst
+        code: [roles/apptainer/vars/main.yml#apptainer_packages, roles/apptainer/molecule/default/verify.yml]
+        verdict: conforms

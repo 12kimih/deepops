@@ -373,11 +373,10 @@ will typically be inferred from the environment. Calling mpirun approach could
 be useful, because certain binding options are not available to srun directly,
 but can be set via mpirun.
 
-The DeepOps Singularity wrapper role has been retired, so DeepOps no longer
-installs Singularity. Singularity lives on upstream as
-[Apptainer](https://apptainer.org/); if your site installs Apptainer/Singularity
-separately, it can run the same containers with `singularity exec --nv` (remember
-the "--nv" option for GPUs). Enroot/Pyxis is the supported path and excels at
+Singularity lives on upstream as [Apptainer](https://apptainer.org/), which DeepOps
+installs with `slurm_enable_apptainer: true` ([Apptainer](../container/apptainer.md));
+it runs the same containers with `apptainer exec --nv` or `singularity exec --nv`
+(remember the "--nv" option for GPUs). Enroot/Pyxis is the supported path and excels at
 running containerized multi node jobs, which is somewhat difficult and less
 convenient to do using docker on Slurm.
 

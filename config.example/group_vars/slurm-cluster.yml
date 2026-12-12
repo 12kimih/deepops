@@ -726,6 +726,11 @@ hpcsdk_install_in_path: false
 # Rootless Podman on the compute nodes: users build an image from a Dockerfile in a
 # CPU job and import it with `enroot import podman://IMAGE` (docs/container/podman.md).
 #slurm_install_podman: true
+
+################################################################################
+# Apptainer (formerly Singularity), unprivileged, on every host: users run SIF and
+# Docker images with `apptainer` or `singularity` (docs/container/apptainer.md).
+#slurm_enable_apptainer: false
 # Who gets a subordinate UID/GID range, computed from the roster UID so every node
 # agrees (start = base + (uid - 1000) * count). The base must exceed every roster UID.
 #podman_people: "{{ people }}"

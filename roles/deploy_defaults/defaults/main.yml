@@ -83,6 +83,9 @@ slurm_disable_pcie_acs: false
 slurm_enable_power_policy: false
 slurm_install_enroot: true
 slurm_install_pyxis: true
+# Apptainer (formerly Singularity), unprivileged, on every host for users' SIF and Docker
+# images (roles/apptainer)
+slurm_enable_apptainer: false
 # Rootless Podman on compute nodes, for Dockerfile builds in CPU jobs (roles/podman)
 slurm_install_podman: true
 # bubblewrap on every host for users' own sandboxes (AI coding agents' among them), with

@@ -299,7 +299,7 @@ On the login nodes each person's login can have its own `/tmp` and `/var/tmp`, a
 
 To build images from a Dockerfile, users run rootless Podman in a CPU job and import the result with `enroot import podman://IMAGE`; see [Building container images with rootless Podman](../container/podman.md). It is installed on the compute nodes by default (`slurm_install_podman`) and replaces the retired docker-rootless role.
 
-The DeepOps Singularity wrapper role has been retired. Singularity lives on upstream as [Apptainer](https://apptainer.org/); sites that still want it can install Apptainer/Singularity separately.
+Singularity lives on upstream as [Apptainer](https://apptainer.org/), which keeps its `singularity` command and SIF images. DeepOps installs it unprivileged (no setuid) on every host with `slurm_enable_apptainer: true`; see [Apptainer](../container/apptainer.md).
 
 ## GPU graphics and video
 
