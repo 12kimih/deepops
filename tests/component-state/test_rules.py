@@ -469,6 +469,11 @@ class Desired(unittest.TestCase):
             self.assertEqual((want["old"], want["drv"], want["own"]), ("absent", "absent", "unmanaged"))
         self.assertEqual(components.component_hosts(reg, self.GROUPS, "old"), [])
         self.assertEqual(components.component_phase("absent", "install"), "kept", "installs nothing")
+        # Its role never ran where it is pending (roles/platforms stopped it): nothing to
+        # remove there, so the removal does not stop the play on that platform.
+        want = components.components_desired(reg, self.GROUPS, "n1", pending=["old"])
+        self.assertEqual((want["old"], want["drv"]), ("kept", "absent"))
+        self.assertEqual(components.components_desired(reg, self.GROUPS, "n1", pending="all")["old"], "kept")
         rule = [{"switch": True, "group": "slurm-node"}]
         for bad in (
             {"old": {"retired": ""}},

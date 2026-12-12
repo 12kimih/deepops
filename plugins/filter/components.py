@@ -44,7 +44,8 @@ rule wants it on (and present where one does).
 
 A retired component (retired: says why and since when) is a code fact, not a site
 choice: it is absent on every host, whatever removal says, so its role's absent path
-runs everywhere, adopting what deployments before component records left. Only a
+runs everywhere it may have run, adopting what deployments before component records
+left; where its role is still pending it never ran, so it is kept there. Only a
 component the site manages (managed false) stays unmanaged. It has no rules or needs and
 nothing needs it; a deploy imports its play in the removal phase only. Once every site
 has converged, one commit deletes its entry, role and play (with retired_settings
@@ -184,16 +185,19 @@ def components_desired(registry, groups, host, removals=(), facts=None, pending=
                 present.add(need)
                 todo.append(need)
 
+    def never_ran(name):
+        return pending == "all" or (registry[name] or {}).get("role", name) in (pending or ())
+
     def state(name):
         if not _on((registry[name] or {}).get("managed", True), f"{name}.managed"):
             return "unmanaged"
         if "retired" in (registry[name] or {}):
-            return "absent"
+            return "kept" if never_ran(name) else "absent"
         if name in present:
             return "present"
         if (registry[name] or {}).get("removal") == "explicit" and name not in removals:
             return "kept"
-        if pending == "all" or (registry[name] or {}).get("role", name) in (pending or ()):
+        if never_ran(name):
             return "kept"
         return "absent"
 
