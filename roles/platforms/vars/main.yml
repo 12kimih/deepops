@@ -160,7 +160,6 @@ deepops_platforms:
       - docker_socket_group
       - easy-build
       - egress_policy
-      - fail2ban
       - ingress_policy
       - io_fairness
       - job_notice
@@ -220,7 +219,6 @@ deepops_platforms:
       - docker_socket_group
       - easy-build
       - egress_policy
-      - fail2ban
       - ingress_policy
       - io_fairness
       - job_notice
