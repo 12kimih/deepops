@@ -156,6 +156,8 @@ class SharedRoleDefaultTests(unittest.TestCase):
         for path in map(scan.seen, ansible_sources()):
             name = path.relative_to(ROOT).as_posix()
             for number, line in enumerate(path.read_text(errors="ignore").splitlines(), 1):
+                if line.lstrip().startswith("#"):
+                    continue  # a comment may say a variable is undefined somewhere
                 for var in DEFINED_TEST.findall(line):
                     if var in owners and not scan.excuse((name, var)):
                         offenders.append(f"{name}:{number}: {var} is defined")
@@ -325,17 +327,18 @@ def role_reads(role):
 INCLUDES = ("include_role", "ansible.builtin.include_role", "import_role", "ansible.builtin.import_role")
 
 
-def named_roles(node, keys):
-    """The `name` of every KEYS task in NODE."""
+def named_roles(node, keys, public=False):
+    """The `name` of every KEYS task in NODE (with PUBLIC, only those with `public: true`)."""
     found = []
     if isinstance(node, dict):
         for k, v in node.items():
             if k in keys and isinstance(v, dict) and v.get("name"):
-                found.append(v["name"])
-            found += named_roles(v, keys)
+                if not public or str(v.get("public")).lower() in ("true", "yes"):
+                    found.append(v["name"])
+            found += named_roles(v, keys, public)
     elif isinstance(node, list):
         for item in node:
-            found += named_roles(item, keys)
+            found += named_roles(item, keys, public)
     return found
 
 
@@ -427,8 +430,12 @@ def role_closure(roles):
 
 
 def imported_roles(play):
-    """Roles a play imports statically (import_role), whose defaults it sees."""
-    return named_roles(play, ("import_role", "ansible.builtin.import_role"))
+    """Roles whose defaults a play sees from its tasks: imported statically (import_role),
+    or included with `public: true`, which exposes the role's defaults and vars to the rest
+    of the play (ansible.builtin.include_role, its `public` option)."""
+    return named_roles(play, ("import_role", "ansible.builtin.import_role")) + named_roles(
+        play, ("include_role", "ansible.builtin.include_role"), public=True
+    )
 
 
 if __name__ == "__main__":
