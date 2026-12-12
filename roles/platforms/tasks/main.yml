@@ -4,9 +4,14 @@
 # and the role must be ported to it (vars/main.yml), or the play stops here, before
 # the role or anything it depends on changes the host. The controller, localhost
 # outside the inventory, is no target.
+# A host that does not answer is not judged: nothing can change it, and its first task
+# on the host stops it there as unreachable. Its tasks run elsewhere still do: a hung
+# node's out-of-band power cycle, and the Slurm check before it (roles/maintenance).
 - name: Read the host's distribution
   ansible.builtin.setup:
     gather_subset: ["!all", "!min", distribution]
+  register: platforms_read
+  ignore_unreachable: true
   when:
     - not platforms_from_controller | bool
     - inventory_hostname in groups['all']
@@ -39,5 +44,7 @@
     platforms_role_acts: >-
       {{ deepops_components | component_role_acts(deepops_component_registry, platforms_role)
          if deepops_components is defined and deepops_component_registry is defined else true }}
-  when: inventory_hostname in groups['all']
+  when:
+    - inventory_hostname in groups['all']
+    - platforms_read is not unreachable
   tags: [always]
