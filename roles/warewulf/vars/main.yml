@@ -19,6 +19,10 @@ _warewulf_rpm: "warewulf-{{ warewulf_version }}-{{ warewulf_release }}.{{ _warew
 warewulf_server_tools: [cpio, openssh, initscripts-service]
 
 warewulf_conf_file: /etc/warewulf/warewulf.conf
+# The node host keys Warewulf serves (ssh.host_keys) and the key types it makes there
+# (warewulf.conf ssh: key types, its default; configure/ssh.go, config/ssh.go).
+warewulf_keys_dir: /etc/warewulf/keys
+warewulf_ssh_key_types: [ed25519, ecdsa, rsa]
 warewulf_nodes_file: /etc/warewulf/nodes.conf
 # Site overlays live here; one of a distribution overlay's name shadows it (Overlays,
 # Distribution Overlays).
