@@ -38,10 +38,8 @@ import uuid
 from pathlib import Path
 
 # DeepOps group hierarchy: parent -> list of child groups.
-# Tags in MAAS should match "leaf" group names. Preferred K8s tags use
-# underscores (kube_control_plane, kube_node); old hyphenated tags
-# (kube-master, kube-node) are accepted via TAG_ALIASES below.
-# Slurm groups retain hyphens (slurm-master, slurm-node).
+# Tags in MAAS are the "leaf" group names: underscores in the Kubernetes ones
+# (kube_control_plane, kube_node), hyphens in Slurm's (slurm-master, slurm-node).
 GROUP_CHILDREN = {
     "k8s_cluster": ["kube_control_plane", "kube_node"],
     "slurm-cluster": [
@@ -56,14 +54,6 @@ GROUP_CHILDREN = {
     "slurm-nfs-client": ["slurm-node"],
     "slurm-metric": ["slurm-master"],
     "slurm-login": ["slurm-master"],
-}
-
-# Backward-compatible tag aliases: old MAAS tag name -> canonical group name.
-# Users can tag machines with either the old or new name.
-TAG_ALIASES = {
-    "kube-master": "kube_control_plane",
-    "kube-node": "kube_node",
-    "k8s-cluster": "k8s_cluster",
 }
 
 
@@ -244,9 +234,8 @@ def build_inventory(config):
         inventory["_meta"]["hostvars"][hostname] = hostvars
         inventory["all"]["hosts"].append(hostname)
 
-        # Map tags to Ansible groups (apply aliases for renamed K8s groups)
-        for tag in tags:
-            group = TAG_ALIASES.get(tag, tag)
+        # Each tag is the Ansible group of the same name.
+        for group in tags:
             if group not in inventory:
                 inventory[group] = {"hosts": [], "vars": {}}
             elif "hosts" not in inventory[group]:

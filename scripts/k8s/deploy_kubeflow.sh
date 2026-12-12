@@ -33,14 +33,12 @@ function help_me() {
   echo "-p    Print out the connection info for Kubeflow."
   echo "-c    Only clone the Kubeflow manifests repo, but do not deploy Kubeflow."
   echo "-d    Delete Kubeflow from your system (skipping the CRDs and istio-system namespace that may have been installed with Kubeflow."
-  echo "-D    Deprecated, same as -d. Previously 'Fully Delete Kubeflow from your system along with all Kubeflow CRDs the istio-system namespace. WARNING, do not use this option if other components depend on istio.'"
-  echo "-x    Deprecated, multi-user auth is now the default."
   echo "-w    Wait for Kubeflow homepage to respond (also polls for various Kubeflow Deployments to have an available status)."
 }
 
 
 function get_opts() {
-  while getopts "chpwxdDZ" option; do
+  while getopts "chpwdZ" option; do
     case $option in
       p)
         KUBEFLOW_PRINT=true
@@ -51,14 +49,8 @@ function get_opts() {
       c)
 	KUBEFLOW_CLONE=true
 	;;
-      x)
-        ;;
       d)
         KUBEFLOW_DELETE=true
-        ;;
-      D)
-        KUBEFLOW_DELETE=true
-        echo "The -D flag is deprecated, use -d instead"
         ;;
       Z)
 	# This is a dangerous command and is not included in the help
@@ -104,7 +96,7 @@ function install_dependencies() {
   if [ $? -ne 0 ] ; then
       echo "No storageclass found"
       echo "To setup the nfs-client-provisioner (preferred), run: ansible-playbook playbooks/k8s-cluster/nfs-client-provisioner.yml"
-      echo "The Rook/Ceph helper is deprecated; use a site-owned StorageClass or see docs/k8s-cluster/README.md before using it."
+      echo "Or set a StorageClass of the site's own as the default (docs/k8s-cluster/README.md)."
       exit 1
   fi
 

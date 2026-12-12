@@ -39,7 +39,6 @@ function help_me() {
     echo "-d      Delete monitoring namespace and crds. Note, this may delete PVs storing prometheus metrics."
     echo "-x      Disable persistent data, this deploys Prometheus with no PV backing resulting in a loss of data across reboots."
     echo "-w      Wait and poll the grafana/prometheus/alertmanager URLs until they properly return."
-    echo "delete  Legacy positional argument for delete. Same as -d flag."
 }
 
 function get_opts() {
@@ -66,14 +65,8 @@ function get_opts() {
                 exit 0
                 ;;
             * )
-                # Leave this here to preserve legacy positional args behavior
-                if [ "${1}" == "delete" ]; then
-                    delete_monitoring
-                    exit 0
-                else
-                    help_me
-                    exit 1
-                fi
+                help_me
+                exit 1
                 ;;
         esac
     done
@@ -83,8 +76,6 @@ function delete_monitoring() {
     helm uninstall prometheus-operator
     helm uninstall kube-prometheus-stack -n monitoring
     helm uninstall "${ingress_name}"
-    helm uninstall "nginx-ingress" # Delete legacy naming
-    helm uninstall "ingress-nginx" # Delete legacy namespace
     helm uninstall "ingress-nginx" -n deepops-ingress
     kubectl delete crd prometheuses.monitoring.coreos.com
     kubectl delete crd prometheusrules.monitoring.coreos.com
@@ -135,7 +126,7 @@ function setup_prom_monitoring() {
         helm repo add prometheus-community "${HELM_CHARTS_REPO_PROMETHEUS}"
     fi
 
-    # Configure component mirrors without shell word splitting or legacy keys.
+    # Configure component mirrors without shell word splitting.
     local -a helm_monitoring_image_args=()
     add_monitoring_image_override prometheusOperator.image "${PROMETHEUS_OPER_REPO}" || exit 1
     add_monitoring_image_override alertmanager.alertmanagerSpec.image "${ALERTMANAGER_REPO}" || exit 1
@@ -294,7 +285,7 @@ function install_dependencies() {
 	else
             echo "To continue without persistent storage, run '${0} -x'"
             echo "To setup the nfs-client-provisioner (preferred), run: ansible-playbook playbooks/k8s-cluster/nfs-client-provisioner.yml"
-            echo "The Rook/Ceph helper is deprecated; use a site-owned StorageClass or see docs/k8s-cluster/README.md before using it."
+            echo "Or set a StorageClass of the site's own as the default (docs/k8s-cluster/README.md)."
             exit 1
 	fi
     fi

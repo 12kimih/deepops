@@ -4,31 +4,6 @@
 # a part of one counts on what a part of the other does (a prolog that makes what an
 # epilog keeps). Either tag, prolog or epilog, deploys all of it, never half;
 # tests/slurm-prolog-tags holds every task here and in compute.yml to both.
-- name: Delete old prolog files
-  ansible.builtin.file:
-    path: "{{ slurm_config_dir }}/{{ item }}"
-    state: absent
-  with_items:
-    - prolog.sh
-    - prolog.d
-    - prolog-parts.d
-    - prolog-exclusive.d
-  tags: [prolog, epilog]
-  when: slurm_clear_old_prolog_epilog
-
-- name: Delete old epilog files
-  ansible.builtin.file:
-    path: "{{ slurm_config_dir }}/{{ item }}"
-    state: absent
-  with_items:
-    - epilog.sh
-    - epilog.d
-    - epilog-parts.d
-    - epilog-exclusive.d
-    - epilog-last-user.d
-  tags: [prolog, epilog]
-  when: slurm_clear_old_prolog_epilog
-
 - name: Copy prolog script
   ansible.builtin.template:
     src: etc/slurm/prolog.sh

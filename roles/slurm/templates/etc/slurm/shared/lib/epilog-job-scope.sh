@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Helpers for job-scoped epilog cleanup (slurm_epilog_cleanup_scope: job).
+# Helpers for job-scoped epilog cleanup.
 #
 # Sourced by shared/bin/run-parts.sh (in every scope) and
 # epilog.d/40-lastuserjob-processes (in scope job).

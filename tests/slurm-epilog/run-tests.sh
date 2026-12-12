@@ -73,14 +73,14 @@ fi
 render() {
     # $1 = template path relative to $templates, $2 = output path
     # Per-job private directories are off unless a case names them (RENDER_PRIVATE_DIRS,
-    # comma-separated): with them on, the job-scope file cleanup never runs at all.
+    # comma-separated): with them on, the file cleanup never runs at all.
     # The cases render a dozen distinct forms some 170 times: each is rendered once and
     # copied after (a render is a Python start that reads every role's defaults).
     local cached
-    cached="$work/rendered/$(printf '%s\n' "$1" "${RENDER_SCOPE:-job}" "${RENDER_PRIVATE_DIRS-}" | sha256sum | cut -c1-16)"
+    cached="$work/rendered/$(printf '%s\n' "$1" "${RENDER_PRIVATE_DIRS-}" | sha256sum | cut -c1-16)"
     if [ ! -e "$cached" ]; then
         mkdir -p "$work/rendered"
-        "$python" "$here/render.py" "$templates/$1" "$cached.new" "${RENDER_SCOPE:-job}" "${RENDER_PRIVATE_DIRS-}" || return 1
+        "$python" "$here/render.py" "$templates/$1" "$cached.new" "${RENDER_PRIVATE_DIRS-}" || return 1
         # Every part logs through shared/lib/log.sh: point it at the harness's copy.
         sed -i "s#/etc/slurm/shared/lib/log.sh#$work/shared-lib/log.sh#" "$cached.new"
         # roles/slurm ships the reader beside the libraries (compute.yml).
@@ -156,7 +156,7 @@ setup_runparts() {
 
     render "shared/bin/run-parts.sh" "$dir/run-parts.sh" || return 1
 
-    # Both scopes: the dispatcher reads the node's own process table and job records.
+    # The dispatcher reads the node's own process table and job records.
     # Point it at a fake /proc, a record directory and the helper libraries rendered
     # into the fixture, and check the redirects took: a template edit that changes
     # those lines would otherwise hand the real /proc back.
@@ -710,8 +710,7 @@ proc_orphan_only() { fake_proc "$1" 2001 1001 "$(cg_none 1001)"; }
 proc_own_and_other() { fake_proc "$1" 2001 1001 "$(cg_v2_job 1000)"; fake_proc "$1" 2002 1001 "$(cg_v2_job 1003)"; }
 
 echo
-echo "run-parts.sh -- job-scoped guard (scope=job)"
-RENDER_SCOPE=job
+echo "run-parts.sh -- job-scoped guard"
 runparts_case "node scan: another job's process (cgroup v1) blocks though no other job is recorded" skipped "" 0 proc_other_job_v1
 runparts_case "node scan: another job's process (cgroup v2) blocks though no other job is recorded" skipped "" 0 proc_other_job_v2
 runparts_case "node scan: another job's process (cgroup v2, SLUID) blocks though no other job is recorded" skipped "" 0 proc_other_job_sluid
@@ -764,14 +763,6 @@ else
         no "no resolvable uid fails closed" "rc=$rc out=$(printf '%s' "$out" | tail -1)"
     fi
 fi
-
-echo
-echo "run-parts.sh -- scope=user asks the node too"
-RENDER_SCOPE=user
-runparts_case "user scope: another job's cgroup blocks"   skipped "" 0 proc_other_job_v2
-runparts_case "user scope: another job's record blocks"   skipped "1001:1001"
-runparts_case "user scope: alone, the cleanup runs"       ran     ""
-RENDER_SCOPE=job
 
 # --- the job records: written by prolog.sh, dropped by epilog.sh --------------------
 echo
@@ -860,7 +851,7 @@ fi
 
 # --- 40-lastuserjob-processes ------------------------------------------------
 echo
-echo "40-lastuserjob-processes -- PID classification (scope=job)"
+echo "40-lastuserjob-processes -- PID classification"
 
 setup_procs() {
     local dir="$work/procs"
@@ -1020,19 +1011,9 @@ else
     fi
 fi
 
-# And in scope=user the original killall is what runs.
-user40="$work/user40"; rm -rf "$user40"; mkdir -p "$user40/bin" "$user40/etc"
-write_logger_stub "$user40"
-if RENDER_SCOPE=user render "epilog.d/40-lastuserjob-processes" "$user40/40" \
-   && grep -q 'killall -9 -u' "$user40/40" && ! grep -q 'epilog-job-scope' "$user40/40"; then
-    ok "user scope renders the original killall script"
-else
-    no "user scope renders the original killall script" "see $user40"
-fi
-
 # --- 42-lastuserjob-cleanup: per-job private directories ---------------------------
 echo
-echo "42-lastuserjob-cleanup -- per-job private directories (scope=job)"
+echo "42-lastuserjob-cleanup -- per-job private directories"
 jc_identity="$(cleanup_identity)" || jc_identity=""
 if [ -z "$jc_identity" ]; then
     printf '  skip private-directory cases (no resolvable unprivileged account)\n'
@@ -1128,19 +1109,8 @@ done
 
 # --- 50-lastuserjob-all-enroot-dirs -----------------------------------------------
 # The enroot script has no guard of its own; it is protected by the dispatcher.
-# The dispatcher cases above run a -lastuserjob- marker, which is the same gate
-# 50 sits behind, so what is pinned here is the rendering: the paths survive
-# in both scopes, and nothing in the script changes with the scope.
 echo
-echo "50-lastuserjob-all-enroot-dirs -- same cleanup in both scopes, behind the stronger guard"
-e50j="$work/e50j"; e50u="$work/e50u"; rm -rf "$e50j" "$e50u"; mkdir -p "$e50j" "$e50u"
-if RENDER_SCOPE=job render "epilog.d/50-lastuserjob-all-enroot-dirs" "$e50j/50" \
-   && RENDER_SCOPE=user render "epilog.d/50-lastuserjob-all-enroot-dirs" "$e50u/50" \
-   && cmp -s "$e50j/50" "$e50u/50"; then
-    ok "script 50 is identical in both scopes; the dispatcher guard is what changes"
-else
-    no "script 50 is identical in both scopes; the dispatcher guard is what changes" "rendered output differs"
-fi
+echo "50-lastuserjob-all-enroot-dirs -- behind the dispatcher's guard"
 # The dispatcher test that matters for 50: a -lastuserjob-all-enroot-dirs
 # script is skipped when the node scan finds another job.
 dir="$(setup_runparts)" || dir=""
@@ -1513,47 +1483,21 @@ for t in prolog.d/50-all-enroot-dirs epilog.d/50-lastuserjob-all-enroot-dirs; do
     fi
 done
 
-# --- 26.09 snapshot -----------------------------------------------------------------
-# scope=user must render byte-for-byte what 26.09 deployed. The snapshots are the
-# 26.09 templates rendered with the same fixture values, then with the operator exemption
-# read through shared/lib/localusers.sh (same decisions, both scopes) and logging through
-# shared/lib/log.sh (it never fails a part, both scopes); script 41 is excluded
-# because its match fix applies in both scopes and is covered above, and script 50
-# because it now reads enroot.conf in both scopes (covered below), and run-parts.sh and
-# epilog.sh because their exclusive detection, node-local job check and never-failing
-# logging changed in both scopes (covered by the dispatcher cases).
-echo
-echo "scope=user -- byte-identical to the 26.09 scripts"
-snap_ok() {
-    # $1 = template relative path, $2 = snapshot file name
-    local out="$work/snap-$2"
-    if RENDER_SCOPE=user render "$1" "$out" && sed -i "s#$work/shared-lib/log.sh#/etc/slurm/shared/lib/log.sh#" "$out" \
-       && cmp -s "$out" "$here/snapshots/user-scope/$2"; then
-        ok "scope=user renders $2 identically to 26.09"
-    else
-        no "scope=user renders $2 identically to 26.09" "$(diff "$here/snapshots/user-scope/$2" "$out" 2>&1 | head -5 | tr '\n' ' ')"
-    fi
-}
-snap_ok "epilog.d/40-lastuserjob-processes"       40-lastuserjob-processes
-snap_ok "epilog.d/42-lastuserjob-cleanup"         42-lastuserjob-cleanup
-
-# Every template must render and parse in both scopes; StrictUndefined fails
-# the render if a template references a variable the role does not define.
-for scope in job user; do
-    bad=""
-    for t in epilog.sh epilog.d/40-lastuserjob-processes epilog.d/41-lastuserjob-ssh \
-             epilog.d/42-lastuserjob-cleanup epilog.d/43-lastuserjob-ipc epilog.d/50-lastuserjob-all-enroot-dirs \
-             shared/bin/run-parts.sh shared/lib/epilog-job-scope.sh shared/lib/enroot-paths.sh \
-             shared/lib/localusers.sh shared/lib/job-records.sh prolog.sh \
-             prolog.d/50-all-enroot-dirs prolog.d/51-all-podman-dir; do
-        RENDER_SCOPE=$scope render "$t" "$work/parse-$scope" 2>/dev/null || bad="$bad $t"
-    done
-    if [ -z "$bad" ]; then
-        ok "all epilog templates render and parse with scope=$scope"
-    else
-        no "all epilog templates render and parse with scope=$scope" "failed:$bad"
-    fi
+# Every template must render and parse; StrictUndefined fails the render if a template
+# references a variable the role does not define.
+bad=""
+for t in epilog.sh epilog.d/40-lastuserjob-processes epilog.d/41-lastuserjob-ssh \
+         epilog.d/42-lastuserjob-cleanup epilog.d/43-lastuserjob-ipc epilog.d/50-lastuserjob-all-enroot-dirs \
+         shared/bin/run-parts.sh shared/lib/epilog-job-scope.sh shared/lib/enroot-paths.sh \
+         shared/lib/localusers.sh shared/lib/job-records.sh prolog.sh \
+         prolog.d/50-all-enroot-dirs prolog.d/51-all-podman-dir; do
+    render "$t" "$work/parse" 2>/dev/null || bad="$bad $t"
 done
+if [ -z "$bad" ]; then
+    ok "all epilog templates render and parse"
+else
+    no "all epilog templates render and parse" "failed:$bad"
+fi
 
 # ---------------------------------------------------------------------------
 # 41-lastuserjob-ssh: which SSH allow entries are removed
@@ -1639,7 +1583,7 @@ je.kim"
 
 # --- task prolog and the job runtime directory ----------------------------------------
 # The task prolog's output becomes the task's environment, and a failing task prolog
-# cancels the task: only export/unset lines may pass, and nothing may fail it.
+# cancels the task: only export, unset and print lines may pass, and nothing may fail it.
 echo
 echo "task-prolog.sh and the runtime directory parts"
 tp="$work/tp"; rm -rf "$tp"; mkdir -p "$tp/task-prolog.d" "$tp/runtime"
@@ -1652,7 +1596,7 @@ if render "task-prolog.sh" "$tp/task-prolog.sh" \
     tp_shell=$(command -v busybox || echo /bin/sh)
     tp_bang=$( [ "$tp_shell" = /bin/sh ] && echo "#!/bin/sh" || echo "#!$tp_shell sh")
     sed -i "1s|^#!/etc/slurm/libexec/busybox sh\$|$tp_bang|" "$tp/task-prolog.sh" "$tp/task-prolog.d/50-runtime-dir"
-    printf '#!/bin/sh\necho "export GOOD=1"\necho "print noise"\necho "export BAD-NAME=1"\necho "rm -rf /"\n' \
+    printf '#!/bin/sh\necho "export GOOD=1"\necho "print a word to the user"\necho "noise"\necho "export BAD-NAME=1"\necho "rm -rf /"\n' \
         > "$tp/task-prolog.d/10-mixed"
     printf '#!/bin/sh\necho "export ALSO=1"\nexit 3\n' > "$tp/task-prolog.d/20-fails"
     printf '#!/bin/sh\necho "export SKIPPED=1"\n' > "$tp/task-prolog.d/30-not-executable"
@@ -1660,10 +1604,11 @@ if render "task-prolog.sh" "$tp/task-prolog.sh" \
     me=$(id -u)
     out=$("$tp/task-prolog.sh"); rc=$?
     if [ "$rc" = 0 ] && [ "$out" = "export GOOD=1
+print a word to the user
 export ALSO=1" ]; then
-        ok "only export lines pass, a failing part is ignored, a non-executable part is skipped"
+        ok "only export, unset and print lines pass, a failing part is ignored, a non-executable part is skipped"
     else
-        no "only export lines pass, a failing part is ignored, a non-executable part is skipped" "rc=$rc out=$out"
+        no "only export, unset and print lines pass, a failing part is ignored, a non-executable part is skipped" "rc=$rc out=$out"
     fi
     rm -f "$tp/task-prolog.d/"[123]0-*
     out=$("$tp/task-prolog.sh")

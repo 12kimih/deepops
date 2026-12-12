@@ -4,6 +4,8 @@
 # this role and a deploy stops on it; scripts/deepops/config_lint.py reports a document
 # or config that still names one. Add a name here when a setting is renamed or removed.
 retired_settings:
+  slurm_epilog_cleanup_scope: nothing; the epilog's cleanup is job-scoped always (docs/slurm-cluster/epilog-job-scoped-cleanup.md)
+  slurm_clear_old_prolog_epilog: nothing; each run removes from the prolog and epilog directories what the role does not install
   deepops_apt_mark: deepops_package_mark in roles/deepops_paths, the one mark of apt's and dnf's runs alike
   host_drift_apt_days: host_drift_history_days in roles/host_drift, the window of apt's and dnf's history alike
   has_gpus: nothing; the component map reads each host's GPUs from its own facts (hardware gpus on dcgm_exporter in roles/deploy_defaults/vars/main.yml, roles/facts gpus.fact), so the exporter runs, and Prometheus scrapes it, only where they are

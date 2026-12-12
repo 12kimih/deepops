@@ -330,7 +330,6 @@ Sample workloads which one can use after setting up their cluster.
 <!-- BEGIN GENERATED: tree:workloads -->
 ```text
 ├── workloads
-│   ├── bit
 │   ├── examples
 │   └── services
 ```

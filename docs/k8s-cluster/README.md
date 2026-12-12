@@ -10,12 +10,10 @@ Instructions for deploying a GPU cluster with Kubernetes
     - [Kubernetes Dashboard](#kubernetes-dashboard)
     - [Persistent Storage](#persistent-storage)
       - [NFS Client Provisioner](#nfs-client-provisioner)
-      - [Ceph Cluster (deprecated)](#ceph-cluster-deprecated)
       - [NetApp Trident](#netapp-trident)
     - [Monitoring](#monitoring)
     - [Logging](#logging)
       - [Centralized syslog](#centralized-syslog)
-      - [ELK logging](#elk-logging)
     - [Container Registry](#container-registry)
     - [Load Balancer and Ingress](#load-balancer-and-ingress)
     - [Kubeflow](#kubeflow)
@@ -112,25 +110,13 @@ The following components are completely optional and can be installed on an exis
 ### Kubernetes Dashboard
 
 DeepOps does not install Kubernetes Dashboard. The pinned Kubespray release
-(the `submodules/kubespray` submodule: `git -C submodules/kubespray describe --tags`) no longer ships the dashboard add-on; the former `dashboard_enabled`
-and dashboard image settings have no effect.
+(the `submodules/kubespray` submodule: `git -C submodules/kubespray describe --tags`) no longer ships the dashboard add-on.
 
 If you need a dashboard, install and configure it separately using the
 [upstream Kubernetes Dashboard documentation](https://kubernetes.io/docs/tasks/access-application-cluster/web-ui-dashboard/),
 including its authentication and access instructions. For air-gapped deployments,
 mirror the images and charts required by that installation separately; the
 Kubespray download step does not cache a dashboard add-on.
-
-The legacy `scripts/k8s/deploy_dashboard_user.sh` helper is not an installer. It
-assumes a `kubernetes-dashboard` Service already exists in `kube-system`, changes
-it to a NodePort, and creates a cluster-admin service account if it is missing.
-It also expects a legacy service-account token Secret. Do not use it as a setup
-step for a new DeepOps cluster or assume it works with a separately installed
-Dashboard version. The helper is unchanged; this guidance does not establish
-that its HTTPS access works.
-
-The script expects the dashboard service as `kubernetes-dashboard` in the `kube-system` namespace.
-On Kubernetes 1.24 and later it prints no token, because service-account token secrets are no longer created automatically; create one with `kubectl -n kube-system create token admin-user`.
 
 ### Persistent Storage
 
@@ -147,23 +133,6 @@ ansible-playbook playbooks/k8s-cluster/nfs-client-provisioner.yml
 ```
 
 To skip this installation, set `k8s_nfs_client_provisioner` to `false`.
-
-#### Ceph Cluster (deprecated)
-
-The Rook/Ceph helper is deprecated and community-supported. It predates the current Rook Helm chart layout and should not be used as a new production storage path without a site-owned Rook/Ceph design and validation plan.
-
-For legacy environments that still use this helper, deploy a Ceph cluster running on Kubernetes with:
-
-```bash
-export DEEPOPS_ENABLE_DEPRECATED_ROOK=true
-./scripts/k8s/deploy_rook.sh
-```
-
-Poll the Ceph status by running (this script will return when Ceph initialization is complete):
-
-```bash
-./scripts/k8s/deploy_rook.sh -w
-```
 
 #### NetApp Trident
 
@@ -220,7 +189,6 @@ Available Flags:
 -d      Delete monitoring namespace and crds. Note, this may delete PVs storing prometheus metrics.
 -x      Disable persistent data, this deploys Prometheus with no PV backing resulting in a loss of data across reboots.
 -w      Wait and poll the grafana/prometheus/alertmanager URLs until they properly return.
-delete  Legacy positional argument for delete. Same as -d flag.
 ```
 
 The services can be reached from the following addresses:
@@ -245,12 +213,6 @@ kube_enable_rsyslog_client: false
 ```
 
 For more information about our syslog forwarding functionality, please see the [centralized syslog guide](../misc/syslog.md).
-
-#### ELK logging
-
-Follow the [ELK logging Guide](logging.md) to setup logging in the cluster.
-
-Kibana is deployed as a ClusterIP service; the guide shows how to expose it through a NodePort.
 
 ### Container Registry
 

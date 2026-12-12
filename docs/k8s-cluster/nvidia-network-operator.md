@@ -179,7 +179,7 @@ The cluster is ready to run multi-node workload in the cluster, One last thing i
 
 ### Using SR-IOV interfaces
 
-Below is the job file before the SR-IOV interface configuration: add the pod annotation `k8s.v1.cni.cncf.io/networks: <if_name>` (an `if_name` of `nvidia_network_operator_interfaces`) and the limit `nvidia.com/<res_name>: 1` to the worker's template, as the [RoCE example](roce-perf-k8s.md) shows. Dockerfiles for similar NCCL test images are in [src/containers/nccl-tests](../../src/containers/nccl-tests).
+Below is the job file before the SR-IOV interface configuration: add the pod annotation `k8s.v1.cni.cncf.io/networks: <if_name>` (an `if_name` of `nvidia_network_operator_interfaces`) and the limit `nvidia.com/<res_name>: 1` to the worker's template, as the [RoCE example](roce-perf-k8s.md) shows.
 
 ```yaml
 apiVersion: kubeflow.org/v2beta1

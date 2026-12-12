@@ -1,38 +1,37 @@
-# Proxy K8s Cluster
+# Deploying through an HTTP proxy
 
-- [Proxy K8s Cluster](#proxy-k8s-cluster)
-  - [Playbook k8s-cluster.yml](#playbook-k8s-clusteryml)
-    - [Edit proxy.sh](#edit-proxysh)
-    - [Using Kubernetes](#using-kubernetes)
+Where hosts reach the Internet only through a proxy, DeepOps needs it in two places. Both
+take the same three values: `http_proxy`, `https_proxy` and `no_proxy`.
 
-Using Proxy with DeepOps (k8s Cluster Install)
+`no_proxy` lists what must be reached directly, comma-separated: the cluster's own
+addresses and names, above all. `kubectl` speaks HTTP to the API server, so a control-plane
+address missing from it sends the cluster's own traffic to the proxy.
 
-Not all environments can freely download and install software for security reasons which is no surprise. However, setting up a proxy for all tasks may not be the best option for all environments. The ansible playbooks and deepops scripts were modified to leverage a proxy if its available but only during setup/provisioning. It's important not only the `HTTP_PROXY` and `HTTPS_PROXY` be configured to gain access to packages, software, and k8s config files, but `NO_PROXY` be also set. Hosts listed in the `NO_PROXY` variable are _not_ used when a HTTP request is made. Why this is important is because services and commands like `kubectl` use the HTTP protocol to access k8s services. It's out of scope to list those services here, best to refer to k8s documentation.
+## 1. The provisioning machine
 
-Proxy format: http://user:password@proxyIP:Proxy:Port/
-
-## Playbook k8s-cluster.yml
-
-To prepare using proxies for the installation of DeepOps via the k8s-cluster.yml playbook, there are 2 additional steps required. After downloading deepops via git, edit the script `proxy.sh` before executing step `#2 Set up your provisioning machine`. Then after the Kubernetes cluster is up and running use the proxies to complete the additional steps found in `Using Kubernetes`. Below are the details.
-
-### Edit proxy.sh
-
-Manually edit the file and provide the necessary values for all 3 variables - HTTPS_PROXY, HTTP_PROXY, NO_PROXY. The NO_PROXY variable should have a comma separated list of hostnames, IP addresses, domain names, or a mixture of both. Asterisks can be used as wildcards.
+Uncomment the values in `scripts/deepops/proxy.sh` before running `scripts/setup.sh`,
+whose downloads then go through the proxy:
 
 ```bash
-# Example Proxy details
 export http_proxy="http://10.0.2.5:3128"
 export https_proxy="http://10.0.2.5:3128"
 export no_proxy="localhost,cluster.local,127.0.0.1,::1,10.0.2.10,10.0.2.20,10.0.2.30"
 ```
 
-When the file holds uncommented values, `scripts/setup.sh` runs its downloads and installs through the proxy. The playbooks do not read it: to proxy them as well, set `http_proxy`, `https_proxy`, `no_proxy` and `proxy_env` in `config/group_vars/all.yml`, where commented examples are provided.
+The scripts under `scripts/k8s/` take it from the shell: `. scripts/deepops/proxy.sh`
+first.
 
-### Using Kubernetes
+## 2. The playbooks
 
-Before executing the scripts to continue setting up and installing services you can:
+They do not read that file. Set the same values in `config/group_vars/all.yml`, where
+commented examples are:
 
-1. Run the `scripts/deepops/proxy.sh` script to setup environment variables. Then continue running all the scripts necessary for your environment.
-
-2. Rather than setup the variables for your current shell, you can run each script to use the proxy without impacting your current env. For example:
-   `. scripts/deepops/proxy.sh && DEEPOPS_ENABLE_DEPRECATED_ROOK=true scripts/k8s/deploy_rook.sh`
+```yaml
+http_proxy: http://10.0.2.5:3128
+https_proxy: http://10.0.2.5:3128
+no_proxy: localhost,cluster.local,127.0.0.1,::1,10.0.2.10,10.0.2.20,10.0.2.30
+proxy_env:
+  http_proxy: '{{ http_proxy }}'
+  https_proxy: '{{ https_proxy }}'
+  no_proxy: '{{ no_proxy }}'
+```

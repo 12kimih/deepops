@@ -1,6 +1,6 @@
 # Slurm Deployment Guide
 
-Instructions for deploying a GPU cluster with Slurm
+Deploying a GPU cluster with Slurm.
 
 - [Slurm Deployment Guide](#slurm-deployment-guide)
   - [Requirements](#requirements)
@@ -34,12 +34,11 @@ Instructions for deploying a GPU cluster with Slurm
 
 1. Install a supported operating system on all nodes.
 
-   Install a supported operating system on all servers via a 3rd-party solution such as [MAAS](https://maas.io/) or [Foreman](https://www.theforeman.org/), or via an existing site-standard automated installer.
-   For new Ubuntu 24.04 or DGX OS 7 deployments, prefer Ubuntu autoinstall/cloud-init or MAAS and then apply DeepOps after the OS is present.
+   The supported ones are in [Platforms](../deepops/platforms.md). Use the site's own installer, [MAAS](../pxe/maas.md) or another one; DeepOps starts from an installed OS. On Rocky Linux the compute nodes can instead boot a node image the head node builds: [Warewulf](./warewulf.md).
 
 2. Set up your provisioning machine.
 
-   This will install Ansible and other software on the provisioning machine which will be used to deploy all other software to the cluster. For more information on Ansible and why we use it, consult the [Ansible Guide](../deepops/ansible.md).
+   This installs Ansible and what it needs on the machine the deploys run from ([Ansible guide](../deepops/ansible.md)).
 
    ```bash
    # Install software prerequisites and copy default configuration
@@ -48,7 +47,7 @@ Instructions for deploying a GPU cluster with Slurm
 
 3. Create and edit the Ansible inventory.
 
-   Ansible uses an inventory which outlines the servers in your cluster. The setup script from the previous step will copy an example inventory configuration to the `config` directory.
+   The inventory lists the cluster's servers and their roles. The previous step started one in `config/`.
 
    Edit the inventory:
 
@@ -137,9 +136,8 @@ Pay attention to the playbook output in the terminal. The NCCL compilation and s
 
 ## Using Slurm
 
-Now that Slurm is installed, try a ["Hello World" example using MPI](../../workloads/examples/slurm/mpi-hello/README.md).
-
-Read through the [slurm usage guide](slurm-usage.md) for more information.
+[Using Slurm](slurm-usage.md) holds the first commands and jobs, and a
+["Hello World" with MPI](../../workloads/examples/slurm/mpi-hello/README.md) to try.
 
 ## Customizing the Slurm configuration
 
@@ -202,11 +200,11 @@ The prolog, the epilog and the task prolog are deployed as one set: either tag,
 what a part of the other does. `tests/slurm-prolog-tags` refuses a task that carries
 only one of the two.
 
-From release 26.11 the cleanup that runs when a user's job ends is job-scoped by default and no longer touches the user's other running jobs on the node; `slurm_epilog_cleanup_scope: user` restores the previous behaviour for one release. See [Job-scoped epilog cleanup](epilog-job-scoped-cleanup.md).
+The cleanup that runs when a user's job ends is job-scoped: it never touches the user's other running jobs on the node. See [Job-scoped epilog cleanup](epilog-job-scoped-cleanup.md).
 
 ### Lua plugins
 
-The Slurm packages are always built with Lua 5.4 (`liblua5.4`), so Lua plugins such as
+The Slurm packages are always built with Lua 5.4, so Lua plugins such as
 `JobSubmitPlugins=lua` or `CliFilterPlugins=lua` load without any setting. Point
 `slurm_job_submit_template` at your `job_submit.lua` (it goes to the controller only,
 the one daemon that runs it) and test it with the same Lua slurmctld runs:
@@ -215,14 +213,14 @@ the one daemon that runs it) and test it with the same Lua slurmctld runs:
 
 ## How Slurm is installed
 
-The `slurm` role installs SchedMD's own Debian packages (`slurm-smd*`), built from the
-checksummed release tarball (`slurm_checksums`) with the `debian/` directory it ships,
-the way [Slurm's admin guide](https://slurm.schedmd.com/quickstart_admin.html#debuild)
-describes. `playbooks/slurm-cluster/slurm.yml` builds them once per version on
-`slurm-master[0]`, as an unprivileged account, against the distribution's PMIx, hwloc,
-Lua 5.4, curl, InfiniBand, MUNGE, MariaDB and PAM libraries and NVIDIA's NVML package,
-and publishes them to a signed apt repository on shared storage (`slurm_repo_dir`).
-Every node installs exactly `slurm_version` from it; apt holds it there.
+The `slurm` role installs SchedMD's own packages, Debian packages on Ubuntu and RPMs on
+Rocky Linux, built from the checksummed release tarball (`slurm_checksums`) the way
+[Slurm's admin guide](https://slurm.schedmd.com/quickstart_admin.html) describes for each.
+`playbooks/slurm-cluster/slurm.yml` builds them once per version on `slurm-master[0]`, in a
+container and as an unprivileged account, and publishes them to a signed repository on
+shared storage (`slurm_repo_dir`). Every node installs exactly `slurm_version` from it.
+What the build uses on each platform is in
+[Slurm packages, upgrades and renaming](slurm-upgrade.md#how-slurm-is-installed).
 
 The nodes keep no copy of the configuration: `slurmctld` serves `slurm.conf`,
 `gres.conf`, `cgroup.conf` and `plugstack.conf`
@@ -393,7 +391,8 @@ See [out-of-band management](../deepops/bmc.md).
 ## Utility playbooks
 
 [Utility playbooks](../deepops/utilities.md) lists every playbook for running the cluster
-after it is deployed -- power, reboots, NFS, GPU caps and the rest.
+after it is deployed: power, reboots, NFS, GPU caps and the rest.
+
 ## Uninstalling Slurm
 
 DeepOps has no automated Slurm uninstall playbook (the Kubernetes side has the Kubespray reset playbook, see [Reset the Cluster](../k8s-cluster/README.md#reset-the-cluster)). For the list of services, files, and system changes the Slurm playbook makes, and a manual procedure to undo them, see the [Slurm uninstall guide](./slurm-uninstall.md).

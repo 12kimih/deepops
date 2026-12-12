@@ -7,15 +7,14 @@ Supporting Multi-Instance GPUs (MIG) in Kubernetes
   - [Configuring MIG Mode in Kubernetes](#configuring-mig-mode-in-kubernetes)
   - [Configuring MIG Devices](#configuring-mig-devices)
   - [Using MIG in Kubernetes](#using-mig-in-kubernetes)
-  - [Misc.](#misc)
 
-Multi-Instance GPU or MIG is a feature introduced in the NVIDIA A100 GPUs that allow a single GPU to be partitioned into several smaller GPUs. For more information see the [NVIDIA MIG page](https://www.nvidia.com/en-us/technologies/multi-instance-gpu/).
+Multi-Instance GPU or MIG is a feature of the NVIDIA A100 and newer data center GPUs that allows a single GPU to be partitioned into several smaller GPUs. For more information see the [NVIDIA MIG page](https://www.nvidia.com/en-us/technologies/multi-instance-gpu/).
 
 There are two methods that can be used to administer MIG. This guide details the K8s native method that relies on the NVIDIA MIG Manager service included with the [NVIDIA GPU Operator](https://github.com/NVIDIA/gpu-operator) and installed by default if `deepops_gpu_operator_enabled` is set to `true`. The alternative method is a bare-metal solution using the mig-parted systemd service which can be installed using the [nvidia-mig.yml](../../playbooks/nvidia-software/nvidia-mig.yml) playbook and configured following the [official documentation](https://github.com/NVIDIA/mig-parted).
 
 Supporting MIG requires several administrative steps and open source projects.
 
-_Projects, included in GPU Operator v1.9.0+:_
+_Projects, all part of the GPU Operator:_
 
 - [GPU Device Plugin](https://github.com/NVIDIA/k8s-device-plugin)
 - [GPU Feature Discovery](https://github.com/NVIDIA/k8s-device-plugin) (now part of the device plugin repository)
@@ -71,7 +70,7 @@ For information on configuring MIG see the [official documentation](https://docs
 
 ## Using MIG in Kubernetes
 
-See "Requesting MIG devices with each Strategy" in [the K8S MIG guide](https://docs.google.com/document/u/1/d/1mdgMQ8g7WmaI_XVVRrCvHPFPOMCm5LQD5JefgAh6N8g) for full details.
+Full details are in [MIG support in Kubernetes](https://docs.nvidia.com/datacenter/cloud-native/kubernetes/latest/index.html).
 
 Example YAML:
 
@@ -110,7 +109,3 @@ spec:
 ```
 
 > Mixed Strategy, note the resource limit
-
-## Misc.
-
-For additional installation and configuration information, see the official guide on [supporting Multi-Instance GPUs in Kubernetes](https://docs.google.com/document/u/1/d/1mdgMQ8g7WmaI_XVVRrCvHPFPOMCm5LQD5JefgAh6N8g).

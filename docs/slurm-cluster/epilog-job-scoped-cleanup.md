@@ -1,49 +1,35 @@
 # Job-scoped epilog cleanup
 
-Starting with release 26.11, the Slurm epilog cleans up after a finished job
-without touching other jobs of the same user that are running on the same node.
-This page explains what changed, why, and how to go back to the old behaviour
-for one release.
+When a job ends, the Slurm epilog cleans up after it without touching the other jobs
+of the same user that run on the node.
 
-## What changed
+## What is removed, and when
 
-When a job ends, the epilog (`/etc/slurm/epilog.d/*-lastuserjob-*`) removes what
-the user left behind on the node: stray processes, files in `/tmp` and
-`/dev/shm`, System V IPC objects and POSIX message queues, enroot containers,
-and the user's SSH access entry.
+The epilog's parts (`/etc/slurm/epilog.d/*-lastuserjob-*`) remove what a user left
+behind on the node: stray processes, files in `/tmp` and `/dev/shm`, System V IPC
+objects and POSIX message queues, enroot containers, and the user's SSH access entry.
+They run only after the user's last job on the node.
 
-Before 26.11 this was decided from the controller's view alone: the epilog asked
-`squeue` whether the user had another job on the node, and if not it killed
-every process the user owned (`killall -9 -u`) and deleted everything they owned
-in `/tmp` and `/dev/shm`. Two things could go wrong:
-
-- A new job of the same user could be placed on the node just after `squeue`
-  answered, and have its processes killed a moment later.
-- The controller can lag behind the node, and it cannot see processes that left
-  the job's cgroup.
-
-With `slurm_epilog_cleanup_scope: job` (the new default) the epilog also looks
-at the node itself. Every process of a Slurm job lives under the job's cgroup,
-and the epilog reads `/proc/<pid>/cgroup` to tell whether a process is in one.
-It reads the cgroup structure, not a name: on cgroup v2 a job's directory is a
-child of `slurmstepd.scope` other than `system` (named `job_<id>` up to Slurm
-25.11, by the job's SLUID from 26.05 on), on cgroup v1 a child of
+Whether another job is there is read from the node itself. Every process of a Slurm job
+lives under the job's cgroup, and the epilog reads `/proc/<pid>/cgroup` to tell whether a
+process is in one. It reads the cgroup structure, not a name: on cgroup v2 a job's
+directory is a child of `slurmstepd.scope` other than `system` (named `job_<id>` up to
+Slurm 25.11, by the job's SLUID from 26.05 on), on cgroup v1 a child of
 `/slurm/uid_<uid>`. It needs no job id: before the epilog runs, Slurm has killed
 the ending job's processes, so a process still in a job cgroup is another job's,
 or one of the ending job's that Slurm could not kill. Per process:
 
-| Process is in… | Epilog does |
+| Process is in | Epilog does |
 |---|---|
 | a job cgroup | never touches it, and defers the per-user cleanup |
 | no job cgroup (an orphan, for example a leftover daemon) | kills it only when the user has no other job on the node |
 | Slurm's hierarchy but in no job, or a cgroup entry it cannot read or recognise | leaves it alone, logs it and defers the per-user cleanup |
 
 The file cleanup (`/tmp`, `/dev/shm`), enroot directory removal, and SSH access
-removal still happen per user, because files carry a user id and not a job id.
-They now run only when neither the node's job records nor its cgroups show
-another job of that user. If that check cannot be completed, the cleanup is skipped
-and logged, then happens when the user's next job ends. A skipped cleanup is a
-delay, not a loss.
+removal are per user, because files carry a user id and not a job id. They run only when
+neither the node's job records nor its cgroups show another job of that user. If that
+check cannot be completed, the cleanup is skipped and logged, then happens when the
+user's next job ends. A skipped cleanup is a delay, not a loss.
 
 ### Asked of the node, never of the controller
 
@@ -64,56 +50,17 @@ With `PrologFlags=Serial` (the role's) slurmd runs one prolog or epilog at a tim
 a node, so a job placed there while an epilog runs starts its prolog, and records
 itself, only after it.
 
-In short: **less is deleted, never more.** Nothing that was spared before is
-removed now.
+### Limits
 
-### What you may notice
-
-- If a user's job is still running when another of their jobs ends, that job's
-  processes, `/tmp` files and enroot containers now survive. Previously they
-  could be removed.
-- After the user's last job ends, leftovers are still removed as before.
-- `/tmp` cleanup can be delayed on a node where the cgroup data cannot be read.
-  The epilog logs a `[WARN]` line (`slurm` tag in the journal, also in
-  `/var/log/slurm/prolog-epilog`) when it defers.
-- Any extra `*-lastuserjob-*` script you added under `/etc/slurm/epilog.d`
-  follows the same, stricter guard and therefore runs less often.
-- Accounts listed in `/etc/slurm/localusers.backup`, and root, are exempt as
-  before.
-- Requires cgroup-based process tracking (`ProctrackType=proctrack/cgroup`, the
-  DeepOps default). With a different process tracker the epilog cannot tell
-  which job a process belongs to, so it treats every process as unassigned and
-  goes by the job records alone: if the user has another job on the node nothing
-  is cleaned up, otherwise all of the user's processes are removed. It does not
-  defer. Use `user` (below) or fix the tracker if that is not what you want.
+- A site's own `*-lastuserjob-*` script under `/etc/slurm/epilog.d` follows the same
+  guard.
+- Accounts listed in `/etc/slurm/localusers.backup`, and root, are exempt.
+- It needs cgroup process tracking (`ProctrackType=proctrack/cgroup`, the DeepOps
+  default). With another process tracker the epilog cannot tell which job a process
+  belongs to and goes by the job records alone.
 - Processes started outside Slurm while a job is finishing, for example over
   SSH, are not protected: they are not part of any job, so they count as
   unassigned and can be removed when the user's last job ends.
-
-### Related fix: SSH access entry
-
-The script that removes a user's SSH access entry (`41-lastuserjob-ssh`) matched
-names as patterns rather than whole lines: ending a job for user `al` could also
-remove the entries for `alice` or `halley`, and a dot in a name matched any
-character. It now matches the exact line. This applies in both scopes.
-
-## Going back to the 26.09 behaviour
-
-If you need the old behaviour, set this in `config/group_vars/slurm-cluster.yml`
-and re-run the Slurm playbook (`ansible-playbook playbooks/slurm-cluster.yml`) so the epilog scripts are re-rendered on the compute nodes:
-
-```yaml
-slurm_epilog_cleanup_scope: user
-```
-
-The scripts for `user` are the 26.09 scripts byte-for-byte (apart from the SSH
-match fix above). The playbook prints a deprecation notice when `user` is set.
-
-**`user` is deprecated and will be removed in release 27.01.** It exists for one
-release so a site with an unusual setup, for example a custom epilog, a process
-tracker other than cgroup, or user daemons that live outside any job cgroup, can
-keep the old behaviour while it reports the gap. If you need `user`, please open
-an issue at https://github.com/NVIDIA/deepops/issues saying why.
 
 ## Per-job `/tmp`, `/var/tmp` and `/dev/shm`
 

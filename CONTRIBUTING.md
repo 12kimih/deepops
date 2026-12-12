@@ -1,58 +1,20 @@
-# Contribute to NVIDIA DeepOps
+# Contributing to DeepOps
 
-All PRs submitted to the DeepOps project must be signed, see below for more information
+1. Fork the repository, branch from `main` and run `scripts/setup.sh`, which installs the
+   locked tools and the git hooks.
+2. Change the code, its tests and its page under `docs/` together.
+3. Run `scripts/check.sh`, every check CI runs ([testing](docs/deepops/testing.md)).
+4. Open a pull request. A change that affects a deployment needs the validator's output
+   from a GPU cluster in the description.
 
-## Sign your work
+## Rules
 
-The sign-off is a simple line at the end of the explanation for the patch. Your
-signature certifies that you wrote the patch or otherwise have the right to pass
-it on as an open-source patch. The rules are pretty simple: if you can certify
-the below (from [developercertificate.org](http://developercertificate.org/)):
+- The repository is public and site-agnostic: no host names, addresses, hardware or
+  partition names, accounts or secrets of a site, in code, tests, docs or commit messages.
+- A commit message is `<type>(<scope>): <summary>`, at most 72 characters, then a blank
+  line and a body wrapped at 72, in plain ASCII. The hooks check it.
+- An external package is installed as its own documentation for the pinned version says,
+  with the source in [`conformance/`](docs/deepops/conformance.md).
+- The working rules in full are in [AGENTS.md](AGENTS.md).
 
-```
-Developer Certificate of Origin
-Version 1.1
-
-Copyright (C) 2004, 2006 The Linux Foundation and its contributors.
-1 Letterman Drive
-Suite D4700
-San Francisco, CA, 94129
-
-Everyone is permitted to copy and distribute verbatim copies of this
-license document, but changing it is not allowed.
-
-Developer's Certificate of Origin 1.1
-
-By making a contribution to this project, I certify that:
-
-(a) The contribution was created in whole or in part by me and I
-    have the right to submit it under the open source license
-    indicated in the file; or
-
-(b) The contribution is based upon previous work that, to the best
-    of my knowledge, is covered under an appropriate open source
-    license and I have the right under that license to submit that
-    work with modifications, whether created in whole or in part
-    by me, under the same open source license (unless I am
-    permitted to submit under a different license), as indicated
-    in the file; or
-
-(c) The contribution was provided directly to me by some other
-    person who certified (a), (b) or (c) and I have not modified
-    it.
-
-(d) I understand and agree that this project and the contribution
-    are public and that a record of the contribution (including all
-    personal information I submit with it, including my sign-off) is
-    maintained indefinitely and may be redistributed consistent with
-    this project or the open source license(s) involved.
-```
-
-Then you just add a line to every git commit message:
-
-    Signed-off-by: Joe Smith <joe.smith@email.com>
-
-Use your real name (sorry, no pseudonyms or anonymous contributions.)
-
-If you set your `user.name` and `user.email` git configs, you can sign your
-commit automatically with `git commit -s`.
+Contributions are accepted under the repository's [license](LICENSE).

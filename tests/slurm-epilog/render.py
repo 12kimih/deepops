@@ -56,22 +56,16 @@ VARS = role_defaults(
     "slurm_task_shell",
 )
 
-SCOPES = ("job", "user")
-
 
 def main():
-    if len(sys.argv) not in (3, 4, 5):
-        sys.exit("usage: render.py <template-path> <output-path> [job|user] [PRIVATE-DIRS]")
+    if len(sys.argv) not in (3, 4):
+        sys.exit("usage: render.py <template-path> <output-path> [PRIVATE-DIRS]")
 
     template_path, output_path = sys.argv[1], sys.argv[2]
-    # slurm_epilog_cleanup_scope. "job" is the role default.
-    scope = sys.argv[3] if len(sys.argv) >= 4 else "job"
-    if scope not in SCOPES:
-        sys.exit("scope must be one of: " + ", ".join(SCOPES))
     # slurm_job_private_dirs, comma-separated ("" for none); the role default otherwise.
     values = dict(VARS)
-    if len(sys.argv) == 5:
-        values["slurm_job_private_dirs"] = [d for d in sys.argv[4].split(",") if d]
+    if len(sys.argv) == 4:
+        values["slurm_job_private_dirs"] = [d for d in sys.argv[3].split(",") if d]
 
     # keep_trailing_newline so the rendered script ends the way the original
     # does; a missing final newline changes nothing functionally but makes
@@ -100,7 +94,7 @@ def main():
         autoescape=False,
     )
     env.filters.update(FilterModule().filters())
-    rendered = env.get_template(template_path.lstrip("/")).render(slurm_epilog_cleanup_scope=scope, **values)
+    rendered = env.get_template(template_path.lstrip("/")).render(**values)
 
     with open(output_path, "w") as handle:
         handle.write(rendered)

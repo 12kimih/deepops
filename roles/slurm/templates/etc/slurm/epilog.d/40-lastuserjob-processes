@@ -16,8 +16,7 @@ if localusers_spared "$SLURM_JOB_USER"; then
     exit 0  # an operator: their login sessions stay
 fi
 
-{% if slurm_epilog_cleanup_scope == 'job' %}
-# Job-scoped cleanup (slurm_epilog_cleanup_scope: job).
+# Job-scoped cleanup.
 #
 # `killall -9 -u` reaps every process the user owns on the node, whichever job
 # it belongs to. Here each process is classified by whether it sits in a job
@@ -106,10 +105,3 @@ done
 
 part_log slurm-epilog \
     "Job-scoped process cleanup for ${SLURM_JOB_USER} job ${SLURM_JOB_ID}: killed ${killed}, spared ${spared}, unclassified ${unsure}"
-{% else %}
-if [ "$SLURM_JOB_USER" != root ]; then
-    if killall -9 -u "$SLURM_JOB_USER" ; then
-        part_log slurm-epilog 'Killed residual user processes'
-    fi
-fi
-{% endif %}

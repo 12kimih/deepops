@@ -275,8 +275,7 @@ have multiple tags and will appear in all corresponding groups.
 
 DeepOps parent groups (`slurm-cluster`, `k8s_cluster`, etc.) are
 automatically created with the correct `children` relationships, so you
-only need to tag leaf groups. The old tag names `kube-master`, `kube-node`
-and `k8s-cluster` are still accepted.
+only need to tag leaf groups.
 
 **Recommended tags** (matching DeepOps inventory groups):
 

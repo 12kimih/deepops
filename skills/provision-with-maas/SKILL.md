@@ -94,11 +94,7 @@ Use these canonical role tags:
 | Kubernetes | `kube_control_plane`, `kube_node`, `etcd` |
 | Slurm | `slurm-master`, `slurm-node`, optionally `slurm-nfs`, `slurm-cache`, `slurm-metric`, `slurm-login` |
 
-Legacy `kube-master`, `kube-node`, and `k8s-cluster` tags are accepted and
-aliased to canonical group names. The deploy helper does not remove these
-legacy tags when applying a profile, so remove them manually in MAAS before a
-role change. Otherwise a target can remain in Kubernetes inventory groups after
-switching to the Slurm profile. Other tags become same-named Ansible groups.
+Every tag becomes the Ansible group of the same name.
 
 For the built-in profiles, ordering is significant: the first hostname in
 `machines` becomes the Kubernetes control-plane/etcd node or Slurm master;
@@ -111,8 +107,8 @@ MAAS_MACHINES="node01 node02 node03" \
 ```
 
 Before applying the profile, this command removes the canonical Kubernetes and
-Slurm test tags from every listed target. It does not remove legacy Kubernetes
-tags or unrelated MAAS tags. Use MAAS directly for a custom role layout, for
+Slurm test tags from every listed target. It does not remove unrelated
+MAAS tags. Use MAAS directly for a custom role layout, for
 example:
 
 ```bash
@@ -189,9 +185,7 @@ script is waiting.
   request lifecycle changes.
 - Use `--tags-only` to change between the built-in Kubernetes and Slurm layouts
   without reinstalling. Recheck hostname ordering first because it selects the
-  control-plane or master node. Inspect each target for legacy `kube-master`,
-  `kube-node`, or `k8s-cluster` tags and remove them manually in MAAS before the
-  change; `--tags-only` does not clear them.
+  control-plane or master node.
 - Treat a rerun of the deploy command as a fresh reinstall, not an idempotent
   resume. It releases all listed deployed machines, including machines that
   succeeded during a partially failed multi-machine run.
@@ -247,7 +241,5 @@ ownership.
   after deciding whether reinstalling every listed target is acceptable.
 - **`--tags-only` fails immediately:** supply `--profile k8s` or
   `--profile slurm`; other profile names are rejected. If groups are still
-  wrong, inspect tag names and target ordering. Remove legacy `kube-master`,
-  `kube-node`, and `k8s-cluster` tags manually in MAAS because reapplying a
-  profile will not clear them; then reapply the intended profile and regenerate
-  inventory.
+  wrong, inspect tag names and target ordering. Reapply the intended profile and
+  regenerate inventory.

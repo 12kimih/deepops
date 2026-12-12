@@ -13,9 +13,6 @@ if localusers_spared "$SLURM_JOB_USER"; then
     exit 0  # an operator: their files stay
 fi
 
-{% if slurm_epilog_cleanup_scope == 'job' %}
-# Job-scoped cleanup (slurm_epilog_cleanup_scope: job).
-#
 # Files carry a uid, never a job id, so deleting "this job's files" from
 # ownership alone is not possible: this script stays per user, and the
 # dispatcher only runs it when neither the node's job records nor its cgroups show
@@ -29,7 +26,6 @@ part_log slurm-epilog \
 exit 0
 {% endif %}
 
-{% endif %}
 if [[ -n "$SLURM_JOB_USER" && "$SLURM_JOB_USER" != "root" ]]; then
     # `find -user` needs the account to resolve. When the directory service is
     # unavailable find exits non-zero without printing anything, and the old

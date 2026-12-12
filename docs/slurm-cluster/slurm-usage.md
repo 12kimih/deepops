@@ -1,156 +1,120 @@
-# Slurm Usage
+# Using Slurm
 
-- [Slurm Usage](#slurm-usage)
-  - [Introduction](#introduction)
-  - [Simple Commands](#simple-commands)
-    - [Cluster state with sinfo](#cluster-state-with-sinfo)
-    - [Running a job with srun](#running-a-job-with-srun)
-    - [Running an interactive job](#running-an-interactive-job)
-  - [More Advanced Use](#more-advanced-use)
-    - [Run a batch job](#run-a-batch-job)
-    - [Observing running jobs with squeue](#observing-running-jobs-with-squeue)
-    - [Cancel a job with scancel](#cancel-a-job-with-scancel)
-    - [Running an MPI job](#running-an-mpi-job)
-  - [Additional Resources](#additional-resources)
+The basics for a user of a cluster [deployed with DeepOps](README.md). Commands run on a
+login node; Slurm starts the work on the compute nodes.
 
-## Introduction
+- [Using Slurm](#using-slurm)
+  - [The cluster's state](#the-clusters-state)
+  - [Batch jobs](#batch-jobs)
+  - [One command, several nodes](#one-command-several-nodes)
+  - [Interactive jobs](#interactive-jobs)
+  - [Containers](#containers)
+  - [MPI](#mpi)
+  - [More](#more)
 
-Slurm is an open-source job scheduling system for Linux clusters, most frequently used for high-performance computing (HPC) applications. This guide will cover some of the basics to get started using slurm as a user. For more information, the [Slurm Docs](https://slurm.schedmd.com/documentation.html) are a good place to start.
-
-After [slurm is deployed on a cluster](./README.md), a slurmd daemon should be running on each compute system. Users do not log directly into each compute system to do their work. Instead, they execute slurm commands (ex: srun, sinfo, scancel, scontrol, etc) from a slurm login node. These commands communicate with the slurmd daemons on each host to perform work.
-
-## Simple Commands
-
-### Cluster state with sinfo
-
-To "see" the cluster, ssh to the slurm login node for your cluster and run the `sinfo` command:
+## The cluster's state
 
 ```bash
-sinfo
+$ sinfo
 PARTITION AVAIL  TIMELIMIT  NODES  STATE NODELIST
-batch*       up   infinite      9   idle dgx[1-9]
+batch*       up 3-00:00:00      1  alloc node1
+batch*       up 3-00:00:00      8   idle node[2-9]
 ```
 
-There are 9 nodes available on this system, all in an `idle` state. If a node is busy, its state will change from `idle` to `alloc`:
+`idle` nodes are free, `mix` ones partly in use, `alloc` ones full, `drain` ones out of
+service. `squeue` lists the jobs, `squeue --me` your own.
+
+## Batch jobs
+
+Write the work and what it needs into a script, and submit it:
 
 ```bash
-sinfo
-PARTITION AVAIL  TIMELIMIT  NODES  STATE NODELIST
-batch*       up   infinite      1  alloc dgx1
-batch*       up   infinite      8   idle dgx[2-9]
-```
-
-The `sinfo` command can be used to output a lot more information about the cluster. Check out the [sinfo doc for more](https://slurm.schedmd.com/sinfo.html).
-
-### Running a job with srun
-
-To run a job, use the `srun` command:
-
-```bash
-srun hostname
-dgx1
-```
-
-What happened here? With the `srun` command we instructed slurm to find the first available node and run `hostname` on it. It returned the result in our command prompt. It's just as easy to run a different command that runs a python script or a container using srun.
-
-Most of the time, scheduling on a full system is not necessary and it's better to request only a certain portion of the GPUs:
-
-```bash
-srun --gres=gpu:2 env | grep CUDA
-CUDA_VISIBLE_DEVICES=0,1
-```
-
-Or, conversely, sometimes it's necessary to run on multiple systems:
-
-```bash
-srun --ntasks 2 -l hostname
-dgx1
-dgx2
-```
-
-### Running an interactive job
-
-Especially when developing and experimenting, it's helpful to run an interactive job, which requests a resource and provides a command prompt as an interface to it:
-
-```bash
-slurm-login:~srun --pty /bin/bash
-dgx1:~hostname
-dgx
-dgx1:~exit
-```
-
-During interactive mode, the resource is being reserved for use until the prompt is exited (as shown above). Commands can be run in succession.
-
-> Note: before starting an interactive session with srun it may be helpful to create a session on the login node with a tool like tmux or `screen`. This will prevent a user from losing interactive jobs if there is a network outage or the terminal is closed.
-
-## More Advanced Use
-
-### Run a batch job
-
-While the `srun` command blocks any other execution in the terminal, `sbatch` can be run to queue a job for execution once resources are available in the cluster. Also, a batch job will let you queue up several jobs that run as nodes become available. It's therefore good practice to encapsulate everything that needs to be run into a script and then execute with `sbatch` vs with `srun`:
-
-```bash
-cat script.sh
 #!/bin/bash
-/bin/hostname
-sleep 30
-sbatch script.sh
+#SBATCH --job-name=train
+#SBATCH --gres=gpu:1
+#SBATCH --cpus-per-task=8
+#SBATCH --time=4:00:00
+#SBATCH --output=%x-%j.out
+
+python train.py
 ```
-
-### Observing running jobs with squeue
-
-To see which jobs are running in the cluster, use the `squeue` command:
 
 ```bash
-squeue -a -l
-Tue Nov 17 19:08:18 2020
-JOBID PARTITION     NAME     USER    STATE       TIME TIME_LIMI  NODES NODELIST(REASON)
-9     batch         bash   user01  RUNNING       5:43 UNLIMITED      1 dgx1
+sbatch job.sh        # Submitted batch job 1234
+scontrol show job 1234
+scancel 1234
+seff 1234            # after it ended: how much of the request it used
 ```
 
-To see just the running jobs for a particular user `USERNAME`:
+A job sees only the GPUs it asked for: `CUDA_VISIBLE_DEVICES` is renumbered from 0.
+
+## One command, several nodes
+
+`srun` runs a command in the job, once per task:
 
 ```bash
-squeue -l -u USERNAME
+$ srun --nodes=2 --ntasks-per-node=1 --label hostname
+0: node1
+1: node2
 ```
 
-### Cancel a job with scancel
+Inside a batch script it uses the job's allocation; on a login node it makes one of its
+own and waits for it.
 
-To cancel a job, use the `squeue` command to look up the JOBID and the `scancel` command to cancel it:
+## Interactive jobs
+
+Where the site allows them:
 
 ```bash
-squeue
-scancel JOBID
+srun --gres=gpu:1 --pty bash
 ```
 
-### Running an MPI job
+The GPU stays yours until the shell exits. Start it inside `tmux` on the login node, so a
+lost connection does not end it. While you have a job on a node you may also `ssh` to the
+node; the session joins the job and ends with it.
 
-To run a deep learning job with multiple processes, use MPI:
+## Containers
+
+Run GPU containers through Pyxis (`--container-image`). The container is part of the job:
+it gets exactly the job's GPUs, CPUs and memory, it ends with the job, and its usage is
+accounted.
 
 ```bash
-srun -p PARTITION --gpus-per-task=1 \
-  --container-image=nvcr.io/nvidia/tensorflow:<tag> \
-  bash -c "cd /opt/tensorflow/nvidia-examples/cnn/ && \
-    mpiexec --allow-run-as-root -np 2 python resnet.py --layers=50 --batch_size=32 --precision=fp16 --num_iter=50"
+srun --gres=gpu:1 --container-image=nvcr.io#nvidia/pytorch:<tag> \
+  --container-mounts="$PWD:/work" --container-workdir=/work python train.py
 ```
 
-The `--container-image` flag runs the job inside the image using Pyxis/Enroot, which DeepOps installs by default. To build your own image from a Dockerfile, see [Building container images with rootless Podman](../container/podman.md).
+To build an image from a Dockerfile, or for anything else that needs a Docker-like command,
+use rootless Podman inside the job
+([Building container images with rootless Podman](../container/podman.md)): it runs as you,
+as part of the job, so the job's limits and cleanup apply to it.
 
-### Containers: Pyxis first, Docker only when it must
-
-Run GPU containers through Pyxis (`--container-image`). The container then is part of the job: it gets exactly the job's GPUs, CPUs and memory, it ends with the job, and its usage is accounted.
-
-To build an image from a Dockerfile, or for anything else that needs a Docker-like command, use rootless Podman inside the job ([Building container images with rootless Podman](../container/podman.md)): it runs as you, as part of the job, so the job's limits and cleanup apply to it.
-
-A `docker run` inside a job starts the container as a child of the Docker daemon, not of the job, so Slurm's limits, cleanup and accounting do not apply to it. Use Docker only for what neither Pyxis nor Podman can do, and then give the container the job's GPUs and nothing more. Docker attaches no GPU unless asked (its default runtime is not `nvidia`):
+A `docker run` inside a job starts the container as a child of the Docker daemon, not of
+the job, so Slurm's limits, cleanup and accounting do not apply to it. Use Docker only for
+what neither Pyxis nor Podman can do, and then give the container the job's GPUs and
+nothing more. Docker attaches no GPU unless asked (its default runtime is not `nvidia`):
 
 ```bash
 docker run --rm --gpus "\"device=$SLURM_JOB_GPUS\"" IMAGE nvidia-smi
 ```
 
-`SLURM_JOB_GPUS` holds the node's own GPU indices. Inside the job `CUDA_VISIBLE_DEVICES` is renumbered from 0, so it names the wrong devices for Docker. Stop the container before the job ends; Slurm does not.
+`SLURM_JOB_GPUS` holds the node's own GPU indices; `CUDA_VISIBLE_DEVICES` names the wrong
+devices for Docker. Stop the container before the job ends; Slurm does not.
 
-## Additional Resources
+## MPI
 
-- [SchedMD Slurm Quickstart Guide](https://slurm.schedmd.com/quickstart.html)
-- [LLNL Slurm Quickstart Guide](https://hpc.llnl.gov/banks-jobs/running-jobs/slurm-quick-start-guide)
+Slurm starts the processes itself, through PMIx:
+
+```bash
+srun --ntasks=16 ./my-mpi-program
+```
+
+Use `srun` or `mpirun`, never one inside the other: `srun mpirun` starts `mpirun` once per
+task. An MPI built without PMIx names its own protocol (`srun --mpi=pmi2`);
+`srun --mpi=list` shows what the cluster has. Example:
+["Hello, World" with MPI](../../workloads/examples/slurm/mpi-hello/README.md).
+
+## More
+
+- [Slurm's quick start](https://slurm.schedmd.com/quickstart.html) and
+  [command summary](https://slurm.schedmd.com/pdfs/summary.pdf)

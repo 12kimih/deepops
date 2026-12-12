@@ -24,7 +24,6 @@
 #   ./scripts/maas_deploy.sh --profile k8s --tags-only
 #   ./scripts/maas_deploy.sh --status
 #   ./scripts/maas_deploy.sh --release
-#   ./scripts/maas_deploy.sh noble          # backward compat
 
 set -euo pipefail
 
@@ -133,8 +132,7 @@ parse_args() {
             -*)
                 echo "Unknown option: $1"; exit 1 ;;
             *)
-                # Backward compat: positional arg is distro series
-                DISTRO_SERIES="$1"; shift ;;
+                echo "Unknown argument: $1"; exit 1 ;;
         esac
     done
 

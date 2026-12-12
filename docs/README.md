@@ -76,12 +76,12 @@ Every guide, by what you want to do. New here? Start with the [main README](../R
 | Guide | What it covers |
 |---|---|
 | [Using Kubernetes](k8s-cluster/kubernetes-usage.md) | Commands and first workloads |
-| [Helm](k8s-cluster/helm.md), [ingress](k8s-cluster/ingress.md), [logging](k8s-cluster/logging.md) | Cluster services |
+| [Helm](k8s-cluster/helm.md), [ingress](k8s-cluster/ingress.md) | Cluster services |
 | [Monitoring upgrade](k8s-cluster/monitoring-upgrade-92.md) | Moving the monitoring chart to version 92 |
 | [MIG](k8s-cluster/nvidia-mig.md) | Splitting a GPU |
 | [Network Operator](k8s-cluster/nvidia-network-operator.md), [RoCE](k8s-cluster/roce-perf-k8s.md) | Fast networks in pods |
 | [Run:ai and KAI Scheduler](k8s-cluster/runai.md) | GPU queues and fractions |
-| [Kubeflow](k8s-cluster/kubeflow.md), [RAPIDS and Dask](k8s-cluster/rapids-dask.md), [deep learning examples](k8s-cluster/deep-learning-examples.md) | Workloads |
+| [Kubeflow](k8s-cluster/kubeflow.md) | Workloads |
 | [Behind a proxy](deepops/proxy-k8s-cluster.md) | Deploying through an HTTP proxy |
 
 ## GPUs and software

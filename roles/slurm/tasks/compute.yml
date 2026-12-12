@@ -112,17 +112,6 @@
   notify: Restart slurmd
   tags: config
 
-- name: Validate slurm_epilog_cleanup_scope
-  ansible.builtin.assert:
-    that:
-      - slurm_epilog_cleanup_scope in ['job', 'user']
-    fail_msg: >-
-      slurm_epilog_cleanup_scope must be 'job' or 'user'
-      (got '{{ slurm_epilog_cleanup_scope }}').
-  tags:
-    - prolog
-    - epilog
-
 # container_conf.py is cluster_tools' reader of enroot's and podman's configuration (one
 # file, two consumers).
 - name: Collect the shared prolog and epilog libraries
@@ -170,16 +159,6 @@
     managed_dir_sources: "{{ slurm_shared_scripts }}"
     managed_dir_template: true
     managed_dir_mode: "0755"
-  tags:
-    - prolog
-    - epilog
-
-- name: Warn that slurm_epilog_cleanup_scope user is deprecated
-  ansible.builtin.debug:
-    msg: >-
-      slurm_epilog_cleanup_scope: user restores the older user-scoped epilog
-      cleanup and is deprecated; see docs/slurm-cluster/epilog-job-scoped-cleanup.md.
-  when: slurm_epilog_cleanup_scope == 'user'
   tags:
     - prolog
     - epilog

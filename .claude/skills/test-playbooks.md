@@ -37,4 +37,3 @@ Profiles assign MAAS tags that the dynamic inventory maps to Ansible groups:
 ## Group Naming
 - K8s groups use underscores: `kube_control_plane`, `kube_node`, `k8s_cluster`
 - Slurm groups use hyphens: `slurm-master`, `slurm-node`, `slurm-cluster`
-- Old hyphenated K8s names (`kube-master`, `kube-node`) are accepted via TAG_ALIASES
