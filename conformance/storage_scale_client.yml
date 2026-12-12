@@ -123,3 +123,17 @@ upstreams:
         text: 'The host''s (the image''s) repositories carry kernel-devel of the kernel built for: an older minor release''s is in the Rocky Linux vault, which the site adds.'
         source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_linsoft.html
         code: [roles/storage_scale_client/vars/main.yml#_storage_scale_client_build_packages]
+  - name: IBM Storage Scale GSKit (gpfs.gskit)
+    pin: roles/storage_scale_client/defaults/main.yml#storage_scale_client_gskit_version
+    scheme: semver
+    version: "8.0.55-19.1"
+    roles: [storage_scale_client]
+    release_notes: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=summary-changes"
+    documents:
+      - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_manuallyinstallingonlinux_packages.html, title: "Installing IBM Storage Scale packages on Linux systems (gpfs.gskit among a node's packages)", read: 2026-12-12}
+    requirements:
+      - id: gskit-in-release
+        text: 'GSKit is one of the packages every node installs (`gpfs.gskit*rpm`), from the same release''s package set, at its own version rather than the release''s: the 5.2.3-6.5 set carries gpfs.gskit 8.0.55-19.1 (its file name, observed). The role installs that version beside the release''s and moves both together.'
+        source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_manuallyinstallingonlinux_packages.html
+        code: [roles/storage_scale_client/vars/main.yml#_storage_scale_client_wanted]
+        verdict: conforms
