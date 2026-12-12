@@ -222,7 +222,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | disk_quota | quota tools (quota) | `ubuntu-24.04` | 12 requirements | `quotacheck-live` (storage D1, 2027-01-05 other)<br>`nfs-write-errors` (storage D2, 2026-12-31 user)<br>`io-class` (storage D3 unverified claim, 2027-01-05 other) |
 | dns_resolver | unbound | `ubuntu-24.04` | 6 requirements | `reload-keep-cache` (os-base D-F1, 2027-01-05 other)<br>`upgrade-restart` (os-base D-F2, 2027-01-05 other) |
 | dns_resolver | systemd-resolved | `ubuntu-24.04` | 5 requirements | `empty-dns-reset` (os-base D-F4 unverified claim, 2027-01-05 other)<br>`docker-resolv-conf` (os-base D-F5 unverified claim, 2027-01-05 other) |
-| docker | Docker Engine | `29.10.0` | 13 requirements | `conflicting-packages` (containers D2, 2027-01-05 other)<br>`firewall-nft` (containers D3, 2027-01-05 other)<br>`login-credential-store` (containers D5, 2027-01-05 other)<br>`prune-until` (containers D4, 2027-01-05 other) |
+| docker | Docker Engine | `29.10.0` | 14 requirements | `conflicting-packages` (containers D2, 2027-01-05 other)<br>`firewall-nft` (containers D3, 2027-01-05 other)<br>`login-credential-store` (containers D5, 2027-01-05 other)<br>`prune-until` (containers D4, 2027-01-05 other) |
 | easybuild | EasyBuild | `5.4.2` | 11 requirements | `sdist-claim` (user-env E1 unverified claim (sdists use setup.py), parked other)<br>`completed-claim` (user-env E1 unverified claim (eb COMPLETED line), parked other) |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04` | 10 requirements | `flush-others` (os-base F3, 2027-01-05 other)<br>`dynamic-sets` (os-base F6, 2027-01-05 other) |
