@@ -116,10 +116,20 @@ The configuration comes from one of two places:
     - {src: "{{ inventory_dir }}/files/storage-scale/genkeyData1", dest: /etc/storage-scale/join/genkeyData1}
   ```
 
+  Where the Warewulf server is itself a node of the cluster, hand the nodes its own
+  files instead, read on the server as root (`remote_src: true`): they are the current
+  ones at every run, and no copy of them exists anywhere else.
+
+  ```yaml
+  warewulf_runtime_files:
+    - {src: /var/mmfs/gen/mmsdrfs, remote_src: true, dest: /etc/storage-scale/join/mmsdrfs}
+    - {src: /var/mmfs/ssl/stage/genkeyData1, remote_src: true, dest: /etc/storage-scale/join/genkeyData1}
+  ```
+
   The unit places the key files where `mmsdrrestore` looks for them and runs
   `mmsdrrestore -F`. No remote shell and no root SSH key are needed. The node then
   refreshes the configuration from the cluster's CCR servers. Copy the files again when
-  the cluster's keys change (`mmauth genkey`).
+  the cluster's keys change (`mmauth genkey`); with `remote_src`, rerun the play.
 - **A configuration server** (`storage_scale_client_join_server`). The unit runs
   `mmsdrrestore -p <server> -R scp`, which needs root's SSH key on the node and the
   node's key authorized on the server. That key must never be in the image: deliver it

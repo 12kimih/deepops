@@ -32,9 +32,18 @@ warewulf_netmask: ""
 # runtime overlay, which holds MUNGE's key and the SSH host keys, is served only to a
 # privileged source port, which only root on a node has.
 warewulf_secure: true
-# A directory holding the nodes' SSH host keys from the provisioner this one replaces
-# (Warewulf 3: /etc/warewulf/vnfs/ssh), which become Warewulf's own: the nodes keep their
-# host keys, so the users' known_hosts entries for them stay right. `wwctl configure ssh`
+# The privileged source port wwclient fetches the runtime overlay from in secure mode
+# (warewulf.conf wwclient: port). Warewulf's own, 987, lies in the ranges the RPC
+# clients take reserved ports from (the kernel's sunrpc 665-1023, libtirpc's
+# bindresvport 600-1023, then 512-599): a node's NFS mount held it, and wwclient, which
+# binds that one port, could not reach the server and held the boot for minutes
+# (2026-12-12). Below 512 no RPC client takes it.
+warewulf_wwclient_port: 511
+# A directory holding the SSH host keys the nodes serve now, from the provisioner this one
+# replaces, which become Warewulf's own: the nodes keep their host keys, so the users'
+# known_hosts entries for them stay right. Compare it with what a node serves
+# (ssh-keyscan) first: Warewulf 3 keeps keys in /etc/warewulf/vnfs/ssh, but its nodes
+# served those of the image they booted (its chroot's etc/ssh) where the image had them. `wwctl configure ssh`
 # makes a key only where /etc/warewulf/keys has none of that name (configure/ssh.go), so
 # a key Warewulf already has is never replaced. "" = Warewulf makes new keys.
 warewulf_ssh_host_keys_from: ""
@@ -101,6 +110,9 @@ warewulf_slurmctld: "{{ warewulf_ipaddr }}"
 # secrets that must never be in an image, each {src: <path on the controller>, dest: <path on
 # the node>, mode: <default 0600>}, root's, in directories root's alone (an IBM Storage
 # Scale cluster's configuration and keys: docs/slurm-cluster/storage-scale-client.md).
+# remote_src: true reads src on the Warewulf server instead, as root: a file it keeps
+# itself, current at every run and never copied to the controller (the cluster's own
+# configuration, where the server is a node of that cluster).
 warewulf_runtime_files: []
 
 # What the image play mounts in the image's root while the roles run, as `wwctl image

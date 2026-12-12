@@ -38,17 +38,23 @@ _warewulf_image_mounts: >-
   {{ warewulf_image_mounts
      + ([{'fstype': 'none', 'src': slurm_repo_dir, 'dest': slurm_repo_dir, 'opts': 'bind,ro'}]
         if warewulf_slurm | bool else []) }}
-# The root a node runs from (nodes.conf root): the image unpacked into the initramfs, in
-# memory (the kernel's rootfs).
-_warewulf_node_root: initramfs
-# SELinux labels files in extended attributes, which that root has none of ("SELinux
+# The root a node runs from (nodes.conf root): a tmpfs wwinit copies the image into before
+# it switches to it. The packaged default, the initramfs itself (a ramfs), cannot hold a
+# container: "Container runtimes such as Podman require filesystem features ... that are
+# not available with the default initramfs root filesystem" (Warewulf's Troubleshooting;
+# runc's pivot_root fails there, which stopped every container unit and would stop enroot
+# and Apptainer's jobs, 2026-12-12). A tmpfs root is also spread over the NUMA nodes
+# (mpol=interleave) and can be swapped, where ramfs pages stay pinned (Disks).
+_warewulf_node_root: tmpfs
+# SELinux labels files in extended attributes. A tmpfs root can hold them, but the image
+# is built in a chroot and never labelled, and the initramfs root has none at all ("SELinux
 # requires extended attributes, which aren't supported on a default initramfs root",
 # Warewulf's SELinux-enabled Images): a node boots with it off, selinux=0, which the
 # kernel and Warewulf's wwinit (init.d/90-selinux) both honour. Warewulf's own images
 # carry no policy, but a role's package brings one back (NVIDIA's nvidia-kmod-common
 # requires nvidia-driver-selinux, and it selinux-policy-targeted, whose config enforces):
 # without the argument such a node "will probably not boot properly" (90-selinux).
-_warewulf_node_selinux: "{{ _warewulf_node_root != 'initramfs' }}"
+_warewulf_node_selinux: false
 _warewulf_node_kernel_args: "{{ [] if _warewulf_node_selinux | bool else ['selinux=0'] }}"
 # The mounts a node booted from the image has, as roles/facts sets a host's (in an image
 # the play cannot ask the node's kernel): its root, then warewulf_fstab's.

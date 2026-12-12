@@ -78,16 +78,16 @@ class MountTable(unittest.TestCase):
 
 class NodeMounts(unittest.TestCase):
     def test_a_node_runs_from_memory_with_the_sites_mounts(self):
-        """nodes.conf's root: initramfs, the image unpacked into the kernel's rootfs."""
+        """nodes.conf's root: tmpfs, the image copied into it by wwinit."""
         self.assertEqual(node_mounts(), [
-            {"mount": "/", "device": "rootfs", "fstype": "rootfs"},
+            {"mount": "/", "device": "tmpfs", "fstype": "tmpfs"},
             {"mount": "/opt/apps", "device": "server:/opt/apps", "fstype": "nfs", "options": "defaults,_netdev"},
         ])  # fmt: skip
 
     def test_nodes_conf_names_the_same_root(self):
         template = (ROOT / "roles/warewulf/templates/nodes.conf.j2").read_text()
         self.assertIn("'root': _warewulf_node_root,", template)
-        self.assertEqual(node_mounts(_warewulf_node_root="tmpfs")[0]["fstype"], "tmpfs")
+        self.assertEqual(node_mounts(_warewulf_node_root="initramfs")[0]["fstype"], "rootfs")
 
 
 if __name__ == "__main__":

@@ -200,6 +200,7 @@
   diff: false  # the files hold secrets; --diff would print them
   ansible.builtin.copy:
     src: "{{ item.src }}"
+    remote_src: "{{ item.remote_src | default(false) | bool }}"
     # In its directory, made above.
     dest: "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs{{ item.dest | dirname }}/{{ item.dest | basename }}"
     owner: root
