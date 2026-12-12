@@ -350,7 +350,7 @@ after a `--tags people` run. `open_ondemand_login: ldap` goes back to the passwo
 Signing out, in the portal or in Grafana behind it (`grafana_signout_url`), ends the portal's
 login and not the browser's Slack login: "Sign in" then asks for nothing.
 
-1. At api.slack.com/apps, create an app for this alone ("Create New App", then the choice
+1. At api.slack.com/apps, create an app for this alone, `<cluster>-login` ("Create New App", then the choice
    that starts from scratch) in the workspace. It needs no scope, no bot and no install.
 2. Under "OAuth & Permissions", add the redirect URL `<open_ondemand_url>dex/callback`
    and press "Save URLs" (adding it alone keeps nothing: "redirect_uri did not match").

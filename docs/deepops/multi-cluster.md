@@ -21,6 +21,7 @@ known before it exists:
 | config repository | `<cluster>-config` |
 | user docs repository, and its address | `<cluster>-docs` |
 | Slack app and its bot | `<cluster>-bot` (`cluster_bot_app_name`) |
+| Slack app people sign in to the portal with | `<cluster>-login` |
 
 A Slack channel is named by its topic, then `<org>`: channels are found by their prefix,
 and a workspace keeps the topics of every cluster together
@@ -139,6 +140,21 @@ through an app of its own.
   app `<cluster>-bot` (`cluster_bot_app_name`), the same whatever it does, so
   its posts show whose they are and a post-only app keeps its name when it takes the
   bot's scopes.
+- **An app holds the tokens it uses, named by their use.** The app's name already says
+  whose a token is, so a token's says what it is for, the same in every app:
+
+  | App | Socket Mode | App-level token (xapp-) | Bot token (xoxb-) |
+  |-----|-------------|-------------------------|-------------------|
+  | `<cluster>-bot` that takes requests (`slurm_enable_cluster_bot`) | on | one, `socket-mode` (`connections:write`) | one |
+  | `<cluster>-bot` that only posts | off | none | one |
+  | `<cluster>-login` | off | none | none: a client ID and secret |
+
+  Slack makes a "Default ... App Token" of its own for some apps; one no setting holds is
+  a key nobody would miss, so revoke it. Slack renames no token: make the new one, vault
+  it (`slack_app_token`), deploy, see the bot answer, then revoke the old. Both work
+  meanwhile. Leave token rotation off: a rotated token expires in 12 hours and each
+  refresh makes another, which a vaulted setting cannot follow, and Slack never turns it
+  off again ([using token rotation](https://docs.slack.dev/authentication/using-token-rotation)).
 - **A webhook posts to its own channel.** With `alertmanager_slack_api_url` the
   incoming webhook's channel, chosen when it was created, is where the alerts land,
   whatever Alertmanager names: create it on `slack_alert_channel`.

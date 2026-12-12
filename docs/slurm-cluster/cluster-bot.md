@@ -442,8 +442,9 @@ not answered for two days (the check failing or not running).
    The first time, the bot is still off and no deploy has written the file: generate it
    with the command above. Reinstalling keeps the bot token; Slack's `auth.test` with
    it answers `ok` and lists the granted scopes in its `x-oauth-scopes` header.
-2. Under "Basic Information", "App-Level Tokens", generate a token with
-   `connections:write` (xapp-, for Socket Mode).
+2. Under "Basic Information", "App-Level Tokens", generate one token named `socket-mode`
+   with `connections:write` (xapp-), and revoke any other there
+   ([multi-cluster.md](../deepops/multi-cluster.md#slack-from-several-clusters)).
 3. Vault it in the site config as `slack_app_token`, the way `slack_bot_token` is vaulted:
    `cd ~/deepops && uv run ansible-vault encrypt_string --stdin-name slack_app_token`
    (paste the token, then Ctrl-D) and put the result in the group_vars file that holds
