@@ -147,13 +147,19 @@ deepops_containerized: "{{ ansible_facts.virtualization_type | default('') in de
 # connection, where nothing runs that the image will run, and the build server's kernel
 # and services are what uname -r, /proc and systemd see.
 deepops_image_build: "{{ (ansible_connection | default('')) is search('chroot') }}"
+# What the image play gives a node image, as the image host's variables (roles/warewulf
+# image_open): the mounts its nodes have (roles/facts), their facts by node (roles/facts,
+# roles/nhc), and whether they boot with SELinux (deepops_selinux below). None elsewhere.
+deepops_image_mounts: []
+deepops_image_nodes: {}
+deepops_image_selinux: false
 # Whether SELinux loads a policy here, enforcing or permissive: labels, booleans and port
 # types are set in both, so they hold once the host enforces. A host with SELinux
 # disabled loads none and refuses them; a deploy after it is enabled sets them. In a node
 # image the facts are the build server's kernel's: there it is whether the image's nodes
 # boot with it (deepops_image_selinux, which the image play gives the image).
 deepops_selinux: >-
-  {{ deepops_image_selinux | default(false) if deepops_image_build | bool
+  {{ deepops_image_selinux | bool if deepops_image_build | bool
      else (ansible_facts.selinux | default({})).status | default('disabled') == 'enabled' }}
 # What sets them there: semanage and its Python bindings, which Ansible's
 # community.general.seport and sefcontext and ansible.posix.seboolean (persistent) use
