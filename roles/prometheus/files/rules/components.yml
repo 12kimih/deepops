@@ -186,6 +186,9 @@ groups:
         labels: {component: move-home-dirs, playbook: playbooks/generic/authentication.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: nat_gateway, playbook: playbooks/generic/nat-gateway.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: netapp-trident, playbook: playbooks/k8s-cluster/netapp-trident.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

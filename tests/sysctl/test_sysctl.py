@@ -215,7 +215,7 @@ class RoleFiles(unittest.TestCase):
         calls = list(role_sysctl_calls())
         self.assertEqual(
             sorted({r for r, _ in calls}),
-            ["coredump", "docker", "enroot", "ingress_policy", "nfs", "nfs_common"],
+            ["coredump", "docker", "enroot", "ingress_policy", "nat_gateway", "nfs", "nfs_common"],
         )
         for role, args in calls:
             with self.subTest(role=role):

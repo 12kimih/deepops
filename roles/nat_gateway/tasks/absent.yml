@@ -1,0 +1,50 @@
+---
+# Without the table a host that still forwards would route for anyone who names it as a
+# gateway. Docker needs forwarding for its containers, so where it runs the policy it
+# would have set itself goes back (packet-filtering-firewalls, Docker on a router);
+# elsewhere forwarding goes off, the kernel's own value.
+- name: Look for what this role installed
+  ansible.builtin.stat:
+    path: "{{ _nat_gateway_sysctl_file }}"
+  register: nat_gateway_sysctl_before
+
+- name: Look for Docker's own chain
+  ansible.builtin.command:
+    argv: [iptables, -S, DOCKER]
+  register: nat_gateway_docker
+  changed_when: false
+  failed_when: false  # no iptables, or no such chain: no Docker
+  check_mode: false  # read-only; --check needs the result
+  when: nat_gateway_sysctl_before.stat.exists
+
+- name: Put back the policy Docker sets on forwarded packets
+  change_command:
+    argv: [iptables, -P, FORWARD, DROP]
+  when:
+    - nat_gateway_sysctl_before.stat.exists
+    - nat_gateway_docker.rc == 0
+
+- name: Stop forwarding between the host's interfaces
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: sysctl_reset
+  vars:
+    host_baseline_sysctls_reset: {net.ipv4.ip_forward: 0}
+  when:
+    - nat_gateway_sysctl_before.stat.exists
+    - nat_gateway_docker.rc != 0
+
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: nat_gateway
+    component_record_action: absent
+    component_record_items: "{{ nat_gateway_items }}"
+
+- name: Delete the NAT gateway table
+  ansible.builtin.include_role:
+    name: nft_table
+    tasks_from: absent
+  vars:
+    nft_table_name: nat_gateway

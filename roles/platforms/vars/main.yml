@@ -80,6 +80,7 @@ deepops_platforms:
       - maintenance_window
       - mofed
       - move-home-dirs
+      - nat_gateway
       - netapp-trident
       - netplan
       - nfs
@@ -230,6 +231,7 @@ deepops_platforms:
       - maintenance_window
       - mofed
       - move-home-dirs
+      - nat_gateway
       - netapp-trident
       - netplan
       - nfs

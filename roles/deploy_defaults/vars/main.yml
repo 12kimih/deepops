@@ -450,6 +450,11 @@ deepops_component_registry:
     user: false
     rules:
       - {switch: "{{ slurm_enable_ingress_policy }}", group: slurm-cluster}
+  # The host that carries the private networks' connections out (host_vars).
+  nat_gateway:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_nat_gateway }}", group: slurm-cluster}
   coredump:
     user: false
     rules:

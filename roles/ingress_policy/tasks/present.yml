@@ -231,6 +231,42 @@
 # neither a package's preset nor D-Bus activation starts it again.
 # https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/configuring_firewalls_and_packet_filters/index
 # https://wiki.nftables.org/wiki-nftables/index.php/Configuring_chains
+# A zone with masquerade carries other hosts' connections out (source NAT), which ends
+# with firewalld: the nodes behind a controller lost the internet and their time sources
+# without a word. It stops only once roles/nat_gateway's table carries them.
+- name: Read the zones firewalld carries other hosts' connections out of
+  ansible.builtin.shell:
+    cmd: |
+      firewall-cmd --state >/dev/null 2>&1 || exit 0
+      for zone in $(firewall-cmd --get-active-zones | grep -o '^[^ ]*'); do
+        if firewall-cmd --zone="$zone" --query-masquerade >/dev/null; then echo "$zone"; fi
+      done
+  register: ingress_policy_firewalld_nat
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: "'firewalld.service' in ansible_facts.services"
+
+- name: Look for the table that carries them instead
+  ansible.builtin.command:
+    argv: [nft, list, table, inet, nat_gateway]
+  register: ingress_policy_nat_gateway
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: ingress_policy_firewalld_nat.stdout | default('') | length > 0
+
+- name: Refuse to stop a firewalld other hosts reach the outside through
+  ansible.builtin.assert:
+    that: ingress_policy_nat_gateway.rc == 0
+    fail_msg: >-
+      firewalld masquerades in its zones {{ ingress_policy_firewalld_nat.stdout_lines | join(', ') }}
+      on {{ inventory_hostname }}: other hosts may reach the outside through it, and stopping
+      it would cut them off. Set slurm_enable_nat_gateway: true for this host
+      (roles/nat_gateway), or, where no host needs it, remove it first
+      (firewall-cmd --zone=<zone> --remove-masquerade).
+    quiet: true
+  when: ingress_policy_firewalld_nat.stdout | default('') | length > 0
+
 - name: Hand inbound filtering over from firewalld
   systemd_unit:
     name: firewalld

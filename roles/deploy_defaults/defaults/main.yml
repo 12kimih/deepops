@@ -111,6 +111,10 @@ slurm_enable_egress_policy: false
 # What may reach the hosts: the cluster's networks and each host's open ports
 # (roles/ingress_policy); needs cluster_networks
 slurm_enable_ingress_policy: false
+# The host the cluster's private networks reach the outside through (roles/nat_gateway:
+# source NAT), where the nodes have no address of their own outside; on that host (set it
+# in host_vars); needs cluster_networks
+slurm_enable_nat_gateway: false
 # A local resolver on every host that blocks tunnel services by name
 # (roles/dns_resolver); the egress policy lets users send DNS to it alone
 slurm_enable_dns_resolver: false

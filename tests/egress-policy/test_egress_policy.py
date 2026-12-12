@@ -27,6 +27,7 @@ from repo_scan import tracked  # noqa: E402
 
 ROLE = ROOT / "roles" / "egress_policy"
 INGRESS = ROOT / "roles" / "ingress_policy"
+NAT = ROOT / "roles" / "nat_gateway"
 RESOLVER = ROOT / "roles" / "dns_resolver"
 spec = importlib.util.spec_from_file_location("networks", ROOT / "plugins" / "filter" / "networks.py")
 networks = importlib.util.module_from_spec(spec)
@@ -431,6 +432,39 @@ class Ingress(unittest.TestCase):
                         forward.index('oifname { "bmc0" } iifname != { "bmc0", "vpn0" } counter name "dropped_forward" drop'))  # fmt: skip
 
 
+class NatGateway(unittest.TestCase):
+    def test_the_inside_goes_out_and_only_replies_and_published_ports_come_in(self):
+        text = render(
+            NAT,
+            "nat-gateway.nft.j2",
+            nat_gateway_external_interface="wan0",
+            cluster_networks=["10.0.0.0/16", "10.1.0.0/24", "fd00::/64"],
+        )
+        self.assertIn("elements = { 10.0.0.0/16, 10.1.0.0/24 };", text)
+        self.assertIn('ip saddr @inside4 oifname "wan0" masquerade', text)
+        forward = text[text.index("chain forward") : text.index("chain postrouting")]
+        rules = [line.strip() for line in forward.splitlines()[2:] if line.strip() not in ("}", "")]
+        self.assertEqual(
+            rules,
+            [
+                "ct state established,related accept",
+                'iifname "wan0" ct status dnat accept',
+                'iifname "wan0" counter name "dropped_routed" drop',
+            ],
+        )
+
+    def test_the_ingress_policy_never_stops_a_firewalld_the_nodes_go_out_through(self):
+        # It did: the nodes behind a controller lost the internet and their time sources.
+        names = [t["name"] for t in yaml.safe_load((INGRESS / "tasks/present.yml").read_text())]
+        self.assertLess(
+            names.index("Refuse to stop a firewalld other hosts reach the outside through"),
+            names.index("Hand inbound filtering over from firewalld"),
+        )
+        plays = yaml.safe_load((ROOT / "playbooks/slurm-cluster.yml").read_text())
+        files = [p["import_playbook"] for p in plays if p.get("vars", {}).get("deepops_phase") == "install"]
+        self.assertLess(files.index("generic/nat-gateway.yml"), files.index("generic/ingress-policy.yml"))
+
+
 class OneTablePerRole(unittest.TestCase):
     def test_paths_are_named_after_the_table(self):
         self.assertEqual(
@@ -457,6 +491,7 @@ class OneTablePerRole(unittest.TestCase):
         for role, template, table in (
             (ROLE, "egress-policy.nft.j2", "egress_policy"),
             (INGRESS, "ingress-policy.nft.j2", "ingress_policy"),
+            (NAT, "nat-gateway.nft.j2", "nat_gateway"),
         ):
             with self.subTest(table=table):
                 text = render(role, template)

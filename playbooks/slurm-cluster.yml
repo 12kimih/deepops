@@ -433,6 +433,13 @@
   tags:
     - egress-policy
 
+- name: Carry the cluster's connections to the outside
+  import_playbook: generic/nat-gateway.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - nat-gateway
+
 - name: Let only the cluster's networks and the open ports reach the hosts
   import_playbook: generic/ingress-policy.yml
   vars:
@@ -734,6 +741,13 @@
   import_playbook: generic/cluster-bot.yml
   vars:
     deepops_phase: remove
+
+- name: Remove the NAT gateway where it is no longer wanted
+  import_playbook: generic/nat-gateway.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - nat-gateway
 
 - name: Remove the ingress policy where it is no longer wanted
   import_playbook: generic/ingress-policy.yml

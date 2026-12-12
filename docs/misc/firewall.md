@@ -12,6 +12,7 @@
     - [Slurm services](#slurm-services)
     - [MPI traffic](#mpi-traffic)
   - [Host firewall (roles/ingress_policy, roles/egress_policy)](#host-firewall-rolesingress_policy-rolesegress_policy)
+  - [The way out of a private network (roles/nat_gateway)](#the-way-out-of-a-private-network-rolesnat_gateway)
 
 ## Introduction
 
@@ -121,3 +122,30 @@ fresh Ubuntu install whose UFW would block Slurm, munge or NFS.
 Ports published with `docker run -p` bypass the input filter, because Docker forwards
 them to the container instead of delivering them to the host. Bind such ports to
 `127.0.0.1` or an internal address, or use host networking.
+
+## The way out of a private network (roles/nat_gateway)
+
+Where the nodes have private addresses alone, one host with an address outside carries
+their connections (source NAT): package indexes, container registries, git and time
+servers all depend on it. Switch it on for that host:
+
+```yaml
+# config/host_vars/<host>.yml
+slurm_enable_nat_gateway: true
+```
+
+`playbooks/generic/nat-gateway.yml` turns forwarding on (also at boot) and loads one
+nftables table. Connections from `nat_gateway_networks` (`cluster_networks` by default)
+leave through `nat_gateway_external_interface` (the default route's) under its address.
+From outside, only replies and published container ports are forwarded, so nobody can use
+the host as a router into the cluster. The nodes' default route to the host is the
+site's: Warewulf's gateway for the nodes it boots, netplan otherwise.
+
+- **Docker on the same host** sets the forwarding policy to drop where it turns
+  forwarding on itself ([Docker on a router](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-on-a-router)).
+  Here forwarding is on before Docker starts, and the role puts back a policy Docker set
+  earlier.
+- **firewalld.** A zone with `masquerade` does the same job, and the ingress policy
+  replaces firewalld: it refuses to while a zone masquerades and this table is not there.
+
+Check from a node: `getent ahostsv4 pypi.org` and `curl -sI https://pypi.org`.

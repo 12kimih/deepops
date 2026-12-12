@@ -1,0 +1,21 @@
+---
+# The cluster's private networks reach the outside through one host (roles/nat_gateway:
+# source NAT and forwarding). Preview first:
+#
+#   ansible-playbook -K --check --diff -l <host> playbooks/generic/nat-gateway.yml
+#
+# Present where slurm_enable_nat_gateway is on, removed where it is off
+# (deepops_components).
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  tags:
+    - nat-gateway
+  roles:
+    - role: deploy_defaults
+    - role: nat_gateway
+      nat_gateway_state: "{{ deepops_components.nat_gateway | component_phase(deepops_phase) }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

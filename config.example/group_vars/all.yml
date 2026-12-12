@@ -115,6 +115,13 @@
 #ingress_policy_forward_protected_interfaces: "{{ [bmc_mgmt_interface] if bmc_mgmt_interface | default('') | length > 0 else [] }}"  # example
 #ingress_policy_neighbour_metrics: false
 
+# The way out of the cluster's private networks (roles/nat_gateway,
+# slurm_enable_nat_gateway in the host_vars of the host that holds the outside address;
+# docs/misc/firewall.md): source NAT under that address, by default out of the default
+# route's interface for the IPv4 networks of cluster_networks.
+#nat_gateway_external_interface: eth0  # example
+#nat_gateway_networks: [10.0.0.0/16]  # example
+
 # Local resolver (roles/dns_resolver, slurm_enable_dns_resolver): unbound on loopback,
 # forwarding to the site's resolvers, answering NXDOMAIN for tunnel services.
 #dns_resolver_upstreams: [192.0.2.53, 198.51.100.53]  # example

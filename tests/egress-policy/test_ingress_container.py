@@ -3,7 +3,8 @@ bridge (each its own network namespace through NET_ADMIN, never privileged, all 
 after): the inventory's hosts get in and a free address of the range does not; with MAC
 binding a cluster host's address from another MAC is dropped, and so is an ARP message
 claiming it, while the host itself still gets in; nothing new is forwarded into a
-protected interface while the way out still works; arp_ignore=1 stops the host answering
+protected interface while the way out still works; roles/nat_gateway's table carries the
+inner network out and nobody in; arp_ignore=1 stops the host answering
 ARP for another interface's address; roles/nft_table's port owner table lets only the
 owner's socket answer from its port. Opt in with DEEPOPS_CONTAINER_TESTS=1 (needs Docker
 and downloads Ubuntu's nftables, iproute2, iputils-arping and python3); the rendering
@@ -94,6 +95,9 @@ class Kernel(unittest.TestCase):
         containers.docker("rmi", "-f", NAME, capture_output=True)
         shutil.rmtree(cls.dir, ignore_errors=True)
 
+    # h's own link: only the cluster hosts on it are bound to their MAC.
+    FACTS = {"interfaces": ["eth0"], "eth0": {"ipv4": {"address": H, "netmask": "255.255.0.0"}}}
+
     @staticmethod
     def at(name, *argv, stdin=None):
         return docker("exec", "-i", f"{NAME}-{name}", *argv, stdin=stdin)
@@ -107,7 +111,7 @@ class Kernel(unittest.TestCase):
             "peer": {"ansible_host": PEER, "cluster_mac": MAC["peer"]},
         }
         ruleset = rendering.render(rendering.INGRESS, "ingress-policy.nft.j2", cluster_networks=[LAN], hostvars=hostvars,
-                                   cluster_hosts=["h", "peer"], sshd_ports=[22], **settings)  # fmt: skip
+                                   cluster_hosts=["h", "peer"], sshd_ports=[22], ansible_facts=self.FACTS, **settings)  # fmt: skip
         self.at("h", "nft", "-c", "-f", "-", stdin=ruleset)
         self.at("h", "nft", "-f", "-", stdin=ruleset)
         for name in ("peer", "stranger"):  # forget what an earlier case taught the neighbour tables
@@ -193,6 +197,29 @@ class Kernel(unittest.TestCase):
             )
         finally:
             self.at("h", "nft", "delete", "table", "inet", "port_owner_svc")
+
+    def test_6_the_inner_network_goes_out_under_the_gateways_address_alone(self):
+        self.at("h", "nft", "delete", "table", "inet", "ingress_policy")
+        lan_if = self.at("h", "sh", "-c", f"ip -o addr show to {H} | awk '{{print $2}}'").strip()
+        # The peer, outside, knows no way back to the inner network, as the internet does not.
+        self.at("peer", "ip", "route", "del", INNER, "via", H)
+        try:
+            self.assertEqual(self.connect("inner", PEER), "TimeoutError")
+            ruleset = rendering.render(rendering.NAT, "nat-gateway.nft.j2", cluster_networks=[INNER],
+                                       nat_gateway_external_interface=lan_if)  # fmt: skip
+            self.assertEqual(self.connect("stranger", INNER_HOST), "ok")
+            self.at("h", "nft", "-c", "-f", "-", stdin=ruleset)
+            self.at("h", "nft", "-f", "-", stdin=ruleset)
+            self.assertEqual(self.connect("inner", PEER), "ok")
+            # Somebody outside who routes into the inner network through h gets nowhere;
+            # h itself is still reached (the ingress policy's matter, not this table's).
+            self.assertEqual(self.connect("stranger", INNER_HOST), "TimeoutError")
+            self.assertEqual(self.connect("stranger"), "ok")
+            self.assertRegex(
+                self.at("h", "nft", "list", "counters"), r"counter dropped_routed \{\s*packets [1-9]"
+            )
+        finally:
+            self.at("peer", "ip", "route", "add", INNER, "via", H)
 
 
 if __name__ == "__main__":

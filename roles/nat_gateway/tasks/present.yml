@@ -1,0 +1,75 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: nat_gateway
+    component_record_action: begin
+    component_record_items: "{{ nat_gateway_items }}"
+
+# With the external interface on one of the networks, the table could not tell the
+# cluster's hosts from anybody else on that segment.
+- name: Check the NAT gateway settings
+  ansible.builtin.assert:
+    that:
+      - nat_gateway_external_interface is match('^[A-Za-z0-9_.:@-]{1,15}$')
+      - nat_gateway_networks | length > 0
+      - nat_gateway_networks | networks_invalid | length == 0
+      - nat_gateway_networks | networks_of_version(4) | length == nat_gateway_networks | length
+      - _external | addresses_in_networks(nat_gateway_networks) | length == 0
+    fail_msg: >-
+      nat_gateway_external_interface ({{ nat_gateway_external_interface or 'no default route' }})
+      is the interface to the outside, with no address in nat_gateway_networks
+      ({{ nat_gateway_networks | join(', ') or 'none' }}), which are the cluster's IPv4
+      networks as CIDRs.
+    quiet: true
+  vars:
+    _facts: "{{ ansible_facts[nat_gateway_external_interface | regex_replace('[-.:]', '_')] | default({}) }}"
+    _external: "{{ ([_facts.ipv4.address] if _facts.ipv4.address is defined else []) + _facts.ipv4_secondaries | default([]) | map(attribute='address') | list }}"
+
+- name: Forward between the host's interfaces
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: sysctl
+  vars:
+    host_baseline_sysctls: "{{ _nat_gateway_sysctls }}"
+    host_baseline_sysctl_file: "{{ _nat_gateway_sysctl_file }}"
+
+- name: Render the ruleset
+  ansible.builtin.set_fact:
+    nat_gateway_ruleset: "{{ lookup('ansible.builtin.template', 'nat-gateway.nft.j2') }}"
+
+- name: Install and load the NAT gateway table
+  ansible.builtin.include_role:
+    name: nft_table
+  vars:
+    nft_table_name: nat_gateway
+    nft_table_ruleset: "{{ nat_gateway_ruleset }}"
+    nft_table_description: NAT gateway nftables table
+
+# Docker sets the FORWARD chain's policy to drop where it turns forwarding on itself
+# (docs.docker.com/engine/network/packet-filtering-firewalls, Docker on a router), and a
+# drop there is final whatever this role's table accepts. From the next boot forwarding
+# is on before Docker starts, so it leaves the policy alone; until then the policy it set
+# stays, so it is put back here. What the policy refused, this role's table refuses: new
+# connections from the outside to anything but a published port.
+- name: Read the policy Docker left on forwarded packets
+  ansible.builtin.command:
+    argv: [iptables, -S, FORWARD]
+  register: nat_gateway_forward
+  changed_when: false
+  failed_when: false  # no iptables on the host: no Docker, no policy
+  check_mode: false  # read-only; --check needs the result
+
+- name: Let forwarded packets through to this role's table
+  change_command:
+    argv: [iptables, -P, FORWARD, ACCEPT]
+  when: "'-P FORWARD DROP' in nat_gateway_forward.stdout_lines | default([])"
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: nat_gateway
+    component_record_action: present
+    component_record_items: "{{ nat_gateway_items }}"

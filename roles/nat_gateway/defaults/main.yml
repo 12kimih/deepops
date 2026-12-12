@@ -1,0 +1,21 @@
+---
+# nat_gateway -- this host carries the cluster's connections to the outside: the hosts of
+# the cluster's networks whose default route is this host reach the internet under its
+# external address (source NAT). For a cluster whose nodes have private addresses alone,
+# where the login host or the controller holds the only public one. One nftables table,
+# inet nat_gateway, owned by this role; what may reach the host itself is
+# roles/ingress_policy's table, what users may reach outside roles/egress_policy's, each
+# on its own host. The nodes' default route is the site's (Warewulf's gateway, netplan).
+# See docs/misc/firewall.md.
+
+# present routes; absent removes the table and stops forwarding between the interfaces;
+# kept does nothing. A deploy sets it from slurm_enable_nat_gateway
+# (docs/deepops/component-state.md).
+nat_gateway_state: present
+
+# The interface the outside is reached through: the host's default route's.
+nat_gateway_external_interface: "{{ ((ansible_facts | default({})).default_ipv4 | default({})).interface | default('') }}"
+
+# The IPv4 networks whose hosts go out through this one. The external interface is on none
+# of them: what arrives there is the outside's.
+nat_gateway_networks: "{{ cluster_networks | networks_of_version(4) }}"

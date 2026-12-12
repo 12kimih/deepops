@@ -1,0 +1,25 @@
+#!/usr/sbin/nft -f
+# roles/nat_gateway (Ansible managed). Only this table is replaced, in one transaction: Docker's
+# and any other table stay as they are. It is created first so the delete never fails.
+table inet nat_gateway {}
+delete table inet nat_gateway
+
+table inet nat_gateway {
+	counter dropped_routed {}
+
+	set inside4 { type ipv4_addr; flags interval; auto-merge; elements = { {{ nat_gateway_networks | join(', ') }} }; }
+
+	# A host that forwards would route for anyone who names it as a gateway: from the
+	# outside only replies and the ports Docker publishes (translated to a container) pass.
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		ct state established,related accept
+		iifname {{ nat_gateway_external_interface | to_json }} ct status dnat accept
+		iifname {{ nat_gateway_external_interface | to_json }} counter name "dropped_routed" drop
+	}
+
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		ip saddr @inside4 oifname {{ nat_gateway_external_interface | to_json }} masquerade
+	}
+}

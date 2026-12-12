@@ -163,6 +163,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `raid_policy` | `raid_policy` | `slurm_enable_raid_policy` | `slurm-cluster` | - | with its switch |
 | `egress_policy` | `egress_policy` | `slurm_enable_egress_policy` | `slurm-cluster` | - | with its switch |
 | `ingress_policy` | `ingress_policy` | `slurm_enable_ingress_policy` | `slurm-cluster` | - | with its switch |
+| `nat_gateway` | `nat_gateway` | `slurm_enable_nat_gateway` | `slurm-cluster` | - | with its switch |
 | `coredump` | `coredump` | `kube_enable_coredump`, `slurm_enable_coredump` | `slurm-cluster`, `k8s_cluster` | - | with its switch |
 | `rdma_core` | `rdma_core` | `slurm_enable_rdma_core` | `slurm-cluster` | - | with its switch |
 | `disk_quota` | `disk_quota` | `slurm_enable_disk_quota` | `slurm-login`, `slurm-nfs`, `scratch-server` | - | with its switch |

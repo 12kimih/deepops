@@ -179,6 +179,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── model_cache_defaults
 │   ├── mofed
 │   ├── move-home-dirs
+│   ├── nat_gateway
 │   ├── netapp-trident
 │   ├── netplan
 │   ├── network_defaults

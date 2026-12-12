@@ -1,0 +1,7 @@
+---
+# Fixed, so absent finds what present wrote.
+_nat_gateway_sysctl_file: "{{ deepops_sysctl_prefix }}nat_gateway.conf"
+_nat_gateway_sysctls: {net.ipv4.ip_forward: 1}
+
+# What the component installs, for its record (roles/component_record).
+nat_gateway_items: "{{ 'nat_gateway' | nft_table_items + ['file:' ~ _nat_gateway_sysctl_file] }}"
