@@ -5,3 +5,4 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: nvidia-peer-memory}
+  - role: deepops_paths  # deepops_image_build (roles/kernel_modules)

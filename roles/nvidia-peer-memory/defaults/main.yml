@@ -1,0 +1,12 @@
+---
+# nvidia-peer-memory: GPUDirect RDMA's peer memory module, nvidia-peermem, which the
+# NVIDIA driver ships (conformance/mofed.yml). It works only on a kernel with RDMA peer
+# memory support, which MLNX_OFED or DOCA-OFED gives ("unless the MLNX_OFED distribution
+# is installed prior to installing the NVIDIA driver, the nvidia-peermem module will
+# simply be built as a stub"), and nothing loads it ("there is no service to
+# automatically load nvidia-peermem"). On the distribution's own RDMA stack GPUDirect
+# RDMA goes through dma-buf (open kernel modules) and the module has no use.
+#   auto   load it on a GPU host where MLNX_OFED or DOCA-OFED is installed (ofed_info)
+#   true   load it on every GPU host (a kernel patched for peer memory)
+#   false  never load it
+nvidia_peer_memory_load: auto

@@ -189,7 +189,6 @@ deepops_platforms:
       - nvidia-k8s-gpu-feature-discovery
       - nvidia-mig-manager
       - nvidia-network-operator
-      - nvidia-peer-memory
       - nvidia_cuda
       - nvidia_ecc
       - nvidia_hpc_sdk
@@ -252,7 +251,6 @@ deepops_platforms:
       - nvidia-k8s-gpu-feature-discovery
       - nvidia-mig-manager
       - nvidia-network-operator
-      - nvidia-peer-memory
       - nvidia_cuda
       - nvidia_ecc
       - nvidia_hpc_sdk
