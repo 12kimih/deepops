@@ -17,7 +17,7 @@
 #     STORAGE_SCALE_JOIN_COPY (scp), which needs root's SSH key on the node.
 # mmsdrrestore finds this node in the file by its local addresses, so it first waits until
 # the node's admin node name (STORAGE_SCALE_JOIN_NODE_NAME, printf with the short host
-# name) resolves to an address the node has: the interface GPFS uses may come up after
+# name, or the node's own in STORAGE_SCALE_JOIN_NODE_NAMES) resolves to an address the node has: the interface GPFS uses may come up after
 # network-online.target.
 set -euo pipefail
 
@@ -27,8 +27,15 @@ server=${STORAGE_SCALE_JOIN_SERVER:-}
 copy=${STORAGE_SCALE_JOIN_COPY:-/usr/bin/scp}
 timeout=${STORAGE_SCALE_JOIN_TIMEOUT:-300}
 mounts=${STORAGE_SCALE_JOIN_MOUNTS:-}
+# A node whose name follows another pattern than the rest has its own in
+# STORAGE_SCALE_JOIN_NODE_NAMES, "host=pattern" pairs (an image every node boots).
+host=${HOSTNAME%%.*}
+pattern=${STORAGE_SCALE_JOIN_NODE_NAME:-%s}
+for pair in ${STORAGE_SCALE_JOIN_NODE_NAMES:-}; do
+    if [ "${pair%%=*}" = "$host" ]; then pattern=${pair#*=}; fi
+done
 # shellcheck disable=SC2059  # the name pattern is the format
-name=$(printf "${STORAGE_SCALE_JOIN_NODE_NAME:-%s}" "${HOSTNAME%%.*}")
+name=$(printf "$pattern" "$host")
 
 say() { echo "storage-scale-join: $*"; }
 

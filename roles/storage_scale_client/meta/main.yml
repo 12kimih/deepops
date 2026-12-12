@@ -2,7 +2,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: storage_scale_client}
-  - role: deepops_paths  # deepops_image_build
+  - role: deepops_paths  # deepops_image_build, deepops_image_nodes
 
 galaxy_info:
   namespace: deepops
