@@ -226,7 +226,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | easybuild | EasyBuild | `5.4.2` | 11 requirements | `sdist-claim` (user-env E1 unverified claim (sdists use setup.py), parked other)<br>`completed-claim` (user-env E1 unverified claim (eb COMPLETED line), parked other) |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04` | 10 requirements | `flush-others` (os-base F3, 2027-01-05 other)<br>`dynamic-sets` (os-base F6, 2027-01-05 other) |
-| enroot | enroot | `4.2.1` | 19 requirements | `check-tool` (containers E5, 2027-01-05 other)<br>`credentials` (containers E2, 2026-12-31 user) |
+| enroot | enroot | `4.2.1` | 20 requirements | `check-tool` (containers E5, 2027-01-05 other)<br>`credentials` (containers E2, 2026-12-31 user) |
 | fail2ban | fail2ban | `ubuntu-24.04` | 7 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |

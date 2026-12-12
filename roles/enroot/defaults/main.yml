@@ -118,12 +118,24 @@ enroot_config: |
   ENROOT_DATA_PATH {{ enroot_data_path }}
 # Lists of { filename: '', content: '' }. System-wide extension dirs run with
 # full capabilities pre-switch_root, so they are kept root-write-only.
-# On a DGX, enroot_environ_config_files_dgx; filenames end with .env.
-enroot_environ_config_files: "{{ enroot_environ_config_files_dgx if ansible_facts.product_name | default('') is search('DGX') else [] }}"
-enroot_environ_config_files_dgx:
+# Filenames end with .env: the InfiniBand one on every host with an InfiniBand adapter
+# (roles/facts infiniband.fact; a node image: any node it boots), and on a DGX
+# enroot_environ_config_files_dgx too.
+enroot_environ_config_files: >-
+  {{ (enroot_environ_config_files_infiniband
+      if ansible_facts.ansible_local.infiniband.present | default(false) | bool else [])
+     + (enroot_environ_config_files_dgx
+        if ansible_facts.product_name | default('') is search('DGX') else []) }}
+# enroot's 99-mellanox hook gives a container the host's InfiniBand devices and verbs
+# providers, "controlled with the MELLANOX_VISIBLE_DEVICES environment variable"
+# (standard-hooks.md): unset or "none", the hook does nothing (its source), so an image
+# that does not set it, such as CUDA's, would run NCCL and MPI over TCP between nodes.
+# "all" for every container; a job that sets none keeps them out.
+enroot_environ_config_files_infiniband:
   - filename: 50-mellanox.env
     content: |
       MELLANOX_VISIBLE_DEVICES=all
+enroot_environ_config_files_dgx:
   - filename: 50-mpi.env
     content: |
       OMPI_MCA_btl_tcp_if_exclude=lo,docker0,ib0,ib1,ib2,ib3
