@@ -77,6 +77,32 @@ The server needs MUNGE's account (roles/slurm makes it on every Slurm host) and 
 site's key (`slurm_munge_key_file`, docs/slurm-cluster/munge-key.md). Without Slurm on
 the nodes, set `warewulf_slurm: false`.
 
+### Login hosts: node sets
+
+Hosts that need other software than the compute nodes, login hosts first, boot their
+own image: put them in `[warewulf-node]` too and give them a node set. A host's set is
+its `warewulf_node_set`, else `warewulf_profile`'s (`nodes`):
+
+```yaml
+warewulf_node_set: logins        # group_vars/slurm-login.yml
+```
+
+Each set is a profile of its name on top of `default`, and boots its own image,
+imported from the same source: `nodes` the role's image (`rockylinux-9.7`), any other
+set `<image>-<set>` (`rockylinux-9.7-logins`). The image play deploys each set's image
+with the roles of its hosts' groups, so the login image gets `sackd`, the compute image
+`slurmd`. Where a set's profile differs from the shared settings, `warewulf_node_sets`
+replaces those fields for it (`netdev`, `netmask`, `gateway`, `dns_servers`,
+`network_devices`, `extra`). A login whose default route leaves by a public interface:
+
+```yaml
+warewulf_node_sets:              # group_vars/slurm-cluster.yml
+  logins: {gateway: ""}
+warewulf_network_devices:        # host_vars/login01.yml: the shared IPoIB device's
+  ib: {ipaddr: 10.0.3.101}       # address, and the public interface with the gateway
+  public: {type: ethernet, device: eno1, ipaddr: 203.0.113.10, netmask: 255.255.255.0, gateway: 203.0.113.1}
+```
+
 ## What the role sets up
 
 - **The package.** The release's el9 or el10 RPM, fetched and checked against the
@@ -128,15 +154,16 @@ does the same with the cluster's own deploy in place of the command: it mounts w
 mounts (`warewulf_image_mounts`), reaches the image through Ansible's chroot connection
 (`community.general.chroot`), runs `playbooks/slurm-cluster.yml` on it, then runs the exit
 script, unmounts and runs `wwctl image build`. The chroot connection runs on the
-controller, so the playbook runs on the Warewulf server, as root. The image is a host the
-play adds, in the groups of the nodes that boot it (so the cluster's settings reach it as
-they reach a node), and in the group `warewulf-image`, which a limit must name too:
+controller, so the playbook runs on the Warewulf server, as root. Each node set's image
+is a host the play adds, in the groups of the nodes that boot it (so the cluster's
+settings reach it as they reach a node), and in the group `warewulf-image`, which a limit
+must name too; the deploy runs in every set's image at once:
 
 ```bash
 sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image
 ```
 
-The image's hardware is its nodes': in the chroot `/sys` is the server's. So the first
+An image's hardware is its nodes': in the chroot `/sys` is the server's. So the first
 play reads each node's own over SSH (`roles/facts`, which changes nothing on a node but
 the fact scripts every deployed host has), and the image gets what any of them has (GPUs,
 a BMC), so a component one of them needs is in it, while a role that writes each host's

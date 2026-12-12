@@ -1,0 +1,125 @@
+---
+# One node set's image (image_open.yml): _warewulf_set_image_name, booted by _warewulf_image_nodes.
+- name: Look for the image
+  ansible.builtin.stat:
+    path: "{{ _warewulf_image_rootfs }}/etc/os-release"
+  register: warewulf_image_root
+
+- name: Require an imported image
+  ansible.builtin.assert:
+    that: warewulf_image_root.stat.exists
+    fail_msg: >-
+      No image {{ _warewulf_set_image_name }} under {{ warewulf_chroot_dir }}: the warewulf play
+      imports it (warewulf_node_platform), or name another with -e warewulf_image_name=<name>.
+    quiet: true
+
+# `wwctl image exec` mounts the image's root on itself first (Warewulf 4.7.2, exec child:
+# a bind of the image's path), so / inside is a mount: a tool that changes the mount
+# propagation of / (unshare --mount, as roles/storage_scale_client runs IBM's package
+# scripts) refuses a root that is none ("cannot change root filesystem propagation").
+- name: Mount the image's root on itself
+  change_command:
+    argv: [mount, --bind, "{{ _warewulf_image_rootfs }}", "{{ _warewulf_image_rootfs }}"]
+    unless: [mountpoint, -q, "{{ _warewulf_image_rootfs }}"]
+
+# A mount point the image lacks: a file (the project's images hold no /etc/resolv.conf)
+# is made for the run and noted beside the image's root first, and image_close removes it
+# again, as `wwctl image exec` supplies a missing one from an overlay of its own and the
+# image keeps none (Warewulf 4.7.2, internal/app/wwctl/image/exec/child,
+# checkMountPoints). A directory is made and kept: the image's nodes mount there too
+# (the Slurm repository, on storage every node mounts).
+- name: Look for each mount point in the image
+  ansible.builtin.stat:
+    path: "{{ _warewulf_image_rootfs }}{{ item.dest }}"
+  loop: "{{ _warewulf_image_mounts }}"
+  loop_control:
+    label: "{{ item.dest }}"
+  register: warewulf_image_mount_points
+
+- name: Make the mount points the image lacks
+  vars:
+    _missing: "{{ warewulf_image_mount_points.results | rejectattr('stat.exists') | map(attribute='item') | list }}"
+    _files: "{{ _missing | selectattr('src', 'file') | list }}"
+  when: _missing | length > 0
+  block:
+    - name: Note each file beside the image's root
+      ansible.builtin.lineinfile:
+        path: "{{ _warewulf_image_made_points }}"
+        line: "{{ item.dest }}"
+        create: true
+        owner: root
+        group: root
+        mode: "0600"
+      loop: "{{ _files }}"
+      loop_control:
+        label: "{{ item.dest }}"
+
+    - name: Make each file in the image
+      ansible.builtin.file:
+        path: "{{ _warewulf_image_rootfs }}{{ item.dest }}"
+        state: touch
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ _files }}"
+      loop_control:
+        label: "{{ item.dest }}"
+
+    - name: Make each directory in the image
+      ansible.builtin.file:
+        path: "{{ _warewulf_image_rootfs }}{{ item.dest }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: "{{ _missing | rejectattr('src', 'file') | list }}"
+      loop_control:
+        label: "{{ item.dest }}"
+
+# Each only where nothing is mounted yet: a run that stopped halfway left them, and this
+# one closes them at its end.
+- name: Mount what the roles need in the image
+  change_command:
+    argv:
+      - mount
+      - -t
+      - "{{ item.fstype }}"
+      - -o
+      - "{{ item.opts | default('defaults') }}"
+      - "{{ item.src }}"
+      - "{{ _warewulf_image_rootfs }}{{ item.dest }}"
+    unless: [mountpoint, -q, "{{ _warewulf_image_rootfs }}{{ item.dest }}"]
+  loop: "{{ _warewulf_image_mounts }}"
+
+- name: Name the nodes whose hardware the play could not read
+  warn:
+    msg: >-
+      The image is built without the hardware of {{ _unread | join(', ') }} (not reached, or
+      not in the limit): run this again once they are up, so a component only they need
+      and their own health check lines are in it.
+  vars:
+    _unread: "{{ _warewulf_image_nodes | difference(_warewulf_node_facts.keys() | list) }}"
+  when: _unread | length > 0
+
+# The image is a host of the groups its nodes are in (the hosts of its node set): the same group_vars reach it, the component map gives it its nodes' components
+# (and, by the group warewulf-image, those only an image has), and a role decides what to
+# put in it as it does for a node (slurmd where 'slurm-node' is in group_names).
+- name: Reach the image by chroot
+  ansible.builtin.add_host:
+    name: "{{ _warewulf_image_host }}"
+    groups: >-
+      {{ ['warewulf-image']
+         + (_warewulf_image_nodes | map('extract', hostvars, 'group_names') | flatten | unique) }}
+    ansible_connection: community.general.chroot
+    ansible_host: "{{ _warewulf_image_rootfs }}"
+    ansible_python_interpreter: /usr/bin/python3
+    # The server's inventory is the image's: a site's paths under it (files/) hold.
+    inventory_dir: "{{ inventory_dir }}"
+    inventory_file: "{{ inventory_file }}"
+    # The mounts its nodes have, and their hardware as the image play read it from them
+    # (roles/facts reads both in an image; roles/nhc each node's).
+    deepops_image_mounts: "{{ _warewulf_node_mounts }}"
+    deepops_image_nodes: "{{ _warewulf_node_facts }}"
+    # Whether its nodes boot with SELinux (roles/deepops_paths deepops_selinux).
+    deepops_image_selinux: "{{ _warewulf_node_selinux | bool }}"
+  changed_when: false

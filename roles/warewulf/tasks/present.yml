@@ -28,7 +28,17 @@
 # stop the run after the package is in.
 - name: Read the nodes from the inventory
   ansible.builtin.set_fact:
-    warewulf_node_entries: "{{ hostvars | warewulf_nodes(groups | machines('warewulf-node'), warewulf_profile, warewulf_network_devices, warewulf_netdev) }}"
+    warewulf_node_entries: "{{ hostvars | warewulf_nodes(groups | machines('warewulf-node'), warewulf_profile, warewulf_network_devices, warewulf_netdev, warewulf_node_sets) }}"
+
+- name: Check each node set's own profile fields
+  ansible.builtin.assert:
+    that:
+      - warewulf_node_sets is mapping
+      - warewulf_node_sets.values() | map('list') | flatten | difference(_warewulf_set_fields) | length == 0
+    fail_msg: >-
+      warewulf_node_sets is {set: fields}, each field one of {{ _warewulf_set_fields | join(', ') }}
+      (roles/warewulf defaults).
+    quiet: true
 
 - name: Require the site's MUNGE key
   ansible.builtin.assert:

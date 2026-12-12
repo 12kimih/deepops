@@ -1,21 +1,28 @@
 ---
-# The node image from the Warewulf project's own images, by digest, with the server's
-# accounts (--syncuser, as OpenHPC 4.2.1 section 5.3 imports it), then built for the
-# nodes (Images, Building Images). An imported image is the site's from then on (the
-# image play changes it in place): it is never imported again, and a new pin is a new
-# name (warewulf_image_name).
-- name: Import the node image
+# Each node set's image from the Warewulf project's own images, by digest, with the
+# server's accounts (--syncuser, as OpenHPC 4.2.1 section 5.3 imports it), then built
+# for the nodes (Images, Building Images): every set imports the same source under its
+# own name (_warewulf_sets). An imported image is the site's from then on (the image
+# play changes it in place): it is never imported again, and a new pin is a new name
+# (warewulf_image_name).
+- name: Import each node set's image
   change_command:
     argv:
       - wwctl
       - image
       - import
       - "{{ warewulf_images[warewulf_node_platform] | warewulf_image_source }}"
-      - "{{ warewulf_image_name }}"
+      - "{{ item.value.image }}"
       - --syncuser
-    creates: "{{ _warewulf_image_rootfs }}"
+    creates: "{{ warewulf_chroot_dir }}/{{ item.value.image }}/rootfs"
+  loop: "{{ _warewulf_sets | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}: {{ item.value.image }}"
 
-- name: Build the node image
+- name: Build each node set's image
   change_command:
-    argv: [wwctl, image, build, "{{ warewulf_image_name }}"]
-    creates: /var/lib/warewulf/provision/images/{{ warewulf_image_name }}.img
+    argv: [wwctl, image, build, "{{ item.value.image }}"]
+    creates: /var/lib/warewulf/provision/images/{{ item.value.image }}.img
+  loop: "{{ _warewulf_sets | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}: {{ item.value.image }}"

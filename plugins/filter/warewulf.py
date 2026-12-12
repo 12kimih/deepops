@@ -4,6 +4,7 @@ ref | warewulf_image_name     -> "rockylinux-9.9" (the name an image is imported
 ref | warewulf_image_source   -> "docker://ghcr.io/warewulf/warewulf-rockylinux@sha256:..."
 ipaddr | warewulf_network(netmask) -> "10.0.0.0"
 hostvars | warewulf_nodes(hosts, profile, devices, netdev) -> the `nodes` of nodes.conf
+hostvars | warewulf_sets(hosts, profile, image) -> {set: {image, hosts}}, the node sets
 nodes | warewulf_hosts        -> ["10.0.2.1 n1", ...], the nodes' hosts-file lines
 settings | warewulf_profile_fields -> the deepops profile of nodes.conf
 
@@ -18,6 +19,11 @@ node's own the fields where it differs (its address), as `wwctl node set --netna
 sets them (Node Configuration, Network). Field names are nodes.conf's own
 (internal/pkg/node/datastructure.go, v4.7.2): "network devices", "image name",
 "system overlay", "runtime overlay".
+
+A node set is the nodes that boot one image with one profile (login hosts, compute
+nodes): a node's set is its warewulf_node_set, else the role's profile (warewulf_profile).
+Each set is a profile of its name, and boots its own image: the role's image for the
+role's profile, <image>-<set> for any other, so a set's roles never reach another's.
 """
 
 import ipaddress
@@ -28,6 +34,9 @@ MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
 # What Warewulf accepts as an image name (internal/pkg/image/util.go ValidName): word
 # characters, -, . and :, never . or .. alone.
 IMAGE_NAME = re.compile(r"^[\w.:-]+$")
+# A node set's name, which names its profile and its image: what a Warewulf profile and
+# image may be named, without the separators either gives a meaning.
+SET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 # The network device every node boots on, as the quickstarts and OpenHPC name it.
 NETNAME = "default"
 # A network device's fields in nodes.conf (internal/pkg/node/datastructure.go NetDev,
@@ -129,9 +138,10 @@ def warewulf_profile_fields(settings):
     keys), the boot network's shared settings, the Slurm controller's tag, then the
     site's own fields (settings["extra"]) over it. SETTINGS: image, system_overlay,
     runtime_overlay, netdev, netmask, gateway, dns_servers, network_devices, slurmctld,
-    extra."""
+    extra, and set (the node set it is the profile of, for its comment)."""
+    who = f"the node set {settings['set']}" if settings.get("set") else "every node of [warewulf-node]"
     profile = {
-        "comment": "deepops: every node of [warewulf-node] (roles/warewulf)",
+        "comment": f"deepops: {who} (roles/warewulf)",
         "image name": str(settings["image"]),
         "system overlay": [str(settings["system_overlay"]), "localtime", "~ssh.host_keys"],
         "runtime overlay": ["syncuser", str(settings["runtime_overlay"]), "ssh.host_keys"],
@@ -147,19 +157,46 @@ def warewulf_profile_fields(settings):
     return profile
 
 
-def warewulf_nodes(hostvars, hosts, profile, devices=None, netdev=None):
-    """{name: node} for nodes.conf: each host of HOSTS with the default profile and
-    PROFILE, and its boot device's address and hardware address from its HOSTVARS
+def _node_set(host, hostvars, profile):
+    """HOST's node set: its warewulf_node_set, else PROFILE (the role's own)."""
+    name = str(hostvars[host].get("warewulf_node_set") or profile)
+    if not SET_NAME.fullmatch(name):
+        raise ValueError(f"{host}: warewulf_node_set is a name of letters, digits, _ and -, not {name!r}")
+    return name
+
+
+def warewulf_sets(hostvars, hosts, profile, image):
+    """{set: {"image": its image's name, "hosts": [its hosts]}} of HOSTS by their node
+    set (warewulf_node_set, else PROFILE), PROFILE's set first and always there: it
+    boots IMAGE, every other set <IMAGE>-<set>."""
+    sets = {str(profile): {"image": str(image), "hosts": []}}
+    for host in hosts or []:
+        name = _node_set(host, hostvars, profile)
+        entry = sets.setdefault(name, {"image": f"{image}-{name}", "hosts": []})
+        entry["hosts"].append(str(host))
+    for name, entry in sets.items():
+        if not IMAGE_NAME.fullmatch(entry["image"]):
+            raise ValueError(f"node set {name}: {entry['image']!r} is no valid image name")
+    return sets
+
+
+def warewulf_nodes(hostvars, hosts, profile, devices=None, netdev=None, sets=None):
+    """{name: node} for nodes.conf: each host of HOSTS with the default profile and its
+    node set's (warewulf_node_set, else PROFILE), and its boot device's address and hardware address from its HOSTVARS
     (warewulf_ipaddr, else ansible_host; warewulf_hwaddr; warewulf_netdev where it
     differs from NETDEV, the profile's), and the fields of its further network devices
     (warewulf_network_devices) that differ from DEVICES, the profile's: a node carries
-    only what is its own. A host without
+    only what is its own. A node of another set compares with its set's profile: SETS
+    (warewulf_node_sets) replaces network_devices and netdev there. A host without
     a hardware address, or two hosts with one address, are refused: a node nobody can
     tell apart never boots its own image."""
-    shared = _devices(devices, "the profile")
     nodes, seen = {}, {}
     for host in hosts or []:
         hv = hostvars[host]
+        node_set = _node_set(host, hostvars, profile)
+        own_set = (sets or {}).get(node_set) or {}
+        shared = _devices(own_set.get("network_devices", devices), f"node set {node_set}")
+        set_netdev = own_set.get("netdev", netdev)
         hwaddr = str(hv.get("warewulf_hwaddr") or "").strip().lower().replace("-", ":")
         if not MAC.fullmatch(hwaddr):
             raise ValueError(f"{host}: warewulf_hwaddr is the boot interface's MAC address, not {hwaddr!r}")
@@ -186,10 +223,10 @@ def warewulf_nodes(hostvars, hosts, profile, devices=None, netdev=None):
                 raise ValueError(f"{host} and {seen[(key, value)]} have the same {key} {value}")
             seen[(key, value)] = host
         node_netdev = {"hwaddr": hwaddr, "ipaddr": ipaddr}
-        if hv.get("warewulf_netdev") and str(hv["warewulf_netdev"]) != str(netdev or ""):
+        if hv.get("warewulf_netdev") and str(hv["warewulf_netdev"]) != str(set_netdev or ""):
             node_netdev["device"] = str(hv["warewulf_netdev"])
         nodes[str(host)] = {
-            "profiles": ["default", str(profile)],
+            "profiles": ["default", node_set],
             "network devices": {NETNAME: node_netdev} | own,
         }
     return nodes
@@ -210,4 +247,5 @@ class FilterModule:
             "warewulf_network": warewulf_network,
             "warewulf_nodes": warewulf_nodes,
             "warewulf_profile_fields": warewulf_profile_fields,
+            "warewulf_sets": warewulf_sets,
         }

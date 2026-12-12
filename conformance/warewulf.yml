@@ -20,7 +20,7 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/upgrade.rst, title: Upgrading Warewulf, read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/bootloaders.rst, title: Bootloaders (iPXE and GRUB), read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/nodes.rst, title: "Node Configuration (nodes.conf, wwctl node, import)", read: 2026-12-10}
-      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/profiles.rst, title: "Node Profiles (default profile, precedence, negation)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/profiles.rst, title: "Node Profiles (default profile, precedence, negation, multiple profiles)", read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/network.rst, title: "Node Network (network devices, network tags)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst, title: "Images (OCI registry import, modifying images, building, excludes)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/syncuser.rst, title: Syncuser, read: 2026-12-10}
@@ -142,6 +142,11 @@ upstreams:
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/etc/nodes.conf
         code: [roles/warewulf/templates/nodes.conf.j2, roles/warewulf/defaults/main.yml#warewulf_kernel_args]
         verdict: conforms
+      - id: node-sets
+        text: '"It''s possible to create multiple profiles, and even to apply multiple profiles to each node", one of them setting the image (Node Profiles, Multiple Profiles). Each node set is a profile of its name on top of default, setting its own image: login hosts boot an image the roles deploy for the login groups, the compute nodes theirs, and each set''s profile replaces only the fields warewulf_node_sets names for it (a login''s default route leaves by its public interface).'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/profiles.rst
+        code: [plugins/filter/warewulf.py#def warewulf_sets, roles/warewulf/templates/nodes.conf.j2, roles/warewulf/tasks/image_open.yml, roles/warewulf/tasks/image.yml]
+        verdict: conforms
       - id: nodes-profile
         text: 'OpenHPC 4.2.1 5.2: a "nodes" profile on top of default, system overlays nodeconfig,localtime,~ssh.host_keys and runtime overlays syncuser,secrets,ssh.host_keys, the default network''s netdev, netmask, gateway and DNS tag; "~" removes an overlay inherited from a profile (Node Profiles). DNS servers are DNS1, DNS2 network tags (Node Network).'
         source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
@@ -161,7 +166,7 @@ upstreams:
       - id: image-import
         text: '`wwctl image import docker://ghcr.io/warewulf/warewulf-rockylinux:9 rockylinux-9 --build` (the quickstart) and `... :10 rocky-10 --syncuser` (OpenHPC 5.3); "Most images in Docker Hub are not bootable ... The Warewulf project maintains a set of example OS images". The role imports the project''s image of the server''s release by digest, with --syncuser, then builds it (Building Images; OpenHPC builds it in 5.7.2).'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst
-        code: ["roles/warewulf/tasks/image.yml#Import the node image", "roles/warewulf/tasks/image.yml#Build the node image", roles/warewulf/defaults/main.yml#warewulf_images, plugins/filter/warewulf.py]
+        code: ["roles/warewulf/tasks/image.yml#Import each node set's image", "roles/warewulf/tasks/image.yml#Build each node set's image", roles/warewulf/defaults/main.yml#warewulf_images, plugins/filter/warewulf.py]
         verdict: conforms
       - id: overlay-build
         text: '"Overlay autobuild has been broken at various times prior to v4.5.6; so it''s a reasonable practice to rebuild overlays manually after changes to the cluster": `wwctl overlay build`.'
@@ -192,7 +197,7 @@ upstreams:
       - id: selinux-root
         text: '"SELinux requires extended attributes, which aren''t supported on a default initramfs root. Nodes using SELinux should specify --root=tmpfs"; with SELinux on in the image and a rootfs root, wwinit warns the node "will probably not boot properly", and with selinux=0 on the command line it skips SELinux. The nodes run from a tmpfs root (node-root), which could hold labels, but the image is built in a chroot and never labelled, so they boot with selinux=0, and the roles in the image read SELinux as off.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/selinux.rst
-        code: [roles/warewulf/vars/main.yml#_warewulf_node_selinux, roles/warewulf/vars/main.yml#_warewulf_node_kernel_args, roles/warewulf/templates/nodes.conf.j2#_warewulf_node_kernel_args, roles/warewulf/tasks/image_open.yml#deepops_image_selinux, roles/deepops_paths/defaults/main.yml#deepops_selinux]
+        code: [roles/warewulf/vars/main.yml#_warewulf_node_selinux, roles/warewulf/vars/main.yml#_warewulf_node_kernel_args, roles/warewulf/templates/nodes.conf.j2#_warewulf_node_kernel_args, roles/warewulf/tasks/image_open_set.yml#deepops_image_selinux, roles/deepops_paths/defaults/main.yml#deepops_selinux]
         verdict: conforms
     assumptions:
       - id: rpm-files
@@ -250,7 +255,7 @@ upstreams:
       - id: image-exit
         text: 'The image''s /etc/warewulf/image_exit.sh (dnf clean all, an empty machine-id) runs when `wwctl image exec` or shell ends; the image play runs it before the build.'
         source: https://github.com/warewulf/warewulf-node-images/blob/main/rockylinux-10/image_exit.sh
-        code: ["roles/warewulf/tasks/image_close.yml#Run the image's exit script"]
+        code: ["roles/warewulf/tasks/image_close_set.yml#Run the image's exit script"]
         verdict: conforms
 
   # The services the Warewulf package requires from the distribution (DHCP, TFTP, NFS,
