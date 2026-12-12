@@ -113,6 +113,13 @@ upstreams:
         source: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html
         code: [roles/nvidia_versions/defaults/main.yml#nvidia_driver_pre_turing_max_branch, roles/nvidia_driver/tasks/present.yml#Refuse GPUs the driver branch does not support, plugins/filter/nvidia.py#def nvidia_pre_turing]
         verdict: conforms
+      - id: return-thunk-blobs
+        text: 'With the open modules built by DKMS for Rocky Linux 9.7''s kernel (5.14.0-611.55.1), loading nvidia-modeset logs one kernel warning, "Unpatched return thunk in use. This should not happen!" (bugs.c __warn_thunk), and taints the kernel W: the precompiled objects the modules link (nv-kernel.o_binary, nv-modeset-kernel.o_binary) are built without -mfunction-return=thunk-extern, so the kernel cannot patch their returns. NVIDIA tracks it (open-gpu-kernel-modules, its forums); no release fixes it yet. The driver works; the role has nothing to change until a release rebuilds the objects.'
+        source: "observed: journalctl -k on a node booted from the image, 620.70.10, 2026-12-12"
+        code: [roles/nvidia_driver/defaults/main.yml#nvidia_driver_kernel_modules]
+        verdict: open
+        finding: R620 precompiled objects without return thunks (kernel warning at load)
+        until: 2027-01-31
       - id: hopper-vbios
         text: '"This version of the GPU driver will fail to initialize on systems with Hopper GPUs subrevision = 3 and VBIOS versions older than 96.00.68.00.xx." The role reads no VBIOS before a switch: the guide (docs/deepops/update-deepops.md) asks for the check, and a GPU the new driver does not initialize fails the role''s nvidia-smi check after the reboot (the switch playbook leaves that node drained).'
         source: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html

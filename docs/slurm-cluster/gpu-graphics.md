@@ -36,7 +36,7 @@ image); list both in `host_baseline_absent_packages` to remove them.
 
 ```bash
 srun --gres=gpu:<type>:1 nvidia-smi --query-gpu=name --format=csv
-srun --gres=gpu:<type>:1 ls /usr/share/vulkan/icd.d/   # nvidia_icd.json: Vulkan on the GPU
+srun --gres=gpu:<type>:1 ls /usr/share/vulkan/icd.d/   # nvidia_icd.json (nvidia_icd.<arch>.json from RPMs): Vulkan on the GPU
 ```
 
 In a container with `vulkan-tools`, `vulkaninfo --summary` must name the NVIDIA GPU; a
