@@ -58,6 +58,8 @@ hosts_file: /etc/hosts
 # The file is assembled from the fragments here, in name order: 00-deepops.hosts (this
 # role's), then each component's (tasks_from: fragment), so no writer undoes another.
 hosts_fragments_dir: /etc/hosts.d
+# The part this role writes (generated, or hosts_file_src); first in name order.
+hosts_base_fragment: "{{ hosts_fragments_dir }}/00-deepops.hosts"
 
 # One component's lines (tasks_from: fragment): its name and the lines, [] removes them.
 hosts_fragment_name: ""
