@@ -6,26 +6,33 @@ own; the same deepops deploys every one of them.
 | Repository | Holds | Visibility |
 |------------|-------|------------|
 | deepops | the code: roles, playbooks, tools, the docs site toolkit | public |
-| `cluster-config-<short>` | the inventory, group_vars, host_vars, people, schedule, vaulted secrets, the sensitive-pattern list | private |
-| `cluster-docs-<short>` | the user docs' pages and `data/site.json` ([docs-site.md](docs-site.md)) | public |
+| `<cluster>-config` | the inventory, group_vars, host_vars, people, schedule, vaulted secrets, the sensitive-pattern list | private |
+| `<cluster>-docs` | the user docs' pages and `data/site.json` ([docs-site.md](docs-site.md)) | public |
 
 ## One name for each cluster's own things
 
-`<short>` is the cluster's one word (`cluster_info.short`, `roles/cluster_info_defaults`).
-What every cluster has one of outside itself is named by what it is, then `<short>`, so
-the same things of every cluster sort together and a new cluster's names are known before
-it exists:
+`<cluster>` is the cluster's system ID, `cluster_info.name` (`roles/cluster_info_defaults`):
+`<org>-cluster`. What a cluster has of its own outside it is the ID and what it is, so
+everything of one cluster reads as its own, sorts together, and a new cluster's names are
+known before it exists:
 
 | What | Name |
 |------|------|
-| config repository | `cluster-config-<short>` |
-| user docs repository, and its address | `cluster-docs-<short>` |
-| Slack app and its bot | `cluster-bot-<short>` (`cluster_bot_app_name`) |
-| administrators' alerts | `#infra-alerts-<short>` (`slack_channels.admin`) |
-| status reports | `#infra-status-<short>` (`slack_channels.status`) |
+| config repository | `<cluster>-config` |
+| user docs repository, and its address | `<cluster>-docs` |
+| Slack app and its bot | `<cluster>-bot` (`cluster_bot_app_name`) |
 
-`cluster_info.name` stays the system ID (Prometheus' `cluster` label, the deploy locks):
-changing it on a running cluster would cut its metrics and silences in two. GitHub
+A Slack channel is named by its topic, then `<org>`: channels are found by their prefix,
+and a workspace keeps the topics of every cluster together
+([Slack's channel prefixes](https://slack.com/help/articles/360033618294)):
+
+| What | Name |
+|------|------|
+| administrators' alerts | `#infra-alerts-<org>` (`slack_channels.admin`) |
+| status reports | `#infra-status-<org>` (`slack_channels.status`) |
+
+The ID is also Prometheus' `cluster` label and the deploy locks' name: changing it on a
+running cluster would cut its metrics and silences in two. GitHub
 forwards a renamed repository's git and web addresses until another takes the old name,
 but never its Pages address: keep a small site of redirects under the old one.
 
@@ -126,10 +133,10 @@ through an app of its own.
   notices' `alert-first <ts>`, the day logs', the tidy's) name no cluster: two clusters
   sharing an app would read, copy and tidy each other's messages. A cluster that runs no
   cluster bot and only posts, alerts and reports, takes an app with those scopes alone
-  (`python3 -m cluster_bot.commands manifest --posts-only cluster-bot-<short>`,
+  (`python3 -m cluster_bot.commands manifest --posts-only <cluster>-bot`,
   [slurm-monitor.md](../slurm-cluster/slurm-monitor.md#alertmanager)); its first notices
   are kept by `alert-notices.service` beside Alertmanager, not by the bot. Name each
-  app `cluster-bot-<short>` (`cluster_bot_app_name`), the same whatever it does, so
+  app `<cluster>-bot` (`cluster_bot_app_name`), the same whatever it does, so
   its posts show whose they are and a post-only app keeps its name when it takes the
   bot's scopes.
 - **A webhook posts to its own channel.** With `alertmanager_slack_api_url` the

@@ -201,7 +201,7 @@ def help_lines(command, features, footer="", cluster=()):
 
 
 # The app's name where no deploy gives it (cluster_bot_app_name in roles/cluster_bot:
-# cluster-bot-<cluster_info.short>): one app per cluster, the same name whatever it does.
+# <cluster_info.name>-bot): one app per cluster, the same name whatever it does.
 APP_NAME = "cluster-bot"
 # The message shortcut that deletes one of the bot's messages (cluster_bot.remove): its
 # callback_id, the name in a message's menu and the description under it.

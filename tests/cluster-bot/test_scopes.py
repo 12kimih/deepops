@@ -91,14 +91,14 @@ class Scopes(unittest.TestCase):
 
 
 class AppName(unittest.TestCase):
-    """One app per cluster, named cluster-bot-<cluster_info.short> whatever it does: in a shared
+    """One app per cluster, named <cluster_info.name>-bot whatever it does: in a shared
     workspace each cluster's posts show whose they are, and a post-only app keeps its
     name when it takes the bot's scopes."""
 
     def test_the_deploy_names_the_app_after_the_cluster(self):
         template = role_defaults("cluster_bot")["cluster_bot_app_name"]
-        for info, want in (({"short": "c1"}, "cluster-bot-c1"), ({"short": ""}, commands.APP_NAME),
-                           ({"name": "c1-cluster"}, commands.APP_NAME)):  # fmt: skip
+        for info, want in (({"name": "c1-cluster"}, "c1-cluster-bot"), ({"name": ""}, commands.APP_NAME),
+                           ({}, commands.APP_NAME)):  # fmt: skip
             with self.subTest(info=info):
                 self.assertEqual(render(template, {"cluster_info": info}), want)
 
@@ -113,8 +113,8 @@ class PostsOnly(unittest.TestCase):
     nothing that listens, and no scope beyond what those call."""
 
     def test_the_manifest_has_the_posting_scopes_and_nothing_that_listens(self):
-        manifest = commands.posts_manifest("cluster-bot-c1")
-        self.assertEqual(manifest["display_information"]["name"], "cluster-bot-c1")
+        manifest = commands.posts_manifest("c1-cluster-bot")
+        self.assertEqual(manifest["display_information"]["name"], "c1-cluster-bot")
         self.assertEqual(manifest["oauth_config"]["scopes"]["bot"], sorted(commands.POST_SCOPES))
         self.assertEqual(set(manifest["features"]), {"bot_user"}, "no slash command, shortcut or Home tab")
         self.assertFalse(manifest["settings"]["socket_mode_enabled"])
@@ -190,8 +190,8 @@ class PostsOnly(unittest.TestCase):
     def test_the_command_prints_it(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(commands.main(["manifest", "--posts-only", "cluster-bot-c1"]), 0)
-        self.assertEqual(json.loads(out.getvalue()), commands.posts_manifest("cluster-bot-c1"))
+            self.assertEqual(commands.main(["manifest", "--posts-only", "c1-cluster-bot"]), 0)
+        self.assertEqual(json.loads(out.getvalue()), commands.posts_manifest("c1-cluster-bot"))
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(commands.main(["manifest", "--posts-only", "a", "b"]), 2)
 

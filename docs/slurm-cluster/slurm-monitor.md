@@ -507,7 +507,7 @@ Mode (nothing listens, so no app-level token):
 
 ```bash
 cd roles/cluster_bot/files
-PYTHONPATH=../../cluster_tools_lib/files python3 -m cluster_bot.commands manifest --posts-only cluster-bot-<short>
+PYTHONPATH=../../cluster_tools_lib/files python3 -m cluster_bot.commands manifest --posts-only <cluster>-bot
 ```
 
 Create the app from it (or import it into the existing one), install it, set its bot
