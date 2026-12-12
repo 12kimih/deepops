@@ -16,11 +16,6 @@
     - "{{ alertmanager_config_dir }}"
     - "{{ alertmanager_config_dir }}/templates"
 
-- name: Install python3 docker module
-  repo_package:
-    name: python3-docker
-    state: present
-
 # amtool ships in the same image; pulling first lets it validate the config.
 - name: Pull the image
   ansible.builtin.include_role:
@@ -163,12 +158,9 @@
     state: absent
   when: alertmanager_web_password | length == 0
 
-- name: Create a persistent docker volume for state
-  community.docker.docker_volume:
-    name: "{{ alertmanager_docker_volume_name }}"
-    state: present
-  when: not docker_preview_installs | default(false)  # roles/docker
-
+# The unit's docker run makes the named volume the first time it starts ("If you start a
+# container with a volume that doesn't yet exist, Docker creates the volume for you",
+# Docker's Volumes): no Docker API, and so no python3-docker, is needed for it.
 - name: Run Alertmanager
   ansible.builtin.include_role:
     name: container_service

@@ -1,0 +1,24 @@
+---
+- name: Turn the limit off
+  hosts: all
+  become: true
+  roles:
+    - role: ssh_rate
+      ssh_rate_state: absent
+  tasks:
+    - name: Read the account stack sshd includes
+      ansible.builtin.slurp:
+        src: "{{ '/etc/pam.d/common-account' if ansible_facts.os_family == 'Debian' else '/etc/pam.d/password-auth' }}"
+      register: ssh_rate_stack
+
+    - name: Look for what the component installed
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/usr/local/libexec/ssh-rate-gate, /usr/local/libexec/ssh-rate, /etc/systemd/system/ssh-rate-metrics.timer]
+      register: ssh_rate_left
+
+    - name: Assert none of it is left
+      ansible.builtin.assert:
+        that:
+          - ssh_rate_stack.content | b64decode is not search('ssh-rate-gate')
+          - ssh_rate_left.results | selectattr('stat.exists') | list | length == 0

@@ -175,18 +175,6 @@
       deepops_slurm_gpus_per_node_allowed_mask {{ ns.mask }}
       {% endif %}
 
-# The RHEL family ships no python3-docker: EPEL builds it for EL 9 and 10.
-- name: Add EPEL, where python3-docker comes from on the RHEL family
-  ansible.builtin.include_role:
-    name: package_repos
-    tasks_from: epel
-  when: ansible_facts.os_family == 'RedHat'
-
-- name: Install python3 docker module
-  repo_package:
-    name: python3-docker
-    state: present
-
 # promtool ships in the same image; pulling first lets it validate files below.
 - name: Pull the image
   ansible.builtin.include_role:
@@ -276,12 +264,9 @@
     validate: "docker run --rm -u 0 --entrypoint promtool --mount type=bind,src=%s,dst=/check.yml,readonly {{ prometheus_container }} check config --syntax-only /check.yml"
   notify: Reload prometheus
 
-- name: Create a persistent docker volume for metrics
-  community.docker.docker_volume:
-    name: "{{ prometheus_docker_volume_name }}"
-    state: present
-  when: not docker_preview_installs | default(false)  # roles/docker
-
+# The unit's docker run makes the named volume the first time it starts ("If you start a
+# container with a volume that doesn't yet exist, Docker creates the volume for you",
+# Docker's Volumes): no Docker API, and so no python3-docker, is needed for it.
 - name: Run Prometheus
   ansible.builtin.include_role:
     name: container_service

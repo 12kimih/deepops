@@ -5,7 +5,8 @@ _ssh_rate_gate: /usr/local/libexec/ssh-rate-gate
 _ssh_rate_config: "{{ cluster_tools_lib_config_dir }}/ssh-rate.json"
 _ssh_rate_textfile: "{{ node_exporter_prom_dir }}/ssh-rate.prom"
 _ssh_rate_units: [ssh-rate-metrics.service, ssh-rate-metrics.timer]
-# pam-auth-update's profile (pam-auth-update(8): local profiles go in /usr/share/pam-configs).
+# The PAM profile, in pam-auth-update's format, which roles/pam_profile turns on through
+# the platform's writer (pam-auth-update, or authselect's custom/deepops).
 _ssh_rate_profile: deepops-ssh-rate
 _ssh_rate_profile_file: "{{ deepops_pam_configs_dir }}/{{ _ssh_rate_profile }}"
 _ssh_rate_cfg:
