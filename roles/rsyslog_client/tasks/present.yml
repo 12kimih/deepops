@@ -65,43 +65,17 @@
 # must turn up in the log server's tree of the day (today's or, across midnight,
 # yesterday's file of any host: the server names the directory after the peer it
 # resolves). Only where the server is the deepops log server of this inventory, whose
-# tree the check reads; with no server set nothing is forwarded.
+# tree the check reads; with no server set nothing is forwarded. In a node image no
+# rsyslogd runs: its nodes forward from boot.
+# An include, not a block: Ansible resolves a task's delegate_to before its when, so a
+# skipped task delegated to no server would fail all the same.
 - name: Check a line reaches the log server
+  ansible.builtin.include_tasks: forward_check.yml
   when:
     - rsyslog_client_tcp_host | length > 0
     - rsyslog_client_tcp_host in deepops_component_registry | component_hosts(groups, 'rsyslog_server', deepops_component_removals)
     - not ansible_check_mode
-  block:
-    - name: Make this run's line
-      ansible.builtin.set_fact:
-        _rsyslog_client_probe: "deepops-forward-check {{ inventory_hostname }} {{ now(utc=true, fmt='%Y%m%dT%H%M%S.%f') }}"
-
-    - name: Log the line here
-      ansible.builtin.command:
-        argv: [logger, --tag, deepops-forward-check, --, "{{ _rsyslog_client_probe }}"]
-      changed_when: false
-
-    - name: Wait for the line on the log server
-      ansible.builtin.command:
-        argv: [sh, -c, "{{ rsyslog_client_probe_find }}", sh, "{{ rsyslog_log_file_path }}", "{{ _rsyslog_client_probe }}"]
-      delegate_to: "{{ rsyslog_client_tcp_host }}"
-      register: _rsyslog_client_arrived
-      changed_when: false
-      failed_when: false
-      check_mode: false  # read-only
-      until: _rsyslog_client_arrived.rc == 0
-      retries: 12
-      delay: 5
-
-    - name: Stop if the line never arrived
-      ansible.builtin.assert:
-        that: _rsyslog_client_arrived.rc == 0
-        fail_msg: >-
-          A line {{ inventory_hostname }} logged did not reach {{ rsyslog_client_tcp_host }}'s
-          {{ rsyslog_log_file_path }} within a minute: its lines queue here. Check the port
-          ({{ rsyslog_client_tcp_port }}) is reachable from this host, that the server accepts
-          it (rsyslog_allowed_senders), and `journalctl -u rsyslog` on both.
-        quiet: true
+    - not deepops_image_build | bool
 
 - name: Record the component as present
   ansible.builtin.include_role:

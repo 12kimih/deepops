@@ -55,8 +55,15 @@ class Probe(unittest.TestCase):
         self.assertEqual(self.find("deepops-forward-check n1 2026.*"), 1, "fixed text, not a pattern")
 
     def test_the_role_waits_for_it_on_the_server_it_forwards_to(self):
-        [block] = [t for t in load("roles/rsyslog_client/tasks/present.yml") if "block" in t]
-        names = {t["name"]: t for t in block["block"]}
+        [check] = [
+            t
+            for t in load("roles/rsyslog_client/tasks/present.yml")
+            if t.get("name") == "Check a line reaches the log server"
+        ]
+        # An include its condition gates: a skipped task's delegate_to is resolved all the same.
+        self.assertEqual(check["include_tasks"], "forward_check.yml")
+        self.assertIn("rsyslog_client_tcp_host | length > 0", check["when"])
+        names = {t["name"]: t for t in load("roles/rsyslog_client/tasks/forward_check.yml")}
         wait = names["Wait for the line on the log server"]
         self.assertEqual(wait["delegate_to"], "{{ rsyslog_client_tcp_host }}")
         self.assertIn("{{ rsyslog_log_file_path }}", wait["command"]["argv"])

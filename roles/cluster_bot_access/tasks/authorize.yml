@@ -19,7 +19,7 @@
 - name: Read the bot's public key on its host
   ansible.builtin.slurp:
     src: "{{ cluster_bot_key }}.pub"
-  delegate_to: "{{ cluster_bot_host }}"
+  delegate_to: "{{ cluster_bot_host or omit }}"  # resolved before the when (no bot host: skipped)
   register: cluster_bot_access_key
   failed_when: false
   run_once: true  # the same key for every host: no condition of one host's here
