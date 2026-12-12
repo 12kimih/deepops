@@ -1,5 +1,6 @@
 ---
-# rdma-core's module lists and udev rules, and the verbs utilities, are in place. A
+# rdma-core's module lists and udev rules, the verbs utilities and, on Red Hat's family,
+# UCX's InfiniBand transport are in place. A
 # container has no adapter: the modules loading is the canary's to show.
 - name: Verify
   hosts: all
@@ -21,10 +22,19 @@
       changed_when: false
       register: rdma_core_verify_utils
 
+    - name: Find UCX's InfiniBand transport
+      ansible.builtin.find:
+        paths: [/usr/lib64/ucx]
+        patterns: ["libuct_ib.so*"]
+        file_type: any
+      register: rdma_core_verify_ucx
+      when: ansible_facts.os_family == 'RedHat'
+
     - name: Check rdma-core loads IPoIB for an InfiniBand adapter
       ansible.builtin.assert:
         that:
           - rdma_core_verify_modules.content | b64decode is search('(?m)^ib_ipoib$')
           - rdma_core_verify_rules.files | length > 0
           - rdma_core_verify_utils.stdout | length > 0
+          - rdma_core_verify_ucx is skipped or rdma_core_verify_ucx.files | length > 0
         quiet: true

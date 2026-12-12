@@ -9,7 +9,7 @@
 
 # Its udev rules load the protocol modules for an adapter already there at the next
 # boot or when udev next sees it; a host running now gets them from the rule below.
-- name: Install rdma-core and the verbs utilities
+- name: Install the RDMA userspace
   repo_package:
     name: "{{ rdma_core_packages }}"
     state: present

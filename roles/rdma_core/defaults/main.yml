@@ -7,7 +7,8 @@
 # but has no IPoIB interface (ib_ipoib, in /etc/rdma/modules/infiniband.conf), so no
 # address on it and nothing that reaches a server over it. Its udev rules load the
 # modules when the adapter appears, at boot or later; the verbs utilities (ibv_devinfo)
-# come with it, as Red Hat's InfiniBand guide installs them to verify the ports. NVIDIA's
+# come with it, as Red Hat's InfiniBand guide installs them to verify the ports, and
+# UCX's InfiniBand transports, which MPI needs to use them (vars/main.yml). NVIDIA's
 # own stack, DOCA-OFED, is roles/mofed. A deploy sets it from deepops_components
 # (slurm_enable_rdma_core).
 # https://github.com/linux-rdma/rdma-core/blob/v57.0/Documentation/udev.md
