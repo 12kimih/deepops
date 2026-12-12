@@ -18,6 +18,7 @@ user_environment_shells: [bash, zsh]
 user_environment_files:
   cuda: cuda-vars.sh
   lmod: z00_lmod.sh
+  lmod_defaults: z01_StdEnv.sh
   cluster_tools: z10-cluster-tools.sh
   hpcsdk: z95_nvhpc.sh
   login_shells: zz-cluster-environment.sh

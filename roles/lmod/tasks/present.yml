@@ -124,6 +124,27 @@
     state: selected
   when: lmod_profile_alternative | length > 0
 
+# "Providing A Standard Set Of Modules for all Users" (070_standard_modules), as its
+# z01_StdEnv.sh, with --no_redirect so nothing reaches stdout (scp). Off, the record
+# removes the file.
+- name: Load the standard set of modules in every session
+  ansible.builtin.copy:
+    content: |
+      # Managed by roles/lmod: the cluster's standard set of modules (lmod_default_modules).
+      if [ -z "${__Init_Default_Modules:-}" ]; then
+        export __Init_Default_Modules=1
+        LMOD_SYSTEM_DEFAULT_MODULES=${LMOD_SYSTEM_DEFAULT_MODULES:-{{ lmod_default_modules | join(':') | quote }}}
+        export LMOD_SYSTEM_DEFAULT_MODULES
+        module --initial_load --no_redirect restore
+      else
+        module refresh
+      fi
+    dest: "{{ lmod_default_modules_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: lmod_default_modules | length > 0
+
 - name: Remove what earlier versions wrote for shells
   ansible.builtin.include_tasks: retired.yml
 
