@@ -4,7 +4,8 @@
 #   maintenance_healthy_units    the units
 #   maintenance_healthy_wait     seconds each may take to become active (default 60)
 # A unit that does not come up fails the host with its last journal lines, which say
-# why; its systemd properties do not. Under --check nothing was restarted: skipped.
+# why; its systemd properties do not. Under --check nothing was restarted: skipped. In a
+# node image nothing runs (deepops_image_build): its nodes start the services at boot.
 - name: Wait for the services to run
   ansible.builtin.command:
     argv: [systemctl, is-active, "{{ item }}"]
@@ -15,7 +16,9 @@
   changed_when: false
   failed_when: false
   loop: "{{ maintenance_healthy_units }}"
-  when: not ansible_check_mode
+  when:
+    - not ansible_check_mode
+    - not deepops_image_build | bool
 
 - name: Read the journal of each service that does not run
   ansible.builtin.command:
@@ -25,7 +28,9 @@
   loop: "{{ maintenance_healthy.results | default([]) | selectattr('stdout', 'defined') | rejectattr('stdout', 'eq', 'active') }}"
   loop_control:
     label: "{{ item.item }}"
-  when: not ansible_check_mode
+  when:
+    - not ansible_check_mode
+    - not deepops_image_build | bool
 
 - name: Fail on each service that does not run
   ansible.builtin.fail:
@@ -35,4 +40,6 @@
   loop: "{{ maintenance_healthy_journal.results | default([]) }}"
   loop_control:
     label: "{{ item.item.item }}"
-  when: not ansible_check_mode
+  when:
+    - not ansible_check_mode
+    - not deepops_image_build | bool

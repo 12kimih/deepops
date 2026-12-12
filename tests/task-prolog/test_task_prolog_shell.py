@@ -23,7 +23,8 @@ class TaskPrologShell(unittest.TestCase):
 
     def test_pyxis_binds_the_prolog_its_parts_and_its_interpreter(self):
         tasks = (ROOT / "roles/pyxis/tasks/task-prolog.yml").read_text()
-        for needed in ("scontrol, show, config", "task-prolog.d", "#!", "ldd"):
+        # What slurmd runs: scontrol on a host, the rendered setting in a node image.
+        for needed in ('/bin/scontrol", show, config', "slurm_task_prolog", "task-prolog.d", "#!", "ldd"):
             self.assertIn(needed, tasks)
         self.assertIn("task-prolog.yml", (ROOT / "roles/pyxis/tasks/present.yml").read_text())
 

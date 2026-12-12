@@ -7,19 +7,23 @@
 # from what slurmd runs now (scontrol show config), and with them the role's own
 # task-prolog.d beside the prolog. The deploy stops when the mount file lacks either,
 # or when the interpreter is not a static executable: a dynamic one needs libraries
-# from the image, and some images have none.
+# from the image, and some images have none. A node image runs no slurmd: its nodes run
+# the TaskProlog this deploy renders into slurm.conf (slurm_task_prolog, a setting a site
+# cannot change).
 - name: Read the TaskProlog slurmd runs
   ansible.builtin.command:
-    argv: [scontrol, show, config]
+    argv: ["{{ slurm_install_prefix }}/bin/scontrol", show, config]
   register: pyxis_slurm_config
   changed_when: false
   check_mode: false  # read-only
+  when: not deepops_image_build | bool
 
 - name: Note the task prolog
   ansible.builtin.set_fact:
     _pyxis_task_prolog: >-
-      {{ pyxis_slurm_config.stdout | regex_findall('(?m)^TaskProlog\s*=\s*(\S+)') | reject('match', '^\(null\)$')
-         | first | default('') }}
+      {{ slurm_task_prolog if deepops_image_build | bool
+         else pyxis_slurm_config.stdout | regex_findall('(?m)^TaskProlog\s*=\s*(\S+)') | reject('match', '^\(null\)$')
+              | first | default('') }}
 
 - name: Read the task prolog's interpreter
   ansible.builtin.command:
