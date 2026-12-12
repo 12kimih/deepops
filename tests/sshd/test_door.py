@@ -143,8 +143,8 @@ class Rendered(unittest.TestCase):
         between the files and the socket on the first host with a door."""
         config = self.config(dropin(sshd_ports=[22], sshd_door_port=2222))
         self.assertNotEqual(self.sshd(config, "-T").returncode, 0, "why each reader gives -C")
-        argv = json.loads(json.dumps(role_variables("sshd")["sshd_effective_argv"]))
-        done = self.sshd(config, *(render(a, {"sshd_ports": [22]}) for a in argv[1:]))
+        argv = render("{{ sshd_effective_argv }}", {**role_variables("sshd"), "sshd_ports": [22]})
+        done = self.sshd(config, *argv[1:])
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("port 2222", done.stdout.splitlines())
         bare = re.compile(r"sshd['\"]?,? ['\"]?-T['\"]?(?!['\",]* *['\"]?-C)")
