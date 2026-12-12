@@ -14,37 +14,13 @@
 # finished: a connection before that proves the state before the change, and the job
 # may still read what was kept (netplan apply --state). A job that failed or did not
 # finish leaves the timer armed: the host goes back by itself.
+# Included, not a block with a condition: reset_connection takes no condition, and a
+# block's would reach it (Ansible warns and runs it regardless).
 - name: Wait for the change made in the background
+  ansible.builtin.include_tasks: confirm_job.yml
   when:
     - way_back_job | length > 0
     - not ansible_check_mode
-  block:
-    - name: Wait for the change to finish
-      ansible.builtin.async_status:
-        jid: "{{ way_back_job }}"
-      register: way_back_job_result
-      until: way_back_job_result.finished | default(false) | bool
-      retries: "{{ ((way_back_seconds | int - 60) / 5) | int }}"
-      delay: 5
-      failed_when: >-
-        way_back_job_result.failed | default(false) | bool
-        or (way_back_job_result.finished | default(false) | bool and way_back_job_result.rc | default(0) | int != 0)
-
-    # Again over a new connection: the change took effect after the first one was made.
-    - name: Drop the connection made before the change took effect
-      ansible.builtin.meta: reset_connection
-
-    - name: Reach the host again after the change
-      ansible.builtin.wait_for_connection:
-        timeout: "{{ way_back_seconds | int - 60 }}"
-  rescue:
-    - name: Report the change that did not take effect
-      ansible.builtin.fail:
-        msg: >-
-          {{ ansible_failed_task.name }} failed: {{ ansible_failed_result.msg | default('') | trim }}
-          {{ ansible_failed_result.stderr | default('') | trim }}
-          The way back stays armed: {{ inventory_hostname }} puts back {{ way_back_what }}
-          by itself within {{ way_back_seconds }} s of arming it ({{ way_back_name }}.timer).
 
 - name: Disarm the way back
   change_command:
