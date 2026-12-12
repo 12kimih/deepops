@@ -1,0 +1,12 @@
+---
+# The AI agent rules, named once (a shared-defaults role: roles list it as a meta
+# dependency). roles/ai_agent_rules installs them into ai_agent_rules_dir, and the users'
+# environment points the agents that read rules from a variable there
+# (roles/user_environment_defaults), so both read the same two names.
+
+# The published rules file (the user docs' agents/AGENTS.md), pinned by its SHA-256 in
+# ai_agent_rules_sha256 (roles/ai_agent_rules). "": no rules.
+ai_agent_rules_url: ""
+# The rules as published, AGENTS.md, for every agent that reads a file of that name or a
+# path (OpenCode, GitHub Copilot CLI, Aider); root's, readable by every user.
+ai_agent_rules_dir: /etc/ai-agent-rules

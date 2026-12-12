@@ -45,25 +45,29 @@
         owner: root
         group: root
         mode: "0755"
-      loop:
-        - "{{ ai_agent_rules_claude_file | dirname }}"
-        - "{{ ai_agent_rules_codex_file | dirname }}"
+      loop: "{{ ai_agent_rules_files | map(attribute='dest') | map('dirname') | unique | sort | list }}"
 
-    - name: Install the rules for Claude Code
+    - name: Install the rules for each agent
       ansible.builtin.copy:
         content: "{{ ai_agent_rules_text }}"
-        dest: "{{ ai_agent_rules_claude_file }}"
+        dest: "{{ item.dest }}"
         owner: root
         group: root
         mode: "0644"
+      loop: "{{ ai_agent_rules_files | selectattr('rules', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.dest }}"
 
-    - name: Install the rules for Codex
+    - name: Point each agent's system settings at the rules
       ansible.builtin.template:
-        src: requirements.toml.j2
-        dest: "{{ ai_agent_rules_codex_file }}"
+        src: "{{ item.template }}"
+        dest: "{{ item.dest }}"
         owner: root
         group: root
         mode: "0644"
+      loop: "{{ ai_agent_rules_files | selectattr('template', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.dest }}"
 
     # The pin compared daily with what the URL publishes, on one host (roles/pin_watch).
     - name: Watch the published rules against the pin

@@ -1,9 +1,24 @@
 ---
+# Each agent's system-wide entry (defaults/main.yml names the channels and their
+# sources): the rules as published (rules: true) or a file in the agent's own format,
+# from a template, that holds or points at them. One table: present writes it, the
+# record below claims it, absent removes it.
+ai_agent_rules_files:
+  - {dest: "{{ ai_agent_rules_dir }}/AGENTS.md", rules: true}  # OpenCode, Copilot CLI, Aider
+  - {dest: "{{ ai_agent_rules_gemini_dir }}/GEMINI.md", rules: true}
+  - {dest: "{{ ai_agent_rules_claude_file }}", rules: true}
+  - {dest: "{{ ai_agent_rules_codex_file }}", template: requirements.toml.j2}
+  - {dest: "{{ ai_agent_rules_gemini_file }}", template: gemini-settings.json.j2}
+  - {dest: "{{ ai_agent_rules_opencode_file }}", template: opencode.json.j2}
+# Gemini CLI loads the GEMINI.md of the directories it includes: one of its own, so the
+# other agents' directory is not in every Gemini workspace.
+ai_agent_rules_gemini_dir: "{{ ai_agent_rules_dir }}/gemini"
 # What present writes, claimed as this role's own (roles/component_record) and removed
-# by absent; a directory goes only once empty.
+# by absent; a directory goes only once empty, the deepest first.
 ai_agent_rules_items: >-
-  {{ ['file:' ~ ai_agent_rules_claude_file, 'file:' ~ ai_agent_rules_codex_file,
-      'dir:' ~ (ai_agent_rules_claude_file | dirname), 'dir:' ~ (ai_agent_rules_codex_file | dirname)]
+  {{ ai_agent_rules_files | map(attribute='dest') | map('regex_replace', '^', 'file:') | list
+     + (ai_agent_rules_files | map(attribute='dest') | map('dirname') | unique
+        | sort(reverse=true) | map('regex_replace', '^', 'dir:') | list)
      + (['file:' ~ pin_watch_dir ~ '/ai_agent_rules.json'] if inventory_hostname == ai_agent_rules_watch_host else []) }}
 # The files in the shape present writes them, for a host whose files predate the claim
 # (component_record_legacy): the rules file starts with the marker; the Codex file is

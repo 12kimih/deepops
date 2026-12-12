@@ -37,6 +37,9 @@ class PresentAbsent(unittest.TestCase):
         self.etc = self.base / "etc"
         self.claude = self.etc / "claude-code/CLAUDE.md"
         self.codex = self.etc / "codex/requirements.toml"
+        self.gemini = self.etc / "gemini-cli/settings.json"
+        self.opencode = self.etc / "opencode/opencode.json"
+        self.rules_dir = self.etc / "ai-agent-rules"
         self.record = self.base / "record.fact"
         self.playbook = self.base / "play.yml"
         self.playbook.write_text(yaml.safe_dump([{
@@ -47,6 +50,9 @@ class PresentAbsent(unittest.TestCase):
                 "ai_agent_rules_sha256": hashlib.sha256(RULES.encode()).hexdigest(),
                 "ai_agent_rules_claude_file": str(self.claude),
                 "ai_agent_rules_codex_file": str(self.codex),
+                "ai_agent_rules_gemini_file": str(self.gemini),
+                "ai_agent_rules_opencode_file": str(self.opencode),
+                "ai_agent_rules_dir": str(self.rules_dir),
                 "component_record_path": str(self.record),
                 "component_record_become": False,
                 "maintenance_reboot_requests_dir": str(self.base / "reboot-requests"),
@@ -69,12 +75,19 @@ class PresentAbsent(unittest.TestCase):
         self.assertGreater(self.play("present"), 0)
         self.assertEqual(self.claude.read_text(), RULES)
         self.assertIn("additional_developer_instructions", self.codex.read_text())
+        # Every other agent reads the same rules: the files as published, and each
+        # agent's system settings pointing at them.
+        self.assertEqual((self.rules_dir / "AGENTS.md").read_text(), RULES)
+        self.assertEqual((self.rules_dir / "gemini/GEMINI.md").read_text(), RULES)
+        gemini = json.loads(self.gemini.read_text())
+        self.assertEqual(gemini, {"context": {"includeDirectories": [str(self.rules_dir / "gemini")]}})
+        opencode = json.loads(self.opencode.read_text())
+        self.assertEqual(opencode["instructions"], [str(self.rules_dir / "AGENTS.md")])
         self.assertEqual(self.play("present"), 0, "a converged rerun changes nothing")
         self.assertGreater(self.play("absent"), 0)
-        self.assertFalse(self.claude.exists() or self.codex.exists())
-        self.assertFalse(
-            self.claude.parent.exists() or self.codex.parent.exists(), "the emptied directories go"
-        )
+        files = (self.claude, self.codex, self.gemini, self.opencode, self.rules_dir / "AGENTS.md")
+        self.assertFalse(any(f.exists() for f in files))
+        self.assertFalse(any(f.parent.exists() for f in files), "the emptied directories go")
         self.assertEqual(json.loads(self.record.read_text())["items"], {})
         self.assertEqual(self.play("absent"), 0, "absent again is a no-op")
 

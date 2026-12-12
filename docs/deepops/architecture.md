@@ -100,6 +100,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 ```text
 ├── roles
 │   ├── ai_agent_rules
+│   ├── ai_agent_rules_defaults
 │   ├── alertmanager
 │   ├── apparmor_userns
 │   ├── ara_server

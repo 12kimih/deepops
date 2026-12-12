@@ -1,25 +1,39 @@
 ---
-# Each agent's admin file holds the approved rules, root's and readable by every user.
+# Each agent's system-wide file holds the approved rules or points at them, root's and
+# readable by every user.
 - name: Verify
   hosts: all
   become: true
+  vars:
+    rules: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/rules.md', rstrip=false) }}"
+    files:
+      - /etc/claude-code/CLAUDE.md
+      - /etc/ai-agent-rules/AGENTS.md
+      - /etc/ai-agent-rules/gemini/GEMINI.md
+      - /etc/codex/requirements.toml
+      - /etc/gemini-cli/settings.json
+      - /etc/opencode/opencode.json
   tasks:
     - name: Read the installed files
       ansible.builtin.stat:
         path: "{{ item }}"
-      loop: [/etc/claude-code/CLAUDE.md, /etc/codex/requirements.toml]
+      loop: "{{ files }}"
       register: ai_agent_rules_files
 
-    - name: Read the rules for Claude Code and Codex
+    - name: Read their contents
       ansible.builtin.slurp:
         src: "{{ item }}"
-      loop: [/etc/claude-code/CLAUDE.md, /etc/codex/requirements.toml]
+      loop: "{{ files }}"
       register: ai_agent_rules_text
 
-    - name: Both are root's, 0644, and hold the rules
+    - name: Each is root's, 0644, and holds the rules or points at them
+      vars:
+        text: "{{ ai_agent_rules_text.results | map(attribute='content') | map('b64decode') | list }}"
       ansible.builtin.assert:
         that:
           - ai_agent_rules_files.results | map(attribute='stat.pw_name') | unique | list == ['root']
           - ai_agent_rules_files.results | map(attribute='stat.mode') | unique | list == ['0644']
-          - ai_agent_rules_text.results[0].content | b64decode == lookup('ansible.builtin.file', playbook_dir ~ '/rules.md', rstrip=false)
-          - "(ai_agent_rules_text.results[1].content | b64decode) is search('additional_developer_instructions = \"<!-- cluster-agent-rules -->')"
+          - text[0] == rules and text[1] == rules and text[2] == rules
+          - "text[3] is search('additional_developer_instructions = \"<!-- cluster-agent-rules -->')"
+          - (text[4] | from_json).context.includeDirectories == ['/etc/ai-agent-rules/gemini']
+          - (text[5] | from_json).instructions == ['/etc/ai-agent-rules/AGENTS.md']
