@@ -49,7 +49,7 @@
 - name: Set the image's hardware as its nodes'
   when: deepops_image_build | bool
   vars:
-    _nodes: "{{ deepops_image_nodes | default({}) }}"
+    _nodes: "{{ deepops_image_nodes }}"
     _hardware: "{{ dict(_nodes.keys() | zip(_nodes.values() | map(attribute='local'))) | nodes_hardware }}"
   block:
     - name: Require the nodes' facts

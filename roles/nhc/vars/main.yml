@@ -6,7 +6,7 @@
 _nhc_hosts: >-
   {%- if deepops_image_build | bool -%}
   {%-   set out = [] -%}
-  {%-   for node, seen in (deepops_image_nodes | default({})) | dictsort -%}
+  {%-   for node, seen in deepops_image_nodes | dictsort -%}
   {%-     set _ = out.append({'name': seen.hostname, 'local': seen.local, 'memtotal_mb': seen.memtotal_mb,
                               'interfaces': hostvars[node]['nhc_check_interfaces'] | default(nhc_check_interfaces)}) -%}
   {%-   endfor -%}
