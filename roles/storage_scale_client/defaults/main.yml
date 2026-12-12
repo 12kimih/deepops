@@ -66,8 +66,10 @@ storage_scale_client_kernel: ""
 # The unit that joins the cluster at boot (storage-scale-join.service): on a stateless
 # node /var/mmfs is empty on every boot, so it restores this node's configuration
 # (mmsdrrestore) and starts GPFS (mmstartup); the file systems then mount as the cluster
-# says (their automount setting). On in an image, off on a host (whose /var/mmfs stays).
-storage_scale_client_join: "{{ deepops_image_build }}"
+# says (their automount setting). On a host, whose /var/mmfs stays, it starts GPFS and
+# waits the same way: on wherever storage_scale_client_join_mounts names file systems to
+# wait for, and always in an image. Off, GPFS starts as the cluster's autoload says.
+storage_scale_client_join: "{{ deepops_image_build | bool or storage_scale_client_join_mounts | length > 0 }}"
 # Where the node finds the cluster's configuration at boot, root's alone: the mmsdrfs file
 # and the cluster's key files (genkeyData<N>), which Warewulf's runtime overlay delivers
 # (roles/warewulf warewulf_runtime_files). With them mmsdrrestore -F needs no remote shell
@@ -87,6 +89,10 @@ storage_scale_client_join_node_name: "%s"
 # How long the unit waits for that address, and for the mounts below, in seconds.
 storage_scale_client_join_timeout: 300
 # Mount points the unit waits for before it ends, so what is ordered after it finds them.
+# It makes each one immutable (chattr +i) before the mount: nothing lands under it.
 storage_scale_client_join_mounts: []
-# The units that need the file systems: ordered after the join unit.
-storage_scale_client_join_before: [slurmd.service]
+# The units that need the file systems: ordered after the join unit, whether it succeeds
+# or gives up. systemd-user-sessions.service is where systemd lets users in (pam_nologin
+# until then; root always may): no one logs in, no lingering user manager and no cron job
+# starts, before the homes are there.
+storage_scale_client_join_before: [slurmd.service, systemd-user-sessions.service]

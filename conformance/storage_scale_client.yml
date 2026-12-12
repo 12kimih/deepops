@@ -87,9 +87,9 @@ upstreams:
         code: [roles/storage_scale_client/vars/main.yml#_storage_scale_client_alt_root, roles/storage_scale_client/vars/main.yml#_storage_scale_client_alt_root_env, "roles/storage_scale_client/tasks/transaction.yml#Install IBM's package files in the image", "roles/storage_scale_client/tasks/remove.yml#Remove IBM's packages from the image"]
         verdict: conforms
       - id: daemon-down
-        text: 'On a host the same scripts unmount the file systems and stop the daemon when the packages change. The role refuses to install, upgrade or remove the client while mmfsd runs: the node is drained and shut down (mmshutdown) first.'
+        text: 'On a host the same scripts unmount the file systems and stop the daemon when the packages change. The role refuses to install, upgrade or remove the client while mmfsd runs: the node is drained and shut down (mmshutdown) first. It refuses the same way while a kernel extension of GPFS is loaded: where the %pre cannot unload them ("Unable to unload one or more GPFS kernel extensions"), an upgrade of gpfs.base is aborted alone and the rest of the transaction is not.'
         source: "observed: rpm -qp --scripts of gpfs.base 5.2.3-6.5"
-        code: ["roles/storage_scale_client/tasks/present.yml#Refuse to change the client under a running daemon", "roles/storage_scale_client/tasks/absent.yml#Refuse to remove the client under a running daemon"]
+        code: ["roles/storage_scale_client/tasks/stopped.yml#Refuse to change the client under a running daemon", "roles/storage_scale_client/tasks/stopped.yml#Refuse to change the client under loaded kernel extensions"]
         verdict: conforms
       - id: boot-units
         text: 'gpfs.base''s %post enables mmautoload and mmccrmonitor (systemctl enable, which works without a running systemd); mmautoload starts GPFS at boot when the node is configured and autoload is set. Inside an image the role keeps them enabled.'

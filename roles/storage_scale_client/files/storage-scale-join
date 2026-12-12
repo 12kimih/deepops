@@ -4,7 +4,8 @@
 # Run once per boot by storage-scale-join.service. A stateless node's /var/mmfs is empty
 # on every boot, so this restores the node's configuration the way IBM's mmsdrrestore
 # restores a node that lost it ("only the local node will be recovered" in a CCR
-# cluster), starts GPFS on the node and waits for the file systems named. It never
+# cluster), starts GPFS on the node and waits for the file systems named. A host that
+# keeps its configuration is started and waited for the same way. It never
 # changes the cluster: no mmaddnode, mmchconfig or mmdelnode.
 #
 # Where the configuration comes from, in this order:
@@ -79,6 +80,16 @@ else
         exit 1
     fi
 fi
+
+# A mount point takes nothing before its file system is there: a login or a service that
+# came first left a home or data of its own on the host's disk, hidden under the mount.
+# The immutable flag (chattr(1)) holds for root too and does not hinder the mount; it is on
+# the directory below, so it can be set only here, before GPFS starts.
+for mount in $mounts; do
+    if [[ -d $mount ]] && ! mountpoint -q "$mount"; then
+        chattr +i "$mount" || say "cannot protect $mount: its file system has no immutable flag"
+    fi
+done
 
 "$mm/mmstartup"
 

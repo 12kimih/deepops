@@ -411,7 +411,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 #storage_scale_client_join_node_name: "%s"
 #storage_scale_client_join_server: ""
 #storage_scale_client_join_mounts: []
-#storage_scale_client_join_before: [slurmd.service]
+#storage_scale_client_join_before: [slurmd.service, systemd-user-sessions.service]
 # Shared data and collaboration folders on the home server (docs/slurm-cluster/shared-space.md)
 #slurm_enable_shared_space: false
 # The shared data's one budget (the disk report warns at cluster_user_warn_fraction of it);

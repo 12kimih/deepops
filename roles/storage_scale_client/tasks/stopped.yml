@@ -1,0 +1,41 @@
+---
+# GPFS must be stopped on the host, its file systems unmounted and its kernel extensions
+# unloaded, before a package changes (storage_scale_client_stopped_for says which change):
+# IBM's package scripts unmount and stop what still runs, never under the jobs of a
+# running node. With an extension they cannot unload, since a process still uses a file
+# system, gpfs.base's %pre fails the package alone: the transaction's other packages
+# change, the running kernel's extensions go with the old gpfs.gpl, and the host is left
+# with a client that starts on no kernel. Both are refused here, before anything changes.
+- name: Look for the GPFS daemon
+  ansible.builtin.command:
+    argv: [pgrep, -x, mmfsd]
+  register: storage_scale_client_daemon
+  changed_when: false
+  failed_when: false  # not running
+  check_mode: false  # read-only; --check needs the result
+
+- name: Refuse to change the client under a running daemon
+  ansible.builtin.assert:
+    that: storage_scale_client_daemon.rc != 0
+    fail_msg: >-
+      GPFS runs on this host, and {{ storage_scale_client_stopped_for }} would unmount its file
+      systems and stop it: drain the node, shut GPFS down on it (mmshutdown), then run again.
+    quiet: true
+
+- name: Read the kernel extensions loaded
+  ansible.builtin.command:
+    argv: [awk, '$1 ~ /^(mmfs|mmfs26|mmfslinux|tracedev)$/ {print $1}', /proc/modules]
+  register: storage_scale_client_loaded
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Refuse to change the client under loaded kernel extensions
+  ansible.builtin.assert:
+    that: storage_scale_client_loaded.stdout_lines | length == 0
+    fail_msg: >-
+      GPFS is down on this host but its kernel extensions are still loaded
+      ({{ storage_scale_client_loaded.stdout_lines | join(', ') }}): a process still uses one of its file
+      systems, and {{ storage_scale_client_stopped_for }} would fail half-way. End what holds the mount
+      points (a login, a service, a shell whose directory is there), run mmshutdown again, which
+      unloads them, then run again.
+    quiet: true

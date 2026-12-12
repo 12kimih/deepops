@@ -75,28 +75,12 @@
     storage_scale_client_build_needed: >-
       {{ (_storage_scale_client_gplbin ~ ' ' ~ storage_scale_client_version) not in storage_scale_client_installed.stdout_lines }}
 
-# IBM's package scripts unmount the file systems and stop the daemon on an upgrade
-# (gpfs.base %pre): never under the jobs of a running node. On a host the site shuts
-# GPFS down first (mmshutdown on this node, drained); inside an image nothing runs.
-- name: Look for the GPFS daemon
-  ansible.builtin.command:
-    argv: [pgrep, -x, mmfsd]
-  register: storage_scale_client_daemon
-  changed_when: false
-  failed_when: false  # not running
-  check_mode: false  # read-only; --check needs the result
-  when:
-    - not deepops_image_build | bool
-    - storage_scale_client_install_needed | bool or storage_scale_client_build_needed | bool
-
-- name: Refuse to change the client under a running daemon
-  ansible.builtin.assert:
-    that: storage_scale_client_daemon.rc | default(1) != 0
-    fail_msg: >-
-      GPFS runs on this host, and installing IBM Storage Scale {{ storage_scale_client_version }} or its
-      portability layer for {{ storage_scale_client_kernel_release }} would unmount its file systems and stop
-      it: drain the node, shut GPFS down on it (mmshutdown), then run again.
-    quiet: true
+- name: Require GPFS to be stopped on the host
+  ansible.builtin.include_tasks: stopped.yml
+  vars:
+    storage_scale_client_stopped_for: >-
+      installing IBM Storage Scale {{ storage_scale_client_version }} or its portability layer for
+      {{ storage_scale_client_kernel_release }}
   when:
     - not deepops_image_build | bool
     - storage_scale_client_install_needed | bool or storage_scale_client_build_needed | bool

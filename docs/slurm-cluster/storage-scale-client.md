@@ -10,8 +10,9 @@ The role runs in two places:
 
 - **A stateful host** (`[storage-scale-client]`, `slurm_enable_storage_scale_client`,
   `playbooks/generic/storage-scale-client.yml`). The role installs the client, builds the
-  portability layer for the running kernel and leaves the join unit off: the host keeps
-  its own `/var/mmfs`.
+  portability layer for the running kernel. The host keeps its own `/var/mmfs`. Where
+  `storage_scale_client_join_mounts` names file systems, the join unit starts GPFS at
+  boot and waits for them, as on a node.
 - **A Warewulf node image** (`slurm_enable_storage_scale_client`, the group
   `warewulf-image`, [Changing an image](./warewulf.md#changing-an-image)). The role installs the client in
   the image, builds the portability layer for the image's kernel, and turns on a unit that
@@ -90,18 +91,24 @@ the scripts never reach the server.
 ## Joining the cluster at boot
 
 A stateless node's `/var/mmfs` is empty at every boot. `storage-scale-join.service` runs
-before `mmautoload` and before `storage_scale_client_join_before` (`slurmd` by default),
-after the network and wwclient. In order, it:
+before `mmautoload` and before `storage_scale_client_join_before`, after the network and
+wwclient. By default those are `slurmd` and `systemd-user-sessions`, the unit that lets
+users log in: until it runs, only root can. In order, it:
 
 1. waits until the node's admin node name is one of its own addresses
    (`storage_scale_client_join_node_name`, a printf pattern of the short host name:
    `%s-ib` for nodes named after their InfiniBand interface), because `mmsdrrestore`
    finds the node by its local addresses;
 2. restores the configuration with `mmsdrrestore`;
-3. starts GPFS with `mmstartup`;
-4. waits for each of `storage_scale_client_join_mounts`, so units ordered after it find
+3. makes each of `storage_scale_client_join_mounts` immutable (`chattr +i`) while nothing
+   is mounted there, so nothing can be written under the mount;
+4. starts GPFS with `mmstartup`;
+5. waits for each of `storage_scale_client_join_mounts`, so units ordered after it find
    the file systems. The file systems mount as the cluster says (their automount
    setting).
+
+If GPFS does not come up, the unit gives up after `storage_scale_client_join_timeout` and
+users are let in without the file systems, so an administrator can still reach the host.
 
 The configuration comes from one of two places:
 
@@ -143,8 +150,8 @@ the repository.
 `storage_scale_client_state: absent` (or `deepops_component_removals:
 [storage_scale_client]` for a stateful host; the component has `removal: explicit`)
 removes the packages, the portability layer, the build packages the role installed, and
-the join unit. It refuses on a host where `mmfsd` runs: drain the node and run
-`mmshutdown` on it first. `/var/mmfs`, the node's cluster configuration, stays. Removing
+the join unit. It refuses on a host where `mmfsd` runs or its kernel extensions are
+loaded: drain the node and run `mmshutdown` on it first. `/var/mmfs`, the node's cluster configuration, stays. Removing
 the node from the cluster is the storage administrator's job.
 
 ## Tests

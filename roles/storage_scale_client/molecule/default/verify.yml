@@ -34,6 +34,7 @@
           - join_shown.stdout is search('UnitFileState=enabled')
           - join_shown.stdout is search('Before=.*mmautoload\.service')
           - join_shown.stdout is search('Before=.*slurmd\.service')
+          - join_shown.stdout is search('Before=.*systemd-user-sessions\.service')
           - ((join_unit.content | b64decode) is search('After=network-online.target wwclient.service')) == with_rpms
         fail_msg: "{{ join_unit.content | b64decode }}\n{{ join_shown.stdout }}"
         quiet: true
