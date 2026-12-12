@@ -24,8 +24,8 @@ A cycle may run through any unit on the host (a package's, one an older deploy l
 which no template test sees; this is where every role's units meet them.
 
 A task that started or restarted a long-running service then watches it for SETTLE
-seconds (the task's settle, default below; 0 leaves it) and fails when it failed or went
-into a restart loop, with its last journal lines: systemd reports a simple service
+seconds (the task's settle, default below; 0 leaves it) and fails when it failed, went
+into a restart loop or ended by itself, with its last journal lines: systemd reports a simple service
 started as soon as its process is, so a program that dies a second later passed as
 started (the cluster bot restarted 40 times after a deploy that said ok, 2026-11-26). A
 oneshot's start already waits for it to finish, so it is not watched: its failure fails
@@ -55,8 +55,9 @@ CYCLE = ("Found ordering cycle", "Found dependency on", "to break ordering cycle
 # configuration) is gone within it, and systemd's own restart delay is longer.
 SETTLE = 5
 # On the host: watch unit $1 for $2 seconds. Exit 3 with what went wrong and its last
-# journal lines when it failed, sits in a restart, or restarted meanwhile; exit 0 with
-# its state otherwise, or "oneshot" for a unit that is not watched.
+# journal lines when it failed, sits in a restart, restarted meanwhile, or ended by
+# itself; exit 0 with its state otherwise, or "oneshot" for a unit that is not watched. A
+# unit whose Condition*= or ExecCondition= kept it from starting is inactive by design.
 SETTLE_SCRIPT = r"""
 u="$1"; secs="$2"
 [ "$(systemctl show -P Type "$u")" = oneshot ] && { echo oneshot; exit 0; }
@@ -68,6 +69,8 @@ while [ "$i" -lt "$secs" ]; do
   now=$(systemctl show -P NRestarts "$u")
   case "$state" in
     failed/*|*/auto-restart) bad="$state" ;;
+    inactive/*) [ "$(systemctl show -P ConditionResult "$u")/$(systemctl show -P Result "$u")" = yes/success ] &&
+      bad="ended by itself ($state)" ;;
     *) [ "$now" != "$before" ] && bad="restarted $((now - before)) time(s)" ;;
   esac
   if [ -n "${bad:-}" ]; then
