@@ -101,6 +101,16 @@
     - not deepops_image_build | bool
     - storage_scale_client_install_needed | bool or storage_scale_client_build_needed | bool
 
+# The set is the client's whole (client-packages: "The protocol, GUI, Java and
+# performance-monitoring packages are not a client's"): one it does not name, left by an
+# earlier install (its sensors, its man pages), would stay at the release it came with
+# beside the client the role moves on. None is a part the daemon runs on.
+- name: Remove IBM's packages the client's set does not name
+  ansible.builtin.include_tasks: remove.yml
+  vars:
+    storage_scale_client_remove_packages: "{{ _storage_scale_client_undeclared }}"
+  when: _storage_scale_client_undeclared | length > 0
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

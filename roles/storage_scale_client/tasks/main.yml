@@ -5,6 +5,16 @@
     fail_msg: "storage_scale_client_state must be present, absent or kept, not {{ storage_scale_client_state }}."
     quiet: true
 
+# Every IBM package on the host (the image), the client's set and any other: present
+# removes those its set does not name, absent the set.
+- name: Read IBM's packages installed
+  ansible.builtin.command:
+    argv: [rpm, -qa, --queryformat, '%{NAME}\n', 'gpfs.*']
+  register: storage_scale_client_found
+  changed_when: false
+  when: storage_scale_client_state != 'kept'
+  check_mode: false  # read-only; --check needs the result
+
 - name: "Make the Storage Scale client {{ storage_scale_client_state }}"
   ansible.builtin.include_tasks: "{{ storage_scale_client_state }}.yml"
   when: storage_scale_client_state != 'kept'
