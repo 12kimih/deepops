@@ -16,9 +16,14 @@
     component_record_left: >-
       {{ component_record_left | default([]) | difference(['cluster_tools_lib']) + (['cluster_tools_lib'] if not (cluster_tools_lib_move | bool or deepops_site_run is defined or not cluster_tools_lib_package.stat.exists) else []) }}
 
+# Once a run on each host: the checkout does not change within it, and every later role
+# that depends on this one would publish the same release again (54 times, about 1,100
+# tasks, in one node image's deploy, 2026-12-12).
 - name: Publish the package
   ansible.builtin.include_tasks: publish.yml
-  when: "'cluster_tools_lib' not in component_record_left"
+  when:
+    - "'cluster_tools_lib' not in component_record_left"
+    - not cluster_tools_lib_published | default(false)
 
 - name: Keep the live package where it is what this play's roles need
   when: "'cluster_tools_lib' in component_record_left"

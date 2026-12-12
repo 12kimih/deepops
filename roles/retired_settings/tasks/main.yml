@@ -1,10 +1,15 @@
 ---
+# One lookup for every name at once: a loop over the list ran an assert per retired name
+# in every role that depends on this one, about 21,000 iterations in one node image's
+# deploy (2026-12-12), for an answer a single varnames query gives.
 - name: Refuse a retired setting
+  vars:
+    _retired_settings_set: >-
+      {{ query('ansible.builtin.varnames',
+               '^(' ~ (retired_settings | list | map('regex_escape') | join('|')) ~ ')$') | sort }}
   ansible.builtin.assert:
-    # item.key is the NAME, always defined in a loop; ask whether a variable of that name is set.
-    that: query('ansible.builtin.varnames', '^' ~ item.key ~ '$') | length == 0
-    fail_msg: "{{ item.key }} is retired: set {{ item.value }} instead."
+    that: _retired_settings_set | length == 0
+    fail_msg: >-
+      {{ _retired_settings_set | zip(_retired_settings_set | map('extract', retired_settings))
+         | map('join', ' is retired: set ') | map('regex_replace', '$', ' instead.') | join(' ') }}
     quiet: true
-  loop: "{{ retired_settings | dict2items }}"
-  loop_control:
-    label: "{{ item.key }}"

@@ -49,3 +49,4 @@
 - name: Note that the live package is this checkout's
   ansible.builtin.set_fact:
     cluster_tools_lib_verified: "{{ cluster_tools_lib_modules | map('basename') | list }}"
+    cluster_tools_lib_published: true
