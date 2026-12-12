@@ -142,6 +142,32 @@ warewulf_slurmctld: "{{ warewulf_ipaddr }}"
 # configuration, where the server is a node of that cluster).
 warewulf_runtime_files: []
 
+# The nodes' accounts from the server, for every name it has. `wwctl image syncuser`
+# writes an image's /etc/passwd and /etc/group as "the equivalent file from the host
+# while retaining names unique to the image" (internal/pkg/image/syncuser.go, update), but
+# only when the image is imported or built; Warewulf's syncuser overlay then puts the
+# image's lines first (its passwd.ww and group.ww), so a later change on the server to
+# an account or a group's members (one taken out of docker or wheel, a shell set to
+# nologin) never reached a booted node. true: templates in the runtime overlay, which
+# the nodes fetch again while they run, merge as syncuser does: the server's files, then
+# the names only the image has. false: Warewulf's order, the image's as it was built.
+warewulf_accounts_from_server: true
+
+# The server's password hashes for the nodes it gives its accounts. Warewulf's syncuser
+# overlay "updates /etc/passwd and /etc/group" alone (Overlays, syncuser): a node then
+# knows every account and none of their passwords, so password logins (SSH, a login
+# node's users) and an administrator's password for sudo fail there. true: its
+# /etc/shadow and /etc/gshadow too, merged the same way, root's alone. Leave false where a
+# directory (roles/sssd_client) holds the passwords, or no password is ever typed on a node.
+warewulf_syncuser_shadow: false
+
+# Build the overlays again whenever the server's account files change: Warewulf "will
+# attempt to build/update overlays as needed ... but not all cases are detected, and
+# manual overlay builds are often necessary" (Overlays, Building Overlays), and a change
+# of the server's accounts is one it does not detect, so a new account, group or password
+# reached no node. A path unit on the server (its own service runs `wwctl overlay build`).
+warewulf_syncuser_rebuild: true
+
 # What the image play mounts in the image's root while the roles run, as `wwctl image
 # exec` does (its child process: /dev, /sys, /proc and /run, then warewulf.conf's image
 # mounts, the server's resolv.conf read-only), each {fstype, src, dest, opts}.

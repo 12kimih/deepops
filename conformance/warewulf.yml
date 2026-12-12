@@ -45,6 +45,11 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf-node-images/blob/main/README.md, title: "Warewulf node images (ghcr.io/warewulf/warewulf-rockylinux; rockylinux-9 and -10 Containerfile, image_exit.sh, excludes)", read: 2026-12-10}
       - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC 4.2.1 Install Guide, Rocky 10, Warewulf + Slurm (sections 2.4, 5.1 to 5.7, 7.1, 7.3)", read: 2026-12-10}
       - {url: https://github.com/openhpc/ohpc/blob/v4.2.1.GA/components/admin/examples/SOURCES/slurmd.ww, title: "OpenHPC's slurmd.ww (configless slurmd from the slurmctld tag)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/image/syncuser.go, title: "image/syncuser.go (update: the image's passwd and group become the host's file plus the names only the image has)", read: 2026-12-13}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/syncuser/rootfs/etc/group.ww, title: "The syncuser overlay's group.ww and passwd.ww (the image's lines first, then the server's, the first of a name kept)", read: 2026-12-13}
+      - {url: https://github.com/warewulf/warewulf/issues/730, title: "Issue 730, Preserve file capabilities when booting cluster node (open at v4.7.2: cpio keeps no xattrs; the maintainers' way: a getfattr record written at build, restored by a prescript as the SELinux one)", read: 2026-12-13}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/wwinit/rootfs/warewulf/run-init, title: "wwinit's run-init (each /warewulf/init.d script run with sh, in name order, before init)", read: 2026-12-13}
+      - {url: https://www.freedesktop.org/software/systemd/man/latest/systemd.path.html, title: "systemd.path (PathChanged: activated when a file open for writing is closed)", read: 2026-12-13}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/troubleshooting/troubleshooting.rst, title: "Troubleshooting (container runtimes need a tmpfs root; tmpfs and NUMA)", read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/selinux.rst, title: "SELinux-enabled Images (tmpfs root, the image's /etc/sysconfig/selinux)", read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/wwinit/rootfs/warewulf/init.d/90-selinux, title: "wwinit's SELinux prescript (selinux=0, a rootfs root, then load_policy and restorecon)", read: 2026-12-12}
@@ -178,6 +183,23 @@ upstreams:
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/el-quickstart.rst
         code: ["roles/warewulf/tasks/services.yml#Build the overlays"]
         verdict: conforms
+      - id: accounts-from-server
+        text: '`wwctl image syncuser` "replace[s] /etc/passwd (or /etc/group) in the image with the equivalent file from the host while retaining names unique to the image", at import, exec, shell or build alone; the syncuser overlay "updates /etc/passwd and /etc/group to include all users on both the Warewulf server and from the image", the image''s lines first (passwd.ww, group.ww: UniqueField keeps the first), so the image''s copy as built wins for every name both have. The role''s runtime templates merge as syncuser.go does, the server''s file first, and the runtime overlay is fetched again while the nodes run; shadow and gshadow the same way where set, mode 0000.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/image/syncuser.go
+        code: [roles/warewulf/defaults/main.yml#warewulf_accounts_from_server, roles/warewulf/vars/main.yml#_warewulf_account_templates_all, "roles/warewulf/tasks/overlays.yml#Give the nodes the server's accounts"]
+        expect: {warewulf_accounts_from_server: true}
+        verdict: conforms
+      - id: accounts-rebuild
+        text: '"Warewulf will attempt to build/update overlays as needed (configurable in the warewulf.conf); but not all cases are detected, and manual overlay builds are often necessary" (Overlays, Building Overlays): a change of the server''s account files is one it does not detect. A path unit (PathChanged on the four files, also when one is replaced) starts `wwctl overlay build`.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/overlays.rst
+        code: [roles/warewulf/defaults/main.yml#warewulf_syncuser_rebuild, "roles/warewulf/tasks/services.yml#Install the account files' rebuild units", "roles/warewulf/tasks/services.yml#Watch the server's accounts"]
+        expect: {warewulf_syncuser_rebuild: true}
+        verdict: conforms
+      - id: file-capabilities
+        text: 'The image a node boots is a cpio archive, and "file caps are lost at node boot time" (issue 730, open at v4.7.2; PR 2043 not merged): "use get/setfattr to generate a file during image build that could be re-applied during deployment by wwprescripts, similar to what we do for selinux support". The role records security.capability with getfattr --dump when it closes an image and restores it with setfattr --restore in a prescript of the system overlay (run-init runs /warewulf/init.d in order before init). Without it enroot+caps'' enroot-aufs2ovlfs and enroot-mksquashovlfs lose cap_sys_admin and cap_mknod, and an unprivileged import fails.'
+        source: https://github.com/warewulf/warewulf/issues/730
+        code: [roles/warewulf/vars/main.yml#_warewulf_file_caps_record, "roles/warewulf/tasks/image_close_set.yml#Record the image's file capabilities", "roles/warewulf/tasks/overlays.yml#Restore the image's file capabilities at boot"]
+        verdict: conforms
       - id: image-exec
         text: 'An imported image "remains mutable, and can be modified on the Warewulf server" with `wwctl image shell` or exec, which mount /dev, /sys, /proc and /run and warewulf.conf''s image mounts in it, run /etc/warewulf/image_exit.sh at the end and build the image. The image play enters it the same way through a chroot connection and ends the same way.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst
@@ -230,6 +252,8 @@ upstreams:
         text: 'An image reference with both a tag and a digest is refused by the image library wwctl uses (containers/image), so the role imports repository@digest and keeps the tag for the name.'
         source: "observed: wwctl image import of ghcr.io/warewulf/warewulf-rockylinux by digest, Rocky Linux 9 and 10, 4.7.2"
         code: [plugins/filter/warewulf.py]
+    own_settings:
+      warewulf_syncuser_shadow: deepops' own switch, off by default; the nodes get the server's password hashes (shadow and gshadow, root's alone) only where no directory holds the passwords and a password is typed on a node, as Warewulf 3's `wwsh file` copied them. Warewulf ships no shadow template.
 
   # The node images the role imports: the Warewulf project's own, one per Rocky Linux
   # release, by digest. The newest tag is the version; a new point release of either is
