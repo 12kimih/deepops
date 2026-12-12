@@ -40,7 +40,8 @@ storage_scale_client_checksums: {}
 # (Installing IBM Storage Scale packages on Linux systems): the base, the portability
 # layer's source, the messages, GSKit, compression, and the edition's license package
 # (storage_scale_client_license_package). The protocol, GUI, Java and
-# performance-monitoring packages are not a client's.
+# performance-monitoring packages are not a client's. The set is the client's whole: an
+# IBM package (gpfs.*) installed that it does not name is removed.
 storage_scale_client_packages: [gpfs.base, gpfs.gpl, gpfs.msg.en_US, gpfs.gskit, gpfs.compression]
 # The edition's license package: gpfs.license.da (Data Access), gpfs.license.dm (Data
 # Management), gpfs.license.std, gpfs.license.adv, as the site is licensed.

@@ -4,13 +4,6 @@
 # cluster (mmdelnode) is the cluster administrator's, never this role's. On a host,
 # IBM's package scripts unmount the file systems and stop the daemon, so a running
 # daemon is refused first; inside an image the packages go through the alternate root.
-- name: Read IBM's packages installed
-  ansible.builtin.command:
-    argv: [rpm, -qa, --queryformat, '%{NAME}\n', 'gpfs.*']
-  register: storage_scale_client_found
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
-
 - name: Name the client's packages installed
   ansible.builtin.set_fact:
     storage_scale_client_installed_packages: >-

@@ -32,9 +32,9 @@ upstreams:
         code: [roles/storage_scale_client/defaults/main.yml#storage_scale_client_source, "roles/storage_scale_client/tasks/present.yml#Check the settings", "roles/storage_scale_client/tasks/present.yml#Require every package file"]
         verdict: conforms
       - id: client-packages
-        text: 'Every node installs the base, the portability layer''s source, the edition''s license package, GSKit, the messages and compression (`rpm -ivh gpfs.base*.rpm gpfs.gpl*rpm gpfs.license*rpm gpfs.gskit*rpm gpfs.msg*rpm gpfs.compression*rpm`, with gpfs.adv and gpfs.crypto for the editions that have them). The protocol, GUI, Java and performance-monitoring packages are not a client''s. The license package is the site''s edition (gpfs.license.da for Data Access).'
+        text: 'Every node installs the base, the portability layer''s source, the edition''s license package, GSKit, the messages and compression (`rpm -ivh gpfs.base*.rpm gpfs.gpl*rpm gpfs.license*rpm gpfs.gskit*rpm gpfs.msg*rpm gpfs.compression*rpm`, with gpfs.adv and gpfs.crypto for the editions that have them). The protocol, GUI, Java and performance-monitoring packages are not a client''s. The license package is the site''s edition (gpfs.license.da for Data Access). The set is the client''s whole: an IBM package it does not name, left by an earlier install, is removed.'
         source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_manuallyinstallingonlinux_packages.html
-        code: [roles/storage_scale_client/defaults/main.yml#storage_scale_client_packages, roles/storage_scale_client/defaults/main.yml#storage_scale_client_license_package, roles/storage_scale_client/vars/main.yml#_storage_scale_client_wanted]
+        code: [roles/storage_scale_client/defaults/main.yml#storage_scale_client_packages, roles/storage_scale_client/defaults/main.yml#storage_scale_client_license_package, roles/storage_scale_client/vars/main.yml#_storage_scale_client_wanted, roles/storage_scale_client/vars/main.yml#_storage_scale_client_undeclared, "roles/storage_scale_client/tasks/present.yml#Remove IBM's packages the client's set does not name"]
         expect:
           storage_scale_client_packages: {contains: [gpfs.base, gpfs.gpl, gpfs.msg.en_US, gpfs.gskit, gpfs.compression]}
           storage_scale_client_license_package: gpfs.license.da

@@ -13,6 +13,11 @@ _storage_scale_client_wanted: >-
   {%- endfor -%}
   {{ wanted }}
 _storage_scale_client_files: "{{ _storage_scale_client_wanted | map(attribute='file') | list }}"
+# IBM's packages installed that the set does not name, the portability layers aside
+# (gpl.yml keeps the one of the kernel built for): present removes them.
+_storage_scale_client_undeclared: >-
+  {{ storage_scale_client_found.stdout_lines | reject('match', 'gpfs\.gplbin-')
+     | difference(_storage_scale_client_set) }}
 
 # The portability layer's package, as the source's makefile names it (gpfs.gplbin.spec:
 # gpfs.gplbin-<kernel>, at the release's version), built for one kernel.
