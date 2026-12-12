@@ -129,6 +129,29 @@
         group: warewulf
         mode: "0640"
 
+    # wwctl configure ssh makes the directory itself, 0755 (configure/ssh.go); the keys
+    # it adopts come first.
+    - name: Make Warewulf's key directory
+      ansible.builtin.file:
+        path: "{{ warewulf_keys_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: warewulf_ssh_host_keys_from | length > 0
+
+    - name: Adopt the nodes' SSH host keys from the provisioner this one replaces
+      ansible.builtin.copy:
+        src: "{{ warewulf_ssh_host_keys_from }}/ssh_host_{{ item.0 }}_key{{ item.1 }}"
+        dest: "{{ warewulf_keys_dir }}/ssh_host_{{ item.0 }}_key{{ item.1 }}"
+        remote_src: true
+        force: false  # a key Warewulf has is its own
+        owner: root
+        group: root
+        mode: "{{ '0644' if item.1 else '0600' }}"
+      loop: "{{ warewulf_ssh_key_types | product(['', '.pub']) | list }}"
+      when: warewulf_ssh_host_keys_from | length > 0
+
     - name: Write the site overlays
       ansible.builtin.include_tasks: overlays.yml
 

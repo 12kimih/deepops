@@ -36,6 +36,7 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/node/datastructure.go, title: "nodes.conf's fields (the YAML names Warewulf reads)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/util/util.go, title: "util.go (BuildFsImage: the image written by cpio, compressed by pigz or gzip)", read: 2026-12-11}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/configure/ssh.go, title: "configure/ssh.go (ssh-keygen for the cluster's keys)", read: 2026-12-11}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/config/ssh.go, title: "config/ssh.go (warewulf.conf ssh: key types, default ed25519, ecdsa, rsa)", read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/warewulfd/daemon.go, title: "warewulfd/daemon.go (DaemonReload: /usr/sbin/service warewulfd reload)", read: 2026-12-11}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/app/wwctl/configure/main.go, title: "wwctl configure --all: TLS, warewulfd, TFTP, DHCP, NFS, SSH, then hostfile", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/host/rootfs/etc/hosts.ww, title: "The host overlay's /etc/hosts template (IncludeBlock of /etc/hosts, then the nodes)", read: 2026-12-10}
@@ -73,6 +74,11 @@ upstreams:
         code: ["roles/warewulf/tasks/services.yml#Configure DHCP, TFTP, NFS and SSH", "roles/warewulf/tasks/services.yml#Restart warewulfd"]
         verdict: deviates
         reason: The cluster's /etc/hosts has one writer (roles/deepops_hosts, from fragments); the nodes are listed through its fragment (warewulf_hosts) with the address and name hosts.ww gives each node's primary device. TLS is off (the default), so its step does nothing.
+      - id: keep-node-host-keys
+        text: '`wwctl configure ssh` makes each node host key /etc/warewulf/keys/ssh_host_<type>_key with ssh-keygen only when no file of that name is there ("Skipping, key already exists"), for the key types warewulf.conf names (ssh: key types, default ed25519, ecdsa, rsa). The role copies a replaced provisioner''s keys of those names there first, never over one Warewulf has, so the nodes keep their host keys.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/configure/ssh.go
+        code: ["roles/warewulf/tasks/present.yml#Adopt the nodes' SSH host keys from the provisioner this one replaces", roles/warewulf/defaults/main.yml#warewulf_ssh_host_keys_from, roles/warewulf/vars/main.yml#warewulf_ssh_key_types]
+        verdict: conforms
       - id: host-overlay-hosts
         text: '"Any modification of a distribution overlay with wwctl actually makes changes to an automatically-generated site overlay cloned from the distribution overlay"; "A site overlay always takes precedence over a distribution overlay with the same name." The role deletes /etc/hosts.ww from the host overlay with `wwctl overlay delete`, and clones it again for a new release, since the site copy shadows the new distribution overlay whole.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/overlays.rst

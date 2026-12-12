@@ -32,6 +32,12 @@ warewulf_netmask: ""
 # runtime overlay, which holds MUNGE's key and the SSH host keys, is served only to a
 # privileged source port, which only root on a node has.
 warewulf_secure: true
+# A directory holding the nodes' SSH host keys from the provisioner this one replaces
+# (Warewulf 3: /etc/warewulf/vnfs/ssh), which become Warewulf's own: the nodes keep their
+# host keys, so the users' known_hosts entries for them stay right. `wwctl configure ssh`
+# makes a key only where /etc/warewulf/keys has none of that name (configure/ssh.go), so
+# a key Warewulf already has is never replaced. "" = Warewulf makes new keys.
+warewulf_ssh_host_keys_from: ""
 # warewulf.conf dhcp: the static template gives each node of nodes.conf its own lease
 # and no dynamic range, as OpenHPC 4.2.1 sets it: every node is in the inventory with
 # its hardware address, so no unknown machine gets an address. default (with a range,
