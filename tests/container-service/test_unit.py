@@ -120,6 +120,14 @@ class Unit(unittest.TestCase):
         )
         self.assertEqual(self.unit().count("ExecStartPre="), 3)
 
+    def test_a_condition_skips_the_unit_where_it_fails(self):
+        """A node image holds GPU containers on its CPU nodes too: the unit is skipped
+        there (ExecCondition=), not failed and retried."""
+        unit = self.unit(exec_condition=[["/bin/sh", "-c", 'test "$x" = 100%']])
+        self.assertIn('ExecCondition=/bin/sh "-c" "test \\"$$x\\" = 100%%"\n', unit)
+        self.assertLess(unit.index("ExecCondition="), unit.index("ExecStartPre="))
+        self.assertNotIn("ExecCondition=", self.unit())
+
     def test_each_argument_reaches_the_program_as_given(self):
         """2026-12-03: the args went into ExecStart raw, so systemd split one at a space
         and would expand a $ or % in it (node-exporter's unit-include was hand-quoted for

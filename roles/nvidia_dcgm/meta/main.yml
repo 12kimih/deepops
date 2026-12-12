@@ -5,7 +5,7 @@ dependencies:
   - role: nvidia_versions  # nvidia_driver_cuda_major, nvidia_dgx_cuda_major
   - role: retired_settings  # dcgm_dgx_pkg_map, dcgm_dgx_pkg_name
   - role: proxy_defaults  # proxy_env
-  - role: deepops_paths  # dcgm_hostengine_socket, deepops_image_build
+  - role: deepops_paths  # dcgm_hostengine_socket, deepops_image_build, deepops_nvidia_gpu_condition
 
 galaxy_info:
   namespace: deepops

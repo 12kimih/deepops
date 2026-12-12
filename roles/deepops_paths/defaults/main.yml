@@ -151,6 +151,16 @@ deepops_image_build: "{{ (ansible_connection | default('')) is search('chroot') 
 # image_open): the mounts its nodes have (roles/facts), their facts by node (roles/facts,
 # roles/nhc), and whether they boot with SELinux (deepops_selinux below). None elsewhere.
 deepops_image_mounts: []
+# An ExecCondition= command (argv; filter systemd_exec_line) that succeeds where the host
+# has an NVIDIA GPU, a PCI device of vendor 0x10de and display class 0x03, which the
+# kernel lists before any unit starts: the GPU stack's units (the persistence daemon,
+# the CDI refresh, DCGM and its exporter) are skipped elsewhere. A node image every node
+# boots holds them on its CPU nodes too, where each would fail and keep failing.
+deepops_nvidia_gpu_condition:
+  - /bin/sh
+  - -c
+  - 'for d in /sys/bus/pci/devices/*; do [ "$(cat "$d/vendor")" = 0x10de ] || continue; case "$(cat "$d/class")" in 0x03*) exit 0;; esac; done; exit 1'
+
 deepops_image_nodes: {}
 deepops_image_selinux: false
 # Whether SELinux loads a policy here, enforcing or permissive: labels, booleans and port

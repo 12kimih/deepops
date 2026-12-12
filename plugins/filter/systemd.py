@@ -15,6 +15,14 @@ def systemd_exec_arg(value):
     return f'"{escaped}"'
 
 
+def systemd_exec_line(argv):
+    """An Exec*= command line of ARGV (a list): the program as it is, each argument as
+    systemd_exec_arg gives it."""
+    if isinstance(argv, str) or not argv:
+        raise AnsibleFilterError(f"systemd_exec_line: a non-empty list of words, not {argv!r}")
+    return " ".join([str(argv[0])] + [systemd_exec_arg(word) for word in argv[1:]])
+
+
 # The resource-control settings that cap a cgroup's writes in the block layer
 # (systemd.resource-control(5); the BlockIO names are the cgroup v1 ones).
 WRITE_THROTTLES = ("IOWriteBandwidthMax", "IOWriteIOPSMax", "BlockIOWriteBandwidth")
@@ -35,4 +43,8 @@ def systemd_write_throttles(settings):
 
 class FilterModule:
     def filters(self):
-        return {"systemd_exec_arg": systemd_exec_arg, "systemd_write_throttles": systemd_write_throttles}
+        return {
+            "systemd_exec_arg": systemd_exec_arg,
+            "systemd_exec_line": systemd_exec_line,
+            "systemd_write_throttles": systemd_write_throttles,
+        }

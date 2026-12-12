@@ -204,6 +204,8 @@
 
       [Service]
       Type=forking
+      # Only where there is a GPU: a node image holds the driver on CPU nodes too.
+      ExecCondition={{ deepops_nvidia_gpu_condition | systemd_exec_line }}
       # Every GPU initialized and its device file there first: udev makes the files
       # (Ubuntu's 71-nvidia.rules) while this unit starts from multi-user.target, and the
       # daemon never retries a GPU it could not open (3 of 7 left out after a reboot,

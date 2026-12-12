@@ -50,6 +50,9 @@
 #   health_socket    the unix socket health_url is reached on ("" over TCP)
 #   exec_start_pre   commands systemd runs on the host before each start, each a list
 #                of words ([[rm, -f, /run/x/x.sock]]): what a killed container left behind
+#   exec_condition   commands, each a list of words, that must succeed for the unit to
+#                start; one that fails skips it, not a failure (systemd's ExecCondition=):
+#                a container for hardware the host lacks (deepops_nvidia_gpu_condition)
 #   backup       state to copy before a new image first runs on it, {paths: [host
 #                directories], dir: where the copies go, keep: how many (3)}: when the
 #                unit's image changes, the service is stopped, each path copied (cp -a)
@@ -77,4 +80,5 @@ container_service_keys:
   health_auth: {}
   health_socket: ""
   exec_start_pre: []
+  exec_condition: []
   backup: {}

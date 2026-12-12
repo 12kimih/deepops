@@ -143,6 +143,8 @@
     content: |
       # Managed by roles/nvidia_dcgm.
       [Service]
+      # Only where there is a GPU: a node image runs it on CPU nodes too.
+      ExecCondition={{ deepops_nvidia_gpu_condition | systemd_exec_line }}
       RuntimeDirectory={{ dcgm_hostengine_socket | dirname | basename }}
       RuntimeDirectoryMode=0700
       ExecStart=

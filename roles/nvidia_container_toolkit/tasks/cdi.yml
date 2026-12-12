@@ -19,6 +19,18 @@
     enabled: true
   when: nvidia_container_toolkit_cdi | bool
 
+# The package's unit asks only for a driver module in the kernel's modules.dep, which a
+# node image's CPU nodes have too: there it fails, retries and fails its path unit with
+# it. Only where there is a GPU (deepops_nvidia_gpu_condition).
+- name: Refresh the CDI specification only where there is a GPU
+  systemd_dropin:
+    path: "{{ nvidia_container_toolkit_cdi_dropin }}"
+    content: |
+      # Managed by roles/nvidia_container_toolkit.
+      [Service]
+      ExecCondition={{ deepops_nvidia_gpu_condition | systemd_exec_line }}
+  when: nvidia_container_toolkit_cdi | bool
+
 # The units refresh on driver changes only, but the specification names files of other
 # packages too: a desktop purge removed the EGL Wayland ICD it mounts, and every
 # container given --device nvidia.com/gpu=all (dcgm-exporter) failed to start. apt
