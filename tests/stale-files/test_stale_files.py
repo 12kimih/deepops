@@ -214,6 +214,54 @@ class Evidence(unittest.TestCase):
         self.assertFalse((self.tmp / "perl/5.38.2/auto").exists())
         self.assertTrue((self.tmp / "perl/5.38.2").is_dir())
 
+    def test_a_hand_made_service_stops_before_its_file_goes_its_timer_first(self):
+        # A unit file alone was removed: the program ran on and its enable link stayed.
+        with mock.patch.object(mod, "UNIT_DIR", str(self.tmp)):
+            paths = [
+                self.put("report.service"),
+                self.put("report.timer"),
+                self.put("worker@.service"),
+                self.put("sshd.service.d/hand.conf"),
+                self.put("notes.txt"),
+            ]
+            alias = self.tmp / "alias.service"
+            alias.symlink_to(paths[0])
+            names = mod.units([*paths, str(alias)])
+        self.assertEqual(names, ["report.timer", "report.service", "worker@.service"])
+        ran = []
+
+        def systemctl(module, argv):
+            ran.append(" ".join(argv[1:]))
+            return 0, "", ""
+
+        with mock.patch.object(mod.deepops_command, "run", systemctl):
+            mod.retire_units(None, names, running=True)
+            self.assertEqual(
+                ran,
+                [
+                    "stop report.timer",
+                    "disable report.timer",
+                    "stop report.service",
+                    "disable report.service",
+                    "stop worker@*.service",
+                    "disable worker@.service",
+                ],
+            )
+            ran.clear()
+            mod.retire_units(None, ["report.service"], running=False)  # an image's chroot
+            self.assertEqual(ran, ["disable report.service"])
+
+    def test_a_service_that_will_not_stop_keeps_its_file(self):
+        class Stop(Exception):
+            pass
+
+        module = mock.Mock()
+        module.fail_json.side_effect = Stop
+        with mock.patch.object(mod.deepops_command, "run", lambda m, argv: (1, "", "refused\n")):
+            with self.assertRaises(Stop):
+                mod.retire_units(module, ["report.service"], running=True)
+        self.assertIn("nothing was removed", module.fail_json.call_args.kwargs["msg"])
+
     def test_every_host_rule_list_is_written_once(self):
         # The Slurm hosts' report assembled the host rules itself and left the site's out,
         # so a site rule (a hand-installed tree) never showed in a report there.

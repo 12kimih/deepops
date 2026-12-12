@@ -46,7 +46,11 @@ a staged install in `manifests` lists (roles/source_build: a build from source o
 files that way), nor anything the component record claims. A rule with `owned: refuse`
 (the site's own rules, roles/stale_files defaults) stops the run instead, before
 anything is removed, naming each such path: a path the site declares for removal that a
-package or a role holds is a mistake in the declaration, not a leftover. With report, files under
+package or a role holds is a mistake in the declaration, not a leftover. A unit
+file among what goes is a service somebody installed by hand: it is stopped and disabled
+first (its timer, socket or path unit before it), so no program runs on without its file
+and no enable link is left to nothing, and systemd reads its units again afterwards.
+With report, files under
 `report` that no package owns and no rule matched are listed too (counted per
 directory), for a person to judge.
 
@@ -84,7 +88,7 @@ import re
 import shutil
 import struct
 
-from ansible.module_utils import deepops_diff
+from ansible.module_utils import deepops_command, deepops_diff
 from ansible.module_utils.package_files import FS, canonical, owned_paths, shipped_checksums, staged_paths
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.host_audit import (
@@ -386,6 +390,38 @@ def remove(path, within=()):
         parent = os.path.dirname(parent)
 
 
+# --- units ----------------------------------------------------------------------------
+UNIT_DIR = "/etc/systemd/system"
+# What starts a service goes before it, or it could start the service again in between.
+STARTERS = (".socket", ".timer", ".path")
+UNIT_TYPES = (*STARTERS, ".service", ".mount", ".automount", ".swap", ".target", ".slice")
+
+
+def units(paths):
+    """The units whose own files are among PATHS, in the order they stop. A link is an
+    alias, an enablement or a mask, no unit of its own."""
+    found = {
+        os.path.basename(p)
+        for p in paths
+        if os.path.dirname(p) == UNIT_DIR and p.endswith(UNIT_TYPES) and not os.path.islink(p)
+    }
+    return sorted(found, key=lambda unit: (not unit.endswith(STARTERS), unit))
+
+
+def retire_units(module, names, running):
+    """Stop (while systemd is RUNNING) and disable each unit; one that will not stop
+    fails the run with its file still there."""
+    for unit in names:
+        # A template stops by its instances' pattern: the template itself never runs.
+        commands = [["disable", unit]]
+        if running:
+            commands.insert(0, ["stop", unit.replace("@.", "@*.")])
+        for command in commands:
+            rc, _, err = deepops_command.run(module, ["systemctl", *command])
+            if rc:
+                module.fail_json(msg=f"systemctl {' '.join(command)}: {err.strip()}; nothing was removed")
+
+
 # --- audit ----------------------------------------------------------------------------
 # Copies a conffile prompt (dpkg, ucf), an editor or a hand edit leaves beside a file.
 class RuleError(Exception):
@@ -458,11 +494,18 @@ def main():
     # Read before anything goes.
     diffs = copy_diffs(every, module.params["diff_skip"]) if module.params["copy_diffs"] else {}
     removing = module.params["state"] == "absent" and every
+    stopped = units(every) if removing else []
     if removing and not module.check_mode:
+        running = os.path.isdir("/run/systemd/system")  # sd_booted(3)
+        retire_units(module, stopped, running)
         # A tree first, so a file inside it is not removed on its own afterwards.
         for path in sorted(every, key=len):
             if os.path.lexists(path):
                 remove(path, within.get(path, ()))
+        if running and any(p.startswith(UNIT_DIR + "/") for p in every):
+            rc, _, err = deepops_command.run(module, ["systemctl", "daemon-reload"])
+            if rc:
+                module.fail_json(msg=f"systemctl daemon-reload: {err.strip()}", changed=True)
     claimed = tuple(p.rstrip("/") + "/" for p in every) + tuple(p.rstrip("/") + "/" for p in ignore)
     ignored = set(every) | {p.rstrip("/") for p in ignore}
     unowned = {}
@@ -478,7 +521,9 @@ def main():
         changed = [p for p in changed_conffiles() if canonical(p) not in claimed_files]
     module.exit_json(
         changed=bool(removing),
-        diff=deepops_diff.actions(f"remove {p}" for p in every) if removing else {},
+        diff=deepops_diff.actions([f"stop and disable {u}" for u in stopped] + [f"remove {p}" for p in every])
+        if removing
+        else {},
         stale=stale,
         owned_kept=sorted(kept),
         refused=refused or {},

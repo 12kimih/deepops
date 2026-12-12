@@ -103,7 +103,8 @@ host) or `stale_files_site_rules_here` (one host), the rule types of
 name, `glob`); the host-baseline run removes what they match, once (a later run finds
 nothing). A path a package owns, a build's manifest lists or a component record claims
 stops that run before anything is removed, naming it: the site's rules carry
-`owned: refuse`. Before that, `playbooks/utilities/stale-files-diff.yml` shows what each
+`owned: refuse`. A unit file under `/etc/systemd/system` among them is stopped and
+disabled before it goes, its timer or socket first. Before that, `playbooks/utilities/stale-files-diff.yml` shows what each
 package's configuration file changed by no role sets, and each path the rules match against the file it shadows (by its name: a `.bak` or editor
 copy, a dated copy such as `name.2025-01-31` or `name.20250131_120000`, Ansible's backup)
 as a unified diff in the run's record, read-only; a copy or file not readable by everyone
