@@ -3,7 +3,8 @@
 # own value), put back now. Their file went with the role (its record removes it) and a
 # boot gives the kernel's value back anyway, but until then the running value stays, and
 # may name what is gone (a core pattern piping to a removed program loses every core).
-# Skipped in a container: its kernel is the host's.
+# Skipped in a container, whose kernel is the host's, and in a node image, whose nodes
+# boot with the kernel's own: /proc/sys there is the build server's.
 - name: Read the kernel settings to put back
   ansible.builtin.command:
     argv: [sysctl, -n, "{{ item.key }}"]
@@ -12,7 +13,7 @@
   changed_when: false
   failed_when: false
   check_mode: false  # read-only; --check needs the result
-  when: not deepops_containerized | bool
+  when: not (deepops_containerized | bool or deepops_image_build | bool)
 
 - name: Put the kernel settings back to the kernel's own values
   change_command:
