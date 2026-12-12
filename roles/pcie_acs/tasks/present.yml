@@ -81,7 +81,8 @@
   ansible.builtin.meta: flush_handlers
 
 # The unit fails when a device keeps ACS on; this says which, also on a rerun where the
-# unit had already run.
+# unit had already run. Not in a node image: its /sys is the build server's, and the
+# unit runs when the image boots.
 - name: Check ACS is off on every device
   ansible.builtin.command:
     argv: ["{{ pcie_acs_program }}", check]
@@ -89,6 +90,7 @@
   check_mode: false  # read-only; --check needs the result
   when:
     - not deepops_containerized
+    - not deepops_image_build
     - not ansible_check_mode
 
 - name: Record the component as present

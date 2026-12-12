@@ -193,7 +193,6 @@ deepops_platforms:
       - nvidia_hpc_sdk
       - open_ondemand
       - openmpi
-      - pcie_acs
       - power_policy
       - prometheus-slurm-exporter
       - raid_metrics
