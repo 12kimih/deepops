@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import bounds  # noqa: E402
 import in_tree  # noqa: E402
-from ansible_yaml import role_defaults  # noqa: E402
+from ansible_yaml import load, role_defaults  # noqa: E402
 
 recorder = in_tree.load("plugins/callback/ara_default.py")
 ara_server = in_tree.load("scripts/deepops/ara_server.py")
@@ -118,6 +118,29 @@ class Timeouts(unittest.TestCase):
     def test_the_recorder_waits_as_long_as_its_option_says(self):
         client = recorder.unix_client("/nonexistent/ara.sock", 123)
         self.assertEqual(client.timeout, 123)
+
+
+class Boot(unittest.TestCase):
+    """The start moves the history out of the user's home: on a host whose home is shared
+    it must not come before the mount, nor leave a home of its own below it."""
+
+    def test_the_server_starts_once_users_are_let_in(self):
+        unit = (ROOT / "roles/ara_server/templates/deepops-ara.service.j2").read_text()
+        after = " ".join(line for line in unit.splitlines() if line.startswith("After="))
+        self.assertIn("systemd-user-sessions.service", after)
+
+
+class Claims(unittest.TestCase):
+    """Two operators' servers on one host took each other's unit out of the record."""
+
+    def test_each_operators_server_has_a_claim_of_its_own(self):
+        claims = {
+            task["vars"]["component_record_name"]: task["vars"]["component_record_items"]
+            for task in load("roles/ara_server/tasks/main.yml")
+            if (task.get("include_role") or {}).get("tasks_from") == "claim"
+        }
+        own = "ara_server:{{ ara_server_user }}"
+        self.assertEqual(claims, {own: "{{ ara_server_items }}", "ara_server": []})
 
 
 class HostDisk(unittest.TestCase):

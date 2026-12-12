@@ -121,11 +121,14 @@ class Claimers(unittest.TestCase):
         for role, task in found:
             name = task["vars"]["component_record_name"]
             with self.subTest(role=role, name=name):
-                if ":" in name:  # a shared writer's instance (package_repo:<name>, cluster_command:<dest>)
-                    self.assertIn(role, ("package_repos", "cluster_tools_lib"))
+                # A shared writer's instance (package_repo:<name>, cluster_command:<dest>).
+                if role in ("package_repos", "cluster_tools_lib") and ":" in name:
                     continue
-                self.assertTrue(name == role or name.startswith(role + "_"), name)
-                self.assertIn(name + "_items", task["vars"]["component_record_items"])
+                items = task["vars"]["component_record_items"]
+                part, _, _ = name.partition(":")  # an instance of the role's own (ara_server:<user>)
+                self.assertTrue(part == role or part.startswith(role + "_"), name)
+                if items != []:  # a claim given up names nothing
+                    self.assertIn(part + "_items", items)
                 self.assertIn("always", task.get("tags", []))
                 self.assertIn("always", task["ansible.builtin.include_role"]["apply"]["tags"])
 
@@ -135,7 +138,11 @@ class Claimers(unittest.TestCase):
         managed = yaml.safe_load((ROOT / "roles/deploy_defaults/vars/main.yml").read_text())[
             "deepops_managed_roles"
         ]
-        claimed = {task["vars"]["component_record_name"] for _, task in claims()}
+        claimed = {
+            task["vars"]["component_record_name"].partition(":")[0]
+            for _, task in claims()
+            if task["vars"]["component_record_items"] != []
+        }
         declaring = [
             role for role in sorted(managed)
             if (ROOT / "roles" / role / "vars/main.yml").exists()

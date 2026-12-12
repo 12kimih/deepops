@@ -79,6 +79,8 @@
 - name: Remove the builds no server runs
   ansible.builtin.include_tasks: builds.yml
 
+# Each operator's server is an instance, with a claim of its own: one claim for them all
+# named only the unit of whoever ran last.
 - name: Record what this role writes
   ansible.builtin.include_role:
     name: component_record
@@ -86,6 +88,17 @@
     apply:
       tags: [always]
   vars:
-    component_record_name: ara_server
+    component_record_name: "ara_server:{{ ara_server_user }}"
     component_record_items: "{{ ara_server_items }}"
+  tags: [always]
+
+- name: Empty the claim the servers shared
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: ara_server
+    component_record_items: []
   tags: [always]

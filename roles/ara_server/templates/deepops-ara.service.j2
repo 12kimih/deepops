@@ -6,7 +6,11 @@
 # server on the new code.
 [Unit]
 Description=ARA run history API server for {{ ara_server_user }} (deepops)
-After=network.target
+# Its start reads the user's home (ExecStartPre): after the point where systemd lets users
+# in, as crond and the user managers, which every kind of shared home is ordered before
+# (remote-fs.target, storage-scale-join). Not RequiresMountsFor=: a file system mounted by
+# its own daemon (IBM Storage Scale) would be tried before that daemon runs.
+After=network.target systemd-user-sessions.service
 
 [Service]
 # Ready when gunicorn says so (sd_notify), not when it is forked: a restart returns once the
