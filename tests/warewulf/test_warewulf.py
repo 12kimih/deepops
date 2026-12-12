@@ -49,8 +49,8 @@ HOSTVARS = {
     "n1": {"warewulf_hwaddr": "02:00:00:00:00:01", "ansible_host": "192.0.2.11"},
     "n2": {
         "warewulf_hwaddr": "02-00-00-00-00-0A",
-        "warewulf_ipaddr": "192.0.2.12",
-        "warewulf_netdev": "eth1",
+        "warewulf_node_ipaddr": "192.0.2.12",
+        "warewulf_node_netdev": "eth1",
     },
 }
 
@@ -74,7 +74,7 @@ class Nodes(unittest.TestCase):
 
     def test_the_boot_device_name_only_where_it_differs_from_the_profiles(self):
         hv = {
-            h: {**HOSTVARS[h], "warewulf_netdev": HOSTVARS[h].get("warewulf_netdev", "eno1")}
+            h: {**HOSTVARS[h], "warewulf_node_netdev": HOSTVARS[h].get("warewulf_node_netdev", "eno1")}
             for h in HOSTVARS
         }
         nodes = _ww.warewulf_nodes(hv, ["n1", "n2"], "nodes", None, "eno1")

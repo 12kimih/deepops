@@ -26,12 +26,14 @@ the nodes it boots are in `[warewulf-node]`:
 login
 
 [warewulf-node]
-gpu01 warewulf_hwaddr=02:00:00:00:00:01 warewulf_ipaddr=10.0.2.1
-gpu02 warewulf_hwaddr=02:00:00:00:00:02 warewulf_ipaddr=10.0.2.2
+gpu01 warewulf_hwaddr=02:00:00:00:00:01 warewulf_node_ipaddr=10.0.2.1
+gpu02 warewulf_hwaddr=02:00:00:00:00:02 warewulf_node_ipaddr=10.0.2.2
 ```
 
 `warewulf_hwaddr` is the MAC address of the interface the node boots from, and
-`warewulf_ipaddr` its address on the provisioning network (default `ansible_host`). The
+`warewulf_node_ipaddr` its address on the provisioning network (default `ansible_host`;
+`warewulf_ipaddr` is the server's, below), and `warewulf_node_netdev` the interface's name
+where it differs from its node set's `warewulf_netdev`. The
 role refuses a node without a MAC address and two nodes with the same address. In
 `config/group_vars/slurm-cluster.yml`:
 
@@ -230,7 +232,7 @@ releases' own packaging and documents, and says where each step comes from.
   MariaDB database edited with `wwsh` (its `database.conf`); Warewulf 4 reads only
   `nodes.conf`, and `wwctl upgrade nodes` upgrades a 4.x file, not a 3.x database. Take
   each node's name, boot interface MAC address and address from `wwsh node print` into
-  the inventory (`[warewulf-node]`, `warewulf_hwaddr`, `warewulf_ipaddr`); the role
+  the inventory (`[warewulf-node]`, `warewulf_hwaddr`, `warewulf_node_ipaddr`); the role
   writes `nodes.conf` from it.
 - **VNFS images and bootstraps do not carry over as they are.** Warewulf 3 boots a VNFS
   built from a chroot (`wwvnfs`) with a separate bootstrap kernel (`wwbootstrap`);
