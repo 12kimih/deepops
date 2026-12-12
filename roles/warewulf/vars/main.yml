@@ -111,7 +111,57 @@ _warewulf_initramfs_current: >-
   [ -s "$f" ] || exit 1;
   [ -z "$(find /lib/modules/$k /usr/lib/dracut /etc/dracut.conf.d /etc/dracut.conf /etc/modprobe.d /usr/lib/modprobe.d -newer "$f" -print -quit 2>/dev/null)" ] || exit 1;
   lsinitrd -m "$f" | grep -qx wwinit || exit 1; done
+# The image's file capabilities (security.capability), which its build loses: the
+# image is a cpio archive, and cpio keeps no extended attributes (Warewulf issue 730).
+# Recorded in the image when it is closed, as getfattr --dump writes them, and restored
+# at each boot by a Warewulf prescript in the system overlay, as the issue's maintainers
+# describe (setfattr --restore, before init, as their SELinux prescript runs).
+_warewulf_file_caps: /etc/deepops/file-capabilities
+# Paths relative to the image's root ("# file: usr/bin/..."), restored from / on the node.
+_warewulf_file_caps_record: >-
+  cd "$1" && getfattr --recursive --physical --no-dereference --dump --match='^security\.capability$' .
+_warewulf_file_caps_prescript: "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/warewulf/init.d/80-deepops-file-capabilities"
 _warewulf_image_made_points: "{{ warewulf_chroot_dir }}/{{ _warewulf_set_image_name }}/deepops-mount-points"
+# The server's account files the nodes' accounts are built from (the syncuser overlay,
+# and warewulf_syncuser_shadow's templates), and the units that build the overlays again
+# when one changes (warewulf_syncuser_rebuild).
+_warewulf_account_files: [/etc/passwd, /etc/group, /etc/shadow, /etc/gshadow]
+# The account templates in the runtime overlay, {name, mode}: the rendered file keeps the
+# template's mode (0000 for the hashes, as the distribution's shadow).
+_warewulf_account_templates_all:
+  - {name: passwd, mode: "0644", when: "{{ warewulf_accounts_from_server | bool }}"}
+  - {name: group, mode: "0644", when: "{{ warewulf_accounts_from_server | bool }}"}
+  - {name: shadow, mode: "0000", when: "{{ warewulf_syncuser_shadow | bool }}"}
+  - {name: gshadow, mode: "0000", when: "{{ warewulf_syncuser_shadow | bool }}"}
+_warewulf_account_templates: "{{ _warewulf_account_templates_all | selectattr('when') | list }}"
+_warewulf_account_template_dir: "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs/etc"
+
+_warewulf_rebuild_unit: warewulf-accounts
+_warewulf_rebuild_unit_files:
+  - name: "{{ _warewulf_rebuild_unit }}.service"
+    content: |
+      # Ansible managed (roles/warewulf, warewulf_syncuser_rebuild).
+      [Unit]
+      Description=Build the Warewulf overlays again: the server's accounts changed
+      After=warewulfd.service
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/bin/wwctl overlay build
+  - name: "{{ _warewulf_rebuild_unit }}.path"
+    content: |
+      # Ansible managed (roles/warewulf, warewulf_syncuser_rebuild).
+      [Unit]
+      Description=Watch the server's accounts the Warewulf nodes are given
+
+      [Path]
+      {% for file in _warewulf_account_files %}
+      PathChanged={{ file }}
+      {% endfor %}
+
+      [Install]
+      WantedBy=paths.target
+
 # The site overlays this role writes: the system overlay of configuration any node may
 # read, and the runtime overlay of what only root on a node may (OpenHPC's nodeconfig and
 # secrets).
@@ -159,4 +209,6 @@ warewulf_items: >-
       'tree:' ~ warewulf_hosts_overlay,
       'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_system_overlay,
       'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay]
-     + (['edit:' ~ warewulf_dnsmasq_conf] if _warewulf_platform.dhcp_service | default('') == 'dnsmasq' else []) }}
+     + (['edit:' ~ warewulf_dnsmasq_conf] if _warewulf_platform.dhcp_service | default('') == 'dnsmasq' else [])
+     + (_warewulf_rebuild_unit_files | map(attribute='name') | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+        if warewulf_syncuser_rebuild | bool else []) }}

@@ -88,9 +88,38 @@
     mode: "0755"
   loop:
     - "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/etc/sysconfig"
+    - "{{ _warewulf_file_caps_prescript | dirname }}"
     # The runtime overlay's own directory holds the list of its site files beside rootfs.
     - "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}"
     - "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs/etc"
+
+# The image's file capabilities, which its build loses (_warewulf_file_caps): restored
+# before init by a Warewulf prescript (/warewulf/init.d, which wwinit runs in turn, as its
+# own 90-selinux), from the record the image play writes when it closes the image. A
+# node whose image has no record, or no setfattr, boots as before and says so.
+- name: Restore the image's file capabilities at boot
+  ansible.builtin.copy:
+    content: |
+      #!/bin/sh
+      # Ansible managed (roles/warewulf): the file capabilities the image's build loses
+      # (cpio keeps no extended attributes, Warewulf issue 730), from the image play's record.
+      record={{ _warewulf_file_caps }}
+      echo "deepops prescript: file capabilities"
+      if [ ! -s "$record" ]; then
+          echo "$record: none recorded"
+          exit 0
+      fi
+      if ! command -v setfattr >/dev/null; then
+          echo "WARNING: no setfattr in the image: its file capabilities are not restored"
+          exit 0
+      fi
+      cd / && setfattr --restore="$record" \
+          && echo "restored the capabilities of $(grep -c '^# file: ' "$record") files" \
+          || echo "WARNING: not every file capability in $record was restored"
+    dest: "{{ _warewulf_file_caps_prescript }}"
+    owner: root
+    group: root
+    mode: "0644"  # wwinit runs each with sh, as Warewulf's own
 
 # sshd and its host key generation, and munge, start once wwclient has applied the
 # runtime overlay, which holds their keys (OpenHPC 4.2.1, 5.5 and 5.6). The drop-ins are
@@ -217,3 +246,33 @@
     owner: root
     group: root
     mode: "0600"
+
+# The nodes' accounts merged as `wwctl image syncuser` writes an image's
+# (warewulf_accounts_from_server, warewulf_syncuser_shadow): the server's file, then the
+# names only the image has, the first line of a name kept (UniqueField, as Warewulf's own
+# passwd.ww joins). A template is rendered when the overlay is built, so the nodes get
+# the server's current files; the runtime overlay holds them, fetched again while the
+# nodes run. Warewulf's syncuser overlay comes before it in the profile (warewulf_profile),
+# so these files are the ones the nodes get.
+- name: Give the nodes the server's accounts
+  ansible.builtin.copy:
+    content: |
+      {% raw %}{{- $sources := list }}
+      {{- $sources = append $sources (Include (printf "%s/%s" .Paths.Sysconfdir "{% endraw %}{{ item.name }}{% raw %}") | trim) }}
+      {{- $sources = append $sources (IncludeFrom $.ImageName "/etc/{% endraw %}{{ item.name }}{% raw %}" | trim) }}
+      {{- join "\n" $sources | UniqueField ":" 0 | trim }}{% endraw %}
+    dest: "{{ _warewulf_account_template_dir }}/{{ item.name }}.ww"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop: "{{ _warewulf_account_templates }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Remove the account templates no longer set
+  ansible.builtin.file:
+    path: "{{ _warewulf_account_template_dir }}/{{ item.name }}.ww"
+    state: absent
+  loop: "{{ _warewulf_account_templates_all | rejectattr('when') | list }}"
+  loop_control:
+    label: "{{ item.name }}"

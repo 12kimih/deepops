@@ -62,6 +62,21 @@
     path: "{{ _warewulf_image_made_points }}"
     state: absent
 
+# Last before the build, with nothing mounted in the image: what the roles installed
+# is all there (_warewulf_file_caps). Written again only when it changes.
+- name: Record the image's file capabilities
+  change_command:
+    argv:
+      - sh
+      - -c
+      - >-
+        mkdir -p "$1$(dirname "$2")" && sh -c "$3" sh "$1" > "$1$2.new" && chmod 0644 "$1$2.new" && mv "$1$2.new" "$1$2"
+      - sh
+      - "{{ _warewulf_image_rootfs }}"
+      - "{{ _warewulf_file_caps }}"
+      - "{{ _warewulf_file_caps_record }}"
+    unless: [sh, -c, 'sh -c "$3" sh "$1" | cmp -s - "$1$2"', sh, "{{ _warewulf_image_rootfs }}", "{{ _warewulf_file_caps }}", "{{ _warewulf_file_caps_record }}"]
+
 - name: Build the image
   change_command:
     argv: [wwctl, image, build, "{{ _warewulf_set_image_name }}"]

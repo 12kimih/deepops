@@ -152,6 +152,24 @@ drained first); it runs only on the machine running Ansible, through the node's 
   `{src, dest, mode}`, 0600 by default, in directories root's alone; one dropped from
   the list goes), for secrets that must never be in an image. The profile moves the SSH
   host keys to the runtime overlay too.
+- **Accounts.** `wwctl image syncuser` writes an image's passwd and group as the server's
+  files plus the names only the image has, but only at import or build, and Warewulf's
+  `syncuser` overlay puts the image's lines first: a later change on the server (someone
+  taken out of a group, a shell set to nologin) never reached a booted node. The runtime
+  overlay holds templates that merge as syncuser does, the server's files first
+  (`warewulf_accounts_from_server`, on by default), and the nodes fetch it again while
+  they run. `warewulf_syncuser_shadow: true` adds shadow and gshadow, root's alone, for
+  password logins and an administrator's sudo password where no directory holds them.
+  A path unit on the server (`warewulf-accounts.path`, `warewulf_syncuser_rebuild`)
+  builds the overlays again when one of the four files changes, which Warewulf's own
+  autobuild does not detect.
+- **File capabilities.** The image a node boots is a cpio archive, which keeps no
+  extended attributes, so a file's capabilities are lost at boot (Warewulf issue 730):
+  enroot's `enroot-aufs2ovlfs` without `cap_sys_admin` fails every unprivileged import.
+  The image play records them (`getfattr --dump`, `/etc/deepops/file-capabilities` in
+  the image) when it closes the image, and a prescript in the system overlay restores
+  them before init (`/warewulf/init.d/80-deepops-file-capabilities`), as Warewulf's
+  maintainers describe; its line is in the node's boot console log.
 - **The node image.** `ghcr.io/warewulf/warewulf-rockylinux` of the server's release,
   by digest (`warewulf_images`, `warewulf_node_platform`), imported with `--syncuser` under
   the name `rockylinux-<tag>` and built. An imported image is never imported again: a new
@@ -241,7 +259,9 @@ releases' own packaging and documents, and says where each step comes from.
   directories), but it was never built to boot under Warewulf 4: start from the
   project's image the role imports and apply the site's changes with the image play.
 - **Distributed files become overlays.** Warewulf 3's `wwsh file` objects (passwd and
-  group, the MUNGE key, slurm.conf) map to the `syncuser` runtime overlay for accounts,
+  group, the MUNGE key, slurm.conf) map to the `syncuser` runtime overlay and the
+  account templates for accounts (shadow too, as `wwsh file` copied it, with
+  `warewulf_syncuser_shadow`),
   `deepops-secrets` for MUNGE's key, and configless Slurm in place of a copied
   slurm.conf.
 - **One DHCP server on the network.** Both releases answer DHCP and TFTP on the

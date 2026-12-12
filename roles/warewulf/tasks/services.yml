@@ -44,10 +44,13 @@
     path: "{{ item }}"
     checksum_algorithm: sha256
   loop: >-
-    {{ [warewulf_conf_file, warewulf_nodes_file, '/etc/hosts', warewulf_hosts_template] + _warewulf_wait_dropins
+    {{ [warewulf_conf_file, warewulf_nodes_file, '/etc/hosts', warewulf_hosts_template, _warewulf_file_caps_prescript]
+       + _warewulf_wait_dropins
        +([warewulf_overlay_dir ~ '/' ~ warewulf_system_overlay ~ '/rootfs/etc/sysconfig/slurmd.ww',
            warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay ~ '/rootfs/etc/munge/munge.key'] if warewulf_slurm else [])
        + [_warewulf_runtime_files_list]
+       + (_warewulf_account_templates | map(attribute='name')
+          | map('regex_replace', '^', _warewulf_account_template_dir ~ '/') | map('regex_replace', '$', '.ww') | list)
        + warewulf_runtime_files | map(attribute='dest')
          | map('regex_replace', '^', warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay ~ '/rootfs') | list }}
   register: warewulf_settings_files
@@ -79,3 +82,41 @@
         owner: root
         group: root
         mode: "0644"
+
+# The overlays built again when the server's accounts change (warewulf_syncuser_rebuild):
+# a path unit on the account files (systemd.path: PathChanged, also when a file is
+# replaced, as useradd and passwd do), its service the same build as above.
+- name: Install the account files' rebuild units
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "/etc/systemd/system/{{ item.name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _warewulf_rebuild_unit_files }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: warewulf_syncuser_rebuild | bool
+
+- name: Watch the server's accounts
+  systemd_unit:
+    name: "{{ _warewulf_rebuild_unit }}.path"
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: warewulf_syncuser_rebuild | bool
+
+- name: Stop watching the server's accounts
+  systemd_unit:
+    name: "{{ _warewulf_rebuild_unit }}.path"
+    enabled: false
+    state: stopped
+  failed_when: false  # never installed
+  when: not warewulf_syncuser_rebuild | bool
+
+- name: Remove the account files' rebuild units
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}"
+    state: absent
+  loop: "{{ _warewulf_rebuild_unit_files | map(attribute='name') | list }}"
+  when: not warewulf_syncuser_rebuild | bool
