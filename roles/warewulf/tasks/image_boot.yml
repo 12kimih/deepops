@@ -1,0 +1,44 @@
+---
+# One node set's image, before it is closed (image_close_set.yml): what its boot
+# (warewulf_ipxe_menu_entry) needs in it. The two stage, as Bootloaders' "Two-stage boot:
+# dracut" says: the release's warewulf-dracut, then `dracut --force --no-hostonly --add
+# wwinit --regenerate-all`, whose initramfs warewulfd serves from the image. Run in the
+# image by chroot while its mounts are up, as `wwctl image exec` would.
+- name: Fetch the release's dracut module
+  ansible.builtin.include_role:
+    name: download
+  vars:
+    download_url: "{{ warewulf_release_base_url }}/{{ _warewulf_dracut_rpm }}"
+    download_checksum: "{{ warewulf_checksums[_warewulf_dracut_rpm] | default('') }}"
+    download_dest: "{{ deepops_cache_dir }}/{{ _warewulf_dracut_rpm }}"
+  when: _warewulf_set_two_stage | bool
+
+# As the release RPM on the server (present.yml): a package file, its checksum above.
+- name: Install the dracut module in the image
+  change_command:
+    argv:
+      - sh
+      - -c
+      - >-
+        mkdir -p "$1$4" && cp "$2" "$1$4/$3" && chroot "$1" dnf "--comment=$5" -y -q install "$4/$3"; rc=$?;
+        rm -f "$1$4/$3"; exit $rc
+      - sh
+      - "{{ _warewulf_image_rootfs }}"
+      - "{{ deepops_cache_dir }}/{{ _warewulf_dracut_rpm }}"
+      - "{{ _warewulf_dracut_rpm }}"
+      - "{{ deepops_cache_dir }}"
+      - "{{ deepops_package_mark }}=warewulf"
+    unless: [chroot, "{{ _warewulf_image_rootfs }}", rpm, -q, "{{ _warewulf_dracut_rpm | regex_replace('\\.rpm$', '') }}"]
+  when: _warewulf_set_two_stage | bool
+
+- name: Build the image's initramfs for the two stage
+  change_command:
+    argv: [chroot, "{{ _warewulf_image_rootfs }}", dracut, --force, --no-hostonly, --add, wwinit, --regenerate-all]
+    unless: [chroot, "{{ _warewulf_image_rootfs }}", sh, -c, "{{ _warewulf_initramfs_current }}"]
+  when: _warewulf_set_two_stage | bool
+
+- name: Remove the dracut module from an image booted in one stage
+  change_command:
+    argv: [chroot, "{{ _warewulf_image_rootfs }}", dnf, "--comment={{ deepops_package_mark }}=warewulf", -y, -q, remove, warewulf-dracut]
+    unless: [sh, -c, '! chroot "$1" rpm -q warewulf-dracut', sh, "{{ _warewulf_image_rootfs }}"]
+  when: not _warewulf_set_two_stage | bool

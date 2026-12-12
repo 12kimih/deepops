@@ -31,6 +31,7 @@
        'dns_servers': warewulf_dns_servers,
        'network_devices': warewulf_network_devices,
        'slurmctld': warewulf_slurmctld if warewulf_slurm else '',
+       'ipxe_menu_entry': warewulf_ipxe_menu_entry,
        'extra': warewulf_profile_settings,
      } | combine(warewulf_node_sets.get(set, {}))) | warewulf_profile_fields}) %}
 {% endfor %}

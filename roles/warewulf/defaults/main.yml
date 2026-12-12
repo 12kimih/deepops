@@ -23,6 +23,8 @@ warewulf_checksums:
   warewulf-4.7.2-1.el9.aarch64.rpm: "sha256:407ababd90a56ac0f60b4b4a82f2eab24d84818a68345992231517251191226d"
   warewulf-4.7.2-1.el10.x86_64.rpm: "sha256:a29f4f3772e1c540c533ce38722519dce8e03822574808c5066e15bdc8be1810"
   warewulf-4.7.2-1.el10.aarch64.rpm: "sha256:0a4fa97b98edc9b6c04e06dee406052ce533ace78a7c3ac162245f124a31117f"
+  warewulf-dracut-4.7.2-1.el9.noarch.rpm: "sha256:736dd6d9008fe5b8db2905b0b029a36c5d1a3974814160a9569881e5094c8eda"
+  warewulf-dracut-4.7.2-1.el10.noarch.rpm: "sha256:4700bd6ca979f70d19c473d77603b43f535276dafe33e71d5193ffa0492b1343"
 
 # The server on the provisioning network (warewulf.conf ipaddr, netmask): required, the
 # address nodes boot from. The network is derived from them.
@@ -87,9 +89,9 @@ warewulf_profile: nodes
 # <image>-<set>. The image play deploys each set's image with the roles of its hosts'
 # groups (slurmd in the nodes', sackd in the logins'). Here, {set: the profile's fields
 # that differ for it}: netdev, netmask, gateway, dns_servers, network_devices, extra
-# (warewulf_profile_settings), each replacing the shared value above. A login set whose
-# default route leaves by a public interface: {logins: {gateway: ""}} here, and that
-# interface, with its gateway, in each login's warewulf_network_devices.
+# (warewulf_profile_settings), ipxe_menu_entry, each replacing the shared value above. A
+# login set whose default route leaves by a public interface: {logins: {gateway: ""}}
+# here, and that interface, with its gateway, in each login's warewulf_network_devices.
 warewulf_node_sets: {}
 warewulf_netdev: ""
 warewulf_gateway: ""
@@ -107,6 +109,18 @@ warewulf_kernel_args: [quiet, crashkernel=no, net.ifnames=1]
 warewulf_fstab: []
 # Further profile fields Warewulf documents (Node Profiles), merged over the profile.
 warewulf_profile_settings: {}
+# How iPXE boots the nodes (the profile's IPXEMenuEntry tag, Bootloaders): "" for
+# Warewulf's own choice, the single stage (imgextract under UEFI, else initrd), in which
+# the firmware holds the whole image in memory before Linux starts; "dracut" for the two
+# stage, in which iPXE loads only the image's initramfs and Linux fetches the image
+# itself (as Warewulf 3's bootstrap did). Warewulf names the two stage the way past the
+# firmware's limits on an image of a few gigabytes (Known Issues, Image Size
+# Considerations): a node whose firmware cannot hold it fetches the image and stops
+# there, with no error the server sees. With "dracut" (or "dracut_static") the image
+# play installs the release's warewulf-dracut in each image and builds its initramfs,
+# as Bootloaders says; with any other, it removes the package. Per node set:
+# warewulf_node_sets: {<set>: {ipxe_menu_entry: ...}}.
+warewulf_ipxe_menu_entry: ""
 
 # The Slurm client's settings for the nodes, in the site overlays (OpenHPC 4.2.1
 # section 5.6): slurmd fetches slurm.conf from the controller (configless,

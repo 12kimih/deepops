@@ -172,6 +172,14 @@ class Profile(unittest.TestCase):
         profile = _ww.warewulf_profile_fields({**self.BASE, "netdev": "eno1", "network_devices": Nodes.IB})
         self.assertEqual(profile["network devices"], {"default": {"device": "eno1"}, **Nodes.IB})
 
+    def test_the_boot_method_is_the_ipxe_menu_entry_tag(self):
+        profile = _ww.warewulf_profile_fields(
+            {**self.BASE, "slurmctld": "192.0.2.1", "ipxe_menu_entry": "dracut"}
+        )
+        self.assertEqual(profile["tags"], {"slurmctld": "192.0.2.1", "IPXEMenuEntry": "dracut"})
+        profile = _ww.warewulf_profile_fields({**self.BASE, "ipxe_menu_entry": ""})
+        self.assertNotIn("tags", profile)
+
     def test_unset_fields_are_left_out_and_the_sites_win(self):
         profile = _ww.warewulf_profile_fields(
             {**self.BASE, "extra": {"comment": "site", "ipxe template": "x"}}

@@ -18,7 +18,7 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/dnsmasq.rst, title: Using dnsmasq, read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/security.rst, title: "Security (provisioning security, secure mode, firewalld, nftables, TLS)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/upgrade.rst, title: Upgrading Warewulf, read: 2026-12-10}
-      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/bootloaders.rst, title: Bootloaders (iPXE and GRUB), read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/bootloaders.rst, title: Bootloaders (iPXE and GRUB), read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/nodes.rst, title: "Node Configuration (nodes.conf, wwctl node, import)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/profiles.rst, title: "Node Profiles (default profile, precedence, negation, multiple profiles)", read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/network.rst, title: "Node Network (network devices, network tags)", read: 2026-12-10}
@@ -26,7 +26,7 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/syncuser.rst, title: Syncuser, read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/overlays.rst, title: "Overlays (structure, system and runtime, site and distribution overlays, permissions)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/templates.rst, title: Overlay templates, read: 2026-12-10}
-      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/troubleshooting/known-issues.rst, title: Known issues, read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/troubleshooting/known-issues.rst, title: Known issues, read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/release/v4.7.0.rst, title: Release notes v4.7.0, read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/release/v4.7.1.rst, title: Release notes v4.7.1, read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/release/v4.7.2.rst, title: Release notes v4.7.2, read: 2026-12-10}
@@ -146,6 +146,11 @@ upstreams:
         text: '"It''s possible to create multiple profiles, and even to apply multiple profiles to each node", one of them setting the image (Node Profiles, Multiple Profiles). Each node set is a profile of its name on top of default, setting its own image: login hosts boot an image the roles deploy for the login groups, the compute nodes theirs, and each set''s profile replaces only the fields warewulf_node_sets names for it (a login''s default route leaves by its public interface).'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/profiles.rst
         code: [plugins/filter/warewulf.py#def warewulf_sets, roles/warewulf/templates/nodes.conf.j2, roles/warewulf/tasks/image_open.yml, roles/warewulf/tasks/image.yml]
+        verdict: conforms
+      - id: two-stage-boot
+        text: 'An image too large for the firmware boots in two stages, as Bootloaders ("Two-stage boot: dracut") says: "This module is available in the warewulf-dracut subpackage, which must be installed in the image", the initramfs built in the image with `dracut --force --no-hostonly --add wwinit --regenerate-all`, and "To direct iPXE to fetch the node''s initramfs image and boot with dracut semantics, set an IPXEMenuEntry tag" (node or profile level). Known Issues, "Image Size Considerations": the two stage "effectively eliminates this problem". The release''s warewulf-dracut package by its published digest, as the server''s RPM.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/bootloaders.rst
+        code: [roles/warewulf/defaults/main.yml#warewulf_ipxe_menu_entry, "roles/warewulf/tasks/image_boot.yml#Install the dracut module in the image", "roles/warewulf/tasks/image_boot.yml#Build the image's initramfs for the two stage", plugins/filter/warewulf.py#def warewulf_profile_fields]
         verdict: conforms
       - id: nodes-profile
         text: 'OpenHPC 4.2.1 5.2: a "nodes" profile on top of default, system overlays nodeconfig,localtime,~ssh.host_keys and runtime overlays syncuser,secrets,ssh.host_keys, the default network''s netdev, netmask, gateway and DNS tag; "~" removes an overlay inherited from a profile (Node Profiles). DNS servers are DNS1, DNS2 network tags (Node Network).'

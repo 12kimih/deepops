@@ -103,6 +103,31 @@ warewulf_network_devices:        # host_vars/login01.yml: the shared IPoIB devic
   public: {type: ethernet, device: eno1, ipaddr: 203.0.113.10, netmask: 255.255.255.0, gateway: 203.0.113.1}
 ```
 
+### Large images: the two-stage boot
+
+By default iPXE loads the whole image into memory before Linux starts (Warewulf's single
+stage). Some firmware cannot hold an image of a few gigabytes: the node fetches the image
+and the system overlay, then stops, with no error on the server, and `warewulfd` never sees
+it ask for the runtime overlay (Warewulf's Known Issues, "Image Size Considerations"). A
+node image with GPU drivers, CUDA and a parallel file system client is that large. Boot
+such nodes in two stages: iPXE loads only the image's initramfs, and Linux fetches the
+image.
+
+```yaml
+warewulf_ipxe_menu_entry: dracut   # every node set; or per set in warewulf_node_sets
+```
+
+The image play then installs the release's `warewulf-dracut` in each image and builds its
+initramfs (`dracut --no-hostonly --add wwinit`), rebuilt whenever the kernel, its modules
+or the module options change; the profile carries Warewulf's `IPXEMenuEntry` tag. Run the
+image play, then the server play, then reboot the nodes. Back to `""`, the play removes the
+package. In the initramfs each boot device asks DHCP for its address, which Warewulf's DHCP
+gives the nodes it knows; `dracut_static` uses the inventory's addresses instead.
+
+To power-cycle a node that hangs before its OS is up, use
+`playbooks/utilities/power.yml -e hostlist=<node> -e bmc_power_action=cycle` (the node
+drained first); it runs only on the machine running Ansible, through the node's BMC.
+
 ## What the role sets up
 
 - **The package.** The release's el9 or el10 RPM, fetched and checked against the
