@@ -96,6 +96,21 @@ _warewulf_image_procs: >-
   sleep 1; [ -z "$(in_image "$1")" ];; esac
 # The image as a host of the play (the chroot connection's), added by image_open.
 _warewulf_image_host: "warewulf-image-{{ _warewulf_set_image_name }}"
+# The node set's boot (warewulf_ipxe_menu_entry): the two stage needs warewulf-dracut in
+# its image, the release's package for the image's own platform.
+_warewulf_set_menu_entry: "{{ warewulf_node_sets.get(warewulf_set.key, {}).ipxe_menu_entry | default(warewulf_ipxe_menu_entry) }}"
+_warewulf_set_two_stage: "{{ _warewulf_set_menu_entry is match('dracut') }}"
+_warewulf_dracut_rpm: >-
+  warewulf-dracut-{{ warewulf_version }}-{{ warewulf_release }}.{{
+  warewulf_platforms[hostvars[_warewulf_image_host].ansible_facts | platform(deepops_platforms)].dist }}.noarch.rpm
+# Succeeds ($0 in the image) when every kernel of the image has an initramfs with Warewulf's
+# wwinit module that is newer than what goes into it: the kernel's modules, the dracut
+# modules and configuration, the module options (a driver blacklisted in modprobe.d).
+_warewulf_initramfs_current: >-
+  for v in /lib/modules/*/vmlinuz; do k=$(basename "$(dirname "$v")"); f=/boot/initramfs-$k.img;
+  [ -s "$f" ] || exit 1;
+  [ -z "$(find /lib/modules/$k /usr/lib/dracut /etc/dracut.conf.d /etc/dracut.conf /etc/modprobe.d /usr/lib/modprobe.d -newer "$f" -print -quit 2>/dev/null)" ] || exit 1;
+  lsinitrd -m "$f" | grep -qx wwinit || exit 1; done
 _warewulf_image_made_points: "{{ warewulf_chroot_dir }}/{{ _warewulf_set_image_name }}/deepops-mount-points"
 # The site overlays this role writes: the system overlay of configuration any node may
 # read, and the runtime overlay of what only root on a node may (OpenHPC's nodeconfig and
@@ -133,7 +148,7 @@ warewulf_image_name: "{{ warewulf_images[warewulf_node_platform] | warewulf_imag
 # first, which boots warewulf_image_name.
 _warewulf_sets: "{{ hostvars | warewulf_sets(groups | machines('warewulf-node'), warewulf_profile, warewulf_image_name) }}"
 # A set's profile fields warewulf_node_sets may replace.
-_warewulf_set_fields: [netdev, netmask, gateway, dns_servers, network_devices, extra]
+_warewulf_set_fields: [netdev, netmask, gateway, dns_servers, network_devices, extra, ipxe_menu_entry]
 
 # What this component installs, for its record (roles/component_record). The images and
 # the overlay images Warewulf builds are data: never items.

@@ -138,7 +138,8 @@ def warewulf_profile_fields(settings):
     keys), the boot network's shared settings, the Slurm controller's tag, then the
     site's own fields (settings["extra"]) over it. SETTINGS: image, system_overlay,
     runtime_overlay, netdev, netmask, gateway, dns_servers, network_devices, slurmctld,
-    extra, and set (the node set it is the profile of, for its comment)."""
+    ipxe_menu_entry (the IPXEMenuEntry tag), extra, and set (the node set it is the
+    profile of, for its comment)."""
     who = f"the node set {settings['set']}" if settings.get("set") else "every node of [warewulf-node]"
     profile = {
         "comment": f"deepops: {who} (roles/warewulf)",
@@ -150,8 +151,13 @@ def warewulf_profile_fields(settings):
     devices = {name: fields for name, fields in devices.items() if fields}
     if devices:
         profile["network devices"] = devices
+    tags = {}
     if settings.get("slurmctld"):
-        profile["tags"] = {"slurmctld": str(settings["slurmctld"])}
+        tags["slurmctld"] = str(settings["slurmctld"])
+    if settings.get("ipxe_menu_entry"):
+        tags["IPXEMenuEntry"] = str(settings["ipxe_menu_entry"])
+    if tags:
+        profile["tags"] = tags
     for key, value in (settings.get("extra") or {}).items():
         profile[str(key)] = value
     return profile

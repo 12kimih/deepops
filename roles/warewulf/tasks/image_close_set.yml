@@ -11,6 +11,9 @@
       stays mounted and unbuilt: run the playbook again.
     quiet: true
 
+- name: Ready the image for its boot
+  ansible.builtin.include_tasks: image_boot.yml
+
 - name: Look for the image's exit script
   ansible.builtin.stat:
     path: "{{ _warewulf_image_rootfs }}/etc/warewulf/image_exit.sh"
