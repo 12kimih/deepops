@@ -14,6 +14,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: The EPEL package is the record below.
     roles: [fail2ban]
     release_notes: https://github.com/fail2ban/fail2ban/releases
     documents:
@@ -85,9 +87,7 @@ upstreams:
   - name: fail2ban (EPEL package)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    # Read for rocky-9 and rocky-10 (2026-12-10); the role stays pending on both until its
-    # scenario has run there, and this list names them when it leaves pending.
-    version: []
+    version: [rocky-9, rocky-10]
     unaudited: [ubuntu-24.04]
     unaudited_reason: The Ubuntu package is the record above.
     roles: [fail2ban]
