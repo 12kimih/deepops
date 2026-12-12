@@ -85,17 +85,17 @@ reboots each as it empties and returns it to service. See
 | Playbook | Default hosts | Does |
 | --- | --- | --- |
 | `nvidia-software/nvidia-power-limit.yml` | slurm-cluster | persistent GPU power cap: the GPU model's (`nvidia_power_limit_watts_by_model`) or the host's (`nvidia_power_limit_watts`); a node with neither has its cap removed |
-| `nvidia-software/nvidia-ecc.yml` | slurm-node | every GPU in the ECC mode `nvidia_ecc_mode` declares (enabled or disabled; empty leaves them); a change is set at once and applied by the next reboot, which it requests |
+| `nvidia-software/nvidia-ecc.yml` | slurm-node:server-cluster | every GPU in the ECC mode `nvidia_ecc_mode` declares (enabled or disabled; empty leaves them); a change is set at once and applied by the next reboot, which it requests |
 | `utilities/gpu-diag.yml` | slurm-node | GPU burn-in: one node at a time, drain it, run the DCGM diagnostics (`dcgmi diag -r 3`, `-e maintenance_verify_dcgm_level=N`) with the other verify checks, resume; a failing node stays drained |
-| `generic/pcie-acs.yml` | slurm-cluster | PCIe ACS off at every boot for GPU peer-to-peer where `slurm_disable_pcie_acs` puts it (slurm-node), removed elsewhere; NHC drains a node where ACS is back on |
-| `generic/power-policy.yml` | slurm-cluster | every host's power management at full performance (CPU governor, EPP, turbo, PCIe ASPM, SATA and NVMe link power; each GPU's power limit, application clocks and clock lock, persistence reported) at boot and every `power_policy_interval`, where `slurm_enable_power_policy` puts it; alerts on a setting refused or kept being reset |
+| `generic/pcie-acs.yml` | slurm-cluster:server-cluster | PCIe ACS off at every boot for GPU peer-to-peer where `slurm_disable_pcie_acs` puts it (slurm-node), removed elsewhere; NHC drains a node where ACS is back on |
+| `generic/power-policy.yml` | slurm-cluster:server-cluster | every host's power management at full performance (CPU governor, EPP, turbo, PCIe ASPM, SATA and NVMe link power; each GPU's power limit, application clocks and clock lock, persistence reported) at boot and every `power_policy_interval`, where `slurm_enable_power_policy` puts it; alerts on a setting refused or kept being reset |
 | `utilities/verify-acs.yml` | slurm-node | reports PCIe ACS (roles/pcie_acs) and IOMMU state; read-only |
 | `utilities/nvidia-driver-switch.yml` | slurm-node | switches the NVIDIA driver branch one node at a time: drain, switch, reboot, verify, resume |
 | `utilities/nvidia-set-gpu-clocks.yml` | slurm-node | locks the GPU clocks to `gpu_clock_lock`, or resets them (`gpu_clock_reset`), on hosts with GPUs; runtime only |
-| `slurm-cluster/nvidia-cuda-toolkit.yml` | slurm-cluster | CUDA toolkits as Lmod modules, installed by the first slurm-master into the shared tree while `slurm_install_cuda_toolkit` is on, removed from it when off |
+| `slurm-cluster/nvidia-cuda-toolkit.yml` | slurm-cluster:server-cluster | CUDA toolkits as Lmod modules, installed by the first slurm-master into the shared tree while `slurm_install_cuda_toolkit` is on, removed from it when off |
 
 ## Site tooling
 
 | Playbook | Default hosts | Does |
 | --- | --- | --- |
-| `slurm-cluster/cluster-tools.yml` | slurm-cluster | site commands, shell defaults, login banner, per-user login limits and shared documentation |
+| `slurm-cluster/cluster-tools.yml` | slurm-cluster:server-cluster | site commands, shell defaults, login banner, per-user login limits and shared documentation |

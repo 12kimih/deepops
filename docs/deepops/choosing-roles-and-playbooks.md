@@ -97,15 +97,15 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 <!-- BEGIN GENERATED: components -->
 | Component | Role | Switches | Hosts | Needs | Removal |
 |---|---|---|---|---|---|
-| `chrony` | `deepops_chrony` | `chrony_install` | `slurm-cluster`, `k8s_cluster` | - | explicit |
+| `chrony` | `deepops_chrony` | `chrony_install` | `slurm-cluster`, `k8s_cluster`, `server-cluster` | - | explicit |
 | `ldap_server` | `ldap_server` | `ldap_suffix` | the first `ldap-server` | - | explicit |
 | `nis_server` | `nis_server` | `nis_domain` | the first `nis-master` | - | explicit |
 | `nis_client` | `nis_client` | `directory_service` | `all` | - | explicit |
 | `sssd_client` | `sssd_client` | `directory_service` | `all` | - | explicit |
 | `rsyslog_server` | `rsyslog_server` | `kube_enable_rsyslog_server`, `slurm_enable_rsyslog_server` | the first `slurm-master`, the first `kube_control_plane` | - | with its switch |
 | `rsyslog_client` | `rsyslog_client` | `kube_enable_rsyslog_client`, `slurm_enable_rsyslog_client` | `slurm-node`, `k8s_cluster` | - | with its switch |
-| `fail2ban` | `fail2ban` | `kube_enable_fail2ban`, `slurm_enable_fail2ban` | `slurm-cluster`, `k8s_cluster` | - | explicit |
-| `docker` | `docker` | - | - | - | explicit |
+| `fail2ban` | `fail2ban` | `kube_enable_fail2ban`, `server_enable_fail2ban`, `slurm_enable_fail2ban` | `slurm-cluster`, `k8s_cluster`, `server-cluster` | - | explicit |
+| `docker` | `docker` | `server_enable_docker` | `server-cluster` | - | explicit |
 | `standalone_container_registry` | `standalone-container-registry` | `kube_enable_container_registry`, `slurm_enable_container_registry` | `slurm-master`, `kube_control_plane` | `docker` | with its switch |
 | `nginx_docker_cache` | `nginx-docker-registry-cache` | `slurm_enable_nginx_docker_cache` | `slurm-cache` | `docker` | with its switch |
 | `nginx_docker_cache_client` | `nginx-docker-registry-cache-client` | `slurm_enable_nginx_docker_cache` | `slurm-node` | `docker` | with its switch |
@@ -113,15 +113,15 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `k8s_gpu_plugin` | `nvidia-k8s-gpu-device-plugin` | `deepops_gpu_operator_enabled` | the first `kube_control_plane` | - | with its switch |
 | `k8s_gpu_feature_discovery` | `nvidia-k8s-gpu-feature-discovery` | `deepops_gpu_operator_enabled` | the first `kube_control_plane` | - | with its switch |
 | `k8s_nfs_client` | `nfs-client-provisioner` | `k8s_nfs_client_provisioner` | the first `kube_control_plane` | - | with its switch |
-| `prometheus` | `prometheus` | `slurm_enable_monitoring` | `slurm-metric` | `docker` | with its switch |
-| `alertmanager` | `alertmanager` | `slurm_enable_monitoring` | `slurm-metric` | `docker` | with its switch |
-| `grafana` | `grafana` | `slurm_enable_monitoring` | `slurm-metric` | `docker`, `prometheus` | with its switch |
-| `node_exporter` | `prometheus-node-exporter` | `slurm_enable_monitoring` | `slurm-cluster` | `docker` | with its switch |
-| `ipmi_exporter` | `prometheus-ipmi-exporter` | `slurm_enable_monitoring` | `slurm-cluster` | `docker` | with its switch |
+| `prometheus` | `prometheus` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-metric`, `server-metric` | `docker` | with its switch |
+| `alertmanager` | `alertmanager` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-metric`, `server-metric` | `docker` | with its switch |
+| `grafana` | `grafana` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-metric`, `server-metric` | `docker`, `prometheus` | with its switch |
+| `node_exporter` | `prometheus-node-exporter` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-cluster`, `server-cluster` | `docker` | with its switch |
+| `ipmi_exporter` | `prometheus-ipmi-exporter` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-cluster`, `server-cluster` | `docker` | with its switch |
 | `slurm_exporter` | `prometheus-slurm-exporter` | - | - | - | with its switch |
-| `dcgm_exporter` | `nvidia-dcgm-exporter` | `slurm_enable_monitoring` | `slurm-node` | `docker`, `nvidia_container_toolkit` | with its switch |
-| `io_usage` | `io_usage` | `slurm_enable_monitoring` | `slurm-cluster` | `node_exporter` | with its switch |
-| `host_evidence` | `host_evidence` | `slurm_enable_monitoring` | `slurm-cluster` | `node_exporter` | with its switch |
+| `dcgm_exporter` | `nvidia-dcgm-exporter` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-node`, `server-cluster` | `docker`, `nvidia_container_toolkit` | with its switch |
+| `io_usage` | `io_usage` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-cluster`, `server-cluster` | `node_exporter` | with its switch |
+| `host_evidence` | `host_evidence` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-cluster`, `server-cluster` | `node_exporter` | with its switch |
 | `slurm_metrics` | `slurm_metrics` | `slurm_enable_monitoring` | `slurm-metric` | `node_exporter` | with its switch |
 | `slurm_backup` | `slurm_backup` | `slurm_enable_backup` | the first `slurm-master` | - | with its switch |
 | `gpu_diag_idle` | `gpu_diag_idle` | `install_dcgm`, `slurm_enable_gpu_diag_idle` | the first `slurm-master` | - | with its switch |
@@ -132,46 +132,46 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `slurm_usage_report` | `slurm_usage_report` | `slurm_enable_monitoring` | `slurm-metric` | `prometheus` | with its switch |
 | `open_ondemand` | `open_ondemand` | `slurm_install_open_ondemand` | the first `slurm-master` | - | with its switch |
 | `openhpc_repos` | `openhpc_repos` | `slurm_enable_openhpc_repos` | `slurm-cluster` | - | with its switch |
-| `lmod` | `lmod` | `slurm_install_lmod` | `slurm-cluster` | - | with its switch |
-| `cluster_tools` | `cluster_tools` | `slurm_install_cluster_tools` | `slurm-cluster` | - | with its switch |
+| `lmod` | `lmod` | `server_enable_lmod`, `slurm_install_lmod` | `slurm-cluster`, `server-cluster` | - | with its switch |
+| `cluster_tools` | `cluster_tools` | `server_enable_cluster_tools`, `slurm_install_cluster_tools` | `slurm-cluster`, `server-cluster` | - | with its switch |
 | `nfs` | `nfs` | `k8s_deploy_nfs_server`, `slurm_enable_nfs_server` | `slurm-nfs`, the first `kube_control_plane` | - | explicit |
 | `nfs_client` | `nfs_client` | `slurm_enable_nfs_client_nodes` | `slurm-nfs-client` | - | explicit |
-| `nvidia_driver` | `nvidia_driver` | `deepops_gpu_operator_enabled`, `gpu_operator_preinstalled_nvidia_software`, `slurm_cluster_install_nvidia_driver` | `slurm-cluster`, `k8s_cluster` | - | explicit |
-| `nvidia_container_toolkit` | `nvidia_container_toolkit` | `deepops_gpu_operator_enabled`, `gpu_operator_preinstalled_nvidia_software` | `k8s_cluster` | - | with its switch |
+| `nvidia_driver` | `nvidia_driver` | `deepops_gpu_operator_enabled`, `gpu_operator_preinstalled_nvidia_software`, `server_enable_nvidia_driver`, `slurm_cluster_install_nvidia_driver` | `slurm-cluster`, `k8s_cluster`, `server-cluster` | - | explicit |
+| `nvidia_container_toolkit` | `nvidia_container_toolkit` | `deepops_gpu_operator_enabled`, `gpu_operator_preinstalled_nvidia_software`, `server_enable_nvidia_container_toolkit` | `k8s_cluster`, `server-cluster` | - | with its switch |
 | `nvidia_power_limit` | `nvidia_power_limit` | `slurm_cluster_configure_gpu_power_limit` | `slurm-node` | - | with its switch |
-| `pcie_acs` | `pcie_acs` | `slurm_disable_pcie_acs` | `slurm-node` | - | with its switch |
-| `power_policy` | `power_policy` | `slurm_enable_power_policy` | `slurm-cluster` | - | with its switch |
-| `hpcsdk` | `nvidia_hpc_sdk` | `slurm_install_hpcsdk` | the first `slurm-login` | - | with its switch |
+| `pcie_acs` | `pcie_acs` | `server_enable_pcie_acs`, `slurm_disable_pcie_acs` | `slurm-node`, `server-cluster` | - | with its switch |
+| `power_policy` | `power_policy` | `server_enable_power_policy`, `slurm_enable_power_policy` | `slurm-cluster`, `server-cluster` | - | with its switch |
+| `hpcsdk` | `nvidia_hpc_sdk` | `server_enable_hpcsdk`, `slurm_install_hpcsdk` | the first `slurm-login`, `server-cluster` | - | with its switch |
 | `cuda` | `nvidia_cuda` | `slurm_install_cuda` | `slurm-cluster` | - | with its switch |
-| `cuda_host_compiler` | `cuda_host_compiler` | `slurm_install_cuda_toolkit` | `slurm-cluster` | - | with its switch |
-| `cuda_toolkit` | `nvidia_cuda_toolkit` | `slurm_install_cuda_toolkit` | the first `slurm-master` | `cuda_host_compiler` | with its switch |
+| `cuda_host_compiler` | `cuda_host_compiler` | `server_enable_cuda_toolkit`, `slurm_install_cuda_toolkit` | `slurm-cluster`, `server-cluster` | - | with its switch |
+| `cuda_toolkit` | `nvidia_cuda_toolkit` | `server_enable_cuda_toolkit`, `slurm_install_cuda_toolkit` | the first `slurm-master`, `server-cluster` | `cuda_host_compiler` | with its switch |
 | `easybuild` | `easy-build` | `slurm_install_easybuild` | the first `slurm-master` | - | with its switch |
-| `enroot` | `enroot` | `slurm_install_enroot` | `slurm-cluster` | `nvidia_container_toolkit` | with its switch |
+| `enroot` | `enroot` | `server_enable_enroot`, `slurm_install_enroot` | `slurm-cluster`, `server-cluster` | `nvidia_container_toolkit` | with its switch |
 | `pyxis` | `pyxis` | `slurm_install_enroot`, `slurm_install_pyxis` | `slurm-cluster` | `enroot` | with its switch |
-| `apptainer` | `apptainer` | `slurm_enable_apptainer` | `slurm-cluster` | - | with its switch |
-| `podman` | `podman` | `slurm_install_podman` | `slurm-node` | - | with its switch |
-| `bubblewrap` | `bubblewrap` | `slurm_enable_bubblewrap` | `slurm-cluster` | - | with its switch |
-| `container_storage_gc` | `container_storage_gc` | `slurm_enable_container_storage_gc` | `slurm-cluster` | - | with its switch |
+| `apptainer` | `apptainer` | `server_enable_apptainer`, `slurm_enable_apptainer` | `slurm-cluster`, `server-cluster` | - | with its switch |
+| `podman` | `podman` | `server_enable_podman`, `slurm_install_podman` | `slurm-node`, `server-cluster` | - | with its switch |
+| `bubblewrap` | `bubblewrap` | `server_enable_bubblewrap`, `slurm_enable_bubblewrap` | `slurm-cluster`, `server-cluster` | - | with its switch |
+| `container_storage_gc` | `container_storage_gc` | `server_enable_container_storage_gc`, `slurm_enable_container_storage_gc` | `slurm-cluster`, `server-cluster` | - | with its switch |
 | `rolling_updates` | `rolling_updates` | `slurm_enable_rolling_updates` | the first `slurm-master` | - | with its switch |
 | `openmpi` | `openmpi` | `slurm_cluster_install_openmpi` | `slurm-cluster` | - | with its switch |
 | `job_scratch` | `job_scratch` | `slurm_enable_job_scratch` | `slurm-node` | - | with its switch |
 | `nhc` | `nhc` | `slurm_install_nhc` | `slurm-node` | - | with its switch |
-| `dcgm` | `nvidia_dcgm` | `install_dcgm` | `slurm-node` | - | with its switch |
-| `dns_resolver` | `dns_resolver` | `slurm_enable_dns_resolver` | `slurm-cluster` | - | with its switch |
-| `host_drift` | `host_drift` | `slurm_enable_host_drift` | `slurm-cluster` | - | with its switch |
-| `raid_metrics` | `raid_metrics` | `slurm_enable_raid_metrics` | `slurm-cluster` | - | with its switch |
-| `raid_policy` | `raid_policy` | `slurm_enable_raid_policy` | `slurm-cluster` | - | with its switch |
-| `egress_policy` | `egress_policy` | `slurm_enable_egress_policy` | `slurm-cluster` | - | with its switch |
-| `ingress_policy` | `ingress_policy` | `slurm_enable_ingress_policy` | `slurm-cluster` | - | with its switch |
-| `coredump` | `coredump` | `kube_enable_coredump`, `slurm_enable_coredump` | `slurm-cluster`, `k8s_cluster` | - | with its switch |
+| `dcgm` | `nvidia_dcgm` | `install_dcgm`, `server_enable_dcgm` | `slurm-node`, `server-cluster` | - | with its switch |
+| `dns_resolver` | `dns_resolver` | `server_enable_dns_resolver`, `slurm_enable_dns_resolver` | `slurm-cluster`, `server-cluster` | - | with its switch |
+| `host_drift` | `host_drift` | `server_enable_host_drift`, `slurm_enable_host_drift` | `slurm-cluster`, `server-cluster` | - | with its switch |
+| `raid_metrics` | `raid_metrics` | `server_enable_raid_metrics`, `slurm_enable_raid_metrics` | `slurm-cluster`, `server-cluster` | - | with its switch |
+| `raid_policy` | `raid_policy` | `server_enable_raid_policy`, `slurm_enable_raid_policy` | `slurm-cluster`, `server-cluster` | - | with its switch |
+| `egress_policy` | `egress_policy` | `server_enable_egress_policy`, `slurm_enable_egress_policy` | `slurm-cluster`, `server-cluster` | - | with its switch |
+| `ingress_policy` | `ingress_policy` | `server_enable_ingress_policy`, `slurm_enable_ingress_policy` | `slurm-cluster`, `server-cluster` | - | with its switch |
+| `coredump` | `coredump` | `kube_enable_coredump`, `server_enable_coredump`, `slurm_enable_coredump` | `slurm-cluster`, `k8s_cluster`, `server-cluster` | - | with its switch |
 | `tigervnc` | `tigervnc` | `server_enable_tigervnc` | `server-cluster` | - | explicit |
 | `rdma_core` | `rdma_core` | `slurm_enable_rdma_core` | `slurm-cluster` | - | with its switch |
-| `disk_quota` | `disk_quota` | `slurm_enable_disk_quota` | `slurm-login`, `slurm-nfs`, `scratch-server` | - | with its switch |
-| `login_private_dirs` | `login_private_dirs` | `slurm_enable_login_private_dirs` | `slurm-login` | - | with its switch |
-| `ssh_rate` | `ssh_rate` | `slurm_enable_ssh_rate` | `slurm-login` | - | with its switch |
+| `disk_quota` | `disk_quota` | `server_enable_disk_quota`, `slurm_enable_disk_quota` | `slurm-login`, `slurm-nfs`, `scratch-server`, `server-cluster` | - | with its switch |
+| `login_private_dirs` | `login_private_dirs` | `server_enable_login_private_dirs`, `slurm_enable_login_private_dirs` | `slurm-login`, `server-cluster` | - | with its switch |
+| `ssh_rate` | `ssh_rate` | `server_enable_ssh_rate`, `slurm_enable_ssh_rate` | `slurm-login`, `server-cluster` | - | with its switch |
 | `shared_space` | `shared_space` | `slurm_enable_shared_space` | the first `slurm-nfs` | - | with its switch |
 | `scratch_space` | `scratch_space` | `slurm_enable_scratch_space` | `scratch-server` | - | with its switch |
 | `storage_scale_client` | `storage_scale_client` | `slurm_enable_storage_scale_client` | `storage-scale-client`, `warewulf-image` | - | explicit |
 | `warewulf` | `warewulf` | `slurm_enable_warewulf` | the first `warewulf-server` | - | explicit |
-| `cluster_bot` | `cluster_bot` | `slurm_enable_cluster_bot` | the first `slurm-master` | - | with its switch |
+| `cluster_bot` | `cluster_bot` | `server_enable_cluster_bot`, `slurm_enable_cluster_bot` | the first `slurm-master`, the first `server-metric` | - | with its switch |
 <!-- END GENERATED: components -->

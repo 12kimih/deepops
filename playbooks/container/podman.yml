@@ -5,7 +5,7 @@
 # on, removed elsewhere); docs/container/podman.md is the user guide.
 
 # docker-rootless is retired; remove what it installed wherever it may have run.
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   tags:
     - podman
@@ -16,7 +16,7 @@
         tasks_from: retire-docker-rootless
         public: true  # its include arguments read its dependencies' variables (deepops_platforms)
 
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   # --tags people reaches each person's ID range and store (roles/podman's own tags).
   tags:

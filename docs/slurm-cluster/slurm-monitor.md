@@ -25,9 +25,9 @@ address without its port) so queries and alerts can join exporters:
 <!-- BEGIN GENERATED: exporters -->
 | Exporter | Runs on | Port |
 |---|---|---|
-| `node-exporter` | `slurm-cluster` | `node_exporter_port` (9100) |
-| `ipmi-exporter` | `slurm-cluster` | `ipmi_exporter_port` (9290) |
-| `dcgm-exporter` | `slurm-node` | `dcgm_exporter_port` (9400) |
+| `node-exporter` | `slurm-cluster`, `server-cluster` | `node_exporter_port` (9100) |
+| `ipmi-exporter` | `slurm-cluster`, `server-cluster` | `ipmi_exporter_port` (9290) |
+| `dcgm-exporter` | `slurm-node`, `server-cluster` | `dcgm_exporter_port` (9400) |
 | slurmctld (Slurm itself) | the controller | `slurm_slurmctld_port` (6817) |
 <!-- END GENERATED: exporters -->
 

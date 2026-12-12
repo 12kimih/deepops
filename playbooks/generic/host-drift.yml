@@ -5,7 +5,7 @@
 #
 # Present where slurm_enable_host_drift is on (every host, by default), removed where it
 # is off (deepops_components); -e host_drift_state=absent removes it from the hosts run on.
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   tags: ['host-drift']
   roles:

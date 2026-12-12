@@ -9,6 +9,27 @@ own; the same deepops deploys every one of them.
 | `<cluster>-cluster-config` | the inventory, group_vars, host_vars, people, schedule, vaulted secrets, the sensitive-pattern list | private |
 | `<cluster>-cluster-docs` | the user docs' pages and `data/site.json` ([docs-site.md](docs-site.md)) | public |
 
+A cluster without public user docs needs no docs repository: what people are told there
+comes from the hosts (the login banner, the Slack channels).
+
+## Kinds of clusters
+
+A host's groups in the inventory say what it is; the component map
+([component-state.md](component-state.md)) then decides what it gets, from the same roles
+and component playbooks for every kind.
+
+| Kind | Groups | Deploy | Switches |
+|------|--------|--------|----------|
+| Slurm | `slurm-master`, `slurm-node`, ... | `playbooks/slurm-cluster.yml` | `slurm_enable_*`, `slurm_install_*` |
+| Kubernetes | `kube_control_plane`, `kube_node`, ... | `playbooks/k8s-cluster.yml` | `kube_enable_*` |
+| Standalone servers | `server-cluster`, `server-metric` | `playbooks/server-cluster.yml` | `server_enable_*` |
+
+Standalone servers are hosts kept alike that run no scheduler: people log in to each and
+work there. One of them, the host of `server-metric`, runs Prometheus, Alertmanager,
+Grafana and the cluster's Slack app. They trust one another by address, not by network
+(`cluster_networks` holds each server's address as a `/32`), as they often stand on
+networks shared with others, and what the published rules say of jobs is off there.
+
 ## One checkout per cluster
 
 A cluster is deployed from a deepops checkout whose `config/` is that cluster's config

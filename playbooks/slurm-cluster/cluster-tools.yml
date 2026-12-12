@@ -7,7 +7,7 @@
 # slurm_install_cluster_tools off (deepops_components) everything is withdrawn. Either way
 # it is the one playbook, beside a site deploy, that switches a host's cluster_tools
 # package to this checkout's (roles/cluster_tools_lib); the others refuse a host behind.
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   vars:
     cluster_tools_lib_move: true

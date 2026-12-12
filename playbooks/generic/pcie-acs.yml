@@ -4,7 +4,7 @@
 # is on, removed elsewhere); NHC drains a node where ACS is back on.
 #
 #   ansible-playbook -K playbooks/generic/pcie-acs.yml [-l <hosts>] --check --diff
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   roles:
     - role: deploy_defaults

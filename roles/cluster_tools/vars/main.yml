@@ -57,32 +57,42 @@ _cluster_tools_ends: "{{ people | people_leaving(people_leave_grace_days) }}"
 # io_login_host: where it runs, roles/deploy_defaults), so `usage io` says a cancel ahead
 # for a login there as for a job.
 _cluster_tools_io_login_hosts: "{{ groups | machines('slurm-metric') | sort }}"
-# The hosts each cancelling or removing rule's enforcer is installed on (the components'
-# map, plugins/filter/components.py): a rule no installed unit enforces says off, never a
-# cancel or a removal that does not come. The usage report enforces the idle GPU and the
-# I/O rules (installed whoever is told), the scratch space's cleanup the scratch rule.
+# The hosts what each rule rests on is installed on (the components' map,
+# plugins/filter/components.py, whatever kind of cluster a switch is for): a rule no
+# installed unit enforces or measures says off, never a cancel or a removal that does not
+# come. The usage report enforces the idle GPU and the I/O rules (installed whoever is
+# told), the scratch space's cleanup the scratch rule.
 _cluster_tools_enforcers:
   usage_report: "{{ deepops_component_registry | component_hosts(groups, 'slurm_usage_report', deepops_component_removals) }}"
   scratch: "{{ deepops_component_registry | component_hosts(groups, 'scratch_space', deepops_component_removals) }}"
+  quota: "{{ deepops_component_registry | component_hosts(groups, 'disk_quota', deepops_component_removals) }}"
+  ssh_rate: "{{ deepops_component_registry | component_hosts(groups, 'ssh_rate', deepops_component_removals) }}"
+  monitoring: "{{ deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals) }}"
+  containers: "{{ deepops_component_registry | component_hosts(groups, 'container_storage_gc', deepops_component_removals) }}"
+  egress: "{{ deepops_component_registry | component_hosts(groups, 'egress_policy', deepops_component_removals) }}"
+# The nodes Slurm runs jobs on: none, and the rules about jobs are not this cluster's.
+_cluster_tools_job_nodes: "{{ groups | machines('slurm-node') }}"
 _cluster_tools_usage_active:
   gpu-idle: "{{ _cluster_tools_enforcers.usage_report | length > 0 }}"
   disk: >-
-    {{ slurm_enable_disk_quota | bool and people | people_disk_limited(groups | machines | map('extract', hostvars)
+    {{ _cluster_tools_enforcers.quota | length > 0 and people | people_disk_limited(groups | machines | map('extract', hostvars)
        | map(attribute='disk_quota_filesystems', default={'/': {}}) | list) }}
   scratch-purge: "{{ _cluster_tools_enforcers.scratch | length > 0 }}"
   io-heavy: "{{ _cluster_tools_enforcers.usage_report | length > 0 and io_fairness_models | length > 0 }}"
   login-limits: "{{ cluster_tools_user_slice_limits | length > 0 }}"
-  ssh-rate: "{{ slurm_enable_ssh_rate | bool }}"
+  ssh-rate: "{{ _cluster_tools_enforcers.ssh_rate | length > 0 }}"
   # The rules an alert enforces by naming the person (cluster_tools.person_alerts): run
   # where their measure is (the container cleanup's count, the egress policy's metrics,
   # the host evidence's GPU processes).
-  container-outside-slurm: "{{ slurm_enable_monitoring | bool and slurm_enable_container_storage_gc | bool }}"
-  tunnel: "{{ slurm_enable_monitoring | bool and slurm_enable_egress_policy | bool }}"
-  gpu-outside-job: "{{ slurm_enable_monitoring | bool }}"
-  outbound-ssh: "{{ slurm_enable_monitoring | bool and slurm_enable_egress_policy | bool }}"
+  container-outside-slurm: >-
+    {{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0
+       and _cluster_tools_enforcers.containers | length > 0 }}
+  tunnel: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_enforcers.egress | length > 0 }}"
+  gpu-outside-job: "{{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0 }}"
+  outbound-ssh: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_enforcers.egress | length > 0 }}"
   # Judged on Slurm's allocation by an alert (rules/slurm.yml GpuJobPerNodeCount).
-  gpu-per-node: "{{ slurm_enable_monitoring | bool and slurm_job_submit_policy.gpus_per_node | default([]) | length > 0 }}"
-  queued-jobs: true
+  gpu-per-node: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_job_nodes | length > 0 and slurm_job_submit_policy.gpus_per_node | default([]) | length > 0 }}"
+  queued-jobs: "{{ _cluster_tools_job_nodes | length > 0 }}"
   membership-end: true
 # Every part always there: an empty one is a rule the cluster does not run (off).
 _cluster_tools_usage_cfg:

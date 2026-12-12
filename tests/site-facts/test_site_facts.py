@@ -591,6 +591,23 @@ class RulesActive(unittest.TestCase):
             self.assertFalse(self.active(config)["disk"], "no one active is limited")
             self.assertTrue(all(isinstance(r["active"], bool) for r in sf.public(sf.facts(config))["rules"]))
 
+    def test_a_rule_runs_where_the_inventory_has_hosts_for_it(self):
+        """Standalone servers (playbooks/server-cluster.yml) run no jobs, so the rules
+        about jobs are off there whatever the Slurm switches default to; what they
+        install themselves is on."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp, "server_enable_ssh_rate: true\n")
+            (config / "inventory").write_text("[server-cluster]\nh1\nh2\n[server-metric]\nh1\n")
+            servers = self.active(config)
+            (config / "inventory").write_text("[slurm-master]\nh1\n[slurm-node]\nh2\n"
+                                              "[slurm-cluster:children]\nslurm-master\nslurm-node\n"
+                                              "[slurm-metric:children]\nslurm-master\n")  # fmt: skip
+            slurm = self.active(config)
+        jobs = ("gpu-idle", "gpu-outside-job", "queued-jobs", "container-outside-slurm")
+        self.assertEqual({i: servers[i] for i in jobs}, dict.fromkeys(jobs, False))
+        self.assertEqual({i: slurm[i] for i in jobs}, dict.fromkeys(jobs, True))
+        self.assertEqual((servers["ssh-rate"], slurm["ssh-rate"]), (True, False))
+
     def test_a_rule_says_when_and_how_often_it_tells(self):
         """The docs state the alert's time and the notice's repeat from the same sources
         as the tools; whether a rule forbids is no field (owner 2026-12-07: none only tells)."""

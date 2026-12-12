@@ -51,6 +51,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
+import repo_files  # noqa: E402
 import settings  # noqa: E402
 import yaml_load  # noqa: E402
 
@@ -65,7 +66,6 @@ TASK_INCLUDES = (
     "import_tasks",
 )
 PLAYBOOK_IMPORTS = ("ansible.builtin.import_playbook", "import_playbook")
-DEPLOYS = ("playbooks/slurm-cluster.yml", "playbooks/k8s-cluster.yml")
 SKIP_PARTS = ("molecule",)
 FILTERS, ACTIONS, MODULE_UTILS = "plugins/filter", "plugins/action", "plugins/module_utils"
 # A repository path named in a file: a script a task runs, an awk file it ships.
@@ -343,7 +343,11 @@ class Closure:
         if self._playbook_roles is None:
             self._playbook_roles = {}
             for rel in self.files:
-                if not rel.startswith("playbooks/") or not rel.endswith((".yml", ".yaml")) or rel in DEPLOYS:
+                if (
+                    not rel.startswith("playbooks/")
+                    or not rel.endswith((".yml", ".yaml"))
+                    or rel in repo_files.DEPLOYS
+                ):
                     continue
                 names = set()
                 plays = self.parsed(rel)

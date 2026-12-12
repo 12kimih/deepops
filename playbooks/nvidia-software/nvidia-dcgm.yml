@@ -2,7 +2,7 @@
 # NVIDIA DCGM on the GPU nodes (roles/nvidia_dcgm). Every host it runs on converges to
 # deepops_components (present on slurm-node while install_dcgm is on, removed
 # elsewhere); a node without GPUs has nothing to install (roles/facts reports them).
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   roles:
     - role: deploy_defaults

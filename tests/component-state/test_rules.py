@@ -11,6 +11,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+import repo_files  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("components", ROOT / "plugins/filter/components.py")
@@ -19,7 +21,6 @@ spec.loader.exec_module(components)
 REGISTRY = yaml.safe_load((ROOT / "roles/deploy_defaults/vars/main.yml").read_text())[
     "deepops_component_registry"
 ]
-DEPLOYS = ("playbooks/slurm-cluster.yml", "playbooks/k8s-cluster.yml")
 ROLE_INCLUDES = ("include_role", "import_role", "ansible.builtin.include_role", "ansible.builtin.import_role")
 # Removing these reboots nodes, locks users out, lifts every login ban or hangs every
 # NFS client: a switch or a group never removes them, only deepops_component_removals does.
@@ -90,7 +91,7 @@ class Gates(unittest.TestCase):
     def test_every_switch_gate_is_classified_and_the_list_only_shrinks(self):
         defaults = yaml.safe_load((ROOT / "roles/deploy_defaults/defaults/main.yml").read_text())
         used = set()
-        for deploy in DEPLOYS:
+        for deploy in repo_files.DEPLOYS:
             for play in yaml.safe_load((ROOT / deploy).read_text()):
                 when = play.get("when") if "import_playbook" in play else None
                 if not when:
@@ -184,7 +185,7 @@ class Roles(unittest.TestCase):
 
 class Playbooks(unittest.TestCase):
     def test_no_deploy_skips_a_component_on_its_switch(self):
-        for deploy in DEPLOYS:
+        for deploy in repo_files.DEPLOYS:
             for play in yaml.safe_load((ROOT / deploy).read_text()):
                 when = play.get("when") or []
                 text = " ".join(when if isinstance(when, list) else [str(when)])
@@ -222,7 +223,7 @@ class Playbooks(unittest.TestCase):
                     self.assertIn(" ".join(str(entry.get(f"{name}_state")).split()), (want, "kept"))
 
     def test_deploys_install_needs_first_and_remove_in_reverse(self):
-        for deploy in DEPLOYS:
+        for deploy in repo_files.DEPLOYS:
             imports = []
 
             def walk(path, phase):

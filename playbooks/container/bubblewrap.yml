@@ -3,7 +3,7 @@
 # the AppArmor profile that lets bwrap create user namespaces where Ubuntu restricts
 # them. Every host it runs on converges to deepops_components (present on slurm-cluster
 # while slurm_enable_bubblewrap is on, removed elsewhere).
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   tags:
     - bubblewrap

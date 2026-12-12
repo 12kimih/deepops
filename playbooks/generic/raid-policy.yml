@@ -6,7 +6,7 @@
 # Present where slurm_enable_raid_policy is on, removed where it is off
 # (deepops_components); -e raid_policy_state=absent removes the command from the hosts
 # run on (the drives keep their policy).
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   tags: ['raid-policy']
   roles:

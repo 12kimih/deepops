@@ -1,0 +1,578 @@
+---
+# Standalone servers: the hosts of [server-cluster], kept alike, which run neither Slurm
+# nor Kubernetes. Every play is a component's own, as in slurm-cluster.yml and in its
+# order; the switches are server_enable_<component> (roles/deploy_defaults).
+
+# A site deploy runs every component's play: a check that holds only once all of them
+# ran waits for the last play (roles/cluster_tools_lib, the recorded tool configs).
+- name: Mark the hosts as in a site deploy
+  hosts: "{{ hostlist | default('all') }}"
+  gather_facts: false
+  tags:
+    - always
+  tasks:
+    - name: Note the site deploy
+      ansible.builtin.set_fact:
+        deepops_site_run: server-cluster
+
+- name: Install python required for Ansible
+  import_playbook: bootstrap/bootstrap-python.yml
+
+- name: Disable cloud-init
+  import_playbook: generic/disable-cloud-init.yml
+  when: deepops_disable_cloud_init
+
+- name: Configure each host's network from host_vars, one host at a time
+  import_playbook: generic/netplan.yml
+
+- name: Set the system locale and time zone
+  import_playbook: generic/locale.yml
+
+- name: Size the system journal
+  import_playbook: generic/journald.yml
+
+- name: Set the target each host boots into
+  import_playbook: generic/default-target.yml
+
+- name: Put the console on the BMC's serial line where the site enables it
+  import_playbook: generic/serial-console.yml
+
+- name: Configure Chrony (NTP) sync
+  import_playbook: generic/chrony-client.yml
+  vars:
+    deepops_phase: install
+
+- name: Apply the OS update policy
+  import_playbook: generic/os-updates.yml
+
+- name: Configure the OpenSSH server
+  import_playbook: generic/sshd.yml
+
+- name: Ban repeated failed logins
+  import_playbook: generic/fail2ban.yml
+  vars:
+    deepops_phase: install
+
+# The container engine, where a component below needs it (deepops_components).
+- name: Install Docker where a component needs it
+  import_playbook: container/docker.yml
+  vars:
+    deepops_phase: install
+
+- name: Remove what must not be on a host
+  import_playbook: generic/host-baseline.yml
+  tags:
+    - host-baseline
+
+- name: Install NVIDIA driver
+  import_playbook: nvidia-software/nvidia-driver.yml
+  vars:
+    deepops_phase: install
+
+- name: Install the NVIDIA Container Toolkit where GPU containers run
+  import_playbook: container/nvidia-container-toolkit.yml
+  vars:
+    deepops_phase: install
+
+- name: Install software
+  import_playbook: generic/software.yml
+
+# Accounts and logins (docs/deepops/accounts.md): the roster's accounts and homes, the
+# directory servers, each host's directory client.
+- name: Configure accounts and logins (the roster, NIS or LDAP, Kerberos)
+  import_playbook: generic/authentication.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - people
+
+- name: Hold the power management at full performance
+  import_playbook: generic/power-policy.yml
+  vars:
+    deepops_phase: install
+
+- name: Turn PCIe ACS off for GPU peer-to-peer
+  import_playbook: generic/pcie-acs.yml
+  vars:
+    deepops_phase: install
+
+- name: Set the GPUs' ECC mode
+  import_playbook: nvidia-software/nvidia-ecc.yml
+
+- name: Install DCGM
+  import_playbook: nvidia-software/nvidia-dcgm.yml
+  vars:
+    deepops_phase: install
+
+- name: Install enroot
+  import_playbook: container/enroot.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - enroot
+    - pyxis
+
+- name: Install Lmod
+  import_playbook: slurm-cluster/lmod.yml
+  vars:
+    deepops_phase: install
+
+- name: Install the NVIDIA HPC SDK
+  import_playbook: nvidia-software/nvidia-hpc-sdk.yml
+  vars:
+    deepops_phase: install
+
+- name: Install the host compilers of the CUDA modules
+  import_playbook: slurm-cluster/cuda-host-compiler.yml
+  vars:
+    deepops_phase: install
+
+- name: Install the CUDA toolkits as modules
+  import_playbook: slurm-cluster/nvidia-cuda-toolkit.yml
+  vars:
+    deepops_phase: install
+
+# Monitoring: present where the switch and group say; removed in the removal phase.
+- name: Install monitoring services | Install prometheus
+  import_playbook: slurm-cluster/prometheus.yml
+  vars:
+    deepops_phase: install
+
+- name: Install monitoring services | Install alert manager
+  import_playbook: slurm-cluster/alertmanager.yml
+  vars:
+    deepops_phase: install
+
+- name: Install monitoring services | Install grafana
+  import_playbook: slurm-cluster/grafana.yml
+  vars:
+    deepops_phase: install
+
+- name: Install monitoring exporters | Install prometheus node exporter
+  import_playbook: slurm-cluster/prometheus-node-exporter.yml
+  vars:
+    deepops_phase: install
+
+- name: Install monitoring exporters | Install prometheus IPMI exporter
+  import_playbook: slurm-cluster/prometheus-ipmi-exporter.yml
+  vars:
+    deepops_phase: install
+
+- name: Install monitoring exporters | Install nvidia dcgm exporter
+  import_playbook: slurm-cluster/nvidia-dcgm-exporter.yml
+  vars:
+    deepops_phase: install
+
+- name: Count each job's and login's I/O on every node
+  import_playbook: slurm-cluster/io-usage.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - io-usage
+
+- name: Report the facts of each host its alerts state
+  import_playbook: slurm-cluster/host-evidence.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - host-evidence
+
+- name: Install rootless Podman for image builds
+  import_playbook: container/podman.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - podman
+
+- name: Install Apptainer for users' SIF and Docker images
+  import_playbook: container/apptainer.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - apptainer
+
+- name: Install bubblewrap for users' own sandboxes
+  import_playbook: container/bubblewrap.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - bubblewrap
+
+- name: Clean up users' container image stores daily
+  import_playbook: container/container-storage-gc.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - container-storage-gc
+
+- name: Run the desktops the site names, and no other
+  import_playbook: generic/tigervnc.yml
+  vars:
+    deepops_phase: install
+
+- name: Grant administrator sudo through the cluster netgroup
+  import_playbook: generic/cluster-sudoers.yml
+  tags:
+    - cluster-sudoers
+    - people
+
+- name: Allow break-glass root SSH from the controller only
+  import_playbook: generic/root-access.yml
+  tags:
+    - root-access
+
+- name: Report what was changed on each host by hand
+  import_playbook: generic/host-drift.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - host-drift
+
+- name: Report the hardware RAID controller's health
+  import_playbook: generic/raid-metrics.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - raid-metrics
+
+- name: Hold each RAID virtual drive at its cache policy
+  import_playbook: generic/raid-policy.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - raid-policy
+
+- name: Resolve names through a local resolver that blocks tunnel services
+  import_playbook: generic/dns-resolver.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - dns-resolver
+
+- name: Limit where users connect outside the cluster
+  import_playbook: generic/egress-policy.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - egress-policy
+
+- name: Let only the cluster's networks and the open ports reach the hosts
+  import_playbook: generic/ingress-policy.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - ingress-policy
+
+- name: Hand crashes to systemd-coredump
+  import_playbook: generic/coredump.yml
+  vars:
+    deepops_phase: install
+
+- name: Limit each user's space on the hosts' disks
+  import_playbook: generic/disk-quota.yml
+  vars:
+    deepops_phase: install
+
+- name: Give each login its own temporary directories
+  import_playbook: generic/login-private-dirs.yml
+  vars:
+    deepops_phase: install
+
+- name: Limit the new SSH sessions each person opens
+  import_playbook: generic/ssh-rate.yml
+  vars:
+    deepops_phase: install
+
+- name: Run the cluster's Slack app for the requests users make
+  import_playbook: generic/cluster-bot.yml
+  vars:
+    deepops_phase: install
+
+- name: Limit what users leave running on the hosts
+  import_playbook: generic/node-user-policy.yml
+  tags:
+    - node-user-policy
+    - people
+
+- name: Record each session of a last-resort account
+  import_playbook: generic/break-glass.yml
+  tags:
+    - break-glass
+    - people
+
+- name: Publish the site's commands, shell defaults and login banner
+  import_playbook: slurm-cluster/cluster-tools.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - cluster-tools
+
+# Removal phase (docs/deepops/component-state.md): the components no longer wanted on a
+# host go, in the reverse of the install order, so nothing goes from under what needs it.
+- name: Withdraw the cluster commands, shell defaults and banner where no longer wanted
+  import_playbook: slurm-cluster/cluster-tools.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - cluster-tools
+
+- name: Remove the desktops where the site retired them
+  import_playbook: generic/tigervnc.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the container storage cleanup where it is no longer wanted
+  import_playbook: container/container-storage-gc.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - container-storage-gc
+
+- name: Remove the CUDA toolkits where they are no longer wanted
+  import_playbook: slurm-cluster/nvidia-cuda-toolkit.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the CUDA modules' host compilers where they are no longer wanted
+  import_playbook: slurm-cluster/cuda-host-compiler.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the HPC SDK where it is no longer wanted
+  import_playbook: nvidia-software/nvidia-hpc-sdk.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove rootless Podman where it is no longer wanted
+  import_playbook: container/podman.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - podman
+
+- name: Remove Apptainer where it is no longer wanted
+  import_playbook: container/apptainer.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - apptainer
+
+- name: Remove bubblewrap where it is no longer wanted
+  import_playbook: container/bubblewrap.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - bubblewrap
+
+- name: Remove enroot where it is no longer wanted
+  import_playbook: container/enroot.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - enroot
+    - pyxis
+
+- name: Remove the I/O usage counters where they are no longer wanted
+  import_playbook: slurm-cluster/io-usage.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - io-usage
+
+- name: Remove the host evidence where it is no longer wanted
+  import_playbook: slurm-cluster/host-evidence.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - host-evidence
+
+- name: Remove DCGM where it is no longer wanted
+  import_playbook: nvidia-software/nvidia-dcgm.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the power policy where it is no longer wanted
+  import_playbook: generic/power-policy.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the PCIe ACS unit where it is no longer wanted
+  import_playbook: generic/pcie-acs.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the drift check where it is no longer wanted
+  import_playbook: generic/host-drift.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - host-drift
+
+- name: Remove the RAID metrics where they are no longer wanted
+  import_playbook: generic/raid-metrics.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - raid-metrics
+
+- name: Remove the RAID policy command where it is no longer wanted
+  import_playbook: generic/raid-policy.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - raid-policy
+
+- name: Remove systemd-coredump where it is no longer wanted
+  import_playbook: generic/coredump.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the disk quotas where they are no longer wanted
+  import_playbook: generic/disk-quota.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the logins' own temporary directories where they are no longer wanted
+  import_playbook: generic/login-private-dirs.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the SSH session limit where it is no longer wanted
+  import_playbook: generic/ssh-rate.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the cluster's Slack app where it is no longer wanted
+  import_playbook: generic/cluster-bot.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the egress policy where it is no longer wanted
+  import_playbook: generic/egress-policy.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - egress-policy
+
+- name: Remove the local resolver where it is no longer wanted
+  import_playbook: generic/dns-resolver.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - dns-resolver
+
+- name: Remove the ingress policy where it is no longer wanted
+  import_playbook: generic/ingress-policy.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - ingress-policy
+
+- name: Remove the DCGM exporter where it is no longer wanted
+  import_playbook: slurm-cluster/nvidia-dcgm-exporter.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the NVIDIA Container Toolkit where nothing needs it
+  import_playbook: container/nvidia-container-toolkit.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the NVIDIA driver where it is listed for removal
+  import_playbook: nvidia-software/nvidia-driver.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the IPMI exporter where it is no longer wanted
+  import_playbook: slurm-cluster/prometheus-ipmi-exporter.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the node exporter where it is no longer wanted
+  import_playbook: slurm-cluster/prometheus-node-exporter.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the Grafana where it is no longer wanted
+  import_playbook: slurm-cluster/grafana.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the Alertmanager where it is no longer wanted
+  import_playbook: slurm-cluster/alertmanager.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the Prometheus where it is no longer wanted
+  import_playbook: slurm-cluster/prometheus.yml
+  vars:
+    deepops_phase: remove
+
+# Only where the site named docker in deepops_component_removals.
+- name: Remove Docker where it is no longer wanted
+  import_playbook: container/docker.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove Lmod where it is no longer wanted
+  import_playbook: slurm-cluster/lmod.yml
+  vars:
+    deepops_phase: remove
+
+# Only where the site lists them in deepops_component_removals (removal: explicit):
+# clients before the servers they bind to.
+- name: Stop reading accounts from LDAP where it is listed for removal
+  import_playbook: generic/sssd-client.yml
+  vars:
+    deepops_phase: remove
+
+- name: Stop reading accounts from NIS where it is listed for removal
+  import_playbook: generic/nis-client.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the NIS master where it is listed for removal
+  import_playbook: generic/nis-server.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the LDAP server where it is listed for removal
+  import_playbook: generic/ldap-server.yml
+  vars:
+    deepops_phase: remove
+
+# Only where the site named chrony in deepops_component_removals (the OS time sync takes over).
+- name: Remove fail2ban where it is no longer wanted
+  import_playbook: generic/fail2ban.yml
+  vars:
+    deepops_phase: remove
+
+- name: Hand time sync back to the OS where chrony is no longer wanted
+  import_playbook: generic/chrony-client.yml
+  vars:
+    deepops_phase: remove
+
+# Last: each host records what was deployed to it (roles/deploy_record), where the next
+# preview starts (scripts/deepops/settings.py diff).
+- name: Record what was deployed
+  hosts: "server-cluster:&{{ hostlist | default('all') }}"
+  become: true
+  gather_facts: false
+  tags:
+    - always
+  roles:
+    - role: deploy_record
+      deploy_record_name: server-cluster
+  tasks:
+    # Every role ran: no tool may now refuse the config another play wrote.
+    - name: Check the recorded tool configs
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: configs
+
+    - name: Check the programs that import the cluster_tools package
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: programs
+      vars:
+        cluster_tools_lib_site_end: true

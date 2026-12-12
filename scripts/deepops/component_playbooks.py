@@ -5,7 +5,7 @@ component (or a package a component installed) names the playbook that brings it
 level. The rules file is generated from the playbooks; add or move a component's play,
 then run this.
 
-A component's playbook is the one play file, outside the two deploys, that applies its
+A component's playbook is the one play file, outside the deploys, that applies its
 role with its state from the map (deepops_components.<name> | component_phase), not
 counting a role a play applies whatever the map says (deepops_phase: require, the Slurm
 build host's Docker); every other managed role's is the one its deepops_managed_roles
@@ -27,7 +27,6 @@ import yaml_load  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PATH = "roles/prometheus/files/rules/components.yml"
-DEPLOYS = ("playbooks/slurm-cluster.yml", "playbooks/k8s-cluster.yml")
 APPLIES = re.compile(r"deepops_components\.(\w+)\s*\|\s*component_phase\b")
 
 
@@ -58,7 +57,7 @@ def playbooks(root=ROOT):
     found = {}
     for path in repo_files.tracked("playbooks", root=root):
         rel = path.relative_to(root).as_posix()
-        if path.suffix not in (".yml", ".yaml") or rel in DEPLOYS:
+        if path.suffix not in (".yml", ".yaml") or rel in repo_files.DEPLOYS:
             continue
         for name in applies(path):
             found.setdefault(name, set()).add(rel)
