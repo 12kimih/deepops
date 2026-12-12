@@ -4,6 +4,10 @@
 # OS's time service, not ours to remove.
 chrony_items: "{{ ['package:chrony'] if ansible_facts.os_family == 'Debian' else [] }}"
 
+# chronyd(8) reads the candidate (%s) on its standard input: Ubuntu's AppArmor profile
+# for chronyd lets it open none outside /etc/chrony, so not the copy a task checks.
+chrony_validate: sh -c 'cat "$1" | chronyd -p -f /dev/stdin' sh %s
+
 # This host serves time (it takes it from chrony_upstream) or takes it from the hosts
 # that do, each by its address inside the cluster (its name where facts give none).
 chrony_serves: "{{ not chrony_serve_hosts or inventory_hostname in chrony_serve_hosts }}"
