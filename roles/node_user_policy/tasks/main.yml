@@ -226,11 +226,12 @@
       register: node_user_policy_managers
       changed_when: false
       check_mode: false  # read-only; --check needs the result
+      when: not deepops_image_build | bool  # a node image runs none
 
     - name: Ask the check about each running user manager
       ansible.builtin.command:
         argv: ["{{ _node_user_policy_manager_check }}", "{{ item }}"]
-      loop: "{{ node_user_policy_managers.stdout | regex_findall('^user@([0-9]+)\\.service', multiline=True) }}"
+      loop: "{{ node_user_policy_managers.stdout | default('') | regex_findall('^user@([0-9]+)\\.service', multiline=True) }}"
       register: node_user_policy_manager_checks
       changed_when: false
       failed_when: node_user_policy_manager_checks.rc not in [0, 1]

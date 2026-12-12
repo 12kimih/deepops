@@ -3,7 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: nvidia_power_limit}
   - role: retired_settings  # nvidia_power_limit_persistence_mode
-  - role: deepops_paths  # nvidia_power_limit_conf_file
+  - role: deepops_paths  # nvidia_power_limit_conf_file, deepops_image_build
 
 galaxy_info:
   namespace: deepops

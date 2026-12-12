@@ -49,8 +49,9 @@
       {{ ipmi_exporter_kernel_modules | join(', ') }}: `dmesg | grep -i ipmi` says why.
     quiet: true
 
+# In a node image the device is not read (above): its nodes' firmware declares the BMC.
 - name: Install ipmi-exporter
-  when: ipmi_exporter_device.stat.exists
+  when: ipmi_exporter_device.stat.exists | default(true)
   block:
     - name: Create config dir
       ansible.builtin.file:

@@ -76,6 +76,19 @@
       register: nvidia_power_limit_models
       changed_when: false
       check_mode: false
+      when: not deepops_image_build | bool  # a node image has no GPU: its nodes' unit applies the cap at boot
+
+    # A node image reads no GPU model (its nodes' PCI IDs name no model): one cap for all
+    # its nodes, nvidia_power_limit_watts of the image's groups, or none.
+    - name: Refuse per-model caps in a node image
+      ansible.builtin.assert:
+        that: nvidia_power_limit_watts_by_model | length == 0 or nvidia_power_limit_watts | string | trim | length > 0
+        fail_msg: >-
+          {{ inventory_hostname }} is a node image, which cannot read its nodes' GPU models,
+          so nvidia_power_limit_watts_by_model cannot decide its cap: set
+          nvidia_power_limit_watts for the groups of the nodes that boot it.
+        quiet: true
+      when: deepops_image_build | bool
 
     - name: Refuse GPU models with different caps on one node
       ansible.builtin.assert:
@@ -104,6 +117,7 @@
       register: nvidia_power_limit_readings
       changed_when: false
       check_mode: false
+      when: not deepops_image_build | bool  # a node image has no GPU: its nodes' unit applies the cap at boot
 
     - name: Enforce the configured power limit
       when: nvidia_power_limit_target | int > 0
@@ -187,6 +201,7 @@
           register: nvidia_power_limit_recheck
           changed_when: false
           check_mode: false
+          when: not deepops_image_build | bool  # a node image has no GPU: its nodes' unit applies the cap at boot
 
         # Covers what the unit alone cannot: the unit file was already correct, so no
         # handler fired, but a card drifted (manual nvidia-smi -pl, driver reload).
@@ -210,6 +225,7 @@
       register: nvidia_power_limit_enforced
       changed_when: false
       check_mode: false
+      when: not deepops_image_build | bool
 
     - name: Show the enforced power limit
       ansible.builtin.debug:
