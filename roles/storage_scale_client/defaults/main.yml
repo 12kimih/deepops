@@ -79,7 +79,9 @@ storage_scale_client_join_server: ""
 storage_scale_client_join_copy: /usr/bin/scp
 # The node's admin node name in the cluster, from its short host name (%s): sites name
 # GPFS nodes after the interface GPFS uses (%s-ib). The unit waits until that name is an
-# address of the node, since mmsdrrestore finds the node by its local addresses.
+# address of the node, since mmsdrrestore finds the node by its local addresses. A node
+# named after another interface sets its own in host_vars ("%s-ib6"); in a node image,
+# which every node boots, the image carries each node's own that differs (vars/main.yml).
 storage_scale_client_join_node_name: "%s"
 # How long the unit waits for that address, and for the mounts below, in seconds.
 storage_scale_client_join_timeout: 300

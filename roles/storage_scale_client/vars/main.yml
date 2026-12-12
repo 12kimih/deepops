@@ -89,3 +89,15 @@ storage_scale_client_items: >-
      + (['unit:' ~ storage_scale_client_join_unit,
          'file:/etc/systemd/system/' ~ storage_scale_client_join_unit,
          'file:' ~ storage_scale_client_join_program] if storage_scale_client_join | bool else []) }}
+# In a node image (deepops_image_nodes, roles/warewulf), "host=pattern" for each node whose
+# own storage_scale_client_join_node_name differs from the image's: the join program
+# takes its own host's.
+_storage_scale_client_join_names: >-
+  {%- set out = [] -%}
+  {%- for node in deepops_image_nodes | sort -%}
+  {%-   set own = hostvars[node]['storage_scale_client_join_node_name'] | default(storage_scale_client_join_node_name) -%}
+  {%-   if own != storage_scale_client_join_node_name -%}
+  {%-     set _ = out.append([node, own] | join('=')) -%}
+  {%-   endif -%}
+  {%- endfor -%}
+  {{ out }}
