@@ -58,6 +58,9 @@ SITE = {
     # The cluster label on every alert (roles/prometheus external_labels).
     "cluster_info": {"name": "smoke-cluster"},
 }
+# The same site with the Slack app's bot token: people are told by DM
+# (cluster_person_notices) and Alertmanager posts as the app, not through the webhook.
+BOT = {"slack_bot_token": "xoxb-" + TEST_PASSWORD}
 
 
 def default(role, name):
@@ -162,19 +165,20 @@ class MonitoringImages(unittest.TestCase):
     def setUpClass(cls):
         # Bind-mounted into the containers: where the Docker daemon sees it too.
         cls.tmp = local_scratch.directory("monitoring-smoke", docker=True)
-        cls.render()
+        cls.rendered = cls.render("webhook")
 
     @classmethod
     def tearDownClass(cls):
         local_scratch.remove(cls.tmp)
 
     @classmethod
-    def render(cls):
-        """The roles' templates, rendered by Ansible with their variables and SITE: each
-        role's defaults and vars as a play sees them, its meta dependencies' included
-        (tests/lib role_variables): a hand-kept list of files missed a shared-defaults
-        role a role came to depend on, and defaults alone missed a dependency's vars."""
-        out = cls.tmp / "rendered"
+    def render(cls, name, more=None):
+        """The directory of the roles' templates, rendered by Ansible as NAME with their
+        variables, SITE and MORE: each role's defaults and vars as a play sees them, its
+        meta dependencies' included (tests/lib role_variables): a hand-kept list of files
+        missed a shared-defaults role a role came to depend on, and defaults alone missed
+        a dependency's vars."""
+        out = cls.tmp / f"rendered-{name}"
         values = {}
         for role in ("prometheus", "alertmanager", "grafana"):
             values.update(role_variables(role))
@@ -215,10 +219,10 @@ class MonitoringImages(unittest.TestCase):
                 ],
             }
         ]
-        playbook = cls.tmp / "render.yml"
+        playbook = cls.tmp / f"render-{name}.yml"
         playbook.write_text(yaml.safe_dump(play))
         # Extra vars: above the role defaults loaded as vars_files.
-        (cls.tmp / "site.json").write_text(json.dumps(SITE))
+        (cls.tmp / "site.json").write_text(json.dumps({**SITE, **(more or {})}))
         # Run from the scratch directory: Ansible's defaults, plus the repository's filters.
         env = unrecorded.env(ANSIBLE_FILTER_PLUGINS=str(ROOT / "plugins/filter"))
         env.pop("ANSIBLE_CONFIG", None)
@@ -228,7 +232,7 @@ class MonitoringImages(unittest.TestCase):
         )  # fmt: skip
         if result.returncode:
             raise AssertionError("rendering the role templates failed:\n" + result.stdout[-3000:])
-        cls.rendered = out
+        return out
 
     def test_prometheus_loads_its_config_and_every_rule_group(self):
         image = default("prometheus", "prometheus_container")
@@ -251,9 +255,17 @@ class MonitoringImages(unittest.TestCase):
             self.assertEqual(errors, [])
 
     def test_alertmanager_accepts_its_config_and_boots(self):
+        # A person's own state goes to the administrators where the cluster tells nobody
+        # (no bot token), and to no channel where the person is told by DM.
+        self.alertmanager(self.rendered, personal="slack")
+
+    def test_alertmanager_accepts_the_bots_config_and_boots(self):
+        self.alertmanager(self.render("bot", BOT), personal="none")
+
+    def alertmanager(self, rendered, personal):
         image = default("alertmanager", "alertmanager_container")
-        config = self.tmp / "alertmanager"
-        shutil.copytree(self.rendered / "alertmanager", config)
+        config = self.tmp / f"alertmanager-{personal}"
+        shutil.copytree(rendered / "alertmanager", config)
         shutil.copy(ROOT / "roles/alertmanager/files/slack.tmpl", config / "templates")
         check = docker("run", "--rm", *limits("alertmanager"), "-u", f"{os.getuid()}", "--mount", f"type=bind,src={config},dst=/etc/alertmanager,readonly", "--entrypoint", "amtool", image,
                        "check-config", "/etc/alertmanager/alertmanager.yml", check=False)  # fmt: skip
@@ -263,10 +275,10 @@ class MonitoringImages(unittest.TestCase):
         for labels, receiver in (
             (["alertname=EgressTunnelRunning", "severity=warning", "host=n1"], "slack"),
             (["alertname=HostDown", "severity=critical", "host=n1"], "slack-critical"),
-            # who can act decides (owner 2026-12-03): a person's own state reaches no one,
+            # who can act decides (owner 2026-12-03): a person's own state goes by PERSONAL,
             # a deadline's stage once (critical stages page), an expired one daily
-            (["alertname=DiskQuotaOverWarnLevel", "severity=info", "class=user", "user=u1"], "none"),
-            (["alertname=SshLoginRefused", "severity=warning", "class=user", "user=u1"], "none"),
+            (["alertname=DiskQuotaOverWarnLevel", "severity=info", "class=user", "user=u1"], personal),
+            (["alertname=SshLoginRefused", "severity=warning", "class=user", "user=u1"], personal),
             (["alertname=TlsCertificateExpiring", "severity=info", "class=deadline", "stage=30d"], "slack"),
             # work waiting for a run: Slack, without the pager
             (["alertname=ComponentNotDeployed", "severity=warning", "class=backlog"], "slack"),

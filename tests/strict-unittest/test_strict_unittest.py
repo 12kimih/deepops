@@ -31,6 +31,15 @@ class Exit(unittest.TestCase):
         self.assertEqual(self.run_in(ok, "test_m").returncode, 0)
         self.assertEqual(self.run_in(ok.replace("pass", "self.fail()"), "test_m").returncode, 1)
 
+    def test_what_was_skipped_is_said_in_one_summary_line(self):
+        source = "import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n"
+        self.assertNotIn("summary:", self.run_in(source, "test_m").stdout)
+        for name in ("b", "c"):
+            source += f"    @unittest.skip('no docker')\n    def test_{name}(self): pass\n"
+        run = self.run_in(source, "test_m")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("summary: skipped on this host: 2 (no docker)\n", run.stdout)
+
 
 class FilterPath(unittest.TestCase):
     """A test module that leaves plugins/filter on sys.path fails the run, however it
