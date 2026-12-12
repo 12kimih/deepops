@@ -213,6 +213,38 @@ class IdleTests(unittest.TestCase):
         report.track_idle([], state, now=30000, window=7200)
         self.assertEqual(state, {}, "a window after it was last seen idle")
 
+    def test_the_clock_starts_at_the_last_busy_minute(self):
+        """2026-12-13: it started a window before the first hourly run that saw the job
+        idle, so "6 hours" was 6 to 7. At most the reach back, never before the job's
+        start, and no further than the window where a GPU's earlier data is missing."""
+        window, reach = 7200, 10800
+        minutes = {0: 180, 1: 180, 2: 100, 3: 180}
+        busy = {0: 9000, 1: 7900, 2: 9000}  # GPU 3: no busy minute in the reach
+
+        def query(expr):
+            values = minutes if "count_over_time(" in expr else busy
+            return [{"metric": {"host": "n", "gpu": str(i), "device": f"nvidia{i}"}, "value": [0, str(v)]}
+                    for i, v in values.items()]  # fmt: skip
+
+        jobs = [self.job("one", 90000, [("n", 0)]), self.job("two", 90000, [("n", 0), ("n", 1)]),
+                self.job("gap", 90000, [("n", 0), ("n", 2)]), self.job("never", 90000, [("n", 3)]),
+                self.job("young", 8000, [("n", 3)])]  # fmt: skip
+        held = report.idle_for(jobs, mock.Mock(query=query), window, 0, reach)
+        self.assertEqual(held, {"one": 9000, "two": 7900, "gap": 7200, "never": 10800, "young": 8000})
+        state = {}
+        report.track_idle(jobs, state, now=100000, window=window, held=held)
+        self.assertEqual(state["one"]["since"], 91000)
+        report.track_idle(jobs, state, now=103600, window=window, held=dict.fromkeys(held, window))
+        self.assertEqual(state["one"]["since"], 91000, "a clock once started stays")
+
+    def test_a_job_seen_late_still_has_its_warnings_time(self):
+        cfg = {"idle_hours": 2, "cancel_after_hours": 6, "cancel_warn_hours": 1, "notify_medium": "slack"}
+        self.assertEqual(report.idle_reach(cfg), 3 * 3600)
+        self.assertEqual(report.idle_reach({**cfg, "cancel_after_hours": 3.5}), 2.5 * 3600)
+        self.assertEqual(
+            report.idle_reach({**cfg, "cancel_after_hours": 2, "notify_medium": "none"}), 3 * 3600
+        )
+
     def test_a_record_no_run_saw_for_a_window_starts_afresh(self):
         # Runs failed for longer than the window: whether the job was busy meanwhile is
         # unknown, so its old since and warning must not cancel it at once.
@@ -452,6 +484,7 @@ class RunTests(unittest.TestCase):
             with mock.patch.object(sys, "argv", ["r", "--config", f"{d}/config.json"]), \
                     mock.patch.object(report, "collect_slurm", lambda now: dict(slurm, jobs=[dict(j) for j in idle])), \
                     mock.patch.object(report, "collect_gpus", lambda *_: {}), \
+                    mock.patch.object(report, "idle_for", lambda jobs, prom, window, *_: {j["id"]: window for j in jobs}), \
                     mock.patch.object(report, "analyze", lambda jobs, *_: jobs), \
                     mock.patch.object(report, "site_info", lambda: {}), \
                     mock.patch.object(report, "keep", keep), \

@@ -125,6 +125,7 @@ class Hourly(unittest.TestCase):
         with mock.patch.object(sys, "argv", ["r", "--config", f"{d}/config.json", *argv]), \
                 mock.patch.object(report, "collect_slurm", lambda now: dict(data)), \
                 mock.patch.object(report, "collect_gpus", lambda *_: {}), \
+                mock.patch.object(report, "idle_for", lambda jobs, prom, window, *_: {j["id"]: window for j in jobs}), \
                 mock.patch.object(report, "analyze", lambda jobs, *_: jobs), \
                 mock.patch.object(report, "site_info", lambda: {}), \
                 mock.patch.object(report, "keep", refused), mock.patch.object(report, "append", refused), \
