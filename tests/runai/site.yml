@@ -7,5 +7,8 @@
     helm_bin: "{{ lookup('env', 'RUNAI_TEST_BIN') }}/helm"
     runai_kubectl: "{{ lookup('env', 'RUNAI_TEST_BIN') }}/kubectl"
     runai_work_dir: "{{ lookup('env', 'FAKE_STATE') }}/work"
+    # Stands in for gathered facts (gather_facts is off): this host's platform, as
+    # tests/lib/controller_platform.py reads it (RUNAI_TEST_FACTS).
+    ansible_facts: "{{ lookup('env', 'RUNAI_TEST_FACTS') | from_json }}"
   roles:
     - runai

@@ -6,6 +6,11 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 export RUNAI_TEST_BIN="$HERE/bin"
+# Where the platform gate stops the role, its plays say nothing of the role's logic.
+why="$(python3 "$ROOT/tests/lib/controller_platform.py" refusal runai)" || exit 1
+[ -z "$why" ] || { echo "skip - $why"; exit 0; }
+# The plays' stand-in facts: this host's platform (tests/lib/controller_platform.py).
+RUNAI_TEST_FACTS="$(python3 "$ROOT/tests/lib/controller_platform.py")"; export RUNAI_TEST_FACTS
 export ANSIBLE_ROLES_PATH="$ROOT/roles"
 export ANSIBLE_CONFIG="$ROOT/ansible.cfg"
 export ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False

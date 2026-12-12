@@ -17,8 +17,10 @@ import unrecorded  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from repo_scan import module  # noqa: E402
+import controller_platform  # noqa: E402
 
 
+@controller_platform.ported("runai")
 class Lifecycle(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -29,6 +31,8 @@ class Lifecycle(unittest.TestCase):
             RUNAI_TEST_BIN=str(HERE / "bin"),
             ANSIBLE_ROLES_PATH=str(ROOT / "roles"),
             ANSIBLE_CONFIG=str(ROOT / "ansible.cfg"),
+            # The plays' stand-in facts: this host's platform (gateway.yml, site.yml).
+            RUNAI_TEST_FACTS=json.dumps(controller_platform.facts()),
         )
 
     def play(self, remove=False, standard=False):

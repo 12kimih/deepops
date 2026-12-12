@@ -10,6 +10,10 @@ as Ansible's own collector reads them); it runs once the role is ported.
     @controller_platform.ported("bmc")      on a TestCase class or a test method
     controller_platform.refusal("bmc")      the gate's reason, "" where the role runs
     controller_platform.pkg_mgr()           this host's package manager (apt, dnf, ...)
+    python3 tests/lib/controller_platform.py            facts() as JSON, for a test play
+                                                        that fakes ansible_facts and still
+                                                        meets the platform gate
+    python3 tests/lib/controller_platform.py refusal R  refusal(R), for a shell suite
 """
 
 import functools
@@ -67,3 +71,13 @@ def refusal(*roles):
 def ported(*roles):
     """Skip a test, or a TestCase, where the platform gate stops ROLES on this host."""
     return unittest.skipIf(bool(refusal(*roles)), refusal(*roles))
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    if sys.argv[1:2] == ["refusal"]:
+        print(refusal(*sys.argv[2:]))
+    else:
+        print(json.dumps(facts()))
