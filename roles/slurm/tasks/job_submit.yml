@@ -26,7 +26,17 @@
           {%- for part in ([parts] if parts is string else parts) -%}{%- set _ = out.append(part) -%}{%- endfor -%}
           {%- endfor -%}
           {{ out }}
-        _unknown: "{{ (_cpu + _gpu) | reject('in', _defined) | unique | list }}"
+        _named: "{{ (_policy.named_partitions | default([])) + (_policy.partition_access | default({}) | list) }}"
+        # A day YAML reads as a date or as text alike.
+        _bad_ends: >-
+          {%- set out = [] -%}
+          {%- for one in (_policy.partition_access | default({})).values() | flatten -%}
+          {%- if one.ends is defined and (one.ends | string) is not match('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') -%}
+          {%- set _ = out.append(one.user) -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ out }}
+        _unknown: "{{ (_cpu + _gpu + _named) | reject('in', _defined) | unique | list }}"
         _twice: >-
           {%- set seen, twice = [], [] -%}
           {%- for part in _gpu -%}
@@ -39,11 +49,13 @@
           - _unknown | length == 0
           - _default | length == 0 or _default in (_policy.gpu_partitions | default({}))
           - _twice | length == 0
+          - _bad_ends | length == 0
         fail_msg: >-
           slurm_job_submit_policy does not match the partitions:
           {{ ('it names partitions slurm.conf does not have (slurm_partitions: ' ~ _defined | join(', ') ~ '): ' ~ _unknown | join(', ') ~ '. ') if _unknown else '' }}
           {{- ('default_gpu_type ' ~ _default ~ ' is no key of gpu_partitions. ') if _default and _default not in (_policy.gpu_partitions | default({})) else '' }}
-          {{- ('a partition is listed under two GPU types: ' ~ _twice | join(', ') ~ '.') if _twice else '' }}
+          {{- ('a partition is listed under two GPU types: ' ~ _twice | join(', ') ~ '. ') if _twice else '' }}
+          {{- ('partition_access ends must be a day, YYYY-MM-DD: ' ~ _bad_ends | join(', ') ~ '.') if _bad_ends else '' }}
         quiet: true
       when: slurm_job_submit_template is match('.*[.]j2$')
 

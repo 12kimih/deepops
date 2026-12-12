@@ -15,3 +15,7 @@ slurm_job_submit_policy:
   gpus_per_node: [1, 2, 4, 8]
   gpu_nodes_shared: true
   interactive_gpu_qos: []
+  interactive_jobs: true
+  max_cpus_per_gpu: 0
+  named_partitions: []
+  partition_access: {}

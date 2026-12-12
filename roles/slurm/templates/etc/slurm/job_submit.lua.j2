@@ -67,6 +67,20 @@
 --                          runs only on such a QoS (a team's own, "^high_", or the
 --                          administrators', "^urgent$"), which it must name with
 --                          --qos. {} = no such rule.
+--   INTERACTIVE_JOBS       false -- no interactive job at all (srun or salloc outside a
+--                          batch job), GPUs or none, on any QoS. srun inside a batch job
+--                          is a step and never comes here. true -- no such rule.
+--   MAX_CPUS_PER_GPU       the most CPUs a GPU job may ask for per GPU, for jobs that
+--                          size themselves (GPU_JOBS_USE_DEFAULTS false): more would
+--                          leave the node's other GPUs without CPUs. 0 = no rule.
+--   NAMED_PARTITIONS       partitions of GPU_TYPE_TO_PARTITION a job reaches only by
+--                          naming them (a preemptible queue): they tell a request's
+--                          type like the others, but no job is routed to them.
+--   PARTITION_ACCESS       partitions only the people listed may submit to: login ->
+--                          "" (until taken off the list) or the last day of their
+--                          approval ("YYYY-MM-DD", this host's time zone). The day
+--                          after, new jobs are refused with no deploy and no timer;
+--                          jobs queued by then still run. Never routed to either.
 --   SUBMIT_HOLDS_FILE      the submission holds (roles/submit_holds writes it): people
 --                          who may not submit for now, each with the reason they are
 --                          shown. Set by the role, not here; "" = no holds.
@@ -87,20 +101,36 @@ local GPU_JOBS_USE_DEFAULTS = {{ lua_bool(p.gpu_jobs_use_defaults) }}
 local GPUS_PER_NODE         = { {{ p.gpus_per_node | map('int') | join(', ') }} }
 local GPU_NODES_SHARED      = {{ lua_bool(p.gpu_nodes_shared) }}
 local INTERACTIVE_GPU_QOS   = { {% for pattern in ([p.interactive_gpu_qos] if p.interactive_gpu_qos is string else p.interactive_gpu_qos) | select %}{{ lua_str(pattern) }}{{ ", " if not loop.last }}{% endfor %} }
+local INTERACTIVE_JOBS      = {{ lua_bool(p.interactive_jobs | default(true)) }}
+local MAX_CPUS_PER_GPU      = {{ p.max_cpus_per_gpu | default(0) | int }}
+local NAMED_PARTITIONS      = { {% for part in p.named_partitions | default([]) %}{{ lua_str(part) }}{{ ", " if not loop.last }}{% endfor %} }
+local PARTITION_ACCESS      = {
+{% for part, people in p.partition_access | default({}) | dictsort %}
+    [{{ lua_str(part) }}] = { {% for one in people %}[{{ lua_str(one.user) }}] = {{ lua_str(one.ends | default('')) }}{{ ", " if not loop.last }}{% endfor %} },
+{% endfor %}
+}
 local SUBMIT_HOLDS_FILE     = {{ lua_str(job_submit_holds_file | default('')) }}
 local SUBMIT_HOLDS_MAX_AGE  = {{ job_submit_holds_max_age | int }}
 {% raw %}
 -- Derived once at load, from the [1] block above.
---   GPU_TYPE_PARTITION    type      -> the partition list to route that type to
+--   GPU_TYPE_PARTITION    type      -> the partition list to route that type to ("" when
+--                         each of its partitions is reached by naming it only)
 --   PARTITION_TO_GPU_TYPE partition -> the single GPU type it holds
 -- A lone partition is normalised to a one-entry list so both forms take one code path.
 local GPU_TYPE_PARTITION, PARTITION_TO_GPU_TYPE = {}, {}
 local GPUS_PER_NODE_OK = {}
 for _, n in ipairs(GPUS_PER_NODE) do GPUS_PER_NODE_OK[n] = true end
+local NAMED_ONLY = {}
+for _, part in ipairs(NAMED_PARTITIONS) do NAMED_ONLY[part] = true end
+for part in pairs(PARTITION_ACCESS) do NAMED_ONLY[part] = true end
 for gtype, parts in pairs(GPU_TYPE_TO_PARTITION) do
     if type(parts) ~= "table" then parts = { parts } end
-    GPU_TYPE_PARTITION[gtype] = table.concat(parts, ",")
-    for _, part in ipairs(parts) do PARTITION_TO_GPU_TYPE[part] = gtype end
+    local routed = {}
+    for _, part in ipairs(parts) do
+        PARTITION_TO_GPU_TYPE[part] = gtype
+        if not NAMED_ONLY[part] then routed[#routed + 1] = part end
+    end
+    GPU_TYPE_PARTITION[gtype] = table.concat(routed, ",")
 end
 
 -- Whether QOS, as named with --qos, is one an interactive GPU session may run on.
@@ -549,6 +579,54 @@ local function check_tasks(job_desc, req)
     return slurm.SUCCESS
 end
 
+-- [2e] The CPUs a job that sizes itself asks for, against MAX_CPUS_PER_GPU. Both counts
+-- are the job's: per-node and per-socket requests over its nodes (one without -N),
+-- per-task ones over its tasks (one a node without a count). sbatch fills min_cpus with
+-- tasks x cpus-per-task, so a layout not read here still shows there. --exclusive is no
+-- part of it: such a job gets the node's GPUs with its CPUs (slurm.conf OverSubscribe).
+local function check_cpus_per_gpu(job_desc, req)
+    if MAX_CPUS_PER_GPU == 0 then return slurm.SUCCESS end
+    local nodes = gpu_nodes(job_desc)
+    local tasks, tasks_given = nodes, false
+    if is_set(job_desc.num_tasks, slurm.NO_VAL) and job_desc.num_tasks > 0 then
+        tasks, tasks_given = job_desc.num_tasks, true
+    elseif is_set(job_desc.ntasks_per_node, slurm.NO_VAL16) and job_desc.ntasks_per_node > 0 then
+        tasks, tasks_given = job_desc.ntasks_per_node * nodes, true
+    end
+    local sockets = is_set(job_desc.sockets_per_node, slurm.NO_VAL16) and job_desc.sockets_per_node or 1
+    local per = req.per
+    local gpus = math.max(per.tres_per_job or 0, (per.tres_per_node or 0) * nodes,
+                          (per.tres_per_task or 0) * tasks, (per.tres_per_socket or 0) * sockets * nodes)
+    if not tasks_given and is_set(job_desc.ntasks_per_tres, slurm.NO_VAL16) then
+        tasks = job_desc.ntasks_per_tres * gpus
+    end
+    local per_task = is_set(job_desc.cpus_per_task, slurm.NO_VAL16) and job_desc.cpus_per_task or 1
+    per_task = math.max(per_task, tonumber(string.match("," .. (job_desc.tres_per_task or ""), ",cpu[:=](%d+)")) or 1)
+    local cpus = tasks * per_task
+    local per_gpu = tonumber(string.match(job_desc.cpus_per_tres or "", "gpu[^,]*[:=](%d+)"))
+    if per_gpu ~= nil then cpus = math.max(cpus, per_gpu * gpus) end
+    if is_set(job_desc.min_cpus, slurm.NO_VAL) then cpus = math.max(cpus, job_desc.min_cpus) end
+    if is_set(job_desc.pn_min_cpus, slurm.NO_VAL16) then cpus = math.max(cpus, job_desc.pn_min_cpus * nodes) end
+    if cpus > MAX_CPUS_PER_GPU * gpus then
+        slurm.log_user("%d CPUs for %d GPU%s: a GPU job takes at most %d CPUs per GPU here, so " ..
+                       "the node's other GPUs keep theirs. Lower --cpus-per-task, --ntasks or " ..
+                       "--cpus-per-gpu, or ask for more GPUs.", cpus, gpus, gpus == 1 and "" or "s",
+                       MAX_CPUS_PER_GPU)
+        return slurm.ERROR
+    end
+    return slurm.SUCCESS
+end
+
+-- An update that would change the CPUs or the tasks of a job.
+local function changes_cpus(job_desc)
+    return is_set(job_desc.cpus_per_task, slurm.NO_VAL16) or is_nonempty(job_desc.cpus_per_tres)
+        or is_set(job_desc.min_cpus, slurm.NO_VAL) or is_set(job_desc.max_cpus, slurm.NO_VAL)
+        or is_set(job_desc.pn_min_cpus, slurm.NO_VAL16) or is_set(job_desc.num_tasks, slurm.NO_VAL)
+        or is_set(job_desc.ntasks_per_node, slurm.NO_VAL16)
+        or is_set(job_desc.ntasks_per_tres, slurm.NO_VAL16)
+        or is_set(job_desc.ntasks_per_socket, slurm.NO_VAL16) or is_nonempty(job_desc.tres_per_task)
+end
+
 -- Remove "cpu=N" (-c, --tres-per-task=cpu=N) from tres_per_task, keeping the rest.
 local function drop_task_cpus(job_desc)
     local s = job_desc.tres_per_task
@@ -611,14 +689,24 @@ local function drop_cpu_sizing(job_desc, report_min_cpus)
     end
 end
 
+-- Whether every partition of a comma-separated list is reached by naming it only.
+local function named_only(partition)
+    for name in string.gmatch(partition, "[^,]+") do
+        if not NAMED_ONLY[name] then return false end
+    end
+    return true
+end
+
 -- Route a GPU job to every partition of its type. Under FORCE_GPU_PARTITION a named
--- partition is overridden (and the user told); otherwise only an empty one is filled.
+-- partition is overridden (and the user told), but for those reached by naming them;
+-- otherwise only an empty one is filled.
 local function route_gpu_job(job_desc, gpu_type)
     local partition = GPU_TYPE_PARTITION[gpu_type]
     local named = job_desc.partition
+    if partition == "" then return end
     if not is_nonempty(named) then
         job_desc.partition = partition
-    elseif FORCE_GPU_PARTITION and named ~= partition then
+    elseif FORCE_GPU_PARTITION and named ~= partition and not named_only(named) then
         slurm.log_user("Note: GPU jobs are routed by GPU type; ignored partition " ..
                        "'%s', using %s.", named, partition)
         job_desc.partition = partition
@@ -662,6 +750,43 @@ local function submit_hold(uid)
     return holds.by_uid[tonumber(uid)]
 end
 
+-- [2f] Partitions for the people approved only (PARTITION_ACCESS). An approval ends with
+-- its last day: refused from the next midnight, this host's time.
+local function access_ended(last_day, now)
+    local y, m, d = string.match(last_day, "^(%d%d%d%d)-(%d%d)-(%d%d)$")
+    if y == nil then return last_day ~= "" end  -- unreadable: closed, never open by mistake
+    return now >= os.time({year = tonumber(y), month = tonumber(m), day = tonumber(d) + 1, hour = 0})
+end
+
+local function check_partition_access(partition, user)
+    for name in string.gmatch(partition or "", "[^,]+") do
+        local approved = PARTITION_ACCESS[name]
+        if approved ~= nil then
+            local last_day = user ~= nil and approved[user] or nil
+            if last_day == nil then
+                slurm.log_user("Partition '%s' is for people the administrators approved; ask them, " ..
+                               "or submit to another partition.", name)
+                return slurm.ERROR
+            end
+            if access_ended(last_day, os.time()) then
+                slurm.log_user("Your approval for partition '%s' ended on %s; ask the administrators, " ..
+                               "or submit to another partition.", name, last_day)
+                return slurm.ERROR
+            end
+        end
+    end
+    return slurm.SUCCESS
+end
+
+-- An interactive job: srun or salloc outside a batch job arrives with no batch script. A
+-- heterogeneous job's later components carry none even from sbatch (see job_submit), so
+-- the first is judged for them all: refusing it refuses the whole job.
+local function is_interactive(job_desc)
+    if job_desc.script ~= nil then return false end
+    local offset = job_desc.het_job_offset
+    return offset == nil or offset == slurm.NO_VAL or offset == 0
+end
+
 -- [3] Submit hook. Resolve the GPU type first, then route on it -- one lookup, so a
 -- typed request, one typed by its partition and one falling back to the site default
 -- all reach their partitions the same way.
@@ -673,6 +798,21 @@ local function job_submit(job_desc, part_list, submit_uid)
     if why then
         slurm.log_user("%s", why)
         return slurm.ERROR
+    end
+
+    -- root's jobs are exempt from the rules that share the cluster between users (these,
+    -- and the sizing below), as in job_modify: an administrator's job, such as the weekly
+    -- GPU diagnostics (an srun holding a node's every GPU, however many), is no one's
+    -- session. The type stamping and routing still apply.
+    local admin = submit_uid == 0
+    if not admin then
+        if not INTERACTIVE_JOBS and is_interactive(job_desc) then
+            slurm.log_user("Interactive jobs (srun or salloc outside a batch job) do not run on this " ..
+                           "cluster: submit a batch script with sbatch.")
+            return slurm.ERROR
+        end
+        local rc = check_partition_access(job_desc.partition, job_desc.user_name)
+        if rc ~= slurm.SUCCESS then return rc end
     end
 
     local has_partition = is_nonempty(job_desc.partition)
@@ -693,12 +833,6 @@ local function job_submit(job_desc, part_list, submit_uid)
         return check_cpu_on_gpu_nodes(job_desc, job_desc.partition)
     end
     local gpu_type = req.gtype
-
-    -- root's jobs are exempt from the rules that share the GPUs between users (this one
-    -- and the per-node count below), as in job_modify: an administrator's job, such as
-    -- the weekly GPU diagnostics (an srun holding a node's every GPU, however many), is
-    -- no one's session. The type stamping and routing still apply.
-    local admin = submit_uid == 0
 
     -- An interactive session (srun, salloc: no batch script) holds its GPUs while
     -- someone sits at a shell, so it runs only on a QoS matching INTERACTIVE_GPU_QOS,
@@ -750,6 +884,11 @@ local function job_submit(job_desc, part_list, submit_uid)
     if gpu_type ~= nil and GPU_TYPE_PARTITION[gpu_type] == nil then
         return reject_unknown_type(gpu_type)
     end
+    if gpu_type ~= nil and not has_partition and GPU_TYPE_PARTITION[gpu_type] == "" then
+        slurm.log_user("The partitions with GPU type '%s' are reached by name only: add " ..
+                       "--partition=<name> (sinfo lists them).", gpu_type)
+        return slurm.ERROR
+    end
     -- An untyped GPU beside a typed one leaves typed too.
     if req.mixed then
         stamp_gpu_type(job_desc, req, gpu_type)
@@ -769,6 +908,9 @@ local function job_submit(job_desc, part_list, submit_uid)
         local rc = check_tasks(job_desc, req)
         if rc ~= slurm.SUCCESS then return rc end
         drop_cpu_sizing(job_desc, false)
+    elseif not admin then
+        local rc = check_cpus_per_gpu(job_desc, req)
+        if rc ~= slurm.SUCCESS then return rc end
     end
     if gpu_type ~= nil then
         route_gpu_job(job_desc, gpu_type)
@@ -820,6 +962,11 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
 
     if modify_uid == 0 then
         return slurm.SUCCESS
+    end
+    -- The job's owner is who the partition is for, whoever moves the job.
+    if is_nonempty(job_desc.partition) then
+        local rc = check_partition_access(job_desc.partition, job_rec ~= nil and job_rec.user_name or nil)
+        if rc ~= slurm.SUCCESS then return rc end
     end
     -- A job record Slurm accepted but this parser cannot read is taken for a GPU job,
     -- the stricter side.
@@ -891,6 +1038,11 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
             return slurm.ERROR
         end
         drop_cpu_sizing(job_desc, true)
+    elseif MAX_CPUS_PER_GPU > 0 and changes_cpus(job_desc) then
+        -- The record shows no layout to judge the change by (see above).
+        slurm.log_user("The CPUs or the task layout of a GPU job cannot be changed; submit it " ..
+                       "again instead.")
+        return slurm.ERROR
     end
     if FORCE_GPU_PARTITION and is_nonempty(job_desc.partition) then
         local t = gpu_type or rec_type or gpu_type_of_partition(job_desc.partition)

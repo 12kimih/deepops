@@ -458,14 +458,20 @@ class SubmitRules(unittest.TestCase):
             config = site(tmp)
             policy = sf.public(sf.facts(config))["policy"]
             self.assertEqual(policy["gpus_per_node"], [], "the role default: any count")
+            self.assertIs(policy["interactive_jobs"], True)
+            self.assertEqual(policy["max_cpus_per_gpu"], 0)
             for rule in (*sf.SUBMIT_RULES, "gpu_type_defaulted"):
                 self.assertIs(policy[rule], False, rule)
             (config / "group_vars" / "slurm-cluster.yml").write_text(
                 "slurm_job_submit_policy: {gpus_per_node: ['1', 2, 4, 8], default_gpu_type: gtype,"
                 " strict_gpu_type: true, force_gpu_partition: true, gpu_jobs_use_defaults: true,"
-                " gpu_nodes_shared: true}\n"
+                " gpu_nodes_shared: true, interactive_jobs: false, max_cpus_per_gpu: 14,"
+                " partition_access: {rush: [{user: alice}]}}\n"
             )
             policy = sf.public(sf.facts(config))["policy"]
+        self.assertIs(policy["interactive_jobs"], False)
+        self.assertEqual(policy["max_cpus_per_gpu"], 14)
+        self.assertNotIn("alice", json.dumps(policy), "who may use a partition is never public")
         self.assertEqual(policy["gpus_per_node"], [1, 2, 4, 8])
         for rule in (*sf.SUBMIT_RULES, "gpu_type_defaulted"):
             self.assertIs(policy[rule], True, rule)

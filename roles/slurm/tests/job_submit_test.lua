@@ -851,5 +851,96 @@ do
     PLUGIN = saved
 end
 
+-- V: the rules a site may add for everyone: no interactive jobs, CPUs per GPU, partitions
+-- for approved people, partitions reached by name only.
+do
+    local saved = PLUGIN
+    local function rule(name, value)
+        local n
+        PLUGIN, n = PLUGIN:gsub("local " .. name .. "%s*=%s*[^\n]*", function()
+            return "local " .. name .. " = " .. value
+        end, 1)
+        assert(n == 1, "no " .. name .. " line in " .. plugin_path)
+    end
+    local function access(value)
+        local n
+        PLUGIN, n = PLUGIN:gsub("local PARTITION_ACCESS%s*=%s*{.-\n}", function()
+            return "local PARTITION_ACCESS = " .. value
+        end, 1)
+        assert(n == 1, "no PARTITION_ACCESS block in " .. plugin_path)
+    end
+    local ROUTES = [[
+local CPU_PARTITIONS        = ""
+local DEFAULT_GPU_TYPE      = ""
+local GPU_TYPE_TO_PARTITION = { ["a100"] = { "day", "spare", "rush" }, ["h100"] = { "lab" } }
+local STRICT_GPU_TYPE = true
+local FORCE_GPU_PARTITION = false
+local GPU_JOBS_USE_DEFAULTS = false]]
+    local day = os.date("%Y-%m-%d")
+    local ended = os.date("%Y-%m-%d", os.time() - 2 * 86400)
+    local batch = "#!/bin/sh\n"
+    local function job(d) d.script = d.script or batch return real_desc(d) end
+
+    rule("INTERACTIVE_JOBS", "false")
+    rule("MAX_CPUS_PER_GPU", "28")
+    rule("NAMED_PARTITIONS", '{ "spare" }')
+    access('{ ["rush"] = { ["ann"] = "", ["bob"] = "' .. day .. '", ["cat"] = "' .. ended .. '", ["dan"] = "soon" }, ["lab"] = {} }')
+    with_site(ROUTES)
+
+    check("V1 srun of CPUs alone is refused", submit(real_desc({})), slurm.ERROR)
+    check("V1 told to use sbatch", logged("sbatch"), true)
+    check("V1 a batch CPU job", submit(job({})), slurm.SUCCESS)
+    check("V1 root's srun", submit_as_root(real_desc({})), slurm.SUCCESS)
+    t = real_desc({het_job_offset = 1})
+    check("V1 a later het component is the first one's to refuse", submit(t), slurm.SUCCESS)
+    check("V1 the first het component without a script", submit(real_desc({het_job_offset = 0})), slurm.ERROR)
+
+    for _, case in ipairs({{"ann", slurm.SUCCESS}, {"bob", slurm.SUCCESS}, {"cat", slurm.ERROR},
+                           {"dan", slurm.ERROR}, {"eve", slurm.ERROR}}) do
+        t = job({partition = "rush", tres_per_node = "gres/gpu:1", user_name = case[1]})
+        check("V2 the approved partition: " .. case[1], submit(t), case[2])
+    end
+    check("V2 no name, no access", submit(job({partition = "rush"})), slurm.ERROR)
+    check("V2 one closed partition of several", submit(job({partition = "day,rush", user_name = "eve", tres_per_node = "gres/gpu:1"})), slurm.ERROR)
+    submit(job({partition = "rush", user_name = "cat"}))
+    check("V2 told when it ended", logged("ended on " .. ended:gsub("%-", "%%-")), true)
+    check("V2 root", submit_as_root(job({partition = "rush", tres_per_node = "gres/gpu:1"})), slurm.SUCCESS)
+    check("V2 moved in by update", modify({partition = "rush"}, {partition = "day", user_name = "eve"}), slurm.ERROR)
+    check("V2 moved in by one approved", modify({partition = "rush"}, {partition = "day", user_name = "ann", tres_per_node = "gres/gpu:a100:1"}), slurm.SUCCESS)
+
+    t = job({tres_per_node = "gres/gpu:a100:1"})
+    check("V3 a typed job is routed", submit(t), slurm.SUCCESS)
+    check("V3 to the partitions not named only", t.partition, "day")
+    t = job({tres_per_node = "gres/gpu:2", partition = "spare"})
+    check("V3 a named one keeps it", submit(t), slurm.SUCCESS)
+    check("V3 and tells the type", t.tres_per_node, "gres/gpu:a100:2")
+    check("V3 a type with named partitions only", submit(job({tres_per_node = "gres/gpu:h100:1"})), slurm.ERROR)
+    check("V3 told to name one", logged("by name only"), true)
+
+    local function cpus(d) d.tres_per_node, d.partition = "gres/gpu:a100:2", "day" return submit(job(d)) end
+    check("V4 at the cap", cpus({num_tasks = 2, cpus_per_task = 28}), slurm.SUCCESS)
+    check("V4 past the cap", cpus({num_tasks = 2, cpus_per_task = 29}), slurm.ERROR)
+    check("V4 told the cap", logged("at most 28 CPUs per GPU"), true)
+    check("V4 over two nodes", cpus({min_nodes = 2, num_tasks = 4, cpus_per_task = 28}), slurm.SUCCESS)
+    check("V4 tasks per node", cpus({min_nodes = 2, ntasks_per_node = 2, cpus_per_task = 29}), slurm.ERROR)
+    check("V4 cpus per gpu", cpus({cpus_per_tres = "gres/gpu:29"}), slurm.ERROR)
+    check("V4 cpus per gpu at the cap", cpus({cpus_per_tres = "gres/gpu:28"}), slurm.SUCCESS)
+    check("V4 tres per task", cpus({num_tasks = 1, tres_per_task = "cpu=57"}), slurm.ERROR)
+    check("V4 mincpus", cpus({pn_min_cpus = 57}), slurm.ERROR)
+    check("V4 a total of GPUs", submit(job({tres_per_job = "gres/gpu:a100:4", partition = "day", cpus_per_task = 112})), slurm.SUCCESS)
+    check("V4 GPUs per task", submit(job({tres_per_task = "gres/gpu:a100:1", num_tasks = 4, cpus_per_task = 28, partition = "day"})), slurm.SUCCESS)
+    check("V4 nothing asked", cpus({}), slurm.SUCCESS)
+    check("V4 a CPU job has no cap", submit(job({num_tasks = 200})), slurm.SUCCESS)
+    check("V4 changed by update", modify({cpus_per_task = 64}, {partition = "day", tres_per_node = "gres/gpu:a100:1"}), slurm.ERROR)
+    check("V4 a time limit still changes", modify({time_limit = 60}, {partition = "day", tres_per_node = "gres/gpu:a100:1"}), slurm.SUCCESS)
+
+    -- A named-only partition keeps its job under FORCE_GPU_PARTITION too.
+    with_site((ROUTES:gsub("FORCE_GPU_PARTITION = false", "FORCE_GPU_PARTITION = true")))
+    t = job({tres_per_node = "gres/gpu:a100:1", partition = "spare"})
+    check("V5 named only under force", submit(t), slurm.SUCCESS)
+    check("V5 stays", t.partition, "spare")
+    PLUGIN = saved
+end
+
 print(string.format("\n%s: %d passed, %d failed", plugin_path, pass, fail))
 os.exit(fail == 0 and 0 or 1)

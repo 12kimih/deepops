@@ -221,6 +221,11 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  gpus_per_node: [1, 2, 4, 8]
 #  gpu_nodes_shared: true
 #  interactive_gpu_qos: ["^high_", "^urgent$"]
+#  max_cpus_per_gpu: 0  # where GPU jobs size themselves (gpu_jobs_use_defaults: false)
+#  interactive_jobs: true  # false: no srun or salloc outside a batch job, on any QoS
+#  named_partitions: []  # GPU partitions a job reaches only by naming them
+#  partition_access:  # partitions for approved people only, some until a day
+#    urgent: [{user: alice}, {user: bob, ends: 2027-01-31}]
 
 # --- Backups of the controller (roles/slurm_backup) --------------------------
 # Daily: accounting database dump, StateSaveLocation and (where munge_key) the MUNGE

@@ -4,6 +4,7 @@ each; a default GPU type with no partitions routed nowhere; a partition under tw
 mapped back to one of them. Each is refused before the script is written; Ansible runs
 the role's own check."""
 
+import datetime
 import sys
 import unittest
 from pathlib import Path
@@ -57,6 +58,19 @@ class PolicyPartitions(unittest.TestCase):
         code, out = check(gpu_partitions={"a100": ["a100", "h100"], "h100": ["h100", "h100-long"]})
         self.assertNotEqual(code, 0, out)
         self.assertIn("listed under two GPU types: h100", out)
+
+    def test_the_named_and_the_approved_partitions_must_exist(self):
+        code, out = check(named_partitions=["h100-long"], partition_access={"a100": [{"user": "alice"}]})
+        self.assertEqual(code, 0, out)
+        for policy in ({"named_partitions": ["spare"]}, {"partition_access": {"spare": []}}):
+            code, out = check(**policy)
+            self.assertNotEqual(code, 0, out)
+            self.assertIn("spare", out)
+
+    def test_an_approval_ends_with_a_day(self):
+        for ends, good in (("2027-01-31", True), (datetime.date(2027, 1, 31), True), ("next week", False)):
+            code, out = check(partition_access={"a100": [{"user": "alice", "ends": ends}]})
+            self.assertEqual(code == 0, good, out)
 
 
 if __name__ == "__main__":

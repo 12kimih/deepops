@@ -148,7 +148,11 @@ slurm_accounting_file: ""
 # comments explain each); the GPU allocation alert (roles/prometheus) reads gpus_per_node:
 # cpu_partitions (comma-separated), gpu_partitions (GPU type -> partitions, in fill
 # order), default_gpu_type, strict_gpu_type, force_gpu_partition, gpu_jobs_use_defaults,
-# gpus_per_node (allowed per-node counts, [] = any), gpu_nodes_shared, and
+# gpus_per_node (allowed per-node counts, [] = any), gpu_nodes_shared, max_cpus_per_gpu
+# (for jobs that size themselves, 0 = any), interactive_jobs (false: none at all),
+# named_partitions (never routed to, only named), partition_access (partition ->
+# [{user: login, ends: YYYY-MM-DD}], who alone may submit there, until the end of that day
+# or without one until taken off), and
 # interactive_gpu_qos (Lua patterns, one of which an srun/salloc GPU job's QoS must match,
 # [] = no rule). The default routes nothing and refuses nothing.
 slurm_job_submit_policy:
@@ -160,4 +164,8 @@ slurm_job_submit_policy:
   gpu_jobs_use_defaults: false
   gpus_per_node: []
   gpu_nodes_shared: false
+  max_cpus_per_gpu: 0
+  interactive_jobs: true
+  named_partitions: []
+  partition_access: {}
   interactive_gpu_qos: []
