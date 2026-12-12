@@ -45,7 +45,8 @@
 
 # A changed table loads with a way back (nft_table_way_back_seconds): what the kernel
 # holds is compared with the new ruleset before anything is written, so a converged run
-# arms nothing.
+# arms nothing. A node image has none: no connection into it can be cut, its nodes load
+# the table at boot, and the kernel there is the build server's.
 - name: Read what the kernel holds before the change of table {{ nft_table_name }}
   ansible.builtin.command:
     argv: [cat, "{{ (nft_table_name | nft_table_paths).loaded }}"]
@@ -53,12 +54,12 @@
   changed_when: false
   failed_when: false
   check_mode: false  # read-only; --check needs the result
-  when: nft_table_way_back_seconds | int > 0
+  when: nft_table_way_back_seconds | int > 0 and not deepops_image_build | bool
 
 - name: Decide whether a way back guards the change of table {{ nft_table_name }}
   ansible.builtin.set_fact:
     nft_table_way_back: >-
-      {{ nft_table_way_back_seconds | int > 0
+      {{ nft_table_way_back_seconds | int > 0 and not deepops_image_build | bool
          and (nft_table_loaded_before.stdout | default('')).split()[:1] != [nft_table_ruleset | hash('sha256')] }}
 
 # What goes back is what the kernel held, read from the kernel (nft -s list table, each

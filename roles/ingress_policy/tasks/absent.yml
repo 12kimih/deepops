@@ -1,7 +1,7 @@
 ---
 # Stopping the unit deletes the table; the record stops it and removes the ruleset and
-# the unit, adopting them where they predate the record. ufw stays off: turning it back
-# on is a site's decision.
+# the unit, adopting them where they predate the record. ufw and firewalld stay off:
+# turning one back on is a site's decision.
 - name: Look for the ARP settings file
   ansible.builtin.stat:
     path: "{{ _ingress_policy_sysctl_file }}"

@@ -161,7 +161,6 @@ deepops_platforms:
       - docker_socket_group
       - easy-build
       - egress_policy
-      - ingress_policy
       - io_fairness
       - job_notice
       - job_scratch
