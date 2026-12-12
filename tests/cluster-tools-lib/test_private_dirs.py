@@ -91,12 +91,13 @@ class Moves(unittest.TestCase):
     def test_a_rename_keeps_only_the_entry_looked_at(self):
         a, b = self.dir / "a", self.dir / "b"
         a.write_text("mine")
-        seen = os.lstat(a)
-        self.assertTrue(files.rename_seen(str(a), str(b), seen))
+        with files.held_open(a) as seen:
+            self.assertTrue(files.rename_seen(str(a), str(b), seen))
         self.assertEqual((a.exists(), b.read_text()), (False, "mine"))
         b.rename(a)
-        swap(a)
-        self.assertFalse(files.rename_seen(str(a), str(b), seen))
+        with files.held_open(a) as seen:
+            swap(a)
+            self.assertFalse(files.rename_seen(str(a), str(b), seen))
         self.assertEqual((a.read_text(), b.exists()), ("another's", False), "put back where it was")
 
     def test_private_dirs_never_move_an_entry_that_changed_hands(self):
@@ -128,10 +129,10 @@ class Moves(unittest.TestCase):
                "logins": {str(ME): "alice"}, "home_mode": "0755"}  # fmt: skip
         real, looks = os.stat, []
 
-        def racing(name, *args, **kwargs):  # its second look is at the destination
+        def racing(name, *args, **kwargs):  # the first is at the destination, the source held
             if name == "set.tar" and kwargs.get("dir_fd") is not None:
                 looks.append(name)
-                if len(looks) == 2:
+                if len(looks) == 1:
                     swap(data / "set.tar")
             return real(name, *args, **kwargs)
 

@@ -64,7 +64,7 @@ from . import config, proc
 from .cleanup import unescape_mount
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
-from .files import rename_seen, write_atomic
+from .files import held_open, rename_seen, write_atomic
 from .ssh_rate import uid_max, uid_min
 
 INSTANCE_SUFFIX = "-inst"
@@ -191,22 +191,18 @@ def _instance_of(path, login, shared):
     return theirs
 
 
-def _each(entry, out, lstat, move):
-    """MOVE(its lstat) for one ENTRY. What it finds gone is nothing to move; any other error
-    keeps ENTRY where it is, listed in OUT's failed with why, and the next one goes on."""
+def _each(entry, out, look, move):
+    """MOVE(its stat) for one ENTRY, held open by LOOK (files.held_open). What it finds gone is
+    nothing to move; any other error keeps ENTRY where it is, listed in OUT's failed with
+    why, and the next one goes on."""
     try:
-        st = lstat()
-    except FileNotFoundError:  # gone since the listing
-        return
-    except OSError as e:
-        out["failed"].append([entry, e.strerror])
-        return
-    try:
-        move(st)
+        with look() as st:
+            move(st)
     except OSError as e:
         try:
-            lstat()
-        except FileNotFoundError:  # gone since it was looked at
+            with look():
+                pass
+        except FileNotFoundError:  # gone since the listing
             return
         except OSError:
             pass
@@ -257,7 +253,7 @@ def _migrate_nested(holder, path, shared, who, out):
     try:
         for name in sorted(os.listdir(src)):
             entry = os.path.join(holder, name)
-            _each(entry, out, partial(os.lstat, name, dir_fd=src), partial(move, name, entry))
+            _each(entry, out, partial(held_open, name, dir_fd=src), partial(move, name, entry))
     finally:
         os.close(src)
 
@@ -296,7 +292,7 @@ def migrate(paths, excluded, first_uid=None, owned=PARENT, last_uid=None, nested
             entry = os.path.join(path, name)
             if entry in holders:  # never moved whole: its entries are, below
                 continue
-            _each(entry, out, partial(os.lstat, entry), partial(move, path, shared, name, entry))
+            _each(entry, out, partial(held_open, entry), partial(move, path, shared, name, entry))
         for holder in sorted(h for h in holders if os.path.dirname(h) == path.rstrip("/")):
             _migrate_nested(holder, path, shared, who, out)
     return out
@@ -341,7 +337,7 @@ def _merge(source, target, src, dst, out, skip=()):
 
     for name in sorted(set(os.listdir(source)) - set(skip)):
         entry = os.path.join(src, name)
-        _each(entry, out, partial(os.lstat, name, dir_fd=source), partial(move, name, entry))
+        _each(entry, out, partial(held_open, name, dir_fd=source), partial(move, name, entry))
 
 
 def covers(line, theirs, path):

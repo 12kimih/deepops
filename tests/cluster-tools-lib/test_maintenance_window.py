@@ -1000,7 +1000,7 @@ class Works(Base):
         rename ended the move. The rest stayed behind and the window said done."""
         for name in ("a.sock", "dead", "held", "z.txt"):
             (self.w.dir / "tmp" / name).write_text("x")
-        rename, lstat = os.rename, os.lstat
+        rename, look = os.rename, private_dirs.held_open
 
         def renames(src, dst, **kw):
             if str(src).endswith("a.sock"):
@@ -1012,12 +1012,12 @@ class Works(Base):
         def looks(path, **kw):
             if str(path).endswith("tmp/dead"):
                 raise OSError(errno.ENOTCONN, "Transport endpoint is not connected")
-            return lstat(path, **kw)
+            return look(path, **kw)
 
         run, chat = self.started([self.private()])
         with (
             mock.patch.object(private_dirs.os, "rename", renames),
-            mock.patch.object(private_dirs.os, "lstat", looks),
+            mock.patch.object(private_dirs, "held_open", looks),
         ):
             run.tick_now()
         self.assertEqual(self.entries(), ["dead", "held"], "mine.txt and z.txt moved")
