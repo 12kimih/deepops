@@ -35,6 +35,7 @@
   },
   'image mounts': [{'source': '/etc/resolv.conf', 'dest': '/etc/resolv.conf', 'readonly': true}],
   'ssh': {'key types': warewulf_ssh_key_types},
+  'wwclient': {'port': warewulf_wwclient_port | int},
 } %}
 {% if warewulf_dhcp_template != 'static' %}
 {%   set _ = conf.dhcp.update({'range start': warewulf_dhcp_range_start, 'range end': warewulf_dhcp_range_end}) %}

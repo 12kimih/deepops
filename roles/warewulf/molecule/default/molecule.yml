@@ -40,5 +40,7 @@ provisioner:
         warewulf_runtime_files:
           - src: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/munge.key"
             dest: /etc/test-secrets/secret
+          # One the server keeps itself, root's alone (an IBM Storage Scale key file).
+          - {src: /etc/shadow, remote_src: true, dest: /etc/test-secrets/server-secret}
 scenario:
   test_sequence: [destroy, syntax, create, prepare, converge, idempotence, verify, destroy]

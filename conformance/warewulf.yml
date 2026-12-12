@@ -45,6 +45,7 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf-node-images/blob/main/README.md, title: "Warewulf node images (ghcr.io/warewulf/warewulf-rockylinux; rockylinux-9 and -10 Containerfile, image_exit.sh, excludes)", read: 2026-12-10}
       - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC 4.2.1 Install Guide, Rocky 10, Warewulf + Slurm (sections 2.4, 5.1 to 5.7, 7.1, 7.3)", read: 2026-12-10}
       - {url: https://github.com/openhpc/ohpc/blob/v4.2.1.GA/components/admin/examples/SOURCES/slurmd.ww, title: "OpenHPC's slurmd.ww (configless slurmd from the slurmctld tag)", read: 2026-12-10}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/troubleshooting/troubleshooting.rst, title: "Troubleshooting (container runtimes need a tmpfs root; tmpfs and NUMA)", read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/selinux.rst, title: "SELinux-enabled Images (tmpfs root, the image's /etc/sysconfig/selinux)", read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/wwinit/rootfs/warewulf/init.d/90-selinux, title: "wwinit's SELinux prescript (selinux=0, a rootfs root, then load_policy and restorecon)", read: 2026-12-12}
     requirements:
@@ -105,6 +106,11 @@ upstreams:
         code: [roles/warewulf/defaults/main.yml#warewulf_secure, roles/warewulf/templates/warewulf.conf.j2]
         expect: {warewulf_secure: true}
         verdict: conforms
+      - id: wwclient-port
+        text: '"wwclient will use the TCP port 987 by default if secure: true; but, if that port is otherwise in use, a different port may be specified" (wwclient:port). The kernel''s RPC client takes reserved source ports from 665-1023 and libtirpc''s bindresvport from 600-1023, then 512-599, so an NFS mount on a node can hold 987; the role sets a privileged port below 512.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/configuration.rst
+        code: [roles/warewulf/defaults/main.yml#warewulf_wwclient_port, roles/warewulf/templates/warewulf.conf.j2]
+        verdict: conforms
       - id: dhcp-static
         text: '"Specifying template: static populates dhcpd.conf with static leases for each host, bypassing the DHCP range. (Run wwctl configure dhcp to update dhcpd.conf when nodes are added, removed, or changed.)" OpenHPC 4.2.1 sets the static template. The role runs configure dhcp whenever nodes.conf changes.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/configuration.rst
@@ -132,7 +138,7 @@ upstreams:
         code: [plugins/filter/warewulf.py, roles/warewulf/defaults/main.yml#warewulf_network_devices, roles/warewulf/templates/nodes.conf.j2]
         verdict: conforms
       - id: default-profile
-        text: 'The packaged nodes.conf''s default profile (runtime overlays hosts and ssh.authorized_keys, the system overlays, kernel args quiet crashkernel=no net.ifnames=1, init /sbin/init, root initramfs, ipxe template default, ipmi template); each node includes it. Its fstab resources mount the server''s /home and /opt, which the role does not export (nfs-separate): warewulf_fstab instead.'
+        text: 'The packaged nodes.conf''s default profile (runtime overlays hosts and ssh.authorized_keys, the system overlays, kernel args quiet crashkernel=no net.ifnames=1, init /sbin/init, root initramfs, ipxe template default, ipmi template); each node includes it, with root tmpfs instead (node-root). Its fstab resources mount the server''s /home and /opt, which the role does not export (nfs-separate): warewulf_fstab instead.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/etc/nodes.conf
         code: [roles/warewulf/templates/nodes.conf.j2, roles/warewulf/defaults/main.yml#warewulf_kernel_args]
         verdict: conforms
@@ -178,8 +184,13 @@ upstreams:
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/release/v4.7.2.rst
         code: [roles/warewulf/defaults/main.yml#warewulf_ssh_key_types]
         verdict: conforms
+      - id: node-root
+        text: '"Container runtimes such as Podman require filesystem features ... that are not available with the default initramfs root filesystem. To run Podman or similar runtimes on cluster nodes, configure the node or profile to use tmpfs as the root filesystem"; on tmpfs "Warewulf will add mpol=interleave to the mount point which will distribute the memory across all NUMA nodes". The default profile sets root tmpfs.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/troubleshooting/troubleshooting.rst
+        code: [roles/warewulf/vars/main.yml#_warewulf_node_root, roles/warewulf/templates/nodes.conf.j2#_warewulf_node_root]
+        verdict: conforms
       - id: selinux-root
-        text: '"SELinux requires extended attributes, which aren''t supported on a default initramfs root. Nodes using SELinux should specify --root=tmpfs"; with SELinux on in the image and a rootfs root, wwinit warns the node "will probably not boot properly", and with selinux=0 on the command line it skips SELinux. The nodes run from the initramfs root, so they boot with selinux=0, and the roles in the image read SELinux as off.'
+        text: '"SELinux requires extended attributes, which aren''t supported on a default initramfs root. Nodes using SELinux should specify --root=tmpfs"; with SELinux on in the image and a rootfs root, wwinit warns the node "will probably not boot properly", and with selinux=0 on the command line it skips SELinux. The nodes run from a tmpfs root (node-root), which could hold labels, but the image is built in a chroot and never labelled, so they boot with selinux=0, and the roles in the image read SELinux as off.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/selinux.rst
         code: [roles/warewulf/vars/main.yml#_warewulf_node_selinux, roles/warewulf/vars/main.yml#_warewulf_node_kernel_args, roles/warewulf/templates/nodes.conf.j2#_warewulf_node_kernel_args, roles/warewulf/tasks/image_open.yml#deepops_image_selinux, roles/deepops_paths/defaults/main.yml#deepops_selinux]
         verdict: conforms
