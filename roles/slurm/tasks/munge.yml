@@ -110,7 +110,7 @@
       changed_when: false
       check_mode: false  # read-only
       run_once: true
-      delegate_to: "{{ (groups | machines('slurm-master'))[0] }}"
+      delegate_to: "{{ groups | machines('slurm-master') | first | default(omit) }}"  # resolved before the when
       when: groups | machines('slurm-master') | length > 0
 
     - name: Decode the controller's credential here

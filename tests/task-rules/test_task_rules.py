@@ -1201,7 +1201,12 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(offenders, [], "name them through deepops_state_dir / deepops_cache_dir")
 
     def test_a_skippable_task_never_delegates_to_an_empty_host(self):
-        # Settings whose default may render empty: "" or a `default('')` fallback.
+        # Ansible resolves delegate_to before when (TaskExecutor._calculate_delegate_to),
+        # so a task its own or an enclosing block's condition skips still fails on a
+        # target that resolves to nothing: a setting whose default may render empty ("" or
+        # a `default('')` fallback), or any value the conditions test (they would not
+        # unless it can be missing). Such a target falls back to omit, or the tasks go
+        # into an include its condition gates.
         maybe_empty = set()
         for path in role_var_files():
             for key, value in (yaml.safe_load(path.read_text()) or {}).items():
@@ -1209,22 +1214,31 @@ class TaskRules(unittest.TestCase):
                     isinstance(value, str) and re.search(r"default\(\s*(''|\"\")\s*\)\s*\}\}\s*$", value)
                 ):
                     maybe_empty.add(key)
-        # (file, task): an assert earlier in the file stops on an empty host first.
+        # (file, task): an assert earlier stops on an empty host first (cert.yml includes
+        # ca.yml, which asserts internal_ca_host, before it signs).
         asserted = {
             ("roles/internal_ca/tasks/ca.yml", "Make the CA certificate"),
+            ("roles/internal_ca/tasks/cert.yml", "Sign the certificate"),
             ("roles/nginx-docker-registry-cache-client/tasks/present.yml", "Read the proxy's CA certificate from the cache host"),
         }  # fmt: skip
         offenders, scan = [], Scan(asserted, minimum=MINIMUM_FILES)
         for path in map(scan.seen, ansible_files()):
-            for task in tasks(path):
-                target = task.get("delegate_to")
-                named = re.fullmatch(r"\{\{\s*(\w+)\s*\}\}", str(target or "").strip())
-                if named and named.group(1) in maybe_empty and "when" in task:
-                    if scan.excuse((rel(path), task.get("name"))):
-                        continue
-                    offenders.append(f"{rel(path)}: {task.get('name')}: {target}")
+            for task, conditions in conditioned_tasks(path):
+                target = str(task.get("delegate_to") or "")
+                # omit, or a fallback that is a host even for an empty value
+                if not conditions or "{{" not in target or "omit" in target:
+                    continue
+                if re.search(r"default\(\s*\w+\s*,\s*true\s*\)", target):
+                    continue
+                named = references({"delegate_to": target}) - {"groups", "machines", "first", "hostvars"}
+                tested = references({"when": conditions})
+                if not (named & maybe_empty or named & tested):
+                    continue
+                if scan.excuse((rel(path), task.get("name"))):
+                    continue
+                offenders.append(f"{rel(path)}: {task.get('name')}: {target}")
         scan.check(self)
-        self.assertEqual(offenders, [], "delegate to a value that falls back to a host")
+        self.assertEqual(offenders, [], "a skipped task's target is resolved all the same: fall back to omit")
 
     def test_reads_from_other_hosts_go_through_peer_read(self):
         offenders, scan = [], Scan(RUN_ONCE_PROBE_OK, minimum=MINIMUM_FILES)
