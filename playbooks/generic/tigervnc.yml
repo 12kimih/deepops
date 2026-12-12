@@ -1,0 +1,19 @@
+---
+# TigerVNC desktops of the people a site names, and no other (roles/tigervnc): present
+# where deepops_components says so (server_enable_tigervnc), removed elsewhere. A desktop
+# that is stopped, or restarted for new options, ends with the programs started in it.
+#
+#   ansible-playbook -K --check --diff playbooks/generic/tigervnc.yml -l <host>
+- hosts: "{{ hostlist | default('server-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: tigervnc
+      tigervnc_state: "{{ deepops_components.tigervnc | component_phase(deepops_phase) }}"
+  tags:
+    - tigervnc
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

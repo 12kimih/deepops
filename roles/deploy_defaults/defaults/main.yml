@@ -220,6 +220,10 @@ deepops_component_removals: []
 # its end, in reverse dependency order, so nothing is removed from under what needs it.
 deepops_phase: converge
 
+# Standalone servers ([server-cluster]: hosts kept alike that run no scheduler)
+# The desktops of the people tigervnc_displays names (roles/tigervnc)
+server_enable_tigervnc: false
+
 # Kubernetes deploy (playbooks/k8s-cluster.yml)
 kube_enable_container_registry: false
 kube_enable_rsyslog_server: true

@@ -118,6 +118,14 @@ slurm-metric
 slurm-login
 
 ######
+# STANDALONE SERVERS
+######
+# Hosts kept alike that run neither Slurm nor Kubernetes
+[server-cluster]
+#server01
+#server02
+
+######
 # SSH connection configuration
 ######
 [all:vars]

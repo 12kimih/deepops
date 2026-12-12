@@ -1,0 +1,8 @@
+# Managed by DeepOps (roles/tigervnc): options of every Xvnc the service starts, over
+# the person's own (vncsession(8), Xvnc(1)).
+{% if tigervnc_localhost | bool %}
+localhost
+{% endif %}
+{% for option, value in tigervnc_options | dictsort %}
+{{ option if value is none else option ~ '=' ~ value }}
+{% endfor %}
