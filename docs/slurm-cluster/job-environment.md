@@ -57,9 +57,32 @@ lacks a mount or a static interpreter. Inside a container `65-thread-counts` set
 nothing: its command is the host's Python. Each executable part in `task-prolog.d` prints `export NAME=value` lines, which
 Slurm applies to the task's environment
 ([prolog and epilog guide](https://slurm.schedmd.com/prolog_epilog.html)). Only
-`export` and `unset` lines pass, a part gets 10 seconds, and a failing part is
+`export` and `unset` lines pass, and `print` ones, which Slurm writes to the task's
+output; a part gets 10 seconds, and a failing part is
 skipped: a task prolog that fails cancels the task. Pyxis builds its container
 environment from the job's submitted environment, not from these exports.
+
+## Between nodes
+
+A job uses the InfiniBand adapters without a setting of its own: the verbs devices are
+open to it, locked memory is unlimited, and NCCL and UCX choose the active ports
+themselves. What decides whether they can is the software they run in:
+
+| The program runs | What it needs | Who brings it |
+|---|---|---|
+| On the host (conda, uv, modules) | libibverbs and the adapter's provider | `roles/rdma_core` |
+| On the distribution's UCX (its Open MPI) | `ucx-ib`: UCX uses TCP without it | `roles/rdma_core` |
+| In a container | The devices, and the libraries in the image | enroot's hook gives the devices (`50-mellanox.env`); the image must hold `libibverbs1` and `ibverbs-providers`, as NVIDIA NGC's framework images do |
+
+An image without the libraries runs all the same, over TCP, and NCCL says so only at
+`NCCL_DEBUG=INFO`: an allreduce over two nodes of eight GPUs ran at 2.5 GB/s with a
+plain CUDA image and at 94 GB/s with the two packages in it. `70-image-rdma` prints one
+line in the output of such a step (several nodes, GPUs, an adapter in the container, no
+libraries). `MELLANOX_VISIBLE_DEVICES=none` at submission keeps the adapters out of the
+container, and the line away.
+
+Under `srun`, Open MPI starts with `MpiDefault` (PMIx). MPICH built for PMI-2 needs
+`srun --mpi=pmi2` (or its own `mpirun`): with PMIx every task is rank 0 of 1.
 
 ## Threads and builds sized to the CPUs
 

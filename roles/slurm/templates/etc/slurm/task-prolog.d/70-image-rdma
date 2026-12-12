@@ -1,0 +1,26 @@
+#!{{ slurm_task_shell }} sh
+# A step across nodes whose container image cannot use the InfiniBand adapters the
+# container was given: NCCL, UCX and MPI look for libibverbs and the adapter's provider
+# in the image and, without them, run over TCP and say nothing at their usual log
+# level (measured: 2.5 GB/s where the same allreduce has 94). The step's first task says
+# so in one line of its output. A step on one node, one without GPUs and one whose
+# container has no adapter (MELLANOX_VISIBLE_DEVICES=none) say nothing.
+[ "${SLURM_PROCID:-}" = 0 ] && [ "${SLURM_STEP_NUM_NODES:-1}" -gt 1 ] || exit 0
+[ -n "${SLURM_GPUS_ON_NODE:-${CUDA_VISIBLE_DEVICES:-}}" ] || exit 0
+set -- /dev/infiniband/uverbs*
+[ -e "$1" ] || exit 0
+# found NAME...: one of the files is in a directory the loader or the program looks in.
+found() {
+    IFS=:
+    for dir in /usr/lib64 /usr/lib/*-linux-gnu /usr/lib /lib64 /usr/local/lib ${LD_LIBRARY_PATH:-} ${CONDA_PREFIX:+$CONDA_PREFIX/lib}; do
+        for name in "$@"; do
+            set +f
+            for file in "$dir"/$name; do [ -e "$file" ] && return 0; done
+        done
+    done
+    return 1
+}
+if found libibverbs.so.1 && found 'libibverbs/lib*-rdmav*.so' 'libmlx5.so.1'; then
+    exit 0
+fi
+echo "print WARNING: this container image has no InfiniBand libraries, so traffic between the nodes goes over TCP, many times slower. Add them to the image (Ubuntu, Debian: libibverbs1 ibverbs-providers; Red Hat family: libibverbs) or use one that has them, as NVIDIA NGC's framework images do."

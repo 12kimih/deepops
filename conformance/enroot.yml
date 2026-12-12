@@ -72,6 +72,11 @@ upstreams:
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/standard-hooks.md
         code: [roles/enroot/defaults/main.yml#enroot_environ_config_files, roles/enroot/defaults/main.yml#enroot_environ_config_files_infiniband, "roles/enroot/tasks/present.yml#Configure enroot environ.d files"]
         verdict: conforms
+      - id: infiniband-libraries-are-the-images
+        text: The hook mounts the devices and their sysfs entries, no library (its source), so an image without libibverbs and the adapter's provider runs NCCL and UCX over TCP. The task prolog names such an image in the output of a GPU step across nodes.
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/conf/hooks/99-mellanox.sh
+        code: [roles/slurm/templates/etc/slurm/task-prolog.d/70-image-rdma]
+        verdict: conforms
       - id: namespaces
         text: user.max_user_namespaces and user.max_mnt_namespaces greater than 1.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
