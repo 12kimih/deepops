@@ -23,7 +23,11 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import unrecorded  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import controller_platform  # noqa: E402
 
+
+@controller_platform.ported("runai")
 class PlatformPath(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="runai-platform-")
@@ -70,6 +74,8 @@ class PlatformPath(unittest.TestCase):
                         "gather_facts": False,
                         "vars": {
                             "ansible_become": False,
+                            # Stands in for gathered facts: this host's platform.
+                            "ansible_facts": controller_platform.facts(),
                             "ansible_python_interpreter": sys.executable,
                             "runai_kubectl": str(HERE / "bin/kubectl"),
                             "helm_bin": str(HERE / "bin/helm"),
