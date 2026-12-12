@@ -1,4 +1,16 @@
 ---
+# sudo itself, whose rules this role writes: every host deepops manages becomes root
+# through it (Ansible's become), and the distribution's rule for its administrators' group
+# (deepops_admin_group) grants through it. An installed OS ships it; a container image a
+# node image is built from may not (Warewulf's Rocky Linux image has none), and a node
+# booted from it could then be neither deployed to nor administered.
+- name: Install sudo
+  repo_package:
+    name: sudo
+    state: present
+    update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+    cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
+
 # sudo's mail first, whether or not the administrators' rule is on: it is the host's.
 # `validate` has visudo read the file before it is installed.
 - name: Tell sudo to send no mail
