@@ -17,6 +17,12 @@ ingress_policy_state: present
 # Ports open to everyone: a number or "A-B". The SSH port and the web portal on a login
 # host; set them per host or group.
 ingress_policy_tcp_ports: []
+# Ports of sshd_ports meant for the cluster alone, not opened to everyone: reached from
+# the cluster's networks and the trusted interfaces only, while users from outside come in
+# on the others (a login host whose port 22 serves the cluster and another port the
+# campus). A host that opens some of sshd_ports and not the others is refused unless the
+# ones it keeps closed are listed here.
+ingress_policy_cluster_ssh_ports: []
 
 # New SSH connections from one address outside the cluster's networks, per minute, past
 # which they are dropped (0: no limit): a ceiling against a flood only, far above what

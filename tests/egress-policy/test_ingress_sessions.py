@@ -95,6 +95,17 @@ class Guards(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertRegex(" ".join(done.stdout.split()), r"opens 2222 to everyone but not 22")
 
+    def test_a_port_declared_the_clusters_own_may_stay_closed(self):
+        """A login host: 22 for the cluster, 2222 for the campus."""
+        done = self.run_tasks(GUARDS[0:1], [], sshd_ports=[22, 2222], ingress_policy_tcp_ports=[2222],
+                              ingress_policy_cluster_ssh_ports=[22])  # fmt: skip
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:])
+        # Declared but opened to everyone, or not a port sshd listens on: refused.
+        for declared in ([2222], [23]):
+            done = self.run_tasks(GUARDS[0:1], [], sshd_ports=[22, 2222], ingress_policy_tcp_ports=[2222],
+                                  ingress_policy_cluster_ssh_ports=declared)  # fmt: skip
+            self.assertNotEqual(done.returncode, 0, declared)
+
 
 if __name__ == "__main__":
     unittest.main()
