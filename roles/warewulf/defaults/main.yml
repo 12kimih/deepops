@@ -79,6 +79,18 @@ warewulf_node_platform: "{{ ansible_facts | platform(deepops_platforms) }}"
 # own settings come from its host_vars: warewulf_hwaddr (required), warewulf_ipaddr
 # (default ansible_host), warewulf_netdev (default warewulf_netdev below).
 warewulf_profile: nodes
+# Node sets: hosts of [warewulf-node] that boot their own image with their own profile,
+# login hosts beside the compute nodes. A host's set is its warewulf_node_set (in its
+# host_vars, or a group's group_vars: slurm-login.yml `warewulf_node_set: logins`), else
+# warewulf_profile's. Each set is a profile of its name, and boots its own image,
+# imported from the same source: warewulf_profile's set the role's image, any other
+# <image>-<set>. The image play deploys each set's image with the roles of its hosts'
+# groups (slurmd in the nodes', sackd in the logins'). Here, {set: the profile's fields
+# that differ for it}: netdev, netmask, gateway, dns_servers, network_devices, extra
+# (warewulf_profile_settings), each replacing the shared value above. A login set whose
+# default route leaves by a public interface: {logins: {gateway: ""}} here, and that
+# interface, with its gateway, in each login's warewulf_network_devices.
+warewulf_node_sets: {}
 warewulf_netdev: ""
 warewulf_gateway: ""
 warewulf_dns_servers: []

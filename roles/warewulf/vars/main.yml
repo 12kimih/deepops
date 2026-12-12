@@ -30,7 +30,11 @@ warewulf_overlay_dir: /var/lib/warewulf/overlays
 warewulf_chroot_dir: /var/lib/warewulf/chroots
 # An image's root (Images: chroots/<name>/rootfs), and beside it the mount points the
 # image play made for its run (tasks/image_open.yml: files), which image_close removes.
-_warewulf_image_rootfs: "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/rootfs"
+# The image the image tasks act on (image_open, image_close: each node set's in turn), and
+# the nodes that boot it; warewulf_profile's set by default.
+_warewulf_set_image_name: "{{ warewulf_image_name }}"
+_warewulf_image_nodes: "{{ _warewulf_sets[warewulf_profile].hosts }}"
+_warewulf_image_rootfs: "{{ warewulf_chroot_dir }}/{{ _warewulf_set_image_name }}/rootfs"
 # What the image play mounts in the image's root: the site's warewulf_image_mounts, and
 # with Slurm the server's Slurm package repository read-only, which the image's .repo
 # file names (roles/slurm) and no node image holds.
@@ -66,12 +70,12 @@ _warewulf_node_mounts: >-
                           'options': entry.mntops | default('defaults')}) -%}
   {%- endfor -%}
   {{ out }}
-# What the image play read of each node it boots (the play on warewulf-node,
+# What the image play read of each node the image boots (the play on warewulf-node,
 # playbooks/provisioning/warewulf-image.yml): its name, memory and local facts (roles/facts),
 # for every node it reached. A node it did not reach is not in it (warned there).
 _warewulf_node_facts: >-
   {%- set out = {} -%}
-  {%- for node in groups | machines('warewulf-node') -%}
+  {%- for node in _warewulf_image_nodes -%}
   {%-   set facts = hostvars[node].ansible_facts | default({}) -%}
   {%-   if (facts.ansible_local | default({})).gpus is defined -%}
   {%-     set _ = out.update({node: {'hostname': facts.hostname | default(node),
@@ -91,8 +95,8 @@ _warewulf_image_procs: >-
   for pid in $(in_image "$1"); do kill -KILL "$pid" 2>/dev/null; done;
   sleep 1; [ -z "$(in_image "$1")" ];; esac
 # The image as a host of the play (the chroot connection's), added by image_open.
-_warewulf_image_host: "warewulf-image-{{ warewulf_image_name }}"
-_warewulf_image_made_points: "{{ warewulf_chroot_dir }}/{{ warewulf_image_name }}/deepops-mount-points"
+_warewulf_image_host: "warewulf-image-{{ _warewulf_set_image_name }}"
+_warewulf_image_made_points: "{{ warewulf_chroot_dir }}/{{ _warewulf_set_image_name }}/deepops-mount-points"
 # The site overlays this role writes: the system overlay of configuration any node may
 # read, and the runtime overlay of what only root on a node may (OpenHPC's nodeconfig and
 # secrets).
@@ -125,6 +129,11 @@ _warewulf_wait_units: "{{ ['sshd.service', 'sshd-keygen@.service'] + (['munge.se
 _warewulf_wait_dropins: "{{ _warewulf_wait_units | map('regex_replace', '^(.*)$', _warewulf_units_dir ~ '/\\1.d/wait-wwclient.conf') | list }}"
 
 warewulf_image_name: "{{ warewulf_images[warewulf_node_platform] | warewulf_image_name }}"
+# The node sets (defaults, warewulf_node_sets): {set: {image, hosts}}, warewulf_profile's
+# first, which boots warewulf_image_name.
+_warewulf_sets: "{{ hostvars | warewulf_sets(groups | machines('warewulf-node'), warewulf_profile, warewulf_image_name) }}"
+# A set's profile fields warewulf_node_sets may replace.
+_warewulf_set_fields: [netdev, netmask, gateway, dns_servers, network_devices, extra]
 
 # What this component installs, for its record (roles/component_record). The images and
 # the overlay images Warewulf builds are data: never items.

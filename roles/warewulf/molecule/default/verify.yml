@@ -24,6 +24,13 @@
       changed_when: false
       check_mode: false
 
+    - name: Read the profile the login host gets
+      ansible.builtin.command:
+        argv: [wwctl, profile, list, --yaml, logins]
+      register: warewulf_login_profile_listed
+      changed_when: false
+      check_mode: false
+
     - name: Read the images
       ansible.builtin.command:
         argv: [wwctl, image, list]
@@ -53,6 +60,7 @@
         - /var/lib/warewulf/overlays/deepops-secrets/rootfs/etc/test-secrets
         - /var/lib/warewulf/overlays/deepops-secrets/rootfs/etc
         - /var/lib/warewulf/overlays/deepops-secrets/rootfs/etc/test-secrets/server-secret
+        - /var/lib/warewulf/provision/images/{{ image }}-logins.img
       register: warewulf_files
       vars:
         image: "{{ 'rockylinux-9.9' if ansible_facts.distribution_major_version == '9' else 'rockylinux-10.3' }}"
@@ -97,7 +105,13 @@
           - key.stat.mode == '0400' and key.stat.pw_name == 'munge'
           - slurmd.stat.exists and munge_wait.stat.exists
           - not hosts_template.stat.exists
-          - runtime_image.stat.exists and node_image.stat.exists
+          - runtime_image.stat.exists and node_image.stat.exists and login_image.stat.exists
+          # The login host: its set's profile, its own image, its set's name server.
+          - nodes.l1['profiles'] == ['default', 'logins']
+          - login_profile['image name'] == profile['image name'] ~ '-logins'
+          - login_profile['network devices']['default']['tags']['DNS1'] == '192.0.2.54'
+          - "'ib' not in login_profile['network devices']"
+          - login_profile['comment'] is search('the node set logins')
           - secret.stat.mode == '0600' and secret.stat.pw_name == 'root'
           - server_secret.stat.mode == '0600' and server_secret.stat.checksum == shadow.stat.checksum
           - secret_dir.stat.mode == '0700' and overlay_etc.stat.mode == '0755'
@@ -108,6 +122,8 @@
         nodes: "{{ warewulf_nodes_listed.stdout | from_yaml }}"
         stored: "{{ (warewulf_nodes_conf.content | b64decode | from_yaml)['nodes'] }}"
         profile: "{{ (warewulf_profile_listed.stdout | from_yaml)['nodes'] }}"
+        login_profile: "{{ (warewulf_login_profile_listed.stdout | from_yaml)['logins'] }}"
+        login_image: "{{ warewulf_files.results[10] }}"
         key: "{{ warewulf_files.results[0] }}"
         slurmd: "{{ warewulf_files.results[1] }}"
         munge_wait: "{{ warewulf_files.results[2] }}"

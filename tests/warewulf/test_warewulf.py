@@ -182,5 +182,58 @@ class Profile(unittest.TestCase):
         self.assertEqual(profile["ipxe template"], "x")
 
 
+class NodeSets(unittest.TestCase):
+    """Login hosts beside the compute nodes: each set its profile and its own image."""
+
+    HV = {
+        **HOSTVARS,
+        "l1": {
+            "warewulf_hwaddr": "02:00:00:00:00:21",
+            "ansible_host": "192.0.2.21",
+            "warewulf_node_set": "logins",
+        },
+    }
+
+    def test_each_set_boots_its_own_image(self):
+        sets = _ww.warewulf_sets(self.HV, ["n1", "l1", "n2"], "nodes", "rockylinux-9.7")
+        self.assertEqual(
+            sets,
+            {
+                "nodes": {"image": "rockylinux-9.7", "hosts": ["n1", "n2"]},
+                "logins": {"image": "rockylinux-9.7-logins", "hosts": ["l1"]},
+            },
+        )
+        # The role's own set is always there, first, if no host is in it.
+        self.assertEqual(list(_ww.warewulf_sets(self.HV, ["l1"], "nodes", "img")), ["nodes", "logins"])
+
+    def test_a_node_gets_its_sets_profile(self):
+        nodes = _ww.warewulf_nodes(self.HV, ["n1", "l1"], "nodes")
+        self.assertEqual(nodes["n1"]["profiles"], ["default", "nodes"])
+        self.assertEqual(nodes["l1"]["profiles"], ["default", "logins"])
+
+    def test_a_node_keeps_what_differs_from_its_own_sets_profile(self):
+        """A login whose set replaces the profile's IPoIB netmask keeps a netmask equal to
+        the compute nodes' one: its own profile would give it another."""
+        ib = Nodes.IB
+        hv = {"l1": {**self.HV["l1"], "warewulf_network_devices": ib}}
+        sets = {"logins": {"network_devices": {"ib": {**ib["ib"], "netmask": "255.255.0.0"}}}}
+        nodes = _ww.warewulf_nodes(hv, ["l1"], "nodes", ib, None, sets)
+        self.assertEqual(nodes["l1"]["network devices"]["ib"], {"netmask": "255.255.255.0"})
+        self.assertNotIn("ib", _ww.warewulf_nodes(hv, ["l1"], "nodes", ib)["l1"]["network devices"])
+
+    def test_a_set_name_is_one_a_profile_and_an_image_can_carry(self):
+        for bad in ("log ins", "-x", "a/b", "a.b"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                _ww.warewulf_sets({"l1": {**self.HV["l1"], "warewulf_node_set": bad}}, ["l1"], "nodes", "img")
+
+    def test_a_sets_profile_says_which_set_it_is(self):
+        profile = _ww.warewulf_profile_fields({**Profile.BASE, "set": "logins"})
+        self.assertEqual(profile["comment"], "deepops: the node set logins (roles/warewulf)")
+        self.assertEqual(
+            _ww.warewulf_profile_fields(Profile.BASE)["comment"],
+            "deepops: every node of [warewulf-node] (roles/warewulf)",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

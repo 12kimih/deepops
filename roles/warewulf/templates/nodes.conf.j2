@@ -1,8 +1,8 @@
 # {{ ansible_managed }} (roles/warewulf)
 # Warewulf's node registry, from the inventory: every host of [warewulf-node] with the
-# packaged default profile and the deepops profile. `wwctl node set` and `wwctl profile
-# set` write here too, and the next run writes the inventory's back: change the inventory
-# and the role's settings instead. docs/slurm-cluster/warewulf.md.
+# packaged default profile and its node set's deepops profile. `wwctl node set` and
+# `wwctl profile set` write here too, and the next run writes the inventory's back: change
+# the inventory and the role's settings instead. docs/slurm-cluster/warewulf.md.
 {% set profiles = {
   'default': {
     'comment': 'This profile is automatically included for each node',
@@ -17,17 +17,21 @@
     'ipmi': {'template': 'ipmitool.tmpl'},
     'resources': {'fstab': warewulf_fstab},
   },
-  warewulf_profile: {
-    'image': warewulf_image_name,
-    'system_overlay': warewulf_system_overlay,
-    'runtime_overlay': warewulf_runtime_overlay,
-    'netdev': warewulf_netdev,
-    'netmask': warewulf_netmask,
-    'gateway': warewulf_gateway,
-    'dns_servers': warewulf_dns_servers,
-    'network_devices': warewulf_network_devices,
-    'slurmctld': warewulf_slurmctld if warewulf_slurm else '',
-    'extra': warewulf_profile_settings,
-  } | warewulf_profile_fields,
 } %}
+{# One profile per node set (warewulf_node_sets), each booting its own image. #}
+{% for set, spec in _warewulf_sets.items() %}
+{%   set _ = profiles.update({set: ({
+       'set': set if _warewulf_sets | length > 1 else '',
+       'image': spec.image,
+       'system_overlay': warewulf_system_overlay,
+       'runtime_overlay': warewulf_runtime_overlay,
+       'netdev': warewulf_netdev,
+       'netmask': warewulf_netmask,
+       'gateway': warewulf_gateway,
+       'dns_servers': warewulf_dns_servers,
+       'network_devices': warewulf_network_devices,
+       'slurmctld': warewulf_slurmctld if warewulf_slurm else '',
+       'extra': warewulf_profile_settings,
+     } | combine(warewulf_node_sets.get(set, {}))) | warewulf_profile_fields}) %}
+{% endfor %}
 {{ {'nodeprofiles': profiles, 'nodes': warewulf_node_entries} | to_nice_yaml(indent=2, sort_keys=false) }}

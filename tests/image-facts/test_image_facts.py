@@ -105,6 +105,8 @@ class WarewulfNodeFacts(unittest.TestCase):
             **role_variables("warewulf"),
             "groups": {"warewulf-node": sorted(hostvars)},
             "hostvars": hostvars,
+            # The nodes of the image's set, as image_open.yml passes each set's.
+            "_warewulf_image_nodes": sorted(hostvars),
         }
         return render(values["_warewulf_node_facts"], values)
 

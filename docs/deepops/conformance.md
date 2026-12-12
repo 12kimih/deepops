@@ -314,7 +314,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 8 requirements |  |
 | storage_scale_client | IBM Storage Scale | `5.2.3-6.5` | 15 requirements |  |
 | storage_scale_client | IBM Storage Scale GSKit (gpfs.gskit) | `8.0.55-19.1` | 1 requirements |  |
-| warewulf | Warewulf | `4.7.2` | 28 requirements |  |
+| warewulf | Warewulf | `4.7.2` | 29 requirements |  |
 | warewulf | Warewulf node images (warewulf-rockylinux) | `10.3` | 3 requirements |  |
 | warewulf | The distribution's DHCP, TFTP and iPXE packages under Warewulf | `rocky-9, rocky-10` | 2 requirements |  |
 <!-- END GENERATED: conformance -->

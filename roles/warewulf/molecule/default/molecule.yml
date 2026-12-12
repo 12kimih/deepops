@@ -1,7 +1,8 @@
 ---
-# The Warewulf server in one container, with two nodes that exist only in the inventory:
-# the package, its settings, the node registry from the inventory, the site overlays,
-# the node image imported by digest and built, the services configured; then absent.
+# The Warewulf server in one container, with two nodes and a login host that exist only
+# in the inventory: the package, its settings, the node registry from the inventory, the
+# site overlays, each node set's image (the nodes', the login's) imported by digest and
+# built, the services configured; then absent.
 # On Ubuntu, where Warewulf publishes no package, present is refused and absent changes
 # nothing.
 provisioner:
@@ -26,6 +27,11 @@ provisioner:
                 scenario_host_number: 202
                 warewulf_netdev: eth1
                 warewulf_network_devices: {ib: {ipaddr: 198.51.100.2, device: ibs8f0}}
+              # A login host: its own node set, profile and image.
+              l1:
+                warewulf_hwaddr: "02:00:00:00:00:21"
+                scenario_host_number: 221
+                warewulf_node_set: logins
     group_vars:
       all:
         # The container's own address: DHCP and TFTP listen on it.
@@ -34,6 +40,8 @@ provisioner:
         warewulf_dns_servers: [192.0.2.53]
         # IPoIB on every node: the profile's device, each node its address.
         warewulf_network_devices: {ib: {type: infiniband, device: ibp1s0, netmask: 255.255.255.0}}
+        # The login set's own name server, and no IPoIB.
+        warewulf_node_sets: {logins: {dns_servers: [192.0.2.54], network_devices: {}}}
         # The key prepare.yml writes on the controller.
         slurm_munge_key_file: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/munge.key"
         # A further secret for root on the nodes, in a directory of its own.
