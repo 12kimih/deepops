@@ -1,0 +1,41 @@
+---
+# present, absent or kept (docs/deepops/component-state.md): TigerVNC desktops of the
+# people named below, each its own Xvnc (vncserver@:DISPLAY.service) listening on TCP
+# port 5900 + DISPLAY, and no other: an instance started or enabled by hand is stopped
+# and disabled. A deploy sets it from deepops_components (server_enable_tigervnc).
+tigervnc_state: present
+
+# login -> display: {alice: 1} serves alice's desktop on port 5901. Each person sets
+# their own password first (vncpasswd). Stopping an instance ends its desktop and the
+# programs started in it, not the person's SSH logins or tmux.
+tigervnc_displays: {}
+
+# Whether Xvnc listens on the loopback interface alone, so a desktop is reached through
+# SSH: ssh -L 5901:localhost:5901 HOST. Upstream's unit file says so for any untrusted
+# network (vncserver@.service). false needs a firewall that lets only trusted addresses
+# reach the ports: VNC passwords count to 8 characters, and any client that connects and
+# leaves reaches the fault described at tigervnc_options.
+tigervnc_localhost: true
+
+# Xvnc options every desktop gets, over the person's own (vncserver-config-mandatory,
+# Xvnc(1)); null writes an option that takes no value.
+# UseBlacklist 0: Xvnc's own blacklist counts every connection of an address, not its
+# failures, and through SSH every client has the loopback address, so five
+# reconnections would lock the person out. A rejected client that already hung up also
+# leaves Xvnc in a loop that writes to its log until the disk is full: the refusal
+# cannot be sent, the socket stays writable, and VNCServerST::processSocketWriteEvent
+# does not know a socket that is closing (1.16.2, and master on 2026-12-12).
+tigervnc_options:
+  session: ubuntu
+  alwaysshared: null
+  UseBlacklist: 0
+
+# upstream: manual https://github.com/TigerVNC/tigervnc/releases
+tigervnc_version: "1.16.2"
+# The project's own package for the host's Ubuntu release (the archive's is older and
+# starts its servers another way), by release and architecture, with its sha256.
+tigervnc_url: >-
+  https://downloads.sourceforge.net/project/tigervnc/stable/{{ tigervnc_version }}/ubuntu-{{
+  ansible_facts.distribution_version }}LTS/{{ tigervnc_arch }}/{{ tigervnc_package_file }}
+tigervnc_checksums:
+  24.04-amd64: "sha256:55048dedc7707b9a242740711569b3ab96178f968437d29d4f86bbad7cce6162"

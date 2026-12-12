@@ -1,0 +1,26 @@
+---
+tigervnc_arch: "{{ ansible_facts.architecture | deb_architecture }}"
+tigervnc_package_version: "{{ tigervnc_version }}-1ubuntu1"
+tigervnc_package_file: "tigervncserver_{{ tigervnc_package_version }}_{{ tigervnc_arch }}.deb"
+# The package's own configuration files, which this role writes whole.
+tigervnc_users_file: /etc/tigervnc/vncserver.users
+tigervnc_options_file: /etc/tigervnc/vncserver-config-mandatory
+# The units of the desktops declared.
+tigervnc_units: "{{ tigervnc_displays.values() | map('regex_replace', '^(.*)$', 'vncserver@:\\1.service') | list }}"
+# Every instance systemd has loaded or enabled on the host (tasks/instances.yml).
+tigervnc_units_found: >-
+  {{ (tigervnc_loaded.stdout_lines | default([]) | map('split') | map('first')
+      + tigervnc_enabled.files | default([]) | map(attribute='path') | map('basename'))
+     | select('match', '^vncserver@:[0-9]+\.service$') | unique | sort }}
+
+# Exit 0 once the systemd of the login $1 runs no desktop and has no job left, or the
+# login has none (graphical-session.target, systemd.special(7)).
+tigervnc_session_gone: |
+  user="systemctl --user --machine=$1@.host"
+  jobs=$($user list-jobs --no-legend 2>/dev/null) || exit 0
+  [ -z "$jobs" ] && ! $user is-active --quiet graphical-session.target
+
+# What this component installs, for its record (roles/component_record).
+tigervnc_items: >-
+  {{ ['package:tigervncserver', 'edit:' ~ tigervnc_users_file, 'edit:' ~ tigervnc_options_file]
+     + tigervnc_units | map('regex_replace', '^', 'unit:') | list }}

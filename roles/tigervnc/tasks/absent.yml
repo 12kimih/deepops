@@ -1,0 +1,14 @@
+---
+# Each person's own files (their password, options and logs below the home) are data and
+# stay.
+- name: Close every desktop
+  ansible.builtin.include_tasks: undeclared.yml
+
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: tigervnc
+    component_record_action: absent
+    component_record_items: "{{ tigervnc_items }}"
+    component_record_exclusive_packages: [tigervncserver]

@@ -1,0 +1,98 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: tigervnc
+    component_record_action: begin
+    component_record_version: "{{ tigervnc_version }}"
+    component_record_items: "{{ tigervnc_items }}"
+
+# First: an instance nobody declared must not outlive a failure further down.
+- name: Close the desktops not declared
+  ansible.builtin.include_tasks: undeclared.yml
+
+- name: Read the installed TigerVNC version
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, "-f=${db:Status-Status} ${Version}", tigervncserver]
+  register: tigervnc_installed
+  failed_when: false
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Install TigerVNC
+  when: tigervnc_installed.stdout | trim != 'installed ' ~ tigervnc_package_version
+  vars:
+    tigervnc_file: "{{ deepops_cache_dir }}/{{ tigervnc_package_file }}"
+  block:
+    - name: Fetch the TigerVNC package
+      ansible.builtin.include_role:
+        name: download
+      vars:
+        download_url: "{{ tigervnc_url }}"
+        download_checksum: "{{ tigervnc_checksums[ansible_facts.distribution_version ~ '-' ~ tigervnc_arch] | default('') }}"
+        download_dest: "{{ tigervnc_file }}"
+
+    # Under --check a file not fetched yet is not there to install.
+    - name: Install the TigerVNC package
+      repo_package:
+        use: apt
+        deb: "{{ tigervnc_file }}"
+        allow_downgrade: true
+      when: not (ansible_check_mode and download_fetch is changed)
+
+- name: Assign the displays
+  ansible.builtin.template:
+    src: vncserver.users.j2
+    dest: "{{ tigervnc_users_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Set the options of every desktop
+  ansible.builtin.template:
+    src: vncserver-config-mandatory.j2
+    dest: "{{ tigervnc_options_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: tigervnc_options_written
+
+# Xvnc reads its options when it starts, and an old listener stays open until then.
+- name: Stop the declared desktops that run with other options
+  systemd_unit:
+    name: "{{ item }}"
+    state: stopped
+  loop: "{{ tigervnc_units }}"
+  when: tigervnc_options_written is changed
+
+# The person's systemd takes the old desktop down after its Xvnc is gone; a desktop
+# started meanwhile is taken down with it, seconds after it reported started.
+- name: Wait until the stopped desktops have left their people's sessions
+  ansible.builtin.command:
+    argv: [sh, -c, "{{ tigervnc_session_gone }}", sh, "{{ item }}"]
+  loop: "{{ tigervnc_displays.keys() | list }}"
+  register: tigervnc_session
+  until: tigervnc_session.rc == 0
+  retries: 60
+  delay: 1
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: tigervnc_options_written is changed
+
+- name: Run the declared desktops
+  systemd_unit:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+    settle: 15
+  loop: "{{ tigervnc_units }}"
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: tigervnc
+    component_record_action: present
+    component_record_version: "{{ tigervnc_version }}"
+    component_record_items: "{{ tigervnc_items }}"

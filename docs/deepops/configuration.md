@@ -152,6 +152,7 @@ These variables are specified in files named for the inventory group used, in th
 │   ├── ldap-server.yml
 │   ├── netapp-trident.yml
 │   ├── nis-master.yml
+│   ├── server-cluster.yml
 │   ├── slurm-cluster.yml
 │   └── slurm-login.yml
 ```

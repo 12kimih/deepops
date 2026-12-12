@@ -1,0 +1,15 @@
+---
+- name: Check the component state and the displays
+  ansible.builtin.assert:
+    that:
+      - tigervnc_state in ['present', 'absent', 'kept']
+      - tigervnc_displays.values() | map('string') | reject('match', '^[1-9][0-9]*$') | list | length == 0
+      - tigervnc_displays.values() | unique | length == tigervnc_displays | length
+    fail_msg: >-
+      tigervnc_state must be present, absent or kept (it is {{ tigervnc_state }}), and
+      tigervnc_displays a display number of its own for each login ({{ tigervnc_displays }}).
+    quiet: true
+
+- name: "Make the TigerVNC desktops {{ tigervnc_state }}"
+  ansible.builtin.include_tasks: "{{ tigervnc_state }}.yml"
+  when: tigervnc_state != 'kept'

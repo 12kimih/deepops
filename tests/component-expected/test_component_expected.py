@@ -346,7 +346,8 @@ class Changes(unittest.TestCase):
         runs = [line.split(" -K ")[1] for line in lines if " -K " in line]
         self.assertEqual(runs, [first[0], first[1], "playbooks/a.yml"])
         state = component_expected.state(config_dir(self))
-        self.assertEqual({p.split("/")[1] for p in state.nowhere}, {"k8s-cluster"})
+        self.assertEqual({p for p in state.nowhere if "/k8s-cluster/" not in p},
+                         {"playbooks/generic/tigervnc.yml"})  # a standalone server's  # fmt: skip
         self.assertNotIn("playbooks/utilities/ara-server.yml", state.nowhere)
         self.assertEqual({r["cluster_tools_lib"] for r in state.playbooks.values()}, {first[0]})
 

@@ -32,7 +32,7 @@
     mode: "0644"
     owner: root
     group: root
-    validate: chronyd -p -f %s
+    validate: "{{ chrony_validate }}"
   notify:
     - Restart chrony
 

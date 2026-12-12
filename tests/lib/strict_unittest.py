@@ -7,6 +7,10 @@ one: 24 of them sat in the validation tests (2026-11). This runs unittest as
 `python -m unittest` would, with the same arguments, and exits non-zero when any was
 raised, naming each, and when no test ran at all.
 
+What it skipped it says in one summary line, which the check repeats at its end: a suite
+whose container tests a host without Docker skips is "ok" there, and a route changed on
+such a host was broken on main until the next check ran them (2026-12-13).
+
 It also fails when a test module, or the code it loads, leaves on sys.path plugins/filter
 or a package's own directory (one holding __init__.py), however the path was spelled:
 there the filter files (people.py, accounts.py) and the package's modules (cluster_tools'
@@ -15,6 +19,7 @@ rich.py) shadow other modules of those names for everything imported after
 sys.path is looked at after each test module is loaded and after the run.
 """
 
+import collections
 import gc
 import os
 import sys
@@ -88,4 +93,8 @@ if not program.result.testsRun:
     # whose wasSuccessful() is true, so a selector that names nothing passed the check.
     print("no tests ran: the module or name given holds none", file=sys.stderr)
     sys.exit(5)
+skipped = collections.Counter(reason for _, reason in program.result.skipped)
+if skipped:
+    reasons = "; ".join(f"{count} ({reason})" for reason, count in skipped.items())
+    print(f"summary: skipped on this host: {reasons}")
 sys.exit(0 if program.result.wasSuccessful() else 1)

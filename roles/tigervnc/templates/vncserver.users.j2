@@ -1,0 +1,4 @@
+# Managed by DeepOps (roles/tigervnc, tigervnc_displays): DISPLAY=LOGIN.
+{% for login, display in tigervnc_displays | dictsort %}
+:{{ display }}={{ login }}
+{% endfor %}

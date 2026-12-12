@@ -2,6 +2,7 @@
 the cluster's own time servers serving the rest; on each platform what its packaged
 chrony.conf keeps (conformance/chrony.yml)."""
 
+import shlex
 import shutil
 import subprocess
 import sys
@@ -105,6 +106,12 @@ class Upstream(unittest.TestCase):
 CHRONYD = shutil.which("chronyd", path="/usr/sbin:/sbin:/usr/bin")
 
 
+def validate(path):
+    """The role's check of a candidate, as Ansible runs it: the file's name for %s."""
+    command = load("roles/deepops_chrony/vars/main.yml")["chrony_validate"] % path
+    return subprocess.run(shlex.split(command), capture_output=True, text=True)
+
+
 class Validate(unittest.TestCase):
     """The handler restarted chronyd on whatever the template wrote: a configuration
     chronyd refuses stopped time service until a hand fix. chronyd -p reads the
@@ -113,7 +120,7 @@ class Validate(unittest.TestCase):
     def test_the_candidate_is_read_by_chronyd_before_it_is_installed(self):
         tasks = load("roles/deepops_chrony/tasks/present.yml")
         write = next(t for t in tasks if t.get("name") == "Copy the chrony.conf template file")
-        self.assertEqual(write["template"]["validate"], "chronyd -p -f %s")
+        self.assertEqual(write["template"]["validate"], "{{ chrony_validate }}")
 
     @unittest.skipUnless(CHRONYD, "chronyd is not installed here")
     def test_chronyd_takes_what_the_role_renders_and_refuses_a_broken_one(self):
@@ -122,14 +129,11 @@ class Validate(unittest.TestCase):
                 with self.subTest(os=os_name, served=bool(settings)), tempfile.TemporaryDirectory() as d:
                     path = Path(d, "chrony.conf")
                     path.write_text("\n".join(conf(os=os_name, **settings)) + "\n")
-                    done = subprocess.run([CHRONYD, "-p", "-f", str(path)], capture_output=True, text=True)
+                    done = validate(path)
                     self.assertEqual(done.returncode, 0, done.stderr)
         with tempfile.TemporaryDirectory() as d:
             Path(d, "chrony.conf").write_text("server\n")
-            done = subprocess.run(
-                [CHRONYD, "-p", "-f", str(Path(d, "chrony.conf"))], capture_output=True, text=True
-            )
-            self.assertNotEqual(done.returncode, 0)
+            self.assertNotEqual(validate(Path(d, "chrony.conf")).returncode, 0)
 
 
 class Serving(unittest.TestCase):

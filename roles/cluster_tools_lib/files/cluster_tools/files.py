@@ -37,10 +37,22 @@ def write_atomic(path, text, mode=0o644):
         os.close(dfd)
 
 
+@contextmanager
+def held_open(path, dir_fd=None):
+    """The lstat of PATH (an entry of any kind, never followed), which stays open meanwhile:
+    a filesystem gives the inode of a removed file to the next one made, ext4 at once, so
+    only of an entry held open do a device and an inode say that another is the same."""
+    fd = os.open(path, os.O_PATH | os.O_NOFOLLOW, dir_fd=dir_fd)
+    try:
+        yield os.fstat(fd)
+    finally:
+        os.close(fd)
+
+
 def rename_seen(src, dst, seen, src_dir_fd=None, dst_dir_fd=None):
     """Rename SRC to DST (each relative to its directory descriptor, when given) and keep
-    the move only if what arrived is the entry SEEN, an lstat or fstat taken before: the
-    same device, inode and owner. Whether it moved.
+    the move only if what arrived is the entry SEEN, the stat of one held open since it was
+    looked at (held_open): the same device, inode and owner. Whether it moved.
 
     Root that looks at an entry of a directory everyone writes in (sticky /tmp) and then
     renames it by name moves whatever has the name by then: its owner can remove it and

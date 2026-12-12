@@ -29,7 +29,7 @@ import sys
 from . import config, logins
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
-from .files import rename_seen
+from .files import held_open, rename_seen
 
 CONFIG_KEYS = {"source": str, "home_root": str, "subdir": str, "logins": dict, "home_mode": str}
 CONFIG_OPTIONAL = {"remove_source": bool}
@@ -122,6 +122,15 @@ def _group(uid):
         return -1  # leave the group
 
 
+def _there(name, fd):
+    """Whether the directory FD has an entry NAME."""
+    try:
+        os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def _move(source_fd, name, move, cfg):
     """Rename the entry NAME of the open source into its owner's subdirectory; whether it
     moved. Every step is by descriptor of a directory opened as itself and seen to be the
@@ -153,18 +162,13 @@ def _move(source_fd, name, move, cfg):
         elif os.fstat(sub).st_uid != uid:
             return False
         try:
-            seen = os.stat(name, dir_fd=source_fd, follow_symlinks=False)
+            with held_open(name, dir_fd=source_fd) as seen:
+                if seen.st_uid != uid or _there(name, sub):
+                    return False  # another's, or the destination has the name, by now
+                # Only the entry looked at: another may have taken its name since.
+                return rename_seen(name, name, seen, src_dir_fd=source_fd, dst_dir_fd=sub)
         except FileNotFoundError:
             return False
-        if seen.st_uid != uid:
-            return False  # another's by now
-        try:
-            os.stat(name, dir_fd=sub, follow_symlinks=False)
-            return False  # the destination has the name by now
-        except FileNotFoundError:
-            pass
-        # Only the entry looked at: another may have taken its name since (files.rename_seen).
-        return rename_seen(name, name, seen, src_dir_fd=source_fd, dst_dir_fd=sub)
     finally:
         for fd in fds:
             os.close(fd)

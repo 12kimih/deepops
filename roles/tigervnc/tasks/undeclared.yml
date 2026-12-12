@@ -1,0 +1,22 @@
+---
+# Every instance of vncserver@ the host runs or starts at boot that is not declared,
+# however it came there, is stopped and disabled.
+- name: Read the desktops systemd has loaded
+  ansible.builtin.command: systemctl list-units --all --plain --no-legend vncserver@*.service
+  register: tigervnc_loaded
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Read the desktops started at boot
+  find_present:
+    paths: /etc/systemd/system/multi-user.target.wants
+    patterns: "vncserver@*.service"
+    file_type: link
+  register: tigervnc_enabled
+
+- name: Stop and disable the desktops not declared
+  systemd_unit:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: "{{ tigervnc_units_found | difference(tigervnc_units if tigervnc_state == 'present' else []) }}"

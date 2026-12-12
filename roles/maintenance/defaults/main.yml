@@ -163,3 +163,4 @@ maintenance_consistency_packages:
   enroot-hardened: playbooks/container/enroot.yml
   enroot-hardened+caps: playbooks/container/enroot.yml
   nvidia-mig-manager: playbooks/nvidia-software/nvidia-mig.yml
+  tigervncserver: playbooks/generic/tigervnc.yml

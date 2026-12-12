@@ -1,0 +1,36 @@
+---
+# TigerVNC desktops (roles/tigervnc): the project's own package for Ubuntu.
+upstreams:
+  - name: tigervnc
+    pin: roles/tigervnc/defaults/main.yml#tigervnc_version
+    scheme: semver
+    version: "1.16.2"
+    roles: [tigervnc]
+    release_notes: https://github.com/TigerVNC/tigervnc/releases/tag/v1.16.2
+    documents:
+      - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/HOWTO.md, title: How to start TigerVNC server, read: 2026-12-13}
+      - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/vncsession.man.in, title: vncsession(8), read: 2026-12-13}
+      - {url: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/vncserver@.service.in, title: vncserver@.service, read: 2026-12-13}
+    requirements:
+      - id: user-mapping
+        text: '"The mapping should be done in vncserver.users configuration file", as ":x=user".'
+        source: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/HOWTO.md
+        code: [roles/tigervnc/tasks/present.yml#Assign the displays]
+        verdict: conforms
+      - id: mandatory-options
+        text: 'vncserver-config-mandatory "replaces the default configuration and has even a higher priority than the per-user configuration".'
+        source: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/HOWTO.md
+        code: [roles/tigervnc/tasks/present.yml#Set the options of every desktop, roles/tigervnc/defaults/main.yml#tigervnc_options]
+        verdict: conforms
+      - id: untrusted-network
+        text: '"DO NOT RUN THIS SERVICE if your local area network is untrusted! For a secure way of using VNC, you should limit connections to the local host and then tunnel".'
+        source: https://github.com/TigerVNC/tigervnc/blob/v1.16.2/unix/vncserver/vncserver@.service.in
+        code: [roles/tigervnc/defaults/main.yml#tigervnc_localhost]
+        expect: {tigervnc_localhost: true}
+        verdict: conforms
+    assumptions:
+      - id: desktop-outlives-xvnc
+        kind: service
+        text: The person's systemd takes the desktop down after vncserver@ has stopped; a desktop started meanwhile ends with it.
+        source: "observed: Ubuntu 24.04, GNOME 46, 2026-12-13: restarted at once, the new desktop ended after 3 seconds"
+        code: [roles/tigervnc/tasks/present.yml#Wait until the stopped desktops have left their people's sessions]

@@ -185,6 +185,8 @@ class Settle(unittest.TestCase):
                 "NRestarts": "0",
                 "SubState": "running",
                 "ActiveState": "active",
+                "ConditionResult": "yes",
+                "Result": "success",
                 **props,
             }.items():
                 Path(fake, prop).write_text(values + "\n")
@@ -207,6 +209,16 @@ class Settle(unittest.TestCase):
     def test_a_restart_while_watched_fails(self):
         rc, out = self.watch(NRestarts="0\n0\n1")
         self.assertEqual(self.su.settle_failure(rc, out)["state"], "restarted 1 time(s)")
+
+    def test_a_service_that_ends_by_itself_fails(self):
+        # 2026-12-13: a desktop went down three seconds after its restart; the task said ok
+        rc, out = self.watch(ActiveState="active\ninactive", SubState="running\ndead")
+        self.assertEqual(self.su.settle_failure(rc, out)["state"], "ended by itself (inactive/dead)")
+
+    def test_a_service_its_conditions_keep_off_passes(self):
+        for kept_off in ({"ConditionResult": "no"}, {"Result": "exec-condition"}):
+            with self.subTest(kept_off):
+                self.assertEqual(self.watch(ActiveState="inactive", SubState="dead", **kept_off)[0], 0)
 
     def test_a_oneshot_is_not_watched(self):
         self.assertEqual(self.watch(Type="oneshot", ActiveState="failed"), (0, "oneshot\n"))

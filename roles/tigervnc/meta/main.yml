@@ -1,0 +1,13 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: tigervnc}
+  - role: deepops_paths  # deepops_cache_dir
+
+galaxy_info:
+  namespace: deepops
+  role_name: tigervnc
+  author: DeepOps
+  description: TigerVNC desktops of the people a site names, reached through SSH
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"
