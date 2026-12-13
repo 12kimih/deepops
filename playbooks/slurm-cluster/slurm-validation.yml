@@ -30,6 +30,14 @@
     build_cpus: 10
     # String; NCCL allreduce test command.
     allreduce_command: "all_reduce_perf -b 1M -e 4G -f 2 -g 1"
+    # String; NCCL all-to-all test command, run after the allreduce in the same job:
+    #   point to point between every pair of GPUs, the traffic of expert-parallel
+    #   models, which the allreduce's rings and trees do not exercise. Empty skips it.
+    alltoall_command: "alltoall_perf -b 1M -e 4G -f 2 -g 1"
+    # Bool; on nodes with an active RDMA port, require GPUDirect RDMA on at least one
+    #   NCCL connection between nodes. false where every GPU is on another CPU socket
+    #   than every adapter, where NCCL turns GPUDirect RDMA off by design.
+    require_gpudirect_rdma: true
     # Int; Number of GPUs per node. DGX-1 and DGX A100 Server have 8 GPUs.
     #   DGX-2 has 16 GPUs.
     num_gpus: 8
@@ -69,7 +77,9 @@
         - nccl_tests_container | splitext | last != ".sqsh"
 
     # The pinned release (nccl_tests_version in roles/deploy_defaults), checked by its
-    # SHA-256 before it is unpacked; MPI=1 as its README builds the multi-node tests.
+    # SHA-256 before it is unpacked. Its README builds the multi-node tests with "MPI=1
+    # and ... MPI_HOME to the path where MPI is installed": the image's, the prefix of its
+    # mpicc.
     - name: Set nccl tests compilation command
       ansible.builtin.set_fact:
         ncclmake: >-
@@ -79,7 +89,7 @@
           wget -q -O nccl-tests.tar.gz https://github.com/NVIDIA/nccl-tests/archive/refs/tags/v{{ nccl_tests_version }}.tar.gz;
           echo "{{ nccl_tests_sha256 }}  nccl-tests.tar.gz" | sha256sum -c --quiet -;
           tar --strip-components=1 -xzf nccl-tests.tar.gz;
-          CC=mpicc CXX=mpicxx make -j{{ build_cpus }} MPI=1;
+          make -j{{ build_cpus }} MPI=1 MPI_HOME="$(dirname "$(dirname "$(command -v mpicc)")")";
           cp -R /opt/nccl_tests/build/* /usr/local/bin/
       when: compile_nccl_tests | bool
 
@@ -163,20 +173,28 @@
     # MPI build picks its GPU by its local rank (src/util.cu), and NCCL reaches the
     # node's other GPUs over NVLink only when the task sees them (--gpus-per-task would
     # confine each to its own). MPI's start-up is the cluster's MpiDefault (PMIx, which
-    # pyxis passes into the container), as for any user's job.
+    # pyxis passes into the container), as for any user's job. The job first counts the
+    # first node's active RDMA ports (port state "4: ACTIVE" in sysfs), which the network
+    # check below reads; each test runs even when the one before it failed.
     - name: Set nccl run command
       ansible.builtin.set_fact:
+        nccl_tests_expected: "{{ [allreduce_command, alltoall_command] | select | list | length }}"
         ncclcmd: |
           out="{{ nccl_tests_container | dirname }}/nccl-tests-run.out"
           sbatch --wait --parsable -p {{ partition }} --time {{ timelimit }} -N {{ num_nodes_ }} \
             --ntasks-per-node={{ num_gpus }} --gpus-per-node={{ num_gpus }} --exclusive \
             --job-name=nccl-tests-run --output="$out" {{ sbatch_options }} <<'JOB'
           #!/bin/bash
+          echo "# deepops: active RDMA ports: $(cat /sys/class/infiniband/*/ports/*/state 2>/dev/null | grep -c ACTIVE)"
+          rc=0
+          {% for command in [allreduce_command, alltoall_command] | select %}
           srun --export={{ srun_exports }} \
             --no-container-remap-root \
             --container-image="{{ nccl_tests_container }}" \
             {{ srun_options }} \
-            {{ allreduce_command }}
+            {{ command }} || rc=$?
+          {% endfor %}
+          exit $rc
           JOB
           rc=$?
           cat "$out"; rm -f "$out"
@@ -222,35 +240,82 @@
       when: result.stdout is defined  # --check runs no test
 
     # nccl-tests' summary lines ("# Out of bounds values : 0 OK", "# Avg bus bandwidth :
-    # ..."), read from the output itself: echoed through a shell, its quotes and $ would
-    # be the shell's.
+    # ..."), one of each per test, read from the output itself: echoed through a shell,
+    # its quotes and $ would be the shell's.
     - name: Extract "Out of bounds values" and "Avg bus bandwidth"
       ansible.builtin.set_fact:
-        nccl_summary: "{{ result.stdout_lines | select('search', 'Out of bounds values|Avg bus bandwidth') | list }}"
+        nccl_summary: "{{ result.stdout_lines | select('search', 'Collective test starting|Out of bounds values|Avg bus bandwidth') | list }}"
         nccl_out_of_bounds: >-
           {{ result.stdout_lines | select('search', 'Out of bounds values') | map('regex_findall', '[0-9]+')
              | select | map('first') | map('int') | list }}
+      when: result.stdout | default('') != ""
+
+    # NCCL_DEBUG=INFO (srun_exports' default) names each connection's transport, "Channel
+    # 00/0 : 0[0] -> 8[0] [send] via NET/IB/0/GDRDMA", read here without the device, its
+    # PXN proxy GPU ("0(1)") and the buffer flags (Shared, flush). Between nodes NCCL takes
+    # its verbs transport (or a network plugin over the same devices, such as the NGC
+    # images' HPC-X one) wherever it finds an RDMA device, and sockets only where it finds
+    # none (NCCL_IB_DISABLE, NCCL's environment variables). Sockets beside an active RDMA
+    # port is an image without the verbs libraries or a container without the devices, at
+    # a fraction of the port's rate. GDRDMA is GPUDirect RDMA, NIC to GPU memory: through
+    # nvidia-peermem or, with the open kernel modules, dma-buf, which NCCL detects itself
+    # (NCCL's GPU troubleshooting guide, "GPU-to-NIC communication").
+    - name: Read the transport between nodes
+      ansible.builtin.set_fact:
+        nccl_rdma_ports: >-
+          {{ result.stdout_lines | select('search', '^# deepops: active RDMA ports: [0-9]+$')
+             | map('regex_replace', '^.*: ', '') | map('int') | first | default(0) }}
+        nccl_net: >-
+          {{ result.stdout_lines | select('search', ' via NET/') | map('regex_search', 'via (NET/[^ ]+)', '\1')
+             | map('first') | map('regex_replace', '^(NET/[^/]+)/[^/]+', '\1')
+             | map('regex_replace', '/(Shared|flush=[^/]*)', '') | list }}
       when: result.stdout | default('') != ""
 
     - name: Print the results
       ansible.builtin.debug:
         msg:
           - "{{ nccl_summary }}"
+          - >-
+            {% if nccl_net | default([]) | length == 0 %}No connection between nodes: one node, or NCCL_DEBUG=INFO
+            is not in srun_exports.{% else %}Between nodes ({{ nccl_rdma_ports }} active RDMA ports on the first node):
+            {% for transport in nccl_net | unique %}{{ transport }} on {{ nccl_net | select('equalto', transport) | list | length }}
+            of {{ nccl_net | length }} connections{{ '' if loop.last else ', ' }}{% endfor %}.{% endif %}
           - Bandwidth will vary based on GPU topology and network interconnect types.
-          - Refer to /tmp/nccl_tests.out for detailed NCCL allreduce output.
+          - Refer to /tmp/nccl_tests.out for detailed NCCL output.
       when: nccl_summary is defined
 
     - name: Require no out-of-bounds values
       ansible.builtin.assert:
         that:
-          - nccl_out_of_bounds | length > 0
+          - nccl_out_of_bounds | length >= nccl_tests_expected | int
           - nccl_out_of_bounds | sum == 0
         fail_msg: >-
-          NCCL allreduce {{ 'printed no "Out of bounds values" line' if nccl_out_of_bounds | length == 0
+          NCCL {{ 'printed no "Out of bounds values" line' if nccl_out_of_bounds | length == 0
+          else 'printed ' ~ (nccl_out_of_bounds | length) ~ ' "Out of bounds values" lines for '
+               ~ nccl_tests_expected ~ ' tests' if nccl_out_of_bounds | length < nccl_tests_expected | int
           else 'returned ' ~ (nccl_out_of_bounds | sum) ~ ' out-of-bounds values' }}: the result is wrong,
           not slow. See /tmp/nccl_tests.out.
         quiet: true
       when: nccl_out_of_bounds is defined
+
+    - name: Require RDMA between nodes
+      ansible.builtin.assert:
+        that:
+          - nccl_net | select('match', 'NET/Socket') | list | length == 0
+          - not (require_gpudirect_rdma | bool) or nccl_net | select('search', '/GDRDMA') | list | length > 0
+        fail_msg: >-
+          {% if nccl_net | select('match', 'NET/Socket') | list | length > 0 %}NCCL connected nodes over sockets
+          although the first node has {{ nccl_rdma_ports }} active RDMA ports: the image lacks the verbs libraries
+          (libibverbs and its providers) or the container the devices (enroot's 99-mellanox hook,
+          MELLANOX_VISIBLE_DEVICES).{% else %}No NCCL connection between nodes used GPUDirect RDMA: load
+          nvidia-peermem under MLNX_OFED or DOCA-OFED, or run the open kernel modules for dma-buf; set
+          require_gpudirect_rdma false only where the GPUs and adapters are on different CPU sockets.{% endif %}
+          See /tmp/nccl_tests.out.
+        quiet: true
+      when:
+        - nccl_net is defined
+        - nccl_net | length > 0
+        - nccl_rdma_ports | int > 0
 
     - name: Cleanup NCCL container.
       ansible.builtin.file:

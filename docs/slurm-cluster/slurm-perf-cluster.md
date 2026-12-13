@@ -281,7 +281,8 @@ If the validation test runs, but results are suboptimal, there are many factors 
 ```bash
 # With MLNX_OFED or DOCA-OFED, nvidia_peermem (the driver's GPUDirect RDMA module) should
 # be loaded: playbooks/nvidia-software/nvidia-peer-memory.yml loads it now and at every
-# boot. On the distribution's own RDMA stack it cannot load; GPUDirect RDMA uses dma-buf.
+# boot. On the distribution's own RDMA stack it cannot load; GPUDirect RDMA uses dma-buf
+# (the open kernel modules), which NCCL detects itself.
 $ lsmod | grep nvidia_peermem
 ```
 
@@ -289,12 +290,21 @@ Try running the test from the slurm login node, but with debug output enabled...
 
 ```bash
 # from the slurm login node
-$ NCCL_DEBUG=INFO sbatch --wait -o nccl-%j.out -N <num_nodes> --exclusive --ntasks-per-node=<num_gpus_per_node> --gpus-per-node=<num_gpus_per_node> \
+$ NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,NET,GRAPH sbatch --wait -o nccl-%j.out -N <num_nodes> --exclusive --ntasks-per-node=<num_gpus_per_node> --gpus-per-node=<num_gpus_per_node> \
     --wrap 'srun --mpi=pmix --container-image=registry.example.com/hpc/nccl-tests:latest all_reduce_perf -b 1M -e 4G -f 2 -g 1'
 $ cat nccl-*.out
-
-# examine the output, looking for any mention of `GDRDMA`
-# for example: `NET/IB/0/GDRDMA`
-# if this is not in the output, it is likely that something is misconfigured in the software
-# if this is in the output, and performance is still low, it is likely that this is a hardware issue
 ```
+
+Read the output for these lines (the validation playbook checks the transport between
+nodes itself):
+
+| Line | What it says |
+|---|---|
+| `NET/IB : Using [0]mlx5_0:1/IB ...` | the RDMA ports NCCL found; a port that is down is left out by itself, so `NCCL_IB_HCA` is not needed |
+| `DMA-BUF is available on GPU device 0` | dma-buf GPUDirect RDMA is possible (open kernel modules) |
+| `... via NET/IB/0/GDRDMA` | a connection between nodes with GPUDirect RDMA; NGC images use the HPC-X network plugin over the same adapters, `NET/SPCX/0/GDRDMA` |
+| `... via NET/Socket/0` | sockets: the image lacks libibverbs and its providers, or the container the devices |
+| `... via P2P/CUMEM`, `Connected NVLS tree` | inside a node over NVLink, NVLink SHARP on NVSwitch systems |
+
+If `GDRDMA` is in the output and performance is still low, it is likely a hardware or
+fabric issue (NCCL's [networking troubleshooting](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/troubleshooting/networking_troubleshooting.html)).

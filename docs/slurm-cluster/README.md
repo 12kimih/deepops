@@ -86,7 +86,7 @@ A Slurm validation playbook is provided. Please refer to
 "[slurm-validation.yml](../../playbooks/slurm-cluster/slurm-validation.yml)".
 
 The validation playbook verifies that Pyxis and Enroot can run GPU jobs across
-nodes by running the NCCL all-reduce test. Its parameters, each with its default and
+nodes by running the NCCL all-reduce and all-to-all tests. Its parameters, each with its default and
 meaning, are the `vars:` at the top of the playbook; override any with `-e`:
 
 | Parameter | What it sets |
@@ -94,7 +94,8 @@ meaning, are the `vars:` at the top of the playbook; override any with `-e`:
 | `base_container` | the image the NCCL tests are built in: `ngc_ready_pytorch_container` (pinned NGC PyTorch, [versions.md](../deepops/versions.md)) by default, or a `.sqsh` path |
 | `compile_nccl_tests`, `nccl_tests_container` | build the tests into this `.sqsh` file (default), or run a container that already has them; the build takes the release `nccl_tests_version` pins in `roles/deploy_defaults`, checked by its SHA-256 |
 | `num_nodes`, `num_gpus`, `partition`, `timelimit` | the job's shape; empty `num_nodes` takes every idle node in the partition |
-| `allreduce_command`, `srun_exports`, `srun_options` | the test command and extra `srun` settings (the step's) |
+| `allreduce_command`, `alltoall_command`, `srun_exports`, `srun_options` | the test commands (an empty `alltoall_command` skips it) and extra `srun` settings (the step's) |
+| `require_gpudirect_rdma` | with an active RDMA port, fail a run where no connection between nodes used GPUDirect RDMA (`true`; `false` only where every GPU is on another CPU socket than every adapter) |
 | `sbatch_options` | extra `sbatch` settings (the allocation's: `-w <nodes>`, `--account`, `--qos`) |
 | `cleanup` | delete the built `.sqsh` afterwards |
 
@@ -135,7 +136,7 @@ NOTE: This will use Pyxis to download a container.
      -e '{num_nodes: 1}'
    ```
 
-Pay attention to the playbook output in the terminal. The NCCL compilation and srun command will be printed. Pyxis and PMI are used with srun for orchestrating containers and multinode MPI. The results of "Out of bounds values" and "Avg bus bandwidth" are printed. The "Out of bounds values" should be 0 otherwise the test is considered FAIL. The bandwidth will vary depending on the network. The NCCL allreduce test results are written out to "`/tmp/nccl_tests.out`" after a successful playbook run. If running NCCL tests fails the error results are saved to "`/tmp/nccl_tests.err`". Refer to these file for detailed analysis.
+Pay attention to the playbook output in the terminal. The NCCL compilation and srun command will be printed. Pyxis and PMI are used with srun for orchestrating containers and multinode MPI. The results of "Out of bounds values" and "Avg bus bandwidth" are printed for each test. Any "Out of bounds values" fails the playbook: the result is wrong. With `NCCL_DEBUG=INFO` (the default `srun_exports`) the playbook also prints the transport of every NCCL connection between nodes, such as `NET/IB/GDRDMA` (a network plugin over the same adapters shows its own name, `NET/SPCX` in NGC images); where the first node has an active RDMA port, a connection over sockets (`NET/Socket`), or no GPUDirect RDMA on any connection, fails it. The bandwidth will vary depending on the network. The NCCL test results are written out to "`/tmp/nccl_tests.out`" after a successful playbook run. If running NCCL tests fails the error results are saved to "`/tmp/nccl_tests.err`". Refer to these file for detailed analysis.
 
 ## Using Slurm
 
