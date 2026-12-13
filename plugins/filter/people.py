@@ -832,7 +832,7 @@ def _own_group(login, a, sharers, groups, uid_min, uid_max):
 
 
 def draft_people(passwd_text, group_text=None, uid_min=UID_MIN, uid_max=UID_MAX, home_root="/home",
-                 shell="/bin/bash"):  # fmt: skip
+                 shell="/bin/bash", reserved=()):  # fmt: skip
     """A roster draft of the accounts in PASSWD_TEXT (`getent passwd`) whose UID lies from
     UID_MIN to UID_MAX, with GROUP_TEXT (`getent group`, or None) to tell each one's own
     group: a Draft of {login: {uid, gid (only where it is not the uid), name (the GECOS's
@@ -849,7 +849,9 @@ def draft_people(passwd_text, group_text=None, uid_min=UID_MIN, uid_max=UID_MAX,
     of the draft and a home other than HOME_ROOT/<login> (None: homes are not compared) are
     notes, so nothing is dropped in silence; the person keeps their UID, and a gid only
     where it is their own group's. Without GROUP_TEXT a primary group no one else has is
-    taken as their own."""
+    taken as their own. An account whose UID is in RESERVED (people_reserved_ids: a
+    service account deepops creates in the person range) is no person: it is left out,
+    with a note."""
     users, odd_users = _fields(passwd_text, 7)
     notes, about, groups = [], {}, None
     if odd_users:
@@ -862,6 +864,9 @@ def draft_people(passwd_text, group_text=None, uid_min=UID_MIN, uid_max=UID_MAX,
     persons = {}
     for login, _, uid, gid, gecos, home, login_shell in users:
         if uid.isdigit() and gid.isdigit() and uid_min <= int(uid) <= uid_max:
+            if int(uid) in reserved:
+                notes.append(f"{login} (uid {uid}): a service account (roles/system_accounts), left out")
+                continue
             persons[login] = {
                 "uid": int(uid),
                 "gid": int(gid),

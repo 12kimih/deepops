@@ -92,7 +92,7 @@ def draft(args):
         print("import: only one of --passwd and --group may be standard input", file=sys.stderr)
         return 2
     made = people.draft_people(read_input(args.passwd), read_input(args.group), args.uid_min, args.uid_max,
-                               args.home_root, args.shell)  # fmt: skip
+                               args.home_root, args.shell, system_ids())  # fmt: skip
     sys.stdout.write(people.roster_draft_text(made))
     Path(args.groups).write_text(people.directory_groups_text(made))
     print(f"drafted {len(made.people)} people and {len(made.groups)} shared group(s) ({args.groups});"

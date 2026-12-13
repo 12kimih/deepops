@@ -605,6 +605,16 @@ class Import(unittest.TestCase):
         self.assertEqual(made.people, {"kim": {"uid": 2001}})
         self.assertIn("primary group staff (GID 2500) is not named like the login", made.about["kim"][0])
 
+    def test_a_service_account_in_the_person_range_is_no_person(self):
+        made = people.draft_people(
+            "kim:x:2001:2001::/home/kim:/bin/bash\nbuilder:x:22079:22079::/var/cache/b:/usr/sbin/nologin\n",
+            "kim:x:2001:\nbuilder:x:22079:\n",
+            uid_max=60000,
+            reserved={22079},
+        )
+        self.assertEqual(list(made.people), ["kim"])
+        self.assertIn("builder (uid 22079): a service account (roles/system_accounts), left out", made.notes)
+
     def test_without_a_group_file_an_unshared_primary_group_is_their_own(self):
         self.assertEqual(
             people.draft_people(PASSWD).people["alice"], {"uid": 2001, "gid": 2002, "name": "Alice Example"}
