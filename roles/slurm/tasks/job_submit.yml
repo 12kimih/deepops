@@ -26,7 +26,9 @@
           {%- for part in ([parts] if parts is string else parts) -%}{%- set _ = out.append(part) -%}{%- endfor -%}
           {%- endfor -%}
           {{ out }}
-        _named: "{{ (_policy.named_partitions | default([])) + (_policy.partition_access | default({}) | list) }}"
+        _named: >-
+          {{ (_policy.named_partitions | default([])) + (_policy.partition_access | default({}) | list)
+             + (_policy.gpus_per_node_by_partition | default({}) | list) }}
         # A day YAML reads as a date or as text alike.
         _bad_ends: >-
           {%- set out = [] -%}

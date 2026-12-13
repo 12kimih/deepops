@@ -67,6 +67,13 @@ class PolicyPartitions(unittest.TestCase):
             self.assertNotEqual(code, 0, out)
             self.assertIn("spare", out)
 
+    def test_a_partition_given_its_own_gpu_counts_must_exist(self):
+        code, out = check(gpus_per_node_by_partition={"h100": [8], "h100-long": [4]})
+        self.assertEqual(code, 0, out)
+        code, out = check(gpus_per_node_by_partition={"h100-whole": [8]})
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("h100-whole", out)
+
     def test_an_approval_ends_with_a_day(self):
         for ends, good in (("2027-01-31", True), (datetime.date(2027, 1, 31), True), ("next week", False)):
             code, out = check(partition_access={"a100": [{"user": "alice", "ends": ends}]})

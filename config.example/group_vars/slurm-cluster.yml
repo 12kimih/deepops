@@ -218,6 +218,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  gpu_jobs_use_defaults: true
 #  cpu_jobs_use_default_memory: false  # true: CPU-only jobs choose CPUs, memory is DefMemPerCPU each
 #  gpus_per_node: [1, 2, 4, 8]
+#  gpus_per_node_by_partition: {}  # a partition's own counts: {h100-whole: [8]}
 #  gpu_nodes_shared: true
 #  gpu_nodes_gpu_only: false  # true: no CPU-only job in a GPU partition (RestrictedCoresPerGPU keeps every core)
 #  interactive_gpu_qos: ["^high_", "^urgent$"]

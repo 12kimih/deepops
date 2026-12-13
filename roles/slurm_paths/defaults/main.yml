@@ -148,7 +148,8 @@ slurm_accounting_file: ""
 # comments explain each); the GPU allocation alert (roles/prometheus) reads gpus_per_node:
 # cpu_partitions (comma-separated), gpu_partitions (GPU type -> partitions, in fill
 # order), default_gpu_type, strict_gpu_type, force_gpu_partition, gpu_jobs_use_defaults,
-# gpus_per_node (allowed per-node counts, [] = any), gpu_nodes_shared, gpu_nodes_gpu_only
+# gpus_per_node (allowed per-node counts, [] = any), gpus_per_node_by_partition (a
+# partition's own counts over gpus_per_node there), gpu_nodes_shared, gpu_nodes_gpu_only
 # (no CPU-only job in a GPU partition), max_cpus_per_gpu
 # (for jobs that size themselves, 0 = any), interactive_jobs (false: none at all),
 # named_partitions (never routed to, only named), partition_access (partition ->
@@ -165,6 +166,7 @@ slurm_job_submit_policy:
   gpu_jobs_use_defaults: false
   cpu_jobs_use_default_memory: false
   gpus_per_node: []
+  gpus_per_node_by_partition: {}
   gpu_nodes_shared: false
   gpu_nodes_gpu_only: false
   max_cpus_per_gpu: 0

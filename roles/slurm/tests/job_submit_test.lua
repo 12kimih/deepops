@@ -966,5 +966,66 @@ local GPU_JOBS_USE_DEFAULTS = false]]
     PLUGIN = saved
 end
 
+print("== W. a partition's own GPU counts per node ==")
+do
+    local saved = PLUGIN
+    local function swap(pattern, line)
+        local n
+        PLUGIN, n = PLUGIN:gsub(pattern, function() return line end, 1)
+        assert(n == 1, "no match for " .. pattern .. " in " .. plugin_path)
+    end
+    -- One type over whole-node and half-node partitions, each with a preemptible twin
+    -- reached by name only; no rule for the type's other partitions.
+    swap("local GPUS_PER_NODE%s*=%s*[^\n]*", "local GPUS_PER_NODE = { }")
+    swap("local GPUS_PER_NODE_BY_PARTITION%s*=%s*{.-\n}",
+         'local GPUS_PER_NODE_BY_PARTITION = { ["whole"] = { 8 }, ["half"] = { 4 }, ' ..
+         '["whole-bf"] = { 8 }, ["half-bf"] = { 4 } }')
+    swap("local NAMED_PARTITIONS%s*=%s*[^\n]*", 'local NAMED_PARTITIONS = { "whole-bf", "half-bf" }')
+    with_site([[
+local CPU_PARTITIONS        = ""
+local DEFAULT_GPU_TYPE      = "h100"
+local GPU_TYPE_TO_PARTITION = { ["h100"] = { "whole", "half", "whole-bf", "half-bf" }, ["h200"] = { "big" } }
+local STRICT_GPU_TYPE = false
+local FORCE_GPU_PARTITION = false
+local GPU_JOBS_USE_DEFAULTS = false]])
+
+    t = {gres = "gpu:8"}
+    check("W1 8 GPUs, no partition", submit(t), slurm.SUCCESS)
+    check("W1 go where 8 are taken", t.partition, "whole")
+    check("W1 typed", t.gres, "gres/gpu:h100:8")
+    t = {tres_per_job = "gres/gpu=4"}
+    check("W2 --gpus=4, no partition", submit(t), slurm.SUCCESS)
+    check("W2 go where 4 are taken", t.partition, "half")
+    check("W2 held per node", t.tres_per_node, "gres/gpu:h100:4")
+    check("W2 on one node", t.max_nodes, 1)
+    check("W3 2 GPUs fit no partition", submit({gres = "gpu:2"}), slurm.ERROR)
+    check("W3 told each partition's count", logged("whole takes 8, half takes 4"), true)
+    check("W4 4 GPUs in the whole-node partition", submit({partition = "whole", gres = "gpu:4"}), slurm.ERROR)
+    check("W4 told its count", logged("Partition whole takes 8 GPUs per node"), true)
+    t = {partition = "half", gres = "gpu:h100:4"}
+    check("W5 4 GPUs in the half-node partition", submit(t), slurm.SUCCESS)
+    check("W5 stays", t.partition, "half")
+    check("W6 two partitions share no count", submit({partition = "whole,half", gres = "gpu:8"}), slurm.ERROR)
+    t = {partition = "whole", tres_per_job = "gres/gpu=16", min_nodes = 2}
+    check("W7 16 GPUs over 2 nodes is 8 per node", submit(t), slurm.SUCCESS)
+    check("W7 held per node", t.tres_per_node, "gres/gpu:h100:8")
+    check("W8 16 GPUs without -N is one node's", submit({partition = "whole", tres_per_job = "gres/gpu=16"}), slurm.ERROR)
+    check("W9 a CPU job in a GPU partition", submit({partition = "whole", num_tasks = 4}), slurm.SUCCESS)
+    check("W10 root takes any count", submit_as_root({partition = "whole", gres = "gpu:2"}), slurm.SUCCESS)
+    t = {partition = "whole-bf", gres = "gpu:8"}
+    check("W11 a named-only partition by name", submit(t), slurm.SUCCESS)
+    check("W11 typed there", t.gres, "gres/gpu:h100:8")
+    check("W12 named only, its own count too", submit({partition = "half-bf", gres = "gpu:8"}), slurm.ERROR)
+    local rec = {partition = "half", tres_per_node = "gres/gpu:h100:4"}
+    check("W13 a 4-GPU job cannot move to whole nodes", modify({partition = "whole"}, rec), slurm.ERROR)
+    check("W13 told why", logged("cannot move to partition 'whole'"), true)
+    check("W13 it moves to its twin", modify({partition = "half-bf"}, rec), slurm.SUCCESS)
+    check("W13 root moves it anywhere", modify({partition = "whole"}, rec, 0), slurm.SUCCESS)
+    t = {partition = "big", gres = "gpu:3"}
+    check("W14 no rule for a partition without one", submit(t), slurm.SUCCESS)
+    check("W14 typed by its partition", t.gres, "gres/gpu:h200:3")
+    PLUGIN = saved
+end
+
 print(string.format("\n%s: %d passed, %d failed", plugin_path, pass, fail))
 os.exit(fail == 0 and 0 or 1)
