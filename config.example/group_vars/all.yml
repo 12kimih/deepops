@@ -213,6 +213,15 @@
 #  - build-essential
 #  - linux-tools-generic
 #  - "{{ 'linux-headers-' + ansible_facts.kernel }}"
+# Repositories beyond the distribution's for them, as roles/package_repos takes one
+#software_extra_repos:  # example
+#  - name: nodesource
+#    uris: https://deb.nodesource.com/node_24.x
+#    suites: [nodistro]
+#    components: [main]
+#    key_url: https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
+#    key_checksum: "sha256:..."
+#    pin: {packages: nodejs, pin: "origin deb.nodesource.com", priority: 600}
 # Vendor packages no repository carries, each a .deb kept in config/files with its sha256
 # (the pin: a different file is refused); per host, where the hardware is
 #software_vendor_debs:  # example
