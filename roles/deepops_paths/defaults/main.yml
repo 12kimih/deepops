@@ -151,6 +151,13 @@ deepops_image_build: "{{ (ansible_connection | default('')) is search('chroot') 
 # image_open): the mounts its nodes have (roles/facts), their facts by node (roles/facts,
 # roles/nhc), and whether they boot with SELinux (deepops_selinux below). None elsewhere.
 deepops_image_mounts: []
+# The filesystems that are memory: what is kept on one takes the host's memory, outside
+# every job's limit, and goes at each boot. A Warewulf node's root is one of them (the
+# kernel's rootfs, or a tmpfs wwinit copies the image into).
+deepops_memory_filesystems: [tmpfs, ramfs, rootfs]
+# Whether the host's root filesystem is memory, from the kernel's mounts (roles/facts
+# tasks_from: mounts, read before; in a node image, its nodes' mounts).
+deepops_root_in_memory: "{{ ansible_facts.mount_points['/'].fstype in deepops_memory_filesystems }}"
 # An ExecCondition= command (argv; filter systemd_exec_line) that succeeds where the host
 # has an NVIDIA GPU, a PCI device of vendor 0x10de and display class 0x03, which the
 # kernel lists before any unit starts: the GPU stack's units (the persistence daemon,

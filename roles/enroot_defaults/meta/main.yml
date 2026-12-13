@@ -1,5 +1,6 @@
 ---
-dependencies: []
+dependencies:
+  - role: deepops_paths  # deepops_root_in_memory
 
 galaxy_info:
   namespace: deepops

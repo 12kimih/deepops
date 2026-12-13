@@ -6,6 +6,17 @@
     quiet: true
   tags: [always]
 
+# Where each person's layer cache goes follows the root filesystem
+# (roles/enroot_defaults: deepops_root_in_memory).
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+    apply:
+      tags: [always]
+  when: enroot_state == 'present'
+  tags: [always]
+
 - name: "Make enroot {{ enroot_state }}"
   ansible.builtin.include_tasks: "{{ enroot_state }}.yml"
   when: enroot_state != 'kept'

@@ -6,6 +6,12 @@
 - name: Find the accounts that keep the shared directories
   ansible.builtin.include_tasks: accounts.yml
 
+# enroot's per-person directories follow the root filesystem (roles/enroot_defaults).
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+
 - name: Give the maintenance window the private directories work
   ansible.builtin.set_fact:
     login_private_dirs_window_work:

@@ -111,17 +111,26 @@ class Works(unittest.TestCase):
             maintenance.WORKS[work["kind"]].check(work)
 
 
+def on_root(fstype):
+    """The kernel's mounts (roles/facts) of a host whose root filesystem is FSTYPE."""
+    return {"ansible_facts": {"mount_points": {"/": {"fstype": fstype}}}}
+
+
 class Nested(unittest.TestCase):
     """roles/enroot keeps each person's containers in a root's directory of /tmp
     (/tmp/enroot-data/user-<uid>): the window's move of the private directories takes
-    them too (login_private_dirs_nested, from enroot's own paths in roles/enroot_defaults)."""
+    them too (login_private_dirs_nested, from enroot's own paths in roles/enroot_defaults).
+    Where the root filesystem is memory, the layer cache is in /tmp as well."""
 
-    def nested(self, **site):
-        variables = {**role_defaults("login_private_dirs"), **site}
+    def nested(self, root="xfs", **site):
+        variables = {**role_defaults("login_private_dirs"), **on_root(root), **site}
         return render(variables["login_private_dirs_nested"], variables)
 
     def test_enroots_data_directory_is_moved_per_person(self):
         self.assertEqual(self.nested(), ["/tmp/enroot-data"])
+
+    def test_and_its_cache_where_the_root_filesystem_is_memory(self):
+        self.assertEqual(self.nested(root="tmpfs"), ["/tmp/enroot-cache", "/tmp/enroot-data"])
 
     def test_a_site_whose_enroot_paths_are_elsewhere_has_none(self):
         self.assertEqual(self.nested(enroot_data_path="/raid/enroot-data/user-$(id -u)"), [])
@@ -133,7 +142,9 @@ class Nested(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
         from cluster_tools import maintenance_window as maintenance
 
-        window = render("{{ login_private_dirs_nested }}", role_defaults("login_private_dirs"))
+        window = render(
+            "{{ login_private_dirs_nested }}", {**role_defaults("login_private_dirs"), **on_root("xfs")}
+        )
         private = {"conf_file": "/etc/security/namespace.d/x.conf", "conf_text": "t\n", "paths": ["/tmp", "/var/tmp"],
                    "excluded": ["root"], "nested": window}  # fmt: skip
         for work in works.maintenance_works([{"kind": "private_dirs"}], {}, "/home", "0750", private):
@@ -145,7 +156,7 @@ class Nested(unittest.TestCase):
         )
 
     def test_enroots_own_directories_are_unchanged(self):
-        variables = role_defaults("enroot")
+        variables = {**role_defaults("enroot"), **on_root("xfs")}
         self.assertEqual(
             render(variables["enroot_user_dirs"], variables),
             [

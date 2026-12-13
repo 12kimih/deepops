@@ -43,7 +43,10 @@ def reading(size=TB2, avail=TB2 - 30 * GIB, image=0, mounted="- -", occupied="",
         **settings,
         "job_scratch_host_fs": {"stdout": f"{size} {avail}"},
         "job_scratch_found": {"stdout_lines": [str(image)]},
-        "job_scratch_mount_found": {"stdout_lines": [fstype, mounted] + ([occupied] if occupied else [])},
+        "job_scratch_mount_found": {"stdout_lines": [mounted] + ([occupied] if occupied else [])},
+        # The kernel's mounts as roles/facts gives them: the image file's directory is on
+        # the root filesystem.
+        "ansible_facts": {"mount_points": {"/": {"fstype": fstype}, "/sw": {"fstype": "nfs"}}},
     }
     for key, value in VARS.items():  # in order: each may use the ones before it
         values[key] = render(value, values)

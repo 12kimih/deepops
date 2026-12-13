@@ -613,8 +613,8 @@ docker_iptables_enabled: true
 #
 # IMPORTANT: keep enroot RUNTIME/CACHE/DATA on node-LOCAL disk/NVMe, never on NFS.
 # Image import/unpack is heavy small-file random I/O; on NFS it crushes a single NFS
-# head. The enroot ROLE sets local defaults (/run/enroot, /var/lib/enroot-cache,
-# /tmp/enroot-data) AND makes each person's own directory under a parent only root may
+# head. The enroot ROLE sets local defaults (/run/enroot, /var/lib/enroot-cache, or the
+# job's own /tmp where the root filesystem is memory; /tmp/enroot-data) AND makes each person's own directory under a parent only root may
 # write to (roles/enroot_defaults), so users can run enroot from the CLI and under Slurm
 # without "permission denied". Uncomment
 # below ONLY to override -- e.g. to put cache/data on a mounted NVMe (still local!).

@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
-from ansible_yaml import load, render  # noqa: E402
+from ansible_yaml import load, render, role_defaults  # noqa: E402
 
 from cluster_tools import journald, prom  # noqa: E402
 
@@ -28,7 +28,7 @@ Head sequential number: 29228907 (1bdff6b)
 Head realtime timestamp: Fri 2026-11-27 16:34:56 KST (6613d18c8c343)
 Tail realtime timestamp: Fri 2026-11-27 18:09:26 KST (6613e6abdbfd3)
 """
-DEFAULTS = load("roles/journald/defaults/main.yml")
+DEFAULTS = role_defaults("journald")
 VARS = load("roles/journald/vars/main.yml")
 TASKS = load("roles/journald/tasks/main.yml")
 HANDLERS = load("roles/journald/handlers/main.yml")

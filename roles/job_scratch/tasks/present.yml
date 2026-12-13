@@ -35,18 +35,22 @@
     name: "{{ ['xfsprogs'] + (['mdadm'] if job_scratch_devices | length > 1 or deepops_image_build | bool else []) }}"
     state: present
 
+# Which filesystem an image file would be on (_job_scratch_kind below).
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+
 - name: Read what is mounted at the job directories
   ansible.builtin.command:
     argv:
       - sh
       - -c
       - |
-        findmnt --noheadings --output FSTYPE --target "$2" || echo -
         findmnt --noheadings --output SOURCE,FSTYPE --mountpoint "$1" || echo "- -"
         find "$1" -mindepth 1 -maxdepth 1 2>/dev/null | head -n 1
       - read-job-directories
       - "{{ slurm_job_private_base }}"
-      - "{{ job_scratch_file | dirname }}"
   register: job_scratch_mount_found
   changed_when: false
   check_mode: false  # read-only; --check needs the result
@@ -59,15 +63,18 @@
 # as on such a node booted from an image (which never holds a filesystem or a mount).
 - name: Note what is mounted there
   vars:
-    _lines: "{{ (job_scratch_mount_found.stdout_lines | default(['-', '- -'])) + [''] }}"
+    _lines: "{{ (job_scratch_mount_found.stdout_lines | default(['- -'])) + [''] }}"
+    _image_dir: "{{ job_scratch_file | dirname }}"
   ansible.builtin.set_fact:
     _job_scratch_mount:
-      source: "{{ _lines[1].split()[0] | default('-') }}"
-      fstype: "{{ _lines[1].split()[1] | default('-') }}"
-      occupied: "{{ _lines[2] }}"
+      source: "{{ _lines[0].split()[0] | default('-') }}"
+      fstype: "{{ _lines[0].split()[1] | default('-') }}"
+      occupied: "{{ _lines[1] }}"
     _job_scratch_kind: >-
       {{ 'disks' if _job_scratch_on_disks
-         else 'none' if deepops_image_build | bool or _lines[0] | trim in ['tmpfs', 'rootfs', 'ramfs']
+         else 'none' if deepops_image_build | bool
+           or ansible_facts.mount_points[_image_dir | mount_point(ansible_facts.mount_points)].fstype
+              in deepops_memory_filesystems
          else 'image' }}
 
 - name: Say a host in memory without disks keeps its job directories

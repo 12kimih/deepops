@@ -17,8 +17,14 @@
 # (where the job has its own copy and enroot makes the path itself); the epilog of the
 # user's last job empties the runtime and data directories and never removes them
 # (roles/slurm, prolog.d and epilog.d *-enroot-dirs).
+# The layer cache stays between jobs on a disk; on a host whose root filesystem is memory
+# (deepops_root_in_memory) it is each job's, in its own /tmp, gone when the job ends:
+# kept on the root filesystem it would grow in the node's memory, outside every job's
+# limit, by each person's images (4.7 GB on one node, 2026-12).
 enroot_runtime_path: "/run/enroot/user-$(id -u)"
-enroot_cache_path: "/var/lib/enroot-cache/user-$(id -u)"
+enroot_cache_path: >-
+  {{ '/tmp/enroot-cache/user-$(id -u)' if deepops_root_in_memory | bool
+     else '/var/lib/enroot-cache/user-$(id -u)' }}
 enroot_data_path: "/tmp/enroot-data/user-$(id -u)"
 # The per-user paths roles/enroot makes directories for: those of the form
 # <fixed parent>/<name with $(id -u)> (another form is the site's own layout, left to

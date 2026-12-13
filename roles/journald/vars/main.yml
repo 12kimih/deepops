@@ -17,10 +17,9 @@ _journald_dir_mode: "2755"
 # be gone at the next boot, so it stays volatile (journald.conf(5), Storage=volatile: in
 # /run/log/journal, at journald's own runtime sizes), and nothing measures a retention
 # it cannot have.
-_journald_memory_filesystems: [tmpfs, ramfs, rootfs]
 _journald_persistent: >-
   {{ ansible_facts.mount_points[_journald_dir | mount_point(ansible_facts.mount_points)].fstype
-     not in _journald_memory_filesystems }}
+     not in deepops_memory_filesystems }}
 _journald_keep_free: >-
   {%- set fs = ansible_facts.mount_points[_journald_dir | mount_point(ansible_facts.mount_points)] -%}
   {{- ((fs.size_total * (journald_system_keep_free_share | float) / 1048576) | int ~ 'M')

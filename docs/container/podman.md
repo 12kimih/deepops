@@ -93,7 +93,8 @@ That makes builds fast and repeat builds reuse cached layers, with two consequen
 - A daily cleanup removes your whole store on a node when you have not used it
   there for 14 days, when you leave the cluster, or, least recently used first,
   when the disk is nearly full. It never touches it while you run podman. The
-  enroot layer cache (`/var/lib/enroot-cache/user-<UID>`) is cleaned the same way.
+  enroot layer cache (`/var/lib/enroot-cache/user-<UID>`) is cleaned the same way; on a node
+  whose root filesystem is memory that cache is each job's own, in its `/tmp`.
 
 ## GPUs
 
