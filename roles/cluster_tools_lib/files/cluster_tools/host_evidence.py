@@ -715,7 +715,19 @@ def dns_servers(path):
     return {server: dns_answers(server) for server in dict.fromkeys(servers)}
 
 
-NFT_TABLE = re.compile(r"^table (\w+) (\w+)(?: \{\})?$", re.M)
+# A table line of a ruleset (made, or with "delete"/"destroy" taken away again) or of
+# `nft list tables`.
+NFT_TABLE = re.compile(r"^(delete |destroy )?table (\w+) (\w+)(?: \{\}| \{)?$", re.M)
+
+
+def tables_left(text):
+    """The (family, name) of the tables TEXT leaves, its lines read in order as nft
+    applies them: a ruleset that makes a table only to delete it (clearing what an older
+    one loaded) leaves none."""
+    left = set()
+    for verb, family, name in NFT_TABLE.findall(text):
+        (left.discard if verb else left.add)((family, name))
+    return left
 
 
 def missing_tables(run, nft):
@@ -725,11 +737,11 @@ def missing_tables(run, nft):
     for note in sorted(Path(run).glob("*.loaded")):
         _, _, ruleset = (read(note) or "").strip().partition("  ")
         if ruleset.endswith(".nft"):
-            meant.update(NFT_TABLE.findall(read(ruleset) or ""))
+            meant |= tables_left(read(ruleset) or "")
     if not meant:
         return []
     held = answer([nft, "list", "tables"], "nft")
-    return [] if held is None else sorted(meant - set(NFT_TABLE.findall(held)))
+    return [] if held is None else sorted(meant - tables_left(held))
 
 
 def frames(stack):

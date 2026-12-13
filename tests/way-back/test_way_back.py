@@ -248,10 +248,11 @@ class NftTableHeld(unittest.TestCase):
     """What the role takes for loaded: the note of the last load, and only while the
     kernel holds each of the ruleset's tables."""
 
-    def held(self, kernel):
+    def held(self, kernel, arp=True):
         role = yaml.safe_load((ROOT / "roles/nft_table/vars/main.yml").read_text())
         ruleset = (
             "table inet t {}\ndelete table inet t\ntable arp t {}\ndelete table arp t\ntable inet t {\n}\n"
+            + ("table arp t {\n}\n" if arp else "")
         )
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "note").write_text("digest  /etc/t.nft\n")
@@ -267,6 +268,11 @@ class NftTableHeld(unittest.TestCase):
         self.assertEqual(self.held("inet arp"), "digest  /etc/t.nft\n")
         self.assertEqual(self.held("inet"), "")
         self.assertEqual(self.held(""), "")
+
+    def test_a_table_the_ruleset_only_clears_is_not_waited_for(self):
+        """An arp table made only to be deleted (ARP binding off) is none of the ruleset's:
+        waiting for it reloaded the table at every run (2026-12-13)."""
+        self.assertEqual(self.held("inet", arp=False), "digest  /etc/t.nft\n")
 
 
 @unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),

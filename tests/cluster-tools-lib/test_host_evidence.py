@@ -378,13 +378,13 @@ class Tables(unittest.TestCase):
     """A controller ran two hours without its inbound filter: an image build deleted the
     table, the unit that had loaded it stayed active (2026-12-13)."""
 
-    def missing(self, held, notes=("ingress-policy", "nat-gateway")):
+    def missing(self, held, notes=("ingress-policy", "nat-gateway"), arp=True):
         h = Host(self)
         (h.d / "run").mkdir()
         rulesets = {"ingress-policy": "# roles/x\ntable inet ingress_policy {}\ndelete table inet ingress_policy\n"
                                       "table arp ingress_policy {}\ndelete table arp ingress_policy\n"
-                                      "table inet ingress_policy {\n}\ntable arp ingress_policy {\n}\n",
-                    "nat-gateway": "table inet nat_gateway {}\ndelete table inet nat_gateway\n"}  # fmt: skip
+                                      "table inet ingress_policy {\n}\n" + ("table arp ingress_policy {\n}\n" if arp else ""),
+                    "nat-gateway": "table inet nat_gateway {}\ndelete table inet nat_gateway\ntable inet nat_gateway {\n}\n"}  # fmt: skip
         for name in notes:
             (h.d / f"{name}.nft").write_text(rulesets[name])
             (h.d / "run" / f"{name}.loaded").write_text(f"{'0' * 64}  {h.d}/{name}.nft\n")
@@ -407,6 +407,11 @@ class Tables(unittest.TestCase):
             [("arp", "ingress_policy"), ("inet", "ingress_policy")],
         )
         self.assertEqual(self.missing("")[0][-1], ("inet", "nat_gateway"), "a flushed ruleset")
+
+    def test_a_table_the_ruleset_deletes_and_does_not_make_again_is_not_meant(self):
+        # ARP binding off: the ruleset clears the arp table an older one made (2026-12-13).
+        held = "table inet nat_gateway\\ntable inet ingress_policy\\n"
+        self.assertEqual(self.missing(held, arp=False)[0], [])
 
     def test_an_nft_that_fails_names_no_table_and_is_the_parts_failure(self):
         part = prom.key("host_evidence_part_last_success_timestamp_seconds", part="nft")

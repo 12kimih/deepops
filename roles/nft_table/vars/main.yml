@@ -7,8 +7,10 @@ nft_table_families: [inet, arp]
 # What the kernel holds of the table: the checksum its last load noted, and nothing where
 # one of the ruleset's tables is gone from the kernel. The note alone outlived a table
 # somebody deleted: its unit stayed active, and no deploy loaded it again (2026-12-13).
+# The ruleset's tables are those it defines (`table F NAME {`), not one it makes only to
+# delete (an arp table cleared): counting that one reloaded the table at every run.
 _nft_table_held: >-
   {{ ['sh', '-c',
       'name=$1 note=$2; shift 2; for fam; do nft list table "$fam" "$name" >/dev/null 2>&1 || exit 0; done; cat "$note"',
       'sh', nft_table_name, (nft_table_name | nft_table_paths).loaded]
-     + (nft_table_ruleset | regex_findall('(?m)^table ([a-z0-9]+) ' ~ nft_table_name ~ ' [{][}]$') | unique | list) }}
+     + (nft_table_ruleset | regex_findall('(?m)^table ([a-z0-9]+) ' ~ nft_table_name ~ ' [{]$') | unique | list) }}
