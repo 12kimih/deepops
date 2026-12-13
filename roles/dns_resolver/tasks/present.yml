@@ -39,6 +39,42 @@
       written by NetworkManager (a static file): this role points one of them at the
       resolver, and such a host would never ask it.
 
+# The comment NetworkManager heads the file with stays after it stops writing it: with
+# dns=none it "will not modify resolv.conf", and rc-manager=unmanaged does not "touch
+# /etc/resolv.conf" (NetworkManager.conf(5)), whatever global-dns says. What it was told
+# decides, as it reads every file together (--print-config), not the file's heading.
+- name: Read NetworkManager's configuration
+  ansible.builtin.command:
+    argv: [NetworkManager, --print-config]
+  register: dns_resolver_nm_config
+  changed_when: false
+  check_mode: false
+  when:
+    - dns_resolver_names == 'networkmanager'
+    - not deepops_image_build | bool
+
+- name: Find what keeps NetworkManager off /etc/resolv.conf
+  find_present:
+    paths: [/etc/NetworkManager, /etc/NetworkManager/conf.d, /run/NetworkManager/conf.d, /usr/lib/NetworkManager/conf.d]
+    patterns: ["*.conf"]
+    contains: '\s*(dns\s*=\s*none|rc-manager\s*=\s*unmanaged)\s*$'
+  register: dns_resolver_nm_off
+  when: dns_resolver_nm_config is not skipped
+
+- name: Refuse a NetworkManager that does not write /etc/resolv.conf
+  ansible.builtin.assert:
+    that: _main is not search('(?m)^(dns=none|rc-manager=unmanaged)$')
+    fail_msg: >-
+      NetworkManager of {{ inventory_hostname }} is set not to write /etc/resolv.conf
+      ({{ dns_resolver_nm_off.files | map(attribute='path') | join(', ') }}): such a host
+      would never ask the resolver. Retire that setting first (stale_files_site_rules_here,
+      roles/stale_files), then run again.
+  vars:
+    _main: >-
+      {{ dns_resolver_nm_config.stdout | regex_replace('(?s)^.*?\[main\]\n', '')
+         | regex_replace('(?s)\n\[.*$', '') }}
+  when: dns_resolver_nm_config is not skipped
+
 - name: Check the block action
   ansible.builtin.assert:
     that: dns_resolver_block_action in ['redirect', 'always_nxdomain', 'inform']

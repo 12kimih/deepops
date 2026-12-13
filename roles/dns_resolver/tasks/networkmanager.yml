@@ -22,12 +22,18 @@
       servers=127.0.0.1
   register: dns_resolver_networkmanager
 
+# Again whenever the file names anything but unbound, not only when the drop-in changed:
+# a setting that kept NetworkManager off the file (present.yml) may be gone since.
 - name: Have NetworkManager write /etc/resolv.conf again
   change_command:
     argv: [nmcli, general, reload]
   when:
-    - dns_resolver_networkmanager is changed
+    - dns_resolver_networkmanager is changed or _named != ['127.0.0.1']
     - not deepops_image_build | bool
+  vars:
+    _named: >-
+      {{ dns_resolver_resolv_text.content | b64decode
+         | regex_findall('(?m)^\s*nameserver\s+(\S+)') }}
 
 # What every process asks from now on: unbound alone, never a connection's server.
 - name: Read what /etc/resolv.conf names now
