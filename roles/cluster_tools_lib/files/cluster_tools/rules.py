@@ -41,6 +41,7 @@ from datetime import date, timedelta
 
 from . import dates, emoji, notices, render, slurm
 from .config import require
+from .i18n import tr
 from .exits import AT_RISK, OK, UNKNOWN
 from .vocab import IO_OVER, IO_SHARE
 
@@ -239,7 +240,7 @@ def load_config(path=PATH):
 
 def row(rule_id, mine, limit, state, when="", **detail):
     r = BY_ID[rule_id]
-    return Row(r.id, r.title, mine, limit, state, when, r.check, detail)
+    return Row(r.id, tr(r.title), mine, limit, state, when, r.check, detail)
 
 
 # The states from the most to the least pressing: a row of places takes its worst.
@@ -257,26 +258,26 @@ def places(rule_id, parts, **detail):
 
 
 def unknown(rule_id, why):
-    return row(rule_id, "?", "", "?", why)
+    return row(rule_id, "?", "", "?", tr(why))
 
 
 NO_PROMETHEUS = "Prometheus 주소 없음"
 
 
 def reason(error):
-    """A short Korean reason for a source that failed, for the person reading it: never
+    """A short reason for a source that failed, for the person reading it (i18n): never
     the exception itself (an errno, a path, a URL)."""
     if isinstance(error, slurm.Error):
-        return "Slurm 응답 없음"
+        return tr("Slurm 응답 없음")
     if isinstance(error, PermissionError):
-        return "이 계정으로 읽기 불가"
+        return tr("이 계정으로 읽기 불가")
     if isinstance(error, FileNotFoundError):
-        return "이 노드에 파일 없음"
+        return tr("이 노드에 파일 없음")
     from .prometheus import Error as PrometheusError
 
     if isinstance(error, PrometheusError):
-        return "Prometheus 응답 없음"
-    return "확인 실패"
+        return tr("Prometheus 응답 없음")
+    return tr("확인 실패")
 
 
 # --- each rule, by its enforcer's own decision ------------------------------------
@@ -299,17 +300,17 @@ def gpu_idle(user, cfg, jobs_data, prom, now):
     mine = [j for j in running if j["user"] == user and j["gpus"]]
     limit = usage_report.idle_rule(rule)
     if not mine:
-        return row("gpu-idle", "GPU 잡 없음", limit, "ok")
+        return row("gpu-idle", tr("GPU 잡 없음"), limit, "ok")
     idle = usage_report.analyze(mine, usage_report.collect_gpus(prom, int(window)), int(window), threshold)
-    text = f"GPU 잡 {len(mine)}개 중 유휴 {len(idle)}개"
+    text = tr("GPU 잡 {jobs}개 중 유휴 {idle}개").format(jobs=len(mine), idle=len(idle))
     if not idle:
         return row("gpu-idle", text, limit, "ok")
     ids = ", ".join(j["label"] for j in idle)
     if cancel:
-        when = f"GPU 유휴 {cancel:g}시간에 자동 취소 ({ids})"
+        when = tr("GPU 유휴 {hours:g}시간에 자동 취소 ({ids})").format(hours=cancel, ids=ids)
         return row("gpu-idle", text, limit, "act", when, jobs=[j["id"] for j in idle])
     # Nobody told (none): the jobs, and no notice promised.
-    when = f"알림 ({ids})" if tells(cfg) else ids
+    when = tr("알림 ({ids})").format(ids=ids) if tells(cfg) else ids
     return row("gpu-idle", text, limit, "warn", when, jobs=[j["id"] for j in idle])
 
 
@@ -341,7 +342,7 @@ def disk(user, cfg, prom, now):
         key=disk_report.place_key,
     )  # fmt: skip
     if not mine and not owned:
-        return row("disk", "한도 적용 파일시스템 없음", "", "ok")
+        return row("disk", tr("한도 적용 파일시스템 없음"), "", "ok")
     return places(
         "disk",
         [_disk_part(rule, key, users[key]) for key in mine]
@@ -362,7 +363,7 @@ def _disk_part(rule, key, entry):
     _, what, _, _, _, hard = disk_report.amounts(found)
     figure = disk_report.size(hard) if what == "space" else render.files(hard)
     over = disk_report.margins(found)[0]
-    stands = f"{used} ({over} 초과)" if over else used
+    stands = tr("{used} ({over} 초과)").format(used=used, over=over) if over else used
     held = bool(rule.get("holds_on"))
     if at_hard and not disk_report.enforced(entry):
         # Announced: told now, refused and held from its moment (disk_quota "from").
@@ -379,15 +380,21 @@ def _project_part(key, entry, mine=()):
     its ENTRY as a Part: no hold follows a project's limit, the kernel refuses the write."""
     from . import disk_report
 
-    name = f"{disk_report.where(*key[:2], entry.get('shared'))} 프로젝트 {key[2]}"
+    name = tr("{where} 프로젝트 {project}").format(
+        where=disk_report.where(*key[:2], entry.get("shared")), project=key[2]
+    )
     if mine:
-        name += f" (내 폴더 {len(mine)}개 {disk_report.size(sum(p['bytes'] for p in mine))})"
+        name += tr(" (내 폴더 {folders}개 {size})").format(
+            folders=len(mine), size=disk_report.size(sum(p["bytes"] for p in mine))
+        )
     levels = disk_report.past(entry)
     limit = _disk_limit(entry, entry["hard"], True)
     if not levels:
         return Part(name, disk_report.size(entry["used"]), limit, "ok")
     _, used, state, at_hard = disk_report.describe((*key, entry, levels))
-    return Part(name, used, limit, "act" if at_hard else "warn", disk_report.REFUSED if at_hard else state)
+    return Part(
+        name, used, limit, "act" if at_hard else "warn", tr(disk_report.REFUSED) if at_hard else state
+    )
 
 
 def _disk_limit(entry, hard, dated):
@@ -415,10 +422,16 @@ def scratch(user, cfg, prom, now):
     if prom is None:
         return unknown("scratch-purge", NO_PROMETHEUS)
     level = rule.get("above_fill")
-    over = f"{rule['root']} 사용률 {100 * level:g}% 초과 시 " if level else ""
+    over = (
+        tr("{root} 사용률 {percent:g}% 초과 시 ").format(root=rule["root"], percent=100 * level)
+        if level
+        else ""
+    )
     # Nobody told (none): a file goes its grace days after it is listed, with no notice.
-    step = "알림" if tells(cfg) else "목록 등재"
-    limit = f"{rule['stale_days']}일 미사용 파일, {over}{step} {rule['grace_days']}일 뒤 정리"
+    step = tr("알림") if tells(cfg) else tr("목록 등재")
+    limit = tr("{stale}일 미사용 파일, {over}{step} {grace}일 뒤 정리").format(
+        stale=rule["stale_days"], over=over, step=step, grace=rule["grace_days"]
+    )
     runs = series(prom, "scratch_space_last_success_timestamp_seconds", ())
     if not runs:  # the purge has never run: nothing is purged
         return row("scratch-purge", "", "", "off")
@@ -432,9 +445,11 @@ def scratch(user, cfg, prom, now):
         listed = sum(series(prom, "scratch_space_purge_listed_files" + who, ()).values())
         total = sum(series(prom, "scratch_space_purge_listed_bytes" + who, ()).values())
         have = (
-            f"정리 예정 파일 없음 (미사용 {render.files(listed)} {size(total)})"
+            tr("정리 예정 파일 없음 (미사용 {files} {size})").format(
+                files=render.files(listed), size=size(total)
+            )
             if listed
-            else "정리 예정 파일 없음"
+            else tr("정리 예정 파일 없음")
         )
         return row("scratch-purge", have, limit, "ok")
     total = sum(series(prom, "scratch_space_purge_due_bytes" + who, ()).values())
@@ -444,10 +459,15 @@ def scratch(user, cfg, prom, now):
     if not all(series(prom, "scratch_space_purge_enforced", ()).values() or [1]):
         from .enforcement import REPORT_ONLY
 
-        return row("scratch-purge", f"{render.files(files)} {size(total)}", f"{limit}, {REPORT_ONLY}", "warn",
-                   "삭제 없음")  # fmt: skip
+        return row("scratch-purge", f"{render.files(files)} {size(total)}", f"{limit}, {tr(REPORT_ONLY)}", "warn",
+                   tr("삭제 없음"))  # fmt: skip
     return row(
-        "scratch-purge", f"{render.files(files)} {size(total)}", limit, "act", f"{day}부터 정리", first=day
+        "scratch-purge",
+        f"{render.files(files)} {size(total)}",
+        limit,
+        "act",
+        tr("{day}부터 정리").format(day=day),
+        first=day,
     )
 
 
@@ -465,15 +485,19 @@ def io_limit(share, notice, cancel=0, window=0, slow_at=None, report=(), nodes=1
     if not told:
         if not cancel:
             return over
-        text = f"{over}: 누적 {span(cancel * 3600)} 자동 취소 (최근 {span(window * 3600)})"
-        kinds = [IO_KINDS[k] for k in ("job", "process") if k in report]
-        return f"{text}, {', '.join(kinds)}: {io_report.REPORT_ONLY}" if kinds else text
-    text = f"{over}: 누적 {span(notice)} DM 알림"
+        text = tr("{over}: 누적 {held} 자동 취소 (최근 {window})").format(
+            over=over, held=span(cancel * 3600), window=span(window * 3600)
+        )
+        kinds = [tr(IO_KINDS[k]) for k in ("job", "process") if k in report]
+        return f"{text}, {', '.join(kinds)}: {tr(io_report.REPORT_ONLY)}" if kinds else text
+    text = tr("{over}: 누적 {held} DM 알림").format(over=over, held=span(notice))
     if not cancel:
         return text
-    text = f"{text}, {span(cancel * 3600)} 자동 취소 (최근 {span(window * 3600)})"
-    kinds = [IO_KINDS[k] for k in ("job", "process") if k in report]
-    return f"{text}, {', '.join(kinds)}: {io_report.REPORT_ONLY}" if kinds else text
+    text = tr("{text}, {held} 자동 취소 (최근 {window})").format(
+        text=text, held=span(cancel * 3600), window=span(window * 3600)
+    )
+    kinds = [tr(IO_KINDS[k]) for k in ("job", "process") if k in report]
+    return f"{text}, {', '.join(kinds)}: {tr(io_report.REPORT_ONLY)}" if kinds else text
 
 
 # The I/O rule's two kinds of source, as its row names the ones on report only.
@@ -518,12 +542,14 @@ def io(user, cfg, prom):
                          io_report_only(rule), judged["slow_nodes"], told)  # fmt: skip
         p = mine.get(mount)
         if p is None:
-            return Part(mount, f"{IO_SHARE} {io_report.percent(0.0)}", limit, "ok", "")
-        figure = f"{IO_SHARE} {io_report.percent(p['share'])}, 누적 {span(p['held'])}"
+            return Part(mount, f"{tr(IO_SHARE)} {io_report.percent(0.0)}", limit, "ok", "")
+        figure = tr("{share}, 누적 {held}").format(
+            share=f"{tr(IO_SHARE)} {io_report.percent(p['share'])}", held=span(p["held"])
+        )
         if p["now"] and p["held"] >= notice:
             if cancel and io_report.targets(p, share, unnamed=rule.get("login_hosts") or ()):
-                return Part(mount, figure, limit, "act", "자동 취소 대상")
-            return Part(mount, figure, limit, "warn", "알림" if told else "")
+                return Part(mount, figure, limit, "act", tr("자동 취소 대상"))
+            return Part(mount, figure, limit, "warn", tr("알림") if told else "")
         return Part(mount, figure, limit, "ok", "")
 
     return places("io-heavy", [part(mount) for mount in sorted(rule["mounts"])])
@@ -549,17 +575,17 @@ def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.s
     limit = login_limits(login_of(user, cfg))
     base = os.path.join(cgroup_root, "user.slice", f"user-{uid}.slice")
     if not os.path.isdir(base):
-        return row("login-limits", "이 노드에 세션 없음", limit, "ok")
+        return row("login-limits", tr("이 노드에 세션 없음"), limit, "ok")
     parts, states = [], []
     mem, mem_max = _read(f"{base}/memory.current"), _read(f"{base}/memory.max")
     if mem and mem_max and mem_max != "max":
-        parts.append(f"메모리 {size(int(mem))}/{size(int(mem_max))}")
+        parts.append(tr("메모리 {used}/{limit}").format(used=size(int(mem)), limit=size(int(mem_max))))
         states.append(
             "act" if int(mem) >= int(mem_max) else "warn" if int(mem) >= near(cfg) * int(mem_max) else "ok"
         )
     pids, pids_max = _read(f"{base}/pids.current"), _read(f"{base}/pids.max")
     if pids and pids_max and pids_max != "max":
-        parts.append(f"프로세스 {int(pids):,}/{int(pids_max):,}")
+        parts.append(tr("프로세스 {used}/{limit}").format(used=f"{int(pids):,}", limit=f"{int(pids_max):,}"))
         states.append(
             "act"
             if int(pids) >= int(pids_max)
@@ -583,8 +609,8 @@ def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.s
         parts.append(f"CPU {used:.1f}/{quota:g}")
         states.append("warn" if used >= near(cfg) * quota else "ok")
     state = "act" if "act" in states else "warn" if "warn" in states else "ok"
-    when = {"act": "한도 도달: 속도 저하, 새 프로세스 거부", "warn": "한도 근접"}.get(state, "")
-    return row("login-limits", ", ".join(parts) or "한도 없음", limit, state, when)
+    when = {"act": tr("한도 도달: 속도 저하, 새 프로세스 거부"), "warn": tr("한도 근접")}.get(state, "")
+    return row("login-limits", ", ".join(parts) or tr("한도 없음"), limit, state, when)
 
 
 # The user slice's limits a person is told, as slice_limits reads them, in the order
@@ -627,16 +653,16 @@ def slice_limits(limits):
 
 def login_limits(limits):
     """LIMITS (cluster_tools_user_slice_limits) as people are told them: "메모리 64G,
-    프로세스 4,096개, CPU 8개", each as slice_limits reads it, the rest (I/O caps, switches
-    such as IOAccounting) left out."""
+    프로세스 4,096개, CPU 8개" (i18n), each as slice_limits reads it, the rest (I/O caps,
+    switches such as IOAccounting) left out."""
     read = slice_limits(limits)
     said = {
-        "memory_bytes": render.size,
-        "memory_high_bytes": render.size,
-        "tasks": render.count,
-        "cpus": lambda n: f"{n:g}개",
+        "memory_bytes": lambda n: tr("메모리 {size}").format(size=render.size(n)),
+        "memory_high_bytes": lambda n: tr("메모리 (속도 저하) {size}").format(size=render.size(n)),
+        "tasks": lambda n: tr("프로세스 {n:,}개").format(n=n),
+        "cpus": lambda n: tr("CPU {n:g}개").format(n=n),
     }
-    return ", ".join(f"{name} {said[key](read[key])}" for key, name in LOGIN_LIMITS if key in read)
+    return ", ".join(said[key](read[key]) for key, _ in LOGIN_LIMITS if key in read)
 
 
 def elsewhere(rule_id, limit, where):
@@ -668,14 +694,17 @@ def ssh(user, cfg, prom, now):
     parts = []
     for host in sorted(refuse, key=place_key):
         n, cap = int(counts.get(host, 0)), int(refuse[host])
-        limit = f"{int(window.get(host, 600) // 60)}분에 {cap}번"
+        limit = tr("{minutes}분에 {count}번").format(count=cap, minutes=int(window.get(host, 600) // 60))
+        mine = tr("{count}번").format(count=n)
         if until.get(host, 0) > now:
-            when = dates.moment(until[host], now) + "까지 새 접속 거부"
-            parts.append(Part(host[0], f"{n}번", limit, "act", when))
+            when = tr("{until}까지 새 접속 거부").format(until=dates.moment(until[host], now))
+            parts.append(Part(host[0], mine, limit, "act", when))
         elif n >= warn.get(host, cap):
-            parts.append(Part(host[0], f"{n}번", limit, "warn", f"{cap}번 도달 시 새 접속 거부"))
+            parts.append(
+                Part(host[0], mine, limit, "warn", tr("{count}번 도달 시 새 접속 거부").format(count=cap))
+            )
         else:
-            parts.append(Part(host[0], f"{n}번", limit, "ok"))
+            parts.append(Part(host[0], mine, limit, "ok"))
     return places("ssh-rate", parts)
 
 
@@ -692,7 +721,7 @@ def person_alert(rule_id, user, cfg, prom):
     limit = person_alerts.limit(rule_id, prom)
     mine = [i for i in person_alerts.collect(prom, user) if i["rule"] == rule_id]
     if not mine:
-        return row(rule_id, "해당 없음", limit, "ok")
+        return row(rule_id, tr("해당 없음"), limit, "ok")
     return places(
         rule_id,
         [
@@ -728,13 +757,13 @@ def queued(user, jobs_data, assoc_data, fraction=NEAR):
                 limits.get(a.get("account", ""), 1 << 62), int(total["number"])
             )
     if not limits:
-        return row("queued-jobs", f"{sum(counts.values())}개", "제한 없음", "ok")
+        return row("queued-jobs", tr("{n}개").format(n=sum(counts.values())), tr("제한 없음"), "ok")
     parts = []
     for account in sorted(limits):
         n, cap = counts.get(account, 0), limits[account]
         state = "act" if n >= cap else "warn" if n >= fraction * cap else "ok"
-        when = {"act": "새 잡 제출 거부", "warn": "한도 근접"}.get(state, "")
-        parts.append(Part(account, f"{n}개", f"{cap}개", state, when))
+        when = {"act": tr("새 잡 제출 거부"), "warn": tr("한도 근접")}.get(state, "")
+        parts.append(Part(account, tr("{n}개").format(n=n), tr("{n}개").format(n=cap), state, when))
     return places("queued-jobs", parts)
 
 
@@ -753,20 +782,20 @@ def membership(user, cfg, now, ends=None):
         text = _read(os.path.join(directory, user))
         entry = json.loads(text) if text else None
     if not entry:
-        return row("membership-end", "종료일 없음", "", "ok")
+        return row("membership-end", tr("종료일 없음"), "", "ok")
     held = submit_holds.ends_holds({user: entry}, now)
     ends = entry["ends"]
     if held:
         return row(
             "membership-end",
-            f"종료일 {ends}",
+            tr("종료일 {day}").format(day=ends),
             "",
             "act",
-            f"새 잡 제출 보류, {entry['login_expires']}부터 로그인 차단",
+            tr("새 잡 제출 보류, {day}부터 로그인 차단").format(day=entry["login_expires"]),
         )
     soon = date.fromisoformat(ends) - date.fromtimestamp(now) <= timedelta(days=14)
-    return row("membership-end", f"종료일 {ends}", "", "warn" if soon else "ok",
-               f"{dates.day(date.fromisoformat(ends) + timedelta(days=1))}부터 새 잡 제출 보류")  # fmt: skip
+    return row("membership-end", tr("종료일 {day}").format(day=ends), "", "warn" if soon else "ok",
+               tr("{day}부터 새 잡 제출 보류").format(day=dates.day(date.fromisoformat(ends) + timedelta(days=1))))  # fmt: skip
 
 
 def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=True, ends=None):
@@ -786,7 +815,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
     if here or not cfg.get("login"):
         first = login(user, cfg, uid)
     else:
-        first = elsewhere("login-limits", login_limits(login_of(user, cfg)), "로그인 노드")
+        first = elsewhere("login-limits", login_limits(login_of(user, cfg)), tr("로그인 노드"))
     for rule_id, fn in (
         ("gpu-idle", lambda: gpu_idle(user, cfg, jobs, prom, now)),
         ("disk", lambda: disk(user, cfg, prom, now)),

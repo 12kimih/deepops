@@ -89,11 +89,11 @@ class Texts(unittest.TestCase):
                     lines,
                     [f"`{item['host']}` {person_alerts.fact(item)}"] + ["규정: 금지 (종료 필요)"] * barred,
                 )
-                self.assertEqual(person_alerts.limit(rule_id).endswith(" 금지"), barred)
+                self.assertEqual(person_alerts.limit(rule_id) == "금지", barred)
                 self.assertEqual(person_alerts.follows(item), "금지 (종료 필요)" if barred else "")
         for rule_id in person_alerts.TEXTS:
             self.assertNotIn("알림", person_alerts.limit(rule_id))
-        self.assertEqual(person_alerts.limit("gpu-outside-job"), "Slurm 잡 밖 GPU 프로세스 금지")
+        self.assertEqual(person_alerts.limit("gpu-outside-job"), "금지")
 
     def test_what_was_done_is_said_and_nothing_is_left_to_do(self):
         """Owner 2026-12-13: what a rule forbids is ended at once, and the DM of a program
@@ -213,7 +213,7 @@ class Texts(unittest.TestCase):
 
         self.assertEqual(person_alerts.limit("outbound-ssh", Same()), "새 접속: 같은 주소로 분당 20번까지")
         self.assertEqual(person_alerts.limit("outbound-ssh"), "같은 주소로의 새 접속 빈도 제한")
-        self.assertEqual(person_alerts.limit("tunnel", Same()), "터널 프로그램 금지")
+        self.assertEqual(person_alerts.limit("tunnel", Same()), "금지")
 
     def test_every_rule_here_is_a_rule_with_a_notice_tier_and_this_enforcer(self):
         for rule_id in person_alerts.TEXTS:

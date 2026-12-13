@@ -312,7 +312,7 @@ class Agreement(unittest.TestCase):
         self.assertEqual((kim.state, [(p.name, p.mine, p.when) for p in kim.parts]),
                          ("warn", [("n1", "터널 프로그램 `ngrok` 실행 중", "금지 (종료 필요)")]))  # fmt: skip
         self.assertEqual(kim.parts[0].mine, person_alerts.fact(person_alerts.collect(prom, "kim")[0]))
-        self.assertEqual(kim.parts[0].limit, "터널 프로그램 금지")
+        self.assertEqual(kim.parts[0].limit, "금지")
         self.assertEqual(rules.person_alert("tunnel", "lee", on, prom).state, "ok", "pending: not told yet")
         self.assertEqual(rules.person_alert("gpu-outside-job", "kim", on, prom).state, "off")
         self.assertEqual(rules.person_alert("tunnel", "kim", on, None).state, "?")

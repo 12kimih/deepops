@@ -34,6 +34,7 @@ status channel's day message. Python 3.9 or newer, standard library only.
 
 from collections import defaultdict
 
+from .i18n import tr
 from . import dates, enforcement
 from .disk_report import host_of
 from .render import span
@@ -240,14 +241,16 @@ def _pick(item, share, gone, unnamed, unmeasured, by):
 def slow_words(at):
     """What "slow" is, in figures: a mount's mean response (over SLOW_MINUTES) past AT
     seconds (SLOW_AT); the bare word only where Prometheus names no figure."""
-    return f"응답 시간 {at:g}초 초과" if at else "응답 지연"
+    return tr("응답 시간 {at:g}초 초과").format(at=at) if at else tr("응답 지연")
 
 
 def over_words(share, at, nodes=1):
     """What holding a mount (IO_OVER) is, in figures: a share of SHARE or more while
     NODES nodes' response there or more is past AT seconds. The rule's row says it (`usage io`,
     rules.io_limit); the DMs state the two measures beside it (measures)."""
-    return f"{IO_SHARE} {percent(share)} 이상, {slow_words(at)} 노드 {nodes}대 이상"
+    return tr("{share} {percent} 이상, {slow} 노드 {nodes}대 이상").format(
+        share=tr(IO_SHARE), percent=percent(share), slow=slow_words(at), nodes=nodes
+    )
 
 
 def measures(item, share, slow):

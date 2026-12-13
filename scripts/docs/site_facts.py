@@ -225,6 +225,7 @@ PUBLIC = {
     "rules": {
         "id",
         "title",
+        "title_en",
         "action",
         "check",
         "anchor",
@@ -637,9 +638,10 @@ def person_alerts(alerts=None):
 
 
 def rules_table(settings_, config=None):
-    """[{id, title, action, check, anchor, active, values}] of every rule that
+    """[{id, title, title_en, action, check, anchor, active, values}] of every rule that
     warns, limits or cancels (cluster_tools.rules RULES, in order): what usage and the
-    bot show, and the docs' rules table. active: whether this cluster runs it
+    bot show, and the docs' rules table. title_en: the title usage shows in the terminal
+    (cluster_tools.i18n). active: whether this cluster runs it
     (rules_active, CONFIG's). values: each of the rule's
     settings this site resolves to a plain number, word or switch (a mapping, a site's
     own limits per filesystem, stays out), and the figures its texts state that no one
@@ -652,6 +654,7 @@ def rules_table(settings_, config=None):
     nobody is told (cluster_person_notices false: cluster_notify_medium none, or no bot
     token) no action is a notice and nothing repeats (registry.action): the published
     page is the notice."""
+    import cluster_tools.i18n as i18n
     import cluster_tools.notices as notices
     import cluster_tools.person_alerts as told
     import cluster_tools.rules as registry
@@ -675,7 +678,8 @@ def rules_table(settings_, config=None):
         return {"repeat_hours": None if seconds is None else seconds / 3600}
 
     return [
-        {"id": r.id, "title": r.title, "action": registry.action(r, medium), "check": r.check, "anchor": r.anchor,
+        {"id": r.id, "title": r.title, "title_en": i18n.EN.get(r.title, r.title), "action": registry.action(r, medium),
+         "check": r.check, "anchor": r.anchor,
          "active": active[r.id], **repeats(r.id), **alerts.get(r.id, {}),
          "values": {**{n: settings_[n] for n in r.settings
                        if isinstance(settings_.get(n), (int, float, str, bool)) and settings_.get(n) != ""},

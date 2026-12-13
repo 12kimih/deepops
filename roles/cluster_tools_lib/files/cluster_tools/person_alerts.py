@@ -42,6 +42,7 @@ newer, standard library only.
 """
 
 from . import rules
+from .i18n import tr
 from .disk_report import host_of
 from .io_report import quoted
 from .slack import escape
@@ -57,7 +58,7 @@ RUNS = "실행 중"
 
 def _state(m):
     """What came of the thing of alert M: what was done about it, or that it runs."""
-    return OUTCOMES.get(m.get(OUTCOME), RUNS)
+    return tr(OUTCOMES.get(m.get(OUTCOME), RUNS))
 
 
 # The containers of one person deepops did not start that run on a host past the grace
@@ -78,11 +79,11 @@ def _container(m):
     where it publishes none)."""
     n = m.get(CONTAINERS)
     ended = m.get(OUTCOME) == ENDED  # one container, stopped and kept
-    return (
-        "Slurm 잡 밖 Docker 컨테이너"
-        + (f" `{_code(m, 'process')}`" if ended else f" {n:g}개" if n else "")
-        + (" 자동 중지" if ended else f" {RUNS}")
-    )
+    if ended:
+        return tr("Slurm 잡 밖 Docker 컨테이너 {name} 자동 중지").format(name=f"`{_code(m, 'process')}`")
+    if n:
+        return tr("Slurm 잡 밖 Docker 컨테이너 {n:g}개 {state}").format(n=n, state=tr(RUNS))
+    return tr("Slurm 잡 밖 Docker 컨테이너 {state}").format(state=tr(RUNS))
 
 
 def _code(m, label):
@@ -94,12 +95,14 @@ def _code(m, label):
 def _tunnel(m):
     """A program, or tries the policy refused (EgressTunnelTried), which name none."""
     if m.get(OUTCOME) == REFUSED:
-        return f"터널 서비스 접속 {_state(m)}"
-    return f"터널 프로그램 `{_code(m, 'process')}` {_state(m)}"
+        return tr("터널 서비스 접속 {state}").format(state=_state(m))
+    return tr("터널 프로그램 {name} {state}").format(name=f"`{_code(m, 'process')}`", state=_state(m))
 
 
 def _gpu(m):
-    return f"Slurm 잡 밖 GPU 프로세스 `{_code(m, 'process')}` {_state(m)} (`{_code(m, 'device')}`)"
+    return tr("Slurm 잡 밖 GPU 프로세스 {name} {state} ({device})").format(
+        name=f"`{_code(m, 'process')}`", state=_state(m), device=f"`{_code(m, 'device')}`"
+    )
 
 
 # A person's processes in no job on a jobs-only host, as the host counts them
@@ -117,9 +120,13 @@ def outside_figures(prom):
 def _outside(m):
     """One process ended, or how many run (ProcessOutsideJob counts them by person)."""
     if m.get(OUTCOME):
-        return f"Slurm 잡 밖 프로세스 `{_code(m, 'process')}` {_state(m)}"
+        return tr("Slurm 잡 밖 프로세스 {name} {state}").format(
+            name=f"`{_code(m, 'process')}`", state=_state(m)
+        )
     n = m.get(OUTSIDE)
-    return f"Slurm 잡 밖 프로세스{f' {n:g}개' if n else ''} {_state(m)}"
+    if n:
+        return tr("Slurm 잡 밖 프로세스 {n:g}개 {state}").format(n=n, state=_state(m))
+    return tr("Slurm 잡 밖 프로세스 {state}").format(state=_state(m))
 
 
 # The GPUs each job holds on each node, as the alert counts them (rules/slurm.yml
@@ -137,8 +144,8 @@ def job_node_gpus(prom):
 
 def _gpus_per_node(m):
     n = m.get(JOB_NODE_GPUS)
-    held = f"GPU {n:g}장 할당" if n else "GPU 할당"
-    job = f"잡 `{_code(m, 'job_id')}`"
+    held = tr("GPU {n:g}장 할당").format(n=n) if n else tr("GPU 할당")
+    job = tr("잡 {id}").format(id=f"`{_code(m, 'job_id')}`")
     return f"{job} {_state(m)}: {held}" if m.get(OUTCOME) else f"{job} {held}"
 
 
@@ -151,7 +158,7 @@ def _counts_level(prom):
     found = prom.query(COUNTS_MASK) if prom is not None else []
     mask = int(float(found[0]["value"][1])) if found else 0
     counts = ", ".join(str(n) for n in range(1, mask.bit_length()) if mask >> n & 1)
-    return f"노드당 GPU {counts}장" if counts else "노드당 GPU 수 제한"
+    return tr("노드당 GPU {counts}장").format(counts=counts) if counts else tr("노드당 GPU 수 제한")
 
 
 # The per-user outbound SSH limit each host publishes: new connections of one user to
@@ -178,12 +185,14 @@ def ssh_words(limit):
     if not limit:
         return ""
     rate, per, _ = limit
-    return f"같은 주소로 {PER[per]} {rate:g}번"
+    return tr("같은 주소로 {per} {rate:g}번").format(per=tr(PER[per]), rate=rate)
 
 
 def _ssh(m):
     words = ssh_words(m.get(SSH_LIMIT))
-    return f"외부 SSH 새 접속 거부 중 ({words} 초과)" if words else "외부 SSH 접속 빈도 초과, 새 접속 거부 중"
+    if words:
+        return tr("외부 SSH 새 접속 거부 중 ({words} 초과)").format(words=words)
+    return tr("외부 SSH 접속 빈도 초과, 새 접속 거부 중")
 
 
 def _ssh_level(prom):
@@ -191,7 +200,7 @@ def _ssh_level(prom):
     has the same, the bare words where they differ or none publishes one."""
     same = set(ssh_limits(prom).values()) if prom is not None else set()
     words = ssh_words(next(iter(same))) if len(same) == 1 else ""
-    return f"새 접속: {words}까지" if words else "같은 주소로의 새 접속 빈도 제한"
+    return tr("새 접속: {words}까지").format(words=words) if words else tr("같은 주소로의 새 접속 빈도 제한")
 
 
 # Each rule: what its DM and its `usage` row say of one alert (from the alert's labels),
@@ -266,14 +275,14 @@ def follows(item):
     """What follows for the person of ITEM, as their row's next step: what was done about a
     thing its rule forbids is its fact; one that still runs has to stop. A limit's fact
     says what it did."""
-    return rules.MUST_STOP if forbids(item["rule"]) and not item["labels"].get(OUTCOME) else ""
+    return tr(rules.MUST_STOP) if forbids(item["rule"]) and not item["labels"].get(OUTCOME) else ""
 
 
 def limit(rule_id, prom=None):
-    """RULE_ID's level, as its `usage` row shows it: what it forbids, or a limit's level
-    with the figures PROM holds."""
+    """RULE_ID's level, as its `usage` row shows it beside the rule's name: forbidden, or a
+    limit's level with the figures PROM holds."""
     if forbids(rule_id):
-        return f"{rules.BY_ID[rule_id].title} {rules.BARRED}"
+        return tr(rules.BARRED)
     return TEXTS[rule_id][1](prom)
 
 

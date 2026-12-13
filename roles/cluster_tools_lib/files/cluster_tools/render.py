@@ -13,6 +13,9 @@ import shutil
 import sys
 import unicodedata
 
+from . import i18n
+from .i18n import tr
+
 # --- Palettes (https://catppuccin.com/palette) ---------------------------------------
 
 PALETTES = {
@@ -266,10 +269,10 @@ def span(seconds):
     days, rest = divmod(minutes, 1440)
     hours, mins = divmod(rest, 60)
     if days:
-        return f"{days:,}일 {hours}시간" if hours else f"{days:,}일"
+        return (tr("{days:,}일 {hours}시간") if hours else tr("{days:,}일")).format(days=days, hours=hours)
     if hours:
-        return f"{hours}시간 {mins}분" if mins else f"{hours}시간"
-    return f"{mins}분"
+        return (tr("{hours}시간 {mins}분") if mins else tr("{hours}시간")).format(hours=hours, mins=mins)
+    return tr("{mins}분").format(mins=mins)
 
 
 def size(nbytes):
@@ -293,12 +296,14 @@ def count(n, unit="개"):
     round figure in 만, spaced from its unit (5,000만 개, 25만 개), any other with commas
     (244,140개)."""
     n = int(round(n))
+    if i18n.current() == i18n.EN_LANG:  # English counts with commas and no counter word
+        return f"{n:,}"
     return f"{n // 10000:,}만 {unit}" if n >= 10000 and n % 10000 == 0 else f"{n:,}{unit}"
 
 
 def files(n):
     """N files as every message says them: 파일 5,000만 개, 파일 1,234개."""
-    return f"파일 {count(n)}"
+    return tr("파일 {count}").format(count=count(n))
 
 
 def pad(text, cols, align="l"):

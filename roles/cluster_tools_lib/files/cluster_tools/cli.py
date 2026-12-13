@@ -15,7 +15,7 @@ import pwd
 import shlex
 import sys
 
-from . import render, site
+from . import i18n, render, site
 from .exits import OK, UNKNOWN, CannotRun, NoAnswer, note
 
 # Value completers: a single field per line from a standard Slurm command, so the
@@ -360,7 +360,10 @@ class Command:
         )
 
     def parse(self, argv=None, env=None):
-        """Parsed options and a Theme, after the help, completion and theme-list exits."""
+        """Parsed options and a Theme, after the help, completion and theme-list exits.
+        A command people run answers in English, as Slurm's own and its --help do
+        (cluster_tools.i18n: Slack and the docs keep Korean)."""
+        i18n.set_language(i18n.EN_LANG)
         env = os.environ if env is None else env
         argv = list(sys.argv[1:] if argv is None else argv)
         if self.env and env.get(self.env) and not (self.machine and self.machine in argv):
@@ -452,7 +455,9 @@ def run_main(name, body):
     line and with its status (cluster_tools.exits): CannotRun (a config's, a missing
     Slurm client, a request refused) 2, NoAnswer (Slurm's, Prometheus's) and a file's
     OSError 3. Ctrl-C and a closed pipe end quietly. Anything else is a bug and keeps
-    its traceback, rather than being reported as a source's."""
+    its traceback, rather than being reported as a source's. The language a command
+    people run set (Command.parse) ends with the run: whatever runs next in the process
+    (a test, a caller) speaks the default again."""
     try:
         return body() or OK
     except (CannotRun, NoAnswer) as e:  # a config's names the file and the key
@@ -466,6 +471,8 @@ def run_main(name, body):
     except OSError as e:
         print(f"{name}: {e.filename}: {e.strerror}" if e.filename else f"{name}: {e}", file=sys.stderr)
         return UNKNOWN
+    finally:
+        i18n.set_language(i18n.DEFAULT)
 
 
 class Group:

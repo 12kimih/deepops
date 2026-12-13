@@ -35,7 +35,7 @@ def rows(user, cfg, prom, now, load=slurm.load):
         out.append(rules.queued(user, load("jobs_detail"), load("associations")))
     except slurm.Error as e:
         out.append(rules.unknown("queued-jobs", str(e)))
-    disk = rules.disk(user, cfg, prom, now) if prom else rules.unknown("disk", "no prometheus_url")
+    disk = rules.disk(user, cfg, prom, now) if prom else rules.unknown("disk", rules.NO_PROMETHEUS)
     if disk.state == "warn":  # past a warning level only: no hold, at any place
         disk = replace(disk, state="ok", parts=[replace(p, state="ok") for p in disk.parts])
     out += [disk, rules.membership(user, cfg, now)]

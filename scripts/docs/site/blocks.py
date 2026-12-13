@@ -65,8 +65,9 @@ Generators:
   rule:gpu-outside-job, rule:process-outside-job, rule:container-outside-slurm, rule:tunnel
                   that the thing is forbidden, and who is told
   rule:ID:forbids 금지 for one of those, as a notice lists it
-  rule:ID:title, rule:ID:check
-                  the rule's title, and the command that shows a person where they stand
+  rule:ID:title, rule:ID:title_en, rule:ID:check
+                  the rule's title, the title `usage` shows in the terminal (English), and
+                  the command that shows a person where they stand
   env:table       the users' environment variables: each with its value in a login and
                   in a job (the cluster's one list, user_environment)
   env:NAME        the login value of the variable NAME, inline
@@ -700,6 +701,8 @@ def rule_block(data, arg):
     entry = rule(data, rule_id)
     if what == "title":
         return entry["title"] + "\n"
+    if what == "title_en":  # the title usage shows in the terminal
+        return entry["title_en"] + "\n"
     if what == "check":
         return f"`{entry['check']}`\n"
     if what == "forbids" and rule_id in FORBIDDEN:  # as a notice lists the thing

@@ -33,6 +33,7 @@ Python 3.9 or newer, standard library only.
 from collections import defaultdict
 from datetime import datetime
 
+from .i18n import tr
 from . import cards, dates, rules
 from .enforcement import REPORT_ONLY
 from .render import count, files, size
@@ -233,7 +234,7 @@ def starts_at(entry):
 
 def starts_text(entry):
     """When an announced limit starts: "2026-12-09부터"."""
-    return f"{starts_at(entry)}부터"
+    return tr("{day}부터").format(day=starts_at(entry))
 
 
 # What an enforced hard limit means for the person at it, each said one way: the kernel
@@ -248,7 +249,7 @@ RELEASED = "한도 아래로 내려가면 해제"
 def consequences(holds):
     """What a hard limit does once enforced, with HOLDS (the site's submit hold on disk):
     "쓰기 거부, 새 잡 제출 보류 (한도 아래로 내려가면 해제)", or the refusal alone."""
-    return f"{REFUSED}, {HELD} ({RELEASED})" if holds else REFUSED
+    return f"{tr(REFUSED)}, {tr(HELD)} ({tr(RELEASED)})" if holds else tr(REFUSED)
 
 
 def level_text(kind, level, hard, figure, enforced_now=True):
@@ -256,8 +257,11 @@ def level_text(kind, level, hard, figure, enforced_now=True):
     도달" at an enforced hard limit, "한도 10T 초과" past one announced (nothing stops at it
     yet), "경고 수준 9T 초과, 한도 10T" past a warning level; FIGURE writes the amounts."""
     if kind == "hard":
-        return f"한도 {figure(level)} {'도달' if enforced_now else '초과'}"
-    return f"경고 수준 {figure(level)} 초과" + (f", 한도 {figure(hard)}" if hard else "")
+        return (tr("한도 {level} 도달") if enforced_now else tr("한도 {level} 초과")).format(
+            level=figure(level)
+        )
+    text = tr("경고 수준 {level} 초과").format(level=figure(level))
+    return text + (tr(", 한도 {hard}").format(hard=figure(hard)) if hard else "")
 
 
 def over_warn(data):

@@ -64,9 +64,9 @@ def subcommands_note():
 NOTES = [
     subcommands_note,
     "States: ok; warn: past a warning level; act: the rule acts on you now or at the time\n"
-    "shown (a notice, a cancel, a hold, a removal); off: the cluster does not run it; ?:\n"
-    "its source (Slurm, Prometheus, the scratch space) did not answer. Each line names\n"
-    "the subcommand that shows its detail.",
+    "shown (a notice, a cancel, a hold, a removal); ?: its source (Slurm, Prometheus, the\n"
+    "scratch space) did not answer. A rule this cluster does not run is left out (--json\n"
+    "lists it, state off). Each line names the subcommand that shows its detail.",
     JSON_NOTE,
 ]
 
@@ -105,10 +105,15 @@ def context(user=None):
 
 
 def table(rows, theme, title):
-    """The rules' rows as a table under TITLE."""
+    """The rules' rows as a table under TITLE; a rule this cluster does not run is left out,
+    and a table of none says so."""
+    if all(r.state == "off" for r in rows):
+        return f"{title}: no rule of these runs on this cluster\n"
     grid = Grid(theme, ["RULE", "MINE", "LIMIT", "STATE", "WHEN", "CHECK"], align=["l"] * 6)
     for r in rows:
-        check = r.check if r.state != "off" else ""
+        if r.state == "off":  # not run here: left out, as in Slack (rules.lines)
+            continue
+        check = r.check
         if r.parts:  # a rule measured at places: the rule, then every place under it
             grid.row([(r.title, "text"), ("", "text"), ("", "muted"), (r.state, STYLE[r.state]), ("", "muted"),
                       (check, "muted")])  # fmt: skip

@@ -25,7 +25,10 @@ Python 3.9 or newer, standard library only.
 
 from datetime import date, datetime, time
 
+from . import i18n
+
 WEEKDAYS = "월화수목금토일"
+WEEKDAYS_EN = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 DAY = "%Y-%m-%d"
 CLOCK = "%H:%M"
 MINUTE = f"{DAY} {CLOCK}"
@@ -60,7 +63,8 @@ def period(start, end):
 
 def weekday_minute(t):
     at = _local(t)
-    return f"{at.strftime(DAY)}({WEEKDAYS[at.weekday()]}) {at.strftime(CLOCK)}"
+    names = WEEKDAYS_EN if i18n.current() == i18n.EN_LANG else WEEKDAYS
+    return f"{at.strftime(DAY)}({names[at.weekday()]}) {at.strftime(CLOCK)}"
 
 
 def week(t):

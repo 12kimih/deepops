@@ -77,6 +77,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import datetime
 
+from .i18n import tr
 from . import (
     cards,
     config,
@@ -307,7 +308,7 @@ def idle_reach(cfg):
 def util_at_most(threshold):
     """The idle threshold (idle_util_threshold, percent) as a phrase: "0%" (nothing is
     below it), else "5% 이하". The hourly rule, the weekly hours and usage say it alike."""
-    return "0%" if threshold == 0 else f"{threshold:g}% 이하"
+    return "0%" if threshold == 0 else tr("{percent} 이하").format(percent=f"{threshold:g}%")
 
 
 def collect_hours(prom, threshold, start, end):
@@ -660,7 +661,9 @@ def day_summary(date, samples, dashboard_url="", hours=None):
 def idle_rule(cfg):
     """What makes a job a GPU 유휴 잡, as the hourly record and usage say it: every GPU
     at or under the threshold for the rule's hours."""
-    return f"할당 GPU 모두 사용률 {util_at_most(cfg['idle_util_threshold'])}로 {cfg['idle_hours']:g}시간 넘게"
+    return tr("할당 GPU 모두 사용률 {util}로 {hours:g}시간 넘게").format(
+        util=util_at_most(cfg["idle_util_threshold"]), hours=cfg["idle_hours"]
+    )
 
 
 def idle_section(idle, cfg):
