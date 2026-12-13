@@ -85,6 +85,27 @@ class Node(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(self.run_main("check", "--conf", str(conf), "--node", "n2")[0], 0)
 
+    def test_under_autodetect_slurm_gives_a_line_without_cores_its_devices_cores(self):
+        conf = self.tmp / "gres.conf"
+        conf.write_text("AutoDetect=nvml\nNodeName=n[1-2] Name=gpu Type=a40 File=/dev/nvidia[0-3]\n")
+        self.assertEqual(self.run_main("check", "--conf", str(conf), "--node", "n1"), (0, ""))
+        # Cores written beside AutoDetect are judged: Slurm only checks them against it.
+        conf.write_text("AutoDetect=nvml\nNodeName=n[1-2] Name=gpu File=/dev/nvidia[0-1] Cores=4-7\n")
+        self.assertEqual(self.run_main("check", "--conf", str(conf), "--node", "n1")[0], 1)
+        # The node's own AutoDetect=off replaces the global one: a line across sockets fails.
+        conf.write_text("AutoDetect=nvml\nNodeName=n1 AutoDetect=off Name=gpu File=/dev/nvidia[0-3]\n")
+        status, out = self.run_main("check", "--conf", str(conf), "--node", "n1")
+        self.assertEqual(status, 1)
+        self.assertIn("not on one socket", out)
+
+    def test_a_host_list_names_the_node(self):
+        self.assertEqual(
+            gt.node_records(
+                "NodeName=n[1-3] Name=gpu File=/dev/nvidia0\nNodeName=n4 Name=gpu File=/dev/nvidia1\n", "n2"
+            ),
+            ([{"NodeName": "n[1-3]", "Name": "gpu", "File": "/dev/nvidia0"}], "off"),
+        )
+
     def test_no_driver_or_no_line_has_nothing_to_judge(self):
         self.assertEqual(self.check(), (0, ""))
         shutil.rmtree(self.proc / "driver")

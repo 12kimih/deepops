@@ -8,7 +8,9 @@
                                                       to, as host_vars slurm_gres YAML
 
 A site writes each node's gres.conf lines by hand (slurm_gres, roles/slurm): File, the
-GPUs' device files, and Cores, the cores Slurm binds a job using them to. A line whose
+GPUs' device files, and Cores, the cores Slurm binds a job using them to. Under
+AutoDetect a line may leave Cores out (Slurm then takes each device's from the detection,
+and it is not judged here); one that gives them is judged as any. A line whose
 Cores are not its GPUs' socket's binds jobs across the socket link, and nothing said so;
 a GPU that comes back under another device minor after a reboot moves the same way. So
 the deploy (roles/slurm gres-check) refuses such a line before it is written, and the
@@ -41,6 +43,7 @@ import socket
 import sys
 
 from .exits import AT_RISK, CANNOT_RUN, OK
+from .slurm import hostnames
 
 SYS = "/sys"
 PROC = "/proc"
@@ -139,12 +142,19 @@ def gpus(sys_root=SYS, proc_root=PROC):
     return out
 
 
-def judge(lines, measured, socket_cores):
+def judge(lines, measured, socket_cores, autodetect="off"):
     """The problems of LINES (gres.conf mappings) against MEASURED ({file: socket}) and
-    SOCKET_CORES ({socket: [cores]}), one string each."""
+    SOCKET_CORES ({socket: [cores]}), one string each. Under AUTODETECT (the node's, other
+    than off) a line without Cores is Slurm's to complete: it takes each device's cores
+    from the detection (gres.conf(5) AutoDetect: "File (and Type, if set) is used to
+    match a gres.conf record to the corresponding AutoDetect-found device. Once matched,
+    if Cores ... is also specified, the specified value is used to sanity check"), so
+    only a line that gives Cores is judged."""
     problems = []
     for line in lines:
         if str(line.get("Name", "gpu")) != "gpu" or "File" not in line:
+            continue
+        if autodetect != "off" and line.get("Cores") is None:
             continue
         named = files(line["File"])
         seen = [f for f in named if f in measured]
@@ -161,16 +171,37 @@ def judge(lines, measured, socket_cores):
     return problems
 
 
-def conf_lines(path, node):
-    """NODE's GPU lines of the gres.conf at PATH, as mappings."""
-    out = []
+def node_records(text, node):
+    """NODE's records of gres.conf TEXT and the AutoDetect that applies to it: (lines,
+    autodetect). Each line is a mapping of its keys as written, NodeName's host list
+    expanded to find the node's; a line without NodeName is every node's. AutoDetect
+    alone on a line is every node's, and a node's own replaces it (gres.conf(5)); "off"
+    where none is set, lower case."""
+    lines, common, own = [], "off", None
+    for raw in str(text).splitlines():
+        raw = raw.split("#", 1)[0].strip()
+        if not raw:
+            continue
+        fields = dict(item.split("=", 1) for item in raw.split() if "=" in item)
+        keys = {k.lower(): v for k, v in fields.items()}
+        nodes = keys.get("nodename")
+        if nodes is not None and node not in hostnames(nodes):
+            continue
+        if "autodetect" in keys:
+            if nodes is None and len(keys) == 1:
+                common = keys["autodetect"].lower()
+                continue
+            if nodes is not None:
+                own = keys["autodetect"].lower()
+        if "name" in keys:
+            lines.append(fields)
+    return lines, own if own is not None else common
+
+
+def conf_records(path, node):
+    """node_records of the gres.conf at PATH (- for standard input)."""
     with sys.stdin if path == "-" else open(path, encoding="utf-8") as f:
-        for raw in f:
-            raw = raw.split("#", 1)[0].strip()
-            fields = dict(item.split("=", 1) for item in raw.split() if "=" in item)
-            if fields.get("NodeName") == node:
-                out.append(fields)
-    return out
+        return node_records(f.read(), node)
 
 
 def measured_lines(measured, socket_cores, gres_type=None):
@@ -211,11 +242,11 @@ def main(argv=None, sys_root=SYS, proc_root=PROC):
                     + "}"
                 )
             return OK
-        given = conf_lines(args.conf or gres_conf(args.slurm_dir), args.node)
+        given, autodetect = conf_records(args.conf or gres_conf(args.slurm_dir), args.node)
     except (OSError, ValueError, KeyError) as e:
         print(f"gres-topology: {e}", file=sys.stderr)
         return CANNOT_RUN
-    problems = judge(given, measured, socket_cores)
+    problems = judge(given, measured, socket_cores, autodetect)
     if problems:
         print("gres.conf Cores differ from the GPUs' sockets: " + "; ".join(problems))
         return AT_RISK
