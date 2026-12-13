@@ -19,6 +19,9 @@ TESTS = {
     "tests/docs/test_pages.py": 'PAGE = "docs/deepops/ansible.md"\n',
     "tests/other/test_other.py": "print('nothing of those')\n",
     "tests/other/test_more.py": "print('suite mate')\n",
+    "scripts/validation/tests/test_pins.py": 'for path in tracked("roles/*/defaults/main.yml"):\n',
+    "scripts/validation/tests/test_mate.py": "print('suite mate')\n",
+    "tests/pages/test_every_page.py": "PAGES = 'guides/**/*.md'\n",
 }
 
 
@@ -47,6 +50,22 @@ class Scope(unittest.TestCase):
             self.scope("tests/other/test_other.py"), ["tests/other/test_more.py", "tests/other/test_other.py"]
         )
 
+    def test_a_path_pattern_in_a_test_reaches_what_it_matches(self):
+        """A test of every role's defaults names none of them: its pattern does, and the
+        commit hook missed it until the full check failed at push."""
+        self.assertEqual(self.scope("roles/x/defaults/main.yml"), ["scripts/validation/tests/test_pins.py"])
+        self.assertEqual(self.scope("roles/x/defaults/other.yml"), [])  # * stays in one directory
+        self.assertEqual(
+            self.scope("guides/a/b/page.md"), ["tests/pages/test_every_page.py"]
+        )  # **/ spans them
+        self.assertEqual(self.scope("guides/page.md"), ["tests/pages/test_every_page.py"])
+
+    def test_the_validation_tests_are_a_suite_too(self):
+        self.assertEqual(
+            self.scope("scripts/validation/tests/test_mate.py"),
+            ["scripts/validation/tests/test_mate.py", "scripts/validation/tests/test_pins.py"],
+        )
+
     def test_what_every_test_stands_on_reaches_them_all(self):
         for path in ("tests/lib/fake_slack.py", "scripts/check.sh", "uv.lock", "ansible.cfg"):
             self.assertIsNone(self.scope("docs/x.md", path), path)
@@ -54,7 +73,7 @@ class Scope(unittest.TestCase):
     def test_a_change_no_test_names_runs_none(self):
         self.assertEqual(self.scope("docs/deepops/other.md"), [])
         self.assertEqual(self.scope(), [])
-        self.assertEqual(self.scope("roles/x/defaults/main.yml"), [])  # "main" is no word of a test
+        self.assertEqual(self.scope("roles/x/tasks/main.yml"), [])  # "main" is no word of a test
 
     def test_the_command_prints_the_files_or_all(self):
         run = subprocess.run(

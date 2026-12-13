@@ -200,6 +200,16 @@ if "${fast}"; then
     fi
 fi
 
+# scripts/validation's tests, one check per file side by side as for tests/ (together
+# they took four minutes); the hook runs those its change reaches, as for tests/.
+if ! "${config_only}"; then
+    mapfile -d '' -t validation_tests < <(git ls-files -z -- 'scripts/validation/tests/test_*.py')
+    for test_file in "${validation_tests[@]}"; do
+        if "${scoped}" && [[ "${reach}" != *$'\n'"${test_file}"$'\n'* ]]; then continue; fi
+        step "unit tests (${test_file%.py})" "${isolated[@]}" "${python}" "${strict}" discover -s scripts/validation/tests -p "$(basename "${test_file}")" -q
+    done
+fi
+
 if ! "${fast}" && ! "${config_only}"; then
     mapfile -t missing < <(missing_tools)
     if [ "${#missing[@]}" -gt 0 ]; then
@@ -207,11 +217,6 @@ if ! "${fast}" && ! "${config_only}"; then
         echo "Missing tools; run scripts/setup.sh, or: sudo ${installer} ${missing[*]}" >&2
         exit 2
     fi
-    # One check per file, side by side, as for tests/ (together they took four minutes).
-    mapfile -d '' -t validation_tests < <(git ls-files -z -- 'scripts/validation/tests/test_*.py')
-    for test_file in "${validation_tests[@]}"; do
-        step "unit tests (${test_file%.py})" "${isolated[@]}" "${python}" "${strict}" discover -s scripts/validation/tests -p "$(basename "${test_file}")" -q
-    done
     step "ansible-lint" env PYTHON_CPU_COUNT="${lint_cpus}" ansible-lint -q
     # The whole deploys, one per kind of cluster (scripts/deepops/repo_files.py DEPLOYS).
     for playbook in playbooks/*-cluster.yml; do

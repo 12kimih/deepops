@@ -6,8 +6,10 @@
 CHANGED is the change's files, one a line (check.sh: against the merge base with
 origin/main, staged ones included). A test file is reached when it is changed itself,
 lives in a suite (tests/<suite>/) a changed file is in, or names a changed file: its
-path, its file name, a Python module's name, or a role's name for one of the role's
-Ansible files (tasks, defaults, vars, meta, handlers, templates). A change to what every test stands on (FOUNDATION) reaches them all, and
+path, its file name, a Python module's name, a role's name for one of the role's
+Ansible files (tasks, defaults, vars, meta, handlers, templates), or a quoted path
+pattern the file matches (a test of every role's defaults reads "roles/*/defaults/main.yml").
+scripts/validation's tests are reached the same way. A change to what every test stands on (FOUNDATION) reaches them all, and
 so does a change that cannot be read (ALL). Hook runs took 30 to 40 minutes beside one
 another with every quick suite in each (690 steps); the full check at push runs every
 suite, so a test this misses still runs before anything is pushed.
@@ -51,24 +53,50 @@ def keys(path):
     return {k for k in found if len(k) > 2 and k not in COMMON}
 
 
+# A quoted path pattern in a test: "roles/*/defaults/main.yml", 'tests/**/*.py'.
+PATTERN = re.compile(r"""["']([\w.-]+/[\w./*?-]*[*?][\w./*?-]*)["']""")
+
+
+def glob_regex(pattern):
+    """PATTERN's quoted glob as a regex over a whole path: * and ? stay in one directory,
+    **/ spans any number of them (glob's own rules)."""
+    out = []
+    for part in re.split(r"(\*\*/|\*|\?)", pattern):
+        out.append({"**/": "(?:.*/)?", "*": "[^/]*", "?": "[^/]"}.get(part, re.escape(part)))
+    return re.compile("".join(out) + r"\Z")
+
+
 def scope(changed, root=ROOT):
     """The test files CHANGED reaches (sorted relative paths), or None for all of them."""
     changed = [c for c in changed if c]
     if any(FOUNDATION.match(c) for c in changed):
         return None
-    tests = [t.relative_to(root).as_posix() for t in tracked("tests/*/test_*.py", root=root)]
-    suites = {c.split("/")[1] for c in changed if c.startswith("tests/") and c.count("/") >= 2}
+    tests = [
+        t.relative_to(root).as_posix()
+        for t in tracked("tests/*/test_*.py", "scripts/validation/tests/test_*.py", root=root)
+    ]
+    suites = {suite(c) for c in changed if suite(c)}
     words = set().union(*(keys(c) for c in changed)) if changed else set()
     pattern = (
         re.compile("|".join(rf"(?<![\w-]){re.escape(w)}(?![\w-])" for w in sorted(words))) if words else None
     )
     found = []
     for test in tests:
-        if test in changed or test.split("/")[1] in suites:
+        text = (root / test).read_text(errors="replace")
+        if test in changed or suite(test) in suites:
             found.append(test)
-        elif pattern and pattern.search((root / test).read_text(errors="replace")):
+        elif pattern and pattern.search(text):
+            found.append(test)
+        elif any(glob_regex(g).match(c) for g in set(PATTERN.findall(text)) for c in changed):
             found.append(test)
     return found
+
+
+def suite(path):
+    """The suite a path is in: tests/<suite>/... or scripts/validation/tests/..., else ''."""
+    if path.startswith("scripts/validation/tests/"):
+        return "scripts/validation/tests"
+    return path.split("/")[1] if path.startswith("tests/") and path.count("/") >= 2 else ""
 
 
 def main(argv):
