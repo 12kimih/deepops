@@ -444,8 +444,8 @@ the administrators see it:
 
 | Alert | `user_rule` | The rule | The person | The administrators |
 |---|---|---|---|---|
-| `ContainerStopped` (computing nodes) | `container-outside-slurm` | forbidden: stopped by the daily cleanup past its days (`cluster_stop_containers`) | DM, once | Slack, at the same time |
-| `ContainerOutsideSlurm` (computing nodes) | `container-outside-slurm` | forbidden, not stopped (report, or the stop failed) | DM, daily (it is counted daily) | Slack, at the same time |
+| `ContainerStopped` (computing nodes) | `container-outside-slurm` | forbidden: stopped after a minute (`cluster_stop_containers`) | DM, once | Slack, at the same time |
+| `ContainerOutsideSlurm` (computing nodes) | `container-outside-slurm` | forbidden, not stopped (report, or the stop failed) | DM, hourly | Slack, at the same time |
 | `EgressTunnelEnded` | `tunnel` | forbidden: ended within the minute (`cluster_end_tunnels`) | DM, once | Slack, at the same time |
 | `EgressTunnelRunning` | `tunnel` | forbidden, not ended (report, or the end failed) | DM, hourly | Slack, at the same time |
 | `EgressTunnelTried` | `tunnel` | forbidden | DM, hourly | Slack, at the same time |
@@ -480,8 +480,7 @@ person alone; `EgressSshRejected`: by host, at once) is listed in
 `ADMINS`): what it is about, and what reaches the person alone. A computing node is
 a host of the inventory's `slurm-node` group, which the Prometheus host publishes as
 `deepops_slurm_node` for the rule to read. A container's DM states how
-many run and the grace period (`container_storage_gc_unused_days`, which each host
-publishes with its count).
+many run, as each host counts them (`host_evidence_docker_unmanaged_stale`).
 
 A project past its warn level (`DiskQuotaProjectOverWarnLevel`) is its owners' to act
 on: `owners` in `disk_quota_projects` (active people of the roster; a deploy refuses

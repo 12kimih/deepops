@@ -203,8 +203,8 @@ class Blocks(unittest.TestCase):
         # Where the cluster ends what it forbids (owner 2026-12-13), the page says so.
         self.assertEqual(said("gpu-outside-job", {"cluster_end_gpu_processes": "enforce"}, repeat_hours=1.0),
                          "Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**이며, 발견하면 바로 자동 종료합니다. 본인에게 DM으로 알립니다.\n")  # fmt: skip
-        self.assertEqual(said("container-outside-slurm", {"cluster_stop_containers": "enforce", "container_storage_gc_unused_days": 14}),
-                         "컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**이며, 만든 지 14일이 지나면 자동으로 "
+        self.assertEqual(said("container-outside-slurm", {"cluster_stop_containers": "enforce"}),
+                         "컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**이며, 발견하면 바로 자동으로 "
                          "멈춥니다(컨테이너와 데이터는 남습니다). 본인에게 DM으로 알립니다.\n")  # fmt: skip
         self.assertIn("**금지**이며, 접속을 차단하고 실행하면 바로 자동 종료합니다.", said("tunnel", {**listed, "cluster_end_tunnels": "enforce"}))  # fmt: skip
         self.assertEqual(said("process-outside-job", {"cluster_end_processes_outside_jobs": "enforce"}, repeat_hours=1.0),

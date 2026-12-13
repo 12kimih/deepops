@@ -157,7 +157,7 @@ class Language(unittest.TestCase):
             {"rule": "gpu-outside-job", "host": "n1", "user": "alice",
              "labels": {"process": "python", "device": "nvidia0"}},
             {"rule": "container-outside-slurm", "host": "n1", "user": "alice",
-             "labels": {person_alerts.CONTAINERS: 2.0, person_alerts.CONTAINER_DAYS: 14.0}},
+             "labels": {person_alerts.CONTAINERS: 2.0}},
             {"rule": "tunnel", "host": "n1", "user": "alice", "labels": {"process": "ngrok"}},
             {"rule": "outbound-ssh", "host": "n1", "user": "alice",
              "labels": {person_alerts.SSH_LIMIT: (20.0, "minute", 30.0)}},

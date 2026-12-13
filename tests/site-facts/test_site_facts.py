@@ -657,7 +657,7 @@ class RulesActive(unittest.TestCase):
             {i: (rows[i]["alert"], rows[i]["after_seconds"], rows[i]["repeat_hours"])
              for i in ("gpu-outside-job", "tunnel", "container-outside-slurm")},
             {"gpu-outside-job": ("GpuProcessOutsideJob", 900, 1), "tunnel": ("EgressTunnelRunning", 300, 1),
-             "container-outside-slurm": ("ContainerOutsideSlurm", 0, 24)},
+             "container-outside-slurm": ("ContainerOutsideSlurm", 0, 1)},
         )  # fmt: skip
         self.assertNotIn("alert", rows["disk"])
         self.assertEqual(rows["gpu-idle"]["repeat_hours"], 1)

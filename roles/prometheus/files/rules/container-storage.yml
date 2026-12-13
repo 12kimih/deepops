@@ -1,8 +1,9 @@
 ---
 # Users' container image stores (roles/container_storage_gc textfile metrics,
-# cluster_tools.container_gc). The disk itself is watched by the filesystem rules in
+# cluster_tools.container_gc) and the Docker containers outside Slurm (roles/host_evidence,
+# cluster_tools.docker_containers). The disk itself is watched by the filesystem rules in
 # host.yml; these say when the daily cleanup stopped working, and when a container
-# deepops did not start has run on a node past the site's grace period.
+# deepops did not start runs on a computing node.
 groups:
   - name: container-storage
     rules:
@@ -58,38 +59,39 @@ groups:
       - record: host:deepops_slurm_node:max
         expr: max by (host) (label_replace(deepops_slurm_node, "host", "$1", "node", "(.+)"))
       # A running container without deepops' label (roles/container_service sets it),
-      # created longer ago than the grace period: someone's own, outside Slurm, its
-      # limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job).
-      # Forbidden on a computing node, whose daily cleanup stops it (cluster_stop_containers,
-      # ContainerStopped); on any other host (a login node) containers are allowed (owner
-      # 2026-12-07). One that still runs is nobody's the host can name, an administrator's,
-      # or on a host where the rule only reports. The owner (the user label, cluster_tools.
-      # container_gc.owner; none when no bind mount names a person's home) is told by DM
-      # (user_rule, cluster_tools.person_alerts), the administrators at the same time.
+      # made more than a minute ago: someone's own, outside Slurm, its limits and its
+      # cleanup. Containers belong in jobs (pyxis, or podman in a job). Forbidden on a
+      # computing node, whose host evidence stops a person's within the minute
+      # (cluster_stop_containers, ContainerStopped); on any other host (a login node)
+      # containers are allowed (owner 2026-12-07). One that still runs is nobody's the
+      # host can name, an administrator's, or on a host where the rule only reports. The
+      # owner (the user label, cluster_tools.docker_containers.owner; none when no bind
+      # mount names a person's home) is told by DM (user_rule, cluster_tools.person_alerts),
+      # the administrators at the same time.
       - alert: ContainerOutsideSlurm
         expr: |
-          sum by (instance, host, user) (container_storage_gc_docker_unmanaged_stale{state="running"}) > 0
+          sum by (instance, host, user) (host_evidence_docker_unmanaged_stale{state="running"}) > 0
           and on (host) host:deepops_slurm_node:max
         keep_firing_for: 15m
         labels: {severity: warning, user_rule: container-outside-slurm}
         annotations:
           summary: >-
             {{ $value }} container(s) {{ if $labels.user }}of {{ $labels.user }}{{ else }}of
-            an unknown owner{{ end }} on {{ $labels.host }} run outside Slurm past the grace period
+            an unknown owner{{ end }} on {{ $labels.host }} run outside Slurm
           description: >-
-            Docker containers deepops did not start have run on the node longer than the
-            cleanup grace period, outside Slurm's limits and cleanup:
+            Docker containers deepops did not start have run on the node for more than a
+            minute, outside Slurm's limits and cleanup:
             `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing
             node: an owner named here is told by DM too (none: no bind mount names a
-            person's home). A person's are stopped by the daily cleanup
+            person's home). A person's are stopped within the minute
             (cluster_stop_containers); these were not: stop them, and have the work run as
             a job (pyxis, or podman in a job; docs/container/podman.md).
-          # evidence: rows('Containers outside Slurm on the host', 'container_storage_gc_docker_unmanaged{host=%q} > 0', '{user} {state} {value}', by='host', none='none');
-          #   rows('Past the grace period', 'container_storage_gc_docker_unmanaged_stale{host=%q} > 0', '{user} {state} {value}', by='host', none='none');
+          # evidence: rows('Containers outside Slurm on the host', 'host_evidence_docker_unmanaged{host=%q} > 0', '{user} {state} {value}', by='host', none='none');
+          #   rows('Over a minute old', 'host_evidence_docker_unmanaged_stale{host=%q} > 0', '{user} {state} {value}', by='host', none='none');
           #   rows('Their jobs on the node', 'count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})', '{job_id}', by=('host', 'user'), none='none holding a GPU')
-          evidence: "Containers outside Slurm on the host: {{ with printf `container_storage_gc_docker_unmanaged{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Past the grace period: {{ with printf `container_storage_gc_docker_unmanaged_stale{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Their jobs on the node: {{ with printf `count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.job_id }}{{ end }}{{ else }}none holding a GPU{{ end }}."
+          evidence: "Containers outside Slurm on the host: {{ with printf `host_evidence_docker_unmanaged{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Over a minute old: {{ with printf `host_evidence_docker_unmanaged_stale{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Their jobs on the node: {{ with printf `count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.job_id }}{{ end }}{{ else }}none holding a GPU{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
-      # A container of a person's the node stopped (cluster_tools.container_gc; it and what
+      # A container of a person's the node stopped (cluster_tools.host_evidence; it and what
       # it holds stay): its owner is told by DM, and the administrators read it in the
       # notices' record (class user). It stands minutes, so the run that tells people
       # (every 5) sees it.
@@ -101,11 +103,11 @@ groups:
         annotations:
           summary: "{{ $labels.host }} stopped the container {{ $labels.process }} of {{ $labels.user }}, which ran outside Slurm"
           description: >-
-            Containers outside Slurm are forbidden on a computing node past the cleanup grace
-            period (cluster_stop_containers). {{ $labels.user }} is told by DM (user_rule,
+            Containers outside Slurm are forbidden on a computing node; a person's is
+            stopped once it has run a minute (cluster_stop_containers). {{ $labels.user }} is told by DM (user_rule,
             cluster_tools.person_alerts). It is stopped, not removed: `docker ps -a` on the
             host.
           # evidence: fact('Stopped {value:duration} ago');
-          #   rows('Stopped by the last cleanup', 'rule_ended_timestamp_seconds{rule="container-outside-slurm", user=%q}', '{process} on {host} {value:time}', by='user')
-          evidence: "Stopped {{ $value | humanizeDuration }} ago. Stopped by the last cleanup: {{ with printf `rule_ended_timestamp_seconds{rule=\"container-outside-slurm\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          #   rows('Stopped in the last hour', 'rule_ended_timestamp_seconds{rule="container-outside-slurm", user=%q}', '{process} on {host} {value:time}', by='user')
+          evidence: "Stopped {{ $value | humanizeDuration }} ago. Stopped in the last hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"container-outside-slurm\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

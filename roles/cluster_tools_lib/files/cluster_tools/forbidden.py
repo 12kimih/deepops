@@ -9,9 +9,9 @@
 
 A rule that forbids a thing ends it at once (owner 2026-12-13): the program that measures
 the thing on its host ends what it found in the same run (cluster_tools.egress_metrics a
-tunnel program, cluster_tools.host_evidence a process on a GPU in no job,
-cluster_tools.container_gc a container past its time, stopped and never removed), so what
-is forbidden is judged once. What it ended is published as
+tunnel program, cluster_tools.host_evidence a process on a GPU in no job and a container
+outside Slurm, stopped and never removed), so what is forbidden is judged once. What it
+ended is published as
 
     rule_ended_timestamp_seconds{rule, user, process[, device]}
 

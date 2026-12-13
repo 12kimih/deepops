@@ -2,13 +2,11 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: container_storage_gc}
-  - role: deploy_defaults  # cluster_user_cache_days, cluster_stop_containers
+  - role: deploy_defaults  # cluster_user_cache_days
   - role: cluster_tools_lib  # cluster_tools.container_gc
   - role: prometheus_paths  # node_exporter_prom_dir
   - role: retired_settings  # slurm_container_storage_gc
-  - role: people_defaults  # people (container_storage_gc_people), cluster_exempt_uids
-  - role: deepops_paths  # deepops_container_label
-  - role: docker_restart  # docker_api_socket
+  - role: people_defaults  # people (container_storage_gc_people)
 
 galaxy_info:
   namespace: deepops

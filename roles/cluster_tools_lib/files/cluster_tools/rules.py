@@ -137,7 +137,7 @@ RULES = (
           "ssh_rate_block_max_minutes", "ssh_rate_mode", "cluster_user_warn_fraction"),
          "usage login-node", "policy/rules/#ssh-rate"),
     Rule("container-outside-slurm", "컴퓨팅 노드의 Slurm 잡 밖 컨테이너", "notice, end", "person_alerts",
-         ("container_storage_gc_unused_days", "cluster_stop_containers"), "usage", "policy/rules/#containers"),
+         ("cluster_stop_containers",), "usage", "policy/rules/#containers"),
     Rule("tunnel", "터널 프로그램", "notice, end, refuse", "person_alerts",
          ("egress_policy_mode", "egress_policy_tunnel_programs", "egress_policy_tunnel_programs_allowed",
           "cluster_end_tunnels"),

@@ -68,7 +68,6 @@ _cluster_tools_enforcers:
   quota: "{{ deepops_component_registry | component_hosts(groups, 'disk_quota', deepops_component_removals) }}"
   ssh_rate: "{{ deepops_component_registry | component_hosts(groups, 'ssh_rate', deepops_component_removals) }}"
   monitoring: "{{ deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals) }}"
-  containers: "{{ deepops_component_registry | component_hosts(groups, 'container_storage_gc', deepops_component_removals) }}"
   egress: "{{ deepops_component_registry | component_hosts(groups, 'egress_policy', deepops_component_removals) }}"
 # The nodes Slurm runs jobs on: none, and the rules about jobs are not this cluster's.
 _cluster_tools_job_nodes: "{{ groups | machines('slurm-node') }}"
@@ -82,11 +81,9 @@ _cluster_tools_usage_active:
   login-limits: "{{ cluster_tools_user_slice_limits | length > 0 }}"
   ssh-rate: "{{ _cluster_tools_enforcers.ssh_rate | length > 0 }}"
   # The rules an alert enforces by naming the person (cluster_tools.person_alerts): run
-  # where their measure is (the container cleanup's count, the egress policy's metrics,
-  # the host evidence's GPU processes).
-  container-outside-slurm: >-
-    {{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0
-       and _cluster_tools_enforcers.containers | length > 0 }}
+  # where their measure is (the host evidence's containers and GPU processes, the egress
+  # policy's metrics).
+  container-outside-slurm: "{{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0 }}"
   tunnel: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_enforcers.egress | length > 0 }}"
   gpu-outside-job: "{{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0 }}"
   # The computing nodes are jobs-only by default (node_user_policy_jobs_only).

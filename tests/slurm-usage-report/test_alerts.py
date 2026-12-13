@@ -99,15 +99,14 @@ class Texts(unittest.TestCase):
         """Owner 2026-12-13: what a rule forbids is ended at once, and the DM of a program
         that had ended, or of a try the firewall had refused, still said "종료 필요"."""
         done = {"outcome": "ended"}
-        days = {person_alerts.CONTAINER_DAYS: [gauge(14, host="n2")]}
         items = person_alerts.collect(Prom([
             alert("tunnel", "kim", alertname="EgressTunnelEnded", process="ngrok", **done),
             alert("tunnel", "kim", alertname="EgressTunnelTried", outcome="refused"),
             alert("gpu-outside-job", "kim", host="n3", process="python", device="nvidia2", **done),
             alert("container-outside-slurm", "lee", host="n2", process="web", **done),
-            alert("process-outside-job", "kim", host="n4", process="tmux", **done)], days))  # fmt: skip
+            alert("process-outside-job", "kim", host="n4", process="tmux", **done)]))  # fmt: skip
         self.assertEqual([person_alerts.dm_text(i) for i in items], [
-            "`n2` Slurm 잡 밖 Docker 컨테이너 `web` 자동 중지 (생성 14일 넘음)\n규정: 금지",
+            "`n2` Slurm 잡 밖 Docker 컨테이너 `web` 자동 중지\n규정: 금지",
             "`n3` Slurm 잡 밖 GPU 프로세스 `python` 자동 종료 (`nvidia2`)\n규정: 금지",
             "`n4` Slurm 잡 밖 프로세스 `tmux` 자동 종료\n규정: 금지",
             "`n1` 터널 서비스 접속 차단\n규정: 금지",
@@ -120,20 +119,16 @@ class Texts(unittest.TestCase):
             person_alerts.key(running), person_alerts.key(ended), "another fact: told at once"
         )
 
-    def test_a_container_is_told_with_how_many_and_how_old_as_its_host_counts(self):
+    def test_a_container_is_told_with_how_many_as_its_host_counts(self):
         """Owner 2026-12-05: a criterion is said in its figure. The host publishes the
-        count and the grace period (cluster_tools.container_gc); the bare words only
-        where it publishes none."""
-        figures = {
-            f"sum by (host, user) ({person_alerts.CONTAINERS})": [gauge(2, host="n2", user="lee")],
-            person_alerts.CONTAINER_DAYS: [gauge(14, host="n2"), gauge(14, host="n3")],
-        }
+        count (cluster_tools.host_evidence); the bare words only where it publishes none."""
+        figures = {f"sum by (host, user) ({person_alerts.CONTAINERS})": [gauge(2, host="n2", user="lee")]}
         other = alert("container-outside-slurm", "lee", host="n3")
         items = {i["host"]: i for i in person_alerts.collect(Prom([CONTAINER, other], figures))}
         self.assertEqual(person_alerts.fact(items["n2"]),
-                         "Slurm 잡 밖 Docker 컨테이너 2개 실행 중 (생성 14일 넘음)")  # fmt: skip
+                         "Slurm 잡 밖 Docker 컨테이너 2개 실행 중")  # fmt: skip
         self.assertEqual(person_alerts.fact(items["n3"]),
-                         "Slurm 잡 밖 Docker 컨테이너 실행 중 (생성 14일 넘음)", "no count from n3: none said")  # fmt: skip
+                         "Slurm 잡 밖 Docker 컨테이너 실행 중", "no count from n3: none said")  # fmt: skip
         self.assertEqual(person_alerts.key(items["n2"]), "container-outside-slurm n2 lee",
                          "the figures are no part of the key")  # fmt: skip
 
@@ -331,7 +326,8 @@ class Run(unittest.TestCase):
         return sent
 
     def test_each_person_is_told_at_once_and_again_by_the_kinds_tier(self):
-        """A tunnel repeats hourly while it lasts (a resource held now); a container outside Slurm daily, as often as it is counted."""
+        """A tunnel or a container outside Slurm repeats hourly while it lasts (a resource
+        held now, counted every minute), never within the hour."""
         with tempfile.TemporaryDirectory() as d:
             first = self.run_alerts([TUNNEL, CONTAINER], d)
             self.assertEqual(
@@ -341,9 +337,7 @@ class Run(unittest.TestCase):
             )  # fmt: skip
             self.assertEqual(self.run_alerts([TUNNEL, CONTAINER], d, NOW + 300), [], "five minutes on")
             hour = self.run_alerts([TUNNEL, CONTAINER], d, NOW + HOUR)
-            self.assertEqual([k for _, k, _ in hour], ["tunnel"], "the container's is daily")
-            day = self.run_alerts([CONTAINER], d, NOW + 24 * HOUR)
-            self.assertEqual([k for _, k, _ in day], ["container-outside-slurm"])
+            self.assertEqual([k for _, k, _ in hour], ["container-outside-slurm", "tunnel"])
 
     def test_a_job_outside_the_gpu_counts_is_cancelled_once_and_its_person_told(self):
         """Owner 2026-12-13: told only until then. One job on two nodes is one cancel and

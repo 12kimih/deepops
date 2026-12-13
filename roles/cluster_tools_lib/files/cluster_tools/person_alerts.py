@@ -27,9 +27,8 @@ be ended), and the person has to stop it.
 A rule with a figure says it (owner 2026-12-04: "빈도 초과" told no one how often): the
 outbound SSH limit is the one the hosts publish with their counts (SSH_LIMIT, SSH_BURST,
 cluster_tools.egress_metrics, from egress_policy_ssh_rate and egress_policy_ssh_burst),
-and a container's the count and the age its host publishes (CONTAINERS, CONTAINER_DAYS,
-cluster_tools.container_gc), read here by host; the bare words stay only where no host
-publishes it.
+and a container's the count its host publishes (CONTAINERS, cluster_tools.host_evidence),
+read here by host; the bare words stay only where no host publishes it.
 
 Each rule here forbids what its alert names, or limits an amount and has a level of its
 own (TEXTS; owner 2026-12-07: none only tells). A forbidden thing's DM ends with the
@@ -62,31 +61,27 @@ def _state(m):
 
 
 # The containers of one person deepops did not start that run on a host past the grace
-# period, and that period in days, as the host publishes them (cluster_tools.container_gc).
-CONTAINERS = 'container_storage_gc_docker_unmanaged_stale{state="running", user!=""}'
-CONTAINER_DAYS = "container_storage_gc_unused_days"
+# period, as the host publishes them (cluster_tools.host_evidence).
+CONTAINERS = 'host_evidence_docker_unmanaged_stale{state="running", user!=""}'
 
 
 def container_figures(prom):
-    """({(host, user): containers}, {host: days}): the figures a container's line states."""
-    count, days = {}, {}
+    """{(host, user): containers}: the figure a container's line states."""
+    count = {}
     for r in prom.query(f"sum by (host, user) ({CONTAINERS})"):
         count[(host_of(r["metric"]), r["metric"].get("user", ""))] = float(r["value"][1])
-    for r in prom.query(CONTAINER_DAYS):
-        days[host_of(r["metric"])] = float(r["value"][1])
-    return count, days
+    return count
 
 
 def _container(m):
-    """A container's line: how many and how old, in the figures its host publishes (the
-    bare words where it publishes none)."""
-    n, days = m.get(CONTAINERS), m.get(CONTAINER_DAYS)
+    """A container's line: how many, in the figure its host publishes (the bare words
+    where it publishes none)."""
+    n = m.get(CONTAINERS)
     ended = m.get(OUTCOME) == ENDED  # one container, stopped and kept
     return (
         "Slurm 잡 밖 Docker 컨테이너"
         + (f" `{_code(m, 'process')}`" if ended else f" {n:g}개" if n else "")
         + (" 자동 중지" if ended else f" {RUNS}")
-        + (f" (생성 {days:g}일 넘음)" if days else "")
     )
 
 
@@ -243,10 +238,9 @@ def collect(prom, user=None):
         if m[LABEL] == "outbound-ssh":  # the figures of the host that refuses, for its line
             limits = ssh_limits(prom) if limits is None else limits
             labels[SSH_LIMIT] = limits.get(host_of(m))
-        elif m[LABEL] == "container-outside-slurm":  # how many and how old, as the host counts them
+        elif m[LABEL] == "container-outside-slurm":  # how many, as the host counts them
             containers = container_figures(prom) if containers is None else containers
-            labels[CONTAINERS] = containers[0].get((host_of(m), m["user"]))
-            labels[CONTAINER_DAYS] = containers[1].get(host_of(m))
+            labels[CONTAINERS] = containers.get((host_of(m), m["user"]))
         elif m[LABEL] == "process-outside-job" and not m.get(OUTCOME):  # how many run
             outside = outside_figures(prom) if outside is None else outside
             labels[OUTSIDE] = outside.get((host_of(m), m["user"]))

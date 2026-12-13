@@ -99,6 +99,18 @@ read them. Node_exporter textfile series, every minute:
       When such a process was ended (for an hour after).
   host_evidence_jobs_only
       1 where that rule was read, 0 where the host has none.
+  host_evidence_docker_unmanaged{state,user}
+  host_evidence_docker_unmanaged_stale{state,user}
+      With docker in CONFIG ({socket, label, mode}): the containers the host's dockerd
+      holds that deepops did not start (no label, which roles/container_service sets),
+      running or stopped, by owner (cluster_tools.docker_containers: the one person whose
+      home holds the bind mounts, "" for nobody's), and of those the ones made more than
+      OUTSIDE_AFTER seconds ago. They run outside Slurm, its limits and its cleanup.
+      Where the site forbids them (a computing node: mode enforce) a person's that runs
+      past OUTSIDE_AFTER is stopped in the run that finds it, never removed; one whose
+      owner nobody can tell, or an administrator's (exempt_uids), is counted alone.
+  rule_ended_timestamp_seconds{rule="container-outside-slurm",user,process}
+      When such a container (process: its name) was stopped (for an hour after).
   host_evidence_part_last_success_timestamp_seconds{part}
       When each command a part of this is read with last answered (since when it has not,
       for one that never did): a part that keeps failing leaves the others' time current,
@@ -115,8 +127,8 @@ and does not answer is said on stderr (the journal) and left out the same way, s
 hung nvidia-smi does not cost the other facts.
 
 CONFIG: proc_root, cgroup_root, textfile, and the commands nvidia_smi and systemctl;
-optionally jobs_only, subuid, run, resolv_conf and nft (by default the paths the roles use).
-Beside the processes above it ends it changes nothing; they and the kernel stacks need root. Python 3.9 or newer, standard library only.
+optionally jobs_only, subuid, run, resolv_conf and nft (by default the paths the roles use),
+and docker. Beside the processes and containers above it ends it changes nothing; they and the kernel stacks need root. Python 3.9 or newer, standard library only.
 """
 
 import calendar
@@ -131,7 +143,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import config, enforcement, forbidden, job_cgroup, proc, prom, unit_guard
+from . import config, docker_containers, enforcement, forbidden, job_cgroup, proc, prom, unit_guard
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_textfile
@@ -139,7 +151,8 @@ from .files import write_textfile
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
 CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str, "run": str,
                    "nft": str, "resolv_conf": str, "gpu_outside_mode": str, "outside_mode": str, "people_uids": list,
-                   "exempt_uids": list}  # fmt: skip
+                   "exempt_uids": list, "docker": dict}  # fmt: skip
+DOCKER_KEYS = {"socket", "label", "mode"}
 # How long a process has run in no job before it is ended: one an SSH session starts
 # is moved into the job's cgroup within the login.
 OUTSIDE_AFTER = 60
@@ -209,6 +222,13 @@ def load_config(path):
         )
         if len(cfg.get("people_uids", ())) != 2:
             raise config.ConfigError(f"{path}: gpu_outside_mode needs people_uids: [first, last]")
+    if "docker" in cfg:
+        docker = cfg["docker"]
+        if set(docker) != DOCKER_KEYS or not all(isinstance(v, str) for v in docker.values()):
+            raise config.ConfigError(f"{path}: docker is {{socket, label, mode}}, each a string")
+        docker["mode"] = enforcement.mode(docker["mode"], "docker.mode", path, enforcement.SETTINGS)
+        if len(cfg.get("people_uids", ())) != 2:
+            raise config.ConfigError(f"{path}: docker needs people_uids: [first, last]")
     return cfg
 
 
@@ -342,6 +362,32 @@ def end_forbidden(cfg, rule_id, mode, rows, barred, what, uptime, **how):
     return [dict(r, user=users[r["pid"]]) for r in rows if r["pid"] in users], [
         r for r in rows if r["pid"] not in users
     ]
+
+
+def containers_outside(cfg, kept, now, log=lambda line: print(f"host-evidence: {line}")):
+    """{series: value} of the docker containers outside Slurm (cluster_tools.docker_containers),
+    a person's that runs past OUTSIDE_AFTER stopped on the config's mode; {} without a
+    dockerd, or with one that does not answer (said on stderr)."""
+    docker = cfg["docker"]
+    try:
+        found = docker_containers.listed(docker["socket"])
+    except (OSError, ValueError) as e:
+        print(f"docker: {e}", file=sys.stderr)
+        return {}
+    if found is None:
+        return {}
+    owners = docker_containers.homes(*map(int, cfg["people_uids"]))
+    made_before = now - OUTSIDE_AFTER
+    found, stopped = docker_containers.stop_outside(docker["mode"], docker["socket"], docker["label"], found,
+                                                    made_before, owners, exempt_names(cfg), log)  # fmt: skip
+    values = {}
+    for (state, past, user), count in docker_containers.counted(
+        found, docker["label"], made_before, owners
+    ).items():
+        name = "host_evidence_docker_unmanaged_stale" if past else "host_evidence_docker_unmanaged"
+        values[prom.key(name, state=state, user=user)] = count
+    values.update(forbidden.ended_series(docker_containers.RULE, stopped, kept, now))
+    return values
 
 
 def exempt_names(cfg, rule=None):
@@ -827,6 +873,8 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         values.update(forbidden.ended_series("process-outside-job", gone, kept, now))
         for (user, command), count in Counter((r["user"], r["process"]) for r in found).items():
             values[prom.key("host_evidence_outside_job_processes", user=user, process=command)] = count
+    if cfg.get("docker"):
+        values.update(containers_outside(cfg, kept, now))
     for row in left:
         key = prom.key("host_evidence_gpu_process_bytes", device=row["device"], user=name_of(row["uid"]),
                        process=row["process"])  # fmt: skip

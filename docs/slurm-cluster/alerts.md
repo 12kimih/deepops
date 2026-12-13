@@ -182,23 +182,23 @@ Why: No timestamp at all on a host with the unit installed (never ran, or every 
 
 ### ContainerOutsideSlurm
 
-{value} container(s) of {user}of an unknown owner on {host} run outside Slurm past the grace period (severity `warning`)
+{value} container(s) of {user}of an unknown owner on {host} run outside Slurm (severity `warning`)
 
-Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). A person's are stopped by the daily cleanup (cluster_stop_containers); these were not: stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md).
+Docker containers deepops did not start have run on the node for more than a minute, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). A person's are stopped within the minute (cluster_stop_containers); these were not: stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md).
 
-Evidence: Containers outside Slurm on the host, Past the grace period, Their jobs on the node.
+Evidence: Containers outside Slurm on the host, Over a minute old, Their jobs on the node.
 
-Why: A running container without deepops' label (roles/container_service sets it), created longer ago than the grace period: someone's own, outside Slurm, its limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job). Forbidden on a computing node, whose daily cleanup stops it (cluster_stop_containers, ContainerStopped); on any other host (a login node) containers are allowed (owner 2026-12-07). One that still runs is nobody's the host can name, an administrator's, or on a host where the rule only reports. The owner (the user label, cluster_tools. container_gc.owner; none when no bind mount names a person's home) is told by DM (user_rule, cluster_tools.person_alerts), the administrators at the same time.
+Why: A running container without deepops' label (roles/container_service sets it), made more than a minute ago: someone's own, outside Slurm, its limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job). Forbidden on a computing node, whose host evidence stops a person's within the minute (cluster_stop_containers, ContainerStopped); on any other host (a login node) containers are allowed (owner 2026-12-07). One that still runs is nobody's the host can name, an administrator's, or on a host where the rule only reports. The owner (the user label, cluster_tools.docker_containers.owner; none when no bind mount names a person's home) is told by DM (user_rule, cluster_tools.person_alerts), the administrators at the same time.
 
 ### ContainerStopped
 
 {host} stopped the container {process} of {user}, which ran outside Slurm (severity `warning`, class `user`)
 
-Containers outside Slurm are forbidden on a computing node past the cleanup grace period (cluster_stop_containers). {user} is told by DM (user_rule, cluster_tools.person_alerts). It is stopped, not removed: `docker ps -a` on the host.
+Containers outside Slurm are forbidden on a computing node; a person's is stopped once it has run a minute (cluster_stop_containers). {user} is told by DM (user_rule, cluster_tools.person_alerts). It is stopped, not removed: `docker ps -a` on the host.
 
-Evidence: Stopped by the last cleanup.
+Evidence: Stopped in the last hour.
 
-Why: A container of a person's the node stopped (cluster_tools.container_gc; it and what it holds stay): its owner is told by DM, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
+Why: A container of a person's the node stopped (cluster_tools.host_evidence; it and what it holds stay): its owner is told by DM, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
 
 ## disk-quota.yml
 

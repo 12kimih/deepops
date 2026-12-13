@@ -4,9 +4,10 @@ dependencies:
     vars: {platforms_role: host_evidence}
   - role: cluster_tools_lib  # cluster_tools.host_evidence
   - role: prometheus_paths  # node_exporter_prom_dir
-  - role: deepops_paths  # deepops_jobs_only_file
+  - role: deepops_paths  # deepops_jobs_only_file, deepops_container_label
+  - role: docker_restart  # docker_api_socket
   - role: people_defaults  # people, people_uid_min, people_uid_max, cluster_exempt_uids
-  - role: deploy_defaults  # cluster_end_gpu_processes, cluster_end_processes_outside_jobs
+  - role: deploy_defaults  # cluster_end_gpu_processes, cluster_end_processes_outside_jobs, cluster_stop_containers
 
 galaxy_info:
   namespace: deepops

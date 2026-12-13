@@ -18,7 +18,7 @@ import it into Enroot as a squashfs file and run that file with Pyxis.
 Containers run inside Slurm jobs, so the job's GPUs, CPUs, memory and cleanup apply to
 them. The Docker daemon on a compute node serves the cluster's own services; using it
 directly is an administrator's exception (the roster's `docker` role, which is root on
-the node), and a container it runs past the cleanup grace period raises an alert.
+the node); anyone else's is stopped once it has run a minute.
 
 | With Docker | On the cluster |
 |---|---|
@@ -237,13 +237,14 @@ Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `pass
 
 - **Containers outside Slurm.** Every container deepops starts carries the label
   `deepops.unit` (`deepops_container_label`, set by `roles/container_service`). The
-  daily cleanup counts the node's Docker containers without it, running and stopped,
-  and those created more than `container_storage_gc_unused_days` ago
-  (`container_storage_gc_docker_unmanaged`, `container_storage_gc_docker_unmanaged_stale`);
-  it never touches them. A running one past that age on a computing node, where
-  containers outside jobs are forbidden, raises `ContainerOutsideSlurm`: the
-  administrators get it, and its owner (the one person whose home directory holds its
-  bind mounts; Docker records no creator) a DM. On a login node containers are allowed.
+  host evidence counts the node's Docker containers without it every minute, running and
+  stopped, and those made more than a minute ago (`host_evidence_docker_unmanaged`,
+  `host_evidence_docker_unmanaged_stale`). On a computing node, where containers outside
+  jobs are forbidden, a person's running one is stopped once it has run a minute
+  (`cluster_stop_containers`; never removed) and its owner (the one person whose home
+  directory holds its bind mounts; Docker records no creator) gets a DM; one it could not
+  stop, or whose owner nobody can tell, raises `ContainerOutsideSlurm` for the
+  administrators. On a login node containers are allowed.
   `docker-prune.timer` (`roles/docker`, `docker_prune_after`) removes stopped
   containers, unused images and build cache by age, but never the images deepops'
   services run (`docker-prune-images` holds each for the prune). BuildKit's own garbage

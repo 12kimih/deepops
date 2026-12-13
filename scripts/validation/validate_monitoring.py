@@ -169,7 +169,7 @@ SOURCES = {
     "gpu_diag_idle": r"gpu_diag_idle_\w+",  # the weekly GPU diagnostics (roles/gpu_diag_idle)
     "host_evidence": r"host_evidence_\w+",  # the facts the alerts state (roles/host_evidence)
     # What a rule ended on its own, each by the check that found it (cluster_tools.forbidden:
-    # host_evidence, egress_metrics, container_gc).
+    # host_evidence, egress_metrics).
     "rule_ended": r"rule_ended_timestamp_seconds",
     "maintenance_window": r"maintenance_window_\w+",  # a window's state (roles/maintenance_window)
     "io_usage": r"io_usage_\w+",  # each job's and login's I/O (roles/io_usage)

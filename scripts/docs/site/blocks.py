@@ -632,15 +632,12 @@ def outside_rule(data):
 
 
 def container_rule(data):
-    """A container outside a job on a computing node: forbidden, and stopped after its days."""
+    """A container outside a job on a computing node: forbidden, and stopped within a minute."""
     r = rule(data, "container-outside-slurm")
     if not r["active"]:
         return "\n"
-    days = r["values"].get("container_storage_gc_unused_days")
     done = ended(
-        r,
-        "cluster_stop_containers",
-        f"만든 지 {days}일이 지나면 자동으로 멈춥니다(컨테이너와 데이터는 남습니다)",
+        r, "cluster_stop_containers", "발견하면 바로 자동으로 멈춥니다(컨테이너와 데이터는 남습니다)"
     )
     said = forbidden_rule(data, r, "잡 밖의 컨테이너는", done)
     return f"컨테이너는 Slurm 잡 안에서 실행하세요. {said}\n"
