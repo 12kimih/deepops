@@ -130,6 +130,13 @@ class Undeclared(unittest.TestCase):
         declared = diff("PropagateResourceLimits=NONE\n", "PropagateResourceLimitsExcept=MEMLOCK\n")
         self.assertEqual(se.undeclared(snapshot(), after, declared), [])
 
+    def test_the_job_completion_file_follows_its_plugin(self):
+        before = snapshot(SHOW + "JobCompLoc = /var/log/slurm_jobcomp.log\nJobCompType = jobcomp/filetxt\n")
+        after = snapshot(SHOW + "JobCompLoc = (null)\nJobCompType = (null)\n")
+        declared = diff("JobCompType=jobcomp/filetxt\n", "")
+        self.assertEqual(se.undeclared(before, after, declared), [])
+        self.assertEqual(len(se.undeclared(before, after, [])), 2)
+
     def test_a_nodes_field_needs_a_difference_on_its_line_or_its_gres_lines(self):
         after = snapshot(nodes=[node(real_memory=512, gres="gpu:1")])
         self.assertEqual(

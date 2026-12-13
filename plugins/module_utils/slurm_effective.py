@@ -31,6 +31,9 @@ FOLLOWS = {
     "propagateresourcelimitsexcept": {"propagateresourcelimits"},
     "maxnodecount": {"nodename"},
     "accountingstoragetres": {"grestypes", "nodename"},
+    # Unset, JobCompLoc means what JobCompType's plugin gives it: jobcomp/filetxt's
+    # /var/log/slurm_jobcomp.log, none without a plugin (slurm.conf(5), 26.05).
+    "jobcomploc": {"jobcomptype"},
 }
 # What a node's and a partition's configuration sets, of scontrol's JSON; the rest
 # (load, allocations, times) moves by itself.

@@ -352,6 +352,11 @@ slurm_conf_defaults:
   # (slurmd --conf-server); none keeps a copy. A site's list keeps enable_configless.
   # https://slurm.schedmd.com/configless_slurm.html
   SlurmctldParameters: [enable_configless]
+  # plugstack.conf includes plugstack.conf.d/*.conf, each host's own (tasks/plugstack.yml);
+  # slurmctld, parsing it to serve configless, takes no glob and logs an error at every
+  # start, which the message itself says to silence by this flag where it is expected
+  # (src/common/parse_config.c; slurm.conf(5) DebugFlags). A site's list keeps it.
+  DebugFlags: [GLOB_SILENCE]
   SlurmctldPidFile: /run/slurmctld/slurmctld.pid
   SlurmdPidFile: /run/slurm/slurmd.pid
   TaskPlugin: affinity,cgroup
