@@ -74,11 +74,22 @@ def mismatches(ansible, role, tasks_from, public, counter):
     return found
 
 
+# The roles are dealt into SHARDS runs, each a test method scripts/check.sh runs as a step
+# of its own: all of them in one took almost five minutes, the full check's second
+# longest step (2026-12-13).
+SHARDS = 4
+
+
+def roles(shard):
+    """Every SHARDS-th role with a task file, from the SHARD-th."""
+    return sorted({p.relative_to(ROOT).parts[1] for p in tracked("roles/*/tasks/*")})[shard::SHARDS]
+
+
 class IncludeScope(unittest.TestCase):
-    def test_include_arguments_mean_the_same_in_the_included_role(self):
+    def check(self, shard):
         ansible, counter = Ansible(), [0]
         broken, needs_public = [], set()
-        for role in sorted({p.relative_to(ROOT).parts[1] for p in tracked("roles/*/tasks/*")}):
+        for role in roles(shard):
             for tasks_from in task_files(role):
                 private = mismatches(ansible, role, tasks_from, False, counter)
                 if not private:
@@ -103,13 +114,35 @@ class IncludeScope(unittest.TestCase):
                 name, args = module(task)
                 if name == "include_role" and args.get("name") in needs_public and not args.get("public"):
                     private_sites.append(f"{path.relative_to(ROOT)}: {task.get('name')}: {args['name']}")
-        self.assertGreater(counter[0], MINIMUM_INCLUDES)
+        self.assertGreater(counter[0], MINIMUM_INCLUDES // SHARDS)
         self.maxDiff = None
         self.assertEqual(
             [f"set_fact first: {b}" for b in broken] + [f"public: true: {p}" for p in private_sites],
             [],
             "an include argument must mean in the included role what it means where written",
         )
+
+    def test_include_arguments_mean_the_same_in_the_included_role_0(self):
+        self.check(0)
+
+    def test_include_arguments_mean_the_same_in_the_included_role_1(self):
+        self.check(1)
+
+    def test_include_arguments_mean_the_same_in_the_included_role_2(self):
+        self.check(2)
+
+    def test_include_arguments_mean_the_same_in_the_included_role_3(self):
+        self.check(3)
+
+    def test_the_shards_hold_every_role_once(self):
+        dealt = [role for shard in range(SHARDS) for role in roles(shard)]
+        self.assertEqual(
+            sorted(dealt), sorted({p.relative_to(ROOT).parts[1] for p in tracked("roles/*/tasks/*")})
+        )
+        methods = [
+            m for m in dir(self) if m.startswith("test_include_arguments_mean_the_same_in_the_included_role_")
+        ]
+        self.assertEqual(len(methods), SHARDS)
 
 
 if __name__ == "__main__":

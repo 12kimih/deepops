@@ -1,5 +1,6 @@
 """Run the alert rule unit tests (alert-rules*.test.yml) with promtool."""
 
+import functools
 import re
 import sys
 import tempfile
@@ -62,19 +63,83 @@ def eval_order():
     return records + [g["name"] for g in groups if g["name"] not in records]
 
 
+# The cases are dealt into SHARDS runs of promtool, each about as long: one run evaluated
+# every case in turn, six minutes on one CPU, the full check's longest step (2026-12-13).
+SHARDS = 6
+
+
+def cost(case, step):
+    """What promtool spends on CASE: every rule once a step to its last eval_time."""
+    checks = case.get("alert_rule_test", []) + case.get("promql_expr_test", [])
+    return max((seconds(c["eval_time"]) for c in checks), default=0) / step + 1
+
+
+@functools.cache
+def shards():
+    """[{case file: [case]}] * SHARDS: the cases of every file, the costliest first, each to
+    the shard that costs least so far."""
+    dealt, load = [{} for _ in range(SHARDS)], [0.0] * SHARDS
+    every = []
+    for name in CASE_FILES:
+        case_file = yaml.safe_load((HERE / name).read_text())
+        step = seconds(case_file["evaluation_interval"])
+        every += [(cost(c, step), name, n, c) for n, c in enumerate(case_file["tests"])]
+    for spend, name, _, case in sorted(every, key=lambda e: (-e[0], e[1], e[2])):
+        least = load.index(min(load))
+        dealt[least].setdefault(name, []).append(case)
+        load[least] += spend
+    return dealt
+
+
 class AlertRuleTests(unittest.TestCase):
-    def test_alert_rules(self):
+    def promtool(self, shard):
+        """promtool on the cases of SHARD (shards())."""
         order = eval_order()
         with tempfile.TemporaryDirectory() as tmp:
             # The rules rendered per measured mount, for the cases' one mount.
             rendered = [str(p) for p in promtool_runner.render_rules(Path(tmp, "rendered"))]
-            for name in CASE_FILES:
+            names = []
+            for name, cases in shards()[shard].items():
                 case = yaml.safe_load((HERE / name).read_text())
+                case["tests"] = cases
                 case["rule_files"] = [str((HERE / f).resolve()) for f in case["rule_files"]] + rendered
                 case["group_eval_order"] = order
                 Path(tmp, name).write_text(yaml.safe_dump(case, sort_keys=False))
-            result = promtool_runner.run(["test", "rules", *CASE_FILES], cwd=tmp, mounts=[RULES])
+                names.append(name)
+            result = promtool_runner.run(["test", "rules", *names], cwd=tmp, mounts=[RULES])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    # One method a shard, which scripts/check.sh runs as a step of its own (the suite is
+    # .slow): the shards side by side take a sixth of the one run's six minutes.
+    def test_alert_rules_0(self):
+        self.promtool(0)
+
+    def test_alert_rules_1(self):
+        self.promtool(1)
+
+    def test_alert_rules_2(self):
+        self.promtool(2)
+
+    def test_alert_rules_3(self):
+        self.promtool(3)
+
+    def test_alert_rules_4(self):
+        self.promtool(4)
+
+    def test_alert_rules_5(self):
+        self.promtool(5)
+
+    def test_the_shards_hold_every_case_once(self):
+        dealt = [(name, c["name"]) for shard in shards() for name, cases in shard.items() for c in cases]
+        every = [
+            (name, c["name"])
+            for name in CASE_FILES
+            for c in yaml.safe_load((HERE / name).read_text())["tests"]
+        ]
+        self.assertEqual(sorted(dealt), sorted(every))
+        self.assertEqual(
+            len(shards()), len([m for m in dir(self) if re.fullmatch(r"test_alert_rules_[0-9]+", m)])
+        )
 
     def test_every_alert_keeps_firing_over_a_gap(self):
         missing = []
