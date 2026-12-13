@@ -52,6 +52,31 @@ class EachCheck(unittest.TestCase):
         found = self.problems(check, page, text, append)
         self.assertTrue(any(needle in p for p in found), f"{check.__name__}: {needle!r} not in {found}")
 
+    def test_a_particle_that_does_not_fit_the_value(self):
+        block = "<!-- BEGIN GENERATED: x:y -->{}<!-- END GENERATED: x:y -->{} "
+        page = "docs/guide/index.md"
+        self.assertNames(checks.particles, page, "\n" + block.format("12시간", "로"), "write '으로'")
+        self.assertNames(checks.particles, page, "\n" + block.format("**하루**", "으로"), "write '로'")
+        self.assertNames(checks.particles, page, "\n" + block.format("3", "를"), "write '을'")
+        for value, particle in (
+            ("12시간", "으로"),
+            ("하루", "로"),
+            ("파일", "로"),
+            ("1", "로"),
+            ("2", "가"),
+            ("`usage storage`", "로"),
+            ("80%", "를"),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    self.problems(checks.particles, page, "\n" + block.format(value, particle)), []
+                )
+        self.assertEqual(
+            self.problems(checks.particles, page, "\n" + block.format("12시간", "이하")),
+            [],
+            "a word that starts as a particle does is not one",
+        )
+
     def test_a_date_outside_the_notices(self):
         self.assertNames(
             checks.dates_outside_news, "docs/guide/index.md", "\n2026-12-09부터 바뀝니다.\n", "a date outside"

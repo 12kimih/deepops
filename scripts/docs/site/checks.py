@@ -540,11 +540,65 @@ def channel_guides(root, data):
     return []
 
 
+# --- Korean particles after a generated value -----------------------------------------
+
+# A particle written after a generated value must agree with how the value ends, as
+# Korean spelling has it: the value is the data's and changes (a default time from 하루
+# to 12시간), and the particle written beside it by hand then reads wrong ("12시간로").
+# Each pair: after a final consonant (받침), after none; 로 also follows a final ㄹ.
+PARTICLE_PAIRS = (("은", "는"), ("이", "가"), ("을", "를"), ("과", "와"), ("으로", "로"))
+AFTER_BLOCK = re.compile(
+    r"<!-- BEGIN GENERATED: (\S+) -->(.*?)<!-- END GENERATED: \1 -->(으로|로|은|는|이|가|을|를|과|와)(?![가-힣])",
+    re.S,
+)
+# How a digit is read at the end of a Korean number: its final consonant (0 none, 8 ㄹ).
+DIGIT_CODA = {"0": 21, "1": 8, "2": 0, "3": 16, "4": 0, "5": 0, "6": 1, "7": 8, "8": 8, "9": 0}
+MARKUP_END = "*_~ \t\n"
+
+
+def final_coda(text):
+    """The final consonant (0 none, 8 ㄹ, Unicode's index) of how TEXT ends when read in
+    Korean: a Hangul syllable or a digit, markup aside; None for any other ending (a
+    command, a symbol), which the writer judges."""
+    last = text.rstrip(MARKUP_END)[-1:]
+    if "가" <= last <= "힣":
+        return (ord(last) - ord("가")) % 28
+    return DIGIT_CODA.get(last)
+
+
+def particle_for(written, coda):
+    """The particle of WRITTEN's pair that follows a final consonant CODA."""
+    after, plain = next(pair for pair in PARTICLE_PAIRS if written in pair)
+    if after == "으로":
+        return plain if coda in (0, 8) else after
+    return plain if coda == 0 else after
+
+
+def particles(root, data):
+    """A particle after a generated value agrees with how the value ends (PARTICLE_PAIRS):
+    the default time changed from 하루 to 12시간 and a page read "12시간로"."""
+    out = []
+    for name, text in texts(root):
+        if not name.endswith(".md"):
+            continue
+        for m in AFTER_BLOCK.finditer(text):
+            coda = final_coda(m.group(2))
+            if coda is None:
+                continue
+            want = particle_for(m.group(3), coda)
+            if want != m.group(3):
+                line = text.count("\n", 0, m.end()) + 1
+                out.append(
+                    f"{name}:{line}: {m.group(3)!r} after {m.group(1)} ({m.group(2).strip()!r}): write {want!r}"
+                )
+    return out
+
+
 # Every check, in the order the hook runs them.
 CHECKS = (
     dates_outside_news, stale_blocks, notice_format, channel_guides, rule_anchors, rules_not_run, retired_commands, direct_rules,
     typed_values, environment_by_hand, stand_ins, time_bound, privilege, dates_used, shared_paths, terms, layout,
-    navigation, exports,
+    navigation, exports, particles,
 )  # fmt: skip
 
 
