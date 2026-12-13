@@ -14,6 +14,13 @@ upstreams:
     release_notes: https://docs.nvidia.com/deeplearning/frameworks/pytorch-release-notes/index.html
     audit: pending
     reason: "Images the validation playbooks run, not installed on hosts; no conformance audit written yet."
+  - name: "NCCL tests (validation)"
+    pin: "roles/deploy_defaults/defaults/main.yml#nccl_tests_version"
+    scheme: semver
+    version: "2.22.0"
+    release_notes: https://github.com/NVIDIA/nccl-tests/releases
+    audit: pending
+    reason: "Benchmarks the NCCL validation playbook builds inside a container, not installed on hosts; no conformance audit written yet."
   - name: "NGC TensorFlow container (validation)"
     pin: "roles/deploy_defaults/defaults/main.yml#ngc_ready_tensorflow_container"
     scheme: calendar

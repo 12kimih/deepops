@@ -22,6 +22,7 @@ pin). Each component's update steps are in [update-deepops.md](update-deepops.md
 | cluster_bot | `cluster_bot_ruamel_yaml_version` | `0.19.1` |  |
 | deploy_defaults | `ngc_ready_cuda_container` | `nvcr.io/nvidia/cuda:13.5.1-base-ubuntu24.04@sha256:57861610a87f` |  |
 | deploy_defaults | `ngc_ready_pytorch_container` | `nvcr.io/nvidia/pytorch:26.11-py3@sha256:0d31ce7e80cd` |  |
+| deploy_defaults | `nccl_tests_version` | `2.22.0` |  |
 | deploy_defaults | `ngc_ready_tensorflow_container` | `nvcr.io/nvidia/tensorflow:25.02-tf2-py3@sha256:c83b37d26f19` |  |
 | deploy_defaults | `validation_python_container` | `python:3.15-slim@sha256:65a65fc7b30b` |  |
 | deploy_defaults | `validation_small_container` | `alpine:3.25@sha256:694479177966` |  |

@@ -92,12 +92,16 @@ meaning, are the `vars:` at the top of the playbook; override any with `-e`:
 | Parameter | What it sets |
 |---|---|
 | `base_container` | the image the NCCL tests are built in: `ngc_ready_pytorch_container` (pinned NGC PyTorch, [versions.md](../deepops/versions.md)) by default, or a `.sqsh` path |
-| `compile_nccl_tests`, `nccl_tests_container` | build the tests into this `.sqsh` file (default), or run a container that already has them |
+| `compile_nccl_tests`, `nccl_tests_container` | build the tests into this `.sqsh` file (default), or run a container that already has them; the build takes the release `nccl_tests_version` pins in `roles/deploy_defaults`, checked by its SHA-256 |
 | `num_nodes`, `num_gpus`, `partition`, `timelimit` | the job's shape; empty `num_nodes` takes every idle node in the partition |
-| `allreduce_command`, `srun_exports`, `srun_options` | the test command and extra `srun` settings |
+| `allreduce_command`, `srun_exports`, `srun_options` | the test command and extra `srun` settings (the step's) |
+| `sbatch_options` | extra `sbatch` settings (the allocation's: `-w <nodes>`, `--account`, `--qos`) |
 | `cleanup` | delete the built `.sqsh` afterwards |
 
-The `base_container` must already have NCCL and MPI.
+The `base_container` must already have NCCL and MPI. Each step is a batch job that
+waits for itself (`sbatch --wait`) and runs `srun` inside it, so the playbook also runs
+where `interactive_jobs: false` refuses `srun` outside a batch job. The job's output is
+written beside `nccl_tests_container`, a directory the nodes must see (your home).
 
 Please refer to the following examples and adopt for your environment.
 

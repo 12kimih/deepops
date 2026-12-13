@@ -268,8 +268,10 @@ scancel <job_id>
 # reset the node states
 sudo scontrol update nodename=<node_names> state=idle
 
-# run the test again
-srun -N <num_nodes> --mpi=pmix --exclusive --container-image=registry.example.com/hpc/nccl-tests:latest --ntasks-per-node=<num_gpus_per_node> --gpus-per-task=1 all_reduce_perf -b 1M -e 4G -f 2 -g 1
+# run the test again, as a batch job (a site may refuse srun outside one)
+sbatch --wait -o nccl-%j.out -N <num_nodes> --exclusive --ntasks-per-node=<num_gpus_per_node> --gpus-per-task=1 \
+  --wrap 'srun --mpi=pmix --container-image=registry.example.com/hpc/nccl-tests:latest all_reduce_perf -b 1M -e 4G -f 2 -g 1'
+cat nccl-*.out
 ```
 
 ### Performance validation test results are suboptimal
@@ -287,7 +289,9 @@ Try running the test from the slurm login node, but with debug output enabled...
 
 ```bash
 # from the slurm login node
-$ NCCL_DEBUG=INFO srun -N <num_nodes> --mpi=pmix --exclusive --container-image=registry.example.com/hpc/nccl-tests:latest --ntasks-per-node=<num_gpus_per_node> --gpus-per-task=1 all_reduce_perf -b 1M -e 4G -f 2 -g 1
+$ NCCL_DEBUG=INFO sbatch --wait -o nccl-%j.out -N <num_nodes> --exclusive --ntasks-per-node=<num_gpus_per_node> --gpus-per-task=1 \
+    --wrap 'srun --mpi=pmix --container-image=registry.example.com/hpc/nccl-tests:latest all_reduce_perf -b 1M -e 4G -f 2 -g 1'
+$ cat nccl-*.out
 
 # examine the output, looking for any mention of `GDRDMA`
 # for example: `NET/IB/0/GDRDMA`

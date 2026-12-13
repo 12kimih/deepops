@@ -216,6 +216,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | default_target | systemd (the default target) | `rocky-10, rocky-9, ubuntu-24.04` | 2 requirements |  |
 | deploy_defaults | NGC CUDA container (validation) | `13.5.1-base-ubuntu24.04` | pending |  |
 | deploy_defaults | NGC PyTorch container (validation) | `26.11-py3` | pending |  |
+| deploy_defaults | NCCL tests (validation) | `2.22.0` | pending |  |
 | deploy_defaults | NGC TensorFlow container (validation) | `25.02-tf2-py3` | pending |  |
 | deploy_defaults | Python container (validation) | `3.15-slim` | pending |  |
 | deploy_defaults | Alpine container (user-path suite) | `3.25` | pending |  |

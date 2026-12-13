@@ -332,6 +332,12 @@ mig_manager_hooks: /etc/nvidia-mig-manager/hooks.yaml
 # upstream: registry \d+\.\d+\.\d+-base-ubuntu24\.04
 ngc_ready_cuda_container: "nvcr.io/nvidia/cuda:13.5.1-base-ubuntu24.04@sha256:57861610a87ffeb3848e414cf2ca3acf4c634298fce6af15ddaca0fae3420a43"
 ngc_ready_pytorch_container: "nvcr.io/nvidia/pytorch:26.11-py3@sha256:0d31ce7e80cda1b1f07357004530a2f41d6754a6ddae28af508134c63c59fe0b"
+# NVIDIA's NCCL tests, built in the PyTorch container by slurm-validation.yml: a
+# release's source archive, checked by its SHA-256 (a release follows the CUDA majors
+# its Makefile can target: v2.22 is the first for CUDA 13, whose nvcc has no sm_60).
+# upstream: git https://github.com/NVIDIA/nccl-tests v(\d+)\.(\d+)\.(\d+)
+nccl_tests_version: "2.22.0"
+nccl_tests_sha256: fd7d15b53cd7f3876388be9843f2189f784ee37a21427132493e51202b15c3f5
 # upstream: hold 25.02 is NGC's last TensorFlow container (NVIDIA ended the series)
 ngc_ready_tensorflow_container: "nvcr.io/nvidia/tensorflow:25.02-tf2-py3@sha256:c83b37d26f19ab00d8a13cf974edd079c3d099918ec3110c304a989d6e2f75d5"
 # upstream: registry 3\.\d+-slim

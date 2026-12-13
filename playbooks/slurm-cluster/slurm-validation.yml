@@ -1,5 +1,8 @@
 ---
-# Playbook designed to run a NCCL test across nodes in a cluster of DGXs
+# Playbook designed to run a NCCL test across nodes in a cluster of DGXs. Each step is
+# a batch job that waits for itself (sbatch --wait), whose srun runs inside it: a site
+# may refuse every srun outside a batch job (slurm_job_policy interactive_jobs: false).
+# The job's output file is in the directory of nccl_tests_container, which the nodes see.
 # Example to run on two nodes with no UCX, no HCOLL, and enp set for
 # out-of-band NCCL init:
 #   ansible-playbook -l slurm-cluster playbooks/slurm-cluster/slurm-validation.yml \
@@ -23,6 +26,8 @@
     #   false assumes nccl_tests_container already has the NCCL tests and uses
     #   the nccl_tests_container.
     compile_nccl_tests: true
+    # Int; CPUs of the build job, and the build's parallel jobs.
+    build_cpus: 10
     # String; NCCL allreduce test command.
     allreduce_command: "all_reduce_perf -b 1M -e 4G -f 2 -g 1"
     # Int; Number of GPUs per node. DGX-1 and DGX A100 Server have 8 GPUs.
@@ -34,8 +39,10 @@
     timelimit: "10:00"
     # String; Exports for srun command.
     srun_exports: NCCL_DEBUG=INFO
-    # String; Custom srun options.
+    # String; Custom srun options (the step's: --container-mounts, ...).
     srun_options:
+    # String; Custom sbatch options (the allocation's: -w <nodes>, --account, --qos, ...).
+    sbatch_options:
     # Int or empty; Number of nodes. If empty uses all idle nodes on the partition.
     num_nodes:
     # Bool; Delete the `nccl_tests_container` after running the playbook, only
@@ -61,15 +68,18 @@
         - compile_nccl_tests | bool
         - nccl_tests_container | splitext | last != ".sqsh"
 
+    # The pinned release (nccl_tests_version in roles/deploy_defaults), checked by its
+    # SHA-256 before it is unpacked; MPI=1 as its README builds the multi-node tests.
     - name: Set nccl tests compilation command
       ansible.builtin.set_fact:
-        ncclmake: |
-          mkdir -p /opt/nccl_tests
-          cd /opt/nccl_tests
-          NCCL_TESTS_COMMITISH=f773748b46
-          wget -q -O - https://github.com/NVIDIA/nccl-tests/archive/${NCCL_TESTS_COMMITISH}.tar.gz | \
-            tar --strip-components=1 -xzf - \
-          && CC=mpicc CXX=mpicxx make MPI=1
+        ncclmake: >-
+          set -e;
+          mkdir -p /opt/nccl_tests;
+          cd /opt/nccl_tests;
+          wget -q -O nccl-tests.tar.gz https://github.com/NVIDIA/nccl-tests/archive/refs/tags/v{{ nccl_tests_version }}.tar.gz;
+          echo "{{ nccl_tests_sha256 }}  nccl-tests.tar.gz" | sha256sum -c --quiet -;
+          tar --strip-components=1 -xzf nccl-tests.tar.gz;
+          CC=mpicc CXX=mpicxx make -j{{ build_cpus }} MPI=1;
           cp -R /opt/nccl_tests/build/* /usr/local/bin/
       when: compile_nccl_tests | bool
 
@@ -95,17 +105,24 @@
         state: absent
       when: compile_nccl_tests | bool
 
+    # On a GPU node, as the test: one GPU, since a GPU node may keep its cores for GPU
+    # jobs (RestrictedCoresPerGPU) and refuse a CPU-only one.
     - name: Compiling NCCL tests
       ansible.builtin.shell:
         cmd: |
-          srun -p {{ partition }} -N 1 \
-            --ntasks-per-node=1 \
-            --cpus-per-task=10 \
-            --container-image="{{ base_container }}" \
+          out="{{ nccl_tests_container | dirname }}/nccl-tests-build.out"
+          sbatch --wait --parsable -p {{ partition }} -N 1 --ntasks-per-node=1 --cpus-per-task={{ build_cpus }} --gpus=1 \
+            --job-name=nccl-tests-build --output="$out" {{ sbatch_options }} <<'JOB'
+          #!/bin/bash
+          srun --container-image="{{ base_container }}" \
             --container-save="{{ nccl_tests_container }}" \
             --container-remap-root \
             {{ srun_options }} \
             bash -c '{{ ncclmake }}'
+          JOB
+          rc=$?
+          cat "$out"; rm -f "$out"
+          exit $rc
         creates: "{{ nccl_tests_container }}"
       when: compile_nccl_tests | bool
 
@@ -147,17 +164,20 @@
     - name: Set nccl run command
       ansible.builtin.set_fact:
         ncclcmd: |
+          out="{{ nccl_tests_container | dirname }}/nccl-tests-run.out"
+          sbatch --wait --parsable -p {{ partition }} --time {{ timelimit }} -N {{ num_nodes_ }} \
+            --ntasks-per-node={{ num_gpus }} --gpus-per-task=1 --exclusive \
+            --job-name=nccl-tests-run --output="$out" {{ sbatch_options }} <<'JOB'
+          #!/bin/bash
           srun --export={{ srun_exports }} \
-            -p {{ partition }} \
-            --time {{ timelimit }} \
-            -N {{ num_nodes_ }} \
-            --ntasks-per-node={{ num_gpus }} \
-            --gpus-per-task=1 \
-            --exclusive \
             --no-container-remap-root \
             --container-image="{{ nccl_tests_container }}" \
             {{ srun_options }} \
             {{ allreduce_command }}
+          JOB
+          rc=$?
+          cat "$out"; rm -f "$out"
+          exit $rc
 
     - name: Print node/gpu counts and nccl tests run command
       ansible.builtin.debug:
