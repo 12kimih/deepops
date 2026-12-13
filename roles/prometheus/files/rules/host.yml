@@ -281,6 +281,24 @@ groups:
           #   booted()
           evidence: "Missing on the host: {{ with printf `host_evidence_nft_table_missing_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"family\" (sortByLabel \"table\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.family }} {{ $s.Labels.table }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A name server of /etc/resolv.conf that answers nothing: every name still
+      # resolves, through the next one, after the libc's five seconds for this one, so
+      # nothing fails and every lookup is slow.
+      - alert: HostDnsServerSilent
+        expr: max_over_time(host_evidence_dns_server_up[10m]) == 0
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.host }} asks the DNS server {{ $labels.server }}, which does not answer"
+          description: >-
+            Each name {{ $labels.host }} looks up waits for it before the next server is
+            asked. Is it down, does a firewall between them drop port 53, or does that
+            host run no DNS server? A resolv.conf that names it wrongly is the site's
+            settings' (warewulf_dns_servers, dns_resolver_upstreams, the host's network).
+          # evidence: rows('Servers of the host (1 answers)', 'host_evidence_dns_server_up{host=%q}', '{server} {value:count}', by='host')
+          evidence: "Servers of the host (1 answers): {{ with printf `host_evidence_dns_server_up{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"server\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.server }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A host that went down without shutting down (its login records have no shutdown
       # before this boot: power lost, a crash, a reset) and is back: HostDown resolves
       # and nothing kept what happened. For an hour after the boot, with what the BMC

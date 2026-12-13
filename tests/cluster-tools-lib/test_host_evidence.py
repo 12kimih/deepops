@@ -6,10 +6,13 @@ host out of memory no person, a failed unit no result)."""
 import os
 import stat
 import subprocess
+import socket
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -72,6 +75,7 @@ class Host:
                 "textfile": str(self.d / "prom/host-evidence.prom"),
                 "nvidia_smi": nvidia_smi or str(self.d / "no-nvidia-smi"),
                 "systemctl": systemctl or self.command("systemctl", "exit 0\n"),
+                "resolv_conf": str(self.d / "resolv.conf"),  # none: no server is asked
                 "run": str(self.d / "run"), "nft": self.command("nft", "echo asked >&2; exit 1\n"),
                 "wtmp": str(self.d / "wtmp"), "jobs_only": str(self.d / "jobs-only.json"), "subuid": str(self.d / "subuid")}  # fmt: skip
 
@@ -296,6 +300,46 @@ class Boot(unittest.TestCase):
         self.assertEqual(he.sel_time("12/07/2026", "16:45:29"), he.sel_time("12/07/2026", "04:45:29 PM KST"))
         self.assertIsNone(he.sel_time("Pre-Init", "0000000012"))
         self.assertNotIn(prom.key("host_evidence_boot_unclean"), he.collect(cfg, now=5, uptime=90000))
+
+
+class DnsServers(unittest.TestCase):
+    """Nodes named a host that ran no DNS server first, and each lookup waited five seconds
+    for it with nothing failing (2026-12-13)."""
+
+    def test_each_server_of_resolv_conf_is_asked_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d) / "resolv.conf"
+            conf.write_text("search x.example\n# nameserver 192.0.2.9\nnameserver 192.0.2.1\n"
+                            "  nameserver 192.0.2.2\nnameserver 192.0.2.1\n")  # fmt: skip
+            asked = []
+            answers = mock.patch.object(he, "dns_answers", lambda s: asked.append(s) or s.endswith(".2"))
+            with answers:
+                self.assertEqual(he.dns_servers(conf), {"192.0.2.1": False, "192.0.2.2": True})
+            self.assertEqual(asked, ["192.0.2.1", "192.0.2.2"])
+            self.assertEqual(he.dns_servers(f"{d}/none"), {})
+
+    def test_any_answer_counts_and_silence_or_a_closed_port_does_not(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
+            server.bind(("127.0.0.1", 0))
+            port = server.getsockname()[1]
+            self.assertFalse(he.dns_answers("127.0.0.1", port, wait=0.05), "silent")
+
+            def refuse():
+                for _ in range(he.DNS_TRIES + 1):  # the silent round's datagrams, then this one's
+                    query, client = server.recvfrom(512)
+                    server.sendto(query[:2] + b"\x81\x05" + query[4:], client)  # REFUSED
+
+            threading.Thread(target=refuse, daemon=True).start()
+            self.assertTrue(he.dns_answers("127.0.0.1", port, wait=2))
+        self.assertFalse(he.dns_answers("127.0.0.1", port, wait=0.05), "nothing listens")
+
+    def test_the_series_names_the_server(self):
+        h = Host(self)
+        cfg = h.cfg()
+        (h.d / "resolv.conf").write_text("nameserver 192.0.2.1\n")
+        with mock.patch.object(he, "dns_answers", lambda server: False):
+            values = he.collect(cfg, now=5)
+        self.assertEqual(values[prom.key("host_evidence_dns_server_up", server="192.0.2.1")], 0)
 
 
 class Tables(unittest.TestCase):

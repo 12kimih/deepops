@@ -701,6 +701,27 @@ tests:
               summary: "The nftables table ingress_policy is gone from m, and its rules with it"
               description: "Something deleted it or flushed every rule, while its unit still reads active. `systemctl reload ingress-policy` on m loads it again; where auditd runs, `ausearch -m NETFILTER_CFG` names the program that removed it."
 
+  - name: a name server of resolv.conf that answers nothing, not one that lost a few datagrams
+    interval: 1m
+    input_series:
+      - series: 'host_evidence_dns_server_up{host="n1",instance="n1:9100",server="192.0.2.1"}'
+        values: '0x40'
+      - series: 'host_evidence_dns_server_up{host="n1",instance="n1:9100",server="192.0.2.2"}'
+        values: '1 0 0 1 0 0 0 1 0x4 1 0x4 1 0x4 1 0x4 1 0x4 1 0x4'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HostDnsServerSilent
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: HostDnsServerSilent
+        exp_alerts:
+          - exp_labels: {host: "n1", instance: "n1:9100", server: "192.0.2.1", severity: "warning"}
+            exp_annotations:
+              evidence: "Servers of the host (1 answers): 192.0.2.1 0, 192.0.2.2 1."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 asks the DNS server 192.0.2.1, which does not answer"
+              description: "Each name n1 looks up waits for it before the next server is asked. Is it down, does a firewall between them drop port 53, or does that host run no DNS server? A resolv.conf that names it wrongly is the site's settings' (warewulf_dns_servers, dns_resolver_upstreams, the host's network)."
+
   - name: one person's failed user manager alerts no one; three people's on one host is the host's
     # 2026-12-03: one user@UID.service failed (a unit of the person's own that would not
     # stop) and reached the administrators, who can fix nothing in it; it also told of a

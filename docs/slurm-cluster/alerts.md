@@ -648,6 +648,16 @@ Evidence: Missing on the host, Host up for.
 
 Why: A table roles/nft_table loaded is gone from the kernel though its unit still reads active: what it kept out gets in, or what it carried stops (the inbound filter, the users' limit, the nodes' way out). roles/host_evidence compares.
 
+### HostDnsServerSilent
+
+{host} asks the DNS server {server}, which does not answer (severity `warning`, after `10m`)
+
+Each name {host} looks up waits for it before the next server is asked. Is it down, does a firewall between them drop port 53, or does that host run no DNS server? A resolv.conf that names it wrongly is the site's settings' (warewulf_dns_servers, dns_resolver_upstreams, the host's network).
+
+Evidence: Servers of the host (1 answers).
+
+Why: A name server of /etc/resolv.conf that answers nothing: every name still resolves, through the next one, after the libc's five seconds for this one, so nothing fails and every lookup is slow.
+
 ### HostBootedAfterCrash
 
 {host} went down without shutting down and booted at {value} (severity `warning`, after `5m`)

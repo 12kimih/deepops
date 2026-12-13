@@ -43,6 +43,12 @@ read them. Node_exporter textfile series, every minute:
       names the ruleset, the ruleset its tables) that the kernel no longer holds:
       somebody deleted it or flushed every rule. The unit stays active, so nothing
       above names it: a controller ran two hours without its inbound filter (2026-12).
+  host_evidence_dns_server_up{server}
+      Each nameserver of /etc/resolv.conf: 1 when it answered a query of this run (any
+      answer, DNS_TRIES of DNS_WAIT seconds each), 0 when none came. The libc asks them
+      in order and waits five seconds for a silent one before the next, so every name
+      still resolves and nothing fails: the nodes of a cluster named a host that ran no
+      DNS server first, and each lookup took five seconds for years (2026-12).
   host_evidence_boot_unclean
       In the first day after a boot: 1 when the host went down without shutting down
       (power lost, a crash, a reset), 0 after a shutdown, by the login records (wtmp(5):
@@ -98,7 +104,7 @@ and does not answer is said on stderr (the journal) and left out the same way, s
 hung nvidia-smi does not cost the other facts.
 
 CONFIG: proc_root, cgroup_root, textfile, and the commands nvidia_smi and systemctl;
-optionally jobs_only, subuid, run and nft (by default the paths the roles use).
+optionally jobs_only, subuid, run, resolv_conf and nft (by default the paths the roles use).
 It reads and changes nothing; the kernel stacks need root. Python 3.9 or newer, standard library only.
 """
 
@@ -107,6 +113,8 @@ import json
 import os
 import re
 import shutil
+import socket
+import struct
 import sys
 import time
 from collections import Counter
@@ -119,11 +127,15 @@ from .files import write_textfile
 
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
 CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str, "run": str,
-                   "nft": str}  # fmt: skip
+                   "nft": str, "resolv_conf": str}  # fmt: skip
 JOBS_ONLY = "/etc/deepops/jobs-only.json"
 SUBUID = "/etc/subuid"
 WTMP = "/var/log/wtmp"
 RUN = "/run"
+RESOLV_CONF = "/etc/resolv.conf"
+# How long a DNS server has to answer (seconds), and how often it is asked: a datagram is
+# lost now and then, and the libc itself gives it five seconds.
+DNS_WAIT, DNS_TRIES = 2, 3
 IPMI_DEVICE = "/dev/ipmi0"
 # struct utmp of utmp(5), 384 bytes on x86-64 and arm64: ut_type and ut_user are read.
 UTMP, UT_USER = 384, slice(44, 76)
@@ -524,6 +536,36 @@ def stopped_units(units):
     return out
 
 
+def dns_answers(server, port=53, wait=DNS_WAIT):
+    """Whether SERVER answers a DNS query (the root's name servers) at all."""
+    query = (
+        struct.pack(">HHHHHH", os.getpid() & 0xFFFF, 0x0100, 1, 0, 0, 0) + b"\0" + struct.pack(">HH", 2, 1)
+    )
+    try:
+        family, kind, proto, _, address = socket.getaddrinfo(
+            server, port, type=socket.SOCK_DGRAM, flags=socket.AI_NUMERICHOST
+        )[0]
+        with socket.socket(family, kind, proto) as s:
+            s.settimeout(wait)
+            s.connect(address)  # another host's datagram is no answer; a closed port is refused
+            for _ in range(DNS_TRIES):
+                s.send(query)
+                try:
+                    if s.recv(4096)[:2] == query[:2]:
+                        return True
+                except socket.timeout:
+                    pass
+    except OSError:
+        pass
+    return False
+
+
+def dns_servers(path):
+    """{nameserver of the resolv.conf PATH: whether it answers} (see the module's text)."""
+    servers = re.findall(r"(?m)^\s*nameserver\s+(\S+)", read(path) or "")
+    return {server: dns_answers(server) for server in dict.fromkeys(servers)}
+
+
 NFT_TABLE = re.compile(r"^table (\w+) (\w+)(?: \{\})?$", re.M)
 
 
@@ -688,6 +730,8 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         values[prom.key("host_evidence_unit_stopped_info", name=name)] = 1
     for family, table in missing_tables(cfg.get("run", RUN), cfg.get("nft", "nft")):
         values[prom.key("host_evidence_nft_table_missing_info", family=family, table=table)] = 1
+    for server, up in dns_servers(cfg.get("resolv_conf", RESOLV_CONF)).items():
+        values[prom.key("host_evidence_dns_server_up", server=server)] = int(up)
     uptime = time.clock_gettime(time.CLOCK_BOOTTIME) if uptime is None else uptime
     values.update(boot_facts(cfg, uptime))
     for name, ago in restarted_units(units, time.clock_gettime(time.CLOCK_MONOTONIC)).items():

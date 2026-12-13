@@ -333,6 +333,9 @@ stopped (`host_evidence_unit_stopped_info{name}`, for `HostServiceStopped`: a st
 unit is inactive, not failed, and no exporter says it was meant to run), each nftables
 table deepops loaded that the kernel no longer holds
 (`host_evidence_nft_table_missing_info{family,table}`, for `HostFirewallTableMissing`),
+whether each name server of `/etc/resolv.conf` answers
+(`host_evidence_dns_server_up{server}`, for `HostDnsServerSilent`: the next one answers
+in its place five seconds later, so nothing fails),
 each unit that
 ended by itself and was started again by systemd
 (`host_evidence_unit_restarted_timestamp_seconds{name}`, for `HostServiceRestarted`),

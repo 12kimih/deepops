@@ -110,6 +110,7 @@ PLAIN = {
 # (writer, label): why the value is no command line and no path under a home directory.
 REVIEWED = {
     (CT + "host_evidence.py", "family"): "an nftables table's family in a ruleset deepops wrote (inet, arp)",
+    (CT + "host_evidence.py", "server"): "a name server's address, as /etc/resolv.conf names it",
     (CT + "host_evidence.py", "table"): "an nftables table's name in a ruleset deepops wrote",
     (CT + "pin_watch.py", "name"): (
         "a pinned download's declaration name, refused unless lowercase letters, digits and underscores "
