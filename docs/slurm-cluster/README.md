@@ -258,6 +258,8 @@ The generated configuration also asserts that the shared filesystems are mounted
 The list comes from `nhc_check_mounts`, which defaults to the mountpoints in `nfs_mounts` so that it stays in step with what the `nfs` role mounts; set it explicitly to check a filesystem DeepOps does not manage, or to `[]` to skip the check.
 Each mountpoint gets a `check_file_test` before its `check_fs_mount_rw`: that walks into the directory, which triggers an `x-systemd.automount` entry nothing has accessed yet (see [slurm-nfs.md](slurm-nfs.md#mounting-reliably-at-boot)).
 
+On a node with InfiniBand it drains the node when a port that was up when the deploy read the node (`roles/facts` `infiniband.fact`) is down or runs at another rate than it had (NHC's `check_hw_ib`, `nhc_check_infiniband`): NCCL, UCX and Storage Scale leave such a port out without a word, and every job between nodes runs at a fraction of the bandwidth. A port that was not up then is not checked; deploy again after one is repaired.
+
 On GPU nodes it drains a node whose current boot logged an XID listed in `nhc_gpu_drain_xids`: by default the XIDs whose immediate action in NVIDIA's [XID catalog](https://docs.nvidia.com/deploy/xid-errors/analyzing-xid-catalog.html) is a GPU reset or a reboot (a GPU fallen off the bus, uncontained ECC, GSP errors...).
 Faults of the application itself (XID 13, 31, 43, 45, 94) leave the node in service.
 It also drains a node whose row remapping is pending (applied at the next GPU reset) or has failed (no spare rows left, NVIDIA's RMA criterion; `nhc_gpu_check_remapped_rows`).

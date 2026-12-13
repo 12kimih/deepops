@@ -107,6 +107,26 @@ class NhcConf(unittest.TestCase):
         text = conf("debian.yml", "Debian", nhc_check_interfaces=["eth0", "ib0"])
         self.assertIn(" node1 || check_hw_eth eth0\n node1 || check_hw_eth ib0\n", text)
 
+    def test_infiniband_ports_up_when_read_are_checked_at_their_rate(self):
+        """A port that drops or trains at a lower rate drains the node; one down when the
+        facts were read (unused, uncabled) and RoCE ports are not checked."""
+        ports = [
+            {"port": "mlx5_0:1", "state": "ACTIVE", "phys_state": "LinkUp", "rate": "200", "link_layer": "InfiniBand"},
+            {"port": "mlx5_1:1", "state": "DOWN", "phys_state": "Disabled", "rate": "10", "link_layer": "InfiniBand"},
+            {"port": "mlx5_2:1", "state": "ACTIVE", "phys_state": "LinkUp", "rate": "100", "link_layer": "Ethernet"},
+            {"port": "mlx5_3:1", "state": "ACTIVE", "phys_state": "LinkUp", "rate": "400", "link_layer": "InfiniBand"},
+        ]  # fmt: skip
+        local = {**FACTS["ansible_local"], "infiniband": {"present": True, "ports": ports}}
+        facts = {**FACTS, "os_family": "RedHat", "ansible_local": local}
+        text = conf("redhat.yml", "RedHat", ansible_facts=facts)
+        self.assertIn(" node1 || check_hw_ib 200 mlx5_0:1\n node1 || check_hw_ib 400 mlx5_3:1\n", text)
+        self.assertNotIn("mlx5_1", text)
+        self.assertNotIn("mlx5_2", text)
+        self.assertNotIn(
+            "check_hw_ib", conf("redhat.yml", "RedHat", ansible_facts=facts, nhc_check_infiniband=False)
+        )
+        self.assertNotIn("check_hw_ib", conf("redhat.yml", "RedHat"), "a host without the fact's ports")
+
     def test_each_gpu_check_turns_off(self):
         text = conf("debian.yml", "Debian", gpus=8, nhc_gpu_drain_xids=[], nhc_gpu_check_remapped_rows=False)
         self.assertNotIn("check_nv_xid", text)

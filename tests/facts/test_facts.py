@@ -88,19 +88,36 @@ class Bmc(unittest.TestCase):
 class Infiniband(unittest.TestCase):
     """infiniband.fact: the component map's hardware: infiniband (plugins/filter/components.py)."""
 
+    def ib(self, tmp, **env):
+        return fact("infiniband", SYSFS_PCI=f"{tmp}/pci", SYSFS_INFINIBAND=f"{tmp}/ib", **env)
+
     def test_an_infiniband_controller_on_any_vendor(self):
         with tempfile.TemporaryDirectory() as tmp:
-            write(tmp, {"0000:4b:00.0/class": "0x020700", "0000:4b:00.0/vendor": "0x15b3"})
-            self.assertEqual(fact("infiniband", SYSFS_PCI=tmp), {"present": True})
+            write(tmp, {"pci/0000:4b:00.0/class": "0x020700", "pci/0000:4b:00.0/vendor": "0x15b3"})
+            self.assertEqual(self.ib(tmp), {"present": True, "ports": []})
 
     def test_an_ethernet_port_is_none(self):
         with tempfile.TemporaryDirectory() as tmp:
-            write(tmp, {"0000:4b:00.0/class": "0x020000", "0000:4b:00.0/vendor": "0x15b3"})
-            self.assertEqual(fact("infiniband", SYSFS_PCI=tmp), {"present": False})
+            write(tmp, {"pci/0000:4b:00.0/class": "0x020000", "pci/0000:4b:00.0/vendor": "0x15b3"})
+            self.assertEqual(self.ib(tmp), {"present": False, "ports": []})
 
     def test_no_pci_devices_is_false(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(fact("infiniband", SYSFS_PCI=tmp), {"present": False})
+            self.assertEqual(self.ib(tmp), {"present": False, "ports": []})
+
+    def test_each_rdma_port_as_nhc_reads_it(self):
+        """roles/nhc checks each port up when the facts were read (check_hw_ib rate device:port)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ports = {"mlx5_0": ("4: ACTIVE", "5: LinkUp", "200 Gb/sec (4X HDR)", "InfiniBand"),
+                     "mlx5_1": ("1: DOWN", "3: Disabled", "10 Gb/sec (4X SDR)", "InfiniBand")}  # fmt: skip
+            for dev, (state, phys, rate, layer) in ports.items():
+                write(tmp, {f"ib/{dev}/ports/1/state": state, f"ib/{dev}/ports/1/phys_state": phys,
+                            f"ib/{dev}/ports/1/rate": rate, f"ib/{dev}/ports/1/link_layer": layer})  # fmt: skip
+            self.assertEqual(
+                self.ib(tmp)["ports"],
+                [{"port": "mlx5_0:1", "state": "ACTIVE", "phys_state": "LinkUp", "rate": "200", "link_layer": "InfiniBand"},
+                 {"port": "mlx5_1:1", "state": "DOWN", "phys_state": "Disabled", "rate": "10", "link_layer": "InfiniBand"}],
+            )  # fmt: skip
 
 
 class Topology(unittest.TestCase):

@@ -37,6 +37,15 @@
 {% endfor %}
 
 {% endif %}
+{% set ib_ports = (host.local.infiniband | default({})).ports | default([]) | selectattr('state', 'equalto', 'ACTIVE')
+   | selectattr('phys_state', 'equalto', 'LinkUp') | selectattr('link_layer', 'equalto', 'InfiniBand') | list %}
+{% if nhc_check_infiniband | bool and ib_ports | length > 0 %}
+# The InfiniBand ports up when the deploy read the node, at their rate in Gb/s (nhc_check_infiniband)
+{% for port in ib_ports %}
+ {{ host.name }} || check_hw_ib {{ port.rate }} {{ port.port }}
+{% endfor %}
+
+{% endif %}
 {% if nhc_check_pcie_acs | bool %}
 # PCIe ACS back on (roles/pcie_acs): GPUs below one PCIe switch lose peer-to-peer
  {{ host.name }} || check_pcie_acs {{ pcie_acs_program }}

@@ -826,6 +826,8 @@ hpcsdk_install_in_path: false
 #nhc_gpu_drain_xids: [46, 62, 64, 79, 95, 110, 119, 120, 140, 143, 155, 156, 158, 160, 166, 167, 169, 175, 179, 180, 181, 184]
 #nhc_nvidia_smi_timeout: 10
 #nhc_gpu_check_remapped_rows: true
+# Drain a node whose InfiniBand port, up at deploy time, is down or at another rate.
+#nhc_check_infiniband: true
 # Network interfaces that drain the node when down, by name (none by default).
 #nhc_check_interfaces: [eth0]  # example
 

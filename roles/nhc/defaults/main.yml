@@ -48,6 +48,15 @@ nhc_check_mounts: "{{ nfs_mounts | default([]) | map(attribute='mountpoint') | l
 # go with containers, so the file changed on every run.
 nhc_check_interfaces: []
 
+# Drain a node whose InfiniBand port is no longer up at the rate it had: each port that was
+# ACTIVE (LinkUp) when the deploy read the node (roles/facts infiniband.fact) gets NHC's
+# check_hw_ib with its rate, as NHC's own DGX A100 example does for each port
+# (templates/nhc.conf.example-dgxa100). A port down, or trained at a lower rate after a
+# reboot or a cable fault, otherwise leaves the node in service at a fraction of its
+# bandwidth: NCCL, UCX and Storage Scale leave such a port out without a word. A port not
+# up when the facts were read is not checked; a deploy after a port is repaired adds it.
+nhc_check_infiniband: true
+
 # Local directories whose filesystem drains the node when nearly full (less than
 # nhc_min_free of its space or inodes left): a job filling its /tmp (slurm_job_private_dirs)
 # fills the disk below it, and with it slurmd's spool and the logs. Each is checked on

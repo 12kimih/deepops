@@ -264,7 +264,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nfs_client | NFS client (nfs-common) | `ubuntu-24.04, rocky-9, rocky-10` | 5 requirements | `no-automount-home` (storage N8 unverified claim, 2027-01-05 other) |
 | nfsd_usage | bpftrace | `ubuntu-24.04` | 5 requirements |  |
 | nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements | `no-proxy` (containers N1, parked other) |
-| nhc | LBNL Node Health Check | `1.5.1` | 4 requirements | `cycle-claim` (scheduler S13 unverified claim, 2027-01-05 other) |
+| nhc | LBNL Node Health Check | `1.5.1` | 5 requirements | `cycle-claim` (scheduler S13 unverified claim, 2027-01-05 other) |
 | node_exporter | node_exporter | `v1.13.1` | 8 requirements | `tmpfiles-order-claim` (monitoring node_exporter unverified claim (tmpfiles ordering), 2027-01-05 other) |
 | node_exporter | node_exporter's container on the host (AppArmor, SELinux, host firewall) | `ubuntu-24.04, rocky-9, rocky-10` | 5 requirements |  |
 | node_user_policy | cronie, at, polkit and systemd user managers (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |

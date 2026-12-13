@@ -1,11 +1,18 @@
 #!/bin/bash
-# {"present": true|false}: whether this host has an InfiniBand adapter on its PCI buses
-# (class 0x0207, "InfiniBand controller"), whether or not a driver has it. A ConnectX
-# port in InfiniBand mode is one; in Ethernet mode it is a network controller (0x0200)
-# and needs no InfiniBand stack. The component map reads it (plugins/filter/components.py,
-# hardware: infiniband): rdma-core, which loads IPoIB, is installed only where it says true.
-# SYSFS_PCI is the PCI device directory, for the tests.
+# {"present": true|false, "ports": [...]}: whether this host has an InfiniBand adapter on
+# its PCI buses (class 0x0207, "InfiniBand controller"), whether or not a driver has it. A
+# ConnectX port in InfiniBand mode is one; in Ethernet mode it is a network controller
+# (0x0200) and needs no InfiniBand stack. The component map reads it
+# (plugins/filter/components.py, hardware: infiniband): rdma-core, which loads IPoIB, is
+# installed only where it says true.
+# ports: each RDMA port the kernel has (/sys/class/infiniband, once rdma-core loaded the
+# drivers), as NHC's check_hw_ib reads them: "mlx5_0:1", its state and physical state
+# (ACTIVE, LinkUp), its rate in Gb/s and its link layer (InfiniBand, Ethernet for RoCE).
+# roles/nhc checks that each port active when the facts were read stays so.
+# SYSFS_PCI and SYSFS_INFINIBAND are the PCI device and RDMA device directories, for the
+# tests.
 pci="${SYSFS_PCI:-/sys/bus/pci/devices}"
+rdma="${SYSFS_INFINIBAND:-/sys/class/infiniband}"
 present=false
 for dev in "$pci"/*; do
     [ -r "$dev/class" ] || continue
@@ -16,4 +23,14 @@ for dev in "$pci"/*; do
             ;;
     esac
 done
-printf '{"present": %s}\n' "$present"
+ports=""
+for port in "$rdma"/*/ports/*; do
+    [ -r "$port/state" ] || continue
+    device="${port%/ports/*}"
+    read -r _ state < "$port/state"
+    read -r _ phys_state < "$port/phys_state"
+    read -r rate _ < "$port/rate"
+    read -r link_layer < "$port/link_layer"
+    ports="$ports${ports:+, }{\"port\": \"${device##*/}:${port##*/}\", \"state\": \"$state\", \"phys_state\": \"$phys_state\", \"rate\": \"$rate\", \"link_layer\": \"$link_layer\"}"
+done
+printf '{"present": %s, "ports": [%s]}\n' "$present" "$ports"
