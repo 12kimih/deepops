@@ -24,3 +24,7 @@ _netplan_restore: >-
   for f in "$keep"/*; do [ -f "$f" ] || continue;
   cp -a "$f" "$dir/.deepops-restore" && mv -f "$dir/.deepops-restore" "$dir/${f##*/}" || exit 1; done;
   for f in "$dir"/*; do [ -f "$f" ] || continue; [ -e "$keep/${f##*/}" ] || rm -f "$f" || exit 1; done
+# NetworkManager's daemon, and where netplan's generator writes its profiles (netplan(5),
+# "netplan-<id>"): apply.yml drops those where the daemon is not installed.
+netplan_nm_binary: /usr/sbin/NetworkManager
+netplan_nm_profiles_dir: /run/NetworkManager/system-connections

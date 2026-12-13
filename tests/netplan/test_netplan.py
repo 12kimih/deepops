@@ -98,6 +98,23 @@ class Netplan(unittest.TestCase):
             "Write ", out.split("Set aside the files", 1)[0].split("Keep what to go back to", 1)[1]
         )
 
+    def test_netplan_s_networkmanager_profiles_go_only_where_networkmanager_is_not(self):
+        """netplan apply starts NetworkManager whenever a profile of netplan's was there
+        before it ran, and fails where it is not installed (2026-12-14)."""
+        (self.dir / "01-netcfg.yaml").write_text(HAND % "10.0.0.5/16")
+        (self.dir / "90-NM-x.yaml").write_text("network:\n  version: 2\n")
+        profiles = self.base / "nm"
+        profiles.mkdir()
+        (profiles / "netplan-NM-x.nmconnection").write_text("")
+        (profiles / "other.nmconnection").write_text("")
+        paths = {"netplan_nm_profiles_dir": str(profiles), "netplan_nm_binary": str(self.base / "no-such")}
+        _, out = self.check(**paths)
+        dropped = out.split("Drop them where NetworkManager is not installed", 1)[1].split("TASK", 1)[0]
+        self.assertIn("netplan-NM-x.nmconnection", dropped)
+        self.assertNotIn("other.nmconnection", dropped)
+        _, out = self.check(**{**paths, "netplan_nm_binary": str(self.base / "play.yml")})
+        self.assertNotIn("netplan-NM-x.nmconnection", out)
+
     def test_a_change_is_written_and_applied_with_the_way_back(self):
         (self.dir / "01-netcfg.yaml").write_text(HAND % "10.0.0.9/16")
         decided, out = self.check()

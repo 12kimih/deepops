@@ -178,6 +178,30 @@
           {{ ansible_failed_task.name }} failed: {{ ansible_failed_result.msg | default('') | trim }}
           The previous configuration is back in place and the way back disarmed.
 
+# netplan's generator writes a NetworkManager profile for every file NetworkManager
+# renders (netplan_nm_profiles_dir), and `netplan apply` starts
+# NetworkManager whenever such a profile was there before it ran (netplan_cli apply.py,
+# old_files_nm), installed or not: a NetworkManager leftover set aside on a host without
+# NetworkManager failed the apply (2026-12-14). Without NetworkManager nothing reads them.
+- name: Find NetworkManager
+  ansible.builtin.stat:
+    path: "{{ netplan_nm_binary }}"
+  register: netplan_nm_installed
+
+- name: List the NetworkManager profiles netplan generated
+  find_present:
+    paths: "{{ netplan_nm_profiles_dir }}"
+    patterns: ["netplan-*"]
+  register: netplan_nm_profiles
+  when: not netplan_nm_installed.stat.exists
+
+- name: Drop them where NetworkManager is not installed
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ netplan_nm_profiles.files | default([]) | map(attribute='path') | list }}"
+  when: not netplan_nm_installed.stat.exists
+
 # In the background: the connection may drop while the links are reconfigured. --state:
 # a virtual device the change drops is removed (netplan-apply(8), KNOWN ISSUES). The
 # way back is disarmed only once this job has finished and succeeded (way_back_job).
