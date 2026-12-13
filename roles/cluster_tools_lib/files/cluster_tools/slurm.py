@@ -98,11 +98,15 @@ def failure(error):
 # that field's name, never with figures quietly read as zero, and tests check every
 # fixture (one per Slurm release) against the same list.
 
+# Every partition and every job (--all): without it scontrol leaves out the partitions
+# that are Hidden or closed to the caller's groups and every job in them (scontrol(1)
+# -a), so a job running in an administrators' hidden partition held its nodes unseen,
+# and anything judging processes against the jobs took its for no job's.
 QUERIES = {
-    "nodes": (("scontrol", "--json", "show", "nodes"), "nodes"),
-    "partitions": (("scontrol", "--json", "show", "partitions"), "partitions"),
-    "jobs": (("scontrol", "--json", "show", "jobs"), "jobs"),
-    "jobs_detail": (("scontrol", "-d", "--json", "show", "jobs"), "jobs"),
+    "nodes": (("scontrol", "--all", "--json", "show", "nodes"), "nodes"),
+    "partitions": (("scontrol", "--all", "--json", "show", "partitions"), "partitions"),
+    "jobs": (("scontrol", "--all", "--json", "show", "jobs"), "jobs"),
+    "jobs_detail": (("scontrol", "--all", "-d", "--json", "show", "jobs"), "jobs"),
     "qos": (("sacctmgr", "--json", "show", "qos"), "qos"),
     "associations": (("sacctmgr", "--json", "show", "assoc"), "associations"),
     # The database keeps every cluster's associations; parse() keeps this cluster's

@@ -74,9 +74,9 @@ class ReadinessTests(unittest.TestCase):
         self.commands.append(command)
         if command[0] == self.fail_command:
             return 1, "private output", "private failure"
-        if command[:4] == ["scontrol", "--json", "show", "nodes"]:
+        if command[:5] == ["scontrol", "--all", "--json", "show", "nodes"]:
             return 0, self.node if isinstance(self.node, str) else slurm_reply("nodes", [self.node]), ""
-        if command[:4] == ["scontrol", "--json", "show", "partitions"]:
+        if command[:5] == ["scontrol", "--all", "--json", "show", "partitions"]:
             return 0, slurm_reply("partitions", [self.partition]), ""
         if command == ["enroot", "version"]:
             return 0, "3.5.0", ""

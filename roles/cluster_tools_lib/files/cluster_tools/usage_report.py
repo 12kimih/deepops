@@ -1377,7 +1377,9 @@ def io(cfg, args):
     failures, ended, cancels = [], set(), after > 0
     if cancels and now_held:
         try:
-            running = set(run("squeue", "--noheader", "--states=RUNNING,SUSPENDED", "--format=%A").split())
+            running = set(
+                run("squeue", "--all", "--noheader", "--states=RUNNING,SUSPENDED", "--format=%A").split()
+            )
             ended = {job for p in now_held.values() for _, job, _ in p["jobs"]} - running
         except Error as e:
             failures.append(f"asking Slurm which jobs run, so nothing was cancelled: {e}")

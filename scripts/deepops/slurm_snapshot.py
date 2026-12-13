@@ -211,7 +211,8 @@ class Export:
             ("node", "nodes.txt"),
             ("reservation", "reservations.txt"),
         ):
-            self.command(rel, ["scontrol", "show", kind, "-o"], rel.replace(".txt", ".err"))
+            # --all: hidden partitions and those closed to the caller's groups too.
+            self.command(rel, ["scontrol", "--all", "show", kind, "-o"], rel.replace(".txt", ".err"))
 
     def sacctmgr(self, cluster):
         rows = {}

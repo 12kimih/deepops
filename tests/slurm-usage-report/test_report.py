@@ -690,7 +690,7 @@ class CancelTests(unittest.TestCase):
         def slurm_answer(*cmd):
             if cmd[0] == "scancel":
                 gone.update(cmd[1:])
-            if cmd[:4] != ("scontrol", "--json", "show", "jobs"):
+            if cmd[:5] != ("scontrol", "--all", "--json", "show", "jobs"):
                 return ""
             return job_reply(cmd[-1], *(after if cmd[-1] in gone else ("RUNNING",)), user=owners.get(cmd[-1]))
 
@@ -738,10 +738,10 @@ class CancelTests(unittest.TestCase):
         from cluster_tools import vocab
 
         self.assertEqual(self.run_act([self.job("7", NOW - 3600)]), ["7"])
-        self.assertEqual(self.slurm_calls, [("scontrol", "--json", "show", "jobs", "7"),
+        self.assertEqual(self.slurm_calls, [("scontrol", "--all", "--json", "show", "jobs", "7"),
                                             ("scontrol", "update", "JobId=7",
                                              f"AdminComment={vocab.rule_cancel_comment('gpu-idle')}"),
-                                            ("scancel", "7"), ("scontrol", "--json", "show", "jobs", "7")])  # fmt: skip
+                                            ("scancel", "7"), ("scontrol", "--all", "--json", "show", "jobs", "7")])  # fmt: skip
         self.assertTrue(vocab.rule_cancelled(vocab.rule_cancel_comment("gpu-idle")))
         self.assertFalse(vocab.rule_cancelled("a note of an admin"))
 
@@ -778,7 +778,7 @@ class CancelTests(unittest.TestCase):
     def test_a_cancel_whose_job_cannot_be_read_back_is_not_counted_and_is_said(self):
         def run(*cmd):
             asked.append(cmd[0])
-            if cmd[:3] == ("scontrol", "--json", "show"):
+            if cmd[:4] == ("scontrol", "--all", "--json", "show"):
                 if "scancel" in asked:
                     raise slurm.Failed("scontrol: slurmctld does not answer")
                 return job_reply(cmd[-1], "RUNNING", user="u")
@@ -857,7 +857,7 @@ class CancelTests(unittest.TestCase):
                     cancelled.append(hour)
                 return (
                     job_reply(cmd[-1], "CANCELLED" if cancelled else "RUNNING", user="u")
-                    if cmd[1] == "--json"
+                    if "--json" in cmd
                     else ""
                 )
 
@@ -925,7 +925,7 @@ class CancelTests(unittest.TestCase):
                     cancelled.append(hour)
                 return (
                     job_reply(cmd[-1], "CANCELLED" if cancelled else "RUNNING", user="u")
-                    if cmd[1] == "--json"
+                    if "--json" in cmd
                     else ""
                 )
 
@@ -952,7 +952,7 @@ class CancelTests(unittest.TestCase):
                 order.append("scancel")
             return (
                 job_reply(cmd[-1], "CANCELLED" if "scancel" in order else "RUNNING", user="u")
-                if cmd[1] == "--json"
+                if "--json" in cmd
                 else ""
             )
 
@@ -969,7 +969,7 @@ class CancelTests(unittest.TestCase):
         named by its owner too, and another person's job with its id is refused."""
 
         def slurm_answer(*cmd):
-            return job_reply(cmd[-1], "RUNNING", user="someone-else") if cmd[1] == "--json" else ""
+            return job_reply(cmd[-1], "RUNNING", user="someone-else") if "--json" in cmd else ""
 
         failures = []
         with mock.patch.object(report, "slack_id", lambda *a: "UU"), \

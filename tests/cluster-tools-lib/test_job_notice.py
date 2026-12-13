@@ -85,7 +85,7 @@ class JobNotice(unittest.TestCase):
         with self.scontrol(vocab.rule_cancel_comment("gpu-idle")):
             self.assertEqual(self.run_notice("alice", env=cancelled), 0)
         self.assertEqual(FakeSlack.calls, [])
-        self.assertEqual(self.asked, [("scontrol", "--json", "show", "jobs", "42")])
+        self.assertEqual(self.asked, [("scontrol", "--all", "--json", "show", "jobs", "42")])
 
     def test_any_other_job_is_told_and_slurmctld_is_asked_only_of_a_cancelled_one(self):
         cancelled = {**ENV, "SLURM_JOB_STATE": "CANCELLED"}

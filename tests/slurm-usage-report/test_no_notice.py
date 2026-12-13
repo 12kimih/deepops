@@ -148,7 +148,7 @@ class Hourly(unittest.TestCase):
         def slurm_answer(*cmd):
             if cmd[0] == "scancel":
                 gone.update(cmd[1:])
-            if cmd[:4] != ("scontrol", "--json", "show", "jobs"):
+            if cmd[:5] != ("scontrol", "--all", "--json", "show", "jobs"):
                 return ""
             return job_reply(cmd[-1], *(("CANCELLED", "COMPLETING") if cmd[-1] in gone else ("RUNNING",)),
                              user="alice")  # fmt: skip
@@ -264,7 +264,7 @@ class StatusChannel(unittest.TestCase):
         def slurm_answer(*cmd):
             if cmd[0] == "scancel":
                 gone.update(cmd[1:])
-            if cmd[:4] != ("scontrol", "--json", "show", "jobs"):
+            if cmd[:5] != ("scontrol", "--all", "--json", "show", "jobs"):
                 return ""
             states = ("CANCELLED", "COMPLETING") if cmd[-1] in gone else ("RUNNING",)
             return job_reply(cmd[-1], *states, user="alice")

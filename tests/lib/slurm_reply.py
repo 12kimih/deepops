@@ -60,8 +60,8 @@ class Controller:
         self.calls.append(cmd)
         if cmd == ("scontrol", "show", "config"):
             return self.config
-        if cmd[:4] == ("scontrol", "--json", "show", "jobs"):
-            return reply(self.selected(cmd[4].split("_")[0].split("+")[0]))
+        if cmd[:5] == ("scontrol", "--all", "--json", "show", "jobs"):
+            return reply(self.selected(cmd[5].split("_")[0].split("+")[0]))
         if cmd[:2] == ("scontrol", "update"):
             for j in self.selected(cmd[2].partition("=")[2]):
                 j["admin_comment"] = cmd[3].partition("=")[2]
