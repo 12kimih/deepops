@@ -148,7 +148,7 @@ uv run zensical build --strict && uv run pre-commit run --hook-stage manual --al
 
 ```bash
 uv run pre-commit install
-git config deepops.sensitivePatterns <비공개 패턴 파일 경로>
+git config --add deepops.sensitivePatterns <비공개 패턴 파일 경로>
 ```
 
 ## Slack 채널 안내

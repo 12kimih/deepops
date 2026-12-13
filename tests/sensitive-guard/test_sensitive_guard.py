@@ -265,6 +265,31 @@ class GuardTest(unittest.TestCase):
         )
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
 
+    def test_every_sites_rules_apply_at_once(self):
+        """A checkout serves several sites: a second site's file, named in git config (one
+        value per site) or the environment, adds its rules to this checkout's own."""
+        other = Path(self.tmp.name + "-other")
+        other.mkdir()
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(other)])
+        (other / "sensitive-patterns").write_text("regex:\\bnode-of-b\\b==>node01\n")
+        (self.repo / "k.txt").write_text("ssh node-of-b\n")
+        self.git("add", "k.txt")
+        self.assertEqual(self.guard("staged")[0], 0, "not named yet")
+        self.git("config", "--add", "deepops.sensitivePatterns", str(other / "sensitive-patterns"))
+        code, out = self.guard("staged")
+        self.assertEqual(code, 1, out)
+        (self.repo / "k.txt").write_text(f"ssh {SITE_HOST}\n")
+        self.git("add", "k.txt")
+        self.assertEqual(self.guard("staged")[0], 1, "this checkout's own rules still apply")
+        self.git("config", "--unset-all", "deepops.sensitivePatterns")
+        (self.repo / "k.txt").write_text("ssh node-of-b\n")
+        self.git("add", "k.txt")
+        env = {
+            "DEEPOPS_SENSITIVE_PATTERNS": os.pathsep.join(["/nonexistent", str(other / "sensitive-patterns")])
+        }
+        self.assertEqual(self.guard("staged", env=env)[0], 1)
+        self.assertIn("node-of-b", self.guard("replace-text", env=env)[1])
+
     def test_tree(self):
         self.assertEqual(self.guard("tree")[0], 0)
         self.commit("bad", {"i.txt": "port 48123\n"})
@@ -275,7 +300,9 @@ class GuardTest(unittest.TestCase):
         self.git("add", "j.txt")
         self.assertEqual(self.guard("--no-site", "staged")[0], 0)
         self.assertEqual(
-            self.guard("staged", env={"DEEPOPS_SENSITIVE_PATTERNS": str(self.repo / "nope")})[0], 0
+            self.guard("staged", env={"DEEPOPS_SENSITIVE_PATTERNS": str(self.repo / "nope")})[0],
+            1,
+            "a named file that is missing leaves this checkout's own rules",
         )
         self.assertEqual(self.guard("--patterns", str(self.repo / "nope"), "staged")[0], 2)
 

@@ -3,9 +3,10 @@
 
 Two rule sets:
   built-in  generic secret formats (private keys, tokens, webhooks). Public by nature.
-  site      one site's private facts (hostnames, addresses, ports, hardware and account
-            names). The list lives outside this public repository, by default in
-            config/sensitive-patterns, so the list itself never leaks.
+  site      the private facts of every site this machine deploys (hostnames, addresses,
+            ports, hardware and account names), one file per site outside this public
+            repository (config/sensitive-patterns of each site's config, listed in git
+            config deepops.sensitivePatterns, one value each), so no list leaks.
 
 Site file, one rule per line, '#' starts a comment line:
   literal:TEXT==>REPLACEMENT
@@ -27,7 +28,7 @@ Modes:
                     passes on one ref only, everything not yet on that remote
   history REV...    lines added and messages of commits, e.g. main ^upstream/master
   tree              every tracked file in the work tree
-  replace-text      print git-filter-repo --replace-text rules for the site file
+  replace-text      print git-filter-repo --replace-text rules of every site file
 
 Every mode checks file names too, renamed ones included, and a binary file's printable
 runs. Findings name the place and the rule, never the matched text. A line containing
@@ -145,7 +146,7 @@ def load_site_rules(path: Path, site_public: bool = False) -> list[Rule]:
         if not sep:
             raise ValueError(f"{path}:{number}: missing '==>'")
         kind, _, body = pattern.partition(":")
-        name = f"site rule {number}"
+        name = f"site rule {number} ({path})"
         if kind == "literal":
             rules.append(Rule(name, re.compile(re.escape(body)), replacement, literal=body))
         elif kind == "regex":
@@ -178,16 +179,30 @@ def main_worktree(root: Path) -> Path:
     return Path(first.removeprefix("worktree ")) if first.startswith("worktree ") else root
 
 
-def site_file(root: Path, explicit: str | None) -> Path:
-    configured = explicit or os.environ.get("DEEPOPS_SENSITIVE_PATTERNS")
-    if not configured:
-        configured = subprocess.run(
-            ["git", "config", "--get", "deepops.sensitivePatterns"],
+def site_files(root: Path) -> list[Path]:
+    """Every site's pattern file this machine knows: a deepops checkout serves several
+    sites, and a commit made beside one site's config must not leak another's facts.
+    $DEEPOPS_SENSITIVE_PATTERNS (paths separated by os.pathsep), else each value of
+    `git config --get-all deepops.sensitivePatterns`; then this checkout's own config's,
+    once each."""
+    env = os.environ.get("DEEPOPS_SENSITIVE_PATTERNS")
+    if env is not None:
+        named = [p for p in env.split(os.pathsep) if p]
+    else:
+        named = subprocess.run(
+            ["git", "config", "--get-all", "deepops.sensitivePatterns"],
             capture_output=True,
             text=True,
             errors="surrogateescape",
-        ).stdout.strip()
-    return Path(configured) if configured else main_worktree(root) / DEFAULT_SITE_FILE
+        ).stdout.split("\n")
+    paths = [Path(p) for p in named if p.strip()] + [main_worktree(root) / DEFAULT_SITE_FILE]
+    seen, out = set(), []
+    for path in paths:
+        key = path.resolve()
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+    return out
 
 
 class Scanner:
@@ -327,8 +342,9 @@ def main() -> int:
     parser = cli.parser(__doc__)
     parser.add_argument(
         "--patterns",
-        help=f"site file (default: $DEEPOPS_SENSITIVE_PATTERNS, "
-        f"git config deepops.sensitivePatterns, then {DEFAULT_SITE_FILE})",
+        action="append",
+        help=f"a site file, these alone (repeatable; default: every file of $DEEPOPS_SENSITIVE_PATTERNS "
+        f"or git config --get-all deepops.sensitivePatterns, and {DEFAULT_SITE_FILE})",
     )
     parser.add_argument("--no-site", action="store_true", help="built-in rules only (for site repositories)")
     parser.add_argument(
@@ -346,18 +362,23 @@ def main() -> int:
     os.chdir(root)
     rules = list(BUILTIN)
     if not opts.no_site:
-        path = site_file(root, opts.patterns)
-        if path.is_file():
+        paths = [Path(p) for p in opts.patterns] if opts.patterns else site_files(root)
+        found = [path for path in paths if path.is_file()]
+        missing = [path for path in paths if not path.is_file()]
+        if opts.patterns and missing:
+            print(f"site patterns not found: {', '.join(map(str, missing))}", file=sys.stderr)
+            return 2
+        if not found:
+            if opts.mode == "replace-text":
+                print(f"site patterns not found: {', '.join(map(str, paths))}", file=sys.stderr)
+                return 2
+            print("sensitive-guard: no site patterns; built-in rules only", file=sys.stderr)
+        for path in found:
             try:
                 rules += load_site_rules(path, opts.site_public)
             except (ValueError, OSError, re.error) as err:
                 print(f"sensitive-guard: {err}", file=sys.stderr)
                 return 2
-        elif opts.mode == "replace-text" or opts.patterns:
-            print(f"site patterns not found: {path}", file=sys.stderr)
-            return 2
-        else:
-            print(f"sensitive-guard: no site patterns at {path}; built-in rules only", file=sys.stderr)
     if opts.mode == "replace-text":
         sys.stdout.write(replace_text(rules))
         return 0

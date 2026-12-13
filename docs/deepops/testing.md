@@ -147,9 +147,15 @@ message (commit-msg) and every commit a push would publish (pre-push).
 
 - Built-in rules catch generic secret formats (private keys, Slack, GitHub and AWS
   tokens, webhooks).
-- Site rules live in the site's private config repository, `config/sensitive-patterns`
+- Site rules live in each site's private config repository, `config/sensitive-patterns`
   (copy [`config.example/sensitive-patterns`](../../config.example/sensitive-patterns)),
-  so the list itself is never published. Each rule names its generic replacement.
+  so the list itself is never published. Each rule names its generic replacement. A
+  machine that deploys several sites names every site's file, one value each, and the
+  guard applies them all with the checkout's own, whatever config a worktree links:
+
+  ```bash
+  git config --add deepops.sensitivePatterns /path/to/other-site-config/sensitive-patterns
+  ```
 - A rule names only what identifies the site (its domain, public addresses, storage,
   partition and account names). A name every example cluster uses (`node01`,
   `login01`, a private range, a role's name) identifies nothing, and matches the

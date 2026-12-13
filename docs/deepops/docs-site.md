@@ -39,7 +39,7 @@ No site keeps a copy of a script.
       - id: deepops-hooks-current
 ```
 
-- The sensitive guard reads the site's pattern file (`git config deepops.sensitivePatterns`)
+- The sensitive guard reads the site's pattern files (`git config --add deepops.sensitivePatterns`, one per site)
   with `--site-public`: what the site publishes itself, its rules marked `public:` (its
   name, in its address and channels), passes; hostnames and accounts stay refused.
 - `docs-site` (every commit, and CI): writes every generated block from `data/site.json`
