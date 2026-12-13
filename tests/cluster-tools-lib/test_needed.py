@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import tool_modules  # noqa: E402
 import unrecorded  # noqa: E402
 import yaml_load  # noqa: E402
+import repo_files  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 BIN = Path(sys.executable).parent
@@ -255,11 +256,7 @@ class Programs(unittest.TestCase):
                 )
 
     def test_every_playbook_that_depends_on_one_says_so_and_the_site_deploys_do_not(self):
-        movers = {
-            "playbooks/slurm-cluster.yml",
-            "playbooks/k8s-cluster.yml",
-            "playbooks/ngc-ready-server.yml",
-        }
+        movers = {*repo_files.DEPLOYS, "playbooks/ngc-ready-server.yml"}
         marks = {"docker.yml": "docker_only_if_missing",
                  "nvidia-container-toolkit.yml": "nvidia_container_toolkit_only_if_missing"}  # fmt: skip
         seen = 0

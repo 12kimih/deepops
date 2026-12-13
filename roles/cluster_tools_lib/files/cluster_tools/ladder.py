@@ -47,7 +47,7 @@ from .vocab import job_holds, rule_cancel_comment
 def track(ids, state, now, forget, stale, back=0, held=None):
     """STATE's record for each of IDS, the ones whose condition holds this run: {since,
     seen, warned}. A record no run has seen for STALE seconds starts afresh (since BACK
-    seconds ago: a condition judged over a window held that long already); one not in
+    seconds ago, one figure or {id: seconds}: how long the condition held already); one not in
     IDS keeps its record FORGET seconds after it was last seen, then loses it. With HELD
     ({id: seconds the condition held, added up}) since is that long ago in every run.
     The records of IDS, by id."""
@@ -58,7 +58,8 @@ def track(ids, state, now, forget, stale, back=0, held=None):
     for key in sorted(ids):
         record = state.get(key)
         if record is None or now - record.get("seen", float("-inf")) > stale:
-            record = state[key] = {"since": now - back, "warned": None}
+            already = back[key] if isinstance(back, dict) else back
+            record = state[key] = {"since": now - already, "warned": None}
         if held is not None:
             record["since"] = now - held[key]
         record["seen"] = now

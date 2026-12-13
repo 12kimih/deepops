@@ -3,7 +3,7 @@
 # shared storage. Every host it runs on converges to deepops_components (present there
 # while slurm_install_hpcsdk is on, absent elsewhere: off Lmod and the profile, the tree
 # only where it was installed from).
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   roles:
     - role: deploy_defaults

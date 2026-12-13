@@ -78,6 +78,9 @@ def _code(m, label):
 
 
 def _tunnel(m):
+    """A running program, or tries the policy refused (EgressTunnelTried), which name none."""
+    if not m.get("process"):
+        return "터널 서비스 접속 차단"
     return f"터널 프로그램 `{_code(m, 'process')}` 실행 중"
 
 

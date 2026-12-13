@@ -46,7 +46,10 @@ KEY_NOT_ROLE = {
 # One switch for a stack of components is a choice, not a mismatch.
 STACK_SWITCHES = {"slurm_enable_monitoring": {"prometheus", "alertmanager", "grafana", "node_exporter",
                                               "ipmi_exporter", "dcgm_exporter", "slurm_metrics", "slurm_usage_report",
-                                              "io_usage", "host_evidence"}}  # fmt: skip
+                                              "io_usage", "host_evidence"},
+                  "server_enable_monitoring": {"prometheus", "alertmanager", "grafana", "node_exporter",
+                                               "ipmi_exporter", "dcgm_exporter", "io_usage", "host_evidence"},
+                  "server_enable_cuda_toolkit": {"cuda_toolkit", "cuda_host_compiler"}}  # fmt: skip
 # Switches not named slurm_enable_<key>, kube_enable_<key> or server_enable_<key>: key -> switch(es) today.
 SWITCH_NOT_KEY = {
     "chrony": "chrony_install", "gpu_operator": "deepops_gpu_operator_enabled",

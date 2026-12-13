@@ -73,6 +73,7 @@ def render(role, name, host="n1", groups=None, **overrides):
     env.filters.update(machines.FilterModule().filters())
     env.filters["to_json"] = json.dumps
     env.filters["comment"] = lambda text: "# " + text
+    env.filters["regex_escape"] = re.escape
     env.filters["regex_replace"] = lambda text, pattern, repl="": re.sub(pattern, repl, text)
     env.filters["regex_findall"] = lambda text, pattern: re.findall(pattern, text)
     env.filters["combine"] = lambda *dicts: {k: v for d in dicts for k, v in d.items()}
@@ -294,6 +295,23 @@ class Ruleset(unittest.TestCase):
         self.assertLess(dns, text.index("ip daddr @internal4 accept"))
         self.assertNotIn("jump dns_reject", self.nft(egress_policy_dns_local_only=False))
 
+    def test_public_resolvers_are_closed_on_every_port(self):
+        """DNS over HTTPS is web traffic by its port: the addresses that answer it are refused."""
+        text = self.nft(egress_policy_dns_addresses=["8.8.8.8", "2620:fe::fe"])
+        self.assertIn(
+            "set dns4 { type ipv4_addr; flags interval; auto-merge; elements = { 8.8.8.8/32 }; }", text
+        )
+        self.assertLess(
+            text.index("ip daddr @dns4 jump dns_reject"), text.index("tcp dport { 80, 443 } accept")
+        )
+        self.assertNotIn("@dns4", self.nft(egress_policy_dns_local_only=False))
+
+    def test_the_sinkhole_comes_before_every_exemption(self):
+        text = self.nft()
+        self.assertLess(
+            text.index("ip daddr 192.0.2.53 jump tunnel_reject"), text.index("meta skuid @exempt_uids accept")
+        )
+
     def test_the_node_ssh_bucket_is_generous_on_login_nodes(self):
         self.assertIn("limit rate over 20/minute burst 30 packets", self.nft())
         self.assertIn("limit rate over 60/minute burst 120 packets jump ssh_node_reject", self.nft(host="n1"))
@@ -309,7 +327,7 @@ class Ruleset(unittest.TestCase):
         place reject mode rejects, audit mode counts per user, protocol and port, and lets
         the packet through; nothing else in the table differs."""
         reject, audit = self.nft(), self.nft(egress_policy_mode="audit")
-        reasons = ["port", "ssh_user", "ssh_node", "dns"]
+        reasons = ["tunnel", "port", "ssh_user", "ssh_node", "dns"]
         for reason in reasons:
             self.assertIn(f'counter name "rejected_{reason}" reject with icmpx admin-prohibited', reject)
             self.assertIn(f"set audit_{reason} {{ typeof meta skuid . meta l4proto . th dport; size 65535;"
@@ -327,7 +345,7 @@ class Ruleset(unittest.TestCase):
         nft's own order of a log statement's parts: prefix, level, flags."""
         for mode, word in (("reject", ""), ("audit", "audit ")):
             text = self.nft(egress_policy_mode=mode)
-            for reason in ("port", "ssh user", "ssh node", "dns"):
+            for reason in ("tunnel", "port", "ssh user", "ssh node", "dns"):
                 self.assertIn(f'log prefix "egress-policy {word}{reason}: " level info flags skuid\n', text)
         self.assertIn(" level notice flags skuid\n", self.nft(egress_policy_log_level="notice"))
         self.assertEqual(self.nft().count(" log prefix "), self.nft().count(" level info flags skuid"))
@@ -337,7 +355,7 @@ class Ruleset(unittest.TestCase):
         reject, each reason's chain counts the packet's user in a set that lets go of them
         10 minutes after their last rejection: who is refused now, and no address kept."""
         reject, audit = self.nft(), self.nft(egress_policy_mode="audit")
-        for reason in ("port", "ssh_user", "ssh_node", "dns"):
+        for reason in ("tunnel", "port", "ssh_user", "ssh_node", "dns"):
             self.assertIn(f"set rejected_by_{reason} {{ typeof meta skuid; size 65535;"
                           " flags dynamic,timeout; timeout 10m; }", reject)  # fmt: skip
             self.assertRegex(reject, rf"(?m)^\t\tupdate @rejected_by_{reason} {{ meta skuid counter }}\n"
@@ -345,7 +363,7 @@ class Ruleset(unittest.TestCase):
         self.assertNotIn("rejected_by_", audit)
 
         def rules(text):
-            chains = text[text.index("chain output") : text.index("chain port_reject")]
+            chains = text[text.index("chain output") : text.index("chain tunnel_reject")]
             return [line for line in chains.splitlines() if line.strip()]
 
         self.assertEqual(rules(reject), rules(audit), "only the refusing chains differ")
@@ -373,6 +391,14 @@ class Ingress(unittest.TestCase):
         self.assertIn('iifname { "wg0" } accept', text)
         self.assertNotIn("iifname", self.nft())
         self.assertNotIn("hook output", text)
+
+    def test_a_port_may_be_open_to_named_sources_alone(self):
+        text = self.nft(ingress_policy_tcp_ports=[22],
+                        ingress_policy_tcp_ports_from={5901: ["203.0.113.7", "2001:db8:1::/64"]})  # fmt: skip
+        self.assertIn("ip saddr { 203.0.113.7/32 } tcp dport 5901 accept", text)
+        self.assertIn("ip6 saddr { 2001:db8:1::/64 } tcp dport 5901 accept", text)
+        self.assertIn("elements = { 22 };", text, "and to nobody else")
+        self.assertNotIn("5901", self.nft())
 
     def test_a_last_resort_door_is_opened_and_metered_from_its_one_setting(self):
         """sshd_door_port (roles/network_defaults) is the port sshd listens on and the
@@ -567,17 +593,24 @@ class Resolver(unittest.TestCase):
         """Owner 2026-12-01: audit blocks nothing for a week. While the egress policy audits,
         a blocked name resolves and is logged (inform); otherwise it is NXDOMAIN."""
         actions = {
-            mode: set(re.findall(r'(?m)^\s+local-zone: "\S+" (\S+)$', render(RESOLVER, "unbound.conf.j2", **mode_vars)))
+            mode: set(re.findall(r'(?m)^\s+local-zone: "ngrok\.io\." (\S+)$', render(RESOLVER, "unbound.conf.j2", **mode_vars)))
             for mode, mode_vars in (("default", {}), ("reject", {"egress_policy_mode": "reject"}),
-                                    ("audit", {"egress_policy_mode": "audit"}))
+                                    ("with the egress policy", {"deepops_components": {"egress_policy": "present"}}),
+                                    ("audit", {"egress_policy_mode": "audit", "deepops_components": {"egress_policy": "present"}}))
         }  # fmt: skip
         self.assertEqual(
-            actions, {"default": {"always_nxdomain"}, "reject": {"always_nxdomain"}, "audit": {"inform"}}
+            actions,
+            {
+                "default": {"always_nxdomain"},
+                "reject": {"always_nxdomain"},
+                "with the egress policy": {"redirect"},
+                "audit": {"inform"},
+            },
         )
 
-    def test_a_tunnel_program_the_site_allows_is_not_watched(self):
-        """Owner 2026-12-02: users may run their own tailscaled. The site's allowed list
-        leaves it out of the metrics' tunnel programs (and so the alert), in order."""
+    def test_a_tunnel_program_the_site_allows_is_marked(self):
+        """Owner 2026-12-02: users may run their own tailscaled. The site's allowed list goes
+        to the metrics, which mark it allowed="true": the alert leaves it out."""
         from ansible_yaml import load as load_tasks
 
         [task] = [t for t in load_tasks("roles/egress_policy/tasks/present.yml")
@@ -586,7 +619,7 @@ class Resolver(unittest.TestCase):
             if b.get("name") == "Write the metrics configuration"]  # fmt: skip
         content = task["copy"]["content"]
         self.assertIn(
-            "egress_policy_tunnel_programs | reject('in', egress_policy_tunnel_programs_allowed) | list",
+            "'tunnel_programs_allowed': egress_policy_tunnel_programs_allowed",
             content,
         )
         programs = load(ROLE)["egress_policy_tunnel_programs"]

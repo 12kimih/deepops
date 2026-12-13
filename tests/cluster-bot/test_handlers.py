@@ -120,6 +120,7 @@ class Handlers(unittest.TestCase):
         self.engine.submit.return_value = mock.Mock(status="done", text="ok", request={})
         self.join = mock.Mock(teams=mock.Mock(return_value=["team-a"]))
         self.client = mock.MagicMock()
+        self.respond = mock.Mock(return_value=mock.Mock(status_code=200))
         self.dms = DMs()
         self.app = app.build(CFG, self.engine, self.join, unban=mock.Mock(), dms=self.dms)
         self.addCleanup(self.no_dm_bypasses_the_sender)
@@ -134,7 +135,7 @@ class Handlers(unittest.TestCase):
     def call(self, kind, name, **kw):
         """As Bolt calls a listener: only the arguments it declares."""
         fn = self.app.handlers[(kind, name)]
-        offered = {"ack": mock.Mock(), "client": self.client, **kw}
+        offered = {"ack": mock.Mock(), "client": self.client, "respond": self.respond, **kw}
         fn(**{k: v for k, v in offered.items() if k in inspect.signature(fn).parameters})
         return offered["ack"]
 
@@ -165,9 +166,17 @@ class Handlers(unittest.TestCase):
             )
             self.assertIn("GitHub answered 502", "".join(c.args[0] for c in err.write.call_args_list))
         self.client.views_open.assert_not_called()
-        said = self.client.chat_postEphemeral.call_args.kwargs
-        self.assertEqual((said["channel"], said["user"]), ("C", "UNEW"))
+        said = self.respond.call_args.kwargs
+        self.assertEqual((said["response_type"], said["replace_original"]), ("ephemeral", False))
+        self.client.chat_postEphemeral.assert_not_called()  # it reaches only a channel the bot is in
         self.assertIn("팀 목록을 읽지 못했습니다. 잠시 뒤 다시 시도하세요.", said["text"])
+
+    def test_an_answer_slack_refuses_is_said_in_the_log(self):
+        """The response_url's refusal is a status, never an exception."""
+        self.respond.return_value = mock.Mock(status_code=404, body="expired_url")
+        with mock.patch("sys.stderr") as err:
+            self.call("command", "/cluster", body={"user_id": "UALICE", "channel_id": "D", "text": "help"})
+            self.assertIn("404 expired_url", "".join(c.args[0] for c in err.write.call_args_list))
 
     def test_join_opens_its_form_and_a_submission_becomes_a_join_request(self):
         self.call(
@@ -321,7 +330,7 @@ class Handlers(unittest.TestCase):
             body={"user_id": "USTRANGER", "channel_id": "C", "trigger_id": "T", "text": "unban"},
         )
         self.client.views_open.assert_not_called()
-        self.client.chat_postEphemeral.assert_called_once()
+        self.respond.assert_called_once()
 
     def test_someone_with_an_account_cannot_join_again(self):
         self.call(
@@ -330,7 +339,7 @@ class Handlers(unittest.TestCase):
             body={"user_id": "UALICE", "channel_id": "C", "trigger_id": "T", "text": "join"},
         )
         self.client.views_open.assert_not_called()
-        reply = self.client.chat_postEphemeral.call_args.kwargs["text"]
+        reply = self.respond.call_args.kwargs["text"]
         self.assertIn("ssh -p 2222 alice@login.example.org", reply, "and how to log in, from the settings")
 
     def test_a_join_request_is_answered_with_how_to_log_in_once_the_account_exists(self):
@@ -367,8 +376,8 @@ class Handlers(unittest.TestCase):
             run.call_args.kwargs["deletes"].channel, "#admin", "the day log in the admin channel"
         )
         self.assertEqual(run.call_args.kwargs["name"], "alice", "named by login, as text")
-        self.client.chat_postEphemeral.assert_called_once()
-        self.assertEqual(self.client.chat_postEphemeral.call_args.kwargs["user"], "UALICE")
+        self.respond.assert_called_once()
+        self.assertEqual(self.respond.call_args.kwargs["response_type"], "ephemeral")
         self.client.chat_postMessage.assert_not_called()
 
     def test_only_an_admin_decides_a_held_request(self):
@@ -439,7 +448,7 @@ class Handlers(unittest.TestCase):
                 "action", "request.deny", body=body, action={"action_id": "request.deny", "value": "k1"}
             )
             self.client.chat_update.assert_not_called()
-            self.assertEqual(self.client.chat_postEphemeral.call_args.kwargs["text"], said)
+            self.assertEqual(self.respond.call_args.kwargs["text"], said)
 
     def test_the_home_tab_turns_job_notices_off_and_job_notice_obeys(self):
         self.call("event", "app_home_opened", event={"tab": "home", "user": "UALICE"})

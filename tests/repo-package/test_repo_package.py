@@ -409,6 +409,10 @@ class HeldBack(unittest.TestCase):
         self.assertEqual(rp.held_unowned(changed, self.HELD, owned), ["libc6", "slurm-wlm"])
         self.assertEqual(rp.held_unowned(changed, self.HELD, set()), changed)
 
+    def test_what_an_install_replaces_goes_alone_without_its_stack(self):
+        changed = ["systemd", "systemd-timesyncd"]
+        self.assertEqual(rp.held_unowned(changed, ["systemd*"], set(), ["systemd-timesyncd"]), ["systemd"])
+
     def test_the_refusal_names_the_packages_and_the_way_to_upgrade_them(self):
         said = rp.held_refusal(["libc6"])
         self.assertTrue(said["failed"])

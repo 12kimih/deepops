@@ -10,7 +10,7 @@
    user, gone 10 minutes after their last rejection, so the set says who is being
    refused now); audit mode counts it per user, protocol and port in audit_<reason> and
    lets it through. #}
-{% set reasons = ['port', 'ssh_user', 'ssh_node'] + (['dns'] if egress_policy_dns_local_only else [])
+{% set reasons = ['tunnel', 'port', 'ssh_user', 'ssh_node'] + (['dns'] if egress_policy_dns_local_only else [])
                  + (['denied'] if egress_policy_denied_networks | length > 0 else []) %}
 {% macro refuse(reason) %}
 	chain {{ reason }}_reject {
@@ -45,6 +45,10 @@ table inet egress_policy {
 	set denied4 { type ipv4_addr; flags interval; auto-merge;{{ elements(egress_policy_denied_networks | networks_of_version(4)) }} }
 	set denied6 { type ipv6_addr; flags interval; auto-merge;{{ elements(egress_policy_denied_networks | networks_of_version(6)) }} }
 {% endif %}
+{% if egress_policy_dns_local_only %}
+	set dns4 { type ipv4_addr; flags interval; auto-merge;{{ elements(egress_policy_dns_addresses | networks_of_version(4)) }} }
+	set dns6 { type ipv6_addr; flags interval; auto-merge;{{ elements(egress_policy_dns_addresses | networks_of_version(6)) }} }
+{% endif %}
 	set exempt_uids { typeof meta skuid;{{ elements(egress_policy_exempt_uids | map('int') | unique | sort) }} }
 
 	# A token bucket per user and destination; an idle entry expires once full again.
@@ -56,6 +60,9 @@ table inet egress_policy {
 	chain output {
 		type filter hook output priority filter; policy accept;
 		oif "lo" accept
+		# Where the resolver sends a tunnel service's name (egress_policy_sinkhole): nobody's
+		# address, so no one is exempt and every try is counted with its uid.
+		ip daddr {{ egress_policy_sinkhole }} jump tunnel_reject
 		meta skuid @exempt_uids accept
 		meta skuid { {{ egress_policy_restricted_uids | join(', ') }} } jump user
 	}
@@ -70,6 +77,8 @@ table inet egress_policy {
 {% if egress_policy_dns_local_only %}
 		# Only this host's resolver (on loopback, accepted above) answers users.
 		meta l4proto { tcp, udp } th dport { 53, 853 } jump dns_reject
+		ip daddr @dns4 jump dns_reject
+		ip6 daddr @dns6 jump dns_reject
 {% endif %}
 		ip daddr @internal4 accept
 		ip6 daddr @internal6 accept

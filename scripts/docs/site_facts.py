@@ -103,6 +103,7 @@ over the settings already known, until nothing more resolves); one that needs wh
 a host knows (groups, facts, an Ansible filter) is left out.
 """
 
+import collections
 import copy
 import functools
 import importlib
@@ -117,9 +118,13 @@ from pathlib import Path
 import jinja2
 import jinja2.meta
 import jinja2.nativetypes
-from ansible.plugins.filter.core import combine as ansible_combine
 
 ROOT = Path(__file__).resolve().parents[2]
+# The repository's ansible.cfg, wherever this runs from, read as ansible is imported: it
+# keeps group names such as slurm-node as written (force_valid_group_names).
+os.environ.setdefault("ANSIBLE_CONFIG", str(ROOT / "ansible.cfg"))
+from ansible.plugins.filter.core import combine as ansible_combine  # noqa: E402
+
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "scripts/deepops"))
 sys.path.insert(0, str(ROOT / "plugins/module_utils"))
@@ -453,14 +458,27 @@ def _path_or_url(value):
     return value == "" or value.startswith(("/", "~/")) or "://" in value
 
 
+def inventory_groups(config):
+    """{group: [host, ...]} of CONFIG's inventory file, every group's children included;
+    None where there is none or it names no host (config.example's, a test's config)."""
+    path = Path(config) / "inventory" if config else None
+    if path is None or not path.is_file():
+        return None
+    from ansible.inventory.manager import InventoryManager
+    from ansible.parsing.dataloader import DataLoader
+
+    groups = InventoryManager(loader=DataLoader(), sources=[str(path)]).get_groups_dict()
+    return groups if any(groups.values()) else None
+
+
 def rules_active(config):
     """{rule id: bool}: whether this cluster runs each rule on some of its hosts, the
     role's own gates (roles/cluster_tools/vars/main.yml _cluster_tools_usage_active) over
     the settings of the cluster and of each narrower group (the login nodes' limits are
     theirs): what empties a rule's part of the rules file, so usage says off there. A
     rule's enforcer counts as installed (_cluster_tools_enforcers) where a rule of its
-    component's switches is on (deepops_component_registry), the inventory's groups
-    being the site's alone."""
+    component is on for a group with hosts (deepops_component_registry, the config's
+    inventory); without an inventory every group counts as having one."""
     role = _yaml(ROOT / "roles/cluster_tools/vars/main.yml")
     gates = role.get("_cluster_tools_usage_active", {})
     registry = _yaml(ROOT / "roles/deploy_defaults/vars/main.yml").get("deepops_component_registry", {})
@@ -475,22 +493,30 @@ def rules_active(config):
     env.filters["machines"] = _filter("machines").machines
 
     def component_hosts(_registry, _groups, component, removals=()):
-        switches = [rule.get("switch", True) for rule in registry[component].get("rules") or []]
+        rules = registry[component].get("rules") or []
+        switches = [rule.get("switch", True) for rule in rules if groups_[rule["group"]]]
         on = any(to_bool(env.from_string(str(s)).render(current)) for s in switches)
         return [""] if on and component not in (removals or ()) else []
 
     env.filters["component_hosts"] = component_hosts
     hosts = {h: site_vars(config, "host_vars", h) for h in _entities(config, "host_vars")}
     hosts[""] = {}
+    groups_ = inventory_groups(config)
+    if groups_ is None:
+        # Not the node images' group: a host of it is no machine (deepops_machines).
+        named = {rule["group"] for c in registry.values() for rule in c.get("rules") or []}
+        groups_ = {name: [""] for name in named - {_filter("machines").IMAGES}}
+    groups_ = collections.defaultdict(list, {**groups_, "all": list(hosts)})
     inventory = {
         "people": (_yaml(Path(config) / "people.yml").get("people") or {}) if config else {},
-        "groups": {"all": list(hosts)},
+        "groups": groups_,
         "hostvars": hosts,
     }
     others = [g for g in _entities(config, "group_vars") if g not in GROUPS]
     out = dict.fromkeys(gates, False)
     for group in [None, *others]:
         s = current = {**settings(config, group), **inventory, "deepops_component_registry": registry}
+        s["_cluster_tools_job_nodes"] = env.from_string(role["_cluster_tools_job_nodes"]).render(s)
         s["_cluster_tools_enforcers"] = {name: env.from_string(value).render(s)
                                          for name, value in role.get("_cluster_tools_enforcers", {}).items()}  # fmt: skip
         for rule, gate in gates.items():
@@ -541,8 +567,10 @@ def person_alerts(alerts=None):
     administrators at once), none where nothing passes it on. One with a condition of
     its own is listed in admins_alerts ([{alert, after_seconds}], by name): it can fire
     without the person's and the person's without it. An alert added to a rule file with
-    the annotation is in the docs' data with no other edit. ALERTS: the alerts to read
-    (alert_rules() by default)."""
+    the annotation is in the docs' data with no other edit. Of several alerts of one rule
+    (a tunnel program that runs, and a try that was refused) the one that holds longest
+    speaks for it: the person is told by then. ALERTS: the alerts to read (alert_rules()
+    by default)."""
     alerts = alert_rules() if alerts is None else alerts
 
     def class_user(rule):
@@ -568,6 +596,8 @@ def person_alerts(alerts=None):
         passing, own = theirs(rule["alert"])
         later = min((_seconds(r.get("for")) for r in passing), default=None)
         for rule_id, private in named.items():
+            if rule_id in out and out[rule_id]["after_seconds"] >= _seconds(rule.get("for")):
+                continue
             out[rule_id] = {
                 "alert": rule["alert"],
                 "after_seconds": _seconds(rule.get("for")),

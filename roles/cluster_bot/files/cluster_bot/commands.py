@@ -67,7 +67,6 @@ NAMES = tuple(s.name for s in SUBCOMMANDS)
 # both (the administrators' channel may be private).
 API_SCOPES = {
     "chat.postMessage": "chat:write",
-    "chat.postEphemeral": "chat:write",
     "chat.update": "chat:write",
     "chat.delete": "chat:write",  # a notice post whose notice the docs dropped (.notices)
     "auth.test": None,  # the bot's own IDs: which posts are its own (.notices)

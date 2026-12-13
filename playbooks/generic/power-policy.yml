@@ -2,7 +2,7 @@
 # The hosts' power management held at full performance (roles/power_policy): CPU
 # governor, EPP and turbo, PCIe ASPM, SATA and NVMe link power, at boot and on a timer.
 # The kernel arguments take effect at the next reboot; the runtime settings at once.
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   roles:
     - role: deploy_defaults

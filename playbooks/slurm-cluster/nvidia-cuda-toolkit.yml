@@ -18,7 +18,7 @@
   when: deepops_phase == 'converge'
 
 - name: CUDA toolkits in the shared software tree
-  hosts: "{{ hostlist | default('slurm-cluster') }}"
+  hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   roles:
     - role: deploy_defaults

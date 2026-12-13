@@ -1618,6 +1618,32 @@ tests:
               summary: "bob runs the tunnel program cloudflared on n1"
               description: "Tunnel programs are forbidden on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
 
+  - name: a tunnel service refused names who tried, and one that stays up is told once
+    interval: 1m
+    input_series:
+      - series: 'egress_policy_user_rejected_packets{host="n1", instance="n1:9100", user="bob", reason="tunnel"}'
+        values: '3x10'
+      - series: 'egress_policy_user_rejected_packets{host="n2", instance="n2:9100", user="dave", reason="tunnel"}'
+        values: '3x10'
+      - series: 'egress_policy_tunnel_processes{host="n2", instance="n2:9100", user="dave", process="cloudflared", allowed="false"}'
+        values: '1x10'
+      - series: 'egress_policy_tunnel_processes{host="n1", instance="n1:9100", user="eve", process="tailscaled", allowed="true"}'
+        values: '1x10'
+      - series: 'egress_policy_metrics_timestamp_seconds{host="n1", instance="n1:9100"}'
+        values: '0+60x10'
+      - series: 'egress_policy_metrics_timestamp_seconds{host="n2", instance="n2:9100"}'
+        values: '0+60x10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EgressTunnelTried
+        exp_alerts:
+          - exp_labels: {severity: warning, user_rule: tunnel, host: n1, instance: "n1:9100", user: bob}
+            exp_annotations:
+              evidence: "Tries refused: 3. Refused on: n1 3."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 refuses bob a tunnel service"
+              description: "Tunnel programs are forbidden on the cluster. A program of bob connects to a blocked tunnel service (dns_resolver_blocked_domains) and is refused; they are told by DM while it tries (user_rule, cluster_tools.person_alerts). It may live a second only: `crontab -u bob -l` and `pgrep -u bob -a` on the host show what starts it."
+
   - name: a scrape gap keeps an alert firing; its real end clears it keep_firing_for later
     # 2026-12-02 14:45-15:00: master's node_exporter timed out three times while an NFS
     # server stalled; every alert on its series resolved and fired again, a new Slack

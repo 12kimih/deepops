@@ -274,6 +274,35 @@ def collect_gpus(prom, window):
     }
 
 
+def idle_for(jobs, prom, window, threshold, reach):
+    """{job id: seconds its GPUs have all been idle} of JOBS, each judged idle over WINDOW
+    (analyze): since the last minute one of them was over THRESHOLD, or since its start.
+    The window alone started the clock up to a run late, so a cancel after 6 hours came
+    after 6 to 7 (2026-12-13). Looks back REACH seconds at most, and no further than the
+    window where a GPU's data before it is missing: nobody knows what it did then."""
+    if not jobs or reach <= window:
+        return {j["id"]: window for j in jobs}
+    util = "max by (host, gpu) (DCGM_FI_DEV_GPU_UTIL_RATIO)"
+    minutes = per_gpu(prom, f"count_over_time(({util})[{reach}s:1m])")
+    busy = per_gpu(prom, f"time() - max_over_time(timestamp({util} > {threshold / 100:g})[{reach}s:1m])")
+    out = {}
+    for j in jobs:
+        known = all(minutes.get(g, 0) >= SEEN * (reach // 60) for g in j["gpus"])
+        ago = min((busy[g] for g in j["gpus"] if g in busy), default=reach)
+        out[j["id"]] = int(max(window, min(ago, j["runtime"]))) if known else window
+    return out
+
+
+def idle_reach(cfg):
+    """How far back idle_for looks: the hour between two runs past the window, and never so
+    far that a job first seen now has less than its warning's time left."""
+    window = int(cfg["idle_hours"] * 3600)
+    reach = window + 3600
+    if cfg["cancel_after_hours"] > 0 and notices.tells(notify_of(cfg)):
+        reach = min(reach, int((cfg["cancel_after_hours"] - cfg["cancel_warn_hours"]) * 3600))
+    return max(window, reach)
+
+
 def util_at_most(threshold):
     """The idle threshold (idle_util_threshold, percent) as a phrase: "0%" (nothing is
     below it), else "5% 이하". The hourly rule, the weekly hours and usage say it alike."""
@@ -394,17 +423,18 @@ def analyze(jobs, gpu, window, threshold):
     return idle
 
 
-def track_idle(idle, state, now, window):
+def track_idle(idle, state, now, window, held=None):
     """Remember when each job turned idle, on the cancel ladder's clock (ladder.track):
-    each job leaving its GPUs idle gets its record as j["state"]: since (a window back: it
-    was judged over one), notified (its owner told of it), warned, and seen (the last run
+    each job leaving its GPUs idle gets its record as j["state"]: since (HELD's seconds
+    back, idle_for; without it a window, which it was judged over), notified (its owner told of it), warned, and seen (the last run
     that found it idle). A job not idle in a run keeps its record a window after it was last seen, so
     one missed scrape does not reset its clock; it cannot be idle again sooner than a
     window after a busy moment anyway (analyze). A record no run has seen for a whole
     window is started afresh: runs that failed in between (Slurm or Prometheus down)
     cannot tell whether the job was busy meanwhile, and its old since and warning would
     cancel a job idle again only now, without a fresh warning."""
-    records = ladder.track({j["id"] for j in idle}, state, now, forget=window, stale=window, back=window)
+    records = ladder.track({j["id"] for j in idle}, state, now, forget=window, stale=window,
+                           back=window if held is None else held)  # fmt: skip
     for j in idle:
         j["state"] = records[j["id"]]
         j["state"].setdefault("notified", None)
@@ -944,7 +974,8 @@ def report_once():
     window = int(cfg["idle_hours"] * 3600)
     slack = client(cfg, args)
     report = collect_slurm(now)
-    gpu = collect_gpus(Prometheus(cfg["prometheus_url"]), window)
+    prom = Prometheus(cfg["prometheus_url"])
+    gpu = collect_gpus(prom, window)
     report.update(
         now=now,
         dashboard_url=site_info().get("dashboard_url", ""),
@@ -953,7 +984,11 @@ def report_once():
     )
     # Today's GPU-hours so far, for the day message (a preview's too); none without one.
     report["hours"] = day_hours(cfg, dates.day(now), now) if posts or args.to else None
-    track_idle(report["idle"], state["idle"], now, window)
+    # While every job idle now has its clock in the state, nothing more is asked.
+    new = any(now - state["idle"].get(j["id"], {}).get("seen", 0) > window for j in report["idle"])
+    reach = idle_reach(cfg) if new else window
+    held = idle_for(report["idle"], prom, window, cfg["idle_util_threshold"], reach)
+    track_idle(report["idle"], state["idle"], now, window, held)
     # Whom this run tells: a preview tells no one, and records nothing; nor does a
     # cluster that tells no one.
     report["due"] = (

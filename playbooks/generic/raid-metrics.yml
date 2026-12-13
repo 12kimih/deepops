@@ -4,7 +4,7 @@
 #
 # Present where slurm_enable_raid_metrics is on, removed where it is off
 # (deepops_components); -e raid_metrics_state=absent removes it from the hosts run on.
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   tags: ['raid-metrics']
   roles:

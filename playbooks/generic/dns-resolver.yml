@@ -6,7 +6,7 @@
 #
 # Every host it runs on converges to deepops_components (slurm_enable_dns_resolver):
 # absent puts the OS's own setup back.
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   tags:
     - dns-resolver

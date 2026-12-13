@@ -120,10 +120,14 @@ slurm-login
 ######
 # STANDALONE SERVERS
 ######
-# Hosts kept alike that run neither Slurm nor Kubernetes
+# Hosts kept alike that run neither Slurm nor Kubernetes (playbooks/server-cluster.yml)
 [server-cluster]
 #server01
 #server02
+
+# The one of them Prometheus, Alertmanager, Grafana and the Slack app run on
+[server-metric]
+#server01
 
 ######
 # SSH connection configuration

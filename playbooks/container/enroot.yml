@@ -10,7 +10,7 @@
     nvidia_container_toolkit_only_if_missing: true
   when: deepops_phase == 'converge'
 
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   # --tags people reaches each person's enroot directories (roles/enroot's own tags).
   tags:

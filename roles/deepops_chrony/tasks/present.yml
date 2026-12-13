@@ -16,10 +16,13 @@
     component_record_action: begin
     component_record_items: "{{ chrony_items }}"
 
+# The OS's own time daemon goes as chrony comes: they conflict, and roles/os_updates holds
+# systemd's packages back.
 - name: Install chrony
   repo_package:
     name: chrony
     state: present
+    replaces: [systemd-timesyncd]
     update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
     cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
 

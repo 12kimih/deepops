@@ -40,7 +40,7 @@ groups:
       # producer's last file for ever (EgressPolicyMetricsStale says that).
       - alert: EgressTunnelRunning
         expr: |
-          egress_policy_tunnel_processes > 0
+          egress_policy_tunnel_processes{allowed!="true"} > 0
           and on (instance) time() - egress_policy_metrics_timestamp_seconds <= 15 * 60
         for: 5m
         keep_firing_for: 15m
@@ -52,9 +52,33 @@ groups:
             while it runs (user_rule, cluster_tools.person_alerts);
             `pgrep -u {{ $labels.user }} -a` on the host shows it.
           # evidence: fact('Processes: {value}');
-          #   rows('The same user elsewhere', 'egress_policy_tunnel_processes{user=%q} > 0', '{process} on {host}', by='user');
+          #   rows('The same user elsewhere', 'egress_policy_tunnel_processes{user=%q, allowed!="true"} > 0', '{process} on {host}', by='user');
           #   rows('Their jobs on the node', 'count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})', '{job_id}', by=('host', 'user'), none='none holding a GPU')
-          evidence: "Processes: {{ $value }}. The same user elsewhere: {{ with printf `egress_policy_tunnel_processes{user=%q} > 0` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Their jobs on the node: {{ with printf `count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.job_id }}{{ end }}{{ else }}none holding a GPU{{ end }}."
+          evidence: "Processes: {{ $value }}. The same user elsewhere: {{ with printf `egress_policy_tunnel_processes{user=%q, allowed!=\"true\"} > 0` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Their jobs on the node: {{ with printf `count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.job_id }}{{ end }}{{ else }}none holding a GPU{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A try the policy stopped: the resolver sends a tunnel service's name to an address
+      # the table rejects and counts per uid (egress_policy_sinkhole). The program dies at
+      # once, so the processes above never show it (2026-12-13: a script had tried every
+      # minute for ten days). One that stays up is the alert above's alone: one fact, told once.
+      - alert: EgressTunnelTried
+        expr: |
+          max by (instance, host, user) (egress_policy_user_rejected_packets{reason="tunnel"}) > 0
+          and on (instance) time() - egress_policy_metrics_timestamp_seconds <= 15 * 60
+          unless on (host, user) egress_policy_tunnel_processes{allowed!="true"} > 0
+        keep_firing_for: 15m
+        labels: {severity: warning, user_rule: tunnel}
+        annotations:
+          summary: "{{ $labels.host }} refuses {{ $labels.user }} a tunnel service"
+          description: >-
+            Tunnel programs are forbidden on the cluster. A program of {{ $labels.user }}
+            connects to a blocked tunnel service (dns_resolver_blocked_domains) and is
+            refused; they are told by DM while it tries (user_rule,
+            cluster_tools.person_alerts). It may live a second only: `crontab -u
+            {{ $labels.user }} -l` and `pgrep -u {{ $labels.user }} -a` on the host show what
+            starts it.
+          # evidence: fact('Tries refused: {value:count}');
+          #   rows('Refused on', 'egress_policy_user_rejected_packets{user=%q, reason="tunnel"}', '{host} {value:count}', by='user')
+          evidence: "Tries refused: {{ printf \"%.0f\" $value }}. Refused on: {{ with printf `egress_policy_user_rejected_packets{user=%q, reason=\"tunnel\"}` $labels.user | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The ingress policy closes every port from outside, so this fires only where it is
       # off or not loaded: a fault for the administrators, no rule for the person (owner

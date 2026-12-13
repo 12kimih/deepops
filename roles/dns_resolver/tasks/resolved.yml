@@ -52,7 +52,7 @@
   loop_control:
     label: "{{ item.name }}"
   register: dns_resolver_stub_answer
-  until: dns_resolver_stub_answer.stdout.split() | first | default('') == item.rcode
+  until: dns_resolver_stub_answer.stdout is match(item.answer)
   retries: 5
   delay: 2
   changed_when: false

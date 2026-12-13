@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import component_source as cs  # noqa: E402
+import repo_files  # noqa: E402
 import settings  # noqa: E402
 
 KINDS = ("policy", "oneshot", "permanent", "shared", "operation")
@@ -46,7 +47,7 @@ class Sources(unittest.TestCase):
         cls.recorded = set(cs.recorded(cls.tree).values())
         cls.plays = []
         for rel in sorted(cls.tree.files("playbooks")):
-            if not rel.endswith((".yml", ".yaml")) or rel in cs.DEPLOYS or "molecule" in rel:
+            if not rel.endswith((".yml", ".yaml")) or rel in repo_files.DEPLOYS or "molecule" in rel:
                 continue
             data = cls.closure.parsed(rel)
             for play in data if isinstance(data, list) else []:

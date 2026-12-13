@@ -17,21 +17,3 @@
         _env: "env {% for k, v in proxy_env.items() %}{{ k }}={{ v | quote }} {% endfor %}"
       register: output
       changed_when: output.stdout != ""
-
-# Install necessary Python packages for future pip and setuptools requirements
-- hosts: "{{ hostlist | default('all') }}"
-  become: true
-  gather_facts: true
-  tasks:
-    - name: Force an apt update on Ubuntu
-      ansible.builtin.apt:
-        update_cache: true
-      when: ansible_facts.distribution == "Ubuntu"
-
-    - name: Install python 3 libraries if python 3 is present
-      repo_package:
-        name:
-          - python3-setuptools
-          - python3-pip
-        state: present
-      when: ansible_facts.python.version.major == 3

@@ -271,22 +271,27 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
 
     connect = cfg.get("connect") or {}
 
-    def join_command(body, client):
+    def answer(respond, text):
+        """TEXT to whoever used a command, a shortcut or a button, where they did, seen by
+        them alone: through the request's own response_url, which Slack gives for every
+        place. chat.postEphemeral reaches only a channel the bot is in, so /cluster help in
+        a DM or another channel ended in channel_not_found and no answer (2026-12-13)."""
+        sent = respond(**rich.message(text), response_type="ephemeral", replace_original=False)
+        if sent.status_code != 200:
+            print(f"cluster-bot: an answer Slack refused: {sent.status_code} {sent.body}", file=sys.stderr)
+
+    def join_command(body, client, respond):
         if join is None or user_of(body["user_id"]):
             text = "이 클러스터는 Slack으로 계정 신청을 받지 않습니다."
             if join:
                 text = "이미 계정이 있습니다.\n" + onboarding.connect_text(connect, user_of(body["user_id"]))
-            client.chat_postEphemeral(channel=body["channel_id"], user=body["user_id"], **rich.message(text))
+            answer(respond, text)
             return
         try:
             teams = join.teams()
         except Exception as e:  # noqa: BLE001 - a GitHub read failed: told to the person, the cause to the log
             print(f"cluster-bot: join: the teams could not be read: {e}", file=sys.stderr)
-            client.chat_postEphemeral(
-                channel=body["channel_id"],
-                user=body["user_id"],
-                **rich.message("팀 목록을 읽지 못했습니다. 잠시 뒤 다시 시도하세요."),
-            )
+            answer(respond, "팀 목록을 읽지 못했습니다. 잠시 뒤 다시 시도하세요.")
             return
         client.views_open(trigger_id=body["trigger_id"], view=accounts_blocks.join_form(teams))
 
@@ -300,12 +305,10 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         if submit(client, body["user"]["id"], req).status != "refused":
             dm(body["user"]["id"], onboarding.join_text(connect, cfg["command"]), kind="join", log=False)
 
-    def leave_command(body, client):
+    def leave_command(body, client, respond):
         user = user_of(body["user_id"])
         if join is None or not user:
-            client.chat_postEphemeral(
-                channel=body["channel_id"], user=body["user_id"], **rich.message("정리할 계정이 없습니다.")
-            )
+            answer(respond, "정리할 계정이 없습니다.")
             return
         leave = cfg.get("leave") or {}
         view = accounts_blocks.leave_form(
@@ -330,11 +333,11 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
                    "asked_by": user_of(slack_id) or slack_id}  # fmt: skip
             submit(client, slack_id, req)
 
-    def unban_command(body, client):
+    def unban_command(body, client, respond):
         if unban is None or not user_of(body["user_id"]):
             text = (NOT_IN_ROSTER if unban
                     else "이 클러스터는 Slack으로 차단 해제 신청을 받지 않습니다.")  # fmt: skip
-            client.chat_postEphemeral(channel=body["channel_id"], user=body["user_id"], **rich.message(text))
+            answer(respond, text)
             return
         client.views_open(trigger_id=body["trigger_id"], view=bans_blocks.unban_form())
 
@@ -366,21 +369,21 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         found = [user_of(s) for s in slack_ids]
         return [x for x in found if x], [s for s, x in zip(slack_ids, found) if not x]
 
-    def project_command(body, client):
+    def project_command(body, client, respond):
         if project is None or not user_of(body["user_id"]):
             text = NOT_IN_ROSTER if project else "이 클러스터는 Slack으로 공동작업 폴더 신청을 받지 않습니다."
-            client.chat_postEphemeral(channel=body["channel_id"], user=body["user_id"], **rich.message(text))
+            answer(respond, text)
             return
         client.views_open(
             trigger_id=body["trigger_id"], view=projects_blocks.new_form(cfg["projects"]["places"])
         )
 
     # Shared data (cluster_bot.data): the request form.
-    def data_command(body, client):
+    def data_command(body, client, respond):
         if data is None or not user_of(body["user_id"]):
             text = (NOT_IN_ROSTER if data
                     else "이 클러스터는 Slack으로 공유 데이터 신청을 받지 않습니다.")  # fmt: skip
-            client.chat_postEphemeral(channel=body["channel_id"], user=body["user_id"], **rich.message(text))
+            answer(respond, text)
             return
         client.views_open(trigger_id=body["trigger_id"], view=data_blocks.form(data.kinds))
 
@@ -404,21 +407,18 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         if req["user"]:
             submit(client, slack_id, req)
 
-    def help_command(body, client):
-        client.chat_postEphemeral(
-            channel=body["channel_id"], user=body["user_id"],
-            **rich.message(commands.help_lines(
-                command, engine.features, home_blocks.help_footer(help_channel(cfg), cfg.get("admin_group", "")),
-                cfg.get("cluster_commands") or [],
-            )),
-        )  # fmt: skip
+    def help_command(body, client, respond):
+        footer = home_blocks.help_footer(help_channel(cfg), cfg.get("admin_group", ""))
+        answer(
+            respond, commands.help_lines(command, engine.features, footer, cfg.get("cluster_commands") or [])
+        )
 
-    def usage_command(body, client):
+    def usage_command(body, client, respond):
         login = user_of(body["user_id"])
         text = ("\n".join([f"**{login}님의 {home_blocks.USAGE_TITLE}**", *usage_lines(login, cfg), "",
                            home_blocks.USAGE_NOTE])
                 if login else NOT_IN_ROSTER)  # fmt: skip
-        client.chat_postEphemeral(channel=body["channel_id"], user=body["user_id"], **rich.message(text))
+        answer(respond, text)
 
     # The one slash command (cfg command, /cluster): every request is a subcommand, the
     # table cluster_bot.commands.SUBCOMMANDS names them, and each has its handler here.
@@ -434,10 +434,10 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
     command = cfg["command"]
 
     @app.command(command)
-    def cluster_command(ack, body, client):
+    def cluster_command(ack, body, client, respond):
         ack()
         name, _ = commands.parse(body.get("text", ""))
-        handlers[name](body, client)
+        handlers[name](body, client, respond)
 
     @app.action("project.new")
     def project_new(ack, body, client):
@@ -534,17 +534,17 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
     deletes = remove.log(channels.get("admin", ""))
 
     @app.shortcut(remove.SHORTCUT)
-    def delete_message(ack, shortcut, client):
+    def delete_message(ack, shortcut, respond):
         ack()
         user, channel, message = shortcut["user"]["id"], shortcut["channel"]["id"], shortcut["message"]
         text = remove.run(dms, user=user, name=user_of(user) or user, channel=channel, ts=message["ts"],
                           thread_ts=message.get("thread_ts"), admins=admins,
                           known=(cfg.get("tidy") or {}).get("known") or {}, deletes=deletes)  # fmt: skip
-        client.chat_postEphemeral(channel=channel, user=user, **rich.message(text))
+        answer(respond, text)
 
     @app.action("request.approve")
     @app.action("request.deny")
-    def decide(ack, body, client, action):
+    def decide(ack, body, client, respond, action):
         ack()
         admin = body["user"]["id"]
         # An administrator, or one of the people the request is held for (a project's owners).
@@ -566,7 +566,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         )
         if not req:
             # Decided already: the message says how, and stays; only this clicker is told.
-            client.chat_postEphemeral(channel=channel, user=admin, **rich.message(line))
+            answer(respond, line)
             return
         # The held message keeps all it said, its buttons gone, the decision below it.
         text, blocks = shared.decided(body["message"], line)

@@ -25,6 +25,7 @@ deepops_component_registry:
     rules:
       - {switch: "{{ chrony_install }}", group: slurm-cluster}
       - {switch: "{{ chrony_install }}", group: k8s_cluster}
+      - {switch: "{{ chrony_install }}", group: server-cluster}
   # Accounts (docs/deepops/accounts.md): taking a directory away locks its users out, so
   # no switch or group does; the site retires one in deepops_component_removals (NIS,
   # after every host reads LDAP). Servers first, then the clients that bind to them.
@@ -71,6 +72,7 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_fail2ban }}", group: slurm-cluster}
       - {switch: "{{ kube_enable_fail2ban }}", group: k8s_cluster}
+      - {switch: "{{ server_enable_fail2ban }}", group: server-cluster}
   # The container engine: present where a component needs it, never removed by a switch
   # (stopping it stops every container on the host, users' too), left alone where the
   # site manages Docker itself (docker_install: false).
@@ -78,7 +80,8 @@ deepops_component_registry:
     user: false
     removal: explicit
     managed: "{{ docker_install }}"
-    rules: []
+    rules:
+      - {switch: "{{ server_enable_docker }}", group: server-cluster}
   # One registry for the cluster (its image store stays when it goes).
   standalone_container_registry:
     user: false
@@ -130,22 +133,26 @@ deepops_component_registry:
     user: false
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
+      - {switch: "{{ server_enable_monitoring }}", group: server-metric}
     needs: [docker]
   alertmanager:
     user: false
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
+      - {switch: "{{ server_enable_monitoring }}", group: server-metric}
     needs: [docker]
   grafana:
     user: [portal]
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
+      - {switch: "{{ server_enable_monitoring }}", group: server-metric}
     needs: [docker, prometheus]
   node_exporter:
     user: false
     role: prometheus-node-exporter
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_monitoring }}", group: server-cluster}
     needs: [docker]
   # The two below only where the host has what they export (hardware:, roles/facts):
   # Prometheus scrapes exactly the hosts the map makes them present on.
@@ -155,6 +162,7 @@ deepops_component_registry:
     hardware: bmc
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_monitoring }}", group: server-cluster}
     needs: [docker]
   slurm_exporter:
     role: prometheus-slurm-exporter
@@ -165,6 +173,7 @@ deepops_component_registry:
     hardware: gpus
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-node}
+      - {switch: "{{ server_enable_monitoring }}", group: server-cluster}
     needs: [docker, nvidia_container_toolkit]
   # Text files node_exporter publishes; the report reads Prometheus.
   # Each job's and login's I/O on every node, for the I/O notices and dashboards.
@@ -172,6 +181,7 @@ deepops_component_registry:
     user: [tool_usage_io]
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_monitoring }}", group: server-cluster}
     needs: [node_exporter]
   # The facts of each host its alerts state (GPU processes outside jobs, memory by
   # person, failed units' results), on every host.
@@ -179,6 +189,7 @@ deepops_component_registry:
     user: false
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_monitoring }}", group: server-cluster}
     needs: [node_exporter]
   slurm_metrics:
     user: false
@@ -247,6 +258,7 @@ deepops_component_registry:
       - job_modules
     rules:
       - {switch: "{{ slurm_install_lmod }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_lmod }}", group: server-cluster}
   cluster_tools:
     user:
       - tool_sq
@@ -271,6 +283,7 @@ deepops_component_registry:
       - policy_login_caps
     rules:
       - {switch: "{{ slurm_install_cluster_tools }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_cluster_tools }}", group: server-cluster}
   # The NFS server's exports: every node's /home may hang on them, so never removed
   # implicitly (deepops_component_removals).
   nfs:
@@ -295,6 +308,7 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_cluster_install_nvidia_driver }}", group: slurm-cluster}
       - {switch: "{{ not deepops_gpu_operator_enabled | bool or gpu_operator_preinstalled_nvidia_software | bool }}", group: k8s_cluster}
+      - {switch: "{{ server_enable_nvidia_driver }}", group: server-cluster}
   # The NVIDIA Container Toolkit on GPU hosts: what runs GPU containers needs it (enroot's
   # hook, the DCGM exporter under Docker), and Kubernetes hosts unless the GPU Operator
   # brings it with the driver.
@@ -302,6 +316,7 @@ deepops_component_registry:
     user: [gpu_pyxis, gpu_podman_cdi]
     rules:
       - {switch: "{{ not deepops_gpu_operator_enabled | bool or gpu_operator_preinstalled_nvidia_software | bool }}", group: k8s_cluster}
+      - {switch: "{{ server_enable_nvidia_container_toolkit }}", group: server-cluster}
   # The cap on GPU nodes; removing it resets each GPU to its default limit.
   nvidia_power_limit:
     user: false
@@ -311,10 +326,12 @@ deepops_component_registry:
     user: false
     rules:
       - {switch: "{{ slurm_disable_pcie_acs }}", group: slurm-node}
+      - {switch: "{{ server_enable_pcie_acs }}", group: server-cluster}
   power_policy:
     user: false
     rules:
       - {switch: "{{ slurm_enable_power_policy }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_power_policy }}", group: server-cluster}
   # The NVIDIA HPC SDK, installed by the first login node into shared storage; it
   # registers with Lmod.
   hpcsdk:
@@ -322,6 +339,7 @@ deepops_component_registry:
     role: nvidia_hpc_sdk
     rules:
       - {switch: "{{ slurm_install_hpcsdk }}", group: slurm-login, first: true}
+      - {switch: "{{ server_enable_hpcsdk }}", group: server-cluster}
   # One system-wide CUDA toolkit from NVIDIA's repository.
   cuda:
     user: [cuda_compile]
@@ -333,6 +351,7 @@ deepops_component_registry:
     user: [cuda_compile]
     rules:
       - {switch: "{{ slurm_install_cuda_toolkit }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_cuda_toolkit }}", group: server-cluster}
   # CUDA toolkits as Lmod modules, installed by the first controller into the shared
   # software tree every node mounts; it proves each module compiles with its compiler.
   cuda_toolkit:
@@ -340,6 +359,7 @@ deepops_component_registry:
     role: nvidia_cuda_toolkit
     rules:
       - {switch: "{{ slurm_install_cuda_toolkit }}", group: slurm-master, first: true}
+      - {switch: "{{ server_enable_cuda_toolkit }}", group: server-cluster}
     needs: [cuda_host_compiler]
   # EasyBuild, installed by the first controller into the shared software tree; what it
   # built is data.
@@ -362,6 +382,7 @@ deepops_component_registry:
       - job_enroot
     rules:
       - {switch: "{{ slurm_install_enroot }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_enroot }}", group: server-cluster}
     needs: [nvidia_container_toolkit]
   pyxis:
     user:
@@ -378,22 +399,26 @@ deepops_component_registry:
     user: [apptainer_version, job_apptainer, gpu_apptainer]
     rules:
       - {switch: "{{ slurm_enable_apptainer }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_apptainer }}", group: server-cluster}
   # Rootless Podman for image builds in CPU jobs (the users' stores stay when it goes).
   podman:
     user: [podman_local, job_podman, job_podman_short_name, gpu_podman_cdi]
     rules:
       - {switch: "{{ slurm_install_podman }}", group: slurm-node}
+      - {switch: "{{ server_enable_podman }}", group: server-cluster}
   # bubblewrap for users' own sandboxes on every host, with its user namespace profile.
   bubblewrap:
     user: [bwrap_local, job_bwrap]
     rules:
       - {switch: "{{ slurm_enable_bubblewrap }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_bubblewrap }}", group: server-cluster}
   # The daily cleanup of users' podman storage and enroot cache; the stores themselves
   # are users' data and stay when it goes.
   container_storage_gc:
     user: false
     rules:
       - {switch: "{{ slurm_enable_container_storage_gc }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_container_storage_gc }}", group: server-cluster}
   # The compute nodes' monthly update through Slurm's own reboot, run from the
   # controller (the round's timers and state).
   rolling_updates:
@@ -421,35 +446,42 @@ deepops_component_registry:
     role: nvidia_dcgm
     rules:
       - {switch: "{{ install_dcgm }}", group: slurm-node}
+      - {switch: "{{ server_enable_dcgm }}", group: server-cluster}
   # Blocks tunnel services by name; absent hands DNS back to systemd-resolved's stub.
   dns_resolver:
     user: false
     rules:
       - {switch: "{{ slurm_enable_dns_resolver }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_dns_resolver }}", group: server-cluster}
   # What was changed on each host by hand (every host of the cluster).
   host_drift:
     user: false
     rules:
       - {switch: "{{ slurm_enable_host_drift }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_host_drift }}", group: server-cluster}
   # A hardware RAID controller's health from storcli, where the switch is on (host_vars:
   # only a host with such a controller has it).
   raid_metrics:
     user: false
     rules:
       - {switch: "{{ slurm_enable_raid_metrics }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_raid_metrics }}", group: server-cluster}
   # Its virtual drives' cache policy, where that switch is on (host_vars).
   raid_policy:
     user: false
     rules:
       - {switch: "{{ slurm_enable_raid_policy }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_raid_policy }}", group: server-cluster}
   egress_policy:
     user: false
     rules:
       - {switch: "{{ slurm_enable_egress_policy }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_egress_policy }}", group: server-cluster}
   ingress_policy:
     user: false
     rules:
       - {switch: "{{ slurm_enable_ingress_policy }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_ingress_policy }}", group: server-cluster}
   # The host that carries the private networks' connections out (host_vars).
   nat_gateway:
     user: false
@@ -460,6 +492,7 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_coredump }}", group: slurm-cluster}
       - {switch: "{{ kube_enable_coredump }}", group: k8s_cluster}
+      - {switch: "{{ server_enable_coredump }}", group: server-cluster}
   # Closing a desktop ends what runs in it, and a site may have set some up by hand: a
   # switch left off never does; deepops_component_removals does.
   tigervnc:
@@ -481,17 +514,20 @@ deepops_component_registry:
       - {switch: "{{ slurm_enable_disk_quota }}", group: slurm-login}
       - {switch: "{{ slurm_enable_disk_quota }}", group: slurm-nfs}
       - {switch: "{{ slurm_enable_disk_quota }}", group: scratch-server}
+      - {switch: "{{ server_enable_disk_quota }}", group: server-cluster}
   # Each login's own /tmp and /var/tmp on the login nodes (pam_namespace).
   login_private_dirs:
     user: [login_private_tmp]
     rules:
       - {switch: "{{ slurm_enable_login_private_dirs }}", group: slurm-login}
+      - {switch: "{{ server_enable_login_private_dirs }}", group: server-cluster}
   # New SSH sessions per person on the login nodes (roles/ssh_rate): it only refuses,
   # so removing it takes nothing from anyone.
   ssh_rate:
     user: false
     rules:
       - {switch: "{{ slurm_enable_ssh_rate }}", group: slurm-login}
+      - {switch: "{{ server_enable_ssh_rate }}", group: server-cluster}
   # Shared data and collaboration folders where /home is local; their data stays.
   shared_space:
     user: [model_cache]
@@ -527,6 +563,7 @@ deepops_component_registry:
     user: false
     rules:
       - {switch: "{{ slurm_enable_cluster_bot }}", group: slurm-master, first: true}
+      - {switch: "{{ server_enable_cluster_bot }}", group: server-metric, first: true}
 
 # Every other role a play applies that changes a host, by role name, with its kind and
 # the one playbook that brings its hosts level, an expression over the settings where it

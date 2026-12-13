@@ -8,6 +8,10 @@ would make, so each deploy printed a warning per host for what is simply nothing
 find. find_present takes find's arguments, asks the host which of the paths are
 directories, and runs find on those alone; with none, it returns find's empty result.
 
+A `contains` search reads the files as latin-1, where every byte is a character, unless
+the task names an encoding: in the default, UTF-8, find skips the rest of a directory's
+file it cannot decode and warns for it (a compiler's binaries under /usr/local/libexec).
+
 The files come sorted by path: find lists them in directory order, which differs between
 hosts and runs, so what a task builds from them (root's authorized_keys) would change
 with no change on the host.
@@ -43,6 +47,8 @@ class ActionModule(ActionBase):
             result.update({"changed": False, "files": [], "matched": 0, "examined": 0, "skipped_paths": {}})
             return result
         args["paths"] = present
+        if args.get("contains"):
+            args.setdefault("encoding", "latin-1")
         found = self._execute_module(module_name="ansible.legacy.find", module_args=args, task_vars=task_vars)
         if isinstance(found.get("files"), list):
             found["files"] = sorted(found["files"], key=lambda f: str(f.get("path", "")))

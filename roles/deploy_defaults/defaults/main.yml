@@ -224,7 +224,40 @@ deepops_component_removals: []
 # its end, in reverse dependency order, so nothing is removed from under what needs it.
 deepops_phase: converge
 
-# Standalone servers ([server-cluster]: hosts kept alike that run no scheduler)
+# Standalone servers (playbooks/server-cluster.yml): the hosts of [server-cluster], kept
+# alike, which run neither Slurm nor Kubernetes; people log in and work on them directly.
+# Each switch is the component's slurm_enable_ or slurm_install_ one on these hosts.
+server_enable_nvidia_driver: true
+server_enable_docker: true
+server_enable_nvidia_container_toolkit: true
+server_enable_enroot: true
+server_enable_podman: true
+server_enable_apptainer: false
+server_enable_bubblewrap: false
+server_enable_container_storage_gc: true
+server_enable_lmod: true
+# The CUDA toolkits as modules and their host compilers, on each server's own disk
+server_enable_cuda_toolkit: false
+server_enable_hpcsdk: false
+server_enable_dcgm: true
+# Exporters on every server; Prometheus, Alertmanager and Grafana on [server-metric]
+server_enable_monitoring: true
+server_enable_host_drift: true
+server_enable_raid_metrics: false
+server_enable_raid_policy: false
+server_enable_cluster_tools: true
+# The Slack app for the requests people make themselves, on [server-metric]
+server_enable_cluster_bot: false
+server_enable_coredump: true
+server_enable_fail2ban: false
+server_enable_ingress_policy: false
+server_enable_egress_policy: false
+server_enable_dns_resolver: false
+server_enable_login_private_dirs: false
+server_enable_ssh_rate: false
+server_enable_disk_quota: false
+server_enable_power_policy: false
+server_enable_pcie_acs: false
 # The desktops of the people tigervnc_displays names (roles/tigervnc)
 server_enable_tigervnc: false
 

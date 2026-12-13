@@ -54,9 +54,30 @@ dns_resolver_blocked_domains:
   - telebit.cloud
 # More names the site blocks, added to the list above.
 dns_resolver_blocked_domains_site: []
+# DNS over HTTPS, answered NXDOMAIN: a program that brings its own resolver would get past
+# the list above. Clients go back to the host's resolver; use-application-dns.net is the
+# name Firefox asks to learn that a network wants that
+# (https://support.mozilla.org/kb/canary-domain-use-application-dnsnet). Their addresses:
+# egress_policy_dns_addresses.
+dns_resolver_doh_domains:
+  - use-application-dns.net
+  - dns.google
+  - dns.google.com
+  - cloudflare-dns.com
+  - one.one.one.one
+  - dns.quad9.net
+  - doh.opendns.com
+  - dns.adguard-dns.com
+  - doh.cleanbrowsing.org
+  - dns.nextdns.io
+  - doh.mullvad.net
 
 # What unbound does with a blocked name (unbound.conf(5), local-zone types):
-# always_nxdomain answers NXDOMAIN; inform resolves it as usual and logs the name
+# redirect answers egress_policy_sinkhole, where the egress policy rejects and counts who
+# connects; always_nxdomain answers NXDOMAIN; inform resolves it as usual and logs the name
 # (journalctl -u unbound). It follows egress_policy_mode (roles/network_defaults), so
-# audit blocks nothing here either: inform while it is audit, else always_nxdomain.
-dns_resolver_block_action: "{{ 'inform' if egress_policy_mode == 'audit' else 'always_nxdomain' }}"
+# audit blocks nothing here either: inform while it is audit, else redirect where the
+# egress policy runs and always_nxdomain where it does not.
+dns_resolver_block_action: >-
+  {{ 'inform' if egress_policy_mode == 'audit'
+     else 'redirect' if (deepops_components | default({})).get('egress_policy') == 'present' else 'always_nxdomain' }}

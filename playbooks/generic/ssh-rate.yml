@@ -6,7 +6,7 @@
 # host while it runs, and log in again from a new connection before closing it.
 #
 #   ansible-playbook -K playbooks/generic/ssh-rate.yml [-l <hosts>]
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   roles:
     - role: deploy_defaults

@@ -13,7 +13,7 @@ handling.
 
 | Path | Purpose |
 |------|---------|
-| `playbooks/` | Entry points. `slurm-cluster.yml` and `k8s-cluster.yml` are the two top-level cluster deploys; subdirectories hold component playbooks. |
+| `playbooks/` | Entry points. `slurm-cluster.yml`, `k8s-cluster.yml` and `server-cluster.yml` (standalone servers) are the top-level deploys; subdirectories hold component playbooks. |
 | `roles/` | Ansible roles (NVIDIA drivers, container toolkit, DGX software, monitoring, Slurm, storage). |
 | `config.example/` | Template configuration. Copy to `config/` and edit; never edit `config.example/` for a deployment. |
 | `config/` | Your site configuration and inventory (git-ignored; created by you). |
@@ -70,6 +70,20 @@ python3 scripts/validation/validate_k8s.py --json --cuda-smoke
 
 The validator must report `"ok": true` with `cuda_smoke_ok: true`. See
 `skills/deploy-k8s-gpu-cluster/` for the full procedure and failure branches.
+
+## Golden path: standalone GPU servers
+
+Hosts kept alike that run neither Slurm nor Kubernetes; people log in to each directly.
+
+```bash
+# inventory groups: server-cluster, server-metric (see config.example/inventory)
+ansible-playbook -l <first-host> playbooks/server-cluster.yml --check --diff
+ansible-playbook -l server-cluster playbooks/server-cluster.yml
+```
+
+They run the component playbooks of the other kinds, switched by `server_enable_*`
+(`roles/deploy_defaults/defaults/main.yml`). Deploy one host first. See
+`docs/deepops/multi-cluster.md`, Kinds of clusters.
 
 ## Choose a model workflow
 

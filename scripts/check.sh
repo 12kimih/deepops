@@ -213,7 +213,8 @@ if ! "${fast}" && ! "${config_only}"; then
         step "unit tests (${test_file%.py})" "${isolated[@]}" "${python}" "${strict}" discover -s scripts/validation/tests -p "$(basename "${test_file}")" -q
     done
     step "ansible-lint" env PYTHON_CPU_COUNT="${lint_cpus}" ansible-lint -q
-    for playbook in playbooks/slurm-cluster.yml playbooks/k8s-cluster.yml; do
+    # The whole deploys, one per kind of cluster (scripts/deepops/repo_files.py DEPLOYS).
+    for playbook in playbooks/*-cluster.yml; do
         step "syntax-check ${playbook}" ansible-playbook -i config.example/inventory --syntax-check "${playbook}"
     done
     step "slurm epilog tests" bash tests/slurm-epilog/run-tests.sh

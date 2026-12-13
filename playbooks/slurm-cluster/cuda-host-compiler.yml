@@ -3,7 +3,7 @@
 # (roles/cuda_host_compiler): present on slurm-cluster while slurm_install_cuda_toolkit is
 # on, removed elsewhere. The toolkits' own play (nvidia-cuda-toolkit.yml) runs after it
 # and proves each module compiles with them.
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   roles:
     - role: deploy_defaults

@@ -8,7 +8,7 @@
 
 # Every host it runs on converges: present where deepops_components says so (the
 # switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
-- hosts: "{{ hostlist | default('slurm-cluster') }}"
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   roles:
     - role: deploy_defaults
