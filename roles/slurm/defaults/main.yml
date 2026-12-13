@@ -375,7 +375,8 @@ slurm_conf: {}
 # slurm_partition_conf, in Slurm's own keys (MaxTime, OverSubscribe; null leaves a key
 # out), whether the partitions are the site's or this default, one partition of every
 # node. A job without --time runs at most DefaultTime: twelve hours, so the backfill
-# plans with a real limit and nobody holds nodes for days unasked.
+# plans with a real limit and nobody holds nodes for days unasked; a partition whose
+# MaxTime is shorter gives its MaxTime (plugins/filter/slurm_conf.py slurm_partition_settings).
 slurm_partition_conf_defaults:
   DefaultTime: "12:00:00"
 slurm_partition_conf: {}

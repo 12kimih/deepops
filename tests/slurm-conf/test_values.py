@@ -46,6 +46,21 @@ class Values(unittest.TestCase):
         self.assertEqual(bf([{"MaxTime": "INFINITE"}]), ["bf_window=43200", "bf_resolution=1800"])
         self.assertEqual(bf([{"MaxTime": "90-0"}]), ["bf_window=43200", "bf_resolution=1800"], "Slurm's most")
 
+    def test_a_shared_default_time_never_passes_a_partitions_max_time(self):
+        """Owner 2026-12-14: slurmctld logged "partition maint DefaultTime exceeds MaxTime
+        (720 > 240)" for the shared twelve hours on a four-hour partition."""
+        shared = {"DefaultTime": "12:00:00"}
+        short = conf.slurm_partition_settings([shared, {}, {"PartitionName": "p", "MaxTime": "04:00:00"}])
+        self.assertNotIn("DefaultTime", short, "the partition's MaxTime is its default")
+        long = conf.slurm_partition_settings([shared, {}, {"PartitionName": "p", "MaxTime": "1-00:00:00"}])
+        self.assertEqual(long["DefaultTime"], "12:00:00")
+        open_ = conf.slurm_partition_settings([shared, {}, {"PartitionName": "p", "MaxTime": "UNLIMITED"}])
+        self.assertEqual(open_["DefaultTime"], "12:00:00")
+        with self.assertRaises(conf.Error):
+            conf.slurm_partition_settings(
+                [shared, {}, {"PartitionName": "p", "MaxTime": 60, "DefaultTime": 120}]
+            )
+
     def test_a_partitions_value_and_the_default_lines(self):
         text = "PartitionName=DEFAULT MaxTime=7-0\nPartitionName=a Nodes=n1\nPartitionName=b Nodes=n2 MaxTime=60\n"
         self.assertEqual(conf.slurm_partition_values(text, "MaxTime"), {"a": "7-0", "b": "60"})

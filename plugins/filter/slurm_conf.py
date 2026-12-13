@@ -147,6 +147,26 @@ def slurm_settings(layers, conf, part="global", fixed=None):
     return {k: merged[k] for k in sorted(merged, key=_order) if merged[k] is not None and merged[k] != ""}
 
 
+def slurm_partition_settings(layers):
+    """A partition line's settings: LAYERS as slurm_settings merges them, the shared ones
+    (slurm_partition_conf_defaults, slurm_partition_conf) under the partition's own, the
+    last. A shared DefaultTime longer than the partition's MaxTime is left out, so a job
+    there without --time gets the MaxTime, the default slurm.conf(5) gives a partition
+    without one; slurmctld would only log "DefaultTime exceeds MaxTime" and drop it. A
+    partition that sets such a DefaultTime itself is refused."""
+    settings = slurm_settings(layers, "slurm.conf", "partition")
+    default, most = (slurm_time_seconds(settings.get(k)) for k in ("DefaultTime", "MaxTime"))
+    if default is not None and most is not None and default > most:
+        own = layers[-1] or {}
+        if any(_key("slurm.conf", "partition", k) == "DefaultTime" for k in own):
+            raise Error(
+                f"slurm.conf: partition {own.get('PartitionName')}: DefaultTime"
+                f" {settings['DefaultTime']} is longer than its MaxTime {settings['MaxTime']}"
+            )
+        del settings["DefaultTime"]
+    return settings
+
+
 def _value(value):
     if isinstance(value, bool):  # Slurm reads YES and NO in any case, for flags and modes alike
         return "YES" if value else "NO"
@@ -864,6 +884,7 @@ class FilterModule:
     def filters(self):
         return {
             "slurm_settings": slurm_settings,
+            "slurm_partition_settings": slurm_partition_settings,
             "slurm_lines": slurm_lines,
             "slurm_record": slurm_record,
             "slurm_node_hardware": slurm_node_hardware,
