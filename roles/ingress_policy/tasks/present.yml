@@ -217,7 +217,7 @@
   ansible.builtin.service_facts:
 
 - name: Hand inbound filtering over from ufw
-  when: "'ufw.service' in ansible_facts.services"
+  when: "'ufw.service' in ansible_facts.services | services_installed"
   block:
     - name: Disable ufw
       community.general.ufw:
@@ -240,7 +240,7 @@
     name: firewalld
     state: stopped
     masked: true
-  when: "'firewalld.service' in ansible_facts.services"
+  when: "'firewalld.service' in ansible_facts.services | services_installed"
 
 - name: Record the component as present
   ansible.builtin.include_role:

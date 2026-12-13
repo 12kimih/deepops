@@ -203,6 +203,10 @@
 43. No key is a word YAML 1.1 reads as true, false or null (on, off, yes, no): the key
    is then no text, and a template that names it fails. A bot round's `on:` was true,
    and the play stopped at item.on on its first deploy (2026-12-13).
+44. Whether a host has a service is asked of `ansible_facts.services | services_installed`
+   (plugins/filter/systemd.py): the facts also list a unit another unit only names, as
+   not-found. A role stopped firewalld on every Ubuntu host that way, since fail2ban's
+   unit orders itself after it, and the deploy failed (2026-12-13).
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -289,6 +293,7 @@ PACKAGE_DIRS = {
     "/etc/ood/config/ondemand.d": "ondemand", "/var/www/ood/public": "ondemand",
     "/etc/unbound/unbound.conf.d": "unbound", "/etc/fail2ban/jail.d": "fail2ban", "/etc/ldap": "slapd",
     "/etc/fail2ban/filter.d": "fail2ban", "/etc/fail2ban/action.d": "fail2ban",
+    "/etc/fail2ban": "fail2ban",
     "/etc/nhc": "nhc_configure", "/etc/nhc/scripts": "nhc_configure", "/var/yp": "nis",
     "/usr/share/bash-completion/completions": "bash-completion",
     "/etc/security/namespace.d": "libpam-modules",
@@ -489,6 +494,10 @@ INJECTED_INDIRECT = re.compile(
 )
 
 
+# Rule 44: a name looked up in the service facts as they are.
+LISTED_SERVICE = re.compile(r"\bin ansible_facts\.services(?!\w|\.|\s*\||\[)")
+
+
 # Rule 38: Ansible's own mount facts, read or gathered.
 OWN_MOUNT_FACTS = re.compile(r"ansible_facts(?:\.mounts\b|\[['\"]mounts['\"]\])|gather_subset:.*\bmounts\b")
 
@@ -669,6 +678,22 @@ class TaskRules(unittest.TestCase):
             offenders += [f"{rel(path)}:{n}" for n, line in lines_of(path) if OWN_MOUNT_FACTS.search(line)]
         self.assertEqual(offenders, [], "read ansible_facts.mount_points (roles/facts tasks_from: mounts)")
         scan.check(self)
+
+    def test_a_service_is_there_when_the_host_has_its_unit(self):
+        """Rule 44."""
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, fact_files()):
+            offenders += [f"{rel(path)}:{n}" for n, line in lines_of(path) if LISTED_SERVICE.search(line)]
+        self.assertEqual(offenders, [], "read ansible_facts.services | services_installed")
+        scan.check(self)
+        for bad in (
+            "when: item in ansible_facts.services",
+            "x: \"'a.service' not in ansible_facts.services\"",
+        ):
+            self.assertTrue(LISTED_SERVICE.search(bad), bad)
+        for good in ("item in ansible_facts.services | services_installed",
+                     "ansible_facts.services.get('a.service')", "x in ansible_facts.services | dict2items"):  # fmt: skip
+            self.assertFalse(LISTED_SERVICE.search(good), good)
 
     def test_the_rules_see_what_they_claim(self):
         for bad in ('when: ""x.service" in services"', "{{ ansible_distribution }}", "x: packages['a']"):

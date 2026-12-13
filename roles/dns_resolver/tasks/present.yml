@@ -16,7 +16,7 @@
 - name: Check for systemd-resolved
   ansible.builtin.assert:
     that:
-      - "'systemd-resolved.service' in ansible_facts.services"
+      - "'systemd-resolved.service' in ansible_facts.services | services_installed"
       - dns_resolver_resolv.stat.lnk_source | default('') is search('/run/systemd/resolve/')
     fail_msg: >-
       {{ inventory_hostname }} has no systemd-resolved, or /etc/resolv.conf is not its

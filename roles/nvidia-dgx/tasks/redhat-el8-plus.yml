@@ -158,4 +158,4 @@
     enabled: true
     daemon_reload: true
   loop: "{{ dgx_redhat_services + (dgx_redhat_fabricmanager_services if dgx_redhat_platform.nvswitch else []) }}"
-  when: item in ansible_facts.services
+  when: item in ansible_facts.services | services_installed
