@@ -805,7 +805,8 @@ class RecordOwner(unittest.TestCase):
         self.assertIs(role_defaults("component_record")["component_record_become"], True)
 
     def test_the_plays_that_run_as_the_operator_still_record(self):
-        """The plays this guards: each makes site secrets on the controller as the operator."""
+        """The plays this guards: each makes site secrets on the controller as the operator
+        (site-secrets.yml: one per kind that has them)."""
         found = []
         from repo_scan import tracked
 
@@ -815,7 +816,12 @@ class RecordOwner(unittest.TestCase):
                 if re.search(r"(?m)^  become: false$", play) and "tasks_from: sources" in play:
                     found.append(str(path.relative_to(ROOT)))
         self.assertEqual(
-            found, ["playbooks/generic/authentication.yml", "playbooks/slurm-cluster/site-secrets.yml"]
+            found,
+            [
+                "playbooks/generic/authentication.yml",
+                "playbooks/slurm-cluster/site-secrets.yml",
+                "playbooks/slurm-cluster/site-secrets.yml",
+            ],
         )
 
 
