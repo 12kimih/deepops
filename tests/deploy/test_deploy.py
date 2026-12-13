@@ -2,6 +2,7 @@
 itself; a failure stops no other, but a refused password or the package's playbook does;
 and the password really reaches sudo."""
 
+import datetime
 import json
 import shutil
 import subprocess
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import urllib.parse
 from pathlib import Path
 from unittest import mock
 
@@ -108,47 +110,110 @@ class Monitor(unittest.TestCase):
                 (d / "host_vars" / f"{host}.yml").write_text(text)
         return d
 
+    SERVERS = "[server-cluster]\ns1\ns2\ns3\n[server-metric]\ns3\ns2\n"
+
     def test_the_first_host_prometheus_is_on_at_its_port(self):
-        servers = "[server-cluster]\ns1\ns2\ns3\n[server-metric]\ns3\ns2\n"
-        self.assertEqual(deploy.monitor(self.config(servers)), ("s2", 9090))
-        moved = self.config(servers, {"s2": "prometheus_port: 9191\n"})
-        self.assertEqual(deploy.monitor(moved), ("s2", 9191))
+        found = deploy.Monitor(self.config(self.SERVERS))
+        self.assertEqual((found.host, found.port), ("s2", 9090))
+        self.assertEqual(found.expected, "/var/lib/deepops/expected/component-expected.prom")
+        moved = deploy.Monitor(self.config(self.SERVERS, {"s2": "prometheus_port: 9191\n"}))
+        self.assertEqual((moved.host, moved.port), ("s2", 9191))
 
     def test_a_config_without_prometheus_is_said(self):
         with self.assertRaises(SystemExit) as said:
-            deploy.monitor(self.config("[server-cluster]\ns1\n"))
+            deploy.Monitor(self.config("[server-cluster]\ns1\n"))
         self.assertIn("runs Prometheus", str(said.exception))
 
-    def ask(self, stdout, stderr=""):
+    def monitor(self, answer):
+        """A Monitor of s2 whose ansible runs give ANSWER(module, args) as s2's result
+        (None: no output), and the argv of each."""
         argv = []
 
         def run(a, **kw):
             argv.append(a)
-            return subprocess.CompletedProcess(a, 2, stdout, stderr)
+            result = answer(a[3], a[5])
+            out = "" if result is None else json.dumps({"plays": [{"tasks": [{"hosts": {"s2": result}}]}]})
+            return subprocess.CompletedProcess(a, 2, out, "s2 | UNREACHABLE")
 
-        return deploy.ask("s2", 9191, 'count by (a) (b{c="d e"})', run=run), argv[0]
-
-    def answer(self, result):
-        return json.dumps({"plays": [{"tasks": [{"hosts": {"s2": result}}]}]})
+        return deploy.Monitor(self.config(self.SERVERS), run=run, sleep=lambda s: None), argv
 
     def test_the_answer_and_the_loopback_url_asked(self):
-        found, argv = self.ask(
-            self.answer({"json": {"data": {"result": [{"metric": {"a": "x"}, "value": [1, "1"]}]}}})
-        )
-        self.assertEqual(found, [{"a": "x"}])
-        self.assertEqual(argv[1:4], ["s2", "-m", "ansible.builtin.uri"])
+        found = {"json": {"data": {"result": [{"metric": {"a": "x"}, "value": [1, "1"]}]}}}
+        prometheus, argv = self.monitor(lambda module, args: found)
+        self.assertEqual(prometheus.ask('count by (a) (b{c="d e"})'), [{"a": "x"}])
+        self.assertEqual(argv[0][1:4], ["s2", "-m", "ansible.builtin.uri"])
         self.assertIn(
-            "url=http://127.0.0.1:9191/api/v1/query?query=count%20by%20%28a%29%20%28b%7Bc%3D%22d%20e%22%7D%29 ",
-            argv[5],
+            "url=http://127.0.0.1:9090/api/v1/query?query=count%20by%20%28a%29%20%28b%7Bc%3D%22d%20e%22%7D%29 ",
+            argv[0][5],
         )
 
     def test_a_failed_query_or_run_is_said(self):
+        prometheus, _ = self.monitor(lambda module, args: {"failed": True, "msg": "Status code was 400"})
         with self.assertRaises(SystemExit) as said:
-            self.ask(self.answer({"failed": True, "msg": "Status code was 400"}))
+            prometheus.ask("up")
         self.assertIn("Status code was 400", str(said.exception))
+        prometheus, _ = self.monitor(lambda module, args: None)
         with self.assertRaises(SystemExit) as said:
-            self.ask("", "s2 | UNREACHABLE")
+            prometheus.ask("up")
         self.assertIn("UNREACHABLE", str(said.exception))
+
+    def refresh(self, changed=True, failed=False, scraped_at=50.0, evaluated=None, real=False):
+        """refresh() over a host whose Prometheus first scrapes the written file at
+        SCRAPED_AT (None: never) and then every 15 s, its clock moved by the waits alone;
+        it evaluates the rules 0.25 s before each scrape, as a live one did, or last at
+        EVALUATED (Unix time): (its answer, what it wrote, the modules run)."""
+        wrote, now = [], [40.0]
+
+        def last(first):  # the latest of first + 15 k at or before now
+            return None if first is None or now[0] < first else first + 15 * ((now[0] - first) // 15)
+
+        def stamp(t):
+            return (
+                datetime.datetime.fromtimestamp(t, datetime.UTC).isoformat(timespec="microseconds")[:-6]
+                + "123Z"
+            )
+
+        def answer(module, args):
+            if module == "ansible.builtin.copy":
+                wrote.append(Path(args.split()[0].removeprefix("src=")).read_text())
+                return {"failed": True, "msg": "Permission denied"} if failed else {"changed": changed}
+            if module == "ansible.builtin.stat":
+                return {"stat": {"mtime": 40.7}}
+            if "/api/v1/rules" in args:
+                at = evaluated if evaluated is not None else last((scraped_at or 50.0) - 0.25) or 0.0
+                groups = [
+                    {"rules": [{"name": "x"}]},
+                    {"rules": [{"name": deploy.BEHIND}], "lastEvaluation": stamp(at)},
+                ]
+                return {"json": {"data": {"groups": groups}}}
+            assert "node_textfile_mtime_seconds" in urllib.parse.unquote(args) and "%3D%3D%2040" in args, args
+            seen = last(scraped_at)
+            return {"json": {"data": {"result": [] if seen is None else [{"value": [now[0], str(seen)]}]}}}
+
+        prometheus, argv = self.monitor(answer)
+        prometheus.sleep = lambda s: now.__setitem__(0, now[0] + s)
+        if not real:  # component_expected.py takes seconds; one test runs it
+            prometheus.state = lambda: "state"
+        return prometheus.refresh(wait=60, every=10), wrote, [a[3] for a in argv]
+
+    def test_the_expected_state_is_written_and_read_before_the_list(self):
+        """A Prometheus on another machine kept its last prometheus.yml run's export, so
+        the list missed every change since (2026-12-14)."""
+        done, wrote, modules = self.refresh(real=True)
+        self.assertTrue(done)
+        self.assertIn("deepops_component_expected_state_info{", wrote[0])
+        self.assertEqual(modules[:2], ["ansible.builtin.copy", "ansible.builtin.stat"])
+
+    def test_an_unchanged_state_is_not_waited_for(self):
+        self.assertEqual(self.refresh(changed=False)[::2], (True, ["ansible.builtin.copy"]))
+
+    def test_rules_not_yet_run_on_the_new_file_are_waited_for_and_said(self):
+        with mock.patch("builtins.print") as said:
+            self.assertFalse(self.refresh(scraped_at=None)[0])
+            self.assertFalse(self.refresh(evaluated=49.0)[0])
+            self.assertFalse(self.refresh(failed=True)[0])
+        self.assertEqual(len(said.call_args_list), 3)
+        self.assertIn("Permission denied", said.call_args_list[2].args[0])
 
 
 class Runs(unittest.TestCase):
