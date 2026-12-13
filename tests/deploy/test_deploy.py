@@ -2,6 +2,9 @@
 itself; a failure stops no other, but a refused password or the package's playbook does;
 and the password really reaches sudo."""
 
+import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -88,6 +91,64 @@ class Plan(unittest.TestCase):
         ]
         self.assertEqual(ranks[1:], server, "only the server deploy's playbooks, in its order")
         self.assertIn("playbooks/generic/tigervnc.yml", ranks)
+
+
+class Monitor(unittest.TestCase):
+    """Where deploy.py asks what is behind: the config's own Prometheus, reached through
+    Ansible. It read the URL of the machine it ran on, and so told another cluster's
+    backlog when run for the standalone servers (2026-12-14)."""
+
+    def config(self, inventory, host_vars=None):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        (d / "inventory").write_text(textwrap.dedent(inventory))
+        if host_vars:
+            (d / "host_vars").mkdir()
+            for host, text in host_vars.items():
+                (d / "host_vars" / f"{host}.yml").write_text(text)
+        return d
+
+    def test_the_first_host_prometheus_is_on_at_its_port(self):
+        servers = "[server-cluster]\ns1\ns2\ns3\n[server-metric]\ns3\ns2\n"
+        self.assertEqual(deploy.monitor(self.config(servers)), ("s2", 9090))
+        moved = self.config(servers, {"s2": "prometheus_port: 9191\n"})
+        self.assertEqual(deploy.monitor(moved), ("s2", 9191))
+
+    def test_a_config_without_prometheus_is_said(self):
+        with self.assertRaises(SystemExit) as said:
+            deploy.monitor(self.config("[server-cluster]\ns1\n"))
+        self.assertIn("runs Prometheus", str(said.exception))
+
+    def ask(self, stdout, stderr=""):
+        argv = []
+
+        def run(a, **kw):
+            argv.append(a)
+            return subprocess.CompletedProcess(a, 2, stdout, stderr)
+
+        return deploy.ask("s2", 9191, 'count by (a) (b{c="d e"})', run=run), argv[0]
+
+    def answer(self, result):
+        return json.dumps({"plays": [{"tasks": [{"hosts": {"s2": result}}]}]})
+
+    def test_the_answer_and_the_loopback_url_asked(self):
+        found, argv = self.ask(
+            self.answer({"json": {"data": {"result": [{"metric": {"a": "x"}, "value": [1, "1"]}]}}})
+        )
+        self.assertEqual(found, [{"a": "x"}])
+        self.assertEqual(argv[1:4], ["s2", "-m", "ansible.builtin.uri"])
+        self.assertIn(
+            "url=http://127.0.0.1:9191/api/v1/query?query=count%20by%20%28a%29%20%28b%7Bc%3D%22d%20e%22%7D%29 ",
+            argv[5],
+        )
+
+    def test_a_failed_query_or_run_is_said(self):
+        with self.assertRaises(SystemExit) as said:
+            self.ask(self.answer({"failed": True, "msg": "Status code was 400"}))
+        self.assertIn("Status code was 400", str(said.exception))
+        with self.assertRaises(SystemExit) as said:
+            self.ask("", "s2 | UNREACHABLE")
+        self.assertIn("UNREACHABLE", str(said.exception))
 
 
 class Runs(unittest.TestCase):

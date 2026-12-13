@@ -4,7 +4,9 @@
 Playbooks picked by hand leave the rest behind, and in one `ansible-playbook a b c` a
 host that fails in a takes b and c from every host. This asks the monitoring what is
 behind (deepops:component_behind:info, the alerts ComponentNotDeployed and
-ComponentNeverDeployed), orders it as the site's deploy does, and runs each playbook by
+ComponentNeverDeployed) on the host the config runs Prometheus on, through Ansible
+there (any machine that deploys reaches it, whatever the cluster's firewall), orders it
+as the site's deploy does, and runs each playbook by
 itself on the hosts that lack it: one that fails is said at the end and stops no other.
 What the site holds back (deepops_deploy_holds) is never run, and always said with its
 reason. The sudo password is asked once and handed to each run on its standard input,
@@ -25,15 +27,17 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
 import component_playbooks  # noqa: E402
 import repo_files  # noqa: E402
+import settings  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-SITE = "/etc/cluster-tools/cluster.json"
+CONFIG = ROOT / "config"
 BEHIND = "deepops:component_behind:info"
 HELD = "count by (component, reason) (deepops_component_held_info)"
 # ansible-playbook's exit code for an unreachable host, and plugins/callback/become_check's
@@ -97,15 +101,57 @@ def deploy(runs, password, first=(), run=run, say=print):
     return failed
 
 
-def monitoring():
-    """The metrics' label sets: what is behind, what the site holds back."""
-    sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
-    from cluster_tools.prometheus import Prometheus
+def monitor(config_dir=CONFIG):
+    """(host, port) of the config's Prometheus, as roles/prometheus_paths places it
+    (prometheus_host, prometheus_port): the first host, in inventory order, the
+    prometheus component is on."""
+    import component_expected
 
-    url = json.loads(Path(SITE).read_text()).get("prometheus_url")
-    if not url:
-        sys.exit(f"no prometheus_url in {SITE}: the monitoring says what is behind")
-    return [[r["metric"] for r in Prometheus(url).query(q)] for q in (BEHIND, HELD)]
+    tree = settings.Tree(ROOT)
+    config = settings.Config(settings.site_tree(config_dir))
+    owner_map = settings.owners(tree, private=True)
+    states = component_expected.desired(tree, config, owner_map)
+    order = component_expected._components_filter().machines(
+        {**config.group_hosts, "all": list(config.hosts)}
+    )
+    hosts = [h for h in order if states.get(h, {}).get("prometheus") in ("present", "kept")]
+    if not hosts:
+        sys.exit(f"no host of {config_dir}/inventory runs Prometheus: the monitoring says what is behind")
+    values = {name: v for name, (v, _) in config.resolve(hosts[0], owner_map).items()}
+    port = component_expected.value(values.get("prometheus_port"), values)
+    if isinstance(port, component_expected.Unchecked) or not str(port).isdigit():
+        sys.exit(f"prometheus_port of {hosts[0]} is not a port: {port}")
+    return hosts[0], int(port)
+
+
+def ask(host, port, expr, config_dir=CONFIG, run=subprocess.run):
+    """The label sets of the instant query EXPR, asked of the Prometheus on HOST at its
+    own loopback address through Ansible, which reaches every host of the inventory."""
+    ansible = Path(sys.executable).with_name("ansible")
+    url = f"http://127.0.0.1:{port}/api/v1/query?" + urllib.parse.urlencode(
+        {"query": expr}, quote_via=urllib.parse.quote
+    )
+    env = dict(settings.CLEAN_ENV, ANSIBLE_LOAD_CALLBACK_PLUGINS="1", ANSIBLE_STDOUT_CALLBACK="ansible.builtin.json",
+               ANSIBLE_INVENTORY=str(Path(config_dir).resolve() / "inventory"))  # fmt: skip
+    out = run(
+        [str(ansible) if ansible.exists() else "ansible", host, "-m", "ansible.builtin.uri", "-a", f"url={url} return_content=true"],
+        cwd=ROOT, capture_output=True, text=True, errors="replace", env=env,
+    )  # fmt: skip
+    try:
+        result = json.loads(out.stdout)["plays"][0]["tasks"][0]["hosts"][host]
+    except (ValueError, KeyError, IndexError):
+        said = (out.stderr.strip().splitlines() or ["no output"])[-1]
+        sys.exit(f"could not ask the Prometheus on {host} (ansible exit {out.returncode}): {said}")
+    try:
+        return [r["metric"] for r in result["json"]["data"]["result"]]
+    except (KeyError, TypeError):
+        sys.exit(f"the Prometheus on {host} did not answer: {result.get('msg') or 'no result'}")
+
+
+def monitoring(config_dir=CONFIG):
+    """The metrics' label sets: what is behind, what the site holds back."""
+    host, port = monitor(config_dir)
+    return [ask(host, port, q, config_dir) for q in (BEHIND, HELD)]
 
 
 def names(text):
