@@ -863,8 +863,11 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     uptime = time.clock_gettime(time.CLOCK_BOOTTIME) if uptime is None else uptime
     now = time.time() if now is None else now
     kept = prom.parse(read(cfg["textfile"]) or "")
-    # The GPU processes first: their rule names the card.
-    ended, left = end_gpu_processes(cfg, gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]), uptime)
+    # The GPU processes first: their rule names the card. Off where no Slurm runs jobs:
+    # there every GPU is in no job, and that is how it is used.
+    ended, left = [], []
+    if cfg.get("gpu_outside_mode", enforcement.REPORT) != enforcement.OFF:
+        ended, left = end_gpu_processes(cfg, gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]), uptime)
     values.update(forbidden.ended_series("gpu-outside-job", ended, kept, now))
     if rule:
         ranges = subordinate_ids(cfg.get("subuid", SUBUID))
@@ -873,7 +876,7 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         values.update(forbidden.ended_series("process-outside-job", gone, kept, now))
         for (user, command), count in Counter((r["user"], r["process"]) for r in found).items():
             values[prom.key("host_evidence_outside_job_processes", user=user, process=command)] = count
-    if cfg.get("docker"):
+    if cfg.get("docker") and cfg["docker"]["mode"] != enforcement.OFF:
         values.update(containers_outside(cfg, kept, now))
     for row in left:
         key = prom.key("host_evidence_gpu_process_bytes", device=row["device"], user=name_of(row["uid"]),
