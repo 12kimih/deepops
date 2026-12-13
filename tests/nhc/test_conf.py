@@ -36,7 +36,10 @@ def conf(varfile, family, gpus=0, record=None, **overrides):
     components = {k: {"state": v, "version": ""} for k, v in (record or {}).items()}
     paths = role_defaults("deepops_paths")
     variables = {
-        **{name: paths[name] for name in ("units_kept_program", "units_kept_snapshot")},
+        **{
+            name: paths[name]
+            for name in ("units_kept_program", "units_kept_snapshot", "gres_topology_program")
+        },
         **role_defaults("nhc"),
         **yaml.safe_load((ROLE / "vars" / varfile).read_text()),
         "ansible_managed": "",

@@ -1,0 +1,226 @@
+"""gres_topology: whether a node's gres.conf lines give each GPU the cores of its own socket.
+
+    gres-topology check [--conf FILE] [--node NAME] [--slurm-dir DIR]
+                                                      the node's lines in gres.conf (FILE
+                                                      -: on stdin, as a deploy gives the
+                                                      one it will write)
+    gres-topology lines [--type TYPE]                 the lines this node's GPUs measure
+                                                      to, as host_vars slurm_gres YAML
+
+A site writes each node's gres.conf lines by hand (slurm_gres, roles/slurm): File, the
+GPUs' device files, and Cores, the cores Slurm binds a job using them to. A line whose
+Cores are not its GPUs' socket's binds jobs across the socket link, and nothing said so;
+a GPU that comes back under another device minor after a reboot moves the same way. So
+the deploy (roles/slurm gres-check) refuses such a line before it is written, and the
+node's health check (roles/nhc check_gres_topology) drains the node when the hardware
+no longer matches it, at boot and periodically.
+
+Each GPU is measured from the kernel alone: its device minor from the driver
+(/proc/driver/nvidia/gpus/BUS/information, "Device Minor"), its socket from the CPUs
+local to its PCI device (/sys/bus/pci/devices/BUS/local_cpulist) and theirs
+(topology/physical_package_id). Slurm numbers cores the way hwloc orders them: socket by
+socket, within one by the first CPU of each core (its hyperthreads share the core). A
+line's Cores must be exactly its GPUs' socket's cores, and its GPUs on one socket. A
+device the line names that the driver does not show is not judged here (the GPU count
+check is that); with no NVIDIA driver loaded there is nothing to judge.
+
+The gres.conf judged is the one beside the slurm.conf Slurm's own commands read, found
+as they find it (configless_slurm.html): the file SLURM_CONF names, else the built-in
+directory (--slurm-dir, the build's sysconfdir), else the copy slurmd fetched on a
+configless node (/run/slurm/conf).
+
+check exits 0 when every line holds, 1 naming each line that does not, 2 when it cannot
+read the lines. Python 3.9 or newer, standard library only.
+"""
+
+import argparse
+import json
+import os
+import re
+import socket
+import sys
+
+from .exits import AT_RISK, CANNOT_RUN, OK
+
+SYS = "/sys"
+PROC = "/proc"
+SLURM_DIR = "/etc/slurm"
+SLURMD_COPY = "/run/slurm/conf"
+
+
+def gres_conf(slurm_dir, environ=os.environ):
+    """The gres.conf beside the slurm.conf Slurm reads here: SLURM_CONF's, SLURM_DIR's, or
+    slurmd's configless copy."""
+    if environ.get("SLURM_CONF"):
+        return os.path.join(os.path.dirname(environ["SLURM_CONF"]), "gres.conf")
+    for d in (slurm_dir, SLURMD_COPY):
+        if os.path.exists(os.path.join(d, "slurm.conf")):
+            return os.path.join(d, "gres.conf")
+    return os.path.join(slurm_dir, "gres.conf")
+
+
+def ranges(text):
+    """The integers of a list such as "0-3,8,10-11" (cpulist(7), Slurm's Cores)."""
+    out = []
+    for part in str(text).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        first, _, last = part.partition("-")
+        out += range(int(first), int(last or first) + 1)
+    return out
+
+
+def files(text):
+    """The device files of a gres.conf File: /dev/nvidia0, /dev/nvidia[0-3,5]."""
+    out = []
+    for path in re.split(r",(?![^\[]*\])", str(text)):
+        match = re.fullmatch(r"(.*?)\[([0-9,\-]+)\](.*)", path.strip())
+        if match:
+            out += [f"{match[1]}{n}{match[3]}" for n in ranges(match[2])]
+        elif path.strip():
+            out.append(path.strip())
+    return out
+
+
+def compact(numbers):
+    """The shortest list form of NUMBERS: 0-47 or 0-23,48-71."""
+    numbers, parts = sorted(set(numbers)), []
+    for n in numbers:
+        if parts and n == parts[-1][1] + 1:
+            parts[-1][1] = n
+        else:
+            parts.append([n, n])
+    return ",".join(f"{a}" if a == b else f"{a}-{b}" for a, b in parts)
+
+
+def _read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read().strip()
+
+
+def cores(sys_root=SYS):
+    """{socket: [Slurm core indices]}, sockets ranked by package id, and {cpu: socket}."""
+    base = os.path.join(sys_root, "devices/system/cpu")
+    first = {}  # (package, first CPU of the core)
+    package_of = {}
+    for name in os.listdir(base):
+        if not re.fullmatch(r"cpu\d+", name):
+            continue
+        topo = os.path.join(base, name, "topology")
+        if not os.path.isdir(topo):
+            continue  # offline
+        cpu = int(name[3:])
+        package = int(_read(os.path.join(topo, "physical_package_id")))
+        package_of[cpu] = package
+        first[(package, min(ranges(_read(os.path.join(topo, "thread_siblings_list")))))] = None
+    rank = {p: i for i, p in enumerate(sorted(set(package_of.values())))}
+    out, index = {}, 0
+    for package, _ in sorted(first, key=lambda k: (rank[k[0]], k[1])):
+        out.setdefault(rank[package], []).append(index)
+        index += 1
+    return out, {cpu: rank[p] for cpu, p in package_of.items()}
+
+
+def gpus(sys_root=SYS, proc_root=PROC):
+    """{"/dev/nvidiaN": socket} of every GPU the driver shows; {} with no driver."""
+    top = os.path.join(proc_root, "driver/nvidia/gpus")
+    if not os.path.isdir(top):
+        return {}
+    _, socket_of = cores(sys_root)
+    out = {}
+    for bus in sorted(os.listdir(top)):
+        info = _read(os.path.join(top, bus, "information"))
+        minor = re.search(r"(?m)^Device Minor:\s*(\d+)", info)
+        local = ranges(_read(os.path.join(sys_root, "bus/pci/devices", bus.lower(), "local_cpulist")))
+        sockets = {socket_of[c] for c in local if c in socket_of}
+        if minor:
+            out[f"/dev/nvidia{minor[1]}"] = sockets.pop() if len(sockets) == 1 else None
+    return out
+
+
+def judge(lines, measured, socket_cores):
+    """The problems of LINES (gres.conf mappings) against MEASURED ({file: socket}) and
+    SOCKET_CORES ({socket: [cores]}), one string each."""
+    problems = []
+    for line in lines:
+        if str(line.get("Name", "gpu")) != "gpu" or "File" not in line:
+            continue
+        named = files(line["File"])
+        seen = [f for f in named if f in measured]
+        if not seen:
+            continue
+        sockets = {measured[f] for f in seen}
+        if None in sockets or len(sockets) > 1:
+            problems.append(f"File={line['File']}: its GPUs are not on one socket")
+            continue
+        want = compact(socket_cores.get(sockets.pop(), []))
+        have = compact(ranges(line.get("Cores", ""))) if line.get("Cores") is not None else ""
+        if have != want:
+            problems.append(f"File={line['File']} Cores={have or 'none'}: its socket's cores are {want}")
+    return problems
+
+
+def conf_lines(path, node):
+    """NODE's GPU lines of the gres.conf at PATH, as mappings."""
+    out = []
+    with sys.stdin if path == "-" else open(path, encoding="utf-8") as f:
+        for raw in f:
+            raw = raw.split("#", 1)[0].strip()
+            fields = dict(item.split("=", 1) for item in raw.split() if "=" in item)
+            if fields.get("NodeName") == node:
+                out.append(fields)
+    return out
+
+
+def measured_lines(measured, socket_cores, gres_type=None):
+    """The slurm_gres lines MEASURED gives, one per socket with GPUs, by device minor."""
+    by_socket = {}
+    for path, sock in measured.items():
+        by_socket.setdefault(sock, []).append(int(path.rsplit("nvidia", 1)[1]))
+    out = []
+    for sock in sorted(s for s in by_socket if s is not None):
+        minors = compact(by_socket[sock])
+        line = {"Name": "gpu"}
+        if gres_type:
+            line["Type"] = gres_type
+        line["File"] = f"/dev/nvidia[{minors}]" if not minors.isdigit() else f"/dev/nvidia{minors}"
+        line["Cores"] = compact(socket_cores[sock])
+        out.append(line)
+    return out
+
+
+def main(argv=None, sys_root=SYS, proc_root=PROC):
+    parser = argparse.ArgumentParser(prog="gres-topology", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="action", required=True)
+    check = sub.add_parser("check")
+    check.add_argument("--conf", help="default: beside the slurm.conf Slurm reads")
+    check.add_argument("--slurm-dir", default=SLURM_DIR)
+    check.add_argument("--node", default=socket.gethostname().split(".")[0])
+    lines = sub.add_parser("lines")
+    lines.add_argument("--type", dest="gres_type")
+    args = parser.parse_args(argv)
+    try:
+        socket_cores, _ = cores(sys_root)
+        measured = gpus(sys_root, proc_root)
+        if args.action == "lines":
+            for line in measured_lines(measured, socket_cores, args.gres_type):
+                print(
+                    "  - {"
+                    + ", ".join(f"{k}: {json.dumps(v) if k == 'File' else v}" for k, v in line.items())
+                    + "}"
+                )
+            return OK
+        given = conf_lines(args.conf or gres_conf(args.slurm_dir), args.node)
+    except (OSError, ValueError, KeyError) as e:
+        print(f"gres-topology: {e}", file=sys.stderr)
+        return CANNOT_RUN
+    problems = judge(given, measured, socket_cores)
+    if problems:
+        print("gres.conf Cores differ from the GPUs' sockets: " + "; ".join(problems))
+        return AT_RISK
+    return OK
+
+
+if __name__ == "__main__":
+    sys.exit(main())

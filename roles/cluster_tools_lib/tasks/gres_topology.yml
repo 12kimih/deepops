@@ -1,0 +1,14 @@
+---
+# The command that judges a node's gres.conf lines against its GPUs' sockets and prints
+# the lines they measure to (cluster_tools.gres_topology), at gres_topology_program
+# (roles/deepops_paths). Shared by the deploy's check (roles/slurm gres-check) and the
+# node's health check (roles/nhc check_gres_topology); each includes this:
+#   ansible.builtin.include_role:
+#     name: cluster_tools_lib
+#     tasks_from: gres_topology
+- name: Install the command that judges gres.conf against the GPUs' sockets
+  ansible.builtin.include_tasks: command.yml
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ gres_topology_program }}"
+      module: cluster_tools.gres_topology
