@@ -34,7 +34,8 @@ groups:
           summary: "Unattended upgrades left security fixes on {{ $labels.host }} for over 2 days"
           description: >-
             Security fixes it installs itself are still pending; /var/log/unattended-upgrades/unattended-upgrades.log
-            on the host says why (its debug log is on). `sudo unattended-upgrade -d` applies them.
+            on the host has each run's summary, `sudo unattended-upgrade --dry-run -d` says why each waits,
+            and `sudo unattended-upgrade -d` applies them.
           # evidence: fact('Pending since {value:time}');
           #   pending_updates();
           #   units('unattended-upgrades|apt-daily-upgrade')

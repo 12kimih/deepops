@@ -985,7 +985,7 @@ tests:
             exp_annotations:
               evidence: "Pending since 1970-01-02 00:00:00 +0000 UTC. Pending packages: unattended 15. Units: no data."
               summary: "Unattended upgrades left security fixes on m for over 2 days"
-              description: "Security fixes it installs itself are still pending; /var/log/unattended-upgrades/unattended-upgrades.log on the host says why (its debug log is on). `sudo unattended-upgrade -d` applies them."
+              description: "Security fixes it installs itself are still pending; /var/log/unattended-upgrades/unattended-upgrades.log on the host has each run's summary, `sudo unattended-upgrade --dry-run -d` says why each waits, and `sudo unattended-upgrade -d` applies them."
       - eval_time: 40d
         alertname: OsUpdatesOverdue
         exp_alerts: []

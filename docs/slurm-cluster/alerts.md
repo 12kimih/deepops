@@ -1142,7 +1142,7 @@ Evidence: Pending packages.
 
 Unattended upgrades left security fixes on {host} for over 2 days (severity `warning`)
 
-Security fixes it installs itself are still pending; /var/log/unattended-upgrades/unattended-upgrades.log on the host says why (its debug log is on). `sudo unattended-upgrade -d` applies them.
+Security fixes it installs itself are still pending; /var/log/unattended-upgrades/unattended-upgrades.log on the host has each run's summary, `sudo unattended-upgrade --dry-run -d` says why each waits, and `sudo unattended-upgrade -d` applies them.
 
 Evidence: Pending packages, Units.
 
