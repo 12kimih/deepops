@@ -14,7 +14,7 @@ grafana_items: >-
   {{ ['unit:' ~ grafana_svc_name, 'container:' ~ grafana_svc_name,
       'file:/etc/systemd/system/' ~ grafana_svc_name,
       'file:' ~ grafana_config_dir ~ '/grafana.ini', 'file:' ~ grafana_config_dir ~ '/ldap.toml',
-      'file:' ~ grafana_config_dir ~ '/ldap-ca.crt',
+      'file:' ~ grafana_config_dir ~ '/ldap-ca.crt', 'file:' ~ _grafana_slack_manifest,
       'file:' ~ grafana_config_dir ~ '/provisioning/datasources/prometheus-datasource.yml',
       'file:' ~ grafana_config_dir ~ '/provisioning/dashboards/prometheus-dashboard.yml']
      + _grafana_set_own.files | map(attribute='dest') | map('regex_replace', '^', 'file:') | list
@@ -36,6 +36,12 @@ _grafana_slack_authorize_url: https://slack.com/openid/connect/authorize
 _grafana_slack_token_url: https://slack.com/api/openid.connect.token
 _grafana_slack_userinfo_url: https://slack.com/api/openid.connect.userInfo
 _grafana_slack_keys_url: https://slack.com/openid/connect/keys
+# What Grafana asks Slack for (grafana.ini) and so what the app declares (its manifest).
+_grafana_slack_scopes: [openid]
+_grafana_slack_redirect_url: "{{ grafana_root_url }}login/generic_oauth"
+_grafana_slack_manifest: "{{ grafana_config_dir }}/slack-login-manifest.json"
+# Slack takes an https redirect URL only.
+_grafana_slack_possible: "{{ grafana_root_url is match('https://') }}"
 # The roster's people with a Slack member ID (an email in `slack` names nobody here).
 _grafana_slack_members: >-
   {{ slack_members | dict2items | selectattr('key', 'in', people | people_active | list)

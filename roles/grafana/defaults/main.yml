@@ -47,7 +47,12 @@ grafana_people: "{{ people | people_active | list | sort }}"
 # The Slack app people sign in with (Sign in with Slack): its client ID and client secret
 # (vault it), from the app's "Basic Information". An app of its own, never the bot's: it
 # asks only who a person is and can read or post nothing. Its redirect URL is
-# <grafana_root_url>login/generic_oauth, and slack_team_id names the workspace.
+# <grafana_root_url>login/generic_oauth, and slack_team_id names the workspace. Each deploy
+# writes the app's manifest (grafana_config_dir/slack-login-manifest.json: its name, that
+# URL, the scopes Grafana asks for) to create the app from (Create New App, From a
+# manifest) or to import into it again. One app per cluster: a client and secret of its
+# own, and the ID tokens Slack issues for it are good for this Grafana alone.
+grafana_slack_app_name: "{{ cluster_info.name | default('', true) | default('cluster', true) }}-login"
 grafana_slack_client_id: ""
 grafana_slack_client_secret: ""
 

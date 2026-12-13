@@ -6,6 +6,7 @@ dependencies:
   - role: prometheus_paths
   - role: directory_defaults  # ldap_server_names, ldap_ca_file, ldap_reader_passwords
   - role: slack_defaults  # slack_members, slack_team_id
+  - role: cluster_info_defaults  # cluster_info.name: the sign-in app's name
   - role: system_accounts  # system_accounts.grafana: the image's user
 
 galaxy_info:

@@ -43,7 +43,7 @@ name = Slack
 icon = slack
 client_id = {{ grafana_slack_client_id }}
 client_secret = {{ grafana_slack_client_secret }}
-scopes = openid
+scopes = {{ _grafana_slack_scopes | join(' ') }}
 auth_url = {{ _grafana_slack_authorize_url }}?team={{ slack_team_id }}
 token_url = {{ _grafana_slack_token_url }}
 api_url = {{ _grafana_slack_userinfo_url }}

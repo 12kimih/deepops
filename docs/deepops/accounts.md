@@ -344,10 +344,14 @@ member of the workspace a browser belongs to; the roster says which account that
 both ways lead to the same Grafana user. Whoever is not on the roster is refused, and
 someone taken off it is removed from Grafana at the next `--tags people` run.
 
-1. At api.slack.com/apps, create an app for this alone, `<cluster>-login` ("Create New App", then the choice
-   that starts from scratch) in the workspace. It needs no scope, no bot and no install.
-2. Under "OAuth & Permissions", add the redirect URL `<web_gateway_url>login/generic_oauth`
-   and press "Save URLs" (adding it alone keeps nothing: "redirect_uri did not match").
+1. Run `playbooks/slurm-cluster/grafana.yml` once: it writes the app's manifest,
+   `/etc/grafana/slack-login-manifest.json` on the Grafana host (the app `<cluster>-login`,
+   its redirect URL `<grafana_root_url>login/generic_oauth` and the `openid` scope Grafana
+   asks for). An app of its own per cluster: a client and secret of its own, whose ID
+   tokens are good for this Grafana alone.
+2. At api.slack.com/apps, "Create New App", "From a manifest", the workspace, and paste the
+   file (JSON). It needs no bot and no install. After a change of the Grafana address,
+   paste the new file into the app's "App Manifest" page.
 3. From "Basic Information", set `grafana_slack_client_id`, and vault the client secret:
    `uv run scripts/deepops/vault_set.py grafana_slack_client_secret`.
 4. Set `slack_team_id` (the T... in the address of Slack in a browser) and run

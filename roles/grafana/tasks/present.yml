@@ -146,6 +146,35 @@
     mode: "0640"
   notify: Restart grafana
 
+# The Slack app people sign in with, as a manifest: its redirect URL and scopes come from
+# what Grafana is given here, so the app and Grafana cannot disagree.
+- name: Write the sign-in with Slack app's manifest
+  ansible.builtin.copy:
+    dest: "{{ _grafana_slack_manifest }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ _manifest | to_nice_json }}\n"
+  vars:
+    _manifest:
+      display_information:
+        name: "{{ grafana_slack_app_name }}"
+        description: Sign in to Grafana with Slack
+      oauth_config:
+        redirect_urls: ["{{ _grafana_slack_redirect_url }}"]
+        scopes: {user: "{{ _grafana_slack_scopes }}"}
+      settings:
+        org_deploy_enabled: false
+        socket_mode_enabled: false
+        token_rotation_enabled: false
+  when: _grafana_slack_possible | bool
+
+- name: Remove the manifest where Slack cannot redirect
+  ansible.builtin.file:
+    path: "{{ _grafana_slack_manifest }}"
+    state: absent
+  when: not _grafana_slack_possible | bool
+
 - name: Let Grafana sign in the cluster's accounts
   when: grafana_ldap_enabled | bool
   block:
