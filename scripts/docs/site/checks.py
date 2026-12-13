@@ -540,6 +540,21 @@ def channel_guides(root, data):
     return []
 
 
+def site_title(root, data):
+    """The site is called by the cluster's names (data names.guide, cluster_tools.site.names):
+    its site_name, which the tab, the header, llms.txt and the agent rules show, and its
+    front page's title. Each site had a name of its own (2026-12-14)."""
+    guide = (data.get("names") or {}).get("guide")
+    name = urls.project(root).get("site_name")
+    out = [f"zensical.toml: site_name {name!r} is not {guide!r}, the cluster's guide (cluster_info.title)"
+           for _ in [0] if guide and name != guide]  # fmt: skip
+    index = urls.site_root(root) / "docs/index.md"
+    first = index.read_text().split("\n", 1)[0] if index.is_file() else ""
+    if name and first != f"# {name}":
+        out.append(f"docs/index.md: its title {first!r} is not '# {name}', the site_name")
+    return out
+
+
 # --- Korean particles after a generated value -----------------------------------------
 
 # A particle written after a generated value must agree with how the value ends, as
@@ -598,7 +613,7 @@ def particles(root, data):
 CHECKS = (
     dates_outside_news, stale_blocks, notice_format, channel_guides, rule_anchors, rules_not_run, retired_commands, direct_rules,
     typed_values, environment_by_hand, stand_ins, time_bound, privilege, dates_used, shared_paths, terms, layout,
-    navigation, exports, particles,
+    navigation, exports, particles, site_title,
 )  # fmt: skip
 
 

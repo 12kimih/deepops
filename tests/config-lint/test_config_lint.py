@@ -89,6 +89,16 @@ class Broadcast(Configs):
         self.assertEqual(cl.check_broadcast(), [])
 
 
+class ClusterNames(Configs):
+    """Every cluster goes by one scheme of names (owner 2026-12-14)."""
+
+    def test_a_title_off_the_scheme_is_reported(self):
+        self.write("x: 1\n", "y: 1\ncluster_info: {name: lab-cluster, title: Lab GPU cluster}\n")
+        self.assertEqual(cl.check_cluster_names(), ["cluster-names: config/group_vars/all.yml:2"])
+        self.write("x: 1\n", "cluster_info: {name: lab-cluster, title: Lab cluster}\n")
+        self.assertEqual(cl.check_cluster_names(), [])
+
+
 class ChannelIds(Configs):
     """A channel taken by #name stops working the day it is renamed: a warning, never a
     failure, so a site moves to the IDs when it can."""

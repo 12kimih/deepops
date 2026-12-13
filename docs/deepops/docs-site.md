@@ -12,7 +12,7 @@ No site keeps a copy of a script.
 
 | Path | What it is |
 |------|------------|
-| `zensical.toml` | the site's name, address (`site_url`, the same as the config's `cluster_info.docs_url`) and navigation |
+| `zensical.toml` | the site's name (`site_name`: `<Org> 클러스터 사용 가이드` from `cluster_info.title`, its front page's title too; `docs/deepops/multi-cluster.md`), address (`site_url`, the same as the config's `cluster_info.docs_url`) and navigation |
 | `docs/` | the pages; its `policy/ai-agents.md` is exported as the agent rules |
 | `news/posts/` in `docs/` | the notices, one file each, `YYYY-MM-DD-slug.md`; a site without `docs/news/` keeps none, its policy page the only notice |
 | `snippets/` | the parts several pages include (`--8<-- "file.md"`) |

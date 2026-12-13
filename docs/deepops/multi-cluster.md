@@ -23,6 +23,18 @@ known before it exists:
 | Slack app and its bot | `<cluster>-bot` (`cluster_bot_app_name`) |
 | Slack app people sign in to the portal with | `<cluster>-login` |
 
+People see one name, `cluster_info.title`: `<Org> cluster` (`Lab cluster`; the `<Org>`
+as the organization writes itself, lower-cased in the ID). Everything shown to people is
+made from it, never typed again (`cluster_tools.site.names`), and `config_lint.py
+cluster-names` refuses a name or title off the scheme:
+
+| Where | Name |
+|------|------|
+| `sq`'s header, the login banner (English) | `<Org> cluster` |
+| Korean text: the user docs, Slack | `<Org> 클러스터` |
+| the user docs' title (`site_name`, their front page; `docs-site` checks both) | `<Org> 클러스터 사용 가이드` |
+| the administrators' docs in the config repository | `<Org> 클러스터 관리자 가이드` |
+
 A Slack channel is named by its topic, then `<org>`: channels are found by their prefix,
 and a workspace keeps the topics of every cluster together
 ([Slack's channel prefixes](https://slack.com/help/articles/360033618294)):

@@ -80,6 +80,9 @@ Facts:
             settings (SHARED_HF_HUB_CACHE: model_cache_hub) is resolved as Ansible would
   cluster   the nodes (CPUs, memory, GPUs) and partitions (their nodes, time limit) the
             site's slurm.conf template lists (private; plugins/filter/slurm_conf.py)
+  names     the names the cluster goes by (cluster_tools.site.names, from cluster_info's
+            name and title): name (the system ID), title, title_ko and guide (the user
+            docs' title, their zensical.toml site_name)
   chat      the Slack channels by purpose (slack_channels, {role: name}) and the
             administrators' group handle (slack_admin_group): names people see in Slack
             anyway; the group's ID stays private
@@ -127,7 +130,7 @@ sys.path.insert(0, str(ROOT / "plugins/module_utils"))
 import cli  # noqa: E402
 from deepops_bool import to_bool  # noqa: E402
 import terms  # noqa: E402
-from cluster_tools import cards, disk_quota, ssh_rate, submit_holds  # noqa: E402
+from cluster_tools import cards, disk_quota, site as cluster_site, ssh_rate, submit_holds  # noqa: E402
 from repo_files import tracked  # noqa: E402
 import settings as config_dir  # noqa: E402  (the config's files as Ansible reads them)
 import yaml_load  # noqa: E402
@@ -214,6 +217,7 @@ PUBLIC = {
     "quota": None,  # each limited filesystem, its fields QUOTA_FIELDS
     "environment": {"name", "login", "job"},  # only entries whose values are paths or URLs
     "threads": {"variables"},
+    "names": {"name", "title", "title_ko", "guide"},
     "chat": {"channels", "admin_group"},
     "bot": {"command", "subcommands"},
     "reports": {"usage", "weekly", "disk"},
@@ -758,6 +762,16 @@ def cluster(config):
     )  # fmt: skip
 
 
+def names(s):
+    """The cluster's names (cluster_tools.site.names) from cluster_info; {} where it names
+    itself nowhere. A name off the scheme fails here as in config_lint's cluster-names."""
+    info = s.get("cluster_info") or {}
+    try:
+        return cluster_site.names(str(info.get("name") or ""), str(info.get("title") or ""))
+    except ValueError as err:
+        raise SystemExit(str(err)) from err
+
+
 def partition_layer(group):
     """What every partition shares as roles/slurm renders it: the site's
     slurm_partition_conf over deepops' slurm_partition_conf_defaults, a null leaving a key out."""
@@ -1145,6 +1159,7 @@ def facts(config):
         "environment": environment(config),
         "threads": {"variables": threads(s.get("user_environment_cpu_knobs") or [])},
         "cluster": cluster(config),
+        "names": names(s),
         "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")},
         "bot": bot(s),
         "login": login_limits(config, s),
@@ -1205,19 +1220,29 @@ def render(data):
     return json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
 
 
-def docs_url_mismatch(public_file, config):
-    """Where the docs site says it is published (site_url in the zensical.toml beside
-    its data/ directory) against where the cluster tells people to read it
-    (cluster_info.docs_url: the login banner, the bot, the agent rules): a message when
-    both are set and differ, else None. Neither read the other, unchecked (2026-11-27)."""
+def site_mismatches(public_file, config):
+    """What the docs site says of itself (the zensical.toml beside its data/ directory)
+    against what the cluster says of it: its site_url against cluster_info.docs_url
+    (where the login banner, the bot and the agent rules send people; neither read the
+    other, unchecked, 2026-11-27), and its site_name against the cluster's names (the
+    guide's title, cluster_tools.site.names; each site had a name of its own,
+    2026-12-14). A message for each that differs where both are set."""
     toml = Path(public_file).resolve().parents[1] / "zensical.toml"
-    url = ((settings(config).get("cluster_info") or {}).get("docs_url") or "") if config else ""
-    if not toml.is_file() or not url:
-        return None
-    site = (tomllib.loads(toml.read_text()).get("project") or {}).get("site_url") or ""
-    if site and site.rstrip("/") != str(url).rstrip("/"):
-        return f"{toml}: site_url {site} is not cluster_info.docs_url {url} (the site config)"
-    return None
+    if not toml.is_file() or not config:
+        return []
+    s = settings(config)
+    url = (s.get("cluster_info") or {}).get("docs_url") or ""
+    project = tomllib.loads(toml.read_text()).get("project") or {}
+    out = []
+    site = project.get("site_url") or ""
+    if url and site and site.rstrip("/") != str(url).rstrip("/"):
+        out.append(f"{toml}: site_url {site} is not cluster_info.docs_url {url} (the site config)")
+    guide = names(s).get("guide")
+    if guide and project.get("site_name") != guide:
+        out.append(
+            f"{toml}: site_name {project.get('site_name')!r} is not {guide!r}, from cluster_info.title"
+        )
+    return out
 
 
 def main(argv=None):
@@ -1228,9 +1253,10 @@ def main(argv=None):
     args = ap.parse_args(argv)
     config = args.config if Path(args.config).is_dir() else None
     path, text = Path(args.public), render(public(facts(config)))
-    mismatch = docs_url_mismatch(path, config)
-    if mismatch:
+    mismatches = site_mismatches(path, config)
+    for mismatch in mismatches:
         print(mismatch, file=sys.stderr)
+    if mismatches:
         return 1
     if not args.check:
         path.parent.mkdir(parents=True, exist_ok=True)

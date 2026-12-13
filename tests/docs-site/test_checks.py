@@ -52,6 +52,14 @@ class EachCheck(unittest.TestCase):
         found = self.problems(check, page, text, append)
         self.assertTrue(any(needle in p for p in found), f"{check.__name__}: {needle!r} not in {found}")
 
+    def test_the_site_is_called_by_the_clusters_names(self):
+        with sitekit.site() as root:
+            data = {**sitekit.data(), "names": {"guide": "Lab 클러스터 사용 가이드"}}
+            found = " ".join(checks.site_title(root, data))
+            self.assertIn("is not 'Lab 클러스터 사용 가이드'", found)
+            self.assertEqual(checks.site_title(root, sitekit.data()), [], "the fixture's own name")
+        self.assertNames(checks.site_title, "docs/index.md", "# Another title\n", "is not '# ", append=False)
+
     def test_a_particle_that_does_not_fit_the_value(self):
         block = "<!-- BEGIN GENERATED: x:y -->{}<!-- END GENERATED: x:y -->{} "
         page = "docs/guide/index.md"

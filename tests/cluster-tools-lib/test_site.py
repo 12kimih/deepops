@@ -89,5 +89,30 @@ class SiteTests(unittest.TestCase):
         self.assertLessEqual(read, published)
 
 
+class Names(unittest.TestCase):
+    """One naming scheme for every cluster (owner 2026-12-14): <org>-cluster, '<Org>
+    cluster', '<Org> 클러스터', '<Org> 클러스터 사용 가이드'."""
+
+    def test_the_names_follow_from_the_title(self):
+        self.assertEqual(
+            site.names("lab-cluster", "Lab cluster"),
+            {"name": "lab-cluster", "title": "Lab cluster", "title_ko": "Lab 클러스터",
+             "guide": "Lab 클러스터 사용 가이드"},
+        )  # fmt: skip
+        self.assertEqual(site.names("", "Big cluster")["name"], "big-cluster")
+        self.assertEqual(site.names(), {})
+
+    def test_a_name_off_the_scheme_is_refused(self):
+        for name, title in (
+            ("lab-cluster", "Lab GPU cluster"),
+            ("lab-cluster", "Lab"),
+            ("lab", "Lab cluster"),
+            ("big-cluster", "Lab cluster"),
+            ("lab-cluster", ""),
+        ):
+            with self.subTest(title=title), self.assertRaises(ValueError):
+                site.names(name, title)
+
+
 if __name__ == "__main__":
     unittest.main()

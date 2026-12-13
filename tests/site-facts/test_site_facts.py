@@ -96,28 +96,37 @@ class RetiredCommands(unittest.TestCase):
                          {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "disk": "스토리지 사용 현황"})  # fmt: skip
 
 
-class DocsUrl(unittest.TestCase):
+class SiteMatches(unittest.TestCase):
     """The docs site's site_url and the config's cluster_info.docs_url were never
-    compared (2026-11-27): the banner, the bot and the agent rules send people to one."""
+    compared (2026-11-27): the banner, the bot and the agent rules send people to one.
+    Nor its site_name and the cluster's names (2026-12-14)."""
 
-    def check(self, site_url, docs_url):
+    def check(self, site_url, docs_url, site_name="Lab 클러스터 사용 가이드", title="Lab cluster"):
         with tempfile.TemporaryDirectory() as tmp:
-            config = site(tmp, f"cluster_info: {{docs_url: '{docs_url}'}}\n")
+            config = site(tmp, f"cluster_info: {{docs_url: '{docs_url}', title: '{title}'}}\n")
             docs = Path(tmp) / "docs-site"
             (docs / "data").mkdir(parents=True)
-            (docs / "zensical.toml").write_text(f'[project]\nsite_url = "{site_url}"\n')
-            return sf.docs_url_mismatch(docs / "data" / "site.json", config)
+            (docs / "zensical.toml").write_text(
+                f'[project]\nsite_url = "{site_url}"\nsite_name = "{site_name}"\n'
+            )
+            return sf.site_mismatches(docs / "data" / "site.json", config)
 
     def test_the_same_address_passes_a_trailing_slash_aside(self):
-        self.assertIsNone(self.check("https://docs.example/guide/", "https://docs.example/guide"))
+        self.assertEqual(self.check("https://docs.example/guide/", "https://docs.example/guide"), [])
 
     def test_another_address_is_named(self):
         self.assertIn(
-            "is not cluster_info.docs_url", self.check("https://docs.example/a/", "https://docs.example/b/")
+            "is not cluster_info.docs_url",
+            " ".join(self.check("https://docs.example/a/", "https://docs.example/b/")),
         )
 
     def test_an_unset_docs_url_is_not_compared(self):
-        self.assertIsNone(self.check("https://docs.example/a/", ""))
+        self.assertEqual(self.check("https://docs.example/a/", ""), [])
+
+    def test_the_site_name_is_the_clusters_guide(self):
+        found = self.check("https://docs.example/a/", "", site_name="Lab GPU 클러스터 사용 가이드")
+        self.assertIn("'Lab 클러스터 사용 가이드'", " ".join(found))
+        self.assertEqual(self.check("https://docs.example/a/", "", title=""), [], "a cluster without a title")
 
 
 class Resolved(unittest.TestCase):

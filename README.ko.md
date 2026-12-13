@@ -28,7 +28,7 @@ DeepOps 하나로 여러 클러스터를 관리합니다. 클러스터마다 자
 |---|---|---|
 | `deepops` (이 저장소) | 코드: 역할, 플레이북, 도구, 문서 사이트 도구 | 공개 |
 | `<cluster>-config` | 서버 목록, 설정, 구성원, 암호화한 비밀값. `config/`에 둡니다 | 비공개 |
-| `<cluster>-docs` | 사용자가 읽는 안내서. 웹사이트로 공개합니다 | 공개 |
+| `<cluster>-docs` | 사용자가 읽는 사용 가이드. 웹사이트로 공개합니다 | 공개 |
 
 실제 클러스터의 정보는 이 저장소에 넣지 않습니다. [DeepOps 하나로 여러 클러스터 관리하기](docs/deepops/multi-cluster.md)를 참고하세요.
 
@@ -59,7 +59,7 @@ DeepOps 하나로 여러 클러스터를 관리합니다. 클러스터마다 자
    uv run python scripts/validation/deepops_doctor.py --json --remote
    ```
 
-4. Slurm을 배포합니다. Kubernetes는 별도 환경을 쓰므로 [전용 안내서](docs/k8s-cluster/README.md)를 따르세요.
+4. Slurm을 배포합니다. Kubernetes는 별도 환경을 쓰므로 [전용 가이드](docs/k8s-cluster/README.md)를 따르세요.
 
    ```bash
    uv run ansible-playbook -K -l slurm-cluster playbooks/slurm-cluster.yml

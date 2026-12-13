@@ -86,7 +86,9 @@ from pathlib import Path
 from ansible.plugins.inventory import detect_range, expand_hostname_range
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 import cli  # noqa: E402
+from cluster_tools import site as cluster_site  # noqa: E402  (the clusters' naming scheme)
 import settings  # noqa: E402
 from repo_files import tracked  # noqa: E402
 
@@ -952,6 +954,27 @@ def check_channel_ids():
     return problems
 
 
+def check_cluster_names():
+    """cluster_info's name and title in the one scheme every cluster's names follow
+    (cluster_tools.site.names: <org>-cluster, '<Org> cluster'), from which the Korean name
+    and the user docs' title are made; a name off it would show people a different name in
+    each place."""
+    problems = []
+    for label, tree, private in configs():
+        files = [rel for rel in tree.files() if rel.split("/", 1)[0] in ("group_vars", "host_vars")]
+        for rel in settings.var_files(files):
+            info = (settings.load(tree.text(rel) or "") or {}).get("cluster_info")
+            if not isinstance(info, dict):
+                continue
+            try:
+                cluster_site.names(str(info.get("name") or ""), str(info.get("title") or ""))
+            except ValueError as err:
+                lines = (tree.text(rel) or "").splitlines()
+                number = next((n for n, line in enumerate(lines, 1) if line.startswith("cluster_info:")), 1)
+                problems.append(found("cluster-names", f"{label}/{rel}", number, str(err), private))
+    return problems
+
+
 # A config value naming a key of a mapping setting (`{{ cluster_info.dashboard_url }}`)
 # the setting does not have: Ansible fails the task that renders it, on the hosts, at
 # deploy time (a login banner that named a key moved elsewhere failed every node).
@@ -1042,6 +1065,7 @@ CHECKS = {
     "shadow": check_shadow,
     "copies": check_copies,
     "channel-ids": check_channel_ids,
+    "cluster-names": check_cluster_names,
     "retired": check_retired,
     "layers": check_layers,
     "retired-paths": check_retired_paths,

@@ -28,6 +28,39 @@ def info(path=None):
     return dict(_read(path or PATH))
 
 
+# The names a cluster goes by, one scheme for every cluster (owner 2026-12-14), all from
+# cluster_info: the system ID `<org>-cluster` (name: its repositories <name>-config, -docs
+# and -bot, its Slack app, the alerts' label), the name people see `<Org> cluster` (title:
+# sq's header, the login banner), the same in Korean `<Org> 클러스터` and the user docs
+# `<Org> 클러스터 사용 가이드` (their site_name and front page).
+TITLE_SUFFIX = " cluster"
+TITLE_SUFFIX_KO = " 클러스터"
+GUIDE_SUFFIX_KO = " 사용 가이드"
+ORG = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
+
+
+def names(name="", title=""):
+    """{"name", "title", "title_ko", "guide"} of a cluster whose cluster_info has NAME (the
+    system ID) and TITLE; ValueError, naming the scheme, where they break it. An empty
+    TITLE gives {} (a cluster that names itself nowhere); NAME is checked when set."""
+    if not title:
+        if name:
+            raise ValueError(f"cluster_info.name {name!r} without a title: set title to '<Org> cluster'")
+        return {}
+    org = title[: -len(TITLE_SUFFIX)] if title.endswith(TITLE_SUFFIX) else ""
+    if not ORG.fullmatch(org):
+        raise ValueError(f"cluster_info.title {title!r} is not '<Org> cluster' (e.g. 'Lab cluster')")
+    if name and name != f"{org.lower()}-cluster":
+        raise ValueError(f"cluster_info.name {name!r} is not {org.lower()}-cluster, the title's system ID")
+    korean = org + TITLE_SUFFIX_KO
+    return {
+        "name": name or f"{org.lower()}-cluster",
+        "title": title,
+        "title_ko": korean,
+        "guide": korean + GUIDE_SUFFIX_KO,
+    }
+
+
 def natural(name):
     """A sort key that reads the numbers in NAME as numbers: gpu2 before gpu10."""
     return [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.split(r"(\d+)", str(name)) if t]
