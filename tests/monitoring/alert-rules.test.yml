@@ -592,6 +592,57 @@ tests:
               summary: "n1 has under 3% memory available"
               description: "The kernel's OOM killer is next. The evidence names who holds the most (logins and jobs); `ps -eo pid,user,rss,comm --sort=-rss | head` on n1 shows the processes. Work on a login node belongs in a Slurm job."
 
+  - name: HostMemoryOutsideJobsHigh fires where the system outgrows its reserve
+    interval: 1m
+    input_series:
+      # n1: 100 MiB, 70 for jobs (Slurm 26.05 serves MiB): 30 kept for the system. 60 is
+      # not available and its jobs hold 30, so 30 is outside jobs, over 90% of 30.
+      - series: 'node_memory_MemTotal_bytes{host="n1",instance="n1:9100"}'
+        values: '104857600x40'
+      - series: 'node_memory_MemAvailable_bytes{host="n1",instance="n1:9100"}'
+        values: '41943040x40'
+      - series: 'node_memory_Shmem_bytes{host="n1",instance="n1:9100"}'
+        values: '6291456x40'
+      - series: 'host_evidence_user_memory_bytes{host="n1",instance="n1:9100",user="kim",source="job"}'
+        values: '31457280x40'
+      - series: 'slurm_node_memory_bytes{node="n1",host="ctl",instance="ctl:6817"}'
+        values: '100x40'
+      - series: 'slurm_node_memory_effective_bytes{node="n1",host="ctl",instance="ctl:6817"}'
+        values: '70x40'
+      # n2: as much outside jobs and no job, but no reserve: quiet.
+      - series: 'node_memory_MemTotal_bytes{host="n2",instance="n2:9100"}'
+        values: '104857600x40'
+      - series: 'node_memory_MemAvailable_bytes{host="n2",instance="n2:9100"}'
+        values: '41943040x40'
+      - series: 'slurm_node_memory_bytes{node="n2",host="ctl",instance="ctl:6817"}'
+        values: '100x40'
+      - series: 'slurm_node_memory_effective_bytes{node="n2",host="ctl",instance="ctl:6817"}'
+        values: '100x40'
+      # n3: the same reserve, 20 outside jobs: within it.
+      - series: 'node_memory_MemTotal_bytes{host="n3",instance="n3:9100"}'
+        values: '104857600x40'
+      - series: 'node_memory_MemAvailable_bytes{host="n3",instance="n3:9100"}'
+        values: '52428800x40'
+      - series: 'host_evidence_user_memory_bytes{host="n3",instance="n3:9100",user="lee",source="job"}'
+        values: '31457280x40'
+      - series: 'slurm_node_memory_bytes{node="n3",host="ctl",instance="ctl:6817"}'
+        values: '100x40'
+      - series: 'slurm_node_memory_effective_bytes{node="n3",host="ctl",instance="ctl:6817"}'
+        values: '70x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HostMemoryOutsideJobsHigh
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: HostMemoryOutsideJobsHigh
+        exp_alerts:
+          - exp_labels: {host: "n1", severity: "warning"}
+            exp_annotations:
+              evidence: "Outside jobs: 30MiB. Kept for the system: 30MiB. Memory-backed files: 6MiB. Locked: no data. Kernel slab: no data. Most memory held: kim 30MiB."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 holds outside jobs nearly all the memory kept for its system"
+              description: "Jobs that fill their memory would push n1 into the OOM killer. The evidence gives what grows outside jobs: memory-backed files (a root filesystem in memory: `du -xsh /var /tmp /root` there), locked memory (a filesystem's page pool) and the kernel's own (`slabtop -o`). Free it, or raise the node's MemSpecLimit (slurm_node_policy) with its partitions' DefMemPerCPU."
+
   - name: HostClockNotSynchronised fires
     interval: 1m
     input_series:

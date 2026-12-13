@@ -78,6 +78,15 @@ slurm_gres:
   - {Name: gpu, Type: gtype, File: "/dev/nvidia[4-7]", Cores: 48-95}
 ```
 
+`CoreSpecCount` and `MemSpecLimit` keep cores and memory for the system, out of every
+job's reach (Slurm gives jobs `RealMemory` less `MemSpecLimit`). Size the memory from
+what an idle node holds outside jobs (`MemTotal` less `MemAvailable` in `/proc/meminfo`
+with no job running) and room for what grows; on a node whose root filesystem is memory
+the files written there count too. `HostMemoryOutsideJobsHigh` fires when what the
+system holds reaches 90% of its share. A partition's `DefMemPerCPU` that gives a full
+node's CPUs no more than the jobs' memory is that memory divided by those CPUs, the
+node's `CPUs` less the reserved cores' threads.
+
 A node's `slurm_gres` are its `gres.conf` lines (without `NodeName`), and its `Gres` then
 counts them by type (`gpu:gtype:8`). Without any, `Gres` is the GPUs the node has and
 slurmd finds them itself (`AutoDetect=nvml`); a site that lists every GPU sets

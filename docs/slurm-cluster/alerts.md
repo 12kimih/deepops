@@ -640,6 +640,16 @@ The kernel's OOM killer is next. The evidence names who holds the most (logins a
 
 Evidence: Available, Bytes available, Total, Most memory held, Jobs holding its GPUs.
 
+### HostMemoryOutsideJobsHigh
+
+{host} holds outside jobs nearly all the memory kept for its system (severity `warning`, after `30m`)
+
+Jobs that fill their memory would push {host} into the OOM killer. The evidence gives what grows outside jobs: memory-backed files (a root filesystem in memory: `du -xsh /var /tmp /root` there), locked memory (a filesystem's page pool) and the kernel's own (`slabtop -o`). Free it, or raise the node's MemSpecLimit (slurm_node_policy) with its partitions' DefMemPerCPU.
+
+Evidence: Outside jobs, Kept for the system, Memory-backed files, Locked, Kernel slab, Most memory held.
+
+Why: Slurm gives jobs a node's RealMemory less its MemSpecLimit (slurm.conf(5)); the rest is the system's. What the system holds that the kernel cannot drop (all that is not available, less what the jobs hold: roles/host_evidence, anon and shmem of each job's cgroup) outgrowing that share means jobs that fill their memory push the node into the OOM killer. Only on a node with a reserve (the effective memory below the total). Slurm 26.05 serves the node memory series in MiB under their _bytes names (26.11 changes them to bytes: conformance/slurm.yml).
+
 ### HostClockNotSynchronised
 
 Clock on {host} is not synchronised (severity `warning`, after `10m`)

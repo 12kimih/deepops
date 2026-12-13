@@ -313,6 +313,12 @@ upstreams:
         source: https://slurm.schedmd.com/metrics.html
         code: [roles/prometheus/defaults/main.yml#prometheus_slurmctld_metrics, roles/slurm/defaults/main.yml#MetricsType]
         verdict: conforms
+      - id: metrics-node-memory-unit
+        text: In 26.05 metrics/nodes serves slurm_node_memory_bytes, slurm_node_memory_effective_bytes (RealMemory less MemSpecLimit), slurm_node_memory_alloc_bytes and slurm_node_memory_free_bytes in MiB, the node record's own unit, under their _bytes names; 26.11 multiplies them to bytes.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/plugins/metrics/openmetrics/openmetrics.c
+        code: [roles/prometheus/files/rules/host.yml]
+        verdict: conforms
+        reason: the one rule that reads them (HostMemoryOutsideJobsHigh) multiplies by 1048576; a move to 26.11 drops that factor.
       - id: keys-documented
         text: Every slurm.conf, cgroup.conf and slurmdbd.conf key set exists in the 26.05 man pages (the parser is case-insensitive).
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
