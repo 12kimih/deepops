@@ -160,8 +160,8 @@ after `cluster_sudoers_way_back_seconds` (120).
 Two things are never touched:
 
 - **Anything a package owns.** Ownership is asked of `dpkg`/`rpm` rather than matched
-  against a list of names, so a drop-in installed by a component (Open OnDemand ships
-  one) is covered without being listed.
+  against a list of names, so a drop-in a package ships is
+  covered without being listed.
 - **`cluster_sudoers_keep`**, for files no package owns that must survive. The defaults
   are `README`, `root` and `90-cloud-init-users` -- the last being the only sudo path on
   a stock cloud image.

@@ -1,0 +1,7 @@
+# sha256:{{ fail2ban_blocklist_entries | join('\n') | hash('sha256') }}
+# {{ ansible_managed }}
+# roles/fail2ban: the declared ban list (fail2ban_blocklist_file). The first line changes
+# with the list: fail2ban knows a log by it and reads a changed one from the start.
+{% for entry in fail2ban_blocklist_entries %}
+{{ entry }}
+{% endfor %}

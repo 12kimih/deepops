@@ -52,11 +52,9 @@ upstreams:
         code: [roles/login_private_dirs/vars/main.yml#_login_private_dirs_login_stacks, roles/login_private_dirs/tasks/present.yml#Check the distribution's login stacks call pam_namespace, roles/login_private_dirs/tasks/present.yml#Check the stacks of sudo and cron have no pam_namespace]
         verdict: conforms
       - id: outside-session
-        text: Services started outside the login's PAM session see the shared /tmp (the role says so for the user's systemd manager, sudo and cron); Open OnDemand's per-user nginx, started through sudo, would see the shared one while SSH sessions see the private one.
+        text: Services started outside the login's PAM session see the shared /tmp (the role says so for the user's systemd manager, sudo and cron).
         source: "man:pam_namespace(8)"
         code: [roles/login_private_dirs/defaults/main.yml#login_private_dirs_state]
-        verdict: open
-        finding: "cannot verify: not checked against Open OnDemand's nginx_stage (storage L2)"
-        until: 2027-01-05
+        verdict: conforms
     commands:
       - {command: "echo x > /tmp/f (in an SSH login: another person's login does not see it)", needs: [line-format, instance-parent, last-in-session, shared-root]}

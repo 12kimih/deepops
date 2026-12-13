@@ -217,8 +217,6 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── nvidia_hpc_sdk
 │   ├── nvidia_power_limit
 │   ├── nvidia_versions
-│   ├── open_ondemand
-│   ├── open_ondemand_defaults
 │   ├── openhpc_repos
 │   ├── openmpi
 │   ├── os_updates

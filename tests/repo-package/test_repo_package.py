@@ -336,11 +336,11 @@ class Simulation(unittest.TestCase):
             def get_name(self, include_role_fqcn=True):
                 return self.name
 
-        slurm, ood = Role("slurm"), Role("open_ondemand")
-        venv = Role("python_venv", slurm, ood)  # a helper both depend on
+        slurm, docker = Role("slurm"), Role("docker")
+        venv = Role("python_venv", slurm, docker)  # a helper both depend on
         repos = Role("package_repos", venv)
         self.assertEqual(rp.owners(slurm, {"slurm"}, "x", ROOT), ["slurm"])
-        self.assertEqual(rp.owners(repos, {"slurm", "open_ondemand"}, "x", ROOT), ["open_ondemand", "slurm"],
+        self.assertEqual(rp.owners(repos, {"slurm", "docker"}, "x", ROOT), ["docker", "slurm"],
                          "the outermost roles, not the helpers between")  # fmt: skip
         nfs = Role("nfs_common", Role("nfs"))
         self.assertEqual(rp.owners(nfs, {"nfs_common", "nfs"}, "x", ROOT), ["nfs", "nfs_common"],

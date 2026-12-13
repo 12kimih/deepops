@@ -206,6 +206,30 @@ class Remove(Base):
         self.assertFalse((prefix / tree.relative_to(tree.anchor)).exists())
         self.assertTrue(prefix.is_dir(), "only the removed tree's part goes")
 
+    def test_what_another_repository_borrows_from_it_is_copied_first(self):
+        tree = self.add("wt-a")
+        admin = Path(self.git(tree, "rev-parse", "--path-format=absolute", "--git-dir"))
+        work = self.tmp / "work"
+        self.git(self.tmp, "init", "-q", "-b", "main", str(work))
+        (work / "f").write_text("x\n")
+        self.git(work, "add", "f")
+        self.git(work, "commit", "-q", "-m", "sub")
+        sha = self.git(work, "rev-parse", "HEAD")
+        lender = admin / "modules" / "sub"  # a submodule of the worktree
+        self.git(self.tmp, "clone", "-q", "--bare", str(work), str(lender))
+        borrower = (
+            Path(self.git(self.clone, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+            / "modules"
+            / "dep"
+        )
+        self.git(self.tmp, "init", "-q", "--bare", str(borrower))
+        (borrower / "objects/info/alternates").write_text(f"{lender / 'objects'}\n")
+        self.git(self.tmp, "--git-dir", str(borrower), "update-ref", "refs/heads/main", sha)
+        self.tool("remove", str(tree))
+        self.assertFalse(lender.exists())
+        self.assertFalse((borrower / "objects/info/alternates").exists())
+        self.git(self.tmp, "--git-dir", str(borrower), "cat-file", "-e", f"{sha}:f")
+
     def test_work_main_does_not_hold_or_no_commit_holds_stays(self):
         tree = self.add("wt-a")
         (tree / "new.txt").write_text("x\n")

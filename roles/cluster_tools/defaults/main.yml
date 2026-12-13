@@ -20,7 +20,7 @@ cluster_tools_bin_dir: /usr/local/bin
 cluster_tools_libs: []  # cluster_tools_lib_dir comes from cluster_tools_lib (a dependency)
 
 # The commands to publish (cluster_tools_commands, of cluster_tools_builtin) are named in
-# roles/cluster_tools_defaults, which the portal's overview reads too. Each is installed
+# roles/cluster_tools_defaults. Each is installed
 # by cluster_tools_lib with the rest of the cluster's Python; this role adds the command
 # wrapper and bash completion asked of the command itself, so both always match the
 # installed version.

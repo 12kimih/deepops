@@ -38,8 +38,8 @@
    plugins/module_utils/dpkg_status.py (the dpkg_status and dpkg_packages filters):
    three characters, the second the package's state (installed is "?i"). Matching "ii"
    missed held packages (the Slurm version guards and the package metrics skipped
-   them), and a pattern with one space after it never matched ("ii  name": the portal's
-   rebuild never ran). A shell script reads the second character by position.
+   them), and a pattern with one space after it never matched ("ii  name": a
+   broken package was never rebuilt). A shell script reads the second character by position.
 13. A template in a YAML value (`{{ }}`, `{% %}`) holds single backslashes once YAML is
    read: ansible-core passes its string literals to the filter as written, so `'\\1'`
    or `'\\.'` reached regex_search and match doubled (a backreference that failed the
@@ -203,7 +203,11 @@
 43. No key is a word YAML 1.1 reads as true, false or null (on, off, yes, no): the key
    is then no text, and a template that names it fails. A bot round's `on:` was true,
    and the play stopped at item.on on its first deploy (2026-12-13).
-44. A role opens firewalld through roles/firewalld_open, never the firewalld module
+44. Whether a host has a service is asked of `ansible_facts.services | services_installed`
+   (plugins/filter/systemd.py): the facts also list a unit another unit only names, as
+   not-found. A role stopped firewalld on every Ubuntu host that way, since fail2ban's
+   unit orders itself after it, and the deploy failed (2026-12-13).
+45. A role opens firewalld through roles/firewalld_open, never the firewalld module
    itself: four roles had four tests of whether the host has one, and three wrote to a
    firewalld the ingress policy had masked (2026-12-13).
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
@@ -288,10 +292,10 @@ BASE_DIRS = frozenset({
 PACKAGE_DIRS = {
     "/etc/enroot/enroot.conf.d": "enroot", "/etc/enroot/environ.d": "enroot", "/etc/enroot/hooks.d": "enroot",
     "/etc/enroot/mounts.d": "enroot", "/etc/munge": "munge", "/etc/sssd": "sssd", "/etc/polkit-1/rules.d": "polkitd",
-    "/etc/nginx/conf.d": "nginx", "/etc/apache2": "apache2", "/etc/apache2/conf-available": "apache2", "/etc/ood/config": "ondemand", "/etc/ood/config/clusters.d": "ondemand",
-    "/etc/ood/config/ondemand.d": "ondemand", "/var/www/ood/public": "ondemand",
+    "/etc/nginx/conf.d": "nginx",
     "/etc/unbound": "unbound", "/etc/NetworkManager/conf.d": "NetworkManager", "/etc/fail2ban/jail.d": "fail2ban", "/etc/ldap": "slapd",
     "/etc/fail2ban/filter.d": "fail2ban", "/etc/fail2ban/action.d": "fail2ban",
+    "/etc/fail2ban": "fail2ban",
     "/etc/nhc": "nhc_configure", "/etc/nhc/scripts": "nhc_configure", "/var/yp": "nis",
     "/usr/share/bash-completion/completions": "bash-completion",
     "/etc/security/namespace.d": "libpam-modules",
@@ -492,6 +496,10 @@ INJECTED_INDIRECT = re.compile(
 )
 
 
+# Rule 44: a name looked up in the service facts as they are.
+LISTED_SERVICE = re.compile(r"\bin ansible_facts\.services(?!\w|\.|\s*\||\[)")
+
+
 # Rule 38: Ansible's own mount facts, read or gathered.
 OWN_MOUNT_FACTS = re.compile(r"ansible_facts(?:\.mounts\b|\[['\"]mounts['\"]\])|gather_subset:.*\bmounts\b")
 
@@ -516,7 +524,6 @@ WORLD_WRITABLE_OK = {
     "roles/user_environment_defaults/defaults/main.yml": "users' job values in the job's own /tmp; the user's tools write there",
     "roles/slurm/tasks/prolog_epilog.yml": "the assert that refuses a job value in a /tmp not private to each job names them",
     "roles/login_private_dirs/defaults/main.yml": "login_private_dirs_paths names the directories PAM makes private per login",
-    "roles/open_ondemand/tasks/install.yml": "/var/tmp/ondemand-nginx is a directory of the ondemand package",
 }
 # file -> why it keeps Ansible's backup copy
 BACKUP_OK = {
@@ -545,8 +552,6 @@ CHECK_GATED_OK = {
         "a modulefile reads the toolkit the run installs",
     ("roles/internal_ca/tasks/cert.yml", "Install the certificate"):
         "the certificate is signed for the key the run creates",
-    ("roles/open_ondemand/tasks/absent.yml", "Create the backup directory"):
-        "the archive of the configuration is data the run keeps, not a change it previews",
     ("playbooks/utilities/retire-local-accounts.yml", "Put back the subordinate ID ranges userdel dropped"):
         "restores from the backup the run makes, after the userdel the run makes",
     ("roles/warewulf/tasks/present.yml", "Install Warewulf"):
@@ -672,6 +677,22 @@ class TaskRules(unittest.TestCase):
             offenders += [f"{rel(path)}:{n}" for n, line in lines_of(path) if OWN_MOUNT_FACTS.search(line)]
         self.assertEqual(offenders, [], "read ansible_facts.mount_points (roles/facts tasks_from: mounts)")
         scan.check(self)
+
+    def test_a_service_is_there_when_the_host_has_its_unit(self):
+        """Rule 44."""
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, fact_files()):
+            offenders += [f"{rel(path)}:{n}" for n, line in lines_of(path) if LISTED_SERVICE.search(line)]
+        self.assertEqual(offenders, [], "read ansible_facts.services | services_installed")
+        scan.check(self)
+        for bad in (
+            "when: item in ansible_facts.services",
+            "x: \"'a.service' not in ansible_facts.services\"",
+        ):
+            self.assertTrue(LISTED_SERVICE.search(bad), bad)
+        for good in ("item in ansible_facts.services | services_installed",
+                     "ansible_facts.services.get('a.service')", "x in ansible_facts.services | dict2items"):  # fmt: skip
+            self.assertFalse(LISTED_SERVICE.search(good), good)
 
     def test_the_rules_see_what_they_claim(self):
         for bad in ('when: ""x.service" in services"', "{{ ansible_distribution }}", "x: packages['a']"):
@@ -935,7 +956,7 @@ class TaskRules(unittest.TestCase):
     def test_a_looped_include_names_its_own_loop_variable(self):
         # A loop inside what a looped include runs takes item too, and Ansible warns "The
         # variable 'item' is already in use" while the inner loop hides the outer item
-        # (open-ondemand.yml: its repositories looped over package_repos' repo.yml,
+        # (one role's repositories looped over package_repos' repo.yml,
         # whose own loop removes legacy files, 2026-11-25). The include's loop is named.
         scan, offenders = Scan(minimum=MINIMUM_FILES), []
         for path in map(scan.seen, ansible_files()):
@@ -1547,7 +1568,7 @@ class TaskRules(unittest.TestCase):
             for task in tasks(path):
                 if module(task)[0] == "firewalld" and not rel(path).startswith("roles/firewalld_open/"):
                     offenders.append(f"{rel(path)}: {task.get('name')}")
-        self.assertEqual(offenders, [], "include roles/firewalld_open (rule 44)")
+        self.assertEqual(offenders, [], "include roles/firewalld_open (rule 45)")
         scan.check(self)
 
     def test_modules_run_commands_bounded(self):

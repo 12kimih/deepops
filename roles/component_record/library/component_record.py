@@ -327,16 +327,21 @@ def bookkeeping(record):
 
 def _release(owners, name, keep, components):
     """Component NAME lets go of every item of OWNERS it owns but KEEP. A shared writer's
-    claim on the one file it wrote for it (cluster_command:<path> on file:<path>) marks
-    the file deepops' own and goes with it: it does not keep the file once no component
-    needs it, or a removed role left its commands behind (2026-12-12)."""
+    claim (KIND:ID, as cluster_command:<path> or package_repo:<name>) marks the files it
+    wrote deepops' own; it needs none of them itself. So once no component and no role
+    needs any file of a writer NAME let go of, all the writer's files go with it: a
+    removed role left its commands behind (2026-12-12) and its package repositories
+    (2026-12-13)."""
+    writers = set()
     for item, names in owners.items():
-        if item in keep or name not in names:
-            continue
-        names.discard(name)
-        ident = item.partition(":")[2]
-        if names and all(n.endswith(":" + ident) and n not in components for n in names):
-            names.clear()
+        if item not in keep and name in names:
+            names.discard(name)
+            writers |= {n for n in names if ":" in n and n not in components}
+    needed = {
+        w for names in owners.values() if any(":" not in n or n in components for n in names) for w in names
+    }
+    for names in owners.values():
+        names -= writers - needed
 
 
 def apply(

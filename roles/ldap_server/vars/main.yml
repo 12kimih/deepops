@@ -79,7 +79,7 @@ ldap_server_root: gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth
 # The server's settings, as ldap_tree entries (cn=config). Access: a password only to
 # its owner (to change it) and to a bind, and the old ones the password policy may keep
 # (pwdHistory) to no one; the read-only accounts' own entries only to themselves;
-# everything else to anyone who bound (SSSD, Dex, a person), nothing to anonymous.
+# everything else to anyone who bound (SSSD, Grafana, a person), nothing to anonymous.
 # olcSecurity ssf=71 refuses every operation not over TLS or the local socket.
 #
 # The password policy overlay (slapo-ppolicy(5)): its default policy is people's

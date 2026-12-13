@@ -242,11 +242,6 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
     needs: [prometheus]
-  open_ondemand:
-    # Users met it; it leaves the repository once no site has it, and no step is kept for it
-    user: false
-    rules:
-      - {switch: "{{ slurm_install_open_ondemand }}", group: slurm-master, first: true}
   # The OpenHPC package repository, for the roles that install *-ohpc packages (EL only:
   # OpenHPC publishes none for Ubuntu). It installs nothing of OpenHPC's by itself.
   openhpc_repos:

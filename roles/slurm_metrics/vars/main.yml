@@ -1,13 +1,15 @@
 ---
 # What this component installs, for its record (roles/component_record): the command,
 # its units, the text file it publishes (a stale one would keep feeding the alerts and
-# the dashboard) and its dashboard.
+# the dashboard) and its dashboards.
 slurm_metrics_dashboard_set: slurm_metrics
 slurm_metrics_items: >-
   {{ slurm_metrics_service_items
-     + grafana_dashboard_sets[slurm_metrics_dashboard_set]
-       | map('regex_replace', '^', 'file:' ~ grafana_dashboards_dir ~ '/' ~ slurm_metrics_dashboard_set ~ '/') | list
-     + ['dir:' ~ grafana_dashboards_dir ~ '/' ~ slurm_metrics_dashboard_set] }}
+     + _slurm_metrics_set.files | map(attribute='dest') | map('regex_replace', '^', 'file:') | list
+     + _slurm_metrics_set.dirs | map('regex_replace', '^', 'dir:') | list }}
+_slurm_metrics_set: >-
+  {{ grafana_dashboard_sets
+     | grafana_dashboard_set(slurm_metrics_dashboard_set, grafana_dashboard_folders, grafana_dashboards_dir) }}
 slurm_metrics_service_items:
   - "unit:{{ slurm_metrics_svc_name }}.timer"
   - "unit:{{ slurm_metrics_svc_name }}.service"

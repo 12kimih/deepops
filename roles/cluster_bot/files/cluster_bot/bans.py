@@ -21,6 +21,7 @@ import ipaddress
 import sys
 import time
 
+from cluster_tools.bans import BLOCKLIST  # the cluster's library (PYTHONPATH)
 from cluster_tools.slack import Error, append, keep  # the cluster's library (PYTHONPATH)
 
 from . import bans_blocks, state
@@ -75,7 +76,12 @@ class UnbanFeature(Feature):
         since = min(b["since"] for bans in found.values() for b in bans)
         return (
             "admin",
-            f"{bans_blocks.hostlist(found)}, {since}부터 차단",
+            f"{bans_blocks.hostlist(found)}, {since}부터 차단"
+            + (
+                ", 선언된 차단 목록"
+                if any(b["jail"] == BLOCKLIST for bans in found.values() for b in bans)
+                else ""
+            ),
         )
 
     def apply(self, req):
@@ -102,6 +108,13 @@ class UnbanFeature(Feature):
         )
 
 
+def made(found):
+    """FOUND ({host: [ban, ...]}) without the bans the site declares (BLOCKLIST): what the
+    hosts banned themselves, to pass on and to tell. A declared one is on every host by
+    its configuration and is no news."""
+    return {h: [b for b in bans if b["jail"] != BLOCKLIST] for h, bans in found.items()}
+
+
 def _old_list(message):
     """A ban list from before the lists were marked (cluster_tools.slack.keep)."""
     text = message.get("text") or ""
@@ -121,7 +134,7 @@ def share(feature, found, seen, log):
     again in the next round. SEEN is updated after each request a host took, so a failure
     raised after it never loses what that host was given. The hosts that did not take
     their bans: {host: Failed}."""
-    union = {b["ip"] for bans in found.values() for b in bans}
+    union = {b["ip"] for bans in made(found).values() for b in bans}
     # Of a host not read this time the bans are not known: nothing is forgotten then.
     whole = len(found) == len(feature.hosts)
     known, shared = seen.setdefault("known", {}), seen.setdefault("shared", {})
@@ -204,7 +217,8 @@ def show(feature, found, errors, slack, channel, seen, log):
     before = seen.get("bans", {})
     # A record from before "read": the hosts it holds bans of were read.
     read = set(seen.get("read", {b["host"] for b in before.values()}))
-    now = {f"{h} {b['jail']} {b['ip']}": {**b, "host": h} for h, bans in found.items() for b in bans}
+    declared = len({b["ip"] for bans in found.values() for b in bans if b["jail"] == BLOCKLIST})
+    now = {f"{h} {b['jail']} {b['ip']}": {**b, "host": h} for h, bans in made(found).items() for b in bans}
     now.update({k: b for k, b in before.items() if b["host"] in errors})
     now = origins(now, seen.get("shared", {}))
     new = sorted((k for k in set(now) - set(before) if now[k]["host"] in read), key=lambda k: now[k]["since"])
@@ -214,7 +228,11 @@ def show(feature, found, errors, slack, channel, seen, log):
     changes = [*(bans_blocks.new_bans([now[k] for k in new]) if new else []),
                *(bans_blocks.lifted_bans([before[k] for k in lifted]) if lifted else [])]  # fmt: skip
     card, thread = bans_blocks.ban_list(
-        list(now.values()), errors, getattr(feature, "command", "/cluster"), read=bool(found)
+        list(now.values()),
+        errors,
+        getattr(feature, "command", "/cluster"),
+        read=bool(found),
+        declared=declared,
     )
     try:
         listed = seen["list"] = keep(

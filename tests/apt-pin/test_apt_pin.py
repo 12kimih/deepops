@@ -97,7 +97,7 @@ class VersionsHeld(unittest.TestCase):
         )
         self.assertEqual(unheld, [])
         held = {r for r, v in roles.items() if v["held"]}
-        self.assertTrue({"docker", "nvidia_container_toolkit", "open_ondemand", "slurm"} <= held)
+        self.assertTrue({"docker", "nvidia_container_toolkit", "slurm"} <= held)
 
 
 class OnlyMetapackages(unittest.TestCase):

@@ -56,7 +56,7 @@ def _text(text, names, ids=None, urls=None):
 
 def service_urls(connect):
     """{NAME: address} of the [[url:NAME]] the bot fills, from its config's connect."""
-    return {"portal": connect.get("portal_url", ""), "dashboard": connect.get("dashboard_url", "")}
+    return {"dashboard": connect.get("dashboard_url", "")}
 
 
 def _url(link, urls):

@@ -7,8 +7,8 @@
 #       tasks_from: repo
 #     vars:
 #       package_repos_repo:
-#         name: ondemand-web            # file names: <name>.sources, keyrings/<name>.asc|.gpg
-#         uris: https://apt.osc.edu/ondemand/4.2/web/apt   # (dnf: the baseurl, or a list
+#         name: example-tools           # file names: <name>.sources, keyrings/<name>.asc|.gpg
+#         uris: https://apt.example.com/tools             # (dnf: the baseurl, or a list
 #                                       # of them, tried in order; dnf's $basearch and
 #                                       # $releasever expand there)
 #         suites: [noble]               # Debian; default: this release's codename ("./": flat)
@@ -18,7 +18,7 @@
 #         key_checksum: "sha256:..."
 #         key_src: ""                   # ... or a file under the inventory (vaulted is fine)
 #         key_fingerprint: "3D4C..."    # optional: the key must carry it
-#         pin: {pin: "origin apt.osc.edu", priority: 600, packages: "*"}   # Debian; optional,
+#         pin: {pin: "origin apt.example.com", priority: 600, packages: "*"}   # Debian; optional,
 #                                       # or a list of them (each its record, in order)
 #         legacy_files: []              # entries earlier setups left for the same repository
 #                                       # (an old .list, a trusted.gpg.d key, ...)

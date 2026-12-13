@@ -30,19 +30,16 @@ Facts:
   storage   each measured filesystem's speeds (io_fairness_models, its model): read_bps
             and write_bps (sequential, bytes a second), read_iops and write_iops (random)
   services  what the cluster runs that the pages describe, so none says a service is coming
-            or missing: portal (slurm_install_open_ondemand), its overview page's menu title
-            (open_ondemand_overview_title, "" without one), the menu titles of the services
-            it publishes (open_ondemand_proxied_services, as Grafana), dashboard
-            (slurm_enable_monitoring), bot (slurm_enable_cluster_bot: the /cluster command),
+            or missing: dashboard (slurm_enable_monitoring), how people sign in to it at the
+            web gateway (dashboard_login: account, slack; none while it has no address for
+            them), bot (slurm_enable_cluster_bot: the /cluster command),
             job_notices (slurm_enable_job_notices where a person is told: --mail-type is a
             Slack DM to the job's owner), notify (how a person is told of a rule:
             cluster_notify_medium where cluster_person_notices holds, roles/deploy_defaults
-            vars, else none: nobody is told, the published policy page is the notice), the
-            portal's own menu groups in order (portal_groups:
-            open_ondemand_nav_groups, OOD's names), the folders its file browser opens
-            (portal_files: open_ondemand_allowlist_paths) and the dashboards Grafana
-            shows (dashboards: [{uid, title}] of every set in grafana_dashboard_sets, read
-            from each src/dashboards file); never an address
+            vars, else none: nobody is told, the published policy page is the notice) and the
+            dashboards Grafana shows (dashboards: [{uid, title, folder}] of every set in
+            grafana_dashboard_sets, read from each src/dashboards file, with its folder's
+            title); never an address
   paths     the shared trees people use, each only while its feature is on: scratch
             (scratch_space_root), software (sm_prefix, slurm_install_lmod), shared
             (shared_space_root) and its data folders (shared_space_data)
@@ -82,8 +79,7 @@ Facts:
             only an entry whose values are paths or URLs. A value derived from other
             settings (SHARED_HF_HUB_CACHE: model_cache_hub) is resolved as Ansible would
   cluster   the nodes (CPUs, memory, GPUs) and partitions (their nodes, time limit) the
-            site's slurm.conf template lists (private; plugins/filter/slurm_conf.py, which
-            the portal's overview page reads too)
+            site's slurm.conf template lists (private; plugins/filter/slurm_conf.py)
   chat      the Slack channels by purpose (slack_channels, {role: name}) and the
             administrators' group handle (slack_admin_group): names people see in Slack
             anyway; the group's ID stays private
@@ -195,16 +191,11 @@ PUBLIC = {
     },
     "login": {"cpus", "memory_gib", "tasks", "by_role", "private_dirs"},
     "services": {
-        "portal",
-        "portal_login",
-        "overview",
-        "menu",
         "dashboard",
+        "dashboard_login",
         "bot",
         "job_notices",
         "notify",
-        "portal_groups",
-        "portal_files",
         "dashboards",
     },
     "paths": {"scratch", "software", "shared", "shared_data"},
@@ -938,31 +929,31 @@ def host_quotas(config):
 
 
 def dashboards(settings_):
-    """[{uid, title}] of every dashboard deepops ships (grafana_dashboard_sets), in order."""
+    """[{uid, title, folder}] of every dashboard deepops ships (grafana_dashboard_sets),
+    by folder in grafana_dashboard_folders' order, each folder's in the sets' order."""
+    folders = settings_.get("grafana_dashboard_folders") or {}
+    sets = (settings_.get("grafana_dashboard_sets") or {}).values()
     out = []
-    for files in (settings_.get("grafana_dashboard_sets") or {}).values():
-        for name in files:
+    for folder, title in folders.items():
+        for name in (n for by_folder in sets for n in by_folder.get(folder, [])):
             board = json.loads((ROOT / "src" / "dashboards" / name).read_text())
-            out.append({"uid": board["uid"], "title": board["title"]})
+            out.append({"uid": board["uid"], "title": board["title"], "folder": title})
     return out
 
 
 def services(config, settings_):
-    """Whether the portal, the monitoring dashboard, the cluster bot and job notices run;
-    how people sign in to the portal (open_ondemand_login: ldap, the server password, or
-    slack); the portal's overview page title (its setting is a template, set when the site
-    has one), the titles of the services in its top menu, its own menu groups and the folders
-    its file browser opens; the dashboards Grafana shows."""
-    portal = bool(settings_.get("slurm_install_open_ondemand"))
-    raw = site_vars(config, "group_vars", *GROUPS)
-    overview = portal and raw.get("open_ondemand_overview", settings_.get("open_ondemand_overview"))
-    services_ = settings_.get("open_ondemand_proxied_services") or [] if portal else []
+    """Whether the monitoring dashboard, the cluster bot and job notices run; how people
+    sign in to the dashboard (the cluster account's password, a Slack account), none while
+    the web gateway gives it no address; the dashboards Grafana shows."""
+    dashboard = bool(settings_.get("slurm_enable_monitoring"))
+    ways = {
+        "account": to_bool(settings_.get("grafana_ldap_enabled", False)),
+        "slack": bool(settings_.get("grafana_slack_client_id")),
+    }
+    gateway = dashboard and to_bool(settings_.get("slurm_enable_web_gateway", False))
     return {
-        "portal": portal,
-        "portal_login": settings_.get("open_ondemand_login", "ldap") if portal else "",
-        "overview": settings_.get("open_ondemand_overview_title") if overview else "",
-        "menu": [svc["title"] for svc in services_ if svc.get("title")],
-        "dashboard": bool(settings_.get("slurm_enable_monitoring")),
+        "dashboard": dashboard,
+        "dashboard_login": [way for way, on in ways.items() if gateway and on],
         "bot": bool(settings_.get("slurm_enable_cluster_bot")),
         "job_notices": bool(settings_.get("cluster_person_notices"))
         and to_bool(settings_.get("slurm_enable_job_notices", False)),
@@ -970,9 +961,7 @@ def services(config, settings_):
         "notify": settings_.get("cluster_notify_medium")
         if settings_.get("cluster_person_notices")
         else "none",
-        "portal_groups": list(settings_.get("open_ondemand_nav_groups") or []) if portal else [],
-        "portal_files": list(settings_.get("open_ondemand_allowlist_paths") or []) if portal else [],
-        "dashboards": dashboards(settings_) if settings_.get("slurm_enable_monitoring") else [],
+        "dashboards": dashboards(settings_) if dashboard else [],
     }
 
 

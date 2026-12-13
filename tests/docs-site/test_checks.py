@@ -110,11 +110,13 @@ class EachCheck(unittest.TestCase):
                          "the cluster sets it")  # fmt: skip
 
     def test_a_stand_in_for_what_the_cluster_knows(self):
-        self.assertNames(checks.stand_ins, "docs/guide/index.md", "\n`ssh <포털 주소>`\n", "<포털 주소>")
+        self.assertNames(
+            checks.stand_ins, "docs/guide/index.md", "\n`ssh <대시보드 주소>`\n", "<대시보드 주소>"
+        )
         self.assertEqual(self.problems(checks.stand_ins, "docs/guide/index.md", "\n`scancel <JOBID>`\n"), [])
 
     def test_a_claim_true_for_a_while(self):
-        self.assertNames(checks.time_bound, "docs/guide/index.md", "\n포털은 준비 중입니다.\n", "준비 중")
+        self.assertNames(checks.time_bound, "docs/guide/index.md", "\n대시보드는 준비 중입니다.\n", "준비 중")
 
     def test_what_administrators_have(self):
         self.assertNames(

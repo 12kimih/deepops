@@ -66,9 +66,6 @@ any login with an upper case letter. A cluster that ran without it holds such a 
 lower case: `slurm_snapshot.py` reports it, the deploy adds the association under the
 login's real case, and the lowered one is left unmanaged for you to revoke.
 
-The Slack portal login (`open_ondemand_login: slack`) refuses a login that matches
-another person's Slack member ID, because the portal could not tell the two apart.
-
 YAML reads some bare names as something other than text. In YAML 1.1, which Ansible
 uses, `no`, `on`, `yes` and `true` are booleans. A date (`2024-01-01`) is a date in both
 YAML versions, and `1e3` is a number in YAML 1.2, which the roster editor uses. Quote
@@ -170,7 +167,7 @@ account's expiry are that day, both from `people_login_ends` (one derivation,
 `people_login_expires` in plugins/filter/people.py), so login stops then without a deploy.
 The entry's `pwdEndTime` is 00:00 UTC of the same day: from then the server itself
 refuses the person's binds (the password policy overlay), so every client stops them,
-the portal's login (Dex, which checks no expiry) included, as `sssd-ldap(5)` recommends
+Grafana's login (which checks no expiry) included, as `sssd-ldap(5)` recommends
 ("the LDAP server should deny the bind request"). An SSH login with a password then
 fails at the password step ("Permission denied", counted by fail2ban like a wrong
 password) rather than at the account check ("account has expired"); a key login still
@@ -195,7 +192,7 @@ Access rules:
 
 - A password is readable by nobody. A bind checks it, and its owner may change it. The
   old passwords a policy keeps (`pwdHistory`) are readable by nobody.
-- Everything else is readable by whoever bound: SSSD, Dex, a person.
+- Everything else is readable by whoever bound: SSSD, Grafana, a person.
 - Anonymous binds see nothing.
 - `olcSecurity: ssf=71` refuses any operation that is not over TLS or the local socket.
 

@@ -103,10 +103,10 @@ class Installed(unittest.TestCase):
         return subprocess.run([CLIENT, "-c", str(self.conf), "--dp"], capture_output=True, text=True, check=True,
                               timeout=bounds.CHILD).stdout  # fmt: skip
 
-    def test_sshd_bans_from_every_port_in_nftables(self):
+    def test_sshd_bans_from_the_whole_host_in_nftables(self):
         dump = self.dump()
         self.assertIn("['set', 'sshd', 'addaction', 'nftables']", dump)
-        self.assertIn("['type', 'allports']", dump)
+        self.assertIn("['type', 'custom']", dump, "no match: every protocol, not TCP alone")
         self.assertNotIn("firewallcmd", dump)
 
     def test_the_packages_pcre_grep_is_replaced(self):

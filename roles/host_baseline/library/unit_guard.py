@@ -12,7 +12,8 @@ description:
     does not start again on demand) or failed is started, one no longer enabled is enabled
     again, and the task FAILS naming them and I(change), so a run never ends with a unit
     silently down. One restarted meanwhile, or stopped and started again on demand, is
-    said as a warning. After a reboot only the units the boot pulls in are expected. Under
+    said as a warning. A failed unit whose unit file went with its package is cleared from
+    systemd's list. After a reboot only the units the boot pulls in are expected. Under
     check mode nothing is started; a preview changes nothing, so nothing differs.
   - The tasks of roles/host_baseline units_before.yml and units_after.yml are the one way
     a role uses it (a removal, a purge, an upgrade, a reboot).
@@ -91,6 +92,9 @@ def verify(module):
         noted.append(f"stopped, started again when asked for: {', '.join(found['on_demand'])}")
     for note in noted:
         module.warn(f"After {what}, {note}.")
+    forgotten = unit_guard.gone(systemctl)
+    if forgotten and not module.check_mode:
+        systemctl("reset-failed", "--", *forgotten)
     if not stopped and not disabled:
         module.exit_json(changed=False, stopped={}, disabled=[], restarted=found["restarted"],
                          on_demand=found["on_demand"])  # fmt: skip

@@ -67,6 +67,16 @@
     - "{{ grafana_config_dir }}/provisioning/dashboards"
     - "{{ grafana_dashboards_dir }}"
 
+# Each folder's directory, where the components put their dashboards and its provider reads.
+- name: Create the dashboard folders' directories
+  ansible.builtin.file:
+    path: "{{ grafana_dashboards_dir }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ grafana_dashboard_folders | list }}"
+
 # The image's user, named on the host with the IDs roles/system_accounts gives it.
 # Resolved here: local_accounts evaluates its arguments in its own scope.
 - name: Note the Grafana account
@@ -241,8 +251,8 @@
       grafana_reconcile.py
       --url {{ _grafana_url }}
       --ini {{ (grafana_config_dir ~ '/grafana.ini') | quote }}
-      --folder-uid {{ grafana_dashboard_folder_uid | quote }}
-      --folder-title {{ grafana_dashboard_folder | quote }}
+      --folders {{ grafana_dashboard_folders | to_json | quote }}
+      --retire-folders {{ grafana_retired_dashboard_folders | map('quote') | join(' ') }}
       --dashboards-path {{ grafana_dashboards_dir | quote }}
       --retire {{ grafana_retired_dashboards | map('quote') | join(' ') }}
       {{ ('--people ' ~ (grafana_people | map('quote') | join(' '))) if grafana_people | length > 0 else '' }}

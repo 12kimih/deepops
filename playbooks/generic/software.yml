@@ -10,6 +10,17 @@
     - role: login_shells
       tags: [people]  # the shells people chose
   tasks:
+    - name: Add the repositories the extra packages come from
+      ansible.builtin.include_role:
+        name: package_repos
+        tasks_from: repo
+      vars:
+        package_repos_repo: "{{ software_repo }}"
+      loop: "{{ software_extra_repos }}"
+      loop_control:
+        loop_var: software_repo
+        label: "{{ software_repo.name }}"
+
     # Only what is declared: a package's recommendations come only when listed too.
     # ubuntu-server recommends snapd, needrestart and unattended-upgrades, which the site
     # removes (needrestart restarting nfs-server hung every node, 2026-11-18).

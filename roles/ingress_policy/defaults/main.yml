@@ -14,7 +14,7 @@
 # slurm_enable_ingress_policy (docs/deepops/component-state.md).
 ingress_policy_state: present
 
-# Ports open to everyone: a number or "A-B". The SSH port and the web portal on a login
+# Ports open to everyone: a number or "A-B". The SSH port and the web gateway's on a login
 # host; set them per host or group.
 ingress_policy_tcp_ports: []
 # Ports open to the named sources alone: a port (or "A-B") -> its addresses or networks

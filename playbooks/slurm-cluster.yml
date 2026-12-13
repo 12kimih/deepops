@@ -252,11 +252,6 @@
   vars:
     deepops_phase: install
 
-- name: Install the Open OnDemand portal
-  import_playbook: slurm-cluster/open-ondemand.yml
-  vars:
-    deepops_phase: install
-
 # Monitoring: present where the switch and group say; removed in the removal phase.
 - name: Install monitoring services | Install prometheus
   import_playbook: slurm-cluster/prometheus.yml
@@ -870,11 +865,6 @@
 # Only where the site named docker in deepops_component_removals.
 - name: Remove Docker where it is no longer wanted
   import_playbook: container/docker.yml
-  vars:
-    deepops_phase: remove
-
-- name: Remove the Open OnDemand portal where it is no longer wanted
-  import_playbook: slurm-cluster/open-ondemand.yml
   vars:
     deepops_phase: remove
 

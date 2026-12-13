@@ -129,9 +129,9 @@ class Commands(unittest.TestCase):
 
     def test_the_home_tab_opens_each_service_the_config_gives_an_address(self):
         web = home_blocks.links(
-            {"portal_url": "https://portal.example/", "dashboard_url": "", "docs_url": "https://d/"}
+            {"login_host": "h", "dashboard_url": "https://grafana.example/", "docs_url": "https://d/"}
         )
-        self.assertEqual(web, [("웹 포털", "https://portal.example/"), ("사용 안내", "https://d/")])
+        self.assertEqual(web, [("Grafana", "https://grafana.example/"), ("사용 안내", "https://d/")])
         home = home_blocks.home("alice", False, set(), web=web)
         buttons = next(b for b in home["blocks"] if b["type"] == "actions")["elements"]
         self.assertEqual([(b["text"]["text"], b["url"]) for b in buttons], web)

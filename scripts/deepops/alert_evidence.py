@@ -398,32 +398,32 @@ def _dashboard(uid, **variables):
 
 
 def hosts(host="host"):
-    """Node Exporter / Hosts, on the alert's host."""
+    """Node details, on the alert's host."""
     return _dashboard("node-exporter-hosts", nodename=host)
 
 
 def gpus(host="host"):
-    """GPU / Nodes, on the alert's host."""
+    """GPU node, on the alert's host."""
     return _dashboard("gpu-nodes", hostname=host)
 
 
 def storage():
-    """Storage / NFS and disks."""
+    """NFS and disks."""
     return _dashboard("storage-io")
 
 
 def person(user="user"):
-    """Storage / per person, on the alert's user."""
+    """Storage by person, on the alert's user."""
     return _dashboard("storage-person", user=user)
 
 
 def allocation(user="user"):
-    """Slurm / GPU allocation, on the alert's user where it has one."""
+    """GPU allocation, on the alert's user where it has one."""
     return _dashboard("slurm-gpu-allocation", user=user)
 
 
 def scheduler():
-    """Slurm / Scheduler."""
+    """Slurm scheduler."""
     return _dashboard("slurm-scheduler")
 
 

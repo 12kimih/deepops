@@ -1,6 +1,6 @@
 {
   "uid": "storage-io",
-  "title": "Storage / NFS and disks",
+  "title": "NFS and disks",
   "id": null,
   "description": "Who drives the NFS exports and the disks behind them, by node, job, login and person.",
   "tags": [

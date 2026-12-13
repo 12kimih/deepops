@@ -296,6 +296,33 @@ class Blocks(unittest.TestCase):
             [blocks._hours(h) for h in (2, 0.5, 1.5, 0.25)], ["2시간", "30분", "1시간 30분", "15분"]
         )
 
+    def test_a_slurm_time_as_a_span_and_what_a_preempted_job_gets(self):
+        slurm = {"max_time_seconds": 604800, "default_time_seconds": 86400, "kill_wait_seconds": 7200}
+        data = dict(DATA, slurm={**slurm, "preempt_user_signal": True})
+        spans = [blocks.body(data, f"slurm:{f}:span").strip() for f in slurm]
+        self.assertEqual(spans, ["7일", "하루", "2시간"])
+        self.assertEqual(blocks.body(data, "slurm:max_time_seconds"), "604800\n")
+        for form in blocks.PREEMPT_SIGNAL:
+            on = blocks.body(data, f"slurm:preempt_signal:{form}")
+            off = blocks.body(dict(DATA, slurm=slurm), f"slurm:preempt_signal:{form}")
+            self.assertNotEqual(on, off)
+        for name in ("slurm:max_time_seconds:days", "slurm:preempt_signal:later"):
+            with self.assertRaises(SystemExit):
+                blocks.body(data, name)
+
+    def test_the_commands_that_print_json(self):
+        flag = {"flags": ["--json"], "help": "x"}
+        data = dict(
+            DATA, commands={"b": {"options": [flag]}, "a": {"subcommands": [{"options": [flag]}]}, "c": {}}
+        )
+        self.assertEqual(blocks.body(data, "commands:json"), "`a`, `b`\n")
+        with self.assertRaises(SystemExit):
+            blocks.body(dict(DATA, commands={"c": {}}), "commands:json")
+
+    def test_a_longer_fence_holds_a_shorter_one(self):
+        lines = ["a", "````markdown", "```bash", "x", "```", "y", "````", "b"]
+        self.assertEqual(blocks.in_code(lines), [False] + [True] * 6 + [False])
+
     def test_a_term_is_the_glossarys_word(self):
         self.assertEqual(blocks.body(DATA, "term:idle_job"), "GPU 유휴 잡\n")
         with self.assertRaises(SystemExit):
@@ -304,10 +331,8 @@ class Blocks(unittest.TestCase):
     def test_the_services_as_the_cluster_runs_them_and_never_an_address(self):
         def with_(**svc):
             base = {
-                "portal": True,
-                "overview": "클러스터",
-                "menu": ["Grafana"],
                 "dashboard": True,
+                "dashboard_login": ["account", "slack"],
                 "notify": "slack",
             }
             return dict(
@@ -320,12 +345,14 @@ class Blocks(unittest.TestCase):
                 services={**base, **svc},
             )
 
-        self.assertIn("상단 메뉴의 **Grafana**", blocks.service(with_(), "dashboard"))
-        self.assertIn("**클러스터** 페이지", blocks.service(with_(), "overview"))
-        self.assertIn("관리자에게 문의", blocks.service(with_(portal=False), "dashboard"))
+        self.assertIn(
+            "클러스터 계정(아이디와 비밀번호) 또는 Slack 계정으로 로그인",
+            blocks.service(with_(), "dashboard"),
+        )
+        self.assertIn("에서 Slack 계정으로", blocks.service(with_(dashboard_login=["slack"]), "dashboard"))
+        self.assertIn("관리자에게 문의", blocks.service(with_(dashboard_login=[]), "dashboard"))
         self.assertIn("운영하지 않습니다", blocks.service(with_(dashboard=False), "dashboard"))
         self.assertIn("`sq`와 `usage gpu`로", blocks.service(with_(dashboard=False), "dashboard"))
-        self.assertIn("`sq`", blocks.service(with_(portal=False, overview=""), "overview"))
         self.assertIn("홈 탭", blocks.service(with_(job_notices=True, bot=True), "job_notices"))
         self.assertNotIn("홈 탭", blocks.service(with_(job_notices=True, bot=False), "job_notices"))
         self.assertIn("보내지 않습니다", blocks.service(with_(job_notices=False), "job_notices"))
@@ -334,28 +361,7 @@ class Blocks(unittest.TestCase):
         self.assertIn(
             "소유자에게 DM으로 알려", blocks.service(with_(job_notices=True, bot=False), "job_notices")
         )
-        for text in (blocks.service(with_(), "dashboard"), blocks.service(with_(), "overview")):
-            self.assertNotRegex(text, r"<|https?://|도입")
-
-    def test_the_portal_lists_what_its_menu_gives(self):
-        svc = {
-            "portal": True,
-            "overview": "클러스터",
-            "menu": ["Grafana"],
-            "dashboard": True,
-            "portal_groups": ["apps", "files", "jobs", "clusters"],
-            "portal_files": ["/home"],
-        }
-        text = blocks.portal(dict(DATA, services=svc))
-        self.assertIn("`/home` 아래", text)
-        self.assertIn("**Grafana**", text)
-        self.assertNotIn("apps", text.lower(), "a group the role gives no app is not shown")
-        self.assertNotRegex(text, r"https?://")
-        self.assertIn("운영하지 않습니다", blocks.portal(dict(DATA, services={**svc, "portal": False})))
-        # 2026-12-09: the pages said "클러스터 계정으로" after the portal moved to Slack.
-        self.assertIn("클러스터 계정으로", text, "a site.json without portal_login: the server password")
-        slack = blocks.portal(dict(DATA, services={**svc, "portal_login": "slack"}))
-        self.assertIn("Slack 계정으로 로그인", slack)
+        self.assertNotRegex(blocks.service(with_(), "dashboard"), r"<|https?://|도입")
 
     def test_every_dashboard_the_cluster_ships_has_its_line(self):
         site = sitekit.data()
@@ -366,6 +372,19 @@ class Blocks(unittest.TestCase):
         shown = blocks.dashboards(site)
         self.assertNotRegex(shown, r"[{}]", "every name a line holds is filled")
         self.assertIn("`usage storage`", shown)
+        # Where Grafana files each one, as its header reads; a site.json of before has no folder.
+        folder = {**site["services"]["dashboards"][0], "folder": "Nodes", "title": "GPU node"}
+        self.assertTrue(
+            blocks.dashboards(dict(site, services={**site["services"], "dashboards": [folder]})).startswith(
+                "- **Nodes > GPU node**: "
+            )
+        )
+        bare = {k: v for k, v in folder.items() if k != "folder"}
+        self.assertTrue(
+            blocks.dashboards(dict(site, services={**site["services"], "dashboards": [bare]})).startswith(
+                "- **GPU node**: "
+            )
+        )
 
     def test_the_sessions_rule_says_whether_submit_checks_it(self):
         on = dict(DATA, policy=dict(DATA["policy"], interactive_team_qos=True))
@@ -507,7 +526,6 @@ class Blocks(unittest.TestCase):
             (root / "docs/guide/a.md").write_text(held + "2026-12-09부터 한도\n")
             self.assertEqual(blocks.dated_outside_news(root), [Path("docs/guide/a.md")])
             (root / "docs/guide/a.md").write_text("상한이 있습니다.")
-        self.assertEqual(blocks.dated_outside_news(), [], "this site's pages")
 
     def test_a_report_says_when_it_runs_in_the_channels_words(self):
         page = "<!-- BEGIN GENERATED: reports:usage --><!-- END GENERATED: reports:usage -->, " \

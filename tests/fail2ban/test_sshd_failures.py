@@ -14,16 +14,17 @@ counts on its own line. Skipped where fail2ban is not installed."""
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-import jinja2
-import yaml
-
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import bounds  # noqa: E402
+from ansible_yaml import render, role_variables  # noqa: E402
+
 ROLE = ROOT / "roles/fail2ban"
-DEFAULTS = yaml.safe_load((ROLE / "defaults/main.yml").read_text())
 PACKAGED = Path("/etc/fail2ban")
 CLIENT = shutil.which("fail2ban-client")
 REGEX = shutil.which("fail2ban-regex")
@@ -46,16 +47,17 @@ Dec  6 10:03:01 host sshd[1004]: Failed publickey for invalid user mallory from 
 AGENT, AGENT_THEN_KEY, PASSWORDS, INVALID = "192.0.2.10", "192.0.2.11", "192.0.2.12", "192.0.2.13"
 
 
-def render(count_auth_limit):
-    env = jinja2.Environment(keep_trailing_newline=True)
-    env.filters["bool"] = bool
-    text = (ROLE / "templates/deepops.local.j2").read_text()
-    return env.from_string(text).render(
-        ansible_managed="test",
-        fail2ban_ignoreip=["198.51.100.0/24"],
-        fail2ban_settings={"bantime": -1, "findtime": "3d", "maxretry": 5},
-        fail2ban_sshd_count_auth_limit=count_auth_limit,
-    )
+def drop_in(count_auth_limit):
+    variables = {
+        **role_variables("network_defaults"),
+        **role_variables("fail2ban"),
+        "ansible_managed": "test",
+        "fail2ban_ignoreip": ["198.51.100.0/24"],
+        "fail2ban_settings": {"bantime": -1, "findtime": "3d", "maxretry": 5},
+        "fail2ban_sshd_count_auth_limit": count_auth_limit,
+        "fail2ban_web_log": "",
+    }
+    return render((ROLE / "templates/deepops.local.j2").read_text(), variables)
 
 
 @unittest.skipUnless(CLIENT and REGEX and SSHD_FILTER.is_file(), "fail2ban is not installed here")
@@ -71,9 +73,13 @@ class SshdJail(unittest.TestCase):
 
     def ignored(self, count_auth_limit):
         """The sshd jail's ignoreregex lines with the role's drop-in in place."""
-        (self.conf / "jail.d/deepops.local").write_text(render(count_auth_limit))
+        (self.conf / "jail.d/deepops.local").write_text(drop_in(count_auth_limit))
         dump = subprocess.run(
-            [CLIENT, "-c", str(self.conf), "--dp"], capture_output=True, text=True, check=True
+            [CLIENT, "-c", str(self.conf), "--dp"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=bounds.CHILD,
         )
         found = []
         for line in dump.stdout.splitlines():
@@ -86,14 +92,15 @@ class SshdJail(unittest.TestCase):
         argv = [REGEX, "--out", "row", str(self.log), str(self.conf / "filter.d/sshd.conf")]
         if ignoreregex:
             argv.append("|".join(f"(?:{r})" for r in ignoreregex))
-        out = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
+        out = subprocess.run(argv, capture_output=True, text=True, check=True,
+                             timeout=bounds.CHILD).stdout  # fmt: skip
         counts = {}
         for address in re.findall(r"^\['([^']+)'", out, re.MULTILINE):
             counts[address] = counts.get(address, 0) + 1
         return counts
 
     def test_the_default_counts_an_agents_extra_keys(self):
-        self.assertTrue(DEFAULTS["fail2ban_sshd_count_auth_limit"])
+        self.assertTrue(role_variables("fail2ban")["fail2ban_sshd_count_auth_limit"])
         ignoreregex = self.ignored(True)
         self.assertEqual(ignoreregex, [])
         counts = self.counted(ignoreregex)

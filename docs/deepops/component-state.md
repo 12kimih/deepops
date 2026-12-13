@@ -50,7 +50,7 @@ or a run from another operator's machine.
   (`mount:<mountpoint>`), the record
   holds the set of components that need it, not a per-component list. A component
   going absent leaves every set; only items whose set became empty are removed
-  (packages through `host_baseline`). apache2 for OOD, python3-kubernetes for the chart
+  (packages through `host_baseline`). nginx for the web gateway, python3-kubernetes for the chart
   roles, dkms and headers for the driver and MOFED, Docker for everything that runs
   containers: no special cases, and nothing another component needs is purged. An
   orphaned fstab entry is removed from fstab, never unmounted: the live mount stays

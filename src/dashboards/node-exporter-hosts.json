@@ -15561,7 +15561,7 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "Node Exporter / Hosts",
+  "title": "Node details",
   "uid": "node-exporter-hosts",
   "version": 105,
   "weekStart": "",

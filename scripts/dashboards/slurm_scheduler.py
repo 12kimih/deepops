@@ -1,4 +1,4 @@
-"""Slurm / Scheduler: nodes, CPUs, GPUs, jobs and scheduler health of one Slurm cluster.
+"""Slurm scheduler: nodes, CPUs, GPUs, jobs and scheduler health of one Slurm cluster.
 
 From slurmctld's own metrics (MetricsType=metrics/openmetrics; Prometheus scrapes its
 /metrics/<set> endpoints, prometheus_slurmctld_metrics in roles/prometheus). Every name
@@ -209,7 +209,7 @@ def build():
     ]
     return dashboard(
         "slurm-scheduler",
-        "Slurm / Scheduler",
+        "Slurm scheduler",
         panels,
         tags=["slurm"],
         description="Nodes, CPUs, GPUs, jobs and scheduler health of the Slurm cluster (slurmctld's own metrics).",

@@ -234,7 +234,7 @@ def environment_by_hand(root, data):
 
 # The stand-ins a page may write: what the reader fills in, and what each person is told
 # privately with their account. Anything else the cluster knows is a generated value: a
-# stand-in for it (a portal address, a scratch path) goes stale.
+# stand-in for it (a dashboard's address, a scratch path) goes stale.
 READER = {
     "JOBID", "JOBID1", "JOBID2", "GPU 타입", "팀 QoS", "아이디", "개수", "장수", "초", "값", "경로", "이름",
     "모듈 이름", "버전", "이미지", "태그", "모델", ".sqsh 경로", "명령", "노드 이름", "시작 날짜", "주소",
@@ -355,7 +355,7 @@ def titles(lines):
     bold-only line or a list item's bold lead, a table header row, or a Slack guide's
     title, table or bookmark (front matter), as deepops' scripts/deepops/terms.py reads
     them; code blocks hold none."""
-    out, fence = [], False
+    out, code = [], blocks.in_code(lines)
     front = lines[:1] == ["---"]
     end = lines.index("---", 1) if front and "---" in lines[1:] else -1
     for i, line in enumerate(lines):
@@ -366,10 +366,7 @@ def titles(lines):
                     (i + 1, m.group(2).split("|")[1].strip() if m.group(1) == "bookmark" else m.group(2))
                 )
             continue
-        if re.match(r"\s*(```|~~~)", line):
-            fence = not fence
-            continue
-        if fence:
+        if code[i]:
             continue
         m = (re.match(r"\s*#{1,6}\s+(.*)", line) or re.match(r"\s*(?:[-*]\s+)?\*\*([^*]+)\*\*\s*:?\s*$", line)
              or re.match(r"\s*[-*]\s+\*\*([^*]+)\*\*\s*:", line))  # fmt: skip
@@ -451,7 +448,6 @@ def terms(root, data):
 
 # A thematic break (CommonMark): three or more -, * or _ alone on a line, spaces between.
 RULE_LINE = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
-FENCE = re.compile(r"^ *(```|~~~)")
 
 
 def rule_lines(text):
@@ -460,15 +456,9 @@ def rule_lines(text):
     start = 0
     if lines and lines[0] == "---":
         start = lines.index("---", 1) + 1
-    found, fence = [], None
-    for n, line in enumerate(lines[start:], start + 1):
-        m = FENCE.match(line)
-        if m:
-            fence = None if fence == m.group(1) else fence or m.group(1)
-            continue
-        if fence is None and RULE_LINE.match(line):
-            found.append(n)
-    return found
+    body = lines[start:]
+    return [n for n, (line, code) in enumerate(zip(body, blocks.in_code(body), strict=True), start + 1)
+            if not code and RULE_LINE.match(line)]  # fmt: skip
 
 
 def layout(root, data):

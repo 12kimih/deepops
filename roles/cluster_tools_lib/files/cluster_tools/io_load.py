@@ -16,7 +16,7 @@ All from Prometheus (nothing is measured here):
   nodes   each node running a job of yours: what it reads from and writes to each
           measured export over the wire now (host_mount:nfs_*_bytes:rate5m), and that
           direction's share of the disk's time
-The Grafana dashboard "Storage / per person" (scripts/dashboards/storage_person.py)
+The Grafana dashboard "Storage by person" (scripts/dashboards/storage_person.py)
 draws the same I/O queries (io below) over time. Python 3.9 or newer, standard library only.
 """
 

@@ -290,7 +290,7 @@ class Risky(unittest.TestCase):
 
 
 class Cluster(unittest.TestCase):
-    """The portal and the docs read the cluster from the settings as from a site's file."""
+    """The docs read the cluster from the settings as from a site's file."""
 
     def test_the_settings_say_what_the_sites_file_says(self):
         settings = yaml.safe_load((FIXTURES / "settings.yml").read_text())

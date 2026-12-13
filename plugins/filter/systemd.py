@@ -23,6 +23,16 @@ def systemd_exec_line(argv):
     return " ".join([str(argv[0])] + [systemd_exec_arg(word) for word in argv[1:]])
 
 
+def services_installed(services):
+    """The names in SERVICES (ansible_facts.services) the host has a unit for. systemd
+    lists a unit another one only names (After=firewalld.service in fail2ban's), with the
+    status not-found: a name merely listed is no sign that the service is there, and
+    asking systemd to stop it fails."""
+    if not isinstance(services, dict):
+        raise AnsibleFilterError(f"services_installed: the service facts, not {services!r}")
+    return sorted(name for name, unit in services.items() if unit.get("status") != "not-found")
+
+
 # The resource-control settings that cap a cgroup's writes in the block layer
 # (systemd.resource-control(5); the BlockIO names are the cgroup v1 ones).
 WRITE_THROTTLES = ("IOWriteBandwidthMax", "IOWriteIOPSMax", "BlockIOWriteBandwidth")
@@ -44,6 +54,7 @@ def systemd_write_throttles(settings):
 class FilterModule:
     def filters(self):
         return {
+            "services_installed": services_installed,
             "systemd_exec_arg": systemd_exec_arg,
             "systemd_exec_line": systemd_exec_line,
             "systemd_write_throttles": systemd_write_throttles,

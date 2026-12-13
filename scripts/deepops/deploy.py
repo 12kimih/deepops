@@ -14,7 +14,7 @@ Usage (from the deepops directory, as yourself):
   uv run scripts/deepops/deploy.py --list            # what is behind, and where
   uv run scripts/deepops/deploy.py -l gpu5           # a first host
   uv run scripts/deepops/deploy.py                   # every host
-  uv run scripts/deepops/deploy.py --skip open-ondemand,nfs-server
+  uv run scripts/deepops/deploy.py --skip grafana,nfs-server
   uv run scripts/deepops/deploy.py --only nhc,coredump
 """
 

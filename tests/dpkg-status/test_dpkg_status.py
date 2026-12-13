@@ -1,6 +1,6 @@
 """plugins/module_utils/dpkg_status.py and its filters (plugins/filter/dpkg.py): dpkg-query's
 ${db:Status-Abbrev} is three characters, so a line '${db:Status-Abbrev} ${binary:Package}
-${Version}' has two spaces after "ii". roles/open_ondemand matched one space and its
+${Version}' has two spaces after "ii". A role matched one space and its
 rebuild branch never ran. The lines marked "captured" are dpkg-query output on an Ubuntu
 24.04 host, byte for byte; the others are dpkg-query(1)'s own examples ("ii ", "iHR") and
 --list states, which that host had none of."""
@@ -127,26 +127,6 @@ class Readers(unittest.TestCase):
 
     def lines(self, text):
         return {"stdout_lines": text.splitlines(), "stdout": text.rstrip("\n"), "rc": 0}
-
-    def test_the_portal_verifies_an_installed_ondemand_and_rebuilds_on_missing_files_only(self):
-        check = task("roles/open_ondemand/tasks/install.yml", "Check the existing install's files")
-        decide = task("roles/open_ondemand/tasks/install.yml", "Decide whether the install must be rebuilt")
-        self.assertTrue(condition(check["when"], {"open_ondemand_installed": self.lines(CAPTURED_OOD)}))
-        self.assertFalse(
-            condition(check["when"], {"open_ondemand_installed": self.lines("rc  ondemand 4.2.5\n")})
-        )
-        rebuild = decide["set_fact"]["open_ondemand_rebuild"]
-        for verify, want in (("missing   c /etc/ood/config/x\n", True), ("??5??????   /opt/ood/x\n", False)):
-            self.assertEqual(render(rebuild, {"open_ondemand_preverify": {"stdout": verify}}), want)
-        # A noble ondemand beside the jammy release package (captured) is no rebuild.
-        self.assertFalse(render(rebuild, {"open_ondemand_preverify": {"stdout": ""}}))
-
-    def test_removal_archives_only_an_installed_portal(self):
-        archive = task("roles/open_ondemand/tasks/absent.yml", "Archive the configuration before removing it")
-        installed = {"open_ondemand_absent_pkg": self.lines("ii  ondemand\n"), "ansible_check_mode": False}
-        self.assertTrue(condition(archive["when"], installed))
-        gone = {"open_ondemand_absent_pkg": self.lines("rc  ondemand\n"), "ansible_check_mode": False}
-        self.assertFalse(condition(archive["when"], gone))
 
     def test_chrony_hands_over_only_where_installed(self):
         hand = task("roles/deepops_chrony/tasks/absent.yml", "Hand time sync back to systemd-timesyncd")

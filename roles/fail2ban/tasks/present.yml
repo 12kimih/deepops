@@ -6,6 +6,7 @@
     restart_due_unit: fail2ban.service
     restart_due_paths:
       - "{{ fail2ban_web_filter }}"
+      - "{{ fail2ban_blocklist_filter }}"
       - "{{ fail2ban_dropin }}"
       - "{{ fail2ban_nftables_local }}"
       - /etc/fail2ban/jail.local
@@ -43,10 +44,19 @@
     mode: "0644"
   notify: Restart fail2ban
 
-- name: Install the web jail's filter
+- name: Install the web login's filter
   ansible.builtin.copy:
     src: deepops-web.conf
     dest: "{{ fail2ban_web_filter }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Install the declared ban list's filter
+  ansible.builtin.copy:
+    src: deepops-blocklist.conf
+    dest: "{{ fail2ban_blocklist_filter }}"
     owner: root
     group: root
     mode: "0644"
@@ -73,6 +83,16 @@
         mode: "0640"
         access_time: preserve
         modification_time: preserve
+
+# No restart: fail2ban reads a changed list by itself.
+- name: Write the declared ban list
+  ansible.builtin.template:
+    src: blocklist.j2
+    dest: "{{ fail2ban_blocklist }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: fail2ban_blocklist_file | length > 0
 
 - name: Write the site's settings
   ansible.builtin.template:
@@ -117,6 +137,31 @@
     name: fail2ban
     enabled: true
     state: started
+
+- name: Remove a ban list no longer declared
+  ansible.builtin.file:
+    path: "{{ fail2ban_blocklist }}"
+    state: absent
+  when: fail2ban_blocklist_file | length == 0
+
+# What was banned before it was declared otherwise: fail2ban keeps its bans through a
+# restart, an address exempt since then too, and one taken out of the declared list.
+- name: Read the bans
+  ansible.builtin.command:
+    argv: [fail2ban-client, banned]
+  register: fail2ban_banned
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  # Under --check on a host without it, nothing is banned.
+  failed_when: fail2ban_banned.rc != 0 and not ansible_check_mode
+
+- name: Lift the bans the declarations rule out
+  change_command:
+    argv: "{{ ['fail2ban-client', 'set', item.jail, 'unbanip'] + item.addresses }}"
+  loop: "{{ fail2ban_banned.stdout | default('') | bans_ruled_out(fail2ban_never_banned, fail2ban_blocklist_entries) }}"
+  loop_control:
+    label: "{{ item.jail }}: {{ item.addresses | join(', ') }}"
+  changed_when: true
 
 # The cluster bot reads the ban list and lifts a ban an administrator approved
 # (its unban subcommand) through cluster-bans alone (roles/cluster_bot_access).

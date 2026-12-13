@@ -1,6 +1,6 @@
-"""A rescue's message names the step that failed, as that step said it. The portal's
-module rescue once said "Apache's configuration does not load" when a2dismod had
-refused (roles/open_ondemand); sshd, netplan and slurmctld's rescues said the same kind
+"""A rescue's message names the step that failed, as that step said it. A web
+server's rescue once said "Apache's configuration does not load" when a2dismod had
+refused; sshd, netplan and slurmctld's rescues said the same kind
 of thing ("sshd refused", "netplan refused") whichever task of their block failed, and
 slurmctld's named no step. Each role's own report task runs here, unchanged, in the rescue
 of a block whose named step fails: the checking step (its refusal quoted) and another

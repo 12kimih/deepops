@@ -76,4 +76,4 @@
     enabled: true
     daemon_reload: true
   loop: "{{ dgx_os7_enabled_services }}"
-  when: item in ansible_facts.services
+  when: item in ansible_facts.services | services_installed

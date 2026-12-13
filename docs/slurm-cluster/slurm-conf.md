@@ -98,7 +98,7 @@ site that wants a baseline instead, as slurm.conf(5) advises (a node that regist
 with less than is configured is placed DOWN, so a lost DIMM or GPU shows), declares the
 fields in `slurm_node_conf` (`CPUs`, `SocketsPerBoard`, `CoresPerSocket`,
 `ThreadsPerCore`, `RealMemory`); the declared value wins, and the line no longer
-depends on the facts. The portal's overview and a site's docs read the cluster from the
+depends on the facts. A site's docs read the cluster from the
 same settings (`slurm_cluster`), and show the CPUs and memory that are declared.
 
 ## Accounting retention

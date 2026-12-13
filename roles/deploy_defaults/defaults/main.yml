@@ -68,8 +68,6 @@ slurm_enable_io_fairness: false
 # program on nfsd (roles/nfsd_usage): the I/O rule's measured basis
 # (slurm_usage_report_io_basis). Run playbooks/slurm-cluster/nfsd-usage-probe.yml first.
 slurm_enable_nfsd_usage: false
-# The Open OnDemand web portal on the controller (needs its login and TLS settings)
-slurm_install_open_ondemand: false
 # The site's commands, shell defaults, login banner and per-user limits (roles/cluster_tools)
 slurm_install_cluster_tools: true
 slurm_enable_rsyslog_server: true
@@ -349,6 +347,10 @@ gpu_clock_reset: false
 # Packages playbooks/generic/software.yml adds on every host, without their
 # recommendations (each one wanted is listed too)
 software_extra_packages: []
+# Package repositories those packages come from beyond the distribution's, per host, each as
+# roles/package_repos takes one (tasks/repo.yml: name, uris, the key's URL with its
+# checksum, a pin); `state: absent` takes one away again.
+software_extra_repos: []
 # Vendor packages no repository carries (a RAID controller's CLI), each a .deb the site
 # keeps (under config/files) with its sha256: {file, sha256}. The file is the pin: a run
 # refuses one whose checksum differs, copies it to the host and installs it with apt,

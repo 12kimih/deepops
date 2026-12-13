@@ -23,7 +23,7 @@ from cluster_bot.requests import Failed  # noqa: E402
 from cluster_tools import rich  # noqa: E402
 from cluster_tools.slack import mentioning  # noqa: E402
 
-CONNECT = {"login_host": "login.example.org", "ssh_port": 2222, "portal_url": "https://portal.example.org/",
+CONNECT = {"login_host": "login.example.org", "ssh_port": 2222, "dashboard_url": "https://grafana.example.org/",
            "docs_url": "https://docs.example.org/"}  # fmt: skip
 BAN = {"ip": "203.0.113.7", "host": "gpu1", "jail": "sshd", "since": "2026-11-25 10:00"}
 PROJECT = {
@@ -63,7 +63,7 @@ def messages():
     yield "mentioning", mentioning("<!subteam^SADMINS>", "알림", rich.blocks("**2개**의 잡"))
     for muted in (True, False):
         yield "home", home_blocks.home("alice", muted, {"project", "join"}, "/cluster", "<#C1>", "<!subteam^S1>",
-                                       web=[("포털", "https://portal.example.org/")])  # fmt: skip
+                                       web=[("Grafana", "https://grafana.example.org/")])  # fmt: skip
     yield (
         "projects",
         {"type": "home", "blocks": projects_blocks.home("alice", {"vision": PROJECT}, "/home/shared")},

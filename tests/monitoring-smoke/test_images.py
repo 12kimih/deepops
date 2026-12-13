@@ -356,15 +356,21 @@ class MonitoringImages(unittest.TestCase):
         image = default("grafana", "grafana_container")
         etc = self.tmp / "grafana-etc"
         shutil.copytree(self.rendered / "grafana", etc)
-        expected = set()
+        expected = {}  # uid -> folder
         # Each role's dashboards in its own directory under grafana_dashboards_dir, which
         # lies in the configuration the container mounts at /etc/grafana.
         dashboards = etc / default("prometheus_paths", "grafana_dashboards_dir").split("}}/", 1)[-1]
-        for folder, names in default("prometheus_paths", "grafana_dashboard_sets").items():
-            (dashboards / folder).mkdir(parents=True)
-            for path in (ROOT / "src/dashboards" / name for name in names):
-                shutil.copy(path, dashboards / folder)
-                expected.add(json.loads(path.read_text())["uid"])
+        folders = default("prometheus_paths", "grafana_dashboard_folders")
+        for folder in folders:
+            (dashboards / folder).mkdir(parents=True)  # the grafana role makes each
+        for name, by_folder in default("prometheus_paths", "grafana_dashboard_sets").items():
+            if name == "slurm_metrics":
+                continue  # a cluster without Slurm: its folder's directory stays empty
+            for folder, names in by_folder.items():
+                (dashboards / folder / name).mkdir()
+                for path in (ROOT / "src/dashboards" / file for file in names):
+                    shutil.copy(path, dashboards / folder / name)
+                    expected[json.loads(path.read_text())["uid"]] = folder
         (etc / "ldap-ca.crt").write_text("")  # asked of the directory only at a sign-in
         name = f"deepops-smoke-grafana-{os.getpid()}"
         docker(
@@ -390,11 +396,11 @@ class MonitoringImages(unittest.TestCase):
         auth = f"{default('grafana', 'grafana_cfg_user')}:{TEST_PASSWORD}"
         for _ in range(60):  # provisioning finishes shortly after the health check
             found = json.loads(wait_http(f"{here}/api/search?type=dash-db", timeout=5, auth=auth))
-            if expected <= {d["uid"] for d in found}:
+            if set(expected) <= {d["uid"] for d in found}:
                 break
             time.sleep(1)
         logs = docker("logs", name, check=False)
-        self.assertEqual(expected - {d["uid"] for d in found}, set(), logs.stderr[-3000:])
+        self.assertEqual(set(expected) - {d["uid"] for d in found}, set(), logs.stderr[-3000:])
         # 2026-12-06: the search manifest watcher warned at every poll (the first a
         # few seconds after the start) until [log] filters held it to its errors.
         noisy = [
@@ -403,8 +409,12 @@ class MonitoringImages(unittest.TestCase):
             if "logger=search-manifest-watcher" in line
         ]
         self.assertEqual(noisy, [], "grafana_log_filters keeps the manifest watcher to its errors")
-        folder = default("grafana", "grafana_dashboard_folder_uid")
-        self.assertEqual({d["folderUid"] for d in found if d["uid"] in expected}, {folder})
+        self.assertEqual({d["uid"]: d["folderUid"] for d in found if d["uid"] in expected}, expected)
+        made = {
+            f["uid"]: f["title"] for f in json.loads(wait_http(f"{here}/api/folders", timeout=5, auth=auth))
+        }
+        self.assertEqual(made, {uid: folders[uid] for uid in set(expected.values())},
+                         "a folder with its title where a dashboard fills it, none on an empty directory")  # fmt: skip
 
     def test_dcgm_exporter_accepts_its_counters(self):
         image = default("nvidia-dcgm-exporter", "dcgm_exporter_container")

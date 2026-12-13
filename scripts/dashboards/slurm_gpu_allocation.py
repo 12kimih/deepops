@@ -1,4 +1,4 @@
-"""Slurm / GPU allocation: who holds which GPU, against what the cluster can offer.
+"""GPU allocation: who holds which GPU, against what the cluster can offer.
 
 From roles/slurm_metrics (cluster_tools.metrics: slurm_gpu_allocated, slurm_gpu_configured,
 slurm_node_state, slurm_node_drain, slurm_node_schedulable) and the recording rule
@@ -198,7 +198,7 @@ def build():
     ]
     return dashboard(
         GPU_ALLOCATION,
-        "Slurm / GPU allocation",
+        "GPU allocation",
         panels,
         tags=["slurm", "gpu"],
         variables=variables,

@@ -17,7 +17,7 @@ keeps; nothing is measured here:
            by its ledger: cluster_tools.shared_data), the largest first
 and the scratch cleanup's list of your files (cluster_tools.scratch_space), each looked
 at again, so one used since shows as spared. Your I/O: usage io.
-The Grafana dashboard "Storage / per person" (scripts/dashboards/storage_person.py)
+The Grafana dashboard "Storage by person" (scripts/dashboards/storage_person.py)
 draws the same queries (space, folders below) over time, for the person picked.
 Python 3.9 or newer, standard library only.
 """
@@ -111,7 +111,7 @@ NOTES = [
     "           what a notice about the shared data's budget is about.\n"
     "  scratch  the scratch cleanup's list of your files unused for its stale period, each\n"
     "           with the date it goes unless you use it (read or write) before.\n"
-    'The Grafana dashboard "Storage / per person" shows the same series over time.',
+    'The Grafana dashboard "Storage by person" shows the same series over time.',
 ]
 
 COMMAND = Command(

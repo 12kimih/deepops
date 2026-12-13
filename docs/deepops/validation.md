@@ -111,7 +111,7 @@ pinned image, the registry credentials file (`--credentials FILE` checks an exam
 instead of `~/.config/enroot/.credentials`), the environment of login and non-login
 `bash`/`zsh` (what `ssh host cmd` gets, with nothing printed besides the command's own
 output) and of a real `ssh <this host> cmd` (skipped for an operator), the shared model cache (`--expect-model` names
-models it must hold), the portal and the links of the login message.
+models it must hold), the dashboard's address and the links of the login message.
 
 The `policy` tier starts no job either: it reads the rules in force (`--expect-limit
 /home=10T` for documented limits, the notice services, this login's caps) and asks Slurm

@@ -6,7 +6,7 @@ from . import commands
 from .blocks import button
 
 # The services a person opens in a browser, as the Home tab's buttons: (connect key, label).
-LINKS = (("portal_url", "웹 포털"), ("dashboard_url", "Grafana"), ("docs_url", "사용 안내"))
+LINKS = (("dashboard_url", "Grafana"), ("docs_url", "사용 안내"))
 
 
 def links(connect):

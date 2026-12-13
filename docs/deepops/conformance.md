@@ -83,7 +83,7 @@ upstreams:
         code: [roles/enroot/vars/main.yml#enroot_helper_capabilities]
     commands:                        # what users run with it
       - {command: "enroot import docker://IMAGE", needs: [caps-package], smoke: <anchor>}
-    own_settings:                    # switches that are deepops' own, with the reason
+    own_settings:                    # booleans that are deepops' own, with the reason
       <variable>: <why it is no upstream capability>
 ```
 
@@ -229,7 +229,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04, rocky-9` | 11 requirements | `dynamic-sets` (os-base F6, 2027-01-05 other) |
 | enroot | enroot | `4.2.1` | 21 requirements | `check-tool` (containers E5, 2027-01-05 other)<br>`credentials` (containers E2, 2026-12-31 user) |
-| fail2ban | fail2ban | `ubuntu-24.04` | 7 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
+| fail2ban | fail2ban | `ubuntu-24.04` | 9 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
 | gpu_operator | GPU Operator driver | `620.70.10` | pending |  |
@@ -250,7 +250,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | ldap_server | OpenLDAP slapd | `ubuntu-24.04` | 14 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05 other)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05 other)<br>`hash-scheme` (identity LDAP-5, 2027-01-05 other)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05 other) |
 | lmod | Lmod | `9.5.1` | 17 requirements |  |
 | locale | glibc locales, locale.conf and the time zone (Rocky Linux packages) | `rocky-9, rocky-10` | 3 requirements |  |
-| login_private_dirs | pam_namespace (libpam-modules, pam) | `ubuntu-24.04, rocky-9, rocky-10` | 7 requirements | `last-in-session` (storage L1, 2026-12-31 user)<br>`outside-session` (cannot verify: not checked against Open OnDemand's nginx_stage (storage L2), 2027-01-05 other) |
+| login_private_dirs | pam_namespace (libpam-modules, pam) | `ubuntu-24.04, rocky-9, rocky-10` | 7 requirements | `last-in-session` (storage L1, 2026-12-31 user) |
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 4 requirements |  |
 | maintenance | dnf (upgrade and reboot hint) | `rocky-9, rocky-10` | 6 requirements | `stateful-databases` (maintenance stateful databases unverified on the RHEL family (EL port, 2026-12-11), 2027-01-05 other) |
 | mofed | NVIDIA DOCA (MOFED) | `3.2.3` | 3 requirements | `driver-after-ofed` (nvidia M3, parked other)<br>`install-guide` (nvidia 10.4 unverified claim (DOCA-Host installation guide not read), parked other) |
@@ -273,9 +273,6 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.2-1` | 12 requirements |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit's distribution packages (prerequisites and libraries) | `rocky-10, rocky-9, ubuntu-24.04` | 2 requirements |  |
 | nvidia_driver | NVIDIA GPU driver | `620` | 43 requirements | `return-thunk-blobs` (R620 precompiled objects without return thunks (kernel warning at load), 2027-01-05 other)<br>`hopper-vbios` (R620 release notes (Hopper VBIOS), 2027-01-05 other)<br>`repo-headers` (nvidia F7, 2027-01-05 other)<br>`archive-pin-reach` (nvidia F4, 2027-01-05 other)<br>`removal-list` (nvidia F5, 2027-01-05 other)<br>`profiling-counters` (nvidia F16, 2026-12-31 user)<br>`claim-module-license` (nvidia F9 unverified claim (C11), 2027-01-05 other) |
-| open_ondemand | Open OnDemand | `4.2.5` | 24 requirements | `export-none` (user-env O3, 2026-12-31 user)<br>`allowlist-scope` (user-env O6 (C6), 2026-12-31 user)<br>`upgrade` (user-env O5, 2027-01-05 other)<br>`rebuild-branch` (user-env O1, 2027-01-05 other)<br>`restart-puns-claim` (user-env C11 unverified claim, 2027-01-05 other)<br>`apt-delay-claim` (user-env C12 unverified claim, 2027-01-05 other)<br>`sudoers-claim` (user-env C13 unverified claim, 2027-01-05 other)<br>`a2dismod-claim` (user-env C14 unverified claim, 2027-01-05 other)<br>`nav-bar-claim` (user-env C15 unverified claim, 2027-01-05 other) |
-| open_ondemand | ondemand-dex | `2.45.1.2` | 10 requirements | `remote-user-claim` (user-env O6 (C3), 2027-01-05 other)<br>`telemetry-all-interfaces` (user-env O4, 2027-01-05 other) |
-| open_ondemand | Node.js (NodeSource) | `22.24.0-1nodesource1` | 1 requirements |  |
 | openhpc_repos | OpenHPC 3.x repository (Rocky Linux 9) | `3.6` | 6 requirements |  |
 | openhpc_repos | OpenHPC 4.x repository (Rocky Linux 10) | `4.2.1` | 6 requirements |  |
 | openmpi | Open MPI | `5.0.11` | 3 requirements | `external-pmix` (scheduler 8 deviation (internal PMIx), its reason an unverified claim, parked other)<br>`v5-configure-claim` (scheduler 8 unverified claim (v5 configure options), parked other) |

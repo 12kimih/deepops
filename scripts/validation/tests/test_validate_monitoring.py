@@ -102,7 +102,7 @@ class Checks(unittest.TestCase):
             if metric not in recorded and vm.source(metric) is None
         )
         self.assertEqual(sourceless, [], "add each to validate_monitoring.SOURCES")
-        self.assertEqual(vm.source("open_ondemand_tls_cert_not_after_seconds"), "tls")
+        self.assertEqual(vm.source("web_gateway_tls_cert_not_after_seconds"), "tls")
 
     def test_metrics_that_may_be_absent_are_listed_by_why_not_missing(self):
         names = {"DCGM_FI_DEV_GPU_UTIL_RATIO", "node_uname_info", "up"}

@@ -78,9 +78,9 @@ Generators:
                   that there is none
   chat:channels   the Slack channels people use, as a table: each name (the cluster's)
                   and its line (slack/<role>.md table:, channels.py)
-  service:overview, service:dashboard
-                  where the portal's overview page and the monitoring dashboard are, as the
-                  cluster runs them (site.json services), or that they are not; no address
+  service:dashboard
+                  how people open the monitoring dashboard, as the cluster runs it
+                  (site.json services), or that there is none; no address
   service:job_notices
                   what --mail-type does: a DM to the job's owner (services.job_notices, told()),
                   muted from the bot's Home tab when the bot runs, or nothing
@@ -106,9 +106,18 @@ Generators:
   bot:command     the cluster bot's slash command
   bot:subcommands the cluster bot's slash command and subcommands as a table, with their
                   Korean help
+  commands:json   the cluster commands that print --json (theirs or a subcommand's), as
+                  code: the agent rules send agents to it
+  agents:prompt   the agent rules as agents get them (agent_rules.prompt: the site's
+                  snippets/agent-prompt.md), in one code block for the people's page to
+                  show and copy; its links as written (the export makes them absolute)
   commands:table  the cluster's own commands (sq, qos, ...) as a table, with their Korean
                   summaries (site.json commands)
-  slurm:FIELD     one value of site.json slurm
+  slurm:FIELD     one value of site.json slurm; slurm:FIELD:span the same in seconds as the
+                  pages say a span: 하루, 7일
+  slurm:preempt_signal:now|signal|cell
+                  what a preempted job gets at once (slurm.preempt_user_signal), as a
+                  sentence on the preemption, a sentence on --signal, a table cell
   reports:NAME    when the status channel's report NAME runs (site.json reports), as
                   the channels' guides say it (channels.py when): 매일 09:00
 
@@ -286,6 +295,55 @@ def _hours(hours):
     minutes = round(hours * 60)
     h, m = divmod(minutes, 60)
     return " ".join(part for part in (f"{h}시간" if h else "", f"{m}분" if m else "") if part)
+
+
+def _span(seconds):
+    """SECONDS as the pages say a span: whole days in days (하루, 7일), else hours."""
+    days, rest = divmod(seconds, 86400)
+    if days and not rest:
+        return "하루" if days == 1 else f"{days}일"
+    return _hours(seconds / 3600)
+
+
+# What a preempted job gets at once, as slurm.conf says (site.json
+# slurm.preempt_user_signal, PreemptParameters=send_user_signal): each form a page uses.
+PREEMPT_SIGNAL = {
+    "now": {
+        True: "잡에 곧바로 `--signal`로 정한 신호가 옵니다. 정하지 않았으면 모든 프로세스에 **SIGTERM**이 옵니다.",
+        False: "잡의 모든 프로세스에 곧바로 **SIGTERM**이 옵니다.",
+    },
+    "signal": {
+        True: "`--signal`로 정한 신호는 시간 만료가 다가올 때와 선점될 때 모두 옵니다. 선점 때는 `SIGTERM` 대신 그 신호가 곧바로 옵니다.",
+        False: "`--signal`로 정한 신호는 시간 만료가 다가올 때만 오고, 선점될 때는 오지 않습니다.",
+    },
+    "cell": {
+        True: "곧바로 `--signal`로 정한 신호(없으면 `SIGTERM`), 유예 시간 뒤 종료",
+        False: "곧바로 `SIGTERM`, 유예 시간 뒤 종료",
+    },
+}
+
+
+def preempt_signal(data, form):
+    """FORM of what a preempted job gets at once (PREEMPT_SIGNAL)."""
+    if form not in PREEMPT_SIGNAL:
+        raise SystemExit(f"unknown generated block: slurm:preempt_signal:{form}")
+    return PREEMPT_SIGNAL[form][bool(data["slurm"].get("preempt_user_signal"))] + "\n"
+
+
+def json_commands(data):
+    """The cluster commands with a --json option, on themselves or a subcommand."""
+
+    def has(e):
+        return any("--json" in o["flags"] for o in e.get("options") or [])
+
+    names = [
+        c
+        for c, e in sorted(data["commands"].items())
+        if has(e) or any(has(s) for s in e.get("subcommands") or [])
+    ]
+    if not names:
+        raise SystemExit("commands:json: no cluster command prints --json (site.json commands)")
+    return ", ".join(f"`{c}`" for c in names)
 
 
 def idle_rule(data):
@@ -509,10 +567,6 @@ def idle_criterion(data):
     return f"GPU 사용률이 **{level:g}%{'' if level == 0 else ' 이하'}**이면 쓰지 않는 것으로 셉니다.\n"
 
 
-def _span(seconds):
-    return "하루" if seconds == 86400 else _hours(seconds / 3600)
-
-
 def admins_after(entry):
     """How many seconds after the person the administrators hear of the matter, as the
     register reads the alert rules: the person's own alert passed on
@@ -694,17 +748,6 @@ def count(n, unit="개"):
     return f"{n // 10000:,}만 {unit}" if n >= 10000 and n % 10000 == 0 else f"{n:,}{unit}"
 
 
-PORTAL_ADDRESS = "포털 주소는 계정을 받을 때 함께 알려 드립니다."
-
-
-# What each portal menu group (OOD's names, site.json services.portal_groups) gives a
-# person; {files} is the folders its file browser opens. A group without a line here
-# (apps: the role installs no interactive app) is not shown.
-PORTAL_GROUPS = {
-    "files": "**Files**: 브라우저에서 {files} 아래의 파일을 보고, 올리고, 내려받습니다.",
-    "jobs": "**Jobs**: 내 잡을 보고(Active Jobs), 잡 스크립트를 만들어 제출합니다(Job Composer).",
-    "clusters": "**Clusters**: 브라우저에서 로그인 노드의 터미널을 엽니다.",
-}
 # What each dashboard (site.json services.dashboards, by uid) shows, for a person looking
 # at their own jobs and nodes ({usage_storage}: the command, as the cluster names it).
 # tests/docs-site/test_blocks.py holds every exported uid to a line.
@@ -722,57 +765,36 @@ DASHBOARDS = {
 }
 
 
-def portal(data):
-    """What the web portal offers (site.json services), as a list; never its address."""
-    svc = data["services"]
-    if not svc["portal"]:
-        return "웹 포털은 운영하지 않습니다.\n"
-    files = ", ".join(f"`{p}`" for p in svc["portal_files"])
-    lines = [PORTAL_GROUPS[g].format(files=files) for g in svc["portal_groups"] if g in PORTAL_GROUPS]
-    if svc["overview"]:
-        lines.append(f"**{svc['overview']}**: 노드와 파티션의 구성을 한눈에 봅니다.")
-    lines += [f"**{title}**: 모니터링 대시보드입니다." for title in svc["menu"]]
-    head = f"웹 포털에 {portal_login(svc)} 로그인하면 상단 메뉴에서 다음을 쓰실 수 있습니다. {PORTAL_ADDRESS}\n\n"
-    return head + "".join(f"- {line}\n" for line in lines)
-
-
-# How people sign in to the portal (site.json services.portal_login, the site's
-# open_ondemand_login), as the pages say it.
-PORTAL_LOGIN = {"slack": "Slack 계정으로", "ldap": "클러스터 계정으로"}
-
-
-def portal_login(svc):
-    """How people sign in to the portal: "Slack 계정으로", or the cluster account's
-    password (a site.json from before portal_login)."""
-    return PORTAL_LOGIN[svc.get("portal_login") or "ldap"]
+# How people sign in to the dashboard (site.json services.dashboard_login), as the pages
+# say it.
+DASHBOARD_LOGIN = {"account": "클러스터 계정(아이디와 비밀번호)", "slack": "Slack 계정"}
 
 
 def dashboards(data):
-    """The dashboards Grafana shows (site.json services.dashboards), each with what it is for."""
+    """The dashboards Grafana shows (site.json services.dashboards), each where Grafana
+    files it (Folder > Title, as its page header reads) and with what it is for."""
     boards = data["services"]["dashboards"]
     if not data["services"]["dashboard"] or not boards:
         return "웹 대시보드는 운영하지 않습니다.\n"
     names = {"usage_storage": command(data, "usage:storage")}
-    return "".join(f"- **{b['title']}**: {DASHBOARDS.get(b['uid'], '').format(**names)}".rstrip(": ") + "\n"
-                   for b in boards)  # fmt: skip
+    return "".join(
+        f"- **{' > '.join(filter(None, (b.get('folder'), b['title'])))}**: "
+        f"{DASHBOARDS.get(b['uid'], '').format(**names)}".rstrip(": ")
+        + "\n"
+        for b in boards
+    )
 
 
 def service(data, name):
-    """A sentence on a service as the cluster runs it (site.json services): the portal's
-    overview page, or the monitoring dashboard. Never an address: that is private."""
+    """A sentence on a service as the cluster runs it (site.json services). Never an
+    address: that is private."""
     svc = data["services"]
-    if name == "overview":
-        if svc["portal"] and svc["overview"]:
-            return (
-                f"한눈에 보는 개요는 **웹 포털에 로그인한 뒤** 상단 메뉴의 **{svc['overview']}** 페이지에서 "
-                f"보실 수 있습니다. {PORTAL_ADDRESS}\n"
-            )
-        return "한눈에 보는 개요는 `sq`의 첫 줄에 있습니다.\n"
     if name == "dashboard":
-        if svc["dashboard"] and svc["portal"] and svc["menu"]:
+        ways = " 또는 ".join(DASHBOARD_LOGIN[way] for way in svc.get("dashboard_login", []))
+        if svc["dashboard"] and ways:
             return (
-                f"대시보드는 웹 포털에 {portal_login(svc)} 로그인한 뒤 상단 메뉴의 **{svc['menu'][0]}**에서 "
-                f"여실 수 있습니다. {PORTAL_ADDRESS}\n"
+                f"대시보드(Grafana)는 브라우저에서 {ways}으로 로그인해 여실 수 있습니다. "
+                "주소는 계정을 받을 때 함께 알려 드립니다.\n"
             )
         if svc["dashboard"]:
             return "대시보드 주소는 관리자에게 문의해 주세요.\n"
@@ -1115,8 +1137,16 @@ def body(data, name):
         if edge and edge not in ("start", "end"):
             raise SystemExit(f"unknown generated block: {name}")
         return f"{moment(data['windows'][name][edge]) if edge else window(data['windows'][name])}\n"
+    if name.startswith("slurm:preempt_signal:"):
+        return preempt_signal(data, name.removeprefix("slurm:preempt_signal:"))
     if kind == "slurm":
-        return f"{data['slurm'][arg]}\n"
+        field, _, form = arg.partition(":")
+        if form not in ("", "span"):
+            raise SystemExit(f"unknown generated block: {name}")
+        value = data["slurm"][field]
+        return f"{_span(value) if form else value}\n"
+    if name == "commands:json":
+        return json_commands(data) + "\n"
     if name == "threads:section":
         return threads_section(data)
     if name == "env:table":
@@ -1125,8 +1155,6 @@ def body(data, name):
         return f"`{env(data)[arg]['login']}`\n"
     if name == "models":
         return models(data)
-    if name == "service:portal":
-        return portal(data)
     if name == "service:dashboards":
         return dashboards(data)
     if kind == "service":
@@ -1199,11 +1227,46 @@ def section(dirname, page, root=None):
     return "\n".join(lines) + "\n"
 
 
+FENCE_RUN = re.compile(r"^(`{3,}|~{3,})", re.M)
+FENCE_LINE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
+def in_code(lines):
+    """[bool] for LINES: whether each is a fence line or inside a code block. A block ends
+    only at a fence of its own character at least as long (CommonMark), so the agent rules
+    shown in a four-backtick block keep their bash example inside it. The one reading of
+    fences for every check of the pages."""
+    out, opened = [], None
+    for line in lines:
+        m = FENCE_LINE.match(line)
+        if m and opened is None:
+            opened = m.group(1)
+            out.append(True)
+            continue
+        out.append(opened is not None)
+        if m and m.group(1).startswith(opened) and not line.strip().strip(opened[0]):
+            opened = None
+    return out
+
+
+def agents_prompt(root=None):
+    """The agent rules of the site at ROOT as agents get them, links as written, in a code
+    block fenced longer than any fence inside them (the rules hold a bash example)."""
+    import agent_rules  # the export's reader; it reads this module too
+
+    text = agent_rules.prompt(root, absolute=False)
+    longest = max((len(m.group(1)) for m in FENCE_RUN.finditer(text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}markdown\n{text.rstrip(chr(10))}\n{fence}\n"
+
+
 def fill(text, data, page="", root=None):
     """TEXT with its generated blocks filled from DATA; PAGE (relative to docs/) places the
     links a section block writes, among the pages of the site at ROOT."""
 
     def render(name):
+        if name == "agents:prompt":
+            return agents_prompt(root)
         return section(name.split(":", 1)[1], page, root) if name.startswith("section:") else body(data, name)
 
     def one(m):
@@ -1251,7 +1314,8 @@ def stale_pages(data, root=None, write=False):
     relative to ROOT; WRITE fills them."""
     root = urls.site_root(root)
     docs, stale = urls.docs_dir(root), []
-    for page in sorted(docs.rglob("*.md")) + sorted((root / "snippets").rglob("*.md")):
+    # The snippets first: agents:prompt shows one in a page as it was just filled.
+    for page in sorted((root / "snippets").rglob("*.md")) + sorted(docs.rglob("*.md")):
         text = page.read_text()
         new = fill(text, data, page.relative_to(docs).as_posix() if docs in page.parents else "", root)
         if new != text:

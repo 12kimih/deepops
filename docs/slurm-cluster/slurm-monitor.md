@@ -88,38 +88,45 @@ on Rocky Linux:
 
 ## Grafana
 
-Grafana provisions these dashboards into one folder (`grafana_dashboard_folder`; name it
-after the cluster). Names follow the monitoring-mixin form "Domain / View" and each has a
-fixed UID, so links survive renames:
+Grafana files the dashboards by subject, in the same folders on every cluster
+(`grafana_dashboard_folders`), each only where a dashboard fills it: a cluster without
+Slurm has no Slurm folder. The address names the cluster; no folder or title does. A
+title says on its own what the dashboard shows (a starred list or a link shows the title
+alone), and each dashboard has a fixed UID, so links survive renames. Its data source is a
+variable, so the same dashboard can read another cluster's Prometheus (Grafana's
+dashboard best practices):
 
 <!-- BEGIN GENERATED: dashboards -->
-| Dashboard | UID | Shows | Installed by |
-|---|---|---|---|
-| GPU / Nodes | `gpu-nodes` | One GPU node: GPUs (DCGM), host resources (node-exporter) and system power (BMC). | `grafana` |
-| Node Exporter / Hosts | `node-exporter-hosts` | Every host in depth. Upstream "Node Exporter Full" (grafana.com dashboard 1860); panels for collectors or sensors a host lacks stay empty. | `grafana` |
-| Slurm / Scheduler | `slurm-scheduler` | Nodes, CPUs, GPUs, jobs and scheduler health of the Slurm cluster (slurmctld's own metrics). | `grafana` |
-| Storage / NFS and disks | `storage-io` | Who drives the NFS exports and the disks behind them, by node, job, login and person. | `grafana` |
-| Storage / per person | `storage-person` | One person's space and files against their levels, folders worth cleaning, and their jobs' and logins' I/O and disk time on the shared storage: the figures usage storage and usage io print, over time. | `grafana` |
-| Slurm / GPU allocation | `slurm-gpu-allocation` | Who holds which GPU: Slurm allocation (roles/slurm_metrics) against usable capacity, joined with DCGM utilisation; each job's GPU use, with User and Job to pick your own. | `slurm_metrics` |
+| Folder | Dashboard | UID | Shows | Installed by |
+|---|---|---|---|---|
+| Nodes | GPU node | `gpu-nodes` | One GPU node: GPUs (DCGM), host resources (node-exporter) and system power (BMC). | `grafana` |
+| Nodes | Node details | `node-exporter-hosts` | Every host in depth. Upstream "Node Exporter Full" (grafana.com dashboard 1860); panels for collectors or sensors a host lacks stay empty. | `grafana` |
+| Slurm | Slurm scheduler | `slurm-scheduler` | Nodes, CPUs, GPUs, jobs and scheduler health of the Slurm cluster (slurmctld's own metrics). | `slurm_metrics` |
+| Slurm | GPU allocation | `slurm-gpu-allocation` | Who holds which GPU: Slurm allocation (roles/slurm_metrics) against usable capacity, joined with DCGM utilisation; each job's GPU use, with User and Job to pick your own. | `slurm_metrics` |
+| Storage | NFS and disks | `storage-io` | Who drives the NFS exports and the disks behind them, by node, job, login and person. | `grafana` |
+| Storage | Storage by person | `storage-person` | One person's space and files against their levels, folders worth cleaning, and their jobs' and logins' I/O and disk time on the shared storage: the figures usage storage and usage io print, over time. | `grafana` |
 <!-- END GENERATED: dashboards -->
 
 The dashboards deepops builds are Python (`scripts/dashboards/`, shared building blocks in
 `grafana.py`); `scripts/dashboards/build.py` writes the JSON the roles ship, and the
-checks fail when that JSON is stale. Edit the Python, never the JSON. Node Exporter / Hosts
-is the upstream file, kept as is but for the `deepops` tag and the menu below.
+checks fail when that JSON is stale. Edit the Python, never the JSON. Node details
+is the upstream file, kept as is but for its title, the `deepops` tag and the menu below.
 
 Every dashboard's header has a Dashboards menu (the dashboards tagged `deepops`, at the
-same time range). A job or a node in a table or a legend is a link: a job opens Slurm /
-GPU allocation with only that job chosen, a node its GPU / Nodes and Node Exporter / Hosts
-pages. Viewers can use the menus, variables and links; nothing needs edit rights.
+same time range). A job or a node in a table or a legend is a link: a job opens GPU
+allocation with only that job chosen, a node its GPU node and Node details pages.
+Viewers can use the menus, variables and links; nothing needs edit rights.
 
-Each role installs its dashboards into its own subdirectory and removes the ones it no
-longer ships; Grafana then deletes those, so the files are the only source of truth.
-The folder has a fixed UID (`grafana_dashboard_folder_uid`). File provisioning does not
-repair everything itself (it never moves a dashboard when the folder changes, renames the
-folder, or removes a dashboard it stopped managing), so the grafana role finishes with
-`grafana_reconcile.py`, which converges those and deletes `grafana_retired_dashboards`;
-`--check` shows what it would do.
+Each component installs its dashboards under their folder's directory
+(`grafana_dashboards_dir/<folder>/<set>/`) and removes the ones it no longer ships;
+Grafana then deletes those, so the files are the only source of truth. Each folder has
+one provider and a fixed UID, its key in `grafana_dashboard_folders`. File provisioning
+does not repair everything itself (it never moves a dashboard when its folder changes,
+renames a folder, or removes a dashboard it stopped managing), so the grafana role
+finishes with `grafana_reconcile.py`, which converges those, deletes
+`grafana_retired_dashboards`, and removes once empty the folders of earlier versions
+(`grafana_retired_dashboard_folders`) and those no dashboard fills; `--check` shows what
+it would do.
 The Prometheus datasource has the fixed uid `prometheus`.
 
 ### Who signs in, and where
@@ -163,7 +170,7 @@ http://localhost:3000/.
 
 ![Grafana Dashboards](../img/slurm_monitoring_grafana03.png)
 
-GPU / Nodes shows GPU power, temperature, utilisation, memory-copy utilisation, memory and
+The GPU node dashboard shows GPU power, temperature, utilisation, memory-copy utilisation, memory and
 clocks per GPU and in total, beside the node's load, memory (as `free` splits it), disk,
 Ethernet, InfiniBand and NVLink traffic and system power. A gap in a line means no data,
 never zero.
@@ -174,7 +181,7 @@ Metrics are displayed per-node. To view utilization across nodes click the serve
 
 ![Grafana GPU Node Selection](../img/slurm_monitoring_grafana05.png)
 
-Slurm / Scheduler provides the following information about running jobs and the Slurm job queue:
+The Slurm scheduler dashboard provides the following information about running jobs and the Slurm job queue:
 
 - Nodes & Node Status
 - Slurm Jobs & Job State
@@ -183,7 +190,7 @@ Slurm / Scheduler provides the following information about running jobs and the 
 
 ![Grafana Slurm Dashboard](../img/slurm_monitoring_grafana06.png)
 
-Slurm / GPU allocation comes from `roles/slurm_metrics`: a timer on the controller writes
+The GPU allocation dashboard comes from `roles/slurm_metrics`: a timer on the controller writes
 `slurm_gpu_allocated{node,gpu,gpu_type,user,account,partition,job_id}` (1 per GPU a job
 holds) and `slurm_gpu_configured{node,gpu_type}` every `slurm_metrics_interval` as a node_exporter text file. The
 recording rule `host_device:slurm_gpu_allocated:max` keys them like DCGM series, and
@@ -283,7 +290,7 @@ They run the same pinned containers as on Ubuntu. What differs is the host's:
   cluster's own networks alone, with firewalld's predefined services for them
   (`prometheus`, 9090/tcp, for the users' tools and `validate_monitoring.py` on other
   hosts; `grafana`, 3000/tcp, where people reach Grafana on its port rather than through
-  the portal):
+  the web gateway):
 
   ```bash
   sudo firewall-cmd --permanent --zone=public \

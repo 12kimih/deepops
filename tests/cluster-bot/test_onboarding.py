@@ -28,7 +28,7 @@ class DMs(FakeDM):
         return "1.0"
 
 
-CONNECT = {"login_host": "login.example.org", "ssh_port": 2222, "portal_url": "https://portal.example.org/",
+CONNECT = {"login_host": "login.example.org", "ssh_port": 2222, "dashboard_url": "https://grafana.example.org/",
            "docs_url": "https://docs.example.org/"}  # fmt: skip
 SOURCE = ROOT / "roles/cluster_bot/files/cluster_bot/onboarding.py"
 
@@ -36,10 +36,10 @@ SOURCE = ROOT / "roles/cluster_bot/files/cluster_bot/onboarding.py"
 def connect_setting(**site):
     """cluster_bot_connect as the role default renders it with SITE's settings."""
     env = Environment()  # noqa: S701 (not HTML)
-    portal = yaml.safe_load((ROOT / "roles/open_ondemand_defaults/defaults/main.yml").read_text())
+    gateway = yaml.safe_load((ROOT / "roles/web_gateway_defaults/defaults/main.yml").read_text())
     info = yaml.safe_load((ROOT / "roles/cluster_info_defaults/defaults/main.yml").read_text())
-    site = {**info, **portal, **site}
-    site["open_ondemand_url"] = env.from_string(portal["open_ondemand_url"]).render(**site).strip()
+    site = {**info, **gateway, **site}
+    site["grafana_root_url"] = env.from_string(gateway["web_gateway_url"]).render(**site).strip()
     expr = yaml.safe_load((ROOT / "roles/cluster_bot/defaults/main.yml").read_text())["cluster_bot_connect"]
     return {k: env.from_string(v).render(**site).strip() for k, v in expr.items()}
 
@@ -48,12 +48,14 @@ class Text(unittest.TestCase):
     def test_every_fact_comes_from_the_settings(self):
         text = onboarding.connect_text(CONNECT, "carl")
         self.assertIn("`ssh -p 2222 carl@login.example.org`", text)
-        self.assertIn("https://portal.example.org/", text)
+        self.assertIn("https://grafana.example.org/", text)
         self.assertIn("https://docs.example.org/", text)
 
     def test_an_empty_fact_is_left_out(self):
-        text = onboarding.connect_text({"login_host": "login.example.org", "ssh_port": 22, "portal_url": ""})
-        self.assertNotIn("포털", text)
+        text = onboarding.connect_text(
+            {"login_host": "login.example.org", "ssh_port": 22, "dashboard_url": ""}
+        )
+        self.assertNotIn("Grafana", text)
         self.assertNotIn("안내", text)
         self.assertEqual(onboarding.connect_text({}), "")
 
@@ -68,26 +70,20 @@ class Text(unittest.TestCase):
 
 
 class Setting(unittest.TestCase):
-    def test_rendered_from_cluster_info_and_the_portal(self):
+    def test_rendered_from_cluster_info_and_the_web_gateway(self):
         got = connect_setting(
             cluster_info={"login_host": "login.example.org", "ssh_port": 2222, "docs_url": "https://d.example.org/"},
-            open_ondemand_servername="portal.example.org", open_ondemand_port=8443,
-            slurm_install_open_ondemand=True,
+            web_gateway_server_name="grafana.example.org", web_gateway_port=8443,
         )  # fmt: skip
         self.assertEqual(got["login_host"], "login.example.org")
         self.assertEqual(got["ssh_port"], "2222")
-        self.assertEqual(got["portal_url"], "https://portal.example.org:8443/")
+        self.assertEqual(got["dashboard_url"], "https://grafana.example.org:8443/")
         self.assertEqual(got["docs_url"], "https://d.example.org/")
 
-    def test_no_portal_without_open_ondemand(self):
-        got = connect_setting(cluster_info={}, open_ondemand_servername="portal.example.org", open_ondemand_port=443,
-                              slurm_install_open_ondemand=False)  # fmt: skip
-        self.assertEqual(got["portal_url"], "")
-        got = connect_setting(cluster_info={}, open_ondemand_servername="portal.example.org", open_ondemand_port=443,
-                              slurm_install_open_ondemand=True)  # fmt: skip
-        self.assertEqual(got["portal_url"], "https://portal.example.org/", "443 is not written")
-        got = connect_setting(cluster_info={}, slurm_install_open_ondemand=True)
-        self.assertEqual(got["portal_url"], "", "no name, no portal")
+    def test_no_dashboard_without_a_name(self):
+        got = connect_setting(cluster_info={}, web_gateway_server_name="grafana.example.org")
+        self.assertEqual(got["dashboard_url"], "https://grafana.example.org/", "443 is not written")
+        self.assertEqual(connect_setting(cluster_info={})["dashboard_url"], "")
 
 
 class Welcome(unittest.TestCase):

@@ -45,4 +45,4 @@
         - "cloud-final"
       when:
         - deepops_disable_cloud_init
-        - (item ~ '.service') in ansible_facts.services
+        - (item ~ '.service') in ansible_facts.services | services_installed

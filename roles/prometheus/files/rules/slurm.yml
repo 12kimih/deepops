@@ -81,7 +81,7 @@ groups:
           max by (host, gpu) (DCGM_FI_DEV_BOARD_POWER_WATTS)
           * on (host, gpu) group_left (device) host_gpu:dcgm_slurm_device:info
       # Allocation keyed the same way: host is the Slurm node name, device nvidia<IDX>.
-      # One definition for the alerts and the Slurm / GPU allocation dashboard.
+      # One definition for the alerts and the GPU allocation dashboard.
       - record: host_device:slurm_gpu_allocated:max
         expr: |
           label_replace(

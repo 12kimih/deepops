@@ -286,8 +286,8 @@ TOP = "/"
 def hidden(path):
     """Why a person may not be shown PATH, or None: what this report shows is what any
     account on the host could read, so a file is shown only when its mode lets everyone
-    read it and every directory above it lets everyone through (2026-12-09: the portal's
-    login database, 0644 in a directory only its service enters, was shown whole, its
+    read it and every directory above it lets everyone through (2026-12-09: a web
+    login's database, 0644 in a directory only its service enters, was shown whole, its
     refresh tokens with it), and only text (a NUL byte in the first MiB: binary)."""
     try:
         if not os.stat(path).st_mode & stat.S_IROTH:

@@ -1,7 +1,6 @@
 ---
 # The people's cluster commands, named once for every role that reads them:
-# roles/cluster_tools (publishes them) and roles/open_ondemand (the overview page names
-# them). Each is described by its own definition (cluster_tools.<name, - as _>.COMMAND).
+# roles/cluster_tools (publishes them) and roles/cluster_bot (its help lists them). Each is described by its own definition (cluster_tools.<name, - as _>.COMMAND).
 
 # Every command deepops ships.
 cluster_tools_builtin: [sq, qos, usage]

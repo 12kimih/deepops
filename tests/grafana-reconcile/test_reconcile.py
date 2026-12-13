@@ -1,8 +1,8 @@
 """grafana_reconcile against an in-process fake of the Grafana API it uses.
 
 The fake mimics file provisioning: a provisioned dashboard cannot be deleted through the
-API, reload deletes dashboards whose file is gone and provisions files into the
-provider's folder. (Behaviour checked against Grafana 13.)
+API, reload deletes dashboards whose file is gone and provisions files into the folder
+of the provider whose directory holds them. (Behaviour checked against Grafana 13.)
 """
 
 import importlib.util
@@ -22,9 +22,9 @@ spec.loader.exec_module(reconcile)
 
 
 class FakeGrafana:
-    def __init__(self, path, provider_folder):
+    def __init__(self, path, providers):
         self.path = path
-        self.provider_folder = provider_folder
+        self.providers = providers  # folder uid (its directory) -> title
         self.folders = {}  # uid -> title
         self.dashboards = {}  # uid -> {folder, provisioned: relpath or None}
         self.users = []  # as /api/users lists them
@@ -40,9 +40,10 @@ class FakeGrafana:
                 rel = os.path.relpath(os.path.join(dirpath, name), self.path)
                 with open(os.path.join(dirpath, name)) as f:
                     uid = json.load(f)["uid"]
-                if uid not in self.dashboards:
-                    self.folders.setdefault(self.provider_folder, "provider")
-                    self.dashboards[uid] = {"folder": self.provider_folder, "provisioned": rel}
+                folder = rel.split(os.sep)[0]
+                if uid not in self.dashboards and folder in self.providers:
+                    self.folders.setdefault(folder, self.providers[folder])
+                    self.dashboards[uid] = {"folder": folder, "provisioned": rel}
 
     def handle(self, method, url, body):
         u = urllib.parse.urlparse(url)
@@ -103,16 +104,19 @@ class ReconcileTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        os.makedirs(os.path.join(self.tmp.name, "deepops"))
-        with open(os.path.join(self.tmp.name, "deepops/gpu-nodes.json"), "w") as f:
+        os.makedirs(os.path.join(self.tmp.name, "nodes/grafana"))
+        os.makedirs(os.path.join(self.tmp.name, "storage"))  # a folder no component fills
+        with open(os.path.join(self.tmp.name, "nodes/grafana/gpu-nodes.json"), "w") as f:
             json.dump({"uid": "gpu-nodes"}, f)
-        # The live state that motivated the script: the old folder holds an orphaned
-        # dashboard and a provisioned one, the provider now names a new folder.
-        self.g = FakeGrafana(self.tmp.name, "new")
-        self.g.folders = {"old": "Cluster", "new": "cluster-a"}
+        # The live state that motivated the script: an old folder holds an orphaned
+        # dashboard, the retired folder of one provider a provisioned one, and the
+        # dashboard's file now lies in the directory of its subject's folder.
+        self.folders = {"nodes": "Nodes", "storage": "Storage"}
+        self.g = FakeGrafana(self.tmp.name, self.folders)
+        self.g.folders = {"old": "Cluster", "deepops": "cluster-a"}
         self.g.dashboards = {
             "syl6zhqkz": {"folder": "old", "provisioned": None},
-            "gpu-nodes": {"folder": "old", "provisioned": "deepops/gpu-nodes.json"},
+            "gpu-nodes": {"folder": "deepops", "provisioned": "nodes/grafana/gpu-nodes.json"},
             "mine": {"folder": "", "provisioned": None},
         }
         fake = self.g
@@ -141,8 +145,9 @@ class ReconcileTests(unittest.TestCase):
         self.api = reconcile.Grafana(f"http://127.0.0.1:{self.server.server_port}", "admin", "pw")
         self.handler = Handler
 
-    def run_once(self, title="cluster-a", check=False, retired=("syl6zhqkz", "rYdddlPWk")):
-        return reconcile.reconcile(self.api, "new", title, self.tmp.name, list(retired), check)
+    def run_once(self, folders=None, check=False, retired=("syl6zhqkz", "rYdddlPWk")):
+        folders = folders or self.folders
+        return reconcile.reconcile(self.api, folders, self.tmp.name, list(retired), ["deepops"], check)
 
     def test_drops_everyone_a_sign_in_made_who_is_no_longer_of_the_roster(self):
         def user(number, login, email, labels):
@@ -164,11 +169,20 @@ class ReconcileTests(unittest.TestCase):
 
     def test_converges_then_is_idempotent(self):
         actions = self.run_once()
-        self.assertEqual(len(actions), 3, actions)
-        self.assertEqual(self.g.folders, {"new": "cluster-a"})
+        self.assertEqual(
+            actions,
+            [
+                "create folder 'Nodes' (nodes)",
+                "delete retired dashboard syl6zhqkz (Cluster)",
+                "move dashboard gpu-nodes from 'cluster-a' to 'Nodes'",
+                "delete emptied folder 'cluster-a' (deepops)",
+                "delete emptied folder 'Cluster' (old)",
+            ],
+        )
+        self.assertEqual(self.g.folders, {"nodes": "Nodes"}, "no folder for a subject nothing fills")
         self.assertEqual(set(self.g.dashboards), {"gpu-nodes", "mine"})
-        self.assertEqual(self.g.dashboards["gpu-nodes"]["folder"], "new")
-        self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "deepops/gpu-nodes.json")))
+        self.assertEqual(self.g.dashboards["gpu-nodes"]["folder"], "nodes")
+        self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "nodes/grafana/gpu-nodes.json")))
         self.assertEqual(self.run_once(), [])
 
     def test_check_changes_nothing(self):
@@ -178,23 +192,24 @@ class ReconcileTests(unittest.TestCase):
 
     def test_renames_folder_in_place(self):
         self.run_once()
-        self.assertEqual(self.run_once(title="renamed"), ["rename folder 'cluster-a' to 'renamed' (new)"])
-        self.assertEqual(self.g.folders, {"new": "renamed"})
+        renamed = dict(self.folders, nodes="Hosts")
+        self.assertEqual(self.run_once(renamed), ["rename folder 'Nodes' to 'Hosts' (nodes)"])
+        self.assertEqual(self.g.folders, {"nodes": "Hosts"})
+
+    def test_removes_a_managed_folder_nothing_fills(self):
+        self.g.folders["storage"] = "Storage"
+        self.run_once()
+        self.assertNotIn("storage", self.g.folders)
 
     def test_removes_an_empty_folder_of_the_same_title(self):
-        self.g.folders["dup"] = "cluster-a"
+        self.g.folders["dup"] = "Nodes"
         self.run_once()
         self.assertNotIn("dup", self.g.folders)
 
-    def test_creates_missing_folder(self):
-        self.g.folders.pop("new")
-        self.run_once()
-        self.assertEqual(self.g.folders["new"], "cluster-a")
-
     def test_keeps_a_folder_with_other_dashboards(self):
-        self.g.dashboards["users-own"] = {"folder": "old", "provisioned": None}
+        self.g.dashboards["users-own"] = {"folder": "deepops", "provisioned": None}
         self.run_once()
-        self.assertIn("old", self.g.folders)
+        self.assertIn("deepops", self.g.folders)
         self.assertIn("users-own", self.g.dashboards)
 
     def test_never_deletes_a_provisioned_retired_uid(self):
@@ -209,10 +224,8 @@ class ReconcileTests(unittest.TestCase):
         argv = [
             "--url",
             self.api.url,
-            "--folder-uid",
-            "new",
-            "--folder-title",
-            "t",
+            "--folders",
+            '{"nodes": "Nodes"}',
             "--dashboards-path",
             self.tmp.name,
             "--password-stdin",
@@ -231,7 +244,7 @@ class ReconcileTests(unittest.TestCase):
         import contextlib
         import io
 
-        base = ["--folder-uid", "new", "--folder-title", "t", "--dashboards-path", self.tmp.name]
+        base = ["--folders", '{"nodes": "Nodes"}', "--dashboards-path", self.tmp.name]
         missing_ini = ["--url", self.api.url, "--ini", os.path.join(self.tmp.name, "absent.ini")]
         with tempfile.NamedTemporaryFile("w", suffix=".ini") as ini:
             ini.write("[security]\nadmin_password = x\n")

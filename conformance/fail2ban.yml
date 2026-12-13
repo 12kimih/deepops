@@ -35,9 +35,14 @@ upstreams:
         code: [roles/fail2ban/tasks/present.yml#Let fail2ban check the configuration]
         verdict: conforms
       - id: debian-defaults
-        text: Debian's defaults (jail.d/defaults-debian.conf) ban with nftables (banaction nftables, banaction_allports nftables[type=allports]) and read the systemd journal; the role's drop-in sets the same two ban actions on every platform, keeps the journal, and uses the all-ports ban action for sshd.
+        text: Debian's defaults (jail.d/defaults-debian.conf) ban with nftables (banaction nftables, banaction_allports nftables[type=allports]) and read the systemd journal; the role's drop-in sets the same banaction on every platform and keeps the journal; its jails ban with banaction_all (ban-whole-host).
         source: "observed: /etc/fail2ban/jail.d/defaults-debian.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
-        code: ["roles/fail2ban/templates/deepops.local.j2#banaction = nftables", roles/fail2ban/templates/deepops.local.j2#banaction_allports]
+        code: ["roles/fail2ban/templates/deepops.local.j2#banaction = nftables"]
+        verdict: conforms
+      - id: ban-whole-host
+        text: 'The nftables action''s rule is its match, then the address set: "leaving it empty will block all (include udp and icmp)" (rule_stat); type allports matches meta l4proto <protocol>, tcp unless set. Every jail bans with type custom, whose match is empty, so a banned address reaches no port of any protocol.'
+        source: "observed: /etc/fail2ban/action.d/nftables.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
+        code: [roles/fail2ban/templates/deepops.local.j2#banaction_all, tests/fail2ban/test_nftables_stop.py]
         verdict: conforms
       - id: nftables-stop
         text: 'Ubuntu''s 1.0.2 action.d/nftables.conf finds a set''s rule and an empty table at a jail''s stop with grep -oP and grep -qP, the two lines fail2ban 1.1.1 rewrote with sed -E and grep -E ("action fixed for SELinux without execmem permission", gh-4137). The role installs 1.1.1''s two lines as action.d/nftables.local ("if you desire local changes create an [actionname].local file in the /etc/fail2ban/action.d directory", jail.conf(5)) on every platform, so a stop runs the same commands everywhere; Ubuntu runs no SELinux, so there they change only the tool.'
@@ -50,9 +55,9 @@ upstreams:
         code: [roles/fail2ban/defaults/main.yml#fail2ban_settings]
         verdict: conforms
       - id: shared-address-ban
-        text: A permanent ban (bantime -1) with the all-ports action cuts an address off from every port until an administrator lifts it, and the sshd filter also counts "maximum authentication attempts exceeded" (fail2ban_sshd_count_auth_limit true, the default), which an SSH agent offering more keys than MaxAuthTries (6) produces with no typing; one person behind a shared NAT address can lock out everyone behind it. jail.conf documents bantime.increment as the escalating alternative.
+        text: A permanent ban (bantime -1) with the whole-host action cuts an address off from every port until an administrator lifts it, and the sshd filter also counts "maximum authentication attempts exceeded" (fail2ban_sshd_count_auth_limit true, the default), which an SSH agent offering more keys than MaxAuthTries (6) produces with no typing; one person behind a shared NAT address can lock out everyone behind it. jail.conf documents bantime.increment as the escalating alternative.
         source: "observed: /etc/fail2ban/jail.conf and filter.d/sshd.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
-        code: [roles/fail2ban/defaults/main.yml#fail2ban_settings, roles/fail2ban/templates/deepops.local.j2#banaction_allports]
+        code: [roles/fail2ban/defaults/main.yml#fail2ban_settings, roles/fail2ban/templates/deepops.local.j2#banaction_all]
         verdict: open
         finding: identity F2B-1
         until: 2027-01-05
@@ -60,6 +65,11 @@ upstreams:
         text: 'Refused passwords at the web gateway have a jail of their own (fail2ban_web), with the [DEFAULT] settings sshd takes and the all-ports ban, reading the gateway''s access log with backend auto (Debian''s [DEFAULT] backend is systemd, which ignores logpath). A jail whose log is missing stops every jail ("Have not found any log file for <jail> jail", client/jailreader.py), so the log exists before fail2ban reads it.'
         source: "observed: /etc/fail2ban/jail.d/defaults-debian.conf and fail2ban/client/jailreader.py, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
         code: [roles/fail2ban/templates/deepops.local.j2, roles/fail2ban/tasks/present.yml, tests/fail2ban/test_web_failures.py]
+        verdict: conforms
+      - id: declared-ban-list
+        text: 'A site''s declared ban list is a jail of its own over a file (fail2ban_blocklist_file), one line an address. fail2ban starts a log it has no position for at the first line inside findtime (filter.py seekToTime) and knows a log again by its first line''s hash (FileContainer), so each line has its date, findtime reaches past the oldest, and the first line is the list''s digest: a host without its database reads the whole list, a restart keeps what was lifted, a changed list is read again.'
+        source: "observed: fail2ban/server/filter.py, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04, run by tests/fail2ban/test_blocklist.py"
+        code: ["roles/fail2ban/templates/deepops.local.j2#[blocklist]", roles/fail2ban/templates/blocklist.j2, roles/fail2ban/files/deepops-blocklist.conf, tests/fail2ban/test_blocklist.py]
         verdict: conforms
     assumptions:
       - id: auth-limit-lines
@@ -132,12 +142,12 @@ upstreams:
       - id: banaction
         text: 'jail.conf''s [DEFAULT] bans with "banaction = iptables-multiport" and "banaction_allports = iptables-allports"; fail2ban-server requires nftables and not iptables, and "you can''t use iptables if your system does not support it" (Proper fail2ban configuration). The role''s drop-in sets banaction = nftables and banaction_allports = nftables[type=allports], read after jail.conf.'
         source: https://github.com/fail2ban/fail2ban/wiki/Proper-fail2ban-configuration
-        code: ["roles/fail2ban/templates/deepops.local.j2#banaction = nftables", roles/fail2ban/templates/deepops.local.j2#banaction_allports]
+        code: ["roles/fail2ban/templates/deepops.local.j2#banaction = nftables"]
         verdict: conforms
-      - id: allports
-        text: 'sshd''s jail cuts a banned address off from every port (banaction_allports): nftables[type=allports] matches "meta l4proto { tcp }" with the address set in a chain of its own table (inet f2b-table, hook input, priority -1). Of firewalld''s actions, firewallcmd-rich-rules adds one rule per port of the jail, and firewallcmd-allports and firewallcmd-ipset use the direct interface, which "has been deprecated" (firewalld.direct(5)) and "always use[s] the traditional iptables" backend (firewalld.conf(5) FirewallBackend).'
+      - id: whole-host-ban
+        text: 'Every jail cuts a banned address off from the whole host (banaction_all): nftables[type=custom] matches the address set alone, every protocol, in a chain of its own table (inet f2b-table, hook input, priority -1), where type=allports would match "meta l4proto { tcp }" only. Of firewalld''s actions, firewallcmd-rich-rules adds one rule per port of the jail, and firewallcmd-allports and firewallcmd-ipset use the direct interface, which "has been deprecated" (firewalld.direct(5)) and "always use[s] the traditional iptables" backend (firewalld.conf(5) FirewallBackend).'
         source: https://firewalld.org/documentation/man-pages/firewalld.direct.html
-        code: [roles/fail2ban/templates/deepops.local.j2#banaction_allports]
+        code: [roles/fail2ban/templates/deepops.local.j2#banaction_all]
         verdict: conforms
       - id: beside-firewalld
         text: 'Where firewalld runs (Rocky Linux''s default), nftables bans stand beside it: "firewalld will scope all of its rules, sets, and chains to the firewalld table" and "will only flush rules in the firewalld table" on a restart or reload, "firewall rules created outside of firewalld ... will take precedence over firewalld''s rules", and "In the drop case processing always stops immediately" (firewalld: nftables backend). EPEL''s unit is PartOf=firewalld.service (fail2ban-partof.patch): a firewalld restart restarts fail2ban, which sets its bans again.'

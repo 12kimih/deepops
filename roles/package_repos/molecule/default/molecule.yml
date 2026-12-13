@@ -3,7 +3,7 @@ provisioner:
   inventory:
     group_vars:
       all:
-        # NodeSource's node_22.x repository, as roles/open_ondemand uses it, in each
+        # NodeSource's node_22.x repository, a third party's on both families, in each
         # family's form: the deb822 source of NodeSource's Debian instructions, and the
         # repository its RPM setup script (setup_22.x of the nodesource/distributions repository)
         # writes as /etc/yum.repos.d/nodesource-nodejs.repo (what an earlier setup left).

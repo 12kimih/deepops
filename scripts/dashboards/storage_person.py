@@ -1,4 +1,4 @@
-"""Storage / per person: one person's space and files against their levels, folders
+"""Storage by person: one person's space and files against their levels, folders
 worth cleaning and the I/O of their jobs and logins, over time.
 
 The queries are usage's own (cluster_tools.disk_usage: space, folders; cluster_tools.io_load: io), with
@@ -123,7 +123,7 @@ def build():
     ]
     return dashboard(
         "storage-person",
-        "Storage / per person",
+        "Storage by person",
         panels,
         tags=["storage"],
         variables=[label_variable("user", "disk_quota_used_bytes", "user", label_text="User")],
