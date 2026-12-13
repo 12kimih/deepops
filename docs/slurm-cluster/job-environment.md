@@ -62,6 +62,20 @@ output; a part gets 10 seconds, and a failing part is
 skipped: a task prolog that fails cancels the task. Pyxis builds its container
 environment from the job's submitted environment, not from these exports.
 
+## Inside a node
+
+The tasks of a step reach each other's GPUs over NVLink (NCCL's P2P and, on NVSwitch
+systems, NVLink SHARP) only when each task may open them: CUDA IPC needs both GPUs.
+`--gpus-per-node` gives every task the node's GPUs. `--gpus-per-task` binds each task to
+its own, and Slurm's cgroup then holds that GPU alone; in a Pyxis container, whose
+devices are those of the task that made it, every other task found no GPU at all (one
+node, eight tasks: seven failed, the job hung). The job environment therefore sets
+`SLURM_GRES_FLAGS=allow-task-sharing` (`user_environment_defaults`), srun's
+`--gres-flags=allow-task-sharing`: each task keeps its own GPU in `CUDA_VISIBLE_DEVICES`
+and may open the step's other GPUs on the node, and the same allreduce ran over NVLink
+SHARP as with `--gpus-per-node`. A step of its own (`srun --exact --gpus=1`) still sees
+its GPU alone, and a `--gres-flags` the user gives replaces it.
+
 ## Between nodes
 
 A job uses the InfiniBand adapters without a setting of its own: the verbs devices are
@@ -80,6 +94,16 @@ plain CUDA image and at 94 GB/s with the two packages in it. `70-image-rdma` pri
 line in the output of such a step (several nodes, GPUs, an adapter in the container, no
 libraries). `MELLANOX_VISIBLE_DEVICES=none` at submission keeps the adapters out of the
 container, and the line away.
+
+GPUDirect RDMA (adapter to GPU memory) needs no setting either. Under MLNX_OFED or
+DOCA-OFED it goes through `nvidia_peermem`; on the distribution's RDMA stack, with the
+open kernel modules, through dma-buf, which NCCL and UCX detect themselves (NCCL's GPU
+troubleshooting guide). At `NCCL_DEBUG=INFO` NCCL prints `DMA-BUF is available on GPU
+device N`, and each connection between nodes `via NET/IB/<n>/GDRDMA` (NGC images name
+their HPC-X plugin over the same adapters, `NET/SPCX`); a port that is down is left out
+without `NCCL_IB_HCA`. `NCCL WARN Call to ibv_query_port_speed failed ... errno 93` comes
+from an image whose libibverbs is newer than the host kernel's verbs interface: NCCL then
+reads the port's speed the older way and uses the port at its full rate.
 
 Under `srun`, Open MPI starts with `MpiDefault` (PMIx). MPICH built for PMI-2 needs
 `srun --mpi=pmi2` (or its own `mpirun`): with PMIx every task is rank 0 of 1.

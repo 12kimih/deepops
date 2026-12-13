@@ -29,6 +29,22 @@ user_environment_defaults:
   # CUDA_DEVICE_ORDER environmental variable must be set to CUDA_DEVICE_ORDER=PCI_BUS_ID".
   # In jobs only: a login has no GPU.
   CUDA_DEVICE_ORDER: {job: PCI_BUS_ID}
+  # srun's --gres-flags=allow-task-sharing: "Allow tasks access to each GPU within the
+  # job's allocation that is on the same node as the task. This is useful when using
+  # --gpu-bind or --tres-bind=gres/gpu to bind GPUs to specific tasks, but GPU
+  # communication between tasks is also desired" (srun(1); SLURM_GRES_FLAGS, "Same as
+  # --gres-flags", which only srun reads). --gpus-per-task binds each task to its GPU, and
+  # without the flag a task's cgroup holds that GPU alone: NCCL cannot reach the others
+  # over NVLink (CUDA IPC needs both GPUs), and in a Pyxis container, whose devices are
+  # those of the task that made it (ENROOT_RESTRICT_DEV), every other task finds no GPU
+  # at all (pyxis issue 73, its maintainer's analysis). Measured on one node of eight
+  # GPUs with --gpus-per-task=1: seven tasks without a GPU and the job hung; with the
+  # flag each task keeps its own GPU (CUDA_VISIBLE_DEVICES) and the allreduce runs over
+  # NVLink SHARP as with --gpus-per-node. Each step of its own (srun --exact --gpus=1)
+  # still sees its GPU alone. A user's --gres-flags replaces it. In jobs, where srun runs
+  # its steps: a login's own srun that makes an allocation takes the flag on its command
+  # line.
+  SLURM_GRES_FLAGS: {job: allow-task-sharing}
   # The cluster's AI agent rules (roles/ai_agent_rules) for the agents that read extra
   # rules from a variable: GitHub Copilot CLI reads the AGENTS.md of each directory in
   # COPILOT_CUSTOM_INSTRUCTIONS_DIRS, Aider adds AIDER_READ to every chat, read-only.
