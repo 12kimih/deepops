@@ -1,6 +1,6 @@
 ---
 # A hardware RAID controller's health as node_exporter metrics (roles/raid_metrics), on
-# the hosts in raid_metrics_hosts that carry Broadcom's storcli (software_vendor_debs).
+# the hosts in raid_metrics_hosts that carry Broadcom's storcli (software_vendor_packages).
 #
 # Present where slurm_enable_raid_metrics is on, removed where it is off
 # (deepops_components); -e raid_metrics_state=absent removes it from the hosts run on.

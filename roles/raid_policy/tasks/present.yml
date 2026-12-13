@@ -17,7 +17,7 @@
     that: raid_policy_storcli.stat.executable | default(false)
     fail_msg: >-
       {{ raid_storcli }} is missing: install Broadcom's storcli package on this host
-      (software_vendor_debs, playbooks/generic/software.yml) or set raid_storcli.
+      (software_vendor_packages, playbooks/generic/software.yml) or set raid_storcli.
     quiet: true
 
 - name: Install the RAID policy command

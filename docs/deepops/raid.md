@@ -18,7 +18,7 @@ controller:
 
 Both refuse a host without `raid_storcli` (`roles/raid_defaults`, default
 `/opt/MegaRAID/storcli/storcli64`): no repository carries storcli, so the site pins
-Broadcom's package in `software_vendor_debs` (`playbooks/generic/software.yml`).
+Broadcom's package in `software_vendor_packages` (`playbooks/generic/software.yml`).
 storcli writes `storcli.log` where it runs; the tools run it in a throwaway directory.
 
 ## What it reports

@@ -1,7 +1,7 @@
 ---
 # Each virtual drive of a Broadcom MegaRAID controller at its declared cache policy
 # (roles/raid_policy: raid_policy_vd, raid_policy_vds), on the hosts that carry storcli
-# (software_vendor_debs). Only what differs is set.
+# (software_vendor_packages). Only what differs is set.
 #
 # Present where slurm_enable_raid_policy is on, removed where it is off
 # (deepops_components); -e raid_policy_state=absent removes the command from the hosts

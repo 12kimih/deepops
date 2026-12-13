@@ -230,9 +230,10 @@
 #    key_url: https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
 #    key_checksum: "sha256:..."
 #    pin: {packages: nodejs, pin: "origin deb.nodesource.com", priority: 600}
-# Vendor packages no repository carries, each a .deb kept in config/files with its sha256
-# (the pin: a different file is refused); per host, where the hardware is
-#software_vendor_debs:  # example
+# Vendor packages no repository carries, each a .deb (Ubuntu) or .rpm (Rocky Linux) kept
+# in config/files with its sha256 (the pin: a different file is refused); per host,
+# where the hardware is
+#software_vendor_packages:  # example
 #  - {file: "{{ inventory_dir }}/files/vendor/storcli_007.2507.0000.0000_all.deb", sha256: "<64 hex>"}
 
 

@@ -334,7 +334,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 # What was changed on each host by hand (roles/host_drift), on every host
 #slurm_enable_host_drift: true
 # A hardware RAID controller's health (roles/raid_metrics): turn it on in the host_vars of
-# a host with a Broadcom MegaRAID controller and storcli (software_vendor_debs)
+# a host with a Broadcom MegaRAID controller and storcli (software_vendor_packages)
 #slurm_enable_raid_metrics: false
 # Each virtual drive of that controller at its cache policy (roles/raid_policy:
 # raid_policy_vd, write-back by default): turn it on in the same host_vars

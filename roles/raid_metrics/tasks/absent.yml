@@ -1,5 +1,5 @@
 ---
-# storcli is the site's package (software_vendor_debs) and stays; only the metrics go.
+# storcli is the site's package (software_vendor_packages) and stays; only the metrics go.
 - name: Remove what this component installed
   ansible.builtin.include_role:
     name: component_record

@@ -1,7 +1,7 @@
 ---
 # What the RAID roles share (roles/raid_metrics reads the controller, roles/raid_policy
 # sets its virtual drives): Broadcom's MegaRAID CLI, as its package installs it. No
-# repository carries it: software_vendor_debs pins the site's package.
+# repository carries it: software_vendor_packages pins the site's package.
 raid_storcli: /opt/MegaRAID/storcli/storcli64
 # The node_exporter textfile roles/raid_metrics writes the controller's state to;
 # roles/maintenance (ready.yml) reads it before an upgrade and reboot.

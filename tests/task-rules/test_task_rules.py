@@ -546,7 +546,7 @@ CHECK_GATED_OK = {
     ("roles/deploy_record/tasks/main.yml", "Record this deploy on the host"): "a preview deploys nothing",
     ("roles/enroot/tasks/install.yml", "Install enroot from the release packages"):
         "the package file is fetched only by the run",
-    ("playbooks/generic/software.yml", "Install each vendor package"):
+    ("playbooks/generic/software.yml", "Install the vendor packages"):
         "the package file is copied to the host only by the run",
     ("roles/nvidia_cuda_toolkit/tasks/present.yml", "Generate one Lmod modulefile per CUDA minor"):
         "a modulefile reads the toolkit the run installs",

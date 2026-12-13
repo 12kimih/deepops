@@ -47,12 +47,26 @@
         path: "{{ item.file }}"
         checksum_algorithm: sha256
         get_mime: false
-      loop: "{{ software_vendor_debs }}"
+      loop: "{{ software_vendor_packages }}"
       loop_control:
         label: "{{ item.file | basename }}"
       register: software_vendor_stat
       delegate_to: localhost
       become: false
+
+    - name: Refuse a vendor package of another family
+      ansible.builtin.assert:
+        that: (item.file | splitext | last) == _own
+        fail_msg: >-
+          {{ item.file | basename }} is not a package of {{ inventory_hostname }}'s family
+          ({{ ansible_facts.os_family }} takes {{ _own }} files): list each host's own in its
+          host_vars or group_vars.
+        quiet: true
+      vars:
+        _own: "{{ {'Debian': '.deb', 'RedHat': '.rpm'}[ansible_facts.os_family] }}"
+      loop: "{{ software_vendor_packages }}"
+      loop_control:
+        label: "{{ item.file | basename }}"
 
     - name: Refuse a vendor package that is not the one pinned
       ansible.builtin.assert:
@@ -61,7 +75,7 @@
           - item.stat.checksum == (item.item.sha256 | lower)
         fail_msg: >-
           {{ item.item.file }}: {{ 'missing' if not item.stat.exists else 'sha256 ' ~ item.stat.checksum }},
-          software_vendor_debs pins sha256 {{ item.item.sha256 }}. Put the vendor's file there, or update the pin
+          software_vendor_packages pins sha256 {{ item.item.sha256 }}. Put the vendor's file there, or update the pin
           after checking the new one.
         quiet: true
       loop: "{{ software_vendor_stat.results }}"
@@ -75,7 +89,7 @@
         owner: root
         group: root
         mode: "0755"
-      when: software_vendor_debs | length > 0
+      when: software_vendor_packages | length > 0
 
     - name: Copy each vendor package to the host
       ansible.builtin.copy:
@@ -84,19 +98,22 @@
         owner: root
         group: root
         mode: "0644"
-      loop: "{{ software_vendor_debs }}"
+      loop: "{{ software_vendor_packages }}"
       loop_control:
         label: "{{ item.file | basename }}"
 
-    # The copy above is the preview's change: under --check the file is not on the host yet.
-    - name: Install each vendor package
+    # The copy above is the preview's change: under --check the files are not on the host
+    # yet. All in one transaction, as apt and dnf install package files (repo_package
+    # files: a signature is checked only where the host's dnf checks local files; the
+    # sha256 pin above is what holds each).
+    - name: Install the vendor packages
       repo_package:
-        use: apt
-        deb: "{{ deepops_cache_dir }}/vendor/{{ item.file | basename }}"
-      loop: "{{ software_vendor_debs }}"
-      loop_control:
-        label: "{{ item.file | basename }}"
-      when: ansible_facts.os_family == "Debian" and not ansible_check_mode
+        files: >-
+          {{ software_vendor_packages | map(attribute='file') | map('basename')
+             | map('regex_replace', '^', deepops_cache_dir ~ '/vendor/') | list }}
+      when:
+        - software_vendor_packages | length > 0
+        - not ansible_check_mode
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:
