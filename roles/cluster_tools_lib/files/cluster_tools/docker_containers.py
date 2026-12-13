@@ -28,16 +28,20 @@ import socket
 from . import forbidden
 
 RULE = "container-outside-slurm"
-TIMEOUT = 30
 # How long Docker gives a container to stop before it kills it (its own default).
 STOP_GRACE = 10
+# How long an answer may take: a list is the daemon's own memory, a stop its grace and
+# the kill after it. Both fit the per-minute unit's start timeout (host-evidence.service,
+# TimeoutStartSec) with the rest of its run, so a hung dockerd costs this part alone.
+LIST_TIMEOUT = 5
+STOP_TIMEOUT = STOP_GRACE + 5
 
 
 class _UnixHTTPConnection(http.client.HTTPConnection):
     """HTTP over a unix socket: the Docker Engine API on dockerd's own socket."""
 
-    def __init__(self, path):
-        super().__init__("localhost", timeout=TIMEOUT)
+    def __init__(self, path, timeout):
+        super().__init__("localhost", timeout=timeout)
         self._path = path
 
     def connect(self):
@@ -47,13 +51,16 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
         self.sock = sock
 
 
-def call(path, method, url):
-    """(status, body) of the dockerd's answer at socket PATH to METHOD URL."""
-    conn = _UnixHTTPConnection(path)
+def call(path, method, url, timeout):
+    """(status, body) of the dockerd's answer at socket PATH to METHOD URL, within TIMEOUT
+    seconds; OSError when there is none."""
+    conn = _UnixHTTPConnection(path, timeout)
     try:
         conn.request(method, url)
         response = conn.getresponse()
         return response.status, response.read()
+    except http.client.HTTPException as e:  # an answer that is no HTTP: as a failed read
+        raise OSError(f"{path}: {e!r}") from e
     finally:
         conn.close()
 
@@ -62,7 +69,7 @@ def listed(path):
     """Every container the dockerd at socket PATH holds, or None when no dockerd is there."""
     if not os.path.exists(path):
         return None
-    status, body = call(path, "GET", "/containers/json?all=1")
+    status, body = call(path, "GET", "/containers/json?all=1", LIST_TIMEOUT)
     if status != 200:
         raise OSError(f"{path}: the Docker API answered {status}")
     return json.loads(body)
@@ -71,7 +78,7 @@ def listed(path):
 def stop(path, container):
     """Stop CONTAINER (its id) at the dockerd of PATH: whether it is stopped (204), was
     already (304) or is gone (404)."""
-    status, _ = call(path, "POST", f"/containers/{container}/stop?t={STOP_GRACE}")
+    status, _ = call(path, "POST", f"/containers/{container}/stop?t={STOP_GRACE}", STOP_TIMEOUT)
     if status not in (204, 304, 404):
         raise OSError(f"{path}: the Docker API answered {status}")
     return True
