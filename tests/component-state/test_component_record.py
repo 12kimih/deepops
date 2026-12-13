@@ -245,12 +245,33 @@ class Claims(unittest.TestCase):
         self.assertEqual(rec["items"], {"file:/etc/c": ["sshd"]})
         self.assertFalse(any(orphans.values()), "a claim lets go of /etc/a without removing it")
 
-    def test_a_claim_and_a_component_share_an_item(self):
+    def test_a_repository_goes_with_the_last_role_that_names_its_files(self):
+        # docker names its repository's files; the repository claims one more (a .gpg key):
+        # both stayed on a host after the role went (the web portal's, 2026-12-13).
+        files = ["file:/etc/apt/x.sources", "file:/etc/apt/x.asc"]
+        rec, _, _ = run(EMPTY, "c", "present", files)
+        rec, _, _ = run(rec, "package_repo:x", "claim", [*files, "file:/etc/apt/x.gpg"])
+        gone, orphans, _ = run(rec, "c", "absent")
+        self.assertEqual(orphans["file"], ["/etc/apt/x.asc", "/etc/apt/x.gpg", "/etc/apt/x.sources"])
+        self.assertEqual(gone["items"], {})
+        # Another one that names one of its files keeps the whole repository.
+        both, _, _ = run(rec, "d", "present", files[:1])
+        kept, orphans, _ = run(both, "c", "absent")
+        self.assertEqual(orphans["file"], [])
+        self.assertEqual(sorted(kept["items"]), sorted([*files, "file:/etc/apt/x.gpg"]))
+        # One several roles add and none names (cuda, EPEL) stays when one of them goes.
+        shared, _, _ = run(EMPTY, "package_repo:y", "claim", ["file:/etc/apt/y.sources"])
+        shared, _, _ = run(shared, "c", "present", ["package:p"])
+        left, orphans, _ = run(shared, "c", "absent")
+        self.assertEqual(
+            (orphans["file"], left["items"]), ([], {"file:/etc/apt/y.sources": ["package_repo:y"]})
+        )
+
+    def test_a_managed_roles_claim_holds_a_file(self):
         rec, _, _ = run(EMPTY, "c", "present", ["file:/etc/x"])
-        rec, _, _ = run(rec, "package_repo:x", "claim", ["file:/etc/x"])
+        rec, _, _ = run(rec, "sshd", "claim", ["file:/etc/x"])
         rec, orphans, _ = run(rec, "c", "absent")
-        self.assertEqual(orphans["file"], [], "the claim still holds it")
-        self.assertEqual(rec["items"], {"file:/etc/x": ["package_repo:x"]})
+        self.assertEqual((orphans["file"], rec["items"]), ([], {"file:/etc/x": ["sshd"]}))
 
     def test_a_writers_own_claim_goes_with_the_last_component(self):
         # cluster_tools_lib claims each command it installs by the command's own name; a
