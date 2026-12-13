@@ -12,6 +12,20 @@
   ansible.builtin.include_tasks: "{{ ansible_facts.os_family | lower }}.yml"
   when: os_updates_policy != "unmanaged"
 
+# The package manager's own refresh of its metadata (dnf-makecache.timer; apt-daily and
+# apt-daily-upgrade on Debian, which unattended-upgrades also rides) on every node of an
+# image would download the repositories' indexes onto each node's memory at every boot,
+# for no upgrade to use them, and fail where the nodes reach no mirror before their
+# resolver is up. Masked in an image, given back anywhere else.
+- name: Keep the package manager's own refresh off in an image
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: masked
+  vars:
+    host_baseline_masked_owner: os_updates
+    host_baseline_masked_units: "{{ os_updates_image_timers[ansible_facts.os_family] if deepops_image_build | bool else [] }}"
+  when: os_updates_policy != "unmanaged"
+
 - name: Record what this role writes
   ansible.builtin.include_role:
     name: component_record

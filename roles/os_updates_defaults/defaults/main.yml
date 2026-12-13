@@ -1,8 +1,11 @@
 ---
 # How hosts update packages on their own: `security` (security fixes only, never
 # os_updates_held_back, never a reboot), `off` (no unattended upgrades) or `unmanaged`
-# (leave the distribution's settings as they are).
-os_updates_policy: security
+# (leave the distribution's settings as they are). A node image is `off`: its nodes boot
+# what the image holds, whose packages a rebuild updates (playbooks/provisioning/
+# warewulf-image.yml); an upgrade on a running node would last until its next boot and
+# make it differ from the others meanwhile.
+os_updates_policy: "{{ 'off' if deepops_image_build | bool else 'security' }}"
 
 # The reason a rolling update's reboot carries in Slurm (roles/rolling_updates, its round
 # after it): Slurm's RebootProgram (os_updates' deepops-reboot) upgrades every package,
