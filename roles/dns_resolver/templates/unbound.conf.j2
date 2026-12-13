@@ -1,6 +1,6 @@
 {{ ansible_managed | comment }}
 # Local resolver (roles/dns_resolver): loopback only, used by every process on this
-# host through systemd-resolved. unbound.conf(5).
+# host. unbound.conf(5).
 server:
     interface: 127.0.0.1
     access-control: 127.0.0.0/8 allow

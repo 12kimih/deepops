@@ -10,3 +10,4 @@ dependencies:
   - role: platforms
     vars: {platforms_role: dns_resolver}
   - role: network_defaults  # egress_policy_mode
+  - role: deepops_paths  # deepops_image_build

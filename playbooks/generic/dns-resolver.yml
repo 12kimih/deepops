@@ -5,7 +5,7 @@
 #   ansible-playbook -K --check --diff -l <host> playbooks/generic/dns-resolver.yml
 #
 # Every host it runs on converges to deepops_components (slurm_enable_dns_resolver):
-# absent puts systemd-resolved's stub back.
+# absent puts the OS's own setup back.
 - hosts: "{{ hostlist | default('slurm-cluster') }}"
   become: true
   tags:

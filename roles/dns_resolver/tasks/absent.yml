@@ -1,5 +1,6 @@
 ---
-# Ubuntu's own setup comes back: resolved's stub, and resolv.conf naming it. Only on a
+# The OS's own setup comes back: resolved's stub and resolv.conf naming it, or
+# NetworkManager writing its connections' servers. Only on a
 # host this resolver was set up on (its configuration or its drop-in): the switch is off
 # by default, so absent runs on every host, and a resolv.conf the site set up otherwise
 # stays as it is, one naming resolved's upstream file too.
@@ -26,11 +27,24 @@
     state: restarted
   when: dns_resolver_dropin is changed
 
+- name: Remove the NetworkManager drop-in
+  ansible.builtin.file:
+    path: "{{ _dns_resolver_networkmanager_dropin }}"
+    state: absent
+  register: dns_resolver_networkmanager
+
+- name: Have NetworkManager write its connections' servers again
+  change_command:
+    argv: [nmcli, general, reload]
+  when:
+    - dns_resolver_networkmanager is changed
+    - not deepops_image_build | bool
+
 # Whether this resolver was set up here: its configuration or its drop-in. Nothing else
 # below acts without it.
 - name: Note whether this resolver was set up here
   ansible.builtin.set_fact:
-    dns_resolver_evidence: "{{ dns_resolver_conf_found.stat.exists or dns_resolver_dropin is changed }}"
+    dns_resolver_evidence: "{{ dns_resolver_conf_found.stat.exists or dns_resolver_dropin is changed or dns_resolver_networkmanager is changed }}"
 
 # The stub is what present links too; a host set up before 2026-12-02 linked unbound's
 # side, resolved's upstream file. A site's own resolv.conf naming that file (a host this
@@ -43,6 +57,7 @@
     force: true
   when:
     - dns_resolver_evidence | bool
+    - (dns_resolver_resolv_conf.stat.lnk_source | default('')) is search('/run/systemd/resolve/')
     - >-
       dns_resolver_dropin is changed
       or (dns_resolver_resolv_conf.stat.lnk_source | default('')) == '/run/systemd/resolve/resolv.conf'

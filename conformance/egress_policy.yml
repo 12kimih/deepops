@@ -1,20 +1,22 @@
 ---
 # The host firewall's nftables tables: roles/nft_table loads each, roles/egress_policy
 # (what users reach outside) and roles/ingress_policy (what reaches the host) write them.
-# One record for both policies. Ubuntu 24.04's nftables. From the upstream conformance
+# One record for both policies, on Ubuntu 24.04 and Rocky
+# Linux 9, which ship the same nftables (1.0.9). From the upstream conformance
 # audit of 2026-12-06 (os-base group, "Firewall"). No changelog was read: release_notes
 # names nft(8).
 upstreams:
   - name: nftables
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, rocky-9]
     roles: [nft_table, egress_policy, ingress_policy]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html, title: nft(8) (nftables 1.0.9), read: 2026-12-06}
       - {url: https://wiki.nftables.org/wiki-nftables/index.php/Atomic_rule_replacement, title: Atomic rule replacement (nftables wiki), read: 2026-12-06}
       - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls/, title: Docker packet filtering and firewalls, read: 2026-12-06}
+      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/configuring_firewalls_and_packet_filters/getting-started-with-nftables_firewall-packet-filters, title: "Red Hat Enterprise Linux 9, Getting started with nftables", read: 2026-12-13}
     requirements:
       - id: atomic-replace
         text: nft -f swaps in the whole file in one step; the table may have to exist first; flush table does not flush sets. Each ruleset creates, deletes and defines its table in one file, so its sets are replaced too.
@@ -51,13 +53,16 @@ upstreams:
         source: "observed: the packaged /etc/nftables.conf and nftables.service, nftables 1.0.9-1ubuntu0.1"
         code: [roles/nft_table/templates/nft-table.service.j2#PartOf=nftables.service]
         verdict: conforms
+      - id: nftables-service-redhat
+        text: Red Hat's nftables.service loads /etc/sysconfig/nftables.conf, which as packaged holds no rule and no flush; its ExecStop is nft flush ruleset and its ExecReload begins with one, so it is masked there too, or the table units follow it.
+        source: "observed: the packaged nftables.service and /etc/sysconfig/nftables.conf, nftables-1.0.9-6.el9_7"
+        code: ["roles/nft_table/tasks/main.yml#Keep the distribution's nftables.service from flushing every table", roles/nft_table/templates/nft-table.service.j2#PartOf=nftables.service]
+        verdict: conforms
       - id: flush-others
-        text: A start or restart of nftables.service (by hand, or enabling it) flushes Docker's and Tailscale's rules too, and nothing restores them until those daemons restart; nothing masks nftables.service or documents it.
+        text: A start or restart of nftables.service (by hand, or enabling it) flushes Docker's and Tailscale's rules too, and nothing restores them until those daemons restart, so the service is masked unless the site unmasks it (nft_table_distribution_service).
         source: "observed: the packaged /etc/nftables.conf and nftables.service, nftables 1.0.9-1ubuntu0.1"
-        code: [roles/nft_table/templates/nft-table.service.j2]
-        verdict: open
-        finding: os-base F3
-        until: 2027-01-05
+        code: ["roles/nft_table/tasks/main.yml#Keep the distribution's nftables.service from flushing every table"]
+        verdict: conforms
       - id: established
         text: Established sessions survive a reload; the input chain accepts ct state established,related first.
         source: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html

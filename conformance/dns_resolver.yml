@@ -1,6 +1,6 @@
 ---
-# The host's resolver (roles/dns_resolver): unbound on loopback behind systemd-resolved.
-# Ubuntu 24.04's packages.
+# The host's resolver (roles/dns_resolver): unbound on loopback, behind systemd-resolved on
+# Ubuntu 24.04 and named by NetworkManager on Rocky Linux 9. Each family's packages.
 # From the upstream conformance audit of 2026-12-06 (os-base group, "DNS"). The man pages
 # were read installed; their noble pages are the same text.
 upstreams:
@@ -8,6 +8,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9]
+    unaudited_reason: Rocky Linux's packages are the records below.
     roles: [dns_resolver]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
     documents:
@@ -63,6 +65,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9]
+    unaudited_reason: Rocky Linux's packages are the records below.
     roles: [dns_resolver]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
     documents:
@@ -72,22 +76,22 @@ upstreams:
       - id: route-all
         text: 'A global Domains=~. makes the global DNS= the best match for every name ("the matching one with the most labels"); not absolute: a link given a search or route-only domain (DHCP, netplan search:) wins for names under it.'
         source: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
-        code: ["roles/dns_resolver/tasks/present.yml#Point systemd-resolved at unbound"]
+        code: ["roles/dns_resolver/tasks/resolved.yml#Point systemd-resolved at unbound"]
         verdict: conforms
       - id: no-reload
         text: systemd-resolved 255 has no reload (its signals are USR1, USR2 and RTMIN+1; the unit has no ExecReload); the role restarts it only when the drop-in changed.
         source: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
-        code: ["roles/dns_resolver/tasks/present.yml#Restart systemd-resolved"]
+        code: ["roles/dns_resolver/tasks/resolved.yml#Restart systemd-resolved"]
         verdict: conforms
       - id: no-bypass
         text: The block must not be bypassed by a link's resolver; the deploy queries the stub, and the egress table lets users send DNS only to loopback.
         source: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
-        code: ["roles/dns_resolver/tasks/present.yml#Resolve through the stub", "roles/egress_policy/tasks/present.yml#Refuse local-only DNS without a local resolver"]
+        code: ["roles/dns_resolver/tasks/resolved.yml#Resolve through the stub", "roles/egress_policy/tasks/present.yml#Refuse local-only DNS without a local resolver"]
         verdict: conforms
       - id: empty-dns-reset
         text: The drop-in's "the empty DNS= drops global servers set before this file"; resolved.conf(5) says an empty assignment resets the list only for DNSStubListenerExtra=.
         source: https://manpages.ubuntu.com/manpages/noble/man5/resolved.conf.5.html
-        code: ["roles/dns_resolver/tasks/present.yml#Point systemd-resolved at unbound"]
+        code: ["roles/dns_resolver/tasks/resolved.yml#Point systemd-resolved at unbound"]
         verdict: open
         finding: os-base D-F4 unverified claim
         until: 2027-01-05
@@ -103,7 +107,7 @@ upstreams:
         kind: path
         text: /etc/resolv.conf links to /run/systemd/resolve/stub-resolv.conf, which names the stub 127.0.0.53.
         source: "observed: /etc/resolv.conf is a symlink to /run/systemd/resolve/stub-resolv.conf on Ubuntu 24.04"
-        code: ["roles/dns_resolver/tasks/present.yml#Name the systemd-resolved stub in /etc/resolv.conf"]
+        code: ["roles/dns_resolver/tasks/resolved.yml#Name the systemd-resolved stub in /etc/resolv.conf"]
       - id: enroot-copies
         kind: path
         text: enroot and pyxis containers share the host's network namespace and copy /etc/resolv.conf, so the stub address 127.0.0.53 stays valid inside them.
@@ -112,3 +116,65 @@ upstreams:
     commands:
       - {command: "resolvectl query example.com (two addresses)", needs: [route-all]}
       - {command: "resolvectl query ngrok.io (not found)", needs: [route-all, no-bypass]}
+
+  - name: unbound (Rocky Linux package)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: Ubuntu's packages are the records above.
+    roles: [dns_resolver]
+    release_notes: https://nlnetlabs.nl/projects/unbound/download/
+    documents:
+      - {url: https://nlnetlabs.nl/documentation/unbound/unbound-anchor/, title: unbound-anchor(8), read: 2026-12-13}
+      - {url: https://www.iana.org/dnssec/files, title: IANA root zone trust anchors, read: 2026-12-13}
+    requirements:
+      - id: anchor-exit
+        text: 'unbound-anchor "exits with value 1 if the root anchor was updated using the certificate or if the builtin root-anchor was used. It exits with code 0 if no update was necessary, if the update was possible with RFC 5011 tracking, or if an error occurred": the packaged unit takes 1 for a failed start, so the role turns its fetch off (DISABLE_UNBOUND_ANCHOR, the unit file''s own switch) and reads what the tool prints.'
+        source: https://nlnetlabs.nl/documentation/unbound/unbound-anchor/
+        code: ["roles/dns_resolver/tasks/packaged_redhat.yml#Start unbound without fetching the trust anchor", "roles/dns_resolver/tasks/packaged_redhat.yml#Bring the DNSSEC trust anchor up to date"]
+        verdict: conforms
+      - id: root-key-2024
+        text: 'KSK-2024 (key tag 38696) is "Signing since 2026-10-11", KSK-2017 (20326) "Signed between 2018-10-11 and 2026-10-11"; unbound-1.16.2-21.el9 ships the key of 2017 alone in /var/lib/unbound/root.key, with which every name fails validation until the anchor is updated.'
+        source: https://www.iana.org/dnssec/files
+        code: ["roles/dns_resolver/tasks/packaged_redhat.yml#Bring the DNSSEC trust anchor up to date"]
+        verdict: conforms
+      - id: no-local-root
+        text: 'The package serves a copy of the root zone before any forward zone (conf.d/unbound-local-root.conf: "Good for a network-wide resolvers, worse for a localhost caching forwarder", "Use stub-zone or disable this zone"), so names would go past the site''s resolvers.'
+        source: "observed: /etc/unbound/unbound-local-root.conf, unbound-1.16.2-21.el9"
+        code: ["roles/dns_resolver/tasks/packaged_redhat.yml#Turn the packaged copy of the root zone off"]
+        verdict: conforms
+    assumptions:
+      - id: no-reload-keep-cache
+        kind: other
+        text: unbound 1.16.2 has no reload_keep_cache ("unknown command"); a changed configuration restarts it.
+        source: "observed: unbound-control on unbound-1.16.2-21.el9, 2026-12-13"
+        code: ["roles/dns_resolver/tasks/present.yml#Restart unbound"]
+    commands:
+      - {command: "getent hosts ngrok.com (exit 2, not found)", needs: [no-local-root]}
+      - {command: "getent hosts www.kernel.org (an address)", needs: [anchor-exit, root-key-2024]}
+
+  - name: NetworkManager
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: Ubuntu's packages are the records above.
+    roles: [dns_resolver]
+    release_notes: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/9.7_release_notes/index
+    documents:
+      - {url: https://networkmanager.dev/docs/api/latest/NetworkManager.conf.html, title: NetworkManager.conf(5), read: 2026-12-13}
+      - {url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/9.7_release_notes/technology-previews, title: Red Hat Enterprise Linux 9.7 release notes (Technology Previews), read: 2026-12-13}
+    requirements:
+      - id: global-dns
+        text: '"When the global DNS domains are valid, the name servers and domains defined globally override the ones from active connections": the role defines them, so /etc/resolv.conf names unbound alone, and names the connections'' search list again.'
+        source: https://networkmanager.dev/docs/api/latest/NetworkManager.conf.html
+        code: ["roles/dns_resolver/tasks/networkmanager.yml#Point NetworkManager at unbound", "roles/dns_resolver/tasks/networkmanager.yml#Read what /etc/resolv.conf names now"]
+        verdict: conforms
+      - id: no-resolved
+        text: systemd-resolved is a Technology Preview on Red Hat Enterprise Linux 9, unsupported for production, so the family's own NetworkManager names the resolver.
+        source: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/9.7_release_notes/technology-previews
+        code: ["roles/dns_resolver/tasks/present.yml#Settle who names the resolver to this host's processes"]
+        verdict: conforms
+    commands:
+      - {command: "cat /etc/resolv.conf (nameserver 127.0.0.1 alone)", needs: [global-dns]}

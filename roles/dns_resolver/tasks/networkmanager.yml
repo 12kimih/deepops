@@ -1,0 +1,43 @@
+---
+# NetworkManager goes on writing /etc/resolv.conf, with unbound as its one server: "When
+# the global DNS domains are valid, the name servers and domains defined globally
+# override the ones from active connections" (NetworkManager.conf(5)). That holds for
+# the search list too, so the one the connections gave is named again. A process asks
+# what the file said when it started, and a container the copy it made: each running one
+# keeps the servers from before, which the egress policy then closes to users. Switch a
+# host over while nobody's job runs on it. Docker's bridge containers cannot reach the
+# host's loopback and get the servers of daemon.json's dns, else Google's.
+- name: Point NetworkManager at unbound
+  ansible.builtin.copy:
+    dest: "{{ _dns_resolver_networkmanager_dropin }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by DeepOps (roles/dns_resolver).
+      [global-dns]
+      searches={{ ansible_facts.dns.search | default([]) | join(',') }}
+
+      [global-dns-domain-*]
+      servers=127.0.0.1
+  register: dns_resolver_networkmanager
+
+- name: Have NetworkManager write /etc/resolv.conf again
+  change_command:
+    argv: [nmcli, general, reload]
+  when:
+    - dns_resolver_networkmanager is changed
+    - not deepops_image_build | bool
+
+# What every process asks from now on: unbound alone, never a connection's server.
+- name: Read what /etc/resolv.conf names now
+  ansible.builtin.command:
+    argv: [awk, '$1 == "nameserver" {print $2}', /etc/resolv.conf]
+  register: dns_resolver_named
+  until: dns_resolver_named.stdout_lines == ['127.0.0.1']
+  retries: 5
+  delay: 1
+  changed_when: false
+  when:  # in an image nothing runs
+    - not ansible_check_mode
+    - not deepops_image_build | bool

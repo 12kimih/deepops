@@ -45,16 +45,31 @@ traffic by port; the metrics below report it instead.
 
 `roles/dns_resolver` runs unbound on 127.0.0.1 on every host, forwarding to the site's
 resolvers (`dns_resolver_upstreams`; without them it resolves from the root servers).
-systemd-resolved forwards every name to it alone (`DNS=127.0.0.1` with the routing
-domain `~.`, so no link's server, from DHCP or netplan, answers a blocked name), and
-`/etc/resolv.conf` stays Ubuntu's link to resolved's stub, 127.0.0.53. The address every
-client holds never changes: a container copies `/etc/resolv.conf` when it starts
-(docker, enroot, podman), and one started before the resolver keeps working (on
-2026-12-02 the stub was turned off and every running container lost DNS, Alertmanager's
-notices and heartbeat with it). Before switching the host over the role checks that
-unbound resolves and answers NXDOMAIN for a blocked name, and after, that the stub
-answers the same; `-e dns_resolver_state=absent` takes the drop-in away, resolved's
-stub answering from the links' servers again.
+Before switching the host over the role checks that unbound resolves and answers
+NXDOMAIN for a blocked name, then points whoever names the host's resolver at it, read
+from the host (a hand-written `/etc/resolv.conf`, which would go past both, is refused):
+
+- **systemd-resolved (Ubuntu)** forwards every name to it alone (`DNS=127.0.0.1` with
+  the routing domain `~.`, so no link's server, from DHCP or netplan, answers a blocked
+  name), and `/etc/resolv.conf` stays Ubuntu's link to resolved's stub, 127.0.0.53. The
+  address every client holds never changes: a container copies `/etc/resolv.conf` when
+  it starts (docker, enroot, podman), and one started before the resolver keeps working
+  (on 2026-12-02 the stub was turned off and every running container lost DNS,
+  Alertmanager's notices and heartbeat with it). The role checks that the stub answers
+  as unbound does.
+- **NetworkManager (Rocky Linux 9)** writes `/etc/resolv.conf` with 127.0.0.1 as its one
+  server (its global DNS settings, which override every connection's) and the search
+  list as it was. A program and a container keep the servers they read when they
+  started, so switch a host over while nobody's job runs on it. Docker's bridge
+  containers cannot reach the host's loopback and take `daemon.json`'s `dns`.
+
+Red Hat's unbound package is set up for a network's resolver, and the role sets that
+aside (`tasks/packaged_redhat.yml`): its copy of the root zone, which would answer past
+the site's resolvers, and its fetch of the DNSSEC trust anchor at every start. The
+anchor it ships is the root's key of 2017 alone, and the root zone is signed with the
+key of 2024 since 2026-10-11, so the role brings it up to date first; without that every
+name fails. `-e dns_resolver_state=absent` takes the drop-in away: the host's own
+servers answer again.
 
 unbound answers NXDOMAIN for `dns_resolver_blocked_domains` and every name below them:
 the control endpoints and public URLs of tunnel and expose services (ngrok,
@@ -375,7 +390,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 <!-- BEGIN GENERATED: role-variables:dns_resolver -->
 | Variable | Default | Description |
 |---|---|---|
-| `dns_resolver_state` | `present` | present runs the resolver; absent puts systemd-resolved's own stub back; kept does nothing. A deploy sets it from deepops_components (slurm_enable_dns_resolver). |
+| `dns_resolver_state` | `present` | present runs the resolver; absent puts the OS's own setup back; kept does nothing. A deploy sets it from deepops_components (slurm_enable_dns_resolver). |
 | `dns_resolver_upstreams` | `[]` | The site's resolvers unbound forwards every query to (IP addresses). Empty: unbound resolves from the root servers itself, which needs outbound DNS to anywhere. |
 | `dns_resolver_dnssec` | `true` | Validate DNSSEC (unbound's default on Ubuntu). Turn off only when the upstreams strip DNSSEC records, which makes every signed name fail. |
 | `dns_resolver_blocked_domains` | `[ngrok.io, ngrok.com, ngrok.app, ngrok.dev, ngrok-free.app, ngrok-free.dev, ngrok-agent.com, trycloudflare.com, cfargotunnel.com, argotunnel.com, devtunnels.ms, tunnels.api.visualstudio.com, loca.lt, localtunnel.me, localhost.run, lhr.life, serveo.net, serveousercontent.com, bore.pub, pinggy.io, pinggy.link, pinggy.online, zrok.io, playit.gg, localxpose.io, loclx.io, tunnelmole.com, tunnelmole.net, telebit.cloud]` | Names answered NXDOMAIN, with every name below them: tunnel and expose services (an agent's control connection and the public URLs it hands out). The tailscale control plane is not here: the administrators' tailscaled needs it, and users cannot run a tunnel through it without a tailscaled of their own, which the metrics report. |

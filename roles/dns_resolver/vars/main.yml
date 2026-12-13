@@ -1,14 +1,21 @@
 ---
-_dns_resolver_conf: /etc/unbound/unbound.conf.d/deepops.conf
+# Where the family's unbound package reads more configuration.
+_dns_resolver_conf: "/etc/unbound/{{ 'conf.d' if ansible_facts.os_family == 'RedHat' else 'unbound.conf.d' }}/deepops.conf"
+_dns_resolver_unbound_dropin: /etc/systemd/system/unbound.service.d/deepops.conf
+_dns_resolver_upstreams_file: /etc/unbound/deepops-upstreams.conf
 _dns_resolver_resolved_dropin: /etc/systemd/resolved.conf.d/60-dns-resolver.conf
+_dns_resolver_networkmanager_dropin: /etc/NetworkManager/conf.d/60-dns-resolver.conf
 # What the component installs, for its record (roles/component_record).
 dns_resolver_items:
   - package:unbound
   - unit:unbound.service
   - "file:{{ _dns_resolver_conf }}"
+  - "file:{{ _dns_resolver_unbound_dropin }}"
+  - "file:{{ _dns_resolver_upstreams_file }}"
   - "file:{{ _dns_resolver_resolved_dropin }}"
-# What a resolver must answer, unbound before the host is pointed at it and the stub
-# after: the root's NS, and a blocked name NXDOMAIN (resolved like any other while the
+  - "file:{{ _dns_resolver_networkmanager_dropin }}"
+# What a resolver must answer, unbound before the host is pointed at it and what
+# every process asks after: the root's NS, and a blocked name NXDOMAIN (resolved like any other while the
 # block is only logged). Only a listed name proves the block: any .invalid one is
 # NXDOMAIN anyway.
 dns_resolver_checks: >-

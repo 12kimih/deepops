@@ -279,7 +279,7 @@ PACKAGE_DIRS = {
     "/etc/enroot/mounts.d": "enroot", "/etc/munge": "munge", "/etc/sssd": "sssd", "/etc/polkit-1/rules.d": "polkitd",
     "/etc/apache2": "apache2", "/etc/apache2/conf-available": "apache2", "/etc/ood/config": "ondemand", "/etc/ood/config/clusters.d": "ondemand",
     "/etc/ood/config/ondemand.d": "ondemand", "/var/www/ood/public": "ondemand",
-    "/etc/unbound/unbound.conf.d": "unbound", "/etc/fail2ban/jail.d": "fail2ban", "/etc/ldap": "slapd",
+    "/etc/unbound": "unbound", "/etc/NetworkManager/conf.d": "NetworkManager", "/etc/fail2ban/jail.d": "fail2ban", "/etc/ldap": "slapd",
     "/etc/fail2ban/filter.d": "fail2ban", "/etc/fail2ban/action.d": "fail2ban",
     "/etc/nhc": "nhc_configure", "/etc/nhc/scripts": "nhc_configure", "/var/yp": "nis",
     "/usr/share/bash-completion/completions": "bash-completion",

@@ -1,0 +1,68 @@
+---
+# What Red Hat's unbound package sets that a resolver of one host must not have (read in
+# unbound-1.16.2-21.el9; conformance/dns_resolver.yml).
+
+# A copy of the root zone, fetched from the root servers, answers before any forward zone:
+# top-level names would go past dns_resolver_upstreams to servers the site may not reach.
+# The file says so itself: "Good for a network-wide resolvers, worse for a localhost
+# caching forwarder", "Use stub-zone or disable this zone". The link is what turns it on.
+- name: Turn the packaged copy of the root zone off
+  ansible.builtin.file:
+    path: /etc/unbound/conf.d/unbound-local-root.conf
+    state: absent
+  register: dns_resolver_root_zone
+
+# The packaged unit updates the DNSSEC trust anchor before every start and takes the
+# update's exit 1 for a failure, so the first start with an old anchor fails; and it asks
+# /etc/resolv.conf, which names this resolver once the host uses it. The package's own
+# switch turns that off, and the anchor is kept below, from the site's resolvers.
+- name: Start unbound without fetching the trust anchor
+  systemd_dropin:
+    path: "{{ _dns_resolver_unbound_dropin }}"
+    content: |
+      # Managed by DeepOps (roles/dns_resolver).
+      [Service]
+      Environment=DISABLE_UNBOUND_ANCHOR=yes
+
+# The resolvers unbound-anchor asks, as a resolv.conf(5) of their own: the host's names
+# this resolver, which answers nothing before its anchor is current.
+- name: Name the site's resolvers for the trust anchor
+  ansible.builtin.copy:
+    dest: "{{ _dns_resolver_upstreams_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by DeepOps (roles/dns_resolver): read by unbound-anchor alone.
+      {% for address in dns_resolver_upstreams %}
+      nameserver {{ address }}
+      {% endfor %}
+  when: dns_resolver_upstreams | length > 0
+
+# The package ships the root's key of 2017 alone, and the root zone is signed with the key
+# of 2024 since 2026-10-11: with that anchor every name fails validation.
+# unbound-anchor(8) brings it up to date from ICANN's signed list. It exits 0 on an error
+# too, so what it prints decides. Asked first on a copy, so a run and a preview report the
+# change only where the anchor is behind. The running unbound keeps the file current from
+# there (auto-trust-anchor-file, RFC 5011); a node image holds the one of its build.
+- name: Bring the DNSSEC trust anchor up to date
+  change_command:
+    argv: "{{ ['setpriv', '--reuid=unbound', '--regid=unbound', '--clear-groups'] + _update + ['-a', _key] }}"
+    unless: "{{ ['sh', '-c', _current, 'sh', _key] + _update }}"
+  register: dns_resolver_anchor
+  until: ansible_check_mode or dns_resolver_anchor is not changed or _updated in dns_resolver_anchor.stdout
+  retries: 3
+  delay: 5
+  failed_when: not ansible_check_mode and dns_resolver_anchor is changed and _updated not in dns_resolver_anchor.stdout
+  when: dns_resolver_dnssec | bool
+  vars:
+    _key: /var/lib/unbound/root.key
+    _servers: "{{ _dns_resolver_upstreams_file if dns_resolver_upstreams | length > 0 else '/etc/resolv.conf' }}"
+    _update: [unbound-anchor, -v, -c, /etc/unbound/icannbundle.pem, -f, "{{ _servers }}"]
+    _updated: "success: the anchor"
+    _current: |
+      copy=$(mktemp -d) || exit 1
+      trap 'rm -rf "$copy"' EXIT
+      cp "$1" "$copy/root.key" || exit 1
+      shift
+      "$@" -a "$copy/root.key" | grep -qF "success: the anchor is ok"

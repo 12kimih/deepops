@@ -29,12 +29,13 @@
       numbers or "A-B", ports numbers or "A-B", rates N/second|minute|hour|day.
 
 # Users' DNS may only go to a resolver on loopback: with another one first in
-# resolv.conf they would have none.
+# resolv.conf they would have none. A node image's resolv.conf is the one of its build;
+# its nodes write theirs at boot, from the drop-in roles/dns_resolver put in the image.
 - name: Read the resolvers this host uses
   ansible.builtin.slurp:
     src: /etc/resolv.conf
   register: egress_policy_resolv
-  when: egress_policy_dns_local_only
+  when: egress_policy_dns_local_only and not deepops_image_build | bool
 
 - name: Refuse local-only DNS without a local resolver
   vars:
@@ -49,7 +50,7 @@
       first, so users, who may send DNS only to this host's own resolver, would have
       none. Deploy roles/dns_resolver (slurm_enable_dns_resolver) first, or set
       egress_policy_dns_local_only: false.
-  when: egress_policy_dns_local_only
+  when: egress_policy_dns_local_only and not deepops_image_build | bool
 
 - name: Render the ruleset
   ansible.builtin.set_fact:

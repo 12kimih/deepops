@@ -1,12 +1,13 @@
 ---
 # dns_resolver -- a caching resolver (unbound) on each host, on loopback only, that
-# every process on the host uses through systemd-resolved, and that answers NXDOMAIN
+# every process on the host uses (through systemd-resolved, or by the /etc/resolv.conf
+# NetworkManager writes), and that answers NXDOMAIN
 # for services which publish a port from inside the cluster to the internet. With
 # roles/egress_policy users may send DNS to it alone, so the block holds. See
-# docs/slurm-cluster/egress-policy.md. Hosts with systemd-resolved (Ubuntu).
+# docs/slurm-cluster/egress-policy.md.
 
-# present runs the resolver; absent puts systemd-resolved's own stub back; kept does
-# nothing. A deploy sets it from deepops_components (slurm_enable_dns_resolver).
+# present runs the resolver; absent puts the OS's own setup back; kept does nothing. A
+# deploy sets it from deepops_components (slurm_enable_dns_resolver).
 dns_resolver_state: present
 
 # The site's resolvers unbound forwards every query to (IP addresses). Empty: unbound
