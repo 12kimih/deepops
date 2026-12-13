@@ -150,6 +150,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── gpu_diag_idle
 │   ├── grafana
 │   ├── helm_release
+│   ├── home_links
 │   ├── host_baseline
 │   ├── host_drift
 │   ├── host_evidence

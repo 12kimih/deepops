@@ -412,6 +412,13 @@
   tags:
     - host-drift
 
+- name: Keep people's home entries on the data disk, as links
+  import_playbook: generic/home-links.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - home-links
+
 - name: Report the hardware RAID controller's health
   import_playbook: generic/raid-metrics.yml
   vars:
@@ -675,6 +682,13 @@
     deepops_phase: remove
   tags:
     - host-drift
+
+- name: Remove the home links where they are no longer wanted
+  import_playbook: generic/home-links.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - home-links
 
 - name: Remove the RAID metrics where they are no longer wanted
   import_playbook: generic/raid-metrics.yml

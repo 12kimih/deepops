@@ -1,0 +1,28 @@
+---
+# home_links -- what programs fill in each person's home kept on the host's data disk:
+# each entry of home_links_entries in a person's home becomes a link to
+# <home_links_root>/<login>/<entry>, made where missing and moved there where it is a
+# directory, every home_links_interval and at each deploy (cluster_tools.home_links;
+# docs/deepops/home-links.md). The home stays on the system disk with what people write
+# themselves; caches and installs of one's own neither fill it nor wait on it. Homes on a
+# network filesystem are left alone: a link there would lead to each host's own disk.
+
+# present, absent or kept (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components (server_enable_home_links). absent removes the timer and the
+# command; the links and what they lead to are people's files and stay.
+home_links_state: present
+
+# The directory on the data filesystem that holds a directory per login (required when
+# present): the host's fastest disk, the largest of those (an SSD before a hard disk).
+home_links_root: ""
+# The entries of a home kept there: the XDG base directories programs fill (the cache;
+# ~/.local: data, state and the installs of one's own: pip --user, uv tools, ~/.local/bin).
+home_links_entries: [.cache, .local]
+# The fraction of the data filesystem a move leaves free.
+home_links_reserve: 0.05
+# How often accounts added since are given their links and waiting entries moved.
+home_links_interval: 1h
+# The most reads a second a move makes on each filesystem's disk ({"/home": 2000};
+# systemd's IOReadIOPSMax on its unit), as disk_quota_scan_read_iops. {} leaves it
+# uncapped: a move happens once per entry, and a later run reads only the links.
+home_links_read_iops: {}

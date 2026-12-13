@@ -462,6 +462,12 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_host_drift }}", group: slurm-cluster}
       - {switch: "{{ server_enable_host_drift }}", group: server-cluster}
+  # People's home entries on the host's data disk, as links (local homes only).
+  home_links:
+    user: [home_links]
+    rules:
+      - {switch: "{{ slurm_enable_home_links }}", group: slurm-cluster}
+      - {switch: "{{ server_enable_home_links }}", group: server-cluster}
   # A hardware RAID controller's health from storcli, where the switch is on (host_vars:
   # only a host with such a controller has it).
   raid_metrics:

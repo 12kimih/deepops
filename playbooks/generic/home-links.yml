@@ -1,0 +1,20 @@
+---
+# What programs fill in people's homes kept on each host's data disk, as links
+# (roles/home_links): each entry of home_links_entries in a local home becomes a link to
+# <home_links_root>/<login>/<entry>, made where missing and moved there where it is a
+# directory, at once and every hour after.
+#
+# Present where server_enable_home_links (slurm_enable_home_links) is on, removed where it
+# is off (deepops_components); -e home_links_state=absent removes it from the hosts run on.
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
+  become: true
+  tags: ['home-links']
+  roles:
+    - role: deploy_defaults  # server_enable_home_links
+    - role: home_links
+      home_links_state: "{{ deepops_components.home_links | component_phase(deepops_phase) }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

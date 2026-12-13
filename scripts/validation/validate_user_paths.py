@@ -606,6 +606,28 @@ def login_private_tmp(ctx):
     return "own /tmp"
 
 
+@step("home_links", "local")
+def home_links(ctx):
+    """Each entry roles/home_links keeps of this person's home is a link to their own
+    writable directory on the host's data disk (cluster_tools.home_links's config)."""
+    try:
+        from cluster_tools.home_links import PATH
+
+        cfg = json.loads(Path(PATH).read_text())
+    except (ImportError, FileNotFoundError):
+        raise Skip("this host keeps no home entries on a data disk") from None
+    home, broken = os.path.expanduser("~"), []
+    for entry in cfg["entries"]:
+        src, dst = os.path.join(home, entry), os.path.join(cfg["root"], user(), entry)
+        if not (os.path.islink(src) and os.path.realpath(src) == os.path.realpath(dst)):
+            broken.append(f"~/{entry} is not a link to {dst}")
+        elif not os.access(dst, os.W_OK):
+            broken.append(f"{dst} is not writable")
+    if broken:
+        raise Fail("; ".join(broken) + " (`sudo home-links plan` says why)")
+    return f"{', '.join(cfg['entries'])} on {cfg['root']}"
+
+
 # --- local: storage ------------------------------------------------------------------
 
 

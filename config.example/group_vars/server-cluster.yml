@@ -11,3 +11,14 @@ hosts_add_ansible_managed_hosts_groups: ["server-cluster"]
 #server_enable_tigervnc: false
 #tigervnc_displays: {}
 #tigervnc_localhost: true
+
+# What programs fill in people's homes kept on each server's data disk, as links
+# (roles/home_links): ~/<entry> -> <home_links_root>/<login>/<entry>, made for new
+# accounts and moved from existing homes every hour; home_links_root per host (host_vars),
+# the server's fastest disk, the largest of those
+#server_enable_home_links: false
+#home_links_root: ""
+#home_links_entries: [.cache, .local]
+#home_links_reserve: 0.05
+#home_links_interval: 1h
+#home_links_read_iops: {}

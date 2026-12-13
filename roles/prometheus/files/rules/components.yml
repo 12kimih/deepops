@@ -111,6 +111,9 @@ groups:
         labels: {component: grafana, playbook: playbooks/slurm-cluster/grafana.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: home_links, playbook: playbooks/generic/home-links.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: host_baseline, playbook: playbooks/generic/host-baseline.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

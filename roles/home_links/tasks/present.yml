@@ -1,0 +1,91 @@
+---
+- name: Check the data directory
+  ansible.builtin.assert:
+    that:
+      - home_links_root is string and home_links_root is match('/')
+      - home_links_entries | length > 0
+    fail_msg: >-
+      home_links needs home_links_root, the directory of the data filesystem that holds a
+      directory per login (an absolute path), and home_links_entries.
+    quiet: true
+
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: home_links
+    component_record_action: begin
+    component_record_items: "{{ home_links_items }}"
+
+- name: Install the home links command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _home_links_command }}"
+      module: cluster_tools.home_links
+
+- name: Write the home links configuration
+  ansible.builtin.copy:
+    dest: "{{ _home_links_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ _home_links_cfg | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.home_links %s"
+
+- name: Record the home links configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: home_links, module: cluster_tools.home_links, file: "{{ _home_links_config }}", playbook: playbooks/generic/home-links.yml}
+
+- name: Install the home links units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _home_links_units }}"
+  register: home_links_units
+
+- name: Enable the home links timer
+  systemd_unit:
+    name: home-links.timer
+    enabled: true
+    state: "{{ 'restarted' if home_links_units is changed else 'started' }}"
+    daemon_reload: true
+
+# Now, not at the timer's next run: an account added before the deploy gets its links,
+# and what waits is named below.
+- name: Make the links now
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: refresh
+  vars:
+    textfile_keep_producers: [{name: home-links.service, textfile: "{{ _home_links_textfile | basename }}"}]
+
+- name: Read what is left for a later run or a person
+  ansible.builtin.command:
+    argv: ["{{ _home_links_command }}", plan, --config, "{{ _home_links_config }}"]
+  register: home_links_left
+  changed_when: false
+  check_mode: false  # read-only
+  when: not deepops_image_build | bool
+
+- name: Say what is left
+  ansible.builtin.debug:
+    msg: "{{ home_links_left.stdout_lines[:-1] }}"
+  when:
+    - home_links_left.stdout_lines | default([]) | length > 1
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: home_links
+    component_record_action: present
+    component_record_items: "{{ home_links_items }}"

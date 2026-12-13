@@ -1,0 +1,17 @@
+---
+_home_links_command: /usr/local/sbin/home-links
+_home_links_config: "{{ cluster_tools_lib_config_dir }}/home-links.json"
+_home_links_textfile: "{{ node_exporter_prom_dir }}/home-links.prom"
+_home_links_units: [home-links.service, home-links.timer]
+_home_links_cfg:
+  root: "{{ home_links_root }}"
+  entries: "{{ home_links_entries }}"
+  textfile: "{{ _home_links_textfile }}"
+  reserve: "{{ home_links_reserve | float }}"
+# What this component installs, for its record (roles/component_record): the timer and
+# its service before their files. The cluster tools' directory stays (shared).
+home_links_items: >-
+  {{ ['unit:home-links.timer', 'unit:home-links.service']
+     + _home_links_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+     + ['file:' ~ _home_links_command, 'file:' ~ _home_links_config, 'file:' ~ _home_links_textfile,
+        'file:' ~ cluster_tools_lib_config_records ~ '/home_links.json'] }}

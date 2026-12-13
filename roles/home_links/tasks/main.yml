@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: home_links_state in ['present', 'absent', 'kept']
+    fail_msg: "home_links_state must be present, absent or kept, not {{ home_links_state }}."
+    quiet: true
+
+- name: "Make home_links {{ home_links_state }}"
+  ansible.builtin.include_tasks: "{{ home_links_state }}.yml"
+  when: home_links_state != 'kept'

@@ -35,6 +35,7 @@ Every guide, by what you want to do. New here? Start with the [main README](../R
 | [Validation](deepops/validation.md) | Checks before and after a deploy |
 | [Maintenance windows](deepops/maintenance-window.md) | Planned downtime |
 | [Hand changes](deepops/host-drift.md) | Finding what was changed on a host outside DeepOps |
+| [Home links](deepops/home-links.md) | People's caches and installs on a server's data disk, as links |
 | [Boot failures](deepops/boot-failures.md) | What keeps a node from starting |
 | [Remote management](deepops/bmc.md) | BMC, IPMI, power and console |
 | [RAID controllers](deepops/raid.md) | Their health and cache policy |

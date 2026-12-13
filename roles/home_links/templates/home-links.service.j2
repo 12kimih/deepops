@@ -1,0 +1,21 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Keep the entries of people's homes on the data disk, as links
+RequiresMountsFor={{ home_links_root }}
+
+[Service]
+Type=oneshot
+# One entry's copy may take long; the next run finishes a move cut short.
+TimeoutStartSec=6h
+SuccessExitStatus=SIGTERM
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _home_links_command }} run --config {{ _home_links_config }}
+Nice=19
+# Its reads are capped where the site says (home_links_read_iops), as the disk_quota
+# scan's: no I/O priority holds a copy back on these schedulers (tests/background-priority).
+{% for mount, iops in home_links_read_iops | dictsort %}
+IOReadIOPSMax={{ mount }} {{ iops | int }}
+{% endfor %}
+# Hourly: the journal keeps what it did and what failed, not that it ran.
+SyslogLevel=notice
+LogLevelMax=notice

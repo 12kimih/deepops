@@ -1,0 +1,11 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Keep the entries of people's homes on the data disk every {{ home_links_interval }}
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec={{ home_links_interval }}
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
