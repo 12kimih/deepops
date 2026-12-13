@@ -1,5 +1,6 @@
 ---
 - name: Apt update
   ansible.builtin.apt:
+    lock_timeout: "{{ deepops_package_lock_timeout }}"
     update_cache: true
   when: ansible_facts.distribution == 'Ubuntu'

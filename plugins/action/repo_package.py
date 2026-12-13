@@ -240,11 +240,12 @@ def simulation_command(args, removals, status="/var/lib/dpkg/status"):
     )
 
 
-def files_argv(files, mark, simulate=False):
+def files_argv(files, mark, simulate=False, wait=600):
     """apt-get's command line installing the package FILES in one transaction. MARK
-    (deepops_package_mark) tells the run from a person's in apt's history."""
+    (deepops_package_mark) tells the run from a person's in apt's history; WAIT
+    (deepops_package_lock_timeout) is how long it waits for dpkg's lock."""
     return (
-        ["apt-get", "-q", "-y", "-o", f"{mark}=repo_package", "-o", "DPkg::Lock::Timeout=600"]
+        ["apt-get", "-q", "-y", "-o", f"{mark}=repo_package", "-o", f"DPkg::Lock::Timeout={int(wait)}"]
         + ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
         + ["--no-install-recommends", "--allow-downgrades"]
         + (["-s"] if simulate else [])
@@ -399,11 +400,19 @@ class ActionModule(ActionBase):
         elif self._reading:  # a read-only query: it runs in a preview too
             module_args["_ansible_check_mode"] = False
 
+    def _lock_wait(self, task_vars):
+        """deepops_package_lock_timeout, the one wait for apt's and dnf's lock."""
+        return int(self._templar.template(task_vars.get("deepops_package_lock_timeout", 600)))
+
     def run(self, tmp=None, task_vars=None):
         del tmp
         result = super().run(task_vars=task_vars)
         task_vars = task_vars or {}
         args = dict(self._task.args)
+        if "lock_timeout" in args:
+            raise AnsibleActionFail(
+                "repo_package: the lock wait is deepops_package_lock_timeout, not a task's"
+            )
         use = args.pop("use", None) or task_vars.get("ansible_facts", {}).get("pkg_mgr")
         if not use:  # facts not gathered: ask the host, as ansible.builtin.package does
             facts = self._execute_module(
@@ -422,6 +431,7 @@ class ActionModule(ActionBase):
         removals = list(task_vars.get("host_baseline_unremoved") or [])
         if "files" in args:
             return self._install_files(result, args, use, task_vars)
+        args["lock_timeout"] = self._lock_wait(task_vars)
         installs = str(args.get("state", "present")) not in ("absent", "removed")
         held = self._held(task_vars) if installs else []
         owned = self._owned(args, task_vars) if held else set()
@@ -430,6 +440,7 @@ class ActionModule(ActionBase):
             # from the package lists the install would read (refreshed first, if asked).
             if args.get("update_cache"):
                 cache = {k: args.pop(k) for k in ("update_cache", "cache_valid_time") if k in args}
+                cache["lock_timeout"] = args["lock_timeout"]
                 refreshed = self._execute_module(
                     module_name=MODULES[use], module_args=cache, task_vars=task_vars
                 )
@@ -516,8 +527,9 @@ class ActionModule(ActionBase):
         if use != "apt":
             return self._install_files_dnf(result, files, use, names, held, owned, task_vars)
         mark = str(self._templar.template(task_vars.get("deepops_package_mark") or "DeepOps::Run"))
+        wait = self._lock_wait(task_vars)
         simulated = self._low_level_execute_command(
-            shlex.join(["env", "LC_ALL=C", *files_argv(files, mark, simulate=True)]), sudoable=True
+            shlex.join(["env", "LC_ALL=C", *files_argv(files, mark, simulate=True, wait=wait)]), sudoable=True
         )
         out = simulated.get("stdout", "")
         if simulated.get("rc") != 0:
@@ -535,7 +547,7 @@ class ActionModule(ActionBase):
         if actions and self._task.check_mode:
             result["diff"] = {"prepared": "".join(f"{a}\n" for a in actions)}
         elif actions:
-            argv = ["env", "DEBIAN_FRONTEND=noninteractive", *files_argv(files, mark)]
+            argv = ["env", "DEBIAN_FRONTEND=noninteractive", *files_argv(files, mark, wait=wait)]
             done = self._execute_module(
                 module_name="ansible.legacy.command", module_args={"argv": argv}, task_vars=task_vars
             )

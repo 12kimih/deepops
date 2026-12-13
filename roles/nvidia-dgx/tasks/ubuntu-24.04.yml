@@ -24,6 +24,7 @@
 
 - name: Update apt cache for DGX OS 7 repositories
   ansible.builtin.apt:
+    lock_timeout: "{{ deepops_package_lock_timeout }}"
     update_cache: true
 
 - name: Install DGX OS 7 system packages

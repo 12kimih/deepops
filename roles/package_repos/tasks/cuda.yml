@@ -41,6 +41,7 @@
     # Also when apt lacks the index: an earlier run's update failed.
     - name: Read the CUDA repository index
       ansible.builtin.apt:
+        lock_timeout: "{{ deepops_package_lock_timeout }}"
         update_cache: true
       environment: "{{ proxy_env }}"
       when: >-

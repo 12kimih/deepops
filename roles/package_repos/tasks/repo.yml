@@ -328,6 +328,7 @@
 
 - name: Refresh the package index
   ansible.builtin.apt:
+    lock_timeout: "{{ deepops_package_lock_timeout }}"
     update_cache: true
   when:
     - package_repos_changed | bool

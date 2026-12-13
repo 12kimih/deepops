@@ -115,6 +115,7 @@ class RepoPackage(unittest.TestCase):
         self.assertEqual(argv[-3:], ["install", "/a.deb", "/b.deb"])
         self.assertIn("DeepOps::Run=repo_package", argv)
         self.assertIn("-s", rp.files_argv(["/a.deb"], "DeepOps::Run", simulate=True))
+        self.assertIn("DPkg::Lock::Timeout=45", rp.files_argv(["/a.deb"], "DeepOps::Run", wait="45"))
 
 
 FILES = """

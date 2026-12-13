@@ -57,5 +57,6 @@
     # apt reads the architectures from dpkg: its lists follow at the next update.
     - name: Refresh the package lists for the architectures now kept
       ansible.builtin.apt:
+        lock_timeout: "{{ deepops_package_lock_timeout }}"
         update_cache: true
       when: host_baseline_foreign_removed is changed or host_baseline_foreign_added is changed

@@ -19,7 +19,6 @@
       - curl
     state: present
     update_cache: true
-    lock_timeout: "{{ docker_apt_lock_timeout }}"
 
 # The official key in /etc/apt/keyrings/docker.asc and the deb822 docker.sources, the
 # suite this release's codename (roles/package_repos, the one way a repository is added).
@@ -46,11 +45,9 @@
 
 # "sudo apt-get update" then install, docker-ce and docker-ce-cli at
 # docker_engine_version ("Install a specific version"); never downgraded here.
-# lock_timeout rides out unattended-upgrades.
 - name: Install Docker Engine + plugins
   repo_package:
     use: apt
     name: "{{ docker_packages | map('regex_replace', '^(docker-ce|docker-ce-cli)$', '\\1=5:' ~ docker_engine_version ~ '-1~*') | list }}"
     state: present
     update_cache: true
-    lock_timeout: "{{ docker_apt_lock_timeout }}"

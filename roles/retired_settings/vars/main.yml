@@ -4,6 +4,7 @@
 # this role and a deploy stops on it; scripts/deepops/config_lint.py reports a document
 # or config that still names one. Add a name here when a setting is renamed or removed.
 retired_settings:
+  docker_apt_lock_timeout: deepops_package_lock_timeout in roles/deepops_paths, the one wait of every package task for apt's or dnf's lock
   slurm_partition_defaults: slurm_partition_conf, the site's layer over deepops' slurm_partition_conf_defaults (setting deepops' layer replaced it whole, its DefaultTime too)
   slurm_max_job_timelimit: MaxTime in slurm_partition_conf, which every partition reads (this reached only the default partition)
   slurm_default_job_timelimit: DefaultTime in slurm_partition_conf, which every partition reads (this reached only the default partition)

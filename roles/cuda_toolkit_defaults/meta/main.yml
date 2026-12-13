@@ -1,6 +1,7 @@
 ---
 dependencies:
   - role: nvidia_versions  # nvidia_driver_cuda_release
+  - role: deepops_paths  # deepops_package_lock_timeout
 
 galaxy_info:
   namespace: deepops

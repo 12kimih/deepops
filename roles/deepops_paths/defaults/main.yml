@@ -66,6 +66,10 @@ host_audit_config_dirs:
 # (host_drift_apt_tools knows its command line by its shape); its dnf module records no
 # command line at all.
 deepops_package_mark: "DeepOps::Run"
+# How long every package task waits for apt's or dnf's lock, in seconds: an unattended
+# upgrade holds dpkg's for minutes, longer than the modules' own minute (repo_package
+# applies it; the package modules name it).
+deepops_package_lock_timeout: 600
 # The command search path of a script a daemon runs with little or no environment
 # (slurmd's prolog and epilog, systemd-shutdown's hooks): set and exported by the script,
 # so a program it runs through timeout, xargs or env is found in sbin too (glibc's own

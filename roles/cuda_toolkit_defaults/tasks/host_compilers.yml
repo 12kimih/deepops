@@ -16,6 +16,7 @@
 # the index changes nothing installed.
 - name: Refresh the package index the choice reads (Debian family)
   ansible.builtin.apt:
+    lock_timeout: "{{ deepops_package_lock_timeout }}"
     update_cache: true
     cache_valid_time: 3600
   changed_when: false

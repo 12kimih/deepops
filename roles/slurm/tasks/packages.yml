@@ -89,7 +89,6 @@
     state: present
     update_cache: true
     allow_downgrade: false
-    lock_timeout: 600
   vars:
     _family: "{{ ansible_facts.os_family }}"
     _packages: >-

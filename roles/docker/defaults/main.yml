@@ -34,11 +34,6 @@ docker_conflicting_packages:
   RedHat: [docker, docker-client, docker-client-latest, docker-common, docker-latest,
            docker-latest-logrotate, docker-logrotate, docker-engine, podman, runc]
 
-# Wait up to this many seconds for the apt/dpkg lock instead of failing immediately --
-# unattended-upgrades on a freshly booted node often holds it (the classic
-# "dpkg frontend lock was locked by another process" error).
-docker_apt_lock_timeout: 300
-
 # The signing keys, checked on download (sha256) and by fingerprint, as the install docs
 # give them. Ubuntu and Debian share one key; the RHEL and Rocky Linux trees another.
 docker_apt_key_checksum: "sha256:1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570"

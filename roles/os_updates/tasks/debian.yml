@@ -39,7 +39,6 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
-    lock_timeout: 600
   when: os_updates_policy == "security"
 
 - name: Remove unattended-upgrades

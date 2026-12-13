@@ -88,6 +88,7 @@
 
     - name: Upgrade every package (RHEL family)
       ansible.builtin.dnf:
+        lock_timeout: "{{ deepops_package_lock_timeout }}"
         name: "*"
         state: latest
         update_only: true

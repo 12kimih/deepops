@@ -1175,6 +1175,26 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(offenders, [], "environment: {DEBIAN_FRONTEND: noninteractive}")
         scan.check(self)
 
+    def test_a_package_task_waits_for_the_package_lock_one_way(self):
+        # apt and dnf give up on a held lock in a minute (lock_timeout's default), and
+        # unattended-upgrades holds dpkg's for longer: enroot's removal failed on two
+        # servers that way (2026-12-14). One wait for every package task, the site's.
+        want = "{{ deepops_package_lock_timeout }}"
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, ansible_files()):
+            if "/molecule/" in rel(path):
+                continue
+            for task in tasks(path):
+                name, args = module(task)
+                if name in ("apt", "package", "dnf", "dnf5") and (
+                    not isinstance(args, dict) or args.get("lock_timeout") != want
+                ):
+                    offenders.append(f'{rel(path)}: {task.get("name")}: lock_timeout: "{want}"')
+                if name == "repo_package" and isinstance(args, dict) and "lock_timeout" in args:
+                    offenders.append(f"{rel(path)}: {task.get('name')}: repo_package applies it itself")
+        self.assertEqual(offenders, [])
+        scan.check(self)
+
     def test_only_host_baseline_sets_kernel_settings(self):
         # A sysctl written straight to a file was undone at boot by a later file (a hand
         # line in /etc/sysctl.conf) while the running value looked right; the shared
