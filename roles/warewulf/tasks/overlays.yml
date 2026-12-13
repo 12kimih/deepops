@@ -135,15 +135,14 @@
     daemon_reload: false
   loop: "{{ _warewulf_wait_dropins }}"
 
-# Configless slurmd: --conf-server from the profile's slurmctld tag, OpenHPC's slurmd.ww.
-- name: Point slurmd at the controller
-  ansible.builtin.copy:
-    src: slurmd.ww
-    dest: "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/etc/sysconfig/slurmd.ww"
-    owner: root
-    group: root
-    mode: "0644"
-  when: warewulf_slurm
+# slurmd's options (configless --conf-server, the PMIx settings for containers) are the
+# image's, written by roles/slurm as on any host: the one writer. OpenHPC's slurmd.ww in
+# the system overlay replaced that file at boot with its --conf-server line alone, and
+# the PMIx settings were lost (2026-12-14): an overlay deepops wrote before goes.
+- name: Leave slurmd's options to the image
+  ansible.builtin.file:
+    path: "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/etc/sysconfig/slurmd.ww"
+    state: absent
 
 - name: Read munge's account on the server
   ansible.builtin.getent:
@@ -188,7 +187,6 @@
     path: "{{ item }}"
     state: absent
   loop:
-    - "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/etc/sysconfig/slurmd.ww"
     - "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs/etc/munge"
   when: not warewulf_slurm
 

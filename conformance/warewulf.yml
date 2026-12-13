@@ -170,9 +170,10 @@ upstreams:
       - id: slurm-configless
         text: 'OpenHPC 4.2.1 5.6: slurmd.ww (SLURMD_OPTIONS=''--conf-server {{.Tags.slurmctld}}'') at /etc/sysconfig/slurmd.ww in the nodeconfig overlay, the profile''s slurmctld tag the controller; munge.key in the secrets runtime overlay, /etc/munge and the key owned by munge''s uid and gid, 0700 and 0400; munge and sshd start after wwclient (a wait-wwclient.conf drop-in each, 5.5 and 5.6).'
         source: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf
-        code: [roles/warewulf/defaults/main.yml#warewulf_slurm, roles/warewulf/files/slurmd.ww, "roles/warewulf/tasks/overlays.yml#Hand the nodes MUNGE's key in the runtime overlay", "roles/warewulf/tasks/overlays.yml#Have the services that read the runtime overlay wait for it", roles/warewulf/defaults/main.yml#warewulf_slurmctld]
+        code: [roles/warewulf/defaults/main.yml#warewulf_slurm, "roles/warewulf/tasks/overlays.yml#Leave slurmd's options to the image", "roles/warewulf/tasks/overlays.yml#Hand the nodes MUNGE's key in the runtime overlay", "roles/warewulf/tasks/overlays.yml#Have the services that read the runtime overlay wait for it", "roles/slurm/tasks/compute.yml#Configure slurmd for configless and pmix"]
         expect: {warewulf_slurm: true}
-        verdict: conforms
+        verdict: deviates
+        reason: "The munge key and the wait-wwclient drop-ins are as the guide gives them; slurmd's options are not the overlay's slurmd.ww but the image's /etc/sysconfig/slurmd, written by roles/slurm as on any host: the overlay replaced that file at boot with the --conf-server line alone, and the PMIx settings the pyxis wiki gives for MPI in containers were lost (2026-12-14)."
       - id: image-import
         text: '`wwctl image import docker://ghcr.io/warewulf/warewulf-rockylinux:9 rockylinux-9 --build` (the quickstart) and `... :10 rocky-10 --syncuser` (OpenHPC 5.3); "Most images in Docker Hub are not bootable ... The Warewulf project maintains a set of example OS images". The role imports the project''s image of the server''s release by digest, with --syncuser, then builds it (Building Images; OpenHPC builds it in 5.7.2).'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/images.rst

@@ -138,9 +138,8 @@ def warewulf_profile_fields(settings):
     """The deepops profile, as OpenHPC 4.2.1's "nodes" profile (sections 5.2, 5.5,
     5.6): the image, the site overlays (system: the node configuration, the server's
     time zone, not the SSH host keys; runtime: the users, the secrets, the SSH host
-    keys), the boot network's shared settings, the Slurm controller's tag, then the
-    site's own fields (settings["extra"]) over it. SETTINGS: image, system_overlay,
-    runtime_overlay, netdev, netmask, gateway, dns_servers, network_devices, slurmctld,
+    keys), the boot network's shared settings, then the site's own fields (settings["extra"]) over it. SETTINGS: image, system_overlay,
+    runtime_overlay, netdev, netmask, gateway, dns_servers, network_devices,
     ipxe_menu_entry (the IPXEMenuEntry tag), extra, and set (the node set it is the
     profile of, for its comment)."""
     who = f"the node set {settings['set']}" if settings.get("set") else "every node of [warewulf-node]"
@@ -155,8 +154,6 @@ def warewulf_profile_fields(settings):
     if devices:
         profile["network devices"] = devices
     tags = {}
-    if settings.get("slurmctld"):
-        tags["slurmctld"] = str(settings["slurmctld"])
     if settings.get("ipxe_menu_entry"):
         tags["IPXEMenuEntry"] = str(settings["ipxe_menu_entry"])
     if tags:

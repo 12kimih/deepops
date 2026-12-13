@@ -190,7 +190,6 @@ class Profile(unittest.TestCase):
                 "netmask": "255.255.255.0",
                 "gateway": "192.0.2.254",
                 "dns_servers": ["192.0.2.53", "192.0.2.54"],
-                "slurmctld": "192.0.2.1",
             }  # fmt: skip
         )
         self.assertEqual(profile["image name"], "rockylinux-9.9")
@@ -207,17 +206,15 @@ class Profile(unittest.TestCase):
                 }
             },  # fmt: skip
         )
-        self.assertEqual(profile["tags"], {"slurmctld": "192.0.2.1"})
+        self.assertNotIn("tags", profile)  # slurmd's options are the image's (roles/slurm)
 
     def test_further_devices_are_the_profiles_beside_the_boot_one(self):
         profile = _ww.warewulf_profile_fields({**self.BASE, "netdev": "eno1", "network_devices": Nodes.IB})
         self.assertEqual(profile["network devices"], {"default": {"device": "eno1"}, **Nodes.IB})
 
     def test_the_boot_method_is_the_ipxe_menu_entry_tag(self):
-        profile = _ww.warewulf_profile_fields(
-            {**self.BASE, "slurmctld": "192.0.2.1", "ipxe_menu_entry": "dracut"}
-        )
-        self.assertEqual(profile["tags"], {"slurmctld": "192.0.2.1", "IPXEMenuEntry": "dracut"})
+        profile = _ww.warewulf_profile_fields({**self.BASE, "ipxe_menu_entry": "dracut"})
+        self.assertEqual(profile["tags"], {"IPXEMenuEntry": "dracut"})
         profile = _ww.warewulf_profile_fields({**self.BASE, "ipxe_menu_entry": ""})
         self.assertNotIn("tags", profile)
 

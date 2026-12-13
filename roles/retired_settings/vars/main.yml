@@ -64,6 +64,7 @@ retired_settings:
   epel_package: package_repos_epel_* in roles/package_repos
   epel_key_url: package_repos_epel_* in roles/package_repos
   software_remove_packages: host_baseline_absent_packages (playbooks/generic/host-baseline.yml)
+  warewulf_slurmctld: slurm_conf_servers in roles/slurm, the image's slurmd options as on any host (the overlay that read this tag replaced them, PMIx settings lost)
   software_vendor_debs: software_vendor_packages in roles/deploy_defaults (a .deb or an .rpm, the same {file, sha256})
   nvidia_cuda_toolkit_install: slurm_install_cuda_toolkit in roles/deploy_defaults (the first slurm-master installs; off removes)
   slurm_cluster_install_cuda: slurm_install_cuda in roles/deploy_defaults (off removes the toolkit)

@@ -98,12 +98,12 @@
           - "'device' not in stored.n1['network devices']['ib']"
           - stored.n2['network devices']['ib']['device'] == 'ibs8f0'
           - "'deepops-secrets' in profile['runtime overlay']"
-          - profile['tags']['slurmctld'] == warewulf_ipaddr
+          - "'slurmctld' not in profile.get('tags', {})"
           - profile['network devices']['default']['tags']['DNS1'] == '192.0.2.53'
           - "profile['network devices']['ib'] == {'type': 'infiniband', 'device': 'ibp1s0', 'netmask': '255.255.255.0'}"
           - warewulf_images_listed.stdout is search('rockylinux-')
           - key.stat.mode == '0400' and key.stat.pw_name == 'munge'
-          - slurmd.stat.exists and munge_wait.stat.exists
+          - not slurmd.stat.exists and munge_wait.stat.exists  # slurmd's options are the image's
           - not hosts_template.stat.exists
           - runtime_image.stat.exists and node_image.stat.exists and login_image.stat.exists
           # The login host: its set's profile, its own image, its set's name server.

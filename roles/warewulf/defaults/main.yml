@@ -123,15 +123,12 @@ warewulf_profile_settings: {}
 # warewulf_node_sets: {<set>: {ipxe_menu_entry: ...}}.
 warewulf_ipxe_menu_entry: ""
 
-# The Slurm client's settings for the nodes, in the site overlays (OpenHPC 4.2.1
-# section 5.6): slurmd fetches slurm.conf from the controller (configless,
-# SLURMD_OPTIONS --conf-server), and MUNGE's key, from slurm_munge_key_file, reaches
-# root alone through the runtime overlay. The image needs slurmd and munge installed,
-# munge's own key removed and both enabled (docs/slurm-cluster/warewulf.md).
+# The Slurm client on the nodes: MUNGE's key, from slurm_munge_key_file, reaches root
+# alone through the runtime overlay. slurmd's options (configless --conf-server, the
+# PMIx settings) are the image's, from roles/slurm as on any host. The image needs slurmd
+# and munge installed, munge's own key removed and both enabled
+# (docs/slurm-cluster/warewulf.md).
 warewulf_slurm: true
-# Where slurmd fetches its configuration: the controller (slurmctld's host and port),
-# the server itself unless the site names another.
-warewulf_slurmctld: "{{ warewulf_ipaddr }}"
 
 # Further files only root on a node reads, through the runtime overlay with MUNGE's key:
 # secrets that must never be in an image, each {src: <path on the controller>, dest: <path on

@@ -151,10 +151,10 @@ drained first); it runs only on the machine running Ansible, through the node's 
   as OpenHPC's, and every node of `[warewulf-node]`. `wwctl node set` and `wwctl profile
   set` change the same file: the next run writes the inventory's back. Further profile
   fields go in `warewulf_profile_settings`.
-- **Site overlays.** `deepops-nodeconfig` (system): `/etc/sysconfig/slurmd.ww`, which
-  points slurmd at the controller from the profile's `slurmctld` tag
-  (`warewulf_slurmctld`, the server by default), and drop-ins that start sshd, its key
-  generation and munge after wwclient. `deepops-secrets` (runtime): MUNGE's key, munge's
+- **Site overlays.** `deepops-nodeconfig` (system): drop-ins that start sshd, its key
+  generation and munge after wwclient. slurmd's options (configless `--conf-server`, the
+  PMIx settings containers need) are the image's, written by `roles/slurm` as on any
+  host, never an overlay's (OpenHPC's `slurmd.ww` replaced that file at boot). `deepops-secrets` (runtime): MUNGE's key, munge's
   own, 0400, and the site's further root-only files (`warewulf_runtime_files`, each
   `{src, dest, mode}`, 0600 by default, in directories root's alone; one dropped from
   the list goes), for secrets that must never be in an image. The profile moves the SSH
