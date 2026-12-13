@@ -142,6 +142,8 @@
       ansible.builtin.set_fact:
         num_nodes_: "{{ node_out.stdout | default(num_nodes) }}"
 
+    # One task per GPU, -g 1 (nccl-tests' README); MPI's start-up is the cluster's
+    # MpiDefault (PMIx, which pyxis passes into the container), as for any user's job.
     - name: Set nccl run command
       ansible.builtin.set_fact:
         ncclcmd: |
@@ -152,7 +154,6 @@
             --ntasks-per-node={{ num_gpus }} \
             --gpus-per-task=1 \
             --exclusive \
-            --mpi=pmi2 \
             --no-container-remap-root \
             --container-image="{{ nccl_tests_container }}" \
             {{ srun_options }} \
