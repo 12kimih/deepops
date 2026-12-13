@@ -41,6 +41,10 @@ doc-gpu    every GPU command a document runs on a node through ansible or ssh go
            through systemd-run: the Slurm login setup hides the GPUs from the ssh
            service, so nvidia-smi there finds none (the roles' tasks do the same).
 retired    no config sets a setting deepops retired (the deploy would stop on it).
+layers     no config sets deepops' own layer of a setting the site has one of (X_defaults
+           beside X in the roles' defaults, slurm_conf_defaults beside slurm_conf): the
+           site's value would replace deepops' layer whole, every key the site did not
+           name dropped without a word. The site sets X, which goes over it.
 removals   deepops_component_removals names only components with removal: explicit
            in the registry (any other name fails every deploy).
 duplicates no variable file sets a key twice in one mapping: Ansible keeps the last and
@@ -743,6 +747,26 @@ def check_retired():
     return problems
 
 
+def check_layers():
+    """No config sets deepops' layer X_defaults where the roles give the site X over it."""
+    names = settings.owners()
+    layers = {
+        n: n.removesuffix("_defaults")
+        for n in names
+        if n.endswith("_defaults") and n.removesuffix("_defaults") in names
+    }
+    problems = []
+    for label, tree, private in configs():
+        for src in settings.Config(tree).sources:
+            for e in src.entries:
+                if e.active and e.name in layers:
+                    problems.append(
+                        f"layers: {where(label, src.rel, e, private)}: {e.name} is deepops' layer, which this"
+                        f" would replace whole: set {layers[e.name]}, which goes over it"
+                    )
+    return problems
+
+
 # Paths retired with what replaces them: a config or doc still naming one points people
 # at nothing.
 RETIRED_PATHS = {
@@ -1019,6 +1043,7 @@ CHECKS = {
     "copies": check_copies,
     "channel-ids": check_channel_ids,
     "retired": check_retired,
+    "layers": check_layers,
     "retired-paths": check_retired_paths,
     "removals": check_removals,
 }

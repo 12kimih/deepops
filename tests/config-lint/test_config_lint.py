@@ -124,6 +124,19 @@ class Retired(Configs):
             found = cl.check_retired()
         self.assertEqual(found, ["retired: config/group_vars/all.yml:2: old_site is retired: set x instead"])
 
+    def test_a_config_setting_deepops_layer_is_reported(self):
+        self.write("#x: 1\n", "x: 2\nthing_defaults: {a: 1}\nlone_defaults: 1\n")
+        owners = {"thing": None, "thing_defaults": None, "lone_defaults": None}
+        with mock.patch.object(cl.settings, "owners", return_value=owners):
+            found = cl.check_layers()
+        self.assertEqual(
+            found,
+            [
+                "layers: config/group_vars/all.yml:2: thing_defaults is deepops' layer, which this"
+                " would replace whole: set thing, which goes over it"
+            ],
+        )
+
 
 class MappingKeys(Configs):
     def test_a_key_the_mapping_lacks_is_reported(self):

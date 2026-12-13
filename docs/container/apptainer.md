@@ -40,5 +40,7 @@ From the [admin guide](https://github.com/apptainer/apptainer-admindocs/blob/1.6
   keep them, and `APPTAINER_TMPDIR`, on local disk such as the job's `/tmp`.
 - Pulling the same remote image from many tasks at once can race in a shared cache
   (`~/.apptainer/cache`): pull once to a SIF file, then run that file in the parallel step.
+  In a job the cache is the job's own `/tmp/apptainer-cache` (`APPTAINER_CACHEDIR`, from
+  `user_environment_defaults`), so its layers never land on the shared home.
 
 Private registries: see [Docker login](docker-login.md#singularity).

@@ -755,8 +755,11 @@ def cluster(config):
 
 def partition_layer(group):
     """What every partition shares as roles/slurm renders it: the site's
-    slurm_partition_conf over deepops' slurm_partition_defaults, a null leaving a key out."""
-    merged = {**(group.get("slurm_partition_defaults") or {}), **(group.get("slurm_partition_conf") or {})}
+    slurm_partition_conf over deepops' slurm_partition_conf_defaults, a null leaving a key out."""
+    merged = {
+        **(group.get("slurm_partition_conf_defaults") or {}),
+        **(group.get("slurm_partition_conf") or {}),
+    }
     return {k: v for k, v in merged.items() if v is not None and v != ""}
 
 
