@@ -157,12 +157,13 @@ class SignIn(unittest.TestCase):
             try:
                 urllib.request.urlopen(f"{cls.url}/api/health", timeout=5).close()
                 break
-            except OSError as e:
-                if isinstance(e, urllib.error.HTTPError):
-                    e.close()
-                if time.monotonic() > end:
-                    raise AssertionError(cls.logs()) from None
-                time.sleep(0.5)
+            except urllib.error.HTTPError as e:
+                e.close()
+            except OSError:
+                pass
+            if time.monotonic() > end:
+                raise AssertionError(cls.logs())
+            time.sleep(0.5)
 
     @classmethod
     def docker(cls, *args):
