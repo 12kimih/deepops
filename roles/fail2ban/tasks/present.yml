@@ -145,7 +145,8 @@
   when: fail2ban_blocklist_file | length == 0
 
 # What was banned before it was declared otherwise: fail2ban keeps its bans through a
-# restart, an address exempt since then too, and one taken out of the declared list.
+# restart, an address exempt since then too, and one taken out of the declared list. A
+# node image runs no fail2ban: its nodes boot with none banned.
 - name: Read the bans
   ansible.builtin.command:
     argv: [fail2ban-client, banned]
@@ -154,6 +155,7 @@
   check_mode: false  # read-only; --check needs the result
   # Under --check on a host without it, nothing is banned.
   failed_when: fail2ban_banned.rc != 0 and not ansible_check_mode
+  when: not deepops_image_build | bool
 
 - name: Lift the bans the declarations rule out
   change_command:
