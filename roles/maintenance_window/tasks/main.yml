@@ -57,7 +57,8 @@
     group: root
     mode: "0700"
 
-# The works are armed only when a rehearsal carried each kind on this host.
+# The works are armed only when a rehearsal carried each kind on this host; the
+# administrators' own (by_hand) is never carried by the run, so never rehearsed.
 - name: Read which works were rehearsed here
   ansible.builtin.slurp:
     src: "{{ _maintenance_window_rehearsed }}"
@@ -69,7 +70,7 @@
     _maintenance_window_unrehearsed: "{{ _kinds | difference(_rehearsed) }}"
     _maintenance_window_is_armed: "{{ maintenance_window_armed | bool and _kinds | difference(_rehearsed) | length == 0 }}"
   vars:
-    _kinds: "{{ maintenance_window_works | map(attribute='kind') | unique | list }}"
+    _kinds: "{{ maintenance_window_works | map(attribute='kind') | reject('eq', 'by_hand') | unique | list }}"
     _rehearsed: "{{ (maintenance_window_rehearsed.content | default('e30=') | b64decode | from_json).kinds | default([]) }}"
 
 - name: Say which works are not armed

@@ -497,6 +497,36 @@ class TheRun(Base):
         self.assertEqual((late.state["phase"], Stop.carried), ("skipped", 0))
         self.assertIn("scontrol delete ReservationName=maintenance", self.words())
 
+    def test_the_administrators_own_work_waits_for_them_and_holds_past_the_end(self):
+        hand = {"kind": "by_hand", "what": "NVIDIA driver 620, reboot"}
+        self.assertEqual(self.started([hand])[0].needs(), {"jobs": mw.ALL, "sessions": None})
+        self.w.queue = [job(1, "x", "2026-12-12T00:00")]
+        run, chat = self.started([hand])  # armed, but the run never carries it
+        run.tick_now()
+        self.assertEqual(run.state["phase"], "waiting")
+        self.assertIn("scancel 1", self.words())
+        self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "NVIDIA driver 620, reboot" in t])
+        # the end comes first: closed and extended, never opened on half-done nodes
+        self.w.t = mw.when(END) + 60
+        late, _ = self.started([hand])
+        late.tick_now()
+        self.assertEqual(late.state["phase"], "held")
+        self.assertFalse([c for c in self.words() if c.startswith("scontrol delete")])
+        # the administrators' `works`: done, the cluster opens
+        done, _ = self.started([hand])
+        self.assertEqual(done.works_now(), 0)
+        self.assertEqual(done.state["phase"], "done")
+        self.assertIn("scontrol delete ReservationName=maintenance", self.words())
+
+    def test_the_administrators_work_says_what_it_is(self):
+        for work in (
+            {"kind": "by_hand"},
+            {"kind": "by_hand", "what": " "},
+            {"kind": "by_hand", "what": "x", "y": 1},
+        ):
+            with self.subTest(work=work), self.assertRaises(mw.config.ConfigError):
+                self.config([work])
+
     def test_logins_are_proven_before_the_end_is_said(self):
         self.w.unreadable = {ME}
         run, chat = self.started([{"kind": "stop"}])

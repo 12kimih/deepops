@@ -725,7 +725,53 @@ class PrivateDirs:
         pass
 
 
-WORKS = {w.kind: w for w in (MoveToOwners, PrivateDirs)}
+class ByHand:
+    """What the administrators do on the nodes themselves with every job stopped: a
+    driver branch, firmware, a kernel every node reboots into. The run at the start stops
+    every job and calls them; their `works` once it is done is the statement that it is,
+    and opens the cluster. A window whose end comes first stays closed (held): a node
+    half through it takes no job."""
+
+    kind = "by_hand"
+    by_hand = True
+
+    @staticmethod
+    def check(work):
+        extra = sorted(set(work) - {"kind", "what"})
+        if extra:
+            raise ValueError(f"{', '.join(extra)}: not a setting of this work")
+        if not isinstance(work.get("what"), str) or not work["what"].strip():
+            raise ValueError("what: what the administrators do, in a few words")
+
+    def __init__(self, work):
+        self.work = work
+        self.label = f"{self.kind} {work['what']}"
+
+    def needs(self):
+        return {"jobs": ALL, "sessions": None}
+
+    def tells(self, run, jobs):
+        return []
+
+    def done(self, run):
+        return "end" in run.state["marks"].get(self.label, {})
+
+    def refusals(self, run):
+        return []
+
+    def carry(self, run):
+        enforcement.require(run.mode, "record the administrators' work as done")
+        run.mark(self.label, "begin")
+        run.mark(self.label, "end")
+
+    def finish(self, run):
+        pass
+
+    def after(self, run):
+        pass
+
+
+WORKS = {w.kind: w for w in (MoveToOwners, PrivateDirs, ByHand)}
 
 
 # --- The run -----------------------------------------------------------------------------
@@ -1212,18 +1258,29 @@ class Run:
             except Exception as e:  # noqa: BLE001
                 self.hold(f"{type(e).__name__}: {e}")
                 raise
-        if not self.cfg["armed"]:
+        hand = [w.work["what"] for w in self.by_hand()]
+        if not self.cfg["armed"] or hand:
             if self.state["phase"] != "waiting":
                 self.call(
-                    f"Maintenance window {self.cfg['start']} is open and its works are not armed: "
-                    f"run `{self.command()} works`."
-                )
+                    f"Maintenance window {self.cfg['start']} is open, every job stopped, and "
+                    + (f"its works are the administrators': {'; '.join(hand)}. Once done, "
+                       if hand else "its works are not armed: ")
+                    + f"run `{self.command()} works`."
+                )  # fmt: skip
                 self.phase("waiting")
             return OK
         return self.works_now()
 
+    def by_hand(self):
+        return [w for w in self.works if getattr(w, "by_hand", False)]
+
     def lapse(self):
-        """A window whose end came with its works never run: finished as it stands."""
+        """A window whose end came with its works never run: finished as it stands, but
+        held while the administrators' own work is not said done (its nodes may be half
+        through it)."""
+        if self.by_hand():
+            self.hold("the window's end came before the administrators' work was said done")
+            return CANNOT_RUN
         self.note("the window's end came and its works were never run")
         return self.works_now(finish_only=True)
 
