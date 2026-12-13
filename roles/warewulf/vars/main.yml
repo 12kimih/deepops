@@ -74,6 +74,20 @@ _warewulf_node_mounts: >-
                           'options': entry.mntops | default('defaults')}) -%}
   {%- endfor -%}
   {{ out }}
+# Each node's mounts of its own, {node: [fstab entries]}: its job directories' disks,
+# on a node of [warewulf-node] job_scratch is on for that names its disks
+# (job_scratch_devices, roles/job_scratch_defaults). The filesystem is made by a run on
+# the booted node (roles/job_scratch); its mount is here, since Warewulf writes a node's
+# /etc/fstab at every boot.
+_warewulf_node_own_fstab: >-
+  {%- set out = {} -%}
+  {%- set scratch = deepops_component_registry | component_hosts(groups, 'job_scratch', deepops_component_removals) -%}
+  {%- for node in groups | machines('warewulf-node') if node in scratch -%}
+  {%-   if (hostvars[node].job_scratch_devices | default([])) | length > 0 -%}
+  {%-     set _ = out.update({node: [job_scratch_disk_mount]}) -%}
+  {%-   endif -%}
+  {%- endfor -%}
+  {{ out }}
 # What the image play read of each node the image boots (the play on warewulf-node,
 # playbooks/provisioning/warewulf-image.yml): its name, memory and local facts (roles/facts),
 # for every node it reached. A node it did not reach is not in it (warned there).

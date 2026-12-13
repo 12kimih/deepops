@@ -82,6 +82,16 @@ class Nodes(unittest.TestCase):
         self.assertNotIn("device", nodes["n1"]["network devices"]["default"])
         self.assertEqual(nodes["n2"]["network devices"]["default"]["device"], "eth1")
 
+    def test_a_node_with_its_own_disks_gets_the_shared_mounts_and_its_own(self):
+        shared = [{"spec": "hub:/sw", "file": "/sw", "vfstype": "nfs", "mntops": "defaults"}]
+        scratch = {"spec": "LABEL=job-scratch", "file": "/var/spool/slurmd-private", "vfstype": "xfs"}
+        nodes = _ww.warewulf_nodes(HOSTVARS, ["n1", "n2"], "nodes", fstab=shared, own_fstab={"n2": [scratch]})
+        self.assertNotIn("resources", nodes["n1"], "a node without mounts of its own keeps the profile's")
+        self.assertEqual(nodes["n2"]["resources"], {"fstab": shared + [scratch]})
+        twice = {"n2": [dict(scratch, file="/sw")]}
+        with self.assertRaisesRegex(ValueError, "mounted twice"):
+            _ww.warewulf_nodes(HOSTVARS, ["n2"], "nodes", fstab=shared, own_fstab=twice)
+
     def test_no_nodes(self):
         self.assertEqual(_ww.warewulf_nodes(HOSTVARS, [], "nodes"), {})
         self.assertEqual(_ww.warewulf_hosts({}), [])

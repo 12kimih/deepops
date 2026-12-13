@@ -1,0 +1,93 @@
+---
+# The job directories' filesystem in an image file on the root filesystem, loop-mounted.
+- name: Read the filesystem the image takes its space from
+  ansible.builtin.command:
+    argv: [findmnt, --bytes, --noheadings, --output, "SIZE,AVAIL", --target, "{{ job_scratch_file | dirname }}"]
+  register: job_scratch_host_fs
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Read the image's size
+  ansible.builtin.command:
+    argv: [sh, -c, 'stat -c %s -- "$1" 2>/dev/null || echo 0', read-job-scratch, "{{ job_scratch_file }}"]
+  register: job_scratch_found
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Work out the image's size
+  vars:
+    _gib: "{{ 1024**3 }}"
+    _fs: "{{ job_scratch_host_fs.stdout.split() | map('int') | list }}"
+    _lines: "{{ job_scratch_found.stdout_lines + [''] }}"
+  ansible.builtin.set_fact:
+    _job_scratch:
+      fs_size: "{{ _fs[0] }}"
+      fs_avail: "{{ _fs[1] }}"
+      reserve: "{{ _fs[0] * (job_scratch_reserve[:-1] | int) // 100 }}"
+      asked: >-
+        {{ ((_fs[0] * (job_scratch_size[:-1] | int) // 100) if job_scratch_size.endswith('%')
+            else (job_scratch_size ~ 'B') | human_to_bytes) // (_gib | int) * (_gib | int) }}
+      # What the image can reach: its own size plus what is free beyond the reserve.
+      room: >-
+        {{ ((_lines[0] | int) + (_fs[1] | int) - (_fs[0] | int) * (job_scratch_reserve[:-1] | int) // 100)
+           // (_gib | int) * (_gib | int) }}
+      current: "{{ _lines[0] | int }}"
+
+- name: Check the image only grows
+  ansible.builtin.assert:
+    that: _job_scratch.asked | int >= _job_scratch.current | int
+    fail_msg: >-
+      {{ job_scratch_file }} is {{ _job_scratch.current | int | human_readable }} and
+      job_scratch_size asks for {{ _job_scratch.asked | int | human_readable }}: XFS cannot
+      shrink. Remove the component and deploy it again on an idle node.
+    quiet: true
+
+# job_scratch_size is an upper bound: a node whose root filesystem holds more gets a
+# smaller image (Slurm's TmpDisk follows it), never one that eats into the reserve, and
+# never smaller than the image it has.
+- name: Size the image within the space it can get
+  ansible.builtin.set_fact:
+    _job_scratch: "{{ _job_scratch | combine({'wanted': [[_job_scratch.asked | int, _job_scratch.room | int] | min, _job_scratch.current | int] | max}) }}"
+
+- name: Check the filesystem has room for an image
+  ansible.builtin.assert:
+    that: _job_scratch.wanted | int > 0
+    fail_msg: >-
+      {{ job_scratch_file }} would get nothing: {{ _job_scratch.fs_avail | int | human_readable }}
+      is free of {{ _job_scratch.fs_size | int | human_readable }} and {{ job_scratch_reserve }}
+      ({{ _job_scratch.reserve | int | human_readable }}) stays free. Free the space on the
+      root filesystem first (du -xh --max-depth=3 / shows what holds it); nothing was changed.
+    quiet: true
+
+- name: Say the image's size
+  ansible.builtin.debug:
+    msg: >-
+      {{ job_scratch_file }}: {{ _job_scratch.wanted | int | human_readable }}
+      (job_scratch_size {{ _job_scratch.asked | int | human_readable }}, room
+      {{ _job_scratch.room | int | human_readable }}, now {{ _job_scratch.current | int | human_readable }})
+
+- name: Create the image
+  change_command:
+    argv:
+      - sh
+      - -c
+      - 'umask 077 && fallocate --length "$2" -- "$1" && mkfs.xfs -q -L job-scratch -- "$1"'
+      - create-job-scratch
+      - "{{ job_scratch_file }}"
+      - "{{ _job_scratch.wanted }}"
+  when: _job_scratch.current | int == 0
+
+# fallocate extends the file, losetup makes the loop device see it, xfs_growfs grows
+# the mounted filesystem into it; running jobs keep their files.
+- name: Grow the image and its filesystem
+  change_command:
+    argv:
+      - sh
+      - -c
+      - 'fallocate --length "$2" -- "$1" && if [ "$3" != - ]; then losetup --set-capacity "$3" && xfs_growfs -- "$4" >/dev/null; fi'
+      - grow-job-scratch
+      - "{{ job_scratch_file }}"
+      - "{{ _job_scratch.wanted }}"
+      - "{{ _job_scratch_mount.source }}"
+      - "{{ slurm_job_private_base }}"
+  when: 0 < _job_scratch.current | int < _job_scratch.wanted | int

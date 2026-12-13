@@ -1,0 +1,21 @@
+---
+# What roles/job_scratch and roles/warewulf share: which disks of a host hold the job
+# directories, and the mount that makes them the job directories' filesystem.
+#
+# The host's own disks to hold the job directories instead of an image file: whole
+# disks, each holding nothing yet, by a stable name (/dev/disk/by-id/...): the kernel's
+# names (nvme0n1) follow the order it found the disks in, which can change at a boot.
+# The names serve only to make the filesystem; from then on it is found by its label. A
+# host whose root filesystem lives in memory (a Warewulf node) has no room for the image
+# file, and a spare data disk is faster than a file on the root filesystem. One disk is
+# formatted as it is; several are striped into one first (an md RAID 0: what a job
+# leaves in its directories goes when it ends, so nothing is kept twice). A disk that
+# holds anything (a partition table, a filesystem, an array member) stops the role,
+# which never formats one; a filesystem with the label is taken as it is. The
+# filesystem is mounted by its label at every boot (job_scratch_disk_mount): a boot
+# without it leaves slurmd stopped, never the directories in memory. A Warewulf node
+# gets the mount from its own entry in nodes.conf (roles/warewulf), since Warewulf writes
+# a node's /etc/fstab at every boot; its image carries the tools and slurmd's ordering,
+# which a node without the mount ignores. []: an image file on the root filesystem
+# (roles/job_scratch: job_scratch_size, job_scratch_reserve, job_scratch_file).
+job_scratch_devices: []

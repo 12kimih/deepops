@@ -48,6 +48,13 @@ warewulf_fstab:                  # what every node mounts
   - {spec: "10.0.0.1:/home", file: /home, vfstype: nfs, mntops: "defaults,nofail"}
 ```
 
+Warewulf writes each node's `/etc/fstab` at every boot from these entries (its `fstab`
+overlay), so a line a role writes into the image never reaches a node. A node's own
+mounts are its own entries: a node with `job_scratch_devices` (and job_scratch on) gets
+`warewulf_fstab` and then its job directories' disks (`job_scratch_disk_mount`,
+roles/job_scratch_defaults), and a run on the booted node makes that filesystem once
+(`playbooks/slurm-cluster/job-scratch.yml`).
+
 Name each interface by the predictable name the kernel and udev give it (`eno1`,
 `ibp65s0`; `udevadm test-builtin net_id /sys/class/net/<if>` prints it on a running
 host), never `eth0`: Warewulf renames the interface with the node's MAC address to the

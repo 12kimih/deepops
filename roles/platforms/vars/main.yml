@@ -164,7 +164,6 @@ deepops_platforms:
       - easy-build
       - io_fairness
       - job_notice
-      - job_scratch
       - k8s-internal-container-registry
       - kerberos_client
       - ldap_server
@@ -222,7 +221,6 @@ deepops_platforms:
       - ingress_policy
       - io_fairness
       - job_notice
-      - job_scratch
       - k8s-internal-container-registry
       - kerberos_client
       - ldap_server

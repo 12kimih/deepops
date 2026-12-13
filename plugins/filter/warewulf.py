@@ -186,14 +186,20 @@ def warewulf_sets(hostvars, hosts, profile, image):
     return sets
 
 
-def warewulf_nodes(hostvars, hosts, profile, devices=None, netdev=None, sets=None):
+def warewulf_nodes(
+    hostvars, hosts, profile, devices=None, netdev=None, sets=None, fstab=None, own_fstab=None
+):
     """{name: node} for nodes.conf: each host of HOSTS with the default profile and its
     node set's (warewulf_node_set, else PROFILE), and its boot device's address and hardware address from its HOSTVARS
     (warewulf_node_ipaddr, else ansible_host; warewulf_hwaddr; warewulf_node_netdev where it
     differs from NETDEV, the profile's), and the fields of its further network devices
     (warewulf_network_devices) that differ from DEVICES, the profile's: a node carries
     only what is its own. A node of another set compares with its set's profile: SETS
-    (warewulf_node_sets) replaces network_devices and netdev there. A host without
+    (warewulf_node_sets) replaces network_devices and netdev there. A node with mounts of
+    its own (OWN_FSTAB, {host: [fstab entries]}: its local disks) gets the profile's
+    FSTAB (warewulf_fstab) and then its own as its resources: Warewulf's fstab overlay
+    writes a node's /etc/fstab at every boot from that, and a node's resources key
+    stands for the profile's whole. A host without
     a hardware address, or two hosts with one address, are refused: a node nobody can
     tell apart never boots its own image."""
     nodes, seen = {}, {}
@@ -235,6 +241,18 @@ def warewulf_nodes(hostvars, hosts, profile, devices=None, netdev=None, sets=Non
             "profiles": ["default", node_set],
             "network devices": {NETNAME: node_netdev} | own,
         }
+        mounts = (own_fstab or {}).get(str(host)) or []
+        if mounts:
+            taken = [str(entry["file"]) for entry in fstab or []]
+            for entry in mounts:
+                if str(entry["file"]) in taken:
+                    raise ValueError(
+                        f"{host}: {entry['file']} is mounted twice (warewulf_fstab and its own disks)"
+                    )
+                taken.append(str(entry["file"]))
+            nodes[str(host)]["resources"] = {
+                "fstab": [dict(e) for e in fstab or []] + [dict(e) for e in mounts]
+            }
     return nodes
 
 

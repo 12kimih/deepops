@@ -5,9 +5,10 @@
 # OS, slurmd, its logs and the container caches live. A deploy sets it from
 # deepops_components (slurm_enable_job_scratch, on slurm-node).
 #
-# The filesystem is XFS in a file preallocated on the root filesystem and loop-mounted
-# at slurm_job_private_base (most nodes have one disk, all of it the root filesystem),
-# mounted with prjquota so a later limit per job needs no remount. Slurm learns its size
+# The filesystem is XFS on the node's own disks (job_scratch_devices,
+# roles/job_scratch_defaults) or, by default, in a file preallocated on the root
+# filesystem and loop-mounted at slurm_job_private_base (most nodes have one disk, all of
+# it the root filesystem), mounted with prjquota so a later limit per job needs no remount. Slurm learns its size
 # (TmpFS, each node's TmpDisk in roles/slurm), so `--tmp=SIZE` places a job on a node
 # with that much. Deploy it while the node runs no jobs: the first mount would hide the
 # directories of running ones, and the role stops if it finds any.

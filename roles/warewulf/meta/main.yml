@@ -4,6 +4,8 @@ dependencies:
     vars: {platforms_role: warewulf}
   - role: deepops_paths  # deepops_cache_dir, where the release RPM is kept
   - role: slurm_paths  # slurm_munge_key_file, the key the nodes get
+  - role: deploy_defaults  # deepops_component_registry: the nodes job_scratch is on
+  - role: job_scratch_defaults  # job_scratch_disk_mount, a node's own disks' mount
 
 galaxy_info:
   namespace: deepops

@@ -112,6 +112,21 @@ loop-mounted at the base
 (`nodev,nosuid,noatime`, with `prjquota` so a limit per job needs no remount).
 slurmd starts only with it mounted.
 
+A node with empty disks of its own takes them instead (`job_scratch_devices`): one is
+formatted as it is, several are striped into one md RAID 0 first, and the filesystem
+is labelled `job-scratch` and mounted by its label, so every boot finds it whatever
+names the kernel gave the disks. A Warewulf node gets the mount from its own entry in
+`nodes.conf` (`roles/warewulf`; Warewulf writes a node's `/etc/fstab` at every boot),
+its image the tools and slurmd's ordering, and a run on the booted node makes the
+filesystem once (`playbooks/slurm-cluster/job-scratch.yml`). That is the way for a node whose root filesystem
+lives in memory (a Warewulf node), where the base would otherwise be memory a job's
+`/tmp` takes from its own allocation. The role formats only whole disks that hold
+nothing (no partition table, filesystem or array metadata) and stops on any other; a
+boot that does not find the filesystem in a minute goes on without it, and slurmd then
+stays stopped, so the node shows down rather than running jobs with their `/tmp` in
+memory. A node image never holds an image file or a mount: nodes of one image that
+have no disks keep their directories as before.
+
 Slurm learns each node's size: `TmpFS` is the base, and each node's `TmpDisk` the
 filesystem's size in whole GiB (a local fact read on every deploy), so a job asks
 for space with `--tmp=500G` and runs only where that much exists. A job that asks
