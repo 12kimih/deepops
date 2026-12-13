@@ -269,7 +269,7 @@ scancel <job_id>
 sudo scontrol update nodename=<node_names> state=idle
 
 # run the test again, as a batch job (a site may refuse srun outside one)
-sbatch --wait -o nccl-%j.out -N <num_nodes> --exclusive --ntasks-per-node=<num_gpus_per_node> --gpus-per-task=1 \
+sbatch --wait -o nccl-%j.out -N <num_nodes> --exclusive --ntasks-per-node=<num_gpus_per_node> --gpus-per-node=<num_gpus_per_node> \
   --wrap 'srun --mpi=pmix --container-image=registry.example.com/hpc/nccl-tests:latest all_reduce_perf -b 1M -e 4G -f 2 -g 1'
 cat nccl-*.out
 ```
@@ -289,7 +289,7 @@ Try running the test from the slurm login node, but with debug output enabled...
 
 ```bash
 # from the slurm login node
-$ NCCL_DEBUG=INFO sbatch --wait -o nccl-%j.out -N <num_nodes> --exclusive --ntasks-per-node=<num_gpus_per_node> --gpus-per-task=1 \
+$ NCCL_DEBUG=INFO sbatch --wait -o nccl-%j.out -N <num_nodes> --exclusive --ntasks-per-node=<num_gpus_per_node> --gpus-per-node=<num_gpus_per_node> \
     --wrap 'srun --mpi=pmix --container-image=registry.example.com/hpc/nccl-tests:latest all_reduce_perf -b 1M -e 4G -f 2 -g 1'
 $ cat nccl-*.out
 

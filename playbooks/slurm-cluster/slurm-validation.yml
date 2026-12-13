@@ -159,14 +159,17 @@
       ansible.builtin.set_fact:
         num_nodes_: "{{ node_out.stdout | default(num_nodes) }}"
 
-    # One task per GPU, -g 1 (nccl-tests' README); MPI's start-up is the cluster's
-    # MpiDefault (PMIx, which pyxis passes into the container), as for any user's job.
+    # One task per GPU, -g 1 (nccl-tests' README), each seeing every GPU of its node: an
+    # MPI build picks its GPU by its local rank (src/util.cu), and NCCL reaches the
+    # node's other GPUs over NVLink only when the task sees them (--gpus-per-task would
+    # confine each to its own). MPI's start-up is the cluster's MpiDefault (PMIx, which
+    # pyxis passes into the container), as for any user's job.
     - name: Set nccl run command
       ansible.builtin.set_fact:
         ncclcmd: |
           out="{{ nccl_tests_container | dirname }}/nccl-tests-run.out"
           sbatch --wait --parsable -p {{ partition }} --time {{ timelimit }} -N {{ num_nodes_ }} \
-            --ntasks-per-node={{ num_gpus }} --gpus-per-task=1 --exclusive \
+            --ntasks-per-node={{ num_gpus }} --gpus-per-node={{ num_gpus }} --exclusive \
             --job-name=nccl-tests-run --output="$out" {{ sbatch_options }} <<'JOB'
           #!/bin/bash
           srun --export={{ srun_exports }} \
