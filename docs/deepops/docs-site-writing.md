@@ -112,8 +112,8 @@ Slack에는 끝에 "궁금한 점은 (질문 채널)에 편하게 남겨 주세�
 
 ## 클러스터의 상태에 따라 바뀌는 문장
 
-서비스가 있는지(포털, 대시보드), 주소, 기능이 켜졌는지, 날짜가 지났는지에 따라 참과 거짓이 바뀌는 문장은 손으로 쓰지 않고
-`data/site.json`에서 생성합니다(`service:overview`, `service:dashboard`, `rule:sessions` 등, `scripts/docs/site/blocks.py` 맨 위).
+서비스가 있는지(대시보드, 봇), 주소, 기능이 켜졌는지, 날짜가 지났는지에 따라 참과 거짓이 바뀌는 문장은 손으로 쓰지 않고
+`data/site.json`에서 생성합니다(`service:dashboard`, `service:job_notices`, `rule:sessions` 등, `scripts/docs/site/blocks.py` 맨 위).
 검사가 막는 것:
 
 - 자리표시자 `<...>`는 읽는 사람이 채우는 값(`<JOBID>`, `<팀 QoS>`, `<아이디>` 등)과 계정을 받을 때 따로 알려 드리는 값

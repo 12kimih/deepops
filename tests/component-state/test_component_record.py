@@ -128,8 +128,8 @@ class OwnerSets(unittest.TestCase):
         self.assertEqual(run(rec, "old", "absent")[1]["package"], ["python3-docker"], "recorded: freed")
 
     def test_adoption_never_takes_an_item_another_component_needs(self):
-        rec, _, _ = run(EMPTY, "ood", "present", ["package:apache2"])
-        _, orphans, _ = run(rec, "old", "absent", ["package:apache2"])
+        rec, _, _ = run(EMPTY, "web", "present", ["package:nginx"])
+        _, orphans, _ = run(rec, "old", "absent", ["package:nginx"])
         self.assertEqual(orphans["package"], [])
 
 

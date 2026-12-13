@@ -16,14 +16,14 @@ what NIS served, one to one:
                   gives (login: shadow day, people_login_ends: their last day plus the
                   grace period), twice: shadowExpire, which SSSD checks, and pwdEndTime
                   at 00:00 UTC that day, past which the server itself refuses every bind
-                  (slapo-ppolicy(5)), so a client that checks nothing (the portal's Dex)
+                  (slapo-ppolicy(5)), so a client that checks nothing (Grafana)
                   is covered too. Someone who has left keeps the entry (the UID stays
                   reserved), expired (shadowExpire 1, pwdEndTime 1970-01-02), nologin, no
                   password.
     ou=groups     cn=<login>: the person's own group (people_gid); cn=<name>: each
                   cluster group with its pinned GID and memberUid.
     ou=netgroups  cn=<name>: nisNetgroup with (,user,) triples.
-    ou=services   cn=<reader>: the read-only accounts SSSD and Dex search with, under
+    ou=services   cn=<reader>: the read-only accounts SSSD and Grafana search with, under
                   the services policy.
     ou=policies   cn=people: the password policy of people (POLICY, pwdPolicy attributes,
                   the overlay's default; with CHECKER, the check module's configuration,
@@ -204,7 +204,7 @@ def directory_entries(
                     attrs["userPassword"] = []
         else:
             # Expiry stops every login SSSD checks (ldap_account_expire_policy shadow), SSH
-            # keys too; no password, and the end time, stop every bind (Dex's).
+            # keys too; no password, and the end time, stop every bind (Grafana's).
             attrs |= {"loginShell": [nologin], "shadowExpire": ["1"], "pwdEndTime": [_end_time(1)],
                       "userPassword": []}  # fmt: skip
         entries.append({"dn": dn, "attributes": attrs, "fixed": PERSON_FIXED})
@@ -349,7 +349,7 @@ def _ldap_value(value):
 
 
 def ldap_reader_dn(name, suffix):
-    """The DN a reader (sssd, dex) binds as."""
+    """The DN a reader (sssd, grafana) binds as."""
     return _dn(f"cn={name}", "ou=services", suffix)
 
 

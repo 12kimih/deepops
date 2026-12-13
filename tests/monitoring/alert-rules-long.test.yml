@@ -529,7 +529,7 @@ tests:
     interval: 1h
     input_series:
       # notAfter 40 days after the test starts
-      - series: 'open_ondemand_tls_cert_not_after_seconds{host="ctl", instance="ctl:9100"}'
+      - series: 'web_gateway_tls_cert_not_after_seconds{host="ctl", instance="ctl:9100"}'
         values: '3456000x1100'
     alert_rule_test:
       # 31 days left: nothing yet
@@ -540,37 +540,37 @@ tests:
       - eval_time: 11d
         alertname: TlsCertificateExpiring
         exp_alerts:
-          - exp_labels: {severity: info, stage: 30d, class: deadline, deadline: tls_certificate, service: open_ondemand, host: ctl, instance: "ctl:9100"}
+          - exp_labels: {severity: info, stage: 30d, class: deadline, deadline: tls_certificate, service: web_gateway, host: ctl, instance: "ctl:9100"}
             exp_annotations:
               evidence: "Stage 30d. Not after: 1970-02-10 00:00:00 +0000 UTC."
-              summary: "The open_ondemand TLS certificate on ctl expires in 29d 0h 0m 0s"
+              summary: "The web_gateway TLS certificate on ctl expires in 29d 0h 0m 0s"
               description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
       # 13 days left: the 14d stage, warning (the 30d stage gone)
       - eval_time: 27d
         alertname: TlsCertificateExpiring
         exp_alerts:
-          - exp_labels: {severity: warning, stage: 14d, class: deadline, deadline: tls_certificate, service: open_ondemand, host: ctl, instance: "ctl:9100"}
+          - exp_labels: {severity: warning, stage: 14d, class: deadline, deadline: tls_certificate, service: web_gateway, host: ctl, instance: "ctl:9100"}
             exp_annotations:
               evidence: "Stage 14d. Not after: 1970-02-10 00:00:00 +0000 UTC."
-              summary: "The open_ondemand TLS certificate on ctl expires in 13d 0h 0m 0s"
+              summary: "The web_gateway TLS certificate on ctl expires in 13d 0h 0m 0s"
               description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
       # 6 days left: the 7d stage, critical
       - eval_time: 34d
         alertname: TlsCertificateExpiring
         exp_alerts:
-          - exp_labels: {severity: critical, stage: 7d, class: deadline, deadline: tls_certificate, service: open_ondemand, host: ctl, instance: "ctl:9100"}
+          - exp_labels: {severity: critical, stage: 7d, class: deadline, deadline: tls_certificate, service: web_gateway, host: ctl, instance: "ctl:9100"}
             exp_annotations:
               evidence: "Stage 7d. Not after: 1970-02-10 00:00:00 +0000 UTC."
-              summary: "The open_ondemand TLS certificate on ctl expires in 6d 0h 0m 0s"
+              summary: "The web_gateway TLS certificate on ctl expires in 6d 0h 0m 0s"
               description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
       # 10 hours left: the 1d stage, critical
       - eval_time: 39d14h
         alertname: TlsCertificateExpiring
         exp_alerts:
-          - exp_labels: {severity: critical, stage: 1d, class: deadline, deadline: tls_certificate, service: open_ondemand, host: ctl, instance: "ctl:9100"}
+          - exp_labels: {severity: critical, stage: 1d, class: deadline, deadline: tls_certificate, service: web_gateway, host: ctl, instance: "ctl:9100"}
             exp_annotations:
               evidence: "Stage 1d. Not after: 1970-02-10 00:00:00 +0000 UTC."
-              summary: "The open_ondemand TLS certificate on ctl expires in 10h 0m 0s"
+              summary: "The web_gateway TLS certificate on ctl expires in 10h 0m 0s"
               description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
       # lapsed: no longer expiring, expired
       - eval_time: 41d
@@ -579,10 +579,10 @@ tests:
       - eval_time: 41d
         alertname: TlsCertificateExpired
         exp_alerts:
-          - exp_labels: {severity: critical, stage: expired, class: deadline, deadline: tls_certificate, service: open_ondemand, host: ctl, instance: "ctl:9100"}
+          - exp_labels: {severity: critical, stage: expired, class: deadline, deadline: tls_certificate, service: web_gateway, host: ctl, instance: "ctl:9100"}
             exp_annotations:
               evidence: "Stage expired. Not after: 1970-02-10 00:00:00 +0000 UTC."
-              summary: "The open_ondemand TLS certificate on ctl has expired"
+              summary: "The web_gateway TLS certificate on ctl has expired"
               description: "Clients refuse the service. Renew it in the site config's vault and deploy the role that installs it."
 
   - name: a configured backup destination that never succeeds pages 36 hours after it was configured

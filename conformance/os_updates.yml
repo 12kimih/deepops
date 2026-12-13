@@ -59,7 +59,7 @@ upstreams:
         code: ["roles/os_updates/templates/52deepops-unattended-upgrades.j2#Unattended-Upgrade::Verbose", roles/os_updates/README.md]
         verdict: conforms
       - id: held-services
-        text: Packages needing manual post-update steps or high-risk ones belong on the blocklist; services not held (the directory server, the local resolver, sssd, the web portal, ssh, chrony, fail2ban, rsyslog, cron, polkit) still stop or restart through their own maintainer scripts in an unattended run, which has no policy-rc.d hold; a deploy-time install can also upgrade a held package as a dependency.
+        text: Packages needing manual post-update steps or high-risk ones belong on the blocklist; services not held (the directory server, the local resolver, sssd, the web gateway, ssh, chrony, fail2ban, rsyslog, cron, polkit) still stop or restart through their own maintainer scripts in an unattended run, which has no policy-rc.d hold; a deploy-time install can also upgrade a held package as a dependency.
         source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
         code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
         verdict: open

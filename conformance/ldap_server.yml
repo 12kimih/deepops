@@ -66,7 +66,7 @@ upstreams:
         source: "man:slapd-mdb(5)"
         verdict: conforms
       - id: server-side-expiry
-        text: 'sssd-ldap(5): "it is always recommended to use server side access control, i.e. the LDAP server should deny the bind request with a suitable error code even if the password is correct." The directory sets shadowExpire and only SSSD refuses it, so a bind (the portal''s login, whose filter has no shadowExpire term) works past a person''s end day until they have left.'
+        text: 'sssd-ldap(5): "it is always recommended to use server side access control, i.e. the LDAP server should deny the bind request with a suitable error code even if the password is correct." The directory sets shadowExpire and only SSSD refuses it, so a bind (Grafana''s login, whose filter has no shadowExpire term) works past a person''s end day until they have left.'
         source: "man:sssd-ldap(5)"
         code: [plugins/filter/directory.py#shadowExpire, roles/sssd_client/templates/sssd.conf.j2#ldap_account_expire_policy]
         verdict: open

@@ -754,7 +754,7 @@ def check_retired():
 # Paths retired with what replaces them: a config or doc still naming one points people
 # at nothing.
 RETIRED_PATHS = {
-    "/sw/docs": "the user docs site (cluster_info.docs_url) and the portal's overview page",
+    "/sw/docs": "the user docs site (cluster_info.docs_url)",
     "config/docs": "the user docs site (cluster_info.docs_url)",
 }
 

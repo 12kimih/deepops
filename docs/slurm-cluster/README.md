@@ -14,7 +14,6 @@ Instructions for deploying a GPU cluster with Slurm
   - [Centralized syslog](#centralized-syslog)
   - [Configuring shared filesystems](#configuring-shared-filesystems)
   - [Installing tools and applications](#installing-tools-and-applications)
-  - [Open OnDemand](#open-ondemand)
   - [Pyxis and Enroot](#pyxis-and-enroot)
   - [Large deployments](#large-deployments)
   - [Identity across the cluster](#identity-across-the-cluster)
@@ -284,10 +283,6 @@ For information about configuring a shared NFS filesystem on your Slurm cluster,
 
 You may optionally choose to install a tool for managing additional packages on your Slurm cluster.
 See the documentation on [software modules](./software-modules.md) for information on how to set this up.
-
-## Open OnDemand
-
-The [Open OnDemand](https://openondemand.org/) web portal is a component, off by default: set `slurm_install_open_ondemand: true` and the deploy (or `playbooks/slurm-cluster/open-ondemand.yml` alone) installs it on the Slurm controller and removes it from every other host. Its settings, the Dex login and the TLS certificate are in [roles/open_ondemand/README.md](../../roles/open_ondemand/README.md).
 
 ## Pyxis and Enroot
 

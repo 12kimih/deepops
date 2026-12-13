@@ -78,9 +78,9 @@ Generators:
                   that there is none
   chat:channels   the Slack channels people use, as a table: each name (the cluster's)
                   and its line (slack/<role>.md table:, channels.py)
-  service:overview, service:dashboard
-                  where the portal's overview page and the monitoring dashboard are, as the
-                  cluster runs them (site.json services), or that they are not; no address
+  service:dashboard
+                  how people open the monitoring dashboard, as the cluster runs it
+                  (site.json services), or that there is none; no address
   service:job_notices
                   what --mail-type does: a DM to the job's owner (services.job_notices, told()),
                   muted from the bot's Home tab when the bot runs, or nothing
@@ -662,17 +662,6 @@ def count(n, unit="개"):
     return f"{n // 10000:,}만 {unit}" if n >= 10000 and n % 10000 == 0 else f"{n:,}{unit}"
 
 
-PORTAL_ADDRESS = "포털 주소는 계정을 받을 때 함께 알려 드립니다."
-
-
-# What each portal menu group (OOD's names, site.json services.portal_groups) gives a
-# person; {files} is the folders its file browser opens. A group without a line here
-# (apps: the role installs no interactive app) is not shown.
-PORTAL_GROUPS = {
-    "files": "**Files**: 브라우저에서 {files} 아래의 파일을 보고, 올리고, 내려받습니다.",
-    "jobs": "**Jobs**: 내 잡을 보고(Active Jobs), 잡 스크립트를 만들어 제출합니다(Job Composer).",
-    "clusters": "**Clusters**: 브라우저에서 로그인 노드의 터미널을 엽니다.",
-}
 # What each dashboard (site.json services.dashboards, by uid) shows, for a person looking
 # at their own jobs and nodes ({usage_storage}: the command, as the cluster names it).
 # tests/docs-site/test_blocks.py holds every exported uid to a line.
@@ -690,29 +679,9 @@ DASHBOARDS = {
 }
 
 
-def portal(data):
-    """What the web portal offers (site.json services), as a list; never its address."""
-    svc = data["services"]
-    if not svc["portal"]:
-        return "웹 포털은 운영하지 않습니다.\n"
-    files = ", ".join(f"`{p}`" for p in svc["portal_files"])
-    lines = [PORTAL_GROUPS[g].format(files=files) for g in svc["portal_groups"] if g in PORTAL_GROUPS]
-    if svc["overview"]:
-        lines.append(f"**{svc['overview']}**: 노드와 파티션의 구성을 한눈에 봅니다.")
-    lines += [f"**{title}**: 모니터링 대시보드입니다." for title in svc["menu"]]
-    head = f"웹 포털에 {portal_login(svc)} 로그인하면 상단 메뉴에서 다음을 쓰실 수 있습니다. {PORTAL_ADDRESS}\n\n"
-    return head + "".join(f"- {line}\n" for line in lines)
-
-
-# How people sign in to the portal (site.json services.portal_login, the site's
-# open_ondemand_login), as the pages say it.
-PORTAL_LOGIN = {"slack": "Slack 계정으로", "ldap": "클러스터 계정으로"}
-
-
-def portal_login(svc):
-    """How people sign in to the portal: "Slack 계정으로", or the cluster account's
-    password (a site.json from before portal_login)."""
-    return PORTAL_LOGIN[svc.get("portal_login") or "ldap"]
+# How people sign in to the dashboard (site.json services.dashboard_login), as the pages
+# say it.
+DASHBOARD_LOGIN = {"account": "클러스터 계정(아이디와 비밀번호)", "slack": "Slack 계정"}
 
 
 def dashboards(data):
@@ -731,21 +700,15 @@ def dashboards(data):
 
 
 def service(data, name):
-    """A sentence on a service as the cluster runs it (site.json services): the portal's
-    overview page, or the monitoring dashboard. Never an address: that is private."""
+    """A sentence on a service as the cluster runs it (site.json services). Never an
+    address: that is private."""
     svc = data["services"]
-    if name == "overview":
-        if svc["portal"] and svc["overview"]:
-            return (
-                f"한눈에 보는 개요는 **웹 포털에 로그인한 뒤** 상단 메뉴의 **{svc['overview']}** 페이지에서 "
-                f"보실 수 있습니다. {PORTAL_ADDRESS}\n"
-            )
-        return "한눈에 보는 개요는 `sq`의 첫 줄에 있습니다.\n"
     if name == "dashboard":
-        if svc["dashboard"] and svc["portal"] and svc["menu"]:
+        ways = " 또는 ".join(DASHBOARD_LOGIN[way] for way in svc.get("dashboard_login", []))
+        if svc["dashboard"] and ways:
             return (
-                f"대시보드는 웹 포털에 {portal_login(svc)} 로그인한 뒤 상단 메뉴의 **{svc['menu'][0]}**에서 "
-                f"여실 수 있습니다. {PORTAL_ADDRESS}\n"
+                f"대시보드(Grafana)는 브라우저에서 {ways}으로 로그인해 여실 수 있습니다. "
+                "주소는 계정을 받을 때 함께 알려 드립니다.\n"
             )
         if svc["dashboard"]:
             return "대시보드 주소는 관리자에게 문의해 주세요.\n"
@@ -1098,8 +1061,6 @@ def body(data, name):
         return f"`{env(data)[arg]['login']}`\n"
     if name == "models":
         return models(data)
-    if name == "service:portal":
-        return portal(data)
     if name == "service:dashboards":
         return dashboards(data)
     if kind == "service":

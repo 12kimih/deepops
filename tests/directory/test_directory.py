@@ -107,7 +107,7 @@ class Tree(unittest.TestCase):
                 self.subTest(empty=empty),
                 self.assertRaisesRegex(Exception, "reader sssd: an empty password"),
             ):
-                build(readers={"sssd": empty, "dex": "secret"})
+                build(readers={"sssd": empty, "grafana": "secret"})
 
     def test_conflicts_stop_the_build(self):
         bad = [

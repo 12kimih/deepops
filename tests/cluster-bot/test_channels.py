@@ -125,20 +125,20 @@ class Guides(unittest.TestCase):
         channels.round_(lambda: self.doc, slack, NAMES, self.state, today, self.log.append)
 
     def test_a_service_address_is_filled_from_the_config_or_its_line_left_out(self):
-        """The public channels.json holds [[url:portal]], never the address."""
+        """The public channels.json holds [[url:dashboard]], never the address."""
         self.doc = {"channels": {"announce": guide(
-            markdown="# News\n\n- [Portal]([[url:portal]]): log in\n- [Grafana]([[url:dashboard]]): charts\n",
-            bookmarks=[{"title": "Portal", "url": "[[url:portal]]", "emoji": ":globe_with_meridians:"},
-                       {"title": "Grafana", "url": "[[url:dashboard]]", "emoji": ":chart_with_upwards_trend:"}])}}  # fmt: skip
+            markdown="# News\n\n- [Grafana]([[url:dashboard]]): charts\n- [Other]([[url:none]]): x\n",
+            bookmarks=[{"title": "Grafana", "url": "[[url:dashboard]]", "emoji": ":chart_with_upwards_trend:"},
+                       {"title": "Other", "url": "[[url:none]]", "emoji": ":globe_with_meridians:"}])}}  # fmt: skip
         slack = FakeSlack()
-        urls = channels.service_urls({"portal_url": "https://portal.example/", "dashboard_url": ""})
+        urls = channels.service_urls({"dashboard_url": "https://grafana.example/"})
         channels.round_(lambda: self.doc, slack, NAMES, self.state, "2026-01-01", self.log.append, urls)
         news = slack.chan["C1"]
         self.assertEqual(
-            slack.canvases[news["canvas"]], "# News\n\n- [Portal](https://portal.example/): log in\n"
+            slack.canvases[news["canvas"]], "# News\n\n- [Grafana](https://grafana.example/): charts\n"
         )
         self.assertEqual([(b["title"], b["link"]) for b in news["bookmarks"].values()],
-                         [("Portal", "https://portal.example/")], "no address: no bookmark")  # fmt: skip
+                         [("Grafana", "https://grafana.example/")], "no address: no bookmark")  # fmt: skip
         self.assertNotIn("[[url:", json.dumps(slack.calls))
 
     def test_a_channel_gets_its_purpose_topic_canvas_and_bookmarks_once(self):

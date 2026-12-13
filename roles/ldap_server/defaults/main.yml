@@ -1,7 +1,7 @@
 ---
 # ldap_server -- the cluster's OpenLDAP directory (slapd) and what it holds: the people
 # roster's accounts, their per-user groups, the cluster groups and netgroups, and the
-# read-only accounts SSSD and Dex search with (plugins/filter/directory.py). On the
+# read-only accounts SSSD and Grafana search with (plugins/filter/directory.py). On the
 # [ldap-server] host when ldap_suffix is set (roles/deploy_defaults);
 # docs/deepops/accounts.md has the layout, the move from NIS and the checks.
 #

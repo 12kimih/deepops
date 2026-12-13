@@ -346,5 +346,4 @@ each partition's state from `slurm.conf` again (it starts without `-R`), so the 
 ends with the rename. The old cluster's history stays in the database:
 `sacct -M <old name>`, `sreport -M <old name>` (`usage gpu JOB` looks in every cluster).
 
-Everything else that shows the name follows `slurm_cluster_name`; a portal (Open
-OnDemand) reads it from its cluster file, which its role writes from the same setting.
+Everything else that shows the name follows `slurm_cluster_name`.

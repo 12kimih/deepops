@@ -294,10 +294,8 @@ class Blocks(unittest.TestCase):
     def test_the_services_as_the_cluster_runs_them_and_never_an_address(self):
         def with_(**svc):
             base = {
-                "portal": True,
-                "overview": "클러스터",
-                "menu": ["Grafana"],
                 "dashboard": True,
+                "dashboard_login": ["account", "slack"],
                 "notify": "slack",
             }
             return dict(
@@ -310,12 +308,14 @@ class Blocks(unittest.TestCase):
                 services={**base, **svc},
             )
 
-        self.assertIn("상단 메뉴의 **Grafana**", blocks.service(with_(), "dashboard"))
-        self.assertIn("**클러스터** 페이지", blocks.service(with_(), "overview"))
-        self.assertIn("관리자에게 문의", blocks.service(with_(portal=False), "dashboard"))
+        self.assertIn(
+            "클러스터 계정(아이디와 비밀번호) 또는 Slack 계정으로 로그인",
+            blocks.service(with_(), "dashboard"),
+        )
+        self.assertIn("에서 Slack 계정으로", blocks.service(with_(dashboard_login=["slack"]), "dashboard"))
+        self.assertIn("관리자에게 문의", blocks.service(with_(dashboard_login=[]), "dashboard"))
         self.assertIn("운영하지 않습니다", blocks.service(with_(dashboard=False), "dashboard"))
         self.assertIn("`sq`와 `usage gpu`로", blocks.service(with_(dashboard=False), "dashboard"))
-        self.assertIn("`sq`", blocks.service(with_(portal=False, overview=""), "overview"))
         self.assertIn("홈 탭", blocks.service(with_(job_notices=True, bot=True), "job_notices"))
         self.assertNotIn("홈 탭", blocks.service(with_(job_notices=True, bot=False), "job_notices"))
         self.assertIn("보내지 않습니다", blocks.service(with_(job_notices=False), "job_notices"))
@@ -324,28 +324,7 @@ class Blocks(unittest.TestCase):
         self.assertIn(
             "소유자에게 DM으로 알려", blocks.service(with_(job_notices=True, bot=False), "job_notices")
         )
-        for text in (blocks.service(with_(), "dashboard"), blocks.service(with_(), "overview")):
-            self.assertNotRegex(text, r"<|https?://|도입")
-
-    def test_the_portal_lists_what_its_menu_gives(self):
-        svc = {
-            "portal": True,
-            "overview": "클러스터",
-            "menu": ["Grafana"],
-            "dashboard": True,
-            "portal_groups": ["apps", "files", "jobs", "clusters"],
-            "portal_files": ["/home"],
-        }
-        text = blocks.portal(dict(DATA, services=svc))
-        self.assertIn("`/home` 아래", text)
-        self.assertIn("**Grafana**", text)
-        self.assertNotIn("apps", text.lower(), "a group the role gives no app is not shown")
-        self.assertNotRegex(text, r"https?://")
-        self.assertIn("운영하지 않습니다", blocks.portal(dict(DATA, services={**svc, "portal": False})))
-        # 2026-12-09: the pages said "클러스터 계정으로" after the portal moved to Slack.
-        self.assertIn("클러스터 계정으로", text, "a site.json without portal_login: the server password")
-        slack = blocks.portal(dict(DATA, services={**svc, "portal_login": "slack"}))
-        self.assertIn("Slack 계정으로 로그인", slack)
+        self.assertNotRegex(blocks.service(with_(), "dashboard"), r"<|https?://|도입")
 
     def test_every_dashboard_the_cluster_ships_has_its_line(self):
         site = sitekit.data()

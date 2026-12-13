@@ -4,7 +4,7 @@ from a repository the same run adds.
 roles/package_repos adds a repository under --check without writing it or refreshing
 the package index, so apt and dnf do not know its packages yet, and the install that
 follows failed every preview of a first deploy (Slurm, Docker, the CUDA and NVIDIA
-container toolkits, Open OnDemand, MOFED, a dnf module stream). package_repos notes
+container toolkits, MOFED, a dnf module stream). package_repos notes
 each repository a preview adds that way (package_repos_unrefreshed); repo_package runs
 the package manager's module with the task's arguments, and when that fails under
 --check while such a repository is pending, it reports the install as the change it

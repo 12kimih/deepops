@@ -81,8 +81,7 @@ administrators' messages carry no count in a title either, as "Banned addresses"
 "New bans" with the number below).
 
 What a newcomer needs before the first login (`cluster_bot_connect`: the SSH host and
-port and the guide from `cluster_info`, the portal's `open_ondemand_url`
-(roles/open_ondemand_defaults) when Open OnDemand is installed) is in the `/cluster join` reply,
+port and the guide from `cluster_info`, Grafana's `grafana_root_url`) is in the `/cluster join` reply,
 with how an account comes about, and in a DM the bot sends once the person's account
 exists on its host (checked every `REMIND_EVERY` seconds, `cluster_bot/app.py`; the first run only records the accounts there are,
 in `accounts-welcomed.json`). Slack only: these facts never go to the public docs.
@@ -299,8 +298,8 @@ edit lasts a day at most; it is kept read-only for the channel's members (a refu
 logged in the bot's journal). Only the bookmarks the bot added are kept in step; one a
 person added stays. Invite the bot to every channel it guides: setting a topic needs a
 member, and a private channel's canvas too. The public site holds no service address: a
-guide writes `[[url:portal]]` or `[[url:dashboard]]`, and the bot fills it from
-`cluster_bot_connect` (`portal_url`, `dashboard_url`: `grafana_root_url`, the same address
+guide writes `[[url:dashboard]]`, and the bot fills it from
+`cluster_bot_connect` (`dashboard_url`: `grafana_root_url`, the same address
 the GPU usage report links). A line or bookmark whose address the bot has not is left out.
 
 ### How the bot acts on other hosts
@@ -381,7 +380,7 @@ as one short reason per group of hosts, with what an administrator does about it
 The bot signs the App's token with the system's `openssl`; tokens last an hour.
 
 The Home tab (the bot's profile in Slack) shows each person a button for each service
-`cluster_bot_connect` gives an address (the web portal, Grafana, the user docs), then one
+`cluster_bot_connect` gives an address (Grafana, the user docs), then one
 part per header: where they stand against each rule (the rows `usage` prints, each led
 by its state's mark), whether job notices reach them (with a switch), the commands they
 have (the bot's and the login nodes', one list each), how to ask for help and their

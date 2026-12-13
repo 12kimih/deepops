@@ -38,8 +38,8 @@
    plugins/module_utils/dpkg_status.py (the dpkg_status and dpkg_packages filters):
    three characters, the second the package's state (installed is "?i"). Matching "ii"
    missed held packages (the Slurm version guards and the package metrics skipped
-   them), and a pattern with one space after it never matched ("ii  name": the portal's
-   rebuild never ran). A shell script reads the second character by position.
+   them), and a pattern with one space after it never matched ("ii  name": a
+   broken package was never rebuilt). A shell script reads the second character by position.
 13. A template in a YAML value (`{{ }}`, `{% %}`) holds single backslashes once YAML is
    read: ansible-core passes its string literals to the filter as written, so `'\\1'`
    or `'\\.'` reached regex_search and match doubled (a backreference that failed the
@@ -289,8 +289,7 @@ BASE_DIRS = frozenset({
 PACKAGE_DIRS = {
     "/etc/enroot/enroot.conf.d": "enroot", "/etc/enroot/environ.d": "enroot", "/etc/enroot/hooks.d": "enroot",
     "/etc/enroot/mounts.d": "enroot", "/etc/munge": "munge", "/etc/sssd": "sssd", "/etc/polkit-1/rules.d": "polkitd",
-    "/etc/nginx/conf.d": "nginx", "/etc/apache2": "apache2", "/etc/apache2/conf-available": "apache2", "/etc/ood/config": "ondemand", "/etc/ood/config/clusters.d": "ondemand",
-    "/etc/ood/config/ondemand.d": "ondemand", "/var/www/ood/public": "ondemand",
+    "/etc/nginx/conf.d": "nginx",
     "/etc/unbound/unbound.conf.d": "unbound", "/etc/fail2ban/jail.d": "fail2ban", "/etc/ldap": "slapd",
     "/etc/fail2ban/filter.d": "fail2ban", "/etc/fail2ban/action.d": "fail2ban",
     "/etc/fail2ban": "fail2ban",
@@ -522,7 +521,6 @@ WORLD_WRITABLE_OK = {
     "roles/user_environment_defaults/defaults/main.yml": "users' job values in the job's own /tmp; the user's tools write there",
     "roles/slurm/tasks/prolog_epilog.yml": "the assert that refuses a job value in a /tmp not private to each job names them",
     "roles/login_private_dirs/defaults/main.yml": "login_private_dirs_paths names the directories PAM makes private per login",
-    "roles/open_ondemand/tasks/install.yml": "/var/tmp/ondemand-nginx is a directory of the ondemand package",
 }
 # file -> why it keeps Ansible's backup copy
 BACKUP_OK = {
@@ -551,8 +549,6 @@ CHECK_GATED_OK = {
         "a modulefile reads the toolkit the run installs",
     ("roles/internal_ca/tasks/cert.yml", "Install the certificate"):
         "the certificate is signed for the key the run creates",
-    ("roles/open_ondemand/tasks/absent.yml", "Create the backup directory"):
-        "the archive of the configuration is data the run keeps, not a change it previews",
     ("playbooks/utilities/retire-local-accounts.yml", "Put back the subordinate ID ranges userdel dropped"):
         "restores from the backup the run makes, after the userdel the run makes",
     ("roles/warewulf/tasks/present.yml", "Install Warewulf"):
@@ -957,7 +953,7 @@ class TaskRules(unittest.TestCase):
     def test_a_looped_include_names_its_own_loop_variable(self):
         # A loop inside what a looped include runs takes item too, and Ansible warns "The
         # variable 'item' is already in use" while the inner loop hides the outer item
-        # (open-ondemand.yml: its repositories looped over package_repos' repo.yml,
+        # (one role's repositories looped over package_repos' repo.yml,
         # whose own loop removes legacy files, 2026-11-25). The include's loop is named.
         scan, offenders = Scan(minimum=MINIMUM_FILES), []
         for path in map(scan.seen, ansible_files()):

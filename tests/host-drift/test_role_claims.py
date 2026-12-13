@@ -30,10 +30,6 @@ host_audit = sys.modules["ansible.module_utils.host_audit"]
 RECORDED = [
     ("roles/cluster_tools/vars/main.yml", "edit:/etc/default/motd-news"),
     ("roles/cluster_tools/vars/main.yml", "edit:/etc/pam.d/cron"),
-    ("roles/open_ondemand/vars/main.yml", "edit:/etc/ood/config/ood_portal.sha256sum"),
-    ("roles/open_ondemand/vars/main.yml", "edit:/etc/apache2/ports.conf"),
-    ("roles/open_ondemand/vars/main.yml", "edit:/etc/ood/config/nginx_stage.yml"),
-    ("roles/open_ondemand/vars/main.yml", "edit:/etc/ood/dex/config.yaml"),
     ("roles/people/vars/main.yml", "edit:/etc/login.defs"),
     ("roles/slurm/vars/main.yml", "edit:/etc/pam.d/sshd"),
     ("roles/slurm/vars/main.yml", "file:/etc/logrotate.d/slurm"),

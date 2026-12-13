@@ -353,8 +353,8 @@ class Host:
 
     def outside_sessions(self, keep):
         """{login: count} of the processes of people (by UID, but the logins KEEP) that
-        run in no login session and no Slurm job: a cron job's, a portal's per-user
-        servers. `loginctl terminate-user` does not end them, and no session stack
+        run in no login session and no Slurm job: a cron job's, a web service's
+        per-user server's. `loginctl terminate-user` does not end them, and no session stack
         gives them a directory of their own."""
         out = {}
         for pid in os.listdir("/proc"):
@@ -707,7 +707,7 @@ class PrivateDirs:
             if stray:
                 whose = ", ".join(f"{login} {n}" for login, n in sorted(stray.items()))
                 run.note(
-                    f"{self.label}: processes outside a login session (a cron job, a portal's servers) "
+                    f"{self.label}: processes outside a login session (a cron job, a per-user server) "
                     f"still see the shared directories, without the entries moved: {whose}"
                 )
         except (OSError, CannotRun) as e:

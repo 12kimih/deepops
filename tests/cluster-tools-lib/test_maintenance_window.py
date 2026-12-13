@@ -1154,7 +1154,7 @@ class Works(Base):
             self.assertIsNone(private_dirs._login(2000, 1000, ["svc"], 60000))
 
     def test_private_dirs_say_whose_processes_outside_a_session_keep_the_shared_view(self):
-        """What no session holds is not ended (a cron job, a portal's per-user servers)
+        """What no session holds is not ended (a cron job, a web service's per-user servers)
         and no stack gives it a directory of its own: its owner's entries move away from
         under it, and the administrators hear whose."""
         self.w.stray = {"alice": 3, "admin1": 1}

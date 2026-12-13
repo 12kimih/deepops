@@ -57,7 +57,7 @@ SWITCH_NOT_KEY = {
     "k8s_nfs_client": "k8s_nfs_client_provisioner",
     "nginx_docker_cache_client": "slurm_enable_nginx_docker_cache",
     "slurm_backup": "slurm_enable_backup", "job_notice": "slurm_enable_job_notices",
-    "open_ondemand": "slurm_install_open_ondemand", "lmod": "slurm_install_lmod",
+    "lmod": "slurm_install_lmod",
     "cluster_tools": "slurm_install_cluster_tools", "nfs": ("k8s_deploy_nfs_server", "slurm_enable_nfs_server"),
     "nfs_client": "slurm_enable_nfs_client_nodes", "nvidia_driver": "slurm_cluster_install_nvidia_driver",
     "nvidia_power_limit": "slurm_cluster_configure_gpu_power_limit", "pcie_acs": "slurm_disable_pcie_acs",

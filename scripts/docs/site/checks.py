@@ -234,7 +234,7 @@ def environment_by_hand(root, data):
 
 # The stand-ins a page may write: what the reader fills in, and what each person is told
 # privately with their account. Anything else the cluster knows is a generated value: a
-# stand-in for it (a portal address, a scratch path) goes stale.
+# stand-in for it (a dashboard's address, a scratch path) goes stale.
 READER = {
     "JOBID", "JOBID1", "JOBID2", "GPU 타입", "팀 QoS", "아이디", "개수", "장수", "초", "값", "경로", "이름",
     "모듈 이름", "버전", "이미지", "태그", "모델", ".sqsh 경로", "명령", "노드 이름", "시작 날짜", "주소",

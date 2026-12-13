@@ -7,7 +7,7 @@
 slack_bot_token: ""
 
 # The workspace's ID (T..., in the address of Slack in a browser): the one whose members
-# may sign in to the portal (open_ondemand_login: slack).
+# may sign in to Grafana (grafana_slack_client_id).
 slack_team_id: ""
 
 # Cluster user -> Slack member ID (or an email to look up), for every tool that mentions

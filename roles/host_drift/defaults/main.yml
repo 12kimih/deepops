@@ -43,8 +43,7 @@ host_drift_dnf_tools: []
 
 # A package's conffile its own service rewrites (a database shipped as a conffile): data,
 # never a hand change, each with its package and why.
-host_drift_data_conffiles:
-  - {package: ondemand-dex, path: /etc/ood/dex/dex.db, reason: "Dex's database (sessions and signing keys), written by Dex itself"}
+host_drift_data_conffiles: []
 
 # What the site accepts as it is, each with why: [{item: PATTERN, reason: TEXT}],
 # optionally kind: (unowned_config, unit_overrides, prompt_copies, changed_conffiles,

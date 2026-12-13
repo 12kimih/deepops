@@ -290,7 +290,7 @@ They run the same pinned containers as on Ubuntu. What differs is the host's:
   cluster's own networks alone, with firewalld's predefined services for them
   (`prometheus`, 9090/tcp, for the users' tools and `validate_monitoring.py` on other
   hosts; `grafana`, 3000/tcp, where people reach Grafana on its port rather than through
-  the portal):
+  the web gateway):
 
   ```bash
   sudo firewall-cmd --permanent --zone=public \

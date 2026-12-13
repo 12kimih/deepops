@@ -1,9 +1,9 @@
 """What a person needs before their first login, from the cluster's settings only (the
-bot's config `connect`: login_host, ssh_port, portal_url, dashboard_url, docs_url;
+bot's config `connect`: login_host, ssh_port, dashboard_url, docs_url;
 roles/cluster_bot cluster_bot_connect derives each from the setting that holds it).
 Private: Slack only, never the public docs.
 
-    connect_text(connect, login="<아이디>")  -> how to log in (ssh, the portal, the guide)
+    connect_text(connect, login="<아이디>")  -> how to log in (ssh, Grafana, the guide)
     join_text(connect, command)              -> the join reply: how an account comes
                                                 about, then how to log in once it has
     welcome(connect, command, login)         -> the account notice, once the account exists
@@ -25,8 +25,8 @@ def connect_text(connect, login="<아이디>"):
     if host:
         flag = f"-p {port} " if port else ""
         lines.append(f"**접속**: `ssh {flag}{login}@{host}` (계정 신청 시 제출한 SSH 키 사용)")
-    if connect.get("portal_url"):
-        lines.append(f"**웹 포털**: {connect['portal_url']}")
+    if connect.get("dashboard_url"):
+        lines.append(f"**Grafana**: {connect['dashboard_url']}")
     if connect.get("docs_url"):
         lines.append(f"**사용 안내**: {connect['docs_url']}")
     return "\n".join(lines)

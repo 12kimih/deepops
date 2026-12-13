@@ -55,9 +55,6 @@ pin). Each component's update steps are in [update-deepops.md](update-deepops.md
 | nvidia_versions | `nvidia_driver_pre_turing_max_branch` | `580` |  |
 | nvidia_versions | `nvidia_driver_open_only_min_branch` | `615` |  |
 | nvidia_versions | `nvidia_dgx_driver_branch` | `580` |  |
-| open_ondemand | `open_ondemand_version` | `4.2.6` |  |
-| open_ondemand | `open_ondemand_dex_version` | `2.45.1.2` |  |
-| open_ondemand | `open_ondemand_nodejs_version` | `22.24.0-1nodesource1` |  |
 | openmpi | `openmpi_version` | `5.0.11` |  |
 | prometheus | `prometheus_container` | `prom/prometheus:v3.16.0@sha256:e04987641b57` |  |
 | prometheus-ipmi-exporter | `ipmi_exporter_container` | `quay.io/prometheuscommunity/ipmi-exporter:v1.10.1@sha256:0662cadaf268` |  |

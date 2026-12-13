@@ -39,7 +39,7 @@ def full():
         rules.row(r.id, "3개", "10개", state, where="로그인 노드")
         for r, state in zip(rules.RULES, rules.STATES * 2)
     ]
-    view = home_blocks.home("alice", False, {s.feature for s in commands.SUBCOMMANDS if s.feature}, "/cluster", "<#C1>", "<!subteam^S1>", web=[("웹 포털", "https://portal.example/")],
+    view = home_blocks.home("alice", False, {s.feature for s in commands.SUBCOMMANDS if s.feature}, "/cluster", "<#C1>", "<!subteam^S1>", web=[("Grafana", "https://grafana.example/")],
                             cluster=["sq", "qos", "usage"], usage=rules.lines(rows))  # fmt: skip
     view["blocks"] += projects_blocks.home("alice", {f"p{i}": PROJECT for i in range(5)}, "/home/shared")
     return view

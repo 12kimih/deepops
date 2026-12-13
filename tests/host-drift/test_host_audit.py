@@ -120,20 +120,20 @@ class Audit(unittest.TestCase):
             conf: ["[Login]", "RemoveIPC=no"], secret: ["(not readable by everyone: it may hold a secret: never shown)"]})  # fmt: skip
 
     def test_a_file_everyone_may_read_in_a_directory_not_everyone_may_enter_is_never_shown(self):
-        """2026-12-09: the portal's login database, 0644 in a directory only its service
+        """2026-12-09: a web login's database, 0644 in a directory only its service
         enters, was shown whole, refresh tokens and all; and it was binary."""
-        db = self.put("etc/ood/dex/dex.db", "SQLite format 3\0refresh_token\n")
-        os.chmod(self.tmp / "etc/ood/dex", 0o700)
-        self.addCleanup(os.chmod, self.tmp / "etc/ood/dex", 0o755)
+        db = self.put("etc/web/login/login.db", "SQLite format 3\0refresh_token\n")
+        os.chmod(self.tmp / "etc/web/login", 0o700)
+        self.addCleanup(os.chmod, self.tmp / "etc/web/login", 0o755)
         self.assertEqual(
             ha.settings_lines([db]),
             {
                 db: [
-                    f"(in {self.tmp}/etc/ood/dex, which not everyone may enter: it may hold a secret: never shown)"
+                    f"(in {self.tmp}/etc/web/login, which not everyone may enter: it may hold a secret: never shown)"
                 ]
             },
         )
-        os.chmod(self.tmp / "etc/ood/dex", 0o755)
+        os.chmod(self.tmp / "etc/web/login", 0o755)
         self.assertEqual(ha.settings_lines([db]), {db: ["(binary: never shown)"]})
 
     def test_a_copy_that_holds_nothing_the_host_needs_is_told_by_evidence(self):

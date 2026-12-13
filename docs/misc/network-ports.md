@@ -57,7 +57,6 @@ component is placed:
 | Port | Setting | Role |
 |---|---|---|
 | 389/tcp | `grafana_ldap_port` | `grafana` |
-| 443/tcp | `open_ondemand_port` | `open_ondemand_defaults` |
 | 443/tcp | `web_gateway_port` | `web_gateway_defaults` |
 | 511/tcp | `warewulf_wwclient_port` | `warewulf` |
 | 514/tcp | `rsyslog_client_tcp_port` | `rsyslog_client` |

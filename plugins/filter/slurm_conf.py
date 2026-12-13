@@ -36,8 +36,7 @@ running jobs or the controller's state (RISKY, each with the manual's reason), a
 operator's decision and is left out.
 
 Cluster. The nodes (name, CPUs, memory, GPUs) and partitions (nodes, time limit), for
-the portal's overview page (open_ondemand_overview) and the admin docs
-(scripts/docs/site_facts.py cluster), so neither types the cluster. slurm_cluster reads
+the admin and user docs (scripts/docs/site_facts.py cluster), so none types the cluster. slurm_cluster reads
 the settings the role renders (each node's layers, slurm_partitions); slurm_conf_cluster
 reads the literal NodeName and PartitionName lines of a site's own slurm.conf template,
 templates left out.

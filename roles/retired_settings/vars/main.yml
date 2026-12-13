@@ -252,7 +252,6 @@ retired_settings:
   docker_login_reauth: nothing (roles/docker-login logs in again when the password changed; forcing it reported a change every run)
   container_storage_gc_textfile_dir: node_exporter_prom_dir (roles/prometheus_paths), the one directory roles/textfile_keep restores into
   egress_policy_metrics_textfile_dir: node_exporter_prom_dir (roles/prometheus_paths), the one directory roles/textfile_keep restores into
-  open_ondemand_tls_metrics_textfile_dir: node_exporter_prom_dir (roles/prometheus_paths), the one directory roles/textfile_keep restores into
   os_updates_metrics_textfile_dir: node_exporter_prom_dir (roles/prometheus_paths), the one directory roles/textfile_keep restores into
   slurm_backup_textfile_dir: node_exporter_prom_dir (roles/prometheus_paths), the one directory roles/textfile_keep restores into
   slurm_metrics_textfile_dir: node_exporter_prom_dir (roles/prometheus_paths), the one directory roles/textfile_keep restores into

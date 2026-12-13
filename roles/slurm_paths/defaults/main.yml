@@ -98,7 +98,7 @@ slurm_site_secrets:
     uid: "Slurm packages ({{ slurm_cluster_name }}) <root@localhost>"
 
 # The cluster's name (slurm.conf ClusterName, the accounting cluster), read by every role
-# that names the cluster (the Slurm config, accounting, the web portal's cluster file).
+# that names the cluster (the Slurm config, accounting).
 # Renaming a running cluster is its own step: playbooks/slurm-cluster/slurm-cluster-rename.yml.
 slurm_cluster_name: deepops
 
