@@ -883,12 +883,17 @@ def load_config(path):
         # later, with no warning before it (cancel_warn_hours is not read).
         if cfg["cancel_after_hours"] < cfg["idle_hours"]:
             raise ConfigError(f"{path}: cancel_after_hours must be idle_hours or more")
+    elif cfg["cancel_after_hours"] > 0 and cfg["cancel_warn_hours"] == 0:
+        # No warning ahead: the cancel comes once the job is judged idle or later, its
+        # owner told by the cancel's own DM.
+        if cfg["cancel_after_hours"] < cfg["idle_hours"]:
+            raise ConfigError(f"{path}: cancel_after_hours must be idle_hours or more")
     elif cfg["cancel_after_hours"] > 0:
-        # A job is cancelled only after its owner's notice was tried in an earlier run, so the
-        # policy needs room between turning idle and being cancelled.
+        # With a warning, a job is cancelled only after it was tried in an earlier run, so
+        # the policy needs room between turning idle and being cancelled.
         if cfg["cancel_after_hours"] <= cfg["idle_hours"]:
-            raise ConfigError(f"{path}: cancel_after_hours must exceed idle_hours")
-        if not 0 <= cfg["cancel_warn_hours"] < cfg["cancel_after_hours"] - cfg["idle_hours"]:
+            raise ConfigError(f"{path}: with a warning, cancel_after_hours must exceed idle_hours")
+        if not 0 < cfg["cancel_warn_hours"] < cfg["cancel_after_hours"] - cfg["idle_hours"]:
             raise ConfigError(f"{path}: cancel_warn_hours must be under cancel_after_hours minus idle_hours")
     return cfg
 

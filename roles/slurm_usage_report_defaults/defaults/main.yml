@@ -7,7 +7,8 @@
 # it has run for idle_hours and every GPU it holds stayed at or under
 # idle_util_threshold percent for that whole time.
 slurm_usage_report_idle_hours: 2
-slurm_usage_report_idle_util_threshold: 0
+# Above zero, so a job that touches its GPUs now and then to look busy still counts idle.
+slurm_usage_report_idle_util_threshold: 5
 
 # Cancel any job (batch or interactive alike) whose GPUs sat idle this long (0 = never),
 # on the ladder every cancelling rule shares (cluster_tools.ladder), by how the cluster
@@ -18,11 +19,13 @@ slurm_usage_report_idle_util_threshold: 0
 #          warning or message:
 #          idle_hours or more (idle_hours itself cancels a job the run that first finds
 #          it idle); the published policy page is the notice
-# Announce the policy before enabling.
-slurm_usage_report_cancel_after_hours: 0
+# By default the run that first finds a job idle cancels it, the owner told by DM of
+# the cancel (where people are told); idle_hours is the grace. Announce the policy.
+slurm_usage_report_cancel_after_hours: "{{ slurm_usage_report_idle_hours }}"
 # The DM before a cancel, this many hours ahead, one per person for all their jobs about
-# to go (0: no separate warning). Not read where nobody is told (none): no warning.
-slurm_usage_report_cancel_warn_hours: 1
+# to go (0: no separate warning, and then cancel_after_hours may equal idle_hours). Not
+# read where nobody is told (none): no warning.
+slurm_usage_report_cancel_warn_hours: 0
 
 # The I/O rule. A person holds a measured export (io_fairness_models, roles/io_defaults)
 # while their share of the disk time behind it, their jobs on every node and their

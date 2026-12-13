@@ -86,6 +86,15 @@ class Blocks(unittest.TestCase):
         hourly = dict(on, rules=[dict(r, repeat_hours=1.0) for r in on["rules"]])
         self.assertIn("**2시간**부터 1시간마다 알려 드리고", blocks.idle_rule(hourly))
 
+    def test_a_cancel_when_found_idle_is_one_sentence_and_one_notice(self):
+        found = self.ruled(
+            "gpu-idle", slurm_usage_report_cancel_after_hours=2, slurm_usage_report_cancel_warn_hours=0
+        )
+        self.assertEqual(blocks.idle_rule(found), "잡이 할당받은 GPU를 **2시간 동안 모두 쓰지 않으면** **자동으로 취소**하고 "
+                         "알려 드립니다. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
+        self.assertNotIn("warn", blocks.idle_figures(found))
+        self.assertEqual(blocks.idle_figures(found)["cancel"], "2시간")
+
     def test_the_idle_rule_claims_no_channel_and_follows_the_register(self):
         """How the owner of a job leaving its GPUs idle is told is the cluster's (a DM); the
         rule never names one. A register whose action holds no notice says the report only

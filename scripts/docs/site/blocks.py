@@ -54,7 +54,7 @@ Generators:
                   :targets
                   one figure of the I/O rule as a notice lists it: 25%, 3대, 15분, 0.1초, 5분, 5%,
                   3시간, 30분, 1시간, 30분
-  rule:gpu-idle:told, :cancel, :warn
+  rule:gpu-idle:told, :cancel, :warn, :level
                   one figure of the rule on jobs leaving their GPUs idle: 2시간, 6시간, 1시간
   rule:scratch-purge:fill
                   how full /scratch is before its purge removes anything: 80%
@@ -361,6 +361,9 @@ def idle_rule(data):
             else f"**{told}**부터 {command(data, 'usage:gpu')}에 표시됩니다"
         )
         return f"잡이 할당받은 GPU를 **모두 쓰지 않으면** {then}. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n"
+    if cancel and cancel == v["slurm_usage_report_idle_hours"]:  # cancelled when found: one DM, of the cancel
+        return (f"잡이 할당받은 GPU를 **{told} 동안 모두 쓰지 않으면** **자동으로 취소**하고 알려 드립니다. "
+                "한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
     if "notice" in r["action"]:
         again = f"{_hours(r['repeat_hours'])}마다 " if r.get("repeat_hours") else ""
         then = f"**{told}**부터 {again}{'알려 드리고' if cancel else '알려 드립니다'}"
@@ -448,10 +451,14 @@ def idle_figures(data):
     values): told, the idle hours that tell; with a cancel, cancel and warn (how long
     before it the person is told)."""
     v = rule(data, "gpu-idle")["values"]
-    out = {"told": _hours(v["slurm_usage_report_idle_hours"])}
+    level = v.get("slurm_usage_report_idle_util_threshold", 0)
+    out = {
+        "told": _hours(v["slurm_usage_report_idle_hours"]),
+        "level": f"{level:g}%{'' if level == 0 else ' 이하'}",
+    }
     if v.get("slurm_usage_report_cancel_after_hours"):
         out["cancel"] = _hours(v["slurm_usage_report_cancel_after_hours"])
-        if tells(data):  # nobody told: no warning, so no figure of one
+        if tells(data) and v.get("slurm_usage_report_cancel_warn_hours"):  # no warning, no figure of one
             out["warn"] = _hours(v["slurm_usage_report_cancel_warn_hours"])
     return out
 

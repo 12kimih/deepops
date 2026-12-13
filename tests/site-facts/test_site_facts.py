@@ -66,7 +66,9 @@ class Facts(unittest.TestCase):
             every = sf.facts(config)
         self.assertEqual(every["policy"]["stale_days"], 30)
         self.assertEqual(every["policy"]["grace_days"], 3, "the role default where the site sets none")
-        self.assertEqual(every["policy"]["cancel_after_hours"], 0, "the role's default: no cancel")
+        self.assertEqual(
+            every["policy"]["cancel_after_hours"], 2, "the role's default: cancelled once idle (idle_hours)"
+        )
         self.assertNotIn(
             "idle_notify", every["policy"], "retired: the owner of a job leaving its GPUs idle is told by DM"
         )

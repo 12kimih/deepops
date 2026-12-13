@@ -93,6 +93,15 @@ class Config(unittest.TestCase):
             with self.subTest(change=change), self.assertRaisesRegex(report.ConfigError, word):
                 self.load(**change)
 
+    def test_without_a_warning_ahead_the_cancel_may_come_once_idle(self):
+        base = test_report.ConfigTests.BASE
+        with tempfile.TemporaryDirectory() as d:
+            Path(f"{d}/c.json").write_text(json.dumps(dict(base, cancel_after_hours=2, cancel_warn_hours=0)))
+            self.assertEqual(report.load_config(f"{d}/c.json")["cancel_after_hours"], 2)
+            Path(f"{d}/c.json").write_text(json.dumps(dict(base, cancel_after_hours=1, cancel_warn_hours=0)))
+            with self.assertRaisesRegex(report.ConfigError, "idle_hours or more"):
+                report.load_config(f"{d}/c.json")
+
     def test_slack_is_the_default_and_keeps_its_steps(self):
         base = test_report.ConfigTests.BASE
         with tempfile.TemporaryDirectory() as d:

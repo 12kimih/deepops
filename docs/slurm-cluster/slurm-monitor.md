@@ -688,14 +688,17 @@ such jobs when a job of theirs first turns idle and then by the resource tier of
 `slurm_usage_report_notice_repeat_hours` (1 hour) while any stays idle; the day message
 names them either way.
 `slurm_usage_report_cancel_after_hours` cancels any job, batch or interactive, whose GPUs
-sat idle that long (0 = never), tells the owner by DM and names it in the hour's line;
+sat idle that long (0 = never; by default `slurm_usage_report_idle_hours`, so the run that
+first finds a job idle cancels it, idle meaning every GPU at or under 5%), tells the owner
+by DM and names it in the hour's line;
 it marks the job's AdminComment first (`vocab.RULE_CANCEL_MARK`, set as root, a Slurm
 administrator), so the job's own end notice (`job-notice`) is not sent as well, and
 checks the job is still its owner's (an id Slurm reused names another job). A job is
-cancelled only after its warning `slurm_usage_report_cancel_warn_hours` ahead was tried
-in an earlier report (delivered or not; one DM for all their jobs about to go; a job
-warned in a run is not in that run's reminder too: one fact, one DM), so the setting
-must exceed `slurm_usage_report_idle_hours`; the deploy checks the config and stops on a
+cancelled, where `slurm_usage_report_cancel_warn_hours` is set (0 by default: no warning,
+the cancel's own DM tells), only after its warning that far ahead was tried in an
+earlier report (delivered or not; one DM for all their jobs about to go; a job warned in
+a run is not in that run's reminder too: one fact, one DM), so the setting must then
+exceed `slurm_usage_report_idle_hours`; the deploy checks the config and stops on a
 mistake. The reminder never holds a cancel back, whatever its repeat. A run makes its
 cancels first and then its DMs, its Slack calls bounded (`SLACK_BUDGET`, half the unit's
 20 minutes), so a Slack that hangs cannot stop a cancel; each cancel is a line in the
