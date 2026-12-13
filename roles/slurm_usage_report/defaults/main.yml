@@ -6,11 +6,10 @@
 # never mentions anyone; a person is told only by DM (owner, decision 12). Runs on a host with the Slurm client commands and access to Prometheus. It tells
 # people once the Slack bot token (slack_bot_token in roles/slack_defaults) is set; the app's
 # scopes are the generated manifest's (cluster_bot.commands API_SCOPES). Where the
-# cluster tells nobody (cluster_person_notices false, roles/deploy_defaults: no token, or
-# cluster_notify_medium none) it is the rules' enforcer alone: installed all the same, it keeps only the hourly run and the
-# I/O run, which cancel with no notice and say each cancel in their journal; the status
-# channel, the DMs, the weekly, disk, SSH and alert runs are left out, and the
-# administrators' channel still gets the I/O rule's day list where a token is set.
+# cluster tells nobody by choice (cluster_notify_medium none) everything runs all the same:
+# no DM goes and no cancel waits for a warning, and each notice is in the administrators'
+# record alone (slack_dm_log_channel). Without a token it is the rules' enforcer alone: the
+# hourly run and the I/O run, which cancel and say each cancel in their journal.
 
 # present or absent (docs/deepops/component-state.md); a deploy sets it from
 # deepops_components.
@@ -67,13 +66,13 @@ slurm_usage_report_io_schedule: "*:0/5"
 # slurm_enable_ssh_rate is on): a person whose new SSH sessions on a login node reach the
 # warning level is sent a DM, again by the resource tier while it lasts; one whose new
 # logins are refused, a DM at once, again at most by the resource tier however often the blocks
-# recur. The administrators read them in the DM log, no channel line.
+# recur. The administrators read them in the notices' log, no channel line.
 slurm_usage_report_ssh_schedule: "*:0/5"
 
 # The notices of the alerts that name a person (systemd OnCalendar, every 5 minutes): an
 # alert about what one person runs (a container outside Slurm, a tunnel program; the
 # rules with a user_rule label, roles/prometheus) is told to that person by DM while it fires, again by its kind's tier (cluster_tools.
-# person_alerts). The administrators read them in the DM log, no channel line.
+# person_alerts). The administrators read them in the notices' log, no channel line.
 slurm_usage_report_alerts_schedule: "*:0/5"
 
 # Slurm user -> Slack member ID or email (default: the roster's, slack_members). Users

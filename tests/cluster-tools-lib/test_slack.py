@@ -227,8 +227,8 @@ class Sender(slack.Slack):
     """One sender (the bot, a usage report) on the Slack of CHANNEL (a FakeChannel), which
     every sender of a test shares: dm() and the DM log are the real ones."""
 
-    def __init__(self, channel, log="#alerts"):
-        super().__init__("xoxb-test", dm_log=slack.DmLog(log) if log else None)
+    def __init__(self, channel, log="#alerts", tells=True):
+        super().__init__("xoxb-test", dm_log=slack.DmLog(log) if log else None, tells=tells)
         self.ch, self.stale = channel, 0
 
     def call(self, method, **params):
@@ -277,7 +277,8 @@ class DmLogTests(unittest.TestCase):
         self.assertEqual(day["text"], cards.day_log("dm-log", time.strftime("%Y-%m-%d"), 1)[0])
         # Its header the log's name and day, how many its first line (owner 2026-12-07).
         self.assertEqual(
-            rich.read(day["blocks"]), f"DM log  {time.strftime('%Y-%m-%d')}\n1 DM sent, each in the thread"
+            rich.read(day["blocks"]).split("\n")[:2],
+            [f"Notices to people  {time.strftime('%Y-%m-%d')}", "1 notice, each in the thread"],
         )
 
     def test_a_dm_at_slacks_limit_is_copied_as_it_went(self):
@@ -351,6 +352,40 @@ class DmLogTests(unittest.TestCase):
         with self.assertRaises(slack.NotDelivered):
             client.dm("", "x", kind="io-cancelled", login="kim")
         client.dm_log.record.assert_not_called()
+
+    def test_a_cluster_that_tells_no_one_keeps_the_same_record_and_sends_nothing(self):
+        """Owner 2026-12-13: what a person would have been told is in the administrators'
+        daily thread, word for word, and reaches no person."""
+        sender = Sender(self.ch, tells=False)
+        text = "Your job left its GPUs idle."
+        self.assertEqual(sender.dm("", text, kind="idle-cancelled", login="kim"), ("", ""))
+        sender.dm("U2", text, kind="io", login="lee")  # a member known or not: no DM
+        sender.dm("", text, kind="io", login="kim")
+        [day] = self.days()
+        head, copy, *_ = self.ch.thread(day["ts"])
+        self.assertIn("idle-cancelled about kim (not sent)", rich.read(head["blocks"]).replace("`", ""))
+        self.assertEqual(rich.read(copy["blocks"]), text)
+        self.assertEqual({m["channel"] for m in self.ch.messages}, {"CALERTS"}, "no DM channel was opened")
+        shown = rich.read(day["blocks"])
+        self.assertIn("3 notices, each in the thread", shown)
+        rows = [line.split() for line in shown.splitlines()]
+        self.assertLess(
+            rows.index(["kim", "2", "idle-cancelled", "1,", "io", "1"]), rows.index(["lee", "1", "io", "1"])
+        )
+
+    def test_where_no_one_is_told_the_record_is_the_notice(self):
+        """A record that fails is an error (the caller tries again), and with none kept no
+        notice was made."""
+        sender = Sender(FakeChannel(no_history=True), tells=False)
+        sender.ch.add("x", "#alerts", bot=("BX", "AX"))
+        with self.assertRaisesRegex(slack.Error, "was not recorded") as e:
+            sender.dm("", "x", kind="io", login="kim")
+        self.assertNotIsInstance(e.exception, slack.NotDelivered)
+        with self.assertRaises(slack.NotDelivered):
+            Sender(self.ch, log="", tells=False).dm("", "x", kind="io", login="kim")
+        with self.assertRaises(slack.NotDelivered):
+            Sender(self.ch, tells=False).dm("", "x", kind="job", login="kim", log=False)
+        self.assertEqual(self.days(), [])
 
     def test_a_failed_log_never_fails_the_sent_dm(self):
         sender = Sender(FakeChannel(no_history=True))

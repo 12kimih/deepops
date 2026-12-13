@@ -188,8 +188,9 @@ slurm_enable_job_notices: "{{ cluster_person_notices }}"
 #          time, with no notice, warning or repeat before or after it; the published
 #          policy page is the notice. Only the person goes untold: the administrators'
 #          alerts and reports keep their channels (slack_alert_channel,
-#          slack_channels.admin) wherever a bot token is set, and the alerts of a person's
-#          own state (class user) go to them too
+#          slack_channels.admin) wherever a bot token is set, and so does their record of
+#          what people are told (slack_dm_log_channel), where each notice and each cancel
+#          is then written with nobody sent it
 #   email  no role sends it yet: the usage report refuses it until one does
 #          (docs/deepops/multi-cluster.md)
 # A measure never waits on a notice: the notice is a sink, tried where one is sent. The

@@ -1,7 +1,8 @@
 """The usage report on a cluster that tells nobody (notify_medium none, the site's
 cluster_notify_medium): each cancel comes once its condition has held its time, with no
-notice, warning or message before or after it, nothing tries to reach Slack, and the
-journal says what was done (no cluster needed)."""
+warning before it, nobody is sent anything, and the journal says what was done. Where the
+administrators keep the record of people's notices (dm_log_channel) each notice and each
+cancel is in it; with no Slack at all nothing tries to reach it (no cluster needed)."""
 
 import contextlib
 import io
@@ -18,6 +19,7 @@ sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
 import test_io  # noqa: E402
 import test_report  # noqa: E402
+from ansible_yaml import render, role_variables  # noqa: E402
 from slurm_reply import job_reply  # noqa: E402
 from cluster_tools import ladder, notices  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
@@ -99,6 +101,33 @@ class Config(unittest.TestCase):
                 report.load_config(f"{d}/c.json")
             Path(f"{d}/c.json").write_text(json.dumps(base))
             self.assertEqual(report.load_config(f"{d}/c.json")["notify_medium"], "slack")
+
+
+class Installed(unittest.TestCase):
+    """What the role installs and configures, by whom the cluster tells (cluster_notify_medium)
+    and whether it has a bot token: roles/deploy_defaults' two answers, read by every role."""
+
+    ACTS, ALL = ["hourly", "io"], ["hourly", "weekly", "disk", "io", "ssh", "alerts"]
+
+    def installed(self, medium, token, log="#admins"):
+        values = {**role_variables("slurm_usage_report"), "cluster_notify_medium": medium,
+                  "slack_bot_token": token, "slack_dm_log_channel": log}  # fmt: skip
+        runs = [r["run"] for r in render("{{ slurm_usage_report_runs }}", values)]
+        return (
+            runs,
+            render("{{ cluster_person_notices }}", values),
+            render("{{ cluster_notices_made }}", values),
+        )
+
+    def test_every_run_where_people_are_told_or_the_record_is_kept(self):
+        self.assertEqual(self.installed("slack", "xoxb-example"), (self.ALL, True, True))
+        self.assertEqual(self.installed("none", "xoxb-example"), (self.ALL, False, True))
+
+    def test_no_run_that_only_makes_notices_where_none_is_made(self):
+        self.assertEqual(self.installed("none", "xoxb-example", log=""),
+                         (["hourly", "weekly", "disk", "io"], False, False), "the reports stay")  # fmt: skip
+        for medium in ("slack", "none"):
+            self.assertEqual(self.installed(medium, ""), (self.ACTS, False, False), "no token: the enforcer")
 
 
 class Hourly(unittest.TestCase):
@@ -212,9 +241,11 @@ class StatusChannel(unittest.TestCase):
         def __getattr__(self, name):
             raise AssertionError(f"Slack.{name} called: nobody is told")
 
+    SETTINGS = {"cancel_after_hours": 2}
+
     def run_(self, d, *argv, **patches):
         cfg = dict(test_report.CONFIG, **dict(NONE, slack_token="xoxb", channel="C0STATUS"),
-                   state_file=f"{d}/state.json", cancel_after_hours=2)  # fmt: skip
+                   state_file=f"{d}/state.json", **self.SETTINGS)  # fmt: skip
         Path(f"{d}/config.json").write_text(json.dumps(cfg))
         client, kept = self.Client(), []
         idle = [test_report.idle_job("7", "alice")]
@@ -282,6 +313,75 @@ class StatusChannel(unittest.TestCase):
                 self.assertEqual(stop.exception.code, 2)
 
 
+class Recorded(StatusChannel):
+    """The same cluster with the administrators' record (dm_log_channel): every notice a
+    person would get is made once, at its tier, through the one dm() (which sends none
+    there: tests/cluster-tools-lib/test_slack.py), and so is each cancel's. The inherited
+    tests hold too: the reports are the same, and no cancel waits."""
+
+    SETTINGS = {"cancel_after_hours": 2, "dm_log_channel": "#admins"}
+
+    class Client(StatusChannel.Client):
+        def __init__(self, *_, **__):
+            super().__init__()
+            self.notices = []
+
+        def dm(self, member, text, blocks=None, *, kind, login, **_):
+            self.notices.append((kind, login))
+            return "", ""
+
+    def run_(self, d, *argv, **patches):
+        client = self.Client()
+        out = super().run_(d, *argv, **{"client": lambda *_: client, **patches})
+        self.made = client.notices
+        return out
+
+    def test_the_hourly_run_cancels_and_keeps_the_days_message(self):
+        super().test_the_hourly_run_cancels_and_keeps_the_days_message()
+        self.assertEqual(self.made, [("idle-cancelled", "alice")], "the cancel alone: no warning came first")
+
+    def test_the_weekly_report_is_posted(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, _, _, err = self.run_(d, "--weekly", collect_week=lambda *_: [])
+        self.assertEqual((code, self.made), (0, []), err)
+
+    def test_an_idle_job_before_its_cancel_is_recorded_once_an_hour(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(self.SETTINGS, cancel_after_hours=0):
+            self.run_(d)
+            self.assertEqual(self.made, [("idle", "alice")])
+            self.run_(d)
+            self.assertEqual(self.made, [], "within its repeat: not again")
+
+    def test_the_disk_report_names_people_past_a_level_and_tells_none(self):
+        row = ("h", "/home", "alice", {})
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(report.disk_report, "collect", lambda *_: {"rows": True}), \
+                mock.patch.object(report.disk_report, "collect_purge", lambda *_: {"due": {}, "last": {}}), \
+                mock.patch.object(report.disk_report, "over_warn", lambda _: [row]), \
+                mock.patch.object(report.disk_report, "projects_owned", lambda _: []), \
+                mock.patch.object(report.disk_report, "row_key", lambda _: "alice /home warn"), \
+                mock.patch.object(report.disk_report, "row_kind", lambda _: "disk-warn"), \
+                mock.patch.object(report.disk_report, "dm_text", lambda *_: "past its level"), \
+                mock.patch.object(report.disk_report, "render", lambda *_, **__: (("t", []), [])):  # fmt: skip
+            code, _, _, err = self.run_(d, "--disk")
+            self.assertEqual((code, self.made), (0, [("disk", "alice")]), err)
+            self.assertEqual(
+                json.loads(Path(f"{d}/disk.json").read_text())["told"], {"alice /home warn": NOW}
+            )
+            self.run_(d, "--disk")
+            self.assertEqual(self.made, [], "a warning level is said once a week")
+
+    def test_what_only_tells_a_person_still_refuses(self):
+        """It makes the notices the record keeps, so here it runs."""
+        item = {"rule": "tunnel", "user": "alice", "host": "n1", "labels": {}}
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(report.person_alerts, "collect", lambda *_: [item]), \
+                mock.patch.object(report.person_alerts, "key", lambda _: "tunnel n1 alice"), \
+                mock.patch.object(report.person_alerts, "dm_text", lambda _: "a tunnel"):  # fmt: skip
+            code, _, _, err = self.run_(d, "--alerts")
+            self.assertEqual((code, self.made), (0, [("tunnel", "alice")]), err)
+
+
 class IoNone(unittest.TestCase):
     """The I/O rule where nobody is told: alice's largest jobs on /home are cancelled once
     she has held it io_cancel_after_hours, added up, with no DM before or after; the
@@ -311,6 +411,26 @@ class IoNone(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch("sys.stderr", io.StringIO()):
             posted, calls, _ = self.run_io(self.held(90), d, NOW)
         self.assertEqual((posted, calls), ([], self.CANCELS))
+
+
+class IoRecorded(unittest.TestCase):
+    """The I/O rule where nobody is told and the administrators keep the record: holding the
+    disk is recorded, with the time the cancel comes at, then the cancel; it comes at the
+    same time as with no record."""
+
+    CFG = dict(IoNone.CFG, dm_log_channel="#admins")
+    CANCELS = test_io.IoCancel.CANCELS
+    run_io = test_io.IoCancel.run_io
+    held = test_io.IoCancel.held
+
+    def test_the_notice_then_the_cancel_at_its_own_time(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch("sys.stderr", io.StringIO()):
+            posted, calls, saved = self.run_io(self.held(55), d, NOW + 3300)
+            self.assertEqual((len(posted), calls), (1, []), posted)
+            self.assertIn("자동 취소: 누적 1시간", str(posted))
+            self.assertIsNone(next(iter(saved["holders"].values()))["warned"], "a record is no warning")
+            posted, calls, _ = self.run_io(self.held(60), d, NOW + 3600)
+        self.assertEqual((len(posted), calls), (1, self.CANCELS))
 
 
 if __name__ == "__main__":

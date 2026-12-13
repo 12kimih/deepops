@@ -395,7 +395,7 @@ An alert reaches only whoever can act on it, by its `class` label:
 |---|---|---|
 | (none): a fault | `HostDown`, `RaidCacheUnprotected` | Slack, reminded daily until fixed (a known fault awaiting a part: acknowledge it with an expiry, below) |
 | `backlog`: work waiting for a run | `ComponentNotDeployed`, `ComponentNeverDeployed`, `ComponentVersionNotPinned`, `HostHandChanges` | Slack when it begins, then at most twice a day with whatever joined or left since (its route's `group_interval` is half the reminder's interval), reminded daily like a fault: its members change as commits land and playbooks run, and each change said at once was a notice a commit. One alert a playbook (a component, a kind of hand change), the hosts in its command or its evidence |
-| `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused`, and `DiskQuotaProjectOverWarnLevel` with an owner | nowhere where people are told: the person is told by DM and on the status cards (`cluster_tools.notices`); dashboards keep the alert. Where nobody is (`cluster_person_notices` false) no DM goes, so the alert takes the administrators' routes |
+| `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused`, and `DiskQuotaProjectOverWarnLevel` with an owner | nowhere where people are told: the person is told by DM and on the status cards (`cluster_tools.notices`); dashboards keep the alert. Where nobody is told, the same notice is in the administrators' daily record (`slack_dm_log_channel`, below); with neither (`cluster_notices_made` false) the alert takes the administrators' routes |
 | `deadline`: a date coming | `TlsCertificateExpiring`, `PeopleFilesDueSoon` | once per stage, 30d info, 14d warning, 7d and 1d critical (`rules/deadlines.yml`, the one place the stages are set); past it, an outage reminded daily. A deadline that is a task, not an outage (a leaver's files), is one notice a week ahead at its alert's own severity |
 
 An alert about what one person runs carries `user_rule`, the rule of
@@ -652,7 +652,18 @@ more), with no warning, and the I/O rule's cancel comes at its added-up time. Th
 channels are switches of their own: with a bot token and `slack_channels.status` the
 hourly, weekly and daily reports are posted all the same, naming people as text, and the
 administrators' channel gets what it gets. With neither, only the two runs that act
-are installed. The three DMs (the notice, the warning, the cancel done)
+are installed.
+
+The administrators keep one record of what people are told, the same on every cluster
+(`slack_dm_log_channel`, `roles/slack_defaults`; empty keeps none): one message a day,
+"Notices to people", that says whom the day's notices were about, how many each and of
+which rule, the most first, with every notice whole in its thread. Where people are
+told, it is the DM they got; where nobody is, every run makes the same notices at the
+same tiers (idle GPUs, the shared disk's I/O, a disk past its level, SSH, the alerts
+that name a person) and each cancel's, and writes them there marked `not sent`. The
+record is never a notice to the person: no cancel waits for it.
+
+The three DMs (the notice, the warning, the cancel done)
 share one frame (`usage_report.idle_text`): how many jobs; each with how long its GPUs
 have been idle by the rule's own clock, the highest utilisation any of them reached in
 the rule's window and, while the cancel is on, the time it goes if that lasts; then the

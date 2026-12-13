@@ -1,7 +1,8 @@
 {#- Where the cluster tells nobody (_slurm_usage_report_tells false: cluster_notify_medium
     none, or slack without a bot token) the report runs on the medium none and nothing that
-    reaches a person is configured: no member map, no DM log or record. The status and the
-    administrators' channels are not a person's: each is set wherever a bot token is. -#}
+    reaches a person is configured: no member map. The status and the administrators'
+    channels, the record of people's notices among them, are not a person's: each is set
+    wherever a bot token is. -#}
 {% set tells = _slurm_usage_report_tells | bool %}
 {% set slack = slurm_usage_report_token | length > 0 %}
 {{ {
@@ -37,7 +38,7 @@
   "io_end_processes": slurm_usage_report_io_end_processes,
   "ssh_rate": slurm_enable_ssh_rate | bool,
   "notice_repeat_hours": slurm_usage_report_notice_repeat_hours,
-  "dm_log_channel": slack_dm_log_channel if tells else "",
+  "dm_log_channel": slack_dm_log_channel if slack else "",
   "dm_metrics": _slurm_usage_report_dm_metrics if slack else "",
   "purge_told_textfile": _slurm_usage_report_purge_told if tells else ""
 } | to_nice_json }}

@@ -82,7 +82,7 @@ from .exits import CANNOT_RUN, OK, CannotRun
 from .files import held, write_atomic, write_textfile
 from .prom import key, render
 from .slack import Error as SlackError
-from .slack import Slack, member
+from .slack import DmLog, Slack, member
 from .ssh_rate import uid_max, uid_min
 
 CONFIG_KEYS = {
@@ -99,10 +99,12 @@ CONFIG_OPTIONAL = {
     "token_file": str,
     "channel": str,  # where the start, an extension and the end are said
     "admin_channel": str,
+    "dm_log_channel": str,
     "admin_group_id": str,
     "members": dict,  # {login: Slack member ID or email}, for the notices to job owners
     # Whether a person is told (cluster_tools.notices CHANNELS): none sends the job owners
-    # no DM; the cancels at the start are the same either way. Default slack.
+    # no DM, and their notices go to the administrators' record alone (dm_log_channel); the
+    # cancels at the start are the same either way. Default slack.
     "notify_medium": str,
     "email_domain": str,
     "command": list,  # this tool with its config, as an administrator runs it
@@ -831,8 +833,17 @@ class Run:
                 except OSError:
                     token = ""
             places = {self.cfg.get("channel", ""): "status", self.cfg.get("admin_channel", ""): "admin"}
-            self._slack = Slack(token, places=places) if token else False
+            log = self.cfg.get("dm_log_channel", "")
+            self._slack = (
+                Slack(token, places=places, dm_log=DmLog(log) if log else None, tells=self.tells_people())
+                if token
+                else False
+            )
         return self._slack
+
+    def tells_people(self):
+        """Whether the cluster tells a person anything (notify_medium, cluster_tools.notices)."""
+        return notices.tells(self.cfg.get("notify_medium", notices.SLACK))
 
     def worded(self, text):
         """TEXT as people read it: on report, with the words that say nothing is taken yet."""
@@ -1221,9 +1232,10 @@ class Run:
     def notify(self):
         """Before the start: each person whose job the window cancels, and what each work
         has to tell (tells()), once when the window is first seen and once a day before;
-        nobody where the cluster tells no one (notify_medium none). Only a notice: the
-        start cancels what it cancels whether or not anyone was told."""
-        if not notices.tells(self.cfg.get("notify_medium", notices.SLACK)):
+        where the cluster tells no one (notify_medium none), in the administrators' record
+        alone, and not at all without one. Only a notice: the start cancels what it
+        cancels whether or not anyone was told."""
+        if not notices.made(self.cfg.get("notify_medium", notices.SLACK), self.cfg.get("dm_log_channel")):
             return
         if not (self.slack() and self.start and self.host.now() < self.start):
             return

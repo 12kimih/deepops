@@ -4,7 +4,8 @@
     slack.post("#infra-status", text, blocks=None, thread_ts=None) -> the message's ts
     slack.dm("U0123ABCD", text, kind="disk", login="kim")         -> (DM channel, ts) once
                                                Slack confirmed it; NotDelivered when it
-                                               reached no one (no member, a dry run)
+                                               reached no one (no member, a dry run); with
+                                               Slack(tells=False) the record alone
     slack.dm_channel("U0123ABCD")           -> a member's DM channel, for a preview
     slack.update(channel, ts, text, blocks=None)                  -> edits a message
     member(slack, user, user_map, email_domain, cache) -> a person's Slack member ID
@@ -72,9 +73,14 @@ each DM is in the journal (one "dm KIND LOGIN" line) and, unless sent with log=F
 logged for the administrators (DmLog: in a daily thread of their channel, no mention,
 so the channel's alerts stay on top): they see what people were told, word for word,
 and can help. The log entry is built from the very message dm() sent (dm_log_entry), so
-the two never differ. The day's message, its count and its replies are Slack's alone,
-read from the channel, so every sender on every host (the bot, the usage reports) shares
-one day message and one count.
+the two never differ. The day's message, its count, whom it was about and its replies are
+Slack's alone, read from the channel, so every sender on every host (the bot, the usage
+reports) shares one day message and one count.
+
+A cluster that tells no one (cluster_tools.notices: medium none) makes the same notices
+through the same dm(), on a client with TELLS false: no DM goes, the log's entry is the
+notice, word for word what a person would have read, and says it was not sent (owner
+2026-12-13). One log, one look and one caller's code on every cluster.
 
 Every failure is an Error naming the method and Slack's reason; Error is a RuntimeError.
 Each call is bounded by TIMEOUT seconds. A call Slack rate-limits (HTTP 429) is sent
@@ -142,8 +148,8 @@ RECORD = "cluster_record"
 # What Slack says of a message that is not there any more, or that it will not edit.
 GONE = ("message_not_found", "thread_not_found", "cant_update_message")
 BAR_WIDTH = 10
-# The metadata event_type of a logged DM's replies (payload: kind, login, part), which
-# the day message's count is read from.
+# The metadata event_type of a logged notice's replies (payload: part, and the first one's
+# kind and login), which the day message's count and people are read from.
 DM_LOGGED = "cluster_dm_logged"
 # How often the count is read again after an edit, while another sender's edit races it.
 DM_LOG_RECOUNT = 3
@@ -219,17 +225,22 @@ class DailyLog:
     once each post a day message, see both, and keep the older; a count one of them wrote
     over is read again and set right (DM_LOG_RECOUNT). No entry mentions anyone, so the
     channel's alerts stay on top. Needs the history scopes (cluster_bot.scopes reports
-    them). The DMs' log is one (DmLog), the bot's deletes another (cluster_bot.remove)."""
+    them). The notices' log is one (DmLog), the bot's deletes another (cluster_bot.remove)."""
 
     def __init__(self, channel, key, logged):
         self.channel, self.key, self.logged = channel, key, logged
         self._cid = None
 
-    def title(self, day, count):
-        """(text, blocks) of DAY's message with COUNT entries (cards.day_log)."""
+    def title(self, day, entries):
+        """(text, blocks) of DAY's message with ENTRIES, the payload of each one's first
+        reply (cards.day_log)."""
         from . import cards  # cards uses this module's escape(): imported when first used
 
-        return cards.day_log(self.key, day, count)
+        return cards.day_log(self.key, day, len(entries), self.summary(entries))
+
+    def summary(self, entries):
+        """The blocks below the count in the day's message: none, for most logs."""
+        return []
 
     def record(self, slack, entry, now=None):
         """ENTRY ([(text, blocks)], or (text, blocks, extra) where EXTRA may hold "origin",
@@ -255,37 +266,44 @@ class DailyLog:
         found = find(slack, cid, key, oldest=start)
         if found:
             return min(found, key=float)
-        mine = slack.post(cid, *self.title(day, 0), metadata=marked(key), cls="log")
+        mine = slack.post(cid, *self.title(day, []), metadata=marked(key), cls="log")
         oldest = min(find(slack, cid, key, oldest=start) + [mine], key=float)
         if oldest != mine:
             delete(slack, cid, mine)
         return oldest
 
     def _count(self, slack, cid, ts, day):
-        """Set the day message's count to the entries logged under it, read from Slack,
-        and read it again after: a sender that counted earlier and wrote later is outdone."""
+        """Set the day message to the entries logged under it, read from Slack, and read
+        them again after: a sender that counted earlier and wrote later is outdone."""
         written = None
         for _ in range(DM_LOG_RECOUNT):
-            n = sum(1 for r in replies(slack, cid, ts) if self._part(r) == 0)
-            if n == written:
+            entries = [p for p in map(self._payload, replies(slack, cid, ts)) if p and p.get("part", 0) == 0]
+            if entries == written:
                 return
-            slack.update(cid, ts, *self.title(day, n))
-            written = n
+            slack.update(cid, ts, *self.title(day, entries))
+            written = entries
 
-    def _part(self, message):
-        """The part of a logged entry MESSAGE is (0 its first reply), else None."""
+    def _payload(self, message):
+        """The payload of MESSAGE, a reply of a logged entry ("part": 0 its first), else
+        None."""
         meta = message.get("metadata") or {}
         if meta.get("event_type") != self.logged:
             return None
-        return (meta.get("event_payload") or {}).get("part", 0)
+        return meta.get("event_payload") or {"part": 0}
 
 
 class DmLog(DailyLog):
-    """The administrators' record of the DMs: each DM as the person got it
-    (dm_log_entry), under the day's message "dm-log DAY"."""
+    """The administrators' record of what people are told: each DM as the person got it, or,
+    on a cluster that tells no one, the notice nobody was sent (dm_log_entry), under the
+    day's message "dm-log DAY", which says whom the day's were about (cards.by_person)."""
 
     def __init__(self, channel):
         super().__init__(channel, "dm-log", DM_LOGGED)
+
+    def summary(self, entries):
+        from . import cards  # as in title()
+
+        return cards.by_person([(e["login"], e["kind"]) for e in entries if e.get("login") and e.get("kind")])
 
 
 def _day_start(now):
@@ -298,14 +316,14 @@ class DmCounts:
     """What a sender's DMs and posts came to, for Prometheus: the textfile PATH (every
     sender's in node_exporter_unprivileged_dir, root's and the service accounts' alike)
     holds slack_dm_messages_total{sender, kind, result} (result: sent, failed,
-    log_failed), slack_dm_unlinked_total{sender, kind, login} (a DM meant for a person
+    log_failed; recorded: in the log alone, on a cluster that tells no one), slack_dm_unlinked_total{sender, kind, login} (a DM meant for a person
     not linked to Slack: SlackDmUnlinked names them), slack_posts_total{sender,
     channel_role, class, place} (Slack.post) and,
     for a sender that runs on a timer, slack_dm_last_success_timestamp_seconds{sender}: its last
     run, so a sender that stops shows (SlackDmSenderStale). A count that cannot be
     written is said on stderr and never stops the message."""
 
-    RESULTS = ("sent", "failed", "log_failed")
+    RESULTS = ("sent", "failed", "log_failed", "recorded")
 
     def __init__(self, path, sender):
         self.path, self.sender = path, sender
@@ -338,9 +356,13 @@ class DmCounts:
 
 class Slack:
     def __init__(
-        self, token, dry_run=False, timeout=TIMEOUT, dm_log=None, counts=None, places=None, budget=None
-    ):
+        self, token, dry_run=False, timeout=TIMEOUT, dm_log=None, counts=None, places=None, budget=None,
+        tells=True,
+    ):  # fmt: skip
         self.token, self.dry_run, self.timeout, self.dm_log = token, dry_run, timeout, dm_log
+        # Whether people are told: False on a cluster that tells no one, where dm() logs the
+        # notice and sends none (cluster_tools.notices: tells(medium)).
+        self.tells = tells
         self.counts = counts  # DmCounts, or None
         self.places = dict(places or {})  # {channel name or ID: role (slack_channels' key)}
         # The monotonic time past which no call is made (BUDGET seconds from now), or None.
@@ -571,7 +593,10 @@ class Slack:
 
     def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None, untold=False):
         """_dm. With UNTOLD it tells of a measure taken though the notice before it reached no
-        one (cluster_tools.notices.attempt): the log says so, whether this DM arrives or not."""
+        one (cluster_tools.notices.attempt): the log says so, whether this DM arrives or not.
+        On a client that tells no one (TELLS false) the log's entry is the notice (_record)."""
+        if not self.tells:
+            return self._record(kind, login, rich.message(text, blocks or None), log)
         try:
             return self._dm(
                 member, text, blocks, kind=kind, login=login, log=log, thread_ts=thread_ts, untold=untold
@@ -583,9 +608,27 @@ class Slack:
                     self._log_dm(kind, login, rich.message(text, blocks or None), "", untold)
             raise
 
+    def _record(self, kind, login, msg, log):
+        """MSG logged as the notice of KIND about LOGIN that nobody is sent; ("", ""), no
+        message of theirs. The log is all there is of it, so a log that fails is an Error
+        and the caller's next run tries again; with no log nothing was made (NotDelivered)."""
+        if not log or self.dm_log is None:
+            raise NotDelivered(f"this cluster tells no one: no {kind} notice to {login}", code="none")
+        if self.dry_run:
+            print(f"notice {kind} {login}: {msg['text']}")
+            raise NotDelivered(f"dry run: the {kind} notice about {login} was printed", code="dry_run")
+        try:
+            self.dm_log.record(self, _logged(kind, login, dm_log_entry(kind, login, msg, sent=False)))
+        except (Error, OSError) as e:
+            self._count(kind, "log_failed")
+            raise Error(f"the {kind} notice about {login} was not recorded: {e}") from e
+        self._count(kind, "recorded")
+        print(f"notice {kind} {login} recorded")
+        return "", ""
+
     def _log_dm(self, kind, login, msg, link, untold):
         try:
-            self.dm_log.record(self, dm_log_entry(kind, login, msg, link, untold))
+            self.dm_log.record(self, _logged(kind, login, dm_log_entry(kind, login, msg, link, untold)))
         except (Error, OSError) as e:
             self._count(kind, "log_failed")
             print(
@@ -688,11 +731,25 @@ def mentions(msg):
 UNTOLD = "notice before it not delivered"
 
 
-def dm_log_line(kind, login, link="", untold=False):
-    """The line heading one logged DM: what kind, to whom, a link to it; UNTOLD: the
-    measure it tells of followed a notice nobody got."""
+# And of a notice on a cluster that tells no one.
+NOT_SENT = "not sent"
+
+
+def dm_log_line(kind, login, link="", untold=False, sent=True):
+    """The line heading one logged notice: what kind, to whom, a link to it; UNTOLD: the
+    measure it tells of followed a notice nobody got; SENT false: the cluster tells no one,
+    so it is about them and reached nobody."""
+    if not sent:
+        return f"`{escape(kind)}` about **{escape(login)}** ({NOT_SENT})"
     head = f"`{escape(kind)}` to **{escape(login)}**" + (f"  <{link}|open>" if link else "")
     return head + (f" ({UNTOLD})" if untold else "")
+
+
+def _logged(kind, login, entry):
+    """ENTRY (dm_log_entry) for DmLog.record, its first reply carrying KIND and LOGIN: what
+    the day's message says whom the notices were about by."""
+    (text, blocks), *rest = entry
+    return [(text, blocks, {"origin": {"kind": kind, "login": login}}), *rest]
 
 
 def copies(head, messages):
@@ -710,10 +767,10 @@ def copies(head, messages):
     return out
 
 
-def dm_log_entry(kind, login, msg, link="", untold=False):
-    """The log's replies [(text, blocks)] for the DM MSG (rich.message, as dm() sent it):
-    dm_log_line, then the DM as it was (copies())."""
-    return copies(dm_log_line(kind, login, link, untold), [msg])
+def dm_log_entry(kind, login, msg, link="", untold=False, sent=True):
+    """The log's replies [(text, blocks)] for the notice MSG (rich.message, as dm() sent it
+    or, SENT false, would have): dm_log_line, then the notice as it is (copies())."""
+    return copies(dm_log_line(kind, login, link, untold, sent), [msg])
 
 
 def _retry_after(error):

@@ -45,20 +45,22 @@ Every DM the bot sends goes through `cluster_tools.slack` (the cluster's tools l
 which the bot imports): the notices (the decision on a request, a request held for a
 project's owner, reminders, the account notice, a project's change, the shared data's
 cleanup) are logged for the administrators in `slack_dm_log_channel`, one daily thread,
-as the tools' DMs are; the answer to what a person just did (a join reply, "recorded")
+"Notices to people", as the tools' DMs are; the answer to what a person just did (a join reply, "recorded")
 is not. Each reply holds the DM as the person got it, under a line naming its kind, the
-login and a link; the day's message and its count are read from Slack, so the bot and
+login and a link; the day's message, its count and whom it was about are read from Slack, so the bot and
 the usage reports share them. Every sender counts its DMs as sent, failed or
 log_failed in its textfile in `node_exporter_unprivileged_dir`
 (`slack_dm_messages_total`), which `SlackDmFailing` and `SlackDmLogFailing` read; the
-usage report also stamps its hourly run (`SlackDmSenderStale`). A DM counts as delivered
+usage report also stamps its hourly run (`SlackDmSenderStale`). On a cluster that tells
+no one (`cluster_notify_medium` none) the tools write the same notices in that thread
+alone, marked `not sent` and counted as `recorded` (docs/slurm-cluster/slurm-monitor.md). A DM counts as delivered
 only once Slack answered it with the message: one for a person not linked to Slack
 reaches no one and is counted by login (`slack_dm_unlinked_total`, `SlackDmUnlinked`). An
 automatic measure does not wait for it (an I/O or idle-GPU cancel, the scratch or shared
 data cleanup; owner 2026-12-07): its lead time counts from the first attempt, which is
 recorded with whether it was delivered (`cluster_tools.notices`, `attempt`), and one
 nobody got is tried again until then. The measure's record for the administrators (the
-DM log, the data removal log, the scratch cleanup's journal) says `notice before it not
+notices' log, the data removal log, the scratch cleanup's journal) says `notice before it not
 delivered`. A run that tried no notice is none, and nothing follows it.
 
 Every channel post goes through `cluster_tools.slack` too, and a top-level one says what
@@ -73,8 +75,8 @@ once per its key within its repeat, read from the channel (owner decision 12,
 Past 20 top-level posts of the bot in one channel within the hour (`POST_BUDGET`, read
 from Slack, every sender together), the rest of the hour go in the thread of one message
 saying so, and `SlackChannelPostsHigh` names the channel; what the administrators need
-not act on (deletes, removed shared entries, the DMs) goes in day logs, one
-message a day each, mentioning no one: the DM log, the delete log, the data removal log
+not act on (deletes, removed shared entries, the notices to people) goes in day logs, one
+message a day each, mentioning no one: the notices' log, the delete log, the data removal log
 and the data removal preview (`cluster_tools.cards.DAY_LOGS`), each titled by its name
 and day, how many entries the first line below (owner 2026-12-07: a title is a name; the
 administrators' messages carry no count in a title either, as "Banned addresses" and
@@ -133,7 +135,7 @@ by `alert-notices.service` beside Alertmanager (`roles/alertmanager`,
 [slurm-monitor.md](slurm-monitor.md#alertmanager)), so a cluster without the bot keeps
 it too. The bot's tidy reads the same threads (below).
 
-Every message the bot keeps up to date (the ban list, the DM log's day message) carries
+Every message the bot keeps up to date (the ban list, the notices' log's day message) carries
 Slack's message metadata and is found in the channel's history, not only through the ts
 in its state file (`cluster_tools.slack.keep`): a lost or older state never posts a
 second copy, and copies already there are deleted with their replies, the recorded one
@@ -284,7 +286,7 @@ delete (`cluster_bot.remove.delete_logged`, the one way the bot deletes a messag
 notices round and `cluster-bot tidy` log theirs there too, so no delete goes unlogged).
 It refuses what
 Slack would not let the bot delete (an integration's or a person's message, naming who
-posted it) and what a feature keeps up to date (the ban list, the DM log's day message),
+posted it) and what a feature keeps up to date (the ban list, the notices' log's day message),
 which would come back. A notice post may go: the notices round keeps it as announced.
 The shortcut is in the app manifest the deploy writes; import it once (and reinstall the
 app) for the shortcut.

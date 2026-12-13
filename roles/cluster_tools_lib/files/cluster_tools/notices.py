@@ -31,13 +31,21 @@ that never tried, or whose record was lost, is no notice.
 
     medium = channel(cfg["notify_medium"], "notify_medium", path)   at load: checked
     tells(medium)                                                    whether anyone is told
+    made(medium, record)                                             whether a notice is made
 
 Whether a person is told at all is the cluster's one switch (cluster_notify_medium,
 roles/deploy_defaults), each tool's notify_medium setting: slack, a DM; or none, nobody is
 told: no notice, warning or repeat is tried, and a measure needs none before it
 (cluster_tools.ladder takes the channel, so its rules gate every cancel alike). Who is
 told is all it says: where the administrators see an alert or a report is theirs
-(roles/slack_defaults), the same under none. Python 3.9 or newer, standard library only.
+(roles/slack_defaults), the same under none.
+
+Whether a notice is made is another question (made()): where anyone is told, or where the
+administrators keep the record of what people are told (RECORD: cluster_tools.slack.DmLog,
+slack_dm_log_channel). On none with a record each notice is written there and reaches no
+person, at the same tiers, so the administrators of every cluster read who a rule named,
+for what and how often. A record is never a notice to the person: no measure counts it as
+one. Python 3.9 or newer, standard library only.
 """
 
 from .config import ConfigError
@@ -90,6 +98,12 @@ def channel(value, name="notify_medium", where=""):
 def tells(value):
     """Whether a cluster on channel VALUE tells a person anything."""
     return value != NONE
+
+
+def made(value, record):
+    """Whether a notice is made at all on channel VALUE: someone is told, or the
+    administrators keep a RECORD of it (a channel and a token to write it with)."""
+    return tells(value) or bool(record)
 
 
 # Why nobody got a notice where there is nothing to send it with (no token): missed[key].

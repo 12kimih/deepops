@@ -3261,8 +3261,8 @@ tests:
           - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100", sender: job-notice, kind: job, result: log_failed}
             exp_annotations:
               evidence: "In 1h: none. Units: no data."
-              summary: "job-notice on ctl sent job DMs it could not log"
-              description: "The DM reached the person, but the administrators' DM log thread does not show it. `journalctl -u job-notice*` on the host says why (the bot not in the log channel, the history scopes missing: ClusterBotScopeMissing)."
+              summary: "job-notice on ctl could not log job notices"
+              description: "The administrators' daily thread of the notices to people does not show them (a DM reached its person all the same). `journalctl -u job-notice*` on the host says why (the bot not in the log channel, the history scopes missing: ClusterBotScopeMissing)."
 
   - name: a DM meant for a person not linked to Slack warns, naming them, its first count too
     interval: 1m

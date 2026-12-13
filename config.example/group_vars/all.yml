@@ -275,12 +275,11 @@
 # (nobody is told: each rule acts once its condition has held its time, with no notice,
 # warning or repeat; the published policy page is the notice), or email (no role sends
 # it yet). Every sender of a person's notice reads one answer that follows from it,
-# cluster_person_notices (slack with slack_bot_token set): false turns off what only
-# tells a person (the usage report's status channel, DMs and notice runs, job notices,
-# the maintenance window's DMs, the cluster bot's own DMs, the scratch cleanup's wait
-# for a notice), never a measure, nor the administrators' alerts and reports
-# (slack_alert_channel, slack_channels.admin), which keep the bot token where it is set
-# and also get the alerts of a person's own state.
+# cluster_person_notices (slack with slack_bot_token set): false turns off what reaches
+# a person (DMs, job notices, the scratch cleanup's wait for a notice), never a measure,
+# nor the administrators' alerts and reports (slack_alert_channel, slack_channels.admin)
+# and their daily record of the same notices (slack_dm_log_channel), which keep the bot
+# token where it is set.
 #cluster_notify_medium: slack
 # How long before it removes a person's files (unused on /scratch, unused shared data,
 # ...) the cluster tells them: one value for all of them.

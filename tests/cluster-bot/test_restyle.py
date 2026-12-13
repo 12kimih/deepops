@@ -734,7 +734,7 @@ class AdminTitles(unittest.TestCase):
                 self.assertEqual(blocks[0], cards.title(name, "2026-12-07"))
                 self.assertEqual(rich.read(blocks[1:]).split(",")[0].split()[0], "3")
                 self.assertTrue(text.startswith(f"{name} 2026-12-07: 3 "), text)
-        self.assertIn("1 DM sent,", cards.day_log("dm-log", "2026-12-07", 1)[0])
+        self.assertIn("1 notice,", cards.day_log("dm-log", "2026-12-07", 1)[0])
         with self.assertRaises(ValueError):
             cards.title("New bans: 3")
 
@@ -753,6 +753,11 @@ class AdminTitles(unittest.TestCase):
                 n = int(re.search(r": (\d+) ", text)[1])
                 self.assertEqual((m["text"], m["blocks"]), cards.day_log(key, "2026-12-06", n))
                 self.assertEqual(restyle.restyled(m)[1], [], "once")
+        # The notices' log under its name until 2026-12-13, a header above its count.
+        m, _ = restyled("DM log 2026-12-12: 3 DMs sent, each in the thread",
+                        [cards.title("DM log", "2026-12-12"), *rich.blocks("3 DMs sent, each in the thread")])  # fmt: skip
+        self.assertEqual((m["text"], m["blocks"]), cards.day_log("dm-log", "2026-12-12", 3))
+        self.assertEqual(restyle.restyled(m)[1], [], "once")
         for kept in (
             "DM log 2026-12-06: something else",
             "Data log",

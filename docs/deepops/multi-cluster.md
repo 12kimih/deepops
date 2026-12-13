@@ -149,7 +149,9 @@ through an app of its own.
   people, and refuse an ID there.
 - **Whom the cluster tells is not where it reports.** `cluster_notify_medium: none` sends no
   person a DM; the alerts and the status reports go to their channels all the same,
-  wherever a bot token is set.
+  wherever a bot token is set, and so does the administrators' daily record of people's
+  notices (`slack_dm_log_channel`): one thread a day, the same look and words on every
+  cluster, each notice marked `not sent` where no one is told.
 - **One Slack app per cluster.** What tells a message as the cluster's own is the app's
   bot (`cluster_tools.slack.is_own`), and the records and keys it keeps (the first
   notices' `alert-first <ts>`, the day logs', the tidy's) name no cluster: two clusters

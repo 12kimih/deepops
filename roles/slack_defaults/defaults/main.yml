@@ -60,10 +60,12 @@ slack_alert_channel: "{{ slack_channel_targets.admin }}"
 # that only repeated the one before them sooner than this.
 slack_alert_repeat_hours: 24
 
-# Where every notice a tool or the cluster bot sends a person by DM is also logged, so the administrators
-# see what people were told and can help them (cluster_tools.slack.dm): one message a
-# day in this channel, each DM whole in a reply in its thread, mentioning no one. A person's own
-# job start and end notices are not logged. Empty logs none.
+# Where every notice about a person is logged, so the administrators see what people were
+# told, and who keeps coming up, and can help them (cluster_tools.slack.dm): one message a
+# day in this channel, whom the day's notices were about in it, each notice whole in a
+# reply in its thread, mentioning no one. On a cluster that tells nobody
+# (cluster_notify_medium none) the same notices are written here and sent to no person. A
+# person's own job start and end notices are not logged. Empty logs none.
 slack_dm_log_channel: "{{ slack_channel_targets.admin }}"
 # The administrators' Slack user group. Its @handle is what people tag in the help channel,
 # and what the bot's help text and the docs name ("@sysadmin"; empty: "the

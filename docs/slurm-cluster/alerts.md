@@ -104,9 +104,9 @@ Evidence: In 1h, Units.
 
 ### SlackDmLogFailing
 
-{sender} on {host} sent {kind} DMs it could not log (severity `warning`)
+{sender} on {host} could not log {kind} notices (severity `warning`)
 
-The DM reached the person, but the administrators' DM log thread does not show it. `journalctl -u {sender}*` on the host says why (the bot not in the log channel, the history scopes missing: ClusterBotScopeMissing).
+The administrators' daily thread of the notices to people does not show them (a DM reached its person all the same). `journalctl -u {sender}*` on the host says why (the bot not in the log channel, the history scopes missing: ClusterBotScopeMissing).
 
 Evidence: In 1h, Units.
 
@@ -1770,7 +1770,7 @@ New SSH logins of {user} on {host} are refused for now (severity `warning`, clas
 
 Evidence: New sessions in the window, Warned at, Refused at, Window.
 
-Why: A refusal is never silent: sshd shows a key login only "Connection closed", so the person is told by DM (usage_report --ssh, the resource tier) and the DM log keeps it for the administrators. Both alerts here are people's own states: dashboards only, never Slack (class user, roles/alertmanager).
+Why: A refusal is never silent: sshd shows a key login only "Connection closed", so the person is told by DM (usage_report --ssh, the resource tier) and the notices' log keeps it for the administrators. Both alerts here are people's own states: dashboards only, never Slack (class user, roles/alertmanager).
 
 ### SshSessionRateHigh
 

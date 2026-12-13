@@ -11,33 +11,39 @@ _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_
 # success goes by (_slurm_usage_report_success, SlurmUsageReportRunStale). quiet: a run every few
 # minutes keeps systemd's start and finish lines out of the journal. acts: the run
 # cancels what a rule says (the idle GPUs', the I/O rule's), which every cluster keeps.
-# tells: it only tells people, so it goes with them (cluster_person_notices). The rest
-# report to the status channel, kept wherever the site has one.
+# notices: it makes people's notices, so it runs wherever those are made
+# (cluster_notices_made). posts: it reports to the status channel, so it runs wherever the
+# site has one.
 _slurm_usage_report_all_runs:
   - {unit: "{{ _slurm_usage_report_name }}", run: hourly, args: [], schedule: "{{ slurm_usage_report_schedule }}",
-     what: GPU usage report, acts: true}
+     what: GPU usage report, acts: true, posts: true}
   - {unit: "{{ _slurm_usage_report_name }}-weekly", run: weekly, args: [--weekly],
-     schedule: "{{ slurm_usage_report_weekly_schedule }}", what: weekly GPU usage summary}
+     schedule: "{{ slurm_usage_report_weekly_schedule }}", what: weekly GPU usage summary, posts: true}
   - {unit: "{{ _slurm_usage_report_name }}-disk", run: disk, args: [--disk],
-     schedule: "{{ slurm_usage_report_disk_schedule }}", what: daily disk usage report}
+     schedule: "{{ slurm_usage_report_disk_schedule }}", what: daily disk usage report, notices: true, posts: true}
   - {unit: "{{ _slurm_usage_report_name }}-io", run: io, args: [--io], schedule: "{{ slurm_usage_report_io_schedule }}",
      what: I/O notices, quiet: true, acts: true}
   - {unit: "{{ _slurm_usage_report_name }}-ssh", run: ssh, args: [--ssh], schedule: "{{ slurm_usage_report_ssh_schedule }}",
-     what: SSH rate notices, quiet: true, tells: true}
+     what: SSH rate notices, quiet: true, notices: true}
   - {unit: "{{ _slurm_usage_report_name }}-alerts", run: alerts, args: [--alerts],
      schedule: "{{ slurm_usage_report_alerts_schedule }}", what: notices of the alerts that name a person,
-     quiet: true, tells: true}
+     quiet: true, notices: true}
 # Whether this cluster tells a person anything (cluster_person_notices, roles/
 # deploy_defaults: slack with a bot token): where it tells nobody, the report runs on the
-# medium none (cluster_tools.notices) and writes no DM record. Whether the cluster has a
-# status channel to report to is a switch of its own (slack_channels.status with a bot
-# token): with neither, the report is the rules' enforcer alone.
+# medium none (cluster_tools.notices) and its notices go to the administrators' record
+# alone, where one is kept (cluster_notices_made). Whether the cluster has a status channel
+# to report to is a switch of its own (slack_channels.status with a bot token): with none
+# of the three, the report is the rules' enforcer alone.
 _slurm_usage_report_tells: "{{ cluster_person_notices }}"
+_slurm_usage_report_notices: "{{ cluster_notices_made }}"
 _slurm_usage_report_posts: "{{ slurm_usage_report_token | length > 0 and slurm_usage_report_channel | length > 0 }}"
 slurm_usage_report_runs: >-
-  {{ _slurm_usage_report_all_runs if _slurm_usage_report_tells | bool
-     else _slurm_usage_report_all_runs | rejectattr('tells', 'defined') | list if _slurm_usage_report_posts | bool
-     else _slurm_usage_report_all_runs | selectattr('acts', 'defined') | list }}
+  {{ _slurm_usage_report_all_runs | selectattr('run', 'in',
+       _slurm_usage_report_all_runs | selectattr('acts', 'defined') | map(attribute='run') | list
+       + (_slurm_usage_report_all_runs | selectattr('notices', 'defined') | map(attribute='run') | list
+          if _slurm_usage_report_notices | bool else [])
+       + (_slurm_usage_report_all_runs | selectattr('posts', 'defined') | map(attribute='run') | list
+          if _slurm_usage_report_posts | bool else [])) | list }}
 # What this component installs, for its record (roles/component_record). Its state files
 # (when each job turned idle, whom it notified, each person's weeks) are data and stay.
 _slurm_usage_report_units: "{{ slurm_usage_report_runs | map(attribute='unit') | product(['.timer', '.service']) | map('join') | list }}"

@@ -30,8 +30,10 @@ _maintenance_window_cfg:
   admin_channel: "{{ slack_channel_targets.admin }}"
   admin_group_id: "{{ slack_admin_group_id }}"
   members: "{{ slack_members }}"
-  # Whom it tells (cluster_person_notices, roles/deploy_defaults): none sends no DM.
+  # Whom it tells (cluster_person_notices, roles/deploy_defaults): none sends no DM. The
+  # administrators' record of its notices (slack_dm_log_channel) is kept either way.
   notify_medium: "{{ 'slack' if cluster_person_notices | bool else 'none' }}"
+  dm_log_channel: "{{ slack_dm_log_channel }}"
   email_domain: "{{ slack_email_domain }}"
   command: ["{{ _maintenance_window_command }}", "{{ _maintenance_window_config }}"]
   sshd_ports: "{{ sshd_ports }}"

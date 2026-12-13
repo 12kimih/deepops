@@ -1015,11 +1015,9 @@ def _count_below_title(m):
 
 
 def _day_log(m):
-    """A day log's day message of an earlier look, text alone with its count in its title
-    (cluster_tools.cards.EARLIER_DAY_LOGS), as cards.day_log writes it today: its name and
-    day the header, how many the first line."""
-    if any(b.get("type") == "header" for b in m["blocks"]):
-        return m
+    """A day log's day message of an earlier look, its count in its title or its name
+    another (cluster_tools.cards.EARLIER_DAY_LOGS), as cards.day_log writes it today: its
+    name and day the header, how many the first line."""
     for key, patterns in cards.EARLIER_DAY_LOGS.items():
         for pattern in patterns:
             found = re.fullmatch(pattern, m["text"])

@@ -33,9 +33,11 @@ route:
     # label (roles/prometheus/files/rules): a person's own state (a disk past its warn
     # level, their SSH rate) is told to them by DM and on the status cards
     # (cluster_tools.notices), so its alert stays on the dashboards only. Where the
-    # cluster tells nobody (cluster_person_notices false, roles/deploy_defaults) no DM
-    # goes, so the alert goes on to the administrators' routes below instead of to no one.
-{% if cluster_person_notices | bool %}
+    # cluster tells nobody, the same notice is in the administrators' record, one thread a
+    # day (slack_dm_log_channel), and the alert would say it twice. With neither
+    # (cluster_notices_made false, roles/deploy_defaults) it goes on to the
+    # administrators' routes below instead of to no one.
+{% if cluster_notices_made | bool %}
     - matchers: ['class="user"']
       receiver: none
 {% endif %}

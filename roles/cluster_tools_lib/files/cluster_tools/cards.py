@@ -8,7 +8,8 @@ read the same way (owner, 2026-11-27: "structured, eye-catching, easy to read").
     announcement(title)        -> the header of a notice the user docs wrote (their checks)
     status(report, when)       -> a status message's header: emoji.REPORT, its title
                                   (status_title) and its time
-    day_log(key, day, count)   -> an administrators' day log's day message (DAY_LOGS)
+    day_log(key, day, count, more) -> an administrators' day log's day message (DAY_LOGS)
+    by_person(entries)         -> the blocks naming whom a day's notices were about
     counted(n, one, many)      -> how many, the first line under a title that names them
     status_title(report), status_titles(report)
                                -> a status message's title, the one place it is built; and
@@ -36,9 +37,10 @@ Python 3.9 or newer, standard library only.
 """
 
 import re
+from collections import Counter
 
 from . import earlier_titles, emoji, rich, rules
-from .slack import escape
+from .slack import escape, table
 
 MAX_FACTS = 10  # fields of one section (Slack)
 # The people a status message's top list names (ranked()), in each of the status
@@ -84,7 +86,7 @@ STATUS_MESSAGES = {"usage": ("GPU", ""), "weekly": ("GPU", WEEKLY), "disk": ("�
 # header is the name and the day (day_log); how many is the body's first line. English:
 # the administrators' channel.
 DAY_LOGS = {
-    "dm-log": ("DM log", "DM sent", "DMs sent"),
+    "dm-log": ("Notices to people", "notice", "notices"),
     "delete-log": ("Delete log", "delete", "deletes"),
     "data-log": ("Data removal log", "shared entry removed", "shared entries removed"),
     "data-would-log": (
@@ -95,9 +97,13 @@ DAY_LOGS = {
 }
 # Each day log's day message as the code wrote it before (its whole text, the day and the
 # count in it): cluster_bot.restyle brings it to day_log's look. The two data logs had
-# one name ("Data log") until 2026-12-07.
+# one name ("Data log") until 2026-12-07, and the notices' log was the DMs' ("DM log")
+# until 2026-12-13, when a cluster that sends none got the same record.
 EARLIER_DAY_LOGS = {
-    "dm-log": (r"DM log (?P<day>\S+): (?P<count>\d+) sent to people \(each in the thread\)",),
+    "dm-log": (
+        r"DM log (?P<day>\S+): (?P<count>\d+) sent to people \(each in the thread\)",
+        r"DM log (?P<day>\S+): (?P<count>\d+) DMs? sent, each in the thread",
+    ),
     "delete-log": (r"Deleted bot messages (?P<day>\S+): (?P<count>\d+) \(each in the thread\)",),
     "data-log": (
         r"Data log (?P<day>\S+): (?P<count>\d+) shared entr(?:y|ies) removed \(each in the thread\)",
@@ -175,13 +181,43 @@ def counted(n, one, many):
     return f"{n} {one if n == 1 else many}"
 
 
-def day_log(key, day, count):
+def day_log(key, day, count, more=()):
     """(text, blocks) of the day message of the day log KEY (DAY_LOGS) for DAY with COUNT
-    entries: its name and day as the header, how many as the first line ("3 DMs sent,
-    each in the thread"); the fallback the same, "DM log 2026-12-07: 3 DMs sent, ..."."""
+    entries: its name and day as the header, how many as the first line ("3 notices,
+    each in the thread"), then the blocks MORE; the fallback the first two, "Notices to
+    people 2026-12-13: 3 notices, ..."."""
     name, one, many = DAY_LOGS[key]
     line = f"{counted(count, one, many)}, each in the thread"
-    return f"{name} {day}: {line}", [title(name, day), *rich.blocks(line)]
+    return f"{name} {day}: {line}", [title(name, day), *rich.blocks(line), *more]
+
+
+# How many people by_person() names: the rest are in the thread.
+PEOPLE_SHOWN = 20
+
+
+def by_person(entries):
+    """The part of the notices' day message that says who keeps coming up (owner
+    2026-12-13): of ENTRIES [(login, kind)], a row per person, the most notices first, with
+    how many of each kind; [] for none."""
+    people = {}
+
+    def most(item):
+        return -item[1], item[0]
+
+    for login, kind in entries:
+        people.setdefault(login, Counter())[kind] += 1
+    rows = [
+        (login, sum(kinds.values()), ", ".join(f"{k} {n}" for k, n in sorted(kinds.items(), key=most)))
+        for login, kinds in sorted(people.items(), key=lambda p: (-sum(p[1].values()), p[0]))
+    ]
+    if not rows:
+        return []
+    more = len(rows) - PEOPLE_SHOWN
+    return part(
+        "By person",
+        table(("Person", "Notices", "About"), rows[:PEOPLE_SHOWN]),
+        f"{counted(more, 'person', 'people')} more in the thread" if more > 0 else "",
+    )
 
 
 def part(label, *pieces):
@@ -231,5 +267,5 @@ def notice(rule_id, text):
     or page to look at (owner 2026-12-04: the line every DM ended with, "내 현황: `usage`",
     was read by no one; the Home tab and the docs' page of the rule show where a person
     stands). A header takes plain text only (Slack), so the title is no link. TEXT stays
-    the notification's fallback and the DM log's line."""
+    the notification's fallback and the notices' log's line."""
     return text, [title(rules.BY_ID[rule_id].title), *rich.blocks(text)]

@@ -552,6 +552,9 @@ class TheRun(Base):
         run.tick_now()
         self.assertEqual(getattr(chat, "dms", []), [])
         self.assertNotIn("looked", run.state, "no job asked for")
+        kept, chat = self.started([{"kind": "stop"}], notify_medium="none", dm_log_channel="#admins")
+        kept.tick_now()
+        self.assertEqual(len(chat.dms), 1, "with the administrators' record, the same notice is made for it")
         with self.assertRaisesRegex(mw.config.ConfigError, "notify_medium is one of slack, none"):
             self.config([{"kind": "stop"}], notify_medium="email")
 

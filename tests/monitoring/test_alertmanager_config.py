@@ -22,10 +22,10 @@ TEMPLATE = (ROOT / "roles/alertmanager/templates/alertmanager.yml.j2").read_text
 
 
 def config(**overrides):
-    """The rendered configuration; the cluster tells people (cluster_person_notices,
+    """The rendered configuration; the cluster tells people (cluster_notices_made,
     roles/deploy_defaults vars) unless OVERRIDES say otherwise."""
     values = {**role_variables("alertmanager"), "ansible_managed": "", "grafana_root_url": "",
-              "cluster_person_notices": True, **overrides}  # fmt: skip
+              "cluster_notices_made": True, **overrides}  # fmt: skip
     return yaml.safe_load(render(TEMPLATE, values))
 
 
@@ -98,12 +98,12 @@ class WhoCanAct(unittest.TestCase):
             names.index(route["matchers"]), names.index(['severity="critical"']), "before the pager"
         )
 
-    def test_where_nobody_is_told_a_persons_own_state_reaches_the_administrators(self):
-        """No DM goes where the cluster tells nobody: the alert falls through to the
+    def test_with_no_notice_made_a_persons_own_state_reaches_the_administrators(self):
+        """Where no DM goes and no record of it is kept, the alert falls through to the
         administrators' routes rather than to no one."""
         for told in (False, "False"):
             cfg = config(
-                alertmanager_slack_bot=True, slack_bot_token="xoxb-example", cluster_person_notices=told
+                alertmanager_slack_bot=True, slack_bot_token="xoxb-example", cluster_notices_made=told
             )
             self.assertFalse([r for r in cfg["route"]["routes"] if 'class="user"' in r.get("matchers", [])])
             self.assertTrue(cfg["route"]["receiver"].startswith("slack"), cfg["route"]["receiver"])

@@ -133,7 +133,8 @@ which a job is never cancelled. The rule's steps count how long that held within
   none, or no bot token) no DM goes, before or after: the jobs go once the person has
   held the disk `slurm_usage_report_io_cancel_after_hours`, added up within the window
   (at most `slurm_usage_report_io_cancel_window_hours`), and the warning hours are not
-  read. The published policy page is the notice.
+  read. The published policy page is the notice; what a DM would have said is in the
+  administrators' daily record (`slack_dm_log_channel`, docs/slurm-cluster/slurm-monitor.md).
 
   A job is cancelled on its proven part only (`io_report.targets`, by
   `job_mount:disk_seconds_proven:rate5m`). A node's NFS time is measured, its split

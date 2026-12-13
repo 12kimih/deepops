@@ -46,12 +46,16 @@ Every DM repeats by its kind's tier (cluster_tools.notices.KINDS), the hours of 
 notice_repeat_hours (owner 2026-12-03).
 
 Whom it tells is the cluster's one switch (notify_medium: cluster_notify_medium, cluster_tools.
-notices CHANNELS). On none, nobody is told: no person gets a DM, no notice, warning or
-repeat is tried, and each cancel comes once its condition has held its time
-(cluster_tools.ladder: cancel_after_hours of idle GPUs, io_cancel_after_hours of the
-disk held). Each cancel is said in the run's journal and marked in the job's
-AdminComment, as on every cluster. The runs that only tell a person (--ssh, --alerts)
-refuse to run there.
+notices CHANNELS). On none, nobody is told: no person gets a DM, and each cancel comes once
+its condition has held its time, with no warning before it (cluster_tools.ladder:
+cancel_after_hours of idle GPUs, io_cancel_after_hours of the disk held). Each cancel is
+said in the run's journal and marked in the job's AdminComment, as on every cluster.
+
+The administrators' record of those notices (dm_log_channel, cluster_tools.slack.DmLog) is
+kept on every cluster: on none each notice, at its own tier, and each cancel is written
+there alone, for a person no one told (owner 2026-12-13). With neither a person told nor
+a record kept no notice is made (made()), and the runs that only make them (--ssh,
+--alerts) refuse to run.
 
 Where the cluster is seen is another matter, each channel its own switch: the status
 channel (channel) gets the hourly, weekly and daily reports wherever one is set, whether
@@ -751,7 +755,13 @@ def client(cfg, args):
     places = {c: role for c, role in ((cfg.get("channel"), "status"), (cfg.get("admin_channel"), "admin"),
                                       (cfg.get("dm_log_channel"), "admin")) if c}  # fmt: skip
     return Slack(cfg["slack_token"], args.dry_run, dm_log=dm_log, counts=counts, places=places,
-                 budget=SLACK_BUDGET)  # fmt: skip
+                 budget=SLACK_BUDGET, tells=notices.tells(notify_of(cfg)))  # fmt: skip
+
+
+def made(cfg):
+    """Whether this cluster makes people's notices: someone is told, or the administrators
+    keep the record of them (dm_log_channel, with a token to write it)."""
+    return notices.made(notify_of(cfg), cfg.get("dm_log_channel") and cfg["slack_token"])
 
 
 def preview_channel(slack, to):
@@ -786,7 +796,7 @@ CONFIG_KEYS = {
 # Keys added after configs were written: optional, with these defaults, so the package
 # (which every host gets first) never refuses a config its role has not rewritten yet.
 # No io_mounts, no I/O notices.
-# No dm_log_channel: the DMs are not logged for the administrators (cluster_tools.slack).
+# No dm_log_channel: the notices are not logged for the administrators (cluster_tools.slack).
 # No dm_metrics: they are not counted.
 # No notice_repeat_hours: each tier's default (cluster_tools.notices.DEFAULT_HOURS).
 # No io_cancel_after_hours: no job is cancelled for its I/O.
@@ -954,14 +964,13 @@ def report_once():
     if args.at is not None and not args.disk:
         ap.error("--at goes with --disk")
     cfg = load_config(args.config)
-    tells = notices.tells(cfg["notify_medium"])
     posts = bool(cfg["channel"])
-    if not tells and (args.ssh or args.alerts or (args.io and args.to)):
-        ap.error("this cluster tells no one (notify_medium none): --ssh, --alerts and a preview of "
-                 "--io only tell a person")  # fmt: skip
-    if not tells and not posts and (args.weekly or args.disk or args.to):
-        ap.error("this cluster tells no one (notify_medium none) and has no status channel (channel): "
-                 "--weekly, --disk and --to only report")  # fmt: skip
+    if not made(cfg) and (args.ssh or args.alerts or (args.io and args.to)):
+        ap.error("this cluster tells no one (notify_medium none) and keeps no record of it "
+                 "(dm_log_channel): --ssh, --alerts and a preview of --io only make a person's notice")  # fmt: skip
+    if not made(cfg) and not posts and (args.weekly or args.disk or args.to):
+        ap.error("this cluster makes no person's notice (notify_medium none, no dm_log_channel) and has no "
+                 "status channel (channel): --weekly, --disk and --to only report")  # fmt: skip
     for name, run_ in (("weekly", weekly), ("disk", disk), ("io", io), ("ssh", ssh), ("alerts", alerts)):
         if getattr(args, name):
             run_(cfg, args)
@@ -989,11 +998,11 @@ def report_once():
     reach = idle_reach(cfg) if new else window
     held = idle_for(report["idle"], prom, window, cfg["idle_util_threshold"], reach)
     track_idle(report["idle"], state["idle"], now, window, held)
-    # Whom this run tells: a preview tells no one, and records nothing; nor does a
-    # cluster that tells no one.
+    # Whom this run makes a notice about: a preview tells no one, and records nothing; nor
+    # does a cluster that neither tells anyone nor keeps the record of it.
     report["due"] = (
         []
-        if preview or not tells
+        if preview or not made(cfg)
         else notices.due(
             sorted(by_owner(report["idle"])), state["told"], now,
             notices.repeat_seconds("gpu-idle", cfg["notice_repeat_hours"]), leeway=RUN_LEEWAY,
@@ -1175,7 +1184,7 @@ def disk(cfg, args):
     first crossing, a level going up, then each level's tier: a hard limit's daily, a warn
     level's weekly)
     are sent a DM, each recorded once it reached them; nobody is told how full a
-    filesystem is (owner 2026-12-01), and on a cluster that tells no one, nobody at all.
+    filesystem is (owner 2026-12-01), and a cluster that tells no one records them alone.
     A preview posts to --to and sends and records nothing;
     one failed DM does not stop the others, and the run fails at the end naming them.
     With --at (ARGS.at), the report of that time's day as Prometheus held it then: posted
@@ -1189,12 +1198,11 @@ def disk(cfg, args):
     path, state = side_state(cfg, "disk.json")
     cache, told = state.get("users", {}), state.get("told", {})
     preview = args.dry_run or bool(args.to)
-    tells = notices.tells(notify_of(cfg))
-    quiet = preview or again or not tells  # nothing told or recorded
+    quiet = preview or again or not made(cfg)  # nothing told or recorded
     failures = []
     # The scratch cleanup's notices first, whatever the disk card has: the cleanup waits
     # on their record, which no quota counted (or a card that fails) may hold back.
-    if tells and not again:  # the scratch cleanup's notices are of now, not of that day
+    if made(cfg) and not again:  # the scratch cleanup's notices are of now, not of that day
         failures += purge_notices(cfg, slack, cache, state, now, preview)
     if data is None:
         print("slurm-usage-report: no disk usage is counted anywhere (roles/disk_quota); nothing to post")
@@ -1435,8 +1443,9 @@ def io(cfg, args):
     keys = set(notices.due([io_report.user_key(p) for p in people], told, now,
                            notices.repeat_seconds("io-heavy", cfg["notice_repeat_hours"]), leeway=RUN_LEEWAY))  # fmt: skip
     keys |= warnings & {io_report.user_key(p) for p in people}
-    if not notices.tells(notify):
-        keys = set()  # nobody is told: no notice, no warning, nothing to repeat
+    if not made(cfg):
+        keys = set()  # no notice is made: nothing to say, nothing to repeat
+    tells = notices.tells(notify)  # else no warning comes before a cancel, and none is said
 
     def slow(item):
         return report["mounts"][item["mount"]]["slow"]
@@ -1456,7 +1465,10 @@ def io(cfg, args):
         if real:
             cancel += io_report.cancel_lines(
                 real,
-                max(ladder.at(records[key], after), (records[key].get("warned") or now) + warn),
+                max(
+                    ladder.at(records[key], after),
+                    (records[key].get("warned") or now) + warn if tells else now,
+                ),
                 after,
                 now,
             )
@@ -1495,8 +1507,8 @@ def io(cfg, args):
             what = f"job {j['job']}" if "job" in j else f"process {j['comm']} (PID {j['pid']})"
             journal(f"cancelled {what} of {item['user']} (io-heavy): {io_report.percent(j['share'])} of "
                     f"{item['mount']}, held {span(item['held'])}")  # fmt: skip
-        if not notices.tells(notify) or not slack.token:
-            continue  # nobody is told: the journal and the job's mark are the record
+        if not made(cfg) or not slack.token:
+            continue  # no notice is made: the journal and the job's mark are the record
         try:
             member = slack_id(item["user"], cfg, slack, cache)
             said = io_report.cancelled_text(item, gone, share, slow(item), window, after)
@@ -1512,12 +1524,12 @@ def io(cfg, args):
             continue
 
         def send(item=item, key=key):
-            kind = "io-cancel-warning" if jobs[key] else "io"
+            kind = "io-cancel-warning" if jobs[key] and tells else "io"
             slack.dm(slack_id(item["user"], cfg, slack, cache), *cards.notice("io-heavy", text(item)),
                      kind=kind, login=item["user"])  # fmt: skip
 
         # With jobs to cancel it is the cancel's warning: a later run may follow it.
-        marks = [ladder.mark(records[key], "warned")] if jobs[key] else []
+        marks = [ladder.mark(records[key], "warned")] if jobs[key] and tells else []
         error = notices.attempt(marks, now, send, slack.token)
         if error is None:
             told[key] = int(now)
@@ -1607,7 +1619,7 @@ def ssh(cfg, args):
     the warning level a DM, again at its tier's repeat while it lasts; a refusal, a DM at
     once (a level up), again at most at its tier's repeat however often the blocks come
     back (someone cycling through blocks all day was told each one). Nothing goes to the administrators'
-    channel: each DM is in their DM log. A preview prints to --to and records nothing; one
+    channel: each notice is in their log. A preview prints to --to and records nothing; one
     failed DM does not stop the others, and the run fails naming them."""
     if not cfg["ssh_rate"]:
         return
@@ -1677,7 +1689,7 @@ def alerts(cfg, args):
     alerts Prometheus holds firing with a user_rule label): each a DM under its rule's
     title, again at its kind's tier while the alert fires. Nothing goes to a channel
     from here: whether the administrators see the alert is its class (roles/
-    alertmanager), and each DM is in their DM log. A preview prints to --to and records
+    alertmanager), and each notice is in their log. A preview prints to --to and records
     nothing; one failed DM does not stop the others, and the run fails naming them."""
     now = time.time()
     items = person_alerts.collect(Prometheus(cfg["prometheus_url"]))
@@ -1907,7 +1919,7 @@ def act(report, cfg, slack, cache, now, failures):
         ahead = [j for j in jobs if to_warn(j)]
         if ahead:
             tell(user, "warning", ahead, "idle-cancel-warning", "warned")
-    if not notices.tells(notify_of(cfg)) or not slack.token:
+    if not made(cfg) or not slack.token:
         return cancelled
     for user, jobs in by_owner(cancelled).items():
         try:
