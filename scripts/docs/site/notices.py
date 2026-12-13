@@ -282,7 +282,8 @@ def message(notice, base, help_channel):
         "date": f"{notice.date:%Y-%m-%d}",
         "text": notice.title,
         "title": f"{icon} {notice.title}",
-        "markdown": absolute(notice.summary, base, page) + "\n" + INVITE.format(help=help_channel),
+        "markdown": absolute(notice.summary, base, page)
+        + ("\n" + INVITE.format(help=help_channel) if help_channel else ""),
         "link": {"text": "자세히 보기", "url": notice.url(base)},
         "context": f"{labels}  |  {notice.date:%Y-%m-%d}",
         **({"pin_until": f"{notice.pin_until:%Y-%m-%d}"} if notice.pin_until else {}),
@@ -290,15 +291,17 @@ def message(notice, base, help_channel):
 
 
 def document(root=None):
-    """(notices.json as the bot reads it, or None for a cluster without a chat, [error])."""
+    """(notices.json as the bot reads it, or None for a cluster whose chat has no channel
+    the notices go to (slack_channels.announce), [error]). Where to ask is said only where
+    the chat has a help channel."""
     root = urls.site_root(root)
     notices, errors = all_notices(root)
     channels = (json.loads(urls.data_file(root).read_text()).get("chat") or {}).get("channels") or {}
-    if errors or not channels:
+    if errors or not channels.get("announce"):
         return None, errors
     site = urls.site_url(root)
     ordered = sorted(notices, key=lambda n: (n.date, n.slug))
-    return {"pins_max": PINS_MAX, "notices": [message(n, site, channels["help"]) for n in ordered]}, []
+    return {"pins_max": PINS_MAX, "notices": [message(n, site, channels.get("help")) for n in ordered]}, []
 
 
 def export(out, root=None):

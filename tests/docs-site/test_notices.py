@@ -233,7 +233,9 @@ class GitTests(unittest.TestCase):
         (self.root / "docs/news/posts").mkdir(parents=True)
         (self.root / "docs/policy/index.md").write_text("# 규정\n")
         (self.root / "data").mkdir()
-        (self.root / "data/site.json").write_text('{"chat": {"channels": {"help": "#help"}}}')
+        (self.root / "data/site.json").write_text(
+            '{"chat": {"channels": {"help": "#help", "announce": "#news"}}}'
+        )
         self.commit("base")
         self.base = self.git("rev-parse", "HEAD").strip()
 
@@ -320,6 +322,21 @@ class GitTests(unittest.TestCase):
         (self.root / "docs/news/posts/2026-11-19-docs-site.md").write_text(GOOD)
         self.assertEqual(notices.export(self.root / "site/notices.json", self.root), 0)
         self.assertFalse((self.root / "site/notices.json").exists())
+
+    def test_a_chat_without_a_channel_for_notices_exports_none(self):
+        # Alerts and usage reports only (no announce, no help channel): nothing to post to.
+        (self.root / "data/site.json").write_text('{"chat": {"channels": {"admin": "#a", "status": "#s"}}}')
+        (self.root / "docs/news/posts/2026-11-19-docs-site.md").write_text(GOOD)
+        self.assertEqual(notices.export(self.root / "site/notices.json", self.root), 0)
+        self.assertFalse((self.root / "site/notices.json").exists())
+
+    def test_where_to_ask_is_said_only_with_a_help_channel(self):
+        (self.root / "data/site.json").write_text('{"chat": {"channels": {"announce": "#news"}}}')
+        (self.root / "docs/news/posts/2026-11-19-docs-site.md").write_text(GOOD)
+        out = self.root / "site/notices.json"
+        self.assertEqual(notices.export(out, self.root), 0)
+        [n] = json.loads(out.read_text())["notices"]
+        self.assertNotIn("채널에 편하게 남겨 주세요", n["markdown"])
 
     def test_no_slack_credential_is_read(self):
         source = Path(notices.__file__).read_text()
