@@ -106,9 +106,18 @@ Generators:
   bot:command     the cluster bot's slash command
   bot:subcommands the cluster bot's slash command and subcommands as a table, with their
                   Korean help
+  commands:json   the cluster commands that print --json (theirs or a subcommand's), as
+                  code: the agent rules send agents to it
+  agents:prompt   the agent rules as agents get them (agent_rules.prompt: the site's
+                  snippets/agent-prompt.md), in one code block for the people's page to
+                  show and copy; its links as written (the export makes them absolute)
   commands:table  the cluster's own commands (sq, qos, ...) as a table, with their Korean
                   summaries (site.json commands)
-  slurm:FIELD     one value of site.json slurm
+  slurm:FIELD     one value of site.json slurm; slurm:FIELD:span the same in seconds as the
+                  pages say a span: 하루, 7일
+  slurm:preempt_signal:now|signal|cell
+                  what a preempted job gets at once (slurm.preempt_user_signal), as a
+                  sentence on the preemption, a sentence on --signal, a table cell
   reports:NAME    when the status channel's report NAME runs (site.json reports), as
                   the channels' guides say it (channels.py when): 매일 09:00
 
@@ -283,6 +292,55 @@ def _hours(hours):
     minutes = round(hours * 60)
     h, m = divmod(minutes, 60)
     return " ".join(part for part in (f"{h}시간" if h else "", f"{m}분" if m else "") if part)
+
+
+def _span(seconds):
+    """SECONDS as the pages say a span: whole days in days (하루, 7일), else hours."""
+    days, rest = divmod(seconds, 86400)
+    if days and not rest:
+        return "하루" if days == 1 else f"{days}일"
+    return _hours(seconds / 3600)
+
+
+# What a preempted job gets at once, as slurm.conf says (site.json
+# slurm.preempt_user_signal, PreemptParameters=send_user_signal): each form a page uses.
+PREEMPT_SIGNAL = {
+    "now": {
+        True: "잡에 곧바로 `--signal`로 정한 신호가 옵니다. 정하지 않았으면 모든 프로세스에 **SIGTERM**이 옵니다.",
+        False: "잡의 모든 프로세스에 곧바로 **SIGTERM**이 옵니다.",
+    },
+    "signal": {
+        True: "`--signal`로 정한 신호는 시간 만료가 다가올 때와 선점될 때 모두 옵니다. 선점 때는 `SIGTERM` 대신 그 신호가 곧바로 옵니다.",
+        False: "`--signal`로 정한 신호는 시간 만료가 다가올 때만 오고, 선점될 때는 오지 않습니다.",
+    },
+    "cell": {
+        True: "곧바로 `--signal`로 정한 신호(없으면 `SIGTERM`), 유예 시간 뒤 종료",
+        False: "곧바로 `SIGTERM`, 유예 시간 뒤 종료",
+    },
+}
+
+
+def preempt_signal(data, form):
+    """FORM of what a preempted job gets at once (PREEMPT_SIGNAL)."""
+    if form not in PREEMPT_SIGNAL:
+        raise SystemExit(f"unknown generated block: slurm:preempt_signal:{form}")
+    return PREEMPT_SIGNAL[form][bool(data["slurm"].get("preempt_user_signal"))] + "\n"
+
+
+def json_commands(data):
+    """The cluster commands with a --json option, on themselves or a subcommand."""
+
+    def has(e):
+        return any("--json" in o["flags"] for o in e.get("options") or [])
+
+    names = [
+        c
+        for c, e in sorted(data["commands"].items())
+        if has(e) or any(has(s) for s in e.get("subcommands") or [])
+    ]
+    if not names:
+        raise SystemExit("commands:json: no cluster command prints --json (site.json commands)")
+    return ", ".join(f"`{c}`" for c in names)
 
 
 def idle_rule(data):
@@ -504,10 +562,6 @@ def idle_criterion(data):
         return "\n"
     level = r["values"].get("slurm_usage_report_idle_util_threshold", 0)
     return f"GPU 사용률이 **{level:g}%{'' if level == 0 else ' 이하'}**이면 쓰지 않는 것으로 셉니다.\n"
-
-
-def _span(seconds):
-    return "하루" if seconds == 86400 else _hours(seconds / 3600)
 
 
 def admins_after(entry):
@@ -1051,8 +1105,16 @@ def body(data, name):
         if edge and edge not in ("start", "end"):
             raise SystemExit(f"unknown generated block: {name}")
         return f"{moment(data['windows'][name][edge]) if edge else window(data['windows'][name])}\n"
+    if name.startswith("slurm:preempt_signal:"):
+        return preempt_signal(data, name.removeprefix("slurm:preempt_signal:"))
     if kind == "slurm":
-        return f"{data['slurm'][arg]}\n"
+        field, _, form = arg.partition(":")
+        if form not in ("", "span"):
+            raise SystemExit(f"unknown generated block: {name}")
+        value = data["slurm"][field]
+        return f"{_span(value) if form else value}\n"
+    if name == "commands:json":
+        return json_commands(data) + "\n"
     if name == "threads:section":
         return threads_section(data)
     if name == "env:table":
@@ -1133,11 +1195,46 @@ def section(dirname, page, root=None):
     return "\n".join(lines) + "\n"
 
 
+FENCE_RUN = re.compile(r"^(`{3,}|~{3,})", re.M)
+FENCE_LINE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
+def in_code(lines):
+    """[bool] for LINES: whether each is a fence line or inside a code block. A block ends
+    only at a fence of its own character at least as long (CommonMark), so the agent rules
+    shown in a four-backtick block keep their bash example inside it. The one reading of
+    fences for every check of the pages."""
+    out, opened = [], None
+    for line in lines:
+        m = FENCE_LINE.match(line)
+        if m and opened is None:
+            opened = m.group(1)
+            out.append(True)
+            continue
+        out.append(opened is not None)
+        if m and m.group(1).startswith(opened) and not line.strip().strip(opened[0]):
+            opened = None
+    return out
+
+
+def agents_prompt(root=None):
+    """The agent rules of the site at ROOT as agents get them, links as written, in a code
+    block fenced longer than any fence inside them (the rules hold a bash example)."""
+    import agent_rules  # the export's reader; it reads this module too
+
+    text = agent_rules.prompt(root, absolute=False)
+    longest = max((len(m.group(1)) for m in FENCE_RUN.finditer(text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}markdown\n{text.rstrip(chr(10))}\n{fence}\n"
+
+
 def fill(text, data, page="", root=None):
     """TEXT with its generated blocks filled from DATA; PAGE (relative to docs/) places the
     links a section block writes, among the pages of the site at ROOT."""
 
     def render(name):
+        if name == "agents:prompt":
+            return agents_prompt(root)
         return section(name.split(":", 1)[1], page, root) if name.startswith("section:") else body(data, name)
 
     def one(m):
@@ -1185,7 +1282,8 @@ def stale_pages(data, root=None, write=False):
     relative to ROOT; WRITE fills them."""
     root = urls.site_root(root)
     docs, stale = urls.docs_dir(root), []
-    for page in sorted(docs.rglob("*.md")) + sorted((root / "snippets").rglob("*.md")):
+    # The snippets first: agents:prompt shows one in a page as it was just filled.
+    for page in sorted((root / "snippets").rglob("*.md")) + sorted(docs.rglob("*.md")):
         text = page.read_text()
         new = fill(text, data, page.relative_to(docs).as_posix() if docs in page.parents else "", root)
         if new != text:

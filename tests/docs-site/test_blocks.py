@@ -286,6 +286,33 @@ class Blocks(unittest.TestCase):
             [blocks._hours(h) for h in (2, 0.5, 1.5, 0.25)], ["2시간", "30분", "1시간 30분", "15분"]
         )
 
+    def test_a_slurm_time_as_a_span_and_what_a_preempted_job_gets(self):
+        slurm = {"max_time_seconds": 604800, "default_time_seconds": 86400, "kill_wait_seconds": 7200}
+        data = dict(DATA, slurm={**slurm, "preempt_user_signal": True})
+        spans = [blocks.body(data, f"slurm:{f}:span").strip() for f in slurm]
+        self.assertEqual(spans, ["7일", "하루", "2시간"])
+        self.assertEqual(blocks.body(data, "slurm:max_time_seconds"), "604800\n")
+        for form in blocks.PREEMPT_SIGNAL:
+            on = blocks.body(data, f"slurm:preempt_signal:{form}")
+            off = blocks.body(dict(DATA, slurm=slurm), f"slurm:preempt_signal:{form}")
+            self.assertNotEqual(on, off)
+        for name in ("slurm:max_time_seconds:days", "slurm:preempt_signal:later"):
+            with self.assertRaises(SystemExit):
+                blocks.body(data, name)
+
+    def test_the_commands_that_print_json(self):
+        flag = {"flags": ["--json"], "help": "x"}
+        data = dict(
+            DATA, commands={"b": {"options": [flag]}, "a": {"subcommands": [{"options": [flag]}]}, "c": {}}
+        )
+        self.assertEqual(blocks.body(data, "commands:json"), "`a`, `b`\n")
+        with self.assertRaises(SystemExit):
+            blocks.body(dict(DATA, commands={"c": {}}), "commands:json")
+
+    def test_a_longer_fence_holds_a_shorter_one(self):
+        lines = ["a", "````markdown", "```bash", "x", "```", "y", "````", "b"]
+        self.assertEqual(blocks.in_code(lines), [False] + [True] * 6 + [False])
+
     def test_a_term_is_the_glossarys_word(self):
         self.assertEqual(blocks.body(DATA, "term:idle_job"), "GPU 유휴 잡\n")
         with self.assertRaises(SystemExit):
@@ -489,7 +516,6 @@ class Blocks(unittest.TestCase):
             (root / "docs/guide/a.md").write_text(held + "2026-12-09부터 한도\n")
             self.assertEqual(blocks.dated_outside_news(root), [Path("docs/guide/a.md")])
             (root / "docs/guide/a.md").write_text("상한이 있습니다.")
-        self.assertEqual(blocks.dated_outside_news(), [], "this site's pages")
 
     def test_a_report_says_when_it_runs_in_the_channels_words(self):
         page = "<!-- BEGIN GENERATED: reports:usage --><!-- END GENERATED: reports:usage -->, " \

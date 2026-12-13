@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sitekit  # noqa: E402
 import agent_rules  # noqa: E402
+import blocks  # noqa: E402
 import urls  # noqa: E402
 
 BASE = "https://x.example/docs/"
@@ -43,6 +44,23 @@ class ExportTests(unittest.TestCase):
         self.assertIsNone(re.search(r"\]\((?!https?://)[^)]*\)", text), "relative link left")
         self.assertIn("`sbatch`", text, "the snippet it includes")
         self.assertIn("https://docs.example.org/policy/rules/#gpu-idle", text)
+
+    def test_the_rules_in_a_file_of_their_own_are_exported_and_shown_on_the_page(self):
+        with sitekit.site() as root:
+            (root / "snippets/agent-prompt.md").write_text(
+                '# Rules\n\n--8<-- "job-rules.md"\n\nsee [x](rules.md)\n\n```bash\nsq\n```\n'
+            )
+            page = root / "docs" / agent_rules.PAGE
+            marks = ("<!-- BEGIN GENERATED: agents:prompt -->\n", "<!-- END GENERATED: agents:prompt -->\n")
+            page.write_text("# 사람을 위한 안내\n\n" + "".join(marks))
+            blocks.stale_pages(sitekit.data(), root, write=True)
+            shown, text = page.read_text(), agent_rules.export(root)
+        self.assertNotIn("사람을 위한", text)
+        self.assertIn("Edit snippets/agent-prompt.md, not this file", text)
+        self.assertIn("(https://docs.example.org/policy/rules/)", text)
+        self.assertIn("\n````markdown\n# Rules\n", shown, "a fence longer than the one inside")
+        self.assertIn("[x](rules.md)", shown, "the site's address is not written into the page")
+        self.assertEqual(blocks.in_code(shown.split("\n")).count(False), 5)
 
     def test_the_marker_is_the_roles(self):
         """The role finds the file by its first line: one value, the role's default."""

@@ -355,7 +355,7 @@ def titles(lines):
     bold-only line or a list item's bold lead, a table header row, or a Slack guide's
     title, table or bookmark (front matter), as deepops' scripts/deepops/terms.py reads
     them; code blocks hold none."""
-    out, fence = [], False
+    out, code = [], blocks.in_code(lines)
     front = lines[:1] == ["---"]
     end = lines.index("---", 1) if front and "---" in lines[1:] else -1
     for i, line in enumerate(lines):
@@ -366,10 +366,7 @@ def titles(lines):
                     (i + 1, m.group(2).split("|")[1].strip() if m.group(1) == "bookmark" else m.group(2))
                 )
             continue
-        if re.match(r"\s*(```|~~~)", line):
-            fence = not fence
-            continue
-        if fence:
+        if code[i]:
             continue
         m = (re.match(r"\s*#{1,6}\s+(.*)", line) or re.match(r"\s*(?:[-*]\s+)?\*\*([^*]+)\*\*\s*:?\s*$", line)
              or re.match(r"\s*[-*]\s+\*\*([^*]+)\*\*\s*:", line))  # fmt: skip
@@ -451,7 +448,6 @@ def terms(root, data):
 
 # A thematic break (CommonMark): three or more -, * or _ alone on a line, spaces between.
 RULE_LINE = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
-FENCE = re.compile(r"^ *(```|~~~)")
 
 
 def rule_lines(text):
@@ -460,15 +456,9 @@ def rule_lines(text):
     start = 0
     if lines and lines[0] == "---":
         start = lines.index("---", 1) + 1
-    found, fence = [], None
-    for n, line in enumerate(lines[start:], start + 1):
-        m = FENCE.match(line)
-        if m:
-            fence = None if fence == m.group(1) else fence or m.group(1)
-            continue
-        if fence is None and RULE_LINE.match(line):
-            found.append(n)
-    return found
+    body = lines[start:]
+    return [n for n, (line, code) in enumerate(zip(body, blocks.in_code(body), strict=True), start + 1)
+            if not code and RULE_LINE.match(line)]  # fmt: skip
 
 
 def layout(root, data):
