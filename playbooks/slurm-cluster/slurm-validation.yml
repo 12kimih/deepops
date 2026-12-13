@@ -263,20 +263,19 @@
     - name: Read the transport between nodes
       ansible.builtin.set_fact:
         nccl_rdma_ports: >-
-          {{ result.stdout_lines | select('search', '^# deepops: active RDMA ports: [0-9]+$')
+          {{ result.stdout_lines | default([]) | select('search', '^# deepops: active RDMA ports: [0-9]+$')
              | map('regex_replace', '^.*: ', '') | map('int') | first | default(0) }}
         nccl_net: >-
-          {{ result.stdout_lines | select('search', ' via NET/') | map('regex_search', 'via (NET/[^ ]+)', '\1')
+          {{ result.stdout_lines | default([]) | select('search', ' via NET/') | map('regex_search', 'via (NET/[^ ]+)', '\1')
              | map('first') | map('regex_replace', '^(NET/[^/]+)/[^/]+', '\1')
              | map('regex_replace', '/(Shared|flush=[^/]*)', '') | list }}
-      when: result.stdout | default('') != ""
 
     - name: Print the results
       ansible.builtin.debug:
         msg:
           - "{{ nccl_summary }}"
           - >-
-            {% if nccl_net | default([]) | length == 0 %}No connection between nodes: one node, or NCCL_DEBUG=INFO
+            {% if nccl_net | length == 0 %}No connection between nodes: one node, or NCCL_DEBUG=INFO
             is not in srun_exports.{% else %}Between nodes ({{ nccl_rdma_ports }} active RDMA ports on the first node):
             {% for transport in nccl_net | unique %}{{ transport }} on {{ nccl_net | select('equalto', transport) | list | length }}
             of {{ nccl_net | length }} connections{{ '' if loop.last else ', ' }}{% endfor %}.{% endif %}
