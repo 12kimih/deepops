@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 from cluster_tools import config  # noqa: E402
@@ -141,6 +142,48 @@ class EgressMetricsTests(unittest.TestCase):
 
     def metrics(self, table, inbound=INBOUND):
         return prom.parse(em.textfile(CFG, table, inbound, proc_root=self.proc, now=1700000000))
+
+    def test_every_tunnel_program_the_site_does_not_allow_is_ended(self):
+        """Owner 2026-12-13: what is forbidden is ended, not only told. Bob's and dave's
+        tunnels go; tailscaled, which the site allows, root's own, an ssh inside the cluster
+        and every other program stay, and so does everything of an administrator."""
+        for entry in self.proc.iterdir():
+            if entry.name.isdigit():
+                (entry / "stat").write_text(f"{entry.name} (x) S 1 1 1 0 " + "0 " * 14 + "777 0\n")
+        signalled = []
+
+        def end(pid, start, judge, proc_root, **_):
+            judge()
+            signalled.append((pid, start))
+            return pid != 204  # one that does not go
+
+        with mock.patch.object(em.forbidden, "end", end):
+            self.assertEqual(em.end_tunnels(CFG, self.proc, lambda line: None), [], "no mode: told only")
+            cfg, said = dict(CFG, tunnel_mode="enforce"), []
+            ended = em.end_tunnels(cfg, self.proc, said.append)
+            self.assertEqual(sorted(signalled), [(pid, "777") for pid in (200, 201, 202, 204, 206)])
+            self.assertEqual(sorted((e["user"], e["process"]) for e in ended),
+                             [("bob", "cloudflared"), ("bob", "ssh -R"), ("dave", "code tunnel"), ("dave", "lt")])  # fmt: skip
+            self.assertIn("tunnel: tunnel program frpc (pid 204) of bob: still there after SIGKILL", said)
+            signalled.clear()
+            em.end_tunnels(dict(cfg, exempt_uids=[2000]), self.proc, lambda line: None)
+            self.assertEqual(sorted(pid for pid, _ in signalled), [201, 202], "an administrator's stay")
+
+    def test_an_end_is_published_for_a_while_and_an_exempt_accounts_is_allowed(self):
+        key = prom.key("rule_ended_timestamp_seconds", rule="tunnel", user="bob", process="lt")
+        old = prom.key("rule_ended_timestamp_seconds", rule="tunnel", user="bob", process="gost")
+        other = prom.key("rule_ended_timestamp_seconds", rule="gpu-outside-job", user="bob", process="x")
+        now = 1700000000
+        values = prom.parse(em.textfile(
+            dict(CFG, exempt_uids=[2000]), TABLE, INBOUND, proc_root=self.proc, now=now,
+            ended=[{"user": "dave", "process": "lt"}], kept={key: str(now - 60), old: str(now - 3601), other: "1"}))  # fmt: skip
+        ends = {k: v for k, v in values.items() if k[0] == "rule_ended_timestamp_seconds"}
+        self.assertEqual(ends, {
+            key: str(now - 60),
+            prom.key("rule_ended_timestamp_seconds", rule="tunnel", user="dave", process="lt"): str(now)})  # fmt: skip
+        allowed = {dict(labels)["allowed"] for (name, labels) in values
+                   if name == "egress_policy_tunnel_processes" and dict(labels)["user"] == "bob"}  # fmt: skip
+        self.assertEqual(allowed, {"true"})
 
     def listeners(self, values):
         return {

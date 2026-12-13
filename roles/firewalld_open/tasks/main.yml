@@ -1,7 +1,10 @@
 ---
+# In an image's root directory only what is enabled is asked: systemctl answers every verb
+# but a few with "Running in chroot, ignoring command" and exit status 0 there, is-active
+# too, so an image without firewalld had one running (2026-12-13).
 - name: Ask whether firewalld keeps this host's firewall
   ansible.builtin.command:
-    argv: [sh, -c, "systemctl -q is-enabled firewalld.service || systemctl -q is-active firewalld.service"]
+    argv: [sh, -c, "systemctl -q is-enabled firewalld.service{{ '' if deepops_image_build | bool else ' || systemctl -q is-active firewalld.service' }}"]
   register: firewalld_open_keeps
   changed_when: false
   failed_when: false  # not installed, masked, or no systemd: another firewall or none

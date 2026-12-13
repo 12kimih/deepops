@@ -37,10 +37,11 @@ With --ssh it tells each person who opens new SSH sessions on a login node at th
 warning level (cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM, again at its
 tier's repeat while it lasts, and each whose new logins are refused the same way.
 
-With --alerts it tells each person an alert names as the one who can act (a container
-outside Slurm, a tunnel program, a port open to the outside: cluster_tools.
-person_alerts, the alerts Prometheus holds firing) in a DM, again at its tier's repeat
-while the alert fires.
+With --alerts it cancels each job holding a number of GPUs on a node outside the site's
+counts (gpu_per_node, cancel_over_counts) and tells each person an alert names (a
+container outside Slurm, a tunnel program: cluster_tools.person_alerts, the alerts
+Prometheus holds firing) in a DM what was done about it, or, while it still runs, that it
+does, again at its tier's repeat.
 
 Every DM repeats by its kind's tier (cluster_tools.notices.KINDS), the hours of each in
 notice_repeat_hours (owner 2026-12-03).
@@ -54,8 +55,8 @@ said in the run's journal and marked in the job's AdminComment, as on every clus
 The administrators' record of those notices (dm_log_channel, cluster_tools.slack.DmLog) is
 kept on every cluster: on none each notice, at its own tier, and each cancel is written
 there alone, for a person no one told (owner 2026-12-13). With neither a person told nor
-a record kept no notice is made (made()), and the runs that only make them (--ssh,
---alerts) refuse to run.
+a record kept no notice is made (made()), and the run that only makes them (--ssh)
+refuses to run.
 
 Where the cluster is seen is another matter, each channel its own switch: the status
 channel (channel) gets the hourly, weekly and daily reports wherever one is set, whether
@@ -803,18 +804,19 @@ CONFIG_KEYS = {
 # No io_login_host: this node's logins are not named by process, and none is ended.
 # No notify_medium: people are told by Slack DM, as before the channel was a setting
 # (cluster_tools.notices CHANNELS: slack, none).
+# No gpu_per_node: a job outside the GPU counts per node is told and not cancelled.
 # No success_textfile: no run says it came through (succeeded).
 CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_mounts": [], "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_warn_hours": 1, "io_cancel_window_hours": 3,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False, "purge_told_textfile": "",
                    "notice_repeat_hours": {}, "io_login_host": "",
-                   "io_cancel_jobs": "enforce", "io_end_processes": "enforce"}  # fmt: skip
+                   "io_cancel_jobs": "enforce", "io_end_processes": "enforce", "gpu_per_node": "report"}  # fmt: skip
 CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (list, dict), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_warn_hours": (int, float),
                    "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
                    "notice_repeat_hours": dict, "io_login_host": str,
-                   "io_cancel_jobs": str, "io_end_processes": str}  # fmt: skip
+                   "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str}  # fmt: skip
 # What the I/O rule does with a kind of source once its cancel is due: it cancels
 # (enforce), or works everything out, tells the person and cancels nothing (report: the
 # administrators get the day's list of what it would have); cluster_tools.enforcement.
@@ -871,7 +873,7 @@ def load_config(path):
     if not cfg["io_minutes"] * 60 <= cfg["io_cancel_window_hours"] * 3600 <= 86400:
         raise ConfigError(f"{path}: io_cancel_window_hours holds io_minutes and is a day at most")
     # The measured mounts; a config written before 2026-12-01 maps each to its throughput.
-    for name in ("io_cancel_jobs", "io_end_processes"):
+    for name in ("io_cancel_jobs", "io_end_processes", "gpu_per_node"):
         cfg[name] = enforcement.mode(cfg[name], name, path)
     cfg["io_mounts"] = sorted(cfg["io_mounts"])
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
@@ -965,7 +967,7 @@ def report_once():
         ap.error("--at goes with --disk")
     cfg = load_config(args.config)
     posts = bool(cfg["channel"])
-    if not made(cfg) and (args.ssh or args.alerts or (args.io and args.to)):
+    if not made(cfg) and (args.ssh or ((args.io or args.alerts) and args.to)):
         ap.error("this cluster tells no one (notify_medium none) and keeps no record of it "
                  "(dm_log_channel): --ssh, --alerts and a preview of --io only make a person's notice")  # fmt: skip
     if not made(cfg) and not posts and (args.weekly or args.disk or args.to):
@@ -1026,7 +1028,7 @@ def report_once():
     failures = []
     try:
         cancelled = act(report, cfg, slack, state["users"], now, failures)
-        cancelled += io_cancelled(cfg, state["io_recorded"])
+        cancelled += rule_cancelled(cfg, state["io_recorded"])
         if posts:
             record_day(slack, cfg, state, report, cancelled, hot, failures)
     finally:
@@ -1357,7 +1359,7 @@ def io(cfg, args):
     them to). What of a login no process is named for is told and never cancelled. The people, with their
     shares, and each disk busy past io_busy with nobody holding it, are recorded
     (io.json "recent", RECENT_HOURS) for the hour's line in the status channel's day
-    message (record_day), the cancelled jobs for the hour's record (io_cancelled):
+    message (record_day), the cancelled jobs for the hour's record (rule_cancelled):
     public records by name, nothing in the administrators' channel (decision 12). A
     preview posts the DMs to --to and records nothing; one failed DM does not stop the
     others, and the run fails at the end naming them."""
@@ -1587,12 +1589,14 @@ def io_would_text(would, day):
     )
 
 
-def io_cancelled(cfg, recorded):
-    """The jobs the I/O rule cancelled (io.json "cancelled") that no hourly record has named
-    yet (RECORDED: {job: when}, the hourly state's, updated), as the hour's cancelled jobs:
+def rule_cancelled(cfg, recorded):
+    """The jobs the rules of the other runs cancelled (the I/O rule's io.json, the GPU
+    counts' alerts.json: "cancelled") that no hourly record has named yet (RECORDED:
+    {job: when}, the hourly state's, updated), as the hour's cancelled jobs:
     [{user, label, gpus}]."""
-    _, state = side_state(cfg, "io.json")
-    cancelled = state.get("cancelled", {})
+    cancelled = {}
+    for name in ("io.json", "alerts.json"):
+        cancelled.update(side_state(cfg, name)[1].get("cancelled", {}))
     for jid in [k for k in recorded if k not in cancelled]:
         del recorded[jid]
     out = []
@@ -1684,10 +1688,42 @@ def ssh(cfg, args):
         raise RuntimeError("; ".join(failures))
 
 
+def cancel_over_counts(items, cfg, cancelled, now, failures):
+    """The GPUs-per-node rule on ITEMS (person_alerts.collect), on CFG's gpu_per_node:
+    each job over the site's counts is cancelled (cluster_tools.ladder, marked first) and
+    recorded in CANCELLED ({job: {t, user, label}}). ITEMS as they are told: a cancelled
+    job's with that outcome and the counts allowed, and without the ones of jobs that had
+    ended (their alert stands for a while) or were cancelled by an earlier run."""
+    if not enforcement.acts(cfg["gpu_per_node"]):
+        return items
+    out, level = [], None
+    for item in items:
+        job = item["labels"].get("job_id")
+        if item["rule"] != "gpu-per-node" or not job:
+            out.append(item)
+            continue
+        before = len(failures)
+        if job not in cancelled and ladder.cancel(job, item["rule"], failures, run, user=item["user"]):
+            cancelled[job] = {"t": int(now), "user": item["user"], "label": job}
+            journal(f"cancelled job {job} of {item['user']} (gpu-per-node) on {item['host']}")
+            level = level or person_alerts.limit(item["rule"], Prometheus(cfg["prometheus_url"]))
+            out.append(
+                dict(
+                    item,
+                    labels={**item["labels"], person_alerts.OUTCOME: person_alerts.CANCELLED},
+                    limit=level,
+                )
+            )
+        elif len(failures) > before:
+            out.append(item)  # it could not be cancelled, so it still runs
+    return out
+
+
 def alerts(cfg, args):
-    """The notices of the alerts that name a person (cluster_tools.person_alerts: the
-    alerts Prometheus holds firing with a user_rule label): each a DM under its rule's
-    title, again at its kind's tier while the alert fires. Nothing goes to a channel
+    """The alerts that name a person (cluster_tools.person_alerts: the alerts Prometheus
+    holds firing with a user_rule label): a job outside the GPU counts per node is
+    cancelled first (cancel_over_counts; what else a rule forbids was ended on its host),
+    then each is a DM under its rule's title, again at its kind's tier while it fires. Nothing goes to a channel
     from here: whether the administrators see the alert is its class (roles/
     alertmanager), and each notice is in their log. A preview prints to --to and records
     nothing; one failed DM does not stop the others, and the run fails naming them."""
@@ -1702,6 +1738,11 @@ def alerts(cfg, args):
     # A kind no rule has any more has no tier to forget its notices by: dropped here.
     cache = state.get("users", {})
     told = {k: at for k, at in state.get("told", {}).items() if person_alerts.rule_of(k) in notices.KINDS}
+    cancelled = {k: v for k, v in state.get("cancelled", {}).items()
+                 if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
+    failures = []
+    if not args.dry_run:
+        items = cancel_over_counts(items, cfg, cancelled, now, failures)
     keys = [person_alerts.key(i) for i in items]
     due = set(
         notices.due(
@@ -1710,9 +1751,8 @@ def alerts(cfg, args):
             leeway=RUN_LEEWAY,
         )
     )  # fmt: skip
-    failures = []
     for item, k in zip(items, keys):
-        if k not in due or args.dry_run:
+        if k not in due or args.dry_run or not made(cfg) or not slack.token:
             continue
         try:
             member = slack_id(item["user"], cfg, slack, cache)
@@ -1724,7 +1764,7 @@ def alerts(cfg, args):
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {item['user']}: {e}")
     if not args.dry_run:
-        write_atomic(path, json.dumps({"users": cache, "told": told}), mode=0o600)
+        write_atomic(path, json.dumps({"users": cache, "told": told, "cancelled": cancelled}), mode=0o600)
     if failures:
         raise RuntimeError("; ".join(failures))
 

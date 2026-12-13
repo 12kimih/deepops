@@ -10,7 +10,8 @@ _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_
 # list, so a run without any adds nothing to its command line. run: the name its last
 # success goes by (_slurm_usage_report_success, SlurmUsageReportRunStale). quiet: a run every few
 # minutes keeps systemd's start and finish lines out of the journal. acts: the run
-# cancels what a rule says (the idle GPUs', the I/O rule's), which every cluster keeps.
+# cancels what a rule says (the idle GPUs', the I/O rule's, the GPU counts per node's),
+# which every cluster keeps.
 # notices: it makes people's notices, so it runs wherever those are made
 # (cluster_notices_made). posts: it reports to the status channel, so it runs wherever the
 # site has one.
@@ -26,8 +27,8 @@ _slurm_usage_report_all_runs:
   - {unit: "{{ _slurm_usage_report_name }}-ssh", run: ssh, args: [--ssh], schedule: "{{ slurm_usage_report_ssh_schedule }}",
      what: SSH rate notices, quiet: true, notices: true}
   - {unit: "{{ _slurm_usage_report_name }}-alerts", run: alerts, args: [--alerts],
-     schedule: "{{ slurm_usage_report_alerts_schedule }}", what: notices of the alerts that name a person,
-     quiet: true, notices: true}
+     schedule: "{{ slurm_usage_report_alerts_schedule }}", what: rules and notices of the alerts that name a person,
+     quiet: true, acts: true}
 # Whether this cluster tells a person anything (cluster_person_notices, roles/
 # deploy_defaults: slack with a bot token): where it tells nobody, the report runs on the
 # medium none (cluster_tools.notices) and its notices go to the administrators' record

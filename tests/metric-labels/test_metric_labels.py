@@ -100,6 +100,7 @@ PLAIN = {
     "until": "a date",
     "target": "an inventory host (the one whose BMC answers)",
     "user": "a login name",
+    "rule": "the id of a rule of cluster_tools.rules (tunnel, gpu-outside-job)",
     "vd": "a RAID virtual drive number",
     "version": "a package or component version",
     "waits_on": "a fixed word for the kernel function waited on",
@@ -132,6 +133,10 @@ REVIEWED = {
     (CT + "egress_metrics.py", "process"): (
         "a socket owner's comm (/proc/PID/comm, 15 bytes, the program name without arguments) or a "
         "tunnel program name of the configuration; never argv, which the collector reads only to match"
+    ),
+    (CT + "forbidden.py", "process"): (
+        "what its producer ended, as that producer names it: a comm, a tunnel program name of the "
+        "configuration or a container's name; never argv"
     ),
     (CT + "egress_metrics.py", "reason"): "a fixed word of the egress rule that counted the packet",
     (CT + "host_drift.py", "item"): (
@@ -199,6 +204,8 @@ BY_HAND = {
         "network_interface",
     },
     (CT + "rolling_updates.py", "state['failed']"): {"node", "reason"},
+    # What a producer ended (forbidden.ended_series), as its producer names it.
+    (CT + "forbidden.py", "labels"): {"user", "process", "device"},
     # PROMISED's labels, each a setting of the site config.
     ("scripts/deepops/component_expected.py", "{k: render(v, values) for k, v in labels.items()}"): {
         "window"

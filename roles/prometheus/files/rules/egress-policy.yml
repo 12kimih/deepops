@@ -34,7 +34,9 @@ groups:
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A tunnel publishes a service inside the cluster to the internet over an allowed
       # port (or relays a login into it), past both the egress and the inbound policy.
-      # Forbidden: the administrators and the person who can stop it are both told
+      # Forbidden, so the host ends it in the run that finds it (cluster_end_tunnels,
+      # EgressTunnelEnded); one that still runs minutes later is on a host where the rule
+      # only reports, or would not end: the administrators and the person are both told
       # (user_rule: the rule of cluster_tools.rules its DM is of). Each alert that tells a
       # person stands only while its figures are young: node_exporter serves a stopped
       # producer's last file for ever (EgressPolicyMetricsStale says that).
@@ -48,13 +50,35 @@ groups:
         annotations:
           summary: "{{ $labels.user }} runs the tunnel program {{ $labels.process }} on {{ $labels.host }}"
           description: >-
-            Tunnel programs are forbidden on the cluster. {{ $labels.user }} is told by DM
-            while it runs (user_rule, cluster_tools.person_alerts);
-            `pgrep -u {{ $labels.user }} -a` on the host shows it.
+            Tunnel programs are forbidden on the cluster and ended as they are found
+            (cluster_end_tunnels), and this one still runs: the rule only reports here, or
+            `journalctl -u egress-policy-metrics` on the host says why it was not ended.
+            {{ $labels.user }} is told by DM while it runs;
+            `pgrep -u {{ $labels.user }} -a` shows it.
           # evidence: fact('Processes: {value}');
           #   rows('The same user elsewhere', 'egress_policy_tunnel_processes{user=%q, allowed!="true"} > 0', '{process} on {host}', by='user');
           #   rows('Their jobs on the node', 'count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})', '{job_id}', by=('host', 'user'), none='none holding a GPU')
           evidence: "Processes: {{ $value }}. The same user elsewhere: {{ with printf `egress_policy_tunnel_processes{user=%q, allowed!=\"true\"} > 0` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Their jobs on the node: {{ with printf `count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.job_id }}{{ end }}{{ else }}none holding a GPU{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A tunnel program the host ended (cluster_tools.forbidden). The person is told by DM
+      # and the administrators read it in the notices' record (class user): nothing is
+      # left for them to do. It stands minutes, so the run that tells people (every 5)
+      # sees it.
+      - alert: EgressTunnelEnded
+        expr: |
+          time() - max by (instance, host, user, process) (rule_ended_timestamp_seconds{rule="tunnel"}) < 10 * 60
+        keep_firing_for: 15m
+        labels: {severity: warning, class: user, user_rule: tunnel, outcome: ended}
+        annotations:
+          summary: "{{ $labels.host }} ended the tunnel program {{ $labels.process }} of {{ $labels.user }}"
+          description: >-
+            Tunnel programs are forbidden on the cluster (cluster_end_tunnels).
+            {{ $labels.user }} is told by DM (user_rule, cluster_tools.person_alerts).
+            `journalctl -u egress-policy-metrics` on the host names each; one that keeps
+            coming back is started by something: `crontab -u {{ $labels.user }} -l`.
+          # evidence: fact('Ended {value:duration} ago');
+          #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="tunnel", user=%q}', '{process} on {host} {value:time}', by='user')
+          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"tunnel\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A try the policy stopped: the resolver sends a tunnel service's name to an address
       # the table rejects and counts per uid (egress_policy_sinkhole). The program dies at
@@ -66,13 +90,13 @@ groups:
           and on (instance) time() - egress_policy_metrics_timestamp_seconds <= 15 * 60
           unless on (host, user) egress_policy_tunnel_processes{allowed!="true"} > 0
         keep_firing_for: 15m
-        labels: {severity: warning, user_rule: tunnel}
+        labels: {severity: warning, user_rule: tunnel, outcome: refused}
         annotations:
           summary: "{{ $labels.host }} refuses {{ $labels.user }} a tunnel service"
           description: >-
             Tunnel programs are forbidden on the cluster. A program of {{ $labels.user }}
             connects to a blocked tunnel service (dns_resolver_blocked_domains) and is
-            refused; they are told by DM while it tries (user_rule,
+            refused; they are told by DM that it was (user_rule,
             cluster_tools.person_alerts). It may live a second only: `crontab -u
             {{ $labels.user }} -l` and `pgrep -u {{ $labels.user }} -a` on the host show what
             starts it.

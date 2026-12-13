@@ -57,8 +57,8 @@ class Texts(unittest.TestCase):
         items = person_alerts.collect(Prom([TUNNEL, CONTAINER]))
         got = {i["rule"]: person_alerts.dm_text(i) for i in items}
         self.assertEqual(got, {
-            "container-outside-slurm": f"`n2` Slurm 잡 밖 Docker 컨테이너 실행 중\n{rules.FORBIDDEN}",
-            "tunnel": f"`n1` 터널 프로그램 `ngrok` 실행 중\n{rules.FORBIDDEN}",
+            "container-outside-slurm": "`n2` Slurm 잡 밖 Docker 컨테이너 실행 중\n규정: 금지 (종료 필요)",
+            "tunnel": "`n1` 터널 프로그램 `ngrok` 실행 중\n규정: 금지 (종료 필요)",
         })  # fmt: skip
 
     def test_every_rule_forbids_a_thing_or_limits_an_amount(self):
@@ -72,14 +72,37 @@ class Texts(unittest.TestCase):
                 barred = rule_id in forbidden
                 lines = person_alerts.dm_text(item).splitlines()
                 self.assertEqual(
-                    lines, [f"`{item['host']}` {person_alerts.fact(item)}"] + [rules.FORBIDDEN] * barred
+                    lines,
+                    [f"`{item['host']}` {person_alerts.fact(item)}"] + ["규정: 금지 (종료 필요)"] * barred,
                 )
                 self.assertEqual(person_alerts.limit(rule_id).endswith(" 금지"), barred)
-                self.assertEqual(person_alerts.follows(rule_id), "금지 (종료 필요)" if barred else "")
+                self.assertEqual(person_alerts.follows(item), "금지 (종료 필요)" if barred else "")
         for rule_id in person_alerts.TEXTS:
             self.assertNotIn("알림", person_alerts.limit(rule_id))
-        self.assertEqual(rules.FORBIDDEN, "규정: 금지 (종료 필요)")
         self.assertEqual(person_alerts.limit("gpu-outside-job"), "Slurm 잡 밖 GPU 프로세스 금지")
+
+    def test_what_was_done_is_said_and_nothing_is_left_to_do(self):
+        """Owner 2026-12-13: what a rule forbids is ended at once, and the DM of a program
+        that had ended, or of a try the firewall had refused, still said "종료 필요"."""
+        done = {"outcome": "ended"}
+        days = {person_alerts.CONTAINER_DAYS: [gauge(14, host="n2")]}
+        items = person_alerts.collect(Prom([
+            alert("tunnel", "kim", alertname="EgressTunnelEnded", process="ngrok", **done),
+            alert("tunnel", "kim", alertname="EgressTunnelTried", outcome="refused"),
+            alert("gpu-outside-job", "kim", host="n3", process="python", device="nvidia2", **done),
+            alert("container-outside-slurm", "lee", host="n2", process="web", **done)], days))  # fmt: skip
+        self.assertEqual([person_alerts.dm_text(i) for i in items], [
+            "`n2` Slurm 잡 밖 Docker 컨테이너 `web` 자동 중지 (생성 14일 넘음)\n규정: 금지",
+            "`n3` Slurm 잡 밖 GPU 프로세스 `python` 자동 종료 (`nvidia2`)\n규정: 금지",
+            "`n1` 터널 서비스 접속 차단\n규정: 금지",
+            "`n1` 터널 프로그램 `ngrok` 자동 종료\n규정: 금지",
+        ])  # fmt: skip
+        self.assertEqual({person_alerts.follows(i) for i in items}, {""})
+        running = person_alerts.collect(Prom([TUNNEL]))[0]
+        ended = items[-1]
+        self.assertNotEqual(
+            person_alerts.key(running), person_alerts.key(ended), "another fact: told at once"
+        )
 
     def test_a_container_is_told_with_how_many_and_how_old_as_its_host_counts(self):
         """Owner 2026-12-05: a criterion is said in its figure. The host publishes the
@@ -260,9 +283,10 @@ class Texts(unittest.TestCase):
 
 class Run(unittest.TestCase):
     CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", admin_channel="#admins",
-               admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE"}, notice_repeat_hours={})  # fmt: skip
+               admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE"}, notice_repeat_hours={},
+               gpu_per_node="report")  # fmt: skip
 
-    def run_alerts(self, series, state, now=NOW, fail=()):
+    def run_alerts(self, series, state, now=NOW, fail=(), figures=None, **settings):
         sent = []
 
         class Slack(FakeDM):
@@ -281,9 +305,9 @@ class Run(unittest.TestCase):
                     raise RuntimeError("slack down")
                 sent.append((member, kind, text.splitlines()[0]))
 
-        cfg = dict(self.CFG, state_file=f"{state}/state.json")
+        cfg = dict(self.CFG, state_file=f"{state}/state.json", **settings)
         with (
-            mock.patch.object(report, "Prometheus", lambda url: Prom(series)),
+            mock.patch.object(report, "Prometheus", lambda url: Prom(series, figures)),
             mock.patch.object(report, "Slack", Slack),
             mock.patch.object(report.time, "time", lambda: now),
         ):
@@ -304,6 +328,47 @@ class Run(unittest.TestCase):
             self.assertEqual([k for _, k, _ in hour], ["tunnel"], "the container's is daily")
             day = self.run_alerts([CONTAINER], d, NOW + 24 * HOUR)
             self.assertEqual([k for _, k, _ in day], ["container-outside-slurm"])
+
+    def test_a_job_outside_the_gpu_counts_is_cancelled_once_and_its_person_told(self):
+        """Owner 2026-12-13: told only until then. One job on two nodes is one cancel and
+        one DM; its alert stands for minutes after, and is not told again."""
+        off = [alert("gpu-per-node", "kim", host=n, node=n, job_id="77") for n in ("n4", "n5")]
+        figures = {person_alerts.JOB_NODE_GPUS: [gauge(3, job_id="77", node=n) for n in ("n4", "n5")],
+                   person_alerts.COUNTS_MASK: [gauge(2**1 + 2**2)]}  # fmt: skip
+        done = []
+
+        def cancel(job, rule, failures, run, label=None, user=None):
+            done.append((job, rule, user))
+            return True
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(report.ladder, "cancel", cancel), \
+                mock.patch("sys.stderr"):  # fmt: skip
+            told = self.run_alerts(off, d, figures=figures, gpu_per_node="enforce")
+            self.assertEqual(done, [("77", "gpu-per-node", "kim")])
+            self.assertEqual(told, [("UKIM", "gpu-per-node", "`n4` 잡 `77` 자동 취소: GPU 3장 할당")])
+            self.assertEqual(self.run_alerts(off, d, NOW + 300, figures=figures, gpu_per_node="enforce"), [])
+            self.assertEqual(len(done), 1)
+            cfg = dict(self.CFG, state_file=f"{d}/state.json")
+            self.assertEqual(report.rule_cancelled(cfg, {}), [{"user": "kim", "label": "77", "gpus": []}],
+                             "the hour's record names it")  # fmt: skip
+
+    def test_a_job_that_had_ended_is_not_told_and_one_that_could_not_be_cancelled_is(self):
+        off = [alert("gpu-per-node", "kim", host="n4", node="n4", job_id="77")]
+
+        def fails(job, rule, failures, run, label=None, user=None):
+            failures.append("scancel 77: no answer")
+            return False
+
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(report.ladder, "cancel", lambda *_, **__: False):
+                self.assertEqual(self.run_alerts(off, d, gpu_per_node="enforce"), [])
+            with (
+                mock.patch.object(report.ladder, "cancel", fails),
+                self.assertRaisesRegex(RuntimeError, "no answer"),
+            ):
+                self.run_alerts(off, d, gpu_per_node="enforce")
+            told = json.loads(Path(d, "alerts.json").read_text())["told"]
+            self.assertEqual(list(told), ["gpu-per-node n4 kim 77"], "it still runs, and is told so")
 
     def test_a_record_of_a_retired_kind_is_dropped_and_stops_no_one(self):
         """2026-12-07: the rules on open ports and login-node containers went, and their

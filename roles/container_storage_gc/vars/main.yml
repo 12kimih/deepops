@@ -36,5 +36,13 @@ _container_storage_gc_cfg:
     {{ container_storage_gc_people | people_left | map('extract', container_storage_gc_people)
        | map(attribute='uid') | map('int') | list }}
   stores: "{{ _container_storage_gc_stores }}"
-  # Counted only, never removed (roles/docker's prune removes what Docker keeps unused).
-  docker: {socket: "{{ docker_api_socket }}", label: "{{ deepops_container_label }}"}
+  # Counted, and on a computing node stopped once older than unused_days, never removed
+  # (roles/docker's prune removes what Docker keeps unused). Elsewhere containers are
+  # allowed.
+  docker:
+    socket: "{{ docker_api_socket }}"
+    label: "{{ deepops_container_label }}"
+    mode: >-
+      {{ cluster_stop_containers | enforcement_mode('cluster_stop_containers')
+         if 'slurm-node' in group_names else 'report' }}
+    exempt_uids: "{{ cluster_exempt_uids | map('int') | unique | sort }}"

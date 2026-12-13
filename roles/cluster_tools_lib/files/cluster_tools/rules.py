@@ -81,7 +81,7 @@ DAY = 86400
 class Rule:
     id: str
     title: str  # the glossary's word for it
-    action: str  # notice, cancel, hold, purge, limit, refuse
+    action: str  # notice, cancel, end, hold, purge, limit, refuse
     enforcer: str  # the module that acts on it
     settings: tuple  # the settings its thresholds come from
     check: str  # the command that shows the detail
@@ -136,17 +136,18 @@ RULES = (
          ("ssh_rate_refuse_sessions", "ssh_rate_window_minutes", "ssh_rate_block_minutes",
           "ssh_rate_block_max_minutes", "ssh_rate_mode", "cluster_user_warn_fraction"),
          "usage login-node", "policy/rules/#ssh-rate"),
-    Rule("container-outside-slurm", "컴퓨팅 노드의 Slurm 잡 밖 컨테이너", "notice", "person_alerts",
-         ("container_storage_gc_unused_days",), "usage", "policy/rules/#containers"),
-    Rule("tunnel", "터널 프로그램", "notice", "person_alerts",
-         ("egress_policy_mode", "egress_policy_tunnel_programs", "egress_policy_tunnel_programs_allowed"),
+    Rule("container-outside-slurm", "컴퓨팅 노드의 Slurm 잡 밖 컨테이너", "notice, end", "person_alerts",
+         ("container_storage_gc_unused_days", "cluster_stop_containers"), "usage", "policy/rules/#containers"),
+    Rule("tunnel", "터널 프로그램", "notice, end, refuse", "person_alerts",
+         ("egress_policy_mode", "egress_policy_tunnel_programs", "egress_policy_tunnel_programs_allowed",
+          "cluster_end_tunnels"),
          "usage", "policy/rules/#tunnel"),
-    Rule("gpu-outside-job", "Slurm 잡 밖 GPU 프로세스", "notice", "person_alerts",
-         ("slurm_enable_monitoring",), "usage", "policy/rules/#gpu-outside-job"),
+    Rule("gpu-outside-job", "Slurm 잡 밖 GPU 프로세스", "notice, end", "person_alerts",
+         ("slurm_enable_monitoring", "cluster_end_gpu_processes"), "usage", "policy/rules/#gpu-outside-job"),
     Rule("outbound-ssh", "외부 SSH 접속 빈도", "notice, refuse", "person_alerts",
          ("egress_policy_ssh_rate", "egress_policy_ssh_burst"), "usage", "policy/rules/#outbound-ssh"),
-    Rule("gpu-per-node", "노드당 GPU 수", "notice", "person_alerts",
-         ("slurm_job_submit_policy",), "usage", "policy/rules/#gpu-per-node"),
+    Rule("gpu-per-node", "노드당 GPU 수", "notice, cancel", "person_alerts",
+         ("slurm_job_submit_policy", "cluster_cancel_gpu_per_node"), "usage", "policy/rules/#gpu-per-node"),
     Rule("queued-jobs", "제출 잡 한도", "refuse", "slurm",
          ("max_submit_jobs (accounting.yml)",), "usage submit", "policy/rules/#submit"),
     Rule("membership-end", "소속 기간 종료", "hold", "submit_holds",
@@ -154,11 +155,11 @@ RULES = (
 )  # fmt: skip
 BY_ID = {r.id: r for r in RULES}
 # What a thing a rule forbids is for the person, in its row's level (BARRED), as the next
-# step (MUST_STOP) and as the line its DM ends with. A rule forbids a thing or limits an
+# step while it still runs (MUST_STOP), and after RULE in the line its DM ends with. A rule forbids a thing or limits an
 # amount; none only tells (owner 2026-12-07).
 BARRED = "금지"
 MUST_STOP = f"{BARRED} (종료 필요)"
-FORBIDDEN = f"규정: {MUST_STOP}"
+RULE = "규정:"
 
 
 def tells(cfg):
@@ -693,7 +694,16 @@ def person_alert(rule_id, user, cfg, prom):
         return row(rule_id, "해당 없음", limit, "ok")
     return places(
         rule_id,
-        [Part(i["host"], person_alerts.fact(i), limit, "warn", person_alerts.follows(rule_id)) for i in mine],
+        [
+            Part(
+                i["host"],
+                person_alerts.fact(i),
+                limit,
+                "act" if i["labels"].get(person_alerts.OUTCOME) else "warn",
+                person_alerts.follows(i),
+            )
+            for i in mine
+        ],
     )
 
 

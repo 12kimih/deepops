@@ -437,16 +437,24 @@ the administrators see it:
 
 | Alert | `user_rule` | The rule | The person | The administrators |
 |---|---|---|---|---|
-| `ContainerOutsideSlurm` (computing nodes) | `container-outside-slurm` | forbidden | DM, daily (it is counted daily) | Slack, at the same time |
-| `EgressTunnelRunning` | `tunnel` | forbidden | DM, hourly | Slack, at the same time |
+| `ContainerStopped` (computing nodes) | `container-outside-slurm` | forbidden: stopped by the daily cleanup past its days (`cluster_stop_containers`) | DM, once | Slack, at the same time |
+| `ContainerOutsideSlurm` (computing nodes) | `container-outside-slurm` | forbidden, not stopped (report, or the stop failed) | DM, daily (it is counted daily) | Slack, at the same time |
+| `EgressTunnelEnded` | `tunnel` | forbidden: ended within the minute (`cluster_end_tunnels`) | DM, once | Slack, at the same time |
+| `EgressTunnelRunning` | `tunnel` | forbidden, not ended (report, or the end failed) | DM, hourly | Slack, at the same time |
 | `EgressTunnelTried` | `tunnel` | forbidden | DM, hourly | Slack, at the same time |
-| `GpuProcessOutsideJob` | `gpu-outside-job` | forbidden | DM, hourly | `GpuBusyWithoutJob`, once the card is busy with no job holding it |
+| `GpuProcessEnded` | `gpu-outside-job` | forbidden: ended after a minute (`cluster_end_gpu_processes`) | DM, once | Slack, at the same time |
+| `GpuProcessOutsideJob` | `gpu-outside-job` | forbidden, not ended (report, or the end failed) | DM, hourly | `GpuBusyWithoutJob`, once the card is busy with no job holding it |
 | `EgressSshUserRejected` | `outbound-ssh` | a limit | DM, hourly | `EgressSshRejected` |
-| `GpuJobPerNodeCount` | `gpu-per-node` | a limit | DM, once per job and node | never (class user; nothing is cancelled) |
+| `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job | never (class user) |
 
 A rule forbids a thing or limits an amount; none only tells (owner 2026-12-07). What a
-forbidden rule names has to stop: its DM ends with that line and its `usage` row says
-it. A limit has a level of its own there (`cluster_tools.person_alerts`, `TEXTS`).
+forbidden rule names is ended as it is found (owner 2026-12-13; `cluster_tools.forbidden`:
+the process the rule judged and no other, its start time checked again before each
+signal, SIGTERM then SIGKILL; a container is stopped, never removed), and its DM says
+what was done; the administrators of `cluster_exempt_uids` are never ended. Each rule's
+setting (`cluster_end_tunnels`, `cluster_end_gpu_processes`, `cluster_stop_containers`,
+`cluster_cancel_gpu_per_node`) is `enforce` or `report`; on report, or where an end
+failed, the alert of the running thing fires and its DM says it still runs. A limit has a level of its own there (`cluster_tools.person_alerts`, `TEXTS`).
 Containers on a login node are allowed, and a port a person opens is closed from outside
 by the ingress policy: neither is a rule.
 

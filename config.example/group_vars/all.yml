@@ -78,8 +78,8 @@
 
 # Egress policy (roles/egress_policy, docs/slurm-cluster/egress-policy.md): outside
 # the cluster, users reach only web, DNS, NTP and rate-limited SSH; the administrators
-# and system accounts are exempt. Switched on by slurm_enable_egress_policy.
-#egress_policy_exempt_uids: "{{ people | people_uids('admin') }}"  # example
+# and system accounts are exempt (cluster_exempt_uids, below). Switched on by
+# slurm_enable_egress_policy.
 # audit lets everything through and counts what reject would refuse, per user,
 # protocol and port, to see whom the limits would stop before they do.
 #egress_policy_mode: reject
@@ -826,3 +826,14 @@ standalone_container_registry_cache_enable: true
 dns_domain: cluster.local
 #is_fedora_coreos: false
 etcd_deployment_type: kubeadm
+
+# What the rules forbid is ended as it is found (owner 2026-12-13): a tunnel program, a
+# person's process on a GPU in no job, a container outside Slurm past its days on a
+# computing node, a job holding a GPU count per node the site does not allow. Each
+# "enforce" (the default) or "report" (only told and counted). Nothing of the people in
+# cluster_exempt_uids is ended: the administrators of the people roster by default.
+#cluster_end_tunnels: enforce
+#cluster_end_gpu_processes: enforce
+#cluster_stop_containers: enforce
+#cluster_cancel_gpu_per_node: enforce
+#cluster_exempt_uids: "{{ people | people_uids('admin') }}"

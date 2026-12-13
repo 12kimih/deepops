@@ -69,10 +69,12 @@ slurm_usage_report_io_schedule: "*:0/5"
 # recur. The administrators read them in the notices' log, no channel line.
 slurm_usage_report_ssh_schedule: "*:0/5"
 
-# The notices of the alerts that name a person (systemd OnCalendar, every 5 minutes): an
-# alert about what one person runs (a container outside Slurm, a tunnel program; the
-# rules with a user_rule label, roles/prometheus) is told to that person by DM while it fires, again by its kind's tier (cluster_tools.
-# person_alerts). The administrators read them in the notices' log, no channel line.
+# The alerts that name a person (systemd OnCalendar, every 5 minutes): one about what one
+# person runs (a container outside Slurm, a tunnel program; the rules with a user_rule
+# label, roles/prometheus) is told to that person by DM while it fires, again by its
+# kind's tier (cluster_tools.person_alerts), and a job outside the GPU counts per node is
+# cancelled (cluster_cancel_gpu_per_node). The administrators read them in the notices'
+# log, no channel line.
 slurm_usage_report_alerts_schedule: "*:0/5"
 
 # Slurm user -> Slack member ID or email (default: the roster's, slack_members). Users

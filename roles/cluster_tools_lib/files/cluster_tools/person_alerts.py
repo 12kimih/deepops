@@ -17,6 +17,13 @@ Whether the administrators are told too is the alert's class there (roles/alertm
 and their own alert of the same matter names the person's in its person_alert annotation
 (ADMINS: what each is about, as the docs say it).
 
+What is forbidden is ended at once where it runs (cluster_tools.forbidden, owner
+2026-12-13), so an alert says what came of its thing: the label outcome (OUTCOMES) is
+ended for one that was ended on its host, refused for one the firewall never let
+through; a job outside the GPU counts is cancelled by cluster_tools.usage_report, which
+sets cancelled. Without the label it still runs (the rule is on report, or it could not
+be ended), and the person has to stop it.
+
 A rule with a figure says it (owner 2026-12-04: "빈도 초과" told no one how often): the
 outbound SSH limit is the one the hosts publish with their counts (SSH_LIMIT, SSH_BURST,
 cluster_tools.egress_metrics, from egress_policy_ssh_rate and egress_policy_ssh_burst),
@@ -25,8 +32,9 @@ cluster_tools.container_gc), read here by host; the bare words stay only where n
 publishes it.
 
 Each rule here forbids what its alert names, or limits an amount and has a level of its
-own (TEXTS; owner 2026-12-07: none only tells). A forbidden thing's DM ends with
-rules.FORBIDDEN and its level reads as forbidden; a limit's states the fact.
+own (TEXTS; owner 2026-12-07: none only tells). A forbidden thing's DM ends with the
+rule (rules.BARRED, or rules.MUST_STOP while it still runs) and its level reads
+as forbidden; a limit's states the fact.
 
 TEXTS holds each rule's line and what it is about as `usage` shows it; tests/monitoring
 holds every user_rule label to an entry here and every entry to an alert. It reads Prometheus
@@ -41,6 +49,16 @@ from .slack import escape
 
 ALERTS = "ALERTS"
 LABEL = "user_rule"
+# What was done about the thing an alert names, by its label OUTCOME, as its DM says it.
+OUTCOME = "outcome"
+ENDED, REFUSED, CANCELLED = "ended", "refused", "cancelled"
+OUTCOMES = {ENDED: "자동 종료", REFUSED: "차단", CANCELLED: "자동 취소"}
+RUNS = "실행 중"
+
+
+def _state(m):
+    """What came of the thing of alert M: what was done about it, or that it runs."""
+    return OUTCOMES.get(m.get(OUTCOME), RUNS)
 
 
 # The containers of one person deepops did not start that run on a host past the grace
@@ -63,10 +81,11 @@ def _container(m):
     """A container's line: how many and how old, in the figures its host publishes (the
     bare words where it publishes none)."""
     n, days = m.get(CONTAINERS), m.get(CONTAINER_DAYS)
+    ended = m.get(OUTCOME) == ENDED  # one container, stopped and kept
     return (
         "Slurm 잡 밖 Docker 컨테이너"
-        + (f" {n:g}개" if n else "")
-        + " 실행 중"
+        + (f" `{_code(m, 'process')}`" if ended else f" {n:g}개" if n else "")
+        + (" 자동 중지" if ended else f" {RUNS}")
         + (f" (생성 {days:g}일 넘음)" if days else "")
     )
 
@@ -78,14 +97,14 @@ def _code(m, label):
 
 
 def _tunnel(m):
-    """A running program, or tries the policy refused (EgressTunnelTried), which name none."""
-    if not m.get("process"):
-        return "터널 서비스 접속 차단"
-    return f"터널 프로그램 `{_code(m, 'process')}` 실행 중"
+    """A program, or tries the policy refused (EgressTunnelTried), which name none."""
+    if m.get(OUTCOME) == REFUSED:
+        return f"터널 서비스 접속 {_state(m)}"
+    return f"터널 프로그램 `{_code(m, 'process')}` {_state(m)}"
 
 
 def _gpu(m):
-    return f"Slurm 잡 밖 GPU 프로세스 `{_code(m, 'process')}` 실행 중 (`{_code(m, 'device')}`)"
+    return f"Slurm 잡 밖 GPU 프로세스 `{_code(m, 'process')}` {_state(m)} (`{_code(m, 'device')}`)"
 
 
 # The GPUs each job holds on each node, as the alert counts them (rules/slurm.yml
@@ -103,7 +122,9 @@ def job_node_gpus(prom):
 
 def _gpus_per_node(m):
     n = m.get(JOB_NODE_GPUS)
-    return f"잡 `{_code(m, 'job_id')}` GPU {n:g}장 할당" if n else f"잡 `{_code(m, 'job_id')}` GPU 할당"
+    held = f"GPU {n:g}장 할당" if n else "GPU 할당"
+    job = f"잡 `{_code(m, 'job_id')}`"
+    return f"{job} {_state(m)}: {held}" if m.get(OUTCOME) else f"{job} {held}"
 
 
 # The counts a job may hold on a node, bit N for N GPUs (roles/prometheus publishes it).
@@ -223,10 +244,11 @@ def forbids(rule_id):
     return TEXTS[rule_id][1] is None
 
 
-def follows(rule_id):
-    """What follows for a person RULE_ID names, as their row's next step: a forbidden
-    thing has to stop; a limit's fact says what it did."""
-    return rules.MUST_STOP if forbids(rule_id) else ""
+def follows(item):
+    """What follows for the person of ITEM, as their row's next step: what was done about a
+    thing its rule forbids is its fact; one that still runs has to stop. A limit's fact
+    says what it did."""
+    return rules.MUST_STOP if forbids(item["rule"]) and not item["labels"].get(OUTCOME) else ""
 
 
 def limit(rule_id, prom=None):
@@ -239,10 +261,10 @@ def limit(rule_id, prom=None):
 
 def key(item):
     """ITEM's notice key: its rule first (rule_of), then the host, the person and what
-    it is about, so each tunnel program and each process on a GPU is told once and again
-    by its tier."""
+    it is about and what came of it, so each tunnel program and each process on a GPU is
+    told once and again by its tier."""
     m = item["labels"]
-    about = " ".join(str(m[k]) for k in ("process", "device", "job_id") if m.get(k))
+    about = " ".join(str(m[k]) for k in ("process", "device", "job_id", OUTCOME) if m.get(k))
     return " ".join(x for x in (item["rule"], item["host"], item["user"], about) if x)
 
 
@@ -252,7 +274,10 @@ def rule_of(key_):
 
 
 def dm_text(item):
-    """The DM of ITEM: the host and the fact, then, where the rule forbids what the
-    alert names, that it does (rules.FORBIDDEN)."""
+    """The DM of ITEM: the host and the fact, then, where its rule forbids what the alert
+    names, that it does (rules.BARRED), with what the person has to do while it runs;
+    for a job that was cancelled, the limit it was over (item["limit"])."""
     text = f"`{escape(item['host'], code=True)}` {fact(item)}"
-    return f"{text}\n{rules.FORBIDDEN}" if forbids(item["rule"]) else text
+    if forbids(item["rule"]):
+        return f"{text}\n{rules.RULE} {follows(item) or rules.BARRED}"
+    return f"{text}\n{rules.RULE} {item['limit']}" if item.get("limit") else text

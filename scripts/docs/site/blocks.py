@@ -537,29 +537,46 @@ def _admins(entry, data):
     return f" {who} 알립니다." if who else ""
 
 
+def ended(entry, setting, done):
+    """Whether the cluster acts on what ENTRY forbids (its SETTING, cluster_end_tunnels and the like:
+    enforce): DONE, what it does, or "" where the rule only reports."""
+    return done if entry["values"].get(setting) == "enforce" else ""
+
+
+def forbidden_rule(data, entry, what, done):
+    """The sentences of a thing ENTRY forbids: WHAT is forbidden and, where the cluster
+    ends it, DONE (ended); then who hears of it: the person, that it was done."""
+    said = f"{what} **금지**이며, {done}." if done else f"{what} **금지**입니다."
+    if not tells(data):
+        return said + _admins(entry, data)
+    again = entry.get("repeat_hours")
+    if done or not again:
+        return f"{said} {hears(entry, data)} 알립니다."
+    return f"{said} {hears(entry, data)} 알리고, 계속되면 {_span(again * 3600)}마다 다시 알려 드립니다."
+
+
 def gpu_outside_rule(data):
-    """A process on a GPU in no job: forbidden, from when its person is told and how often again."""
+    """A process on a GPU in no job: forbidden, and ended."""
     r = rule(data, "gpu-outside-job")
     if not r["active"]:
         return "\n"
-    if not tells(data):
-        return f"Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**입니다.{_admins(r, data)}\n"
-    when = f"{_span(r['after_seconds'])} 넘게 이어지면 " if r.get("after_seconds") else ""
-    again = r.get("repeat_hours")
-    tell = f"알리고, 계속되면 {_span(again * 3600)}마다 다시 알려 드립니다" if again else "알려 드립니다"
-    return f"Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**입니다. {when}{hears(r, data)} {tell}.\n"
+    done = ended(r, "cluster_end_gpu_processes", "발견하면 바로 자동 종료합니다")
+    return forbidden_rule(data, r, "Slurm 잡 밖에서 GPU를 쓰는 프로세스는", done) + "\n"
 
 
 def container_rule(data):
-    """A container outside a job on a computing node: forbidden, and who is told."""
+    """A container outside a job on a computing node: forbidden, and stopped after its days."""
     r = rule(data, "container-outside-slurm")
     if not r["active"]:
         return "\n"
-    if not tells(data):
-        return (
-            f"컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**입니다.{_admins(r, data)}\n"
-        )
-    return f"컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**이며, {hears(r, data)} 알립니다.\n"
+    days = r["values"].get("container_storage_gc_unused_days")
+    done = ended(
+        r,
+        "cluster_stop_containers",
+        f"만든 지 {days}일이 지나면 자동으로 멈춥니다(컨테이너와 데이터는 남습니다)",
+    )
+    said = forbidden_rule(data, r, "잡 밖의 컨테이너는", done)
+    return f"컨테이너는 Slurm 잡 안에서 실행하세요. {said}\n"
 
 
 # The tunnel programs a page names, by the program the register lists, and each the site
@@ -569,8 +586,8 @@ TUNNELS_ALLOWED = {"tailscaled": "Tailscale은", "zerotier-one": "ZeroTier는"}
 
 
 def tunnel_rule(data):
-    """Tunnel programs: forbidden, and blocked while the egress policy rejects
-    (egress_policy_mode); the best known of the register's list, and the ones the site
+    """Tunnel programs: forbidden, blocked while the egress policy rejects
+    (egress_policy_mode) and ended; the best known of the register's list, and the ones the site
     lets people run (tunnel_programs, tunnel_programs_allowed)."""
     r = rule(data, "tunnel")
     if not r["active"]:
@@ -578,13 +595,14 @@ def tunnel_rule(data):
     v = r["values"]
     names = ", ".join(TUNNELS[p] for p in v.get("tunnel_programs", ()) if p in TUNNELS)
     like = f"{names} 같은 " if names else ""
-    blocked = "**금지**이며 차단됩니다" if v.get("egress_policy_mode") == "reject" else "**금지**입니다"
+    blocked = v.get("egress_policy_mode") == "reject"
+    done = ended(r, "cluster_end_tunnels", "실행하면 바로 자동 종료합니다")
+    if blocked:
+        done = f"접속을 차단하고 {done}" if done else "접속을 차단합니다"
     usable = "".join(
         f" {TUNNELS_ALLOWED[p]} 사용할 수 있습니다." for p in v.get("tunnel_programs_allowed", ())
     )
-    if not tells(data):
-        return f"{like}터널 프로그램은 {blocked}.{_admins(r, data)}{usable}\n"
-    return f"{like}터널 프로그램은 {blocked}. 실행하면 {hears(r, data)} 알립니다.{usable}\n"
+    return f"{forbidden_rule(data, r, f'{like}터널 프로그램은', done)}{usable}\n"
 
 
 def ports(data):

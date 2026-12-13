@@ -13,6 +13,12 @@ read them. Node_exporter textfile series, every minute:
       cluster_tools.job_cgroup), summed per card, user and command. device is the
       card as Slurm names it (nvidia<minor number>), the label the GPU alerts carry.
       A job's own processes are not listed: Slurm's allocation says whose they are.
+      A person's are ended in the run that finds them (CONFIG's gpu_outside_mode,
+      cluster_tools.forbidden) once they have run OUTSIDE_AFTER seconds, so a process
+      on its way into a job's cgroup is not one; an administrator's (exempt_uids) and a
+      system account's are listed alone.
+  rule_ended_timestamp_seconds{rule="gpu-outside-job",device,user,process}
+      When such a process was ended (for an hour after).
   host_evidence_user_memory_bytes{user,source}
       The memory each person holds that the kernel cannot drop: anonymous and shared
       memory (anon and shmem of memory.stat; the page cache is left out, the kernel
@@ -105,7 +111,7 @@ hung nvidia-smi does not cost the other facts.
 
 CONFIG: proc_root, cgroup_root, textfile, and the commands nvidia_smi and systemctl;
 optionally jobs_only, subuid, run, resolv_conf and nft (by default the paths the roles use).
-It reads and changes nothing; the kernel stacks need root. Python 3.9 or newer, standard library only.
+Beside the GPU processes above it changes nothing; they and the kernel stacks need root. Python 3.9 or newer, standard library only.
 """
 
 import calendar
@@ -120,14 +126,18 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import config, job_cgroup, proc, prom, unit_guard
+from . import config, enforcement, forbidden, job_cgroup, proc, prom, unit_guard
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_textfile
 
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
 CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str, "run": str,
-                   "nft": str, "resolv_conf": str}  # fmt: skip
+                   "nft": str, "resolv_conf": str, "gpu_outside_mode": str, "people_uids": list,
+                   "exempt_uids": list}  # fmt: skip
+# How long a GPU process has run in no job before it is ended: one an SSH session starts
+# is moved into the job's cgroup within the login.
+OUTSIDE_AFTER = 60
 JOBS_ONLY = "/etc/deepops/jobs-only.json"
 SUBUID = "/etc/subuid"
 WTMP = "/var/log/wtmp"
@@ -187,7 +197,14 @@ NFSD_WAITS = (
 
 def load_config(path):
     """The config roles/host_evidence writes (cluster_tools.config)."""
-    return config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
+    if "gpu_outside_mode" in cfg:
+        cfg["gpu_outside_mode"] = enforcement.mode(
+            cfg["gpu_outside_mode"], "gpu_outside_mode", path, enforcement.SETTINGS
+        )
+        if len(cfg.get("people_uids", ())) != 2:
+            raise config.ConfigError(f"{path}: gpu_outside_mode needs people_uids: [first, last]")
+    return cfg
 
 
 def read(path):
@@ -259,11 +276,21 @@ def lines(text):
     return [line for line in (text or "").splitlines() if line.strip()]
 
 
+def in_no_job(base):
+    """(uid, command) of the process at BASE (/proc/<pid>) that is in no Slurm job, or None:
+    a job's own, or gone meanwhile."""
+    kind, _ = job_cgroup.classify(read(os.path.join(base, "cgroup")))
+    uid = uid_of(read(os.path.join(base, "status")))
+    if kind in ("job", "bad") or uid is None:
+        return None
+    return uid, (read(os.path.join(base, "comm")) or "").strip()
+
+
 def gpu_processes(nvidia_smi, proc_root):
-    """{(device, user, command): bytes} of the GPU processes in no Slurm job, or {} where
-    NVIDIA_SMI is not installed or does not answer."""
+    """[{device, pid, uid, process, bytes}] of the GPU processes in no Slurm job, one for
+    each card a process holds, or [] where NVIDIA_SMI is not installed or does not answer."""
     if not (os.path.isabs(nvidia_smi) and os.access(nvidia_smi, os.X_OK)) and not shutil.which(nvidia_smi):
-        return {}
+        return []
     device = gpu_devices(proc_root)
     apps = answer(
         [nvidia_smi, "--query-compute-apps=gpu_uuid,pid,used_memory", "--format=csv,noheader,nounits"],
@@ -272,20 +299,58 @@ def gpu_processes(nvidia_smi, proc_root):
     if lines(apps) and not device:  # processes on cards nothing names: the part is not read
         print("host-evidence: nvidia-smi: no card in /proc/driver/nvidia/gpus", file=sys.stderr)
         PARTS["nvidia-smi"] = False
-    out = Counter()
+    out = []
     for line in lines(apps):
         uuid, pid, used = (part.strip() for part in (line.split(",") + ["", ""])[:3])
-        if uuid not in device or not pid.isdigit():
-            continue
-        base = os.path.join(proc_root, pid)
-        kind, _ = job_cgroup.classify(read(os.path.join(base, "cgroup")))
-        uid = uid_of(read(os.path.join(base, "status")))
-        if kind in ("job", "bad") or uid is None:  # a job's own, or gone meanwhile
-            continue
-        command = (read(os.path.join(base, "comm")) or "").strip()
-        # nvidia-smi gives MiB, or "[N/A]" where the driver cannot tell (some containers).
-        out[(device[uuid], name_of(uid), command)] += int(used) * 2**20 if used.isdigit() else 0
-    return dict(out)
+        found = in_no_job(os.path.join(proc_root, pid)) if uuid in device and pid.isdigit() else None
+        if found:
+            # nvidia-smi gives MiB, or "[N/A]" where the driver cannot tell (some containers).
+            out.append({"device": device[uuid], "pid": int(pid), "uid": found[0], "process": found[1],
+                        "bytes": int(used) * 2**20 if used.isdigit() else 0})  # fmt: skip
+    return out
+
+
+def end_gpu_processes(cfg, found, uptime, **how):
+    """End each process of FOUND (gpu_processes) that the rule forbids, on CFG's
+    gpu_outside_mode: a person's (person_of, by people_uids; but exempt_uids) that has run
+    OUTSIDE_AFTER seconds in no job. (labels of the ones ended, the rows of FOUND left)."""
+    root = cfg["proc_root"]
+    low, high = cfg.get("people_uids") or (1, 0)
+    span = {"uid_min": low, "uid_max": high}
+    ranges = subordinate_ids(cfg.get("subuid", SUBUID))
+    exempt = {name_of(uid) for uid in cfg.get("exempt_uids", ())}
+
+    def barred(pid):
+        """Whose process PID is while the rule forbids it, else None."""
+        row = in_no_job(os.path.join(root, str(pid)))
+        user = person_of(row[0], span, ranges) if row else None
+        return user if user not in exempt else None
+
+    def end_one(item):
+        def judge():
+            if not barred(item["pid"]):
+                raise PermissionError(f"process {item['pid']} is a job's or an exempt account's now")
+
+        return forbidden.end(item["pid"], item["start"], judge, root, **how)
+
+    items = {}
+    for row in found:
+        pid = row["pid"]
+        stat, user = read(os.path.join(root, str(pid), "stat")), barred(pid)
+        if stat and user and forbidden.running_for(stat, uptime) >= OUTSIDE_AFTER:
+            items[pid] = {"pid": pid, "start": forbidden.start_of(stat), "user": user,
+                          "what": f"{row['process']} (pid {pid}) on a GPU in no job"}  # fmt: skip
+    ended, _ = forbidden.act(cfg.get("gpu_outside_mode", enforcement.REPORT), "gpu-outside-job", items.values(),
+                             end_one, lambda line: print(f"host-evidence: {line}"))  # fmt: skip
+    users = {i["pid"]: i["user"] for i in ended}
+    return (
+        [
+            {"device": r["device"], "user": users[r["pid"]], "process": r["process"]}
+            for r in found
+            if r["pid"] in users
+        ],
+        [r for r in found if r["pid"] not in users],
+    )
 
 
 def jobs_only_rule(path):
@@ -715,8 +780,15 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         ranges = subordinate_ids(cfg.get("subuid", SUBUID))
         for (user, command), count in outside_jobs(cfg["proc_root"], rule, ranges).items():
             values[prom.key("host_evidence_outside_job_processes", user=user, process=command)] = count
-    for (device, user, command), size in gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]).items():
-        values[prom.key("host_evidence_gpu_process_bytes", device=device, user=user, process=command)] = size
+    uptime = time.clock_gettime(time.CLOCK_BOOTTIME) if uptime is None else uptime
+    now = time.time() if now is None else now
+    kept = prom.parse(read(cfg["textfile"]) or "")
+    ended, left = end_gpu_processes(cfg, gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]), uptime)
+    values.update(forbidden.ended_series("gpu-outside-job", ended, kept, now))
+    for row in left:
+        key = prom.key("host_evidence_gpu_process_bytes", device=row["device"], user=name_of(row["uid"]),
+                       process=row["process"])  # fmt: skip
+        values[key] = values.get(key, 0) + row["bytes"]
     for source, table in (("login", login_memory(cfg["cgroup_root"])),
                           ("job", job_memory(cfg["proc_root"], cfg["cgroup_root"]))):  # fmt: skip
         for user, size in table.items():
@@ -724,7 +796,6 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     for name, (result, detail) in failed_units(cfg["systemctl"]).items():
         # "name" as node_exporter's unit series have it
         values[prom.key("host_evidence_unit_failed_info", name=name, result=result, detail=detail)] = 1
-    now = time.time() if now is None else now
     units = boot_units(cfg["systemctl"])
     for name in stopped_units(units):
         values[prom.key("host_evidence_unit_stopped_info", name=name)] = 1
@@ -732,11 +803,10 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         values[prom.key("host_evidence_nft_table_missing_info", family=family, table=table)] = 1
     for server, up in dns_servers(cfg.get("resolv_conf", RESOLV_CONF)).items():
         values[prom.key("host_evidence_dns_server_up", server=server)] = int(up)
-    uptime = time.clock_gettime(time.CLOCK_BOOTTIME) if uptime is None else uptime
     values.update(boot_facts(cfg, uptime))
     for name, ago in restarted_units(units, time.clock_gettime(time.CLOCK_MONOTONIC)).items():
         values[prom.key("host_evidence_unit_restarted_timestamp_seconds", name=name)] = int(now - ago)
-    values.update(part_times(prom.parse(read(cfg["textfile"]) or ""), now))
+    values.update(part_times(kept, now))
     values[prom.key("host_evidence_last_success_timestamp_seconds")] = int(now)
     return values
 

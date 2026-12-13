@@ -3,7 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: slurm_usage_report}
   - role: retired_settings  # slurm_usage_report_admin_mention
-  - role: deploy_defaults  # slurm_enable_submit_holds, submit_holds_disk (the disk report says them)
+  - role: deploy_defaults  # slurm_enable_submit_holds, submit_holds_disk (the disk report says them), cluster_cancel_gpu_per_node
   - role: slack_defaults  # slack_bot_token, slack_channels
   - role: io_defaults  # io_fairness_models (the I/O notices' thresholds)
   - role: slurm_usage_report_defaults  # the idle GPU and I/O thresholds

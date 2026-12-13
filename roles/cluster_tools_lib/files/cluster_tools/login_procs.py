@@ -49,20 +49,17 @@ starts runs its own program (a terminal's shell, a search's rg) and is judged as
 other. All can be put on by a person who means to (a command run as a pane's own, a
 process renamed): the rule then still tells them, and names no process.
 A session's leader without a terminal (setsid, a command over SSH) is ended like any
-other. end() opens the process by
-pidfd, checks it is still that process and that user's, and signals through the pidfd,
-so nothing else can take the pid between the check and the signal. Python 3.9 or newer,
-standard library only.
+other. end() checks it is still that process and that user's right before it signals
+(cluster_tools.forbidden.end). Python 3.9 or newer, standard library only.
 """
 
 import fnmatch
 import os
 import pwd
 import re
-import signal
 import time
 
-from . import blockdev, job_cgroup
+from . import blockdev, forbidden, job_cgroup
 
 USER_SLICE = re.compile(r"/user\.slice/user-(\d+)\.slice(?:/|$)")
 # The programs a login session stands on, by the kernel's name of the process (comm), a
@@ -76,9 +73,6 @@ NEVER = frozenset(
 # "the folder where the server was installed"); its node is kept by this path.
 EDITOR_DIRS = (".vscode-server", ".vscode-server-insiders")
 EDITOR_PROGRAM = "node"
-# How long a process has to end after SIGTERM before SIGKILL, and how often it is looked at.
-GRACE = 10.0
-POLL = 0.2
 
 
 def _read(path):
@@ -104,9 +98,8 @@ def describe(proc_root, pid):
     owner = USER_SLICE.search(cgroup)
     if kind != "none" or not owner:
         return None
-    # comm may hold spaces and parentheses: the fields after it follow its last ")".
     comm = stat[stat.index("(") + 1 : stat.rindex(")")]
-    rest = stat[stat.rindex(")") + 1 :].split()
+    rest = forbidden.stat_fields(stat)
     session, terminal, start = rest[3], rest[4], rest[19]  # fields 6, 7 and 22
     # Unread is unknown (None), never 0; a process gone meanwhile (its /proc entry too) is None.
     io = _fields(_read(f"{base}/io"))
@@ -251,12 +244,7 @@ def slice_bytes(uid, cgroup_root="/sys/fs/cgroup", disk=None):
     return total
 
 
-def _gone(proc_root, pid, key):
-    row = describe(proc_root, pid)
-    return row is None or row["key"] != key or row["ended"]
-
-
-def end(key, uid, proc_root="/proc", grace=GRACE, clock=time.monotonic, sleep=time.sleep):
+def end(key, uid, proc_root="/proc", grace=forbidden.GRACE, clock=time.monotonic, sleep=time.sleep):
     """End the login process KEY of UID: SIGTERM, then SIGKILL once GRACE seconds passed
     with it still there, then GRACE seconds more for it to go. Whether it is gone: a
     process in uninterruptible sleep (state D in proc(5): waiting on a disk, as when the
@@ -264,28 +252,12 @@ def end(key, uid, proc_root="/proc", grace=GRACE, clock=time.monotonic, sleep=ti
     ended process. It is signalled only while it is still that process (its start time),
     that user's, a login process and none of the kept ones; OSError when it cannot be
     signalled."""
-    pid = int(key.split(":")[0])
-    try:
-        fd = os.pidfd_open(pid)
-    except ProcessLookupError:
-        return True
-    try:
+    pid, start = key.split(":")
+
+    def judge():
         row = describe(proc_root, pid)
-        if row is None or row["key"] != key or row["ended"]:
-            return True  # ended, and the pid may be another's by now
-        if row["uid"] != uid or row["slice_uid"] != uid or row["keep"]:
+        # None: in a Slurm job or in no user slice any more, or gone this moment.
+        if row is None or row["uid"] != uid or row["slice_uid"] != uid or row["keep"]:
             raise PermissionError(f"process {pid} is not a login process of uid {uid} that may be ended")
-        for sig in (signal.SIGTERM, signal.SIGKILL):
-            signal.pidfd_send_signal(fd, sig)
-            until = clock() + grace
-            while not _gone(proc_root, pid, key):
-                if clock() >= until:
-                    break
-                sleep(POLL)
-            else:
-                return True
-        return False
-    except ProcessLookupError:
-        return True
-    finally:
-        os.close(fd)
+
+    return forbidden.end(int(pid), start, judge, proc_root, grace, clock, sleep)

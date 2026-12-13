@@ -17,6 +17,11 @@ people_default_shell: /bin/bash
 people_uid_min: 1000
 people_uid_max: 60000
 
+# The people no rule ends anything of and the egress policy does not limit, by uid: the
+# administrators, who test and repair. One list for every rule (cluster_end_tunnels and
+# the like, roles/deploy_defaults; egress_policy_exempt_uids).
+cluster_exempt_uids: "{{ people | people_uids('admin') }}"
+
 # Where home directories live; a new account's home is created from /etc/skel.
 people_home_root: /home
 

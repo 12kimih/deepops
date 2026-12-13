@@ -1064,7 +1064,7 @@ tests:
               evidence: "GPU memory: 1GiB. Their processes on GPUs in no job: python on n1 nvidia0. Held by: no job."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "python of kim holds GPU nvidia0 on n1 in no Slurm job"
-              description: "GPUs are used through Slurm jobs. kim is told by DM while the process runs (user_rule, cluster_tools.person_alerts); `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the host shows it."
+              description: "GPUs are used through Slurm jobs, and a computing node ends what is not in one (cluster_end_gpu_processes). This one still runs: the rule only reports here, or `journalctl -u host-evidence` on the host says why it was not ended. kim is told by DM while it runs; `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the host shows it."
       - eval_time: 20m
         alertname: SlurmGpuMetricsStale
         exp_alerts: []
@@ -1102,7 +1102,7 @@ tests:
       - series: 'deepops_slurm_gpus_per_node_allowed_mask{host="m", instance="m:9100"}'
         values: '278x30'
     alert_rule_test:
-      - eval_time: 5m
+      - eval_time: 1m  # its for: what the hourly run acts on is no blip of the exporter
         alertname: GpuJobPerNodeCount
         exp_alerts: []
       - eval_time: 20m
@@ -1113,7 +1113,7 @@ tests:
               evidence: "3 GPUs on n1, job 7 of kim (a, p). Their GPU jobs: job 7 3 on n1."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "Job 7 of kim holds 3 GPUs on n1"
-              description: "The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it was asked for. kim is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job 7` shows the request."
+              description: "The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it was asked for. The job is cancelled where the rule is on enforce (cluster_cancel_gpu_per_node) and kim is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job 7` shows the request."
 
   - name: no allowed counts published, no GPUs-per-node alert
     interval: 1m
@@ -1616,7 +1616,7 @@ tests:
               evidence: "Processes: 1. The same user elsewhere: cloudflared on n1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob runs the tunnel program cloudflared on n1"
-              description: "Tunnel programs are forbidden on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
+              description: "Tunnel programs are forbidden on the cluster and ended as they are found (cluster_end_tunnels), and this one still runs: the rule only reports here, or `journalctl -u egress-policy-metrics` on the host says why it was not ended. bob is told by DM while it runs; `pgrep -u bob -a` shows it."
 
   - name: a tunnel service refused names who tried, and one that stays up is told once
     interval: 1m
@@ -1637,12 +1637,41 @@ tests:
       - eval_time: 10m
         alertname: EgressTunnelTried
         exp_alerts:
-          - exp_labels: {severity: warning, user_rule: tunnel, host: n1, instance: "n1:9100", user: bob}
+          - exp_labels: {severity: warning, user_rule: tunnel, outcome: refused, host: n1, instance: "n1:9100", user: bob}
             exp_annotations:
               evidence: "Tries refused: 3. Refused on: n1 3."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 refuses bob a tunnel service"
-              description: "Tunnel programs are forbidden on the cluster. A program of bob connects to a blocked tunnel service (dns_resolver_blocked_domains) and is refused; they are told by DM while it tries (user_rule, cluster_tools.person_alerts). It may live a second only: `crontab -u bob -l` and `pgrep -u bob -a` on the host show what starts it."
+              description: "Tunnel programs are forbidden on the cluster. A program of bob connects to a blocked tunnel service (dns_resolver_blocked_domains) and is refused; they are told by DM that it was (user_rule, cluster_tools.person_alerts). It may live a second only: `crontab -u bob -l` and `pgrep -u bob -a` on the host show what starts it."
+
+  - name: what a host ended is said for the minutes the run that tells people needs
+    interval: 1m
+    input_series:
+      - series: 'rule_ended_timestamp_seconds{host="n1", instance="n1:9100", rule="tunnel", user="bob", process="ngrok"}'
+        values: '60x40'
+      - series: 'rule_ended_timestamp_seconds{host="n2", instance="n2:9100", rule="gpu-outside-job", device="nvidia3", user="bob", process="python"}'
+        values: '60x40'
+      - series: 'rule_ended_timestamp_seconds{host="n2", instance="n2:9100", rule="container-outside-slurm", user="bob", process="web"}'
+        values: '60x40'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: EgressTunnelEnded
+        exp_alerts:
+          - exp_labels: {severity: warning, class: user, user_rule: tunnel, outcome: ended, host: n1, instance: "n1:9100", user: bob, process: ngrok}
+            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=n1&", summary: "n1 ended the tunnel program ngrok of bob", description: "Tunnel programs are forbidden on the cluster (cluster_end_tunnels). bob is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -u egress-policy-metrics` on the host names each; one that keeps coming back is started by something: `crontab -u bob -l`.", evidence: "Ended 2m 0s ago. Ended within an hour: ngrok on n1 1970-01-01 00:01:00 +0000 UTC."}
+      - eval_time: 40m  # old, and past what keep_firing_for holds
+        alertname: EgressTunnelEnded
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: GpuProcessEnded
+        exp_alerts:
+          - exp_labels: {severity: warning, class: user, user_rule: gpu-outside-job, outcome: ended, host: n2, instance: "n2:9100", device: nvidia3, user: bob, process: python}
+            exp_annotations: {dashboard: "d/gpu-nodes?var-hostname=n2&", summary: "n2 ended python of bob, which held GPU nvidia3 in no Slurm job", description: "GPUs are used through Slurm jobs (cluster_end_gpu_processes). bob is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -u host-evidence` on the host names each process ended.", evidence: "Ended 2m 0s ago. Ended within an hour: python on n2 nvidia3 1970-01-01 00:01:00 +0000 UTC."}
+      - eval_time: 3m
+        alertname: ContainerStopped
+        exp_alerts:
+          - exp_labels: {severity: warning, class: user, user_rule: container-outside-slurm, outcome: ended, host: n2, instance: "n2:9100", user: bob, process: web}
+            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=n2&", summary: "n2 stopped the container web of bob, which ran outside Slurm", description: "Containers outside Slurm are forbidden on a computing node past the cleanup grace period (cluster_stop_containers). bob is told by DM (user_rule, cluster_tools.person_alerts). It is stopped, not removed: `docker ps -a` on the host.", evidence: "Stopped 2m 0s ago. Stopped by the last cleanup: web on n2 1970-01-01 00:01:00 +0000 UTC."}
 
   - name: a scrape gap keeps an alert firing; its real end clears it keep_firing_for later
     # 2026-12-02 14:45-15:00: master's node_exporter timed out three times while an NFS
@@ -1663,7 +1692,7 @@ tests:
               evidence: "Processes: 1. The same user elsewhere: cloudflared on n1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob runs the tunnel program cloudflared on n1"
-              description: "Tunnel programs are forbidden on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
+              description: "Tunnel programs are forbidden on the cluster and ended as they are found (cluster_end_tunnels), and this one still runs: the rule only reports here, or `journalctl -u egress-policy-metrics` on the host says why it was not ended. bob is told by DM while it runs; `pgrep -u bob -a` shows it."
       - eval_time: 42m
         alertname: EgressTunnelRunning
         exp_alerts:
@@ -1672,7 +1701,7 @@ tests:
               evidence: "Processes: 1. The same user elsewhere: cloudflared on n1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob runs the tunnel program cloudflared on n1"
-              description: "Tunnel programs are forbidden on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
+              description: "Tunnel programs are forbidden on the cluster and ended as they are found (cluster_end_tunnels), and this one still runs: the rule only reports here, or `journalctl -u egress-policy-metrics` on the host says why it was not ended. bob is told by DM while it runs; `pgrep -u bob -a` shows it."
       - eval_time: 46m
         alertname: EgressTunnelRunning
         exp_alerts: []
@@ -2025,13 +2054,13 @@ tests:
               evidence: "Containers outside Slurm on the host: none. Past the grace period:  running 1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "1 container(s) of an unknown owner on n1 run outside Slurm past the grace period"
-              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). Stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
+              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). A person's are stopped by the daily cleanup (cluster_stop_containers); these were not: stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
           - exp_labels: {severity: warning, user_rule: container-outside-slurm, user: bob, host: n2, instance: "n2:9100"}
             exp_annotations:
               evidence: "Containers outside Slurm on the host: none. Past the grace period:  stopped 3, bob running 2. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n2&"
               summary: "2 container(s) of bob on n2 run outside Slurm past the grace period"
-              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). Stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
+              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). A person's are stopped by the daily cleanup (cluster_stop_containers); these were not: stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
 
   - name: a confirmed GPU diagnostics failure pages; flaky and tool errors warn; a pass is quiet
     interval: 1m

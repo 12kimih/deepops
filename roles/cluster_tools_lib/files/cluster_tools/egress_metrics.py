@@ -1,10 +1,13 @@
-"""egress_metrics: what the egress policy cannot block, as node_exporter metrics.
+"""egress_metrics: what the egress policy cannot block: tunnel programs ended, the rest as
+node_exporter metrics.
 
     egress-policy-metrics CONFIG.json PATH
 
 roles/egress_policy limits where users' connections may go. It cannot stop a user from
-serving on every address, nor a tunnel over a port it allows (ngrok on 443), so this
-reports them, read from /proc and the policy's nftables table:
+serving on every address, nor a tunnel over a port it allows (ngrok on 443). So this ends
+each tunnel program a person runs (CONFIG's tunnel_mode, cluster_tools.forbidden; not one
+the site allows, nor an administrator's, exempt_uids) and reports the rest, read from
+/proc and the policy's nftables table:
 
   egress_policy_rejected_packets_total{reason}  the table's reject counters
   egress_policy_user_rejected_packets{reason,user}
@@ -25,7 +28,12 @@ reports them, read from /proc and the policy's nftables table:
                                                 1 per non-loopback listening socket of a user
   egress_policy_tunnel_processes{user,process,allowed}
                                                 running tunnel programs, ssh -R to a host
-                                                outside the cluster among them
+                                                outside the cluster among them; allowed:
+                                                the site lets people run it, or the user is
+                                                an administrator
+  rule_ended_timestamp_seconds{rule="tunnel",user,process}
+                                                when a tunnel program of the user was ended
+                                                (for an hour after)
   egress_policy_metrics_timestamp_seconds       when this was measured
 
 A user is a uid in user_uids (the policy's restricted ranges: system accounts and
@@ -49,10 +57,10 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import config, proc
+from . import config, enforcement, forbidden, proc, prom
 from .cli import run_main
 from .exits import CANNOT_RUN
-from .files import write_atomic
+from .files import read_textfile, write_atomic
 from .prom import series
 
 # Programs whose script names the tool (node lt, python3 pagekite.py).
@@ -132,30 +140,34 @@ def real_uid(status):
     raise OSError("no Uid line")
 
 
+def process(proc_root, pid, ranges):
+    """(uid, names, argv) of process PID of a user in RANGES, or None: gone, or another's."""
+    entry = Path(proc_root, str(pid))
+    try:
+        uid = real_uid((entry / "status").read_text())
+        if not in_ranges(uid, ranges):
+            return None
+        argv = [a for a in (entry / "cmdline").read_bytes().decode(errors="replace").split("\0") if a]
+        names = {(entry / "comm").read_text().strip()}
+    except OSError:  # gone meanwhile
+        return None
+    try:
+        names.add(os.path.basename(os.readlink(entry / "exe")).removesuffix(" (deleted)"))
+    except OSError:
+        pass
+    if argv:
+        names.add(os.path.basename(argv[0]))
+        if os.path.basename(argv[0]) in INTERPRETERS and len(argv) > 1:
+            names.add(os.path.basename(argv[1]))
+    return uid, names, argv
+
+
 def processes(proc_root, ranges):
     """{pid: (uid, names, argv)} of the processes of users in RANGES."""
-    out = {}
-    for entry in Path(proc_root).iterdir():
-        if not entry.name.isdigit():
-            continue
-        try:
-            uid = real_uid((entry / "status").read_text())
-            if not in_ranges(uid, ranges):
-                continue
-            argv = [a for a in (entry / "cmdline").read_bytes().decode(errors="replace").split("\0") if a]
-            names = {(entry / "comm").read_text().strip()}
-        except OSError:  # gone meanwhile
-            continue
-        try:
-            names.add(os.path.basename(os.readlink(entry / "exe")).removesuffix(" (deleted)"))
-        except OSError:
-            pass
-        if argv:
-            names.add(os.path.basename(argv[0]))
-            if os.path.basename(argv[0]) in INTERPRETERS and len(argv) > 1:
-                names.add(os.path.basename(argv[1]))
-        out[int(entry.name)] = (uid, names, argv)
-    return out
+    found = {
+        int(e.name): process(proc_root, e.name, ranges) for e in Path(proc_root).iterdir() if e.name.isdigit()
+    }
+    return {pid: p for pid, p in found.items() if p}
 
 
 def socket_owners(proc_root, pids, inodes):
@@ -218,6 +230,48 @@ def tunnel_matches(names, argv, programs, hosts=()):
         elif is_program(name, names):
             hits.append(program)
     return hits
+
+
+def tunnels(found, cfg):
+    """[(uid, program, allowed)] of one process (process()): the tunnel programs it is
+    (tunnel_matches), and whether the site lets this user run each: one it lets everyone
+    run (tunnel_programs_allowed), or any of an administrator's (exempt_uids)."""
+    uid, names, argv = found
+    exempt = uid in cfg.get("exempt_uids", ())
+    return [(uid, hit, exempt or hit in cfg.get("tunnel_programs_allowed", ()))
+            for hit in tunnel_matches(names, argv, cfg["tunnel_programs"], cfg.get("cluster_hosts", ()))]  # fmt: skip
+
+
+def end_tunnels(cfg, proc_root="/proc", log=lambda line: print(f"egress-policy-metrics: {line}"), **how):
+    """End every tunnel program a person runs that the site does not allow them, on CFG's
+    tunnel_mode (cluster_tools.forbidden): the labels of those it ended."""
+    ranges = uid_ranges(cfg["user_uids"])
+
+    def barred(pid):
+        found = process(proc_root, pid, ranges)
+        return next((row for row in tunnels(found, cfg) if not row[2]), None) if found else None
+
+    def end_one(item):
+        def judge():
+            if not barred(item["pid"]):
+                raise PermissionError(f"process {item['pid']} is no forbidden tunnel program any more")
+
+        return forbidden.end(item["pid"], item["start"], judge, proc_root, **how)
+
+    found = []
+    for entry in Path(proc_root).iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            start = forbidden.start_of((entry / "stat").read_text())
+        except OSError:  # gone meanwhile
+            continue
+        row = barred(entry.name)
+        if row:
+            found.append({"pid": int(entry.name), "start": start, "user": user_name(row[0]), "process": row[1],
+                          "what": f"tunnel program {row[1]} (pid {entry.name})"})  # fmt: skip
+    ended, _ = forbidden.act(cfg.get("tunnel_mode", enforcement.REPORT), "tunnel", found, end_one, log)
+    return [{"user": i["user"], "process": i["process"]} for i in ended]
 
 
 def _value(value):
@@ -346,7 +400,10 @@ def user_name(uid):
     return _NAMES[uid]
 
 
-def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None):
+def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None, ended=(), kept=None):
+    """The metrics of this moment; ENDED: the tunnel programs this run ended (end_tunnels),
+    KEPT: the series of the last textfile, whose ends stay for a while (forbidden.KEEP)."""
+    now = time.time() if now is None else now
     ranges = uid_ranges(cfg["user_uids"])
     state = policy(table_json)
     inbound = policy(inbound_json)
@@ -359,11 +416,8 @@ def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None):
         if in_ranges(uid, ranges) and not is_loopback(addr)
     ]
     owners = socket_owners(proc_root, procs, {s[4] for s in listening})
-    tunnels = Counter(
-        (user_name(uid), hit)
-        for uid, names, argv in procs.values()
-        for hit in tunnel_matches(names, argv, cfg["tunnel_programs"], cfg.get("cluster_hosts", ()))
-    )
+    running = Counter((user_name(uid), hit, allowed)
+                      for found in procs.values() for uid, hit, allowed in tunnels(found, cfg))  # fmt: skip
     lines = [
         "# HELP egress_policy_rejected_packets_total Connection attempts the egress policy rejected, by rule.",
         "# TYPE egress_policy_rejected_packets_total counter",
@@ -424,18 +478,18 @@ def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None):
             seen.add(key)
             lines.append(series("egress_policy_user_listener", labels, 1))
     lines += [
-        "# HELP egress_policy_tunnel_processes Running tunnel programs of a user; allowed: what the site lets"
-        " people run.",
+        "# HELP egress_policy_tunnel_processes Running tunnel programs of a user; allowed: the site lets"
+        " them run it.",
         "# TYPE egress_policy_tunnel_processes gauge",
     ]
-    for (user, program), count in sorted(tunnels.items()):
-        allowed = str(program in cfg.get("tunnel_programs_allowed", ())).lower()
-        labels = {"user": user, "process": program, "allowed": allowed}
+    for (user, program, allowed), count in sorted(running.items()):
+        labels = {"user": user, "process": program, "allowed": str(allowed).lower()}
         lines.append(series("egress_policy_tunnel_processes", labels, count))
+    lines += prom.render(forbidden.ended_series("tunnel", ended, kept or {}, now)).splitlines()
     lines += [
         "# HELP egress_policy_metrics_timestamp_seconds When these metrics were measured.",
         "# TYPE egress_policy_metrics_timestamp_seconds gauge",
-        series("egress_policy_metrics_timestamp_seconds", {}, int(time.time() if now is None else now)),
+        series("egress_policy_metrics_timestamp_seconds", {}, int(now)),
     ]
     return "\n".join(lines) + "\n"
 
@@ -453,8 +507,10 @@ CONFIG_KEYS = {"table": str, "inbound_table": str, "user_uids": list, "tunnel_pr
 # and egress_policy_ssh_burst): published with the counts, so what tells a person they are
 # refused states the figures (cluster_tools.person_alerts). Absent: none is published.
 # tunnel_programs_allowed: of tunnel_programs, what the site lets people run. cluster_hosts:
-# the cluster's host names, where an ssh -R stays inside.
-CONFIG_OPTIONAL = {"ssh_rate": str, "ssh_burst": int, "tunnel_programs_allowed": list, "cluster_hosts": list}
+# the cluster's host names, where an ssh -R stays inside. exempt_uids: the administrators,
+# who may run any. tunnel_mode: whether the others' are ended (cluster_tools.enforcement).
+CONFIG_OPTIONAL = {"ssh_rate": str, "ssh_burst": int, "tunnel_programs_allowed": list, "cluster_hosts": list,
+                   "exempt_uids": list, "tunnel_mode": str}  # fmt: skip
 RATE = re.compile(r"([0-9]+)/(second|minute|hour|day)")
 
 
@@ -469,6 +525,8 @@ def load_config(path):
     cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     if cfg.get("ssh_rate") and not RATE.fullmatch(cfg["ssh_rate"]):
         raise config.ConfigError(f"{path}: ssh_rate is N/second, N/minute, N/hour or N/day")
+    if "tunnel_mode" in cfg:
+        cfg["tunnel_mode"] = enforcement.mode(cfg["tunnel_mode"], "tunnel_mode", path, enforcement.SETTINGS)
     return cfg
 
 
@@ -480,7 +538,10 @@ def main(argv=None):
 
     def body():
         cfg = load_config(argv[0])
-        write_atomic(argv[1], textfile(cfg, load_table(cfg["table"]), load_table(cfg["inbound_table"])))
+        kept = prom.parse(read_textfile(argv[1]))
+        ended = end_tunnels(cfg)
+        tables = load_table(cfg["table"]), load_table(cfg["inbound_table"])
+        write_atomic(argv[1], textfile(cfg, *tables, ended=ended, kept=kept))
 
     return run_main("egress-policy-metrics", body)
 

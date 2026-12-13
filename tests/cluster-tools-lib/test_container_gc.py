@@ -419,6 +419,11 @@ class FakeDockerd:
         body = json.dumps(containers).encode()
 
         class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.server.paths.append(self.path)
+                self.send_response(204)
+                self.end_headers()
+
             def do_GET(self):
                 self.server.paths.append(self.path)
                 self.send_response(status)
@@ -445,7 +450,8 @@ class FakeDockerd:
 
 
 class UnmanagedContainers(unittest.TestCase):
-    """Containers deepops did not start are counted, never touched."""
+    """Containers deepops did not start are counted; where the rule is on enforce, a
+    person's past its time is stopped, and nothing else is."""
 
     LABEL = "deepops.unit"
 
@@ -509,6 +515,33 @@ class UnmanagedContainers(unittest.TestCase):
         self.assertEqual(gc.docker_containers(str(sock)), self.containers)
         self.assertEqual(dockerd.server.paths, ["/containers/json?all=1"])
 
+    def test_a_persons_container_past_its_time_is_stopped_and_no_other(self):
+        old, home = self.now - 30 * DAY, [{"Type": "bind", "Source": "/home/user1/work"}]
+        boss = [{"Type": "bind", "Source": "/home/boss/x"}]
+        rows = [{"Id": "a1", "Names": ["/web"], "State": "running", "Created": old, "Mounts": home},
+                {"Id": "a2", "Names": ["/new"], "State": "running", "Created": self.now - DAY, "Mounts": home},
+                {"Id": "a3", "Names": ["/ours"], "State": "running", "Created": old, "Mounts": home,
+                 "Labels": {self.LABEL: "x"}},
+                {"Id": "a4", "Names": ["/whose"], "State": "running", "Created": old, "Mounts": []},
+                {"Id": "a5", "Names": ["/off"], "State": "exited", "Created": old, "Mounts": home},
+                {"Id": "a6", "Names": ["/admins"], "State": "running", "Created": old, "Mounts": boss}]  # fmt: skip
+        sock = Path(self.tmp.name, "docker.sock")
+        dockerd = FakeDockerd(sock, rows)
+        self.addCleanup(dockerd.close)
+        homes = {"/home/user1": "user1", "/home/boss": "boss"}
+        docker = {"socket": str(sock), "label": self.LABEL}
+        for mode, stopped in (("report", []), ("enforce", [{"user": "user1", "process": "web"}])):
+            with self.subTest(mode=mode):
+                dockerd.server.paths.clear()
+                said = []
+                after, got = gc.stop_stale(dict(docker, mode=mode), rows, self.now - 14 * DAY, homes, {"boss"}, said.append)  # fmt: skip
+                self.assertEqual(got, stopped)
+                self.assertEqual(dockerd.server.paths, ["/containers/a1/stop?t=10"] * len(stopped))
+                self.assertEqual([c["State"] for c in after][0], "exited" if stopped else "running")
+                self.assertEqual(
+                    said, ["container-outside-slurm: container web of user1: ended"] * len(stopped)
+                )
+
     def test_no_dockerd_means_no_count_and_the_run_still_succeeds(self):
         cfg = {"unused_days": 14, "max_used_percent": 100, "stores": [],
                "docker": {"socket": str(Path(self.tmp.name, "missing.sock")), "label": self.LABEL}}  # fmt: skip
@@ -550,13 +583,15 @@ class UnmanagedContainers(unittest.TestCase):
             "stores": [],
         }
         for docker, good in (({"socket": "/run/docker.sock", "label": "deepops.unit"}, True),
+                             ({"socket": "/s", "label": "x", "mode": "enforce", "exempt_uids": [1]}, True),
+                             ({"socket": "/s", "label": "x", "mode": "maybe"}, False),
                              ({"socket": "/run/docker.sock"}, False), ({"socket": "", "label": "x"}, False),
                              ({"socket": "/s", "label": "x", "extra": 1}, False)):  # fmt: skip
             path = Path(self.tmp.name, "gc.json")
             path.write_text(json.dumps({**base, "docker": docker}))
             with self.subTest(docker=docker):
                 if good:
-                    self.assertEqual(gc.load_config(path)["docker"], docker)
+                    self.assertEqual(gc.load_config(path)["docker"], {"mode": "report", **docker})
                 else:
                     with self.assertRaises(ValueError):
                         gc.load_config(path)

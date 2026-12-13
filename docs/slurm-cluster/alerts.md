@@ -184,11 +184,21 @@ Why: No timestamp at all on a host with the unit installed (never ran, or every 
 
 {value} container(s) of {user}of an unknown owner on {host} run outside Slurm past the grace period (severity `warning`)
 
-Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). Stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md).
+Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). A person's are stopped by the daily cleanup (cluster_stop_containers); these were not: stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md).
 
 Evidence: Containers outside Slurm on the host, Past the grace period, Their jobs on the node.
 
-Why: A running container without deepops' label (roles/container_service sets it), created longer ago than the grace period: someone's own, outside Slurm, its limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job). Forbidden on a computing node; on any other host (a login node) containers are allowed (owner 2026-12-07). The owner (the user label, cluster_tools. container_gc.owner; none when no bind mount names a person's home) is told by DM (user_rule, cluster_tools.person_alerts), the administrators at the same time.
+Why: A running container without deepops' label (roles/container_service sets it), created longer ago than the grace period: someone's own, outside Slurm, its limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job). Forbidden on a computing node, whose daily cleanup stops it (cluster_stop_containers, ContainerStopped); on any other host (a login node) containers are allowed (owner 2026-12-07). One that still runs is nobody's the host can name, an administrator's, or on a host where the rule only reports. The owner (the user label, cluster_tools. container_gc.owner; none when no bind mount names a person's home) is told by DM (user_rule, cluster_tools.person_alerts), the administrators at the same time.
+
+### ContainerStopped
+
+{host} stopped the container {process} of {user}, which ran outside Slurm (severity `warning`, class `user`)
+
+Containers outside Slurm are forbidden on a computing node past the cleanup grace period (cluster_stop_containers). {user} is told by DM (user_rule, cluster_tools.person_alerts). It is stopped, not removed: `docker ps -a` on the host.
+
+Evidence: Stopped by the last cleanup.
+
+Why: A container of a person's the node stopped (cluster_tools.container_gc; it and what it holds stay): its owner is told by DM, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
 
 ## disk-quota.yml
 
@@ -264,17 +274,27 @@ Why: No timestamp at all on a host with the unit installed (never ran, or every 
 
 {user} runs the tunnel program {process} on {host} (severity `warning`, after `5m`)
 
-Tunnel programs are forbidden on the cluster. {user} is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u {user} -a` on the host shows it.
+Tunnel programs are forbidden on the cluster and ended as they are found (cluster_end_tunnels), and this one still runs: the rule only reports here, or `journalctl -u egress-policy-metrics` on the host says why it was not ended. {user} is told by DM while it runs; `pgrep -u {user} -a` shows it.
 
 Evidence: Processes, The same user elsewhere, Their jobs on the node.
 
-Why: A tunnel publishes a service inside the cluster to the internet over an allowed port (or relays a login into it), past both the egress and the inbound policy. Forbidden: the administrators and the person who can stop it are both told (user_rule: the rule of cluster_tools.rules its DM is of). Each alert that tells a person stands only while its figures are young: node_exporter serves a stopped producer's last file for ever (EgressPolicyMetricsStale says that).
+Why: A tunnel publishes a service inside the cluster to the internet over an allowed port (or relays a login into it), past both the egress and the inbound policy. Forbidden, so the host ends it in the run that finds it (cluster_end_tunnels, EgressTunnelEnded); one that still runs minutes later is on a host where the rule only reports, or would not end: the administrators and the person are both told (user_rule: the rule of cluster_tools.rules its DM is of). Each alert that tells a person stands only while its figures are young: node_exporter serves a stopped producer's last file for ever (EgressPolicyMetricsStale says that).
+
+### EgressTunnelEnded
+
+{host} ended the tunnel program {process} of {user} (severity `warning`, class `user`)
+
+Tunnel programs are forbidden on the cluster (cluster_end_tunnels). {user} is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -u egress-policy-metrics` on the host names each; one that keeps coming back is started by something: `crontab -u {user} -l`.
+
+Evidence: Ended within an hour.
+
+Why: A tunnel program the host ended (cluster_tools.forbidden). The person is told by DM and the administrators read it in the notices' record (class user): nothing is left for them to do. It stands minutes, so the run that tells people (every 5) sees it.
 
 ### EgressTunnelTried
 
 {host} refuses {user} a tunnel service (severity `warning`)
 
-Tunnel programs are forbidden on the cluster. A program of {user} connects to a blocked tunnel service (dns_resolver_blocked_domains) and is refused; they are told by DM while it tries (user_rule, cluster_tools.person_alerts). It may live a second only: `crontab -u {user} -l` and `pgrep -u {user} -a` on the host show what starts it.
+Tunnel programs are forbidden on the cluster. A program of {user} connects to a blocked tunnel service (dns_resolver_blocked_domains) and is refused; they are told by DM that it was (user_rule, cluster_tools.person_alerts). It may live a second only: `crontab -u {user} -l` and `pgrep -u {user} -a` on the host show what starts it.
 
 Evidence: Tries refused, Refused on.
 
@@ -1646,21 +1666,31 @@ Evidence: Busy, Processes in no job, Memory in use, Power, Last held by, Slurm s
 
 {process} of {user} holds GPU {device} on {host} in no Slurm job (severity `warning`, class `user`, after `15m`)
 
-GPUs are used through Slurm jobs. {user} is told by DM while the process runs (user_rule, cluster_tools.person_alerts); `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the host shows it.
+GPUs are used through Slurm jobs, and a computing node ends what is not in one (cluster_end_gpu_processes). This one still runs: the rule only reports here, or `journalctl -u host-evidence` on the host says why it was not ended. {user} is told by DM while it runs; `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the host shows it.
 
 Evidence: GPU memory, Their processes on GPUs in no job, Held by.
 
-Why: A person's process holds a GPU in no Slurm job (roles/host_evidence: nvidia-smi's compute processes whose cgroup is no job's): started outside Slurm (a container, a service of their own) or left behind by a job that ended. The person who can stop it is told by DM (user_rule, cluster_tools.person_alerts); the alert stays on the dashboards (class user), and the administrators' is GpuBusyWithoutJob above, once the card is busy with no job holding it. root's are not a person's (a diagnostic, a burn-in). Only while the figures are young: node_exporter serves a stopped producer's last file for ever (HostEvidenceStale says that).
+Why: A person's process holds a GPU in no Slurm job (roles/host_evidence: nvidia-smi's compute processes whose cgroup is no job's): started outside Slurm (a container, a service of their own) or left behind by a job that ended. A computing node ends it once it has run a minute (cluster_end_gpu_processes, GpuProcessEnded); one that still runs after minutes is where the rule only reports, or would not end. The person is told by DM (user_rule, cluster_tools.person_alerts); the alert stays on the dashboards (class user), and the administrators' is GpuBusyWithoutJob above, once the card is busy with no job holding it. root's are not a person's (a diagnostic, a burn-in). Only while the figures are young: node_exporter serves a stopped producer's last file for ever (HostEvidenceStale says that).
+
+### GpuProcessEnded
+
+{host} ended {process} of {user}, which held GPU {device} in no Slurm job (severity `warning`, class `user`)
+
+GPUs are used through Slurm jobs (cluster_end_gpu_processes). {user} is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -u host-evidence` on the host names each process ended.
+
+Evidence: Ended within an hour.
+
+Why: A GPU process in no job the node ended (cluster_tools.forbidden): its person is told by DM, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
 
 ### GpuJobPerNodeCount
 
-Job {job_id} of {user} holds {value} GPUs on {node} (severity `warning`, class `user`, after `10m`)
+Job {job_id} of {user} holds {value} GPUs on {node} (severity `warning`, class `user`, after `2m`)
 
-The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it was asked for. {user} is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job {job_id}` shows the request.
+The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it was asked for. The job is cancelled where the rule is on enforce (cluster_cancel_gpu_per_node) and {user} is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job {job_id}` shows the request.
 
 Evidence: Their GPU jobs.
 
-Why: A job holding a number of GPUs on a node outside the site's per-node counts (slurm_job_submit_policy gpus_per_node, 1, 2, 4 or 8 by the site's rule), judged on the allocation Slurm made (cluster_tools.metrics: a series per GPU a job holds), whatever the request's spelling. The counts allowed are the bits of deepops_slurm_gpus_per_node_allowed_mask (roles/prometheus publishes it; absent when any count is allowed, and then nothing fires). The person is told by DM (user_rule, cluster_tools.person_alerts); nothing is cancelled. root's jobs are not a person's (the GPU diagnostics hold a node's every GPU).
+Why: A job holding a number of GPUs on a node outside the site's per-node counts (slurm_job_submit_policy gpus_per_node, 1, 2, 4 or 8 by the site's rule), judged on the allocation Slurm made (cluster_tools.metrics: a series per GPU a job holds), whatever the request's spelling. The counts allowed are the bits of deepops_slurm_gpus_per_node_allowed_mask (roles/prometheus publishes it; absent when any count is allowed, and then nothing fires). The run that tells people (cluster_tools.usage_report alerts) cancels the job (cluster_cancel_gpu_per_node) and tells its person by DM (user_rule, cluster_tools.person_alerts). root's jobs are not a person's (the GPU diagnostics hold a node's every GPU).
 
 ### GpuStuck
 

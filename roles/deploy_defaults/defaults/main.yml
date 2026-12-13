@@ -200,6 +200,26 @@ slurm_enable_job_notices: "{{ cluster_person_notices }}"
 # user docs say it (site.json services.notify, scripts/docs/site_facts.py).
 cluster_notify_medium: slack
 
+# What a rule forbids is ended as soon as it is seen, with no step before it (owner
+# 2026-12-13); the person is told that it was, where anyone is told. Each is a mode
+# (cluster_tools.enforcement):
+#   enforce  it is ended
+#   report   it is seen, measured and told, and nothing is ended: whom the rule would hit
+# A tunnel program a person runs, anywhere on a host with the egress policy, but those of
+# egress_policy_tunnel_programs_allowed (roles/egress_policy): within a minute.
+cluster_end_tunnels: enforce
+# A person's process on a GPU that is in no Slurm job, on the computing nodes
+# (roles/host_evidence): once it has run a minute.
+cluster_end_gpu_processes: enforce
+# A person's container outside Slurm on a computing node, cluster_user_cache_days after it
+# was made (roles/container_storage_gc): stopped, never removed.
+cluster_stop_containers: enforce
+# A job holding a number of GPUs on a node outside gpus_per_node
+# (slurm_job_submit_policy), which a job no filter saw can: cancelled
+# (roles/slurm_usage_report).
+cluster_cancel_gpu_per_node: enforce
+# The people no such rule ends anything of: cluster_exempt_uids (roles/people_defaults).
+
 # How long before it removes a person's files the cluster tells them: unused files on
 # /scratch, unused shared data, and every other cleanup that gives notice reads this one
 # value. Quotas have none: their warn level only notifies, and only the hard limit refuses

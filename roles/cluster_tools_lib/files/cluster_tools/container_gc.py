@@ -40,16 +40,22 @@ textfile metrics:
                                                reads, so none goes as unused
   container_storage_gc_used_ratio{store}       the store filesystem's use after the run
 
-With docker in the config ({socket, label}), the containers the node's dockerd holds
-that deepops did not start (no `label`, which roles/container_service sets) are counted,
-never touched: they run outside Slurm, its limits and its cleanup, so they are only
-made visible. docker-prune.timer (roles/docker) removes them once stopped and old.
+With docker in the config ({socket, label, mode, exempt_uids}), the containers the node's
+dockerd holds that deepops did not start (no `label`, which roles/container_service sets)
+are counted: they run outside Slurm, its limits and its cleanup. Where the site forbids
+them (a computing node: mode enforce, cluster_tools.forbidden) a person's that still
+runs unused_days after it was made is stopped, never removed: what it holds stays until
+docker-prune.timer (roles/docker) removes what is stopped and old. One whose owner nobody
+can tell, or an administrator's (exempt_uids), is counted alone.
 
   container_storage_gc_docker_unmanaged{state,user}        running or stopped
   container_storage_gc_docker_unmanaged_stale{state,user}  of those, created more than
                                                         unused_days ago
   container_storage_gc_unused_days                         that period, the figure a
                                                         person's notice states
+  rule_ended_timestamp_seconds{rule="container-outside-slurm",user,process}
+                                                        when a container (process: its
+                                                        name) was stopped
 
 user is the container's owner, the one who can stop it and is told (roles/prometheus
 rules container-storage.yml): Docker records no creator, so it is the one person whose
@@ -71,7 +77,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import cleanup, config, enforcement, proc
+from . import cleanup, config, enforcement, forbidden, proc, prom
 from .cli import run_main
 from .container_conf import enroot_value, podman_value
 from .exits import CANNOT_RUN
@@ -84,6 +90,8 @@ REMOVE_TIMEOUT = 3600
 # no more than enforce would remove.
 HELD_BUDGET = 10_000_000
 DOCKER_TIMEOUT = 30
+# How long Docker gives a container to stop before it kills it (its own default).
+STOP_GRACE = 10
 TRASH_PREFIX = ".gc-"
 
 
@@ -343,21 +351,60 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
         self.sock = sock
 
 
+def docker_call(path, method, url):
+    """(status, body) of the dockerd's answer at socket PATH to METHOD URL."""
+    conn = _UnixHTTPConnection(path)
+    try:
+        conn.request(method, url)
+        response = conn.getresponse()
+        return response.status, response.read()
+    finally:
+        conn.close()
+
+
 def docker_containers(path):
     """Every container the dockerd at socket PATH holds (GET /containers/json?all=1), or
     None when no dockerd is there."""
     if not os.path.exists(path):
         return None
-    conn = _UnixHTTPConnection(path)
-    try:
-        conn.request("GET", "/containers/json?all=1")
-        response = conn.getresponse()
-        body = response.read()
-    finally:
-        conn.close()
-    if response.status != 200:
-        raise OSError(f"{path}: the Docker API answered {response.status}")
+    status, body = docker_call(path, "GET", "/containers/json?all=1")
+    if status != 200:
+        raise OSError(f"{path}: the Docker API answered {status}")
     return json.loads(body)
+
+
+def docker_stop(path, container):
+    """Stop CONTAINER (its id) at the dockerd of PATH, as `docker stop` does (POST
+    /containers/{id}/stop): whether it is stopped (204), was already (304) or is gone (404)."""
+    status, _ = docker_call(path, "POST", f"/containers/{container}/stop?t={STOP_GRACE}")
+    if status not in (204, 304, 404):
+        raise OSError(f"{path}: the Docker API answered {status}")
+    return True
+
+
+def stop_stale(docker, containers, stale_before, homes, exempt=(), log=log):
+    """Stop the containers of CONTAINERS the rule forbids, on DOCKER's mode: running,
+    without DOCKER's label, made before STALE_BEFORE and a person's (owner(), but the
+    logins of EXEMPT). The containers, the stopped ones' State now "exited", and the labels
+    of those stopped."""
+    found = []
+    for container in containers:
+        stale = container.get("State") == "running" and container.get("Created", 0) < stale_before
+        user = (
+            owner(container, homes)
+            if stale and docker["label"] not in (container.get("Labels") or {})
+            else ""
+        )
+        if user and user not in exempt:
+            name = (container.get("Names") or [container["Id"][:12]])[0].lstrip("/")
+            found.append({"id": container["Id"], "user": user, "process": name, "what": f"container {name}"})
+    stopped, _ = forbidden.act(docker.get("mode", enforcement.REPORT), "container-outside-slurm", found,
+                               lambda item: docker_stop(docker["socket"], item["id"]), log)  # fmt: skip
+    gone = {i["id"] for i in stopped}
+    return (
+        [dict(c, State="exited") if c.get("Id") in gone else c for c in containers],
+        [{"user": i["user"], "process": i["process"]} for i in stopped],
+    )
 
 
 def homes(uid_min):
@@ -367,6 +414,14 @@ def homes(uid_min):
         for p in pwd.getpwall()
         if p.pw_uid >= uid_min and p.pw_dir.startswith("/") and os.path.normpath(p.pw_dir) != "/"
     }
+
+
+def login_of(uid):
+    """UID's login, or the number where the account is not known."""
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
 
 
 def owner(container, homes):
@@ -406,8 +461,9 @@ def unmanaged(containers, label, stale_before, homes=None):
     ]  # fmt: skip
 
 
-def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clock_known):
-    """Collect every store in CFG; returns the metric lines and whether all went well."""
+def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clock_known, kept=None):
+    """Collect every store in CFG; returns the metric lines and whether all went well.
+    KEPT: the series of the last textfile, whose stops stay for a while (forbidden.KEEP)."""
     now = time.time() if now is None else now
     left_uids = set(cfg.get("left_uids") or ())
     unused = float(cfg["unused_days"]) * 86400
@@ -488,7 +544,15 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clo
             log(f"docker: {e}")
             containers = None
         if containers is not None:
-            lines += unmanaged(containers, cfg["docker"]["label"], now - unused, homes(uid_min))
+            docker, owners = cfg["docker"], homes(uid_min)
+            if dry_run:
+                docker = dict(docker, mode=enforcement.REPORT)
+            exempt = {login_of(uid) for uid in docker.get("exempt_uids", ())}
+            containers, stopped = stop_stale(docker, containers, now - unused, owners, exempt)
+            lines += unmanaged(containers, docker["label"], now - unused, owners)
+            lines += prom.render(
+                forbidden.ended_series("container-outside-slurm", stopped, kept or {}, now)
+            ).splitlines()
             lines.append(series("container_storage_gc_unused_days", {}, cfg["unused_days"]))
     lines.append(series("container_storage_gc_enforced", {}, int(enforcement.acts(mode))))
     return lines, ok
@@ -510,7 +574,10 @@ CONFIG_OPTIONAL = {"uid_min": int, "docker": dict, "textfile_kept": str, "mode":
 # active_uids: every UID from uid_min not in it counted as left, so local administrators
 # and service accounts lost their stores daily; left_uids names the left alone.
 CONFIG_RETIRED = {"active_uids": "2026-12-10"}
-DOCKER_KEYS = ("socket", "label")
+DOCKER_KEYS = {"socket": str, "label": str}
+# mode: whether the containers the rule forbids are stopped (cluster_tools.enforcement);
+# exempt_uids: the administrators, whose own never are.
+DOCKER_OPTIONAL = {"mode": str, "exempt_uids": list}
 
 
 def load_config(path):
@@ -520,11 +587,15 @@ def load_config(path):
         raise config.ConfigError(f"{path}: left_uids is a list of UIDs (numbers)")
     cfg["mode"] = enforcement.mode(cfg.get("mode", enforcement.ENFORCE), "mode", path)
     docker = cfg.get("docker")
-    if docker is not None and (
-        sorted(docker) != sorted(DOCKER_KEYS)
-        or not all(isinstance(docker[k], str) and docker[k] for k in DOCKER_KEYS)
-    ):
-        raise config.ConfigError(f"{path}: docker takes exactly {', '.join(DOCKER_KEYS)}, each a string")
+    if docker is not None:
+        known = {**DOCKER_KEYS, **DOCKER_OPTIONAL}
+        if not (set(DOCKER_KEYS) <= set(docker) <= set(known)
+                and all(isinstance(docker[k], known[k]) and (docker[k] or k in DOCKER_OPTIONAL) for k in docker)):  # fmt: skip
+            raise config.ConfigError(f"{path}: docker takes {', '.join(DOCKER_KEYS)} (strings) and, optionally, "
+                                     f"{', '.join(DOCKER_OPTIONAL)}")  # fmt: skip
+        docker["mode"] = enforcement.mode(
+            docker.get("mode", enforcement.REPORT), "docker mode", path, enforcement.SETTINGS
+        )
     return cfg
 
 
@@ -538,13 +609,13 @@ def main(argv=None):
     def body():
         cfg = load_config(argv[1])
         now = time.time()
-        lines, ok = run(cfg, dry_run, now)
+        keep = cfg.get("textfile_kept", "")
+        old = read_textfile(cfg["textfile"], keep) if cfg.get("textfile") else ""
+        lines, ok = run(cfg, dry_run, now, kept=prom.parse(old))
         if not dry_run and cfg.get("textfile"):
-            keep = cfg.get("textfile_kept", "")
             if ok:
                 write_textfile(cfg["textfile"], textfile(lines, ok, now), keep)
             else:  # keep the last success: the staleness alert then fires
-                old = read_textfile(cfg["textfile"], keep)
                 kept = [
                     line for line in old.splitlines() if line.startswith("container_storage_gc_last_success")
                 ]

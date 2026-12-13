@@ -888,8 +888,10 @@ class IoCancel(unittest.TestCase):
             self.steps(d, 60)
             cfg = dict(self.CFG, state_file=f"{d}/state.json")
             recorded = {}
-            self.assertEqual([c["label"] for c in report.io_cancelled(cfg, recorded)], ["101", "102", "103"])
-            self.assertEqual(report.io_cancelled(cfg, recorded), [], "named once")
+            self.assertEqual(
+                [c["label"] for c in report.rule_cancelled(cfg, recorded)], ["101", "102", "103"]
+            )
+            self.assertEqual(report.rule_cancelled(cfg, recorded), [], "named once")
 
     def test_off_tracks_but_never_acts(self):
         with tempfile.TemporaryDirectory() as d:

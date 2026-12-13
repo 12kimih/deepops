@@ -107,7 +107,7 @@ class Installed(unittest.TestCase):
     """What the role installs and configures, by whom the cluster tells (cluster_notify_medium)
     and whether it has a bot token: roles/deploy_defaults' two answers, read by every role."""
 
-    ACTS, ALL = ["hourly", "io"], ["hourly", "weekly", "disk", "io", "ssh", "alerts"]
+    ACTS, ALL = ["hourly", "io", "alerts"], ["hourly", "weekly", "disk", "io", "ssh", "alerts"]
 
     def installed(self, medium, token, log="#admins"):
         values = {**role_variables("slurm_usage_report"), "cluster_notify_medium": medium,
@@ -125,7 +125,7 @@ class Installed(unittest.TestCase):
 
     def test_no_run_that_only_makes_notices_where_none_is_made(self):
         self.assertEqual(self.installed("none", "xoxb-example", log=""),
-                         (["hourly", "weekly", "disk", "io"], False, False), "the reports stay")  # fmt: skip
+                         (["hourly", "weekly", "disk", "io", "alerts"], False, False), "the reports stay")  # fmt: skip
         for medium in ("slack", "none"):
             self.assertEqual(self.installed(medium, ""), (self.ACTS, False, False), "no token: the enforcer")
 
@@ -212,7 +212,7 @@ class Hourly(unittest.TestCase):
             ["--weekly"],
             ["--disk"],
             ["--ssh"],
-            ["--alerts"],
+            ["--alerts", "--to", "#x"],
             ["--to", "#x"],
             ["--io", "--to", "#x"],
         ):
@@ -306,7 +306,7 @@ class StatusChannel(unittest.TestCase):
         self.assertEqual((code, kept, posts), (0, [("C0STATUS", report.DISK_KEY.split()[0])], []), err)
 
     def test_what_only_tells_a_person_still_refuses(self):
-        for argv in (["--ssh"], ["--alerts"], ["--io", "--to", "#x"]):
+        for argv in (["--ssh"], ["--alerts", "--to", "#x"], ["--io", "--to", "#x"]):
             with self.subTest(argv=argv), tempfile.TemporaryDirectory() as d:
                 with self.assertRaises(SystemExit) as stop:
                     self.run_(d, *argv)

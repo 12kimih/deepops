@@ -98,6 +98,8 @@
         content: "{{ {'table': 'egress_policy', 'inbound_table': 'ingress_policy', 'user_uids': egress_policy_restricted_uids,
                       'tunnel_programs': egress_policy_tunnel_programs,
                       'tunnel_programs_allowed': egress_policy_tunnel_programs_allowed,
+                      'tunnel_mode': cluster_end_tunnels | enforcement_mode('cluster_end_tunnels'),
+                      'exempt_uids': egress_policy_exempt_uids | map('int') | unique | sort,
                       'cluster_hosts': groups | machines,
                       'ssh_rate': egress_policy_ssh_rate, 'ssh_burst': egress_policy_ssh_burst | int}
                      | to_nice_json }}\n"

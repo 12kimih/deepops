@@ -11,6 +11,12 @@ _host_evidence_cfg:
   systemctl: systemctl
   jobs_only: "{{ deepops_jobs_only_file }}"
   subuid: /etc/subuid
+  # A computing node's alone: anywhere else a GPU is in no job, whoever uses it.
+  gpu_outside_mode: >-
+    {{ cluster_end_gpu_processes | enforcement_mode('cluster_end_gpu_processes')
+       if 'slurm-node' in group_names else 'report' }}
+  people_uids: ["{{ people_uid_min | int }}", "{{ people_uid_max | int }}"]
+  exempt_uids: "{{ cluster_exempt_uids | map('int') | unique | sort }}"
 # What this component installs, for its record (roles/component_record): the timer and
 # its service before their files. The cluster tools' directory stays (shared).
 host_evidence_items: >-

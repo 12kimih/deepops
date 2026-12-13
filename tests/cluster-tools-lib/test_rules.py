@@ -611,7 +611,7 @@ class NobodyTold(unittest.TestCase):
     def test_the_actions_lose_their_notice(self):
         self.assertEqual(rules.action(rules.BY_ID["gpu-idle"], "none"), "cancel")
         self.assertEqual(rules.action(rules.BY_ID["gpu-idle"], "slack"), "notice, cancel")
-        self.assertEqual(rules.action(rules.BY_ID["tunnel"], "none"), "")
+        self.assertEqual(rules.action(rules.BY_ID["tunnel"], "none"), "end, refuse")
         self.assertEqual(rules.action(rules.BY_ID["ssh-rate"], "none"), "refuse")
 
     def test_an_idle_job_is_shown_without_a_notice_promised(self):
