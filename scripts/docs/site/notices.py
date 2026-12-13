@@ -197,12 +197,18 @@ def unwaived(root, base):
     return out
 
 
+def keeps_notices(root=None):
+    """Whether the site keeps notices at all: it has docs/news/. A site without one (a
+    cluster whose policy page is its only notice) states each rule there alone."""
+    return (urls.site_root(root) / POSTS).parent.is_dir()
+
+
 def problems(root=None, base=None):
     """Every notice's error; with BASE (a git revision), also a change of the rules since
-    BASE that came without a notice."""
+    BASE that came without a notice, on a site that keeps notices (keeps_notices)."""
     root = urls.site_root(root)
     _, errors = all_notices(root)
-    if base:
+    if base and keeps_notices(root):
         # A policy page removed changes the rules as much as one edited (D counts).
         rules = [p for p in changed(root, base, status="AMRD") if p.startswith(POLICY)]
         noticed = any(p.startswith(POSTS + "/") for p in changed(root, base))

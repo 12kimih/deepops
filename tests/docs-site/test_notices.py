@@ -3,6 +3,7 @@ notice for every change of the rules, and notices.json as the cluster bot reads 
 (rendered and checked by cluster_bot.notices, the bot's own code)."""
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -257,6 +258,15 @@ class GitTests(unittest.TestCase):
         self.assertRegex(" ".join(notices.problems(self.root, self.base)), "without a notice")
         (self.root / "docs/news/posts/2026-11-19-docs-site.md").write_text(GOOD)
         self.commit("notice")
+        self.assertEqual(notices.problems(self.root, self.base), [])
+
+    def test_a_site_without_news_asks_for_no_notice(self):
+        """Owner 2026-12-14: a cluster that tells nobody keeps no news section; its policy
+        page is the notice."""
+        shutil.rmtree(self.root / "docs/news")
+        (self.root / "docs/policy/index.md").write_text("# 규정\n\n바뀜\n")
+        self.commit("policy")
+        self.assertFalse(notices.keeps_notices(self.root))
         self.assertEqual(notices.problems(self.root, self.base), [])
 
     def test_snippet_change_needs_notice(self):

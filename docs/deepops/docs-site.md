@@ -14,7 +14,7 @@ No site keeps a copy of a script.
 |------|------------|
 | `zensical.toml` | the site's name, address (`site_url`, the same as the config's `cluster_info.docs_url`) and navigation |
 | `docs/` | the pages; its `policy/ai-agents.md` is exported as the agent rules |
-| `news/posts/` in `docs/` | the notices, one file each, `YYYY-MM-DD-slug.md` |
+| `news/posts/` in `docs/` | the notices, one file each, `YYYY-MM-DD-slug.md`; a site without `docs/news/` keeps none, its policy page the only notice |
 | `snippets/` | the parts several pages include (`--8<-- "file.md"`) |
 | `slack/` | each Slack channel's guide, only on a cluster with Slack channels |
 | `data/site.json` | the cluster's public facts, written by `scripts/docs/site_facts.py` from the site config |
@@ -47,7 +47,8 @@ No site keeps a copy of a script.
   wrote fails the run, as a formatter's does, so the commit carries it. With `DOCS_BASE`
   (CI sets it to the change's base) a change of the rules pages or `snippets/` (a page
   removed too) needs a notice, or a `No-Notice: <why>` line in each commit that makes
-  it: one commit's line waives only its own change.
+  it: one commit's line waives only its own change. A site without `docs/news/` keeps no
+  notices, so none is asked for.
 - `docs-site-build` (manual; CI runs it after `zensical build --strict`): checks every
   link and anchor of the built site, then writes `agents/AGENTS.md`, `llms.txt`,
   `llms-full.txt`, and with Slack channels `notices.json` and `channels.json` into it.
