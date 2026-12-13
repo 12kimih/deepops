@@ -3,13 +3,10 @@ takes on a later look that changed only its form, in place; the copies of an ear
 the first restyle kept go, logged; integrations' messages are never touched (owner
 2026-11-30)."""
 
-import contextlib
 import json
-import os
 import re
 import sys
 import tempfile
-import time
 import unittest
 from datetime import datetime
 from fnmatch import fnmatch
@@ -30,22 +27,6 @@ OLD = ":small_red_triangle: **master:/home**\n`bar` 21T\n- :small_red_triangle: 
 
 # What the code posted at earlier commits, as it posted it (tests/cluster-bot/fixtures/restyle).
 FIXTURES = Path(__file__).parent / "fixtures/restyle"
-
-
-@contextlib.contextmanager
-def kst():
-    """The time zone the fixtures were written in (a card's period is local time)."""
-    before = os.environ.get("TZ")
-    os.environ["TZ"] = "Asia/Seoul"
-    time.tzset()
-    try:
-        yield
-    finally:
-        if before is None:
-            os.environ.pop("TZ")
-        else:
-            os.environ["TZ"] = before
-        time.tzset()
 
 
 # What an earlier message never said, so its restyle cannot say it (fixture name pattern:
@@ -223,7 +204,7 @@ class Rules(unittest.TestCase):
 
         cases = sorted({restyle_cases.case_of(p) for p in FIXTURES.glob("*.json")})
         self.assertGreaterEqual(set(cases), {"status", "hour", "day", "weekly", "disk", "fold", "bans"})
-        with kst(), mock.patch.object(site, "info", lambda path=None: {}), \
+        with mock.patch.object(site, "info", lambda path=None: {}), \
                 mock.patch.object(usage_report, "load", usage_report.load):  # fmt: skip
             pkg = restyle_cases.Package("cluster_tools")
             today = {case: restyle_cases.posted(case, pkg) for case in cases}
@@ -619,7 +600,7 @@ class StatusTitles(unittest.TestCase):
         no other message carries the report's mark, so none is titled by hand."""
         from cluster_tools import site, usage_report
 
-        with kst(), mock.patch.object(site, "info", lambda path=None: {}), \
+        with mock.patch.object(site, "info", lambda path=None: {}), \
                 mock.patch.object(usage_report, "load", usage_report.load):  # fmt: skip
             pkg = restyle_cases.Package("cluster_tools")
             out = {case: restyle_cases.posted(case, pkg) for case in restyle_cases.CASES}
@@ -803,41 +784,40 @@ class LaterClocks(unittest.TestCase):
     the date from its own moment (ts), once; a clock later the same day stays."""
 
     def test_a_clock_before_the_messages_moment_is_the_next_days(self):
-        with kst():
-            late = f"{datetime(2026, 12, 7, 23, 0).timestamp()}"
-            cases = (
-                (
-                    "  - 자동 취소 예정: 01:00 (유휴 지속 시)",
-                    "  - 자동 취소 예정: 2026-12-08 01:00 (유휴 지속 시)",
-                ),
-                ("자동 취소: 누적 30분 (지속 시 00:30)", "자동 취소: 누적 30분 (지속 시 2026-12-08 00:30)"),
-                ("`n1` 새 SSH 접속 차단: 00:10까지", "`n1` 새 SSH 접속 차단: 2026-12-08 00:10까지"),
-                ("login1: 00:10까지 새 접속 거부", "login1: 2026-12-08 00:10까지 새 접속 거부"),
-                (
-                    slack.FOLD_TEXT["en"].format(n=20, until="00:00"),
-                    slack.FOLD_TEXT["en"].format(n=20, until="2026-12-08 00:00"),
-                ),
-                (
-                    "점검 시작: 2026-12-07(월) 23:00, 종료 예정 03:00",
-                    "점검 시작: 2026-12-07(월) 23:00, 종료 예정 2026-12-08(화) 03:00",
-                ),
-            )
-            for old, new in cases:
-                with self.subTest(old):
-                    m, applied = restyle.restyled({"text": old, "blocks": rich.blocks(old), "ts": late})
-                    self.assertIn("a time to come on its day", applied)
-                    self.assertEqual(
-                        (m["text"], rich.markdown(m["blocks"][0])), (new, new.replace("`n1`", "`n1`"))
-                    )
-                    self.assertEqual(restyle.restyled(m)[1], [], "once")
-            for kept, ts in (
-                ("  - 자동 취소 예정: 23:30 (유휴 지속 시)", late),
-                ("  - 자동 취소 예정: 01:00 (유휴 지속 시)", None),
-            ):
-                with self.subTest(kept=kept, ts=ts):
-                    self.assertEqual(
-                        restyle.restyled({"text": kept, "blocks": rich.blocks(kept), "ts": ts})[1], []
-                    )
+        late = f"{datetime(2026, 12, 7, 23, 0).timestamp()}"
+        cases = (
+            (
+                "  - 자동 취소 예정: 01:00 (유휴 지속 시)",
+                "  - 자동 취소 예정: 2026-12-08 01:00 (유휴 지속 시)",
+            ),
+            ("자동 취소: 누적 30분 (지속 시 00:30)", "자동 취소: 누적 30분 (지속 시 2026-12-08 00:30)"),
+            ("`n1` 새 SSH 접속 차단: 00:10까지", "`n1` 새 SSH 접속 차단: 2026-12-08 00:10까지"),
+            ("login1: 00:10까지 새 접속 거부", "login1: 2026-12-08 00:10까지 새 접속 거부"),
+            (
+                slack.FOLD_TEXT["en"].format(n=20, until="00:00"),
+                slack.FOLD_TEXT["en"].format(n=20, until="2026-12-08 00:00"),
+            ),
+            (
+                "점검 시작: 2026-12-07(월) 23:00, 종료 예정 03:00",
+                "점검 시작: 2026-12-07(월) 23:00, 종료 예정 2026-12-08(화) 03:00",
+            ),
+        )
+        for old, new in cases:
+            with self.subTest(old):
+                m, applied = restyle.restyled({"text": old, "blocks": rich.blocks(old), "ts": late})
+                self.assertIn("a time to come on its day", applied)
+                self.assertEqual(
+                    (m["text"], rich.markdown(m["blocks"][0])), (new, new.replace("`n1`", "`n1`"))
+                )
+                self.assertEqual(restyle.restyled(m)[1], [], "once")
+        for kept, ts in (
+            ("  - 자동 취소 예정: 23:30 (유휴 지속 시)", late),
+            ("  - 자동 취소 예정: 01:00 (유휴 지속 시)", None),
+        ):
+            with self.subTest(kept=kept, ts=ts):
+                self.assertEqual(
+                    restyle.restyled({"text": kept, "blocks": rich.blocks(kept), "ts": ts})[1], []
+                )
 
 
 class Markdown(unittest.TestCase):

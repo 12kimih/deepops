@@ -4,10 +4,8 @@ and no date formatted anywhere else in the cluster's code but what no message sh
 
 import ast
 import re
-import os
 import sys
 import tempfile
-import time
 import unittest
 from datetime import date, datetime
 from pathlib import Path
@@ -64,14 +62,7 @@ def formatted(path):
 
 
 class Forms(unittest.TestCase):
-    def setUp(self):
-        self.tz = os.environ.get("TZ")
-        os.environ["TZ"] = "Asia/Seoul"
-        time.tzset()
-
-    def tearDown(self):
-        os.environ.pop("TZ") if self.tz is None else os.environ.__setitem__("TZ", self.tz)
-        time.tzset()
+    """In the runner's zone (tests/lib/strict_unittest.py ZONE)."""
 
     def test_one_form_for_a_day_a_minute_a_clock_and_a_period(self):
         t = datetime(2026, 12, 7, 14, 5).timestamp()

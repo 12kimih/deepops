@@ -18,7 +18,7 @@ import restyle_cases  # noqa: E402
 from cluster_bot import restyle  # noqa: E402
 from cluster_tools import rich, slack  # noqa: E402  (bound here: restyle_cases.Package swaps modules)
 from fake_slack import stored  # noqa: E402
-from test_restyle import FIXTURES, kst  # noqa: E402
+from test_restyle import FIXTURES  # noqa: E402
 
 
 def as_slack_holds(m, salt):
@@ -29,7 +29,7 @@ class Stored(unittest.TestCase):
     def setUp(self):
         from cluster_tools import site, usage_report
 
-        with kst(), mock.patch.object(site, "info", lambda path=None: {}), \
+        with mock.patch.object(site, "info", lambda path=None: {}), \
                 mock.patch.object(usage_report, "load", usage_report.load):  # fmt: skip
             pkg = restyle_cases.Package("cluster_tools")
             self.ctx = restyle.Context(
@@ -50,7 +50,7 @@ class Stored(unittest.TestCase):
             msgs = old.get("messages") or [old]
             if restyle_cases.case_of(path) == "weekly-empty":
                 continue  # its own context (no hours): the main fixture test covers it
-            with self.subTest(path.name), kst():
+            with self.subTest(path.name):
                 once = [m for m, _ in self.restyled(msgs, "a")]
                 again = [names for _, names in self.restyled(once, "b")]
                 self.assertEqual(again, [[]] * len(msgs))
@@ -59,7 +59,7 @@ class Stored(unittest.TestCase):
         for case, msgs in sorted(self.today.items()):
             if case == "weekly-empty":
                 continue
-            with self.subTest(case), kst():
+            with self.subTest(case):
                 self.assertEqual([names for _, names in self.restyled(msgs, "t")], [[]] * len(msgs))
 
 

@@ -17,12 +17,19 @@ there the filter files (people.py, accounts.py) and the package's modules (clust
 rich.py) shadow other modules of those names for everything imported after
 (tests/python-rules/test_filter_path, whose text rule missed a path built in a loop).
 sys.path is looked at after each test module is loaded and after the run.
+
+Every test runs in one time zone, ZONE, whatever the host's: a message shows local time,
+and a test written on a host in Korea passed there and failed on the hub the day its
+deploy moved it to UTC (2026-12-13), and on CI's UTC runners. A zone with an offset also
+fails a test whose code mixes UTC and local time, which UTC itself would hide. A test of
+zone handling sets its own.
 """
 
 import collections
 import gc
 import os
 import sys
+import time
 import unittest
 import warnings
 from pathlib import Path
@@ -57,7 +64,10 @@ class Loader(unittest.TestLoader):
         return tests
 
 
+ZONE = "Asia/Seoul"
 os.environ.update(host_guard.environment())  # no test acts on this host, run by check.sh or alone
+os.environ["TZ"] = ZONE  # and none depends on its time zone (above)
+time.tzset()
 seen = []
 _show = warnings.showwarning
 
