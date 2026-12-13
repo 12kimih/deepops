@@ -131,6 +131,13 @@ stale_files_host_rules:
     type: files
     dirs: [/etc/fwupd]
     pattern: '[a-z0-9_]+\.conf\.old'
+  # `ufw reset` keeps every rules file it replaces as <file>.<YYYYMMDD_HHMMSS> and nothing
+  # reads them again; a purge leaves them, as they are no package's (roles/ingress_policy
+  # removes ufw).
+  - name: ufw's dated rule backups
+    type: files
+    dirs: [/etc/ufw]
+    pattern: '(before|after|user)6?\.rules\.\d{8}_\d{6}'
   # An enable link of rc-local.service: the unit has no [Install], and
   # systemd-rc-local-generator pulls it in whenever /etc/rc.local is executable, so a
   # link was always a hand (or old playbook) addition, and without rc.local it starts a

@@ -261,9 +261,9 @@
                  and host_baseline_removal | reject('search', ':(?!' ~ (ansible_facts.architecture | deb_architecture) ~ '$|all$)') | list | length == 0 }}
 
         # What apt would take beyond the packages named whole: none of it may be protected
-        # (a setting's pattern, or a package a component records, either a shell pattern),
-        # checked before anything goes; a protected package an absent pattern matches is
-        # refused too (plugins/filter/packages.py).
+        # (a setting's pattern, a package a component records or a kept server set, each a
+        # shell pattern), checked before anything goes; a protected package an absent
+        # pattern matches is refused too (plugins/filter/packages.py).
         - name: Refuse a removal that takes a protected package with it
           ansible.builtin.assert:
             that: host_baseline_taken | length == 0
@@ -276,7 +276,8 @@
           vars:
             host_baseline_taken: >-
               {{ host_baseline_removal
-                 | packages_protected_taken(host_baseline_absent_packages, host_baseline_protected_packages + _host_baseline_recorded) }}
+                 | packages_protected_taken(host_baseline_absent_packages, host_baseline_protected_packages + _host_baseline_recorded
+                                            + host_baseline_server_kept_packages) }}
 
         # What each package's scripts would do (library/purge_plan, the judgment its purge
         # gets too): a removal that would act on what a package that stays has (a unit it

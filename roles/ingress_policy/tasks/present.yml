@@ -212,7 +212,8 @@
         state: "{{ 'restarted' if ingress_policy_metrics_units is changed else 'started' }}"
         daemon_reload: true
 
-# ufw's rules (the former ufw-enable.yml) would still drop what this table lets in.
+# ufw's rules (the former ufw-enable.yml) would still drop what this table lets in: it is
+# turned off and removed.
 - name: Gather service facts
   ansible.builtin.service_facts:
 
@@ -228,6 +229,15 @@
         name: ufw
         state: stopped
         enabled: false
+
+    # Left installed, a package's trigger or a person's `ufw enable` loads its rules
+    # beside this table again; its dated rule backups go with roles/stale_files.
+    - name: Remove ufw
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: absent
+      vars:
+        host_baseline_absent_packages: [ufw]
 
 # firewalld's table (Red Hat's alternative to nftables used directly, "When to use
 # firewalld or nftables") would drop the same way: an accept ends only its own base
