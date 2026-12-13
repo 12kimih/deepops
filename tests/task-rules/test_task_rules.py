@@ -194,12 +194,19 @@
    ${conf%/*}, failed every write with "unsupported format character" while --check,
    which validates nothing, passed; the controller stayed stopped mid-upgrade
    (2026-12-11). Spell it without one (dirname), or double it.
+42. In a role something includes, a block that includes another role names only its own
+   role's settings in its `when`. The condition is inherited by the included role's
+   tasks, and there only the including role's own defaults are seen, not those of its
+   dependencies: component_record's test of deepops_component_record (deepops_paths)
+   failed the end of every play whose roles did not depend on deepops_paths themselves
+   (serial-console.yml, 2026-12-13). Give the include its own `when`, which stays its own.
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
 """
 
 import ast
+import functools
 import re
 import sys
 import unittest
@@ -222,6 +229,7 @@ from repo_scan import (  # noqa: E402
     Scan,
     ansible_files,
     conditioned_tasks,
+    load,
     module,
     references,
     role_var_files,
@@ -1741,6 +1749,26 @@ class TaskRules(unittest.TestCase):
                     offenders.append(f"{path.relative_to(ROOT)}: {task.get('name')}: {', '.join(hit)}")
         self.assertEqual(offenders, [], "decide in a task before the block (rule 32)")
 
+    def test_an_included_roles_block_condition_names_its_own_settings(self):
+        included, offenders = included_roles(), []
+        for path in ansible_files():
+            role = rel(path).split("/")[1] if rel(path).startswith("roles/") else None
+            if role not in included:
+                continue
+            for task in tasks(path):
+                if "block" in task and "when" in task and includes_role(task):
+                    hit = sorted(references({"when": task["when"]}) & dependency_settings(role))
+                    offenders += [f"{rel(path)}: {task.get('name')}: {name}" for name in hit]
+        self.assertEqual(offenders, [], "give the include its own when (rule 42)")
+
+    def test_an_inherited_condition_is_found(self):
+        self.assertIn("component_record", included_roles())
+        self.assertIn("deepops_component_record", dependency_settings("component_record"))
+        self.assertNotIn("component_record_path", dependency_settings("component_record"))
+        block = yaml.safe_load("[{block: [{block: [{ansible.builtin.include_role: {name: x}}]}]}]")[0]
+        self.assertTrue(includes_role(block))
+        self.assertFalse(includes_role({"block": [{"ansible.builtin.include_tasks": "x.yml"}]}))
+
     def test_a_unit_lookup_fails_on_an_error(self):
         acting = ("state", "enabled", "masked", "daemon_reload")
         offenders = []
@@ -1786,6 +1814,47 @@ class TaskRules(unittest.TestCase):
               vars: {y: 1}
         """)[0]
         self.assertEqual(sorted(references({"when": block["when"]}) & set_inside(block)), ["done", "x"])
+
+
+def role_includes(task):
+    """The role a task includes or imports, or None."""
+    name, args = module(task)
+    return args.get("name") if name in ("include_role", "import_role") and isinstance(args, dict) else None
+
+
+def includes_role(block):
+    """Whether a role is included in BLOCK, at any depth."""
+    inner = [t for key in ("block", "rescue", "always") for t in block.get(key) or []]
+    return any(includes_role(t) if "block" in t else role_includes(t) for t in inner)
+
+
+@functools.cache
+def included_roles():
+    """Every role some task includes: in a play that does not list it, its dependencies'
+    settings are seen by its own tasks alone."""
+    return {role_includes(t) for path in ansible_files() for t in tasks(path)} - {None}
+
+
+@functools.cache
+def own_settings(role):
+    files = [p for p in role_var_files() if rel(p).startswith(f"roles/{role}/")]
+    return frozenset().union(*(load(p) or {} for p in files))
+
+
+@functools.cache
+def dependencies(role):
+    """ROLE's dependencies, theirs included."""
+    meta = ROOT / "roles" / role / "meta" / "main.yml"
+    found = set()
+    for item in (load(meta) or {}).get("dependencies") or [] if meta.is_file() else []:
+        name = item if isinstance(item, str) else item.get("role") or item.get("name")
+        found |= {name} | dependencies(name)
+    return frozenset(found)
+
+
+def dependency_settings(role):
+    """The settings ROLE reads from its dependencies, not its own."""
+    return frozenset().union(*map(own_settings, dependencies(role))) - own_settings(role)
 
 
 def reopened_output(text):
