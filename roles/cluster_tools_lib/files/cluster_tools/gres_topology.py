@@ -1,9 +1,8 @@
 """gres_topology: whether a node's gres.conf lines give each GPU the cores of its own socket.
 
     gres-topology check [--conf FILE] [--node NAME]   the node's lines in gres.conf
-    gres-topology check --lines JSON                  lines given as a JSON list of
-                                                      gres.conf mappings (a deploy's,
-                                                      before it writes them)
+                                                      (FILE -: read on stdin, as a
+                                                      deploy gives the one it will write)
     gres-topology lines [--type TYPE]                 the lines this node's GPUs measure
                                                       to, as host_vars slurm_gres YAML
 
@@ -147,7 +146,7 @@ def judge(lines, measured, socket_cores):
 def conf_lines(path, node):
     """NODE's GPU lines of the gres.conf at PATH, as mappings."""
     out = []
-    with open(path, encoding="utf-8") as f:
+    with sys.stdin if path == "-" else open(path, encoding="utf-8") as f:
         for raw in f:
             raw = raw.split("#", 1)[0].strip()
             fields = dict(item.split("=", 1) for item in raw.split() if "=" in item)
@@ -179,7 +178,6 @@ def main(argv=None, sys_root=SYS, proc_root=PROC):
     check = sub.add_parser("check")
     check.add_argument("--conf", default=GRES_CONF)
     check.add_argument("--node", default=socket.gethostname().split(".")[0])
-    check.add_argument("--lines", help="a JSON list of gres.conf mappings, in place of --conf")
     lines = sub.add_parser("lines")
     lines.add_argument("--type", dest="gres_type")
     args = parser.parse_args(argv)
@@ -194,7 +192,7 @@ def main(argv=None, sys_root=SYS, proc_root=PROC):
                     + "}"
                 )
             return OK
-        given = json.loads(args.lines) if args.lines is not None else conf_lines(args.conf, args.node)
+        given = conf_lines(args.conf, args.node)
     except (OSError, ValueError, KeyError) as e:
         print(f"gres-topology: {e}", file=sys.stderr)
         return CANNOT_RUN

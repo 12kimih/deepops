@@ -54,19 +54,19 @@
       ansible.builtin.include_role:
         name: cluster_tools_lib
         tasks_from: gres_topology
-      when: slurm_gres | default([]) | length > 0
 
-    # The node's own lines, before they are written: `gres-topology lines` prints what
-    # its GPUs measure to, for host_vars.
+    # The gres.conf about to be written, this node's lines in it: `gres-topology lines`
+    # prints what its GPUs measure to, for host_vars.
     - name: Refuse gres.conf Cores that are not each GPU's socket's
       ansible.builtin.command:
-        argv: [systemd-run, --wait, --pipe, --collect, --quiet, --, "{{ gres_topology_program }}", check, --lines, "{{ slurm_gres | to_json }}"]
+        argv: [systemd-run, --wait, --pipe, --collect, --quiet, --, "{{ gres_topology_program }}", check, --conf, "-", --node, "{{ inventory_hostname }}"]
+        stdin: "{{ lookup('ansible.builtin.template', slurm_gres_conf_template) }}"
       register: slurm_gres_topology
       changed_when: false
       failed_when: slurm_gres_topology.rc != 0
       check_mode: false  # read-only
       # A preview installs nothing: the command is judged from the first real run on.
-      when: slurm_gres | default([]) | length > 0 and slurm_gres_gpus.rc == 0 and not ansible_check_mode
+      when: slurm_gres_gpus.rc == 0 and not ansible_check_mode
 
     - name: Refuse when the driver does not answer
       ansible.builtin.fail:

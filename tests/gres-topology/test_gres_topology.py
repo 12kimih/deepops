@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles" / "cluster_tools_lib" / "files"))
@@ -48,20 +49,27 @@ class Node(unittest.TestCase):
             status = gt.main(list(argv), sys_root=str(self.sys), proc_root=str(self.proc))
         return status, out.getvalue()
 
+    def check(self, *lines):
+        """check of node n1 with LINES (gres.conf fields) given on stdin, as a deploy does."""
+        text = "AutoDetect=nvml\n" + "".join(f"NodeName=n1 Name=gpu {line}\n" for line in lines)
+        with mock.patch.object(sys, "stdin", io.StringIO(text)):
+            return self.run_main("check", "--conf", "-", "--node", "n1")
+
     def test_slurm_numbers_cores_socket_by_socket(self):
         socket_cores, socket_of = gt.cores(str(self.sys))
         self.assertEqual(socket_cores, {0: [0, 1, 2, 3], 1: [4, 5, 6, 7]})
         self.assertEqual(socket_of[12], 1)
 
     def test_lines_of_each_gpus_socket_hold(self):
-        lines = '[{"Name": "gpu", "File": "/dev/nvidia[0-1]", "Cores": "0-3"}, {"Name": "gpu", "File": "/dev/nvidia[2,3]", "Cores": "4-7"}]'
-        self.assertEqual(self.run_main("check", "--lines", lines), (0, ""))
+        self.assertEqual(
+            self.check("File=/dev/nvidia[0-1] Cores=0-3", "File=/dev/nvidia[2,3] Cores=4-7"), (0, "")
+        )
 
     def test_cores_of_the_other_socket_or_a_line_across_sockets_fail(self):
-        status, out = self.run_main("check", "--lines", '[{"File": "/dev/nvidia[0-1]", "Cores": "4-7"}]')
+        status, out = self.check("File=/dev/nvidia[0-1] Cores=4-7")
         self.assertEqual(status, 1)
         self.assertIn("Cores=4-7: its socket's cores are 0-3", out)
-        status, out = self.run_main("check", "--lines", '[{"File": "/dev/nvidia[1-2]", "Cores": "0-7"}]')
+        status, out = self.check("File=/dev/nvidia[1-2] Cores=0-7")
         self.assertEqual(status, 1)
         self.assertIn("not on one socket", out)
 
@@ -78,11 +86,9 @@ class Node(unittest.TestCase):
         self.assertEqual(self.run_main("check", "--conf", str(conf), "--node", "n2")[0], 0)
 
     def test_no_driver_or_no_line_has_nothing_to_judge(self):
-        self.assertEqual(self.run_main("check", "--lines", "[]"), (0, ""))
+        self.assertEqual(self.check(), (0, ""))
         shutil.rmtree(self.proc / "driver")
-        self.assertEqual(
-            self.run_main("check", "--lines", '[{"File": "/dev/nvidia0", "Cores": "4-7"}]'), (0, "")
-        )
+        self.assertEqual(self.check("File=/dev/nvidia0 Cores=4-7"), (0, ""))
 
     def test_the_measured_lines_are_one_per_socket(self):
         status, out = self.run_main("lines", "--type", "a40")
@@ -95,8 +101,8 @@ class Node(unittest.TestCase):
             ],
         )
 
-    def test_unreadable_lines_cannot_run(self):
-        self.assertEqual(self.run_main("check", "--lines", "not json")[0], 2)
+    def test_an_unreadable_conf_cannot_run(self):
+        self.assertEqual(self.run_main("check", "--conf", str(self.tmp / "none"))[0], 2)
 
     def test_list_forms(self):
         self.assertEqual(gt.files("/dev/nvidia[0-1,3]"), ["/dev/nvidia0", "/dev/nvidia1", "/dev/nvidia3"])
