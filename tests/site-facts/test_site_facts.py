@@ -251,6 +251,24 @@ class Cluster(unittest.TestCase):
             self.assertEqual([n["gres"] for n in sf.cluster(config)["nodes"]], ["gpu:t:2"])
             self.assertEqual(sf.host_quotas(config), {"n1": {"filesystems": {"/data": {}}}})
 
+    def test_a_nodes_line_may_be_its_hardware_groups(self):
+        """Nodes of one kind share their line and GPUs in group_vars/<group>, as Ansible
+        reads it; a host's own file is over its group's. They were shown without GPUs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(
+                tmp,
+                "slurm_partitions: [{PartitionName: p, Nodes: ALL}]\n",
+                {"n2.yml": 'slurm_gres: [{Name: gpu, Type: u, File: "/dev/nvidia[0-3]"}]\n'},
+            )
+            (config / "group_vars" / "gpu-nodes.yml").write_text(
+                'slurm_gres: [{Name: gpu, Type: t, File: "/dev/nvidia[0-7]"}]\n'
+                'disk_quota_filesystems: {"/data": {}}\n'
+            )
+            (config / "inventory").write_text("[slurm-node]\nn[1:3]\n[gpu-nodes]\nn[1:2]\n")
+            gres = {n["name"]: n["gres"] for n in sf.cluster(config)["nodes"]}
+            self.assertEqual(gres, {"n1": "gpu:t:8", "n2": "gpu:u:4", "n3": ""})
+            self.assertEqual(sorted(sf.host_quotas(config)), ["n1", "n2"])
+
     def test_the_portal_reads_the_same_filters(self):
         # open_ondemand_overview: "{{ hostvars | slurm_cluster(groups['slurm-node'], slurm_partitions, slurm_partition_defaults) }}"
         # or, of a site's own file: "{{ lookup('file', slurm_conf_template) | slurm_conf_cluster }}"

@@ -308,6 +308,37 @@ def site_vars(config, sub, *names):
     return out
 
 
+@functools.cache
+def _inventory(config):
+    """CONFIG's inventory and vars files as Ansible reads them (settings.Config): each
+    host's groups in Ansible's order."""
+    return config_dir.Config(config_dir.site_tree(config))
+
+
+def host_settings(config, host):
+    """HOST's own settings, beyond the cluster-wide ones settings() reads (GROUPS), as
+    Ansible stacks them: the inventory file's vars of its other groups, then their
+    group_vars, then its own inventory vars and host_vars. A node's line and gres.conf
+    lines may be its hardware group's (group_vars/<group>) rather than its own."""
+    if not config:
+        return {}
+    inv = _inventory(config)
+    groups = [g for g in inv.hosts.get(host, []) if g not in GROUPS]
+    out = {}
+    for group in groups:
+        out.update(inv.inv_group_vars.get(group, {}))
+    for group in groups:
+        out.update(site_vars(config, "group_vars", group))
+    out.update(inv.inv_host_vars.get(host, {}))
+    out.update(site_vars(config, "host_vars", host))
+    return out
+
+
+def _hosts(config):
+    """The hosts CONFIG names: its inventory's and those it has host_vars for, sorted."""
+    return sorted(set(_inventory(config).hosts) | set(_entities(config, "host_vars"))) if config else []
+
+
 def _entities(config, sub):
     """The groups or hosts CONFIG has vars files for, sorted."""
     return sorted(set(config_dir.entity_files(config, sub).values())) if config else []
@@ -491,7 +522,7 @@ def rules_active(config):
     registry = _yaml(ROOT / "roles/deploy_defaults/vars/main.yml").get("deepops_component_registry", {})
     env = jinja2.nativetypes.NativeEnvironment(undefined=jinja2.StrictUndefined, autoescape=False)  # noqa: S701
     # What the gates use of Ansible: bool (a native value or a word), extract, machines and the
-    # roster's filter, over the site's roster and its hosts' own vars (host_vars; one
+    # roster's filter, over the site's roster and its hosts' own vars (host_settings; one
     # host more without any, as every host without a file has the role defaults); the
     # components' map as far as the settings go (one host, "", wherever a switch is on).
     env.filters["bool"] = to_bool
@@ -506,7 +537,7 @@ def rules_active(config):
         return [""] if on and component not in (removals or ()) else []
 
     env.filters["component_hosts"] = component_hosts
-    hosts = {h: site_vars(config, "host_vars", h) for h in _entities(config, "host_vars")}
+    hosts = {h: host_settings(config, h) for h in _hosts(config)}
     hosts[""] = {}
     groups_ = inventory_groups(config)
     if groups_ is None:
@@ -715,7 +746,7 @@ def cluster(config):
     from the literal NodeName and PartitionName lines of the site's own slurm.conf
     template while it has one (config/files/slurm/slurm.conf), else from the settings
     roles/slurm renders (slurm_cluster): the inventory's slurm-node hosts, each with its
-    host_vars over the group's settings, and slurm_partitions. Nothing is measured
+    own settings (host_settings) over the cluster's, and slurm_partitions. Nothing is measured
     here, so a node shows the CPUs and memory its settings declare."""
     site = Path(config) / "files/slurm/slurm.conf" if config else None
     if site and site.exists():
@@ -723,8 +754,8 @@ def cluster(config):
     if not config:
         return {"nodes": [], "partitions": []}
     group = settings(config)
-    nodes = config_dir.Config(config_dir.site_tree(config)).group_hosts.get("slurm-node", [])
-    hosts = {name: {**group, **site_vars(config, "host_vars", name)} for name in nodes}
+    nodes = _inventory(config).group_hosts.get("slurm-node", [])
+    hosts = {name: {**group, **host_settings(config, name)} for name in nodes}
     return _slurm_conf.slurm_cluster(
         hosts, nodes, group.get("slurm_partitions") or [], group.get("slurm_partition_defaults") or {},
         bool(group.get("slurm_manage_gpus", True)),
@@ -896,10 +927,11 @@ def quota_limits(config, settings_):
 
 
 def host_quotas(config):
-    """{host: {filesystems, inodes_per_tib}} from the site's host_vars (private)."""
+    """{host: {filesystems, inodes_per_tib}} from each host's own settings, its groups'
+    and its host_vars (private)."""
     out = {}
-    for host in _entities(config, "host_vars"):
-        data = site_vars(config, "host_vars", host)
+    for host in _hosts(config):
+        data = host_settings(config, host)
         if "disk_quota_filesystems" in data:
             out[host] = {"filesystems": data["disk_quota_filesystems"]}
     return out
