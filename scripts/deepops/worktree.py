@@ -8,7 +8,8 @@ the worktrees share.
     worktree.py env [PATH] [--quiet]             point PATH's .venv (default: here) at
                                                  the environment of its uv.lock
     worktree.py remove PATH                      the worktree and its branch once main holds
-                                                 its commits and nothing in it is unsaved
+                                                 its commits and nothing in it is unsaved;
+                                                 what others borrow from it is copied first
     worktree.py envs                             the environments and who uses each
     worktree.py prune                            remove the environments nobody uses
 
@@ -164,6 +165,32 @@ def env(args):
     point(Path(args.path), quiet=args.quiet)
 
 
+def dissociate(clone, path):
+    """Give every repository of the clone that borrows objects from PATH (an alternates
+    line into PATH or its git directory, as a submodule cloned with --reference has) its
+    own copy of them and drop the line, as git clone --dissociate does: removing PATH
+    would take their history (2026-12-13: two worktrees' Kubespray borrowed from a third,
+    removed, and every git command in them failed)."""
+    common = Path(git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    admin = Path(git(path, "rev-parse", "--path-format=absolute", "--git-dir"))
+    going = (path.resolve(), admin.resolve())
+    for alternates in sorted(common.glob("**/objects/info/alternates")):
+        if any(alternates.resolve().is_relative_to(g) for g in going):
+            continue  # its own: it goes with PATH
+        lines = alternates.read_text().splitlines()
+        kept = [line for line in lines if not any(Path(line).resolve().is_relative_to(g) for g in going)]
+        if kept == lines:
+            continue
+        store = alternates.parents[2]
+        # -a without -l packs what the alternates hold too.
+        subprocess.run(["git", "--git-dir", os.fspath(store), "repack", "-a", "-d", "-q"], check=True)
+        if kept:
+            alternates.write_text("".join(f"{line}\n" for line in kept))
+        else:
+            alternates.unlink()
+        print(f"{store}: its own copy of what it borrowed from {path}")
+
+
 def remove(args):
     """PATH and its branch, once origin/main (fetched) holds its commits and it has no
     change, staged, unstaged or untracked, that no commit holds; its compiled Python under
@@ -181,6 +208,7 @@ def remove(args):
                       capture_output=True).returncode != 0:  # fmt: skip
         raise SystemExit(f"{path}: origin/main does not hold {head[:12]}; push it first")
     branch = git(path, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
+    dissociate(clone, path)
     # --force: a worktree with an initialized submodule is refused without it, and the
     # checks above already proved nothing in it is lost.
     git(clone, "worktree", "remove", "--force", os.fspath(path))
