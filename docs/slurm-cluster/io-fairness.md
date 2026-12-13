@@ -103,25 +103,20 @@ which a job is never cancelled. The rule's steps count how long that held within
   share against the level, the nodes slow), and their sources, each job and each node's
   logins with its share, the largest first (`io_report.parts`); at once and then by the
   resource tier of `slurm_usage_report_notice_repeat_hours` (1 hour) while it lasts. It
-  goes at `slurm_usage_report_io_minutes` (15) of it while the cancel is off; with the
-  cancel on it goes at the warning's step instead,
-  `slurm_usage_report_io_cancel_warn_hours` ahead of the cancel
-  (`io_report.notice_seconds`), and says the cancel too: the time held it comes at, the
-  clock time that is if they keep holding the disk, and the jobs. The DM lists no
-  condition: the cancel's guards below only ever spare a job, and a list of them read
-  as too many conditions (owner 2026-12-05); the user docs' rule page states them. A
-  notice, then a warning, then the cancel within one hour was a
-  message too many (owner 2026-12-04). The day message's hourly line names the people
+  goes at `slurm_usage_report_io_minutes` (15) of it; with the cancel on it says the
+  cancel too: the time held it comes at, the clock time that is if they keep holding
+  the disk, and the jobs. The DM never holds a cancel back. It lists no condition: the
+  cancel's guards below only ever spare a job, and a list of them read as too many
+  conditions (owner 2026-12-05); the user docs' rule page states them. The day
+  message's hourly line names the people
   told with their shares; a disk busy `slurm_usage_report_io_busy` (0.9) or more with
   nobody holding it is said there without a name. Nothing goes to the administrators'
   channel (decision 12).
 - `slurm_usage_report_io_cancel_after_hours` (0, never) of it: their jobs on that mount
   are cancelled, the largest first until what is left of their share is under the
   level, and only jobs that are a material part of it (`io_report.targets`,
-  `MATERIAL`: a fifth of the level each). The DM above is the warning: the cancel
-  comes `slurm_usage_report_io_cancel_warn_hours` (1) after it at the earliest, only
-  while they hold the disk. A DM that could not be delivered counts from its first
-  attempt and is tried again at each run until the cancel. They
+  `MATERIAL`: a fifth of the level each), in the run that finds it, while they hold the
+  disk: no notice comes before it and none is waited for (`cluster_tools.ladder`). They
   are told once the jobs went (`io_report.cancelled_text`: what went and the share they
   are left with), in place of the notice's repeat; each job is marked first like the idle cancel
   (`vocab.RULE_CANCEL_MARK`, so no end mail of its own) and checked to be still the
@@ -130,10 +125,8 @@ which a job is never cancelled. The rule's steps count how long that held within
   line in its journal.
 
   Where the cluster tells nobody (`cluster_person_notices` false: `cluster_notify_medium`
-  none, or no bot token) no DM goes, before or after: the jobs go once the person has
-  held the disk `slurm_usage_report_io_cancel_after_hours`, added up within the window
-  (at most `slurm_usage_report_io_cancel_window_hours`), and the warning hours are not
-  read. The published policy page is the notice; what a DM would have said is in the
+  none, or no bot token) no DM goes, before or after: the jobs go as on every cluster.
+  The published policy page is the notice; what a DM would have said is in the
   administrators' daily record (`slack_dm_log_channel`, docs/slurm-cluster/slurm-monitor.md).
 
   A job is cancelled on its proven part only (`io_report.targets`, by
@@ -145,8 +138,8 @@ which a job is never cancelled. The rule's steps count how long that held within
   ran no other person's job, or where what the job itself fetched from storage and
   dirtied for it (`read_bytes`, `write_bytes` less `cancelled_write_bytes`, less what
   its cgroup moved on local disks) is at least half the NFS bytes the split charges it.
-  Otherwise the person is still told their share and sources, the cancel neither warns
-  of nor takes that job, and `IoCancelUnproven` tells the administrators with the
+  Otherwise the person is still told their share and sources, the cancel neither names
+  nor takes that job, and `IoCancelUnproven` tells the administrators with the
   figures. Where job cgroups have no `io.stat` (Slurm enables the io controller for jobs
   only with `EnableExtraControllers=io` in `cgroup.conf`) a cold read of a local disk
   counts as a fetch too: the guard then catches what the page cache served, not what a
@@ -179,7 +172,7 @@ which a job is never cancelled. The rule's steps count how long that held within
   the user's slice moved on that disk between two runs, and where it moved nothing
   nobody is named; a process weighs its bytes, at most what the slice moved there.
   Where a figure behind the parts was not read (the slice's `io.stat`, or a process's
-  `/proc/<pid>/io`), the processes are still listed, but none is warned of or ended,
+  `/proc/<pid>/io`), the processes are still listed, but none is named for or ended,
   and the run fails saying so.
   Between two processes that both hold files on the mount, one that moved its bytes
   on another disk still weighs as much as the slice moved on this one, and a process
@@ -202,7 +195,7 @@ which a job is never cancelled. The rule's steps count how long that held within
   say which kind is on report. A way to watch a new cancel on the site's own load
   before it acts: set a kind to `report`, read a week of lists, then enforce.
 
-Both cancels take the same steps (`cluster_tools.ladder`): the idle cancel counts from
+Both cancels keep the same rule (`cluster_tools.ladder`): the idle cancel counts from
 when its condition began, this one the time its condition held, added up. `usage io`
 shows a person's share and time held on each disk against these levels; preview what
 the notice would say with

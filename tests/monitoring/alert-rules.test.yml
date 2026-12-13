@@ -3354,7 +3354,7 @@ tests:
   - name: a DM meant for a person not linked to Slack warns, naming them, its first count too
     interval: 1m
     input_series:
-      - series: 'slack_dm_unlinked_total{host="ctl", instance="ctl:9100", sender="slurm-usage-report", kind="io-cancel-warning", login="kim"}'
+      - series: 'slack_dm_unlinked_total{host="ctl", instance="ctl:9100", sender="slurm-usage-report", kind="io-cancelled", login="kim"}'
         values: '_ _ 1 1 2 2'
       - series: 'slack_dm_unlinked_total{host="ctl", instance="ctl:9100", sender="slurm-usage-report", kind="idle", login="lee"}'
         values: '_ _ _ _ 1 1'
@@ -3367,7 +3367,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: ctl, sender: slurm-usage-report}
             exp_annotations:
-              evidence: "Not linked, DMs in 1h: kim io-cancel-warning 1."
+              evidence: "Not linked, DMs in 1h: kim io-cancelled 1."
               summary: "slurm-usage-report on ctl could not tell people who are not linked to Slack"
               description: "They were due a notice and were not told; a measure the notice announces (a cancel, a removal) still comes at its time. Link each one (`slack` in people.yml, then the people deploy), or tell them yourself."
       - eval_time: 5m
@@ -3375,7 +3375,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: ctl, sender: slurm-usage-report}
             exp_annotations:
-              evidence: "Not linked, DMs in 1h: kim io-cancel-warning 1, lee idle 1."
+              evidence: "Not linked, DMs in 1h: kim io-cancelled 1, lee idle 1."
               summary: "slurm-usage-report on ctl could not tell people who are not linked to Slack"
               description: "They were due a notice and were not told; a measure the notice announces (a cancel, a removal) still comes at its time. Link each one (`slack` in people.yml, then the people deploy), or tell them yourself."
 

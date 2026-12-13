@@ -10,22 +10,13 @@ slurm_usage_report_idle_hours: 2
 # Above zero, so a job that touches its GPUs now and then to look busy still counts idle.
 slurm_usage_report_idle_util_threshold: 5
 
-# Cancel any job (batch or interactive alike) whose GPUs sat idle this long (0 = never),
-# on the ladder every cancelling rule shares (cluster_tools.ladder), by how the cluster
-# tells people (cluster_person_notices, roles/deploy_defaults):
-#   slack  announced in the report thread, and only once its owner was warned
-#          cancel_warn_hours ahead, tried in an earlier run: more than idle_hours
-#   none   (or no bot token) as soon as it has been idle this long, with no notice,
-#          warning or message:
-#          idle_hours or more (idle_hours itself cancels a job the run that first finds
-#          it idle); the published policy page is the notice
-# By default the run that first finds a job idle cancels it, the owner told by DM of
-# the cancel (where people are told); idle_hours is the grace. Announce the policy.
+# Cancel any job (batch or interactive alike) whose GPUs sat idle this long (0 = never,
+# else idle_hours or more), in the run that finds it (cluster_tools.ladder: no notice
+# comes before it). The owner is told after by DM where the cluster tells people
+# (cluster_person_notices, roles/deploy_defaults), else the administrators' record of
+# notices has it. By default the run that first finds a job idle cancels it; idle_hours
+# is the grace. Announce the policy.
 slurm_usage_report_cancel_after_hours: "{{ slurm_usage_report_idle_hours }}"
-# The DM before a cancel, this many hours ahead, one per person for all their jobs about
-# to go (0: no separate warning, and then cancel_after_hours may equal idle_hours). Not
-# read where nobody is told (none): no warning.
-slurm_usage_report_cancel_warn_hours: 0
 
 # The I/O rule. A person holds a measured export (io_fairness_models, roles/io_defaults)
 # while their share of the disk time behind it, their jobs on every node and their
@@ -34,8 +25,7 @@ slurm_usage_report_cancel_warn_hours: 0
 # (user_mount:disk_share:heavy, roles/prometheus rules io-usage.yml). The steps count
 # how long that held within the last io_cancel_window_hours, added up, so the load split
 # over many jobs and stalls that come and go count as what they are: io_minutes of it
-# and the person is told (roles/slurm_usage_report), or, with the cancel below on, at
-# its warning's step instead: one DM says the share and the cancel ahead.
+# and the person is told (roles/slurm_usage_report).
 slurm_usage_report_io_share: 0.4
 # One node's few writes pass the slow mark now and then with the disk as it always is;
 # a person who holds the disk slows most nodes (scripts/deepops/nfs_stalls.py replays it).
@@ -52,16 +42,13 @@ slurm_usage_report_io_minutes: 15
 # name, in the day message's hourly line (the load of many).
 slurm_usage_report_io_busy: 0.9
 # io_cancel_after_hours of it (0 = never) and the person's jobs on that mount are
-# cancelled, the largest first until the rest is under io_share; their one DM goes
-# io_cancel_warn_hours of it ahead, with the jobs and the time, and the cancel
-# that long after it at least; the same steps as the idle cancel (cluster_tools.ladder).
-# Where nobody is told (cluster_person_notices false) there is no DM: the cancel comes at
-# io_cancel_after_hours, and io_cancel_warn_hours is not read.
+# cancelled, the largest first until the rest is under io_share, in the run that finds
+# it, and the person is told after; the same rule as the idle cancel
+# (cluster_tools.ladder: no notice comes before it).
 # Their login processes on the node the report runs on are ended the same way (never a
 # session's leader); a job or process that hardly touches the mount is left.
 # Announce the policy before enabling.
 slurm_usage_report_io_cancel_after_hours: 0
-slurm_usage_report_io_cancel_warn_hours: 1
 slurm_usage_report_io_cancel_window_hours: 3
 # What the rule does with each kind of source once its cancel is due: enforce (it
 # cancels the job, ends the login process), or report (everything is worked out, the

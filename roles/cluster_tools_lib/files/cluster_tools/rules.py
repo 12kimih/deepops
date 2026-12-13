@@ -116,7 +116,7 @@ class Part:
 RULES = (
     Rule("gpu-idle", IDLE_JOB, "notice, cancel", "usage_report",
          ("slurm_usage_report_idle_hours", "slurm_usage_report_idle_util_threshold",
-          "slurm_usage_report_cancel_after_hours", "slurm_usage_report_cancel_warn_hours"),
+          "slurm_usage_report_cancel_after_hours"),
          "usage gpu", "policy/rules/#gpu-idle"),
     Rule("disk", "스토리지 한도", "notice, hold", "disk_report",
          ("cluster_user_warn_fraction", "disk_quota_filesystems", "submit_holds_disk"),
@@ -126,8 +126,7 @@ RULES = (
           "scratch_space_purge_down_to_fill"), "usage storage", "policy/rules/#scratch"),
     Rule("io-heavy", f"공유 스토리지 {IO_OVER}", "notice, cancel", "io_report",
          ("slurm_usage_report_io_share", "slurm_usage_report_io_slow_nodes", "slurm_usage_report_io_minutes", "io_fairness_models",
-          "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_warn_hours",
-          "slurm_usage_report_io_cancel_window_hours", "prometheus_nfs_client_slow_ms",
+          "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_window_hours", "prometheus_nfs_client_slow_ms",
           "slurm_usage_report_io_cancel_jobs", "slurm_usage_report_io_end_processes"),
          "usage io", "policy/rules/#io"),
     Rule("login-limits", "로그인 노드 한도", "limit", "user_slice",
@@ -510,8 +509,7 @@ def io(user, cfg, prom):
     share, minutes = judged["share"], int(rule["minutes"])
     cancel, window = float(rule.get("cancel_after_hours") or 0), float(rule.get("cancel_window_hours") or 3)
     told = tells(cfg)
-    notice = io_report.notice_seconds(minutes, cancel, float(rule.get("cancel_warn_hours") or 0),
-                                      cfg.get("notify_medium", notices.SLACK))  # fmt: skip
+    notice = minutes * 60
     report = io_report.collect(prom, rule["mounts"], minutes, window * 3600, user=user)
     mine = {p["mount"]: p for p in report["people"] if p["user"] == user}
 

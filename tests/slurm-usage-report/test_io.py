@@ -348,7 +348,7 @@ class Run(unittest.TestCase):
     CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="",
                user_map={"alice": "UALICE", "bob": "UBOB", "carol": "UCAROL"},
                admin_channel="#admins", admin_mention="", io_mounts=MOUNTS, io_share=0.2, io_minutes=15,
-               io_busy=0.9, io_cancel_after_hours=0, io_cancel_warn_hours=1, io_cancel_window_hours=3,
+               io_busy=0.9, io_cancel_after_hours=0, io_cancel_window_hours=3,
                notice_repeat_hours={}, io_login_host="", io_cancel_jobs="enforce",
                io_end_processes="enforce")  # fmt: skip
 
@@ -463,11 +463,12 @@ class Run(unittest.TestCase):
 class IoCancel(unittest.TestCase):
     """Owner 2026-12-03, by person and added-up time 2026-12-04: a person who holds a disk
     whose clients are slow for io_cancel_after_hours within the window, added up, has
-    their largest jobs there cancelled, warned io_cancel_warn_hours of it ahead, on the
-    ladder the GPU-idle cancel uses (cluster_tools.ladder). Here alice's five jobs take
-    71 % of /home while n1 and n2 wait; under the 40 % share takes three of them."""
+    their largest jobs there cancelled in the run that finds it, with no notice waited
+    for, the rule the GPU-idle cancel keeps (cluster_tools.ladder), and are told after.
+    Here alice's five jobs take 71 % of /home while n1 and n2 wait; under the 40 % share
+    takes three of them."""
 
-    CFG = dict(Run.CFG, io_share=0.4, io_cancel_after_hours=1, io_cancel_warn_hours=0.5)
+    CFG = dict(Run.CFG, io_share=0.4, io_cancel_after_hours=1)
     CANCELS = [(verb, *rest) for job in ("101", "102", "103") for verb, rest in (
         ("scontrol", ("--json", "show", "jobs", job)), ("scontrol", ("update", f"JobId={job}", "AdminComment=cluster-rule-cancel io-heavy")),
         ("scancel", (job,)), ("scontrol", ("--json", "show", "jobs", job)))]  # fmt: skip
@@ -530,19 +531,18 @@ class IoCancel(unittest.TestCase):
             all_calls += c
         return all_posted, all_calls, saved
 
-    def test_a_person_holding_a_slow_disk_is_told_once_then_their_largest_jobs_cancelled(self):
-        """Owner 2026-12-04: a notice at 15 minutes, a warning at 30 and the cancel at 60
-        were a message too many. One DM at the warning's step says the share and the
-        cancel ahead; the next is the cancel's."""
+    def test_a_person_holding_a_slow_disk_is_told_then_their_largest_jobs_cancelled(self):
+        """The DM goes at io_minutes held and says the cancel's time; the cancel comes in
+        the run that finds the hour held, and its DM follows it."""
         with tempfile.TemporaryDirectory() as d:
-            posted, calls, _ = self.steps(d, 25)
-            self.assertEqual((posted, calls), ([], []), "nothing before the warning's step")
-            posted, calls, _ = self.run_io(self.held(30), d, NOW + 1800)
+            posted, calls, _ = self.steps(d, 10)
+            self.assertEqual((posted, calls), ([], []), "nothing before the notice's time")
+            posted, calls, _ = self.run_io(self.held(15), d, NOW + 900)
             self.assertEqual([c for c, _ in posted], ["UALICE"], "one DM in the run")
             lines = posted[0][1].splitlines()
             self.assertEqual(
                 lines[:4],
-                ["`/home` I/O 과다 점유 누적: 30분 (최근 3시간)", "- 내 I/O 점유율: 71% (기준 40%)",
+                ["`/home` I/O 과다 점유 누적: 15분 (최근 3시간)", "- 내 I/O 점유율: 71% (기준 40%)",
                  "- 응답 시간 0.1초 초과 노드: 2대", "출처:"],
             )  # fmt: skip
             at = lines.index(
@@ -553,8 +553,8 @@ class IoCancel(unittest.TestCase):
             )
             for gone in ("조건", "제외", "가장 이른", "내 현황"):
                 self.assertNotIn(gone, posted[0][1], "the guards are the docs' (owner 2026-12-05)")
-            self.assertEqual(calls, [], "warned, not cancelled")
-            posted, calls, _ = self.steps(d, 55, start=35)
+            self.assertEqual(calls, [], "told, not cancelled")
+            posted, calls, _ = self.steps(d, 55, start=20)
             self.assertEqual((posted, calls), ([], []), "nothing more until the cancel")
             posted, calls, saved = self.run_io(self.held(60), d, NOW + 3600)
             self.assertEqual(calls, self.CANCELS)
@@ -571,46 +571,38 @@ class IoCancel(unittest.TestCase):
         """2026-12-03: the stalls came and went, and a clock that began again after a
         15-minute lull never reached two hours in a seven-hour afternoon."""
         with tempfile.TemporaryDirectory() as d:
-            self.run_io(self.held(30), d, NOW)  # warned
+            self.run_io(self.held(30), d, NOW)  # told
             for m in range(5, 60, 5):  # every client fast for an hour: nothing held now
                 posted, calls, _ = self.run_io(self.held(30, now=()), d, NOW + m * 60)
                 self.assertEqual((posted, calls), ([], []))
             _, calls, _ = self.run_io(self.held(60), d, NOW + 3600)
             self.assertEqual(calls, self.CANCELS, "the half hour before the lull counts")
 
-    def test_the_cancel_waits_the_warning_time_after_the_warning(self):
+    def test_first_seen_past_its_time_the_cancel_comes_at_once(self):
+        """No notice comes first: the run that finds the time held past cancels, then
+        tells the person, in one DM."""
         with tempfile.TemporaryDirectory() as d:
-            posted, calls, _ = self.run_io(self.held(90), d, NOW)  # first seen past the cancel's time
-            self.assertEqual((len(posted), calls), (1, []), "the one DM, no cancel")
-            self.assertIn(
-                f"자동 취소: 누적 1시간 (지속 시 {time.strftime('%H:%M', time.localtime(NOW + 1800))})",
-                posted[0][1],
-            )
-            _, calls, _ = self.run_io(self.held(95), d, NOW + 300)
-            self.assertEqual(calls, [], "five minutes after the warning")
-            _, calls, _ = self.run_io(self.held(120), d, NOW + 1800)
-            self.assertEqual(calls, self.CANCELS)
+            posted, calls, _ = self.run_io(self.held(90), d, NOW)
+        self.assertEqual(calls, self.CANCELS)
+        self.assertEqual(len(posted), 1, posted)
+        self.assertTrue(posted[0][1].startswith("자동 취소: `/home` I/O 과다 점유 누적 1시간"))
 
-    def test_the_cancel_comes_its_lead_after_the_warning_was_first_tried(self):
-        """Owner 2026-12-07: every automatic measure runs even when its notice could not be
-        delivered: with Slack away throughout, or nobody linked, at the same time as ever."""
+    def test_the_cancel_comes_at_its_time_whatever_became_of_the_notice(self):
+        """Owner 2026-12-14: a cancel never waits on a notice: with Slack away
+        throughout, or nobody linked, it comes at the same time as ever."""
         for how in ({"fail": True}, {"member": False}):
             with self.subTest(how), tempfile.TemporaryDirectory() as d:
-                _, calls, saved = self.steps(d, 55, **how)
-                record = saved["holders"]["io alice /home"]
-                self.assertEqual(
-                    (calls, record["warned"], list(record["missed"])), ([], NOW + 1800, ["warned"])
-                )
+                _, calls, _ = self.steps(d, 55, **how)
+                self.assertEqual(calls, [])
                 _, calls, _ = self.run_io(self.held(60), d, NOW + 3600, **how)
                 self.assertEqual(calls, self.CANCELS)
 
-    def test_a_warning_nobody_got_goes_again_and_says_the_first_ones_time(self):
+    def test_a_notice_nobody_got_goes_again_and_holds_no_cancel_back(self):
         with tempfile.TemporaryDirectory() as d:
             self.steps(d, 40, fail=True)
-            posted, calls, saved = self.run_io(self.held(45), d, NOW + 45 * 60)
-            self.assertEqual((len(posted), calls), (1, []), "the warning, once Slack takes it")
+            posted, calls, _ = self.run_io(self.held(45), d, NOW + 45 * 60)
+            self.assertEqual((len(posted), calls), (1, []), "the notice, once Slack takes it")
             self.assertIn(time.strftime("%H:%M", time.localtime(NOW + 3600)), posted[0][1])
-            self.assertEqual(saved["holders"]["io alice /home"]["missed"], {})
             posted, calls, _ = self.run_io(self.held(50), d, NOW + 50 * 60)
             self.assertEqual((posted, calls), ([], []), "once")
             _, calls, _ = self.run_io(self.held(60), d, NOW + 3600)
@@ -623,7 +615,8 @@ class IoCancel(unittest.TestCase):
             self.assertNotIn("자동 취소", posted[0][1])
         with tempfile.TemporaryDirectory() as d:
             posted, _, _ = self.run_io(self.held(15), d, NOW)
-            self.assertEqual(posted, [], "on: one DM, at the warning's step")
+            self.assertEqual([c for c, _ in posted], ["UALICE"], "on: the same time")
+            self.assertIn("자동 취소: 누적 1시간", posted[0][1])
 
     def test_a_job_cancelled_is_not_named_again_while_the_window_still_holds_its_io(self):
         with tempfile.TemporaryDirectory() as d:
@@ -631,9 +624,9 @@ class IoCancel(unittest.TestCase):
             self.run_io(self.held(60), d, NOW + 1800)
             posted, calls, _ = self.run_io(self.held(65), d, NOW + 2100)
             # 2026-12-06: the three jobs gone took the person under the share; the mean
-            # of the last minutes still shows their I/O, and the two left were warned of
+            # of the last minutes still shows their I/O, and the two left were named for
             # a cancel five minutes after the DM that said what remained.
-            self.assertEqual((posted, calls), ([], []), "what is left is under the share: nobody is warned")
+            self.assertEqual((posted, calls), ([], []), "what is left is under the share: nothing named")
 
     def test_a_job_that_ended_by_itself_is_no_target_and_no_cancel_is_said_of_it(self):
         """2026-12-06: the 15-minute mean holds a job's I/O after it ended. scancel of
@@ -682,7 +675,7 @@ class IoCancel(unittest.TestCase):
     def test_jobs_whose_part_is_only_an_estimate_are_told_of_and_never_cancelled(self):
         """Owner 2026-12-06: cancel stays on, on what is proven. alice's five jobs each
         share their node with another person and fetch nothing of the NFS traffic the
-        split charges them: she is told her share, and no job is warned of or cancelled."""
+        split charges them: she is told her share, and no job is named or cancelled."""
         everyone = {str(100 + i) for i in range(1, 6)}
         with tempfile.TemporaryDirectory() as d:
             posted, calls, _ = self.run_io(self.held(30, unproven=everyone), d, NOW)
@@ -734,14 +727,6 @@ class IoCancel(unittest.TestCase):
             posted, _, _ = self.run_io(self.held(60, judged=0.3), d, NOW, io_share=0.2)
             self.assertTrue(posted and all("30%" in t for _, t in posted), posted)
 
-    def test_falling_under_the_warning_step_makes_the_next_warning_new(self):
-        with tempfile.TemporaryDirectory() as d:
-            self.run_io(self.held(30), d, NOW)
-            _, _, saved = self.run_io(self.held(10), d, NOW + 7200)  # the window moved on
-            self.assertIsNone(saved["holders"]["io alice /home"]["warned"])
-            posted, _, _ = self.run_io(self.held(30), d, NOW + 9000)
-            self.assertEqual(len([t for _, t in posted if "자동 취소: 누적" in t]), 1)
-
     def test_logins_no_process_is_named_for_are_told_never_cancelled(self):
         """Where this node is not the one the logins are on (no io_login_host), a login is
         one source without a name: told, and nothing to end."""
@@ -781,24 +766,23 @@ class IoCancel(unittest.TestCase):
         """Owner 2026-12-05: a rule that only told people who load the disk from a login
         taught them to. carol's logins on srv take 24 % of /home: rsync moved nine tenths
         of it between the runs, her shell (a session's leader) the rest. The DM names
-        rsync and says the cancel; an hour held, and the DM half an hour old, rsync is
-        ended: the shell never."""
+        rsync and says the cancel; an hour held, rsync is ended: the shell never."""
         G = 2**30
         samples = [{"51234:9": ("rsync", 1 * G, False), "400:1": ("bash", 0, True)},
                    {"51234:9": ("rsync", 10 * G, False), "400:1": ("bash", 1 * G, True)},
                    {"51234:9": ("rsync", 19 * G, False), "400:1": ("bash", 2 * G, True)}]  # fmt: skip
         ended = []
         with tempfile.TemporaryDirectory() as d:
-            posted, calls, saved = self.logins(d, 25, NOW, samples, ended)
+            posted, calls, saved = self.logins(d, 10, NOW, samples, ended)
             self.assertEqual((posted, ended), ([], []), "the first sample: no figure yet, nothing said")
             self.assertEqual(sorted(saved["procs"]["carol /home"]["bytes"]), ["400:1", "51234:9"])
-            posted, calls, _ = self.logins(d, 30, NOW + 300, samples, ended)
+            posted, calls, _ = self.logins(d, 15, NOW + 300, samples, ended)
             lines = posted[0][1].splitlines()
             at = lines.index("출처:")
             self.assertEqual(lines[at + 1 : at + 3], ["- `srv` 프로세스 `rsync` (PID 51234): 21%",
                                                       "- `srv` 그 외 로그인 노드 프로세스: 2%"])  # fmt: skip
             self.assertEqual(lines[-1], "- 프로세스 `rsync` (PID 51234)", "the cancel names it")
-            self.assertEqual(ended, [], "warned, not ended")
+            self.assertEqual(ended, [], "told, not ended")
             posted, calls, saved = self.logins(d, 60, NOW + 2100, samples, ended)
             self.assertEqual((ended, calls), ([("51234:9", 1003)], []), "ended here, nothing asked of Slurm")
             self.assertIn("취소:\n- `srv` 프로세스 `rsync` (PID 51234): 21%", posted[0][1])
@@ -822,10 +806,10 @@ class IoCancel(unittest.TestCase):
         self.assertEqual(ended, [("7:1", 1003)], "it was signalled")
         self.assertEqual(saved["cancelled"], {}, "and is not recorded as ended")
 
-    def test_a_process_whose_io_was_not_measured_is_said_and_never_warned_of_or_ended(self):
+    def test_a_process_whose_io_was_not_measured_is_said_and_never_ended(self):
         """Without the slice's io.stat a process's part is its bytes on every disk: an
         estimate on an unread figure. It is still named among the sources; the cancel
-        neither warns of it nor ends it, and the run says so."""
+        neither names it nor ends it, and the run says so."""
         G = 2**30
         samples = [{"51234:9": ("rsync", 1 * G, False)}, {"51234:9": ("rsync", 10 * G, False)},
                    {"51234:9": ("rsync", 19 * G, False)}]  # fmt: skip
@@ -838,7 +822,6 @@ class IoCancel(unittest.TestCase):
                 self.logins(d, 60, NOW + 2100, samples, ended, slice_read=False)
             saved = json.loads(Path(f"{d}/io.json").read_text())
         self.assertEqual((ended, saved["cancelled"]), ([], {}))
-        self.assertIsNone(saved["holders"]["io carol /home"]["warned"], "no cancel was warned of")
 
     def test_a_holder_whose_state_came_and_went_is_still_sampled(self):
         """The state comes and goes with the stalls: a person who held the mount within

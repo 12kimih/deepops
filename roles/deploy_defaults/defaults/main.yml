@@ -183,15 +183,16 @@ slurm_enable_storage_scale_client: false
 # Slurm defines.
 slurm_enable_job_notices: "{{ cluster_person_notices }}"
 
-# How the cluster tells a person of a rule (a notice, a warning, a cancel). Every sender
-# of a person's notice and every enforcer reads what follows from it,
-# cluster_person_notices (this role's vars: slack with a bot token), and the enforcers
-# take it as their channel (cluster_tools.notices CHANNELS, cluster_tools.ladder):
-#   slack  a DM through the Slack bot token (roles/slack_defaults); an automatic measure
-#          (a cancel, a removal) follows its notice and warning, tried in earlier runs,
-#          delivered or not. Without a token nobody is told, as under none
+# How the cluster tells a person of a rule (a notice, a cancel). Every sender of a
+# person's notice and every enforcer reads what follows from it, cluster_person_notices
+# (this role's vars: slack with a bot token), and the enforcers take it as their
+# channel (cluster_tools.notices CHANNELS):
+#   slack  a DM through the Slack bot token (roles/slack_defaults); a cancel comes in the
+#          run its condition holds and is told after (cluster_tools.ladder), a removal
+#          follows its notice, tried in an earlier run, delivered or not. Without a token
+#          nobody is told, as under none
 #   none   nobody is told: each measure acts once its condition has held its configured
-#          time, with no notice, warning or repeat before or after it; the published
+#          time, with no notice or repeat before or after it; the published
 #          policy page is the notice. Only the person goes untold: the administrators'
 #          alerts and reports keep their channels (slack_alert_channel,
 #          slack_channels.admin) wherever a bot token is set, and so does their record of

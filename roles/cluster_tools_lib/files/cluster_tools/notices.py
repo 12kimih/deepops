@@ -7,7 +7,7 @@
 Every DM repeats by one of four tiers (owner 2026-12-03), decided here for each kind
 (KINDS): a resource held from others now (an idle GPU, the shared disk's I/O, new SSH
 sessions) every hour; a limit reached (writes failing) every day; a warning level every
-week; an event (a removal date, a cancel ahead) once. The hours of each are the site's
+week; an event (a removal date, a maintenance window's cancel) once. The hours of each are the site's
 (TABLE, DEFAULT_HOURS). A level going up is a key of its own, so it is told at once.
 
 TOLD ({key: Unix time of the last notice}) is the caller's, kept in its state file; a
@@ -20,11 +20,12 @@ notice: a state that dips under its level for one run and comes back is not told
 sooner than REPEAT (2026-12-03: forgetting at once re-told a person whose share hovered
 at the level every few runs).
 
-    error = attempt(marks, now, send, token)   a notice an automatic measure follows
+    error = attempt(marks, now, send, token)   a notice tried, its first time recorded
 
-A measure (a cancel, a removal) comes its lead time after its notice was first tried,
-delivered or not (owner 2026-12-07): someone not linked to Slack, Slack away, or no token
-at all stops no rule. Each mark is (times, key, missed), dictionaries of the caller's state: the first
+A removal with a grace period after its notice comes that long after the notice was
+first tried, delivered or not (owner 2026-12-07): someone not linked to Slack, Slack
+away, or no token at all stops no rule. A cancel waits on no notice (cluster_tools.ladder).
+Each mark is (times, key, missed), dictionaries of the caller's state: the first
 attempt's time is times[key], which a retry never moves, and missed[key] says why nobody
 got it, until a retry does. The caller saves both before a later run may act, so a run
 that never tried, or whose record was lost, is no notice.
@@ -35,8 +36,7 @@ that never tried, or whose record was lost, is no notice.
 
 Whether a person is told at all is the cluster's one switch (cluster_notify_medium,
 roles/deploy_defaults), each tool's notify_medium setting: slack, a DM; or none, nobody is
-told: no notice, warning or repeat is tried, and a measure needs none before it
-(cluster_tools.ladder takes the channel, so its rules gate every cancel alike). Who is
+told: no notice or repeat is tried, and a measure needs none before it. Who is
 told is all it says: where the administrators see an alert or a report is theirs
 (roles/slack_defaults), the same under none.
 
@@ -77,7 +77,6 @@ KINDS = {
     "disk-hard": "limit",  # a disk hard limit reached: writes fail
     "disk-warn": "warning",  # a disk warn level passed
     "scratch-purge": EVENT,  # files to be removed on a date (cluster_tools.scratch_space)
-    "gpu-cancel-warning": EVENT,  # jobs leaving their GPUs idle, to be cancelled (once per job)
     # jobs a maintenance window will cancel at its start (cluster_tools.maintenance_window): once
     # when the window is first seen, once a day before
     "maintenance-cancel": EVENT,

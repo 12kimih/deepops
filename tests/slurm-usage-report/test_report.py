@@ -204,7 +204,7 @@ class IdleTests(unittest.TestCase):
     def test_idle_since_is_kept_and_forgotten_when_no_longer_idle(self):
         state, j = {}, self.job("1", 7200, [("n", 0)])
         report.track_idle([j], state, now=10000, window=7200)
-        self.assertEqual(state["1"], {"since": 2800, "warned": None, "notified": None, "seen": 10000})
+        self.assertEqual(state["1"], {"since": 2800, "notified": None, "seen": 10000})
         self.assertIs(j["state"], state["1"])
         report.track_idle([j], state, now=16000, window=7200)
         self.assertEqual(state["1"]["since"], 2800, "the first time it turned idle stays")
@@ -237,21 +237,17 @@ class IdleTests(unittest.TestCase):
         report.track_idle(jobs, state, now=103600, window=window, held=dict.fromkeys(held, window))
         self.assertEqual(state["one"]["since"], 91000, "a clock once started stays")
 
-    def test_a_job_seen_late_still_has_its_warnings_time(self):
-        cfg = {"idle_hours": 2, "cancel_after_hours": 6, "cancel_warn_hours": 1, "notify_medium": "slack"}
-        self.assertEqual(report.idle_reach(cfg), 3 * 3600)
-        self.assertEqual(report.idle_reach({**cfg, "cancel_after_hours": 3.5}), 2.5 * 3600)
-        self.assertEqual(
-            report.idle_reach({**cfg, "cancel_after_hours": 2, "notify_medium": "none"}), 3 * 3600
-        )
+    def test_the_clock_looks_back_the_hour_between_two_runs_past_the_window(self):
+        for cfg in ({"idle_hours": 2, "cancel_after_hours": 6}, {"idle_hours": 2, "cancel_after_hours": 2}):
+            self.assertEqual(report.idle_reach(cfg), 3 * 3600, "whatever the cancel")
 
     def test_a_record_no_run_saw_for_a_window_starts_afresh(self):
         # Runs failed for longer than the window: whether the job was busy meanwhile is
-        # unknown, so its old since and warning must not cancel it at once.
+        # unknown, so its old since must not cancel it at once.
         state, j = {}, self.job("1", 7200, [("n", 0)])
-        state["1"] = {"since": 0, "notified": 100, "warned": 200, "seen": 1000}
+        state["1"] = {"since": 0, "notified": 100, "seen": 1000}
         report.track_idle([j], state, now=1000 + 7201, window=7200)
-        self.assertEqual(state["1"], {"since": 1001, "warned": None, "notified": None, "seen": 8201})
+        self.assertEqual(state["1"], {"since": 1001, "notified": None, "seen": 8201})
         old = {"1": {"since": 0, "notified": 100}}  # a record from before "seen" existed
         report.track_idle([j], old, now=5000, window=7200)
         self.assertIsNone(old["1"]["notified"])
@@ -433,7 +429,6 @@ CONFIG = {"channel": "#gpu", "idle_hours": 2, "idle_util_threshold": 1,
           "slack_token": "t", "user_map": {"alice": "UALICE", "bob": "UBOB"}, "email_domain": "",
           "admin_channel": "#admin", "admin_mention": "",
           "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2,
-          "cancel_warn_hours": 1,
           "people": [], "holds_on": False, "stale_days": 60,
           "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9}  # fmt: skip
 
@@ -593,7 +588,6 @@ class ConfigTests(unittest.TestCase):
             "cancel_after_hours": 0, "user_map": {},
             "email_domain": "", "state_file": "/nonexistent", "admin_channel": "#admin", "admin_mention": "",
             "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2,
-            "cancel_warn_hours": 1,
             "people": ["alice"], "holds_on": False, "stale_days": 60,
             "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9}  # fmt: skip
 
@@ -644,8 +638,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_each_mistake_is_named_before_anything_runs(self):
         for change, word in (({"idle_hours": "2"}, "idle_hours"),
-                             ({"cancel_after_hours": 1}, "exceed"),
-                             ({"cancel_after_hours": 12, "cancel_warn_hours": 10}, "cancel_warn_hours"),
+                             ({"cancel_after_hours": 1}, "idle_hours or more"),
                              ({"channel": None}, "channel"),
                              ({"notice_repeat_hours": {"resource": 0}}, "notice_repeat_hours"),
                              ({"notice_repeat_hours": {"daily": 1}}, "unknown tiers"),
@@ -673,16 +666,14 @@ def rich_text(call):
 
 
 class CancelTests(unittest.TestCase):
-    """Cancelling: any job, batch or interactive, and only once its owner was told and
-    warned in earlier runs; one warning per person for all their jobs about to go."""
+    """Cancelling (owner 2026-12-14): any job, batch or interactive, in the run that finds
+    it idle cancel_after_hours, whatever its owner was told; one DM per person after, for
+    all their jobs that went."""
 
-    CFG = {"cancel_after_hours": 24, "channel": "#c", "idle_hours": 2,
-           "idle_util_threshold": 0, "cancel_warn_hours": 1}  # fmt: skip
+    CFG = {"cancel_after_hours": 24, "channel": "#c", "idle_hours": 2, "idle_util_threshold": 0}
 
-    def job(self, jid, notified, warned=None, user="u"):
+    def job(self, jid, notified, user="u"):
         state = {"since": NOW - 30 * 3600, "notified": notified}
-        if warned is not None:
-            state["warned"] = warned
         return {"id": jid, "label": jid, "user": user, "gpus": [("n", 0)], "runtime": 9, "state": state}
 
     def run_act(self, jobs, due=(), member="UU", after=("CANCELLED", "COMPLETING"), **cfg):
@@ -711,40 +702,42 @@ class CancelTests(unittest.TestCase):
         self.slurm_calls = [c.args for c in run.call_args_list]
         return [c.args[1] for c in run.call_args_list if c.args[0] == "scancel"]
 
-    def test_warned_first_then_cancelled_in_a_later_run(self):
-        j = self.job("7", NOW - 3600)
-        self.assertEqual(self.run_act([j]), [], "told but not yet warned: warned now, not cancelled")
-        self.assertEqual(j["state"]["warned"], NOW)
-        self.assertEqual(self.run_act([self.job("7", NOW - 3600, warned=NOW - 600)]), ["7"])
+    def test_cancelled_in_the_run_that_finds_it_whatever_was_told(self):
+        """Owner 2026-12-14: no notice gates a cancel, tried, delivered or none at all."""
+        for notified in (None, NOW - 3600, NOW):
+            with self.subTest(notified=notified):
+                self.assertEqual(self.run_act([self.job("7", notified)]), ["7"])
+        young = dict(self.job("7", None), state={"since": NOW - 23 * 3600, "notified": None})
+        self.assertEqual(self.run_act([young]), [], "not before its time")
 
-    def test_one_warning_per_person_for_all_their_jobs(self):
+    def test_one_dm_per_person_after_the_cancel_for_all_their_jobs(self):
         jobs = [self.job("7", NOW - 3600), self.job("8", NOW - 3600), self.job("9", NOW - 3600, user="v")]
-        self.run_act(jobs)
+        self.assertEqual(self.run_act(jobs), ["7", "8", "9"])
         texts = [c.args[1] for c in self.slack.dm.call_args_list]
         self.assertEqual(len(texts), 2, "one DM to u, one to v")
-        self.assertTrue(texts[0].startswith("자동 취소 예정 잡: 2개\n- `7`"), texts[0])
+        self.assertTrue(texts[0].startswith("자동 취소된 잡: 2개\n- `7`"), texts[0])
 
-    def test_a_job_warned_this_run_is_not_in_its_reminder_too(self):
-        """Owner 2026-12-01: no fact twice through two paths. A job due its warning and its
-        owner due a reminder in the same run: the warning alone tells of it; a job of
-        theirs not near its cancel is still in the reminder."""
+    def test_a_job_cancelled_this_run_is_not_in_its_reminder_too(self):
+        """Owner 2026-12-01: no fact twice through two paths. A job cancelled and its
+        owner due a reminder in the same run: the cancel's DM alone tells of it; a job of
+        theirs not at its cancel is still in the reminder."""
         near = self.job("7", NOW - 3600)
         young = dict(self.job("8", NOW - 3600), state={"since": NOW - 3 * 3600, "notified": NOW - 3600})
         self.run_act([near, young], due=["u"])
         kinds = [c.kwargs["kind"] for c in self.slack.dm.call_args_list]
-        self.assertEqual(sorted(kinds), ["idle", "idle-cancel-warning"])
+        self.assertEqual(sorted(kinds), ["idle", "idle-cancelled"])
         reminder = next(c for c in self.slack.dm.call_args_list if c.kwargs["kind"] == "idle")
         self.assertIn("`8`", rich_text(reminder))
         self.assertNotIn("`7`", rich_text(reminder))
         self.run_act([self.job("9", NOW - 3600)], due=["u"])
-        self.assertEqual([c.kwargs["kind"] for c in self.slack.dm.call_args_list], ["idle-cancel-warning"])
+        self.assertEqual([c.kwargs["kind"] for c in self.slack.dm.call_args_list], ["idle-cancelled"])
 
     def test_marked_where_only_an_administrator_writes_then_cancelled(self):
         """The job's AdminComment carries the rule's mark before its scancel: the MailProg
         (job_notice) then sends no end notice of its own (owner 2026-12-01)."""
         from cluster_tools import vocab
 
-        self.assertEqual(self.run_act([self.job("7", NOW - 3600, warned=NOW - 600)]), ["7"])
+        self.assertEqual(self.run_act([self.job("7", NOW - 3600)]), ["7"])
         self.assertEqual(self.slurm_calls, [("scontrol", "--json", "show", "jobs", "7"),
                                             ("scontrol", "update", "JobId=7",
                                              f"AdminComment={vocab.rule_cancel_comment('gpu-idle')}"),
@@ -763,7 +756,7 @@ class CancelTests(unittest.TestCase):
         asked = []
         with mock.patch.object(report, "slack_id", lambda *a: "UU"), mock.patch.object(report, "run", run):
             failures = []
-            done = report.act({"idle": [self.job("7", NOW - 3600, warned=NOW - 600)], "due": [], "told": {}},
+            done = report.act({"idle": [self.job("7", NOW - 3600)], "due": [], "told": {}},
                               dict(self.CFG), mock.Mock(), {}, NOW, failures)  # fmt: skip
         self.assertEqual([j["id"] for j in done], ["7"])
         self.assertTrue([f for f in failures if f.startswith("marking 7")], failures)
@@ -772,7 +765,7 @@ class CancelTests(unittest.TestCase):
         """scancel exits 0 for a job that had ended by itself or that Slurm does not
         know (Slurm 26.05.6 src/scancel/scancel.c, _cancel_job_id): the rule then says
         nothing was cancelled, and a job still running after it is a failure."""
-        j = self.job("7", NOW - 3600, warned=NOW - 600)
+        j = self.job("7", NOW - 3600)
         self.assertEqual(self.run_act([j], after=("COMPLETED",)), ["7"])
         self.assertEqual((self.cancelled, self.failures), ([], []), "ended by itself: no cancel, no DM")
         self.slack.dm.assert_not_called()
@@ -794,19 +787,17 @@ class CancelTests(unittest.TestCase):
         asked = []
         with mock.patch.object(report, "slack_id", lambda *a: "UU"), mock.patch.object(report, "run", run):
             failures = []
-            done = report.act({"idle": [self.job("7", NOW - 3600, warned=NOW - 600)], "due": [], "told": {}},
+            done = report.act({"idle": [self.job("7", NOW - 3600)], "due": [], "told": {}},
                               dict(self.CFG), mock.Mock(), {}, NOW, failures)  # fmt: skip
         self.assertEqual(done, [])
         self.assertTrue(failures and failures[0].startswith("reading 7 after its scancel"), failures)
 
     def test_batch_and_interactive_alike(self):
-        batch = dict(self.job("7", NOW - 3600, warned=NOW - 600), interactive=False)
+        batch = dict(self.job("7", NOW - 3600), interactive=False)
         self.assertEqual(self.run_act([batch]), ["7"])
 
     def test_a_cancel_is_told_to_its_owner_by_dm_and_named_in_no_channel(self):
-        self.run_act(
-            [self.job("7", NOW - 3600, warned=NOW - 600), self.job("8", NOW - 3600, warned=NOW - 600)]
-        )
+        self.run_act([self.job("7", NOW - 3600), self.job("8", NOW - 3600)])
         self.assertEqual([j["id"] for j in self.cancelled], ["7", "8"])
         [dm] = self.slack.dm.call_args_list
         self.assertEqual(dm.kwargs["kind"], "idle-cancelled")
@@ -814,8 +805,8 @@ class CancelTests(unittest.TestCase):
         self.slack.post.assert_not_called()
 
     def test_each_dm_states_the_criterion_the_measure_and_what_follows(self):
-        """Owner 2026-12-05: a DM that judges a job says by which figures. The three
-        steps share one frame: how many jobs, each with how long its GPUs have been idle
+        """Owner 2026-12-05: a DM that judges a job says by which figures. The two
+        kinds share one frame: how many jobs, each with how long its GPUs have been idle
         by the rule's clock, the highest any reached in the window and when it goes,
         then the criteria the rule's settings give."""
         cfg = dict(self.CFG, cancel_after_hours=6, idle_util_threshold=5)
@@ -830,8 +821,6 @@ class CancelTests(unittest.TestCase):
         )
         self.assertEqual(report.idle_text("notice", [job], cfg, NOW),
                          f"해당 잡: 1개\n{measured}  - 자동 취소 예정: {at} (유휴 지속 시)\n\n{criteria}")  # fmt: skip
-        self.assertEqual(report.idle_text("warning", [job], cfg, NOW),
-                         f"자동 취소 예정 잡: 1개\n{measured}  - 자동 취소 예정: {at} (유휴 지속 시)\n\n{criteria}")  # fmt: skip
         self.assertEqual(
             report.idle_text("cancelled", [job], cfg, NOW),
             "자동 취소된 잡: 1개\n- `7`: GPU 1장, 5시간 실행 후 취소\n  - GPU 유휴: 3시간 10분\n"
@@ -849,17 +838,17 @@ class CancelTests(unittest.TestCase):
         self.assertEqual([j["state"]["notified"] for j in jobs], [NOW, NOW])
 
     def rounds(self, send, token="t"):
-        """A job idle from NOW - 2 h under a cancel at 6 h warned 1 h ahead, a run an hour,
-        each DM sent by SEND (None: delivered): (hours from NOW at which it was cancelled,
-        [(hour, kind, untold)] of the DMs tried, the job's state)."""
+        """A job idle from NOW - 2 h under a cancel at 6 h, a run an hour, each DM sent by
+        SEND (None: delivered): (hours from NOW at which it was cancelled, [(hour, kind)]
+        of the DMs tried, the job's state)."""
         job = dict(self.job("7", None), state={"since": NOW - 2 * 3600, "notified": None})
         cancelled, tried, told = [], [], {}
         chat = mock.Mock(token=token)
         for hour in range(6):
             now = NOW + hour * 3600
 
-            def dm(member, *_, kind, login, untold=False, hour=hour):
-                tried.append((hour, kind, untold))
+            def dm(member, *_, kind, login, hour=hour):
+                tried.append((hour, kind))
                 if send:
                     raise send
 
@@ -883,12 +872,11 @@ class CancelTests(unittest.TestCase):
                 break
         return cancelled, tried, job["state"]
 
-    def test_the_cancel_follows_the_notices_tried_whether_or_not_they_arrived(self):
-        """Owner 2026-12-07: every automatic measure runs even when its notice could not be
-        delivered. Slack away or the owner not linked to it: the notice and the warning
-        are tried at the same hours, the cancel comes at the same hour, and the
-        administrators' log of the last DM says the notices before it reached no one."""
-        delivered = [(0, "idle", False), (3, "idle-cancel-warning", False), (4, "idle-cancelled", False)]
+    def test_the_cancel_comes_at_its_hour_whatever_became_of_the_notices(self):
+        """Owner 2026-12-14: a cancel waits on no notice. Slack away or the owner not
+        linked to it: the notice is tried again each run, and the cancel comes at the same
+        hour, its DM after it."""
+        delivered = [(0, "idle"), (4, "idle-cancelled")]
         self.assertEqual(self.rounds(None)[:2], ([4], delivered))
         for error in (
             report.NotDelivered("u is not linked", code="unlinked"),
@@ -898,19 +886,16 @@ class CancelTests(unittest.TestCase):
             with self.subTest(error=error):
                 cancelled, tried, state = self.rounds(error)
                 self.assertEqual(cancelled, [4])
-                self.assertEqual([t for t in tried if t[1] != "idle"],
-                                 [(3, "idle-cancel-warning", False), (4, "idle-cancelled", True)])  # fmt: skip
+                self.assertEqual([t for t in tried if t[1] != "idle"], [(4, "idle-cancelled")])
                 self.assertEqual(
-                    [t[0] for t in tried if t[1] == "idle"][:3], [0, 1, 2], "tried again each run"
+                    [t[0] for t in tried if t[1] == "idle"], [0, 1, 2, 3], "tried again each run"
                 )
-                self.assertEqual(
-                    (state["notified"], state["warned"]), (NOW, NOW + 3 * 3600), "the first attempts"
-                )
+                self.assertEqual(state["notified"], NOW, "the first attempt")
 
     def test_the_hourly_reminder_does_not_put_the_cancel_off(self):
         """2026-12-07: each reminder counted as the job's notice, so the notice was always of
         this run and no job was cancelled while its owner was reminded every hour."""
-        job = dict(self.job("7", NOW - 4 * 3600, warned=NOW - 3600))
+        job = dict(self.job("7", NOW - 4 * 3600))
         self.assertEqual(self.run_act([job], due=["u"]), ["7"])
         self.assertEqual(
             [c.kwargs["kind"] for c in self.slack.dm.call_args_list], ["idle-cancelled"], "one DM"
@@ -918,24 +903,16 @@ class CancelTests(unittest.TestCase):
 
     def test_no_token_is_a_notice_missed_and_a_dry_run_none(self):
         """Without a token nothing can be sent: each notice counts as tried and missed
-        (notices.attempt), so the cancel comes at its hour, and nothing is sent after it.
-        A dry run tried nothing and records nothing."""
+        (notices.attempt), the cancel comes at its hour, and nothing is sent after it.
+        A dry run tried nothing and records nothing; its cancel is the same."""
         cancelled, tried, state = self.rounds(None, "")
         self.assertEqual((cancelled, tried), ([4], []))
-        self.assertEqual((state["notified"], state["warned"]), (NOW, NOW + 3 * 3600))
-        self.assertEqual(state["missed"], {"notified": "off", "warned": "off"})
+        self.assertEqual((state["notified"], state["missed"]), (NOW, {"notified": "off"}))
         cancelled, _, state = self.rounds(report.NotDelivered("printed", code="dry_run"), "t")
-        self.assertEqual((cancelled, state["notified"], state.get("warned")), ([], None, None))
-
-    def test_cancelled_once_its_warning_was_tried_in_an_earlier_run(self):
-        """The warning alone holds a cancel back; the reminder, which repeats by its own
-        tier (notice_repeat_hours), never does."""
-        self.assertEqual(self.run_act([self.job("7", None, warned=NOW - 600)]), ["7"], "no reminder tried")
-        self.assertEqual(self.run_act([self.job("7", NOW - 3600)]), [], "no warning tried")
-        self.assertEqual(self.run_act([self.job("7", None)], cancel_warn_hours=0), ["7"], "no warning step")
+        self.assertEqual((cancelled, state["notified"]), ([4], None))
 
     def test_a_reminder_tier_of_a_day_does_not_put_the_cancel_off(self):
-        """A job warned at hour 3 of a cancel at hour 4 goes at hour 4, while its owner,
+        """A job idle from hour -2 of a cancel at 6 hours goes at hour 4, while its owner,
         reminded of another job ten minutes earlier, is not due a reminder for a day."""
         job = dict(self.job("7", None), state={"since": NOW - 2 * 3600, "notified": None})
         told, cancelled = {"u": NOW - 600}, []
@@ -979,8 +956,8 @@ class CancelTests(unittest.TestCase):
                 else ""
             )
 
-        jobs = [self.job("7", NOW - 3600, warned=NOW - 600), self.job("8", None)]
-        jobs[1]["state"]["since"] = NOW - 23 * 3600  # due its warning this run
+        jobs = [self.job("7", NOW - 3600), self.job("8", None)]
+        jobs[1]["state"]["since"] = NOW - 23 * 3600  # not at its cancel: in the reminder
         with mock.patch.object(report, "slack_id", lambda *a: "UU"), mock.patch.object(report, "run", slurm_answer), \
                 mock.patch("sys.stderr"):  # fmt: skip
             report.act({"idle": jobs, "due": ["u"], "told": {}}, dict(self.CFG), slack, {}, NOW, [])
@@ -997,7 +974,7 @@ class CancelTests(unittest.TestCase):
         failures = []
         with mock.patch.object(report, "slack_id", lambda *a: "UU"), \
                 mock.patch.object(report, "run", side_effect=slurm_answer) as run:  # fmt: skip
-            done = report.act({"idle": [self.job("7", NOW - 3600, warned=NOW - 600)], "due": [], "told": {}},
+            done = report.act({"idle": [self.job("7", NOW - 3600)], "due": [], "told": {}},
                               dict(self.CFG), mock.Mock(token="t"), {}, NOW, failures)  # fmt: skip
         self.assertEqual(done, [])
         self.assertNotIn("scancel", [c.args[0] for c in run.call_args_list])

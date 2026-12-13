@@ -12,7 +12,6 @@ long they held it while others waited, and the rule's steps over that.
     dm_text(item, share, slow, window, cancel)   cancel_lines(jobs, at, after, now)
     report_lines(jobs, after)   the same of a cancel on report only
     cancelled_text(item, jobs, share, slow, window, after)
-    notice_seconds(minutes, after_hours, warn_hours, channel) -> the time held their DM goes at
     slow_words(at), over_words(share, at, nodes) -> the rule's terms, in figures
 
 Disk time is the one measure, and Prometheus does the sums (roles/prometheus rules
@@ -37,7 +36,6 @@ from collections import defaultdict
 
 from . import dates, enforcement
 from .disk_report import host_of
-from .notices import SLACK, tells
 from .render import span
 from .slack import escape
 from .vocab import IO_OVER, IO_SHARE
@@ -219,7 +217,7 @@ def targets(item, share, gone=(), unnamed=(), unmeasured=None, unproven=None):
 def _pick(item, share, gone, unnamed, unmeasured, by):
     """targets() by each source's BY: "share" (the estimate) or "proven"."""
     # What went already is no part of what is left, though the mean still holds its I/O:
-    # counted in, the next largest source would be warned of a cancel for a share the
+    # counted in, the next largest source would be named for a cancel for a share the
     # person no longer has (a job cancelled or ended up to OVER_MINUTES ago).
     sources = parts(item)
     left = sum(s[by] for s in sources) - sum(
@@ -292,24 +290,12 @@ def source_line(source):
     return f"- {hosts} {source_name(source)}: {percent(source['share'])}"
 
 
-def notice_seconds(minutes, after_hours=0, warn_hours=0, channel=SLACK):
-    """How long a person holds a mount, added up, before their DM goes: MINUTES while
-    the cancel is off; with it on (AFTER_HOURS), the warning's step, WARN_HOURS of it
-    ahead of the cancel, so the one DM says both (owner 2026-12-04: a notice, then a
-    warning, then the cancel within one hour was a message too many). On a CHANNEL
-    that tells no one there is no DM and no warning: MINUTES, when holding it is
-    judged, whatever the cancel."""
-    if after_hours > 0 and tells(channel):
-        return (after_hours - warn_hours) * 3600
-    return minutes * 60
-
-
 def cancel_lines(jobs, at, after, now):
     """What the DM adds for a person whose sources JOBS (targets) the rule will cancel,
     as facts: the time held the cancel comes at (AFTER seconds), the clock time that is
-    if they keep holding the mount (AT, its day too when not NOW's), and the jobs and processes. The cancel's guards (ladder.cancel_due,
-    MATERIAL) only ever spare a job, so no text lists them (owner 2026-12-05: the
-    conditions read as too many)."""
+    if they keep holding the mount (AT, its day too when not NOW's), and the jobs and
+    processes. The cancel's guard (MATERIAL) only ever spares a job, so no text lists it
+    (owner 2026-12-05: the conditions read as too many)."""
     return [f"자동 취소: 누적 {span(after)} (지속 시 {dates.moment(at, now)})",
             *(f"- {source_name(j)}" for j in jobs)]  # fmt: skip
 

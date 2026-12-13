@@ -104,18 +104,19 @@ class Timeline(unittest.TestCase):
 
 
 class IdleGpu(Timeline):
-    """Docs: told once the GPUs sat idle idle_hours, warned cancel_warn_hours ahead, cancelled
-    at cancel_after_hours."""
+    """Docs: cancelled in the run that finds the GPUs idle cancel_after_hours, told after;
+    while the cancel is later than idle_hours, told from idle_hours by the hourly tier."""
 
-    IDLE, AFTER, WARN = 2, 6, 1
+    IDLE, AFTER = 2, 6
 
-    def run_from(self, idle_from):
-        """Hourly runs of a job busy until IDLE_FROM: when it was cancelled."""
+    def run_from(self, idle_from, after=None):
+        """Hourly runs of a job busy until IDLE_FROM, cancelled at AFTER hours idle
+        (default AFTER): when it was cancelled."""
         job = record(7, "RUNNING", nodes="gpu1", gres_detail=["gpu:a10:1(IDX:0)"], start_time=value(int(MIDNIGHT)),
                      user_name="alice")  # fmt: skip
         ctld, cancelled = Controller(job), []
-        cfg = {**test_report.CONFIG, "notice_repeat_hours": REPEAT, "idle_hours": self.IDLE, "idle_util_threshold": 0, "cancel_after_hours": self.AFTER,
-               "cancel_warn_hours": self.WARN, "state_file": f"{self.d}/state.json", "user_map": {"alice": "UALICE"}}  # fmt: skip
+        cfg = {**test_report.CONFIG, "notice_repeat_hours": REPEAT, "idle_hours": self.IDLE, "idle_util_threshold": 0, "cancel_after_hours": after or self.AFTER,
+               "state_file": f"{self.d}/state.json", "user_map": {"alice": "UALICE"}}  # fmt: skip
         Path(f"{self.d}/c.json").write_text(json.dumps(cfg))
 
         def query(expr, at=None):
@@ -150,16 +151,20 @@ class IdleGpu(Timeline):
                     self.assertEqual(report.main(), 0)
         return cancelled
 
-    def test_told_warned_and_cancelled_at_the_settings_times_once(self):
+    def test_told_hourly_then_cancelled_at_the_settings_time_once(self):
         start = MIDNIGHT + 3 * HOUR
         self.assertEqual(self.run_from(start), [start + self.AFTER * HOUR])
         hours = [((t - start) / HOUR, kind) for t, _, kind in Chat.sent]
-        self.assertEqual(hours[0], (self.IDLE, "idle"))
-        self.assertEqual(
-            hours[1:-2], [(h, "idle") for h in range(self.IDLE + 1, self.AFTER - self.WARN)], "hourly"
-        )
-        self.assertEqual(hours[-2], (self.AFTER - self.WARN, "idle-cancel-warning"))
+        self.assertEqual(hours[:-1], [(h, "idle") for h in range(self.IDLE, self.AFTER)], "hourly")
         self.assertEqual(hours[-1], (self.AFTER, "idle-cancelled"), "nothing after it")
+
+    def test_by_default_the_run_that_first_finds_it_idle_cancels_it(self):
+        """The roles' default: cancel_after_hours is idle_hours. No DM before the cancel."""
+        start = MIDNIGHT + 3 * HOUR
+        self.assertEqual(self.run_from(start, after=self.IDLE), [start + self.IDLE * HOUR])
+        self.assertEqual(
+            [((t - start) / HOUR, kind) for t, _, kind in Chat.sent], [(self.IDLE, "idle-cancelled")]
+        )
 
     def test_never_sooner_than_the_setting_between_two_runs(self):
         start = MIDNIGHT + 3 * HOUR + 20 * MIN
@@ -168,24 +173,24 @@ class IdleGpu(Timeline):
 
 
 class SharedDiskIo(Timeline):
-    """Docs: told at io_cancel_after_hours less io_cancel_warn_hours held, cancelled at
-    io_cancel_after_hours. Runs every 5 minutes (io_schedule)."""
+    """Docs: told at io_minutes held, cancelled in the run that finds io_cancel_after_hours
+    held, told after. Runs every 5 minutes (io_schedule)."""
 
     def test_jobs(self):
         self.assertEqual(REPORT["slurm_usage_report_io_schedule"], "*:0/5")
         rule = test_io.IoCancel("steps")
-        after, warn = rule.CFG["io_cancel_after_hours"] * 60, rule.CFG["io_cancel_warn_hours"] * 60
+        after, notice = rule.CFG["io_cancel_after_hours"] * 60, rule.CFG["io_minutes"]
         told, acted = [], []
         for minute in range(0, 180, 5):
             posted, calls, _ = rule.run_io(rule.held(minute), self.d, test_io.NOW + minute * MIN)
             told += [(minute, c) for c, _ in posted]
             acted += [(minute, c[1]) for c in calls if c[0] == "scancel"]
         self.assertEqual(acted, [(after, j) for j in ("101", "102", "103")], "each once")
-        self.assertEqual([t for t in told if t[0] <= after], [(after - warn, "UALICE"), (after, "UALICE")])
+        self.assertEqual([t for t in told if t[0] <= after], [(notice, "UALICE"), (after, "UALICE")])
 
     def test_login_processes(self):
         rule, ended, told = test_io.IoCancel("steps"), [], []
-        after, warn = rule.CFG["io_cancel_after_hours"] * 60, rule.CFG["io_cancel_warn_hours"] * 60
+        after, notice = rule.CFG["io_cancel_after_hours"] * 60, rule.CFG["io_minutes"]
         for n, minute in enumerate(range(0, 180, 5)):
             gone = []
             sample = {"1:1": ("bash", 0, True), **({} if ended else {"7:1": ("tar", n * 5 * 2**30, False)})}
@@ -193,7 +198,7 @@ class SharedDiskIo(Timeline):
             told += [minute for _ in posted]
             ended += [(minute, key) for key, _ in gone]
         self.assertEqual(ended, [(after, "7:1")], "the process, once; the shell never")
-        self.assertEqual([t for t in told if t <= after], [after - warn, after])
+        self.assertEqual([t for t in told if t <= after], [notice, after])
 
 
 class Scratch(Timeline):

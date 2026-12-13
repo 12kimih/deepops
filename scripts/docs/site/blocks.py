@@ -42,20 +42,20 @@ Generators:
                   terms_ko.yml): term:idle_job, a job whose allocated GPUs all sat idle
   rule:ID         the rule ID of the cluster's rule register (site.json rules, deepops'
                   cluster_tools.rules: what `usage` and the DMs act on) as a sentence, its
-                  values the register's: gpu-idle (told from the idle hours, the cancel with
-                  its warning, or that no cancel is active), scratch-purge, ssh-rate,
+                  values the register's: gpu-idle (told from the idle hours, the cancel and
+                  the notice after it, or that no cancel is active), scratch-purge, ssh-rate,
                   queued-jobs, io-heavy (the share while the storage is slow, the time
                   added up, the DM and the cancel), outbound-ssh, and the forbidden ones
                   (below); a rule the cluster does not run says so, or nothing. How a
                   person is told is the cluster's (services.notify: TOLD, "DM으로" or "메일로";
-                  none: nobody is told, so no sentence promises a notice, a warning or a
-                  repeat, and each says the measure comes with no notice)
-  rule:io-heavy:share, :nodes, :over, :slow, :mean, :spared, :window, :notice, :cancel, :lead,
+                  none: nobody is told, so no sentence promises a notice or a repeat, and
+                  each says the measure comes with no notice)
+  rule:io-heavy:share, :nodes, :over, :slow, :mean, :spared, :window, :notice, :cancel,
                   :targets
                   one figure of the I/O rule as a notice lists it: 25%, 3대, 15분, 0.1초, 5분, 5%,
-                  3시간, 30분, 1시간, 30분
-  rule:gpu-idle:told, :cancel, :warn, :level
-                  one figure of the rule on jobs leaving their GPUs idle: 2시간, 6시간, 1시간
+                  3시간, 15분, 1시간
+  rule:gpu-idle:told, :cancel, :level
+                  one figure of the rule on jobs leaving their GPUs idle: 2시간, 6시간, 5% 이하
   rule:scratch-purge:fill
                   how full /scratch is before its purge removes anything: 80%
   rule:gpu-idle:criterion
@@ -370,7 +370,7 @@ def idle_rule(data):
     else:
         then = f"**{told}**부터 사용 현황 리포트에 {'표시되고' if cancel else '표시됩니다'}"
     if cancel:
-        then += f", **{_hours(cancel)}째에 자동으로 취소**합니다"
+        then += f", **{_hours(cancel)}째에 자동으로 취소**하고 알려 드립니다"
     return f"잡이 할당받은 GPU를 **모두 쓰지 않으면** {then}. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n"
 
 
@@ -447,9 +447,9 @@ def _percent(fraction):
 
 
 def idle_figures(data):
-    """The figures of the rule on jobs leaving their GPUs idle, as a notice's noun phrases say them (the register's
-    values): told, the idle hours that tell; with a cancel, cancel and warn (how long
-    before it the person is told)."""
+    """The figures of the rule on jobs leaving their GPUs idle, as a notice's noun phrases
+    say them (the register's values): told, the idle hours that tell; level; with a
+    cancel, cancel."""
     v = rule(data, "gpu-idle")["values"]
     level = v.get("slurm_usage_report_idle_util_threshold", 0)
     out = {
@@ -458,8 +458,6 @@ def idle_figures(data):
     }
     if v.get("slurm_usage_report_cancel_after_hours"):
         out["cancel"] = _hours(v["slurm_usage_report_cancel_after_hours"])
-        if tells(data) and v.get("slurm_usage_report_cancel_warn_hours"):  # no warning, no figure of one
-            out["warn"] = _hours(v["slurm_usage_report_cancel_warn_hours"])
     return out
 
 
@@ -474,10 +472,10 @@ def io_figures(data):
     (how long the share and the slow nodes are looked at), slow (the response time over
     which a node counts as slow, when every measured filesystem has the same), mean (how
     long that response time is averaged) and spared (the share under which a job or a
-    process is never cancelled); with a cancel the window the time is added up over, the
-    time that sends the DM (the cancel's warning step), the cancel's, and the least time
-    between the two (lead) and what it cancels (targets: the jobs, the login node's
-    processes, as each switch is on enforce); without one, notice is the minutes that tell."""
+    process is never cancelled); notice, the time held that sends the DM where people
+    are told; with a cancel the window the time is added up over, the cancel's time and
+    what it cancels (targets: the jobs, the login node's processes, as each switch is on
+    enforce)."""
     v = rule(data, "io-heavy")["values"]
     out = {
         "share": _percent(v["slurm_usage_report_io_share"]),
@@ -491,22 +489,17 @@ def io_figures(data):
         out["slow"] = _seconds(slow.pop())
     if v.get("io_cancel_spared_share"):
         out["spared"] = _percent(v["io_cancel_spared_share"])
-    after, warn = (
-        v.get("slurm_usage_report_io_cancel_after_hours", 0),
-        v.get("slurm_usage_report_io_cancel_warn_hours", 0),
-    )
+    if tells(data):  # nobody told: no DM, so no notice
+        out["notice"] = _hours(v["slurm_usage_report_io_minutes"] / 60)
+    after = v.get("slurm_usage_report_io_cancel_after_hours", 0)
     if after:
         out.update(window=_hours(v["slurm_usage_report_io_cancel_window_hours"]), cancel=_hours(after))
-        if tells(data):  # nobody told: no DM, so no notice and no lead
-            out.update(notice=_hours(after - warn), lead=_hours(warn))
         # A switch on report lists without ending anything: not said as cancelled.
         ended = [name for key, name in (("slurm_usage_report_io_cancel_jobs", "잡"),
                                         ("slurm_usage_report_io_end_processes", "로그인 노드 프로세스"))
                  if v.get(key, "enforce") == "enforce"]  # fmt: skip
         if ended:
             out["targets"] = "내 " + "과 ".join(ended)
-    elif tells(data):
-        out["notice"] = _hours(v["slurm_usage_report_io_minutes"] / 60)
     return out
 
 
@@ -534,7 +527,7 @@ def io_rule(data):
     if "targets" not in f:  # no cancel, or each of its switches on report
         return f"{head} 과다 점유가 **{f['notice']}** 이어지면 {told(data)} 알려 드립니다.\n"
     notice = f"- 누적 **{f['notice']}**: {told(data)} 알려 드립니다.\n" if tells(data) else ""
-    how = "자동으로 취소합니다" if tells(data) else f"{UNTOLD} 자동으로 취소합니다"
+    how = "자동으로 취소하고 알려 드립니다" if tells(data) else f"{UNTOLD} 자동으로 취소합니다"
     return (
         f"{head} 과다 점유 시간은 최근 **{f['window']}**을 합산합니다.\n\n"
         + notice
@@ -820,7 +813,10 @@ def service(data, name):
                 "DM이나 메일로 미리 알려 드리지 않으니, 이 규정 페이지가 안내입니다. "
                 f"내 현황은 {command(data, 'usage')}로 보실 수 있습니다.\n"
             )
-        return f"규정에 따른 알림과 자동 조치 예고는 {told(data)} 보내 드립니다.\n"
+        return (
+            f"규정에 따른 알림은 {told(data)} 보내 드립니다. "
+            "잡 취소와 프로세스 종료는 조건이 충족되면 바로 이루어지고, 알림은 그 뒤에 갑니다.\n"
+        )
     raise SystemExit(f"unknown generated block: service:{name}")
 
 

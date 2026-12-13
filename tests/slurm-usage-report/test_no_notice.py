@@ -1,6 +1,6 @@
 """The usage report on a cluster that tells nobody (notify_medium none, the site's
-cluster_notify_medium): each cancel comes once its condition has held its time, with no
-warning before it, nobody is sent anything, and the journal says what was done. Where the
+cluster_notify_medium): each cancel comes once its condition has held its time, as on
+every cluster, nobody is sent anything, and the journal says what was done. Where the
 administrators keep the record of people's notices (dm_log_channel) each notice and each
 cancel is in it; with no Slack at all nothing tries to reach it (no cluster needed)."""
 
@@ -47,25 +47,15 @@ def no_network(*_, **__):
 
 
 class Ladder(unittest.TestCase):
-    """cluster_tools.ladder takes the channel: the one place a cancel waits for a notice."""
+    """cluster_tools.ladder: a cancel comes when its time has passed, on every channel,
+    with no notice tried or waited for."""
 
-    def test_nobody_told_cancels_at_the_threshold_with_no_notice_tried(self):
-        record = {"since": NOW - 7200, "notified": None, "warned": None}
-        self.assertTrue(ladder.cancel_due(record, NOW, 7200, 3600, lead=3600, channel="none"))
-        self.assertFalse(
-            ladder.cancel_due(record, NOW - 1, 7200, 3600, channel="none"), "not before its time"
-        )
-        self.assertFalse(ladder.cancel_due(record, NOW, 0, 0, channel="none"), "0 is never")
-        self.assertFalse(ladder.warn_due(record, NOW, 7200, 3600, channel="none"), "no warning")
-
-    def test_on_slack_the_warning_still_comes_first(self):
-        record = {"since": NOW - 7200, "notified": None, "warned": None}
-        self.assertFalse(ladder.cancel_due(record, NOW, 7200, 3600, channel="slack"))
-        self.assertTrue(ladder.warn_due(record, NOW, 7200, 3600, channel="slack"))
-        self.assertTrue(ladder.cancel_due(dict(record, warned=NOW - 3600), NOW, 7200, 3600, channel="slack"),
-                        "the reminder (notified) holds nothing back")  # fmt: skip
-        self.assertFalse(ladder.cancel_due(dict(record, warned=NOW), NOW, 7200, 3600),
-                         "a warning of this run is none yet")  # fmt: skip
+    def test_a_cancel_comes_at_its_time_whatever_was_told(self):
+        for record in ({"since": NOW - 7200, "notified": None},
+                       {"since": NOW - 7200, "notified": NOW - 60, "missed": {"notified": "off"}}):  # fmt: skip
+            self.assertTrue(ladder.cancel_due(record, NOW, 7200))
+            self.assertFalse(ladder.cancel_due(record, NOW - 1, 7200), "not before its time")
+            self.assertFalse(ladder.cancel_due(record, NOW, 0), "0 is never")
 
     def test_the_channel_is_one_of_the_known(self):
         self.assertEqual(notices.CHANNELS, ("slack", "none"))
@@ -80,10 +70,10 @@ class Config(unittest.TestCase):
 
     BASE = dict(test_report.ConfigTests.BASE, **NONE)
 
-    def test_the_cancel_may_come_at_the_idle_hours_and_the_warning_is_not_read(self):
-        cfg = self.load(cancel_after_hours=2, cancel_warn_hours=5)
+    def test_the_cancel_may_come_at_the_idle_hours(self):
+        cfg = self.load(cancel_after_hours=2)
         self.assertEqual((cfg["notify_medium"], cfg["cancel_after_hours"]), ("none", 2))
-        cfg = self.load(io_cancel_after_hours=1, io_cancel_warn_hours=2)
+        cfg = self.load(io_cancel_after_hours=1)
         self.assertEqual(cfg["io_cancel_after_hours"], 1)
 
     def test_what_cannot_hold_is_still_refused(self):
@@ -93,23 +83,28 @@ class Config(unittest.TestCase):
             with self.subTest(change=change), self.assertRaisesRegex(report.ConfigError, word):
                 self.load(**change)
 
-    def test_without_a_warning_ahead_the_cancel_may_come_once_idle(self):
-        base = test_report.ConfigTests.BASE
-        with tempfile.TemporaryDirectory() as d:
-            Path(f"{d}/c.json").write_text(json.dumps(dict(base, cancel_after_hours=2, cancel_warn_hours=0)))
-            self.assertEqual(report.load_config(f"{d}/c.json")["cancel_after_hours"], 2)
-            Path(f"{d}/c.json").write_text(json.dumps(dict(base, cancel_after_hours=1, cancel_warn_hours=0)))
-            with self.assertRaisesRegex(report.ConfigError, "idle_hours or more"):
-                report.load_config(f"{d}/c.json")
-
-    def test_slack_is_the_default_and_keeps_its_steps(self):
+    def test_slack_is_the_default_and_cancels_at_the_same_hours(self):
         base = test_report.ConfigTests.BASE
         with tempfile.TemporaryDirectory() as d:
             Path(f"{d}/c.json").write_text(json.dumps(dict(base, cancel_after_hours=2)))
-            with self.assertRaisesRegex(report.ConfigError, "exceed"):
+            self.assertEqual(report.load_config(f"{d}/c.json")["cancel_after_hours"], 2)
+            Path(f"{d}/c.json").write_text(json.dumps(dict(base, cancel_after_hours=1)))
+            with self.assertRaisesRegex(report.ConfigError, "idle_hours or more"):
                 report.load_config(f"{d}/c.json")
             Path(f"{d}/c.json").write_text(json.dumps(base))
             self.assertEqual(report.load_config(f"{d}/c.json")["notify_medium"], "slack")
+
+    def test_a_config_still_naming_the_warning_hours_loads(self):
+        """The package reaches a host before its role rewrites the config: the retired
+        keys are accepted and read by nothing."""
+        base = test_report.ConfigTests.BASE
+        with tempfile.TemporaryDirectory() as d:
+            Path(f"{d}/c.json").write_text(
+                json.dumps(dict(base, cancel_after_hours=2, cancel_warn_hours=1, io_cancel_warn_hours=1))
+            )
+            cfg = report.load_config(f"{d}/c.json")
+        self.assertNotIn("cancel_warn_hours", cfg)
+        self.assertNotIn("io_cancel_warn_hours", cfg)
 
 
 class Installed(unittest.TestCase):
@@ -348,7 +343,7 @@ class Recorded(StatusChannel):
 
     def test_the_hourly_run_cancels_and_keeps_the_days_message(self):
         super().test_the_hourly_run_cancels_and_keeps_the_days_message()
-        self.assertEqual(self.made, [("idle-cancelled", "alice")], "the cancel alone: no warning came first")
+        self.assertEqual(self.made, [("idle-cancelled", "alice")], "the cancel alone, after it")
 
     def test_the_weekly_report_is_posted(self):
         with tempfile.TemporaryDirectory() as d:
@@ -394,8 +389,7 @@ class Recorded(StatusChannel):
 
 class IoNone(unittest.TestCase):
     """The I/O rule where nobody is told: alice's largest jobs on /home are cancelled once
-    she has held it io_cancel_after_hours, added up, with no DM before or after; the
-    warning hours are not read."""
+    she has held it io_cancel_after_hours, added up, with no DM before or after."""
 
     CFG = dict(test_io.IoCancel.CFG, notify_medium="none")
     CANCELS = test_io.IoCancel.CANCELS
@@ -416,8 +410,7 @@ class IoNone(unittest.TestCase):
         self.assertEqual(saved["holders"], {}, "her clock starts afresh")
 
     def test_first_seen_past_its_time_it_goes_at_once(self):
-        """On slack the warning comes first and the cancel its lead after; with nobody to
-        warn, the run that finds the time held past cancels."""
+        """The run that finds the time held past cancels, as on every cluster."""
         with tempfile.TemporaryDirectory() as d, mock.patch("sys.stderr", io.StringIO()):
             posted, calls, _ = self.run_io(self.held(90), d, NOW)
         self.assertEqual((posted, calls), ([], self.CANCELS))
@@ -438,7 +431,6 @@ class IoRecorded(unittest.TestCase):
             posted, calls, saved = self.run_io(self.held(55), d, NOW + 3300)
             self.assertEqual((len(posted), calls), (1, []), posted)
             self.assertIn("자동 취소: 누적 1시간", str(posted))
-            self.assertIsNone(next(iter(saved["holders"].values()))["warned"], "a record is no warning")
             posted, calls, _ = self.run_io(self.held(60), d, NOW + 3600)
         self.assertEqual((len(posted), calls), (1, self.CANCELS))
 

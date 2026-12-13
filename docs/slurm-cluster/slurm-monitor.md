@@ -683,33 +683,28 @@ come that fell on the next day its date (from the message's own time).
 A job leaves its GPUs idle (named in Slack by `IDLE_JOB` in `cluster_tools.usage_report`)
 when it has run for `slurm_usage_report_idle_hours` and every GPU it holds stayed at or
 under `slurm_usage_report_idle_util_threshold` percent the whole time
-(DCGM `DCGM_FI_DEV_GPU_UTIL_RATIO`, shown in percent). Its owner gets one DM for all
-such jobs when a job of theirs first turns idle and then by the resource tier of
-`slurm_usage_report_notice_repeat_hours` (1 hour) while any stays idle; the day message
-names them either way.
+(DCGM `DCGM_FI_DEV_GPU_UTIL_RATIO`, shown in percent).
 `slurm_usage_report_cancel_after_hours` cancels any job, batch or interactive, whose GPUs
-sat idle that long (0 = never; by default `slurm_usage_report_idle_hours`, so the run that
-first finds a job idle cancels it, idle meaning every GPU at or under 5%), tells the owner
-by DM and names it in the hour's line;
+sat idle that long (0 = never, else `slurm_usage_report_idle_hours` or more; by default
+`slurm_usage_report_idle_hours`, so the run that first finds a job idle cancels it, idle
+meaning every GPU at or under 5%), in the run that finds it: no notice comes before it
+and none is waited for (`cluster_tools.ladder`, the one rule of every cancel). The owner
+is told after, by DM, and the hour's line names it;
 it marks the job's AdminComment first (`vocab.RULE_CANCEL_MARK`, set as root, a Slurm
 administrator), so the job's own end notice (`job-notice`) is not sent as well, and
-checks the job is still its owner's (an id Slurm reused names another job). A job is
-cancelled, where `slurm_usage_report_cancel_warn_hours` is set (0 by default: no warning,
-the cancel's own DM tells), only after its warning that far ahead was tried in an
-earlier report (delivered or not; one DM for all their jobs about to go; a job warned in
-a run is not in that run's reminder too: one fact, one DM), so the setting must then
-exceed `slurm_usage_report_idle_hours`; the deploy checks the config and stops on a
-mistake. The reminder never holds a cancel back, whatever its repeat. A run makes its
-cancels first and then its DMs, its Slack calls bounded (`SLACK_BUDGET`, half the unit's
-20 minutes), so a Slack that hangs cannot stop a cancel; each cancel is a line in the
+checks the job is still its owner's (an id Slurm reused names another job). A job idle
+and not cancelled (the cancel off, or set above `slurm_usage_report_idle_hours`) gets its
+owner one DM for all such jobs, then by the resource tier of
+`slurm_usage_report_notice_repeat_hours` (1 hour) while any stays idle; that DM never
+holds a cancel back. The day message names them either way. A run makes its cancels
+first and then its DMs, its Slack calls bounded (`SLACK_BUDGET`, half the unit's 20
+minutes), so a Slack that hangs cannot stop a cancel; each cancel is a line in the
 unit's journal on every cluster. Each run writes its last success
 (`slurm_usage_report_last_success_timestamp_seconds{run}`, `SlurmUsageReportRunStale`).
 
 Where the cluster tells nobody (`cluster_person_notices` false: `cluster_notify_medium`
 none, or no bot token; the published policy page is the notice) no person gets a DM,
-and a job is cancelled the run that finds its
-GPUs idle `slurm_usage_report_cancel_after_hours` (`slurm_usage_report_idle_hours` or
-more), with no warning, and the I/O rule's cancel comes at its added-up time. The
+and the cancels come as on every cluster. The
 channels are switches of their own: with a bot token and `slack_channels.status` the
 hourly, weekly and daily reports are posted all the same, naming people as text, and the
 administrators' channel gets what it gets. With neither, only the two runs that act
@@ -724,7 +719,7 @@ same tiers (idle GPUs, the shared disk's I/O, a disk past its level, SSH, the al
 that name a person) and each cancel's, and writes them there marked `not sent`. The
 record is never a notice to the person: no cancel waits for it.
 
-The three DMs (the notice, the warning, the cancel done)
+The two DMs (the notice, the cancel done)
 share one frame (`usage_report.idle_text`): how many jobs; each with how long its GPUs
 have been idle by the rule's own clock, the highest utilisation any of them reached in
 the rule's window and, while the cancel is on, the time it goes if that lasts; then the

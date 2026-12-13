@@ -20,8 +20,7 @@ DATA = {
     "rules": [
         {"id": "gpu-idle", "title": "GPU 유휴 잡", "action": "notice, cancel", "check": "tool part",
          "anchor": "policy/rules/#gpu-idle", "active": True,
-         "values": {"slurm_usage_report_idle_hours": 2, "slurm_usage_report_cancel_after_hours": 6,
-                    "slurm_usage_report_cancel_warn_hours": 1}},
+         "values": {"slurm_usage_report_idle_hours": 2, "slurm_usage_report_cancel_after_hours": 6}},
         {"id": "scratch-purge", "title": "/scratch 정리", "action": "purge", "check": "tool", "active": True,
          "anchor": "policy/rules/#scratch", "values": {"scratch_space_stale_days": 60, "scratch_space_grace_days": 14}},
         {"id": "ssh-rate", "title": "SSH 접속 빈도", "action": "notice, refuse", "check": "tool", "active": True,
@@ -34,7 +33,7 @@ DATA = {
         {"id": "io-heavy", "title": "공유 스토리지 I/O 과다 점유", "action": "notice, cancel", "check": "tool", "active": True,
          "anchor": "policy/rules/#io",
          "values": {"slurm_usage_report_io_share": 0.25, "slurm_usage_report_io_minutes": 15,
-                    "slurm_usage_report_io_cancel_after_hours": 1, "slurm_usage_report_io_cancel_warn_hours": 0.5,
+                    "slurm_usage_report_io_cancel_after_hours": 1,
                     "slurm_usage_report_io_cancel_window_hours": 3, "io_mounts": ["/home"], "io_over_minutes": 15, "io_slow_minutes": 5, "io_kept_processes": ["sshd", "tmux: server"],
                     "io_slow_seconds": {"/home": 0.1}, "io_cancel_spared_share": 0.05}},
         *({"id": i, "title": i, "action": "notice", "check": "tool", "active": True, "anchor": f"policy/rules/#{i}", "values": {}}
@@ -80,19 +79,16 @@ class Blocks(unittest.TestCase):
         on = self.ruled("gpu-idle")
         off = self.ruled("gpu-idle", slurm_usage_report_cancel_after_hours=0)
         self.assertEqual(blocks.idle_rule(on), "잡이 할당받은 GPU를 **모두 쓰지 않으면** **2시간**부터 알려 드리고, "
-                         "**6시간째에 자동으로 취소**합니다. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
+                         "**6시간째에 자동으로 취소**하고 알려 드립니다. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
         self.assertIn("**2시간**부터 알려 드립니다.", blocks.idle_rule(off))
         self.assertNotIn("취소", blocks.idle_rule(off))
         hourly = dict(on, rules=[dict(r, repeat_hours=1.0) for r in on["rules"]])
         self.assertIn("**2시간**부터 1시간마다 알려 드리고", blocks.idle_rule(hourly))
 
     def test_a_cancel_when_found_idle_is_one_sentence_and_one_notice(self):
-        found = self.ruled(
-            "gpu-idle", slurm_usage_report_cancel_after_hours=2, slurm_usage_report_cancel_warn_hours=0
-        )
+        found = self.ruled("gpu-idle", slurm_usage_report_cancel_after_hours=2)
         self.assertEqual(blocks.idle_rule(found), "잡이 할당받은 GPU를 **2시간 동안 모두 쓰지 않으면** **자동으로 취소**하고 "
                          "알려 드립니다. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
-        self.assertNotIn("warn", blocks.idle_figures(found))
         self.assertEqual(blocks.idle_figures(found)["cancel"], "2시간")
 
     def test_the_idle_rule_claims_no_channel_and_follows_the_register(self):
@@ -134,20 +130,21 @@ class Blocks(unittest.TestCase):
                 blocks.body(DATA, bad)
 
     def test_the_io_rule_counts_added_up_time_and_cancels_only_where_the_cluster_does(self):
-        """Owner 2026-12-04: one DM at the warning step, then the cancel; the figures are the
-        register's, so a notice and the rules page cannot state two rules. Owner 2026-12-05:
+        """Owner 2026-12-14: the DM at io_minutes, the cancel at its time, told after; the
+        figures are the register's, so a notice and the rules page cannot state two rules. Owner 2026-12-05:
         the notice says the rule in few words (과다 점유, the time added up);
         owner 2026-12-07: so does the rules page, with no list of the cases nothing is
         cancelled."""
         on = blocks.body(DATA, "rule:io-heavy")
         for part in ("`/home` 디스크를 쓴 시간 가운데", "최근 15분 평균 점유율이 **25% 이상**",
                      "응답이 **0.1초**보다 느린 컴퓨팅 노드가 **1대 이상**이면 **과다 점유**", "최근 **3시간**을 합산",
-                     "누적 **30분**: DM으로", "누적 **1시간**: 내 잡과 로그인 노드 프로세스 가운데 점유율이 큰 것부터, 내 점유율이 25% 미만",
+                     "누적 **15분**: DM으로", "누적 **1시간**: 내 잡과 로그인 노드 프로세스 가운데 점유율이 큰 것부터, 내 점유율이 25% 미만",
+                     "자동으로 취소하고 알려 드립니다.",
                      "로그인 셸과 `tmux`처럼"):  # fmt: skip
             self.assertIn(part, on)
-        figures = ("share", "nodes", "over", "slow", "mean", "spared", "window", "notice", "cancel", "lead")
+        figures = ("share", "nodes", "over", "slow", "mean", "spared", "window", "notice", "cancel")
         self.assertEqual([blocks.body(DATA, f"rule:io-heavy:{f}") for f in figures],
-                         ["25%\n", "1대\n", "15분\n", "0.1초\n", "5분\n", "5%\n", "3시간\n", "30분\n", "1시간\n", "30분\n"])  # fmt: skip
+                         ["25%\n", "1대\n", "15분\n", "0.1초\n", "5분\n", "5%\n", "3시간\n", "15분\n", "1시간\n"])  # fmt: skip
         site = self.ruled("io-heavy", io_cancel_spared_share=0.066)
         self.assertEqual(blocks.body(site, "rule:io-heavy:spared"), "6.6%\n", "2026-12-09: never 7% for 6.6%")
         off = self.ruled("io-heavy", slurm_usage_report_io_cancel_after_hours=0)
@@ -291,8 +288,8 @@ class Blocks(unittest.TestCase):
         """Owner 2026-12-05: a notice's lead is noun phrases, so it takes a rule's figures,
         not the rules page's sentence."""
         self.assertEqual(
-            [blocks.body(DATA, f"rule:gpu-idle:{f}") for f in ("told", "cancel", "warn")],
-            ["2시간\n", "6시간\n", "1시간\n"],
+            [blocks.body(DATA, f"rule:gpu-idle:{f}") for f in ("told", "cancel", "level")],
+            ["2시간\n", "6시간\n", "0%\n"],
         )
         limited = dict(DATA, login={"cpus": 8, "memory_gib": 64, "tasks": 4096})
         self.assertEqual(
@@ -721,11 +718,11 @@ class NobodyTold(unittest.TestCase):
         self.assertIn("**14일 뒤**에 알림 없이 정리합니다", blocks.body(d, "rule:scratch-purge"))
         io = blocks.body(d, "rule:io-heavy")
         self.assertIn("- 누적 **1시간**: 내 잡과 로그인 노드 프로세스 가운데 점유율이 큰 것부터", io)
-        self.assertNotIn("- 누적 **30분**", io, "no notice step")
+        self.assertNotIn("- 누적 **15분**", io, "no notice step")
         self.assertIn("알림 없이 자동으로 취소합니다", io)
         self.assertEqual(blocks.body(d, "rule:outbound-ssh").count("거부됩니다"), 1)
 
-    def test_no_figure_of_a_warning_or_a_notice_step(self):
+    def test_no_figure_of_a_notice_step(self):
         d = self.data()
         self.assertEqual(blocks.body(d, "rule:gpu-idle:cancel"), "6시간\n")
         for gone in ("rule:gpu-idle:warn", "rule:io-heavy:notice", "rule:io-heavy:lead"):
@@ -737,7 +734,9 @@ class NobodyTold(unittest.TestCase):
         self.assertIn("**알림 없이**", said)
         self.assertIn("이 규정 페이지가 안내입니다", said)
         self.assertEqual(
-            blocks.body(DATA, "service:notify"), "규정에 따른 알림과 자동 조치 예고는 DM으로 보내 드립니다.\n"
+            blocks.body(DATA, "service:notify"),
+            "규정에 따른 알림은 DM으로 보내 드립니다. "
+            "잡 취소와 프로세스 종료는 조건이 충족되면 바로 이루어지고, 알림은 그 뒤에 갑니다.\n",
         )
         with self.assertRaises(ValueError):
             blocks.told(self.data())

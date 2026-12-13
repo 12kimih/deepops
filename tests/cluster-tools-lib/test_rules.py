@@ -414,11 +414,11 @@ class Agreement(unittest.TestCase):
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1200, now=False)):
             self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "nothing held now")
 
-    def test_io_says_a_cancel_ahead_from_the_warnings_step(self):
-        """The I/O cancel (owner 2026-12-03, by person 2026-12-04): from the warning's
-        step the caller's jobs there are on their way to the cancel."""
+    def test_io_says_a_cancel_ahead_from_the_notices_time(self):
+        """The I/O cancel (owner 2026-12-03, by person 2026-12-04): from the notice's
+        time the caller's jobs there are on their way to the cancel."""
         cfg = {"io": {"share": 0.25, "minutes": 15, "mounts": ["/home"], "cancel_after_hours": 1,
-                      "cancel_warn_hours": 0.5, "cancel_window_hours": 3}}  # fmt: skip
+                      "cancel_window_hours": 3}}  # fmt: skip
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1800, proven=False)):
             self.assertEqual(
                 rules.io("kim", cfg, judging(cfg)).state, "warn", "no proven part: no cancel ahead"
@@ -428,10 +428,10 @@ class Agreement(unittest.TestCase):
         self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상"))
         self.assertEqual(
             kim.limit,
-            "I/O 점유율 25% 이상, 응답 시간 0.1초 초과 노드 1대 이상: 누적 30분 DM 알림, 1시간 자동 취소 (최근 3시간)",
+            "I/O 점유율 25% 이상, 응답 시간 0.1초 초과 노드 1대 이상: 누적 15분 DM 알림, 1시간 자동 취소 (최근 3시간)",
         )
-        with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1500)):
-            self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "one DM, at the warning's step")
+        with mock.patch.object(io_report, "collect", return_value=self.io_report_of(600)):
+            self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "under the notice's time")
 
     def test_the_io_row_says_which_cancel_is_on_report_only(self):
         """2026-12-06: a cancel the site only records for now is said as that wherever
@@ -455,7 +455,7 @@ class Agreement(unittest.TestCase):
         data = {"minutes": 15, "window": 10800, "people": people,
                 "mounts": {"/home": {"total": 1.0, "slow": ["n1"], "slow_at": 0.1}}}  # fmt: skip
         cfg = {"io": {"share": 0.25, "minutes": 15, "mounts": ["/home"], "cancel_after_hours": 1,
-                      "cancel_warn_hours": 0.5, "cancel_window_hours": 3}}  # fmt: skip
+                      "cancel_window_hours": 3}}  # fmt: skip
         with mock.patch.object(io_report, "collect", return_value=data):
             self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "warn", "no node named: told only")
             cfg["io"]["login_hosts"] = ["srv"]
@@ -639,10 +639,6 @@ class NobodyTold(unittest.TestCase):
         cancel = rules.io_limit(0.25, 900, 1, 3, 0.1, told=False)
         self.assertNotIn("알림", alone + cancel)
         self.assertIn("누적 1시간 자동 취소 (최근 3시간)", cancel)
-        self.assertEqual(
-            io_report.notice_seconds(15, 1, 0.5, "none"), 900, "judged at its minutes, no warning step"
-        )
-        self.assertEqual(io_report.notice_seconds(15, 1, 0.5, "slack"), 1800)
 
     def test_the_scratch_cleanup_goes_from_its_listing(self):
         cfg = {

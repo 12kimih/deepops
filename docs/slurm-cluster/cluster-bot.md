@@ -55,13 +55,14 @@ usage report also stamps its hourly run (`SlackDmSenderStale`). On a cluster tha
 no one (`cluster_notify_medium` none) the tools write the same notices in that thread
 alone, marked `not sent` and counted as `recorded` (docs/slurm-cluster/slurm-monitor.md). A DM counts as delivered
 only once Slack answered it with the message: one for a person not linked to Slack
-reaches no one and is counted by login (`slack_dm_unlinked_total`, `SlackDmUnlinked`). An
-automatic measure does not wait for it (an I/O or idle-GPU cancel, the scratch or shared
-data cleanup; owner 2026-12-07): its lead time counts from the first attempt, which is
-recorded with whether it was delivered (`cluster_tools.notices`, `attempt`), and one
-nobody got is tried again until then. The measure's record for the administrators (the
-notices' log, the data removal log, the scratch cleanup's journal) says `notice before it not
-delivered`. A run that tried no notice is none, and nothing follows it.
+reaches no one and is counted by login (`slack_dm_unlinked_total`, `SlackDmUnlinked`). A
+cancel (I/O, idle GPUs) comes in the run its condition holds, with no notice before it,
+and is told after (`cluster_tools.ladder`). A cleanup (the scratch or shared data) does
+not wait for delivery (owner 2026-12-07): its lead time counts from the first attempt,
+which is recorded with whether it was delivered (`cluster_tools.notices`, `attempt`),
+and one nobody got is tried again until then. The removal's record for the
+administrators (the data removal log, the scratch cleanup's journal) says `notice before
+it not delivered`. A run that tried no notice is none, and nothing follows it.
 
 Every channel post goes through `cluster_tools.slack` too, and a top-level one says what
 it is (`CLASSES`: a message kept up to date, a day log's message, a scheduled report, an

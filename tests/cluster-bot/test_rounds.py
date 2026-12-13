@@ -47,7 +47,7 @@ class Down(FakeChannel):
     def call(self, method, **p):
         raise self.raises
 
-    def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None, untold=False):
+    def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None):
         raise self.raises
 
     def post(self, *args, **kw):

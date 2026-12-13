@@ -286,10 +286,10 @@
 # NFS server are kept then; name one here to remove it where nothing wants it.
 #deepops_component_removals: []
 
-# How the cluster tells a person of a rule (a notice, a warning, a cancel): slack (a DM;
-# a cancel or a removal follows its notice and warning, tried, delivered or not), none
-# (nobody is told: each rule acts once its condition has held its time, with no notice,
-# warning or repeat; the published policy page is the notice), or email (no role sends
+# How the cluster tells a person of a rule (a notice, a cancel): slack (a DM; a cancel
+# comes when its condition holds and is told after, a removal follows its notice, tried,
+# delivered or not), none (nobody is told: each rule acts once its condition has held
+# its time, with no notice or repeat; the published policy page is the notice), or email (no role sends
 # it yet). Every sender of a person's notice reads one answer that follows from it,
 # cluster_person_notices (slack with slack_bot_token set): false turns off what reaches
 # a person (DMs, job notices, the scratch cleanup's wait for a notice), never a measure,

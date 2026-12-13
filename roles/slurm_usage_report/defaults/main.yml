@@ -7,7 +7,7 @@
 # people once the Slack bot token (slack_bot_token in roles/slack_defaults) is set; the app's
 # scopes are the generated manifest's (cluster_bot.commands API_SCOPES). Where the
 # cluster tells nobody by choice (cluster_notify_medium none) everything runs all the same:
-# no DM goes and no cancel waits for a warning, and each notice is in the administrators'
+# no DM goes, and each notice is in the administrators'
 # record alone (slack_dm_log_channel). Without a token it is the rules' enforcer alone: the
 # hourly run and the I/O run, which cancel and say each cancel in their journal.
 
@@ -44,16 +44,16 @@ slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
 # The report links the site facts' dashboard_url (cluster_tools_lib, from
 # grafana_root_url), read on the host through cluster_tools.site; empty drops the link.
 
-# The thresholds of the rule on jobs leaving their GPUs idle (idle_hours, idle_util_threshold, cancel_after_hours,
-# cancel_warn_hours) and the I/O notices' (io_share, io_minutes, io_busy):
+# The thresholds of the rule on jobs leaving their GPUs idle (idle_hours, idle_util_threshold,
+# cancel_after_hours) and the I/O notices' (io_share, io_minutes, io_busy):
 # roles/slurm_usage_report_defaults, which `usage` reads too (cluster_tools.rules).
-# The owners of such jobs get a DM, once per person for all of them, when a job of
-# theirs first turns idle, then by the resource tier while any stays idle
-# (slurm_usage_report_notice_repeat_hours): the cancel (cancel_after_hours) bounds how long that goes
-# on. The day message's hourly line names them as text.
-# Each DM of the rule states its criterion, what was measured of each job and when a
-# cancel follows (cluster_tools.usage_report.idle_text): the words are the tool's, as
-# every other rule's; a site sets the thresholds.
+# The run that finds a job idle cancel_after_hours cancels it, then tells its owner by
+# DM. A job idle and not cancelled (the cancel off, or later than idle_hours) gets its
+# owner a DM, once per person for all of them, then by the resource tier while any
+# stays idle (slurm_usage_report_notice_repeat_hours). The day message's hourly line
+# names them as text. Each DM of the rule states its criterion and what was measured of
+# each job (cluster_tools.usage_report.idle_text): the words are the tool's, as every
+# other rule's; a site sets the thresholds.
 
 # The I/O rule's run (systemd OnCalendar, every 5 minutes): the people holding a
 # measured export (io_fairness_models, roles/io_defaults; the rule and its steps are in

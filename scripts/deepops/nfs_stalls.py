@@ -3,7 +3,7 @@
 
     scripts/deepops/nfs_stalls.py [--since WHEN] [--until WHEN] [--split WHEN ...]
                                   [--mount /home] [--url URL] [--usage CONFIG.json]
-                                  [--share F] [--warn-hours H] [--after-hours H]
+                                  [--share F] [--minutes M] [--after-hours H]
                                   [--window-hours H] [--nodes N] [--events] [--bases]
 
 Run on a host that reaches Prometheus (the cluster's site file names it, else --url).
@@ -238,12 +238,12 @@ def fetch_rule(prom, mount, start, end):
     }
 
 
-def replay(data, sign, share, slow, stall, warn, after, window, nodes=1):
+def replay(data, sign, share, slow, stall, notice, after, window, nodes=1):
     """[(kind, user, time, cumulative seconds, share)] of the rule over DATA: a person
     holds while their share over 15 minutes is at SHARE or more and SIGN was true in
-    those minutes; told ("told") at WARN cumulative seconds within WINDOW while holding,
-    ended ("ended") at AFTER, no sooner than AFTER - WARN after being told. One of each
-    per window: what the rule does next depends on what it ended."""
+    those minutes; told ("told") at NOTICE cumulative seconds within WINDOW while
+    holding, ended ("ended") at AFTER, whether told or not. One of each per window: what
+    the rule does next depends on what it ended."""
     times = sorted(data["total"])
     seconds = defaultdict(dict)
     hosts_of = defaultdict(lambda: defaultdict(set))
@@ -297,15 +297,10 @@ def replay(data, sign, share, slow, stall, warn, after, window, nodes=1):
             if not held[t]:
                 continue
             total = sum(RULE_STEP for x in range(t - window + RULE_STEP, t + 1, RULE_STEP) if held.get(x))
-            if total >= warn and (told is None or t - told >= window):
+            if total >= notice and (told is None or t - told >= window):
                 told = t
                 events.append(("told", user, t, total, held[t]))
-            if (
-                total >= after
-                and told is not None
-                and t - told >= after - warn
-                and (ended is None or t - ended >= window)
-            ):
+            if total >= after and (ended is None or t - ended >= window):
                 ended = t
                 events.append(("ended", user, t, total, held[t]))
     return sorted(events, key=lambda e: (e[2], e[1], e[0]))
@@ -367,7 +362,7 @@ def report(rows, splits, out):
 def report_replay(data, figures, events, out):
     print("\n== replay of the I/O rule", file=out)
     print(
-        f"share {figures['share']:.0%}, slow {figures['slow']:g} s, told at {figures['warn'] / 60:g} min, "
+        f"share {figures['share']:.0%}, slow {figures['slow']:g} s, told at {figures['notice'] / 60:g} min, "
         f"ended at {figures['after'] / 60:g} min, within {figures['window'] / 3600:g} h",
         file=out,
     )
@@ -460,7 +455,7 @@ def main(argv=None, out=sys.stdout):
     parser.add_argument("--url")
     parser.add_argument("--usage", default=USAGE)
     parser.add_argument("--share", type=float)
-    parser.add_argument("--warn-hours", type=float)
+    parser.add_argument("--minutes", type=int)
     parser.add_argument("--after-hours", type=float)
     parser.add_argument("--window-hours", type=float)
     parser.add_argument("--nodes", type=int)
@@ -484,19 +479,17 @@ def main(argv=None, out=sys.stdout):
     rule = read_json(args.usage).get("io") or {}
     given = {
         "share": args.share if args.share is not None else rule.get("share"),
-        "warn": args.warn_hours if args.warn_hours is not None else rule.get("cancel_warn_hours"),
+        "minutes": args.minutes if args.minutes is not None else rule.get("minutes"),
         "after": args.after_hours if args.after_hours is not None else rule.get("cancel_after_hours"),
         "window": args.window_hours if args.window_hours is not None else rule.get("cancel_window_hours"),
     }
-    missing = [f"--{k}{'' if k == 'share' else '-hours'}" for k, v in given.items() if not v]
+    missing = [f"--{k}{'' if k in ('share', 'minutes') else '-hours'}" for k, v in given.items() if not v]
     if missing:
         print(f"\nno replay: {args.usage} does not say the rule's {', '.join(missing)}; give them", file=out)
         return 0
-    after, warn = round(given["after"] * 3600), round(given["warn"] * 3600)
     figures = {
         "share": given["share"], "slow": slow, "stall": stall, "nodes": args.nodes or rule.get("slow_nodes") or 1,
-        # the step that tells is "warn" hours before the one that ends
-        "warn": after - warn, "after": after, "window": round(given["window"] * 3600),
+        "notice": given["minutes"] * 60, "after": round(given["after"] * 3600), "window": round(given["window"] * 3600),
     }  # fmt: skip
     report_replay(fetch_rule(prom, args.mount, start, end), figures, args.events, out)
     return 0

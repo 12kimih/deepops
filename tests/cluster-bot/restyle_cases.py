@@ -61,7 +61,7 @@ BUSY = {("n2", 0): 80.0}
 GPUS = [("n1", 0), ("n1", 1), ("n1", 2), ("n2", 0)]
 CFG = {
     "idle_util_threshold": 5, "idle_hours": 4, "notify_repeat_hours": 24, "cancel_after_hours": 8,
-    "cancel_warn_hours": 2, "repeat_weeks": 2, "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5,
+    "repeat_weeks": 2, "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5,
     "channel": "#status", "admin_channel": "#admin", "admin_mention": "", "people": ["alice", "bob", "carol"],
     "disk_fill": 0.8, "disk_fill_top": 5, "stale_days": 60, "holds_on": False,
 }  # fmt: skip

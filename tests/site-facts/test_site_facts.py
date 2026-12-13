@@ -881,7 +881,6 @@ class PublicAllowList(unittest.TestCase):
                 "warn_fraction",
                 "idle_hours",
                 "cancel_after_hours",
-                "cancel_warn_hours",
                 "leave_grace_days",
                 "shared_stale_days",
                 "interactive_team_qos",
