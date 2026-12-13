@@ -1,0 +1,30 @@
+---
+# web_gateway -- the one web address a cluster shows to the outside: nginx in front of
+# Grafana (roles/grafana), which itself listens on loopback and signs people in.
+#
+# Grafana can serve TLS by itself, but it takes a client's address from the request's
+# X-Forwarded-For and X-Real-IP headers, whoever sends them: served directly, a guesser
+# names another address in each try, and a ban read from its log would hit someone else
+# (observed on 13.4.0, 2026-12-13). The gateway writes those headers itself, logs the
+# connection's own address for roles/fail2ban's web jail, and slows down password tries.
+
+# present, absent or kept (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components.
+web_gateway_state: present
+
+# The public name, the port and the log: roles/web_gateway_defaults.
+
+# The certificate chain and its key, as files under the inventory (the key vaulted).
+# Required: the gateway never serves without TLS.
+web_gateway_tls_cert_src: ""
+web_gateway_tls_key_src: ""
+web_gateway_tls_dir: /etc/ssl/web-gateway
+
+# Where Grafana listens, as the gateway reaches it.
+web_gateway_upstream: "{{ grafana_upstream }}"
+
+# Password tries from one address: this many a minute, and this many at once before the
+# rest are answered 429. Grafana also stops a login name after five wrong passwords in
+# five minutes, and roles/fail2ban bans the address (fail2ban_web).
+web_gateway_login_per_minute: 10
+web_gateway_login_burst: 5

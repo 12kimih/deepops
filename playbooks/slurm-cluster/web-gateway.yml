@@ -1,0 +1,18 @@
+---
+# The web gateway in front of Grafana: present on the monitoring host where the site turns
+# it on (slurm_enable_web_gateway, server_enable_web_gateway; deepops_components), removed
+# from every other host this runs on.
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: web_gateway
+      web_gateway_state: "{{ deepops_components.web_gateway | component_phase(deepops_phase) }}"
+  tags:
+    - web-gateway
+    - monitoring
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

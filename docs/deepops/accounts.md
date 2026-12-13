@@ -27,7 +27,7 @@ Settings (AUTH in `config.example/group_vars/all.yml`):
 - The roster's `reserved_logins`: names no person may have, such as the shared space's
   directory under `/home`; the roster check refuses them.
 - `ldap_readers`: the read-only accounts that search the directory. `sssd` is the
-  nodes'; add `dex` for Open OnDemand's login. Their passwords are files under
+  nodes', `grafana` finds who signs in there. Their passwords are files under
   `ldap_secrets_dir` (`files/ldap/<reader>.password`). The first play of
   `authentication.yml` makes them when missing (`roles/site_secrets`, vaulted), so
   nobody types or chooses them. If a file is lost, a new one is made, and the directory
@@ -311,7 +311,7 @@ Run each command from `~/deepops`. Preview with `--check` first.
    An administrator whose local account stays on the controller (the path in when the
    directory is down, `cluster_sudoers_local_people`) has two passwords: `passwd` there
    changes the local one only (in common-password `pam_unix`, `[success=2]`, comes first
-   and jumps past `pam_sss` on success), while the compute nodes and the portal check the
+   and jumps past `pam_sss` on success), while the compute nodes and Grafana check the
    directory's. Change that one on the controller with
    `LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldappasswd -x -ZZ -H ldap://<controller> -D uid=<login>,ou=people,<suffix> -W -A -S`.
 
@@ -339,25 +339,22 @@ retires the old login scripts (`/etc/profile.d/ssh-key.sh`, `.csh`) that made ev
 user an unprotected key pair and authorized it; keys users already have stay theirs.
 Setting the group back to `""` removes the files.
 
-## Signing in to the portal with Slack
+## Signing in to Grafana with Slack
 
-`open_ondemand_login: slack` lets people into Open OnDemand, and the services behind it,
-with the Slack account the roster names (`slack`), without a password of the cluster's.
-Slack says which member of the workspace a browser belongs to; the roster says which
-account that is. Accounts, their names and their passwords stay as they are (`sudo`, SSH).
-Whoever is not on the roster is refused, and someone taken off it at the next request
-after a `--tags people` run. `open_ondemand_login: ldap` goes back to the password.
-Signing out, in the portal or in Grafana behind it (`grafana_signout_url`), ends the portal's
-login and not the browser's Slack login: "Sign in" then asks for nothing.
+With `grafana_slack_client_id` set, Grafana lets people in with the Slack account the
+roster names (`slack`, a member ID), besides the cluster's password. Slack says which
+member of the workspace a browser belongs to; the roster says which account that is, and
+both ways lead to the same Grafana user. Whoever is not on the roster is refused, and
+someone taken off it is removed from Grafana at the next `--tags people` run.
 
 1. At api.slack.com/apps, create an app for this alone ("Create New App", then the choice
    that starts from scratch) in the workspace. It needs no scope, no bot and no install.
-2. Under "OAuth & Permissions", add the redirect URL `<open_ondemand_url>dex/callback`
+2. Under "OAuth & Permissions", add the redirect URL `<web_gateway_url>login/generic_oauth`
    and press "Save URLs" (adding it alone keeps nothing: "redirect_uri did not match").
-3. From "Basic Information", set `open_ondemand_slack_client_id`, and vault the client
-   secret: `uv run scripts/deepops/vault_set.py open_ondemand_slack_client_secret`.
-4. Set `slack_team_id` (the T... in the address of Slack in a browser) and
-   `open_ondemand_login: slack`, and run `playbooks/slurm-cluster/open-ondemand.yml`.
+3. From "Basic Information", set `grafana_slack_client_id`, and vault the client secret:
+   `uv run scripts/deepops/vault_set.py grafana_slack_client_secret`.
+4. Set `slack_team_id` (the T... in the address of Slack in a browser) and run
+   `playbooks/slurm-cluster/grafana.yml`.
 
 ## Running it
 

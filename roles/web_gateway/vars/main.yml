@@ -1,0 +1,10 @@
+---
+# The site, read by the package's nginx.conf, and the package's own default site, a page
+# on port 80 that its first installation switches on.
+web_gateway_conf: /etc/nginx/conf.d/deepops-web-gateway.conf
+web_gateway_default_site: /etc/nginx/sites-enabled/default
+# What this component installs, for its record (roles/component_record).
+web_gateway_items: >-
+  {{ ['package:nginx', 'file:' ~ web_gateway_conf,
+      'file:' ~ web_gateway_tls_dir ~ '/fullchain.pem', 'file:' ~ web_gateway_tls_dir ~ '/privkey.pem',
+      'dir:' ~ web_gateway_tls_dir, 'file:' ~ tls_expiry_dir ~ '/web_gateway.json'] }}

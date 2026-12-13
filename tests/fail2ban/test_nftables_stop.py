@@ -81,7 +81,7 @@ def drop_in():
         "ansible_managed": "test",
         "fail2ban_ignoreip": ["198.51.100.0/24"],
         "fail2ban_settings": {"bantime": -1, "findtime": "3d", "maxretry": 5},
-        "fail2ban_portal_log": "",
+        "fail2ban_web_log": "",
     }
     return render((ROLE / "templates/deepops.local.j2").read_text(), variables)
 

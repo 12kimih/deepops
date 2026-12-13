@@ -52,6 +52,9 @@ slurm_install_easybuild: false
 # nvidia_cuda_toolkit): about 8 GB of shared software tree per CUDA minor
 slurm_install_cuda_toolkit: false
 slurm_enable_monitoring: true
+# Grafana for the people, over TLS at the address of roles/web_gateway_defaults (needs a
+# name and a certificate, roles/web_gateway)
+slurm_enable_web_gateway: false
 # Daily backups of the controller with a monthly restore test (roles/slurm_backup);
 # nothing until slurm_backup_destinations is set
 slurm_enable_backup: true
@@ -238,6 +241,7 @@ server_enable_hpcsdk: false
 server_enable_dcgm: true
 # Exporters on every server; Prometheus, Alertmanager and Grafana on [server-metric]
 server_enable_monitoring: true
+server_enable_web_gateway: false
 server_enable_host_drift: true
 server_enable_raid_metrics: false
 server_enable_raid_policy: false

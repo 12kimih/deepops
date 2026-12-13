@@ -6,9 +6,38 @@
     restart_due_unit: "{{ grafana_svc_name }}"
     restart_due_paths:
       - "{{ grafana_config_dir }}/grafana.ini"
+      - "{{ grafana_config_dir }}/ldap.toml"
+      - "{{ grafana_config_dir }}/ldap-ca.crt"
       - "{{ grafana_config_dir }}/provisioning"
       - "/etc/systemd/system/{{ grafana_svc_name }}"
     restart_due_handler: Restart grafana
+
+- name: Check the sign-in with Slack has what it needs
+  ansible.builtin.assert:
+    that:
+      - grafana_slack_client_secret | length > 0
+      - slack_team_id is match('^[TE][A-Z0-9]+$')
+      - _grafana_slack_members | length > 0
+      - _grafana_slack_members | map(attribute='value') | unique | length == _grafana_slack_members | length
+      - grafana_root_url is match('https://')
+    fail_msg: >-
+      grafana_slack_client_id needs grafana_slack_client_secret (vaulted), slack_team_id (T...),
+      an https grafana_root_url (web_gateway_server_name), and people with a Slack member ID of
+      their own in the roster (docs/deepops/accounts.md).
+    quiet: true
+  when: _grafana_slack_enabled | bool
+
+# A Viewer, signed in or not, may send any query to the data source
+# (https://grafana.com/docs/grafana/latest/setup-grafana/configure-security/).
+- name: Refuse Grafana without a sign-in where others reach it
+  ansible.builtin.assert:
+    that: grafana_listen_address in ['127.0.0.1', '::1', 'localhost'] and grafana_root_url | length == 0
+    fail_msg: >-
+      grafana_anonymous_enabled is for a Grafana on loopback that no web gateway shows: this one
+      listens on {{ grafana_listen_address or 'every address' }}, grafana_root_url
+      {{ grafana_root_url or 'empty' }}.
+    quiet: true
+  when: grafana_anonymous_enabled | bool
 
 - name: Record what this component installs
   ansible.builtin.include_role:
@@ -61,43 +90,6 @@
   loop:
     - "{{ grafana_data_dir }}"
 
-# Behind a reverse proxy Grafana listens on its socket only (grafana_socket,
-# roles/prometheus_paths), in a directory its own account and the proxy's group alone may
-# enter. /run is empty after a boot: tmpfiles makes the directory then.
-- name: Give the socket its directory
-  when: grafana_socket | length > 0
-  block:
-    - name: Look up the proxy's group
-      ansible.builtin.getent:
-        database: group
-        key: "{{ grafana_socket_group }}"
-
-    - name: Note the proxy's group
-      ansible.builtin.set_fact:
-        _grafana_socket_gid: "{{ ansible_facts.getent_group[grafana_socket_group][1] }}"
-
-    - name: Make the socket's directory at every boot
-      ansible.builtin.copy:
-        dest: "{{ _grafana_tmpfiles }}"
-        owner: root
-        group: root
-        mode: "0644"
-        content: |
-          # Managed by roles/grafana: the directory of Grafana's socket, for the reverse proxy alone.
-          d {{ grafana_socket | dirname }} 0750 {{ grafana_user_id }} {{ _grafana_socket_gid }} -
-      register: grafana_socket_dir
-
-    - name: Make the socket's directory now
-      change_command:
-        argv: [systemd-tmpfiles, --create, "{{ _grafana_tmpfiles }}"]
-      when: grafana_socket_dir is changed
-
-- name: Remove the socket's directory rule
-  ansible.builtin.file:
-    path: "{{ _grafana_tmpfiles }}"
-    state: absent
-  when: grafana_socket | length == 0
-
 # Before the provider config and the restart: Grafana starts with every file in place,
 # so a changed provider path never leaves it without the dashboards. A file picked up
 # by a provider still on an old folder is re-homed by the reconcile below.
@@ -144,6 +136,54 @@
     mode: "0640"
   notify: Restart grafana
 
+- name: Let Grafana sign in the cluster's accounts
+  when: grafana_ldap_enabled | bool
+  block:
+    - name: Trust another directory's CA
+      ansible.builtin.copy:
+        src: "{{ grafana_ldap_ca_src }}"
+        dest: "{{ grafana_config_dir }}/ldap-ca.crt"
+        owner: root
+        group: root
+        mode: "0644"
+      when: grafana_ldap_ca_src | length > 0
+      notify: Restart grafana
+
+    - name: Trust the directory's CA
+      ansible.builtin.include_role:
+        name: internal_ca
+        tasks_from: trust
+      vars:
+        internal_ca_name: "{{ ldap_ca_name }}"
+        internal_ca_host: "{{ ldap_server_host }}"
+        internal_ca_trust_path: "{{ grafana_config_dir }}/ldap-ca.crt"
+      when: grafana_ldap_ca_src | length == 0
+
+    - name: Restart Grafana on a changed CA
+      ansible.builtin.debug:
+        msg: The directory's CA changed.
+      changed_when: true
+      when: (internal_ca_trust_result | default({})) is changed
+      notify: Restart grafana
+
+    # Holds the reader's password; the container runs as uid 472, gid 0.
+    - name: Install the directory's sign-in
+      diff: false  # the file holds a secret; --diff would print it
+      ansible.builtin.template:
+        src: ldap.toml.j2
+        dest: "{{ grafana_config_dir }}/ldap.toml"
+        owner: root
+        group: root
+        mode: "0640"
+      notify: Restart grafana
+
+- name: Remove the directory's sign-in
+  ansible.builtin.file:
+    path: "{{ grafana_config_dir }}/{{ item }}"
+    state: absent
+  loop: [ldap.toml, ldap-ca.crt]
+  when: not grafana_ldap_enabled | bool
+
 - name: Run Grafana
   ansible.builtin.include_role:
     name: container_service
@@ -152,30 +192,23 @@
       unit: "{{ grafana_svc_name }}"
       description: Grafana
       image: "{{ grafana_container }}"
-      # In the proxy's group as well, which Grafana needs to give its socket that group.
-      options: "{{ ['--network host'] + (['--group-add ' ~ _grafana_socket_gid] if grafana_socket else []) }}"
+      options: [--network host]
       cpus: "{{ grafana_max_cpu }}"
       memory: "{{ grafana_max_memory }}"
-      mounts: >-
-        {{ [{'src': grafana_config_dir, 'dst': '/etc/grafana', 'readonly': true},
-            {'src': grafana_data_dir, 'dst': '/var/lib/grafana'}]
-           + ([{'src': grafana_socket | dirname, 'dst': grafana_socket | dirname}] if grafana_socket else []) }}
-      # A socket a killed Grafana left keeps the next one from listening ("bind: address
-      # already in use"); a stopped one removes its own.
-      exec_start_pre: "{{ [['/usr/bin/rm', '-f', grafana_socket]] if grafana_socket else [] }}"
+      mounts:
+        - {src: "{{ grafana_config_dir }}", dst: /etc/grafana, readonly: true}
+        - {src: "{{ grafana_data_dir }}", dst: /var/lib/grafana}
       state: "{{ grafana_service_state }}"
       enabled: "{{ grafana_service_enabled }}"
       notify: [Restart grafana]
       backup: {paths: ["{{ grafana_data_dir }}"], dir: "{{ grafana_backup_dir }}", keep: "{{ grafana_backup_keep }}"}
       health_url: "{{ _grafana_url }}/api/health"
-      health_socket: "{{ grafana_socket }}"
 
 # roles/container_service ran the pending restarts and waited for /api/health.
 # grafana.ini sets the password only when the database is first created.
 - name: Check the admin password
   ansible.builtin.uri:
     url: "{{ _grafana_url }}/api/user"
-    unix_socket: "{{ grafana_socket or omit }}"
     user: "{{ grafana_cfg_user }}"
     password: "{{ grafana_cfg_pass }}"
     force_basic_auth: true
@@ -202,17 +235,17 @@
 
 # Provisioning never moves a dashboard to a changed folder, renames the folder or removes
 # a dashboard it stopped managing; this converges those (see the script).
-- name: Reconcile dashboards and folders
+- name: Reconcile dashboards, folders and who is signed in
   ansible.builtin.script:
     cmd: >-
       grafana_reconcile.py
       --url {{ _grafana_url }}
-      {{ ('--unix-socket ' ~ (grafana_socket | quote)) if grafana_socket else '' }}
       --ini {{ (grafana_config_dir ~ '/grafana.ini') | quote }}
       --folder-uid {{ grafana_dashboard_folder_uid | quote }}
       --folder-title {{ grafana_dashboard_folder | quote }}
       --dashboards-path {{ grafana_dashboards_dir | quote }}
       --retire {{ grafana_retired_dashboards | map('quote') | join(' ') }}
+      {{ ('--people ' ~ (grafana_people | map('quote') | join(' '))) if grafana_people | length > 0 else '' }}
       {{ '--check' if ansible_check_mode else '' }}
     executable: python3
   check_mode: false  # the script reports instead of acting under --check

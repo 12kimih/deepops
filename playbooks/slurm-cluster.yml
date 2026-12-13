@@ -273,6 +273,11 @@
   vars:
     deepops_phase: install
 
+- name: Install monitoring services | Install the web gateway
+  import_playbook: slurm-cluster/web-gateway.yml
+  vars:
+    deepops_phase: install
+
 - name: Install monitoring exporters | Install prometheus node exporter
   import_playbook: slurm-cluster/prometheus-node-exporter.yml
   vars:
@@ -805,6 +810,11 @@
 
 - name: Remove the node exporter where it is no longer wanted
   import_playbook: slurm-cluster/prometheus-node-exporter.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the web gateway where it is no longer wanted
+  import_playbook: slurm-cluster/web-gateway.yml
   vars:
     deepops_phase: remove
 

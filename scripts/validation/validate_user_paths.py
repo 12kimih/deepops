@@ -13,7 +13,7 @@ Tiers (only local runs unless named):
            cluster tools, Slurm's read commands, modules and a compile with each CUDA
            module, uv's documented recipe, enroot import/create/start/remove of a small
            pinned image, the registry credentials file, the environment of login and
-           non-login shells, the shared model cache, the portal, the documentation links
+           non-login shells, the shared model cache, the dashboards, the documentation links
   policy   no job starts: the rules the cluster enforces on users are in force (the
            limits shown against the ones the docs state, the notice services, this
            login's caps, and each submit rule of the site's job_submit policy asked of
@@ -962,34 +962,34 @@ def enroot_credentials(ctx):
     return f"{len(entries)} lines"
 
 
-# --- local: the portal and the documentation ------------------------------------------
+# --- local: the dashboards and the documentation --------------------------------------
 
 
-@step("portal", "local")
-def portal(ctx):
-    """The portal answers over TLS with a valid certificate and sends a browser to its
-    login (validate_open_ondemand's check, which needs no root); the dashboards URL
-    answers."""
-    import validate_open_ondemand
+@step("web", "local")
+def web(ctx):
+    """The dashboards answer over TLS with a certificate that stays valid two weeks, show
+    the sign-in page, and tell a visitor who has not signed in nothing."""
     from urllib.parse import urlsplit
 
-    url = ctx.args.portal_url or site.info().get("dashboard_url", "")
+    url = (ctx.args.web_url or site.info().get("dashboard_url", "")).rstrip("/")
     if not url:
-        raise Skip("no portal URL (--portal-url, or dashboard_url in the cluster tools' site file)")
-    parts = urlsplit(url)
-    root = f"{parts.scheme}://{parts.netloc}"
-    result = {"errors": []}
-    validate_open_ondemand.check_tls_and_login(result, root, parts.hostname, parts.port or 443, 14)
-    ctx.command, ctx.output = (
-        ["GET", root + "/pun/sys/dashboard"],
-        json.dumps({k: v for k, v in result.items() if k != "errors"}),
-    )
-    if result["errors"]:
-        raise Fail("; ".join(result["errors"]))
-    status = http_status(url)
-    if status is None or status >= 500:
-        raise Fail(f"{url} answered {status}")
-    return f"login redirect; {url} answered {status}"
+        raise Skip("no dashboards URL (--web-url, or dashboard_url in the cluster tools' site file)")
+    ctx.command = ["GET", url + "/login"]
+    parts, left = urlsplit(url), None
+    if parts.scheme == "https":
+        context = ssl.create_default_context()
+        with socket.create_connection((parts.hostname, parts.port or 443), timeout=15) as sock:
+            with context.wrap_socket(sock, server_hostname=parts.hostname) as tls:
+                left = int((ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"]) - time.time()) // 86400)
+        if left < 14:
+            raise Fail(f"the certificate of {parts.hostname} ends in {left} days")
+    page, visitor = http_status(url + "/login"), http_status(url + "/api/search")
+    ctx.output = f"/login {page}, /api/search without a sign-in {visitor}"
+    if page != 200:
+        raise Fail(f"{url}/login answered {page}")
+    if visitor != 401:
+        raise Fail(f"{url}/api/search answered {visitor} to someone who has not signed in")
+    return f"sign-in page at {url}" + (f", certificate valid {left} days" if left is not None else "")
 
 
 def http_status(url, timeout=15):
@@ -2691,7 +2691,9 @@ def parse_args(argv):
         "--work-base", default="", help="where job tiers make their directory (default: <scratch>/$USER)"
     )
     p.add_argument("--prometheus", default="", help="Prometheus URL (default: the cluster tools' site file)")
-    p.add_argument("--portal-url", default="", help="the portal URL (default: the site file's dashboard_url)")
+    p.add_argument(
+        "--web-url", default="", help="the dashboards' URL (default: the site file's dashboard_url)"
+    )
     p.add_argument(
         "--credentials",
         default="",

@@ -104,6 +104,13 @@ retired_settings:
   trident_helm_chart_name: trident_helm_chart (the chart name; the repository is trident_helm_repo_url) in roles/netapp-trident
   k8s_nfs_client_repo_name: k8s_nfs_client_helm_repo (installed with helm --repo, no named repository) in roles/nfs-client-provisioner
   prometheus_enabled: prometheus_service_enabled (started/stopped; _state means present/absent, docs/deepops/component-state.md)
+  grafana_auth_proxy_header: "nothing: Grafana signs people in itself (grafana_ldap_enabled, grafana_slack_client_id) behind roles/web_gateway"
+  grafana_auth_proxy_whitelist: "nothing: Grafana signs people in itself (grafana_ldap_enabled, grafana_slack_client_id) behind roles/web_gateway"
+  grafana_socket: nothing, Grafana listens on loopback (grafana_listen_address) behind roles/web_gateway
+  grafana_socket_group: nothing, Grafana listens on loopback (grafana_listen_address) behind roles/web_gateway
+  grafana_signout_url: nothing, signing out of Grafana ends the session it made itself
+  grafana_anonymous_role: nothing, a visitor is a Viewer and only where grafana_anonymous_enabled allows one
+  fail2ban_portal: fail2ban_web in roles/fail2ban (the jail of the web gateway, roles/web_gateway)
   grafana_enabled: grafana_service_enabled (started/stopped; _state means present/absent, docs/deepops/component-state.md)
   alertmanager_enabled: alertmanager_service_enabled (started/stopped; _state means present/absent, docs/deepops/component-state.md)
   slurm_exporter_enabled: slurm_exporter_service_enabled (started/stopped; _state means present/absent, docs/deepops/component-state.md)

@@ -6,7 +6,8 @@ grafana_dashboard_set_own: deepops
 grafana_items: >-
   {{ ['unit:' ~ grafana_svc_name, 'container:' ~ grafana_svc_name,
       'file:/etc/systemd/system/' ~ grafana_svc_name,
-      'file:' ~ grafana_config_dir ~ '/grafana.ini', 'file:' ~ _grafana_tmpfiles,
+      'file:' ~ grafana_config_dir ~ '/grafana.ini', 'file:' ~ grafana_config_dir ~ '/ldap.toml',
+      'file:' ~ grafana_config_dir ~ '/ldap-ca.crt',
       'file:' ~ grafana_config_dir ~ '/provisioning/datasources/prometheus-datasource.yml',
       'file:' ~ grafana_config_dir ~ '/provisioning/dashboards/prometheus-dashboard.yml']
      + grafana_dashboard_sets[grafana_dashboard_set_own] | map('regex_replace', '^', 'file:' ~ grafana_dashboards_dir ~ '/' ~ grafana_dashboard_set_own ~ '/') | list
@@ -14,9 +15,23 @@ grafana_items: >-
         'dir:' ~ grafana_config_dir ~ '/provisioning/datasources',
         'dir:' ~ grafana_config_dir ~ '/provisioning/dashboards',
         'dir:' ~ grafana_config_dir ~ '/provisioning', 'dir:' ~ grafana_config_dir] }}
-# Where deepops' own calls reach Grafana: its socket (the URL then only names the path,
-# under grafana_root_url's sub path when Grafana serves from one) or its port.
+# Where deepops' own calls reach Grafana: its port, under grafana_root_url's sub path when
+# Grafana serves from one.
 _grafana_url: >-
-  {{ ('http://localhost' if grafana_socket else 'http://localhost:' ~ grafana_port)
+  {{ 'http://' ~ (grafana_listen_address or 'localhost') ~ ':' ~ grafana_port
      ~ ((grafana_root_url | urlsplit('path')).rstrip('/') if grafana_root_url else '') }}
-_grafana_tmpfiles: /etc/tmpfiles.d/deepops-grafana.conf
+
+# Sign in with Slack (https://docs.slack.dev/authentication/sign-in-with-slack/).
+_grafana_slack_enabled: "{{ grafana_slack_client_id | string | length > 0 }}"
+_grafana_slack_authorize_url: https://slack.com/openid/connect/authorize
+_grafana_slack_token_url: https://slack.com/api/openid.connect.token
+_grafana_slack_userinfo_url: https://slack.com/api/openid.connect.userInfo
+_grafana_slack_keys_url: https://slack.com/openid/connect/keys
+# The roster's people with a Slack member ID (an email in `slack` names nobody here).
+_grafana_slack_members: >-
+  {{ slack_members | dict2items | selectattr('key', 'in', people | people_active | list)
+     | selectattr('value', 'match', '^[UW][A-Z0-9]+$') | list }}
+# The login of the member who signs in, as a JMESPath expression over Slack's ID token,
+# empty for a member the roster does not name.
+_grafana_slack_login: >-
+  (`{{ _grafana_slack_members | items2dict(key_name='value', value_name='key') | dict2items(key_name='id', value_name='login') | to_json }}`[?id == $."https://slack.com/user_id"].login | [0])

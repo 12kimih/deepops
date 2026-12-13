@@ -12,32 +12,23 @@ fail2ban_nftables_local: /etc/fail2ban/action.d/nftables.local
 #             and which brings firewalld, and fail2ban-sendmail, which brings an MTA.
 #             fail2ban-server brings nftables, and its SELinux policy (fail2ban-selinux)
 #             where the targeted policy is installed.
-#   portal    the portal jail's Apache (fail2ban_portal): the module file whose presence
-#             means its access log names a header's address, and the group of the log
-#             directory and log as the Apache package makes them. Only where
-#             roles/open_ondemand, whose Apache this is, is ported: elsewhere the
-#             portal jail is refused, since httpd's paths and modules are not read yet.
 fail2ban_platform_config:
-  ubuntu-24.04:
-    packages: [fail2ban]
-    portal: {remoteip: /etc/apache2/mods-enabled/remoteip.load, log_group: adm}
-  rocky-9: {packages: [fail2ban-server], portal: {}}
-  rocky-10: {packages: [fail2ban-server], portal: {}}
+  ubuntu-24.04: {packages: [fail2ban]}
+  rocky-9: {packages: [fail2ban-server]}
+  rocky-10: {packages: [fail2ban-server]}
 fail2ban_platform: "{{ fail2ban_platform_config[ansible_facts | platform(deepops_platforms)] }}"
 fail2ban_packages: "{{ fail2ban_platform.packages }}"
-# The portal jail's filter (files/deepops-portal.conf) and the log it reads: empty when
-# fail2ban_portal is off or this host does not serve the portal.
-fail2ban_portal_filter: /etc/fail2ban/filter.d/deepops-portal.conf
-fail2ban_portal_log: >-
-  {{ open_ondemand_access_log if fail2ban_portal | bool
-     and (deepops_components | default({})).get('open_ondemand') == 'present' else '' }}
-# Where Apache's enabled modules are: mod_remoteip there would log a header's address.
-fail2ban_apache_remoteip: "{{ fail2ban_platform.portal.remoteip | default('') }}"
+# The web jail's filter (files/deepops-web.conf) and the log it reads: empty when
+# fail2ban_web is off or this host does not run the web gateway.
+fail2ban_web_filter: /etc/fail2ban/filter.d/deepops-web.conf
+fail2ban_web_log: >-
+  {{ web_gateway_access_log if fail2ban_web | bool
+     and (deepops_components | default({})).get('web_gateway') == 'present' else '' }}
 # What this component installs, for its record (roles/component_record).
 fail2ban_items: >-
   {{ fail2ban_packages | map('regex_replace', '^', 'package:') | list
      + ['unit:fail2ban.service', 'file:' ~ fail2ban_dropin, 'file:' ~ fail2ban_nftables_local,
-        'file:' ~ fail2ban_portal_filter]
+        'file:' ~ fail2ban_web_filter]
      + ((cluster_bot_access_items + ['file:' ~ _fail2ban_bans_command,
                                      'file:' ~ cluster_bot_serve_dir ~ '/' ~ _fail2ban_bot_service.name ~ '.json'])
         if cluster_bot_host | length > 0 else []) }}

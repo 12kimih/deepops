@@ -122,11 +122,40 @@ folder, or removes a dashboard it stopped managing), so the grafana role finishe
 `--check` shows what it would do.
 The Prometheus datasource has the fixed uid `prometheus`.
 
-Anonymous visitors get read-only access (`grafana_anonymous_role`). The admin password is
-`grafana_cfg_pass`, enforced on every run even on an existing database; vault a real one in
-`config/`.
+### Who signs in, and where
 
-In order to gain access to Grafana visit the url at http://\<slurm-metric ip\>:3000/ (`grafana_port`). Once the web page loads, the dashboards can be accessed by clicking the dashboards icon on the left and selecting manage. This will bring you to a page listing all available dashboards. Click on a dashboard's name to view it.
+Grafana signs people in itself, each as a Viewer of every dashboard:
+
+- **The cluster's accounts, with their own password**, while the site has an LDAP directory
+  (`grafana_ldap_enabled`, docs/deepops/accounts.md). Another directory than deepops' own
+  is set with `grafana_ldap_host`, `grafana_ldap_search_base`, `grafana_ldap_bind_dn` and
+  `grafana_ldap_ca_src` (roles/grafana/defaults/main.yml).
+- **The roster's Slack members**, while `grafana_slack_client_id` is set
+  (docs/deepops/accounts.md#signing-in-to-grafana-with-slack): the same Grafana user as
+  with the password.
+
+Nobody else sees anything: a Viewer can send any query to the data source, so a visitor
+who signed in as nobody could read every figure about people. Someone taken off the roster
+is removed from Grafana at the next `--tags people` run. The administrator is
+`grafana_cfg_user` with `grafana_cfg_pass`, enforced on every run even on an existing
+database; vault a real one in `config/`.
+
+Grafana listens on loopback. People reach it through the web gateway (`roles/web_gateway`,
+`slurm_enable_web_gateway` or `server_enable_web_gateway`): the distribution's nginx on the
+monitoring host, TLS only, at `https://<web_gateway_server_name>:<web_gateway_port>/`,
+which every message of the cluster links. It needs a name, a certificate and its key
+(`web_gateway_tls_cert_src`, `web_gateway_tls_key_src`), and the port opened in
+`ingress_policy_tcp_ports`. What it adds in front of Grafana:
+
+- the connection's own address, in Grafana's log and in its own: Grafana alone takes the
+  address a client writes in a header, so a guesser could have someone else banned;
+- at most `web_gateway_login_per_minute` password tries a minute from one address
+  (Grafana stops a login name after five wrong ones in five minutes), and a permanent ban
+  by fail2ban's `web` jail (`fail2ban_web`) with the settings SSH's jail takes;
+- no certificate for a client that asks for another name, and no `/metrics`.
+
+Without the gateway, reach it over SSH: `ssh -L 3000:localhost:3000 <host>`, then
+http://localhost:3000/.
 
 ![Grafana Home](../img/slurm_monitoring_grafana01.png)
 

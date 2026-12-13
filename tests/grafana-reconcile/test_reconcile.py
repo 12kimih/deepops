@@ -27,6 +27,7 @@ class FakeGrafana:
         self.provider_folder = provider_folder
         self.folders = {}  # uid -> title
         self.dashboards = {}  # uid -> {folder, provisioned: relpath or None}
+        self.users = []  # as /api/users lists them
 
     def provision(self):
         for uid, d in list(self.dashboards.items()):
@@ -86,6 +87,12 @@ class FakeGrafana:
                     {"uid": k} for k, d in self.dashboards.items() if d["folder"] == q["folderUIDs"][0]
                 ]
             return 200, [{"uid": k} for k in self.dashboards]
+        if u.path == "/api/users":
+            size, page = int(q["perpage"][0]), int(q["page"][0])
+            return 200, self.users[(page - 1) * size : page * size]
+        if parts[:3] == ["api", "admin", "users"] and method == "DELETE":
+            self.users = [user for user in self.users if user["id"] != int(parts[3])]
+            return 200, {}
         if u.path == "/api/admin/provisioning/dashboards/reload":
             self.provision()
             return 200, {}
@@ -137,25 +144,23 @@ class ReconcileTests(unittest.TestCase):
     def run_once(self, title="cluster-a", check=False, retired=("syl6zhqkz", "rYdddlPWk")):
         return reconcile.reconcile(self.api, "new", title, self.tmp.name, list(retired), check)
 
-    def test_the_same_over_grafanas_unix_socket(self):
-        """Behind its proxy Grafana listens on a unix socket only (roles/grafana)."""
-        import socketserver
+    def test_drops_everyone_a_sign_in_made_who_is_no_longer_of_the_roster(self):
+        def user(number, login, email, labels):
+            return {"id": number, "login": login, "email": email, "authLabels": labels}
 
-        class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-            daemon_threads = True
-
-        class Handler(self.handler):
-            def address_string(self):
-                return "unix"
-
-        path = os.path.join(self.tmp.name, "grafana.sock")
-        server = UnixServer(path, Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.api = reconcile.Grafana("http://localhost", "admin", "pw", unix_socket=path)
-        self.assertTrue(self.run_once())
-        self.assertEqual(self.run_once(), [])
+        self.g.users = [
+            user(1, "admin", "admin@localhost", []),  # Grafana's own
+            user(2, "alice", "alice", ["LDAP"]),
+            user(3, "gone", "gone", ["Generic OAuth"]),
+            user(4, "bob", "", ["Auth Proxy"]),  # not found by the sign-in with Slack
+        ]
+        roster = {"alice", "bob"}
+        self.assertEqual(len(reconcile.drop_users(self.api, roster, check=True)), 2)
+        self.assertEqual([u["id"] for u in self.g.users], [1, 2, 3, 4], "--check drops nobody")
+        self.assertEqual(reconcile.drop_users(self.api, roster, check=False),
+                         ["delete user gone: not in the roster", "delete user bob: made by an earlier sign-in"])  # fmt: skip
+        self.assertEqual([u["id"] for u in self.g.users], [1, 2])
+        self.assertEqual(reconcile.drop_users(self.api, roster, check=False), [])
 
     def test_converges_then_is_idempotent(self):
         actions = self.run_once()
