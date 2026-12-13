@@ -52,6 +52,12 @@
 --                          are dropped, memory options rejected, and tasks may not
 --                          outnumber GPUs. CPU-only jobs keep every option.
 --                          false -- GPU jobs size themselves.
+--   CPU_JOBS_USE_DEFAULT_MEMORY
+--                          true  -- CPU-only jobs take memory from the partition
+--                          default alone (DefMemPerCPU for each CPU they get): they
+--                          choose their CPUs, and memory options are rejected, so
+--                          memory and CPUs run out together and no job leaves a node's
+--                          CPUs idle by taking its memory. false -- they choose both.
 --   GPUS_PER_NODE          the GPU counts a job may take on each node. {1, 2, 4, 8}
 --                          splits an 8-GPU node without leaving a 3 or 5 no other
 --                          job's shape fits, so big jobs keep finding whole halves and
@@ -102,6 +108,7 @@ local DEFAULT_GPU_TYPE      = {{ lua_str(p.default_gpu_type) }}
 local STRICT_GPU_TYPE       = {{ lua_bool(p.strict_gpu_type) }}
 local FORCE_GPU_PARTITION   = {{ lua_bool(p.force_gpu_partition) }}
 local GPU_JOBS_USE_DEFAULTS = {{ lua_bool(p.gpu_jobs_use_defaults) }}
+local CPU_JOBS_USE_DEFAULT_MEMORY = {{ lua_bool(p.cpu_jobs_use_default_memory | default(false)) }}
 local GPUS_PER_NODE         = { {{ p.gpus_per_node | map('int') | join(', ') }} }
 local GPU_NODES_SHARED      = {{ lua_bool(p.gpu_nodes_shared) }}
 local GPU_NODES_GPU_ONLY    = {{ lua_bool(p.gpu_nodes_gpu_only | default(false)) }}
@@ -389,6 +396,8 @@ end
 --             --mem=0, the whole node.
 --   tasks  -- each task takes at least one CPU, so -n above the GPU count would
 --             outgrow DefCpuPerGPU; capped at one task per GPU.
+-- CPU_JOBS_USE_DEFAULT_MEMORY holds CPU-only jobs to the memory half alone: rejected,
+-- for the same reason; their CPUs stay theirs to choose.
 
 -- JOB_CPUS_SET (slurm.h SLURM_BIT(15)): "-c was given". Not exported to Lua.
 local JOB_CPUS_SET = 32768
@@ -397,12 +406,21 @@ local function is_set(v, unset)
     return v ~= nil and v ~= unset
 end
 
--- on_update: the request is an scontrol update, not a submission.
-local function reject_memory(on_update)
-    slurm.log_user("GPU jobs take memory from the partition default " ..
-                   "(DefMemPerCPU/DefMemPerGPU). %s", on_update and
-                   "Their memory cannot be changed." or
-                   "Remove --mem, --mem-per-cpu and --mem-per-gpu and submit again.")
+-- on_update: the request is an scontrol update, not a submission. cpu_only: the job
+-- has no GPUs (CPU_JOBS_USE_DEFAULT_MEMORY), else GPU_JOBS_USE_DEFAULTS.
+local function reject_memory(on_update, cpu_only)
+    if cpu_only then
+        slurm.log_user("CPU-only jobs take memory from the partition default " ..
+                       "(DefMemPerCPU) for each CPU they get: ask for more CPUs " ..
+                       "(-c, -n) for more memory. %s", on_update and
+                       "Their memory cannot be changed." or
+                       "Remove --mem, --mem-per-cpu and --mem-per-gpu and submit again.")
+    else
+        slurm.log_user("GPU jobs take memory from the partition default " ..
+                       "(DefMemPerCPU/DefMemPerGPU). %s", on_update and
+                       "Their memory cannot be changed." or
+                       "Remove --mem, --mem-per-cpu and --mem-per-gpu and submit again.")
+    end
     return slurm.ERROR
 end
 
@@ -841,7 +859,12 @@ local function job_submit(job_desc, part_list, submit_uid)
         if not has_partition and CPU_PARTITIONS ~= "" then
             job_desc.partition = CPU_PARTITIONS
         end
-        return check_cpu_on_gpu_nodes(job_desc, job_desc.partition)
+        local rc = check_cpu_on_gpu_nodes(job_desc, job_desc.partition)
+        if rc ~= slurm.SUCCESS then return rc end
+        if CPU_JOBS_USE_DEFAULT_MEMORY and wants_memory(job_desc) then
+            return reject_memory(false, true)
+        end
+        return slurm.SUCCESS
     end
     local gpu_type = req.gtype
 
@@ -983,6 +1006,9 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
     -- the stricter side.
     local rec_gpu, rec_type = rec.want or rec.problem ~= nil, rec.gtype
     if not req.named and not rec_gpu then
+        if CPU_JOBS_USE_DEFAULT_MEMORY and wants_memory(job_desc) then
+            return reject_memory(true, true)
+        end
         local partition = job_desc.partition
         if not is_nonempty(partition) then
             partition = job_rec ~= nil and job_rec.partition or nil

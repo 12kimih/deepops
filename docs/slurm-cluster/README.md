@@ -163,7 +163,8 @@ by setting `slurm_job_submit_plugins: "lua"` and the site's `slurm_job_submit_po
 sends CPU-only jobs to a CPU partition; optionally it also pins GPU jobs to every
 partition of their type (`force_gpu_partition`), sizes them by the partition defaults
 alone (`gpu_jobs_use_defaults`: CPU options dropped, memory options rejected, at most
-one task per GPU) and keeps interactive GPU sessions on a QoS matching
+one task per GPU), gives CPU-only jobs the partition's memory per CPU alone
+(`cpu_jobs_use_default_memory`: they choose their CPUs, memory options are rejected) and keeps interactive GPU sessions on a QoS matching
 one of `interactive_gpu_qos`. Where GPU jobs size themselves, `max_cpus_per_gpu` caps
 their CPUs; `interactive_jobs: false` refuses every `srun` and `salloc` outside a batch
 job. `gpu_nodes_gpu_only` refuses a CPU-only job in a GPU partition, for nodes whose

@@ -2240,9 +2240,18 @@ def interactive_qos(policy, qos):
 
 def refusal_cases(policy, gpu_type, types):
     """[(step name, argv after sbatch/srun --test-only, refused expected, why)] for the
-    rules the policy turns on; each is judged by whether Slurm refuses it."""
+    rules the policy turns on; each is judged by whether Slurm refuses it. The GPU rules
+    need GPU_TYPE, a type Slurm has; without one (None) only the CPU-only job's are asked."""
+    cases = []
+    if policy.get("CPU_JOBS_USE_DEFAULT_MEMORY"):
+        cases += [
+            ("cpu_rule_cpus", ["sbatch", "--cpus-per-task=2"], False, "a CPU-only job choosing its CPUs"),
+            ("cpu_rule_memory", ["sbatch", "--mem=1G"], True, "a memory option on a CPU-only job"),
+        ]
+    if not gpu_type:
+        return cases
     t = gpu_type
-    cases = [
+    cases += [
         (
             "gpu_rule_baseline",
             ["sbatch", "--gres=gpu:%s:1" % t],
@@ -2296,6 +2305,8 @@ def refusal_cases(policy, gpu_type, types):
 
 
 RULE_STEPS = (
+    "cpu_rule_cpus",
+    "cpu_rule_memory",
     "gpu_rule_baseline",
     "gpu_rule_unknown_type",
     "gpu_rule_untyped",
@@ -2535,11 +2546,14 @@ def tier_policy_rules(ctx):
     types = sorted({t for n in nodes for t in slurm.node_gpus(n["gres"]) if t})
     gpu_type = gpu_type_of(ctx, nodes)
     lua = slurm_conf_dir(ctx) / "job_submit.lua"
-    if not gpu_type or not lua.is_file():
-        why = "no typed GPU in Slurm" if not gpu_type else f"no {lua} (no job_submit policy)"
+    if not lua.is_file():
         for name in RULE_STEPS:
-            record(ctx, STEPS[name], "skip", why, "", "")
+            record(ctx, STEPS[name], "skip", f"no {lua} (no job_submit policy)", "", "")
         return
+    if not gpu_type:
+        for name in RULE_STEPS:
+            if name.startswith("gpu_"):
+                record(ctx, STEPS[name], "skip", "no typed GPU in Slurm", "", "")
     policy = submit_policy(lua.read_text())
     qos = ["--qos=" + ctx.args.qos] if ctx.args.qos else []
     for name, argv, refused, why in refusal_cases(policy, gpu_type, types):

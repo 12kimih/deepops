@@ -12,6 +12,7 @@ slurm_job_submit_policy:
   strict_gpu_type: true
   force_gpu_partition: true
   gpu_jobs_use_defaults: true
+  cpu_jobs_use_default_memory: false
   gpus_per_node: [1, 2, 4, 8]
   gpu_nodes_shared: true
   gpu_nodes_gpu_only: false

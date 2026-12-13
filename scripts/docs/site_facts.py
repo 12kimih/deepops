@@ -162,6 +162,7 @@ SUBMIT_RULES = (
     "strict_gpu_type",
     "force_gpu_partition",
     "gpu_jobs_use_defaults",
+    "cpu_jobs_use_default_memory",
     "gpu_nodes_shared",
     "gpu_nodes_gpu_only",
 )

@@ -657,6 +657,7 @@ class SubmitRules(unittest.TestCase):
 local DEFAULT_GPU_TYPE      = "a100"
 local STRICT_GPU_TYPE       = true
 local GPU_JOBS_USE_DEFAULTS = true
+local CPU_JOBS_USE_DEFAULT_MEMORY = true
 local GPUS_PER_NODE         = { 1, 2, 4, 8 }
 local INTERACTIVE_GPU_QOS   = { "^team", "^urgent$" }
 local SUBMIT_HOLDS_MAX_AGE  = 1800
@@ -689,6 +690,12 @@ local SUBMIT_HOLDS_MAX_AGE  = 1800
         self.assertTrue(cases["gpu_rule_memory"][2])
         self.assertTrue(cases["gpu_rule_two_types"][2])
         self.assertTrue(cases["gpu_rule_interactive_qos"][2])
+        self.assertFalse(cases["cpu_rule_cpus"][2], "a CPU-only job chooses its CPUs")
+        self.assertEqual(cases["cpu_rule_memory"][1:3], (["sbatch", "--mem=1G"], True))
+        only_cpu = {c[0] for c in vup.refusal_cases(vup.submit_policy(self.LUA), None, [])}
+        self.assertEqual(only_cpu, {"cpu_rule_cpus", "cpu_rule_memory"}, "no GPU type: the CPU rules alone")
+        off = vup.submit_policy(self.LUA.replace("MEMORY = true", "MEMORY = false"))
+        self.assertNotIn("cpu_rule_memory", {c[0] for c in vup.refusal_cases(off, "a100", ["a100"])})
         strict = vup.submit_policy(self.LUA.replace('"a100"', '""'))
         self.assertTrue({c[0]: c for c in vup.refusal_cases(strict, "a100", ["a100"])}["gpu_rule_untyped"][2])
 

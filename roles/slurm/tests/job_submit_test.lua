@@ -884,6 +884,7 @@ local GPU_JOBS_USE_DEFAULTS = false]]
     rule("INTERACTIVE_JOBS", "false")
     rule("GPU_NODES_GPU_ONLY", "true")
     rule("MAX_CPUS_PER_GPU", "28")
+    rule("CPU_JOBS_USE_DEFAULT_MEMORY", "true")
     rule("NAMED_PARTITIONS", '{ "spare" }')
     access('{ ["rush"] = { ["ann"] = "", ["bob"] = "' .. day .. '", ["cat"] = "' .. ended .. '", ["dan"] = "soon" }, ["lab"] = {} }')
     with_site(ROUTES)
@@ -940,6 +941,22 @@ local GPU_JOBS_USE_DEFAULTS = false]]
     check("V4 a CPU job has no cap", submit(job({num_tasks = 200})), slurm.SUCCESS)
     check("V4 changed by update", modify({cpus_per_task = 64}, {partition = "day", tres_per_node = "gres/gpu:a100:1"}), slurm.ERROR)
     check("V4 a time limit still changes", modify({time_limit = 60}, {partition = "day", tres_per_node = "gres/gpu:a100:1"}), slurm.SUCCESS)
+
+    -- CPU_JOBS_USE_DEFAULT_MEMORY: a CPU-only job's memory is DefMemPerCPU per CPU.
+    check("V5 a CPU job chooses its CPUs", submit(job({partition = "cpu", num_tasks = 4, cpus_per_task = 8})), slurm.SUCCESS)
+    check("V5 --mem refused", submit(job({partition = "cpu", min_mem_per_node = 1024})), slurm.ERROR)
+    check("V5 told to ask for CPUs", logged("^CPU%-only jobs take memory.*ask for more CPUs"), true)
+    check("V5 worded for a submission", logged("and submit again%.$"), true)
+    check("V5 --mem-per-cpu refused", submit(job({partition = "cpu", min_mem_per_cpu = 4096})), slurm.ERROR)
+    check("V5 --mem-per-gpu refused", submit(job({partition = "cpu", mem_per_tres = "gres/gpu:1024"})), slurm.ERROR)
+    check("V5 routed CPU job refused too", submit(job({min_mem_per_node = 1024})), slurm.ERROR)
+    check("V5 root's too", submit_as_root(job({partition = "cpu", min_mem_per_node = 1024})), slurm.ERROR)
+    check("V5 changed by update", modify({min_mem_per_cpu = 8192}, {partition = "cpu"}), slurm.ERROR)
+    check("V5 worded for an update", logged("cannot be changed%.$"), true)
+    check("V5 its CPUs change by update", modify({min_cpus = 16}, {partition = "cpu"}), slurm.SUCCESS)
+    check("V5 root may change it", modify({min_mem_per_cpu = 8192}, {partition = "cpu"}, 0), slurm.SUCCESS)
+    check("V5 a GPU job sizing itself keeps its memory",
+          submit(job({tres_per_node = "gres/gpu:a100:1", partition = "day", min_mem_per_node = 1024})), slurm.SUCCESS)
 
     -- A named-only partition keeps its job under FORCE_GPU_PARTITION too.
     with_site((ROUTES:gsub("FORCE_GPU_PARTITION = false", "FORCE_GPU_PARTITION = true")))

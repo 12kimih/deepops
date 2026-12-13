@@ -10,6 +10,7 @@
 # load no Slack setting (scratch_space, cluster_tools) read it too; the token is read
 # with a default for those.
 cluster_person_notices: "{{ cluster_notify_medium == 'slack' and (slack_bot_token | default('', true)) | length > 0 }}"
+
 # The components a deploy converges, each with the switches and groups that make it
 # present (docs/deepops/component-state.md, plugins/filter/components.py). Structure,
 # not settings: sites turn the switches in roles/deploy_defaults/defaults/main.yml.
@@ -700,6 +701,8 @@ deepops_managed_roles:
       - job_next_on_node
       - job_nodes_in_service
       - gpu_node_in_service
+      - cpu_rule_cpus
+      - cpu_rule_memory
       - gpu_rule_baseline
       - gpu_rule_unknown_type
       - gpu_rule_untyped
