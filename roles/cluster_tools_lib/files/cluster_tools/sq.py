@@ -558,14 +558,21 @@ def build(
             "partitions": n["partitions"],
         }  # fmt: skip
 
+    def closed(parts):
+        """The partition whose state a pool of PARTS shows: the first, when every one of
+        them is closed to work (down, drain, inactive); none while one is open. A pool
+        of one partition and one of several say it alike."""
+        known = [p for p in parts if p in part_state]
+        return known[0] if known and all(vocab.node_class(part_state[p]) for p in known) else None
+
     cluster = slurm.cluster_name(nodes_data) or "cluster"
-    pool_tree = {"cluster": pool_row("cluster", title or cluster, "c", partitions, "", None)}
+    pool_tree = {"cluster": pool_row("cluster", title or cluster, "c", partitions, "", closed(partitions))}
     pool_tree["families"] = []
     for fam, parts in families.items():
         shown = [p for p in parts if not sel.parts or _any([p], sel.parts)]
         entry = {
             "name": fam, "parts": shown,
-            "row": pool_row("family", fam, f"f/{fam}", parts, "", None) if len(parts) > 1 else None,
+            "row": pool_row("family", fam, f"f/{fam}", parts, "", closed(parts)) if len(parts) > 1 else None,
             "part_rows": [pool_row("part", p, f"p/{p}", [p], fam if len(parts) > 1 else "", p) for p in shown],
             "nodes": {p: [node_row(by_name[n], p) for n in sorted(members[p], key=host_key)] for p in shown},
             "family_nodes": [node_row(by_name[n], fam) for n in family_members[fam]],

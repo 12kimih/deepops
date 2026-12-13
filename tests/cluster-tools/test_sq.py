@@ -40,6 +40,29 @@ def row(data, kind, name):
     return next(r for r in data["resources"] if r["kind"] == kind and r["name"] == name)
 
 
+class ClosedPools(unittest.TestCase):
+    """A pool closed to work shows its state, whether it holds one partition or several
+    (a pool of several once showed none while every partition in it was INACTIVE)."""
+
+    def test_every_partition_inactive_reads_down_at_every_level(self):
+        own = tempfile.TemporaryDirectory()
+        self.addCleanup(own.cleanup)
+        scene = Path(own.name) / "scene"
+        shutil.copytree(SCENE, scene)
+        path = scene / "partitions.json"
+        data = json.loads(path.read_text())
+        for p in data["partitions"]:
+            p["partition"]["state"] = ["INACTIVE"]
+        path.write_text(json.dumps(data))
+        r = run_tool("sq", "--json", env={"FIXTURES": str(scene), "USER": "user1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        pools = [x for x in json.loads(r.stdout)["resources"] if x["kind"] in ("cluster", "family", "part")]
+        self.assertTrue(pools)
+        self.assertEqual(
+            {x["class"] for x in pools}, {"down"}, [(x["kind"], x["name"], x["class"]) for x in pools]
+        )
+
+
 class FigureTests(unittest.TestCase):
     """What the shell version's TSV checks asserted, from the JSON model."""
 
