@@ -54,12 +54,24 @@ cluster_tools_scripts: []
 # Both lists take rows of {name, text}, or the name of a cluster command alone (sq),
 # which the banner describes from the command's own definition (cluster_tools.banner).
 # By default the banner lists every published command (cluster_tools_commands) that way,
-# so a command added or dropped shows or goes without a second edit. Keep each text to
-# one short line: this is read at every login, and the detail belongs behind one of the
-# commands it lists.
+# so a command added or dropped shows or goes without a second edit, then, on a Slurm
+# cluster's hosts, Slurm's own sinfo. Keep each text to one short line: this is read at
+# every login, and the detail belongs behind one of the commands it lists.
 cluster_tools_motd_title: "{{ cluster_info.title | default('') }}"
-cluster_tools_motd_commands: "{{ cluster_tools_commands }}"
-cluster_tools_motd_links: []
+cluster_tools_motd_commands: >-
+  {{ cluster_tools_commands
+     + ([{'name': 'sinfo', 'text': 'partition and node state'}]
+        if inventory_hostname in groups['slurm-cluster'] | default([]) else []) }}
+# The user docs (cluster_info.docs_url) and their page for AI coding agents, which every
+# cluster's docs have (scripts/docs), and the dashboards where Grafana has an address
+# people reach (grafana_root_url); then the site's own (cluster_tools_motd_site_links).
+cluster_tools_motd_links: >-
+  {{ ([{'name': 'guide', 'text': cluster_info.docs_url},
+       {'name': 'AI agents', 'text': cluster_info.docs_url ~ 'policy/ai-agents/'}]
+      if cluster_info.docs_url | default('') | length > 0 else [])
+     + ([{'name': 'dashboard', 'text': grafana_root_url}] if grafana_root_url | default('') | length > 0 else [])
+     + cluster_tools_motd_site_links }}
+cluster_tools_motd_site_links: []
 
 # Catppuccin flavour for the banner -- mocha, macchiato, frappe or latte -- from the
 # palette every cluster command shares (cluster_tools.render). Emitted as 24-bit colour;

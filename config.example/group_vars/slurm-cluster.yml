@@ -702,12 +702,11 @@ hpcsdk_install_in_path: false
 # Login banner -- what people see when they SSH in. One short line each; the guide
 # carries the detail.
 #cluster_tools_motd_title: "{{ cluster_info.title | default('') }}"
-#cluster_tools_motd_commands: "{{ cluster_tools_commands }}"
-#cluster_tools_motd_commands: "{{ cluster_tools_commands + [{'name': 'sinfo', 'text': 'partition and node state'}] }}"  # example
-#cluster_tools_motd_links:  # example
-#  - { name: "{{ cluster_info.docs_url }}", text: "the guide: getting started, recipes, policy" }
+# The commands are the published ones, then sinfo on a Slurm cluster's hosts; the links
+# are the guide and its page for AI agents (cluster_info.docs_url), the dashboard
+# (grafana_root_url), then the site's own:
+#cluster_tools_motd_site_links:  # example
 #  - { name: /sw/examples, text: "worked job examples, hello world to multi-node" }
-#  - { name: dashboard,    text: "{{ grafana_root_url }}" }
 
 # Ubuntu's motd-news fetches advertising from motd.ubuntu.com into the login banner. On
 # hosts without internet access each run fails and stays a failed systemd unit, so
