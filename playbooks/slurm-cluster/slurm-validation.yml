@@ -38,6 +38,15 @@
     #   NCCL connection between nodes. false where every GPU is on another CPU socket
     #   than every adapter, where NCCL turns GPUDirect RDMA off by design.
     require_gpudirect_rdma: true
+    # Float; the allreduce at its largest size must reach this share of the hardware's
+    #   bandwidth. Between N nodes: the traffic it makes each node send, algbw x 2(N-1)/N
+    #   (nccl-tests' PERFORMANCE.md derives busbw so for ranks; any algorithm sends at
+    #   least that much from each node), against the active RDMA ports of the slowest
+    #   node. On one node: its bus bandwidth against each GPU's NVLink (none without
+    #   NVLink: not judged). Measured near 0.9 between two nodes, 0.75 among six and 1.0
+    #   inside an NVSwitch node; 0 turns it off, lower it where PCIe inside the nodes is
+    #   slower than their network.
+    min_bandwidth_fraction: 0.6
     # Int; Number of GPUs per node. DGX-1 and DGX A100 Server have 8 GPUs.
     #   DGX-2 has 16 GPUs.
     num_gpus: 8
@@ -173,9 +182,12 @@
     # MPI build picks its GPU by its local rank (src/util.cu), and NCCL reaches the
     # node's other GPUs over NVLink only when the task sees them (--gpus-per-task would
     # confine each to its own). MPI's start-up is the cluster's MpiDefault (PMIx, which
-    # pyxis passes into the container), as for any user's job. The job first counts the
-    # first node's active RDMA ports (port state "4: ACTIVE" in sysfs), which the network
-    # check below reads; each test runs even when the one before it failed.
+    # pyxis passes into the container), as for any user's job. A step of one task on each
+    # node (a step takes the job's task count unless told) first prints what the checks
+    # below judge the tests by: its RDMA ports from sysfs (present, active: port state
+    # "4: ACTIVE", and the active ones' summed rate) and its GPUs' NVLink bandwidth
+    # (nvidia-smi nvlink -s, the smallest per-GPU sum). Each test runs even when the one
+    # before it failed.
     - name: Set nccl run command
       ansible.builtin.set_fact:
         nccl_tests_expected: "{{ [allreduce_command, alltoall_command] | select | list | length }}"
@@ -185,7 +197,18 @@
             --ntasks-per-node={{ num_gpus }} --gpus-per-node={{ num_gpus }} --exclusive \
             --job-name=nccl-tests-run --output="$out" {{ sbatch_options }} <<'JOB'
           #!/bin/bash
-          echo "# deepops: active RDMA ports: $(cat /sys/class/infiniband/*/ports/*/state 2>/dev/null | grep -c ACTIVE)"
+          probe=$(cat <<'PROBE'
+          rdma=$(for port in /sys/class/infiniband/*/ports/*; do
+              [ -r "$port/state" ] && echo "$(cat "$port/state") $(cat "$port/rate")"
+          done | awk '{n++} $2 == "ACTIVE" {a++; r += $3}
+              END {printf "\"rdma_ports\": %d, \"rdma_active\": %d, \"rdma_gbps\": %g", n, a, r}')
+          nvlink=$(nvidia-smi nvlink -s 2>/dev/null | awk '/^GPU / {if (g) print s; g = 1; s = 0}
+              / GB\/s$/ {s += $(NF-1)} END {if (g) print s}' | sort -n | head -n 1)
+          echo "# deepops: node ${SLURMD_NODENAME:-$(hostname)} {$rdma, \"nvlink_gbs\": ${nvlink:-0}}"
+          PROBE
+          )
+          srun --ntasks="$SLURM_JOB_NUM_NODES" --ntasks-per-node=1 --gpus-per-node={{ num_gpus }} \
+            bash -c "$probe"
           rc=0
           {% for command in [allreduce_command, alltoall_command] | select %}
           srun --export={{ srun_exports }} \
@@ -260,11 +283,28 @@
     # a fraction of the port's rate. GDRDMA is GPUDirect RDMA, NIC to GPU memory: through
     # nvidia-peermem or, with the open kernel modules, dma-buf, which NCCL detects itself
     # (NCCL's GPU troubleshooting guide, "GPU-to-NIC communication").
+    # The probe step's lines and each test's bus bandwidth (plugins/filter/nccl_tests.py).
+    - name: Read the job's report
+      ansible.builtin.set_fact:
+        nccl_report: "{{ result.stdout_lines | default([]) | nccl_tests_report }}"
+
+    # The fewest active RDMA ports of any node: sockets are a node's only way out where it
+    # has none. The allreduce is judged against the hardware it crossed: between N nodes
+    # the traffic each node sent (algbw x 2(N-1)/N; busbw counts ranks, not nodes, and
+    # exceeds the network on few nodes) against the slowest node's active ports (Gb/s
+    # over 8), on one node its busbw against its GPUs' NVLink.
     - name: Read the transport between nodes
       ansible.builtin.set_fact:
-        nccl_rdma_ports: >-
-          {{ result.stdout_lines | default([]) | select('search', '^# deepops: active RDMA ports: [0-9]+$')
-             | map('regex_replace', '^.*: ', '') | map('int') | first | default(0) }}
+        nccl_rdma_ports: "{{ nccl_report.nodes | map(attribute='rdma_active') | min | default(0) }}"
+        nccl_bw: >-
+          {% set nodes = nccl_report.nodes | length %}{% set test = (nccl_report.tests | first | default({}))
+             if allreduce_command else {} %}{% if test.busbw is not defined or test.busbw is none %}-1{% elif
+             result.stdout_lines | default([]) | select('search', ' via NET/') | list | length == 0 %}{{ test.busbw
+             }}{% elif nodes > 1 %}{{ test.algbw * 2 * (nodes - 1) / nodes }}{% else %}-1{% endif %}
+        nccl_bw_peak: >-
+          {{ (nccl_report.nodes | map(attribute='rdma_gbps') | min | default(0) / 8)
+             if result.stdout_lines | default([]) | select('search', ' via NET/') | list | length > 0
+             else nccl_report.nodes | map(attribute='nvlink_gbs') | min | default(0) }}
         nccl_net: >-
           {{ result.stdout_lines | default([]) | select('search', ' via NET/') | map('regex_search', 'via (NET/[^ ]+)', '\1')
              | map('first') | map('regex_replace', '^(NET/[^/]+)/[^/]+', '\1')
@@ -276,10 +316,19 @@
           - "{{ nccl_summary }}"
           - >-
             {% if nccl_net | length == 0 %}No connection between nodes: one node, or NCCL_DEBUG=INFO
-            is not in srun_exports.{% else %}Between nodes ({{ nccl_rdma_ports }} active RDMA ports on the first node):
+            is not in srun_exports.{% else %}Between nodes (at least {{ nccl_rdma_ports }} active RDMA ports on every node):
             {% for transport in nccl_net | unique %}{{ transport }} on {{ nccl_net | select('equalto', transport) | list | length }}
-            of {{ nccl_net | length }} connections{{ '' if loop.last else ', ' }}{% endfor %}.{% endif %}
-          - Bandwidth will vary based on GPU topology and network interconnect types.
+            of {{ nccl_net | length }} connections{{ '' if loop.last else ', ' }}{% endfor %}, through
+            {{ nccl_report.net_used | length }} of the {{ nccl_report.net_found }} network devices NCCL found.{% endif %}
+          - >-
+            {% for node in nccl_report.nodes %}{{ node.host }}: {{ node.rdma_active }} of {{ node.rdma_ports }} RDMA
+            ports active, {{ node.rdma_gbps }} Gb/s; NVLink {{ node.nvlink_gbs }} GB/s per GPU{{ '' if loop.last else '. ' }}{% endfor %}
+          - >-
+            {% if nccl_bw | float < 0 %}No allreduce bandwidth.{% else %}Allreduce at its largest size:
+            {{ '%.1f' | format(nccl_bw | float) }} GB/s {{ 'sent by each node (algbw x 2(N-1)/N)' if nccl_net | length > 0
+            else 'bus bandwidth' }}{% if nccl_bw_peak | float > 0 %}, {{ '%.0f' | format(100 * nccl_bw | float
+            / nccl_bw_peak | float) }}% of {{ '%.1f' | format(nccl_bw_peak | float) }} GB/s ({{ 'the active RDMA ports of the
+            slowest node' if nccl_net | length > 0 else 'the NVLink of each GPU' }}){% endif %}.{% endif %}
           - Refer to /tmp/nccl_tests.out for detailed NCCL output.
       when: nccl_summary is defined
 
@@ -304,7 +353,7 @@
           - not (require_gpudirect_rdma | bool) or nccl_net | select('search', '/GDRDMA') | list | length > 0
         fail_msg: >-
           {% if nccl_net | select('match', 'NET/Socket') | list | length > 0 %}NCCL connected nodes over sockets
-          although the first node has {{ nccl_rdma_ports }} active RDMA ports: the image lacks the verbs libraries
+          although every node has at least {{ nccl_rdma_ports }} active RDMA ports: the image lacks the verbs libraries
           (libibverbs and its providers) or the container the devices (enroot's 99-mellanox hook,
           MELLANOX_VISIBLE_DEVICES).{% else %}No NCCL connection between nodes used GPUDirect RDMA: load
           nvidia-peermem under MLNX_OFED or DOCA-OFED, or run the open kernel modules for dma-buf; set
@@ -315,6 +364,40 @@
         - nccl_net is defined
         - nccl_net | length > 0
         - nccl_rdma_ports | int > 0
+
+    # Nodes of one kind have the same ports up at the same rate: one with fewer, or one
+    # trained at a lower rate (a cable, a transceiver, a switch port), is a fraction of the
+    # others between nodes, and NCCL leaves its port out without a word.
+    - name: Require the nodes' RDMA ports alike
+      ansible.builtin.assert:
+        that:
+          - nccl_report.nodes | map(attribute='rdma_active') | unique | list | length == 1
+          - nccl_report.nodes | map(attribute='rdma_gbps') | unique | list | length == 1
+        fail_msg: >-
+          {% set most = nccl_report.nodes | map(attribute='rdma_gbps') | max %}{% for node in nccl_report.nodes
+          | rejectattr('rdma_gbps', 'equalto', most) %}{{ node.host }} has {{ node.rdma_active }} active RDMA ports,
+          {{ node.rdma_gbps }} Gb/s{{ '' if loop.last else '; ' }}{% else %}The nodes have different counts of active
+          RDMA ports{% endfor %}, where another node has {{ most }} Gb/s: a port down or trained at a lower rate
+          (ibstat: State, Rate), or nodes of another kind in one run (choose them with partition or -w).
+        quiet: true
+      when: nccl_report is defined and nccl_report.nodes | length > 1
+
+    - name: Require the allreduce's bandwidth
+      ansible.builtin.assert:
+        that:
+          - nccl_bw | float >= min_bandwidth_fraction | float * nccl_bw_peak | float
+        fail_msg: >-
+          The allreduce reached {{ '%.1f' | format(nccl_bw | float) }} GB/s {{ 'sent by each node' if nccl_net | length > 0
+          else 'bus bandwidth' }}, below {{ min_bandwidth_fraction }} of the {{ '%.1f' | format(nccl_bw_peak | float) }}
+          GB/s of {{ 'the active RDMA ports of the slowest node' if nccl_net | length > 0 else 'the NVLink of each GPU' }}:
+          read the transports NCCL printed (/tmp/nccl_tests.out, docs/slurm-cluster/slurm-perf-cluster.md);
+          min_bandwidth_fraction 0 turns this off.
+        quiet: true
+      when:
+        - nccl_bw is defined
+        - nccl_bw | float >= 0
+        - min_bandwidth_fraction | float > 0
+        - nccl_bw_peak | float > 0
 
     - name: Cleanup NCCL container.
       ansible.builtin.file:
