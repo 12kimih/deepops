@@ -152,6 +152,8 @@ _warewulf_rebuild_unit_files:
       [Service]
       Type=oneshot
       ExecStart=/usr/bin/wwctl overlay build
+      # Every node's overlays, a minute or so; one that hangs ends and runs again at the next change.
+      TimeoutStartSec=15min
   - name: "{{ _warewulf_rebuild_unit }}.path"
     content: |
       # Ansible managed (roles/warewulf, warewulf_syncuser_rebuild).

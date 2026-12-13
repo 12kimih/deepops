@@ -7,6 +7,17 @@ slack_admin_mention: "{{ '<!subteam^' ~ slack_admin_group_id ~ '>' if slack_admi
 # slack_channels.
 slack_channel_targets: >-
   {{ {'status': '', 'admin': '', 'help': '', 'announce': ''} | combine(slack_channels, slack_channel_ids) }}
+# Whether a person's notices are made at all: someone is told (cluster_person_notices,
+# roles/deploy_defaults), or the administrators keep the record of them
+# (slack_dm_log_channel with a bot token), which a cluster that tells nobody keeps too:
+# the same notices, word for word, in one thread a day, sent to no person. What only
+# makes those notices (the usage report's SSH and alert runs) is installed by this one,
+# and an alert of a person's own state (class user) goes to the record by it instead of
+# the channel. Here, beside the channel it reads, so every reader has the channel's own
+# default.
+cluster_notices_made: >-
+  {{ cluster_person_notices | bool
+     or (slack_bot_token | length > 0 and slack_dm_log_channel | length > 0) }}
 # The bot's way in on a host it acts on (roles/cluster_bot_access): its key's one forced
 # command runs the dispatcher as root through one sudo rule, and the dispatcher runs
 # only the services roles list in the directory, a file each (cluster_tools.bot_serve).

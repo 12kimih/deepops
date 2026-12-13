@@ -6,8 +6,8 @@ dependencies:
     vars: {platforms_role: alertmanager}
   - role: retired_settings  # alertmanager_slack_critical_mention, alertmanager_*repeat_interval
   - role: prometheus_paths
-  - role: slack_defaults
-  - role: deploy_defaults  # cluster_notices_made (the class user route)
+  - role: slack_defaults  # cluster_notices_made (the class user route)
+  - role: deploy_defaults
   - role: cluster_tools_lib  # cluster_tools.alert_acknowledged
 
 galaxy_info:

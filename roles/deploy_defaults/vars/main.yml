@@ -10,17 +10,6 @@
 # load no Slack setting (scratch_space, cluster_tools) read it too; the token is read
 # with a default for those.
 cluster_person_notices: "{{ cluster_notify_medium == 'slack' and (slack_bot_token | default('', true)) | length > 0 }}"
-# Whether a person's notices are made at all: someone is told, or the administrators keep
-# the record of them (slack_dm_log_channel with a bot token, roles/slack_defaults), which a
-# cluster that tells nobody keeps too: the same notices, word for word, in one thread a
-# day, sent to no person. What only makes those notices (the usage report's SSH and alert
-# runs) is installed by this one, and an alert of a person's own state (class user) goes to
-# the record by it instead of the channel. Only a role that loads roles/slack_defaults
-# reads it.
-cluster_notices_made: >-
-  {{ cluster_person_notices | bool
-     or ((slack_bot_token | default('', true)) | length > 0 and (slack_dm_log_channel | default('', true)) | length > 0) }}
-
 # The components a deploy converges, each with the switches and groups that make it
 # present (docs/deepops/component-state.md, plugins/filter/components.py). Structure,
 # not settings: sites turn the switches in roles/deploy_defaults/defaults/main.yml.

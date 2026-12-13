@@ -110,8 +110,8 @@ local INTERACTIVE_JOBS      = {{ lua_bool(p.interactive_jobs | default(true)) }}
 local MAX_CPUS_PER_GPU      = {{ p.max_cpus_per_gpu | default(0) | int }}
 local NAMED_PARTITIONS      = { {% for part in p.named_partitions | default([]) %}{{ lua_str(part) }}{{ ", " if not loop.last }}{% endfor %} }
 local PARTITION_ACCESS      = {
-{% for part, people in p.partition_access | default({}) | dictsort %}
-    [{{ lua_str(part) }}] = { {% for one in people %}[{{ lua_str(one.user) }}] = {{ lua_str(one.ends | default('')) }}{{ ", " if not loop.last }}{% endfor %} },
+{% for part, approved in p.partition_access | default({}) | dictsort %}
+    [{{ lua_str(part) }}] = { {% for one in approved %}[{{ lua_str(one.user) }}] = {{ lua_str(one.ends | default('')) }}{{ ", " if not loop.last }}{% endfor %} },
 {% endfor %}
 }
 local SUBMIT_HOLDS_FILE     = {{ lua_str(job_submit_holds_file | default('')) }}

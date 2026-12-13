@@ -35,7 +35,7 @@ route:
     # (cluster_tools.notices), so its alert stays on the dashboards only. Where the
     # cluster tells nobody, the same notice is in the administrators' record, one thread a
     # day (slack_dm_log_channel), and the alert would say it twice. With neither
-    # (cluster_notices_made false, roles/deploy_defaults) it goes on to the
+    # (cluster_notices_made false, roles/slack_defaults) it goes on to the
     # administrators' routes below instead of to no one.
 {% if cluster_notices_made | bool %}
     - matchers: ['class="user"']

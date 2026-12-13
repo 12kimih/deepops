@@ -13,8 +13,8 @@ They run only after the user's last job on the node.
 Whether another job is there is read from the node itself. Every process of a Slurm job
 lives under the job's cgroup, and the epilog reads `/proc/<pid>/cgroup` to tell whether a
 process is in one. It reads the cgroup structure, not a name: on cgroup v2 a job's
-directory is a child of `slurmstepd.scope` other than `system` (named `job_<id>` up to
-Slurm 25.11, by the job's SLUID from 26.05 on), on cgroup v1 a child of
+directory is a child of `slurmstepd.scope` other than `system` (named `job_<id>` before
+Slurm 26.05, by the job's SLUID since), on cgroup v1 a child of
 `/slurm/uid_<uid>`. It needs no job id: before the epilog runs, Slurm has killed
 the ending job's processes, so a process still in a job cgroup is another job's,
 or one of the ending job's that Slurm could not kill. Per process:

@@ -30,6 +30,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from repo_scan import Scan, defined_here, load, references, role_var_files, tracked  # noqa: E402
+from undefined_names import template_locals  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import settings  # noqa: E402
@@ -310,7 +311,8 @@ def role_reads(role):
             continue
         text = path.read_text(errors="ignore")
         if "/templates/" in rel:
-            used |= references(text)
+            # a name the template sets itself ({% for %}, {% set %}, ...) is no setting's
+            used |= references(text) - template_locals(text)
         elif path.suffix in (".yml", ".yaml") and rel.split("/")[2] in (
             "tasks",
             "handlers",

@@ -105,7 +105,8 @@ class Config(unittest.TestCase):
 
 class Installed(unittest.TestCase):
     """What the role installs and configures, by whom the cluster tells (cluster_notify_medium)
-    and whether it has a bot token: roles/deploy_defaults' two answers, read by every role."""
+    and whether it has a bot token: cluster_person_notices (roles/deploy_defaults) and
+    cluster_notices_made (roles/slack_defaults)."""
 
     ACTS, ALL = ["hourly", "io", "alerts"], ["hourly", "weekly", "disk", "io", "ssh", "alerts"]
 

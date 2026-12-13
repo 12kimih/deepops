@@ -167,6 +167,9 @@ SOURCES = {
     "submit_holds": r"submit_holds_\w+",  # who may not submit (roles/submit_holds)
     "gpu_diag_idle": r"gpu_diag_idle_\w+",  # the weekly GPU diagnostics (roles/gpu_diag_idle)
     "host_evidence": r"host_evidence_\w+",  # the facts the alerts state (roles/host_evidence)
+    # What a rule ended on its own, each by the check that found it (cluster_tools.forbidden:
+    # host_evidence, egress_metrics, container_gc).
+    "rule_ended": r"rule_ended_timestamp_seconds",
     "maintenance_window": r"maintenance_window_\w+",  # a window's state (roles/maintenance_window)
     "io_usage": r"io_usage_\w+",  # each job's and login's I/O (roles/io_usage)
     "io_fairness": r"io_fairness_\w+",  # whether iocost shares a disk (roles/io_fairness)
