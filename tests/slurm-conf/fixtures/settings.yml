@@ -16,7 +16,8 @@ group_vars:
     PriorityType: priority/multifactor
     PriorityWeightFairshare: 1000
     AccountingStorageEnforce: [associations, limits, qos]
-  slurm_partition_defaults: {State: UP, OverSubscribe: "NO", MaxTime: 7-00:00:00}
+  # DefaultTime null: the site file has none, as the snapshot of it writes.
+  slurm_partition_conf: {State: UP, OverSubscribe: "NO", MaxTime: 7-00:00:00, DefaultTime: null}
   slurm_partitions:
     - {PartitionName: gpu, Nodes: "gpu[01-02]", Default: true, DefCpuPerGPU: 4, TRESBillingWeights: "CPU=0,Mem=0,GRES/gpu:gtype=1.0"}
   slurm_cgroup_conf: {CgroupPlugin: cgroup/v2, ConstrainSwapSpace: true}

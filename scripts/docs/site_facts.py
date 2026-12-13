@@ -748,9 +748,16 @@ def cluster(config):
     nodes = _inventory(config).group_hosts.get("slurm-node", [])
     hosts = {name: {**group, **host_settings(config, name)} for name in nodes}
     return _slurm_conf.slurm_cluster(
-        hosts, nodes, group.get("slurm_partitions") or [], group.get("slurm_partition_defaults") or {},
+        hosts, nodes, group.get("slurm_partitions") or [], partition_layer(group),
         bool(group.get("slurm_manage_gpus", True)),
     )  # fmt: skip
+
+
+def partition_layer(group):
+    """What every partition shares as roles/slurm renders it: the site's
+    slurm_partition_conf over deepops' slurm_partition_defaults, a null leaving a key out."""
+    merged = {**(group.get("slurm_partition_defaults") or {}), **(group.get("slurm_partition_conf") or {})}
+    return {k: v for k, v in merged.items() if v is not None and v != ""}
 
 
 # Timings the admin docs state, as slurm.conf sets them literally (seconds).
@@ -804,11 +811,11 @@ PARTITION_TIMES = {"default_time_seconds": "DefaultTime", "max_time_seconds": "M
 def partition_times(config, path):
     """{field: seconds} of PARTITION_TIMES where every partition agrees: read from the
     site's own slurm.conf template while it has one, else from the partitions roles/slurm
-    renders (slurm_partitions over slurm_partition_defaults). A limit the partitions
+    renders (slurm_partitions over partition_layer). A limit the partitions
     differ on, or none sets, is left out (the pages then state none)."""
     if path == ROLE_SLURM_CONF:
         s = settings(config)
-        base = {str(k).lower(): v for k, v in (s.get("slurm_partition_defaults") or {}).items()}
+        base = {str(k).lower(): v for k, v in partition_layer(s).items()}
         parts = [
             {**base, **{str(k).lower(): v for k, v in p.items()}} for p in s.get("slurm_partitions") or []
         ]

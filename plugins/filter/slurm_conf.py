@@ -41,7 +41,8 @@ the settings the role renders (each node's layers, slurm_partitions); slurm_conf
 reads the literal NodeName and PartitionName lines of a site's own slurm.conf template,
 templates left out.
 
-    {{ hostvars | slurm_cluster(groups | machines('slurm-node'), slurm_partitions, slurm_partition_defaults) }}
+    {{ hostvars | slurm_cluster(groups | machines('slurm-node'), slurm_partitions,
+                       slurm_partition_defaults | combine(slurm_partition_conf)) }}
     {{ lookup('file', slurm_conf_template) | slurm_conf_cluster }}       -> {nodes, partitions}
 
 Timers. slurm_timer_problems: Slurm's timers that must agree, on a rendered slurm.conf.
@@ -734,7 +735,7 @@ BACKFILL_RESOLUTION_DEFAULT, BACKFILL_RESOLUTION_MAX = 60, 3600
 
 def slurm_backfill_parameters(partitions, defaults=None):
     """SchedulerParameters for the backfill window PARTITIONS need (slurm_partitions, each
-    over DEFAULTS, slurm_partition_defaults): bf_window "at least as long as the highest
+    over DEFAULTS, slurm_partition_defaults and slurm_partition_conf): bf_window "at least as long as the highest
     allowed time limit ... to prevent job starvation", with bf_resolution raised in step,
     as slurm.conf(5) advises when bf_window is (one window holds as many steps as
     Slurm's defaults, 1440 minutes in 60-second steps). A partition without a MaxTime,

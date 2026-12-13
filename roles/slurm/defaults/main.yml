@@ -338,7 +338,7 @@ slurm_conf_defaults:
   # Backfill looks as far ahead as the longest time limit a partition allows, in steps
   # grown with it (plugins/filter/slurm_conf.py slurm_backfill_parameters): its default
   # day left a longer job never planned for, "to prevent job starvation".
-  SchedulerParameters: "{{ slurm_partitions | slurm_backfill_parameters(slurm_partition_defaults) }}"
+  SchedulerParameters: "{{ slurm_partitions | slurm_backfill_parameters(slurm_partition_defaults | combine(slurm_partition_conf)) }}"
   # PMIx (the distribution's libpmix)
   MpiDefault: pmix
   PropagateResourceLimitsExcept: MEMLOCK
@@ -371,10 +371,14 @@ slurm_conf: {}
 # role reads these three from each node's hostvars, which hold no role default: none of
 # them has one here, and unset is none.
 # The partitions, each a mapping of partition keys with its PartitionName, every one over
-# slurm_partition_defaults: what every partition shares, in Slurm's own keys (the time
-# limits, {DefaultTime: 1-00:00:00, MaxTime: 7-00:00:00}; OverSubscribe), one place
-# whether the partitions are the site's or this default, one partition of every node.
-slurm_partition_defaults: {}
+# what every partition shares: slurm_partition_defaults (deepops') under the site's
+# slurm_partition_conf, in Slurm's own keys (MaxTime, OverSubscribe; null leaves a key
+# out), whether the partitions are the site's or this default, one partition of every
+# node. A job without --time runs at most DefaultTime: twelve hours, so the backfill
+# plans with a real limit and nobody holds nodes for days unasked.
+slurm_partition_defaults:
+  DefaultTime: "12:00:00"
+slurm_partition_conf: {}
 slurm_partitions:
   - PartitionName: batch
     Nodes: ALL

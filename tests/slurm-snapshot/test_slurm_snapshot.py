@@ -632,7 +632,8 @@ class Config(unittest.TestCase):
         self.assertNotIn("SelectType", g["slurm_conf"])
         self.assertEqual(g["slurm_cgroup_conf"], {"ConstrainSwapSpace": "yes"})
         self.assertEqual(g["slurm_node_policy"], {"State": "UNKNOWN"})
-        self.assertEqual(g["slurm_partition_defaults"], {"State": "UP"})
+        # deepops' DefaultTime is not on the fixture's DEFAULT line: null keeps it out.
+        self.assertEqual(g["slurm_partition_conf"], {"State": "UP", "DefaultTime": None})
         gpu = next(p for p in g["slurm_partitions"] if p["PartitionName"] == "gpu")
         self.assertEqual(gpu["Nodes"], "node[01-02]")
         self.assertEqual(gpu["AllowQos"], "low,high")
@@ -648,7 +649,7 @@ class Config(unittest.TestCase):
         g = self.group
         conf.slurm_settings([g["slurm_conf"]], "slurm.conf")
         for p in g["slurm_partitions"]:
-            conf.slurm_record(conf.slurm_settings([g["slurm_partition_defaults"], p], "slurm.conf", "partition"),
+            conf.slurm_record(conf.slurm_settings([g["slurm_partition_conf"], p], "slurm.conf", "partition"),
                               "slurm.conf", "partition")  # fmt: skip
         node = yaml.safe_load((self.out / "host_vars" / "node03.yml").read_text())
         host = {"slurm_node_policy": g["slurm_node_policy"], **node}

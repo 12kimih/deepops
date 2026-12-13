@@ -59,11 +59,18 @@ class Partition(unittest.TestCase):
                 self.assertEqual(partition.get("Exclusive"), expected)
                 self.assertFalse({"OverSubscribe", "State", "MaxTime"} & set(partition))
 
+    def test_a_job_without_time_gets_twelve_hours_unless_the_site_says(self):
+        self.assertEqual(self.partition()["DefaultTime"], "12:00:00")
+        self.assertEqual(
+            self.partition(slurm_partition_conf={"DefaultTime": "1-00:00:00"})["DefaultTime"], "1-00:00:00"
+        )
+        self.assertNotIn("DefaultTime", self.partition(slurm_partition_conf={"DefaultTime": None}))
+
     def test_what_every_partition_shares_reaches_the_default_partition_and_the_sites(self):
         shared = {"DefaultTime": "1-00:00:00", "MaxTime": "7-00:00:00", "OverSubscribe": "YES"}
         for partitions in (DEFAULTS["slurm_partitions"], [{"PartitionName": "gpu", "Nodes": "node01"}]):
             with self.subTest(partitions=partitions[0]["PartitionName"]):
-                partition = self.partition(slurm_partition_defaults=shared, slurm_partitions=partitions)
+                partition = self.partition(slurm_partition_conf=shared, slurm_partitions=partitions)
                 self.assertEqual({k: partition[k] for k in shared}, shared)
 
 

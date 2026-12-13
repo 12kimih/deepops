@@ -117,12 +117,13 @@ key in `slurm_dbd_conf` (`PurgeStepAfter: 6months`) wins over the figure for its
 ## Partitions
 
 `slurm_partitions` is the list of partitions, each with its `PartitionName`, every one
-laid over `slurm_partition_defaults`, what every partition shares in Slurm's own keys
-(the time limits, `OverSubscribe`). The default is one partition, `batch`, of every node
-(without GPUs each job takes whole nodes, `Exclusive=NODE`).
+laid over what every partition shares, in Slurm's own keys: the site's
+`slurm_partition_conf` over deepops' `slurm_partition_defaults` (`DefaultTime=12:00:00`: a job
+without `--time` runs at most twelve hours; null leaves a key out). The default is one
+partition, `batch`, of every node (without GPUs each job takes whole nodes, `Exclusive=NODE`).
 
 ```yaml
-slurm_partition_defaults: {State: UP, OverSubscribe: "NO", MaxTime: 7-00:00:00}
+slurm_partition_conf: {MaxTime: 7-00:00:00}
 slurm_partitions:
   - {PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8}
 ```

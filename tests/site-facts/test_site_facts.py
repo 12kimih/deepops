@@ -226,7 +226,7 @@ class Cluster(unittest.TestCase):
             config = site(
                 tmp,
                 'slurm_node_policy: {NodeAddr: "{{ ansible_host }}", RealMemory: 1000}\n'
-                "slurm_partition_defaults: {MaxTime: 1-00:00:00, State: UP}\n"
+                "slurm_partition_conf: {MaxTime: 1-00:00:00, State: UP}\n"
                 "slurm_partitions: [{PartitionName: p, Nodes: n1}]\n",
                 {
                     "n1": "slurm_node_conf: {CPUs: 8, Weight: 3}\n"

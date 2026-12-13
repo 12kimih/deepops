@@ -1376,7 +1376,13 @@ class Draft:
                 pdefault = {k: v for k, v in s.items() if k != "PartitionName"}
             else:
                 partitions.append(s)
-        group["slurm_partition_defaults"] = pdefault
+        # The site's layer over deepops' (slurm_partition_defaults): what the live DEFAULT
+        # line differs in, and null for a key of deepops' the live cluster does not have.
+        ours = defaults.get("slurm_partition_defaults") or {}
+        group["slurm_partition_conf"] = {
+            **{k: None for k in ours if k not in pdefault and not all(k in p for p in partitions)},
+            **{k: v for k, v in pdefault.items() if str(ours.get(k)) != str(v)},
+        }
         group["slurm_partitions"] = partitions
         for conf_name, var, dvar in (("cgroup.conf", "slurm_cgroup_conf", "slurm_cgroup_conf_defaults"),
                                      ("gres.conf", "slurm_gres_conf", "slurm_gres_conf_defaults"),

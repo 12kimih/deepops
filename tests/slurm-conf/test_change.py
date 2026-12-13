@@ -303,9 +303,7 @@ class Cluster(unittest.TestCase):
         settings = yaml.safe_load((FIXTURES / "settings.yml").read_text())
         group = settings["group_vars"]
         hosts = {name: {**group, **own} for name, own in settings["hosts"].items()}
-        got = sc.slurm_cluster(
-            hosts, list(hosts), group["slurm_partitions"], group["slurm_partition_defaults"]
-        )
+        got = sc.slurm_cluster(hosts, list(hosts), group["slurm_partitions"], group["slurm_partition_conf"])
         want = sc.slurm_conf_cluster((FIXTURES / "slurm.conf").read_text())
         self.assertEqual(got["partitions"], want["partitions"])
         self.assertEqual(
