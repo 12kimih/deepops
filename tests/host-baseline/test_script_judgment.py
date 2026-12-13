@@ -106,6 +106,7 @@ class Reading(unittest.TestCase):
                 self.assertIn(why, found[0]["why"])
 
 
+CUPS = {"dir": "/etc/cups", "owners": ["cups", "cups-daemon"]}
 FACTS = {
     "units": {
         "mariadb.service": {"active": True, "owners": ["mariadb-server"]},
@@ -120,6 +121,25 @@ FACTS = {
         "/var/lib/mariadb-thing": {"exists": True, "owners": []},
         "/home/old-db": {"exists": True, "owners": []},
         "/usr/bin/old-db": {"exists": True, "owners": ["old-db"]},
+        "/etc/cups/cupsd.conf": {"exists": True, "owners": [], "above": [CUPS]},
+        "/etc/cups/ssl/server.key": {
+            "exists": True,
+            "owners": [],
+            "above": [{"dir": "/etc/cups/ssl", "owners": ["cups-daemon"]}, CUPS],
+        },
+        "/etc/cups-both/x.conf": {
+            "exists": True,
+            "owners": [],
+            "above": [{"dir": "/etc/cups-both", "owners": ["cups-daemon", "other"]}],
+        },
+        "/var/lib/printers": {
+            "exists": True,
+            "owners": [],
+            "above": [
+                {"dir": "/var/lib", "owners": ["cups-daemon"]},
+                {"dir": "/var", "owners": ["cups-daemon"]},
+            ],
+        },
     },
     "running": ["old-db"],
 }
@@ -143,6 +163,33 @@ class Judging(unittest.TestCase):
         self.assertIn("not named after it", verdict("rm -rf /var/lib/mysql\n")[0][0])
         self.assertIn("which other lists", verdict("rm -f /etc/shared/x.conf\n")[0][0])
         self.assertIn("people keep their data", verdict("rm -rf /home/old-db\n")[0][0])
+
+    def test_a_path_in_a_directory_only_the_packages_going_list_is_theirs(self):
+        # cups-daemon's postrm removes /etc/cups/cupsd.conf, which no package lists and
+        # whose stem libcups2 (staying) carries: /etc/cups is named after it, and dpkg
+        # lists it for cups and cups-daemon alone, both going.
+        rm = purge.actions("rm -f /etc/cups/cupsd.conf\n", "purge", "cups-daemon")
+        own, staying = {"cups", "cups-daemon"}, {"libcups2", "other"}
+        self.assertIsNone(
+            purge.verdict("cups-daemon", rm[0] | {"targets": ["/etc/cups/cupsd.conf"]}, own, staying, FACTS)
+        )
+        self.assertIn(
+            "not named after it",
+            purge.verdict("cups-daemon", rm[0] | {"targets": ["/etc/cups-both/x.conf"]}, own, staying, FACTS)[
+                0
+            ],
+        )
+        # A directory dpkg lists for it alone, not named after it (/var/lib of a bare root).
+        self.assertIn(
+            "not named after it",
+            purge.verdict("cups-daemon", rm[0] | {"targets": ["/var/lib/printers"]}, own, staying, FACTS)[0],
+        )
+        self.assertIn(
+            "not named after it",
+            purge.verdict(
+                "cups-daemon", rm[0] | {"targets": ["/etc/cups/cupsd.conf"]}, {"cups-daemon"}, staying, FACTS
+            )[0],
+        )
 
     def test_a_name_a_staying_package_carries_too_proves_nothing(self):
         # mariadb-server-10.6 is named after mariadb-server, which stays and keeps data there.

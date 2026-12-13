@@ -32,7 +32,10 @@ proven. Known:
                ships it
   path         rm, unlink, mv, chmod, ..., dpkg-statoverride, a redirection's file: each
                path absent now, or listed by the package (or another this change takes)
-               and by none that stays, or named after the package (a component holds its
+               and by none that stays, or under a directory named after the package
+               with every directory dpkg lists from there down listed by such packages
+               alone (/etc/cups/ssl/server.key of cups-daemon: /etc/cups and
+               /etc/cups/ssl listed by cups and cups-daemon), or named after the package (a component holds its
                name, its first word, its words before the version, or the version part)
                by a stem no package that stays carries, and not under /home, /srv,
                /root, /mnt or /media
@@ -977,6 +980,18 @@ def _named(path, name, staying):
     )
 
 
+def _in_own_directory(above, name, own):
+    """Whether, going up ABOVE (the listed directories over a path, nearest first, each
+    {"dir", "owners"}), a directory named after package NAME comes before any that a
+    package outside OWN lists."""
+    for d in above:
+        if not {base(o) for o in d["owners"]} <= own:
+            return False
+        if any(s in d["dir"].rsplit("/", 1)[-1] for s in stems(name)):
+            return True
+    return False
+
+
 def verdict(name, action, own, staying, facts):
     """(why, owned) when ACTION of package NAME is not proven its own, or None. OWNED: it
     acts on what a staying package (or someone else) has: a unit one ships or the host
@@ -1017,6 +1032,8 @@ def verdict(name, action, own, staying, facts):
             return f"`{text}` touches {path}, where people keep their data", True
         if kind in ("own", "alternative"):
             return f"`{text}`: {path} is not its own file", False
+        if _in_own_directory(seen.get("above", []), name, own):
+            continue
         if not _named(path, name, staying):
             return f"`{text}` touches {path}, which is not named after it", False
     return None
@@ -1040,7 +1057,8 @@ def plan(names, removing, installed, scripts, facts, reviewed=()):
     relation fields} for every installed package, REMOVING's too. SCRIPTS: {name:
     {"prerm": text, "postrm": text}}. FACTS: {"units": {unit or alias: {"active": bool,
     "owners": [packages shipping its file]}}, "paths": {path: {"exists": bool, "owners":
-    [packages listing it or what is under it]}}, "conffiles": {name: {path: [other
+    [packages listing it or what is under it], "above": [{"dir": each directory above it
+    that a package lists, nearest first, "owners": [those packages]}]}}, "conffiles": {name: {path: [other
     packages listing it]}}, "running": [users running a process]}. REVIEWED: packages a
     person cleared.
 

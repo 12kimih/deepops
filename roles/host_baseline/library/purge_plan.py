@@ -170,17 +170,36 @@ def units(module, names):
     return out
 
 
+def above(path):
+    """The directories above PATH, nearest first, / left out."""
+    found, parent = [], os.path.dirname(path.rstrip("/"))
+    while parent not in ("/", ""):
+        found.append(parent)
+        parent = os.path.dirname(parent)
+    return found
+
+
 def paths(module, patterns):
-    """{path: {"exists": bool, "owners": [packages listing it or what is under it, under
-    either spelling of a merged /usr]}}."""
+    """{path: {"exists": bool, "owners": [packages listing it or what is under it],
+    "above": [{"dir": each directory above it that a package lists, nearest first,
+    "owners": [those packages]}]}, under either spelling of a merged /usr}."""
     root = module.params.get("root") or "/"
     asked = {p: [q for a in aliases(p) for q in (a, a.rstrip("/") + "/*")] for p in patterns}
-    owned = owners(module, sorted({q for qs in asked.values() for q in qs}))
+    dirs = {p: [aliases(d) for d in above(p)] for p in patterns}
+    owned = owners(
+        module,
+        sorted({q for qs in asked.values() for q in qs} | {a for ds in dirs.values() for d in ds for a in d}),
+    )
     under = {p: os.path.join(root, p.lstrip("/")) for p in patterns}
+    listing = {
+        p: [{"dir": d[0], "owners": sorted({o for a in d for o in owned.get(a, [])})} for d in dirs[p]]
+        for p in patterns
+    }
     return {
         p: {
             "exists": bool(glob.glob(under[p])) or os.path.lexists(under[p]),
             "owners": sorted({o for q in asked[p] for o in owned.get(q, [])}),
+            "above": [d for d in listing[p] if d["owners"]],
         }
         for p in patterns
     }
