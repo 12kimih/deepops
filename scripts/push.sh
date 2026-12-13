@@ -117,10 +117,42 @@ drop_train_tree() {
         train_tree=""
     fi
 }
+# The check reads a throwaway worktree of the commit it judges, never the checkout: an
+# edit made in the checkout while its check ran was read by it, so a commit was judged by
+# files it did not hold (2026-12-14: half-written changes failed a push's unit tests, and
+# a fix on disk could as well have passed a commit without it).
+check_tree=""
+check_scratch=""
+drop_check_tree() {
+    if [[ -n "${check_tree}" ]]; then
+        git worktree remove --force "${check_tree}" >/dev/null 2>&1 || true
+        git branch -q -D "push-check-$$" >/dev/null 2>&1 || true
+        scratch_drop "${check_scratch}"
+        check_tree=""
+    fi
+}
+# check_commit COMMIT COMMAND...: COMMAND (the check) run in a worktree of COMMIT.
+check_commit() {
+    local commit="$1" rc=0
+    shift
+    drop_check_tree
+    git worktree prune
+    scratch_dir check_scratch check || return 1
+    check_tree="${check_scratch}/tree"
+    if [[ -f scripts/deepops/worktree.py ]]; then  # with the links and the environment the check reads
+        python3 scripts/deepops/worktree.py add "${check_tree}" "push-check-$$" --from "${commit}" >/dev/null
+    else
+        git worktree add -q -b "push-check-$$" "${check_tree}" "${commit}"
+    fi || { drop_check_tree; return 1; }
+    (cd "${check_tree}" && "$@") || rc=$?
+    drop_check_tree
+    return "${rc}"
+}
 leave() {
     [[ -z "${ticket}" ]] || rm -f "${ticket}" "${solo}/${ticket##*/}"
     drop_config_tree
     drop_train_tree
+    drop_check_tree
 }
 trap leave EXIT
 make_config_tree() {
@@ -205,14 +237,14 @@ check_on_origin() {
     tree="$(git rev-parse 'HEAD^{tree}')"
     if [[ "${tree}" == "${passed_tree}" ]] || compgen -G "$(check_pass_file "${tree}")-*" >/dev/null; then
         echo "push.sh: this tree passed the full check with another commit of the site config; running only the steps that judge the config (check.sh --config)" >&2
-        DEEPOPS_CONFIG_DIR="${config_tree_dir}" "${check[@]}" --config
+        check_commit "${checked}" env DEEPOPS_CONFIG_DIR="${config_tree_dir}" "${check[@]}" --config
         if [[ -n "${key}" ]]; then
             mkdir -p "$(dirname "$(check_pass_file "${key}")")"
             date -Is > "$(check_pass_file "${key}")"
         fi
         return 0
     fi
-    DEEPOPS_CONFIG_DIR="${config_tree_dir}" "${check[@]}"
+    check_commit "${checked}" env DEEPOPS_CONFIG_DIR="${config_tree_dir}" "${check[@]}"
     passed_tree="${tree}"
 }
 
@@ -357,7 +389,7 @@ if [[ -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ]]; then
     else
         echo "push.sh: no full check has passed on this tree; checking it before it joins the queue" >&2
         # A hook's slot, never the one kept for the push at the queue's head.
-        if ! DEEPOPS_CHECK_PRIORITY="" DEEPOPS_CONFIG_DIR="${config:-none}" CHECK_FAIL_FAST=1 scripts/check.sh; then
+        if ! check_commit HEAD env DEEPOPS_CHECK_PRIORITY="" DEEPOPS_CONFIG_DIR="${config:-none}" CHECK_FAIL_FAST=1 scripts/check.sh; then
             echo "push.sh: the check failed (above); not queued" >&2
             exit 1
         fi

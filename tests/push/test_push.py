@@ -176,10 +176,10 @@ class Push(Base):
         self.check(
             self.clone,
             f"""[ -z "$(ls {log} | grep running)" ] || echo overlap >> {log}/overlaps
-touch {log}/$(basename "$PWD").running
+touch {log}/$(git log -1 --format=%s).running
 sleep 0.5
-echo "$(basename "$PWD") $(git rev-parse HEAD^)" >> {log}/runs
-rm {log}/$(basename "$PWD").running""",
+echo "$(git log -1 --format=%s) $(git rev-parse HEAD^)" >> {log}/runs
+rm {log}/$(git log -1 --format=%s).running""",
         )
         git(self.clone, "commit", "-q", "-am", "check that sees an overlap")
         git(self.clone, "push", "-q", "origin", "HEAD:main")
@@ -207,7 +207,7 @@ rm {log}/$(basename "$PWD").running""",
         lines = (log / "runs").read_text().splitlines()
         self.assertEqual(
             [line.split()[0] for line in lines],
-            ["wt", "wt2", "wt3"],
+            ["b", "c", "d"],
             "one check each, in the order they came",
         )
         pushed = [base, git(self.origin, "rev-parse", "main~2"), git(self.origin, "rev-parse", "main~1")]
@@ -335,16 +335,37 @@ rm {log}/$(basename "$PWD").running""",
         self.assertEqual(self.origin_files(), ["b", "scripts"])
 
     def test_what_is_pushed_is_the_commit_that_was_checked(self):
-        # A commit made in the checkout while the check runs stays behind and is said.
-        self.check(self.clone, "echo late > late; git add late; git commit -q -m late")
-        git(self.clone, "commit", "-q", "-am", "check that commits")
+        """The check reads a worktree of the commit, never the checkout: an edit there
+        while it runs is not read (2026-12-14: half-written changes failed a push's
+        check), and a commit made there meanwhile stays behind and is said."""
+        log = self.tmp / "log"
+        log.mkdir()
+        self.check(
+            self.clone,
+            f"""touch {log}/started
+while [ ! -e {log}/go ]; do sleep 0.05; done
+[ "$(cat b)" = b ]""",
+        )
+        git(self.clone, "commit", "-q", "-am", "check that waits")
         git(self.clone, "push", "-q", "origin", "HEAD:main")
         git(self.wt, "checkout", "-q", "--detach", "origin/main")
         self.commit(self.wt, "b")
-        out = self.push(self.wt)
-        self.assertEqual(out.returncode, 0, out.stderr)
+        run = self.spawn(["bash", "scripts/push.sh"], cwd=self.wt,
+                         env={**ENV, "DEEPOPS_CONFIG_DIR": "none", "DEEPOPS_PUSH_GATE": "0"},
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)  # fmt: skip
+        deadline = time.monotonic() + bounds.CHILD
+        while not (log / "started").exists():
+            self.assertIsNone(run.poll(), "the check never started")
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.05)
+        (self.wt / "b").write_text("half-written")
+        self.commit(self.wt, "late")
+        (log / "go").touch()
+        _, err = run.communicate(timeout=bounds.CHILD)
+        self.assertEqual(run.returncode, 0, err)
         self.assertEqual(self.origin_files(), ["b", "scripts"])
-        self.assertIn("is not pushed", out.stderr)
+        self.assertEqual(git(self.origin, "show", "main:b"), "b")
+        self.assertIn("is not pushed", err)
 
     def test_a_push_that_died_holds_no_place(self):
         queue = Path(git(self.clone, "rev-parse", "--absolute-git-dir")) / "deepops-push.queue"
