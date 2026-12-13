@@ -156,7 +156,6 @@ deepops_platforms:
     pending:
       - bmc
       - bubblewrap
-      - cluster_bot
       - disk_quota
       - docker-login
       - docker_socket_group
@@ -206,7 +205,6 @@ deepops_platforms:
     pending:
       - bmc
       - bubblewrap
-      - cluster_bot
       - disk_quota
       - dns_resolver
       - docker-login

@@ -9,6 +9,7 @@ import io
 import json
 import os
 import socket
+import ssl
 import sys
 import tempfile
 import time
@@ -312,6 +313,11 @@ class SharedData(unittest.TestCase):
             pass
 
         class Context:
+            # What HTTPSConnection reads of a context before it connects (Python 3.9,
+            # Rocky Linux 9's, reads both)
+            verify_mode = ssl.CERT_REQUIRED
+            check_hostname = True
+
             def wrap_socket(self, sock, server_hostname):
                 named.append(server_hostname)
                 raise Stop
