@@ -3,13 +3,17 @@
 
 # Per-user resource limits, applied to every login session through systemd's
 # user-.slice (roles/cluster_tools). Keeps one user's editor, notebook or stray build
-# from taking the whole login node; real work belongs in a Slurm job. Nodes outside
-# this group have the drop-in removed. Keys are [Slice] directives -- see
-# systemd.resource-control(5).
-#cluster_tools_user_slice_limits:  # example
-#  CPUQuota: "1200%"   # 12 cores
-#  MemoryMax: 64G
-#  TasksMax: 4096
+# from taking the whole login node; real work belongs in a Slurm job. deepops gives the
+# login nodes 16 CPUs, 32 GiB and 4096 tasks a person (cluster_tools_user_slice_limits_defaults);
+# these go over them key by key, a null dropping one. Keys are [Slice] directives --
+# see systemd.resource-control(5).
+#cluster_tools_user_slice_limits: {}
+#cluster_tools_user_slice_limits: {IOReadBandwidthMax: "/dev/sda 200M"}  # example
+# What each login node keeps for its system over deepops' 8 CPUs (whole cores people's
+# sessions never run on) and 32 GiB (memory its services keep when memory runs short):
+# cluster_tools_system_reserve_defaults, these key by key; 0 keeps none of that kind.
+#cluster_tools_system_reserve: {}
+#cluster_tools_system_reserve: {cpus: 16}  # example
 # Other limits for the holders of a role in people.yml, each key over everyone's. Never a
 # weight: with equal weights a higher quota takes only what the others leave.
 #cluster_tools_user_slice_role_limits: {}

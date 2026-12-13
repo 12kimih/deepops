@@ -544,6 +544,7 @@ def rules_active(config):
     for group in [None, *others]:
         s = current = {**settings(config, group), **inventory, "deepops_component_registry": registry}
         s["_cluster_tools_job_nodes"] = env.from_string(role["_cluster_tools_job_nodes"]).render(s)
+        s["_cluster_tools_slice_limits"] = slice_limits(s, group == "slurm-login")
         s["_cluster_tools_enforcers"] = {name: env.from_string(value).render(s)
                                          for name, value in role.get("_cluster_tools_enforcers", {}).items()}  # fmt: skip
         for rule, gate in gates.items():
@@ -1000,16 +1001,29 @@ def threads(knobs):
     ]  # fmt: skip
 
 
+SLICE_SETTINGS = ("cluster_tools_user_slice_limits_defaults", "cluster_tools_user_slice_limits")
+
+
+def slice_limits(values, login):
+    """Everyone's [Slice] limits as roles/cluster_tools takes them (_cluster_tools_slice_limits):
+    on a login node deepops' defaults under the site's, a null dropping a key; elsewhere
+    the site's."""
+    site = values.get("cluster_tools_user_slice_limits") or {}
+    merged = {**(values.get("cluster_tools_user_slice_limits_defaults") or {}), **site} if login else site
+    return {k: v for k, v in merged.items() if v is not None}
+
+
 def login_limits(config, settings_):
     """{cpus, memory_gib, tasks, by_role, private_dirs}: the user-.slice limits the login
-    nodes give everyone (cluster_tools_user_slice_limits; slurm-login's group_vars over
-    the others), those a role's holders get instead ({role: {cpus, ...}}, no names), and the directories each login has its own of (roles/login_private_dirs)."""
+    nodes give everyone (deepops' cluster_tools_user_slice_limits_defaults under the
+    site's cluster_tools_user_slice_limits, slurm-login's group_vars over the others, a
+    null dropping a key, as roles/cluster_tools takes them), those a role's holders get instead ({role: {cpus, ...}}, no names), and the directories each login has its own of (roles/login_private_dirs)."""
     own = site_vars(config, "group_vars", "slurm-login")
 
     def setting(name):
         return own.get(name, settings_.get(name)) or {}
 
-    out = _slice_limits(setting("cluster_tools_user_slice_limits"))
+    out = _slice_limits(slice_limits({name: setting(name) for name in SLICE_SETTINGS}, True))
     by_role = {r: _slice_limits(lim) for r, lim in setting("cluster_tools_user_slice_role_limits").items()}
     if out and any(by_role.values()):
         out["by_role"] = {r: lim for r, lim in sorted(by_role.items()) if lim}

@@ -2,10 +2,26 @@
 # The login banner's form in cluster_tools_motd_dir: a fragment update-motd runs (the
 # Debian family), or the text pam_motd prints as it stands (the RHEL family).
 _cluster_tools_motd_form: "{{ 'text' if ansible_facts.os_family == 'RedHat' else 'script' }}"
+# The limits everyone's sessions get here, and what the host keeps for its system: on a
+# login node deepops' defaults under the site's, a null key dropped; elsewhere the site's.
+_cluster_tools_login_node: "{{ 'slurm-login' in group_names }}"
+_cluster_tools_slice_limits: >-
+  {{ ((cluster_tools_user_slice_limits_defaults | combine(cluster_tools_user_slice_limits))
+      if _cluster_tools_login_node else cluster_tools_user_slice_limits)
+     | dict2items | rejectattr('value', 'none') | items2dict }}
+_cluster_tools_reserve: >-
+  {{ (cluster_tools_system_reserve_defaults | combine(cluster_tools_system_reserve))
+     if _cluster_tools_login_node else {'cpus': 0, 'memory': 0} }}
+_cluster_tools_reserve_cpus: "{{ _cluster_tools_reserve.cpus | default(0, true) | int }}"
+_cluster_tools_reserve_memory: "{{ _cluster_tools_reserve.memory | default(0, true) | string }}"
+_cluster_tools_reserve_memory_on: "{{ _cluster_tools_reserve_memory not in ['', '0'] }}"
+_cluster_tools_reserve_command: /usr/local/libexec/login-reserve
+_cluster_tools_reserve_service: login-reserve.service
+_cluster_tools_reserve_dropin: /etc/systemd/system/system.slice.d/50-reserve.conf
 # {login: {uid, limits}}: the people whose role gives them login limits of their own.
 _cluster_tools_slice_people: >-
   {{ people | default({}) | people_slice_limits(cluster_tools_user_slice_role_limits)
-     if cluster_tools_user_slice_limits | length > 0 else {} }}
+     if _cluster_tools_slice_limits | length > 0 else {} }}
 # A person's drop-ins are applied with everyone's in the order of their file names
 # (systemd.unit(5)): after 50-limits.conf.
 _cluster_tools_slice_person_file: 60-role-limits.conf
@@ -26,6 +42,10 @@ _cluster_tools_fixed_items:
   - "file:{{ cluster_tools_motd_dir }}/{{ cluster_tools_motd_file }}"
   - "file:{{ cluster_tools_user_slice_dir }}/{{ cluster_tools_user_slice_file }}"
   - "dir:{{ cluster_tools_user_slice_dir }}"
+  - "file:{{ _cluster_tools_reserve_command }}"
+  - "file:/etc/systemd/system/{{ _cluster_tools_reserve_service }}"
+  - "file:{{ _cluster_tools_reserve_dropin }}"
+  - "dir:{{ _cluster_tools_reserve_dropin | dirname }}"
   - "file:{{ cluster_tools_manifest }}"
   - "file:{{ cluster_tools_lib_manifest }}"
   - "file:{{ user_environment_cpus_command }}"
@@ -78,7 +98,7 @@ _cluster_tools_usage_active:
        | map(attribute='disk_quota_filesystems', default={'/': {}}) | list) }}
   scratch-purge: "{{ _cluster_tools_enforcers.scratch | length > 0 }}"
   io-heavy: "{{ _cluster_tools_enforcers.usage_report | length > 0 and io_fairness_models | length > 0 }}"
-  login-limits: "{{ cluster_tools_user_slice_limits | length > 0 }}"
+  login-limits: "{{ _cluster_tools_slice_limits | length > 0 }}"
   ssh-rate: "{{ _cluster_tools_enforcers.ssh_rate | length > 0 }}"
   # The rules an alert enforces by naming the person (cluster_tools.person_alerts): run
   # where their measure is (the host evidence's containers and GPU processes, the egress
@@ -116,12 +136,12 @@ _cluster_tools_usage_cfg:
   scratch: >-
     {{ {'root': scratch_space_root, 'stale_days': scratch_space_stale_days | int,
         'grace_days': scratch_space_grace_days | int, 'above_fill': scratch_space_purge_above_fill} if _cluster_tools_usage_active['scratch-purge'] else {} }}
-  login: "{{ cluster_tools_user_slice_limits if _cluster_tools_usage_active['login-limits'] else {} }}"
+  login: "{{ _cluster_tools_slice_limits if _cluster_tools_usage_active['login-limits'] else {} }}"
   # Those whose role gives them other limits, as theirs stand: everyone's under the role's.
   login_people: >-
     {%- set own = {} -%}
     {%- for name, person in _cluster_tools_slice_people.items() -%}
-    {%- set _ = own.update({name: cluster_tools_user_slice_limits | combine(person.limits)}) -%}
+    {%- set _ = own.update({name: _cluster_tools_slice_limits | combine(person.limits)}) -%}
     {%- endfor -%}
     {{ own if _cluster_tools_usage_active['login-limits'] else {} }}
   # Its thresholds come with its counts (cluster_tools.ssh_rate's metrics): on is all.

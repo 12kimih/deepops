@@ -795,8 +795,14 @@ class LoginLimits(unittest.TestCase):
                 "cluster_tools_user_slice_limits: {CPUQuota: 250%, MemoryMax: 512M}\n"
             )
             self.assertEqual(
-                sf.facts(config)["login"], {"cpus": 2.5, "memory_gib": 0.5}, "an unset limit is left out"
+                sf.facts(config)["login"],
+                {"cpus": 2.5, "memory_gib": 0.5, "tasks": 4096},
+                "a limit the site leaves is deepops' default",
             )
+            (config / "group_vars" / "slurm-login.yml").write_text(
+                "cluster_tools_user_slice_limits: {MemoryMax: null, TasksMax: null}\n"
+            )
+            self.assertEqual(sf.facts(config)["login"], {"cpus": 16}, "a null drops a default")
 
     def test_a_roles_own_limits_beside_everyones(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -806,7 +812,8 @@ class LoginLimits(unittest.TestCase):
                 'cluster_tools_user_slice_role_limits: {admin: {CPUQuota: "1600%"}}\n'
             )
             self.assertEqual(
-                sf.facts(config)["login"], {"cpus": 8, "tasks": 4096, "by_role": {"admin": {"cpus": 16}}}
+                sf.facts(config)["login"],
+                {"cpus": 8, "memory_gib": 32, "tasks": 4096, "by_role": {"admin": {"cpus": 16}}},
             )
 
     def test_the_directories_each_login_has_its_own_of(self):
@@ -817,12 +824,14 @@ class LoginLimits(unittest.TestCase):
                 "slurm_enable_login_private_dirs: true\n"
             )
             every = sf.facts(config)
-            self.assertEqual(every["login"], {"private_dirs": ["/tmp", "/var/tmp"]})
-            self.assertEqual(sf.public(every)["login"], {"private_dirs": ["/tmp", "/var/tmp"]})
+            want = {"cpus": 16, "memory_gib": 32, "tasks": 4096, "private_dirs": ["/tmp", "/var/tmp"]}
+            self.assertEqual(every["login"], want)
+            self.assertEqual(sf.public(every)["login"], want)
 
-    def test_no_login_limits_by_default(self):
+    def test_the_login_nodes_get_deepops_limits_by_default(self):
+        """cluster_tools_user_slice_limits_defaults, the same on every cluster."""
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(sf.facts(site(tmp))["login"], {})
+            self.assertEqual(sf.facts(site(tmp))["login"], {"cpus": 16, "memory_gib": 32, "tasks": 4096})
 
 
 class Threads(unittest.TestCase):

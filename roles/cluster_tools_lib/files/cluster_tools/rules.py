@@ -10,7 +10,7 @@ scratch_space writes, the hot nodes of io_report.collect, the alerts person_aler
 reads (a container outside Slurm on a computing node, a tunnel, a process on a GPU in
 no job, outbound SSH past its limit, a job's GPUs on a node outside the site's counts),
 the user slice's cgroup limits
-(cluster_tools_user_slice_limits), Slurm's MaxSubmitJobs and the membership end the
+(cluster_tools_user_slice_limits over its defaults), Slurm's MaxSubmitJobs and the membership end the
 submit holds apply (submit_holds.ends_holds). Nothing is worked out a second way: a rule
 the enforcer changes changes here with it. tests/cluster-tools-lib/test_rules.py holds
 every enforcer to an entry here and each measure to its enforcer on the same fixtures.
@@ -131,7 +131,8 @@ RULES = (
           "slurm_usage_report_io_cancel_jobs", "slurm_usage_report_io_end_processes"),
          "usage io", "policy/rules/#io"),
     Rule("login-limits", "로그인 노드 한도", "limit", "user_slice",
-         ("cluster_tools_user_slice_limits", "cluster_tools_user_slice_role_limits"), "usage login-node", "policy/rules/#login"),
+         ("cluster_tools_user_slice_limits_defaults", "cluster_tools_user_slice_limits", "cluster_tools_user_slice_role_limits"),
+         "usage login-node", "policy/rules/#login"),
     Rule("ssh-rate", "SSH 접속 빈도", "notice, refuse", "ssh_rate",
          ("ssh_rate_refuse_sessions", "ssh_rate_window_minutes", "ssh_rate_block_minutes",
           "ssh_rate_block_max_minutes", "ssh_rate_mode", "cluster_user_warn_fraction"),

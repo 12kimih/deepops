@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+# roles/cluster_tools: the CPUs a login node keeps for its system (cluster_tools_system_reserve),
+# found on the host at every boot and kept out of people's slices before anyone logs in.
+[Unit]
+Description=Keep CPUs of this login node for its system (deepops)
+Before=systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=1min
+ExecStart={{ _cluster_tools_reserve_command }} {{ _cluster_tools_reserve_cpus }}
+
+[Install]
+WantedBy=multi-user.target
