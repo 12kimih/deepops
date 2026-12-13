@@ -3,16 +3,20 @@
 A user's listener on a non-loopback address is reported, with whether the inbound
 filter keeps it from the outside; system accounts, loopback and UDP client sockets are
 not. Tunnel programs are found by executable, script or subcommand name. The counters
-come from the egress table, exposure from the ingress table (roles/ingress_policy). In
+come from the egress table, exposure from the ingress table (roles/ingress_policy). A
+tailscaled's Funnel is read from a fake LocalAPI on its socket under the fake /proc. In
 audit mode the audit sets' elements (as `nft -j` printed them in a container,
 2026-12-01) are counted per rule, user, protocol and port.
 """
 
+import http.server
 import ipaddress
 import json
 import os
+import socketserver
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -23,8 +27,38 @@ from cluster_tools import egress_metrics as em  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 
 CFG = {"table": "egress_policy", "inbound_table": "ingress_policy", "user_uids": ["1000-60000", "65536-4294967294"],
-       "tunnel_programs": ["cloudflared", "lt", "code tunnel", "tailscaled", "frpc"],
+       "tunnel_programs": ["cloudflared", "lt", "code tunnel", "tailscaled", "tailscale funnel", "frpc"],
        "tunnel_programs_allowed": ["tailscaled"], "cluster_hosts": ["n1", "n2"]}  # fmt: skip
+FUNNEL = {"AllowFunnel": {"node.example.ts.net:443": True}}
+
+
+class LocalAPI(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    """A tailscaled's LocalAPI that answers serve-config with SERVE, only to the Host its
+    clients send."""
+
+    daemon_threads = True
+
+    def __init__(self, path, serve):
+        self.serve = serve
+        super().__init__(path, Handler)
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        ok = self.path == em.SERVE_CONFIG and self.headers["Host"] == em.LOCALAPI_HOST
+        body = json.dumps(self.server.serve).encode() if ok else b"denied"
+        self.send_response(200 if ok else 403)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def address_string(self):
+        return "local"
+
+    def log_message(self, *_):
+        pass
+
+
 HEADER = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
 TABLE = {
     "nftables": [
@@ -118,9 +152,11 @@ class EgressMetricsTests(unittest.TestCase):
         # a host outside; one to a host of the cluster, and other forwards, publish nothing.
         frpc = "/home/bob/.cache/frpc_linux_amd64_v0.3"
         self.process(204, 2000, "frpc_linux_amd6", [frpc, "http", "-n", "x"], frpc)
-        self.process(
-            205, 2001, "tailscaled", ["./tailscaled", "--tun=userspace-networking"], "/home/dave/tailscaled"
-        )
+        # A tailscaled the site allows, serving its tailnet alone, on its socket in its own
+        # mount namespace (a job's /tmp).
+        self.process(205, 2001, "tailscaled", ["./tailscaled", "--tun=userspace-networking", "-socket", "/tmp/t.sock"],
+                     "/home/dave/tailscaled")  # fmt: skip
+        self.localapi(205, "/tmp/t.sock", {"TCP": {"443": {"HTTPS": True}}})
         for pid, argv in enumerate((["-NfR", "80:localhost:8888", "me@vps.example.com"], ["-R", "9:localhost:9", "n2"],
                                     ["-L", "8888:localhost:8888", "vps.example.com"], ["vps.example.com", "ls", "-R"]), 206):  # fmt: skip
             self.process(pid, 2000, "ssh", ["ssh", *argv], "/usr/bin/ssh")
@@ -128,7 +164,22 @@ class EgressMetricsTests(unittest.TestCase):
         em._NAMES.update({2000: "bob", 2001: "dave"})
 
     def tearDown(self):
+        for server in getattr(self, "servers", ()):
+            server.shutdown()
+            server.server_close()
         self.tmp.cleanup()
+
+    def localapi(self, pid, path, serve):
+        """A LocalAPI answering SERVE at PATH as process PID sees it (its root)."""
+        where = self.proc / str(pid) / "root" / path.lstrip("/")
+        where.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(where.parent, os.O_PATH)  # a short name to bind, however deep the directory
+        try:
+            server = LocalAPI(f"/proc/self/fd/{fd}/{where.name}", serve)
+        finally:
+            os.close(fd)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.servers = [*getattr(self, "servers", ()), server]
 
     def process(self, pid, uid, comm, argv, exe, inodes=()):
         d = self.proc / str(pid)
@@ -333,6 +384,47 @@ class EgressMetricsTests(unittest.TestCase):
             "cloudflared": ("bob", "false", "1"), "lt": ("dave", "false", "1"), "code tunnel": ("dave", "false", "1"),
             "frpc": ("bob", "false", "1"), "ssh -R": ("bob", "false", "1"), "tailscaled": ("dave", "true", "1"),
         })  # fmt: skip
+
+    def test_a_funnel_is_a_tunnel_the_site_allows_only_by_name(self):
+        """Owner 2026-12-13: a Funnel is blocked by default. Dave's tailscaled that lets one
+        through, at the top of its serve configuration or in a foreground session's, and
+        bob's whose socket is gone are the tunnel program FUNNEL; their tailscaled itself
+        stays allowed, and so does dave's that serves its tailnet alone."""
+        self.process(210, 2001, "tailscaled", ["/home/dave/tailscaled", "--socket=/home/dave/f.sock"],
+                     "/home/dave/tailscaled")  # fmt: skip
+        self.localapi(210, "/home/dave/f.sock", FUNNEL)
+        self.process(211, 2000, "tailscaled", ["tailscaled", "--socket", "gone.sock"], "/home/bob/tailscaled")
+        os.symlink("/home/bob", self.proc / "211" / "cwd")
+        for pid in (205, 210, 211):
+            found = em.process(self.proc, pid, em.uid_ranges(CFG["user_uids"]))
+            with self.subTest(pid):
+                self.assertEqual(
+                    sorted((hit, allowed) for _, hit, allowed in em.tunnels(found, CFG, self.proc, pid)),
+                    ([(em.FUNNEL, False)] if pid != 205 else []) + [("tailscaled", True)],
+                )
+        unwatched = dict(CFG, tunnel_programs=[p for p in CFG["tunnel_programs"] if p != em.FUNNEL])
+        self.assertEqual([hit for _, hit, _ in em.tunnels(found, unwatched, self.proc, 211)], ["tailscaled"])
+        lines = [(dict(labels)["user"], dict(labels)["allowed"])
+                 for (name, labels), _ in self.metrics(TABLE).items()
+                 if name == "egress_policy_tunnel_processes" and dict(labels)["process"] == em.FUNNEL]  # fmt: skip
+        self.assertEqual(sorted(lines), [("bob", "false"), ("dave", "false")])
+        allowed = dict(CFG, tunnel_programs_allowed=["tailscaled", em.FUNNEL])
+        found = em.process(self.proc, 210, em.uid_ranges(CFG["user_uids"]))
+        self.assertEqual(
+            [a for _, hit, a in em.tunnels(found, allowed, self.proc, 210) if hit == em.FUNNEL], [True]
+        )
+
+    def test_what_lets_a_funnel_through(self):
+        self.assertTrue(em.funnel_open(FUNNEL))
+        self.assertTrue(em.funnel_open({"Foreground": {"session": FUNNEL, "other": None}}))
+        for serve in (None, {}, {"AllowFunnel": {"n:443": False}}, {"Foreground": {}}, {"TCP": {"443": {}}}):
+            self.assertFalse(em.funnel_open(serve), serve)
+        for argv, path in (
+            (["tailscaled"], em.TAILSCALED_SOCKET), (["tailscaled", "--socket=/a"], "/a"),
+            (["tailscaled", "-socket", "b"], "b"), (["tailscaled", "--state=x", "--socket", "/c"], "/c"),
+            (["tailscaled", "--socket"], em.TAILSCALED_SOCKET), (["tailscaled", "--socketx=/d"], em.TAILSCALED_SOCKET),
+        ):  # fmt: skip
+            self.assertEqual(em.tailscaled_socket(argv), path, argv)
 
     def test_an_ssh_that_publishes_a_port(self):
         for argv, reverse in (

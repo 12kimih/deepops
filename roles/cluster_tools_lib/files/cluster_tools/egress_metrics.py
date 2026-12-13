@@ -7,7 +7,9 @@ roles/egress_policy limits where users' connections may go. It cannot stop a use
 serving on every address, nor a tunnel over a port it allows (ngrok on 443). So this ends
 each tunnel program a person runs (CONFIG's tunnel_mode, cluster_tools.forbidden; not one
 the site allows, nor an administrator's, exempt_uids) and reports the rest, read from
-/proc and the policy's nftables table:
+/proc and the policy's nftables table. A tailscaled that lets a Tailscale Funnel through
+is the tunnel program "tailscale funnel" (FUNNEL), whether or not the site allows
+tailscaled:
 
   egress_policy_rejected_packets_total{reason}  the table's reject counters
   egress_policy_user_rejected_packets{reason,user}
@@ -57,7 +59,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import config, enforcement, forbidden, proc, prom
+from . import config, enforcement, forbidden, proc, prom, unix_http
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import read_textfile, write_atomic
@@ -218,10 +220,68 @@ def is_program(program, names):
     return any(name == program or release.match(name) for name in names)
 
 
-def tunnel_matches(names, argv, programs, hosts=()):
-    """The tunnel programs a process is: by name, by program and first argument, or an ssh
-    that forwards a port back (ssh_reverse)."""
+# Tailscale Funnel: a tailscaled serves a port of this host to the whole internet through
+# Tailscale's relays (tailscale.com/kb/1223/funnel), past the egress policy as any tunnel.
+# A site that allows tailscaled allows a mesh VPN its tailnet's members reach, never this,
+# unless it lists FUNNEL among tunnel_programs_allowed too (or leaves it out of
+# tunnel_programs: not watched). A tailscaled lets one through
+# when its serve configuration does (funnels()); the foreground `tailscale funnel` command
+# is the same program by its first argument (tunnel_programs).
+FUNNEL = "tailscale funnel"
+# tailscaled's LocalAPI (tailscale.com, read 2026-12-13): the socket it listens on, its
+# -socket flag or Linux's default (paths.DefaultTailscaledSocket); the Host its clients send
+# (apitype.LocalAPIHost), the only one it answers without a password (localapi validHost);
+# and its serve configuration (GET serve-config, ipn.ServeConfig), which root may read
+# (ipnserver actor: uid 0 is a local administrator). AllowFunnel maps each host:port it
+# lets through to true, at the top and in each Foreground session's own configuration.
+TAILSCALED_SOCKET = "/var/run/tailscale/tailscaled.sock"
+LOCALAPI_HOST = "local-tailscaled.sock"
+SERVE_CONFIG = "/localapi/v0/serve-config"
+LOCALAPI_TIMEOUT = 5
+
+
+def tailscaled_socket(argv):
+    """The socket the tailscaled of ARGV listens on: its socket flag (Go's flag package: one
+    dash or two, the value after = or as the next argument), else the default."""
+    args = argv[1:]
+    for n, arg in enumerate(args):
+        name, eq, value = arg.lstrip("-").partition("=")
+        if arg.startswith("-") and name == "socket":
+            return value if eq else (args[n + 1] if n + 1 < len(args) else TAILSCALED_SOCKET)
+    return TAILSCALED_SOCKET
+
+
+def funnel_open(serve):
+    """Whether a serve configuration (ipn.ServeConfig) lets any Funnel through."""
+    serve = serve or {}
+    configs = [serve, *(serve.get("Foreground") or {}).values()]
+    return any(any((c or {}).get("AllowFunnel", {}).values()) for c in configs)
+
+
+def funnels(proc_root, pid, argv):
+    """Whether the tailscaled PID (running ARGV) lets a Funnel through, asked at its socket
+    as the process sees it (its own mount namespace: a job's private /tmp). One whose
+    configuration cannot be read is held to: a person can hide a socket (remove its file,
+    or run tailscaled where no one reads it), not make a funnel safe."""
+    path = tailscaled_socket(argv)
+    try:
+        if not path.startswith("/"):
+            path = os.path.join(os.readlink(f"{proc_root}/{pid}/cwd"), path)
+        status, body = unix_http.call(
+            f"{proc_root}/{pid}/root{path}", "GET", SERVE_CONFIG, LOCALAPI_TIMEOUT, host=LOCALAPI_HOST
+        )
+        return status != 200 or funnel_open(json.loads(body))
+    except (OSError, ValueError):
+        return True
+
+
+def tunnel_matches(names, argv, programs, hosts=(), funnel=None):
+    """The tunnel programs a process is: by name, by program and first argument, an ssh
+    that forwards a port back (ssh_reverse), or a tailscaled that FUNNEL (a callable: whether
+    it lets a Funnel through) says lets one through."""
     hits = [SSH_REVERSE] if "ssh" in names and ssh_reverse(argv, hosts) else []
+    if funnel and "tailscaled" in names and funnel():
+        hits.append(FUNNEL)
     for program in programs:
         name, _, sub = program.partition(" ")
         if sub:
@@ -232,14 +292,18 @@ def tunnel_matches(names, argv, programs, hosts=()):
     return hits
 
 
-def tunnels(found, cfg):
-    """[(uid, program, allowed)] of one process (process()): the tunnel programs it is
-    (tunnel_matches), and whether the site lets this user run each: one it lets everyone
-    run (tunnel_programs_allowed), or any of an administrator's (exempt_uids)."""
+def tunnels(found, cfg, proc_root=None, pid=None):
+    """[(uid, program, allowed)] of one process (process()), PID under PROC_ROOT: the tunnel
+    programs it is (tunnel_matches; a tailscaled's Funnel asked where PID is given and
+    tunnel_programs names FUNNEL), and
+    whether the site lets this user run each: one it lets everyone run
+    (tunnel_programs_allowed), or any of an administrator's (exempt_uids)."""
     uid, names, argv = found
     exempt = uid in cfg.get("exempt_uids", ())
-    return [(uid, hit, exempt or hit in cfg.get("tunnel_programs_allowed", ()))
-            for hit in tunnel_matches(names, argv, cfg["tunnel_programs"], cfg.get("cluster_hosts", ()))]  # fmt: skip
+    watched = pid is not None and FUNNEL in cfg["tunnel_programs"]
+    funnel = (lambda: funnels(proc_root, pid, argv)) if watched else None
+    hits = tunnel_matches(names, argv, cfg["tunnel_programs"], cfg.get("cluster_hosts", ()), funnel)
+    return [(uid, hit, exempt or hit in cfg.get("tunnel_programs_allowed", ())) for hit in hits]
 
 
 def end_tunnels(cfg, proc_root="/proc", log=lambda line: print(f"egress-policy-metrics: {line}"), **how):
@@ -249,7 +313,9 @@ def end_tunnels(cfg, proc_root="/proc", log=lambda line: print(f"egress-policy-m
 
     def barred(pid):
         found = process(proc_root, pid, ranges)
-        return next((row for row in tunnels(found, cfg) if not row[2]), None) if found else None
+        return (
+            next((row for row in tunnels(found, cfg, proc_root, pid) if not row[2]), None) if found else None
+        )
 
     def end_one(item):
         def judge():
@@ -417,7 +483,7 @@ def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None, en
     ]
     owners = socket_owners(proc_root, procs, {s[4] for s in listening})
     running = Counter((user_name(uid), hit, allowed)
-                      for found in procs.values() for uid, hit, allowed in tunnels(found, cfg))  # fmt: skip
+                      for pid, found in procs.items() for uid, hit, allowed in tunnels(found, cfg, proc_root, pid))  # fmt: skip
     lines = [
         "# HELP egress_policy_rejected_packets_total Connection attempts the egress policy rejected, by rule.",
         "# TYPE egress_policy_rejected_packets_total counter",
