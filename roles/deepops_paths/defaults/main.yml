@@ -126,8 +126,14 @@ power_policy_program: /usr/local/sbin/power-policy
 power_policy_conf: /etc/power-policy.json
 power_policy_service: power-policy.service
 power_policy_timer: power-policy.timer
-# Software modules (Lmod): the prefix must be on storage every node shares.
+# Software modules (Lmod): one path on every cluster, on a Slurm cluster storage every
+# node shares.
 sm_prefix: /sw
+# Where a host keeps the tree's files when its own faster or larger disk should hold them
+# (a standalone server's SSD): that directory, bind-mounted at sm_prefix after its own
+# filesystem (roles/lmod tasks_from: tree). Empty: sm_prefix is a directory or a mount of
+# its own.
+sm_storage: ""
 sm_module_root: "{{ sm_prefix }}/modules"
 sm_module_path: "{{ sm_module_root }}/all"
 sm_software_path: "{{ sm_prefix }}/software"

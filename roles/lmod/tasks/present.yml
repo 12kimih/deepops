@@ -73,18 +73,8 @@
     path: "{{ deepops_dir }}/build/lmod"
     state: absent
 
-# Root's: every user loads what is here.
-- name: Create the shared software and module trees
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-  loop:
-    - "{{ sm_software_path }}"
-    - "{{ sm_module_root }}"
-    - "{{ sm_module_path }}"
+- name: Make the software tree
+  ansible.builtin.include_tasks: tree.yml
 
 - name: Register the module trees
   ansible.builtin.include_tasks: register.yml

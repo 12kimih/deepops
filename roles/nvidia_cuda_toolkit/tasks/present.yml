@@ -11,6 +11,12 @@
     component_record_action: begin
     component_record_items: "{{ cuda_toolkit_items }}"
 
+- name: Make the software tree the toolkits go into
+  ansible.builtin.include_role:
+    name: lmod
+    tasks_from: tree
+    public: true  # lmod's dependency deepops_paths resolves sm_prefix and sm_storage
+
 - name: Assert the install host is x86_64 (the catalog holds the x86_64 runfiles)
   ansible.builtin.assert:
     that: ansible_facts.architecture == "x86_64"

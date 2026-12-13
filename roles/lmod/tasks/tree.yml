@@ -1,0 +1,94 @@
+---
+# The software tree at sm_prefix, for every role that installs into it (tasks_from: tree):
+# with sm_storage, that directory bind-mounted at sm_prefix after its own filesystem;
+# then the software and module directories, root's (every user loads what is here).
+- name: Keep the software tree in {{ sm_storage }}
+  when: sm_storage | length > 0
+  block:
+    - name: Refuse a storage directory that is not beside the tree
+      ansible.builtin.assert:
+        that:
+          - sm_storage is match('/')
+          - not (sm_storage ~ '/').startswith(sm_prefix ~ '/')
+          - not (sm_prefix ~ '/').startswith(sm_storage ~ '/')
+        fail_msg: "sm_storage ({{ sm_storage }}) must be an absolute path neither in nor above sm_prefix ({{ sm_prefix }})."
+        quiet: true
+
+    - name: Create {{ sm_storage }}
+      ansible.builtin.file:
+        path: "{{ sm_storage }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "Read whether the software tree is mounted: {{ sm_prefix }}"
+      ansible.builtin.command:
+        argv: [findmnt, --noheadings, --output, SOURCE, --mountpoint, "{{ sm_prefix }}"]
+      register: _lmod_tree_mounted
+      changed_when: false
+      failed_when: _lmod_tree_mounted.rc not in [0, 1]
+      check_mode: false  # read-only; --check needs the result
+
+    # The mount would hide what sm_prefix holds: empty directories (an earlier tree) go,
+    # a file stops the run, to be moved into sm_storage first.
+    - name: "Read what the mount would hide under {{ sm_prefix }}"
+      ansible.builtin.command:
+        argv: [find, "{{ sm_prefix }}", -mindepth, "1", -not, -type, d, -print, -quit]
+      register: _lmod_tree_hidden
+      changed_when: false
+      failed_when: _lmod_tree_hidden.rc != 0 and 'No such file' not in _lmod_tree_hidden.stderr
+      check_mode: false  # read-only
+      when: _lmod_tree_mounted.rc == 1
+
+    - name: "Refuse to hide files under {{ sm_prefix }}"
+      ansible.builtin.assert:
+        that: _lmod_tree_hidden.stdout | default('') | length == 0
+        fail_msg: >-
+          {{ sm_prefix }} holds files ({{ _lmod_tree_hidden.stdout | default('') }} first) that the mount of
+          {{ sm_storage }} there would hide: move them into {{ sm_storage }}, then run again.
+        quiet: true
+      when: _lmod_tree_mounted.rc == 1
+
+    # Nothing under it but directories (asserted above): each entry goes whole.
+    - name: "Read the empty directories the mount would hide under {{ sm_prefix }}"
+      ansible.builtin.command:
+        argv: [find, "{{ sm_prefix }}", -mindepth, "1", -maxdepth, "1", -type, d]
+      register: _lmod_tree_empty
+      changed_when: false
+      failed_when: _lmod_tree_empty.rc != 0 and 'No such file' not in _lmod_tree_empty.stderr
+      check_mode: false  # read-only
+      when: _lmod_tree_mounted.rc == 1
+
+    - name: Remove the empty directories the mount would hide
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ _lmod_tree_empty.stdout_lines | default([]) }}"
+      when: _lmod_tree_mounted.rc == 1
+
+# Its own when, outside the block: a block's condition reaches the included role's tasks,
+# where sm_storage is not seen (tests/task-rules rule 42).
+- name: "Mount the software tree storage at {{ sm_prefix }}"
+  ansible.builtin.include_role:
+    name: maintenance
+    tasks_from: fstab_mount
+  vars:
+    maintenance_mount:
+      path: "{{ sm_prefix }}"
+      src: "{{ sm_storage }}"
+      fstype: none
+      opts: "bind,x-systemd.requires-mounts-for={{ sm_storage }}"
+  when: sm_storage | length > 0
+
+- name: Create the shared software and module trees
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ sm_software_path }}"
+    - "{{ sm_module_root }}"
+    - "{{ sm_module_path }}"

@@ -526,6 +526,10 @@ nfs_mounts:
 
 # Note: the sm_prefix must be in an NFS-shared location
 #sm_prefix: "/sw"
+# A host's own faster or larger disk for the tree's files, bind-mounted at sm_prefix (a
+# standalone server's SSD; per host, in host_vars):
+#sm_storage: ""
+#sm_storage: /media/ssd/sw  # example
 
 # The shared module tree (CUDA modules, the EasyBuild module) and its software:
 #sm_module_root: "{{ sm_prefix }}/modules"
