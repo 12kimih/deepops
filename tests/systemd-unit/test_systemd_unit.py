@@ -231,6 +231,19 @@ class Settle(unittest.TestCase):
         self.assertFalse(failed({"name": "x", "state": "started"}, {"changed": True}))
         self.assertFalse(failed({"name": "x", "state": "stopped"}, {"failed": True}))
 
+    def test_a_start_already_running_is_waited_for(self):
+        # 2026-12-13: host-drift.service, begun by its timer, passed as run before it
+        # ended, and the deploy found its textfile missing
+        joins = self.su.joins_a_start
+        starting = {"status": {"ActiveState": "activating"}}
+        self.assertTrue(joins({"name": "host-drift.service", "state": "started"}, starting))
+        self.assertFalse(joins({"name": "x", "state": "started"}, {"status": {"ActiveState": "active"}}))
+        self.assertFalse(
+            joins({"name": "x", "state": "started"}, {**starting, "changed": True}), "it started it"
+        )
+        self.assertFalse(joins({"name": "x", "state": "restarted"}, starting), "a restart runs it again")
+        self.assertFalse(joins({"name": "x", "state": "started"}, {**starting, "failed": True}))
+
     def test_only_a_started_service_is_watched(self):
         watched = self.su.watched
         self.assertTrue(watched({"name": "bot", "state": "restarted"}, {"changed": True}))

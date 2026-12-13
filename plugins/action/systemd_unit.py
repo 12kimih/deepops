@@ -31,6 +31,11 @@ started (the cluster bot restarted 40 times after a deploy that said ok, 2026-11
 oneshot's start already waits for it to finish, so it is not watched: its failure fails
 the start itself.
 
+A start of a unit already starting waits for that start to end, as systemctl start
+does: systemd_service takes "activating" for running and starts nothing, so a oneshot
+its timer had begun passed as run before it ended, and the deploy read a textfile it
+had not written yet (host-drift.service, 2026-12-13).
+
 A start or restart that failed carries the unit's last journal lines, so the run says
 why (systemctl says only "see journalctl"): a textfile producer a deploy runs at once
 (roles/textfile_keep, tasks_from: refresh) fails the deploy with what it printed.
@@ -154,6 +159,18 @@ def watched(args, result):
     )
 
 
+def joins_a_start(args, result):
+    """Whether state=started found the unit already starting (systemd_service's status,
+    read before it acted) and so started nothing: the start must still be waited for."""
+    return (
+        args.get("state") == "started"
+        and bool(args.get("name"))
+        and not result.get("failed")
+        and not result.get("changed")
+        and (result.get("status") or {}).get("ActiveState") == "activating"
+    )
+
+
 def start_failed(args, result):
     """Whether the task asked to start or restart a unit and that failed."""
     return (
@@ -191,6 +208,17 @@ class ActionModule(ActionBase):
                 module_name="ansible.legacy.systemd_service", module_args=args, task_vars=task_vars
             )
         )
+        if joins_a_start(args, result) and not self._task.check_mode:
+            # systemctl start joins the start job running and returns when it ends: a
+            # oneshot's run, with its exit status.
+            joined = self._execute_module(
+                module_name="ansible.legacy.command",
+                module_args={"argv": ["systemctl", "start", args["name"]]},
+                task_vars=task_vars,
+            )
+            if joined.get("rc"):
+                result["failed"] = True
+                result["msg"] = (joined.get("stderr") or joined.get("stdout") or "").strip()
         if start_failed(args, result) and not self._task.check_mode:
             journal = self._execute_module(
                 module_name="ansible.legacy.command",
