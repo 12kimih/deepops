@@ -1,8 +1,13 @@
 # Managed by roles/nhc ({{ ansible_managed }}).
 PATH={{ ['/sbin', '/usr/sbin', '/bin', '/usr/bin', slurm_install_prefix ~ '/bin'] | unique | join(':') }}
-NHC_RM=slurm
-SLURM_SINFO={{ slurm_install_prefix }}/bin/sinfo
-SLURM_SCONTROL={{ slurm_install_prefix }}/bin/scontrol
+# Exported: nhc reads this file into its own shell, and the helpers that drain and resume
+# the node (node-mark-offline, node-mark-online) are programs of their own that see its
+# environment alone. NHC 1.4.3 exported NHC_RM itself; 1.5 comments that export out
+# (nhc's main: "#export NAME CONFDIR ... NHC_RM"), so a failed check left the node in
+# service, the helper saying "No resource manager configured; nothing to do".
+export NHC_RM=slurm
+export SLURM_SINFO={{ slurm_install_prefix }}/bin/sinfo
+export SLURM_SCONTROL={{ slurm_install_prefix }}/bin/scontrol
 ONLINE_NODE={{ nhc_libexec_dir }}/nhc/node-mark-online
 OFFLINE_NODE={{ nhc_libexec_dir }}/nhc/node-mark-offline
 # NHC's bound on a whole run (nhc_timeout) and each nvidia-smi try's (deepops.nhc).

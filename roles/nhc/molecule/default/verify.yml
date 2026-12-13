@@ -21,3 +21,17 @@
     - name: Assert the build has a manifest
       ansible.builtin.assert:
         that: manifest.stat.exists
+
+    - name: Read the run directory's boot entry
+      ansible.builtin.command: grep -x 'd /run/nhc 0755 root root -' /etc/tmpfiles.d/nhc.conf
+      changed_when: false
+
+    - name: Read the resource manager the drain helper sees
+      ansible.builtin.command:
+        argv: [bash, -c, ". /etc/sysconfig/nhc && bash -c 'printf %s \"$NHC_RM\"'"]
+      register: nhc_helper_rm
+      changed_when: false
+
+    - name: Assert the drain helper sees Slurm
+      ansible.builtin.assert:
+        that: nhc_helper_rm.stdout == 'slurm'

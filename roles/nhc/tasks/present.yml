@@ -89,6 +89,40 @@
     group: root
     mode: "0644"
 
+# The resource manager as a helper sees it: nhc reads the file into its own shell and
+# runs the helpers as programs (vars/main.yml, templates/sysconfig_nhc.j2). A file that
+# sets NHC_RM without exporting it leaves every failed check without a drain.
+- name: Check the helpers see the resource manager
+  ansible.builtin.command:
+    argv:
+      - bash
+      - -c
+      - . "$1" && bash -c 'printf %s "$NHC_RM"'
+      - read-nhc-sysconfig
+      - "{{ nhc_sysconfig_dir }}/nhc"
+  register: nhc_helper_rm
+  changed_when: false
+  failed_when: nhc_helper_rm.rc != 0 or nhc_helper_rm.stdout != 'slurm'
+  check_mode: false  # read-only
+
+- name: Make NHC's run directory at boot
+  ansible.builtin.copy:
+    dest: "{{ nhc_tmpfiles }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by roles/nhc: NHC's run directory (its PID file and a detached run's result).
+      d {{ nhc_run_dir }} 0755 root root -
+
+- name: Make NHC's run directory now
+  ansible.builtin.file:
+    path: "{{ nhc_run_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 # NHC picks its directories at run time (by version, distribution and its own path),
 # not from the build: a settings file it never reads loses NHC_RM, and a helper path
 # that does not exist means a failed check never drains the node. So the installed nhc

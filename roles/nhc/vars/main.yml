@@ -22,6 +22,14 @@ nhc_items:
   - "file:{{ nhc_config_dir }}/nhc/scripts/deepops.nhc"
   - "file:{{ nhc_config_dir }}/nhc/nhc.conf"
   - "file:{{ nhc_sysconfig_dir }}/nhc"
+  - "file:{{ nhc_tmpfiles }}"
+
+# NHC's run directory (RUNDIR, $STATEDIR/run/nhc: its PID file, which keeps two runs from
+# overlapping, and a detached run's result): `make install` creates it once, but /run is
+# empty at every boot, and a node booted from an image never had it. systemd-tmpfiles
+# makes it at boot.
+nhc_run_dir: /run/nhc
+nhc_tmpfiles: /etc/tmpfiles.d/nhc.conf
 
 # What an NHC `make install` from before roles/source_build left, which no manifest
 # lists: NHC's own names under the paths nhc_configure gives it. Removed only where NHC is
