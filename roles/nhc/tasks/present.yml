@@ -60,6 +60,12 @@
     name: facts
     tasks_from: mounts
 
+- name: Install the command check_gres_topology runs
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: gres_topology
+  when: slurm_gres | default([]) | length > 0
+
 - name: Install NHC config
   ansible.builtin.template:
     src: "{{ nhc_config_template }}"

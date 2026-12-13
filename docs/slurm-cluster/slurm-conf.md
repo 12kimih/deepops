@@ -90,7 +90,11 @@ node's `CPUs` less the reserved cores' threads.
 A node's `slurm_gres` are its `gres.conf` lines (without `NodeName`), and its `Gres` then
 counts them by type (`gpu:gtype:8`). Without any, `Gres` is the GPUs the node has and
 slurmd finds them itself (`AutoDetect=nvml`); a site that lists every GPU sets
-`slurm_gres_conf: {AutoDetect: null}`. A MIG layout is a host's
+`slurm_gres_conf: {AutoDetect: null}`. Each line's `Cores` must be exactly the cores of
+its GPUs' socket, in Slurm's numbering: the deploy refuses one that is not, and the
+node's health check drains the node when its GPUs no longer match (a GPU back under
+another device minor after a reboot). `gres-topology lines --type gtype` on the node
+prints the lines its GPUs measure to, ready for host_vars. A MIG layout is a host's
 `slurm_node_conf: {Gres: "gpu:3g.40gb:8,gpu:1g.10gb:16"}` ([MIG](nvml.md)).
 
 A measured value follows the node: a deploy after a changed fact rewrites its line. A

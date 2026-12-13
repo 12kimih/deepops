@@ -107,6 +107,10 @@ pcie_acs_service: disable-acs.service
 # update takes the snapshot (roles/os_updates deepops-reboot) and NHC verifies it before
 # the node takes jobs again (roles/nhc check_units_kept).
 units_kept_program: /usr/local/libexec/units-kept
+# Whether a node's gres.conf lines give each GPU the cores of its own socket, and the
+# lines its GPUs measure to (cluster_tools.gres_topology): the deploy refuses a line that
+# does not (roles/slurm gres-check) and NHC drains the node (roles/nhc check_gres_topology).
+gres_topology_program: /usr/local/libexec/gres-topology
 units_kept_snapshot: /var/lib/os-updates/units-before-upgrade.json
 # Removes the copies package upgrades leave beside configuration files, after each dpkg
 # run (cluster_tools.package_copies, roles/os_updates).

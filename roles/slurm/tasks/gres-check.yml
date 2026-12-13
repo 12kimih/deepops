@@ -1,9 +1,11 @@
 ---
 # The facts in a hand-maintained gres.conf must hold on the node: every /dev/nvidiaN it
-# names present, and at least as many GPUs answering. A GPU it leaves out on purpose (one
-# kept from Slurm's jobs) is no mismatch: Slurm hands out only what gres.conf lists. Site policy in it (Cores, the Type
-# names users request) is never compared. A GPU that died or moved shows up here,
-# before slurmd would mark the node INVALID; with AutoDetect Slurm checks it itself.
+# names present, at least as many GPUs answering, and each line's Cores its GPUs' own
+# socket's (cluster_tools.gres_topology; NHC checks it again at boot and periodically).
+# A GPU it leaves out on purpose (one kept from Slurm's jobs) is no mismatch: Slurm hands
+# out only what gres.conf lists. The Type names users request are the site's and never
+# compared. A GPU that died or moved shows up here, before slurmd would mark the node
+# INVALID; with AutoDetect Slurm checks it itself.
 - name: Read the GPU devices gres.conf gives this node
   ansible.builtin.set_fact:
     slurm_gres_expected: "{{ lookup('ansible.builtin.template', slurm_gres_conf_template) | slurm_gres_devices(inventory_hostname) }}"
@@ -47,6 +49,24 @@
       vars:
         _present: "{{ slurm_gres_files.stdout_lines | map('trim') | select | list }}"
       when: slurm_gres_gpus.rc == 0
+
+    - name: Install the command that judges gres.conf against the GPUs' sockets
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: gres_topology
+      when: slurm_gres | default([]) | length > 0
+
+    # The node's own lines, before they are written: `gres-topology lines` prints what
+    # its GPUs measure to, for host_vars.
+    - name: Refuse gres.conf Cores that are not each GPU's socket's
+      ansible.builtin.command:
+        argv: [systemd-run, --wait, --pipe, --collect, --quiet, --, "{{ gres_topology_program }}", check, --lines, "{{ slurm_gres | to_json }}"]
+      register: slurm_gres_topology
+      changed_when: false
+      failed_when: slurm_gres_topology.rc != 0
+      check_mode: false  # read-only
+      # A preview installs nothing: the command is judged from the first real run on.
+      when: slurm_gres | default([]) | length > 0 and slurm_gres_gpus.rc == 0 and not ansible_check_mode
 
     - name: Refuse when the driver does not answer
       ansible.builtin.fail:
