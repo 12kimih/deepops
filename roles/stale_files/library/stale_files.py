@@ -33,6 +33,11 @@ Each rule names its evidence, never a guess from a file name alone:
                the running kernel's (an rc kernel's purge or a hand install left them)
     ld_conf    files under `dirs` (ld.so.conf.d) every directory of which is gone: a
                removed install's library path (a CUDA runfile's /usr/local/cuda-X.Y)
+    unit_links an enable link (systemctl enable: a <unit>.wants, .requires or .upholds
+               directory under `dirs`) to nothing, whose unit systemd itself no longer
+               finds by its name (LoadState not-found): a removal that left it (a package
+               removed, a role's unit deleted by hand) keeps the target pulling in a unit
+               that is not there, listed failed at every boot
     prompt_copies  the copies a conffile prompt or an editor left beside a file under
                `dirs` (.dpkg-dist, .ucf-old, .rpmsave, .bak, ...; host_audit names them) that hold
                nothing the host needs (host_audit.superseded_copy): the version a package
@@ -244,10 +249,24 @@ REQUIRED_LISTS = {
     "scripts": ("dirs", "names"),
     "files": ("dirs",),
     "prompt_copies": ("dirs",),
+    "unit_links": ("dirs",),
 }
 
+# The directories of a unit's enable links (systemd.unit(5): .wants/, .requires/, .upholds/).
+DEPENDENCY_DIRS = (".wants", ".requires", ".upholds")
 
-def match_rule(rule, claimed=frozenset()):
+
+def unit_load_state(module, name):
+    """systemd's LoadState of the unit NAME ("" where systemctl cannot say, as in a
+    container without systemd: then nothing is taken)."""
+    rc, out, _ = deepops_command.run(
+        module, ["systemctl", "show", "--property=LoadState", "--value", "--", name]
+    )
+    return out.strip() if rc == 0 else ""
+
+
+def match_rule(rule, claimed=frozenset(), unit_state=lambda name: ""):
+    """The paths RULE matches; UNIT_STATE(name) is systemd's LoadState of a unit (unit_links)."""
     kind = rule["type"]
     empty = [key for key in REQUIRED_LISTS.get(kind, ()) if not rule[key]]
     if empty:
@@ -351,6 +370,17 @@ def match_rule(rule, claimed=frozenset()):
             dirs = [d for d in dirs if d and not d.startswith("include")]
             if dirs and not any(os.path.isdir(d) for d in dirs):
                 found.append(path)
+    elif kind == "unit_links":
+        for top in rule["dirs"]:
+            for wants in sorted(glob.glob(os.path.join(top, "*"))):
+                if not wants.endswith(DEPENDENCY_DIRS) or os.path.islink(wants) or not os.path.isdir(wants):
+                    continue
+                for name in sorted(os.listdir(wants)):
+                    link = os.path.join(wants, name)
+                    # A link to something there is a unit file; one to nothing may still
+                    # name a unit found elsewhere by its name, which stays.
+                    if os.path.islink(link) and not os.path.exists(link) and unit_state(name) == "not-found":
+                        found.append(link)
     elif kind == "prompt_copies":
         shipped = shipped_checksums()
         for top in rule["dirs"]:
@@ -428,7 +458,7 @@ class RuleError(Exception):
     pass
 
 
-def plan(rules, owned, ignore, refused=None):
+def plan(rules, owned, ignore, refused=None, unit_state=lambda name: ""):
     """What each rule matches, split into what goes (by rule name), what stays because a
     package owns it or something under it, or because IGNORE names it or something under
     it (what deepops itself installs there), and how far up each removal prunes. A rule
@@ -439,7 +469,7 @@ def plan(rules, owned, ignore, refused=None):
     stale, kept, within = {}, [], {}
     for rule in rules:
         try:
-            paths = match_rule(rule, claimed)
+            paths = match_rule(rule, claimed, unit_state)
         except (KeyError, ValueError, re.error) as err:
             raise RuleError(f"stale_files rule {rule.get('name', rule)}: {err}") from err
         mine = [p for p in paths if not owned_below(p, keep)]
@@ -487,7 +517,9 @@ def main():
     # A report lists what a site's rule refuses; a removal stops on it.
     refused = {} if module.params["state"] == "report" else None
     try:
-        stale, kept, within = plan(module.params["rules"], owned, ignore, refused)
+        stale, kept, within = plan(
+            module.params["rules"], owned, ignore, refused, lambda name: unit_load_state(module, name)
+        )
     except RuleError as err:
         module.fail_json(msg=str(err))
     every = sorted({p for paths in stale.values() for p in paths})

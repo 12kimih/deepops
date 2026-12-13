@@ -175,6 +175,11 @@ stale_files_host_rules:
   - name: prompt copies that hold nothing the host needs
     type: prompt_copies
     dirs: [/etc]
+  # An enable link left by a removal: the target keeps wanting a unit no file is there for
+  # (a portal's unit after its removal, 2026-12-13), shown not-found at every boot.
+  - name: enable links of units that are gone
+    type: unit_links
+    dirs: [/etc/systemd/system]
   # A kernel removed without purging, or by hand, leaves its module tree: one per kernel
   # ever installed. An installed kernel's tree is a package's and never taken; nor is
   # the running kernel's.

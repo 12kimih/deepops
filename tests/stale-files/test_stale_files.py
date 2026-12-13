@@ -291,6 +291,20 @@ class Evidence(unittest.TestCase):
         }
         self.assertEqual(mod.match_rule(rule), [hit])
 
+    def test_an_enable_link_goes_only_when_systemd_finds_no_unit_by_its_name(self):
+        wants = self.tmp / "system" / "multi-user.target.wants"
+        wants.mkdir(parents=True)
+        unit = self.put("system/present.service", "[Unit]\n")
+        (wants / "present.service").symlink_to(unit)
+        (wants / "gone.service").symlink_to(self.tmp / "lib" / "gone.service")
+        # A link to nothing whose unit is found elsewhere by its name (a moved unit file).
+        (wants / "moved.service").symlink_to(self.tmp / "lib" / "moved.service")
+        states = {"gone.service": "not-found", "moved.service": "loaded"}
+        rule = {"type": "unit_links", "dirs": [str(self.tmp / "system")]}
+        found = mod.match_rule(rule, unit_state=lambda name: states.get(name, ""))
+        self.assertEqual(found, [str(wants / "gone.service")])
+        self.assertEqual(mod.match_rule(rule), [], "systemctl cannot say: nothing")
+
     def test_the_installers_trust_in_its_medium_goes_only_as_it_wrote_it(self):
         [rule] = [r for r in yaml.safe_load((ROOT / "roles/stale_files/defaults/main.yml").read_text())["stale_files_host_rules"]
                   if r.get("pattern") == "00trustcdrom"]  # fmt: skip
