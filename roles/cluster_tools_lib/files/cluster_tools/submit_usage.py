@@ -1,5 +1,6 @@
 """usage submit: whether a job of yours would be refused now, and why: your queued and
-running jobs against the cap Slurm holds you to (MaxSubmitJobs), a submit hold at a
+running jobs against the caps Slurm holds you to (MaxSubmitJobs, a QoS's
+MaxSubmitJobsPerUser), a submit hold at a
 disk limit (cluster_tools.submit_holds, as the disk report judges it), and your
 membership's end (the holds from the day after it). Each from its enforcer's own code
 (cluster_tools.rules). Python 3.9 or newer, standard library only.
@@ -32,7 +33,7 @@ def rows(user, cfg, prom, now, load=slurm.load):
     """The queue, the disk hold and the membership end, in that order."""
     out = []
     try:
-        out.append(rules.queued(user, load("jobs_detail"), load("associations")))
+        out.append(rules.queued(user, load("jobs_detail"), load("associations"), qos_data=load("qos")))
     except slurm.Error as e:
         out.append(rules.unknown("queued-jobs", str(e)))
     disk = rules.disk(user, cfg, prom, now) if prom else rules.unknown("disk", rules.NO_PROMETHEUS)

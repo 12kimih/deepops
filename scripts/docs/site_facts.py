@@ -19,7 +19,8 @@ Facts:
             people are told, login grace, session QoS, submit holds); the pattern of a
             QoS stays private; max_submit_jobs, the cap on a job's queued and running jobs
             every account of slurm_accounting_file sets alike (None when they differ or
-            none sets one)
+            none sets one); accounting_known, whether deepops writes the accounting at
+            all (slurm_accounting_file): where it does not, the caps are Slurm's alone
   messages  how the submit holds' refusals begin (cluster_tools.submit_holds): hold_ended
             (past the membership's end), hold_disk (at a disk hard limit)
   terms     the Korean glossary (scripts/deepops/terms_ko.yml, scripts/deepops/terms.py):
@@ -185,6 +186,7 @@ PUBLIC = {
         "submit_holds_disk",
         "ports_closed",
         "max_submit_jobs",
+        "accounting_known",
         "gpus_per_node",
         "gpus_by_partition",
         "gpu_type_defaulted",
@@ -809,10 +811,16 @@ def slurm_values(config):
     out = {field: seconds(key) for field, key in SLURM_SECONDS.items() if seconds(key) is not None}
     kill_wait = seconds("KillWait")
     kill_wait = int(_slurm_conf.slurm_default("slurm.conf", "KillWait")) if kill_wait is None else kill_wait
-    spec = accounting_spec(config)
-    qos = accounting.desired_qos(spec, kill_wait) if spec else {}
-    graces = {qos[n]["grace_time"] for q in qos.values() for n in q["preempt"] if n in qos}
-    grace = max(graces, default=kill_wait)
+    if "partition_prio" in str(values.get("preempttype") or ""):
+        # Preemption by partition tier: the preempted partition's GraceTime (Slurm's 0
+        # where unset), never the QoS's; a grace of KillWait claimed a SIGKILL twice as late
+        # as a cluster gave it (2026-12-14).
+        graces = {int(v or 0) for v in partition_values(config, path, "GraceTime") if str(v or 0).isdigit()}
+    else:
+        spec = accounting_spec(config)
+        qos = accounting.desired_qos(spec, kill_wait) if spec else {}
+        graces = {qos[n]["grace_time"] for q in qos.values() for n in q["preempt"] if n in qos} or {kill_wait}
+    grace = max(graces, default=0)
     out.update(
         kill_wait_seconds=kill_wait, preempt_grace_seconds=grace, sigkill_after_seconds=grace + kill_wait
     )
@@ -830,24 +838,26 @@ def slurm_values(config):
 PARTITION_TIMES = {"default_time_seconds": "DefaultTime", "max_time_seconds": "MaxTime"}
 
 
-def partition_times(config, path):
-    """{field: seconds} of PARTITION_TIMES where every partition agrees: read from the
-    site's own slurm.conf template while it has one, else from the partitions roles/slurm
-    renders (slurm_partitions over partition_layer). A limit the partitions
-    differ on, or none sets, is left out (the pages then state none)."""
+def partition_values(config, path, key):
+    """KEY of each partition (None where it sets none): read from the site's own slurm.conf
+    template while it has one, else from the partitions roles/slurm renders
+    (slurm_partitions over partition_layer)."""
     if path == ROLE_SLURM_CONF:
         s = settings(config)
         base = {str(k).lower(): v for k, v in partition_layer(s).items()}
         parts = [
             {**base, **{str(k).lower(): v for k, v in p.items()}} for p in s.get("slurm_partitions") or []
         ]
-        found = {key: [_resolve(p.get(key.lower()), s) for p in parts] for key in PARTITION_TIMES.values()}
-    else:
-        text = path.read_text()
-        found = {}
-        for key in PARTITION_TIMES.values():
-            values = _slurm_conf.slurm_partition_values(text, key)
-            found[key] = [values.get(n) for n in _partition_names(text)]
+        return [_resolve(p.get(key.lower()), s) for p in parts]
+    text = path.read_text()
+    values = _slurm_conf.slurm_partition_values(text, key)
+    return [values.get(n) for n in _partition_names(text)]
+
+
+def partition_times(config, path):
+    """{field: seconds} of PARTITION_TIMES where every partition agrees (partition_values).
+    A limit the partitions differ on, or none sets, is left out (the pages then state none)."""
+    found = {key: partition_values(config, path, key) for key in PARTITION_TIMES.values()}
     out = {}
     for field, key in PARTITION_TIMES.items():
         if any(v is None or "{{" in str(v) for v in found[key]):  # unset, or Ansible's to resolve
@@ -1143,6 +1153,7 @@ def facts(config):
             **{field: s.get(key) for field, key in POLICY.items()},
             **submit_policy(s.get("slurm_job_submit_policy") or {}),
             "max_submit_jobs": max_submit_jobs(config),
+            "accounting_known": bool(accounting_spec(config)),
         },
         "messages": {
             "hold_ended": submit_holds.ENDED,

@@ -125,6 +125,10 @@ class Blocks(unittest.TestCase):
         capped = dict(DATA, policy=dict(DATA["policy"], max_submit_jobs=500))
         self.assertIn("**500개**", blocks.body(capped, "rule:queued-jobs"))
         self.assertIn("한도는 없습니다", blocks.body(DATA, "rule:queued-jobs"))
+        unknown = dict(DATA, policy=dict(DATA["policy"], accounting_known=False))
+        self.assertIn(
+            "`usage submit`으로 봅니다", blocks.body(unknown, "rule:queued-jobs"), "Slurm's caps alone"
+        )
         for bad in ("rule:no-such", "rule:gpu-idle:values", "rule:queued-jobs:nope"):
             with self.assertRaises(SystemExit):
                 blocks.body(DATA, bad)

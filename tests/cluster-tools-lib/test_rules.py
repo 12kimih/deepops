@@ -494,6 +494,17 @@ class Agreement(unittest.TestCase):
         cap["number"] = 100
         self.assertEqual(rules.queued("kim", jobs, assoc).state, "ok")
 
+    def test_a_qos_cap_on_each_person_counts_too(self):
+        """A cluster whose caps sit on the QoS (MaxSubmitJobsPerUser) showed no limit."""
+        jobs = {"jobs": [{"user_name": "kim", "account": "a", "qos": "normal", "job_state": ["PENDING"],
+                          "array_task_string": "0-9"}]}  # fmt: skip
+        assoc = {"associations": [{"user": "kim", "account": "a", "qos": ["normal"], "max": {}}]}
+        qos = {"qos": [{"name": "normal", "limits": {"max": {"jobs": {"per": {"user": {"set": True, "number": 10}}}}}},
+                       {"name": "other", "limits": {"max": {"jobs": {"per": {"user": {"set": True, "number": 1}}}}}}]}  # fmt: skip
+        found = rules.queued("kim", jobs, assoc, qos_data=qos)
+        self.assertEqual((found.state, [p.name for p in found.parts]), ("act", ["QoS normal"]))
+        self.assertEqual(rules.queued("kim", jobs, assoc).limit, "제한 없음", "without the QoS, as before")
+
     def test_membership_is_the_submit_holds_end(self):
         with tempfile.TemporaryDirectory() as d:
             ends = {"ends": "2020-01-01", "login_expires": "2020-02-01"}

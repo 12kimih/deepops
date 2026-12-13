@@ -170,6 +170,25 @@ class Slurm(unittest.TestCase):
             (120, 300, 420),
         )
 
+    def test_preemption_by_partition_tier_takes_the_partitions_grace(self):
+        """2026-12-14: under preempt/partition_prio the QoS's grace never applies; a
+        cluster with none claimed a SIGKILL at twice KillWait."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            (config / "files/slurm").mkdir(parents=True)
+            (config / "files/slurm/slurm.conf").write_text(
+                "ClusterName=c\nKillWait=120\nPreemptType=preempt/partition_prio\n"
+                "PartitionName=a Nodes=n1 PriorityTier=2\nPartitionName=b Nodes=n1 PriorityTier=1\n"
+            )
+            got = sf.slurm_values(config)
+            self.assertEqual((got["preempt_grace_seconds"], got["sigkill_after_seconds"]), (0, 120))
+            (config / "files/slurm/slurm.conf").write_text(
+                "ClusterName=c\nKillWait=120\nPreemptType=preempt/partition_prio\n"
+                "PartitionName=b Nodes=n1 PriorityTier=1 GraceTime=60\n"
+            )
+            got = sf.slurm_values(config)
+            self.assertEqual((got["preempt_grace_seconds"], got["sigkill_after_seconds"]), (60, 180))
+
     def test_the_partitions_time_limits_where_every_one_agrees(self):
         """Owner 2026-12-10: a job without --time gets one day. The pages said "the QoS's
         longest" by hand; the limits are read where Slurm reads them, and stated only where

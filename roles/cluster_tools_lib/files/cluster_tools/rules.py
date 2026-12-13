@@ -153,7 +153,7 @@ RULES = (
     Rule("gpu-per-node", "노드당 GPU 수", "notice, cancel", "person_alerts",
          ("slurm_job_submit_policy", "cluster_cancel_gpu_per_node"), "usage", "policy/rules/#gpu-per-node"),
     Rule("queued-jobs", "제출 잡 한도", "refuse", "slurm",
-         ("max_submit_jobs (accounting.yml)",), "usage submit", "policy/rules/#submit"),
+         ("max_submit_jobs (accounting.yml)", "MaxSubmitJobsPerUser (a QoS)"), "usage submit", "policy/rules/#submit"),
     Rule("membership-end", "소속 기간 종료", "hold", "submit_holds",
          ("people (ends)", "people_leave_grace_days"), "usage submit", "policy/rules/#leave"),
 )  # fmt: skip
@@ -738,33 +738,50 @@ def person_alert(rule_id, user, cfg, prom):
     )
 
 
-def queued(user, jobs_data, assoc_data, fraction=NEAR):
-    """The caller's queued and running jobs against MaxSubmitJobs (an association's
-    max.jobs.total), per account; array tasks count one each, as Slurm counts them."""
-    counts = {}
+def _number(limit):
+    """A sacctmgr JSON limit ({set, infinite, number}) as an int, or None when unset."""
+    limit = limit or {}
+    return int(limit["number"]) if limit.get("set") and not limit.get("infinite") else None
+
+
+def queued(user, jobs_data, assoc_data, fraction=NEAR, qos_data=None):
+    """The caller's queued and running jobs against each cap Slurm refuses a submission
+    at: an association's MaxSubmitJobs (max.jobs.total), per account, and a QoS's
+    MaxSubmitJobsPerUser (max.jobs.per.user in QOS_DATA), per QoS; array tasks count one
+    each, as Slurm counts them. A cluster whose accounting deepops does not write holds
+    its caps on the QoS only (one cluster's 200 was shown as no limit, 2026-12-14)."""
+    counts, by_qos = {}, {}
     for job in jobs_data.get("jobs", []):
         if job.get("user_name") != user:
             continue
         state = job.get("job_state") or []
         if any(s in state for s in ("PENDING", "RUNNING", "SUSPENDED", "CONFIGURING")):
             counts[job.get("account", "")] = counts.get(job.get("account", ""), 0) + slurm.job_tasks(job)
-    limits = {}
+            by_qos[job.get("qos", "")] = by_qos.get(job.get("qos", ""), 0) + slurm.job_tasks(job)
+    limits, mine = {}, set()
     for a in assoc_data.get("associations", []):
         if a.get("user") != user:
             continue
-        total = (((a.get("max") or {}).get("jobs") or {}).get("total")) or {}
-        if total.get("set") and not total.get("infinite"):
-            limits[a.get("account", "")] = min(
-                limits.get(a.get("account", ""), 1 << 62), int(total["number"])
-            )
-    if not limits:
+        mine |= set(a.get("qos") or [])
+        cap = _number(((a.get("max") or {}).get("jobs") or {}).get("total"))
+        if cap is not None:
+            limits[a.get("account", "")] = min(limits.get(a.get("account", ""), 1 << 62), cap)
+    qos_caps = {}
+    for q in (qos_data or {}).get("qos", []):
+        cap = _number(
+            (((q.get("limits") or {}).get("max") or {}).get("jobs") or {}).get("per", {}).get("user")
+        )
+        if cap is not None and (q.get("name") in mine or by_qos.get(q.get("name"))):
+            qos_caps[q["name"]] = cap
+    if not limits and not qos_caps:
         return row("queued-jobs", tr("{n}개").format(n=sum(counts.values())), tr("제한 없음"), "ok")
     parts = []
-    for account in sorted(limits):
-        n, cap = counts.get(account, 0), limits[account]
+    for name, n, cap in [(a, counts.get(a, 0), limits[a]) for a in sorted(limits)] + [
+        (f"QoS {q}", by_qos.get(q, 0), qos_caps[q]) for q in sorted(qos_caps)
+    ]:
         state = "act" if n >= cap else "warn" if n >= fraction * cap else "ok"
         when = {"act": tr("새 잡 제출 거부"), "warn": tr("한도 근접")}.get(state, "")
-        parts.append(Part(account, tr("{n}개").format(n=n), tr("{n}개").format(n=cap), state, when))
+        parts.append(Part(name, tr("{n}개").format(n=n), tr("{n}개").format(n=cap), state, when))
     return places("queued-jobs", parts)
 
 
@@ -830,7 +847,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         ("process-outside-job", lambda: person_alert("process-outside-job", user, cfg, prom)),
         ("outbound-ssh", lambda: person_alert("outbound-ssh", user, cfg, prom)),
         ("gpu-per-node", lambda: person_alert("gpu-per-node", user, cfg, prom)),
-        ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg))),
+        ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg), load("qos"))),
         ("membership-end", lambda: membership(user, cfg, now, ends)),
     ):  # fmt: skip
         needs_slurm = rule_id in ("gpu-idle", "queued-jobs")

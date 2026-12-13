@@ -449,6 +449,9 @@ def ssh_rate_rule(data):
 def queued_rule(data):
     """The cap on one person's queued and running jobs (policy.max_submit_jobs)."""
     cap = data["policy"].get("max_submit_jobs")
+    if not cap and data["policy"].get("accounting_known") is False:
+        # Accounting deepops does not write: its caps are Slurm's, which usage submit reads.
+        return "한 사람이 제출해 둘 수 있는 잡 수의 한도는 `usage submit`으로 봅니다. 배열 잡은 작업 하나하나를 셉니다.\n"
     if not rule(data, "queued-jobs")["active"] or not cap:
         return "한 사람이 제출해 둘 수 있는 잡 수에 따로 한도는 없습니다.\n"
     return (
