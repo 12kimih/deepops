@@ -130,6 +130,62 @@
                   {{ host_baseline_needed.stdout_lines | default([]) | dpkg_packages('installed')
                      | map('regex_replace', ':.*$', '') | unique | intersect(host_baseline_auto.stdout_lines) | list }}
 
+            # A metapackage (Section metapackages: ubuntu-desktop) holds nothing of its own,
+            # only dependencies: one the removal takes goes as a bundle, its contents staying
+            # (a kept desktop's metapackage depends on the printing removed beside it, and
+            # once it went apt would autoremove its unzip and bc). Its installed
+            # dependencies the removal does not name are marked installed by name with the
+            # rest, and it is never a protected package taken.
+            - name: Work out what removing them takes before any mark (Debian)
+              ansible.builtin.command:
+                argv: "{{ ['apt-get', '-s', '-q', 'remove'] + host_baseline_installed }}"
+              environment:
+                LC_ALL: C
+              register: host_baseline_plan_bare
+              changed_when: false
+              check_mode: false  # read-only; --check needs the result
+
+            - name: Read the sections of what it takes (Debian)
+              ansible.builtin.command:
+                argv: "{{ ['dpkg-query', '-W', '-f', '${Section} ${binary:Package}\\n'] + _host_baseline_taken_bare }}"
+              register: host_baseline_sections
+              changed_when: false
+              check_mode: false  # read-only; --check needs the result
+              when: _host_baseline_taken_bare | length > 0
+
+            - name: Note the metapackages it takes (Debian)
+              ansible.builtin.set_fact:
+                host_baseline_metapackages: >-
+                  {{ host_baseline_sections.stdout_lines | default([])
+                     | select('match', '^(\S+/)?metapackages ') | map('split', ' ') | map('last')
+                     | map('regex_replace', ':.*$', '') | list }}
+
+            - name: Read the metapackages' installed dependencies (Debian)
+              ansible.builtin.command:
+                argv: >-
+                  {{ ['apt-cache', 'depends', '--installed', '--no-suggests', '--no-conflicts', '--no-breaks',
+                      '--no-replaces', '--no-enhances'] + host_baseline_metapackages }}
+              register: host_baseline_meta_depends
+              changed_when: false
+              check_mode: false  # read-only; --check needs the result
+              when: host_baseline_metapackages | length > 0
+
+            # Of them, what apt installed as a dependency and the removal does not name.
+            - name: Note the metapackages' contents to keep (Debian)
+              vars:
+                _contents: >-
+                  {{ host_baseline_meta_depends.stdout | default('')
+                     | regex_findall('(?m)^\s+\|?(?:Pre)?(?:Depends|Recommends): ([^<\s]\S*)')
+                     | map('regex_replace', ':.*$', '') | unique | list }}
+              ansible.builtin.set_fact:
+                host_baseline_unmarked: >-
+                  {{ (host_baseline_unmarked
+                      + (_contents | difference(host_baseline_metapackages)
+                         | difference(_contents | packages_protected_taken([], host_baseline_absent_packages))
+                         | intersect(host_baseline_auto.stdout_lines | map('regex_replace', ':.*$', '') | list)))
+                     | unique | list }}
+              when: host_baseline_metapackages | length > 0
+
             - name: Mark them installed by name (Debian)
               change_command:
                 argv: "{{ ['apt-mark', 'manual'] + host_baseline_unmarked }}"
@@ -263,7 +319,8 @@
         # What apt would take beyond the packages named whole: none of it may be protected
         # (a setting's pattern, a package a component records or a kept server set, each a
         # shell pattern), checked before anything goes; a protected package an absent
-        # pattern matches is refused too (plugins/filter/packages.py).
+        # pattern matches is refused too (plugins/filter/packages.py). A metapackage goes as
+        # a bundle, its contents kept (above).
         - name: Refuse a removal that takes a protected package with it
           ansible.builtin.assert:
             that: host_baseline_taken | length == 0
@@ -275,7 +332,8 @@
             quiet: true
           vars:
             host_baseline_taken: >-
-              {{ host_baseline_removal
+              {{ host_baseline_removal | map('regex_replace', ':.*$', '')
+                 | difference(host_baseline_metapackages | default([]))
                  | packages_protected_taken(host_baseline_absent_packages, host_baseline_protected_packages + _host_baseline_recorded
                                             + host_baseline_server_kept_packages) }}
 

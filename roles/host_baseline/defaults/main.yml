@@ -201,7 +201,7 @@ host_baseline_server_sets:
     'snapd-desktop-integration', 'gstreamer1.0-packagekit', 'ubuntu-advantage-desktop-daemon',
     'accountsservice', 'policykit-desktop-privileges', 'spice-vdagent', 'upower', 'udisks2', 'bluez*']
   oom_killer: [systemd-oomd]
-  printing: ['cups*', 'printer-driver-*', 'foomatic-*', 'system-config-printer*', 'sane-utils',
+  printing: ['cups*', 'bluez-cups', 'printer-driver-*', 'foomatic-*', 'system-config-printer*', 'sane-utils',
     'sane-airscan', 'simple-scan', 'hplip*']
   mobile: ['modemmanager', 'wpasupplicant', 'wireless-tools', 'rfkill', 'pcmciautils', 'laptop-detect',
     'inputattach', 'ppp', 'pptp-linux', 'mobile-broadband-provider-info']

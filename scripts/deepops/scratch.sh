@@ -51,7 +51,19 @@ scratch_root() {
     printf '%s\n' "${DEEPOPS_SCRATCH_ROOT:-/tmp/repo-scratch-$(id -u)}"
 }
 
-# The directories of runs that are gone: no process holds their lock.
+# A run's directory, its lock, and the bytecode Python compiled for its files: with
+# PYTHONPYCACHEPREFIX set, that goes to the prefix's mirror of the directory's path, not
+# into the directory, and a run's paths are never used again (199,000 files of runs long
+# gone filled an account's file limit, 2026-12-13).
+_scratch_remove() {
+    local dir="$1"
+    chmod -R u+rwx "${dir}" 2>/dev/null || true
+    rm -rf "${dir}" "${dir}.lock"
+    [ -z "${PYTHONPYCACHEPREFIX:-}" ] || rm -rf "${PYTHONPYCACHEPREFIX}${dir}"
+}
+
+# The directories of runs that are gone: no process holds their lock. Bytecode mirrored
+# for a directory no longer there goes too (left by a run removed before the above).
 scratch_sweep() {
     local root lock dir
     root="$(scratch_root)"
@@ -59,11 +71,14 @@ scratch_sweep() {
     for lock in "${root}"/*.lock; do
         [ -e "${lock}" ] || continue
         if flock -n "${lock}" true 2>/dev/null; then
-            dir="${lock%.lock}"
-            chmod -R u+rwx "${dir}" 2>/dev/null || true
-            rm -rf "${dir}" "${lock}"
+            _scratch_remove "${lock%.lock}"
         fi
     done
+    if [ -n "${PYTHONPYCACHEPREFIX:-}" ]; then
+        for dir in "${PYTHONPYCACHEPREFIX}${root}"/*; do
+            [ -e "${dir}" ] && [ ! -e "${root}/${dir##*/}" ] && rm -rf "${dir}"
+        done
+    fi
     # A run killed between taking its lock and naming it; a minute covers a starting one.
     find "${root}" -maxdepth 1 -name '.pending.*' -mmin +1 -delete 2>/dev/null || true
     return 0
@@ -91,8 +106,7 @@ scratch_drop() {
         "$(scratch_root)"/*) ;;
         *) return 0 ;;
     esac
-    chmod -R u+rwx "${dir}" 2>/dev/null || true
-    rm -rf "${dir}" "${dir}.lock"
+    _scratch_remove "${dir}"
 }
 
 # Check slots: at most so many checks of this account run at once on this host, however

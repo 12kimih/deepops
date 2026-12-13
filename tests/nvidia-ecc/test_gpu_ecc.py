@@ -53,7 +53,7 @@ class Plan(unittest.TestCase):
 
 class ByMemory(unittest.TestCase):
     """HBM (an H100's 5120 bits, an H200's 6016) keeps ECC; GDDR (an A10's 384, an RTX
-    a30's 512) runs without it."""
+    5090's 512) runs without it."""
 
     def test_hbm_is_on_and_gddr_off(self):
         report = "0, Enabled, Enabled, 5120\n1, Disabled, Disabled, 6016\n2, Enabled, Enabled, 384\n3, Disabled, Disabled, 512\n"  # fmt: skip

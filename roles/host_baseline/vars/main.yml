@@ -16,6 +16,10 @@ _host_baseline_recorded: >-
 # pattern also matches what must stay automatic, such as old kernels).
 _host_baseline_needed: >-
   {{ (host_baseline_protected_packages + _host_baseline_recorded) | reject('search', '[*?\[]') | unique | list }}
+# What apt removes with the installed ones before any mark (tasks/absent.yml), by name.
+_host_baseline_taken_bare: >-
+  {{ host_baseline_plan_bare.stdout | default('') | regex_findall('(?m)^Remv (\S+)')
+     | difference(host_baseline_installed) | list }}
 # apt's simulation of the host with $1's packages marked installed by name: against a copy
 # of apt's extended_states without their paragraphs (absent means manual), so a preview,
 # which marked nothing, plans what the run will do. "<name>+" instead asked apt to
