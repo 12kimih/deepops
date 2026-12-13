@@ -15,7 +15,7 @@ import pwd
 import shlex
 import sys
 
-from . import render
+from . import render, site
 from .exits import OK, UNKNOWN, CannotRun, NoAnswer, note
 
 # Value completers: a single field per line from a standard Slurm command, so the
@@ -57,6 +57,7 @@ class Opt:
         aliases=(),
         renamed=(),
         required=True,
+        fallback=None,
     ):
         self.flags, self.help, self.dest, self.metavar = flags, help, dest, metavar
         self.required = required  # a positional only: false leaves it out when not given
@@ -64,6 +65,9 @@ class Opt:
         self.default, self.negate, self.brief = default, negate, brief
         self.complete, self.section = complete, section
         self.action, self.const, self.type, self.choices = action, const, type, choices
+        # An option a cluster may set its own default for (site facts, command_defaults):
+        # FALLBACK is the value where neither the command line nor the cluster sets one.
+        self.fallback = fallback
 
     @property
     def takes_value(self):
@@ -85,9 +89,11 @@ class Opt:
         if self.dest:
             kw["dest"] = self.dest
         if self.negate:
-            kw.update(action=argparse.BooleanOptionalAction, default=bool(self.default))
+            # A cluster's own default is applied after parsing: unset stays None till then.
+            default = None if self.fallback is not None else bool(self.default)
+            kw.update(action=argparse.BooleanOptionalAction, default=default)
         elif self.takes_value:
-            kw.update(metavar=self.metavar, default=self.default)
+            kw.update(metavar=self.metavar, default=None if self.fallback is not None else self.default)
             if self.type:
                 kw["type"] = self.type
             if self.choices:
@@ -169,6 +175,11 @@ def opt_json(help="the model as JSON, for scripts", **kw):
     return Opt("--json", section="Output", help=help, **kw)
 
 
+def default_said(value):
+    """An option's default as --help says it: on, off or the value."""
+    return ("on" if value else "off") if isinstance(value, bool) else str(value)
+
+
 class Command:
     """NAME and SUMMARY head the help (SUMMARY_KO is the same line in Korean, for the
     user docs and the Slack channel guides); OPTIONS are Opt; ENV names the defaults variable;
@@ -191,8 +202,12 @@ class Command:
         refuse=None,
         summary_ko="",
         judges=False,
+        presets=None,
     ):
         self.judges = judges
+        # PRESETS(args) settles options from others the command line gave (-a: everything)
+        # before the cluster's own defaults fill what is still unset.
+        self.presets = presets
         self.name, self.summary, self.options = name, summary, list(options) + STYLE
         self.summary_ko = summary_ko
         self.env, self.machine, self.notes = env, machine, list(notes)
@@ -227,6 +242,52 @@ class Command:
                         seen.append((old, " / ".join(o.flags)))
         return seen
 
+    def site_defaults(self):
+        """This cluster's own defaults for the options that take one (Opt fallback): the site
+        facts' command_defaults.<name>, {option dest: value} (cluster_tools_command_defaults,
+        roles/cluster_tools_defaults). A value the option would refuse is said once and left out."""
+        given = (site.info().get("command_defaults") or {}).get(self.name) or {}
+        out = {}
+        for o in self.options:
+            dest = self.dest_of(o)
+            if o.fallback is None or dest not in given:
+                continue
+            value = given[dest]
+            ok = isinstance(value, bool) if o.negate else (not o.choices or value in o.choices)
+            if ok:
+                out[dest] = value
+            else:
+                print(
+                    f"{self.name}: this cluster's default {dest}={value!r} is not one it takes",
+                    file=sys.stderr,
+                )
+        return out
+
+    def defaults(self):
+        """{option dest: value} where the command line says nothing: this cluster's own
+        default, else the option's fallback (an option that takes one alone)."""
+        here = self.site_defaults()
+        return {
+            self.dest_of(o): here.get(self.dest_of(o), o.fallback)
+            for o in self.options
+            if o.fallback is not None
+        }
+
+    @staticmethod
+    def dest_of(o):
+        long = next((f for f in o.flags if f.startswith("--")), o.flags[0])
+        return o.dest or long.lstrip("-").replace("-", "_")
+
+    def settle(self, args):
+        """Fill each option the command line left unset: from PRESETS, the cluster's own
+        default, then the option's fallback."""
+        if self.presets:
+            self.presets(args)
+        for dest, value in self.defaults().items():
+            if getattr(args, dest, None) is None:
+                setattr(args, dest, value)
+        return args
+
     def parser(self):
         p = argparse.ArgumentParser(prog=self.name, add_help=False, allow_abbrev=False)
         for o in self.options:  # --color before --no-color: its default wins
@@ -240,6 +301,7 @@ class Command:
         lines = [f"{self.name}: {self.summary}", "", f"Usage: {self.usage}"]
         shown = [o for o in self.options if full or o.brief]
         width = max(len(o.label()) for o in shown) + 2
+        here = self.defaults()
         sections = []
         for o in shown:
             if o.section not in sections:
@@ -248,7 +310,8 @@ class Command:
             if full:
                 lines += ["", f"{s}:"]
             for o in (x for x in shown if x.section == s):
-                lines.append(f"  {o.label():<{width}}{o.help}")
+                said = f" ({default_said(here[self.dest_of(o)])} here)" if o.fallback is not None else ""
+                lines.append(f"  {o.label():<{width}}{o.help}{said}")
         if full:
             for n in self.notes:
                 text = n() if callable(n) else n
@@ -332,6 +395,7 @@ class Command:
                 f"{self.name}: unknown theme {flavour!r}, using {render.DEFAULT_FLAVOUR} (try --themes)",
                 file=sys.stderr,
             )
+        self.settle(args)
         theme = render.detect(render.flavour_name(flavour), args.color, args.ascii, args.wide, env=env)
         if args.themes:
             sys.stdout.write(swatch(theme))

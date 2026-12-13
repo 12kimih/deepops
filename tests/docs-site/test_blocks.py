@@ -38,7 +38,7 @@ DATA = {
                     "slurm_usage_report_io_cancel_window_hours": 3, "io_mounts": ["/home"], "io_over_minutes": 15, "io_slow_minutes": 5, "io_kept_processes": ["sshd", "tmux: server"],
                     "io_slow_seconds": {"/home": 0.1}, "io_cancel_spared_share": 0.05}},
         *({"id": i, "title": i, "action": "notice", "check": "tool", "active": True, "anchor": f"policy/rules/#{i}", "values": {}}
-          for i in ("tunnel", "gpu-outside-job", "container-outside-slurm")),
+          for i in ("tunnel", "gpu-outside-job", "process-outside-job", "container-outside-slurm")),
         {"id": "outbound-ssh", "title": "외부 SSH 접속 빈도", "action": "notice, refuse", "check": "tool", "active": True,
          "anchor": "policy/rules/#outbound-ssh", "values": {"egress_policy_ssh_rate": "20/minute", "egress_policy_ssh_burst": 30}},
     ],
@@ -207,6 +207,9 @@ class Blocks(unittest.TestCase):
                          "컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**이며, 만든 지 14일이 지나면 자동으로 "
                          "멈춥니다(컨테이너와 데이터는 남습니다). 본인에게 DM으로 알립니다.\n")  # fmt: skip
         self.assertIn("**금지**이며, 접속을 차단하고 실행하면 바로 자동 종료합니다.", said("tunnel", {**listed, "cluster_end_tunnels": "enforce"}))  # fmt: skip
+        self.assertEqual(said("process-outside-job", {"cluster_end_processes_outside_jobs": "enforce"}, repeat_hours=1.0),
+                         "컴퓨팅 노드에서는 Slurm 잡 안에서만 실행하세요. 컴퓨팅 노드에서 Slurm 잡 밖에서 실행하는 "
+                         "프로세스는(컨테이너 포함) **금지**이며, 발견하면 바로 자동 종료합니다. 본인에게 DM으로 알립니다.\n")  # fmt: skip
         for rule_id in blocks.FORBIDDEN:
             self.assertEqual(said(rule_id, active=False), "\n")
             self.assertEqual(blocks.body(DATA, f"rule:{rule_id}:forbids"), "금지\n")
@@ -586,6 +589,14 @@ class EveryCommand(unittest.TestCase):
         self.assertIn("| `-a`, `--all` | everything |", out)
         self.assertIn("#### `tool part`의 옵션\n\n| 옵션 | 설명 |\n|---|---|\n| `--deep` | deeper |", out)
 
+    def test_an_option_says_this_clusters_default(self):
+        opts = [{"flags": ["--queue"], "metavar": "WHICH", "help": "the list", "default": "all"},
+                {"flags": ["--users"], "metavar": "", "help": "who", "default": False}]  # fmt: skip
+        data = dict(DATA, commands={"tool": {"summary_ko": "x", "options": opts}})
+        out = blocks.body(data, "options:tool")
+        self.assertIn("| `--queue` `WHICH` | the list (기본: `all`) |", out)
+        self.assertIn("| `--users` | who (기본: 끔) |", out)
+
     def test_a_subcommand_is_named_and_listed_as_people_type_it(self):
         self.assertEqual(blocks.body(DATA, "command:tool:part"), "`tool part`\n")
         self.assertEqual(blocks.body(DATA, "command:tool:part:what"), "한 부분\n")
@@ -669,7 +680,8 @@ class NobodyTold(unittest.TestCase):
     def test_no_rule_promises_a_notice(self):
         d = self.data()
         for block in ("rule:gpu-idle", "rule:scratch-purge", "rule:ssh-rate", "rule:io-heavy", "rule:outbound-ssh",
-                      "rule:tunnel", "rule:gpu-outside-job", "rule:container-outside-slurm", "quota:section"):  # fmt: skip
+                      "rule:tunnel", "rule:gpu-outside-job", "rule:process-outside-job", "rule:container-outside-slurm",
+                      "quota:section"):  # fmt: skip
             with self.subTest(block=block):
                 text = blocks.body(d, block)
                 for promise in ("DM", "메일", "알려 드", "미리"):

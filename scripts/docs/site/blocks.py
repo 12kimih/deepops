@@ -62,7 +62,7 @@ Generators:
                   what counts as not using a GPU (the register's threshold)
   rule:outbound-ssh
                   the limit on new SSH connections to one outside address
-  rule:gpu-outside-job, rule:container-outside-slurm, rule:tunnel
+  rule:gpu-outside-job, rule:process-outside-job, rule:container-outside-slurm, rule:tunnel
                   that the thing is forbidden, and who is told
   rule:ID:forbids 금지 for one of those, as a notice lists it
   rule:ID:title, rule:ID:check
@@ -158,6 +158,9 @@ def options(data, command):
             for f in o["flags"]
         )
         shown = o["help"].replace("|", "\\|")  # a table cell's own bar
+        if "default" in o:
+            d = o["default"]
+            shown += f" (기본: {('켬' if d else '끔') if isinstance(d, bool) else f'`{d}`'})"
         rows.append(f"| {flags} | {shown} |")
     return "\n".join(rows) + "\n"
 
@@ -564,6 +567,16 @@ def gpu_outside_rule(data):
     return forbidden_rule(data, r, "Slurm 잡 밖에서 GPU를 쓰는 프로세스는", done) + "\n"
 
 
+def outside_rule(data):
+    """Any process of a person in no job on a computing node: forbidden, and ended."""
+    r = rule(data, "process-outside-job")
+    if not r["active"]:
+        return "\n"
+    done = ended(r, "cluster_end_processes_outside_jobs", "발견하면 바로 자동 종료합니다")
+    said = forbidden_rule(data, r, "컴퓨팅 노드에서 Slurm 잡 밖에서 실행하는 프로세스는(컨테이너 포함)", done)
+    return f"컴퓨팅 노드에서는 Slurm 잡 안에서만 실행하세요. {said}\n"
+
+
 def container_rule(data):
     """A container outside a job on a computing node: forbidden, and stopped after its days."""
     r = rule(data, "container-outside-slurm")
@@ -624,10 +637,11 @@ def ports(data):
 RULE_SENTENCES = {
     "gpu-idle": idle_rule, "scratch-purge": scratch_rule, "ssh-rate": ssh_rate_rule, "queued-jobs": queued_rule,
     "io-heavy": io_rule, "outbound-ssh": outbound_ssh_rule,
-    "gpu-outside-job": gpu_outside_rule, "container-outside-slurm": container_rule, "tunnel": tunnel_rule,
+    "gpu-outside-job": gpu_outside_rule, "process-outside-job": outside_rule, "container-outside-slurm": container_rule,
+    "tunnel": tunnel_rule,
 }  # fmt: skip
 # The rules that forbid a thing; every other is a limit (owner 2026-12-07: none only tells).
-FORBIDDEN = ("gpu-outside-job", "container-outside-slurm", "tunnel")
+FORBIDDEN = ("gpu-outside-job", "process-outside-job", "container-outside-slurm", "tunnel")
 
 
 def rule_block(data, arg):

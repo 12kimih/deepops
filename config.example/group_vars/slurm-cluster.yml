@@ -655,6 +655,10 @@ hpcsdk_install_in_path: false
 # The cluster commands to publish (Python, on the shared cluster_tools library): every
 # command the role ships is cluster_tools_builtin, each described by its own --help.
 #cluster_tools_commands: "{{ cluster_tools_builtin }}"  # example
+# This cluster's own defaults for the commands' options, {command: {option: value}}; the
+# command line still has the last word, -a shows what they hide.
+#cluster_tools_command_defaults:  # example
+#  sq: {queue: all, users: false, teams: false, cpu_nodes: false}
 
 # Commands and libraries published before the role recorded what it publishes, to remove
 # from every host (for example a command a site has retired).

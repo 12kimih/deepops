@@ -75,13 +75,16 @@ COMMAND = Command(
         Opt("-A", "--account", metavar="ACCOUNTS", section="Filters", help="only these accounts"),
         Opt("-q", "--qos", metavar="QOS", section="Filters", help="only these QoS"),
         Opt("-n", "--name", metavar="NAMES", section="Filters", help="only these job names"),
-        Opt("--queue", metavar="WHICH", choices=("mine", "all", "none"), default="mine", section="Sections",
-            help="the job list: mine (default; a job filter shows what it selects), all, or none"),
-        opt_all("everyone's jobs in the job list (--queue all)", section="Sections", renamed=("-Q",)),
+        Opt("--queue", metavar="WHICH", choices=("mine", "all", "none"), fallback="mine", section="Sections",
+            help="the job list: mine (a job filter shows what it selects), all, or none"),
+        opt_all("everything: everyone's jobs (--queue all), USERS and every pool's nodes", section="Sections",
+                renamed=("-Q",)),
         Opt("--no-queue", dest="queue", action="store_const", const="none", section="Sections",
             help="no job list (--queue none)"),
-        Opt("-U", "--users", negate=True, default=True, section="Sections",
-            help="who holds what (each GPU type under a high QoS and a low one), each user's share of the GPUs, and each team's high QoS quota in use"),
+        Opt("-U", "--users", negate=True, fallback=True, section="Sections",
+            help="who holds what (each GPU type under a high QoS and a low one), each user's share of the GPUs"),
+        Opt("--teams", negate=True, fallback=True, section="Sections",
+            help="with USERS, each user's team and each team's high QoS quota in use"),
         Opt("-W", "--why", negate=True, default=False, brief=True, section="Sections",
             help="why jobs wait: reason families, then Slurm's codes"),
         Opt("--resources", negate=True, default=True, section="Sections", help="the CPU / memory / GPU table"),
@@ -91,6 +94,8 @@ COMMAND = Command(
             help="pending jobs above running ones (--no-group: job ID order)"),
         Opt("--split", negate=True, default=False, section="Sections",
             help="break each pool into the partitions it is split across"),
+        Opt("--cpu-nodes", negate=True, fallback=True, section="Layout",
+            help="the nodes of pools without GPUs, not only their totals"),
         Opt("-P", "--partitions", dest="view", action="store_const", const="partitions", default="grouped",
             brief=True, section="Layout", help="pool totals only", aliases=("--show-partitions",),
             renamed=("-T", "--totals")),
@@ -106,6 +111,7 @@ COMMAND = Command(
     env="SQ_OPTIONS",
     machine="--json",
     theme_env="SQUEUE_THEME",
+    presets=lambda args: _everything(args),
     notes=[
         "Defaults: $SQ_OPTIONS is read as if typed before the arguments (export SQ_OPTIONS=\"--no-users -W\"),\n"
         "so the command line always has the last word. --json ignores it.",
@@ -120,6 +126,14 @@ COMMAND = Command(
     },
     summary_ko="큐, 사용자별 사용 자원, 파티션별 남은 자원",
 )  # fmt: skip
+
+
+def _everything(args):
+    """-a: what the defaults leave out, wherever the command line did not say."""
+    if args.all:
+        for dest, value in (("queue", "all"), ("users", True), ("cpu_nodes", True)):
+            if getattr(args, dest) is None:
+                setattr(args, dest, value)
 
 
 # --- Model --------------------------------------------------------------------------
@@ -270,6 +284,43 @@ def _read_jobs(data, gres, now):
 def _family(partition):
     m = FAMILY.match(partition)
     return m.group(1) if m else partition
+
+
+def _pools(partitions, members):
+    """{pool name: [partition, ...]} in slurm.conf order: the partitions differing only by
+    an index (FAMILY), and those over the very same nodes (short, standard and long queues
+    of one machine set), are one pool. A pool of several is named by what its partitions'
+    names share (cpu-day and cpu-week: cpu), each group of them by its first word."""
+    families = {}
+    for p in partitions:
+        families.setdefault(_family(p), []).append(p)
+    by_nodes = {}
+    for fam, parts in families.items():
+        key = frozenset(n for p in parts for n in members[p])
+        by_nodes.setdefault(key, []).append(fam)
+    out = {}
+    for fams in by_nodes.values():
+        out[_pool_name(fams)] = [p for f in fams for p in families[f]]
+    return out
+
+
+def _pool_name(names):
+    """One name for NAMES: what they share word by word (gpu-big, gpu-big-bf:
+    gpu-big), grouped by their first word where they share none (cpu,rush-cpu)."""
+    if len(names) == 1:
+        return names[0]
+    groups = {}
+    for n in names:
+        groups.setdefault(n.split("-")[0], []).append(n.split("-"))
+    labels = []
+    for words in groups.values():
+        common = []
+        for parts in zip(*words):
+            if len(set(parts)) > 1:
+                break
+            common.append(parts[0])
+        labels.append("-".join(common))
+    return ",".join(labels)
 
 
 def _qos_classes(qos_data):
@@ -468,14 +519,12 @@ def build(
         exclusive[f"p/{p}"] = all(by_name[n]["partitions"] == [p] for n in members[p])
         for n in members[p]:
             add(f"p/{p}", by_name[n])
-    families = {}
-    for p in partitions:
-        families.setdefault(_family(p), []).append(p)
+    families = _pools(partitions, members)
     family_members = {}
     for fam, parts in families.items():
         names = sorted({n for p in parts for n in members[p]}, key=host_key)
         family_members[fam] = names
-        exclusive[f"f/{fam}"] = all(_family(q) == fam for n in names for q in by_name[n]["partitions"])
+        exclusive[f"f/{fam}"] = all(q in parts for n in names for q in by_name[n]["partitions"])
         for n in names:
             add(f"f/{fam}", by_name[n])
 
@@ -550,9 +599,10 @@ def _public(j):
             if k not in ("hosts", "partitions", "alloc", "req", "active", "alloc_types", "req_types")}  # fmt: skip
 
 
-def resource_rows(model, view, split, glyphs):
+def resource_rows(model, view, split, glyphs, cpu_nodes=True):
     """The resource table's rows for a view, as (prefix, row) pairs; None is a rule.
-    GLYPHS draw the tree: end, tee, gap and pipe."""
+    GLYPHS draw the tree: end, tee, gap and pipe. Without CPU_NODES a pool without GPUs
+    shows its totals alone, where the cluster has GPUs."""
     sel, pools, G = model["node_filter"], model["pools"], glyphs
     rows = [("", pools["cluster"])]
 
@@ -571,7 +621,8 @@ def resource_rows(model, view, split, glyphs):
         if view != "partitions" and sel.nodes and not any(sel.node(r) for r in fam["family_nodes"]):
             continue
         rows.append(None)
-        with_nodes = view != "partitions"
+        pool = fam["row"] or fam["part_rows"][0]
+        with_nodes = view != "partitions" and (cpu_nodes or not model["has_gres"] or pool["gres_total"] > 0)
         if fam["row"] is None:  # a pool of one partition is that partition
             rows.append(("", fam["part_rows"][0]))
             if with_nodes:
@@ -742,7 +793,7 @@ def _gpu_kinds(model):
     return kinds
 
 
-def show_users(t, model):
+def show_users(t, model, teams=True):
     """Per user: who (user, team), their jobs by state, then what they hold in Slurm's
     TRES order (nodes, CPUs, memory, GPUs, and each GPU type held under a high QoS and a
     low one as high/low), the share bar last."""
@@ -768,7 +819,7 @@ def show_users(t, model):
     # Each GPU type is a group of two columns under its name: HIGH, held under a high QoS
     # (the team's quota), and LOW, under a low one (preemptible); "-" for none.
     cols = [("USER", "l", 16, None, lambda: ("total", s))]
-    if model["qos_read"] and kinds:
+    if teams and model["qos_read"] and kinds:
         cols.append(("TEAM", "l", 16, lambda u: (",".join(u["teams"]) or "-", "sub" if u["teams"] else "faint"),
                      lambda: ("", s)))  # fmt: skip
     cols += [
@@ -928,10 +979,10 @@ def show_why(t, model, detail=False):
     return grid(width).render("WHY", tally) + "\n"
 
 
-def show_resources(t, model, view="grouped", split=False, detail=False):
+def show_resources(t, model, view="grouped", split=False, detail=False, cpu_nodes=True):
     if not model["nodes"]:
         return "  " + t.paint("warn", "No node data (run on a Slurm client with scontrol access).") + "\n"
-    rows = resource_rows(model, view, split, t.g)
+    rows = resource_rows(model, view, split, t.g, cpu_nodes)
     gl, has_gres = model["gres"].upper(), model["has_gres"]
     real = [r for p, r in (x for x in rows if x)]
 
@@ -1028,12 +1079,13 @@ def show(t, model, args):
     if args.queue != "none":
         parts.append(show_jobs(t, model, args.group, args.detail, args.queue))
     if args.users:
-        parts.append(show_users(t, model))
-        parts.append(show_teams(t, model))
+        parts.append(show_users(t, model, args.teams))
+        if args.teams:
+            parts.append(show_teams(t, model))
     if args.why:
         parts.append(show_why(t, model, args.detail))
     if args.resources:
-        parts.append(show_resources(t, model, args.view, args.split, args.detail))
+        parts.append(show_resources(t, model, args.view, args.split, args.detail, args.cpu_nodes))
     if args.users or args.why or args.resources:
         parts.append(privacy_note(t, model))
     return "\n".join(p for p in parts if p)
@@ -1132,8 +1184,6 @@ def watch(theme, args):
 def main(argv=None):
     def body():
         args, theme = COMMAND.parse(argv)
-        if args.all:  # -a: everyone's jobs, the shared vocabulary's "all"
-            args.queue = "all"
         if args.interval and not args.json:
             return watch(theme, args)
         if args.json:

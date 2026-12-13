@@ -26,8 +26,8 @@ def sq(*args, env=None, **kw):
     return run_tool("sq", *args, env={"FIXTURES": str(SCENE), "USER": "user1", **(env or {})}, **kw)
 
 
-def out(*args, env=None):
-    r = sq(*args, env=env)
+def out(*args, env=None, **kw):
+    r = sq(*args, env=env, **kw)
     assert r.returncode == 0, r.stderr
     return r.stdout
 
@@ -426,6 +426,84 @@ class FailureTests(unittest.TestCase):
 
     def test_no_scontrol_could_not_run(self):
         self.assertEqual(sq(path=False).returncode, 2)
+
+
+class SiteDefaultsTests(unittest.TestCase):
+    """A cluster sets its own view (cluster_info.command_defaults.sq): one without teams,
+    whose job list is everyone's and whose USERS and CPU nodes come with -a (owner
+    2026-12-13). The command line has the last word."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.site = Path(tmp.name, "cluster.json")
+        self.set(queue="all", users=False, teams=False, cpu_nodes=False)
+
+    def set(self, **defaults):
+        self.site.write_text(json.dumps({"command_defaults": {"sq": defaults}}))
+
+    def text(self, *args):
+        return ANSI.sub("", out("--ascii", "--no-resources", *args, site=self.site))
+
+    def test_the_cluster_sets_what_shows_and_the_command_line_wins(self):
+        ids = QueueTests.ids
+        self.assertEqual(
+            ids(self, self.text()), ids(self, out("-a", "--ascii", "--no-users", "--no-resources"))
+        )
+        self.assertNotIn("USERS", self.text())
+        self.assertEqual(ids(self, self.text("--queue", "mine")), {"90010", "90012"})
+        everything = self.text("-a")
+        self.assertIn("USERS", everything)
+        self.assertNotIn("TEAM", everything, "no teams here, -a or not")
+        self.assertNotIn("USERS", self.text("-a", "--no-users"))
+        said = out("--help", site=self.site)
+        self.assertRegex(said, r"--queue WHICH .+, or none \(all here\)")
+        self.assertRegex(said, r"--users, --no-users .+ \(off here\)")
+        self.assertRegex(out("--help"), r"--queue WHICH .+, or none \(mine here\)")
+
+    def test_a_value_the_option_refuses_is_said_and_left_out(self):
+        self.set(queue="everyone")
+        r = sq("--ascii", "--no-resources", "--no-users", site=self.site)
+        self.assertIn("this cluster's default queue='everyone' is not one it takes", r.stderr)
+        self.assertEqual(QueueTests.ids(self, r.stdout), {"90010", "90012"})
+
+
+class PoolTests(unittest.TestCase):
+    """Partitions over the very same nodes are one pool, as those differing by an index
+    are; a pool without GPUs shows its totals alone where the cluster says so."""
+
+    def test_pools_by_index_and_by_node_set(self):
+        cpu, big = ["n1", "n2"], ["g1"]
+        members = {"cpu-day": cpu, "cpu-week": cpu, "rush-cpu": cpu, "gpu-big": big, "gpu-big-bf": big,
+                   "a10-1": ["g2"], "a10-2": ["g3"], "solo": ["n1"]}  # fmt: skip
+        self.assertEqual(sq_tool._pools(list(members), members), {
+            "cpu,rush-cpu": ["cpu-day", "cpu-week", "rush-cpu"],
+            "gpu-big": ["gpu-big", "gpu-big-bf"], "a10": ["a10-1", "a10-2"], "solo": ["solo"]})  # fmt: skip
+
+    def test_a_pool_without_gpus_lists_its_nodes_only_when_asked(self):
+        def pool(name, gres):
+            node = {"kind": "node", "name": name + "-n", "partitions": [name]}
+            part = {"kind": "part", "name": name, "gres_total": gres}
+            return {"name": name, "parts": [name], "row": None, "part_rows": [part], "nodes": {name: [node]},
+                    "family_nodes": [node]}  # fmt: skip
+
+        model = {"node_filter": sq_tool.Filters(), "has_gres": True,
+                 "pools": {"cluster": {"kind": "cluster", "name": None}, "families": [pool("cpu", 0), pool("gpu", 8)]}}  # fmt: skip
+        glyphs = dict.fromkeys(("end", "tee", "gap", "pipe"), "")
+
+        def names(**kw):
+            return [
+                r["name"]
+                for p, r in (x for x in sq_tool.resource_rows(model, "grouped", False, glyphs, **kw) if x)
+            ]
+
+        self.assertEqual(names(), [None, "cpu", "cpu-n", "gpu", "gpu-n"])
+        self.assertEqual(names(cpu_nodes=False), [None, "cpu", "gpu", "gpu-n"])
+        self.assertNotIn("cpu-n", names(cpu_nodes=False))
+        self.assertIn("gpu-n", names(cpu_nodes=False))
+        self.assertIn("cpu-n", names(cpu_nodes=True))
+        model["has_gres"] = False
+        self.assertIn("cpu-n", names(cpu_nodes=False), "a cluster without GPUs lists its nodes")
 
 
 class TitleTests(unittest.TestCase):

@@ -50,6 +50,15 @@ class Facts(unittest.TestCase):
         self.assertTrue(got["summary"] and got["usage"].startswith("sq"))
         self.assertIn("-u", flags)
 
+    def test_an_option_carries_this_clusters_default(self):
+        def default(got, flag):
+            return next(o["default"] for o in got["sq"]["options"] if flag in o["flags"])
+
+        own = sf.commands(["sq"], {"sq": {"queue": "all", "users": False}})
+        self.assertEqual((default(own, "--queue"), default(own, "--users")), ("all", False))
+        self.assertEqual(default(sf.commands(["sq"]), "--queue"), "mine", "the option's own")
+        self.assertNotIn("default", next(o for o in own["sq"]["options"] if "-u" in o["flags"]))
+
     def test_the_site_overrides_a_default_and_templates_and_vaulted_values_stay_out(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp, "cluster_user_stale_days: 30\nslack_admin_group: \"{{ x }}\"\nsecret: !vault |\n  abc\n",

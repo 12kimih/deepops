@@ -44,12 +44,13 @@ def running(job_id, qos, tres, user="user1", partition="a10-1", nodes="gpu1"):
     }
 
 
-def run_tool(module, *args, env=None, path=True):
+def run_tool(module, *args, env=None, path=True, site=None):
     """Run a tool's main() in a fresh interpreter against the fake Slurm; path=False
     takes the fake away, as on a host without Slurm. Either way the host's own
     directories stay out (the controller has Slurm in /usr/bin): tests/lib/sandbox_path.py.
     So does the host's site file (site.PATH): where a deploy wrote one, its Prometheus
-    stood in for the one a test leaves out, and a test passed there that failed elsewhere."""
+    stood in for the one a test leaves out, and a test passed there that failed elsewhere.
+    SITE is the site facts file a test gives instead."""
     e = {
         "PATH": FAKE_PATH if path else SYSTEM_PATH,
         "FIXTURES": str(FIXTURES),
@@ -59,7 +60,7 @@ def run_tool(module, *args, env=None, path=True):
         **(env or {}),
     }
     code = (
-        f"import sys; sys.path.insert(0, {LIB!r}); from cluster_tools import site; site.PATH = {NO_SITE!r}; "
+        f"import sys; sys.path.insert(0, {LIB!r}); from cluster_tools import site; site.PATH = {str(site or NO_SITE)!r}; "
         f"from cluster_tools import {module}; sys.exit({module}.main())"
     )
     return subprocess.run([sys.executable, "-I", "-c", code, *args], env=e, capture_output=True, text=True)

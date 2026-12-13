@@ -658,27 +658,37 @@ def rules_table(settings_, config=None):
     ]  # fmt: skip
 
 
-def _command(cmd):
+def _command(cmd, here=None):
+    """HERE: this cluster's own option defaults for CMD (cluster_tools_command_defaults)."""
+    here = here or {}
+
+    def default(o):
+        if getattr(o, "fallback", None) is None:
+            return {}
+        return {"default": here.get(cmd.dest_of(o), o.fallback)}
+
     return {
         "summary": cmd.summary,
         "summary_ko": cmd.summary_ko,
         "usage": cmd.usage,
         "options": [
-            {"flags": list(o.flags), "metavar": o.metavar or "", "help": o.help}
+            {"flags": list(o.flags), "metavar": o.metavar or "", "help": o.help, **default(o)}
             for o in cmd.options
             if not getattr(o, "positional", False)
         ],
     }
 
 
-def commands(names):
-    """{command: {summary, summary_ko, usage, options: [{flags, metavar, help}]}} from
-    each command's definition (cluster_tools.<module>.COMMAND), and for a command of
-    subcommands (usage, its GROUP) subcommands: [{name, the same}] in order."""
+def commands(names, defaults=None):
+    """{command: {summary, summary_ko, usage, options: [{flags, metavar, help[, default]}]}}
+    from each command's definition (cluster_tools.<module>.COMMAND), and for a command of
+    subcommands (usage, its GROUP) subcommands: [{name, the same}] in order. An option a
+    cluster may set the default of carries it: DEFAULTS' (cluster_tools_command_defaults),
+    else the option's own."""
     out = {}
     for name in names:
         module = importlib.import_module(f"cluster_tools.{name.replace('-', '_')}")
-        out[name] = _command(module.COMMAND)
+        out[name] = _command(module.COMMAND, (defaults or {}).get(name))
         group = getattr(module, "GROUP", None)
         if group:
             out[name]["subcommands"] = [{"name": sub, **_command(c)} for sub, c in group.commands()[1:]]
@@ -1051,7 +1061,7 @@ def storage(settings_):
 def facts(config):
     s = settings(config)
     every = {
-        "commands": commands(s.get("cluster_tools_builtin") or []),
+        "commands": commands(s.get("cluster_tools_builtin") or [], s.get("cluster_tools_command_defaults")),
         "rules": rules_table(s, config),
         "commands_retired": dict(s.get("cluster_tools_retired_builtin") or {}),
         "policy": {
