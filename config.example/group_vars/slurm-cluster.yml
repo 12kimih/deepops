@@ -224,6 +224,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  gpu_jobs_use_defaults: true
 #  gpus_per_node: [1, 2, 4, 8]
 #  gpu_nodes_shared: true
+#  gpu_nodes_gpu_only: false  # true: no CPU-only job in a GPU partition (RestrictedCoresPerGPU keeps every core)
 #  interactive_gpu_qos: ["^high_", "^urgent$"]
 #  max_cpus_per_gpu: 0  # where GPU jobs size themselves (gpu_jobs_use_defaults: false)
 #  interactive_jobs: true  # false: no srun or salloc outside a batch job, on any QoS
@@ -625,9 +626,10 @@ hpcsdk_install_in_path: false
 #  "NVIDIA A30": 150
 
 # PCIe ACS off on the compute nodes at every boot, for GPU peer-to-peer (roles/pcie_acs;
-# NHC drains a node where it is back on). Bare metal only: a host passing devices to
-# virtual machines needs ACS.
-#slurm_disable_pcie_acs: false
+# NHC drains a node where it is back on), on by default. A host passing devices to
+# virtual machines needs ACS: false there (the role refuses while a device is bound to
+# vfio-pci).
+#slurm_disable_pcie_acs: true
 # The IOMMU beside it, as NCCL's guide pairs them: off, pt (pass-through) or "" (leave
 # the kernel command line alone); a reboot applies it.
 #pcie_acs_iommu: ""

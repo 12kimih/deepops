@@ -17,6 +17,32 @@
     component_record_action: begin
     component_record_items: "{{ pcie_acs_items }}"
 
+# ACS isolates the devices a host passes to virtual machines: turned off there, one guest
+# could reach another's memory through its device. A device bound to vfio-pci is such.
+# An image build sees the build server's devices, not the nodes': nothing to judge there.
+- name: Look for devices passed to virtual machines
+  find_present:
+    paths: /sys/bus/pci/drivers/vfio-pci
+    patterns: "0000:*"
+    file_type: link
+  register: pcie_acs_passed_through
+  when:
+    - not deepops_containerized
+    - not deepops_image_build
+
+- name: Refuse a host that passes devices to virtual machines
+  ansible.builtin.assert:
+    that: (pcie_acs_passed_through.files | default([])) | length == 0
+    fail_msg: >-
+      {{ pcie_acs_passed_through.files | map(attribute='path') | map('basename') | join(', ') }}
+      {{ 'is' if pcie_acs_passed_through.files | length == 1 else 'are' }} bound to vfio-pci,
+      passed to a virtual machine, which ACS keeps apart from the rest: leave ACS on here
+      (slurm_disable_pcie_acs or server_enable_pcie_acs false for this host).
+    quiet: true
+  when:
+    - not deepops_containerized
+    - not deepops_image_build
+
 - name: Check the IOMMU setting
   ansible.builtin.assert:
     that: pcie_acs_iommu in ['', 'off', 'pt']

@@ -79,8 +79,10 @@ slurm_enable_rsyslog_client: true
 slurm_enable_fail2ban: false
 slurm_login_on_compute: false
 slurm_cluster_configure_gpu_power_limit: true
-# PCIe ACS off on the compute nodes for GPU peer-to-peer (roles/pcie_acs): bare metal only
-slurm_disable_pcie_acs: false
+# PCIe ACS off on the compute nodes for GPU peer-to-peer (roles/pcie_acs), on by default
+# (owner 2026-12-13: every GPU cluster runs so): false only on a host that passes devices
+# to virtual machines, which the role refuses while a device is bound to vfio-pci.
+slurm_disable_pcie_acs: true
 # Every host's power management at full performance (roles/power_policy): CPU governor,
 # turbo, PCIe ASPM, SATA and NVMe link power, at boot and held on a timer
 slurm_enable_power_policy: false
@@ -282,7 +284,7 @@ server_enable_login_private_dirs: false
 server_enable_ssh_rate: false
 server_enable_disk_quota: false
 server_enable_power_policy: false
-server_enable_pcie_acs: false
+server_enable_pcie_acs: true
 # The desktops of the people tigervnc_displays names (roles/tigervnc)
 server_enable_tigervnc: false
 

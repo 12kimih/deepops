@@ -158,7 +158,13 @@ _slurm_conf = _filter("slurm_conf")
 
 # The submit policy's switches (slurm_job_submit_policy, roles/slurm's job_submit.lua),
 # each a policy fact of its name: what the job rules on the user pages say holds.
-SUBMIT_RULES = ("strict_gpu_type", "force_gpu_partition", "gpu_jobs_use_defaults", "gpu_nodes_shared")
+SUBMIT_RULES = (
+    "strict_gpu_type",
+    "force_gpu_partition",
+    "gpu_jobs_use_defaults",
+    "gpu_nodes_shared",
+    "gpu_nodes_gpu_only",
+)
 
 # The only top-level keys the public file may carry, and under commands and policy the
 # only fields: what a user may read on a public site.

@@ -882,6 +882,7 @@ local GPU_JOBS_USE_DEFAULTS = false]]
     local function job(d) d.script = d.script or batch return real_desc(d) end
 
     rule("INTERACTIVE_JOBS", "false")
+    rule("GPU_NODES_GPU_ONLY", "true")
     rule("MAX_CPUS_PER_GPU", "28")
     rule("NAMED_PARTITIONS", '{ "spare" }')
     access('{ ["rush"] = { ["ann"] = "", ["bob"] = "' .. day .. '", ["cat"] = "' .. ended .. '", ["dan"] = "soon" }, ["lab"] = {} }')
@@ -890,6 +891,12 @@ local GPU_JOBS_USE_DEFAULTS = false]]
     check("V1 srun of CPUs alone is refused", submit(real_desc({})), slurm.ERROR)
     check("V1 told to use sbatch", logged("sbatch"), true)
     check("V1 a batch CPU job", submit(job({})), slurm.SUCCESS)
+    -- GPU_NODES_GPU_ONLY: a GPU partition's cores are all its GPUs'.
+    check("V2 a CPU-only job in a GPU partition is refused", submit(job({partition = "day"})), slurm.ERROR)
+    check("V2 told where CPU jobs go", logged("CPU partition"), true)
+    check("V2 one GPU partition of two is enough", submit(job({partition = "cpu,lab"})), slurm.ERROR)
+    check("V2 a CPU partition is free", submit(job({partition = "cpu"})), slurm.SUCCESS)
+    check("V2 nor can one move there", modify({partition = "lab", shared = 1}, {partition = "cpu"}), slurm.ERROR)
     check("V1 root's srun", submit_as_root(real_desc({})), slurm.SUCCESS)
     t = real_desc({het_job_offset = 1})
     check("V1 a later het component is the first one's to refuse", submit(t), slurm.SUCCESS)

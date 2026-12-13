@@ -166,7 +166,9 @@ alone (`gpu_jobs_use_defaults`: CPU options dropped, memory options rejected, at
 one task per GPU) and keeps interactive GPU sessions on a QoS matching
 one of `interactive_gpu_qos`. Where GPU jobs size themselves, `max_cpus_per_gpu` caps
 their CPUs; `interactive_jobs: false` refuses every `srun` and `salloc` outside a batch
-job. `partition_access` opens a partition to the people it lists only, each until the end
+job. `gpu_nodes_gpu_only` refuses a CPU-only job in a GPU partition, for nodes whose
+`RestrictedCoresPerGPU` keeps every core for its GPUs (`gpu_nodes_shared` lets one in
+where cores are left over). `partition_access` opens a partition to the people it lists only, each until the end
 of a day or until taken off: an approval that has ended needs no deploy and no timer.
 root's jobs (the weekly GPU diagnostics, an administrator's) skip the rules that share the
 cluster between users but are typed and routed like any. The logic is the same for every cluster; only the policy differs. `scripts/check.sh` renders it and runs `roles/slurm/tests/job_submit_test.lua`

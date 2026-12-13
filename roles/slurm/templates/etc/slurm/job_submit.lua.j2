@@ -61,6 +61,10 @@
 --   GPU_NODES_SHARED       true  -- a CPU-only job may not take a GPU node to itself
 --                          (--exclusive in any form, --mem=0): its GPUs would sit idle
 --                          for its whole run. false -- no such rule.
+--   GPU_NODES_GPU_ONLY     true  -- no CPU-only job in a partition that holds GPUs: its
+--                          nodes' every core is kept for GPU jobs (RestrictedCoresPerGPU
+--                          takes them all), so one would wait there for ever. false --
+--                          no such rule.
 --   INTERACTIVE_GPU_QOS    Lua patterns, one of which an interactive GPU job's QoS must
 --                          match: a session started with srun or salloc (no batch
 --                          script) holds its GPUs while someone sits at a shell, so it
@@ -100,6 +104,7 @@ local FORCE_GPU_PARTITION   = {{ lua_bool(p.force_gpu_partition) }}
 local GPU_JOBS_USE_DEFAULTS = {{ lua_bool(p.gpu_jobs_use_defaults) }}
 local GPUS_PER_NODE         = { {{ p.gpus_per_node | map('int') | join(', ') }} }
 local GPU_NODES_SHARED      = {{ lua_bool(p.gpu_nodes_shared) }}
+local GPU_NODES_GPU_ONLY    = {{ lua_bool(p.gpu_nodes_gpu_only | default(false)) }}
 local INTERACTIVE_GPU_QOS   = { {% for pattern in ([p.interactive_gpu_qos] if p.interactive_gpu_qos is string else p.interactive_gpu_qos) | select %}{{ lua_str(pattern) }}{{ ", " if not loop.last }}{% endfor %} }
 local INTERACTIVE_JOBS      = {{ lua_bool(p.interactive_jobs | default(true)) }}
 local MAX_CPUS_PER_GPU      = {{ p.max_cpus_per_gpu | default(0) | int }}
@@ -513,13 +518,19 @@ local function gpu_partition_in(partition)
     return nil
 end
 
--- A CPU-only job may not take a GPU node to itself (GPU_NODES_SHARED): --exclusive in
+-- No CPU-only job in a GPU partition at all (GPU_NODES_GPU_ONLY). Else a CPU-only job
+-- may not take a GPU node to itself (GPU_NODES_SHARED): --exclusive in
 -- any form (shared other than 1, OVERSUBSCRIBE=OK) or --mem=0 on any partition that
 -- holds GPUs. PARTITION is where the job will run.
 local function check_cpu_on_gpu_nodes(job_desc, partition)
-    if not GPU_NODES_SHARED then return slurm.SUCCESS end
     local gpu_partition = gpu_partition_in(partition)
     if gpu_partition == nil then return slurm.SUCCESS end
+    if GPU_NODES_GPU_ONLY then
+        slurm.log_user("Partition '%s' is for GPU jobs: its cores are kept for its GPUs. " ..
+                       "Submit a CPU-only job to a CPU partition (sinfo lists them).", gpu_partition)
+        return slurm.ERROR
+    end
+    if not GPU_NODES_SHARED then return slurm.SUCCESS end
     if is_set(job_desc.shared, slurm.NO_VAL16) and job_desc.shared ~= 1 then
         slurm.log_user("A CPU-only job may not take a GPU node to itself (--exclusive " ..
                        "on partition '%s'): its GPUs would sit idle. Ask for the CPUs " ..

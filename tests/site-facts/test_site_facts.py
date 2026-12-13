@@ -490,7 +490,7 @@ class SubmitRules(unittest.TestCase):
             (config / "group_vars" / "slurm-cluster.yml").write_text(
                 "slurm_job_submit_policy: {gpus_per_node: ['1', 2, 4, 8], default_gpu_type: gtype,"
                 " strict_gpu_type: true, force_gpu_partition: true, gpu_jobs_use_defaults: true,"
-                " gpu_nodes_shared: true, interactive_jobs: false, max_cpus_per_gpu: 14,"
+                " gpu_nodes_shared: true, gpu_nodes_gpu_only: true, interactive_jobs: false, max_cpus_per_gpu: 14,"
                 " partition_access: {rush: [{user: alice}]}}\n"
             )
             policy = sf.public(sf.facts(config))["policy"]
