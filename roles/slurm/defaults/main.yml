@@ -371,7 +371,9 @@ slurm_conf: {}
 # role reads these three from each node's hostvars, which hold no role default: none of
 # them has one here, and unset is none.
 # The partitions, each a mapping of partition keys with its PartitionName, every one over
-# slurm_partition_defaults. The default is one partition of every node.
+# slurm_partition_defaults: what every partition shares, in Slurm's own keys (the time
+# limits, {DefaultTime: 1-00:00:00, MaxTime: 7-00:00:00}; OverSubscribe), one place
+# whether the partitions are the site's or this default, one partition of every node.
 slurm_partition_defaults: {}
 slurm_partitions:
   - PartitionName: batch
@@ -381,9 +383,6 @@ slurm_partitions:
     # Without GPUs to share, each job takes whole nodes (Exclusive=NODE, which Slurm 26.05
     # has in place of OverSubscribe=EXCLUSIVE).
     Exclusive: "{{ '' if slurm_manage_gpus | bool else 'NODE' }}"
-    OverSubscribe: "{{ slurm_oversubscribe }}"
-    MaxTime: "{{ slurm_max_job_timelimit }}"
-    DefaultTime: "{{ slurm_default_job_timelimit }}"
 # cgroup.conf(5)
 slurm_cgroup_conf_defaults:
   ConstrainCores: true
@@ -482,17 +481,6 @@ slurm_accounting_revoke: []
 # slurm_job_submit_template and slurm_job_submit_policy).
 slurm_job_submit_plugins: ""
 
-# The default partition's OverSubscribe ("YES", "FORCE"; slurm.conf(5)); empty: left
-# out, Slurm's NO.
-slurm_oversubscribe: ""
-
-# Maximum run time limit for jobs. Format is minutes, minutes:seconds, hours:minutes:seconds, days-hours, days-hours:minutes, days-hours:minutes:seconds or "UNLIMITED". Time resolution is one minute and second values are rounded up to the next minute. This limit does not apply to jobs executed by SlurmUser or user root.
-# Sets: MaxTime={{ slurm_max_job_timelimit }} (empty: left out, Slurm's UNLIMITED)
-slurm_max_job_timelimit: ""
-
-# Run time limit used for jobs that don't specify a value. If not set then MaxTime will be used. Format is the same as for MaxTime.
-# Sets: DefaultTime={{ slurm_default_job_timelimit }} (empty: left out)
-slurm_default_job_timelimit: ""
 
 # The node health check slurmd runs on every node, allocated ones too (HealthCheckNodeState
 # ANY,CYCLE): NHC while slurm_install_nhc installs it (roles/nhc), none otherwise, so a

@@ -59,12 +59,12 @@ class Partition(unittest.TestCase):
                 self.assertEqual(partition.get("Exclusive"), expected)
                 self.assertFalse({"OverSubscribe", "State", "MaxTime"} & set(partition))
 
-    def test_oversubscribe_setting_is_used(self):
-        for manage_gpus in (True, False):
-            for value in ("NO", "EXCLUSIVE", "YES", "FORCE"):
-                with self.subTest(slurm_manage_gpus=manage_gpus, slurm_oversubscribe=value):
-                    partition = self.partition(slurm_manage_gpus=manage_gpus, slurm_oversubscribe=value)
-                    self.assertEqual(partition["OverSubscribe"], value)
+    def test_what_every_partition_shares_reaches_the_default_partition_and_the_sites(self):
+        shared = {"DefaultTime": "1-00:00:00", "MaxTime": "7-00:00:00", "OverSubscribe": "YES"}
+        for partitions in (DEFAULTS["slurm_partitions"], [{"PartitionName": "gpu", "Nodes": "node01"}]):
+            with self.subTest(partitions=partitions[0]["PartitionName"]):
+                partition = self.partition(slurm_partition_defaults=shared, slurm_partitions=partitions)
+                self.assertEqual({k: partition[k] for k in shared}, shared)
 
 
 if __name__ == "__main__":

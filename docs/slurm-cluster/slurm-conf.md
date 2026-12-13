@@ -117,9 +117,9 @@ key in `slurm_dbd_conf` (`PurgeStepAfter: 6months`) wins over the figure for its
 ## Partitions
 
 `slurm_partitions` is the list of partitions, each with its `PartitionName`, every one
-laid over `slurm_partition_defaults`. The default is one partition, `batch`, of every node
-(`slurm_max_job_timelimit`, `slurm_default_job_timelimit`; without GPUs each job takes
-whole nodes, `Exclusive=NODE`; `slurm_oversubscribe` sets `OverSubscribe`).
+laid over `slurm_partition_defaults`, what every partition shares in Slurm's own keys
+(the time limits, `OverSubscribe`). The default is one partition, `batch`, of every node
+(without GPUs each job takes whole nodes, `Exclusive=NODE`).
 
 ```yaml
 slurm_partition_defaults: {State: UP, OverSubscribe: "NO", MaxTime: 7-00:00:00}
