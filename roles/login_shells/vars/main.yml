@@ -47,5 +47,5 @@ login_shells_retired_blocks:
 login_shells_items: >-
   {{ ['file:' ~ login_shells_marker]
      + (['edit:/etc/zsh/zprofile'] if ansible_facts.os_family == 'Debian' and 'zsh' in login_shells else [])
-     + _login_shells_hooked | map('extract', login_shells_startup) | map(attribute='rc')
-       | map(attribute=ansible_facts.os_family, default='') | select | map('regex_replace', '^', 'edit:') | list }}
+     + _login_shells_hooked | map('extract', user_environment_system_rc) | map(attribute=ansible_facts.os_family)
+       | map('regex_replace', '^', 'edit:') | list }}
