@@ -53,7 +53,7 @@ def drop_in(count_auth_limit):
         **role_variables("fail2ban"),
         "ansible_managed": "test",
         "fail2ban_ignoreip": ["198.51.100.0/24"],
-        "fail2ban_settings": {"bantime": -1, "findtime": "3d", "maxretry": 5},
+        "fail2ban_settings": {"bantime": -1, "findtime": "1h", "maxretry": 4},
         "fail2ban_sshd_count_auth_limit": count_auth_limit,
         "fail2ban_web_log": "",
     }

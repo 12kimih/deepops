@@ -3,7 +3,7 @@ provisioner:
   inventory:
     group_vars:
       all:
-        fail2ban_settings: {bantime: -1, findtime: 3d, maxretry: 5}
+        fail2ban_settings: {bantime: -1, findtime: 1h, maxretry: 4}
         fail2ban_ignoreip: [192.0.2.0/24]
 scenario:
   test_sequence: [destroy, syntax, create, prepare, converge, idempotence, side_effect, verify, destroy]

@@ -11,7 +11,7 @@ fail2ban_state: present
 # good), findtime, maxretry. fail2ban's own: 10m, 10m, 5. jail.conf documents the escalating
 # ban beside them: bantime.increment (true: each new ban of an address lasts bantime
 # times 1, 2, 4, ... by bantime.formula) and bantime.maxtime, its cap.
-#   fail2ban_settings: {bantime: 1h, bantime.increment: true, bantime.maxtime: 4w, findtime: 3d, maxretry: 5}
+#   fail2ban_settings: {bantime: 1h, bantime.increment: true, bantime.maxtime: 1w, findtime: 1h, maxretry: 4}
 fail2ban_settings: {}
 
 # Whether the sshd jail counts a connection that ran out of MaxAuthTries. An SSH agent

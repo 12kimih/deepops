@@ -20,7 +20,7 @@
         that:
           - not fail2ban_local.stat.exists
           - fail2ban_dump.stdout is search("\\['set', 'sshd', 'bantime', '-1'\\]")
-          - fail2ban_dump.stdout is search("\\['set', 'sshd', 'maxretry', '?5'?\\]")
+          - fail2ban_dump.stdout is search("\\['set', 'sshd', 'maxretry', '?4'?\\]")
           - fail2ban_dump.stdout is search("192\\.0\\.2\\.0/24")
           - fail2ban_dump.stdout is search("\\['type', 'custom'\\]")
           # nftables, over a hand-installed firewalld ban action (RHEL family:

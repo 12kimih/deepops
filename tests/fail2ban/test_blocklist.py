@@ -104,8 +104,8 @@ class Jail(unittest.TestCase):
             "fail2ban_settings": {
                 "bantime": "10m",
                 "bantime.increment": True,
-                "findtime": "3d",
-                "maxretry": 5,
+                "findtime": "1h",
+                "maxretry": 4,
             },
             "fail2ban_web_log": "",
             "fail2ban_blocklist_file": str(source),
