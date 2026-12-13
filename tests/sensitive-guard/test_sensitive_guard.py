@@ -287,6 +287,11 @@ class GuardTest(unittest.TestCase):
         self.assertEqual((code, out.count("site rule")), (1, 2), out)
         code, out = self.guard("--site-public", "tree")
         self.assertEqual((code, out.count("site rule")), (1, 1), "only the public rule passes")
+        # As pre-commit runs a hook: its args after the entry's mode, then the file.
+        message = self.repo / "MSG"
+        message.write_text("docs: the LabName pages\n")
+        self.assertEqual(self.guard("message", str(message))[0], 1)
+        self.assertEqual(self.guard("message", "--site-public", str(message))[0], 0)
         self.assertIn("labname==>example", self.guard("replace-text")[1], "history is scrubbed of it")
 
     def test_replace_text(self):

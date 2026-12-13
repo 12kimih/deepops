@@ -118,7 +118,8 @@ def main(argv: list[str]) -> int:
     parser = cli.parser(__doc__)
     parser.add_argument("mode", choices=["message", "push", "range"])
     parser.add_argument("args", nargs="*")
-    opts = parser.parse_args([hook, *argv[1:]] if hook else argv[1:])
+    # Intermixed, as sensitive_guard: a hook's args come after its entry's mode.
+    opts = parser.parse_intermixed_args([hook, *argv[1:]] if hook else argv[1:])
 
     bad = 0
     if opts.mode == "message":
