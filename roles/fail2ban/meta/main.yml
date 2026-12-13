@@ -10,5 +10,5 @@ dependencies:
   - role: platforms
     vars: {platforms_role: fail2ban}
   - role: network_defaults  # cluster_networks, never banned
-  - role: open_ondemand_defaults  # open_ondemand_access_log and _login, the portal jail's
+  - role: web_gateway_defaults  # web_gateway_access_log, the web jail's
   - role: slack_defaults  # cluster_bot_host, the bot's way in (cluster_bot_access_items)

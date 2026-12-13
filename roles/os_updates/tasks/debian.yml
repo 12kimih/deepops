@@ -252,14 +252,16 @@
         name: os-updates-metrics.timer
         state: started
 
-    # Now, not at the timer's next run (a day off): the command or the units this run
-    # changed, and the source digests this deploy's record holds, show at once.
-    - name: Measure the pending updates now
-      ansible.builtin.include_role:
-        name: textfile_keep
-        tasks_from: refresh
-      vars:
-        textfile_keep_producers: [{name: os-updates-metrics.service, textfile: os-updates.prom}]
+# Now, not at the timer's next run (a day off): the command or the units this run changed,
+# and the source digests this deploy's record holds, show at once. Outside the block: its
+# condition would be read inside textfile_keep too (tests/task-rules, rule 42).
+- name: Measure the pending updates now
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: refresh
+  vars:
+    textfile_keep_producers: [{name: os-updates-metrics.service, textfile: os-updates.prom}]
+  when: os_updates_metrics | bool
 
 - name: Remove the pending-updates metrics when they are off
   when: not os_updates_metrics | bool

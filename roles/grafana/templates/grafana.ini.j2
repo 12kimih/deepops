@@ -1,16 +1,7 @@
 {{ ansible_managed | comment(decoration='; ') }}
 [server]
-{% if grafana_socket %}
-{# Only the socket: Grafana opens no TCP listener (protocol = socket). The socket goes to
-   the proxy's group (the container runs in it too, which chgrp needs) with mode 0660. #}
-protocol = socket
-socket = {{ grafana_socket }}
-socket_gid = {{ _grafana_socket_gid }}
-socket_mode = 0660
-{% else %}
 http_addr = {{ grafana_listen_address }}
 http_port = {{ grafana_port }}
-{% endif %}
 {% if grafana_root_url %}
 root_url = {{ grafana_root_url }}
 {% if grafana_root_url | urlsplit('path') not in ['', '/'] %}
@@ -23,32 +14,49 @@ serve_from_sub_path = true
 admin_user = {{ grafana_cfg_user }}
 admin_password = {{ grafana_cfg_pass | required_secret('grafana_cfg_pass') }}
 disable_gravatar = true
+{% if grafana_root_url is match('https://') %}
+cookie_secure = true
+{% endif %}
 
 [users]
 allow_sign_up = false
 
-{% if grafana_auth_proxy_header %}
-[auth]
-disable_login_form = true
-{% if grafana_signout_url %}
-signout_redirect_url = {{ grafana_signout_url }}
-{% else %}
-disable_signout_menu = true
-{% endif %}
-
-[auth.proxy]
-enabled = true
-header_name = {{ grafana_auth_proxy_header }}
-header_property = username
-auto_sign_up = true
-{# Over the socket the proxy is who may connect; a socket peer has no address, which
-   Grafana's whitelist refuses ("auth-proxy.invalid-ip"): none then. #}
-whitelist = {{ '' if grafana_socket else grafana_auth_proxy_whitelist }}
-
-{% endif %}
 [auth.anonymous]
 enabled = {{ grafana_anonymous_enabled | bool | lower }}
-org_role = {{ grafana_anonymous_role }}
+org_role = Viewer
+
+[auth.ldap]
+enabled = {{ grafana_ldap_enabled | bool | lower }}
+config_file = /etc/grafana/ldap.toml
+{% if _grafana_slack_enabled | bool %}
+
+{# A person is one Grafana user, whichever way they sign in: both give the roster's login
+   as the name and as the email (ldap.toml), and Grafana finds the user by it. Only openid
+   is asked of Slack: Grafana takes an email claim before email_attribute_path, and looking
+   a user up by an address the person chose is what makes this lookup unsafe. #}
+[auth]
+oauth_allow_insecure_email_lookup = true
+
+[auth.generic_oauth]
+enabled = true
+name = Slack
+icon = slack
+client_id = {{ grafana_slack_client_id }}
+client_secret = {{ grafana_slack_client_secret }}
+scopes = openid
+auth_url = {{ _grafana_slack_authorize_url }}?team={{ slack_team_id }}
+token_url = {{ _grafana_slack_token_url }}
+api_url = {{ _grafana_slack_userinfo_url }}
+validate_id_token = true
+jwk_set_url = {{ _grafana_slack_keys_url }}
+allow_sign_up = true
+login_attribute_path = {{ _grafana_slack_login }}
+email_attribute_path = {{ _grafana_slack_login }}
+name_attribute_path = {{ _grafana_slack_login }}
+{# Nobody but the roster's people of this workspace: without a role the sign-in is refused. #}
+role_attribute_path = "https://slack.com/team_id" == '{{ slack_team_id }}' && {{ _grafana_slack_login }} && 'Viewer' || ''
+role_attribute_strict = true
+{% endif %}
 
 [analytics]
 reporting_enabled = false

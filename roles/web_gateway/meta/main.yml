@@ -1,0 +1,14 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: web_gateway}
+  - role: web_gateway_defaults  # web_gateway_server_name, web_gateway_port, web_gateway_access_log
+  - role: prometheus_paths  # grafana_upstream
+
+galaxy_info:
+  namespace: deepops
+  role_name: web_gateway
+  author: DeepOps
+  description: The cluster's one public web address, nginx with TLS in front of Grafana
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

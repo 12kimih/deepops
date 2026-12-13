@@ -1,0 +1,44 @@
+---
+# The web gateway (roles/web_gateway): the distribution's nginx in front of Grafana.
+upstreams:
+  - name: nginx
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04]
+    roles: [web_gateway]
+    release_notes: https://nginx.org/en/CHANGES-1.24
+    documents:
+      - {url: https://nginx.org/en/docs/http/ngx_http_ssl_module.html, title: Module ngx_http_ssl_module, read: 2026-12-13}
+      - {url: https://nginx.org/en/docs/http/ngx_http_limit_req_module.html, title: Module ngx_http_limit_req_module, read: 2026-12-13}
+      - {url: https://nginx.org/en/docs/http/ngx_http_log_module.html, title: Module ngx_http_log_module, read: 2026-12-13}
+      - {url: https://nginx.org/en/docs/http/ngx_http_proxy_module.html, title: Module ngx_http_proxy_module, read: 2026-12-13}
+      - {url: https://nginx.org/en/docs/http/websocket.html, title: WebSocket proxying, read: 2026-12-13}
+    requirements:
+      - id: other-names
+        text: 'ssl_reject_handshake (1.19.4): "If enabled, SSL handshakes in the server block will be rejected", in the default server, so a scan of the address learns no name from the certificate.'
+        source: https://nginx.org/en/docs/http/ngx_http_ssl_module.html
+        code: [roles/web_gateway/templates/deepops-web-gateway.conf.j2#ssl_reject_handshake]
+        verdict: conforms
+      - id: password-tries
+        text: 'limit_req_zone: "Requests with an empty key value are not accounted", so only a POST to the login is counted, by the connection''s address; limit_req_status answers 429 instead of 503.'
+        source: https://nginx.org/en/docs/http/ngx_http_limit_req_module.html
+        code: [roles/web_gateway/templates/deepops-web-gateway.conf.j2#limit_req_zone, roles/web_gateway/defaults/main.yml#web_gateway_login_per_minute]
+        verdict: conforms
+      - id: no-password-header
+        text: '"If the value of a header field is an empty string then this field will not be passed to a proxied server": Authorization is emptied, so a password is tried on the login page only, where the tries are counted.'
+        source: https://nginx.org/en/docs/http/ngx_http_proxy_module.html
+        code: [roles/web_gateway/templates/deepops-web-gateway.conf.j2#Authorization]
+        verdict: conforms
+      - id: web-socket
+        text: 'Grafana Live needs Upgrade and Connection passed explicitly ("these headers have to be passed explicitly") over proxy_http_version 1.1.'
+        source: https://nginx.org/en/docs/http/websocket.html
+        code: [roles/web_gateway/templates/deepops-web-gateway.conf.j2#http_upgrade]
+        verdict: conforms
+    assumptions:
+      - id: package-layout
+        kind: config-path
+        text: The package's nginx.conf includes conf.d/*.conf in its http block and sites-enabled, whose default site listens on port 80; its log rotation covers /var/log/nginx/*.log.
+        source: "observed: nginx 1.24.0 of Ubuntu 24.04"
+        code: [roles/web_gateway/vars/main.yml#web_gateway_conf, roles/web_gateway/vars/main.yml#web_gateway_default_site]
+    commands:
+      - {command: "DEEPOPS_CONTAINER_TESTS=1 python3 tests/web-gateway/test_gateway.py (Docker)", needs: [other-names, password-tries, no-password-header, web-socket]}

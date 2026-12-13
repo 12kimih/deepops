@@ -1,0 +1,18 @@
+---
+- name: Check the component state and the gateway's settings
+  ansible.builtin.assert:
+    that:
+      - web_gateway_state in ['present', 'absent', 'kept']
+      - >-
+        web_gateway_state != 'present' or (web_gateway_server_name | length > 0
+        and web_gateway_tls_cert_src | length > 0 and web_gateway_tls_key_src | length > 0)
+    fail_msg: >-
+      web_gateway_state must be present, absent or kept (it is {{ web_gateway_state }}), and
+      present needs web_gateway_server_name ({{ web_gateway_server_name or 'empty' }}),
+      web_gateway_tls_cert_src ({{ web_gateway_tls_cert_src or 'empty' }}) and
+      web_gateway_tls_key_src ({{ web_gateway_tls_key_src or 'empty' }}).
+    quiet: true
+
+- name: "Make the web gateway {{ web_gateway_state }}"
+  ansible.builtin.include_tasks: "{{ web_gateway_state }}.yml"
+  when: web_gateway_state != 'kept'

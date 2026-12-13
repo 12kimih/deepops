@@ -355,3 +355,6 @@ groups:
       - record: deepops:component_playbook:info
         expr: vector(1)
         labels: {component: warewulf, playbook: playbooks/provisioning/warewulf.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
+        labels: {component: web_gateway, playbook: playbooks/slurm-cluster/web-gateway.yml}

@@ -251,8 +251,8 @@
 - name: Run each round on its timer while a host offers what it uses
   systemd_unit:
     name: "cluster-bot-{{ item.name }}.timer"
-    enabled: "{{ item.on | bool }}"
-    state: "{{ 'started' if item.on | bool else 'stopped' }}"
+    enabled: "{{ item.runs | bool }}"
+    state: "{{ 'started' if item.runs | bool else 'stopped' }}"
     daemon_reload: true
   loop: "{{ _cluster_bot_rounds }}"
   loop_control:

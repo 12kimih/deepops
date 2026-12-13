@@ -20,23 +20,44 @@ grafana_max_cpu: "1"
 grafana_max_memory: "2g"
 grafana_service_state: started
 grafana_service_enabled: true
-# grafana_port, grafana_listen_address, grafana_auth_proxy_header and grafana_socket,
-# which the portal reads too: roles/prometheus_paths.
-grafana_auth_proxy_whitelist: 127.0.0.1
-# Where Grafana's "Sign out" goes: while a reverse proxy signs people in, the address that
-# ends the proxy's own login (open_ondemand_logout_url behind the portal). Without one the
-# proxy would sign them straight back in, so "Sign out" is not shown.
-grafana_signout_url: ""
-# The reverse proxy's group, the one that may connect to grafana_socket (Apache's:
-# www-data on Debian and Ubuntu, apache on RHEL).
-grafana_socket_group: "{{ 'www-data' if ansible_facts.os_family | default('Debian') == 'Debian' else 'apache' }}"
+# grafana_port, grafana_listen_address and grafana_root_url: roles/prometheus_paths.
+
+# Who signs in, each a Viewer of every dashboard (docs/slurm-cluster/slurm-monitor.md):
+#   - the cluster's accounts with their own password, while grafana_ldap_enabled is true;
+#   - the workspace's Slack members the roster names (people.yml `slack`), while
+#     grafana_slack_client_id is set: the same person as with the password;
+#   - grafana_cfg_user, the administrator this role works as.
+grafana_ldap_enabled: "{{ ldap_suffix | length > 0 }}"
+# The directory, deepops' own (roles/ldap_server) unless the site names another. Always
+# with TLS: StartTLS, or from the first byte on port 636. grafana_ldap_bind_dn is an account
+# that may search it (vault its password); grafana_ldap_search_filter finds the login typed (%s).
+grafana_ldap_host: "{{ ldap_server_names | first }}"
+grafana_ldap_port: 389
+grafana_ldap_search_base: "ou=people,{{ ldap_suffix }}"
+grafana_ldap_search_filter: "(&(objectClass=posixAccount)(uid=%s))"
+grafana_ldap_bind_dn: "{{ 'grafana' | ldap_reader_dn(ldap_suffix) }}"
+grafana_ldap_bind_password: "{{ ldap_reader_passwords.grafana }}"
+# The CA of another directory's certificate, a file under the inventory; "" is deepops' own
+# (roles/internal_ca).
+grafana_ldap_ca_src: ""
+# Who may stay signed in: Grafana asks the directory only at the sign-in, so the role
+# removes every other user it finds. [] removes nobody (a directory with people the roster
+# does not have).
+grafana_people: "{{ people | people_active | list | sort }}"
+# The Slack app people sign in with (Sign in with Slack): its client ID and client secret
+# (vault it), from the app's "Basic Information". An app of its own, never the bot's: it
+# asks only who a person is and can read or post nothing. Its redirect URL is
+# <grafana_root_url>login/generic_oauth, and slack_team_id names the workspace.
+grafana_slack_client_id: ""
+grafana_slack_client_secret: ""
 
 grafana_cfg_user: admin
 # Enforced on every run, also on an existing database. Vault a real one per site.
 grafana_cfg_pass: deepops
-# Anonymous visitors can view dashboards but not edit them.
-grafana_anonymous_enabled: true
-grafana_anonymous_role: Viewer
+# Whether a visitor who signs in as nobody is a Viewer too. A Viewer can send any query to
+# the data source, the figures about people included, so only where Grafana is on loopback
+# and no web gateway shows it: the role refuses any other place.
+grafana_anonymous_enabled: false
 # Loggers held to a level of their own (grafana.ini [log] filters: logger: level).
 # Grafana 13.3's search manifest watcher warned at every poll that it found no app
 # manifests ("zero manifests, keeping previous set"); 13.4 logs that at debug, as "An

@@ -28,7 +28,6 @@
         url_username: "{{ _container_service.health_auth.user | default(omit) }}"
         url_password: "{{ _container_service.health_auth.password | default(omit) }}"
         force_basic_auth: "{{ _container_service.health_auth | length > 0 }}"
-        unix_socket: "{{ _container_service.health_socket or omit }}"
         status_code: 200
       register: container_service_health
       until: container_service_health.status == 200

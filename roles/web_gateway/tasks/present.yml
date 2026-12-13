@@ -1,0 +1,91 @@
+---
+- name: Look for a reload an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: nginx.service
+    restart_due_paths:
+      - "{{ web_gateway_conf }}"
+      - "{{ web_gateway_tls_dir }}/fullchain.pem"
+      - "{{ web_gateway_tls_dir }}/privkey.pem"
+    restart_due_handler: Reload the web gateway
+
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: web_gateway
+    component_record_action: begin
+    component_record_items: "{{ web_gateway_items }}"
+
+- name: Install nginx
+  repo_package:
+    name: nginx
+    state: present
+    update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+    cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
+
+- name: Create the certificate's directory
+  ansible.builtin.file:
+    path: "{{ web_gateway_tls_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the certificate chain
+  ansible.builtin.copy:
+    src: "{{ web_gateway_tls_cert_src }}"
+    dest: "{{ web_gateway_tls_dir }}/fullchain.pem"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload the web gateway
+
+- name: Install the private key
+  ansible.builtin.copy:
+    src: "{{ web_gateway_tls_key_src }}"
+    dest: "{{ web_gateway_tls_dir }}/privkey.pem"
+    decrypt: true
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+  no_log: true
+  notify: Reload the web gateway
+
+- name: Write the gateway's configuration
+  ansible.builtin.template:
+    src: deepops-web-gateway.conf.j2
+    dest: "{{ web_gateway_conf }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload the web gateway
+
+- name: Close the package's default site
+  ansible.builtin.file:
+    path: "{{ web_gateway_default_site }}"
+    state: absent
+  notify: Reload the web gateway
+
+- name: Run nginx
+  systemd_unit:
+    name: nginx
+    state: started
+    enabled: true
+
+- name: Publish the certificate expiry
+  ansible.builtin.include_role:
+    name: tls_expiry
+  vars:
+    tls_expiry_service: web_gateway
+    tls_expiry_cert: "{{ web_gateway_tls_dir }}/fullchain.pem"
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: web_gateway
+    component_record_action: present
+    component_record_items: "{{ web_gateway_items }}"

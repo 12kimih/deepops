@@ -5,7 +5,7 @@
   vars:
     restart_due_unit: fail2ban.service
     restart_due_paths:
-      - "{{ fail2ban_portal_filter }}"
+      - "{{ fail2ban_web_filter }}"
       - "{{ fail2ban_dropin }}"
       - "{{ fail2ban_nftables_local }}"
       - /etc/fail2ban/jail.local
@@ -43,74 +43,33 @@
     mode: "0644"
   notify: Restart fail2ban
 
-- name: Install the portal jail's filter
+- name: Install the web jail's filter
   ansible.builtin.copy:
-    src: deepops-portal.conf
-    dest: "{{ fail2ban_portal_filter }}"
+    src: deepops-web.conf
+    dest: "{{ fail2ban_web_filter }}"
     owner: root
     group: root
     mode: "0644"
   notify: Restart fail2ban
 
-# The portal jail counts the address Apache logs first (%h). mod_remoteip would put a
-# header's address there ("overrides the client IP address for the connection with the
-# useragent IP address reported in the request header", httpd mod_remoteip), one a client
-# can forge or a proxy's own.
-- name: Prepare the portal jail
-  when: fail2ban_portal_log | length > 0
+# fail2ban starts no jail at all while one jail's log is missing ("Have not found any log
+# file"), and this play can run before the gateway's: the log is made as nginx's package
+# makes it (its log rotation: create 0640 www-data adm).
+- name: Prepare the web jail's log
+  when: fail2ban_web_log | length > 0
   block:
-    # The portal's Apache is known only where roles/open_ondemand is ported (vars/main.yml
-    # fail2ban_platform_config).
-    - name: Refuse a portal jail where the portal's Apache is not known
-      ansible.builtin.assert:
-        that: fail2ban_apache_remoteip | length > 0
-        fail_msg: >-
-          The portal jail reads Apache's log of roles/open_ondemand, which this platform has no
-          Apache paths for yet. Set fail2ban_portal false.
-        quiet: true
-
-    # The jail counts Dex's refused passwords; a portal that signs in with another
-    # provider (open_ondemand_login slack) has none, and the jail would watch nothing.
-    - name: Refuse a portal jail where the portal takes no password
-      ansible.builtin.assert:
-        that: open_ondemand_login == 'ldap'
-        fail_msg: >-
-          The portal signs in with {{ open_ondemand_login }}, not a password: the portal jail
-          would count nothing. Set fail2ban_portal false.
-        quiet: true
-
-    - name: Look for mod_remoteip
-      ansible.builtin.stat:
-        path: "{{ fail2ban_apache_remoteip }}"
-      register: fail2ban_remoteip
-
-    - name: Refuse a portal whose Apache logs a header's address
-      ansible.builtin.assert:
-        that: not fail2ban_remoteip.stat.exists
-        fail_msg: >-
-          Apache has mod_remoteip on ({{ fail2ban_apache_remoteip }}): its access log names the
-          address a request header gives, which the portal jail would ban. Turn mod_remoteip
-          off, or set fail2ban_portal false.
-        quiet: true
-
-    # fail2ban starts no jail at all while one jail's log is missing ("Have not found any
-    # log file"), and this play can run before the portal's: the log is made where Apache
-    # will write it, as the Apache package makes its own (Ubuntu's apache2: the directory
-    # root:adm 0750, postinst: touch, root:adm, 0640).
-    - name: Make the portal log's directory
+    - name: Make the log's directory
       ansible.builtin.file:
-        path: "{{ fail2ban_portal_log | dirname }}"
+        path: "{{ fail2ban_web_log | dirname }}"
         state: directory
-        owner: root
-        group: "{{ fail2ban_platform.portal.log_group }}"
-        mode: "0750"
+        mode: "0755"
 
-    - name: Make the portal's access log
+    - name: Make the log
       ansible.builtin.file:
-        path: "{{ fail2ban_portal_log }}"
+        path: "{{ fail2ban_web_log }}"
         state: touch
-        owner: root
-        group: "{{ fail2ban_platform.portal.log_group }}"
+        owner: www-data
+        group: adm
         mode: "0640"
         access_time: preserve
         modification_time: preserve

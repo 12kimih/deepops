@@ -12,6 +12,7 @@ deletes retired dashboards (by UID, only unprovisioned ones), re-homes provision
 dashboards that sit in another folder (their file is moved aside, provisioning reloaded,
 the file restored and provisioning reloaded again: the supported way, as Grafana refuses
 to delete or move a provisioned dashboard), and removes the folders those left empty and empty duplicates of the managed folder.
+With --people it deletes the users of everyone else a sign-in made, which ends their sessions.
 
 Run as root on the Grafana host (it moves provisioned files). Prints JSON
 {"changed": bool, "actions": [...]}; --check only reports. Standard library only.
@@ -20,47 +21,18 @@ Run as root on the Grafana host (it moves provisioned files). Prints JSON
 import argparse
 import base64
 import configparser
-import http.client
 import json
 import os
-import socket
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 
 
-class UnixHTTPConnection(http.client.HTTPConnection):
-    """HTTP over the unix socket Grafana listens on behind its proxy (protocol = socket)."""
-
-    def __init__(self, path, timeout):
-        super().__init__("localhost", timeout=timeout)
-        self.path = path
-
-    def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(self.timeout)
-        self.sock.connect(self.path)
-
-
-class UnixHandler(urllib.request.HTTPHandler):
-    def __init__(self, path):
-        super().__init__()
-        self.path = path
-
-    def http_open(self, req):
-        return self.do_open(lambda host, timeout=30, **kw: UnixHTTPConnection(self.path, timeout), req)
-
-
 class Grafana:
-    def __init__(self, url, user, password, unix_socket=None):
+    def __init__(self, url, user, password):
         self.url = url.rstrip("/")
         self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
-        self.open = (
-            urllib.request.build_opener(UnixHandler(unix_socket))
-            if unix_socket
-            else urllib.request.build_opener()
-        ).open
 
     def call(self, method, path, body=None, ok=(200,)):
         data = json.dumps(body).encode() if body is not None else None
@@ -69,7 +41,7 @@ class Grafana:
         if data is not None:
             req.add_header("Content-Type", "application/json")
         try:
-            with self.open(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=30) as resp:
                 status, raw = resp.status, resp.read()
         except urllib.error.HTTPError as e:
             with e:  # the error is the response: closed once read
@@ -91,9 +63,38 @@ class Grafana:
         _, found = self.get("/api/search?type=dash-db&limit=5000")
         return found
 
+    def signed_in(self):
+        """The users a sign-in made (the directory, Slack), not Grafana's own."""
+        found, page = [], 1
+        while True:
+            _, some = self.get(f"/api/users?perpage=1000&page={page}")
+            found += [u for u in some if u.get("authLabels")]
+            if len(some) < 1000:
+                return found
+            page += 1
+
     def meta(self, uid):
         status, body = self.get(f"/api/dashboards/uid/{urllib.parse.quote(uid)}", ok=(200, 404))
         return body["meta"] if status == 200 else None
+
+
+def drop_users(api, people, check):
+    """Delete the users who are no longer PEOPLE: Grafana asks who a person is only when they
+    sign in, so someone who left would stay signed in until their session ends. One whose
+    email is not their login goes too, made by a sign-in of before: the one with Slack finds
+    a user by it (grafana.ini), and the next sign-in makes them anew."""
+    actions = []
+    for user in api.signed_in():
+        if user["login"] not in people:
+            why = "not in the roster"
+        elif user.get("email") != user["login"]:
+            why = "made by an earlier sign-in"
+        else:
+            continue
+        actions.append(f"delete user {user['login']}: {why}")
+        if not check:
+            api.call("DELETE", f"/api/admin/users/{user['id']}")
+    return actions
 
 
 def reconcile(api, folder_uid, folder_title, dashboards_path, retired, check):
@@ -178,11 +179,13 @@ def reconcile(api, folder_uid, folder_title, dashboards_path, retired, check):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--url", required=True)
-    p.add_argument("--unix-socket", help="reach Grafana on this socket (the URL then names only the path)")
     p.add_argument("--folder-uid", required=True)
     p.add_argument("--folder-title", required=True)
     p.add_argument("--dashboards-path", required=True)
     p.add_argument("--retire", nargs="*", default=[], metavar="UID")
+    p.add_argument(
+        "--people", nargs="+", metavar="LOGIN", help="who may be signed in (nobody is dropped without)"
+    )
     p.add_argument("--ini", help="grafana.ini holding the admin user and password")
     p.add_argument("--password-stdin", action="store_true", help="read the admin password from stdin")
     p.add_argument("--user", default="admin")
@@ -201,14 +204,17 @@ def main(argv=None):
                 raise OSError(f"{args.ini} cannot be read")
             user = ini.get("security", "admin_user", fallback=user)
             password = ini.get("security", "admin_password")
+        api = Grafana(args.url, user, password)
         actions = reconcile(
-            Grafana(args.url, user, password, args.unix_socket),
+            api,
             args.folder_uid,
             args.folder_title,
             args.dashboards_path,
             args.retire,
             args.check,
         )
+        if args.people:
+            actions += drop_users(api, set(args.people), args.check)
     except (OSError, configparser.Error) as e:  # no configuration, or no Grafana answering
         if args.check:
             # A first install's preview: nothing written, nothing started yet. The run

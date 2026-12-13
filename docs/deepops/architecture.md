@@ -283,6 +283,8 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── user_environment_defaults
 │   ├── warewulf
 │   ├── way_back
+│   ├── web_gateway
+│   ├── web_gateway_defaults
 │   └── requirements.yml
 ```
 <!-- END GENERATED: role-tree -->

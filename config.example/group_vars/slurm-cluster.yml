@@ -862,10 +862,21 @@ docker_registry_mirrors: "{{ groups | machines('slurm-master') | map('regex_repl
 #grafana_port: 3000
 # Grafana admin password, enforced on every run. Vault it.
 #grafana_cfg_pass: deepops
-# Public URL Grafana uses in the links it generates.
-#grafana_root_url: "http://cluster.example:3000/"  # example
-# Behind the portal's login: "Sign out" ends that login.
-#grafana_signout_url: "{{ open_ondemand_logout_url }}"  # example
+# Who signs in: the cluster's accounts with their password while the site has an LDAP
+# directory, the roster's Slack members while an app's client ID is set (its redirect URL is
+# <web_gateway_url>login/generic_oauth; vault the secret). docs/slurm-cluster/slurm-monitor.md
+#grafana_ldap_enabled: "{{ ldap_suffix | length > 0 }}"
+#grafana_slack_client_id: ""
+#grafana_slack_client_secret: ""
+
+# The web gateway: the one address people open Grafana at, over TLS (roles/web_gateway).
+# The certificate chain and its key are files under the inventory; vault the key. Open the
+# port in ingress_policy_tcp_ports on its host.
+#slurm_enable_web_gateway: false
+#web_gateway_server_name: grafana.example.com  # example
+#web_gateway_port: 443
+#web_gateway_tls_cert_src: "{{ inventory_dir }}/files/tls/grafana.fullchain.pem"  # example
+#web_gateway_tls_key_src: "{{ inventory_dir }}/files/tls/grafana.key"  # example
 # Grafana folder of the provisioned dashboards; name it after the cluster's system ID,
 # one folder per cluster.
 #grafana_dashboard_folder: cluster-name  # example
@@ -897,7 +908,7 @@ rsyslog_client_tcp_host: "{{ (groups | machines('slurm-master'))[0] }}"
 #open_ondemand_url: >-
 #  {{ ('https://' ~ open_ondemand_servername ~ ('' if open_ondemand_port | int == 443
 #      else ':' ~ (open_ondemand_port | int)) ~ '/') if open_ondemand_servername | length > 0 else '' }}
-# Apache's access log of the portal, which fail2ban's portal jail reads (fail2ban_portal).
+# Apache's access log of the portal.
 #open_ondemand_access_log: "/var/log/apache2/{{ open_ondemand_servername }}_access_ssl.log"
 
 # Certificate chain and private key under the inventory; vault the key.

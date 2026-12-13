@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  namespace: deepops
+  role_name: web_gateway_defaults
+  author: DeepOps
+  description: The web gateway's public address and access log, named once
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"
+dependencies: []

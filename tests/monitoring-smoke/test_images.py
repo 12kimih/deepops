@@ -40,6 +40,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import containers  # noqa: E402
 import unrecorded  # noqa: E402
 import local_scratch  # noqa: E402
+import throwaway_slapd  # noqa: E402
 from ansible_yaml import role_defaults, role_variables  # noqa: E402
 
 ANSIBLE = ROOT / ".venv" / "bin" / "ansible-playbook"
@@ -47,11 +48,11 @@ TEST_PASSWORD = "smoke-test-only"
 # What a site sets for the optional parts, so those parts render (and are checked) too.
 SITE = {
     "grafana_cfg_pass": TEST_PASSWORD,
-    "grafana_root_url": "https://portal.example.com/grafana/",
-    "grafana_auth_proxy_header": "X-WEBAUTH-USER",
-    # The proxy's group the role looks up on the host: here the test's own, which the
-    # container runs as.
-    "_grafana_socket_gid": os.getgid(),
+    "grafana_root_url": "https://grafana.example.com/",
+    "grafana_port": throwaway_slapd.free_port(),  # it listens on loopback alone
+    "ldap_suffix": "dc=example,dc=internal",
+    "ldap_server_names": ["ldap.example.internal"],
+    "ldap_reader_passwords": {"grafana": TEST_PASSWORD},
     "alertmanager_slack_api_url": "https://hooks.slack.example/services/T/B/X",
     "alertmanager_heartbeat_url": "https://hc.example/ping/x",
     "alertmanager_runbook_url": "https://git.example/deepops/docs/alerts.md",
@@ -96,36 +97,6 @@ def wait_http(url, timeout=120, auth=None):
                 if time.time() > deadline:
                     raise
         except (urllib.error.URLError, ConnectionError, OSError):
-            if time.time() > deadline:
-                raise
-        time.sleep(1)
-
-
-def unix_get(sock, path, timeout=120, headers=None):
-    """GET PATH from the HTTP server on the unix socket SOCK, retried while it starts:
-    (status, body)."""
-    import http.client
-    import socket as socketlib
-
-    class Conn(http.client.HTTPConnection):
-        def connect(self):
-            self.sock = socketlib.socket(socketlib.AF_UNIX, socketlib.SOCK_STREAM)
-            self.sock.settimeout(5)
-            self.sock.connect(str(sock))
-
-    deadline = time.time() + timeout
-    while True:
-        try:
-            conn = Conn("localhost")
-            try:
-                conn.request("GET", path, headers=headers or {})
-                resp = conn.getresponse()
-                body = resp.read()
-            finally:
-                conn.close()
-            if resp.status != 503 or time.time() > deadline:
-                return resp.status, body
-        except OSError:
             if time.time() > deadline:
                 raise
         time.sleep(1)
@@ -320,7 +291,9 @@ class MonitoringImages(unittest.TestCase):
         # The site's links (site.tmpl, rendered with SITE): the alert's dashboard under
         # Grafana's root from an hour before it began, until now or until it ended, and
         # the alert's entry in the alert reference.
-        board = " <https://portal.example.com/grafana/d/hosts?var-nodename={host}&from=1795910400000&to={to}|dashboard>"
+        board = (
+            " <https://grafana.example.com/d/hosts?var-nodename={host}&from=1795910400000&to={to}|dashboard>"
+        )
         reference = "\n<https://git.example/deepops/docs/alerts.md#hostdown|HostDown in the alert reference>"
 
         def alert(host, status):
@@ -392,17 +365,12 @@ class MonitoringImages(unittest.TestCase):
             for path in (ROOT / "src/dashboards" / name for name in names):
                 shutil.copy(path, dashboards / folder)
                 expected.add(json.loads(path.read_text())["uid"])
-        socket_dir = self.tmp / "grafana-run"
-        socket_dir.mkdir()
-        ini = (etc / "grafana.ini").read_text()
-        self.assertIn("protocol = socket", ini, "behind its proxy Grafana listens on its socket only")
-        self.assertNotIn("http_port", ini)
+        (etc / "ldap-ca.crt").write_text("")  # asked of the directory only at a sign-in
         name = f"deepops-smoke-grafana-{os.getpid()}"
         docker(
-            "run", "--rm", "-d", "--name", name, "-u", f"{os.getuid()}:{os.getgid()}", "--network", "none",
+            "run", "--rm", "-d", "--name", name, "-u", f"{os.getuid()}:{os.getgid()}", "--network", "host",
             *limits("grafana"),
             "--mount", f"type=bind,src={etc},dst=/etc/grafana,readonly",
-            "--mount", f"type=bind,src={socket_dir},dst=/run/grafana",
             # Its database in memory, as on a host's local disk: on the shared home
             # the first start's migrations (small synced writes) took 35 s alone and
             # past two minutes beside a full check, at any CPU count; 6 s here at 1.
@@ -410,23 +378,18 @@ class MonitoringImages(unittest.TestCase):
             image,
         )  # fmt: skip
         self.addCleanup(docker, "stop", "-t", "5", name, check=False)
-        here = socket_dir / "grafana.sock"
-        status, _ = unix_get(here, "/grafana/api/health", timeout=90)
-        self.assertEqual(status, 200, docker("logs", name, check=False).stderr[-3000:])
-        self.assertEqual(oct(here.stat().st_mode & 0o777), "0o660", "the proxy's group only")
-        status, _ = unix_get(here, "/grafana/api/user", timeout=5)
-        self.assertEqual(status, 401, "no header, no sign-in")
-        status, body = unix_get(here, "/grafana/api/user", timeout=5, headers={"X-WEBAUTH-USER": "alice"})
-        self.assertEqual(
-            (status, json.loads(body)["login"]), (200, "alice"), "over the socket the proxy's header signs in"
-        )
-        import base64
-
-        auth = {"Authorization": "Basic " + base64.b64encode(
-            f"{default('grafana', 'grafana_cfg_user')}:{TEST_PASSWORD}".encode()).decode()}  # fmt: skip
+        here = f"http://127.0.0.1:{SITE['grafana_port']}"
+        try:
+            wait_http(f"{here}/api/health", timeout=90)
+        except OSError:
+            self.fail(docker("logs", name, check=False).stderr[-3000:])
+        with self.assertRaises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(f"{here}/api/search", timeout=5)
+        refused.exception.close()
+        self.assertEqual(refused.exception.code, 401, "nobody sees a dashboard without signing in")
+        auth = f"{default('grafana', 'grafana_cfg_user')}:{TEST_PASSWORD}"
         for _ in range(60):  # provisioning finishes shortly after the health check
-            status, body = unix_get(here, "/grafana/api/search?type=dash-db", timeout=5, headers=auth)
-            found = json.loads(body) if status == 200 else []
+            found = json.loads(wait_http(f"{here}/api/search?type=dash-db", timeout=5, auth=auth))
             if expected <= {d["uid"] for d in found}:
                 break
             time.sleep(1)

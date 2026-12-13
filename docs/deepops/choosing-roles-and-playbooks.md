@@ -116,6 +116,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `prometheus` | `prometheus` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-metric`, `server-metric` | `docker` | with its switch |
 | `alertmanager` | `alertmanager` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-metric`, `server-metric` | `docker` | with its switch |
 | `grafana` | `grafana` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-metric`, `server-metric` | `docker`, `prometheus` | with its switch |
+| `web_gateway` | `web_gateway` | `server_enable_web_gateway`, `slurm_enable_web_gateway` | `slurm-metric`, `server-metric` | `grafana` | with its switch |
 | `node_exporter` | `prometheus-node-exporter` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-cluster`, `server-cluster` | `docker` | with its switch |
 | `ipmi_exporter` | `prometheus-ipmi-exporter` | `server_enable_monitoring`, `slurm_enable_monitoring` | `slurm-cluster`, `server-cluster` | `docker` | with its switch |
 | `slurm_exporter` | `prometheus-slurm-exporter` | - | - | - | with its switch |

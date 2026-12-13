@@ -14,7 +14,10 @@
     - role: deploy_defaults
     - role: grafana
       grafana_state: "{{ deepops_components.grafana | component_phase(deepops_phase) }}"
-  tags: ['grafana', 'monitoring']
+  tags:
+    - grafana
+    - monitoring
+    - people  # who signs in with Slack, and who may stay signed in
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:

@@ -115,8 +115,8 @@ Unban requests (`/<cluster> unban`): someone whose address fail2ban banned (bans
 good, `roles/fail2ban`) gives the address and what happened. The bot checks the address
 is banned now on a host where fail2ban runs, an administrator approves, and the ban is
 lifted on every such host (`fail2ban-client unban`, which also drops it from fail2ban's
-database, in every jail: the sshd jail and, with `fail2ban_portal`, the portal's
-login). The form refuses what is not an IP address before anything is asked.
+database, in every jail: the sshd jail and, with `fail2ban_web`, the web
+gateway's login). The form refuses what is not an IP address before anything is asked.
 
 Every five minutes the bot's ban round reads each such host's list and bans on every
 host what any of them bans (below). The administrators see the bans in their channel

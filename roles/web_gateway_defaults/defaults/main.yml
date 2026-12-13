@@ -1,0 +1,16 @@
+---
+# The web gateway's address and log, named once: roles/web_gateway serves them, Grafana
+# takes its public URL from here (roles/prometheus_paths grafana_root_url), the messages
+# people read link it, and roles/fail2ban watches the log.
+
+# The public name and port people open, with TLS. The gateway listens on this port only.
+web_gateway_server_name: ""
+web_gateway_port: 443
+# The URL (empty without a name); 443 is not written.
+web_gateway_url: >-
+  {{ ('https://' ~ web_gateway_server_name ~ ('' if web_gateway_port | int == 443
+      else ':' ~ (web_gateway_port | int)) ~ '/') if web_gateway_server_name | length > 0 else '' }}
+
+# Every request, the connection's own address first. The name the packages' own log
+# rotation covers (/var/log/nginx/*.log).
+web_gateway_access_log: /var/log/nginx/access.log

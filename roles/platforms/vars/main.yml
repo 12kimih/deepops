@@ -149,6 +149,7 @@ deepops_platforms:
       - submit_holds
       - tigervnc
       - warewulf
+      - web_gateway
   rocky-9:
     name: Rocky Linux 9
     facts: {distribution: Rocky, distribution_major_version: "9"}
@@ -205,6 +206,7 @@ deepops_platforms:
       - standalone-container-registry
       - submit_holds
       - tigervnc
+      - web_gateway
   rocky-10:
     name: Rocky Linux 10
     facts: {distribution: Rocky, distribution_major_version: "10"}
@@ -267,3 +269,4 @@ deepops_platforms:
       - standalone-container-registry
       - submit_holds
       - tigervnc
+      - web_gateway

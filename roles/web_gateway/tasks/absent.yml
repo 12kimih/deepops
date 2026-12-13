@@ -1,0 +1,14 @@
+---
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: web_gateway
+    component_record_action: absent
+    component_record_items: "{{ web_gateway_items }}"
+    component_record_exclusive_packages: [nginx]
+
+- name: Publish the certificate expiry without the gateway's
+  ansible.builtin.include_role:
+    name: tls_expiry
+    tasks_from: refresh

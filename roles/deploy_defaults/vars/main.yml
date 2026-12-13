@@ -152,11 +152,18 @@ deepops_component_registry:
       - {switch: "{{ server_enable_monitoring }}", group: server-metric}
     needs: [docker]
   grafana:
-    user: [portal]
+    user: [web]
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
       - {switch: "{{ server_enable_monitoring }}", group: server-metric}
     needs: [docker, prometheus]
+  # The address people open Grafana at, on its own host (Grafana listens on loopback).
+  web_gateway:
+    user: [web]
+    rules:
+      - {switch: "{{ slurm_enable_web_gateway }}", group: slurm-metric}
+      - {switch: "{{ server_enable_web_gateway }}", group: server-metric}
+    needs: [grafana]
   node_exporter:
     user: false
     role: prometheus-node-exporter
@@ -246,7 +253,8 @@ deepops_component_registry:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
     needs: [prometheus]
   open_ondemand:
-    user: [portal]
+    # Users met it; it leaves the repository once no site has it, and no step is kept for it
+    user: false
     rules:
       - {switch: "{{ slurm_install_open_ondemand }}", group: slurm-master, first: true}
   # The OpenHPC package repository, for the roles that install *-ohpc packages (EL only:

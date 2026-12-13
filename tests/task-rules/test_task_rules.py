@@ -194,7 +194,16 @@
    ${conf%/*}, failed every write with "unsupported format character" while --check,
    which validates nothing, passed; the controller stayed stopped mid-upgrade
    (2026-12-11). Spell it without one (dirname), or double it.
-42. A role opens firewalld through roles/firewalld_open, never the firewalld module
+42. In a role something includes, a block that includes another role names only its own
+   role's settings in its `when`. The condition is inherited by the included role's
+   tasks, and there only the including role's own defaults are seen, not those of its
+   dependencies: component_record's test of deepops_component_record (deepops_paths)
+   failed the end of every play whose roles did not depend on deepops_paths themselves
+   (serial-console.yml, 2026-12-13). Give the include its own `when`, which stays its own.
+43. No key is a word YAML 1.1 reads as true, false or null (on, off, yes, no): the key
+   is then no text, and a template that names it fails. A bot round's `on:` was true,
+   and the play stopped at item.on on its first deploy (2026-12-13).
+44. A role opens firewalld through roles/firewalld_open, never the firewalld module
    itself: four roles had four tests of whether the host has one, and three wrote to a
    firewalld the ingress policy had masked (2026-12-13).
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
@@ -203,6 +212,7 @@
 """
 
 import ast
+import functools
 import re
 import sys
 import unittest
@@ -225,6 +235,7 @@ from repo_scan import (  # noqa: E402
     Scan,
     ansible_files,
     conditioned_tasks,
+    load,
     module,
     references,
     role_var_files,
@@ -277,7 +288,7 @@ BASE_DIRS = frozenset({
 PACKAGE_DIRS = {
     "/etc/enroot/enroot.conf.d": "enroot", "/etc/enroot/environ.d": "enroot", "/etc/enroot/hooks.d": "enroot",
     "/etc/enroot/mounts.d": "enroot", "/etc/munge": "munge", "/etc/sssd": "sssd", "/etc/polkit-1/rules.d": "polkitd",
-    "/etc/apache2": "apache2", "/etc/apache2/conf-available": "apache2", "/etc/ood/config": "ondemand", "/etc/ood/config/clusters.d": "ondemand",
+    "/etc/nginx/conf.d": "nginx", "/etc/apache2": "apache2", "/etc/apache2/conf-available": "apache2", "/etc/ood/config": "ondemand", "/etc/ood/config/clusters.d": "ondemand",
     "/etc/ood/config/ondemand.d": "ondemand", "/var/www/ood/public": "ondemand",
     "/etc/unbound": "unbound", "/etc/NetworkManager/conf.d": "NetworkManager", "/etc/fail2ban/jail.d": "fail2ban", "/etc/ldap": "slapd",
     "/etc/fail2ban/filter.d": "fail2ban", "/etc/fail2ban/action.d": "fail2ban",
@@ -1536,7 +1547,7 @@ class TaskRules(unittest.TestCase):
             for task in tasks(path):
                 if module(task)[0] == "firewalld" and not rel(path).startswith("roles/firewalld_open/"):
                     offenders.append(f"{rel(path)}: {task.get('name')}")
-        self.assertEqual(offenders, [], "include roles/firewalld_open (rule 42)")
+        self.assertEqual(offenders, [], "include roles/firewalld_open (rule 44)")
         scan.check(self)
 
     def test_modules_run_commands_bounded(self):
@@ -1753,6 +1764,36 @@ class TaskRules(unittest.TestCase):
                     offenders.append(f"{path.relative_to(ROOT)}: {task.get('name')}: {', '.join(hit)}")
         self.assertEqual(offenders, [], "decide in a task before the block (rule 32)")
 
+    def test_an_included_roles_block_condition_names_its_own_settings(self):
+        included, offenders = included_roles(), []
+        for path in ansible_files():
+            role = rel(path).split("/")[1] if rel(path).startswith("roles/") else None
+            if role not in included:
+                continue
+            for task in tasks(path):
+                if "block" in task and "when" in task and includes_role(task):
+                    hit = sorted(references({"when": task["when"]}) & dependency_settings(role))
+                    offenders += [f"{rel(path)}: {task.get('name')}: {name}" for name in hit]
+        self.assertEqual(offenders, [], "give the include its own when (rule 42)")
+
+    def test_an_inherited_condition_is_found(self):
+        self.assertIn("component_record", included_roles())
+        self.assertIn("deepops_component_record", dependency_settings("component_record"))
+        self.assertNotIn("component_record_path", dependency_settings("component_record"))
+        block = yaml.safe_load("[{block: [{block: [{ansible.builtin.include_role: {name: x}}]}]}]")[0]
+        self.assertTrue(includes_role(block))
+        self.assertFalse(includes_role({"block": [{"ansible.builtin.include_tasks": "x.yml"}]}))
+
+    def test_no_key_is_a_boolean_word(self):
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(
+            scan.seen, [*ansible_files(), *role_var_files(), *tracked("config.example/**/*.yml")]
+        ):
+            offenders += [f"{rel(path)}: {key}" for key in boolean_keys(load(path))]
+        self.assertEqual(offenders, [], "name it otherwise, or quote it (rule 43)")
+        self.assertEqual(boolean_keys(yaml.safe_load("a: [{on: 1, b: {no: 2}, 'off': 3}]")), [True, False])
+        scan.check(self)
+
     def test_a_unit_lookup_fails_on_an_error(self):
         acting = ("state", "enabled", "masked", "daemon_reload")
         offenders = []
@@ -1798,6 +1839,54 @@ class TaskRules(unittest.TestCase):
               vars: {y: 1}
         """)[0]
         self.assertEqual(sorted(references({"when": block["when"]}) & set_inside(block)), ["done", "x"])
+
+
+def role_includes(task):
+    """The role a task includes or imports, or None."""
+    name, args = module(task)
+    return args.get("name") if name in ("include_role", "import_role") and isinstance(args, dict) else None
+
+
+def includes_role(block):
+    """Whether a role is included in BLOCK, at any depth."""
+    inner = [t for key in ("block", "rescue", "always") for t in block.get(key) or []]
+    return any(includes_role(t) if "block" in t else role_includes(t) for t in inner)
+
+
+@functools.cache
+def included_roles():
+    """Every role some task includes: in a play that does not list it, its dependencies'
+    settings are seen by its own tasks alone."""
+    return {role_includes(t) for path in ansible_files() for t in tasks(path)} - {None}
+
+
+@functools.cache
+def own_settings(role):
+    files = [p for p in role_var_files() if rel(p).startswith(f"roles/{role}/")]
+    return frozenset().union(*(load(p) or {} for p in files))
+
+
+@functools.cache
+def dependencies(role):
+    """ROLE's dependencies, theirs included."""
+    meta = ROOT / "roles" / role / "meta" / "main.yml"
+    found = set()
+    for item in (load(meta) or {}).get("dependencies") or [] if meta.is_file() else []:
+        name = item if isinstance(item, str) else item.get("role") or item.get("name")
+        found |= {name} | dependencies(name)
+    return frozenset(found)
+
+
+def dependency_settings(role):
+    """The settings ROLE reads from its dependencies, not its own."""
+    return frozenset().union(*map(own_settings, dependencies(role))) - own_settings(role)
+
+
+def boolean_keys(node):
+    """NODE's keys, at any depth, that YAML read as true, false or null."""
+    if isinstance(node, dict):
+        return [k for k in node if k is None or isinstance(k, bool)] + boolean_keys(list(node.values()))
+    return [k for item in node for k in boolean_keys(item)] if isinstance(node, list) else []
 
 
 def reopened_output(text):
