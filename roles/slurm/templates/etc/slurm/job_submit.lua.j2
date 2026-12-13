@@ -89,6 +89,13 @@
 --   MAX_CPUS_PER_GPU       the most CPUs a GPU job may ask for per GPU, for jobs that
 --                          size themselves (GPU_JOBS_USE_DEFAULTS false): more would
 --                          leave the node's other GPUs without CPUs. 0 = no rule.
+--                          CPUs as the job sees them (nproc): a --cpus-per-gpu count is
+--                          GPU_CPU_THREADS of them each.
+--   GPU_CPU_THREADS        the CPUs one CPU of --cpus-per-gpu gives: where every task
+--                          takes a whole core (SelectTypeParameters CR_ONE_TASK_PER_CORE)
+--                          Slurm counts a GPU's CPUs in cores, each the node's threads,
+--                          while --cpus-per-task counts threads (roles/slurm,
+--                          _slurm_gpu_cpu_threads). 1 elsewhere.
 --   NAMED_PARTITIONS       partitions of GPU_TYPE_TO_PARTITION a job reaches only by
 --                          naming them (a preemptible queue): they tell a request's
 --                          type like the others, but no job is routed to them.
@@ -126,6 +133,7 @@ local GPU_NODES_GPU_ONLY    = {{ lua_bool(p.gpu_nodes_gpu_only | default(false))
 local INTERACTIVE_GPU_QOS   = { {% for pattern in ([p.interactive_gpu_qos] if p.interactive_gpu_qos is string else p.interactive_gpu_qos) | select %}{{ lua_str(pattern) }}{{ ", " if not loop.last }}{% endfor %} }
 local INTERACTIVE_JOBS      = {{ lua_bool(p.interactive_jobs | default(true)) }}
 local MAX_CPUS_PER_GPU      = {{ p.max_cpus_per_gpu | default(0) | int }}
+local GPU_CPU_THREADS       = {{ _slurm_gpu_cpu_threads | default(1) | int }}
 local NAMED_PARTITIONS      = { {% for part in p.named_partitions | default([]) %}{{ lua_str(part) }}{{ ", " if not loop.last }}{% endfor %} }
 local PARTITION_ACCESS      = {
 {% for part, approved in p.partition_access | default({}) | dictsort %}
@@ -687,14 +695,16 @@ local function check_cpus_per_gpu(job_desc, req)
     per_task = math.max(per_task, tonumber(string.match("," .. (job_desc.tres_per_task or ""), ",cpu[:=](%d+)")) or 1)
     local cpus = tasks * per_task
     local per_gpu = tonumber(string.match(job_desc.cpus_per_tres or "", "gpu[^,]*[:=](%d+)"))
-    if per_gpu ~= nil then cpus = math.max(cpus, per_gpu * gpus) end
+    if per_gpu ~= nil then cpus = math.max(cpus, per_gpu * GPU_CPU_THREADS * gpus) end
     if is_set(job_desc.min_cpus, slurm.NO_VAL) then cpus = math.max(cpus, job_desc.min_cpus) end
     if is_set(job_desc.pn_min_cpus, slurm.NO_VAL16) then cpus = math.max(cpus, job_desc.pn_min_cpus * nodes) end
     if cpus > MAX_CPUS_PER_GPU * gpus then
         slurm.log_user("%d CPUs for %d GPU%s: a GPU job takes at most %d CPUs per GPU here, so " ..
                        "the node's other GPUs keep theirs. Lower --cpus-per-task, --ntasks or " ..
-                       "--cpus-per-gpu, or ask for more GPUs.", cpus, gpus, gpus == 1 and "" or "s",
-                       MAX_CPUS_PER_GPU)
+                       "--cpus-per-gpu, or ask for more GPUs.%s", cpus, gpus, gpus == 1 and "" or "s",
+                       MAX_CPUS_PER_GPU, GPU_CPU_THREADS > 1 and string.format(
+                           " Here --cpus-per-gpu counts whole cores: each gives %d CPUs.",
+                           GPU_CPU_THREADS) or "")
         return slurm.ERROR
     end
     return slurm.SUCCESS

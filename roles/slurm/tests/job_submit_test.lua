@@ -941,6 +941,16 @@ local GPU_JOBS_USE_DEFAULTS = false]]
     check("V4 a CPU job has no cap", submit(job({num_tasks = 200})), slurm.SUCCESS)
     check("V4 changed by update", modify({cpus_per_task = 64}, {partition = "day", tres_per_node = "gres/gpu:a100:1"}), slurm.ERROR)
     check("V4 a time limit still changes", modify({time_limit = 60}, {partition = "day", tres_per_node = "gres/gpu:a100:1"}), slurm.SUCCESS)
+    -- Where Slurm counts --cpus-per-gpu in whole cores of two threads (GPU_CPU_THREADS),
+    -- the cap is still the job's CPUs: 14 cores a GPU are 28 CPUs; -c stays threads.
+    rule("GPU_CPU_THREADS", "2")
+    with_site(ROUTES)
+    check("V4 cores per gpu at the cap", cpus({cpus_per_tres = "gres/gpu:14"}), slurm.SUCCESS)
+    check("V4 cores per gpu past it", cpus({cpus_per_tres = "gres/gpu:15"}), slurm.ERROR)
+    check("V4 told they are cores", logged("counts whole cores: each gives 2 CPUs"), true)
+    check("V4 cpus per task are threads", cpus({num_tasks = 2, cpus_per_task = 28}), slurm.SUCCESS)
+    rule("GPU_CPU_THREADS", "1")
+    with_site(ROUTES)
 
     -- CPU_JOBS_USE_DEFAULT_MEMORY: a CPU-only job's memory is DefMemPerCPU per CPU.
     check("V5 a CPU job chooses its CPUs", submit(job({partition = "cpu", num_tasks = 4, cpus_per_task = 8})), slurm.SUCCESS)

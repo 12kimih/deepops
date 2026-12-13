@@ -142,6 +142,15 @@ slurm_controller_conf_files: [slurm.conf, job_submit.lua, cgroup.conf, gres.conf
 # the first.
 _slurm_controllers: >-
   {{ groups | machines('slurm-master') if slurm_enable_ha else (groups | machines('slurm-master'))[:1] }}
+# The CPUs one CPU of --cpus-per-gpu or DefCpuPerGPU gives a job. Where every task takes
+# a whole core (CR_ONE_TASK_PER_CORE), Slurm counts a GPU's CPUs in cores, each the
+# node's threads, while --cpus-per-task counts threads: on Slurm 26.05, two threads a
+# core, --cpus-per-gpu=12 gave 24 CPUs a GPU and -c 16 gave 16 (2026-12-14). The submit
+# policy reads it (job_submit.lua GPU_CPU_THREADS), so its CPUs are the job's.
+_slurm_gpu_cpu_threads: >-
+  {{ (hostvars | slurm_threads_per_core(groups | machines('slurm-node')))
+     if (([slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf')).SelectTypeParameters | default('') | string)
+        is search('CR_ONE_TASK_PER_CORE', ignorecase=true) else 1 }}
 _slurm_conf_computed:
   ClusterName: "{{ slurm_cluster_name }}"
   SlurmctldHost: "{{ _slurm_controllers }}"
