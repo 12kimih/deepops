@@ -26,7 +26,7 @@ _TAB_BOUND = "timeout 3 "
 COMPLETERS = {
     "partitions": _TAB_BOUND + "sinfo -h -o %R 2>/dev/null",
     "nodes": _TAB_BOUND + "sinfo -h -N -o %N 2>/dev/null",
-    "users": _TAB_BOUND + "squeue -h -o %u 2>/dev/null | sort -u",
+    "users": _TAB_BOUND + "squeue -a -h -o %u 2>/dev/null | sort -u",
     "flavours": "printf '%s\\n' " + " ".join(render.FLAVOURS),
     "color": "printf '%s\\n' auto always never",
 }

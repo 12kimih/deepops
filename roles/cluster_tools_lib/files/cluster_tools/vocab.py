@@ -21,7 +21,7 @@ def _flags(state):
 # availability wins over occupancy, and flags are compared whole, so POWERED_DOWN is
 # never read as DOWN.
 
-NODE_CLASSES = ("idle", "mix", "alloc", "drain", "down")
+NODE_CLASSES = ("idle", "mix", "alloc", "maint", "drain", "down")
 OPEN_CLASSES = frozenset(("idle", "mix", "alloc"))  # still take new work
 
 _DOWN = frozenset(
@@ -39,16 +39,18 @@ _DOWN = frozenset(
         "INACTIVE",
     )
 )
-# MAINTENANCE is the JSON's word (a node in a maintenance reservation); sinfo's short
-# "maint" never reaches here.
-_DRAIN = frozenset(("DRAIN", "DRAINING", "DRAINED", "MAINTENANCE", "REBOOT_ISSUED"))
+_DRAIN = frozenset(("DRAIN", "DRAINING", "DRAINED", "REBOOT_ISSUED"))
+# MAINTENANCE is the JSON's word for a node in a maintenance reservation, sinfo's "maint":
+# its own class, as sinfo has it, since a window is planned and says nothing of the node's
+# health (a drained node in a window still reads drain: the admin's mark says more).
 _BASE = {"IDLE": "idle", "MIXED": "mix", "ALLOCATED": "alloc", "COMPLETING": "alloc", "BLOCKED": "alloc"}
 
 NODE_HELP = {
     "idle": "no jobs; takes work (a powered-down cloud node counts)",
     "mix": "running jobs, with room for more",
     "alloc": "fully allocated",
-    "drain": "closed to new jobs by an admin (drained, draining, maintenance, rebooting)",
+    "maint": "in a maintenance reservation: only its jobs start until the window ends",
+    "drain": "closed to new jobs by an admin (drained, draining, rebooting)",
     "down": "unusable: down, not responding, failed, or registered wrongly",
 }
 
@@ -64,6 +66,8 @@ def node_class(state):
         return "down"
     if _DRAIN & set(flags):
         return "drain"
+    if "MAINTENANCE" in flags:
+        return "maint"
     return _BASE.get(flags[0], "down")
 
 

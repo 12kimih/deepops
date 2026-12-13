@@ -7,7 +7,9 @@ build() turns the snapshot into a model and the show_* functions draw it; --json
 the model itself, so a script reads the figures a person sees.
 """
 
+import grp
 import json
+import os
 import re
 import shutil
 import sys
@@ -408,6 +410,28 @@ def _gpu_split(held, classes):
     return rows
 
 
+def _closed(part, groups):
+    """Is PART hidden, or closed to every one of GROUPS (its AllowGroups names none)?"""
+    if "HIDDEN" in (part.get("flags") or []):
+        return True
+    allowed = {g for g in ((part.get("groups") or {}).get("allowed") or "").split(",") if g}
+    return bool(allowed) and "ALL" not in allowed and not allowed & groups
+
+
+def reader_groups(everything):
+    """The group names sinfo judges this reader by, or None for every partition: with -a,
+    and for root, whom no AllowGroups closes a partition to."""
+    if everything or os.geteuid() == 0:
+        return None
+    names = set()
+    for gid in os.getgroups():
+        try:
+            names.add(grp.getgrgid(gid).gr_name)
+        except KeyError:
+            continue
+    return names
+
+
 def build(
     nodes_data,
     parts_data,
@@ -419,21 +443,31 @@ def build(
     title=None,
     qos_data=None,
     assoc_data=None,
+    groups=None,
 ):
     """The model of one snapshot: jobs, users, why jobs wait, and the resource pools.
-    TITLE names the cluster row; Slurm's ClusterName otherwise."""
+    TITLE names the cluster row; Slurm's ClusterName otherwise. GROUPS, the reader's group
+    names, leaves out the pools of partitions closed to them, as sinfo does; None lists
+    every partition (sq -a, as sinfo -a)."""
     now = int(time.time() if now is None else now)  # whole seconds, as Slurm keeps time
     nodes, key = _read_nodes(nodes_data, gres)
     by_name = {n["name"]: n for n in nodes}
     has_gres = any(n["gres_total"] for n in nodes)
     jobs = _read_jobs(jobs_data, key, now)
 
-    # Partitions: slurm.conf order, then any seen only on a node.
+    # Partitions: slurm.conf order, then any seen only on a node. One hidden (Hidden=YES)
+    # or closed to the reader's groups (AllowGroups) is read for its jobs, which hold
+    # nodes, but makes no pool unless -p names it or -a asks for all, as sinfo lists it
+    # only with -a.
     part_state = {p["name"]: p["partition"]["state"] for p in parts_data["partitions"]}
+    hidden = set() if groups is None else {p["name"] for p in parts_data["partitions"] if _closed(p, groups)}
+    hidden -= {p for p in hidden if sel.parts and _any([p], sel.parts)}
+    part_state = {k: v for k, v in part_state.items() if k not in hidden}
     members = {}
     for n in nodes:
         for p in n["partitions"]:
-            members.setdefault(p, []).append(n["name"])
+            if p not in hidden:
+                members.setdefault(p, []).append(n["name"])
     partitions = [p for p in part_state if p in members] + [p for p in members if p not in part_state]
 
     # Job-based figures. Allocations count only while a job still holds them.
@@ -650,7 +684,7 @@ def resource_rows(model, view, split, glyphs, cpu_nodes=True):
 
 # --- Drawing ------------------------------------------------------------------------
 
-NODE_ROLE = {"idle": "ok", "drain": "hot", "down": "crit"}
+NODE_ROLE = {"idle": "ok", "maint": "hot", "drain": "hot", "down": "crit"}
 REASON_ROLE = {"wait": "warn", "limit": "hot", "over": "crit", "error": "crit", "nodes": "info", "start": "done",
                "held": "muted"}  # fmt: skip
 JOB_STYLE = {  # squeue code -> (role, ASCII mark, mark)
@@ -1151,6 +1185,7 @@ def snapshot(args):
         title=site.info().get("title"),
         qos_data=qos,
         assoc_data=assoc,
+        groups=reader_groups(args.all),
     )
 
 

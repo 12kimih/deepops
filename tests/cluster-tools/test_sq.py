@@ -63,6 +63,25 @@ class ClosedPools(unittest.TestCase):
         )
 
 
+class ListedPools(unittest.TestCase):
+    """The pools are the partitions sinfo lists the reader: a hidden one, or one whose
+    AllowGroups names none of the reader's groups, only with -a or when -p names it. Its
+    jobs still count on the nodes."""
+
+    def test_closed_partitions_make_no_pool(self):
+        hidden = {"name": "admins", "flags": ["HIDDEN"], "groups": {"allowed": ""}}
+        theirs = {"name": "urgent", "flags": [], "groups": {"allowed": "lab1,lab2"}}
+        everyone = {"name": "open", "flags": [], "groups": {"allowed": ""}}
+        self.assertTrue(sq_tool._closed(hidden, {"lab1"}))
+        self.assertTrue(sq_tool._closed(theirs, {"other"}))
+        self.assertFalse(sq_tool._closed(theirs, {"lab2"}))
+        self.assertFalse(sq_tool._closed(everyone, set()))
+        self.assertFalse(sq_tool._closed({**theirs, "groups": {"allowed": "ALL"}}, set()))
+
+    def test_every_partition_with_all(self):
+        self.assertIsNone(sq_tool.reader_groups(True))
+
+
 class FigureTests(unittest.TestCase):
     """What the shell version's TSV checks asserted, from the JSON model."""
 
