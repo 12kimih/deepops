@@ -262,6 +262,25 @@ groups:
           #   booted()
           evidence: "Stopped units on the host: {{ with printf `host_evidence_unit_stopped_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. Failed units on the host: {{ with printf `node_systemd_unit_state{host=%q, state=\"failed\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A table roles/nft_table loaded is gone from the kernel though its unit still
+      # reads active: what it kept out gets in, or what it carried stops (the inbound
+      # filter, the users' limit, the nodes' way out). roles/host_evidence compares.
+      - alert: HostFirewallTableMissing
+        expr: host_evidence_nft_table_missing_info == 1
+        for: 2m
+        keep_firing_for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "The nftables table {{ $labels.table }} is gone from {{ $labels.host }}, and its rules with it"
+          description: >-
+            Something deleted it or flushed every rule, while its unit still reads active.
+            `systemctl reload {{ reReplaceAll "_" "-" $labels.table }}` on {{ $labels.host }}
+            loads it again; where auditd runs, `ausearch -m NETFILTER_CFG` names the program
+            that removed it.
+          # evidence: rows('Missing on the host', 'host_evidence_nft_table_missing_info{host=%q}', '{family} {table}', by='host');
+          #   booted()
+          evidence: "Missing on the host: {{ with printf `host_evidence_nft_table_missing_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"family\" (sortByLabel \"table\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.family }} {{ $s.Labels.table }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A host that went down without shutting down (its login records have no shutdown
       # before this boot: power lost, a crash, a reset) and is back: HostDown resolves
       # and nothing kept what happened. For an hour after the boot, with what the BMC

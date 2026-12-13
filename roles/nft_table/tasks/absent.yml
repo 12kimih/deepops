@@ -1,6 +1,9 @@
 ---
 # The table itself in each family, also one loaded by hand or left by a unit removed
-# earlier; stopping the unit (the caller's component record) deletes it too.
+# earlier; stopping the unit (the caller's component record) deletes it too. Never from a
+# node image: the kernel there is the build server's, whose own table of the name went
+# (2026-12-13: a controller ran two hours without its inbound filter), and an image holds
+# no table.
 - name: Look for table {{ nft_table_name }}
   ansible.builtin.command:
     argv: [nft, list, table, "{{ item }}", "{{ nft_table_name }}"]
@@ -9,6 +12,7 @@
   changed_when: false
   failed_when: false
   check_mode: false  # read-only; --check needs the result
+  when: not deepops_image_build | bool
 
 - name: Delete table {{ nft_table_name }}
   change_command:
@@ -16,4 +20,4 @@
   loop: "{{ nft_table_present.results }}"
   loop_control:
     label: "{{ item.item }} {{ nft_table_name }}"
-  when: item.rc == 0
+  when: item.rc | default(1) == 0

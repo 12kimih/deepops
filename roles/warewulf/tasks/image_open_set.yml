@@ -111,6 +111,7 @@
       {{ ['warewulf-image']
          + (_warewulf_image_nodes | map('extract', hostvars, 'group_names') | flatten | unique) }}
     ansible_connection: community.general.chroot
+    ansible_chroot_exe: "{{ _warewulf_image_chroot }}"
     ansible_host: "{{ _warewulf_image_rootfs }}"
     ansible_python_interpreter: /usr/bin/python3
     # The server's inventory is the image's: a site's paths under it (files/) hold.

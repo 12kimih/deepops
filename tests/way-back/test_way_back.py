@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "tests/lib"))
 import containers  # noqa: E402
 import repo_scan  # noqa: E402
 import unrecorded  # noqa: E402
-from ansible_yaml import load  # noqa: E402
+from ansible_yaml import load, render  # noqa: E402
 
 # Records every call; `show` answers nothing (no unit of the name), as systemctl does
 # for a unit it does not know.
@@ -242,6 +242,31 @@ class NftTableDecision(unittest.TestCase):
         self.assertFalse(self.decide("", ruleset, seconds=0))
         # A node image: no connection to cut, and the chroot's kernel is the server's.
         self.assertFalse(self.decide("", ruleset, image=True))
+
+
+class NftTableHeld(unittest.TestCase):
+    """What the role takes for loaded: the note of the last load, and only while the
+    kernel holds each of the ruleset's tables."""
+
+    def held(self, kernel):
+        role = yaml.safe_load((ROOT / "roles/nft_table/vars/main.yml").read_text())
+        ruleset = (
+            "table inet t {}\ndelete table inet t\ntable arp t {}\ndelete table arp t\ntable inet t {\n}\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "note").write_text("digest  /etc/t.nft\n")
+            nft = Path(tmp, "nft")
+            nft.write_text(f"#!/bin/sh\ncase ' {kernel} ' in *\" $3 \"*) ;; *) exit 1 ;; esac\n")
+            nft.chmod(0o755)
+            argv = render(role["_nft_table_held"].replace("(nft_table_name | nft_table_paths).loaded", "note"),
+                          {"nft_table_name": "t", "nft_table_ruleset": ruleset, "note": f"{tmp}/note"})  # fmt: skip
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}
+            return subprocess.run(argv, env=env, capture_output=True, text=True, check=True).stdout
+
+    def test_a_table_deleted_behind_the_unit_is_not_held(self):
+        self.assertEqual(self.held("inet arp"), "digest  /etc/t.nft\n")
+        self.assertEqual(self.held("inet"), "")
+        self.assertEqual(self.held(""), "")
 
 
 @unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),

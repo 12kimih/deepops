@@ -175,7 +175,7 @@ class Kernel(unittest.TestCase):
         self.assertEqual((ask(H_INNER), ask(STRICT_INNER), ask(STRICT)), (0, 1, 0))
 
     def test_5_only_the_owner_of_a_port_answers_from_it(self):
-        ruleset = rendering.render(ROOT / "roles/nft_table", "port-owner.nft.j2", nft_table_port_owner="svc",
+        ruleset = rendering.render(ROOT / "roles/nft_table", "port-owner.nft.j2", nft_table_port_owner="svc", nft_table_name="port_owner_svc",
                                    nft_table_port_owner_ports=[{"port": 7100, "uids": [2001]}])  # fmt: skip
         self.at("h", "nft", "-c", "-f", "-", stdin=ruleset)
         self.at("h", "nft", "-f", "-", stdin=ruleset)

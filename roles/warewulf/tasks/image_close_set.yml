@@ -21,7 +21,7 @@
 
 - name: Run the image's exit script
   change_command:
-    argv: [chroot, "{{ _warewulf_image_rootfs }}", /bin/sh, /etc/warewulf/image_exit.sh]
+    argv: ["{{ _warewulf_image_chroot }}", "{{ _warewulf_image_rootfs }}", /bin/sh, /etc/warewulf/image_exit.sh]
   when: warewulf_image_exit.stat.exists
 
 # `wwctl image exec` runs in a PID namespace of its own, so whatever started inside ends

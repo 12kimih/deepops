@@ -242,14 +242,6 @@ Why: The weekly walk's count of a limited person against the kernel's accounting
 
 ## egress-policy.yml
 
-### EgressPolicyNotLoaded
-
-The egress policy is not loaded on {host}, so users' connections are not limited (severity `warning`, after `5m`)
-
-Something removed the nftables table (a `flush ruleset`, a stopped unit). `systemctl restart egress-policy` on the host loads it again; `journalctl -u egress-policy` shows why it is missing.
-
-Evidence: Units, Host up for.
-
 ### EgressPolicyMetricsStale
 
 Egress policy metrics from {host} are over 15 minutes old (severity `warning`)
@@ -645,6 +637,16 @@ It ran and something stopped it (a package's script, a person): `journalctl -b -
 Evidence: Stopped units on the host, Failed units on the host, Host up for.
 
 Why: A unit the host starts at boot that ran and was stopped is inactive, not failed, so the alert above never sees it: a package's script stopped the accounting database that way for three hours (2026-12-05). roles/host_evidence names such units (a service, socket, timer or path among default.target's dependencies that ran ten minutes or more since boot); a unit meant to stay off is disabled or masked, and then is not among them.
+
+### HostFirewallTableMissing
+
+The nftables table {table} is gone from {host}, and its rules with it (severity `critical`, after `2m`)
+
+Something deleted it or flushed every rule, while its unit still reads active. `systemctl reload ` on {host} loads it again; where auditd runs, `ausearch -m NETFILTER_CFG` names the program that removed it.
+
+Evidence: Missing on the host, Host up for.
+
+Why: A table roles/nft_table loaded is gone from the kernel though its unit still reads active: what it kept out gets in, or what it carried stops (the inbound filter, the users' limit, the nodes' way out). roles/host_evidence compares.
 
 ### HostBootedAfterCrash
 

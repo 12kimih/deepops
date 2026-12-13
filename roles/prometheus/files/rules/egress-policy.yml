@@ -1,26 +1,11 @@
 ---
 # Egress policy (roles/egress_policy textfile metrics, cluster_tools.egress_metrics).
 # The nftables policy limits where users connect outside the cluster; these report what
-# it cannot block: a tunnel over an allowed port, a service open to the outside, and
-# the policy itself gone missing.
+# it cannot block: a tunnel over an allowed port and a service open to the outside. The
+# policy itself gone missing is HostFirewallTableMissing (rules host.yml).
 groups:
   - name: egress-policy
     rules:
-      - alert: EgressPolicyNotLoaded
-        expr: egress_policy_loaded == 0
-        for: 5m
-        keep_firing_for: 15m
-        labels: {severity: warning}
-        annotations:
-          summary: "The egress policy is not loaded on {{ $labels.host }}, so users' connections are not limited"
-          description: >-
-            Something removed the nftables table (a `flush ruleset`, a stopped unit).
-            `systemctl restart egress-policy` on the host loads it again;
-            `journalctl -u egress-policy` shows why it is missing.
-          # evidence: units('egress-policy|nftables');
-          #   booted()
-          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(egress-policy|nftables)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
-          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: EgressPolicyMetricsStale
         expr: time() - egress_policy_metrics_timestamp_seconds > 15 * 60
         keep_firing_for: 15m

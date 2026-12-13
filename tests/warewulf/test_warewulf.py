@@ -1,5 +1,6 @@
 """plugins/filter/warewulf.py: Warewulf's node registry from the inventory, its images."""
 
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -188,6 +189,49 @@ class Profile(unittest.TestCase):
         self.assertNotIn("tags", profile)
         self.assertEqual(profile["comment"], "site")
         self.assertEqual(profile["ipxe template"], "x")
+
+
+class ImageChroot(unittest.TestCase):
+    """The roles run in an image on the server's own kernel: they cannot change it."""
+
+    CHROOT = ROOT / "roles/warewulf/files/image-chroot"
+    NET_ADMIN, SYS_BOOT, SYS_MODULE, SYS_TIME = 12, 22, 16, 25  # linux/capability.h
+
+    def test_the_connection_and_the_exit_script_enter_through_it(self):
+        role = yaml.safe_load((ROOT / "roles/warewulf/vars/main.yml").read_text())
+        self.assertEqual(role["_warewulf_image_chroot"], "{{ role_path }}/files/image-chroot")
+        self.assertIn("'dest': '/proc/sys', 'opts': 'bind,ro'", role["_warewulf_image_mounts"])
+        for name, line in (
+            ("image_open_set.yml", 'ansible_chroot_exe: "{{ _warewulf_image_chroot }}"'),
+            ("image_close_set.yml", 'argv: ["{{ _warewulf_image_chroot }}",'),
+        ):
+            with self.subTest(file=name):
+                self.assertIn(line, (ROOT / "roles/warewulf/tasks" / name).read_text())
+        self.assertTrue(self.CHROOT.stat().st_mode & 0o111, "the connection plugin executes it")
+
+    def test_nothing_in_it_holds_a_capability_over_the_servers_kernel(self):
+        # root of a user namespace of its own, the right to chroot without being root
+        done = subprocess.run(
+            [
+                "unshare",
+                "--map-root-user",
+                str(self.CHROOT),
+                "/",
+                "sh",
+                "-c",
+                "grep ^CapEff /proc/self/status",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if "unshare" in done.stderr:
+            self.skipTest("no unprivileged user namespaces here")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        held = int(done.stdout.split()[1], 16)
+        self.assertTrue(held, "still root otherwise")
+        for cap in (self.NET_ADMIN, self.SYS_BOOT, self.SYS_MODULE, self.SYS_TIME):
+            with self.subTest(capability=cap):
+                self.assertFalse(held >> cap & 1)
 
 
 class NodeSets(unittest.TestCase):

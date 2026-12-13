@@ -1,0 +1,9 @@
+#!/bin/sh
+# chroot for the roles that run in a node image, on the server whose kernel it is: what they
+# change must stay in the image. Without these capabilities no tool in there can touch the
+# server's firewall, interfaces and routes (net_admin), modules (sys_module) or clock
+# (sys_time), or reboot it (sys_boot). 2026-12-13: a role that removes its nftables table
+# from an image removed the server's. The kernel settings are a read-only mount
+# (_warewulf_image_mounts). The chroot connection runs this in chroot's place
+# (ansible_chroot_exe, tasks/image_open_set.yml).
+exec setpriv --bounding-set=-net_admin,-sys_module,-sys_time,-sys_boot chroot "$@"

@@ -35,11 +35,15 @@ warewulf_chroot_dir: /var/lib/warewulf/chroots
 _warewulf_set_image_name: "{{ warewulf_image_name }}"
 _warewulf_image_nodes: "{{ _warewulf_sets[warewulf_profile].hosts }}"
 _warewulf_image_rootfs: "{{ warewulf_chroot_dir }}/{{ _warewulf_set_image_name }}/rootfs"
-# What the image play mounts in the image's root: the site's warewulf_image_mounts, and
-# with Slurm the server's Slurm package repository read-only, which the image's .repo
-# file names (roles/slurm) and no node image holds.
+# How the play enters the image: without the right to change the server's own kernel state.
+_warewulf_image_chroot: "{{ role_path }}/files/image-chroot"
+# What the image play mounts in the image's root: the site's warewulf_image_mounts, the
+# kernel settings read-only (they are the server's: image plays had raised seven of them
+# there), and with Slurm the server's Slurm package repository read-only, which the
+# image's .repo file names (roles/slurm) and no node image holds.
 _warewulf_image_mounts: >-
   {{ warewulf_image_mounts
+     + [{'fstype': 'none', 'src': '/proc/sys', 'dest': '/proc/sys', 'opts': 'bind,ro'}]
      + ([{'fstype': 'none', 'src': slurm_repo_dir, 'dest': slurm_repo_dir, 'opts': 'bind,ro'}]
         if warewulf_slurm | bool else []) }}
 # The root a node runs from (nodes.conf root): a tmpfs wwinit copies the image into before

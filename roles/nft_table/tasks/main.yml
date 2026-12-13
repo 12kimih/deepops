@@ -49,7 +49,7 @@
 # the table at boot, and the kernel there is the build server's.
 - name: Read what the kernel holds before the change of table {{ nft_table_name }}
   ansible.builtin.command:
-    argv: [cat, "{{ (nft_table_name | nft_table_paths).loaded }}"]
+    argv: "{{ _nft_table_held }}"
   register: nft_table_loaded_before
   changed_when: false
   failed_when: false
@@ -106,6 +106,18 @@
   vars: *nft_table_way_back
   when: nft_table_way_back | bool
 
+# nft -c asks the kernel, which what runs in a node image may not (roles/warewulf
+# image-chroot): the build server checks it, in an empty network of its own, as a node
+# loads it at boot before its interfaces are up.
+- name: Check for a node image the ruleset of table {{ nft_table_name }}
+  ansible.builtin.command:
+    argv: [unshare, --net, nft, -c, -f, "-"]
+    stdin: "{{ nft_table_ruleset }}"
+  delegate_to: localhost
+  changed_when: false
+  check_mode: false  # read-only
+  when: deepops_image_build | bool
+
 - name: Install and load table {{ nft_table_name }}
   block:
     - name: Write the ruleset of table {{ nft_table_name }}
@@ -115,7 +127,7 @@
         owner: root
         group: root
         mode: "0644"
-        validate: nft -c -f %s
+        validate: "{{ omit if deepops_image_build | bool else 'nft -c -f %s' }}"
 
     - name: Install the boot unit of table {{ nft_table_name }}
       ansible.builtin.template:
@@ -136,7 +148,7 @@
     # failed after writing would otherwise leave the old table loaded until a reboot.
     - name: Read the checksum the kernel holds of table {{ nft_table_name }}
       ansible.builtin.command:
-        argv: [cat, "{{ (nft_table_name | nft_table_paths).loaded }}"]
+        argv: "{{ _nft_table_held }}"
       register: nft_table_loaded
       changed_when: false
       failed_when: false

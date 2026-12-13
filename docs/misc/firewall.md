@@ -116,6 +116,10 @@ trusted interfaces and each host's open ports reach it; `roles/egress_policy`
 ingress policy replaced the former `ufw-enable.yml` and disables ufw when it takes
 over. See [Egress policy](../slurm-cluster/egress-policy.md).
 
+A table that goes missing while its unit still reads active (a `flush ruleset`, an `nft
+delete table`) fires `HostFirewallTableMissing`, for these, the NAT gateway's and the port
+owners' alike; `systemctl reload <unit>` or the next deploy loads it again.
+
 `config.example/playbooks/ufw-disable.yml` stops and disables UFW on all nodes, for a
 fresh Ubuntu install whose UFW would block Slurm, munge or NFS.
 

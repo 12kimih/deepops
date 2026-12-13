@@ -72,6 +72,7 @@ class Host:
                 "textfile": str(self.d / "prom/host-evidence.prom"),
                 "nvidia_smi": nvidia_smi or str(self.d / "no-nvidia-smi"),
                 "systemctl": systemctl or self.command("systemctl", "exit 0\n"),
+                "run": str(self.d / "run"), "nft": self.command("nft", "echo asked >&2; exit 1\n"),
                 "wtmp": str(self.d / "wtmp"), "jobs_only": str(self.d / "jobs-only.json"), "subuid": str(self.d / "subuid")}  # fmt: skip
 
 
@@ -295,6 +296,48 @@ class Boot(unittest.TestCase):
         self.assertEqual(he.sel_time("12/07/2026", "16:45:29"), he.sel_time("12/07/2026", "04:45:29 PM KST"))
         self.assertIsNone(he.sel_time("Pre-Init", "0000000012"))
         self.assertNotIn(prom.key("host_evidence_boot_unclean"), he.collect(cfg, now=5, uptime=90000))
+
+
+class Tables(unittest.TestCase):
+    """A controller ran two hours without its inbound filter: an image build deleted the
+    table, the unit that had loaded it stayed active (2026-12-13)."""
+
+    def missing(self, held, notes=("ingress-policy", "nat-gateway")):
+        h = Host(self)
+        (h.d / "run").mkdir()
+        rulesets = {"ingress-policy": "# roles/x\ntable inet ingress_policy {}\ndelete table inet ingress_policy\n"
+                                      "table arp ingress_policy {}\ndelete table arp ingress_policy\n"
+                                      "table inet ingress_policy {\n}\ntable arp ingress_policy {\n}\n",
+                    "nat-gateway": "table inet nat_gateway {}\ndelete table inet nat_gateway\n"}  # fmt: skip
+        for name in notes:
+            (h.d / f"{name}.nft").write_text(rulesets[name])
+            (h.d / "run" / f"{name}.loaded").write_text(f"{'0' * 64}  {h.d}/{name}.nft\n")
+        (h.d / "run/other.loaded").write_text("yes\n")  # another program's
+        cfg = h.cfg()
+        if held is not None:
+            cfg["nft"] = h.command("nft", f"printf '{held}'\n")
+        values = he.collect(cfg, now=5)
+        return sorted(
+            (dict(labels)["family"], dict(labels)["table"])
+            for name, labels in values
+            if name == "host_evidence_nft_table_missing_info"
+        ), values  # fmt: skip
+
+    def test_a_table_its_unit_loaded_that_the_kernel_lost(self):
+        every = "table ip filter\\ntable inet nat_gateway\\ntable inet ingress_policy\\ntable arp ingress_policy\\n"
+        self.assertEqual(self.missing(every)[0], [])
+        self.assertEqual(
+            self.missing("table inet nat_gateway\\ntable ip ingress_policy\\n")[0],
+            [("arp", "ingress_policy"), ("inet", "ingress_policy")],
+        )
+        self.assertEqual(self.missing("")[0][-1], ("inet", "nat_gateway"), "a flushed ruleset")
+
+    def test_an_nft_that_fails_names_no_table_and_is_the_parts_failure(self):
+        part = prom.key("host_evidence_part_last_success_timestamp_seconds", part="nft")
+        missing, values = self.missing(None)
+        self.assertEqual(missing, [])
+        self.assertIn(part, values)
+        self.assertNotIn(part, self.missing(None, notes=())[1], "no table loaded: nft is not asked")
 
 
 class Stopped(unittest.TestCase):

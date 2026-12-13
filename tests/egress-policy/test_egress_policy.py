@@ -71,6 +71,7 @@ def render(role, name, host="n1", groups=None, **overrides):
     env.filters["to_json"] = json.dumps
     env.filters["comment"] = lambda text: "# " + text
     env.filters["regex_replace"] = lambda text, pattern, repl="": re.sub(pattern, repl, text)
+    env.filters["regex_findall"] = lambda text, pattern: re.findall(pattern, text)
     env.filters["combine"] = lambda *dicts: {k: v for d in dicts for k, v in d.items()}
     env.filters["zip"] = lambda *seqs: list(zip(*seqs))
     env.filters["bool"] = lambda value: str(value).lower() in ("true", "yes", "1", "on")
@@ -521,7 +522,7 @@ class PortOwner(unittest.TestCase):
 
     def test_only_the_owners_socket_answers_from_the_port(self):
         text = render(ROOT / "roles" / "nft_table", "port-owner.nft.j2", nft_table_port_owner="prometheus",
-                      nft_table_port_owner_ports=[{"port": 9090, "uids": [65534]}])  # fmt: skip
+                      nft_table_name="port_owner_prometheus", nft_table_port_owner_ports=[{"port": 9090, "uids": [65534]}])  # fmt: skip
         self.assertEqual(re.findall(r"(?m)^(?:delete )?table \S+ \S+", text),
                          ["table inet port_owner_prometheus", "delete table inet port_owner_prometheus",
                           "table inet port_owner_prometheus"])  # fmt: skip

@@ -202,7 +202,12 @@ script, unmounts and runs `wwctl image build`. The chroot connection runs on the
 controller, so the playbook runs on the Warewulf server, as root. Each node set's image
 is a host the play adds, in the groups of the nodes that boot it (so the cluster's
 settings reach it as they reach a node), and in the group `warewulf-image`, which a limit
-must name too; the deploy runs in every set's image at once:
+must name too; the deploy runs in every set's image at once.
+
+The kernel in the image is the server's, so what runs there must not change it. The
+chroot connection enters through `roles/warewulf/files/image-chroot`, without the
+capabilities to change the server's firewall, network, modules or clock, and `/proc/sys`
+is mounted read-only:
 
 ```bash
 sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image

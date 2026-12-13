@@ -682,6 +682,25 @@ tests:
               summary: "Slurm's accounting records have been waiting at slurmctld on m for 10 minutes (248 queued)"
               description: "slurmdbd is not taking them: it is down, or its database is. `systemctl status slurmdbd` and the database's unit on the accounting host, and `journalctl -u slurmdbd` there, say which; slurmctld sends the queue once slurmdbd answers and drops records past MaxDBDMsgs."
 
+  - name: a firewall table gone from the kernel while its unit reads active
+    interval: 1m
+    input_series:
+      - series: 'host_evidence_nft_table_missing_info{host="m",instance="m:9100",family="inet",table="ingress_policy"}'
+        values: '_ 1x20'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: HostFirewallTableMissing
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: HostFirewallTableMissing
+        exp_alerts:
+          - exp_labels: {host: "m", instance: "m:9100", family: "inet", table: "ingress_policy", severity: "critical"}
+            exp_annotations:
+              evidence: "Missing on the host: inet ingress_policy. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
+              summary: "The nftables table ingress_policy is gone from m, and its rules with it"
+              description: "Something deleted it or flushed every rule, while its unit still reads active. `systemctl reload ingress-policy` on m loads it again; where auditd runs, `ausearch -m NETFILTER_CFG` names the program that removed it."
+
   - name: one person's failed user manager alerts no one; three people's on one host is the host's
     # 2026-12-03: one user@UID.service failed (a unit of the person's own that would not
     # stop) and reached the administrators, who can fix nothing in it; it also told of a
@@ -1530,30 +1549,14 @@ tests:
         alertname: SlurmGpuMetricsStale
         exp_alerts: []
 
-  - name: the egress policy gone missing, and its metrics stale
+  - name: the egress policy's metrics stale
     interval: 1m
     input_series:
-      - series: 'egress_policy_loaded{host="n1", instance="n1:9100"}'
-        values: '1 1 0x10'
       - series: 'egress_policy_metrics_timestamp_seconds{host="n1", instance="n1:9100"}'
         values: '0x20'
-      - series: 'egress_policy_loaded{host="n2", instance="n2:9100"}'
-        values: '1x20'
       - series: 'egress_policy_metrics_timestamp_seconds{host="n2", instance="n2:9100"}'
         values: '0+60x20'
     alert_rule_test:
-      - eval_time: 6m
-        alertname: EgressPolicyNotLoaded
-        exp_alerts: []
-      - eval_time: 8m
-        alertname: EgressPolicyNotLoaded
-        exp_alerts:
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
-            exp_annotations:
-              evidence: "Units: no data. Host up for: no data."
-              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
-              summary: "The egress policy is not loaded on n1, so users' connections are not limited"
-              description: "Something removed the nftables table (a `flush ruleset`, a stopped unit). `systemctl restart egress-policy` on the host loads it again; `journalctl -u egress-policy` shows why it is missing."
       - eval_time: 15m
         alertname: EgressPolicyMetricsStale
         exp_alerts: []

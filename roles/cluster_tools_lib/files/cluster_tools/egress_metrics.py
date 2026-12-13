@@ -6,7 +6,6 @@ roles/egress_policy limits where users' connections may go. It cannot stop a use
 serving on every address, nor a tunnel over a port it allows (ngrok on 443), so this
 reports them, read from /proc and the policy's nftables table:
 
-  egress_policy_loaded                          1 when the table is in the kernel
   egress_policy_rejected_packets_total{reason}  the table's reject counters
   egress_policy_user_rejected_packets{reason,user}
                                                 whom it refuses now: a user's rejected
@@ -267,9 +266,9 @@ def audited(elems):
 
 
 def policy(table_json):
-    """What the loaded table says: {loaded, counters, inbound, sets, audit}: SETS holds each
+    """What the loaded table says: {counters, inbound, sets, audit}: SETS holds each
     set of single addresses or ports, as ranges (set_elements)."""
-    state = {"loaded": table_json is not None, "counters": {}, "inbound": False, "sets": {}, "audit": {},
+    state = {"counters": {}, "inbound": False, "sets": {}, "audit": {},
              "rejected": {}, "ssh_destinations": Counter()}  # fmt: skip
     for item in (table_json or {}).get("nftables", []):
         if "counter" in item:
@@ -334,9 +333,6 @@ def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None):
         for hit in tunnel_matches(names, argv, cfg["tunnel_programs"])
     )
     lines = [
-        "# HELP egress_policy_loaded 1 when the egress policy's nftables table is loaded.",
-        "# TYPE egress_policy_loaded gauge",
-        series("egress_policy_loaded", {}, int(state["loaded"])),
         "# HELP egress_policy_rejected_packets_total Connection attempts the egress policy rejected, by rule.",
         "# TYPE egress_policy_rejected_packets_total counter",
     ]

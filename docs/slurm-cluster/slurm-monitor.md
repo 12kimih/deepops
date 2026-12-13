@@ -330,7 +330,10 @@ logins and jobs hold without the page cache
 failed unit's result and exit status (`host_evidence_unit_failed_info{name,result,detail}`,
 for `HostSystemdUnitFailed`), each unit the host starts at boot that ran and was
 stopped (`host_evidence_unit_stopped_info{name}`, for `HostServiceStopped`: a stopped
-unit is inactive, not failed, and no exporter says it was meant to run), each that
+unit is inactive, not failed, and no exporter says it was meant to run), each nftables
+table deepops loaded that the kernel no longer holds
+(`host_evidence_nft_table_missing_info{family,table}`, for `HostFirewallTableMissing`),
+each unit that
 ended by itself and was started again by systemd
 (`host_evidence_unit_restarted_timestamp_seconds{name}`, for `HostServiceRestarted`),
 and what each ext4 journal thread and the NFS server

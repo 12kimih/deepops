@@ -38,6 +38,11 @@ read them. Node_exporter textfile series, every minute:
       container of a controller was removed and back 10 s later, unseen (2026-12).
       Left out: a run that began within STOPPED_AFTER of the boot (a service that
       waited for another), and a login prompt, which ends at each logout.
+  host_evidence_nft_table_missing_info{family,table}  1
+      Each nftables table a unit of roles/nft_table loaded (its note RUN/<unit>.loaded
+      names the ruleset, the ruleset its tables) that the kernel no longer holds:
+      somebody deleted it or flushed every rule. The unit stays active, so nothing
+      above names it: a controller ran two hours without its inbound filter (2026-12).
   host_evidence_boot_unclean
       In the first day after a boot: 1 when the host went down without shutting down
       (power lost, a crash, a reset), 0 after a shutdown, by the login records (wtmp(5):
@@ -93,7 +98,7 @@ and does not answer is said on stderr (the journal) and left out the same way, s
 hung nvidia-smi does not cost the other facts.
 
 CONFIG: proc_root, cgroup_root, textfile, and the commands nvidia_smi and systemctl;
-optionally jobs_only and subuid (the files above, by default the paths the roles use).
+optionally jobs_only, subuid, run and nft (by default the paths the roles use).
 It reads and changes nothing; the kernel stacks need root. Python 3.9 or newer, standard library only.
 """
 
@@ -105,6 +110,7 @@ import shutil
 import sys
 import time
 from collections import Counter
+from pathlib import Path
 
 from . import config, job_cgroup, proc, prom, unit_guard
 from .cli import run_main
@@ -112,10 +118,12 @@ from .exits import CANNOT_RUN
 from .files import write_textfile
 
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
-CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str}
+CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str, "run": str,
+                   "nft": str}  # fmt: skip
 JOBS_ONLY = "/etc/deepops/jobs-only.json"
 SUBUID = "/etc/subuid"
 WTMP = "/var/log/wtmp"
+RUN = "/run"
 IPMI_DEVICE = "/dev/ipmi0"
 # struct utmp of utmp(5), 384 bytes on x86-64 and arm64: ut_type and ut_user are read.
 UTMP, UT_USER = 384, slice(44, 76)
@@ -516,6 +524,23 @@ def stopped_units(units):
     return out
 
 
+NFT_TABLE = re.compile(r"^table (\w+) (\w+)(?: \{\})?$", re.M)
+
+
+def missing_tables(run, nft):
+    """The (family, name) of each nftables table a unit loaded and the kernel lacks (see
+    the module's text)."""
+    meant = set()
+    for note in sorted(Path(run).glob("*.loaded")):
+        _, _, ruleset = (read(note) or "").strip().partition("  ")
+        if ruleset.endswith(".nft"):
+            meant.update(NFT_TABLE.findall(read(ruleset) or ""))
+    if not meant:
+        return []
+    held = answer([nft, "list", "tables"], "nft")
+    return [] if held is None else sorted(meant - set(NFT_TABLE.findall(held)))
+
+
 def frames(stack):
     """The functions of a kernel stack as /proc/<pid>/stack prints it, innermost first:
     "[<0>] kjournald2+0x26d/0x280" is kjournald2."""
@@ -661,6 +686,8 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     units = boot_units(cfg["systemctl"])
     for name in stopped_units(units):
         values[prom.key("host_evidence_unit_stopped_info", name=name)] = 1
+    for family, table in missing_tables(cfg.get("run", RUN), cfg.get("nft", "nft")):
+        values[prom.key("host_evidence_nft_table_missing_info", family=family, table=table)] = 1
     uptime = time.clock_gettime(time.CLOCK_BOOTTIME) if uptime is None else uptime
     values.update(boot_facts(cfg, uptime))
     for name, ago in restarted_units(units, time.clock_gettime(time.CLOCK_MONOTONIC)).items():

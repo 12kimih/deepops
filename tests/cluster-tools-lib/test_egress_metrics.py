@@ -141,7 +141,6 @@ class EgressMetricsTests(unittest.TestCase):
 
     def test_listeners_with_the_inbound_filter(self):
         values = self.metrics(TABLE)
-        self.assertEqual(values[prom.key("egress_policy_loaded")], "1")
         self.assertEqual(
             self.listeners(values),
             {
@@ -178,7 +177,6 @@ class EgressMetricsTests(unittest.TestCase):
 
     def test_without_the_tables_every_listener_is_exposed(self):
         values = self.metrics(None, None)
-        self.assertEqual(values[prom.key("egress_policy_loaded")], "0")
         self.assertEqual({entry[5] for entry in self.listeners(values)}, {"true"})
         self.assertFalse([k for k in values if k[0] == "egress_policy_rejected_packets_total"])
         # The egress table alone filters nothing inbound.
