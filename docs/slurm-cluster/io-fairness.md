@@ -30,6 +30,17 @@ Two sources, on every node, with the monitoring stack:
   `cost.usage` in `io.stat`), and how long each slice waited for I/O
   (`io_usage_slice_pressure_seconds_total`).
 
+On a client of IBM Storage Scale (GPFS) neither the kernel nor mountstats counts its
+I/O, so `roles/io_usage` asks the client's own monitor (`mmpmon`) what the node moved on
+each filesystem, in bytes, requests, opens and directory reads
+(`io_usage_scale_{read,written}_bytes_total{filesystem}`,
+`io_usage_scale_{reads,writes,opens,closes,readdirs,inode_updates}_total{filesystem}`),
+and counts what each login's processes read and wrote through system calls
+(`io_usage_login_syscall_{read,written}_bytes_total{user}`), as it does each job's. A
+job's or a login's part of a node's traffic is then its part of those calls. The disk
+time below is worked out for NFS exports alone: a site on Storage Scale collects these
+first and sets its limits from what it measured.
+
 ## Disk time, the one measure
 
 A hard disk saturates on seeks: a scan of many small files (`du`, `rm -rf`, an

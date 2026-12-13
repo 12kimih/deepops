@@ -152,6 +152,7 @@ REVIEWED = {
     (CT + "host_evidence.py", "source"): "login or job",
     (CT + "io_fairness.py", "mount"): "a mount of the io_fairness configuration",
     (CT + "io_usage.py", "cgroup"): "a Slurm job's cgroup path under the Slurm slice (job id, no user path)",
+    (CT + "io_usage.py", "filesystem"): "a Storage Scale filesystem's device name, as mmpmon names it",
     (CT + "io_usage.py", "mountpoint"): "a measured mount of the configuration",
     (CT + "ldap_backup.py", "destination"): "a backup destination directory of the configuration",
     (CT + "slurm_backup.py", "destination"): "a backup destination directory of the configuration",

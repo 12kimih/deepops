@@ -41,6 +41,11 @@ Node_exporter textfile series:
       user's user-<uid>.slice): what people do on the node itself, outside jobs. A disk
       that saturates on seeks (a hard disk) is loaded by the count of I/Os as much as
       by their bytes: a scan of many small files moves few bytes and keeps it busy.
+  io_usage_login_syscall_read_bytes_total, io_usage_login_syscall_written_bytes_total {user}
+      The bytes of the read and write calls of each login's processes, counted as a
+      job's are (rchar and wchar, under user-<uid>.slice): the only count a person's
+      work on a network filesystem leaves on a login node, whose io.stat is the node's
+      own disks.
   io_usage_login_cost_seconds_total {user, device}
       Where iocost is on for the disk (roles/io_fairness), the disk time the kernel
       charged the login (cost.usage of io.stat, microseconds of the disk's measured
@@ -55,16 +60,26 @@ Node_exporter textfile series:
       Which local disk holds each of the mounts named (the measured exports, on the
       NFS server: the disk a login's io.stat names its I/O on, a partition's being its
       disk's). A mount with no block device of its own here (an NFS client's) has none.
+  io_usage_scale_read_bytes_total, io_usage_scale_written_bytes_total,
+  io_usage_scale_reads_total, io_usage_scale_writes_total, io_usage_scale_opens_total,
+  io_usage_scale_closes_total, io_usage_scale_readdirs_total,
+  io_usage_scale_inode_updates_total {filesystem}
+      What this node's programs asked of each IBM Storage Scale (GPFS) filesystem since
+      its daemon started, by its own monitor (mmpmon fs_io_s), as mountstats counts an
+      NFS mount. GPFS does its I/O outside the kernel's accounting: read_bytes and
+      write_bytes of /proc/<pid>/io stay 0 for it (measured, 5.2.3 on kernel 5.14), so
+      a job's share is by its syscall counts. No series where no client is installed.
   io_usage_slice_pressure_seconds_total {slice, kind}
       How long tasks of each slice waited for I/O (io.pressure: some, full).
 
 and io_usage_job_unmapped (the job cgroups counted with no job id: listpids failed or
-did not list them), io_usage_job_local_unmeasured (the job cgroups with no io.stat) and io_usage_last_success_timestamp_seconds. The state file keeps
+did not list them), io_usage_job_local_unmeasured (the job cgroups with no io.stat) and
+io_usage_last_success_timestamp_seconds. The state file keeps
 each job's counter and id across runs. CONFIG: proc_root, cgroup_root, sys_root, slices
 (cgroups, relative to cgroup_root, whose pressure is reported), textfile, state_file;
 scontrol (the command, the Slurm install's; default: scontrol on PATH); mounts (the
-measured mounts whose local disk is named; default none). Python 3.9 or
-newer, standard library only.
+measured mounts whose local disk is named; default none); mmpmon (default: where
+Storage Scale installs it). Python 3.9 or newer, standard library only.
 """
 
 import json
@@ -83,11 +98,20 @@ from .prom import label_value as label
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "sys_root": str, "slices": list, "textfile": str,
                "state_file": str}  # fmt: skip
 # mounts: added 2026-12-01; a config written before names none.
-CONFIG_OPTIONAL = {"scontrol": str, "mounts": list}
+CONFIG_OPTIONAL = {"scontrol": str, "mounts": list, "mmpmon": str}
 # listpids asks each slurmstepd on the node over its socket; one that hangs must not
 # take the run (TimeoutStartSec=50s) with it.
 LISTPIDS_TIMEOUT = 15
 USER_SLICE = re.compile(r"^user-(\d+)\.slice$")
+LOGIN = re.compile(r"^0::/user\.slice/(user-\d+\.slice)(?:/|$)", re.M)
+MMPMON = "/usr/lpp/mmfs/bin/mmpmon"
+MMPMON_TIMEOUT = 10
+# fs_io_s's fields (Administration Guide, "Display I/O statistics per mounted file
+# system"), and the series each is.
+SCALE = (("_br_", "read_bytes", "Bytes read"), ("_bw_", "written_bytes", "Bytes written"),
+         ("_rdc_", "reads", "Read requests"), ("_wc_", "writes", "Write requests"),
+         ("_oc_", "opens", "Files opened"), ("_cc_", "closes", "Files closed"),
+         ("_dir_", "readdirs", "Directory reads"), ("_iu_", "inode_updates", "Inode updates"))  # fmt: skip
 # /proc/<pid>/io's counts a job sums, in the order a process's entry keeps them, around
 # its parent's pid: [rchar, wchar, ppid, syscr, syscw, read_bytes, write_bytes less
 # cancelled_write_bytes] (a state file of before 2026-12-01 kept the first three, one of
@@ -122,14 +146,15 @@ def name_of(uid):
 
 
 def process(proc_root, pid):
-    """(job cgroup, key, ppid, uid, [rchar, wchar, syscr, syscw, read_bytes, written], the
-    job's directory under the cgroup v2 root or None) of PID, or None when it is in no job
+    """(job cgroup or login slice, key, ppid, uid, [rchar, wchar, syscr, syscw, read_bytes, written], the
+    job's directory under the cgroup v2 root or None) of PID, or None when it is in neither
     or gone. WRITTEN is write_bytes less cancelled_write_bytes (a page dirtied, then
     truncated or deleted before it was written back, never reached a disk). A key is
     "pid:start time", so a reused pid is another process."""
     text = read(os.path.join(proc_root, pid, "cgroup"))
     kind, cgroups = job_cgroup.classify(text)
-    if kind != "job":
+    login = LOGIN.search(text or "") if kind == "none" else None
+    if kind != "job" and not login:
         return None
     io, status = read(os.path.join(proc_root, pid, "io")), read(os.path.join(proc_root, pid, "status"))
     stat = read(os.path.join(proc_root, pid, "stat"))
@@ -142,13 +167,13 @@ def process(proc_root, pid):
     start = stat.rsplit(")", 1)[-1].split()[19]  # field 22, after the command's parentheses
     written = max(int(fields.get("write_bytes", 0)) - int(fields.get("cancelled_write_bytes", 0)), 0)
     counts = [int(fields.get(k, 0)) for k in PROC_IO] + [written]
-    return cgroups[0], f"{pid}:{start}", ppid, uid, counts, job_cgroup.job_path(text)
+    return login[1] if login else cgroups[0], f"{pid}:{start}", ppid, uid, counts, job_cgroup.job_path(text)
 
 
-def jobs(proc_root):
-    """{job cgroup: {"procs": {key: [rchar, wchar, ppid, syscr, syscw, read_bytes, written]},
-    "uid", "path"}}: the job's live processes, its user, the most common uid among them
-    other than root (root's: slurmstepd), and its directory under the cgroup v2 root (None
+def processes(proc_root):
+    """{job cgroup or login slice: {"procs": {key: [rchar, wchar, ppid, syscr, syscw, read_bytes, written]},
+    "uid", "path"}}: its live processes, its user (a slice's by its name; a job's the most
+    common uid among them other than root, whose is slurmstepd), and the job's directory under the cgroup v2 root (None
     on cgroup v1)."""
     out, uids = {}, {}
     for pid in os.listdir(proc_root):
@@ -163,7 +188,8 @@ def jobs(proc_root):
         entry["path"] = entry["path"] or path
         uids.setdefault(job, Counter())[uid] += 1
     for job, counts in uids.items():
-        out[job]["uid"] = job_cgroup.owner(counts)
+        login = USER_SLICE.match(job)
+        out[job]["uid"] = int(login[1]) if login else job_cgroup.owner(counts)
     return out
 
 
@@ -303,6 +329,27 @@ def device_mounts(mounts, sys_root):
     return rows
 
 
+def scale(mmpmon):
+    """[(filesystem, {field: value})] of each mounted Storage Scale filesystem, none
+    where no client is installed; one that does not answer is said on stderr."""
+    if not os.path.exists(mmpmon):
+        return []
+    rc, out, err = proc.outcome([mmpmon, "-p"], timeout=MMPMON_TIMEOUT, input="fs_io_s\n")
+    rows = []
+    for line in out.splitlines():
+        words = line.split()
+        if words[:1] != ["_fs_io_s_"]:
+            continue
+        values = dict(zip(words[1::2], words[2::2]))
+        if values.get("_rc_") == "0" and "_fs_" in values:
+            rows.append(
+                (values["_fs_"], {f: int(values[f]) for f, _, _ in SCALE if values.get(f, "").isdigit()})
+            )
+    if rc or not rows:
+        print(f"io-usage: mmpmon: {(err or out).strip()[:200] or 'no filesystem mounted'}", file=sys.stderr)
+    return rows
+
+
 def pressure(cgroup_root, slices):
     """[(slice, kind, seconds)] from each slice's io.pressure totals (microseconds)."""
     rows = []
@@ -346,8 +393,20 @@ LOGIN_FAMILIES = (
 )
 
 
-def textfile(job_rows, login_rows, pressure_rows, now, ids=None, mount_rows=(), local=None, service_rows=()):
+def textfile(
+    job_rows,
+    login_rows,
+    pressure_rows,
+    now,
+    ids=None,
+    mount_rows=(),
+    local=None,
+    service_rows=(),
+    scale_rows=(),
+):
     out, ids, local = [], ids or {}, local or {}
+    slices = {key: v for key, v in job_rows.items() if USER_SLICE.match(key)}
+    job_rows = {key: v for key, v in job_rows.items() if key not in slices}
 
     def family(name, kind, text, rows):
         out.extend([f"# HELP {name} {text}", f"# TYPE {name} {kind}"])
@@ -382,9 +441,16 @@ def textfile(job_rows, login_rows, pressure_rows, now, ids=None, mount_rows=(), 
            [({}, sum(1 for job in job_rows if local.get(job) is None))])  # fmt: skip
     family("io_usage_job_unmapped", "gauge", "Job cgroups counted whose job id Slurm did not give (scontrol listpids).",
            [({}, sum(1 for job in job_rows if not ids.get(job)))])  # fmt: skip
-    for name, key, text, scale in LOGIN_FAMILIES:
+    for side in ("read", "written"):
+        family(f"io_usage_login_syscall_{side}_bytes_total", "counter",
+               f"Bytes the login's processes {side} through system calls (any filesystem, page cache and pipes included).",
+               [({"user": name_of(v["uid"])}, v[side]) for _, v in sorted(slices.items())])  # fmt: skip
+    for field, name, text in SCALE:
+        family(f"io_usage_scale_{name}_total", "counter", f"{text} by this node on the Storage Scale filesystem.",
+               [({"filesystem": fs}, v[field]) for fs, v in scale_rows if field in v])  # fmt: skip
+    for name, key, text, factor in LOGIN_FAMILIES:
         family(name, "counter", text,
-               [({"user": u, "device": d}, v[key] * scale) for u, d, v in login_rows if key in v])  # fmt: skip
+               [({"user": u, "device": d}, v[key] * factor) for u, d, v in login_rows if key in v])  # fmt: skip
     for side, key in (
         ("read_bytes", "rbytes"),
         ("written_bytes", "wbytes"),
@@ -411,17 +477,19 @@ def run(cfg, now=None):
             state = json.load(f)
     except (OSError, ValueError):
         state = {}
-    live = jobs(cfg["proc_root"])
-    pids = listpids(cfg.get("scontrol", "scontrol")) if live else {}  # no job here: no Slurm to ask
-    ids = job_ids(live, pids, state)
+    live = processes(cfg["proc_root"])
+    in_jobs = {key: seen for key, seen in live.items() if not USER_SLICE.match(key)}
+    pids = listpids(cfg.get("scontrol", "scontrol")) if in_jobs else {}  # no job here: no Slurm to ask
+    ids = job_ids(in_jobs, pids, state)
     counted = carry(live, state)
     for cgroup, job_id in ids.items():
         state[cgroup]["job_id"] = job_id
     mounts = device_mounts(cfg.get("mounts", []), cfg["sys_root"])
     text = textfile(counted, logins(cfg["cgroup_root"], cfg["sys_root"]), pressure(cfg["cgroup_root"], cfg["slices"]),
                     now, ids, mounts,
-                    job_local(cfg["cgroup_root"], cfg["sys_root"], live),
-                    services(cfg["cgroup_root"], cfg["sys_root"], {device for device, _ in mounts}))  # fmt: skip
+                    job_local(cfg["cgroup_root"], cfg["sys_root"], in_jobs),
+                    services(cfg["cgroup_root"], cfg["sys_root"], {device for device, _ in mounts}),
+                    scale(cfg.get("mmpmon", MMPMON)))  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(cfg["state_file"])), exist_ok=True)
     write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
     write_textfile(cfg["textfile"], text)

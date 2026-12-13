@@ -24,6 +24,7 @@ upstreams:
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsdrrestore-command", title: "mmsdrrestore command (-p, -F, -R; restoring a node's configuration)", read: 2026-12-11}
       - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_uninstall.html, title: "Uninstalling IBM Storage Scale", read: 2026-12-11}
       - {url: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html, title: "IBM Storage Scale FAQ (Q2.2 clone distributions; the tested software versions and latest tested kernels for Linux of each 5.2.3 PTF)", read: 2026-12-11}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmpmon-command", title: "mmpmon command (its requests and -p)", read: 2026-12-13}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/kernel/kernel.go, title: "Warewulf v4.7.2: the kernel an image's nodes boot (the newest, unless the node names one)", read: 2026-12-11}
     requirements:
       - id: site-source
@@ -123,6 +124,11 @@ upstreams:
         text: 'The host''s (the image''s) repositories carry kernel-devel of the kernel built for: an older minor release''s is in the Rocky Linux vault, which the site adds.'
         source: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_linsoft.html
         code: [roles/storage_scale_client/vars/main.yml#_storage_scale_client_build_packages]
+      - id: mmpmon-fields
+        kind: other
+        text: 'mmpmon''s request fs_io_s "Displays I/O statistics per mounted file system", and -p answers one line of "_field_ value" pairs for each: _fs_ the filesystem, _br_ and _bw_ bytes read and written, _rdc_ and _wc_ requests, _oc_ and _cc_ opens and closes, _dir_ directory reads, _iu_ inode updates, counted since the daemon started. /proc/<pid>/io counts none of it as storage I/O.'
+        source: "observed: mmpmon -p with fs_io_s, and /proc/<pid>/io of a direct read, Storage Scale 5.2.3-6 (2026-12-13); the request in https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmpmon-command"
+        code: [roles/cluster_tools_lib/files/cluster_tools/io_usage.py#SCALE]
   - name: IBM Storage Scale GSKit (gpfs.gskit)
     pin: roles/storage_scale_client/defaults/main.yml#storage_scale_client_gskit_version
     scheme: semver

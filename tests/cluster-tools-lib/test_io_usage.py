@@ -94,7 +94,8 @@ class Host:
     def cfg(self):
         return {"proc_root": str(self.proc), "cgroup_root": str(self.cg), "sys_root": str(self.sys),
                 "slices": ["system.slice", "user.slice"], "textfile": str(self.d / "prom/io-usage.prom"),
-                "state_file": str(self.d / "state/state.json"), "scontrol": str(self.scontrol)}  # fmt: skip
+                "state_file": str(self.d / "state/state.json"), "scontrol": str(self.scontrol),
+                "mmpmon": str(self.d / "bin/mmpmon")}  # fmt: skip
 
     def text(self):
         return (self.d / "prom/io-usage.prom").read_text()
@@ -119,7 +120,7 @@ class Jobs(unittest.TestCase):
             h.task(10, 7, 100, 10)
             h.task(11, 7, 50, 5)
             h.pid(12, f"/system.slice/slurmstepd.scope/{sluid(7)}/step_0/slurm", 1, 1, uid=0)
-            h.pid(13, "/user.slice/user-1000.slice/session-1.scope", 999, 999)
+            h.pid(13, "/system.slice/cron.service", 999, 999)
             h.task(14, 70, 3, 4)
             io_usage.run(h.cfg(), now=1000)
             text = h.text()
@@ -382,6 +383,61 @@ class Logins(unittest.TestCase):
             (dev / "uevent").write_text("MAJOR=8\nMINOR=16\nDEVNAME=sdb\nDEVTYPE=disk\n")
             io_usage.run(h.cfg())
             self.assertIn(f'io_usage_login_cost_seconds_total{{user="{NAME}",device="sdb"}} 2.5', h.text())
+
+    def test_a_logins_calls_are_summed_and_never_go_back(self):
+        """On a login node a network filesystem is in no disk's io.stat."""
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            session = f"/user.slice/user-{UID}.slice/session-1.scope"
+            h.pid(20, session, 100, 10)
+            h.pid(21, session, 1000, 1, uid=0)  # sudo: the login's still
+            h.task(10, 7, 5, 5)
+            io_usage.run(h.cfg(), now=1000)
+            row = f'io_usage_login_syscall_read_bytes_total{{user="{NAME}"}}'
+            self.assertIn(f"{row} 1100", h.text())
+            self.assertIn("io_usage_job_unmapped{} 0", h.text(), "a login is no job")
+            h.gone(21)
+            io_usage.run(h.cfg(), now=1060)
+            self.assertIn(f"{row} 1100", h.text())
+
+
+class Scale(unittest.TestCase):
+    """What a Storage Scale node counts itself (mmpmon -p, as 5.2.3 prints it)."""
+
+    LINES = (
+        "_fs_io_s_ _n_ 192.0.2.21 _nn_ n21 _rc_ 0 _t_ 1797118840 _tu_ 207915 _cl_ storage _fs_ data _d_ 8"
+        " _br_ 3048 _bw_ 7 _oc_ 2 _cc_ 1 _rdc_ 4 _wc_ 5 _dir_ 6 _iu_ 3\n"
+        "_fs_io_s_ _n_ 192.0.2.21 _nn_ n21 _rc_ 0 _t_ 1797118840 _tu_ 207915 _cl_ storage _fs_ home _d_ 24"
+        " _br_ 184742101 _bw_ 0 _oc_ 745 _cc_ 721 _rdc_ 4589 _wc_ 0 _dir_ 59 _iu_ 97\n"
+    )
+
+    def count(self, script):
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            if script is not None:
+                (h.d / "bin/mmpmon").write_text("#!/bin/sh\n" + script)
+                (h.d / "bin/mmpmon").chmod(0o755)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                io_usage.run(h.cfg(), now=1000)
+            return [
+                line for line in h.text().splitlines() if line.startswith("io_usage_scale_")
+            ], err.getvalue()
+
+    def test_each_filesystems_counts(self):
+        rows, said = self.count(
+            f"read -r ask; [ \"$1 $ask\" = '-p fs_io_s' ] && printf '%s' '{self.LINES}'\n"
+        )
+        self.assertIn('io_usage_scale_read_bytes_total{filesystem="home"} 184742101', rows)
+        self.assertIn('io_usage_scale_written_bytes_total{filesystem="data"} 7', rows)
+        self.assertIn('io_usage_scale_inode_updates_total{filesystem="data"} 3', rows)
+        self.assertEqual((len(rows), said), (16, ""))
+
+    def test_no_client_has_none_and_one_that_is_down_says_so(self):
+        self.assertEqual(self.count(None), ([], ""))
+        rows, said = self.count("echo 'mmpmon: daemon is down' >&2; exit 1\n")
+        self.assertEqual(rows, [])
+        self.assertIn("daemon is down", said)
 
 
 class Services(unittest.TestCase):
