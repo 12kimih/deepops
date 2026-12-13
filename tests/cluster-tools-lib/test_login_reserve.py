@@ -1,4 +1,4 @@
-"""The CPUs a login node keeps for its system (cluster_tools.login_reserve): whole cores,
+"""The CPUs and memory a login node keeps for its system (cluster_tools.login_reserve): whole cores,
 the last of each socket in turn, read from sysfs as the kernel lays it out."""
 
 import sys
@@ -53,9 +53,9 @@ class Plan(unittest.TestCase):
         self.assertEqual(lr.cpu_list(left), "0-9,12-21,24-33,36-45")
 
     def test_whole_cores_so_an_odd_count_rounds_up(self):
-        sysfs(self.root, 1, 4, 2)
+        sysfs(self.root, 1, 8, 2)
         kept, _ = lr.plan(lr.cores(self.root), 3)
-        self.assertEqual(lr.cpu_list(kept), "2-3,6-7")
+        self.assertEqual(lr.cpu_list(kept), "6-7,14-15")
 
     def test_without_threads_a_cpu_is_a_core(self):
         sysfs(self.root, 2, 8, 1)
@@ -63,16 +63,24 @@ class Plan(unittest.TestCase):
         self.assertEqual(lr.cpu_list(kept), "6-7,14-15")
 
     def test_an_offline_cpu_is_never_counted(self):
-        sysfs(self.root, 1, 4, 2, offline={3, 7})
+        sysfs(self.root, 1, 8, 2, offline={7, 15})
         kept, left = lr.plan(lr.cores(self.root), 2)
-        self.assertEqual(lr.cpu_list(kept), "2,6")
+        self.assertEqual(lr.cpu_list(kept), "6,14")
+        self.assertEqual(lr.cpu_list(left), "0-5,8-13")
+
+    def test_a_small_host_keeps_half_at_most(self):
+        # 8 CPUs: eight wanted, four kept (two cores), four people's.
+        sysfs(self.root, 1, 4, 2)
+        kept, left = lr.plan(lr.cores(self.root), 8)
+        self.assertEqual(lr.cpu_list(kept), "2-3,6-7")
         self.assertEqual(lr.cpu_list(left), "0-1,4-5")
 
     def test_a_host_too_small_keeps_nothing(self):
-        sysfs(self.root, 1, 2, 2)
+        # 2 CPUs of one core: half is less than a core.
+        sysfs(self.root, 1, 1, 2)
         kept, left = lr.plan(lr.cores(self.root), 8)
         self.assertEqual(kept, set())
-        self.assertEqual(lr.cpu_list(left), "0-3")
+        self.assertEqual(lr.cpu_list(left), "0-1")
 
 
 class Main(unittest.TestCase):
@@ -84,29 +92,39 @@ class Main(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_main(self, *args):
-        with mock.patch.dict("os.environ", {"SYSFS_CPU": str(self.root)}), \
+    def run_main(self, *args, memtotal_kb=125 * 1024 * 1024):
+        meminfo = self.root / "meminfo"
+        meminfo.write_text(f"MemTotal:       {memtotal_kb} kB\nMemFree:  1 kB\n")
+        with mock.patch.dict("os.environ", {"SYSFS_CPU": str(self.root), "MEMINFO": str(meminfo)}), \
              mock.patch.object(lr.proc, "run") as run:  # fmt: skip
             rc = lr.main(["login-reserve", *args])
-        return rc, run
+        return rc, [c.args[0][-2:] for c in run.call_args_list]
 
-    def test_people_s_slices_are_kept_off_the_system_s_cpus_for_this_boot(self):
-        rc, run = self.run_main("8")
+    def test_the_system_keeps_its_cpus_and_memory_for_this_boot(self):
+        rc, calls = self.run_main("8", "32G")
         self.assertEqual(rc, 0)
-        run.assert_called_once_with(
-            ["systemctl", "set-property", "--runtime", "user.slice", "AllowedCPUs=0-9,12-21,24-33,36-45"],
-            timeout=lr.TIMEOUT,
+        self.assertEqual(
+            calls,
+            [["user.slice", "AllowedCPUs=0-9,12-21,24-33,36-45"], ["system.slice", f"MemoryMin={32 << 30}"]],
         )
 
-    def test_a_dry_run_changes_nothing(self):
-        rc, run = self.run_main("8", "--dry-run")
-        self.assertEqual(rc, 0)
-        run.assert_not_called()
+    def test_a_small_host_keeps_half_its_memory_at_most(self):
+        _, calls = self.run_main("8", "32G", memtotal_kb=16 * 1024 * 1024)
+        self.assertEqual(calls[1], ["system.slice", f"MemoryMin={8 << 30}"])
 
-    def test_a_count_is_required(self):
-        rc, run = self.run_main("eight")
-        self.assertNotEqual(rc, 0)
-        run.assert_not_called()
+    def test_a_figure_of_0_gives_its_share_back(self):
+        _, calls = self.run_main("0", "0")
+        self.assertEqual(calls, [["user.slice", "AllowedCPUs="], ["system.slice", "MemoryMin="]])
+
+    def test_a_dry_run_changes_nothing(self):
+        rc, calls = self.run_main("8", "32G", "--dry-run")
+        self.assertEqual((rc, calls), (0, []))
+
+    def test_both_figures_are_required(self):
+        for args in (("eight", "32G"), ("8",), ("8", "lots")):
+            rc, calls = self.run_main(*args)
+            self.assertNotEqual(rc, 0, args)
+            self.assertEqual(calls, [])
 
 
 if __name__ == "__main__":

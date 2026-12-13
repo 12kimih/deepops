@@ -348,9 +348,9 @@
     state: absent
   when: _cluster_tools_slice_limits | length == 0
 
-# A login node's own CPUs for its system: found on the host at every boot (an image is
-# built elsewhere), so the command runs from a unit, not from here.
-- name: Install the command that keeps a login node's CPUs for its system
+# A login node's own CPUs and memory for its system: sized on the host at every boot (an
+# image is built elsewhere), so the command runs from a unit, not from here.
+- name: Install the command that keeps a login node's CPUs and memory for its system
   ansible.builtin.include_role:
     name: cluster_tools_lib
     tasks_from: command
@@ -358,9 +358,9 @@
     cluster_tools_lib_command:
       dest: "{{ _cluster_tools_reserve_command }}"
       module: cluster_tools.login_reserve
-  when: _cluster_tools_reserve_cpus | int > 0
+  when: _cluster_tools_reserve_on | bool
 
-- name: Keep a login node's CPUs for its system at every boot
+- name: Keep a login node's CPUs and memory for its system at every boot
   ansible.builtin.template:
     src: login-reserve.service.j2
     dest: "/etc/systemd/system/{{ _cluster_tools_reserve_service }}"
@@ -368,32 +368,32 @@
     group: root
     mode: "0644"
   register: cluster_tools_reserve_unit
-  when: _cluster_tools_reserve_cpus | int > 0
+  when: _cluster_tools_reserve_on | bool
 
-- name: Run the CPU reserve now and at every boot
+- name: Run the reserve now and at every boot
   systemd_unit:
     name: "{{ _cluster_tools_reserve_service }}"
     enabled: true
     state: "{{ 'restarted' if cluster_tools_reserve_unit is changed else 'started' }}"
     daemon_reload: true
-  when: _cluster_tools_reserve_cpus | int > 0
+  when: _cluster_tools_reserve_on | bool
 
-- name: Look for CPUs an earlier run kept for the system
+- name: Look for a reserve an earlier run kept for the system
   ansible.builtin.stat:
     path: "/etc/systemd/system/{{ _cluster_tools_reserve_service }}"
   register: cluster_tools_reserve_was
-  when: _cluster_tools_reserve_cpus | int == 0
+  when: not _cluster_tools_reserve_on | bool
 
-- name: Stop keeping CPUs for the system
+- name: Stop keeping CPUs and memory for the system
   systemd_unit:
     name: "{{ _cluster_tools_reserve_service }}"
     enabled: false
     state: stopped
   when:
-    - _cluster_tools_reserve_cpus | int == 0
+    - not _cluster_tools_reserve_on | bool
     - cluster_tools_reserve_was.stat.exists
 
-- name: Remove the CPU reserve's unit and command
+- name: Remove the reserve's unit and command
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
@@ -401,28 +401,21 @@
     - "/etc/systemd/system/{{ _cluster_tools_reserve_service }}"
     - "{{ _cluster_tools_reserve_command }}"
   when:
-    - _cluster_tools_reserve_cpus | int == 0
+    - not _cluster_tools_reserve_on | bool
     - cluster_tools_reserve_was.stat.exists
 
-- name: Give people every CPU back for this boot
+- name: Give people every CPU and the system's memory back for this boot
   change_command:
-    argv: [systemctl, set-property, --runtime, user.slice, AllowedCPUs=]
+    argv: [systemctl, set-property, --runtime, "{{ item.unit }}", "{{ item.setting }}"]
+  loop:
+    - {unit: user.slice, setting: AllowedCPUs=}
+    - {unit: system.slice, setting: MemoryMin=}
+  loop_control:
+    label: "{{ item.unit }}"
   when:
-    - _cluster_tools_reserve_cpus | int == 0
+    - not _cluster_tools_reserve_on | bool
     - cluster_tools_reserve_was.stat.exists
     - not deepops_image_build
-
-- name: Keep memory for the system's services
-  systemd_dropin:
-    path: "{{ _cluster_tools_reserve_dropin }}"
-    content: "{{ lookup('ansible.builtin.template', 'system-reserve.conf.j2') }}"
-  when: _cluster_tools_reserve_memory_on | bool
-
-- name: Keep no memory for the system's services where none is asked
-  systemd_dropin:
-    path: "{{ _cluster_tools_reserve_dropin }}"
-    state: absent
-  when: not _cluster_tools_reserve_memory_on | bool
 
 # The Debian family's cron PAM stack has no pam_systemd, so a cron job runs in
 # cron.service, outside every user's slice and its limits: a server started from @reboot

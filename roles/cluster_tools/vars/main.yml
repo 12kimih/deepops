@@ -14,10 +14,9 @@ _cluster_tools_reserve: >-
      if _cluster_tools_login_node else {'cpus': 0, 'memory': 0} }}
 _cluster_tools_reserve_cpus: "{{ _cluster_tools_reserve.cpus | default(0, true) | int }}"
 _cluster_tools_reserve_memory: "{{ _cluster_tools_reserve.memory | default(0, true) | string }}"
-_cluster_tools_reserve_memory_on: "{{ _cluster_tools_reserve_memory not in ['', '0'] }}"
+_cluster_tools_reserve_on: "{{ _cluster_tools_reserve_cpus | int > 0 or _cluster_tools_reserve_memory not in ['', '0'] }}"
 _cluster_tools_reserve_command: /usr/local/libexec/login-reserve
 _cluster_tools_reserve_service: login-reserve.service
-_cluster_tools_reserve_dropin: /etc/systemd/system/system.slice.d/50-reserve.conf
 # {login: {uid, limits}}: the people whose role gives them login limits of their own.
 _cluster_tools_slice_people: >-
   {{ people | default({}) | people_slice_limits(cluster_tools_user_slice_role_limits)
@@ -44,8 +43,6 @@ _cluster_tools_fixed_items:
   - "dir:{{ cluster_tools_user_slice_dir }}"
   - "file:{{ _cluster_tools_reserve_command }}"
   - "file:/etc/systemd/system/{{ _cluster_tools_reserve_service }}"
-  - "file:{{ _cluster_tools_reserve_dropin }}"
-  - "dir:{{ _cluster_tools_reserve_dropin | dirname }}"
   - "file:{{ cluster_tools_manifest }}"
   - "file:{{ cluster_tools_lib_manifest }}"
   - "file:{{ user_environment_cpus_command }}"

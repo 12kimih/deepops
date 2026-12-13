@@ -116,7 +116,9 @@ cluster_tools_motd_news: true
 # Setting it also adds pam_systemd to cron's PAM stack (Debian), so cron jobs run in
 # their owner's slice under the same limits instead of in cron.service; the RHEL
 # family's crond includes system-auth, which runs pam_systemd already.
-cluster_tools_user_slice_limits_defaults: {CPUQuota: "1600%", MemoryMax: 32G, TasksMax: 4096}
+# IOAccounting counts each person's I/O per disk (the slice's io.stat), which the I/O rule
+# reads to name a login's part (cluster_tools.io_report).
+cluster_tools_user_slice_limits_defaults: {CPUQuota: "1600%", MemoryMax: 32G, TasksMax: 4096, IOAccounting: "yes"}
 cluster_tools_user_slice_limits: {}
 cluster_tools_user_slice_dir: /etc/systemd/system/user-.slice.d
 cluster_tools_user_slice_file: 50-limits.conf
@@ -129,12 +131,13 @@ cluster_tools_user_slice_role_limits: {}
 
 # What a login node (slurm-login) keeps for its system, as a compute node keeps cores and
 # memory from jobs (CoreSpecCount, MemSpecLimit), the same on every cluster (owner
-# 2026-12-14): cpus, whole cores no person's processes run on (login-reserve.service at
-# every boot, cluster_tools.login_reserve), and memory the system's services keep when
-# memory runs short (system.slice MemoryMin). Neither caps people: the system's services
-# may use every CPU, and memory the system does not use is people's. Sized over the
-# login nodes' own use, a head node's services included (2026-12-14: at most 16 GiB, and
-# under one CPU on average). The site's cluster_tools_system_reserve goes over these key
-# by key; 0 keeps none of that kind.
+# 2026-12-14): cpus, whole cores no person's processes run on, and memory the system's
+# services keep when memory runs short (system.slice MemoryMin), both sized on the host
+# at every boot (login-reserve.service, cluster_tools.login_reserve) and neither more
+# than half the host's, so a smaller host stays mostly people's. Neither caps people:
+# the system's services may use every CPU, and memory the system does not use is
+# people's. Sized over the login nodes' own use, a head node's services included
+# (2026-12-14: at most 16 GiB, and under one CPU on average). The site's
+# cluster_tools_system_reserve goes over these key by key; 0 keeps none of that kind.
 cluster_tools_system_reserve_defaults: {cpus: 8, memory: 32G}
 cluster_tools_system_reserve: {}
