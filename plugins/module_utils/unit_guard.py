@@ -6,6 +6,7 @@ scripts (a package's removal or purge, an upgrade, a reboot), so none is left do
     read(systemctl, names)              {unit: {property: value}} of NAMES and their triggers
     judge(before, shown, rebooted, buses)
                                         {"stopped", "disabled", "restarted", "on_demand"}
+    gone(systemctl)                     the failed units whose unit file is gone
     package_units(listing)              the units a package's file list ships
     activatable()                       the bus names D-Bus starts on demand
     wanted(dependencies)                the units in a `systemctl list-dependencies` listing
@@ -159,6 +160,14 @@ def read(systemctl, names):
     if triggers:
         shown.update(parse(systemctl("show", f"--property={','.join(PROPERTIES)}", "--", *triggers)))
     return shown
+
+
+def gone(systemctl):
+    """The failed units with no unit file any more: systemd keeps a failed unit in its
+    list after its package went (systemctl(1), reset-failed), a fault nobody can mend."""
+    listed = systemctl("list-units", "--all", "--plain", "--no-legend", "--state=failed")
+    rows = [line.split() for line in listed.splitlines()]
+    return sorted(row[0] for row in rows if len(row) > 1 and row[1] == "not-found")
 
 
 def starting(fields):

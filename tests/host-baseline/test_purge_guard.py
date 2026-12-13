@@ -464,6 +464,7 @@ case "$1" in
     inv=a1; [ -e {self.root}/invocation ] && read -r inv < {self.root}/invocation
     printf 'Id=mariadb.service\nLoadState=loaded\nActiveState=%s\nUnitFileState=enabled\nInvocationID=%s\n\n' "$state" "$inv"
     printf 'Id=fwupd.service\nLoadState=not-found\nActiveState=inactive\nUnitFileState=\n\n' ;;
+  list-units) [ -e {self.root}/failed ] && printf 'web.service not-found failed failed web.service\\nown.service loaded failed failed Own\\n'; : ;;
   start) echo "$@" >> "$log"; : > {self.root}/started ;;
   *) echo "$@" >> "$log" ;;
 esac
@@ -501,6 +502,16 @@ esac
             guard_module.verify(self.module())
         self.assertEqual(done.exception.args[0],
                          {"changed": False, "stopped": {}, "disabled": [], "restarted": [], "on_demand": []})  # fmt: skip
+
+    def test_a_failed_unit_gone_with_its_package_leaves_systemds_list(self):
+        # 2026-12-13: apache2 and the portal's sign-in stayed listed as failed, not-found.
+        (self.root / "started").write_text("")
+        (self.root / "failed").write_text("")
+        for check in (True, False):
+            self.assertFalse((self.root / "calls").exists())
+            with self.assertRaises(Done):
+                guard_module.verify(self.module(check=check))
+        self.assertEqual((self.root / "calls").read_text(), "reset-failed -- web.service\n")
 
     def test_a_restart_meanwhile_is_a_warning_not_a_failure(self):
         (self.root / "started").write_text("")
