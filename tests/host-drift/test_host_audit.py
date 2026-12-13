@@ -392,6 +392,8 @@ class HandApt(unittest.TestCase):
             "-o DPkg::Lock::Timeout=60 install quota=4.06": False,
             "/usr/bin/apt-get -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "
             "-o DPkg::Lock::Timeout=60 --purge remove iperf3": False,
+            # a role's own dpkg_options (web_gateway, 2026-12-13)
+            "/usr/bin/apt-get -y -o Dpkg::Options::=--force-confnew -o DPkg::Lock::Timeout=60 install nginx=1.30.9-1~noble": False,
             "/usr/bin/unattended-upgrade": False,
             "apt install lua5.4": True,
             "apt-get -y -o Dpkg::Options::=--force-confdef install htop": True,

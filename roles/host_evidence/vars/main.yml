@@ -11,23 +11,25 @@ _host_evidence_cfg:
   systemctl: systemctl
   jobs_only: "{{ deepops_jobs_only_file }}"
   subuid: /etc/subuid
-  # A computing node's alone: anywhere else a GPU is in no job, whoever uses it.
+  # A computing node's alone: on the cluster's other hosts a GPU is in no job, whoever
+  # uses it, and where no Slurm runs (standalone servers) no GPU is in a job: off.
   gpu_outside_mode: >-
     {{ cluster_end_gpu_processes | enforcement_mode('cluster_end_gpu_processes')
-       if 'slurm-node' in group_names else 'report' }}
+       if 'slurm-node' in group_names else 'report' if 'slurm-cluster' in group_names else 'off' }}
   # Read where the host is jobs-only (jobs_only, roles/node_user_policy) alone.
   outside_mode: "{{ cluster_end_processes_outside_jobs | enforcement_mode('cluster_end_processes_outside_jobs') }}"
   people_uids: ["{{ people_uid_min | int }}", "{{ people_uid_max | int }}"]
   exempt_uids: "{{ cluster_exempt_uids | map('int') | unique | sort }}"
   # The containers dockerd holds outside Slurm: counted, and on a computing node a
   # person's stopped once it has run a minute, never removed (roles/docker's prune removes
-  # what Docker keeps stopped). Elsewhere containers are allowed.
+  # what Docker keeps stopped). Elsewhere containers are allowed; where no Slurm runs,
+  # there is no outside of it: off.
   docker:
     socket: "{{ docker_api_socket }}"
     label: "{{ deepops_container_label }}"
     mode: >-
       {{ cluster_stop_containers | enforcement_mode('cluster_stop_containers')
-         if 'slurm-node' in group_names else 'report' }}
+         if 'slurm-node' in group_names else 'report' if 'slurm-cluster' in group_names else 'off' }}
 # What this component installs, for its record (roles/component_record): the timer and
 # its service before their files. The cluster tools' directory stays (shared).
 host_evidence_items: >-

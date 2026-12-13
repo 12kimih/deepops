@@ -4,11 +4,15 @@
 Playbooks picked by hand leave the rest behind, and in one `ansible-playbook a b c` a
 host that fails in a takes b and c from every host. This asks the monitoring what is
 behind (deepops:component_behind:info, the alerts ComponentNotDeployed and
-ComponentNeverDeployed), orders it as the site's deploy does, and runs each playbook by
+ComponentNeverDeployed) on the host the config runs Prometheus on, through Ansible
+there (any machine that deploys reaches it, whatever the cluster's firewall), after
+writing there what this checkout deploys (the expected component state), orders it
+as the site's deploy does, and runs each playbook by
 itself on the hosts that lack it: one that fails is said at the end and stops no other.
 What the site holds back (deepops_deploy_holds) is never run, and always said with its
 reason. The sudo password is asked once and handed to each run on its standard input,
-never in a file or an argument.
+never in a file or an argument; left empty, the runs give sudo none (hosts whose sudo
+asks for none).
 
 Usage (from the deepops directory, as yourself):
   uv run scripts/deepops/deploy.py --list            # what is behind, and where
@@ -18,22 +22,26 @@ Usage (from the deepops directory, as yourself):
   uv run scripts/deepops/deploy.py --only nhc,coredump
 """
 
+import datetime
 import getpass
 import json
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
 import component_playbooks  # noqa: E402
 import repo_files  # noqa: E402
+import settings  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-SITE = "/etc/cluster-tools/cluster.json"
+CONFIG = ROOT / "config"
 BEHIND = "deepops:component_behind:info"
 HELD = "count by (component, reason) (deepops_component_held_info)"
 # ansible-playbook's exit code for an unreachable host, and plugins/callback/become_check's
@@ -75,6 +83,10 @@ def plan(samples, ranks, limit=(), only=(), skip=()):
 
 def run(playbook, hosts, password):
     tool = shutil.which("ansible-playbook", path=str(Path(sys.executable).parent)) or "ansible-playbook"
+    if not password:  # ansible-playbook refuses an empty password file
+        return subprocess.run(
+            [tool, "-l", ",".join(hosts), playbook], cwd=ROOT, stdin=subprocess.DEVNULL
+        ).returncode
     argv = [tool, "--become-password-file", "-", "-l", ",".join(hosts), playbook]  # -: standard input
     return subprocess.run(argv, cwd=ROOT, input=password.encode() + b"\n").returncode
 
@@ -97,15 +109,144 @@ def deploy(runs, password, first=(), run=run, say=print):
     return failed
 
 
-def monitoring():
-    """The metrics' label sets: what is behind, what the site holds back."""
-    sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
-    from cluster_tools.prometheus import Prometheus
+class Monitor:
+    """The config's Prometheus, as roles/prometheus_paths places it (prometheus_host,
+    prometheus_port, component_expected_dir): the first host, in inventory order, the
+    prometheus component is on. Asked at its loopback address through Ansible, which
+    reaches every host of the inventory whatever the cluster's firewall; never with sudo."""
 
-    url = json.loads(Path(SITE).read_text()).get("prometheus_url")
-    if not url:
-        sys.exit(f"no prometheus_url in {SITE}: the monitoring says what is behind")
-    return [[r["metric"] for r in Prometheus(url).query(q)] for q in (BEHIND, HELD)]
+    def __init__(self, config_dir=CONFIG, run=subprocess.run, sleep=time.sleep):
+        import component_expected
+
+        self.config_dir, self.run, self.sleep = Path(config_dir), run, sleep
+        tree = settings.Tree(ROOT)
+        config = settings.Config(settings.site_tree(config_dir))
+        owner_map = settings.owners(tree, private=True)
+        states = component_expected.desired(tree, config, owner_map)
+        order = component_expected._components_filter().machines(
+            {**config.group_hosts, "all": list(config.hosts)}
+        )
+        hosts = [h for h in order if states.get(h, {}).get("prometheus") in ("present", "kept")]
+        if not hosts:
+            sys.exit(f"no host of {config_dir}/inventory runs Prometheus: the monitoring says what is behind")
+        self.host = hosts[0]
+        values = {name: v for name, (v, _) in config.resolve(self.host, owner_map).items()}
+        got = {k: component_expected.value(values.get(k), values)
+               for k in ("prometheus_port", "component_expected_dir", "component_expected_file")}  # fmt: skip
+        if not str(got["prometheus_port"]).isdigit():
+            sys.exit(f"prometheus_port of {self.host} is not a port: {got['prometheus_port']}")
+        self.port = int(got["prometheus_port"])
+        self.expected = (
+            None
+            if any(isinstance(v, component_expected.Unchecked) for v in got.values())
+            else f"{got['component_expected_dir']}/{got['component_expected_file']}"
+        )
+
+    def task(self, module, args):
+        """The host's result of one ad-hoc MODULE task with ARGS (key=value)."""
+        ansible = Path(sys.executable).with_name("ansible")
+        env = dict(settings.CLEAN_ENV, ANSIBLE_LOAD_CALLBACK_PLUGINS="1", ANSIBLE_STDOUT_CALLBACK="ansible.builtin.json",
+                   ANSIBLE_INVENTORY=str(self.config_dir.resolve() / "inventory"))  # fmt: skip
+        out = self.run(
+            [str(ansible) if ansible.exists() else "ansible", self.host, "-m", module, "-a", args],
+            cwd=ROOT, capture_output=True, text=True, errors="replace", env=env,
+        )  # fmt: skip
+        try:
+            return json.loads(out.stdout)["plays"][0]["tasks"][0]["hosts"][self.host]
+        except (ValueError, KeyError, IndexError):
+            said = (out.stderr.strip().splitlines() or ["no output"])[-1]
+            sys.exit(f"could not reach {self.host} through ansible (exit {out.returncode}): {said}")
+
+    def api(self, path, **params):
+        """The data of Prometheus' HTTP API answer to PATH with PARAMS."""
+        url = f"http://127.0.0.1:{self.port}{path}?" + urllib.parse.urlencode(
+            params, quote_via=urllib.parse.quote
+        )
+        result = self.task("ansible.builtin.uri", f"url={url} return_content=true")
+        try:
+            return result["json"]["data"]
+        except (KeyError, TypeError):
+            sys.exit(f"the Prometheus on {self.host} did not answer: {result.get('msg') or 'no result'}")
+
+    def ask(self, expr):
+        """The label sets of the instant query EXPR."""
+        return [r["metric"] for r in self.api("/api/v1/query", query=expr)["result"]]
+
+    def state(self):
+        """This checkout's expected component state for the config, as the file reads."""
+        made = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/deepops/component_expected.py"), "--config", str(self.config_dir), "textfile"],
+            cwd=ROOT, capture_output=True, text=True, errors="replace",
+        )  # fmt: skip
+        if made.returncode != 0:
+            sys.exit(
+                f"component_expected.py failed: {(made.stderr.strip().splitlines() or ['no output'])[-1]}"
+            )
+        return made.stdout
+
+    def refresh(self, wait=120, every=10):
+        """Write the expected component state of this checkout and config where the host's
+        node_exporter reads it, as sync.py does on its own host, then wait until the rules
+        have read it: what is behind is judged against what this checkout deploys. A
+        Prometheus on another machine kept the export of its last prometheus.yml run, and
+        the list missed every change since (2026-12-14). True once read; False (said) where
+        the controller's account may not write there (roles/textfile_keep: root's) or the
+        rules did not read it in time."""
+        if not self.expected:
+            print(
+                f"the expected component state of {self.host} is not where this config says it is: not refreshed"
+            )
+            return False
+        with tempfile.NamedTemporaryFile("w", suffix=".prom") as f:
+            f.write(self.state() + "\n")
+            f.flush()
+            wrote = self.task("ansible.builtin.copy", f"src={f.name} dest={self.expected} mode=0644")
+        if wrote.get("failed"):
+            print(
+                f"could not write {self.host}:{self.expected} ({wrote.get('msg')}): judged against its last prometheus.yml run"
+            )
+            return False
+        if not wrote.get("changed"):
+            return True
+        mtime = int(
+            self.task("ansible.builtin.stat", f"path={self.expected} get_checksum=false")["stat"]["mtime"]
+        )
+        series = f'node_textfile_mtime_seconds{{host="{self.host}",file=~".*/{Path(self.expected).name}"}}'
+        # The first scrape seen with the new file, held: the latest one moves every
+        # interval, and an evaluation rarely came after it.
+        scraped = None
+        for _ in range(max(1, wait // every)):
+            self.sleep(every)
+            if scraped is None:
+                seen = self.api("/api/v1/query", query=f"timestamp({series} == {mtime})")["result"]
+                scraped = float(seen[0]["value"][1]) if seen else None
+            if scraped is not None and evaluated(self.api("/api/v1/rules", type="record"), BEHIND) > scraped:
+                return True
+        print(
+            f"Prometheus on {self.host} did not read the new expected state in {wait} s: judged against the last one"
+        )
+        return False
+
+
+def evaluated(rules, name):
+    """When the group of the recording rule NAME was last evaluated (Unix time), from
+    /api/v1/rules' data; 0 without it."""
+    for group in rules.get("groups") or []:
+        if any(r.get("name") == name for r in group.get("rules") or []):
+            stamp = re.sub(r"(\.\d{6})\d*", r"\1", group.get("lastEvaluation") or "").replace("Z", "+00:00")
+            try:
+                return datetime.datetime.fromisoformat(stamp).timestamp()
+            except ValueError:
+                return 0.0
+    return 0.0
+
+
+def monitoring(config_dir=CONFIG):
+    """The metrics' label sets, with this checkout's expected state: what is behind, what
+    the site holds back."""
+    prometheus = Monitor(config_dir)
+    prometheus.refresh()
+    return [prometheus.ask(q) for q in (BEHIND, HELD)]
 
 
 def names(text):
@@ -132,7 +273,7 @@ def main(argv):
         print("nothing is behind")
     if args.list or not runs:
         return 0
-    password = getpass.getpass(f"{len(runs)} playbooks. BECOME password: ")
+    password = getpass.getpass(f"{len(runs)} playbooks. BECOME password (empty: sudo asks none): ")
     started = time.time()
     failed = deploy(runs, password, first=component_playbooks.movers()[:1])
     print(

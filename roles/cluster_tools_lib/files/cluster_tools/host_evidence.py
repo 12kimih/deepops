@@ -715,7 +715,19 @@ def dns_servers(path):
     return {server: dns_answers(server) for server in dict.fromkeys(servers)}
 
 
-NFT_TABLE = re.compile(r"^table (\w+) (\w+)(?: \{\})?$", re.M)
+# A table line of a ruleset (made, or with "delete"/"destroy" taken away again) or of
+# `nft list tables`.
+NFT_TABLE = re.compile(r"^(delete |destroy )?table (\w+) (\w+)(?: \{\}| \{)?$", re.M)
+
+
+def tables_left(text):
+    """The (family, name) of the tables TEXT leaves, its lines read in order as nft
+    applies them: a ruleset that makes a table only to delete it (clearing what an older
+    one loaded) leaves none."""
+    left = set()
+    for verb, family, name in NFT_TABLE.findall(text):
+        (left.discard if verb else left.add)((family, name))
+    return left
 
 
 def missing_tables(run, nft):
@@ -725,11 +737,11 @@ def missing_tables(run, nft):
     for note in sorted(Path(run).glob("*.loaded")):
         _, _, ruleset = (read(note) or "").strip().partition("  ")
         if ruleset.endswith(".nft"):
-            meant.update(NFT_TABLE.findall(read(ruleset) or ""))
+            meant |= tables_left(read(ruleset) or "")
     if not meant:
         return []
     held = answer([nft, "list", "tables"], "nft")
-    return [] if held is None else sorted(meant - set(NFT_TABLE.findall(held)))
+    return [] if held is None else sorted(meant - tables_left(held))
 
 
 def frames(stack):
@@ -863,8 +875,11 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     uptime = time.clock_gettime(time.CLOCK_BOOTTIME) if uptime is None else uptime
     now = time.time() if now is None else now
     kept = prom.parse(read(cfg["textfile"]) or "")
-    # The GPU processes first: their rule names the card.
-    ended, left = end_gpu_processes(cfg, gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]), uptime)
+    # The GPU processes first: their rule names the card. Off where no Slurm runs jobs:
+    # there every GPU is in no job, and that is how it is used.
+    ended, left = [], []
+    if cfg.get("gpu_outside_mode", enforcement.REPORT) != enforcement.OFF:
+        ended, left = end_gpu_processes(cfg, gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]), uptime)
     values.update(forbidden.ended_series("gpu-outside-job", ended, kept, now))
     if rule:
         ranges = subordinate_ids(cfg.get("subuid", SUBUID))
@@ -873,7 +888,7 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         values.update(forbidden.ended_series("process-outside-job", gone, kept, now))
         for (user, command), count in Counter((r["user"], r["process"]) for r in found).items():
             values[prom.key("host_evidence_outside_job_processes", user=user, process=command)] = count
-    if cfg.get("docker"):
+    if cfg.get("docker") and cfg["docker"]["mode"] != enforcement.OFF:
         values.update(containers_outside(cfg, kept, now))
     for row in left:
         key = prom.key("host_evidence_gpu_process_bytes", device=row["device"], user=name_of(row["uid"]),

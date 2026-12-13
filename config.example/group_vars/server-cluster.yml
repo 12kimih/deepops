@@ -3,6 +3,9 @@
 # Standalone servers ([server-cluster]): hosts kept alike, with no scheduler    #
 ################################################################################
 
+# Each server's name and address in every server's /etc/hosts, these hosts alone
+hosts_add_ansible_managed_hosts_groups: ["server-cluster"]
+
 # TigerVNC desktops (roles/tigervnc): login -> display, reached through SSH
 # (ssh -L 5901:localhost:5901 <host>); every other vncserver@ instance is closed
 #server_enable_tigervnc: false
