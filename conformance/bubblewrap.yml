@@ -8,6 +8,8 @@ upstreams:
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9]
+    unaudited_reason: The Rocky Linux package is the record below.
     roles: [bubblewrap, apparmor_userns]
     release_notes: https://github.com/containers/bubblewrap/releases
     documents:
@@ -62,3 +64,36 @@ upstreams:
     own_settings:
       apparmor_userns_reload: what a role that includes it knows (the package that ships a profile was just replaced), no upstream capability
       apparmor_userns_package_pending: a --check preview of a first install, where the package that ships a profile is not installed yet
+  - name: bubblewrap (Rocky Linux package)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: The Ubuntu package is the record above.
+    roles: [bubblewrap]
+    release_notes: https://github.com/containers/bubblewrap/releases
+    documents:
+      - {url: https://github.com/containers/bubblewrap/blob/main/README.md, title: bubblewrap README, read: 2026-12-14}
+      - {url: https://man7.org/linux/man-pages/man7/user_namespaces.7.html, title: user_namespaces(7), read: 2026-12-14}
+    requirements:
+      - id: distro-package
+        text: '"bubblewrap is available in the package repositories of the most Linux distributions and can be installed from there." Rocky Linux 9 has it in its own repositories (bubblewrap 0.6.3).'
+        source: https://github.com/containers/bubblewrap/blob/main/README.md
+        code: [roles/bubblewrap/vars/main.yml#bubblewrap_packages, roles/bubblewrap/tasks/present.yml#Install bubblewrap]
+        verdict: conforms
+      - id: userns-open
+        text: '"Since Linux 3.8, unprivileged processes can create user namespaces"; Rocky Linux 9 neither runs AppArmor nor restricts them (user.max_user_namespaces 65536), so bwrap needs no profile and none is written or recorded.'
+        source: https://man7.org/linux/man-pages/man7/user_namespaces.7.html
+        code: [roles/bubblewrap/vars/main.yml#bubblewrap_items]
+        verdict: conforms
+    assumptions:
+      - id: program-path
+        kind: path
+        text: The package installs the program at /usr/bin/bwrap.
+        source: "observed: rpm -ql bubblewrap, bubblewrap 0.6.3-1.el9, Rocky Linux 9.7"
+        code: [roles/bubblewrap/vars/main.yml#bubblewrap_program]
+      - id: userns-limit
+        kind: other
+        text: Unprivileged user namespaces are allowed by the kernel's defaults.
+        source: "observed: /proc/sys/user/max_user_namespaces 65536, Rocky Linux 9.7, kernel 5.14.0-611"
+        code: [roles/bubblewrap/vars/main.yml#bubblewrap_items]

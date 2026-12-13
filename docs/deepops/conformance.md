@@ -198,6 +198,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | bmc | ipmitool | `ubuntu-24.04` | 10 requirements | `cipher-suite` (os-base BMC cipher suite pinned to 3: its reason is an unverified claim contradicted by lanplus.c, 2027-01-05 other)<br>`exec-quotes` (os-base BMC unverified claim (exec honours only double quotes), 2027-01-05 other)<br>`kcs-password-format` (cannot verify: the IPMI 2.0 specification could not be fetched (KCS without credentials, 16 or 20-byte passwords), 2027-01-05 other)<br>`raw-layouts` (cannot verify: the IPMI 2.0 specification could not be fetched (raw command layouts), 2027-01-05 other) |
 | bmc | systemd-shutdown (cold reboot hook) | `ubuntu-24.04` | 3 requirements | `parallel-mdadm` (cannot verify: whether a cold-reboot host has an external-metadata RAID array (the node was unreachable), 2027-01-05 other) |
 | bubblewrap | bubblewrap (Ubuntu package) | `ubuntu-24.04` | 4 requirements |  |
+| bubblewrap | bubblewrap (Rocky Linux package) | `rocky-9` | 2 requirements |  |
 | chrony | chrony | `ubuntu-24.04` | 10 requirements |  |
 | chrony | chrony (Rocky Linux package) | `rocky-9, rocky-10` | 15 requirements |  |
 | cluster_bot | slack-bolt | `1.31.1` | pending |  |

@@ -3,7 +3,11 @@
 bubblewrap_packages: [bubblewrap]
 bubblewrap_program: /usr/bin/bwrap
 _bubblewrap_profiles: [{file: bwrap, program: "{{ bubblewrap_program }}"}]
-# What this component installs, for its record (roles/component_record).
+# What this component installs, for its record (roles/component_record). The AppArmor
+# profile, like the restriction it answers (apparmor_userns_items), only on the Debian
+# family: EL has no AppArmor, and its user namespaces are open to every user
+# (user.max_user_namespaces), so bwrap needs nothing there.
 bubblewrap_items: >-
   {{ bubblewrap_packages | map('regex_replace', '^', 'package:') | list
-     + ['file:/etc/apparmor.d/bwrap'] + apparmor_userns_items }}
+     + (['file:/etc/apparmor.d/bwrap'] if ansible_facts.os_family == 'Debian' else [])
+     + apparmor_userns_items }}
