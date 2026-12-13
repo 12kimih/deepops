@@ -91,6 +91,16 @@
     unless: [mountpoint, -q, "{{ _warewulf_image_rootfs }}{{ item.dest }}"]
   loop: "{{ _warewulf_image_mounts }}"
 
+# /run is a fresh tmpfs, as at boot, where systemd-tmpfiles-setup.service then makes what
+# the packages' tmpfiles.d declare (systemd-tmpfiles(8) --boot): a check that needs it
+# (unbound-checkconf refuses a configuration whose pidfile directory, /run/unbound, is
+# missing) sees the node as it boots. Under the image's own configuration and users; the
+# tmpfs goes with the build, so there is nothing to report.
+- name: Make the image's /run as at boot
+  ansible.builtin.command:
+    argv: ["{{ _warewulf_image_chroot }}", "{{ _warewulf_image_rootfs }}", systemd-tmpfiles, --create, --boot, --prefix=/run]
+  changed_when: false
+
 - name: Name the nodes whose hardware the play could not read
   warn:
     msg: >-
