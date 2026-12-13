@@ -37,11 +37,13 @@
     - (_old_by_capability if dcgm_compute_caps.rc | default(1) == 0 else _old_by_id) | length > 0
 
 # Resolved here: host_baseline and component_record evaluate their arguments in their
-# own scope, where nvidia_versions (this role's dependency) supplies nothing.
+# own scope, where nvidia_versions (this role's dependency) supplies nothing. The record
+# names the series, not its CUDA build: hosts on different drivers get different builds
+# by NVIDIA's rule above, which ComponentVersionsDiffer read as hosts left behind.
 - name: Note the DCGM packages of another series and the one this host gets
   ansible.builtin.set_fact:
     _dcgm_other_packages: "{{ dcgm_other_pkgs }}"
-    _dcgm_record_version: "{{ dcgm_pkg_name }}"
+    _dcgm_record_version: "{{ dcgm_pkg_name | regex_replace('-cuda[0-9]+$', '') }}"
 
 - name: DGX tasks
   ansible.builtin.include_tasks: install-dgx.yml
