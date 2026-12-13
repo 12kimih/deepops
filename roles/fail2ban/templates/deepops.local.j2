@@ -13,15 +13,18 @@ ignoreip = {{ (['127.0.0.1/8', '::1'] + fail2ban_never_banned) | join(' ') }}
 # defaults set the same (jail.d/defaults-debian.conf); EPEL's fail2ban-server keeps
 # jail.conf's iptables, which it does not install.
 banaction = nftables
-banaction_allports = nftables[type=allports]
+# A banned address cut off from the whole host, every port of every protocol: the action
+# with no match ("leaving it empty will block all (include udp and icmp)",
+# action.d/nftables.conf); Debian's allports matches TCP alone (its protocol).
+banaction_all = nftables[type=custom]
 {% for key, value in fail2ban_settings | dictsort %}
 {{ key }} = {{ value }}
 {% endfor %}
 
-# A banned address is cut off from every port, not only sshd's.
+# A banned address is cut off from the whole host, not only sshd's port.
 [sshd]
 enabled = true
-banaction = %(banaction_allports)s
+banaction = %(banaction_all)s
 {% if not fail2ban_sshd_count_auth_limit | bool %}
 # A connection that ran out of MaxAuthTries (an agent's many keys) is no failure.
 ignoreregex = ^(?:error: )?maximum authentication attempts exceeded for
@@ -30,7 +33,7 @@ ignoreregex = ^(?:error: )?maximum authentication attempts exceeded for
 {% if fail2ban_web_log | length > 0 %}
 
 # Refused passwords at the web gateway (fail2ban_web), under the [DEFAULT] settings above
-# and cut off from every port, as sshd's. sshd's jail reads the journal (Debian's
+# and cut off from the whole host, as sshd's. sshd's jail reads the journal (Debian's
 # defaults: backend = systemd; EPEL's paths-fedora.conf: sshd_backend = systemd); this one
 # reads nginx's file.
 [web]
@@ -38,7 +41,7 @@ enabled = true
 filter = deepops-web
 backend = auto
 logpath = {{ fail2ban_web_log }}
-banaction = %(banaction_allports)s
+banaction = %(banaction_all)s
 {% endif %}
 {% if fail2ban_blocklist_file | length > 0 %}
 
@@ -53,5 +56,5 @@ maxretry = 1
 findtime = 100y
 bantime = -1
 bantime.increment = false
-banaction = %(banaction_allports)s
+banaction = %(banaction_all)s
 {% endif %}

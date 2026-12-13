@@ -108,7 +108,7 @@ class Jail(unittest.TestCase):
         actions = subprocess.run([CLIENT, "-c", str(self.conf), "--dp"], capture_output=True, text=True,
                                  timeout=bounds.CHILD).stdout  # fmt: skip
         self.assertIn("['add', 'web', 'auto']", actions, "the file backend, not the journal")
-        self.assertEqual(actions.count("['type', 'allports']"), 2, "both jails ban from every port")
+        self.assertEqual(actions.count("['type', 'custom']"), 2, "both jails ban from the whole host")
 
     def test_off_there_is_no_web_jail(self):
         self.assertNotIn("web", self.jails(""))
