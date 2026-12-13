@@ -279,6 +279,16 @@ class GuardTest(unittest.TestCase):
         )
         self.assertEqual(self.guard("--patterns", str(self.repo / "nope"), "staged")[0], 2)
 
+    def test_a_public_rule_passes_only_in_the_sites_public_repositories(self):
+        patterns = self.repo / "config" / "sensitive-patterns"
+        patterns.write_text(patterns.read_text() + "public:regex:(?i)labname==>example\n")
+        self.commit("name", {"n.txt": "the LabName docs, port 48123\n"})
+        code, out = self.guard("tree")
+        self.assertEqual((code, out.count("site rule")), (1, 2), out)
+        code, out = self.guard("--site-public", "tree")
+        self.assertEqual((code, out.count("site rule")), (1, 1), "only the public rule passes")
+        self.assertIn("labname==>example", self.guard("replace-text")[1], "history is scrubbed of it")
+
     def test_replace_text(self):
         code, out = self.guard("replace-text")
         self.assertEqual(code, 0)

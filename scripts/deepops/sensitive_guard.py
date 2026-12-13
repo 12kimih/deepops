@@ -14,6 +14,9 @@ Site file, one rule per line, '#' starts a comment line:
                                      VARS_FILE (relative to the site file), as words
   allow:WORD                         drop WORD from keys rules (a key that is also
                                      an ordinary word, e.g. a shared account)
+  public:RULE                        RULE names what the site publishes itself (its
+                                     name): refused here, passed in the site's own
+                                     public repositories (its docs), --site-public
 The same file feeds `replace-text`, the git-filter-repo input that scrubs history, so
 detection and cleanup share one source.
 
@@ -46,6 +49,7 @@ from push_range import ZERO_SHA, push_revs  # noqa: E402  (one push range for ev
 
 ALLOW = "sensitive-guard: allow"
 DEFAULT_SITE_FILE = "config/sensitive-patterns"
+PUBLIC = "public:"
 SCISSORS = re.compile(r"^\S -{24} >8 -{24}$")  # git commit -v: the diff below is not the message
 # git's editor template; when it says comment lines "will be ignored" git strips them
 # (the template lists file names, untracked ones too), so they are not message. With
@@ -123,9 +127,15 @@ def mapping_keys(path: Path, variable: str) -> list[str]:
     return keys
 
 
-def load_site_rules(path: Path) -> list[Rule]:
+def load_site_rules(path: Path, site_public: bool = False) -> list[Rule]:
+    """The site file's rules; with SITE_PUBLIC, those marked public: left out."""
     lines = [(number, raw.strip()) for number, raw in enumerate(path.read_text().splitlines(), 1)]
     lines = [(number, line) for number, line in lines if line and not line.startswith("#")]
+    lines = [
+        (number, line.removeprefix(PUBLIC))
+        for number, line in lines
+        if not (site_public and line.startswith(PUBLIC))
+    ]
     allowed = {line[len("allow:") :] for _, line in lines if line.startswith("allow:")}
     rules = []
     for number, line in lines:
@@ -321,6 +331,11 @@ def main() -> int:
         f"git config deepops.sensitivePatterns, then {DEFAULT_SITE_FILE})",
     )
     parser.add_argument("--no-site", action="store_true", help="built-in rules only (for site repositories)")
+    parser.add_argument(
+        "--site-public",
+        action="store_true",
+        help="a public repository of the site's own (its docs): the rules marked public: pass",
+    )
     parser.add_argument("mode", choices=["staged", "message", "push", "history", "tree", "replace-text"])
     parser.add_argument("args", nargs="*")
     opts = parser.parse_args()
@@ -332,7 +347,7 @@ def main() -> int:
         path = site_file(root, opts.patterns)
         if path.is_file():
             try:
-                rules += load_site_rules(path)
+                rules += load_site_rules(path, opts.site_public)
             except (ValueError, OSError, re.error) as err:
                 print(f"sensitive-guard: {err}", file=sys.stderr)
                 return 2

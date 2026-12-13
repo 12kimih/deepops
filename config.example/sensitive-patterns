@@ -12,8 +12,11 @@
 #   regex:PATTERN==>REPLACEMENT        Python re, (?i) for case-insensitive
 #   keys:VARS_FILE:VARIABLE==>REPL     keys of a YAML mapping, as words
 #   allow:WORD                         drop a key that is also an ordinary word
+#   public:RULE                        what the site publishes itself (its name): passes in
+#                                      its own public repositories (sensitive_guard.py --site-public)
 
 # Names and addresses
+#public:regex:(?i)\bmylab\b==>example
 #regex:(?i)login\.mycluster\.example\.org==>cluster.example.com
 #regex:(?<![0-9A-Za-z.])22022(?![0-9A-Za-z])==>2222
 

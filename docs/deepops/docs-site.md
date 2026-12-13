@@ -28,10 +28,10 @@ No site keeps a copy of a script.
   - repo: https://github.com/<org>/deepops
     rev: <a commit of deepops main>
     hooks:
-      - id: sensitive-guard
-      - id: sensitive-guard-message
-      - id: sensitive-guard-push
-      - id: sensitive-guard-tree
+      - {id: sensitive-guard, args: [--site-public]}
+      - {id: sensitive-guard-message, args: [--site-public]}
+      - {id: sensitive-guard-push, args: [--site-public]}
+      - {id: sensitive-guard-tree, args: [--site-public]}
       - id: commit-message
       - id: commit-message-push
       - id: docs-site
@@ -39,6 +39,9 @@ No site keeps a copy of a script.
       - id: deepops-hooks-current
 ```
 
+- The sensitive guard reads the site's pattern file (`git config deepops.sensitivePatterns`)
+  with `--site-public`: what the site publishes itself, its rules marked `public:` (its
+  name, in its address and channels), passes; hostnames and accounts stay refused.
 - `docs-site` (every commit, and CI): writes every generated block from `data/site.json`
   and the CI workflow, then runs every check of `scripts/docs/site/checks.py`; a file it
   wrote fails the run, as a formatter's does, so the commit carries it. With `DOCS_BASE`
