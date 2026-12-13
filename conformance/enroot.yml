@@ -90,8 +90,7 @@ upstreams:
       - id: apparmor-userns
         text: Ubuntu's apparmor_restrict_unprivileged_userns must be 0 "unless {datadir}/enroot/apparmor.profile is installed"; the .deb installs the profile as /etc/apparmor.d/enroot.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
-        code: [roles/enroot/defaults/main.yml#enroot_apparmor_global_disable, roles/enroot/vars/main.yml#_enroot_apparmor, roles/enroot/tasks/apparmor.yml#Let enroot-nsenter create user namespaces, roles/apparmor_userns/tasks/present.yml#Load the profiles the kernel does not list or that changed]
-        expect: {enroot_apparmor_global_disable: false}
+        code: ["roles/apparmor_userns/tasks/main.yml#Keep the kernel's user namespace restriction", roles/enroot/vars/main.yml#_enroot_apparmor, roles/enroot/tasks/apparmor.yml#Let enroot-nsenter create user namespaces, roles/apparmor_userns/tasks/present.yml#Load the profiles the kernel does not list or that changed]
         verdict: conforms
       - id: rhel-kernel-args
         text: '"On RHEL-based distributions" namespace.unpriv_enable=1 and user_namespace.enable=1 on the kernel command line.'

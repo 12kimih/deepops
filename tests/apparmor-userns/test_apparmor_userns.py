@@ -69,11 +69,14 @@ class Role(unittest.TestCase):
         )
         (self.dir / "play.yml").write_text(PLAY)
 
-    def play(self, profiles, **extra):
-        values = {"d": str(self.dir), "me": getpass.getuser(), "apparmor_userns_profiles": profiles, **extra}
+    def play(self, profiles, check=False, **extra):
+        # The kernel's own setting is host_baseline's to write: as in a container, none here,
+        # but where a test asks for it (test_the_restriction_stays_on, under --check).
+        values = {"d": str(self.dir), "me": getpass.getuser(), "apparmor_userns_profiles": profiles,
+                  "deepops_containerized": True, **extra}  # fmt: skip
         done = subprocess.run(
             [str(Path(sys.executable).parent / "ansible-playbook"), "-i", "localhost,", "-c", "local",
-             "-e", json.dumps(values), str(self.dir / "play.yml")],
+             *(["--check", "--diff"] if check else []), "-e", json.dumps(values), str(self.dir / "play.yml")],
             cwd=ROOT, env=unrecorded.env(ANSIBLE_LOCALHOST_WARNING="false", ANSIBLE_INVENTORY_UNPARSED_WARNING="false"),
             capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
         )  # fmt: skip
@@ -130,6 +133,19 @@ class Role(unittest.TestCase):
         done = self.play([{"file": "bwrap", "program": "/usr/bin/bwrap"}], apparmor_userns_state="absent")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertTrue((self.dir / "apparmor.d/bwrap").exists())
+
+    def test_the_restriction_stays_on_in_the_role_s_own_file_unless_lifted(self):
+        """A hand 60-*.conf set it to 0 for every program (2026-12-14); the role's file,
+        which boot applies last, keeps it at 1 wherever a role lets a program in."""
+        prefix = str(self.dir / "zz-deepops-")
+        for restrict, value in ((True, "1"), (False, "0")):
+            done = self.play([{"file": "podman"}], check=True, deepops_containerized=False,
+                             deepops_sysctl_prefix=prefix, apparmor_userns_restrict=restrict)  # fmt: skip
+            self.assertEqual(done.returncode, 0, done.stdout[-3000:])
+            wrote = done.stdout.split("Write and apply the kernel settings", 1)[1].split("TASK", 1)[0]
+            self.assertIn("kernel.apparmor_restrict_unprivileged_userns", wrote)
+            self.assertIn(f"'value': '{value}'", wrote)
+            self.assertIn("Check the file of the kernel settings", done.stdout)  # the role's own name
 
     def test_without_the_kernels_switch_nothing_is_written_or_loaded(self):
         (self.dir / "knob").unlink()

@@ -32,4 +32,5 @@ podman_items: >-
      + ['file:/etc/containers/storage.conf',
         'file:/etc/containers/containers.conf.d/50-deepops-rootless.conf',
         'dir:/etc/containers/containers.conf.d']
-     + (['file:' ~ _podman_registries_dropin] if podman_unqualified_search_registries | length > 0 else []) }}
+     + (['file:' ~ _podman_registries_dropin] if podman_unqualified_search_registries | length > 0 else [])
+     + apparmor_userns_items }}

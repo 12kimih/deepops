@@ -6,4 +6,4 @@ _bubblewrap_profiles: [{file: bwrap, program: "{{ bubblewrap_program }}"}]
 # What this component installs, for its record (roles/component_record).
 bubblewrap_items: >-
   {{ bubblewrap_packages | map('regex_replace', '^', 'package:') | list
-     + ['file:/etc/apparmor.d/bwrap'] }}
+     + ['file:/etc/apparmor.d/bwrap'] + apparmor_userns_items }}

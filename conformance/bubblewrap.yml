@@ -32,7 +32,8 @@ upstreams:
       - id: restriction-kept
         text: 'Lifting the restriction for every program (kernel.apparmor_restrict_unprivileged_userns=0) "does not mitigate against kernel exploits that abuse the unprivileged user namespaces feature"; Claude Code names the sysctl only for a bwrap at another path than /usr/bin/bwrap. The restriction stays on and bwrap alone gets the permission.'
         source: https://discourse.ubuntu.com/t/ubuntu-24-04-lts-noble-numbat-release-notes/39890
-        code: [roles/enroot/defaults/main.yml#enroot_apparmor_global_disable]
+        code: [roles/apparmor_userns/defaults/main.yml#apparmor_userns_restrict, "roles/apparmor_userns/tasks/main.yml#Keep the kernel's user namespace restriction"]
+        expect: {apparmor_userns_restrict: true}
         verdict: conforms
       - id: agent-socat
         text: 'Claude Code: "the sandbox relies on `bubblewrap` and `socat`" (`sudo apt-get install bubblewrap socat`).'

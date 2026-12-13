@@ -32,6 +32,18 @@
   register: apparmor_userns_loaded
   when: apparmor_userns_fs.stat.exists
 
+# One file for every role that includes this one; it goes with the last of them
+# (roles/component_record), back to the distribution's own setting.
+- name: Keep the kernel's user namespace restriction
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: sysctl
+  vars:
+    host_baseline_sysctls:
+      kernel.apparmor_restrict_unprivileged_userns: "{{ '1' if apparmor_userns_restrict | bool else '0' }}"
+    host_baseline_sysctl_file: "{{ apparmor_userns_sysctl_file }}"
+  when: apparmor_userns_knob.stat.exists and apparmor_userns_state == 'present'
+
 - name: "Make the user namespace profiles {{ apparmor_userns_state }}"
   ansible.builtin.include_tasks: "{{ apparmor_userns_state }}.yml"
   when: apparmor_userns_knob.stat.exists

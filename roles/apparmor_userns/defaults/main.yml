@@ -16,10 +16,22 @@
 #         - {file: podman}                          # a package ships it: it must be there
 #         - {file: bwrap, program: /usr/bin/bwrap}  # this role writes it
 #
+# The restriction itself stays on (apparmor_userns_restrict), in this role's own kernel
+# settings file (apparmor_userns_sysctl_file, roles/deepops_paths), which the including
+# role lists with its items (apparmor_userns_items).
+#
 # Each profile is loaded where the kernel restricts user namespaces and AppArmor is
 # visible, by what the kernel lists (its names from `apparmor_parser --names`), so one
 # unloaded by hand or failed at a package's install is loaded again. Elsewhere (an older
 # kernel, a container) nothing is written or loaded.
+
+# Whether the kernel keeps restricting unprivileged user namespaces to the programs with
+# a profile (kernel.apparmor_restrict_unprivileged_userns=1, Ubuntu's default), written
+# where the kernel has the switch, so no administrator's file turns it off (a hand
+# 60-*.conf set 0 for a browser, whose profile the apparmor package ships). false lifts
+# it for every program, with every capability inside its namespace: a trusted test
+# host's choice only.
+apparmor_userns_restrict: true
 
 # The profiles, each by its file under /etc/apparmor.d; with `program` this role writes
 # it for that path (marked as roles/apparmor_userns), without one a package ships it.

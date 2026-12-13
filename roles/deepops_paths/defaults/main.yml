@@ -77,6 +77,11 @@ deepops_system_path: /usr/sbin:/usr/bin:/sbin:/bin
 # assignment wins: zz sorts after the distribution's files and the administrator's
 # 99-sysctl.conf, so a role's value is the one boot applies without editing theirs.
 deepops_sysctl_prefix: /etc/sysctl.d/zz-deepops-
+# What roles/apparmor_userns writes for every role that includes it, which each lists
+# with its own items (roles/component_record): the kernel's user namespace restriction,
+# on the Debian family, where Ubuntu's kernels have it.
+apparmor_userns_sysctl_file: "{{ deepops_sysctl_prefix }}apparmor_userns.conf"
+apparmor_userns_items: "{{ ['file:' ~ apparmor_userns_sysctl_file] if ansible_facts.os_family == 'Debian' else [] }}"
 # The label on every container deepops starts (roles/container_service sets it to the
 # unit's name): a container without it on a node is someone's own, outside Slurm, and
 # the daily container storage cleanup counts it (roles/container_storage_gc).

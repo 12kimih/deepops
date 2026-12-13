@@ -1,5 +1,5 @@
 ---
-# Ubuntu 24.04 restricts unprivileged user namespaces (roles/enroot keeps the
+# Ubuntu 24.04 restricts unprivileged user namespaces (roles/apparmor_userns keeps the
 # restriction on). The apparmor package's own profiles for podman, its runtime and
 # slirp4netns grant `userns` to those programs only; roles/apparmor_userns checks they
 # are there and loaded.

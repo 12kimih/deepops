@@ -1,5 +1,6 @@
 ---
-dependencies: []
+dependencies:
+  - role: deepops_paths  # apparmor_userns_sysctl_file, deepops_sysctl_prefix
 
 galaxy_info:
   namespace: deepops

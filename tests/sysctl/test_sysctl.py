@@ -209,18 +209,29 @@ class CoredumpAbsent(unittest.TestCase):
 
 class RoleFiles(unittest.TestCase):
     def test_each_role_writes_its_own_file_named_after_it(self):
-        prefix = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())[
-            "deepops_sysctl_prefix"
-        ]
+        paths = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())
+        prefix = paths["deepops_sysctl_prefix"]
         calls = list(role_sysctl_calls())
         self.assertEqual(
             sorted({r for r, _ in calls}),
-            ["coredump", "docker", "enroot", "ingress_policy", "nat_gateway", "nfs", "nfs_common"],
+            [
+                "apparmor_userns",
+                "coredump",
+                "docker",
+                "enroot",
+                "ingress_policy",
+                "nat_gateway",
+                "nfs",
+                "nfs_common",
+            ],
         )
         for role, args in calls:
             with self.subTest(role=role):
                 path = render(
-                    args["host_baseline_sysctl_file"], role_vars(role) | {"deepops_sysctl_prefix": prefix}
+                    args["host_baseline_sysctl_file"],
+                    {"apparmor_userns_sysctl_file": paths["apparmor_userns_sysctl_file"]}
+                    | role_vars(role)
+                    | {"deepops_sysctl_prefix": prefix},
                 )
                 self.assertEqual(path, f"{prefix}{role}.conf")
 
@@ -239,7 +250,8 @@ class RoleFiles(unittest.TestCase):
             values = args["host_baseline_sysctls"]
             if isinstance(values, str):
                 values = role_vars(role)[values.strip("{} ")]
-            for key in values:
+            pairs = values.items() if isinstance(values, dict) else ((k, k) for k in values)
+            for key in (k for k, v in pairs if v is not None):  # null: the role lets go of it
                 with self.subTest(key=key):
                     self.assertIn(owner.setdefault(key, role), (role,), f"{key}: {owner[key]} and {role}")
 

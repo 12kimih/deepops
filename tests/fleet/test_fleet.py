@@ -10,7 +10,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
-from repo_scan import ansible_files  # noqa: E402
+from repo_scan import ansible_files, tracked  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("fleet", ROOT / "plugins" / "filter" / "fleet.py")
 fleet = importlib.util.module_from_spec(spec)
@@ -116,6 +116,11 @@ class SysctlOwners(unittest.TestCase):
             with self.subTest(key=key):
                 text = (ROOT / playbook).read_text()
                 roles = set(re.findall(r"(?:role|name): ([a-z_]+)", text))
+                # and the roles those include (roles/apparmor_userns, from each that lets a
+                # program create user namespaces)
+                for role in list(roles):
+                    for tasks in tracked(f"roles/{role}/tasks/*.yml"):
+                        roles |= set(re.findall(r"^\s+name: ([a-z_]+)$", tasks.read_text(), re.M))
                 setters = [
                     p
                     for p in ansible_files()

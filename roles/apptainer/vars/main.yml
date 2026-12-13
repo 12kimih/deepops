@@ -14,4 +14,5 @@ _apptainer_repo_items:
            "file:{{ deepops_cache_dir }}/package-repos/apptainer.key"]
 apptainer_items: >-
   {{ apptainer_packages | map('regex_replace', '^', 'package:') | list
-     + _apptainer_repo_items[ansible_facts.os_family] | default([]) }}
+     + _apptainer_repo_items[ansible_facts.os_family] | default([])
+     + (apparmor_userns_items if ansible_facts.os_family == 'Debian' else []) }}

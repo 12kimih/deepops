@@ -24,6 +24,18 @@
   repo_package:
     name: "{{ apptainer_packages }}"
     state: present
+  register: apptainer_install
+
+# The package's profile (/etc/apparmor.d/apptainer, `userns` for its starter): there and
+# loaded, the restriction kept on, as for every program a role lets create user
+# namespaces (roles/apparmor_userns).
+- name: Let Apptainer create user namespaces
+  ansible.builtin.include_role:
+    name: apparmor_userns
+  vars:
+    apparmor_userns_profiles: [{file: apptainer}]
+    apparmor_userns_package_pending: "{{ ansible_check_mode and apptainer_install is changed }}"
+  when: ansible_facts.os_family == 'Debian'
 
 - name: Record what this component installed
   ansible.builtin.include_role:

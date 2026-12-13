@@ -6,7 +6,8 @@ enroot_sysctl_file: "{{ deepops_sysctl_prefix }}enroot.conf"
 enroot_items: >-
   {{ (enroot_packages | map('regex_replace', '^', 'package:') | list)
      + ['file:/etc/enroot/enroot.conf.d/90-deepops.conf', 'file:' ~ _enroot_tmpfiles_file,
-        'file:' ~ enroot_sysctl_file, 'file:/etc/bash_completion.d/enroot.bash_completion'] }}
+        'file:' ~ enroot_sysctl_file, 'file:/etc/bash_completion.d/enroot.bash_completion']
+     + apparmor_userns_items }}
 # Every package enroot publishes (installation.md, "From packages"): two flavors, each
 # with its +caps companion. The ones not chosen go, so the set on a host is the one the
 # settings name: a flavor or the capabilities switched off is taken off again.

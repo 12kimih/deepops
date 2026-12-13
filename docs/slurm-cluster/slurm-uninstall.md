@@ -266,14 +266,13 @@ only when also listed in `deepops_component_removals`.
 | Centralized syslog | `slurm_enable_rsyslog_client`, `slurm_enable_rsyslog_server` | the collected logs |
 | NFS | `slurm_enable_nfs_server`, `slurm_enable_nfs_client_nodes` (+ `deepops_component_removals`) | the exported data; a live mount until the next boot ([Slurm and NFS](./slurm-nfs.md)) |
 
-When retiring Enroot, restore the site's intended AppArmor policy, not just
-its files. The enroot package ships the scoped profile `/etc/apparmor.d/enroot`
-and removing the package removes it. If `enroot_apparmor_global_disable` was
-enabled, `/etc/sysctl.d/zz-deepops-enroot.conf` set
-`kernel.apparmor_restrict_unprivileged_userns=0` for the whole host; the removal
-deletes that file, but not the running kernel value. Apply the site's intended
-value with the distribution's sysctl tooling (or reboot), and verify it with
-`sysctl kernel.apparmor_restrict_unprivileged_userns` where the knob exists.
+When retiring Enroot, the enroot package's scoped profile `/etc/apparmor.d/enroot`
+goes with the package. The restriction of unprivileged user namespaces
+(`kernel.apparmor_restrict_unprivileged_userns`) is roles/apparmor_userns' own,
+in `/etc/sysctl.d/zz-deepops-apparmor_userns.conf`, kept while any role that lets
+a program create user namespaces (Enroot, Podman, Apptainer, bubblewrap) is
+installed; once the last goes, the file goes and the next boot applies the
+distribution's setting.
 
 The NVIDIA driver, CUDA toolkit, container toolkit, Docker, chrony, and the
 `/etc/hosts` and hostname changes made by the generic playbooks are not Slurm

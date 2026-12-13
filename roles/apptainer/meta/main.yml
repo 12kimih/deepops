@@ -2,7 +2,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: apptainer}
-  - role: deepops_paths  # deepops_cache_dir
+  - role: deepops_paths  # deepops_cache_dir, apparmor_userns_items
 
 galaxy_info:
   namespace: deepops
