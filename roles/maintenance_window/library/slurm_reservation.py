@@ -25,6 +25,8 @@ options:
 """
 
 import shlex
+import time
+from datetime import datetime
 
 from ansible.module_utils import deepops_command, deepops_diff
 from ansible.module_utils.basic import AnsibleModule
@@ -50,18 +52,37 @@ def seconds(t):
     return t if t in ("", "now") or t.count(":") == 2 else t + ":00"
 
 
-def plan(want, have):
-    """The scontrol argument list that makes HAVE ({} when absent) match WANT, or None."""
+def started(t, now):
+    """Whether T (scontrol's time, or "now") is NOW or before."""
+    if t in ("", "now"):
+        return True
+    return datetime.strptime(seconds(t), "%Y-%m-%dT%H:%M:%S").timestamp() <= now
+
+
+def plan(want, have, now=None):
+    """The scontrol argument list that makes HAVE ({} when absent) match WANT, or None.
+    A start already past (a window applied late, or one decided on the spot) is now:
+    Slurm takes no reservation that starts in the past, and an existing one that has
+    begun keeps its start."""
+    now = time.time() if now is None else now
     name = want["name"]
     if want["state"] == "absent":
         return ["delete", f"ReservationName={name}"] if have else None
-    fields = [f"StartTime={want['start']}", f"EndTime={want['end']}", f"Users={want['users']}"]
-    create = ["create", "reservation", f"ReservationName={name}", *fields,
-              f"Nodes={want['nodes']}", f"Flags={','.join(want['flags'])}"]  # fmt: skip
+    start = "now" if started(want["start"], now) else want["start"]
+    rest = [f"EndTime={want['end']}", f"Users={want['users']}"]
     if not have:
-        return create
+        return ["create", "reservation", f"ReservationName={name}", f"StartTime={start}", *rest,
+                f"Nodes={want['nodes']}", f"Flags={','.join(want['flags'])}"]  # fmt: skip
     # Changed in place, never deleted and created again: in between, no window would
     # hold the jobs back. Flags= replaces the whole set.
+    fields = []
+    if start != "now":
+        moved = have.get("StartTime") != seconds(start)
+    else:  # due now: only one that has not begun yet is brought forward
+        moved = not started(have.get("StartTime", ""), now)
+    if moved:
+        fields.append(f"StartTime={start}")
+    fields += rest
     flags = set(filter(None, have.get("Flags", "").split(","))) - IMPLIED
     if flags != set(want["flags"]):
         fields.append(f"Flags={','.join(want['flags'])}")
@@ -73,8 +94,7 @@ def plan(want, have):
     if not nodes_ok:
         fields.append(f"Nodes={want['nodes']}")
     changed = (
-        len(fields) > 3
-        or (want["start"] != "now" and have.get("StartTime") != seconds(want["start"]))
+        len(fields) > len(rest)
         or have.get("EndTime") != seconds(want["end"])
         or have.get("Users") != want["users"]
     )
