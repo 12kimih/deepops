@@ -23,6 +23,10 @@
 # the users' environment (roles/user_environment_defaults). Cursor's CLI, OpenClaw,
 # Antigravity and VS Code's chat document no machine-wide channel: they get the rules
 # through the docs site alone (OpenClaw's Codex and Claude Code harnesses read theirs).
+# Antigravity's one machine-wide file, /etc/antigravity/admin_settings.json, takes its
+# gateway, models and browser controls and no rules; its global rules are each user's
+# ~/.gemini (antigravity.google/docs/rules; Google Cloud's "Deploy Antigravity
+# Enterprise Gateway", read 2026-12-13).
 #
 # The rules are one Markdown file the site docs publish (ai_agent_rules_url,
 # roles/ai_agent_rules_defaults). What the cluster installs is pinned by its SHA-256
