@@ -118,6 +118,25 @@
     path: "{{ _job_scratch_dropin }}"
     content: "{{ lookup('ansible.builtin.template', 'job-scratch.conf.j2') }}"
 
+# slurmd measures TmpFS (statvfs) for the TmpDisk it registers with when it starts, and
+# only then: on a running node the filesystem just mounted is unknown to it, and the
+# controller drains the node (Low TmpDisk) once slurm.conf gives it the new size. Its
+# restart touches no job: nothing used the directories before the mount (checked above).
+- name: Read whether slurmd runs
+  ansible.builtin.command:
+    argv: [systemctl, is-active, --quiet, slurmd.service]
+  register: job_scratch_slurmd_active
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only
+  when: _job_scratch_mount.source == '-' and _job_scratch_kind != 'none' and not deepops_containerized | bool and not deepops_image_build | bool
+
+- name: Let slurmd measure the new filesystem
+  systemd_unit:
+    name: slurmd.service
+    state: restarted
+  when: job_scratch_slurmd_active.rc | default(1) == 0
+
 - name: Create the local facts directory
   ansible.builtin.file:
     path: "{{ _job_scratch_fact | dirname }}"
