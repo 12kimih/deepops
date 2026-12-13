@@ -30,11 +30,13 @@ IMPORT = re.compile(r"(?m)^\s*(?:- )?import_playbook:\s*(\S+)")
 
 def imports(text, playbook):
     """Every playbook PLAYBOOK imports, at any depth, in the order a run reaches them;
-    TEXT(path) reads a repository file (each import names a path beside its importer)."""
+    TEXT(path) reads a repository file (each import names a path beside its importer),
+    None for one outside the repository's own files (a submodule's: Kubespray's
+    cluster.yml), which is listed and not read."""
     out = {}
 
     def walk(path):
-        for name in IMPORT.findall(text(path)):
+        for name in IMPORT.findall(text(path) or ""):
             child = posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
             if child not in out:
                 out[child] = None

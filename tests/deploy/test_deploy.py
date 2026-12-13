@@ -62,6 +62,19 @@ class Plan(unittest.TestCase):
             ranks.index("playbooks/generic/nfs-server.yml"), ranks.index("playbooks/generic/nfs-client.yml")
         )
 
+    def test_an_import_outside_the_tree_is_listed_and_not_read(self):
+        """A git tree has no submodule's files: Kubespray's cluster.yml read as None
+        stopped the walk with a TypeError (sync.py, 2026-12-13)."""
+        files = {
+            "playbooks/k8s.yml": "- import_playbook: ../submodules/ks/cluster.yml\n- import_playbook: a/b.yml\n",
+            "playbooks/a/b.yml": "- import_playbook: ../c.yml\n",
+            "playbooks/c.yml": "",
+        }
+        self.assertEqual(
+            deploy.repo_files.imports(files.get, "playbooks/k8s.yml"),
+            ["submodules/ks/cluster.yml", "playbooks/a/b.yml", "playbooks/c.yml"],
+        )
+
     def test_a_site_runs_its_own_kinds_order(self):
         """A standalone servers' site ran in the Slurm deploy's order, which lacks their
         own plays (tigervnc): they came last, after the plays that need them."""
