@@ -15,7 +15,7 @@
   ansible.builtin.file:
     path: "{{ prometheus_cfg_endpoint_dir }}/dcgm-exporter.yml"
     state: absent
-  when: inventory_hostname not in deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals)
+  when: inventory_hostname not in prometheus_hosts
 
 # Present only on a host with GPUs (the component map's hardware: gpus, roles/facts
 # gpus.fact), the hosts Prometheus scrapes it on.

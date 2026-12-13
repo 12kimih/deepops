@@ -119,6 +119,16 @@ class Monitor(unittest.TestCase):
         moved = deploy.Monitor(self.config(self.SERVERS, {"s2": "prometheus_port: 9191\n"}))
         self.assertEqual((moved.host, moved.port), ("s2", 9191))
 
+    def test_each_server_watching_itself_is_asked(self):
+        """monitoring_scope host: every Prometheus watches its own host alone, so each says
+        what of its host is behind; cluster: the first says it for all."""
+        one = deploy.monitors(self.config(self.SERVERS))
+        self.assertEqual([m.host for m in one], ["s2"])
+        each = self.config(self.SERVERS)
+        (each / "group_vars").mkdir()
+        (each / "group_vars" / "all.yml").write_text("monitoring_scope: host\n")
+        self.assertEqual([m.host for m in deploy.monitors(each)], ["s2", "s3"])
+
     def test_a_config_without_prometheus_is_said(self):
         with self.assertRaises(SystemExit) as said:
             deploy.Monitor(self.config("[server-cluster]\ns1\n"))

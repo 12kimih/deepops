@@ -112,10 +112,11 @@ def deploy(runs, password, first=(), run=run, say=print):
 class Monitor:
     """The config's Prometheus, as roles/prometheus_paths places it (prometheus_host,
     prometheus_port, component_expected_dir): the first host, in inventory order, the
-    prometheus component is on. Asked at its loopback address through Ansible, which
-    reaches every host of the inventory whatever the cluster's firewall; never with sudo."""
+    prometheus component is on, or HOST of them (HOSTS: all of them; SCOPE: the first's
+    monitoring_scope). Asked at its loopback address through Ansible, which reaches every
+    host of the inventory whatever the cluster's firewall; never with sudo."""
 
-    def __init__(self, config_dir=CONFIG, run=subprocess.run, sleep=time.sleep):
+    def __init__(self, config_dir=CONFIG, run=subprocess.run, sleep=time.sleep, host=None):
         import component_expected
 
         self.config_dir, self.run, self.sleep = Path(config_dir), run, sleep
@@ -129,10 +130,11 @@ class Monitor:
         hosts = [h for h in order if states.get(h, {}).get("prometheus") in ("present", "kept")]
         if not hosts:
             sys.exit(f"no host of {config_dir}/inventory runs Prometheus: the monitoring says what is behind")
-        self.host = hosts[0]
+        self.hosts, self.host = hosts, host or hosts[0]
         values = {name: v for name, (v, _) in config.resolve(self.host, owner_map).items()}
         got = {k: component_expected.value(values.get(k), values)
-               for k in ("prometheus_port", "component_expected_dir", "component_expected_file")}  # fmt: skip
+               for k in ("prometheus_port", "component_expected_dir", "component_expected_file", "monitoring_scope")}  # fmt: skip
+        self.scope = got.pop("monitoring_scope")
         if not str(got["prometheus_port"]).isdigit():
             sys.exit(f"prometheus_port of {self.host} is not a port: {got['prometheus_port']}")
         self.port = int(got["prometheus_port"])
@@ -241,12 +243,24 @@ def evaluated(rules, name):
     return 0.0
 
 
+def monitors(config_dir=CONFIG, **kw):
+    """Every Prometheus that says what is behind: the first, or with monitoring_scope host
+    each, which watches its own host alone."""
+    first = Monitor(config_dir, **kw)
+    return [first] + (
+        [Monitor(config_dir, host=h, **kw) for h in first.hosts[1:]] if first.scope == "host" else []
+    )
+
+
 def monitoring(config_dir=CONFIG):
     """The metrics' label sets, with this checkout's expected state: what is behind, what
-    the site holds back."""
-    prometheus = Monitor(config_dir)
-    prometheus.refresh()
-    return [prometheus.ask(q) for q in (BEHIND, HELD)]
+    the site holds back, from every Prometheus that watches some host."""
+    behind, held = [], []
+    for prometheus in monitors(config_dir):
+        prometheus.refresh()
+        for into, query in ((behind, BEHIND), (held, HELD)):
+            into += [m for m in prometheus.ask(query) if m not in into]
+    return [behind, held]
 
 
 def names(text):

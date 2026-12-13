@@ -5,11 +5,19 @@
 prometheus_config_dir: /etc/prometheus
 prometheus_cfg_endpoint_dir: "{{ prometheus_config_dir }}/endpoints"
 prometheus_port: 9090
+# What one monitoring stack (Prometheus, Alertmanager, Grafana) watches: cluster, every
+# host, from the first host the prometheus component is on; host, its own host alone, on
+# every host it is on (servers people use each apart, each with its own Grafana and
+# heartbeat, none hidden by another's outage).
+monitoring_scope: cluster
 # Where other hosts reach Prometheus' HTTP API (the cluster's commands): the first host
-# the prometheus component is on (deepops_components); empty without one.
+# the prometheus component is on (deepops_components), or with monitoring_scope host a
+# host's own where it runs one; empty without one.
 prometheus_host: >-
-  {{ deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals)
-     | first | default('') }}
+  {{ inventory_hostname if monitoring_scope == 'host' and inventory_hostname in prometheus_hosts
+     else prometheus_hosts | first | default('') }}
+# Every host the prometheus component is on, in inventory order.
+prometheus_hosts: "{{ deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals) }}"
 prometheus_url: "{{ 'http://' ~ prometheus_host ~ ':' ~ prometheus_port if prometheus_host else '' }}"
 alertmanager_port: 9093
 # Basic authentication (the exporter toolkit's --web.config.file) on the monitoring

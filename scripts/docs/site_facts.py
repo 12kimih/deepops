@@ -397,6 +397,8 @@ _JINJA.filters["bool"] = to_bool  # Ansible's (plugins/module_utils/deepops_bool
 # Ansible's own, for the mappings a site completes (system_accounts: the declared
 # accounts with the site's system_account_ids).
 _JINJA.filters["combine"] = ansible_combine
+# The web gateway's URL formula (roles/web_gateway_defaults web_gateway_url), the plugin's.
+_JINJA.filters["web_url"] = _filter("web_gateway").web_url
 
 
 @functools.cache

@@ -6,10 +6,8 @@
 # The public name and port people open, with TLS. The gateway listens on this port only.
 web_gateway_server_name: ""
 web_gateway_port: 443
-# The URL (empty without a name); 443 is not written.
-web_gateway_url: >-
-  {{ ('https://' ~ web_gateway_server_name ~ ('' if web_gateway_port | int == 443
-      else ':' ~ (web_gateway_port | int)) ~ '/') if web_gateway_server_name | length > 0 else '' }}
+# The URL (empty without a name); 443 is not written (plugins/filter/web_gateway.py).
+web_gateway_url: "{{ web_gateway_server_name | web_url(web_gateway_port) }}"
 
 # Every request, the connection's own address first. The name the packages' own log
 # rotation covers (/var/log/nginx/*.log).

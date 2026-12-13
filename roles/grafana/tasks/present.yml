@@ -161,7 +161,7 @@
         name: "{{ grafana_slack_app_name }}"
         description: Sign in to Grafana with Slack
       oauth_config:
-        redirect_urls: ["{{ _grafana_slack_redirect_url }}"]
+        redirect_urls: "{{ _grafana_slack_redirect_urls }}"
         scopes: {user: "{{ _grafana_slack_scopes }}"}
       settings:
         org_deploy_enabled: false

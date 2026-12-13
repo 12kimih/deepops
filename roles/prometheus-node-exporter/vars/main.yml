@@ -2,7 +2,7 @@
 # A Prometheus host also reads the expected component state (prometheus_paths), seen
 # through the host's root mount.
 node_exporter_expected: >-
-  {{ inventory_hostname in deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals) }}
+  {{ inventory_hostname in prometheus_hosts }}
 # What the host's mandatory access control would keep from the exporter, lifted for its
 # container alone (docker run --security-opt), by the family's system: AppArmor on
 # Ubuntu, SELinux (enforcing from the install) on Rocky Linux. Never by switching the

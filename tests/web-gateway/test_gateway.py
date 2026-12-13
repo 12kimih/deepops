@@ -24,6 +24,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/lib"))
 import containers  # noqa: E402
+import in_tree  # noqa: E402
 
 NAME = "deepops-web-gateway-test"
 SITE = "grafana.example.org"
@@ -86,6 +87,7 @@ def rendered(template="deepops-web-gateway.conf.j2", **extra):
     env.filters["regex_replace"] = lambda v, pattern, repl="": __import__("re").sub(pattern, repl, v)
     env.tests["match"] = lambda v, pattern: __import__("re").match(pattern, v) is not None
     env.filters["bool"] = lambda v: v in (True, "True", "true", "yes", "1", 1)
+    env.filters["web_url"] = in_tree.load("plugins/filter/web_gateway.py").web_url
 
     def value(v, known):  # one of the role's templated values, rendered as Ansible would
         if not (isinstance(v, str) and "{{" in v):

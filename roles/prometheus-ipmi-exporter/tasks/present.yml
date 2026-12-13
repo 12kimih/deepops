@@ -15,7 +15,7 @@
   ansible.builtin.file:
     path: "{{ prometheus_cfg_endpoint_dir }}/ipmi-exporter.yml"
     state: absent
-  when: inventory_hostname not in deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals)
+  when: inventory_hostname not in prometheus_hosts
 
 - name: Pull the image
   ansible.builtin.include_role:

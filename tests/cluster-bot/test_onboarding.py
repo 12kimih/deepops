@@ -16,7 +16,10 @@ sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))  # cluster_tools
 from cluster_bot import onboarding  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests/lib"))
+import in_tree  # noqa: E402
 from fake_slack import FakeDM  # noqa: E402
+
+web_url = in_tree.load("plugins/filter/web_gateway.py").web_url
 
 
 class DMs(FakeDM):
@@ -36,6 +39,7 @@ SOURCE = ROOT / "roles/cluster_bot/files/cluster_bot/onboarding.py"
 def connect_setting(**site):
     """cluster_bot_connect as the role default renders it with SITE's settings."""
     env = Environment()  # noqa: S701 (not HTML)
+    env.filters["web_url"] = web_url
     gateway = yaml.safe_load((ROOT / "roles/web_gateway_defaults/defaults/main.yml").read_text())
     info = yaml.safe_load((ROOT / "roles/cluster_info_defaults/defaults/main.yml").read_text())
     site = {**info, **gateway, **site}

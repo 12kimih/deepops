@@ -53,8 +53,11 @@ and component playbooks for every kind.
 | Standalone servers | `server-cluster`, `server-metric` | `playbooks/server-cluster.yml` | `server_enable_*` |
 
 Standalone servers are hosts kept alike that run no scheduler: people log in to each and
-work there. One of them, the host of `server-metric`, runs Prometheus, Alertmanager,
-Grafana and the cluster's Slack app. They trust one another by address, not by network
+work there. The hosts of `server-metric` run Prometheus, Alertmanager and Grafana: one of
+them watches every server, or with `monitoring_scope: host` each watches only itself,
+with its own Grafana address and its own heartbeat (`alertmanager_heartbeat_url` in its
+host_vars), so one server's outage hides no other's. One Slack app signs people in to
+every Grafana (its manifest lists each one's redirect URL). They trust one another by address, not by network
 (`cluster_networks` holds each server's address as a `/32`), as they often stand on
 networks shared with others, and what the published rules say of jobs is off there.
 

@@ -15,7 +15,7 @@
   ansible.builtin.file:
     path: "{{ prometheus_cfg_endpoint_dir }}/node-exporter.yml"
     state: absent
-  when: inventory_hostname not in deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals)
+  when: inventory_hostname not in prometheus_hosts
 
 # The textfile directory it binds is a tmpfs: made at every boot, before the container
 # starts (a missing bind source stops it; nothing else made it on every host).

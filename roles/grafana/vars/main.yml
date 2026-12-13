@@ -39,6 +39,12 @@ _grafana_slack_keys_url: https://slack.com/openid/connect/keys
 # What Grafana asks Slack for (grafana.ini) and so what the app declares (its manifest).
 _grafana_slack_scopes: [openid]
 _grafana_slack_redirect_url: "{{ grafana_root_url }}login/generic_oauth"
+# The manifest's: every Grafana host's, so one Slack app serves them all (monitoring_scope
+# host gives each server its own Grafana).
+_grafana_slack_redirect_urls: >-
+  {{ deepops_component_registry | component_hosts(groups, 'grafana', deepops_component_removals)
+     | web_roots(hostvars, 'grafana_root_url', web_gateway_server_name, web_gateway_port)
+     | select('match', 'https://') | map('regex_replace', '$', 'login/generic_oauth') | list }}
 _grafana_slack_manifest: "{{ grafana_config_dir }}/slack-login-manifest.json"
 # Slack takes an https redirect URL only.
 _grafana_slack_possible: "{{ grafana_root_url is match('https://') }}"
