@@ -288,14 +288,14 @@ class EgressMetricsTests(unittest.TestCase):
         self.assertEqual({entry[5] for entry in self.listeners(self.metrics(TABLE, None))}, {"true"})
 
     def test_an_outbound_ssh_bucket_is_no_address_set(self):
-        """2026-12-03: while a user's outbound SSH bucket lived (uid . address, roles/
+        """While a user's outbound SSH bucket lived (uid . address, roles/
         egress_policy ssh_user4), every run failed reading its element as an address and
         the unit failed 16 times in a day. A set keyed by a concatenation is skipped; the
         address and port sets still read."""
         table = {"nftables": [*INBOUND["nftables"],
                               {"set": {"family": "inet", "name": "ssh_user4", "table": "ingress_policy",
                                        "type": ["uid", "ipv4_addr"], "flags": ["timeout", "dynamic"],
-                                       "elem": [{"elem": {"val": {"concat": [1027, "203.0.113.4"]},
+                                       "elem": [{"elem": {"val": {"concat": [2001, "203.0.113.4"]},
                                                           "timeout": 600, "expires": 571}}]}}]}  # fmt: skip
         state = em.policy(table)
         self.assertNotIn("ssh_user4", state["sets"])
