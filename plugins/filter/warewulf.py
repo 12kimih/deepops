@@ -7,6 +7,9 @@ hostvars | warewulf_nodes(hosts, profile, devices, netdev) -> the `nodes` of nod
 hostvars | warewulf_sets(hosts, profile, image) -> {set: {image, hosts}}, the node sets
 nodes | warewulf_hosts        -> ["10.0.2.1 n1", ...], the nodes' hosts-file lines
 settings | warewulf_profile_fields -> the deepops profile of nodes.conf
+server_file | warewulf_id_squatters(image_file) -> names only the image has, on a server id
+server_file | warewulf_id_moves(image_file, low, high) -> {name: [from, to]} for those
+server_file | warewulf_id_renumbered(image_file) -> names both have, numbered apart
 
 nodes.conf is Warewulf's node registry, "edited directly or managed with configuration
 management" (Node Configuration). Each node is a host of [warewulf-node]: its name is
@@ -262,10 +265,61 @@ def warewulf_hosts(nodes):
     return [f"{node['network devices'][NETNAME]['ipaddr']} {name}" for name, node in (nodes or {}).items()]
 
 
+def _ids(text):
+    """{name: id} of a passwd or group file's text."""
+    out = {}
+    for line in (text or "").splitlines():
+        fields = line.split(":")
+        if len(fields) > 2 and fields[2].isdigit():
+            out.setdefault(fields[0], int(fields[2]))
+    return out
+
+
+def warewulf_id_squatters(server_text, image_text):
+    """The names of an image's passwd or group file (IMAGE_TEXT) that the server's
+    (SERVER_TEXT) lacks and whose number is one of the server's names', sorted.
+
+    `wwctl image syncuser` gives an image the server's number for each name both have,
+    renumbering the image's files, and keeps the names only the image has; it stops where
+    such a name holds a number the server gives another ("id(985) collision:
+    host(unbound) image(cockpit-wsinstance)"), and Warewulf's resolution is to "add
+    'cockpit-wsinstance' to the local host and re-run syncuser" (its warning). The nodes'
+    files merge the same way (the syncuser overlay), so the name would share the number
+    there. These are the names to add to the server first."""
+    server, image = _ids(server_text), _ids(image_text)
+    taken = set(server.values())
+    return sorted(name for name, number in image.items() if name not in server and number in taken)
+
+
+def warewulf_id_moves(server_text, image_text, low=201, high=999):
+    """{name: [number, new number]} for each of warewulf_id_squatters: the lowest system
+    numbers (LOW to HIGH, login.defs' SYS_UID_MIN to SYS_UID_MAX) that neither file uses,
+    in name order, so a run makes the same choice again."""
+    used = set(_ids(server_text).values()) | set(_ids(image_text).values())
+    image, moves = _ids(image_text), {}
+    free = (n for n in range(int(low), int(high) + 1) if n not in used)
+    for name in warewulf_id_squatters(server_text, image_text):
+        to = next(free, None)
+        if to is None:
+            raise ValueError(f"no free system number from {low} to {high} for {name}")
+        moves[name] = [image[name], to]
+    return moves
+
+
+def warewulf_id_renumbered(server_text, image_text):
+    """The names both files have under different numbers, sorted: what `wwctl image
+    syncuser --write` renumbers in the image (its files' owners with them)."""
+    server, image = _ids(server_text), _ids(image_text)
+    return sorted(name for name, number in image.items() if name in server and server[name] != number)
+
+
 class FilterModule:
     def filters(self):
         return {
             "warewulf_hosts": warewulf_hosts,
+            "warewulf_id_moves": warewulf_id_moves,
+            "warewulf_id_renumbered": warewulf_id_renumbered,
+            "warewulf_id_squatters": warewulf_id_squatters,
             "warewulf_image_name": warewulf_image_name,
             "warewulf_image_source": warewulf_image_source,
             "warewulf_network": warewulf_network,

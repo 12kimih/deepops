@@ -77,6 +77,86 @@
       - "{{ _warewulf_file_caps_record }}"
     unless: [sh, -c, 'sh -c "$3" sh "$1" | cmp -s - "$1$2"', sh, "{{ _warewulf_image_rootfs }}", "{{ _warewulf_file_caps }}", "{{ _warewulf_file_caps_record }}"]
 
+# The accounts the roles' packages made in the image (unbound) took the image's next free
+# numbers, which need not be the server's for the same name, while the nodes get the
+# server's numbers for every name it has (the syncuser overlay, warewulf_accounts_from_server):
+# the image's files would belong to no one, or to another name (unbound could not write its
+# trust anchor, 2026-12-13). `wwctl image syncuser --write` gives the image the server's
+# numbers and renumbers its files' owners (Images, Syncuser), as at import. It refuses a
+# name only the image has on a number the server gives another (the base image's
+# cockpit-wsinstance on the hub's unbound group): that name moves first, in the image
+# alone, to a system number neither uses (groupmod and usermod on the image's files,
+# --root), its files with it (groupmod(8): "You should change the group ownership of
+# files manually"), and the server is left as it is.
+- name: Read the server's and the image's account files
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop:
+    - /etc/passwd
+    - /etc/group
+    - "{{ _warewulf_image_rootfs }}/etc/passwd"
+    - "{{ _warewulf_image_rootfs }}/etc/group"
+  register: warewulf_image_accounts
+
+- name: Move the image's own groups off the server's numbers
+  change_command:
+    argv:
+      - sh
+      - -c
+      - 'groupmod --root "$1" -g "$4" "$2" && find "$1" -xdev -gid "$3" -exec chgrp -h "$4" {} +'
+      - sh
+      - "{{ _warewulf_image_rootfs }}"
+      - "{{ item.key }}"
+      - "{{ item.value[0] }}"
+      - "{{ item.value[1] }}"
+  loop: "{{ _server_groups | warewulf_id_moves(_image_groups) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}: {{ item.value[0] }} -> {{ item.value[1] }}"
+  vars: &warewulf_account_files
+    _server_users: "{{ warewulf_image_accounts.results[0].content | b64decode }}"
+    _server_groups: "{{ warewulf_image_accounts.results[1].content | b64decode }}"
+    _image_users: "{{ warewulf_image_accounts.results[2].content | b64decode }}"
+    _image_groups: "{{ warewulf_image_accounts.results[3].content | b64decode }}"
+
+- name: Move the image's own accounts off the server's numbers
+  change_command:
+    argv:
+      - sh
+      - -c
+      - 'usermod --root "$1" -u "$4" "$2" && find "$1" -xdev -uid "$3" -exec chown -h "$4" {} +'
+      - sh
+      - "{{ _warewulf_image_rootfs }}"
+      - "{{ item.key }}"
+      - "{{ item.value[0] }}"
+      - "{{ item.value[1] }}"
+  loop: "{{ _server_users | warewulf_id_moves(_image_users) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}: {{ item.value[0] }} -> {{ item.value[1] }}"
+  vars: *warewulf_account_files
+
+- name: Read the image's account files again
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: ["{{ _warewulf_image_rootfs }}/etc/passwd", "{{ _warewulf_image_rootfs }}/etc/group"]
+  register: warewulf_image_accounts_moved
+
+- name: Give the image the server's account numbers
+  change_command:
+    argv: [wwctl, image, syncuser, --write, "{{ _warewulf_set_image_name }}"]
+  register: warewulf_image_syncuser
+  # wwctl exits 0 on a collision too, saying ERROR
+  failed_when: >-
+    not ansible_check_mode and (warewulf_image_syncuser.rc != 0
+    or 'ERROR' in warewulf_image_syncuser.stdout ~ warewulf_image_syncuser.stderr)
+  when: >-
+    (_server_users | warewulf_id_renumbered(_image_users)
+     + _server_groups | warewulf_id_renumbered(_image_groups)) | length > 0
+  vars:
+    _server_users: "{{ warewulf_image_accounts.results[0].content | b64decode }}"
+    _server_groups: "{{ warewulf_image_accounts.results[1].content | b64decode }}"
+    _image_users: "{{ warewulf_image_accounts_moved.results[0].content | b64decode }}"
+    _image_groups: "{{ warewulf_image_accounts_moved.results[1].content | b64decode }}"
+
 - name: Build the image
   change_command:
     argv: [wwctl, image, build, "{{ _warewulf_set_image_name }}"]

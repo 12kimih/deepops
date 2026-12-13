@@ -40,6 +40,36 @@ class Images(unittest.TestCase):
                 self.assertRegex(_ww.warewulf_image_name(ref), r"^[\w.:-]+$")
 
 
+class Accounts(unittest.TestCase):
+    """2026-12-13: the hub's own unbound took group number 985 after the image was
+    imported, which the image's cockpit-wsinstance held; syncuser stopped there, the
+    image kept its own numbers for unbound, and unbound on the nodes could not write its
+    trust anchor (Permission denied), so slurmd, after it, never started."""
+
+    SERVER = "root:x:0:\nunbound:x:985:\nwheel:x:10:ik\n"
+    IMAGE = "root:x:0:\nwheel:x:10:\nunbound:x:970:\ncockpit-wsinstance:x:985:\nchrony:x:990:\n"
+
+    def test_an_image_only_name_on_a_server_number(self):
+        self.assertEqual(_ww.warewulf_id_squatters(self.SERVER, self.IMAGE), ["cockpit-wsinstance"])
+
+    def test_names_both_have_are_syncusers_to_renumber(self):
+        # unbound differs (970 against 985): syncuser renumbers it; chrony is the image's alone
+        self.assertEqual(_ww.warewulf_id_squatters(self.SERVER, "unbound:x:970:\nchrony:x:990:\n"), [])
+        self.assertEqual(_ww.warewulf_id_renumbered(self.SERVER, self.IMAGE), ["unbound"])
+        self.assertEqual(_ww.warewulf_id_renumbered(self.SERVER, self.SERVER), [])
+
+    def test_a_squatter_moves_to_the_lowest_number_neither_uses(self):
+        image = self.IMAGE + "a:x:201:\n"
+        self.assertEqual(_ww.warewulf_id_moves(self.SERVER, image), {"cockpit-wsinstance": [985, 202]})
+        self.assertEqual(_ww.warewulf_id_moves(self.SERVER, self.SERVER), {})
+        with self.assertRaises(ValueError):
+            _ww.warewulf_id_moves(self.SERVER, image, 201, 201)
+
+    def test_empty_and_odd_lines(self):
+        self.assertEqual(_ww.warewulf_id_squatters("", "a:x:1:\n"), [])
+        self.assertEqual(_ww.warewulf_id_squatters("a:x:1:\n", "# comment\n\nb:x:1:\nc:x::\n"), ["b"])
+
+
 class Network(unittest.TestCase):
     def test_the_network_of_an_address(self):
         self.assertEqual(_ww.warewulf_network("10.0.2.7", "255.255.252.0"), "10.0.0.0")
