@@ -157,7 +157,9 @@ class SignIn(unittest.TestCase):
             try:
                 urllib.request.urlopen(f"{cls.url}/api/health", timeout=5).close()
                 break
-            except OSError:
+            except OSError as e:
+                if isinstance(e, urllib.error.HTTPError):
+                    e.close()
                 if time.monotonic() > end:
                     raise AssertionError(cls.logs()) from None
                 time.sleep(0.5)
