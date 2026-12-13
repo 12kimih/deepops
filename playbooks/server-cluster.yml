@@ -26,6 +26,12 @@
   import_playbook: generic/disable-cloud-init.yml
   when: deepops_disable_cloud_init
 
+# Every server's name in each one's /etc/hosts: the monitoring's targets use them.
+- name: Configure hostnames, /etc/hosts
+  import_playbook: generic/hosts.yml
+  tags:
+    - set-hosts
+
 - name: Configure each host's network from host_vars, one host at a time
   import_playbook: generic/netplan.yml
 
