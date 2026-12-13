@@ -1,0 +1,5 @@
+---
+galaxy_info:
+  namespace: deepops
+  role_name: firewalld_open
+dependencies: []

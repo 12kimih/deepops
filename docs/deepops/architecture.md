@@ -144,6 +144,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── enroot_defaults
 │   ├── facts
 │   ├── fail2ban
+│   ├── firewalld_open
 │   ├── free_space
 │   ├── gpu_diag_idle
 │   ├── grafana

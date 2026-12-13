@@ -17,8 +17,11 @@
   ansible.builtin.include_tasks: server.yml
   tags: always
 
-- name: Open the firewall for it
-  ansible.builtin.include_tasks: firewall.yml
+- name: Let the clients reach it through firewalld
+  ansible.builtin.include_role:
+    name: firewalld_open
+  vars:
+    firewalld_open_services: [mountd, rpc-bind, nfs]
   tags: always
 
 - name: Record the component as present

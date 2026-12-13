@@ -161,7 +161,7 @@ upstreams:
       - id: firewall-ntp
         text: 'Opening the firewall: "NTP uses UDP port 123. Open it with firewalld: sudo firewall-cmd --permanent --add-service=ntp; sudo firewall-cmd --reload". On a serving host where firewalld is installed the role enables the ntp service permanently and at once (where firewalld runs), which is the permanent rule loaded without a reload.'
         source: https://docs.rockylinux.org/guides/automation/configuring_chrony/
-        code: ["roles/deepops_chrony/tasks/present.yml#Open the NTP port in firewalld"]
+        code: ["roles/deepops_chrony/tasks/present.yml#Let the clients reach the time server through firewalld", "roles/firewalld_open/tasks/main.yml#Set the services in firewalld"]
         verdict: conforms
       - id: command-local
         text: '"By default, chronyd binds the UDP sockets to the addresses 127.0.0.1 and ::1 (i.e. the loopback interface). This blocks all access except from localhost"; chronyc(1): "commands that affect the behaviour of chronyd are allowed only through the Unix domain socket", which "is accessible locally by the root or chrony user".'

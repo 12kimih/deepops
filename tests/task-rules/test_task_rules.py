@@ -194,6 +194,9 @@
    ${conf%/*}, failed every write with "unsupported format character" while --check,
    which validates nothing, passed; the controller stayed stopped mid-upgrade
    (2026-12-11). Spell it without one (dirname), or double it.
+42. A role opens firewalld through roles/firewalld_open, never the firewalld module
+   itself: four roles had four tests of whether the host has one, and three wrote to a
+   firewalld the ingress policy had masked (2026-12-13).
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -1525,6 +1528,15 @@ class TaskRules(unittest.TestCase):
                 if name == "modprobe" and "persistent" in args:
                     offenders.append(f"{rel(path)}: {task.get('name')}")
         self.assertEqual(offenders, [], "include roles/kernel_modules (rule 29)")
+        scan.check(self)
+
+    def test_firewalld_is_opened_one_way(self):
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, ansible_files()):
+            for task in tasks(path):
+                if module(task)[0] == "firewalld" and not rel(path).startswith("roles/firewalld_open/"):
+                    offenders.append(f"{rel(path)}: {task.get('name')}")
+        self.assertEqual(offenders, [], "include roles/firewalld_open (rule 42)")
         scan.check(self)
 
     def test_modules_run_commands_bounded(self):

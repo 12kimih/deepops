@@ -174,17 +174,16 @@ class Serving(unittest.TestCase):
         self.assertEqual(directives(lines, "server"), ["10.0.0.1 iburst", "ntp1 iburst"])
 
     def test_only_a_serving_host_opens_the_ntp_port(self):
-        # The Rocky Linux guide's firewall-cmd --add-service=ntp, where firewalld is.
-        opens = task("Open the NTP port in firewalld")
-        self.assertEqual(opens["ansible.posix.firewalld"]["service"], "ntp")
-        found = {"chrony_firewalld_ntp": {"stat": {"exists": True}}}
+        # The Rocky Linux guide's firewall-cmd --add-service=ntp.
+        opens = task("Let the clients reach the time server through firewalld")
+        self.assertEqual(opens["vars"], {"firewalld_open_services": ["ntp"]})
         for host, settings, expected in (
             ("master", self.SERVED, True),
             ("n1", self.SERVED, False),
             ("n1", {}, False),
         ):
             with self.subTest(host=host, settings=settings):
-                values = variables(host, "rocky-9", **settings) | found
+                values = variables(host, "rocky-9", **settings)
                 self.assertEqual(condition(opens["when"], values), expected)
 
 

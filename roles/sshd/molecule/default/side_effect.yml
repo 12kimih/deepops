@@ -22,6 +22,7 @@
         - name: Run the role with it
           ansible.builtin.include_role:
             name: sshd
+            public: true  # the settings' defaults reach the roles it includes
           vars:
             sshd_settings: {NotAKeyword: "yes"}
 

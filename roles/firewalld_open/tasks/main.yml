@@ -1,0 +1,28 @@
+---
+- name: Ask whether firewalld keeps this host's firewall
+  ansible.builtin.command:
+    argv: [sh, -c, "systemctl -q is-enabled firewalld.service || systemctl -q is-active firewalld.service"]
+  register: firewalld_open_keeps
+  changed_when: false
+  failed_when: false  # not installed, masked, or no systemd: another firewall or none
+  check_mode: false  # read-only; --check needs the result
+
+- name: Set the services in firewalld
+  ansible.posix.firewalld:
+    service: "{{ item }}"
+    permanent: true
+    immediate: true
+    offline: true
+    state: "{{ firewalld_open_state }}"
+  loop: "{{ firewalld_open_services }}"
+  when: firewalld_open_keeps.rc == 0
+
+- name: Set the ports in firewalld
+  ansible.posix.firewalld:
+    port: "{{ item }}"
+    permanent: true
+    immediate: true
+    offline: true
+    state: "{{ firewalld_open_state }}"
+  loop: "{{ firewalld_open_ports }}"
+  when: firewalld_open_keeps.rc == 0

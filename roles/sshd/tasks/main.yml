@@ -45,24 +45,13 @@
         - deepops_selinux | bool
         - not (ansible_check_mode and sshd_install is changed)
 
-    # Where firewalld keeps the host's firewall (Rocky Linux's default), each port beside
-    # 22, which its ssh service opens, is opened in the default zone, permanently and at
-    # once where it runs: Red Hat's firewall-cmd --add-port PORT/tcp, then
-    # --runtime-to-permanent. Only opened: a port sshd no longer uses is the site's to close.
-    - name: Look for firewalld
-      ansible.builtin.stat:
-        path: /usr/sbin/firewalld
-      register: sshd_firewalld
-
+    # Each port beside 22, which firewalld's ssh service opens. Only opened: a port sshd
+    # no longer uses is the site's to close.
     - name: Open sshd's ports in firewalld
-      ansible.posix.firewalld:
-        port: "{{ item }}/tcp"
-        permanent: true
-        immediate: true
-        offline: true
-        state: enabled
-      loop: "{{ sshd_listen_ports | map('int') | reject('eq', 22) | list }}"
-      when: sshd_firewalld.stat.exists
+      ansible.builtin.include_role:
+        name: firewalld_open
+      vars:
+        firewalld_open_ports: "{{ sshd_listen_ports | map('int') | reject('eq', 22) | map('regex_replace', '$', '/tcp') | list }}"
 
     # Where ssh.socket starts sshd, its ports come from the configuration: a generator
     # turns the Port lines into the socket's ListenStream at daemon-reload.

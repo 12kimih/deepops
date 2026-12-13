@@ -1,15 +1,12 @@
 ---
 # The server goes; the exported data on disk and the client side stay. On RHEL the server
 # lives in nfs-utils with the client, so only its unit goes (and its firewall services).
-- name: Close the firewall for the server (RHEL family)
-  ansible.posix.firewalld:
-    service: "{{ item }}"
-    permanent: true
-    state: disabled
-    immediate: true
-  loop: [mountd, rpc-bind, nfs]
-  failed_when: false
-  when: ansible_facts.os_family == "RedHat"
+- name: Close the server's services in firewalld
+  ansible.builtin.include_role:
+    name: firewalld_open
+  vars:
+    firewalld_open_services: [mountd, rpc-bind, nfs]
+    firewalld_open_state: disabled
 
 - name: Remove what this component installed
   ansible.builtin.include_role:

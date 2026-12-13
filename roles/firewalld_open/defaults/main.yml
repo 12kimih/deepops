@@ -1,0 +1,16 @@
+---
+# firewalld_open -- let what a role serves through firewalld, the one way roles do it:
+#
+#   - ansible.builtin.include_role:
+#       name: firewalld_open
+#     vars:
+#       firewalld_open_services: [ntp]      # firewalld's own service names
+#       firewalld_open_ports: [2222/tcp]    # what no service of its names
+#
+# Only where firewalld keeps the host's firewall (Rocky Linux's default): enabled or
+# running. Where it is not installed, or roles/ingress_policy took over and masked it,
+# nothing is written to it. In the default zone, permanently, and at once while it runs.
+firewalld_open_services: []
+firewalld_open_ports: []
+# disabled closes them again, for a role's absent path.
+firewalld_open_state: enabled
