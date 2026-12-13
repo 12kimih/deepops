@@ -172,7 +172,8 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.go({"tools": 4}, first=()), ([("tools", "exit 4"), *left], ["tools"]))
         self.assertEqual(self.go({"tools": 2}), ([("tools", "exit 2"), *left], ["tools"]))
 
-    def test_the_password_reaches_sudo(self):
+    def sudo(self, password):
+        """What sudo got: (exit code, its arguments, the password it read)."""
         with tempfile.TemporaryDirectory() as d:
             play, hosts = Path(d) / "play.yml", Path(d) / "hosts"
             hosts.write_text("localhost ansible_connection=local\n")
@@ -187,16 +188,31 @@ class Runs(unittest.TestCase):
                 """)
             )
             fake = Path(d) / "sudo"
-            # sudo's prompt (-p TEXT), the password from its standard input, then the command
+            # Its arguments; with a prompt (-p TEXT) TEXT, then the password from its standard input;
+            # then the command, from /bin/sh on.
             fake.write_text(
-                '#!/bin/sh\nwhile [ "$1" != "-p" ]; do shift || exit 9; done\nprintf "%s" "$2" >&2; read -r word\n'
-                f'printf "%s" "$word" > {d}/got; shift 4; exec "$@"\n'
+                f'#!/bin/sh\nprintf "%s " "$@" > {d}/args\n'
+                'p=; for a; do [ "$p" = -p ] && { printf "%s" "$a" >&2; read -r word; '
+                f'printf "%s" "$word" > {d}/got; }}; p=$a; done\n'
+                'while [ "$1" != /bin/sh ]; do shift || exit 9; done\nexec "$@"\n'
             )
             fake.chmod(0o755)
             env = unrecorded.env(ANSIBLE_STDOUT_CALLBACK="default", ANSIBLE_INVENTORY=str(hosts))
             with mock.patch.dict("os.environ", env, clear=True):
-                code = deploy.run(str(play), ["localhost"], "pa ss'w$rd")
-            self.assertEqual((code, (Path(d) / "got").read_text()), (0, "pa ss'w$rd"))
+                code = deploy.run(str(play), ["localhost"], password)
+            got = Path(d) / "got"
+            return code, (Path(d) / "args").read_text().split(), got.read_text() if got.exists() else None
+
+    def test_the_password_reaches_sudo(self):
+        code, _, got = self.sudo("pa ss'w$rd")
+        self.assertEqual((code, got), (0, "pa ss'w$rd"))
+
+    def test_an_empty_password_gives_sudo_none(self):
+        """Ansible refused an empty password file, so no host whose sudo asks for none
+        could be deployed (2026-12-14)."""
+        code, args, got = self.sudo("")
+        self.assertEqual((code, got), (0, None))
+        self.assertIn("-n", args, "sudo never waits for a password")
 
 
 if __name__ == "__main__":

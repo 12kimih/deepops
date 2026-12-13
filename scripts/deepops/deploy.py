@@ -10,7 +10,8 @@ as the site's deploy does, and runs each playbook by
 itself on the hosts that lack it: one that fails is said at the end and stops no other.
 What the site holds back (deepops_deploy_holds) is never run, and always said with its
 reason. The sudo password is asked once and handed to each run on its standard input,
-never in a file or an argument.
+never in a file or an argument; left empty, the runs give sudo none (hosts whose sudo
+asks for none).
 
 Usage (from the deepops directory, as yourself):
   uv run scripts/deepops/deploy.py --list            # what is behind, and where
@@ -79,6 +80,10 @@ def plan(samples, ranks, limit=(), only=(), skip=()):
 
 def run(playbook, hosts, password):
     tool = shutil.which("ansible-playbook", path=str(Path(sys.executable).parent)) or "ansible-playbook"
+    if not password:  # ansible-playbook refuses an empty password file
+        return subprocess.run(
+            [tool, "-l", ",".join(hosts), playbook], cwd=ROOT, stdin=subprocess.DEVNULL
+        ).returncode
     argv = [tool, "--become-password-file", "-", "-l", ",".join(hosts), playbook]  # -: standard input
     return subprocess.run(argv, cwd=ROOT, input=password.encode() + b"\n").returncode
 
@@ -178,7 +183,7 @@ def main(argv):
         print("nothing is behind")
     if args.list or not runs:
         return 0
-    password = getpass.getpass(f"{len(runs)} playbooks. BECOME password: ")
+    password = getpass.getpass(f"{len(runs)} playbooks. BECOME password (empty: sudo asks none): ")
     started = time.time()
     failed = deploy(runs, password, first=component_playbooks.movers()[:1])
     print(
