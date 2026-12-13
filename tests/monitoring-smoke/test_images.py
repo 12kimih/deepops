@@ -291,7 +291,9 @@ class MonitoringImages(unittest.TestCase):
         # The site's links (site.tmpl, rendered with SITE): the alert's dashboard under
         # Grafana's root from an hour before it began, until now or until it ended, and
         # the alert's entry in the alert reference.
-        board = " <https://portal.example.com/grafana/d/hosts?var-nodename={host}&from=1795910400000&to={to}|dashboard>"
+        board = (
+            " <https://grafana.example.com/d/hosts?var-nodename={host}&from=1795910400000&to={to}|dashboard>"
+        )
         reference = "\n<https://git.example/deepops/docs/alerts.md#hostdown|HostDown in the alert reference>"
 
         def alert(host, status):
