@@ -277,7 +277,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nvidia_driver | NVIDIA GPU driver | `620` | 43 requirements | `return-thunk-blobs` (R620 precompiled objects without return thunks (kernel warning at load), 2027-01-05 other)<br>`hopper-vbios` (R620 release notes (Hopper VBIOS), 2027-01-05 other)<br>`repo-headers` (nvidia F7, 2027-01-05 other)<br>`archive-pin-reach` (nvidia F4, 2027-01-05 other)<br>`removal-list` (nvidia F5, 2027-01-05 other)<br>`profiling-counters` (nvidia F16, 2026-12-31 user)<br>`claim-module-license` (nvidia F9 unverified claim (C11), 2027-01-05 other) |
 | openhpc_repos | OpenHPC 3.x repository (Rocky Linux 9) | `3.6` | 6 requirements |  |
 | openhpc_repos | OpenHPC 4.x repository (Rocky Linux 10) | `4.2.1` | 6 requirements |  |
-| openmpi | Open MPI | `5.0.11` | 3 requirements | `external-pmix` (scheduler 8 deviation (internal PMIx), its reason an unverified claim, parked other)<br>`v5-configure-claim` (scheduler 8 unverified claim (v5 configure options), parked other) |
+| openmpi | Open MPI | `5.0.11` | 4 requirements | `external-pmix` (scheduler 8 deviation (internal PMIx), its reason an unverified claim, parked other)<br>`v5-configure-claim` (scheduler 8 unverified claim (v5 configure options), parked other) |
 | os_updates | unattended-upgrades | `ubuntu-24.04` | 11 requirements | `held-services` (os-base OSU-1, 2027-01-05 other)<br>`reboot-program-timeout` (os-base OSU-2, 2027-01-05 other)<br>`reexec-hang` (os-base OSU unverified claim (daemon-reexec hang), 2027-01-05 other) |
 | os_updates | needrestart | `ubuntu-24.04` | 2 requirements | `outdated-services-seen` (os-base OSU-3, 2027-01-05 other) |
 | os_updates | Ubuntu archive sources (apt) | `ubuntu-24.04` | 4 requirements |  |

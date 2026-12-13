@@ -5,3 +5,6 @@ openmpi_deps:
   - pmix-devel
   - hwloc-devel
   - libevent-devel
+  # UCX's headers: Open MPI 5 reaches InfiniBand and RoCE only through UCX
+  # (openmpi_configure, --with-ucx), and its transports are roles/rdma_core's.
+  - ucx-devel

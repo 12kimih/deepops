@@ -29,7 +29,12 @@ openmpi_install_prefix: /usr/local
 # --mpi=pmix needs no PRRTE. Open MPI 5 has no PMI-1/2 support (its Slurm launch page:
 # "PMI-2 is not supported in Open MPI 5.0.0 and later"); --with-slurm still exists
 # (configure runtime options) and is the default where Slurm is found.
-openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-dependency-tracking --disable-getpwuid --with-pmix=external --with-hwloc=external --with-libevent=external"
+# "In the Open MPI v5.0.x series, InfiniBand and RoCE devices are supported via the UCX
+# (ucx) PML" (its InfiniBand and RoCE page; the openib BTL is gone): configure builds
+# UCX support only where it finds UCX's headers (openmpi_deps), and without them an MPI
+# job between nodes runs over TCP and says nothing (Open UCX: no, TCP: yes in
+# configure's summary). --with-ucx makes a build without them fail instead.
+openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-dependency-tracking --disable-getpwuid --with-pmix=external --with-hwloc=external --with-libevent=external --with-ucx"
 # Rebuild Open MPI even when the installed build matches its record.
 openmpi_force_rebuild: false
 # What the installed Open MPI was built from (roles/build_record).
