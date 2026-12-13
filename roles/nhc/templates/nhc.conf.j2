@@ -62,7 +62,7 @@
  {{ host.name }} || check_nv_gpu_count {{ host.local.gpus.count }}
 
 # Each GPU's gres.conf Cores are its socket's (roles/slurm slurm_gres; none: nothing to judge)
- {{ host.name }} || check_gres_topology {{ gres_topology_program }} {{ host.name }}
+ {{ host.name }} || check_gres_topology {{ gres_topology_program }} {{ host.name }} {{ slurm_config_dir }}
 {% if nhc_gpu_drain_xids | length > 0 %}
 
 # GPU faults that need a GPU reset or a reboot (nhc_gpu_drain_xids)

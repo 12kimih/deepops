@@ -1,8 +1,9 @@
 """gres_topology: whether a node's gres.conf lines give each GPU the cores of its own socket.
 
-    gres-topology check [--conf FILE] [--node NAME]   the node's lines in gres.conf
-                                                      (FILE -: read on stdin, as a
-                                                      deploy gives the one it will write)
+    gres-topology check [--conf FILE] [--node NAME] [--slurm-dir DIR]
+                                                      the node's lines in gres.conf (FILE
+                                                      -: on stdin, as a deploy gives the
+                                                      one it will write)
     gres-topology lines [--type TYPE]                 the lines this node's GPUs measure
                                                       to, as host_vars slurm_gres YAML
 
@@ -23,6 +24,11 @@ line's Cores must be exactly its GPUs' socket's cores, and its GPUs on one socke
 device the line names that the driver does not show is not judged here (the GPU count
 check is that); with no NVIDIA driver loaded there is nothing to judge.
 
+The gres.conf judged is the one beside the slurm.conf Slurm's own commands read, found
+as they find it (configless_slurm.html): the file SLURM_CONF names, else the built-in
+directory (--slurm-dir, the build's sysconfdir), else the copy slurmd fetched on a
+configless node (/run/slurm/conf).
+
 check exits 0 when every line holds, 1 naming each line that does not, 2 when it cannot
 read the lines. Python 3.9 or newer, standard library only.
 """
@@ -38,7 +44,19 @@ from .exits import AT_RISK, CANNOT_RUN, OK
 
 SYS = "/sys"
 PROC = "/proc"
-GRES_CONF = "/etc/slurm/gres.conf"
+SLURM_DIR = "/etc/slurm"
+SLURMD_COPY = "/run/slurm/conf"
+
+
+def gres_conf(slurm_dir, environ=os.environ):
+    """The gres.conf beside the slurm.conf Slurm reads here: SLURM_CONF's, SLURM_DIR's, or
+    slurmd's configless copy."""
+    if environ.get("SLURM_CONF"):
+        return os.path.join(os.path.dirname(environ["SLURM_CONF"]), "gres.conf")
+    for d in (slurm_dir, SLURMD_COPY):
+        if os.path.exists(os.path.join(d, "slurm.conf")):
+            return os.path.join(d, "gres.conf")
+    return os.path.join(slurm_dir, "gres.conf")
 
 
 def ranges(text):
@@ -176,7 +194,8 @@ def main(argv=None, sys_root=SYS, proc_root=PROC):
     parser = argparse.ArgumentParser(prog="gres-topology", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="action", required=True)
     check = sub.add_parser("check")
-    check.add_argument("--conf", default=GRES_CONF)
+    check.add_argument("--conf", help="default: beside the slurm.conf Slurm reads")
+    check.add_argument("--slurm-dir", default=SLURM_DIR)
     check.add_argument("--node", default=socket.gethostname().split(".")[0])
     lines = sub.add_parser("lines")
     lines.add_argument("--type", dest="gres_type")
@@ -192,7 +211,7 @@ def main(argv=None, sys_root=SYS, proc_root=PROC):
                     + "}"
                 )
             return OK
-        given = conf_lines(args.conf, args.node)
+        given = conf_lines(args.conf or gres_conf(args.slurm_dir), args.node)
     except (OSError, ValueError, KeyError) as e:
         print(f"gres-topology: {e}", file=sys.stderr)
         return CANNOT_RUN

@@ -101,6 +101,19 @@ class Node(unittest.TestCase):
             ],
         )
 
+    def test_the_conf_is_the_one_beside_the_slurm_conf_slurm_reads(self):
+        built_in, configless = self.tmp / "etc-slurm", self.tmp / "run-slurm-conf"
+        built_in.mkdir()
+        configless.mkdir()
+        with mock.patch.object(gt, "SLURMD_COPY", str(configless)):
+            # A configless node: no slurm.conf in the built-in directory, slurmd's copy.
+            (configless / "slurm.conf").write_text("")
+            self.assertEqual(gt.gres_conf(str(built_in), {}), str(configless / "gres.conf"))
+            # A controller keeps its own.
+            (built_in / "slurm.conf").write_text("")
+            self.assertEqual(gt.gres_conf(str(built_in), {}), str(built_in / "gres.conf"))
+            self.assertEqual(gt.gres_conf(str(built_in), {"SLURM_CONF": "/x/slurm.conf"}), "/x/gres.conf")
+
     def test_an_unreadable_conf_cannot_run(self):
         self.assertEqual(self.run_main("check", "--conf", str(self.tmp / "none"))[0], 2)
 

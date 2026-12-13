@@ -238,7 +238,7 @@ check_units_kept() {
 check_gres_topology() {
     local found
     command -v "$1" >/dev/null || return 0
-    if ! found="$(timeout 60 "$1" check --node "$2" 2>&1)"; then
+    if ! found="$(timeout 60 "$1" check --node "$2" --slurm-dir "$3" 2>&1)"; then
         found="${found:-$1 check failed}"
         found="${found//$'\n'/, }"
         die 1 "${FUNCNAME[0]}: ${found//\'/}"
