@@ -650,6 +650,14 @@ class FromTheData(unittest.TestCase):
             with self.assertRaises(ValueError):
                 blocks.body(self.data(gpus_per_node=bad), "policy:gpus_per_node")
 
+    def test_the_partitions_with_gpu_counts_of_their_own(self):
+        got = blocks.body(
+            self.data(gpus_by_partition={"half": [4], "whole": [8]}), "policy:gpus_by_partition"
+        )
+        self.assertEqual(got, "- `half`: 4\n- `whole`: 8\n")
+        with self.assertRaises(ValueError):
+            blocks.body(self.data(gpus_by_partition={}), "policy:gpus_by_partition")
+
     def test_a_command_is_named_only_when_the_cluster_has_it(self):
         self.assertEqual(blocks.body(self.data(), "command:usage:storage"), "`usage storage`\n")
         self.assertEqual(blocks.body(self.data(), "command:usage:storage:what"), "내 사용량\n")

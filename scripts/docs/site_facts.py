@@ -183,6 +183,7 @@ PUBLIC = {
         "ports_closed",
         "max_submit_jobs",
         "gpus_per_node",
+        "gpus_by_partition",
         "gpu_type_defaulted",
         "interactive_jobs",
         "max_cpus_per_gpu",
@@ -1070,12 +1071,17 @@ def bot(settings_):
 
 def submit_policy(p):
     """The submit policy as the user pages state it, never its patterns or names: whether
-    GPU sessions must name a team QoS, the allowed GPUs per node ([] any), whether a job
+    GPU sessions must name a team QoS, the allowed GPUs per node ([] any), the partitions
+    that take counts of their own (gpus_per_node_by_partition), whether a job
     without a GPU type gets the default one, whether interactive jobs run at all, the most
     CPUs per GPU (0 any), and each switch of SUBMIT_RULES."""
     return {
         "interactive_team_qos": bool(p.get("interactive_gpu_qos")),
         "gpus_per_node": [int(n) for n in p.get("gpus_per_node") or []],
+        "gpus_by_partition": {
+            name: [int(n) for n in counts]
+            for name, counts in (p.get("gpus_per_node_by_partition") or {}).items()
+        },
         "gpu_type_defaulted": bool(p.get("default_gpu_type")),
         "interactive_jobs": bool(p.get("interactive_jobs", True)),
         "max_cpus_per_gpu": int(p.get("max_cpus_per_gpu") or 0),

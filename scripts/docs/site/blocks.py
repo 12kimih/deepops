@@ -24,7 +24,9 @@ Generators:
                   does not have
   command:CMD:what, command:CMD:SUB:what  what it shows, its Korean summary
   policy:FIELD    one value of site.json policy; warn_percent is warn_fraction as a percent;
-                  gpus_per_node the allowed GPUs per node as a list (1, 2, 4, 8); ports
+                  gpus_per_node the allowed GPUs per node as a list (1, 2, 4, 8);
+                  gpus_by_partition the partitions with counts of their own, a list item
+                  each (- `p`: 8); ports
                   whether outside reaches a port opened here, and how to reach a server
   storage:M:seq, storage:M:random
                   how fast the filesystem at M reads and writes (site.json storage, its
@@ -179,6 +181,8 @@ def policy(data, field):
     p = data["policy"]
     if field == "gpus_per_node":
         return gpus_per_node(data) + "\n"
+    if field == "gpus_by_partition":
+        return gpus_by_partition(data)
     if field == "warn_percent":
         return f"{round(p['warn_fraction'] * 100)}%\n"
     return f"{p[field]}\n"
@@ -193,6 +197,17 @@ def gpus_per_node(data):
             f"policy.gpus_per_node {counts!r}: teach the job rules snippet and scripts/docs/site/blocks.py"
         )
     return ", ".join(str(n) for n in counts)
+
+
+def gpus_by_partition(data):
+    """The partitions that take only some GPU counts a node, a list item each:
+    "- `gpu-big`: 8". Refused when the site gives none, so a page never states an empty rule."""
+    own = data["policy"].get("gpus_by_partition") or {}
+    if not own:
+        raise ValueError("policy.gpus_by_partition is empty: the site gives no partition its own GPU counts")
+    return "".join(
+        f"- `{name}`: {', '.join(str(n) for n in counts)}\n" for name, counts in sorted(own.items())
+    )
 
 
 def command(data, name):
