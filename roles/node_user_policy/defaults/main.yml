@@ -27,12 +27,16 @@ node_user_policy_linger_users: []
 # (crontabs, at jobs, user managers below; lingering is node_user_policy_linger_users'),
 # and the crontabs installed before go aside. The fact itself is watched whatever
 # started a process: roles/host_evidence reads deepops_jobs_only_file (the rule) and
-# reports each person's processes in no job (alert ProcessOutsideJob). A person is an
-# account from people_uid_min to people_uid_max, and the subordinate IDs
-# /etc/subuid gives them (their rootless containers' processes). Opt-in.
-node_user_policy_jobs_only: false
-# Who may run outside a job there (the operators who log in without one).
-node_user_policy_jobs_only_users: []
+# ends each person's process in no job (cluster_end_processes_outside_jobs; alerts
+# ProcessOutsideJobEnded, ProcessOutsideJob). A person is an account from people_uid_min
+# to people_uid_max, and the subordinate IDs /etc/subuid gives them (their rootless
+# containers' processes). On by default on the Slurm computing nodes that are no login
+# node (owner 2026-12-13: using a computing node outside Slurm is forbidden); a login
+# node keeps cron and user services.
+node_user_policy_jobs_only: "{{ inventory_hostname in groups['slurm-node'] | default([]) and inventory_hostname not in groups['slurm-login'] | default([]) }}"
+# Who may run outside a job there (the operators who log in without one): the roster's
+# administrators.
+node_user_policy_jobs_only_users: "{{ people | people_with_role('admin') }}"
 
 # Who may have a crontab on this host (/etc/cron.allow; root is always added).
 # null leaves cron open to everyone (the login node, where cron jobs run under the

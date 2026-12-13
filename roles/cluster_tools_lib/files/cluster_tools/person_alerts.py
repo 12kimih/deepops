@@ -107,6 +107,26 @@ def _gpu(m):
     return f"Slurm 잡 밖 GPU 프로세스 `{_code(m, 'process')}` {_state(m)} (`{_code(m, 'device')}`)"
 
 
+# A person's processes in no job on a jobs-only host, as the host counts them
+# (cluster_tools.host_evidence).
+OUTSIDE = "sum by (host, user) (host_evidence_outside_job_processes)"
+
+
+def outside_figures(prom):
+    """{(host, user): processes}: the figure a running line states."""
+    return {
+        (host_of(r["metric"]), r["metric"].get("user", "")): float(r["value"][1]) for r in prom.query(OUTSIDE)
+    }
+
+
+def _outside(m):
+    """One process ended, or how many run (ProcessOutsideJob counts them by person)."""
+    if m.get(OUTCOME):
+        return f"Slurm 잡 밖 프로세스 `{_code(m, 'process')}` {_state(m)}"
+    n = m.get(OUTSIDE)
+    return f"Slurm 잡 밖 프로세스{f' {n:g}개' if n else ''} {_state(m)}"
+
+
 # The GPUs each job holds on each node, as the alert counts them (rules/slurm.yml
 # GpuJobPerNodeCount, from cluster_tools.metrics' series per allocated GPU).
 JOB_NODE_GPUS = 'count by (job_id, node) (slurm_gpu_allocated{user!="root"})'
@@ -186,6 +206,7 @@ TEXTS = {
     "container-outside-slurm": (_container, None),
     "tunnel": (_tunnel, None),
     "gpu-outside-job": (_gpu, None),
+    "process-outside-job": (_outside, None),
     "outbound-ssh": (_ssh, _ssh_level),
     "gpu-per-node": (_gpus_per_node, _counts_level),
 }
@@ -211,7 +232,7 @@ def collect(prom, user=None):
     [{rule, user, host, labels}], by rule, host and person. An alert whose rule has no
     entry in TEXTS is left out (a rule file newer than this module)."""
     pick = f'{ALERTS}{{alertstate="firing", {LABEL}!=""' + (f", user={quoted(user)}" if user else "") + "}"
-    out, limits, containers, held = [], None, None, None
+    out, limits, containers, held, outside = [], None, None, None, None
     for r in prom.query(pick):
         m = r["metric"]
         if m.get("alertstate", "firing") != "firing" or m.get(LABEL) not in TEXTS or not m.get("user"):
@@ -226,6 +247,9 @@ def collect(prom, user=None):
             containers = container_figures(prom) if containers is None else containers
             labels[CONTAINERS] = containers[0].get((host_of(m), m["user"]))
             labels[CONTAINER_DAYS] = containers[1].get(host_of(m))
+        elif m[LABEL] == "process-outside-job" and not m.get(OUTCOME):  # how many run
+            outside = outside_figures(prom) if outside is None else outside
+            labels[OUTSIDE] = outside.get((host_of(m), m["user"]))
         elif m[LABEL] == "gpu-per-node":  # how many, as the alert counts them
             held = job_node_gpus(prom) if held is None else held
             labels[JOB_NODE_GPUS] = held.get((m.get("job_id", ""), m.get("node", "")))

@@ -667,6 +667,36 @@ class JobsOnly(unittest.TestCase):
             (ME, "cron-task"): 2, (ME, "systemd"): 1, (ME, "conmon"): 1, (ME, "stepd-child"): 1,
         })  # fmt: skip
 
+    def test_a_persons_process_in_no_job_is_ended_where_the_rule_enforces(self):
+        """Owner 2026-12-13: using a computing node outside Slurm is forbidden, whatever
+        the process. One that has run a minute is ended and said for an hour; one just
+        started (on its way into its job), a job's and an exempt person's stay."""
+        h = self.host()
+        hz = he.os.sysconf("SC_CLK_TCK")
+        for pid, uid, comm, cgroup, age in ((11, UID, "tmux", "0::/system.slice/ssh.service", 600),
+                                            (12, 500123, "conmon", "0::/user.slice", 600),
+                                            (13, UID, "python", "0::/system.slice/ssh.service", 5),
+                                            (14, UID, "python", JOB, 600),
+                                            (15, UID + 1, "tmux", "0::/system.slice/ssh.service", 600)):  # fmt: skip
+            h.process(pid, uid, comm, cgroup)
+            after = "S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0"
+            (h.d / f"proc/{pid}/stat").write_text(f"{pid} ({comm}) {after} {(1000 - age) * hz} 0\n")
+        cfg = dict(h.cfg(), outside_mode="enforce", exempt_uids=[UID + 1])
+        signalled = []
+
+        def end(pid, start, judge, proc_root, **_):
+            judge()
+            signalled.append(pid)
+            return True
+
+        with mock.patch.object(he.forbidden, "end", end), mock.patch("builtins.print"):
+            values = he.collect(cfg, now=5000, uptime=1000)
+        self.assertEqual(sorted(signalled), [11, 12])
+        self.assertEqual(outside(values), {(ME, "python"): 1}, "the young one is still counted")
+        ended = {(dict(labels)["user"], dict(labels)["process"]) for (name, labels) in values
+                 if name == "rule_ended_timestamp_seconds" and dict(labels)["rule"] == "process-outside-job"}  # fmt: skip
+        self.assertEqual(ended, {(ME, "tmux"), (ME, "conmon")})
+
     def test_the_exempt_are_not_counted(self):
         h = self.host(exempt=[ME])
         h.process(11, UID, "tmux", "0::/system.slice/ssh.service")

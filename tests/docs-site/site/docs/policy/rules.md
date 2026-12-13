@@ -58,6 +58,13 @@
 
 확인: <!-- BEGIN GENERATED: rule:gpu-outside-job:check --><!-- END GENERATED: rule:gpu-outside-job:check -->
 
+## <!-- BEGIN GENERATED: rule:process-outside-job:title --><!-- END GENERATED: rule:process-outside-job:title --> { #process-outside-job }
+
+<!-- BEGIN GENERATED: rule:process-outside-job -->
+<!-- END GENERATED: rule:process-outside-job -->
+
+확인: <!-- BEGIN GENERATED: rule:process-outside-job:check --><!-- END GENERATED: rule:process-outside-job:check -->
+
 ## <!-- BEGIN GENERATED: rule:gpu-per-node:title --><!-- END GENERATED: rule:gpu-per-node:title --> { #gpu-per-node }
 
 

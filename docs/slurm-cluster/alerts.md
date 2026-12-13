@@ -1090,13 +1090,23 @@ Evidence: UserManagerNotAllowed for it now, UserManagerNotAllowed by host.
 
 ### ProcessOutsideJob
 
-{user} runs process(es) outside every Slurm job on {host} (severity `warning`, after `10m`)
+{user} runs process(es) outside every Slurm job on {host} (severity `warning`, class `user`, after `10m`)
 
-{host} is jobs-only: every process of a person belongs in a Slurm job's cgroup, where the job's limits, accounting and end reach it. The evidence names the commands; as root on the host `ps -u {user} -o pid,lstart,args` lists them and `cat /proc/PID/cgroup` shows where each runs (a crontab's under cron.service, an at job's under atd.service, a user manager's under user@UID.service).
+{host} is jobs-only: every process of a person belongs in a Slurm job's cgroup, where the job's limits, accounting and end reach it, and the node ends what is not (cluster_end_processes_outside_jobs). These still run: the rule only reports here, or `journalctl -u host-evidence` on the host says why they were not ended. {user} is told by DM while they run. The evidence names the commands; as root on the host `ps -u {user} -o pid,lstart,args` lists them and `cat /proc/PID/cgroup` shows where each runs (a crontab's under cron.service, an at job's under atd.service, a user manager's under user@UID.service).
 
 Evidence: Processes, Outside jobs here, On other hosts, Jobs holding its GPUs.
 
-Why: A person's process outside every Slurm job on a host where people run only inside jobs (roles/node_user_policy, node_user_policy_jobs_only; roles/host_evidence counts them each minute by their cgroup): the fact itself, whatever door started it (a crontab, an at job, a user manager, a daemon that left its job's cgroup, a path not known yet). The administrators (node_user_policy_jobs_only_users) and system accounts are not counted. Reported only: nothing ends them.
+Why: A person's process outside every Slurm job on a host where people run only inside jobs (roles/node_user_policy, node_user_policy_jobs_only; roles/host_evidence counts them each minute by their cgroup): the fact itself, whatever door started it (a crontab, an at job, a user manager, a container, a daemon that left its job's cgroup, a path not known yet). The administrators (node_user_policy_jobs_only_users, cluster_exempt_uids) and system accounts are not counted. The node ends each once it has run a minute (cluster_end_processes_outside_jobs, ProcessOutsideJobEnded below), so one counted for minutes is where the rule only reports, or would not end. The person is told by DM while it runs (user_rule, cluster_tools.person_alerts).
+
+### ProcessOutsideJobEnded
+
+{host} ended {process} of {user}, which ran outside every Slurm job (severity `warning`, class `user`)
+
+{host} is jobs-only: a person's processes run inside Slurm jobs (cluster_end_processes_outside_jobs). {user} is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -u host-evidence` on the host names each process ended.
+
+Evidence: Ended within an hour.
+
+Why: A process of a person in no job the node ended (cluster_tools.forbidden): its person is told by DM, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
 
 ### JobsOnlyNotWatched
 

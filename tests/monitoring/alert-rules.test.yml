@@ -1653,6 +1653,8 @@ tests:
         values: '60x40'
       - series: 'rule_ended_timestamp_seconds{host="n2", instance="n2:9100", rule="container-outside-slurm", user="bob", process="web"}'
         values: '60x40'
+      - series: 'rule_ended_timestamp_seconds{host="n3", instance="n3:9100", rule="process-outside-job", user="bob", process="tmux"}'
+        values: '60x40'
     alert_rule_test:
       - eval_time: 3m
         alertname: EgressTunnelEnded
@@ -1672,6 +1674,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, class: user, user_rule: container-outside-slurm, outcome: ended, host: n2, instance: "n2:9100", user: bob, process: web}
             exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=n2&", summary: "n2 stopped the container web of bob, which ran outside Slurm", description: "Containers outside Slurm are forbidden on a computing node past the cleanup grace period (cluster_stop_containers). bob is told by DM (user_rule, cluster_tools.person_alerts). It is stopped, not removed: `docker ps -a` on the host.", evidence: "Stopped 2m 0s ago. Stopped by the last cleanup: web on n2 1970-01-01 00:01:00 +0000 UTC."}
+      - eval_time: 3m
+        alertname: ProcessOutsideJobEnded
+        exp_alerts:
+          - exp_labels: {severity: warning, class: user, user_rule: process-outside-job, outcome: ended, host: n3, instance: "n3:9100", user: bob, process: tmux}
+            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=n3&", summary: "n3 ended tmux of bob, which ran outside every Slurm job", description: "n3 is jobs-only: a person's processes run inside Slurm jobs (cluster_end_processes_outside_jobs). bob is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -u host-evidence` on the host names each process ended.", evidence: "Ended 2m 0s ago. Ended within an hour: tmux on n3 1970-01-01 00:01:00 +0000 UTC."}
 
   - name: a scrape gap keeps an alert firing; its real end clears it keep_firing_for later
     # 2026-12-02 14:45-15:00: master's node_exporter timed out three times while an NFS
@@ -3859,12 +3866,12 @@ tests:
       - eval_time: 15m
         alertname: ProcessOutsideJob
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", user: user1}
+          - exp_labels: {severity: warning, class: user, user_rule: process-outside-job, host: n1, instance: "n1:9100", user: user1}
             exp_annotations:
               evidence: "Processes: 3. Outside jobs here: cron-task 2, systemd 1. On other hosts: n2 1. Jobs holding its GPUs: none."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "user1 runs 3 process(es) outside every Slurm job on n1"
-              description: "n1 is jobs-only: every process of a person belongs in a Slurm job's cgroup, where the job's limits, accounting and end reach it. The evidence names the commands; as root on the host `ps -u user1 -o pid,lstart,args` lists them and `cat /proc/PID/cgroup` shows where each runs (a crontab's under cron.service, an at job's under atd.service, a user manager's under user@UID.service)."
+              description: "n1 is jobs-only: every process of a person belongs in a Slurm job's cgroup, where the job's limits, accounting and end reach it, and the node ends what is not (cluster_end_processes_outside_jobs). These still run: the rule only reports here, or `journalctl -u host-evidence` on the host says why they were not ended. user1 is told by DM while they run. The evidence names the commands; as root on the host `ps -u user1 -o pid,lstart,args` lists them and `cat /proc/PID/cgroup` shows where each runs (a crontab's under cron.service, an at job's under atd.service, a user manager's under user@UID.service)."
       - eval_time: 15m
         alertname: UserManagerNotAllowed
         exp_alerts: []

@@ -100,7 +100,7 @@ PLAIN = {
     "until": "a date",
     "target": "an inventory host (the one whose BMC answers)",
     "user": "a login name",
-    "rule": "the id of a rule of cluster_tools.rules (tunnel, gpu-outside-job)",
+    "rule": "the id of a rule of cluster_tools.rules (tunnel, gpu-outside-job, process-outside-job)",
     "vd": "a RAID virtual drive number",
     "version": "a package or component version",
     "waits_on": "a fixed word for the kernel function waited on",

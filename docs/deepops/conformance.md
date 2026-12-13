@@ -83,7 +83,7 @@ upstreams:
         code: [roles/enroot/vars/main.yml#enroot_helper_capabilities]
     commands:                        # what users run with it
       - {command: "enroot import docker://IMAGE", needs: [caps-package], smoke: <anchor>}
-    own_settings:                    # booleans that are deepops' own, with the reason
+    own_settings:                    # switches that are deepops' own, with the reason
       <variable>: <why it is no upstream capability>
 ```
 

@@ -444,6 +444,8 @@ the administrators see it:
 | `EgressTunnelTried` | `tunnel` | forbidden | DM, hourly | Slack, at the same time |
 | `GpuProcessEnded` | `gpu-outside-job` | forbidden: ended after a minute (`cluster_end_gpu_processes`) | DM, once | Slack, at the same time |
 | `GpuProcessOutsideJob` | `gpu-outside-job` | forbidden, not ended (report, or the end failed) | DM, hourly | `GpuBusyWithoutJob`, once the card is busy with no job holding it |
+| `ProcessOutsideJobEnded` (jobs-only nodes) | `process-outside-job` | forbidden: ended after a minute (`cluster_end_processes_outside_jobs`) | DM, once | Slack, at the same time |
+| `ProcessOutsideJob` (jobs-only nodes) | `process-outside-job` | forbidden, not ended (report, or the end failed) | DM, hourly | Slack, at the same time |
 | `EgressSshUserRejected` | `outbound-ssh` | a limit | DM, hourly | `EgressSshRejected` |
 | `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job | never (class user) |
 
@@ -452,7 +454,8 @@ forbidden rule names is ended as it is found (owner 2026-12-13; `cluster_tools.f
 the process the rule judged and no other, its start time checked again before each
 signal, SIGTERM then SIGKILL; a container is stopped, never removed), and its DM says
 what was done; the administrators of `cluster_exempt_uids` are never ended. Each rule's
-setting (`cluster_end_tunnels`, `cluster_end_gpu_processes`, `cluster_stop_containers`,
+setting (`cluster_end_tunnels`, `cluster_end_gpu_processes`,
+`cluster_end_processes_outside_jobs`, `cluster_stop_containers`,
 `cluster_cancel_gpu_per_node`) is `enforce` or `report`; on report, or where an end
 failed, the alert of the running thing fires and its DM says it still runs. A limit has a level of its own there (`cluster_tools.person_alerts`, `TEXTS`).
 Containers on a login node are allowed, and a port a person opens is closed from outside

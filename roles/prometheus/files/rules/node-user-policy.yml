@@ -34,19 +34,26 @@ groups:
       # A person's process outside every Slurm job on a host where people run only
       # inside jobs (roles/node_user_policy, node_user_policy_jobs_only; roles/host_evidence
       # counts them each minute by their cgroup): the fact itself, whatever door started
-      # it (a crontab, an at job, a user manager, a daemon that left its job's cgroup, a
-      # path not known yet). The administrators (node_user_policy_jobs_only_users) and
-      # system accounts are not counted. Reported only: nothing ends them.
+      # it (a crontab, an at job, a user manager, a container, a daemon that left its
+      # job's cgroup, a path not known yet). The administrators
+      # (node_user_policy_jobs_only_users, cluster_exempt_uids) and system accounts are
+      # not counted. The node ends each once it has run a minute
+      # (cluster_end_processes_outside_jobs, ProcessOutsideJobEnded below), so one counted
+      # for minutes is where the rule only reports, or would not end. The person is told
+      # by DM while it runs (user_rule, cluster_tools.person_alerts).
       - alert: ProcessOutsideJob
         expr: sum by (instance, host, user) (host_evidence_outside_job_processes)
         for: 10m
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, class: user, user_rule: process-outside-job}
         annotations:
           summary: "{{ $labels.user }} runs {{ printf \"%.0f\" $value }} process(es) outside every Slurm job on {{ $labels.host }}"
           description: >-
             {{ $labels.host }} is jobs-only: every process of a person belongs in a Slurm
-            job's cgroup, where the job's limits, accounting and end reach it. The
+            job's cgroup, where the job's limits, accounting and end reach it, and the node
+            ends what is not (cluster_end_processes_outside_jobs). These still run: the rule
+            only reports here, or `journalctl -u host-evidence` on the host says why they
+            were not ended. {{ $labels.user }} is told by DM while they run. The
             evidence names the commands; as root on the host
             `ps -u {{ $labels.user }} -o pid,lstart,args` lists them and
             `cat /proc/PID/cgroup` shows where each runs (a crontab's under cron.service,
@@ -56,6 +63,25 @@ groups:
           #   rows('On other hosts', 'sum by (host) (host_evidence_outside_job_processes{host!=%q, user=%q})', '{host} {value:count}', by=('host', 'user'), none='none');
           #   node_jobs()
           evidence: "Processes: {{ printf \"%.0f\" $value }}. Outside jobs here: {{ with printf `host_evidence_outside_job_processes{host=%q, user=%q}` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. On other hosts: {{ with printf `sum by (host) (host_evidence_outside_job_processes{host!=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A process of a person in no job the node ended (cluster_tools.forbidden): its
+      # person is told by DM, and the administrators read it in the notices' record
+      # (class user). It stands minutes, so the run that tells people (every 5) sees it.
+      - alert: ProcessOutsideJobEnded
+        expr: |
+          time() - max by (instance, host, user, process) (rule_ended_timestamp_seconds{rule="process-outside-job"}) < 10 * 60
+        keep_firing_for: 15m
+        labels: {severity: warning, class: user, user_rule: process-outside-job, outcome: ended}
+        annotations:
+          summary: "{{ $labels.host }} ended {{ $labels.process }} of {{ $labels.user }}, which ran outside every Slurm job"
+          description: >-
+            {{ $labels.host }} is jobs-only: a person's processes run inside Slurm jobs
+            (cluster_end_processes_outside_jobs). {{ $labels.user }} is told by DM
+            (user_rule, cluster_tools.person_alerts). `journalctl -u host-evidence` on
+            the host names each process ended.
+          # evidence: fact('Ended {value:duration} ago');
+          #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="process-outside-job", user=%q}', '{process} on {host} {value:time}', by='user')
+          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"process-outside-job\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The rule of a jobs-only host is written (node_user_policy_jobs_only) but no run
       # of roles/host_evidence read it: nothing watches the host's processes.

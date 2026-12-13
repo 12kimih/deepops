@@ -68,6 +68,7 @@ KINDS = {
     "ssh-block": "resource",  # new logins refused
     "tunnel": "resource",  # a tunnel program running (cluster_tools.person_alerts)
     "gpu-outside-job": "resource",  # a process holding a GPU in no Slurm job
+    "process-outside-job": "resource",  # any process of a person in no job on a jobs-only node
     "outbound-ssh": "resource",  # outbound SSH connections refused past the per-user limit
     # a job holding a number of GPUs on a node outside the site's counts: once per job
     # and node, as long as the job holds them

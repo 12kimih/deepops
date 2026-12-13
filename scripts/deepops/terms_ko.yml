@@ -304,6 +304,13 @@ terms:
       - SSH 접속 제한
       - 세션 제한
     why: The rule counts how often new SSH connections are opened, not whether one may log in.
+  - use: 컴퓨팅 노드의 Slurm 잡 밖 프로세스
+    title_not:
+      - (?<!Slurm )잡 밖 프로세스
+      - (?<!컴퓨팅 노드의 )Slurm 잡 밖 프로세스
+    why: A person's process on a computing node that runs in no Slurm job (a tmux, a
+      daemon, a rootless container), which is forbidden and ended; the title says where,
+      as the container rule's does.
   - use: 컴퓨팅 노드의 Slurm 잡 밖 컨테이너
     title_not:
       - Slurm 밖 컨테이너

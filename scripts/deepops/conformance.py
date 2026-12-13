@@ -400,6 +400,17 @@ def capability_defaults(tree, role):
     return {k: v for k, v in tree.top(rel).items() if isinstance(v, bool) or CAPABILITY_NAME.search(str(k))}
 
 
+def switch_defaults(tree, role):
+    """ROLE's switches: the defaults that are a boolean, or an expression over other
+    settings (a switch derived from them, such as a host's groups)."""
+    rel = f"roles/{role}/defaults/main.yml"
+    if rel not in tree.files:
+        return set()
+    return {
+        k for k, v in tree.top(rel).items() if isinstance(v, bool) or (isinstance(v, str) and not literal(v))
+    }
+
+
 def as_date(value):
     """VALUE (a date or a timestamp YAML read, or "YYYY-MM-DD") as a datetime.date, by
     days.parse; ValueError for anything else, none included."""
@@ -578,8 +589,8 @@ def check_record(tree, comp, r, today, problems, notes, dates=None, overdue=None
             bad(f"own_settings.{var}: say why it is deepops' own")
         if UPSTREAM_ONLY.search(str(var)):
             bad(f"own_settings.{var}: a package or install switch is upstream's: name it in a requirement")
-        if not any((role, var) in caps for role in roles):
-            bad(f"own_settings.{var}: not a capability default of {', '.join(roles)}")
+        if not any(var in switch_defaults(tree, role) for role in roles):
+            bad(f"own_settings.{var}: not a switch in the defaults of {', '.join(roles)}")
 
 
 def referenced(recs):

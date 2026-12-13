@@ -251,6 +251,22 @@ class Gate(unittest.TestCase):
         )
         self.assertFails("own_settings.app_install_extra: a package or install switch is upstream's")
 
+    def test_an_own_setting_is_a_switch_of_the_roles_defaults(self):
+        self.edit(
+            "conformance/app.yml",
+            "      app_force_rebuild:",
+            "      app_version: ours\n      app_force_rebuild:",
+        )
+        self.assertFails("own_settings.app_version: not a switch in the defaults of app")
+
+    def test_a_switch_derived_from_other_settings_is_a_switch(self):
+        self.edit(
+            "roles/app/defaults/main.yml",
+            "app_force_rebuild: false",
+            "app_force_rebuild: \"{{ inventory_hostname in groups['app'] }}\"",
+        )
+        self.assertEqual(self.problems(), [])
+
     def open_extra(self, how=""):
         """The requirement extra, one a user command needs, made open (HOW: more keys)."""
         self.edit("roles/app/defaults/main.yml", "app_install_extra: true", "app_install_extra: false")

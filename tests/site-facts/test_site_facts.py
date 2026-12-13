@@ -663,7 +663,8 @@ class RulesActive(unittest.TestCase):
             rows = {r["id"]: r for r in sf.public(sf.facts(site(tmp)))["rules"]}
         self.assertEqual(
             {i: r["admins_after_seconds"] for i, r in rows.items() if "alert" in r},
-            {"container-outside-slurm": 0, "tunnel": 0, "gpu-outside-job": None, "outbound-ssh": None, "gpu-per-node": None},
+            {"container-outside-slurm": 0, "tunnel": 0, "gpu-outside-job": None, "process-outside-job": None,
+             "outbound-ssh": None, "gpu-per-node": None},
         )  # fmt: skip
         self.assertNotIn("admins_after_seconds", rows["disk"])
         # The administrators' own alert of the same matter, with its own condition: a

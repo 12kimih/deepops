@@ -91,7 +91,12 @@ read them. Node_exporter textfile series, every minute:
       command, but the exempt's (the administrators). A person is an account from the
       rule's uid_min to uid_max, or the owner of a subordinate ID range in SUBUID (a
       rootless container's processes run as one). Whatever started a process (a
-      crontab, an at job, a user manager, a daemon a job left), the fact is the same.
+      crontab, an at job, a user manager, a container, a daemon a job left), the fact
+      is the same. Each is ended in the run that finds it (CONFIG's outside_mode,
+      cluster_tools.forbidden) once it has run OUTSIDE_AFTER seconds; the ones left
+      are counted here (report, or not ended).
+  rule_ended_timestamp_seconds{rule="process-outside-job",user,process}
+      When such a process was ended (for an hour after).
   host_evidence_jobs_only
       1 where that rule was read, 0 where the host has none.
   host_evidence_part_last_success_timestamp_seconds{part}
@@ -111,7 +116,7 @@ hung nvidia-smi does not cost the other facts.
 
 CONFIG: proc_root, cgroup_root, textfile, and the commands nvidia_smi and systemctl;
 optionally jobs_only, subuid, run, resolv_conf and nft (by default the paths the roles use).
-Beside the GPU processes above it changes nothing; they and the kernel stacks need root. Python 3.9 or newer, standard library only.
+Beside the processes above it ends it changes nothing; they and the kernel stacks need root. Python 3.9 or newer, standard library only.
 """
 
 import calendar
@@ -133,9 +138,9 @@ from .files import write_textfile
 
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
 CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str, "run": str,
-                   "nft": str, "resolv_conf": str, "gpu_outside_mode": str, "people_uids": list,
+                   "nft": str, "resolv_conf": str, "gpu_outside_mode": str, "outside_mode": str, "people_uids": list,
                    "exempt_uids": list}  # fmt: skip
-# How long a GPU process has run in no job before it is ended: one an SSH session starts
+# How long a process has run in no job before it is ended: one an SSH session starts
 # is moved into the job's cgroup within the login.
 OUTSIDE_AFTER = 60
 JOBS_ONLY = "/etc/deepops/jobs-only.json"
@@ -310,21 +315,12 @@ def gpu_processes(nvidia_smi, proc_root):
     return out
 
 
-def end_gpu_processes(cfg, found, uptime, **how):
-    """End each process of FOUND (gpu_processes) that the rule forbids, on CFG's
-    gpu_outside_mode: a person's (person_of, by people_uids; but exempt_uids) that has run
-    OUTSIDE_AFTER seconds in no job. (labels of the ones ended, the rows of FOUND left)."""
+def end_forbidden(cfg, rule_id, mode, rows, barred, what, uptime, **how):
+    """End each process of ROWS ({pid, ...}) the rule RULE_ID forbids, on MODE: the ones
+    BARRED(pid) names a person for (None: a job's, an exempt account's or gone) that have
+    run OUTSIDE_AFTER seconds, so one on its way into a job's cgroup is not one. WHAT(row)
+    says it in the log. (the rows ended, each with its user; the rows left)."""
     root = cfg["proc_root"]
-    low, high = cfg.get("people_uids") or (1, 0)
-    span = {"uid_min": low, "uid_max": high}
-    ranges = subordinate_ids(cfg.get("subuid", SUBUID))
-    exempt = {name_of(uid) for uid in cfg.get("exempt_uids", ())}
-
-    def barred(pid):
-        """Whose process PID is while the rule forbids it, else None."""
-        row = in_no_job(os.path.join(root, str(pid)))
-        user = person_of(row[0], span, ranges) if row else None
-        return user if user not in exempt else None
 
     def end_one(item):
         def judge():
@@ -334,23 +330,64 @@ def end_gpu_processes(cfg, found, uptime, **how):
         return forbidden.end(item["pid"], item["start"], judge, root, **how)
 
     items = {}
-    for row in found:
+    for row in rows:
         pid = row["pid"]
         stat, user = read(os.path.join(root, str(pid), "stat")), barred(pid)
         if stat and user and forbidden.running_for(stat, uptime) >= OUTSIDE_AFTER:
-            items[pid] = {"pid": pid, "start": forbidden.start_of(stat), "user": user,
-                          "what": f"{row['process']} (pid {pid}) on a GPU in no job"}  # fmt: skip
-    ended, _ = forbidden.act(cfg.get("gpu_outside_mode", enforcement.REPORT), "gpu-outside-job", items.values(),
-                             end_one, lambda line: print(f"host-evidence: {line}"))  # fmt: skip
-    users = {i["pid"]: i["user"] for i in ended}
-    return (
-        [
-            {"device": r["device"], "user": users[r["pid"]], "process": r["process"]}
-            for r in found
-            if r["pid"] in users
-        ],
-        [r for r in found if r["pid"] not in users],
+            items[pid] = {"pid": pid, "start": forbidden.start_of(stat), "user": user, "what": what(row)}
+    ended, _ = forbidden.act(
+        mode, rule_id, items.values(), end_one, lambda line: print(f"host-evidence: {line}")
     )
+    users = {i["pid"]: i["user"] for i in ended}
+    return [dict(r, user=users[r["pid"]]) for r in rows if r["pid"] in users], [
+        r for r in rows if r["pid"] not in users
+    ]
+
+
+def exempt_names(cfg, rule=None):
+    """The logins no rule ends anything of: CFG's exempt_uids, and the jobs-only RULE's."""
+    return {name_of(uid) for uid in cfg.get("exempt_uids", ())} | set((rule or {}).get("exempt", ()))
+
+
+def end_gpu_processes(cfg, found, uptime, **how):
+    """End each process of FOUND (gpu_processes) that the rule forbids, on CFG's
+    gpu_outside_mode: a person's (person_of, by people_uids; but exempt_uids) in no job
+    (end_forbidden). (labels of the ones ended, the rows of FOUND left)."""
+    root = cfg["proc_root"]
+    low, high = cfg.get("people_uids") or (1, 0)
+    span = {"uid_min": low, "uid_max": high}
+    ranges = subordinate_ids(cfg.get("subuid", SUBUID))
+    exempt = exempt_names(cfg)
+
+    def barred(pid):
+        """Whose process PID is while the rule forbids it, else None."""
+        row = in_no_job(os.path.join(root, str(pid)))
+        user = person_of(row[0], span, ranges) if row else None
+        return user if user not in exempt else None
+
+    ended, left = end_forbidden(cfg, "gpu-outside-job", cfg.get("gpu_outside_mode", enforcement.REPORT), found,
+                                barred, lambda r: f"{r['process']} (pid {r['pid']}) on a GPU in no job", uptime,
+                                **how)  # fmt: skip
+    return [{"device": r["device"], "user": r["user"], "process": r["process"]} for r in ended], left
+
+
+def end_outside_jobs(cfg, rule, ranges, found, uptime, **how):
+    """End each process of FOUND (outside_jobs) on a jobs-only host, on CFG's
+    outside_mode: a person's (RULE's span, the subordinate RANGES; but the exempt of RULE
+    and of exempt_uids) in no job (end_forbidden). (labels of the ones ended, the rows of
+    FOUND left)."""
+    root = cfg["proc_root"]
+    exempt = exempt_names(cfg, rule)
+
+    def barred(pid):
+        row = in_no_job(os.path.join(root, str(pid)))
+        user = person_of(row[0], rule, ranges) if row else None
+        return user if user not in exempt else None
+
+    ended, left = end_forbidden(cfg, "process-outside-job", cfg.get("outside_mode", enforcement.REPORT), found,
+                                barred, lambda r: f"{r['process']} (pid {r['pid']}) in no job", uptime,
+                                **how)  # fmt: skip
+    return [{"user": r["user"], "process": r["process"]} for r in ended], left
 
 
 def jobs_only_rule(path):
@@ -396,11 +433,10 @@ def person_of(uid, rule, ranges):
     return None
 
 
-def outside_jobs(proc_root, rule, ranges):
-    """{(user, command): processes} of the people's processes in no Slurm job (their
-    /proc/<pid>/cgroup is no job's, cluster_tools.job_cgroup), but the exempt's."""
-    out = Counter()
-    exempt = set(rule["exempt"])
+def outside_jobs(proc_root, rule, ranges, exempt=()):
+    """[{pid, user, process}] of the people's processes in no Slurm job (their
+    /proc/<pid>/cgroup is no job's, cluster_tools.job_cgroup), but the EXEMPT's."""
+    out = []
     for pid in os.listdir(proc_root) if os.path.isdir(proc_root) else []:
         if not pid.isdigit():
             continue
@@ -412,8 +448,10 @@ def outside_jobs(proc_root, rule, ranges):
         kind, _ = job_cgroup.classify(read(os.path.join(base, "cgroup")))
         if kind in ("job", "bad"):  # a job's, or gone meanwhile
             continue
-        out[(user, (read(os.path.join(base, "comm")) or "").strip())] += 1
-    return dict(out)
+        out.append(
+            {"pid": int(pid), "user": user, "process": (read(os.path.join(base, "comm")) or "").strip()}
+        )
+    return out
 
 
 def held(cgroup):
@@ -776,15 +814,19 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         values[prom.key("host_evidence_nfsd_blocked", waits_on=label)] = count
     rule = jobs_only_rule(cfg.get("jobs_only", JOBS_ONLY))
     values[prom.key("host_evidence_jobs_only")] = 1 if rule else 0
-    if rule:
-        ranges = subordinate_ids(cfg.get("subuid", SUBUID))
-        for (user, command), count in outside_jobs(cfg["proc_root"], rule, ranges).items():
-            values[prom.key("host_evidence_outside_job_processes", user=user, process=command)] = count
     uptime = time.clock_gettime(time.CLOCK_BOOTTIME) if uptime is None else uptime
     now = time.time() if now is None else now
     kept = prom.parse(read(cfg["textfile"]) or "")
+    # The GPU processes first: their rule names the card.
     ended, left = end_gpu_processes(cfg, gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]), uptime)
     values.update(forbidden.ended_series("gpu-outside-job", ended, kept, now))
+    if rule:
+        ranges = subordinate_ids(cfg.get("subuid", SUBUID))
+        found = outside_jobs(cfg["proc_root"], rule, ranges, exempt_names(cfg, rule))
+        gone, found = end_outside_jobs(cfg, rule, ranges, found, uptime)
+        values.update(forbidden.ended_series("process-outside-job", gone, kept, now))
+        for (user, command), count in Counter((r["user"], r["process"]) for r in found).items():
+            values[prom.key("host_evidence_outside_job_processes", user=user, process=command)] = count
     for row in left:
         key = prom.key("host_evidence_gpu_process_bytes", device=row["device"], user=name_of(row["uid"]),
                        process=row["process"])  # fmt: skip

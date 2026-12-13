@@ -89,6 +89,8 @@ _cluster_tools_usage_active:
        and _cluster_tools_enforcers.containers | length > 0 }}
   tunnel: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_enforcers.egress | length > 0 }}"
   gpu-outside-job: "{{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0 }}"
+  # The computing nodes are jobs-only by default (node_user_policy_jobs_only).
+  process-outside-job: "{{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0 }}"
   outbound-ssh: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_enforcers.egress | length > 0 }}"
   # Judged on Slurm's allocation by an alert (rules/slurm.yml GpuJobPerNodeCount).
   gpu-per-node: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_job_nodes | length > 0 and slurm_job_submit_policy.gpus_per_node | default([]) | length > 0 }}"
@@ -131,7 +133,7 @@ _cluster_tools_usage_cfg:
   ssh: "{{ {'on': true} if _cluster_tools_usage_active['ssh-rate'] else {} }}"
   # The rules an alert enforces, each by its id while the cluster runs it.
   person_alerts: >-
-    {{ ['container-outside-slurm', 'tunnel', 'gpu-outside-job', 'outbound-ssh', 'gpu-per-node'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
+    {{ ['container-outside-slurm', 'tunnel', 'gpu-outside-job', 'process-outside-job', 'outbound-ssh', 'gpu-per-node'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
        | list }}
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"
   # Whether a person is told of a rule (roles/deploy_defaults): where nobody is (none),

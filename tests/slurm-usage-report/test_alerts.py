@@ -61,10 +61,24 @@ class Texts(unittest.TestCase):
             "tunnel": "`n1` 터널 프로그램 `ngrok` 실행 중\n규정: 금지 (종료 필요)",
         })  # fmt: skip
 
+    def test_processes_outside_jobs_are_counted_as_the_host_counts_them(self):
+        running = alert(
+            "process-outside-job", "kim", host="n4", alertname="ProcessOutsideJob", **{"class": "user"}
+        )
+        counts = {person_alerts.OUTSIDE: [gauge(3, host="n4", user="kim"), gauge(1, host="n4", user="lee")]}
+        (item,) = person_alerts.collect(Prom([running], counts))
+        self.assertEqual(
+            person_alerts.dm_text(item), "`n4` Slurm 잡 밖 프로세스 3개 실행 중\n규정: 금지 (종료 필요)"
+        )
+        (item,) = person_alerts.collect(Prom([running]))
+        self.assertEqual(
+            person_alerts.fact(item), "Slurm 잡 밖 프로세스 실행 중", "the bare words without the count"
+        )
+
     def test_every_rule_forbids_a_thing_or_limits_an_amount(self):
         """Owner 2026-12-07: a rule forbids or allows; none only tells. A forbidden
         thing's DM, level and next step say so; a limit has a level of its own."""
-        forbidden = ["container-outside-slurm", "gpu-outside-job", "tunnel"]
+        forbidden = ["container-outside-slurm", "gpu-outside-job", "process-outside-job", "tunnel"]
         self.assertEqual(sorted(filter(person_alerts.forbids, person_alerts.TEXTS)), forbidden)
         items = {i["rule"]: i for i in person_alerts.collect(Prom([TUNNEL, CONTAINER, GPU, SSH]))}
         for rule_id, item in items.items():
@@ -90,10 +104,12 @@ class Texts(unittest.TestCase):
             alert("tunnel", "kim", alertname="EgressTunnelEnded", process="ngrok", **done),
             alert("tunnel", "kim", alertname="EgressTunnelTried", outcome="refused"),
             alert("gpu-outside-job", "kim", host="n3", process="python", device="nvidia2", **done),
-            alert("container-outside-slurm", "lee", host="n2", process="web", **done)], days))  # fmt: skip
+            alert("container-outside-slurm", "lee", host="n2", process="web", **done),
+            alert("process-outside-job", "kim", host="n4", process="tmux", **done)], days))  # fmt: skip
         self.assertEqual([person_alerts.dm_text(i) for i in items], [
             "`n2` Slurm 잡 밖 Docker 컨테이너 `web` 자동 중지 (생성 14일 넘음)\n규정: 금지",
             "`n3` Slurm 잡 밖 GPU 프로세스 `python` 자동 종료 (`nvidia2`)\n규정: 금지",
+            "`n4` Slurm 잡 밖 프로세스 `tmux` 자동 종료\n규정: 금지",
             "`n1` 터널 서비스 접속 차단\n규정: 금지",
             "`n1` 터널 프로그램 `ngrok` 자동 종료\n규정: 금지",
         ])  # fmt: skip

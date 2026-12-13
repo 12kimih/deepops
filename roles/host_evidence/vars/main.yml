@@ -15,6 +15,8 @@ _host_evidence_cfg:
   gpu_outside_mode: >-
     {{ cluster_end_gpu_processes | enforcement_mode('cluster_end_gpu_processes')
        if 'slurm-node' in group_names else 'report' }}
+  # Read where the host is jobs-only (jobs_only, roles/node_user_policy) alone.
+  outside_mode: "{{ cluster_end_processes_outside_jobs | enforcement_mode('cluster_end_processes_outside_jobs') }}"
   people_uids: ["{{ people_uid_min | int }}", "{{ people_uid_max | int }}"]
   exempt_uids: "{{ cluster_exempt_uids | map('int') | unique | sort }}"
 # What this component installs, for its record (roles/component_record): the timer and

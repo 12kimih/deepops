@@ -12,6 +12,19 @@
       ({{ people_uid_max }}).
     quiet: true
 
+# A jobs-only host ends every process of a person outside a job (roles/host_evidence): with
+# nobody listed, an administrator's repair shell there is ended within the minute too.
+- name: Require someone who may work outside jobs on a jobs-only host
+  ansible.builtin.assert:
+    that: node_user_policy_jobs_only_users | length > 0
+    fail_msg: >-
+      {{ inventory_hostname }} is jobs-only (node_user_policy_jobs_only) and
+      node_user_policy_jobs_only_users is empty: the roster has no one with the admin
+      role. Give the administrators that role in people.yml, or list their logins in
+      node_user_policy_jobs_only_users.
+    quiet: true
+  when: node_user_policy_jobs_only | bool
+
 - name: Restrict lingering
   when: node_user_policy_manage_linger | bool
   block:
