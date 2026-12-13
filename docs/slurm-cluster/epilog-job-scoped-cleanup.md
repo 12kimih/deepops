@@ -130,7 +130,8 @@ System V shared memory segments, semaphores and message queues, and POSIX
 message queues (`/dev/mqueue`), are kernel objects, not files in a directory a
 job could get its own of: they outlive the processes that made them, and an MPI
 or NCCL job that crashes leaves them behind. systemd-logind removes a user's at
-their last logout, but the role turns that off on Slurm nodes
+their last logout; the role turns that on for login nodes (`RemoveIPC=yes`,
+Ubuntu's default and not Rocky Linux's) and off for computing nodes
 (`RemoveIPC=no`, `slurm_fix_shm`), since a job is no login and a logout must
 not pull them from a running job. `epilog.d/43-lastuserjob-ipc` removes them
 instead when the user's last job on the node ends, as logind would. Accounts in

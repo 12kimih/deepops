@@ -1,18 +1,23 @@
 ---
 # Each login's own /tmp and /var/tmp on a login node (roles/login_private_dirs), with
-# pam_namespace from Ubuntu's libpam-modules, unpinned. From the upstream conformance
-# audit (storage group, section 8). Man pages are the installed ones of the audited
-# package.
+# pam_namespace from Ubuntu's libpam-modules and the RHEL family's pam, unpinned. From
+# the upstream conformance audit (storage group, section 8). Ubuntu's man pages are the
+# installed ones of the audited package; Rocky Linux's are Linux-PAM's own for the
+# release each ships (pam 1.5.1 on 9, 1.6.1 on 10), read 2026-12-13.
 upstreams:
-  - name: pam_namespace (libpam-modules)
+  - name: pam_namespace (libpam-modules, pam)
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [ubuntu-24.04]
+    version: [ubuntu-24.04, rocky-9, rocky-10]
     roles: [login_private_dirs]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
       - {url: "man:namespace.conf(5)", title: "namespace.conf(5), libpam-modules 1.5.3-5ubuntu5.7 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:pam_namespace(8)", title: "pam_namespace(8), libpam-modules 1.5.3-5ubuntu5.7 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "https://github.com/linux-pam/linux-pam/blob/v1.5.1/modules/pam_namespace/namespace.conf.5.xml", title: "namespace.conf(5), Linux-PAM 1.5.1 (Rocky Linux 9's pam)", read: 2026-12-13}
+      - {url: "https://github.com/linux-pam/linux-pam/blob/v1.5.1/modules/pam_namespace/pam_namespace.8.xml", title: "pam_namespace(8), Linux-PAM 1.5.1 (Rocky Linux 9's pam)", read: 2026-12-13}
+      - {url: "https://github.com/linux-pam/linux-pam/blob/v1.6.1/modules/pam_namespace/namespace.conf.5.xml", title: "namespace.conf(5), Linux-PAM 1.6.1 (Rocky Linux 10's pam)", read: 2026-12-13}
+      - {url: "https://github.com/linux-pam/linux-pam/blob/v1.6.1/modules/pam_namespace/pam_namespace.8.xml", title: "pam_namespace(8), Linux-PAM 1.6.1 (Rocky Linux 10's pam)", read: 2026-12-13}
     requirements:
       - id: line-format
         text: A line is "polydir instance_prefix method list_of_uids"; with method user the instance is the prefix and the user name.
@@ -39,7 +44,12 @@ upstreams:
       - id: non-interactive
         text: The non-interactive session stack (sudo, cron) does not polyinstantiate.
         source: "man:pam_namespace(8)"
-        code: [roles/login_private_dirs/templates/pam-profile.j2#Session-Interactive-Only, roles/login_private_dirs/tasks/present.yml#Check the non-interactive session stack has no pam_namespace]
+        code: [roles/login_private_dirs/templates/pam-profile.j2#Session-Interactive-Only, roles/login_private_dirs/tasks/present.yml#Check the stacks of sudo and cron have no pam_namespace]
+        verdict: conforms
+      - id: rhel-service-stacks
+        text: 'On the RHEL family the services a person logs in through call the module already, "session required pam_namespace.so" in /etc/pam.d/sshd, login, remote and systemd-user, and system-auth, password-auth, sudo, sudo-i and crond do not; pam_namespace(8) asks for that line "as the last line for session group" of each such service. The role writes no PAM line there and checks both.'
+        source: "observed: /etc/pam.d on a Rocky Linux 9.7 login node (pam 1.5.1-26.el9_6, authselect 1.2.6), 2026-12-13"
+        code: [roles/login_private_dirs/vars/main.yml#_login_private_dirs_login_stacks, roles/login_private_dirs/tasks/present.yml#Check the distribution's login stacks call pam_namespace, roles/login_private_dirs/tasks/present.yml#Check the stacks of sudo and cron have no pam_namespace]
         verdict: conforms
       - id: outside-session
         text: Services started outside the login's PAM session see the shared /tmp (the role says so for the user's systemd manager, sudo and cron); Open OnDemand's per-user nginx, started through sudo, would see the shared one while SSH sessions see the private one.

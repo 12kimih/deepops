@@ -7,6 +7,10 @@
   hosts: all
   become: true
   vars:
+    # The Debian family's stacks: this role's profile in the interactive one, none in the
+    # non-interactive one; the RHEL family's: sshd's own call, none in the shared one.
+    debian: "{{ ansible_facts.os_family == 'Debian' }}"
+    stacks: "{{ ['common-session', 'common-session-noninteractive'] if debian else ['sshd', 'system-auth'] }}"
     login: [ssh, -i, /root/.ssh/molecule, -o, BatchMode=yes, -o, StrictHostKeyChecking=no, -o, UserKnownHostsFile=/dev/null, -o, LogLevel=error]
     mounted: "awk '($5 == \"/tmp\" || $5 == \"/var/tmp\") && $4 ~ /-inst\\// {print $5, $4}' /proc/self/mountinfo"
   tasks:
@@ -49,8 +53,8 @@
     - name: Read the session stacks
       ansible.builtin.slurp:
         src: "/etc/pam.d/{{ item }}"
-      loop: [common-session, common-session-noninteractive]
-      register: stacks
+      loop: "{{ stacks }}"
+      register: stack_files
 
     - name: Check each person's logins share an instance no one else sees
       ansible.builtin.assert:
@@ -62,11 +66,13 @@
           - alice_sudo.stdout_lines == ['a', 'a']
           - alice_agent.stdout | trim == '1'
           - files.results | map(attribute='stat.exists') | list == [false, false, true, true]
-          - "'pam_namespace.so' in stacks.results[0].content | b64decode"
-          - "'pam_namespace.so' not in stacks.results[1].content | b64decode"
+          - "'pam_namespace.so' in stack_files.results[0].content | b64decode"
+          - "'pam_namespace.so' not in stack_files.results[1].content | b64decode"
 
-    # Never a lockout: a login whose instance cannot be set up proceeds with the shared
-    # /tmp. pam_namespace refuses an instance parent others could enter (mode not 0000).
+    # A login whose instance cannot be set up: on the Debian family it proceeds with the
+    # shared /tmp (the role's module is optional, never a lockout); on the RHEL family the
+    # distribution's sshd requires the module and refuses it. pam_namespace refuses an
+    # instance parent others could enter (mode not 0000).
     - name: Make the instance parent one pam_namespace refuses
       ansible.builtin.file:
         path: /tmp-inst
@@ -77,15 +83,18 @@
         argv: "{{ login + ['alice@127.0.0.1', 'test -e /tmp/mine || echo shared'] }}"
       register: alice_without
       changed_when: false
+      failed_when: false
 
     - name: Give the instance parent its mode back
       ansible.builtin.file:
         path: /tmp-inst
         mode: "0000"
 
-    - name: Check the login went ahead with the shared /tmp
+    - name: Check the login went ahead with the shared /tmp, or was refused
       ansible.builtin.assert:
-        that: alice_without.stdout | trim == 'shared'
+        that: >-
+          (alice_without.rc == 0 and alice_without.stdout | trim == 'shared') if debian
+          else (alice_without.rc != 0 and alice_without.stdout | trim == '')
 
     # The boot's cleanup (systemd-tmpfiles --remove, as systemd-tmpfiles-setup runs it)
     # empties /tmp-inst; the next login makes the person's instance again before anything
@@ -145,7 +154,7 @@
 
     - name: Read the session stack again
       ansible.builtin.slurp:
-        src: /etc/pam.d/common-session
+        src: "/etc/pam.d/{{ stacks[0] }}"
       register: stack_after
 
     - name: Check absent took the profile and its settings and left alice's files
@@ -153,4 +162,4 @@
         that:
           - alice_after.stdout_lines == []
           - after.results | map(attribute='stat.exists') | list == [false, false, false, true]
-          - "'pam_namespace.so' not in stack_after.content | b64decode"
+          - "('pam_namespace.so' not in stack_after.content | b64decode) or not debian"

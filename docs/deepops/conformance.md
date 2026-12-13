@@ -250,7 +250,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | ldap_server | OpenLDAP slapd | `ubuntu-24.04` | 14 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05 other)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05 other)<br>`hash-scheme` (identity LDAP-5, 2027-01-05 other)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05 other) |
 | lmod | Lmod | `9.5.1` | 17 requirements |  |
 | locale | glibc locales, locale.conf and the time zone (Rocky Linux packages) | `rocky-9, rocky-10` | 3 requirements |  |
-| login_private_dirs | pam_namespace (libpam-modules) | `ubuntu-24.04` | 6 requirements | `last-in-session` (storage L1, 2026-12-31 user)<br>`outside-session` (cannot verify: not checked against Open OnDemand's nginx_stage (storage L2), 2027-01-05 other) |
+| login_private_dirs | pam_namespace (libpam-modules, pam) | `ubuntu-24.04, rocky-9, rocky-10` | 7 requirements | `last-in-session` (storage L1, 2026-12-31 user)<br>`outside-session` (cannot verify: not checked against Open OnDemand's nginx_stage (storage L2), 2027-01-05 other) |
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 4 requirements |  |
 | maintenance | dnf (upgrade and reboot hint) | `rocky-9, rocky-10` | 6 requirements | `stateful-databases` (maintenance stateful databases unverified on the RHEL family (EL port, 2026-12-11), 2027-01-05 other) |
 | mofed | NVIDIA DOCA (MOFED) | `3.2.3` | 3 requirements | `driver-after-ofed` (nvidia M3, parked other)<br>`install-guide` (nvidia 10.4 unverified claim (DOCA-Host installation guide not read), parked other) |

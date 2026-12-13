@@ -7,9 +7,8 @@
   become: true
   tasks:
     - name: Install sshd, the client and sudo
-      ansible.builtin.apt:
-        name: [openssh-server, openssh-client, sudo]
-        update_cache: true
+      ansible.builtin.package:
+        name: "{{ ['openssh-server', 'openssh-client', 'sudo'] if ansible_facts.os_family == 'Debian' else ['openssh-server', 'openssh-clients', 'sudo'] }}"
 
     - name: Let sshd sessions start without the audit login UID (the container's limit)
       ansible.builtin.replace:
@@ -48,5 +47,5 @@
 
     - name: Start sshd
       ansible.builtin.systemd_service:
-        name: ssh
+        name: "{{ 'ssh' if ansible_facts.os_family == 'Debian' else 'sshd' }}"
         state: started

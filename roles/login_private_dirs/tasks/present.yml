@@ -91,6 +91,7 @@
     owner: root
     group: root
     mode: "0644"
+  when: _login_private_dirs_profile
 
 - name: Turn the PAM profile on
   ansible.builtin.include_role:
@@ -100,14 +101,39 @@
     pam_profile_enabled: true
     pam_profile_module: pam_namespace.so
     pam_profile_stack: session
+  when: _login_private_dirs_profile
 
-# sudo and cron read the non-interactive stack: they must keep the caller's view.
-- name: Check the non-interactive session stack has no pam_namespace
+# Under SELinux the targeted policy lets pam_namespace make the instances only with its
+# boolean polyinstantiation_enabled on (off as shipped).
+- name: Install what sets SELinux booleans
+  repo_package:
+    name: "{{ deepops_selinux_packages }}"
+    state: present
+  when: deepops_selinux_packages | length > 0
+
+- name: Let pam_namespace make the instances under SELinux
+  ansible.posix.seboolean:
+    name: polyinstantiation_enabled
+    state: true
+    persistent: true
+  when: deepops_selinux | bool
+
+- name: Check the distribution's login stacks call pam_namespace
   ansible.builtin.command:
-    argv: [grep, -qE, '^[^#]*pam_namespace\.so', /etc/pam.d/common-session-noninteractive]
+    argv: [grep, -qE, '^[^#]*session.*pam_namespace\.so', "/etc/pam.d/{{ item }}"]
+  loop: "{{ _login_private_dirs_login_stacks }}"
+  changed_when: false
+  check_mode: false
+  when: not _login_private_dirs_profile
+
+# sudo and cron must keep the caller's view.
+- name: Check the stacks of sudo and cron have no pam_namespace
+  ansible.builtin.command:
+    argv: [grep, -qE, '^[^#]*pam_namespace\.so', "/etc/pam.d/{{ item }}"]
+  loop: "{{ _login_private_dirs_kept_stacks }}"
   register: login_private_dirs_noninteractive
   changed_when: false
-  failed_when: login_private_dirs_noninteractive.rc != 1
+  failed_when: login_private_dirs_noninteractive.rc not in [1, 2]  # 2: no such stack
   check_mode: false
 
 - name: Look for the command that gives files back

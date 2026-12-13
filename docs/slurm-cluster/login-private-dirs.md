@@ -9,22 +9,26 @@ neither seen by nor in the way of anyone else.
 ## How
 
 [pam_namespace(8)](https://man7.org/linux/man-pages/man8/pam_namespace.8.html) mounts
-the person's instance over each directory when a login opens. Three files, each the
-component's own:
+the person's instance over each directory when a login opens. On the Debian family this
+role puts the module in the interactive session stack; on the RHEL family the
+distribution's sshd, login, remote and systemd-user stacks call it already
+(`session required pam_namespace.so`), and the role writes no PAM line there. The
+component's own files:
 
 | File | What it says |
 |---|---|
-| `/usr/share/pam-configs/deepops-login-private-dirs` | The pam-auth-update profile: `optional pam_namespace.so` in the interactive session stack (`common-session`) alone. `roles/pam_profile` turns it on, the one writer of `/etc/pam.d/common-*`. |
+| `/usr/share/pam-configs/deepops-login-private-dirs` | Debian family only. The pam-auth-update profile: `optional pam_namespace.so` in the interactive session stack (`common-session`) alone. `roles/pam_profile` turns it on, the one writer of `/etc/pam.d/common-*`. |
 | `/etc/security/namespace.d/deepops-login-private-dirs.conf` | Each directory, its instances under `<dir>-inst/<login>`, and the accounts that keep the shared one (`login_private_dirs_excluded`: root, the service accounts of `system_accounts` and the administrators, `login_private_dirs_admins`). |
-| `/etc/tmpfiles.d/deepops-login-private-dirs.conf` | The instance parents `/tmp-inst` and `/var/tmp-inst`, root's with mode 0000 as pam_namespace requires, cleaned as the host's own rule cleans the directory they stand in for (Ubuntu: `/tmp` emptied at boot and its files gone after 30 days unused; `/var/tmp` never). A person's instance is made at their first login after it is gone, with the directory's owner and mode (pam_namespace copies them: root, 1777), and only their logins reach it. |
+| `/etc/tmpfiles.d/deepops-login-private-dirs.conf` | The instance parents `/tmp-inst` and `/var/tmp-inst`, root's with mode 0000 as pam_namespace requires, cleaned as the host's own rule cleans the directory they stand in for (Ubuntu: `/tmp` emptied at boot and its files gone after 30 days unused, `/var/tmp` never; Rocky Linux: 10 and 30 days). A person's instance is made at their first login after it is gone, with the directory's owner and mode (pam_namespace copies them: root, 1777), and only their logins reach it. |
 
 ## What sees which
 
 | Who | `/tmp` they see |
 |---|---|
 | An SSH or console login | The person's own; all their logins share it, so `tmux attach` and `screen -r` work across logins |
-| `sudo`, `sudo -i` in a login | The caller's (sudo runs the non-interactive stack; root is excluded) |
-| cron, systemd services, the Docker daemon, the person's own systemd manager (`systemd-run --user`) | The shared `/tmp` |
+| `sudo`, `sudo -i` in a login | The caller's (sudo's stack has no `pam_namespace`; root is excluded) |
+| The person's own systemd manager (`systemd-run --user`) | The shared `/tmp` on the Debian family; on the RHEL family, whose `systemd-user` stack calls the module, the person's own |
+| cron, systemd services, the Docker daemon | The shared `/tmp` |
 | root, the service accounts' and the administrators' logins | The shared `/tmp` |
 
 A login with its own directories has mounts of its own: what `sudo mount`, `umount` or a
@@ -46,11 +50,19 @@ the root filesystem as before.
 
 ## Safety
 
-The module is `optional`: a login whose instance cannot be set up (a missing instance
-parent, a failed mount) proceeds with the shared `/tmp` and logs why
-(`journalctl -t sshd | grep pam_namespace`); it never refuses the login. The role
+On the Debian family the module is `optional`: a login whose instance cannot be set up (a
+missing instance parent, a failed mount) proceeds with the shared `/tmp` and logs why
+(`journalctl -t sshd | grep pam_namespace`); it never refuses the login. On the RHEL
+family the distribution's stacks make it `required`, so such a login is refused; the
+excluded accounts (root, the administrators) keep logging in to repair it. The role
 creates the instance parents and the namespace settings before it turns the profile on,
-and checks the non-interactive stack has no `pam_namespace`.
+checks every run that the parents are root's with mode 0000, and checks sudo's and
+cron's stacks have no `pam_namespace`. Where SELinux runs it turns the boolean
+`polyinstantiation_enabled` on.
+
+`/dev/shm` is not among the directories: logind removes a person's shared memory at
+their last logout (`RemoveIPC=yes`), which `roles/slurm` writes on login nodes since
+Rocky Linux's default keeps it (computing nodes keep it for running jobs).
 
 `scripts/validation/validate_slurm.py` reports `private_tmp_in_login`: on a host whose
 settings give the login its own `/tmp`, run from a new login, it fails when that login's
@@ -74,8 +86,6 @@ at a moment the login sessions were ended, moving each person's own entries of t
 shared `/tmp` and `/var/tmp` into their instance: the paths they use stay, and nobody
 finds an empty `/tmp`. The role keeps the settings once they are there.
 
-`absent` turns the profile off and removes the three files; logins open then keep their
+`absent` turns the profile off and removes its files; logins open then keep their
 instances until they end. The instance directories stay, with people's files in them;
 an administrator moves what anyone still needs.
-
-Debian family only (pam-auth-update).

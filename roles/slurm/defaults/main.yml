@@ -514,9 +514,10 @@ slurm_user_runtime_root: /run/slurm-users
 # reboot empties it.
 slurm_job_records_dir: /run/slurm-jobs
 
-# RemoveIPC=no for systemd-logind: a user's IPC objects are not removed at their last
-# logout, which would pull them from a running job. The user's last job on the node
-# removes them instead (epilog.d/43-lastuserjob-ipc).
+# logind's RemoveIPC, which says whether a user's IPC objects (/dev/shm) go at their last
+# logout: no on a computing node, where it would pull them from a running job (the
+# user's last job on the node removes them instead, epilog.d/43-lastuserjob-ipc), yes on
+# a login node, where nothing else would (tasks/shmfix.yml).
 slurm_fix_shm: true
 
 # Lets a run replace a host's MUNGE key with a different slurm_munge_key_file, for a

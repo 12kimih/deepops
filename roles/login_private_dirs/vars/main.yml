@@ -8,9 +8,23 @@ login_private_dirs_command: /usr/local/libexec/login-private-dirs
 # Each directory's instances, one per person, under <dir>-inst.
 login_private_dirs_parents: "{{ login_private_dirs_paths | map('regex_replace', '$', '-inst') | list }}"
 
+# Who puts pam_namespace in the login's session. On the Debian family no stack has it,
+# and this role's profile adds it to the interactive one (pam-auth-update). On the RHEL
+# family the distribution's own service stacks call it already (pam's login, remote and
+# systemd-user, openssh-server's sshd: "session required pam_namespace.so"), so the
+# role writes no PAM line and only checks they do; it does nothing until a directory is
+# named.
+_login_private_dirs_profile: "{{ ansible_facts.os_family == 'Debian' }}"
+_login_private_dirs_login_stacks: [sshd, login]
+# The stacks of what keeps the caller's view (sudo, cron), which must not call it: the
+# Debian family's non-interactive one; on the RHEL family the two stacks every service
+# includes (system-auth, password-auth) and sudo's and cron's own.
+_login_private_dirs_kept_stacks: >-
+  {{ ['common-session-noninteractive'] if _login_private_dirs_profile
+     else ['system-auth', 'password-auth', 'sudo', 'sudo-i', 'crond'] }}
+
 # What this component installs, for its record (roles/component_record). The instance
 # directories are not among them: they hold people's files.
-login_private_dirs_items:
-  - "file:{{ login_private_dirs_profile_file }}"
-  - "file:{{ login_private_dirs_namespace_file }}"
-  - "file:{{ login_private_dirs_tmpfiles_file }}"
+login_private_dirs_items: >-
+  {{ (['file:' ~ login_private_dirs_profile_file] if _login_private_dirs_profile else [])
+     + ['file:' ~ login_private_dirs_namespace_file, 'file:' ~ login_private_dirs_tmpfiles_file] }}

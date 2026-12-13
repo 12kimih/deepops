@@ -49,9 +49,9 @@
   when: (not is_compute) and (not is_controller)
   tags: always
 
-- name: Apply shm fix
+- name: Set how long a user's shared memory lasts
   ansible.builtin.include_tasks: shmfix.yml
-  when: is_compute and slurm_fix_shm
+  when: (is_compute or _slurm_is_login) and slurm_fix_shm
 
 - name: Setup logging
   ansible.builtin.include_tasks:
