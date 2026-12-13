@@ -1,43 +1,55 @@
 ---
-# Install one role's dashboards into its own directory under the provisioning path and
-# remove any file there that the role no longer ships; Grafana then deletes that
-# dashboard too (the provider allows deletion). Each role owns only its directory, so
-# roles never remove each other's dashboards. Provisioned dashboards reload on their
-# own; no restart is needed.
+# Install one component's dashboards, each under its folder's directory
+# (grafana_dashboards_dir/<folder>/<set>/), and remove any file there it no longer ships
+# and its directories it no longer fills; Grafana then deletes those dashboards too (the
+# providers allow deletion). Each component owns only its set's directories, so none
+# removes another's dashboards. Provisioned dashboards reload on their own; no restart
+# is needed.
 #   ansible.builtin.include_role:
 #     name: grafana
 #     tasks_from: dashboards
 #   vars:
 #     grafana_dashboard_set: slurm_metrics   # its files: grafana_dashboard_sets (roles/prometheus_paths)
-- name: Create the dashboard directory ({{ grafana_dashboard_set }})
-  ansible.builtin.file:
-    path: "{{ grafana_dashboards_dir }}/{{ grafana_dashboard_set }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-
-- name: Install dashboards ({{ grafana_dashboard_set }})
-  ansible.builtin.copy:
-    src: "{{ role_path }}/../../src/dashboards/{{ item }}"
-    dest: "{{ grafana_dashboards_dir }}/{{ grafana_dashboard_set }}/{{ item }}"
-    owner: root
-    group: root
-    mode: "0644"
-  loop: "{{ grafana_dashboard_sets[grafana_dashboard_set] }}"
-
-- name: Find installed dashboards ({{ grafana_dashboard_set }})
-  find_present:
-    paths: "{{ grafana_dashboards_dir }}/{{ grafana_dashboard_set }}"
-    patterns: "*.json"
-  register: grafana_dashboard_installed
-
-- name: Remove dashboards no longer shipped ({{ grafana_dashboard_set }})
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop: "{{ grafana_dashboard_installed.files | map(attribute='path') | reject('in', grafana_dashboard_wanted) }}"
+- name: Install the dashboards of {{ grafana_dashboard_set }}
   vars:
-    grafana_dashboard_wanted: >-
-      {{ grafana_dashboard_sets[grafana_dashboard_set]
-         | map('regex_replace', '^', grafana_dashboards_dir ~ '/' ~ grafana_dashboard_set ~ '/') | list }}
+    _grafana_set: >-
+      {{ grafana_dashboard_sets
+         | grafana_dashboard_set(grafana_dashboard_set, grafana_dashboard_folders, grafana_dashboards_dir) }}
+  block:
+    - name: Create the dashboard directories ({{ grafana_dashboard_set }})
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: "{{ _grafana_set.dirs }}"
+
+    - name: Install dashboards ({{ grafana_dashboard_set }})
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../../src/dashboards/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ _grafana_set.files }}"
+
+    - name: Find installed dashboards ({{ grafana_dashboard_set }})
+      find_present:
+        paths: "{{ _grafana_set.dirs }}"
+        patterns: "*.json"
+      register: grafana_dashboard_installed
+
+    - name: Remove dashboards no longer shipped ({{ grafana_dashboard_set }})
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: >-
+        {{ grafana_dashboard_installed.files | map(attribute='path')
+           | reject('in', _grafana_set.files | map(attribute='dest')) }}
+
+    - name: Remove the directories the set no longer fills ({{ grafana_dashboard_set }})
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ _grafana_set.elsewhere }}"

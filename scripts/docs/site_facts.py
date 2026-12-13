@@ -41,8 +41,9 @@ Facts:
             portal's own menu groups in order (portal_groups:
             open_ondemand_nav_groups, OOD's names), the folders its file browser opens
             (portal_files: open_ondemand_allowlist_paths) and the dashboards Grafana
-            shows (dashboards: [{uid, title}] of every set in grafana_dashboard_sets, read
-            from each src/dashboards file); never an address
+            shows (dashboards: [{uid, title, folder}] of every set in
+            grafana_dashboard_sets, read from each src/dashboards file, with its folder's
+            title); never an address
   paths     the shared trees people use, each only while its feature is on: scratch
             (scratch_space_root), software (sm_prefix, slurm_install_lmod), shared
             (shared_space_root) and its data folders (shared_space_data)
@@ -876,12 +877,15 @@ def host_quotas(config):
 
 
 def dashboards(settings_):
-    """[{uid, title}] of every dashboard deepops ships (grafana_dashboard_sets), in order."""
+    """[{uid, title, folder}] of every dashboard deepops ships (grafana_dashboard_sets),
+    by folder in grafana_dashboard_folders' order, each folder's in the sets' order."""
+    folders = settings_.get("grafana_dashboard_folders") or {}
+    sets = (settings_.get("grafana_dashboard_sets") or {}).values()
     out = []
-    for files in (settings_.get("grafana_dashboard_sets") or {}).values():
-        for name in files:
+    for folder, title in folders.items():
+        for name in (n for by_folder in sets for n in by_folder.get(folder, [])):
             board = json.loads((ROOT / "src" / "dashboards" / name).read_text())
-            out.append({"uid": board["uid"], "title": board["title"]})
+            out.append({"uid": board["uid"], "title": board["title"], "folder": title})
     return out
 
 

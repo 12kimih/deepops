@@ -1,6 +1,6 @@
 {
   "uid": "slurm-scheduler",
-  "title": "Slurm / Scheduler",
+  "title": "Slurm scheduler",
   "id": null,
   "description": "Nodes, CPUs, GPUs, jobs and scheduler health of the Slurm cluster (slurmctld's own metrics).",
   "tags": [

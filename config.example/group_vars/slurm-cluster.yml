@@ -862,10 +862,6 @@ docker_registry_mirrors: "{{ groups | machines('slurm-master') | map('regex_repl
 #web_gateway_port: 443
 #web_gateway_tls_cert_src: "{{ inventory_dir }}/files/tls/grafana.fullchain.pem"  # example
 #web_gateway_tls_key_src: "{{ inventory_dir }}/files/tls/grafana.key"  # example
-# Grafana folder of the provisioned dashboards; name it after the cluster's system ID,
-# one folder per cluster.
-#grafana_dashboard_folder: cluster-name  # example
-
 # Prometheus TSDB retention; whichever limit is hit first wins.
 #prometheus_retention_time: 90d
 #prometheus_retention_size: 50GB

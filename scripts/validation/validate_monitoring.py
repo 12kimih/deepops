@@ -51,9 +51,10 @@ RULES = ROOT / "roles" / "prometheus" / "files" / "rules"
 # Every dashboard deepops provisions (grafana_dashboard_sets, roles/prometheus_paths).
 DASHBOARDS = [
     ROOT / "src" / "dashboards" / name
-    for names in yaml.safe_load((ROOT / "roles/prometheus_paths/defaults/main.yml").read_text())[
+    for by_folder in yaml.safe_load((ROOT / "roles/prometheus_paths/defaults/main.yml").read_text())[
         "grafana_dashboard_sets"
     ].values()
+    for names in by_folder.values()
     for name in names
 ]
 # Metrics whose absence is no failure, by why: the panels reading them stay empty, the

@@ -279,12 +279,12 @@ and `nfs_server_dirty_bytes` (roles/nfs, unset by default) bound it in bytes ins
 sized by the disk: a few seconds of what it writes, and about four times that. Applied
 at once by `playbooks/generic/nfs-server.yml`, which restarts nothing.
 
-Grafana's **Storage / NFS and disks** dashboard shows them together: each node's NFS
+Grafana's **NFS and disks** dashboard shows them together: each node's NFS
 traffic, latency and disk time, the share by person and who holds a slow disk, the
 server's dirty page cache, the disk time by job and by login, logins'
 I/Os, and for the disks under iocost whether it is on, how busy they are, their latency
 and how long each slice waited for I/O. Set the time range across the moment iocost
-turned on to compare before and after. **Storage / per person** shows one person's.
+turned on to compare before and after. **Storage by person** shows one person's.
 
 The job counters are `rchar` and `wchar` of `/proc/<pid>/io` summed over the processes
 under the job's cgroup (found by the cgroup structure, since Slurm 26.05 names the

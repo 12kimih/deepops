@@ -356,6 +356,19 @@ class Blocks(unittest.TestCase):
         shown = blocks.dashboards(site)
         self.assertNotRegex(shown, r"[{}]", "every name a line holds is filled")
         self.assertIn("`usage storage`", shown)
+        # Where Grafana files each one, as its header reads; a site.json of before has no folder.
+        folder = {**site["services"]["dashboards"][0], "folder": "Nodes", "title": "GPU node"}
+        self.assertTrue(
+            blocks.dashboards(dict(site, services={**site["services"], "dashboards": [folder]})).startswith(
+                "- **Nodes > GPU node**: "
+            )
+        )
+        bare = {k: v for k, v in folder.items() if k != "folder"}
+        self.assertTrue(
+            blocks.dashboards(dict(site, services={**site["services"], "dashboards": [bare]})).startswith(
+                "- **GPU node**: "
+            )
+        )
 
     def test_the_sessions_rule_says_whether_submit_checks_it(self):
         on = dict(DATA, policy=dict(DATA["policy"], interactive_team_qos=True))

@@ -7,11 +7,13 @@ File provisioning leaves state behind that it never repairs:
   - a folder keeps its title when the provider's folder title changes;
   - a dashboard whose file went away while deletion was disabled becomes an ordinary,
     unprovisioned dashboard that provisioning never removes.
-This makes the managed folder exist under its fixed UID with the configured title,
-deletes retired dashboards (by UID, only unprovisioned ones), re-homes provisioned
-dashboards that sit in another folder (their file is moved aside, provisioning reloaded,
-the file restored and provisioning reloaded again: the supported way, as Grafana refuses
-to delete or move a provisioned dashboard), and removes the folders those left empty and empty duplicates of the managed folder.
+This makes each managed folder (--folders) that holds a shipped dashboard exist under its
+fixed UID with its title, deletes retired dashboards (by UID, only unprovisioned ones),
+re-homes provisioned dashboards that sit in another folder than their file's (the file is
+moved aside, provisioning reloaded, the file restored and provisioning reloaded again: the
+supported way, as Grafana refuses to delete or move a provisioned dashboard), and removes,
+once empty, the folders those left, retired folders (--retire-folders), managed folders
+nothing fills, and duplicates of a managed folder's title.
 With --people it deletes the users of everyone else a sign-in made, which ends their sessions.
 
 Run as root on the Grafana host (it moves provisioned files). Prints JSON
@@ -97,7 +99,24 @@ def drop_users(api, people, check):
     return actions
 
 
-def reconcile(api, folder_uid, folder_title, dashboards_path, retired, check):
+def shipped(dashboards_path, folders):
+    """{uid: (folder, file)} of every dashboard file under a folder's directory."""
+    found = {}
+    for folder in folders:
+        for top, dirs, names in os.walk(os.path.join(dashboards_path, folder)):
+            dirs.sort()
+            for name in sorted(n for n in names if n.endswith(".json")):
+                path = os.path.join(top, name)
+                with open(path, encoding="utf-8") as f:
+                    uid = json.load(f).get("uid")
+                if uid in found:
+                    raise RuntimeError(f"{uid}: in {found[uid][1]} and {path}")
+                if uid:
+                    found[uid] = (folder, path)
+    return found
+
+
+def reconcile(api, folders, dashboards_path, retired, retired_folders, check):
     actions = []
 
     def act(text, fn=None):
@@ -105,19 +124,27 @@ def reconcile(api, folder_uid, folder_title, dashboards_path, retired, check):
         if fn and not check:
             fn()
 
-    status, folder = api.get(f"/api/folders/{urllib.parse.quote(folder_uid)}", ok=(200, 404))
-    if status == 404:
-        act(
-            f"create folder {folder_title!r} ({folder_uid})",
-            lambda: api.call("POST", "/api/folders", {"uid": folder_uid, "title": folder_title}),
-        )
-    elif folder["title"] != folder_title:
-        act(
-            f"rename folder {folder['title']!r} to {folder_title!r} ({folder_uid})",
-            lambda: api.call("PUT", f"/api/folders/{folder_uid}", {"title": folder_title, "overwrite": True}),
-        )
+    files = shipped(dashboards_path, folders)
+    used = {folder for folder, _ in files.values()}
+    former = set(retired_folders)
+    for uid, title in folders.items():
+        status, folder = api.get(f"/api/folders/{urllib.parse.quote(uid)}", ok=(200, 404))
+        if uid not in used:
+            if status == 200:
+                former.add(uid)  # a folder no component fills here (Slurm without Slurm)
+        elif status == 404:
+            act(
+                f"create folder {title!r} ({uid})",
+                lambda uid=uid, title=title: api.call("POST", "/api/folders", {"uid": uid, "title": title}),
+            )
+        elif folder["title"] != title:
+            act(
+                f"rename folder {folder['title']!r} to {title!r} ({uid})",
+                lambda uid=uid, title=title: api.call(
+                    "PUT", f"/api/folders/{uid}", {"title": title, "overwrite": True}
+                ),
+            )
 
-    former = set()
     for uid in retired:
         meta = api.meta(uid)
         if meta is None:
@@ -136,14 +163,16 @@ def reconcile(api, folder_uid, folder_title, dashboards_path, retired, check):
     moves = []
     for dash in api.dashboards():
         meta = api.meta(dash["uid"])
-        if not meta or not meta.get("provisioned") or meta.get("folderUid") == folder_uid:
+        if not meta or not meta.get("provisioned") or dash["uid"] not in files:
             continue
-        path = os.path.join(dashboards_path, meta["provisionedExternalId"])
-        if not os.path.isfile(path):
-            raise RuntimeError(f"{dash['uid']}: provisioned from {path}, which does not exist")
+        folder, path = files[dash["uid"]]
+        if meta.get("folderUid") == folder:
+            continue
         former.add(meta.get("folderUid") or "")
         moves.append(path)
-        actions.append(f"move dashboard {dash['uid']} from {meta.get('folderTitle')!r} to {folder_title!r}")
+        actions.append(
+            f"move dashboard {dash['uid']} from {meta.get('folderTitle')!r} to {folders[folder]!r}"
+        )
     if moves and not check:
         aside = [(p, p + ".reconcile") for p in moves]
         for src, dst in aside:
@@ -153,14 +182,16 @@ def reconcile(api, folder_uid, folder_title, dashboards_path, retired, check):
         finally:
             for src, dst in aside:
                 os.rename(dst, src)
-        api.reload()  # and provisions them again, in the managed folder
+        api.reload()  # and provisions them again, in their folders
 
-    # Folders under the managed title but another UID are earlier homes too: the
-    # provider created them before the folder had a fixed UID.
-    _, same = api.get(f"/api/search?type=dash-folder&query={urllib.parse.quote(folder_title)}&limit=5000")
-    former.update(f["uid"] for f in same if f.get("title") == folder_title)
+    # Folders under a managed title but another UID are earlier homes too: a provider
+    # created them before the folder had a fixed UID.
+    for uid in used:
+        title = folders[uid]
+        _, same = api.get(f"/api/search?type=dash-folder&query={urllib.parse.quote(title)}&limit=5000")
+        former.update(f["uid"] for f in same if f.get("title") == title)
     former.discard("")  # the root ("General") is not a folder
-    former.discard(folder_uid)
+    former -= used
     for uid in sorted(former):
         status, folder = api.get(f"/api/folders/{urllib.parse.quote(uid)}", ok=(200, 404))
         if status == 404:
@@ -179,10 +210,10 @@ def reconcile(api, folder_uid, folder_title, dashboards_path, retired, check):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--url", required=True)
-    p.add_argument("--folder-uid", required=True)
-    p.add_argument("--folder-title", required=True)
+    p.add_argument("--folders", required=True, type=json.loads, help='JSON {"UID": "title"}')
     p.add_argument("--dashboards-path", required=True)
     p.add_argument("--retire", nargs="*", default=[], metavar="UID")
+    p.add_argument("--retire-folders", nargs="*", default=[], metavar="UID")
     p.add_argument(
         "--people", nargs="+", metavar="LOGIN", help="who may be signed in (nobody is dropped without)"
     )
@@ -207,10 +238,10 @@ def main(argv=None):
         api = Grafana(args.url, user, password)
         actions = reconcile(
             api,
-            args.folder_uid,
-            args.folder_title,
+            args.folders,
             args.dashboards_path,
             args.retire,
+            args.retire_folders,
             args.check,
         )
         if args.people:

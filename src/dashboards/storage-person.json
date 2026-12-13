@@ -1,6 +1,6 @@
 {
   "uid": "storage-person",
-  "title": "Storage / per person",
+  "title": "Storage by person",
   "id": null,
   "description": "One person's space and files against their levels, folders worth cleaning, and their jobs' and logins' I/O and disk time on the shared storage: the figures usage storage and usage io print, over time.",
   "tags": [

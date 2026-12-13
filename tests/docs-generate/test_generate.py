@@ -126,7 +126,10 @@ class InventoryTests(unittest.TestCase):
         self.assertNotRegex(exporters, r"\| \d+ \|", "a port is shown with its setting")
         boards = gen.gen_dashboards("")
         shipped = [
-            f for files in gen.defaults("prometheus_paths")["grafana_dashboard_sets"].values() for f in files
+            f
+            for by_folder in gen.defaults("prometheus_paths")["grafana_dashboard_sets"].values()
+            for files in by_folder.values()
+            for f in files
         ]
         self.assertEqual(boards.count("\n") - 2, len(shipped))
         self.assertIn("| `slurm_metrics` |", boards)

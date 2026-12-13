@@ -1,6 +1,13 @@
 ---
 # Its own dashboards' set in grafana_dashboard_sets (roles/prometheus_paths).
-grafana_dashboard_set_own: deepops
+grafana_dashboard_set_own: grafana
+_grafana_set_own: >-
+  {{ grafana_dashboard_sets
+     | grafana_dashboard_set(grafana_dashboard_set_own, grafana_dashboard_folders, grafana_dashboards_dir) }}
+# The folders a dashboard fills here, each with a provider (templates/prometheus-dashboard.yml.j2).
+_grafana_folders: >-
+  {{ grafana_dashboard_folders
+     | grafana_folders_filled(grafana_dashboard_sets, grafana_dashboard_set_own, deepops_components | default({})) }}
 # What this component installs, for its record (roles/component_record). The database
 # (grafana_data_dir) is data and stays; other roles' dashboards are theirs.
 grafana_items: >-
@@ -10,8 +17,10 @@ grafana_items: >-
       'file:' ~ grafana_config_dir ~ '/ldap-ca.crt',
       'file:' ~ grafana_config_dir ~ '/provisioning/datasources/prometheus-datasource.yml',
       'file:' ~ grafana_config_dir ~ '/provisioning/dashboards/prometheus-dashboard.yml']
-     + grafana_dashboard_sets[grafana_dashboard_set_own] | map('regex_replace', '^', 'file:' ~ grafana_dashboards_dir ~ '/' ~ grafana_dashboard_set_own ~ '/') | list
-     + ['dir:' ~ grafana_dashboards_dir ~ '/' ~ grafana_dashboard_set_own, 'dir:' ~ grafana_dashboards_dir,
+     + _grafana_set_own.files | map(attribute='dest') | map('regex_replace', '^', 'file:') | list
+     + _grafana_set_own.dirs | map('regex_replace', '^', 'dir:') | list
+     + grafana_dashboard_folders | map('regex_replace', '^', 'dir:' ~ grafana_dashboards_dir ~ '/') | list
+     + ['dir:' ~ grafana_dashboards_dir,
         'dir:' ~ grafana_config_dir ~ '/provisioning/datasources',
         'dir:' ~ grafana_config_dir ~ '/provisioning/dashboards',
         'dir:' ~ grafana_config_dir ~ '/provisioning', 'dir:' ~ grafana_config_dir] }}

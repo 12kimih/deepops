@@ -1,4 +1,4 @@
-"""GPU / Nodes: one GPU node at a time: its GPUs (DCGM), host resources (node_exporter)
+"""GPU node: one GPU node at a time: its GPUs (DCGM), host resources (node_exporter)
 and system power (the BMC through ipmi_exporter, or hwmon).
 
 The server list comes from DCGM series, so it holds GPU nodes only, on Slurm (the host
@@ -324,7 +324,7 @@ def build():
     )
     return dashboard(
         "gpu-nodes",
-        "GPU / Nodes",
+        "GPU node",
         panels,
         tags=["gpu", "dcgm"],
         description="One GPU node: GPUs (DCGM), host resources (node-exporter) and system power (BMC).",

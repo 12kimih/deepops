@@ -381,10 +381,13 @@ class ServicesAndPaths(unittest.TestCase):
             self.assertEqual(first, {"portal": False, "portal_login": "", "overview": "", "menu": [], "dashboard": True, "bot": False,
                               "job_notices": True, "notify": "slack", "portal_groups": [], "portal_files": []},
                              "the defaults: no portal, monitoring and job notices on, people told by Slack DM")  # fmt: skip
-            # Every dashboard the roles ship, each by the uid and title its file holds.
-            self.assertIn({"uid": "gpu-nodes", "title": "GPU / Nodes"}, boards)
+            # Every dashboard the roles ship, each by the uid and title its file holds, in its folder.
+            self.assertIn({"uid": "gpu-nodes", "title": "GPU node", "folder": "Nodes"}, boards)
             self.assertEqual(
-                len(boards), sum(len(f) for f in sf.settings(config)["grafana_dashboard_sets"].values())
+                len(boards),
+                sum(
+                    len(f) for s in sf.settings(config)["grafana_dashboard_sets"].values() for f in s.values()
+                ),
             )
             (config / "group_vars" / "slurm-cluster.yml").write_text(
                 "slurm_install_open_ondemand: true\nslurm_enable_cluster_bot: true\nslurm_enable_job_notices: false\n"

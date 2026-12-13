@@ -98,15 +98,26 @@ node_exporter_prom_dir_tmpfiles: /etc/tmpfiles.d/deepops-textfile-directory.conf
 # dashboards) write there.
 grafana_config_dir: /etc/grafana
 grafana_dashboards_dir: "{{ grafana_config_dir }}/dashboards"
-# Every dashboard deepops ships: set (its directory under grafana_dashboards_dir, owned
-# by one component) -> files in src/dashboards/. The roles install from here; the tests
-# and scripts/validation/validate_monitoring.py read it too.
+# Grafana's folders, by subject and the same on every cluster: UID (also the directory
+# under grafana_dashboards_dir its provider reads) -> title. The address names the cluster.
+grafana_dashboard_folders:
+  nodes: Nodes
+  slurm: Slurm
+  storage: Storage
+# Every dashboard deepops ships: set (one component's, owned by it) -> folder (a key of
+# grafana_dashboard_folders) -> files in src/dashboards/, installed under
+# grafana_dashboards_dir/<folder>/<set>/. The roles install from here; the tests and
+# scripts/validation/validate_monitoring.py read it too.
 grafana_dashboard_sets:
-  # roles/grafana; slurm-scheduler reads slurmctld's own metrics (prometheus_slurmctld_metrics)
-  # storage-io reads io_usage's and io_fairness' metrics; storage-person disk_quota's and
-  # io_usage's, through usage io's queries (cluster_tools.io_load)
-  deepops: [gpu-nodes.json, node-exporter-hosts.json, slurm-scheduler.json, storage-io.json, storage-person.json]
-  slurm_metrics: [slurm-gpu-allocation.json]  # roles/slurm_metrics
+  # roles/grafana; storage-io reads io_usage's and io_fairness' metrics, storage-person
+  # disk_quota's and io_usage's, through usage io's queries (cluster_tools.io_load)
+  grafana:
+    nodes: [gpu-nodes.json, node-exporter-hosts.json]
+    storage: [storage-io.json, storage-person.json]
+  # roles/slurm_metrics, on a cluster that runs Slurm; slurm-scheduler reads slurmctld's
+  # own metrics (prometheus_slurmctld_metrics)
+  slurm_metrics:
+    slurm: [slurm-scheduler.json, slurm-gpu-allocation.json]
 # Grafana's public URL: the web gateway's (roles/web_gateway_defaults), "" without one;
 # Grafana's own links, and the dashboard links alerts and messages carry.
 grafana_root_url: "{{ web_gateway_url }}"

@@ -2350,7 +2350,7 @@ tests:
               evidence: "No share of the disk time behind /home is recorded. System services on it: none. Its server's journal waited on: nothing found. Held open by: none found. NFS server threads blocked: none found."
               dashboard: "d/storage-io?"
               summary: "NFS WRITE on /home answers n1 in 200ms on average"
-              description: "Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files, and on this node alone: its network, or its own queue (NFS queue share on the dashboard Storage / NFS and disks)."
+              description: "Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files, and on this node alone: its network, or its own queue (NFS queue share on the NFS and disks dashboard)."
 
   - name: NFS stalling on several nodes at once is critical after 2 minutes; one node is not
     interval: 1m
@@ -2447,7 +2447,7 @@ tests:
               evidence: "Largest shares of the disk time behind /home over 5 minutes: alice 42%, read 100MiB/s, write 2MiB/s, job 7 on n1, job 8 on n2, login; bob 20%, write 50MiB/s, job 9 on n2; carol 5%, login. None is at the I/O rule's share (50%). Its disk is 70% busy. Its server holds 6GiB of dirty page cache. System services on it: disk-quota-scan.service 400 I/Os a second, backup.service 10 I/Os a second. Its server's journal waited on: data writeback in 80% of the looks. Held open by: alice python3 in 60% of the looks. NFS server threads blocked: 3 on the dirty limit, 21 on the journal."
               dashboard: "d/storage-io?"
               summary: "NFS on /home stalls on 2 nodes"
-              description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's."
+              description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the NFS and disks dashboard shows the disk's load and whose it is, `usage io --user NAME` one person's."
 
   - name: one event of a minute and a mean of few requests are no stall
     interval: 1m
@@ -2518,7 +2518,7 @@ tests:
               evidence: "No share of the disk time behind /home is recorded. System services on it: none. Its server's journal waited on: nothing found. Held open by: none found. NFS server threads blocked: none found."
               dashboard: "d/storage-io?"
               summary: "NFS on /home is slow on 2 nodes"
-              description: "Their mean READ or WRITE response is past prometheus_nfs_client_slow_ms for an hour: the server or its disk. The dashboard Storage / NFS and disks shows the disk's load and whose it is."
+              description: "Their mean READ or WRITE response is past prometheus_nfs_client_slow_ms for an hour: the server or its disk. The NFS and disks dashboard shows the disk's load and whose it is."
 
   - name: a host back without having shut down says what its BMC logged, its power and its jobs; a clean reboot does not
     interval: 1m
@@ -3057,7 +3057,7 @@ tests:
               evidence: "Proven share: 10%. Their jobs not proven, the NFS bytes the split charges them: job 7 on n1 9.091MiB/s. What those jobs fetched from storage: job 7 on n1 0B/s. Other people's jobs on those nodes: bob on n1."
               dashboard: "d/storage-io?"
               summary: "alice holds /home by the estimate (40%), not on what is proven"
-              description: "Their share rests on the split of nodes they shared with other people, which their jobs' own fetches from storage do not bear out, so the I/O rule cancels none of those jobs. `usage io --user NAME` shows their share and sources; the dashboard Storage / NFS and disks the nodes' NFS traffic."
+              description: "Their share rests on the split of nodes they shared with other people, which their jobs' own fetches from storage do not bear out, so the I/O rule cancels none of those jobs. `usage io --user NAME` shows their share and sources; the NFS and disks dashboard the nodes' NFS traffic."
 
   - name: a person holds a disk while their share is the rule's or more and a client was slow lately
     interval: 1m

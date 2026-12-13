@@ -223,7 +223,7 @@ Each person sees their own share of the same figures with `usage storage` (the
 `usage` command of `cluster_tools_commands`, `cluster_tools.disk_usage`): their space and files on each
 counted filesystem against the warn level and the limit, their folders by size, those worth cleaning, and
 how much their jobs and logins read and wrote over the last `--hours` (roles/io_usage).
-It reads Prometheus, as the report does. The Grafana dashboard Storage / per person
+It reads Prometheus, as the report does. The Grafana dashboard Storage by person
 (`storage-person`) draws the same queries over time, for the person its User variable picks.
 Until someone is limited somewhere (a `block_hard` or `inode_hard` in a host's
 `disk_quota_filesystems`, or a person's own `disk_quota` in the roster), quotas only count:

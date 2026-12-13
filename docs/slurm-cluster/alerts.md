@@ -800,7 +800,7 @@ Evidence: Units, Host up for.
 
 NFS {operation} on {mountpoint} answers {host} in {value} on average (severity `warning`, after `15m`)
 
-Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files, and on this node alone: its network, or its own queue (NFS queue share on the dashboard Storage / NFS and disks).
+Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files, and on this node alone: its network, or its own queue (NFS queue share on the NFS and disks dashboard).
 
 Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, Held open by, NFS server threads blocked.
 
@@ -810,7 +810,7 @@ Why: One node's reads or writes on a watched mount slow for 15 minutes while the
 
 NFS on {mountpoint} is slow on {value} nodes (severity `warning`, after `1h`)
 
-Their mean READ or WRITE response is past prometheus_nfs_client_slow_ms for an hour: the server or its disk. The dashboard Storage / NFS and disks shows the disk's load and whose it is.
+Their mean READ or WRITE response is past prometheus_nfs_client_slow_ms for an hour: the server or its disk. The NFS and disks dashboard shows the disk's load and whose it is.
 
 Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, Held open by, NFS server threads blocked.
 
@@ -820,7 +820,7 @@ Why: Several nodes slow for an hour without stalling: the server or its disk. An
 
 NFS on {mountpoint} stalls on {value} nodes (severity `critical`, after `2m`)
 
-Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's.
+Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the NFS and disks dashboard shows the disk's load and whose it is, `usage io --user NAME` one person's.
 
 Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, Held open by, NFS server threads blocked.
 
@@ -838,7 +838,7 @@ Why: The rule is set to the measured basis, but a measured mount's server has no
 
 {user} holds {mountpoint} by the estimate ({value}), not on what is proven (severity `warning`, after `15m`)
 
-Their share rests on the split of nodes they shared with other people, which their jobs' own fetches from storage do not bear out, so the I/O rule cancels none of those jobs. `usage io --user NAME` shows their share and sources; the dashboard Storage / NFS and disks the nodes' NFS traffic.
+Their share rests on the split of nodes they shared with other people, which their jobs' own fetches from storage do not bear out, so the I/O rule cancels none of those jobs. `usage io --user NAME` shows their share and sources; the NFS and disks dashboard the nodes' NFS traffic.
 
 Evidence: Proven share, Their jobs not proven, the NFS bytes the split charges them, What those jobs fetched from storage, Other people's jobs on those nodes.
 

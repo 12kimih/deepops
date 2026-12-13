@@ -37,8 +37,9 @@ Generators:
                         each exporter's groups (from the registry) and port setting
   ports                 every port a role listens on or sends to (a *_port default): its
                         default, protocol, setting and role, by port
-  dashboards            every dashboard deepops ships (grafana_dashboard_sets): its title,
-                        UID and description from its JSON, and the role that installs it
+  dashboards            every dashboard deepops ships (grafana_dashboard_sets): its
+                        folder, title, UID and description from its JSON, and the role
+                        that installs it
   accounting-fields:ON  the settings of a QoS, an association or an account (ON: qos,
                         association, account) the Slurm accounting file states: the
                         table slurm_accounting_spec.FIELDS (plugins/module_utils)
@@ -307,14 +308,17 @@ def dashboard_set_roles():
 
 
 def gen_dashboards(_arg, _page=None):
-    sets, owners = defaults("prometheus_paths")["grafana_dashboard_sets"], dashboard_set_roles()
-    rows = ["| Dashboard | UID | Shows | Installed by |", "|---|---|---|---|"]
-    for name, files in sets.items():
-        for file in files:
-            board = json.loads((ROOT / "src" / "dashboards" / file).read_text(encoding="utf-8"))
-            rows.append(
-                f"| {cell(board['title'])} | `{board['uid']}` | {cell(board.get('description', ''))} | `{owners[name]}` |"
-            )
+    paths, owners = defaults("prometheus_paths"), dashboard_set_roles()
+    folders = paths["grafana_dashboard_folders"]
+    rows = ["| Folder | Dashboard | UID | Shows | Installed by |", "|---|---|---|---|---|"]
+    for folder in folders:
+        for name, by_folder in paths["grafana_dashboard_sets"].items():
+            for file in by_folder.get(folder, []):
+                board = json.loads((ROOT / "src" / "dashboards" / file).read_text(encoding="utf-8"))
+                rows.append(
+                    f"| {cell(folders[folder])} | {cell(board['title'])} | `{board['uid']}` "
+                    f"| {cell(board.get('description', ''))} | `{owners[name]}` |"
+                )
     return "\n".join(rows) + "\n"
 
 

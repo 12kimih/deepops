@@ -1,4 +1,4 @@
-"""Storage / NFS and disks: who drives the NFS exports and the disks behind them.
+"""NFS and disks: who drives the NFS exports and the disks behind them.
 
 From node_exporter's mountstats (each node's NFS traffic, recorded per node and mount
 point by roles/prometheus rules io-usage.yml), roles/io_usage's counters (each job's and
@@ -244,7 +244,7 @@ def build():
     ]
     return dashboard(
         "storage-io",
-        "Storage / NFS and disks",
+        "NFS and disks",
         panels,
         tags=["storage"],
         description="Who drives the NFS exports and the disks behind them, by node, job, login and person.",

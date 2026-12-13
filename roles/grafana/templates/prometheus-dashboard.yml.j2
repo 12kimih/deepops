@@ -1,15 +1,19 @@
 {{ ansible_managed | comment }}
 apiVersion: 1
 
+# One provider per folder a dashboard fills here (grafana_dashboard_folders), each on its
+# own directory: the folder's UID is fixed, so links and renames keep it.
 providers:
-  - name: deepops
-    folder: '{{ grafana_dashboard_folder }}'
-    folderUid: '{{ grafana_dashboard_folder_uid }}'
+{% for uid, title in _grafana_folders.items() %}
+  - name: {{ uid | to_json }}
+    folder: {{ title | to_json }}
+    folderUid: {{ uid | to_json }}
     type: file
     # The files are the source of truth: a dashboard whose file is removed is deleted,
     # and edits in the UI cannot be saved over a provisioned one.
     disableDeletion: false
     allowUiUpdates: false
     options:
-      # grafana_dashboards_dir as the container sees it (grafana_config_dir is /etc/grafana there).
-      path: /etc/grafana/{{ grafana_dashboards_dir | relpath(grafana_config_dir) }}
+      # Its directory as the container sees it (grafana_config_dir is /etc/grafana there).
+      path: {{ ('/etc/grafana/' ~ ((grafana_dashboards_dir ~ '/' ~ uid) | relpath(grafana_config_dir))) | to_json }}
+{% endfor %}

@@ -716,13 +716,18 @@ def portal_login(svc):
 
 
 def dashboards(data):
-    """The dashboards Grafana shows (site.json services.dashboards), each with what it is for."""
+    """The dashboards Grafana shows (site.json services.dashboards), each where Grafana
+    files it (Folder > Title, as its page header reads) and with what it is for."""
     boards = data["services"]["dashboards"]
     if not data["services"]["dashboard"] or not boards:
         return "웹 대시보드는 운영하지 않습니다.\n"
     names = {"usage_storage": command(data, "usage:storage")}
-    return "".join(f"- **{b['title']}**: {DASHBOARDS.get(b['uid'], '').format(**names)}".rstrip(": ") + "\n"
-                   for b in boards)  # fmt: skip
+    return "".join(
+        f"- **{' > '.join(filter(None, (b.get('folder'), b['title'])))}**: "
+        f"{DASHBOARDS.get(b['uid'], '').format(**names)}".rstrip(": ")
+        + "\n"
+        for b in boards
+    )
 
 
 def service(data, name):

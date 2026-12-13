@@ -184,6 +184,8 @@ retired_settings:
   nvidia_dcgm_svc_name: dcgm_exporter_svc_name in roles/nvidia-dcgm-exporter
   nvidia_dcgm_max_cpu: dcgm_exporter_max_cpu in roles/nvidia-dcgm-exporter
   grafana_dashboards: grafana_dashboard_sets in roles/prometheus_paths (every set's files, under src/dashboards)
+  grafana_dashboard_folder: nothing; the dashboards are filed by subject in grafana_dashboard_folders (roles/prometheus_paths), the same on every cluster, and the address names the cluster
+  grafana_dashboard_folder_uid: nothing; each folder's UID is its key in grafana_dashboard_folders (roles/prometheus_paths), and the earlier folder goes once empty (grafana_retired_dashboard_folders)
   grafana_cfg_dashboard_path: grafana_dashboards_dir in roles/prometheus_paths (configuration, under /etc)
   nfs_servers: "deepops_component_removals: [nfs] (the NFS server goes from every host outside the deploy's NFS servers) in roles/deploy_defaults"
   maas_repo: maas_series (the MAAS release series; its PPA comes through roles/package_repos with a checked key) in roles/maas-controller

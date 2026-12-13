@@ -1,7 +1,8 @@
 """Conventions every shipped Grafana dashboard keeps.
 
-Names follow the monitoring-mixin form "<Domain> / <View>" with a stable lowercase UID,
-so dashboards sort by domain and links survive renames. Panels are native ones that draw
+Dashboards are filed in subject folders, the same on every cluster; a title says on its
+own what a dashboard shows (no folder prefix, no cluster), and a stable lowercase UID
+keeps links through renames. Panels are native ones that draw
 a gap as a gap (no legacy graph panel and no "null as zero"). Recording rules a query
 uses are defined in the shipped rule files, so a renamed rule cannot leave a panel empty.
 """
@@ -23,14 +24,14 @@ sys.path.insert(0, str(ROOT / "scripts" / "validation"))
 from validate_monitoring import metric_names  # noqa: E402
 
 
-# Every dashboard deepops provisions, set -> files in src/dashboards/.
-SETS = yaml.safe_load((ROOT / "roles/prometheus_paths/defaults/main.yml").read_text())[
-    "grafana_dashboard_sets"
-]
+# Every dashboard deepops provisions, set -> folder -> files in src/dashboards/.
+PATHS = yaml.safe_load((ROOT / "roles/prometheus_paths/defaults/main.yml").read_text())
+SETS, FOLDERS = PATHS["grafana_dashboard_sets"], PATHS["grafana_dashboard_folders"]
+LISTED = [name for by_folder in SETS.values() for names in by_folder.values() for name in names]
 
 
 def dashboards():
-    for path in sorted(ROOT / "src/dashboards" / name for names in SETS.values() for name in names):
+    for path in sorted(ROOT / "src/dashboards" / name for name in LISTED):
         yield path.relative_to(ROOT), json.loads(path.read_text())
 
 
@@ -63,9 +64,8 @@ class DashboardConventionTests(unittest.TestCase):
         self.assertGreaterEqual(len(self.dashboards), 4)
 
     def test_every_dashboard_file_is_provisioned_and_no_set_shares_one(self):
-        listed = [name for names in SETS.values() for name in names]
-        self.assertEqual(len(listed), len(set(listed)))
-        self.assertEqual(sorted(listed), sorted(p.name for p in tracked("src/dashboards/*.json")))
+        self.assertEqual(len(LISTED), len(set(LISTED)))
+        self.assertEqual(sorted(LISTED), sorted(p.name for p in tracked("src/dashboards/*.json")))
         stray = [
             str(p.relative_to(ROOT))
             for p in tracked("roles/*/files/*.json")
@@ -73,11 +73,29 @@ class DashboardConventionTests(unittest.TestCase):
         ]
         self.assertEqual(stray, [], "dashboards live in src/dashboards/, listed in grafana_dashboard_sets")
 
+    def test_every_set_files_its_dashboards_in_declared_folders(self):
+        for name, by_folder in SETS.items():
+            with self.subTest(set=name):
+                # A set's directory lies in its folder's (grafana_dashboards_dir/<folder>/<set>).
+                self.assertNotIn(name, FOLDERS)
+                self.assertLessEqual(set(by_folder), set(FOLDERS))
+        # A set is named after the component that installs it: the grafana role gives a
+        # folder a provider only where that component is (grafana_folders_filled).
+        registry = yaml.safe_load((ROOT / "roles/deploy_defaults/vars/main.yml").read_text())
+        self.assertLessEqual(set(SETS), set(registry["deepops_component_registry"]))
+        for uid, title in FOLDERS.items():
+            with self.subTest(folder=uid):
+                self.assertRegex(uid, r"^[a-z]+$")
+                # Grafana refuses _ and % in a folder's title, and alert rules a / in it.
+                self.assertRegex(title, r"^[A-Z][A-Za-z ]*$")
+        self.assertEqual(len(set(FOLDERS.values())), len(FOLDERS))
+
     def test_names_and_uids(self):
         seen = {}
         for path, dash in self.dashboards:
             with self.subTest(path=str(path)):
-                self.assertRegex(dash["title"], r"^[A-Z][\w ]* / [\w ]+$")
+                # Sentence case, no "Domain / " prefix: the folder says the subject.
+                self.assertRegex(dash["title"], r"^[A-Z][A-Za-z]*( [a-zA-Z]+)*$")
                 self.assertNotIn("dashboard", dash["title"].lower())
                 self.assertRegex(dash["uid"], r"^[a-z0-9]+(-[a-z0-9]+)*$")
                 self.assertIsNone(dash.get("id"))
