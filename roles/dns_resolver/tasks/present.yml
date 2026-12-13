@@ -120,9 +120,11 @@
 # unbound-control(8) reload_keep_cache "Reload the server but try to keep the RRset and
 # message cache if (re)configuration allows for it". Where the control socket is off,
 # a restart (a moment without answers, the cache lost: unbound keeps nothing else in
-# memory; the DNSSEC trust anchor lives in its file).
+# memory; the DNSSEC trust anchor lives in its file). In a node image nothing runs: its
+# nodes start unbound with the configuration they boot with.
 - name: Load the changed configuration into the running unbound
   when:
+    - not deepops_image_build | bool
     - dns_resolver_started is not changed
     - >-
       dns_resolver_conf is changed or dns_resolver_root_zone | default({}) is changed
