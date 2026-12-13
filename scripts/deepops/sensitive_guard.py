@@ -338,7 +338,9 @@ def main() -> int:
     )
     parser.add_argument("mode", choices=["staged", "message", "push", "history", "tree", "replace-text"])
     parser.add_argument("args", nargs="*")
-    opts = parser.parse_args()
+    # Intermixed: pre-commit puts a hook's args after its entry ("message --site-public
+    # FILE"), and plain parsing leaves the positionals after an option unread.
+    opts = parser.parse_intermixed_args()
 
     root = Path(git("rev-parse", "--show-toplevel").strip())
     os.chdir(root)
