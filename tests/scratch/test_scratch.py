@@ -72,6 +72,29 @@ class Scratch(unittest.TestCase):
         self.assertFalse(left.exists())
         self.assertEqual(self.entries(), [path.name, path.name + ".lock"])
 
+    def test_the_bytecode_python_mirrored_for_a_run_goes_with_it(self):
+        """PYTHONPYCACHEPREFIX mirrors a run's paths outside it: 199,000 files of runs long
+        gone filled an account's file limit (2026-12-13)."""
+        prefix = self.root.parent / "pycache"
+        self.env["PYTHONPYCACHEPREFIX"] = str(prefix)
+        proc, path = self.start()
+        mirrored = Path(f"{prefix}{path}")
+        mirrored.mkdir(parents=True)
+        (mirrored / "x.pyc").write_text("x")
+        proc.stdin.write("\n")
+        proc.stdin.flush()
+        self.assertEqual(proc.wait(timeout=bounds.CHILD), 0)
+        self.assertFalse(mirrored.exists(), "dropped with its run")
+        # One left by a run removed before: gone at the next run, a live run's kept.
+        stale = Path(f"{prefix}{self.root}/check-gone")
+        stale.mkdir(parents=True)
+        live, path = self.start()
+        kept = Path(f"{prefix}{path}")
+        kept.mkdir(parents=True)
+        _, _ = self.start()
+        self.assertFalse(stale.exists())
+        self.assertTrue(kept.exists())
+
     def test_a_live_runs_directory_stays(self):
         first, kept = self.start()
         second, other = self.start()
