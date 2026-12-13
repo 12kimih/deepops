@@ -156,7 +156,11 @@ def add(args):
             (path / name).parent.mkdir(parents=True, exist_ok=True)
             (path / name).symlink_to(source.resolve() if source.is_symlink() else source)
     if (path / ".gitmodules").is_file():
-        git(path, "submodule", "update", "--init", "--quiet")
+        # A clone may point its submodules at its own copies (submodule.<name>.url, a
+        # path: offline and quick), which git clones over the file transport, refused
+        # for submodules by default since 2.38 (CVE-2022-39253): the copies are this
+        # clone's own, so it is allowed here (2026-12-14: push.sh's check tree failed).
+        git(path, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--quiet")
     point(path)
     print(path)
 
