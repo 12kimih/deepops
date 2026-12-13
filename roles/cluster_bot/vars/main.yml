@@ -42,11 +42,11 @@ _cluster_bot_rounds:
   - name: bans
     what: Pass fail2ban's bans to every banning host and keep the ban list
     every: 300
-    on: "{{ _cluster_bot_ban_hosts | length > 0 }}"
+    runs: "{{ _cluster_bot_ban_hosts | length > 0 }}"
   - name: shared-data
     what: Tell ended shared data downloads and clean up the unused entries
     every: 600
-    on: "{{ _cluster_bot_data_hosts | length > 0 }}"
+    runs: "{{ _cluster_bot_data_hosts | length > 0 }}"
 # Each round's last success, the bot's own rounds' too (cluster_bot.rounds METRIC).
 _cluster_bot_rounds_metrics: "{{ node_exporter_unprivileged_dir }}/cluster-bot-rounds.prom"
 # The hosts the bot acts on, by the component that offers it a service there

@@ -200,6 +200,9 @@
    dependencies: component_record's test of deepops_component_record (deepops_paths)
    failed the end of every play whose roles did not depend on deepops_paths themselves
    (serial-console.yml, 2026-12-13). Give the include its own `when`, which stays its own.
+43. No key is a word YAML 1.1 reads as true, false or null (on, off, yes, no): the key
+   is then no text, and a template that names it fails. A bot round's `on:` was true,
+   and the play stopped at item.on on its first deploy (2026-12-13).
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -1769,6 +1772,16 @@ class TaskRules(unittest.TestCase):
         self.assertTrue(includes_role(block))
         self.assertFalse(includes_role({"block": [{"ansible.builtin.include_tasks": "x.yml"}]}))
 
+    def test_no_key_is_a_boolean_word(self):
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(
+            scan.seen, [*ansible_files(), *role_var_files(), *tracked("config.example/**/*.yml")]
+        ):
+            offenders += [f"{rel(path)}: {key}" for key in boolean_keys(load(path))]
+        self.assertEqual(offenders, [], "name it otherwise, or quote it (rule 43)")
+        self.assertEqual(boolean_keys(yaml.safe_load("a: [{on: 1, b: {no: 2}, 'off': 3}]")), [True, False])
+        scan.check(self)
+
     def test_a_unit_lookup_fails_on_an_error(self):
         acting = ("state", "enabled", "masked", "daemon_reload")
         offenders = []
@@ -1855,6 +1868,13 @@ def dependencies(role):
 def dependency_settings(role):
     """The settings ROLE reads from its dependencies, not its own."""
     return frozenset().union(*map(own_settings, dependencies(role))) - own_settings(role)
+
+
+def boolean_keys(node):
+    """NODE's keys, at any depth, that YAML read as true, false or null."""
+    if isinstance(node, dict):
+        return [k for k in node if k is None or isinstance(k, bool)] + boolean_keys(list(node.values()))
+    return [k for item in node for k in boolean_keys(item)] if isinstance(node, list) else []
 
 
 def reopened_output(text):
