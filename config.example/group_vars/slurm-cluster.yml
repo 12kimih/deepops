@@ -634,10 +634,11 @@ hpcsdk_install_in_path: false
 # the kernel command line alone); a reboot applies it.
 #pcie_acs_iommu: ""
 
-# GPU ECC (roles/nvidia_ecc): "enabled" or "disabled" on every GPU of the nodes, ""
-# leaves each GPU as it is. ECC reserves about a sixteenth of a GDDR GPU's memory; a
-# change is applied by the next (drained) reboot, which the role requests.
-#nvidia_ecc_mode: ""
+# GPU ECC (roles/nvidia_ecc): by-memory (on with HBM, off with GDDR, where it reserves
+# about a sixteenth of the memory), "enabled" or "disabled" on every GPU of the nodes, ""
+# leaves each GPU as it is. A change is applied by the next (drained) reboot, which the
+# role requests.
+#nvidia_ecc_mode: by-memory
 
 ################################################################################
 # Cluster Tools (site commands, shell defaults, login banner)                  #

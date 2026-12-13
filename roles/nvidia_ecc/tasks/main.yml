@@ -8,8 +8,8 @@
   block:
     - name: Check the ECC mode
       ansible.builtin.assert:
-        that: nvidia_ecc_mode in ['enabled', 'disabled']
-        fail_msg: nvidia_ecc_mode must be enabled, disabled or "" (leave it), not {{ nvidia_ecc_mode }}.
+        that: nvidia_ecc_mode in ['by-memory', 'enabled', 'disabled']
+        fail_msg: nvidia_ecc_mode must be by-memory, enabled, disabled or "" (leave it), not {{ nvidia_ecc_mode }}.
         quiet: true
 
     # A host without the driver has no GPU that answers; the driver's role comes first.
@@ -19,10 +19,11 @@
       register: nvidia_ecc_smi
 
     # In a transient unit: the GPUs are hidden from the ssh session Ansible runs in.
-    - name: Read each GPU's ECC mode
+    # Through NVML, which gives the memory bus width nvidia-smi does not.
+    - name: Read each GPU's ECC mode and memory
       ansible.builtin.command:
         argv: [systemd-run, --wait, --pipe, --collect, --quiet, --,
-               nvidia-smi, '--query-gpu=index,ecc.mode.current,ecc.mode.pending', '--format=csv,noheader']
+               /usr/bin/python3, -I, -c, "{{ lookup('ansible.builtin.file', 'gpu_ecc_report.py') }}"]
       register: nvidia_ecc_report
       changed_when: false
       check_mode: false  # read-only; --check needs the result
@@ -35,14 +36,18 @@
     - name: Set the pending ECC mode
       change_command:
         argv: [systemd-run, --wait, --pipe, --collect, --quiet, --,
-               nvidia-smi, -i, "{{ item }}", -e, "{{ '1' if nvidia_ecc_mode == 'enabled' else '0' }}"]
+               nvidia-smi, -i, "{{ item.index }}", -e, "{{ '1' if item.mode == 'enabled' else '0' }}"]
       loop: "{{ nvidia_ecc_plan.set }}"
+      loop_control:
+        label: "GPU {{ item.index }}: {{ item.mode }}"
 
     - name: Ask for the reboot that applies it
       ansible.builtin.include_role:
         name: maintenance
         tasks_from: reboot_request
       vars:
-        maintenance_reason: "run GPU ECC {{ nvidia_ecc_mode }} (GPUs {{ nvidia_ecc_plan.reboot | join(', ') }} still run the other mode)"
+        maintenance_reason: >-
+          run GPU ECC {{ 'by memory (on with HBM, off with GDDR)' if nvidia_ecc_mode == 'by-memory' else nvidia_ecc_mode }}
+          (GPUs {{ nvidia_ecc_plan.reboot | join(', ') }} still run the other mode)
         maintenance_reboot_requester: nvidia_ecc
       when: nvidia_ecc_plan.reboot | length > 0
