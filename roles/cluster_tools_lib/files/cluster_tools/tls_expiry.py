@@ -3,7 +3,9 @@
     tls-expiry DECLARED_DIR TEXTFILE [KEPT]
 
 DECLARED_DIR holds one file per certificate, <service>.json with {"cert": "/path"},
-written by roles/tls_expiry for the role that installs that certificate. For each one
+written by roles/tls_expiry for the role that installs that certificate. The path may be
+a pattern (glob) where a program names its file itself (nginx's ACME module:
+<name>-<hash>.crt): the newest file that matches is the one in use. For each one
 the textfile gets <service>_tls_cert_not_after_seconds, the earliest notAfter of the
 PEM certificates in the file (Unix time; a chain's intermediate can lapse before its
 leaf), and <service>_tls_cert_readable, 1 or 0. An unreadable file, or one with no
@@ -22,6 +24,7 @@ library only.
 import base64
 import binascii
 import datetime as dt
+import glob
 import json
 import re
 import sys
@@ -116,12 +119,24 @@ def declarations(directory):
     return out, problems
 
 
+def current(cert):
+    """The file CERT names: itself, or of a pattern the newest that matches it."""
+    if not glob.has_magic(cert):
+        return Path(cert)
+    found = [Path(p) for p in glob.glob(cert)]
+    if not found:
+        raise FileNotFoundError(f"no file matches {cert}")
+    return max(found, key=lambda p: (p.stat().st_mtime, str(p)))
+
+
 def collect(declared):
     """{prom key: value} for {service: certificate path}, and why any could not be read."""
     values, unread = {}, []
     for service, cert in sorted(declared.items()):
         try:
-            values[key(f"{service}_tls_cert_not_after_seconds")] = earliest_not_after(Path(cert).read_bytes())
+            values[key(f"{service}_tls_cert_not_after_seconds")] = earliest_not_after(
+                current(cert).read_bytes()
+            )
             readable = 1
         except (OSError, ValueError) as e:
             unread.append(f"{service}: {cert}: {e}")

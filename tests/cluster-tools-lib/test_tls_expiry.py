@@ -4,6 +4,7 @@ the DER and compared with what openssl itself prints."""
 import contextlib
 import io
 import json
+import os
 import shutil
 import ssl
 import subprocess
@@ -83,6 +84,18 @@ class Expiry(unittest.TestCase):
         self.assertNotIn(
             prom.key("ldap_tls_cert_readable"), prom.parse(out.read_text()), "an undeclared one goes"
         )
+
+    def test_a_pattern_reads_its_newest_file(self):
+        """nginx's ACME module names a certificate <name>-<hash>.crt itself; the one it
+        wrote last is the one in use."""
+        old, _ = self.cert("host-1a", 3)
+        new, expected = self.cert("host-2b", 6)
+        os.utime(old, (2_000_000_000, 2_000_000_000))
+        os.utime(new, (2_000_000_100, 2_000_000_100))
+        values, unread = te.collect({"web": str(self.dir / "host-*.crt"), "none": str(self.dir / "x-*.crt")})
+        self.assertEqual(values[prom.key("web_tls_cert_not_after_seconds")], expected)
+        self.assertEqual(values[prom.key("none_tls_cert_readable")], 0)
+        self.assertEqual(len(unread), 1)
 
     def test_a_malformed_declaration_fails_the_run(self):
         declared = self.dir / "declared"
