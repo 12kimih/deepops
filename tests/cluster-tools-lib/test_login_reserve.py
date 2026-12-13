@@ -68,19 +68,12 @@ class Plan(unittest.TestCase):
         self.assertEqual(lr.cpu_list(kept), "6,14")
         self.assertEqual(lr.cpu_list(left), "0-5,8-13")
 
-    def test_a_small_host_keeps_half_at_most(self):
-        # 8 CPUs: eight wanted, four kept (two cores), four people's.
+    def test_the_figure_is_kept_as_given_on_a_small_host(self):
+        # 8 CPUs: eight wanted, all eight taken; main refuses such a host (below).
         sysfs(self.root, 1, 4, 2)
         kept, left = lr.plan(lr.cores(self.root), 8)
-        self.assertEqual(lr.cpu_list(kept), "2-3,6-7")
-        self.assertEqual(lr.cpu_list(left), "0-1,4-5")
-
-    def test_a_host_too_small_keeps_nothing(self):
-        # 2 CPUs of one core: half is less than a core.
-        sysfs(self.root, 1, 1, 2)
-        kept, left = lr.plan(lr.cores(self.root), 8)
-        self.assertEqual(kept, set())
-        self.assertEqual(lr.cpu_list(left), "0-1")
+        self.assertEqual(lr.cpu_list(kept), "0-7")
+        self.assertEqual(left, set())
 
 
 class Main(unittest.TestCase):
@@ -108,9 +101,16 @@ class Main(unittest.TestCase):
             [["user.slice", "AllowedCPUs=0-9,12-21,24-33,36-45"], ["system.slice", f"MemoryMin={32 << 30}"]],
         )
 
-    def test_a_small_host_keeps_half_its_memory_at_most(self):
-        _, calls = self.run_main("8", "32G", memtotal_kb=16 * 1024 * 1024)
-        self.assertEqual(calls[1], ["system.slice", f"MemoryMin={8 << 30}"])
+    def test_a_host_the_figures_would_leave_people_under_half_of_is_refused(self):
+        # 48 CPUs and 62 GiB: 32 GiB would leave people under half; so would 26 CPUs.
+        for args, memtotal_kb in ((("8", "32G"), 62 * 1024 * 1024), (("26", "32G"), 125 * 1024 * 1024)):
+            rc, calls = self.run_main(*args, memtotal_kb=memtotal_kb)
+            self.assertEqual(rc, lr.CANNOT_RUN, args)
+            self.assertEqual(calls, [["user.slice", "AllowedCPUs="], ["system.slice", "MemoryMin="]], args)
+
+    def test_half_is_still_allowed(self):
+        rc, calls = self.run_main("8", "32G", memtotal_kb=64 * 1024 * 1024)
+        self.assertEqual((rc, calls[1]), (0, ["system.slice", f"MemoryMin={32 << 30}"]))
 
     def test_a_figure_of_0_gives_its_share_back(self):
         _, calls = self.run_main("0", "0")

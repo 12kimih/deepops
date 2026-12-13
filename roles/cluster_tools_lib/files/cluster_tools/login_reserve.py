@@ -3,17 +3,20 @@ of a compute node from jobs (CoreSpecCount, MemSpecLimit). CPUs: whole cores, th
 core of each socket in turn, on which no person's processes run (user.slice's
 AllowedCPUs); the system's own services may still use every CPU. Memory: what the
 system's services keep when memory runs short (system.slice's MemoryMin), never a cap
-on people. Neither more than half the host's (SHARE): the figures are sized for the
-cluster's login nodes, and a smaller host stays mostly people's. Run at every boot
-(roles/cluster_tools, login-reserve.service): a host's CPUs and memory are known only
-on the host itself, and a login node's image is built elsewhere.
+on people. The figures are kept as given, as Slurm and the kubelet keep theirs
+(owner 2026-12-14: the same on every cluster); a host on which they would leave people
+less than half of its CPUs or memory (SHARE) is refused and keeps nothing, so a site
+sets a figure of its own for it (cluster_tools_system_reserve) rather than one quietly
+changed here. Run at every boot (roles/cluster_tools, login-reserve.service): a host's
+CPUs and memory are known only on the host itself, and a login node's image is built
+elsewhere.
 
     login-reserve CPUS MEMORY             keep at least CPUS logical CPUs in whole cores,
                                           and MEMORY (systemd's size: 32G; 0 none)
     login-reserve CPUS MEMORY --dry-run   print what it would keep, change nothing
 
 Both are set for this boot alone (systemctl set-property --runtime), each run setting
-both, so a figure turned to 0 gives its share back. The CPUs come from sysfs (each
+both, so a figure turned to 0, or a host refused, gives its share back. The CPUs come from sysfs (each
 online CPU's socket and its core's siblings), as the facts' topology does (roles/facts
 topology.fact): lscpu's labels change with its version; the memory from /proc/meminfo.
 https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html
@@ -26,11 +29,11 @@ from pathlib import Path
 
 from . import proc
 from .cli import run_main
-from .exits import CANNOT_RUN, OK
+from .exits import CANNOT_RUN, OK, CannotRun
 
 SYSFS = "/sys/devices/system/cpu"
 MEMINFO = "/proc/meminfo"
-# The most a host keeps of either: one part in SHARE (roles/cluster_tools, cluster_tools_system_reserve).
+# What people keep of either at least: one part in SHARE of the host's.
 SHARE = 2
 # systemd's size suffixes, powers of 1024 (systemd.resource-control(5), MemoryMin=).
 UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
@@ -90,15 +93,13 @@ def cores(root=None):
 
 def plan(by_socket, want):
     """(kept, left): the CPUs kept for the system, whole cores taken from the end of each
-    socket in turn until at least WANT, never more than one in SHARE of the host's, and
-    the CPUs left to people."""
+    socket in turn until at least WANT (or every core), and the CPUs left to people."""
     every = {cpu for socket in by_socket.values() for core in socket for cpu in core}
-    most = len(every) // SHARE
     queues = [list(socket) for socket in by_socket.values()]
     kept = set()
-    while len(kept) < want and any(q and len(kept) + len(q[-1]) <= most for q in queues):
+    while len(kept) < want and any(queues):
         for queue in queues:
-            if queue and len(kept) < want and len(kept) + len(queue[-1]) <= most:
+            if queue and len(kept) < want:
                 kept |= queue.pop()
     return kept, every - kept
 
@@ -133,7 +134,16 @@ def main(argv=None):
 
     def body():
         kept, left = plan(cores(), want_cpus) if want_cpus else (set(), set())
-        memory = min(want_memory, mem_total() // SHARE)
+        total = mem_total()
+        if SHARE * len(left) < len(kept) + len(left) or SHARE * (total - want_memory) < total:
+            if not dry:
+                set_slices("", "")
+            raise CannotRun(
+                f"{len(kept)} CPUs and {want_memory} bytes of memory would leave people less than half of this "
+                f"host's {len(kept) + len(left)} CPUs or {total} bytes: nothing kept; set "
+                "cluster_tools_system_reserve for this host"
+            )
+        memory = want_memory
         cpus = (
             f"kept for the system {cpu_list(kept)}; people's slices run on {cpu_list(left)}"
             if kept
@@ -141,10 +151,14 @@ def main(argv=None):
         )
         print(f"login-reserve: {cpus}; memory kept for the system's services {memory} bytes")
         if not dry:
-            # --runtime: what this boot found, never a stale figure in /etc for the next.
-            for unit, setting in (("user.slice", f"AllowedCPUs={cpu_list(left) if kept else ''}"),
-                                  ("system.slice", f"MemoryMin={memory or ''}")):  # fmt: skip
-                proc.run(["systemctl", "set-property", "--runtime", unit, setting], timeout=TIMEOUT)
+            set_slices(cpu_list(left) if kept else "", memory or "")
         return OK
 
     return run_main("login-reserve", body)
+
+
+def set_slices(cpus, memory):
+    """People's CPUs and the system's memory for this boot (--runtime: what this boot
+    found, never a stale figure in /etc for the next); empty is systemd's default."""
+    for unit, setting in (("user.slice", f"AllowedCPUs={cpus}"), ("system.slice", f"MemoryMin={memory}")):
+        proc.run(["systemctl", "set-property", "--runtime", unit, setting], timeout=TIMEOUT)
