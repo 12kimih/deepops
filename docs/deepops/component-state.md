@@ -149,7 +149,9 @@ or a run from another operator's machine.
   component); a host with no digest yet is not compared. `ComponentNeverDeployed` names
   the playbook for those instead: the expected state carries the state the deploy gives each component
   on each host (`deepops_component_expected_state_info`, the registry's own
-  `components_desired` over the switches as the config resolves them), and a component
+  `components_desired` over the switches as the config resolves them; a managed role no
+  switch decides is present on each host a play of its playbook names, where the whole
+  deploy of the host's kind imports it, as the boot target or the locale), and a component
   wanted present with no digest there, on a host that reports its record, warns after
   a day with the playbook (2026-12-02: master's rsyslog config dated from June,
   imjournal holding 27G of deleted journals, and nothing said so). A component the site

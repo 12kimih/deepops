@@ -40,6 +40,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
 import component_source  # noqa: E402
+import repo_files  # noqa: E402
 import settings  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -242,6 +243,30 @@ def desired(tree, config, owner_map, hosts=None):
     return out
 
 
+def deployed(tree, config, owner_map, playbooks, registry):
+    """{host: {component: "present"}} for each component outside REGISTRY (a managed role
+    no switch decides, such as the boot target or the journal's size): present on each host
+    its playbook (PLAYBOOKS, {host: {component: playbook}}) has a play for, where the whole
+    deploy of the host's kind imports it (repo_files.KINDS). Without it a host that never
+    had such a component deployed whole was never said (2026-12-13: locale on none)."""
+    reach = {group: set(repo_files.imports(tree.text, deploy)) for deploy, group in repo_files.KINDS.items()}
+    out = {}
+    for host, row in playbooks.items():
+        kinds = [group for group in reach if host in config.group_hosts.get(group, ())]
+        if not kinds:
+            continue
+        values = {name: value for name, (value, _) in config.resolve(host, owner_map).items()}
+        values.update(inventory_hostname=host)
+        for component, playbook in row.items():
+            if component in registry or not any(playbook in reach[group] for group in kinds):
+                continue
+            plays = component_source._load(tree.text(playbook)) or []
+            if any(isinstance(p, dict) and "hosts" in p and host in play_hosts(config, str(p["hosts"]), values)
+                   for p in plays):  # fmt: skip
+                out.setdefault(host, {})[component] = "present"
+    return out
+
+
 class State:
     """Each host's expected versions and sources, for one deepops tree and config, the
     playbook of each component on each host (an expression resolved there), the
@@ -355,12 +380,18 @@ def state(config_dir, rev=None, config_rev=None):
         config, owner_map, component_playbooks.playbooks(tree.root), shared=shared
     )
     named = {p for row in playbooks.values() for p in row.values()}
+    states = desired(tree, config, owner_map)
+    registry = (component_source._load(tree.text(component_source.MANAGED_FILE)) or {}).get(
+        component_source.REGISTRY
+    ) or {}
+    for host, row in deployed(tree, config, owner_map, playbooks, registry).items():
+        states.setdefault(host, {}).update(row)
     return State(
         expected(config, owner_map, expressions(tree)),
         component_source.Sources(tree, config, owner_map).all(),
         playbooks,
         holds,
-        desired(tree, config, owner_map),
+        states,
         promised(tree, config, owner_map, config_dir),
         component_playbooks.movers(tree.root),
         idle(config, owner_map, named, closure.parsed),

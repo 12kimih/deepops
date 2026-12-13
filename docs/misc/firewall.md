@@ -113,7 +113,7 @@ Two nftables tables, one per direction, each its own component: `roles/ingress_p
 (`slurm_enable_ingress_policy`) lets only the cluster's networks (`cluster_networks`),
 trusted interfaces and each host's open ports reach it; `roles/egress_policy`
 (`slurm_enable_egress_policy`) limits what users may reach outside the cluster. The
-ingress policy replaced the former `ufw-enable.yml` and disables ufw when it takes
+ingress policy replaced the former `ufw-enable.yml` and removes ufw when it takes
 over. See [Egress policy](../slurm-cluster/egress-policy.md).
 
 A table that goes missing while its unit still reads active (a `flush ruleset`, an `nft

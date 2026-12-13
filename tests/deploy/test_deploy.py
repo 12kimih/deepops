@@ -62,6 +62,20 @@ class Plan(unittest.TestCase):
             ranks.index("playbooks/generic/nfs-server.yml"), ranks.index("playbooks/generic/nfs-client.yml")
         )
 
+    def test_a_site_runs_its_own_kinds_order(self):
+        """A standalone servers' site ran in the Slurm deploy's order, which lacks their
+        own plays (tigervnc): they came last, after the plays that need them."""
+        behind = ["playbooks/generic/tigervnc.yml", "playbooks/generic/locale.yml"]
+        ranks = deploy.order(behind=behind)
+        server = [
+            p
+            for p in ranks[1:]
+            if p
+            in deploy.repo_files.imports(lambda r: (ROOT / r).read_text(), "playbooks/server-cluster.yml")
+        ]
+        self.assertEqual(ranks[1:], server, "only the server deploy's playbooks, in its order")
+        self.assertIn("playbooks/generic/tigervnc.yml", ranks)
+
 
 class Runs(unittest.TestCase):
     RUNS = [(p, ["n1"], []) for p in ("tools", "one", "two")]

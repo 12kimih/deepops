@@ -188,8 +188,19 @@ class Desired(unittest.TestCase):
         hardware = {name for name, entry in registry.items() if (entry or {}).get("hardware")}
         self.assertEqual(hardware, {"dcgm_exporter", "ipmi_exporter", "rdma_core"})
         for host, row in states.items():
-            self.assertEqual(set(row), set(registry) - hardware, host)
+            self.assertLessEqual(set(registry) - hardware, set(row), host)
             self.assertLessEqual(set(row.values()), {"present", "absent", "kept", "unmanaged"}, host)
+
+    def test_a_component_no_switch_decides_is_present_where_its_kinds_deploy_runs_it(self):
+        """2026-12-13: the boot target, the locale and the rest outside the registry had no
+        state, so a host that never had one deployed whole went unsaid."""
+        states = self.states()
+        registry = component_playbooks.registry()
+        for host in ("login1", "node1", "node2"):
+            self.assertEqual(states[host]["default_target"], "present", host)
+            self.assertEqual(states[host]["locale"], "present", host)
+            self.assertNotIn("mofed", states[host], "no deploy imports its playbook")
+            self.assertNotIn("default_target", registry)
 
 
 class Textfile(unittest.TestCase):

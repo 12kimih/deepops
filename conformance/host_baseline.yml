@@ -18,6 +18,7 @@ upstreams:
       - {url: https://manpages.ubuntu.com/manpages/noble/man5/apt_preferences.5.html, title: apt_preferences(5) (apt 2.8.4), read: 2026-12-06}
       - {url: https://salsa.debian.org/hpc-team/slurm-wlm/-/raw/master/debian/slurmctld.postrm, title: Debian slurmctld.postrm (master branch), read: 2026-12-06}
       - {url: "https://git.launchpad.net/ubuntu/+source/mysql-8.0/plain/debian/mysql-server-8.0.postrm?h=ubuntu/noble-updates", title: Ubuntu noble mysql-server-8.0.postrm, read: 2026-12-06}
+      - {url: https://ubuntu.com/security/CVE-2024-47176, title: "Ubuntu security: CVE-2024-47176 (cups-browsed)", read: 2026-12-13}
     requirements:
       - id: absent-pin
         text: '"P < 0 prevents the version from being installed"; "By default, only packages of the native architecture are matched. To match binary packages of any architecture, add the :any suffix"; a regex in Package matches native only.'
@@ -95,6 +96,11 @@ upstreams:
         text: apt removes reverse dependencies and freed dependencies with a package; the documents read do not speak to which packages must never go with a removal, so the protected list is deepops' own refusal list.
         source: "observed: apt 2.8.4ubuntu0.1, Ubuntu 24.04 (no document read names such a list)"
         code: [roles/host_baseline/defaults/main.yml#host_baseline_protected_packages, "roles/host_baseline/tasks/absent.yml#Refuse a removal that takes a protected package with it"]
+      - id: server-sets
+        kind: other
+        text: '"cups-browsed binds to INADDR_ANY:631, causing it to trust any packet from any source"; combined with CVE-2024-47076, -47175 and -47177 "an attacker can execute arbitrary commands remotely on the target machine without authentication when a malicious printer is printed to" (fixed in noble 2.0.0-0ubuntu10.2). Printing is one of the sets of what no server uses that go from every Debian-family host; the documents read do not speak to the others, which are deepops own choice. GNOME needs upower, udisks2 and BlueZ (observed: apt 2.8.3 on Ubuntu 24.04 takes gnome-shell, gdm3 and nautilus with them, 2026-12-13), so they are the desktop set, and a kept set is protected from being taken along.'
+        source: https://ubuntu.com/security/CVE-2024-47176
+        code: [roles/host_baseline/defaults/main.yml#host_baseline_server_sets, roles/host_baseline/defaults/main.yml#host_baseline_server_sets_kept, roles/host_baseline/defaults/main.yml#host_baseline_server_kept_packages, roles/host_baseline/defaults/main.yml#host_baseline_site_absent_packages, "roles/host_baseline/tasks/absent.yml#Refuse a removal that takes a protected package with it"]
       - id: kernel-packages
         kind: other
         text: Packages built per kernel (tools, headers) are named for the running kernel and its flavour; the documents read do not speak to them.

@@ -13,8 +13,12 @@
 # packages (dpkg-query's, or rpm's on the RHEL family, where dnf removes them and what
 # they alone pulled in, and nothing is purged). Usually set per host role with an
 # expression on inventory groups, e.g. a database package absent everywhere but the
-# controller. Empty = nothing removed.
-host_baseline_absent_packages: []
+# controller. By default what no server uses (host_baseline_server_sets, below; the
+# Debian family's names) and the site's own (host_baseline_site_absent_packages).
+host_baseline_absent_packages: >-
+  {{ ((host_baseline_server_sets if ansible_facts.os_family == 'Debian' else {})
+      | dict2items | rejectattr('key', 'in', host_baseline_server_sets_kept)
+      | map(attribute='value') | flatten) + host_baseline_site_absent_packages }}
 
 # What a removal may never take along (tasks_from: absent): a package named for removal
 # goes, but one of these that apt would remove with it (a reverse dependency, a freed
@@ -175,3 +179,40 @@ host_baseline_kernel_packages: []
 # directory under /var/backups that holds them.
 host_baseline_set_aside_paths: []
 host_baseline_set_aside_dir: ""
+
+# What a server has no use for, by what it is for, removed from every Debian-family host
+# of every kind (the RHEL family names its packages otherwise: a site lists its own):
+# the desktop a workstation image brings (its session, display manager, applications and
+# the daemons GNOME needs: upower, udisks2, BlueZ), systemd-oomd (it kills by memory
+# pressure what the host's own limits should judge), printing and scanning (cups-browsed
+# took printers from the network: CVE-2024-47176), a laptop's radios, remote desktops
+# installed by hand, mDNS discovery, and the crash and usage reporters of a desktop. The
+# NVIDIA driver's X pieces stay (host_baseline_protected_packages).
+host_baseline_server_sets:
+  desktop: ['ubuntu-desktop*', 'ubuntu-session', 'gdm3', 'gnome-*', 'xfce4*', 'xubuntu-*', 'lightdm*',
+    'xorg', 'xserver-xorg', 'xserver-xorg-input-*', 'xserver-xorg-video-all', 'xserver-xorg-video-amdgpu',
+    'xserver-xorg-video-ati', 'xserver-xorg-video-fbdev', 'xserver-xorg-video-intel',
+    'xserver-xorg-video-nouveau', 'xserver-xorg-video-qxl', 'xserver-xorg-video-radeon',
+    'xserver-xorg-video-vesa', 'xserver-xorg-video-vmware', 'mesa-vulkan-drivers',
+    'firefox', 'thunderbird*', 'libreoffice*', 'aisleriot', 'cheese', 'eog', 'evince', 'gedit', 'baobab',
+    'deja-dup', 'rhythmbox*', 'totem*', 'shotwell*', 'transmission-*', 'remmina*', 'seahorse',
+    'yelp*', 'nautilus-sendto', 'im-config', 'brltty', 'orca', 'speech-dispatcher*', 'espeak-ng',
+    'gamemode', 'pipewire*', 'wireplumber', 'pulseaudio', 'xdg-desktop-portal*', 'flatpak',
+    'snapd-desktop-integration', 'gstreamer1.0-packagekit', 'ubuntu-advantage-desktop-daemon',
+    'accountsservice', 'policykit-desktop-privileges', 'spice-vdagent', 'upower', 'udisks2', 'bluez*']
+  oom_killer: [systemd-oomd]
+  printing: ['cups*', 'printer-driver-*', 'foomatic-*', 'system-config-printer*', 'sane-utils',
+    'sane-airscan', 'simple-scan', 'hplip*']
+  mobile: ['modemmanager', 'wpasupplicant', 'wireless-tools', 'rfkill', 'pcmciautils', 'laptop-detect',
+    'inputattach', 'ppp', 'pptp-linux', 'mobile-broadband-provider-info']
+  remote_desktop: [xrdp, x11vnc, websockify, python3-websockify]
+  discovery: [avahi-daemon, avahi-autoipd]
+  reporters: [whoopsie, kerneloops, ubuntu-report, apport-gtk, update-notifier]
+# The sets a host keeps (a host serving a person's VNC desktop keeps desktop), protected
+# like host_baseline_protected_packages: a removal that would take one along is refused.
+host_baseline_server_sets_kept: []
+host_baseline_server_kept_packages: >-
+  {{ host_baseline_server_sets | dict2items | selectattr('key', 'in', host_baseline_server_sets_kept)
+     | map(attribute='value') | flatten }}
+# The site's own beside them: what a person installed by hand and nobody uses.
+host_baseline_site_absent_packages: []

@@ -4,13 +4,13 @@
 # roles/egress_policy's table). Loopback, replies, ICMP, DHCP, the cluster's networks
 # (cluster_networks, roles/network_defaults), the trusted interfaces and the open ports
 # below are let in; every other new connection is dropped. It takes over from ufw (the
-# former ufw-enable.yml), which it stops and disables, so one tool owns the host's
+# former ufw-enable.yml), which it stops and removes, so one tool owns the host's
 # inbound filtering. Ports published by Docker (-p) are forwarded, not delivered to the
 # host, and are not filtered here (bind them to an address). See
 # docs/slurm-cluster/egress-policy.md.
 
 # present applies the filter; absent removes the table and its unit (everything is let
-# in again; ufw stays off); kept does nothing. A deploy sets it from
+# in again; ufw stays removed); kept does nothing. A deploy sets it from
 # slurm_enable_ingress_policy (docs/deepops/component-state.md).
 ingress_policy_state: present
 

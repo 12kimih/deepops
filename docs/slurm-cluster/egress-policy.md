@@ -129,7 +129,7 @@ replies, ICMP, DHCP, the cluster's networks (`cluster_networks`),
 component, so a host can filter inbound without the egress limits and the other way
 round; both tables are loaded the same way (`roles/nft_table`: their own unit,
 replaced in one transaction). The former `ufw-enable.yml` playbook did this with ufw;
-turning it on disables ufw, so one tool owns the host's inbound filtering (on Ubuntu
+turning it on turns ufw off and removes it, so one tool owns the host's inbound filtering (on Ubuntu
 24.04 ufw is itself iptables over nftables, and a packet dropped by any table is
 dropped). The Docker bridge is not let in: the monitoring containers and the registry
 use host networking.
@@ -383,7 +383,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 <!-- BEGIN GENERATED: role-variables:ingress_policy -->
 | Variable | Default | Description |
 |---|---|---|
-| `ingress_policy_state` | `present` | present applies the filter; absent removes the table and its unit (everything is let in again; ufw stays off); kept does nothing. A deploy sets it from slurm_enable_ingress_policy (docs/deepops/component-state.md). |
+| `ingress_policy_state` | `present` | present applies the filter; absent removes the table and its unit (everything is let in again; ufw stays removed); kept does nothing. A deploy sets it from slurm_enable_ingress_policy (docs/deepops/component-state.md). |
 | `ingress_policy_tcp_ports` | `[]` | Ports open to everyone: a number or "A-B". The SSH port and the web gateway's on a login host; set them per host or group. |
 | `ingress_policy_tcp_ports_from` | `{}` | Ports open to the named sources alone: a port (or "A-B") -> its addresses or networks (one person's desktop from their own address). sshd's ports are not given here. ingress_policy_tcp_ports_from: {5901: [192.0.2.7]} |
 | `ingress_policy_cluster_ssh_ports` | `[]` | Ports of sshd_ports meant for the cluster alone, not opened to everyone: reached from the cluster's networks and the trusted interfaces only, while users from outside come in on the others (a login host whose port 22 serves the cluster and another port the campus). A host that opens some of sshd_ports and not the others is refused unless the ones it keeps closed are listed here. |

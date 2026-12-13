@@ -30,23 +30,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
 import component_playbooks  # noqa: E402
+import repo_files  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-DEPLOY = "playbooks/slurm-cluster.yml"
 SITE = "/etc/cluster-tools/cluster.json"
 BEHIND = "deepops:component_behind:info"
 HELD = "count by (component, reason) (deepops_component_held_info)"
-IMPORT = re.compile(r"(?m)^\s*(?:- )?import_playbook:\s*(\S+)")
 # ansible-playbook's exit code for an unreachable host, and plugins/callback/become_check's
 # for a refused sudo password.
 UNREACHABLE = 4
 
 
-def order(root=ROOT):
+def order(root=ROOT, behind=()):
     """The playbooks in the order to run them: those the rest refuse to run without, then
-    the site deploy's imports, each at its first place."""
-    imports = [f"playbooks/{p}" for p in IMPORT.findall((root / DEPLOY).read_text())]
-    return list(dict.fromkeys(component_playbooks.movers(root)[:1] + imports))
+    the site deploy's imports, each at its first place. The site's deploy is its kind's
+    (repo_files.KINDS): the one that imports the most of the playbooks BEHIND."""
+    imports = {d: repo_files.imports(lambda rel: (root / rel).read_text(), d) for d in repo_files.DEPLOYS}
+    site = max(imports, key=lambda d: len(set(imports[d]) & set(behind)))  # ties: the first, Slurm's
+    return list(dict.fromkeys(component_playbooks.movers(root)[:1] + imports[site]))
 
 
 def plan(samples, ranks, limit=(), only=(), skip=()):
@@ -119,7 +120,8 @@ def main(argv):
     parser.add_argument("--skip", default="", help="not these playbooks")
     args = parser.parse_args(argv)
     behind, held = monitoring()
-    runs, rest = plan(behind, order(), names(args.limit), names(args.only), names(args.skip))
+    ranks = order(behind=[s.get("playbook") for s in behind])
+    runs, rest = plan(behind, ranks, names(args.limit), names(args.only), names(args.skip))
     for playbook, hosts, components in runs:
         print(f"{playbook}: {', '.join(components)} ({', '.join(hosts)})")
     if rest:
