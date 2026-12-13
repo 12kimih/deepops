@@ -106,9 +106,9 @@ enroot_config: |
   ENROOT_MOUNT_HOME y
   ENROOT_RESTRICT_DEV y
   ENROOT_ROOTFS_WRITABLE y
-  ENROOT_RUNTIME_PATH {{ enroot_runtime_path }}
-  ENROOT_CACHE_PATH {{ enroot_cache_path }}
-  ENROOT_DATA_PATH {{ enroot_data_path }}
+  {% for key, path in {'RUNTIME': enroot_runtime_path, 'CACHE': enroot_cache_path, 'DATA': enroot_data_path}.items() if path %}
+  ENROOT_{{ key }}_PATH {{ path }}
+  {% endfor %}
 # Lists of { filename: '', content: '' }. System-wide extension dirs run with
 # full capabilities pre-switch_root, so they are kept root-write-only.
 # Filenames end with .env: the InfiniBand one on every host with an InfiniBand adapter

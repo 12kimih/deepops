@@ -112,8 +112,8 @@ class Works(unittest.TestCase):
 
 
 def on_root(fstype):
-    """The kernel's mounts (roles/facts) of a host whose root filesystem is FSTYPE."""
-    return {"ansible_facts": {"mount_points": {"/": {"fstype": fstype}}}}
+    """The kernel's mounts (roles/facts) of a cluster node whose root filesystem is FSTYPE."""
+    return {"ansible_facts": {"mount_points": {"/": {"fstype": fstype}}}, "group_names": ["slurm-cluster"]}
 
 
 class Nested(unittest.TestCase):

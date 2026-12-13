@@ -21,11 +21,16 @@
 # (deepops_root_in_memory) it is each job's, in its own /tmp, gone when the job ends:
 # kept on the root filesystem it would grow in the node's memory, outside every job's
 # limit, by each person's images (4.7 GB on one node, 2026-12).
+# A standalone server (outside slurm-cluster) has no job to end and clear them: its
+# cache and containers are each person's to keep, where enroot keeps them itself
+# (${XDG_CACHE_HOME}/enroot, ${XDG_DATA_HOME}/enroot, configuration.md); an empty path
+# leaves enroot's own.
 enroot_runtime_path: "/run/enroot/user-$(id -u)"
 enroot_cache_path: >-
-  {{ '/tmp/enroot-cache/user-$(id -u)' if deepops_root_in_memory | bool
+  {{ '' if 'slurm-cluster' not in group_names
+     else '/tmp/enroot-cache/user-$(id -u)' if deepops_root_in_memory | bool
      else '/var/lib/enroot-cache/user-$(id -u)' }}
-enroot_data_path: "/tmp/enroot-data/user-$(id -u)"
+enroot_data_path: "{{ '/tmp/enroot-data/user-$(id -u)' if 'slurm-cluster' in group_names else '' }}"
 # The per-user paths roles/enroot makes directories for: those of the form
 # <fixed parent>/<name with $(id -u)> (another form is the site's own layout, left to
 # enroot). Each person's is the path with their UID for $(id -u). The parent must be a
