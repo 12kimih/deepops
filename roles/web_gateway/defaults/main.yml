@@ -14,11 +14,36 @@ web_gateway_state: present
 
 # The public name, the port and the log: roles/web_gateway_defaults.
 
-# The certificate chain and its key, as files under the inventory (the key vaulted).
-# Required: the gateway never serves without TLS.
+# nginx from nginx.org's own signed repository (its "Linux packages" page, the same on
+# every platform deepops supports), its stable branch: the one this record was read for
+# (conformance/web_gateway.yml), whose fixes come with the operating system's updates.
+web_gateway_nginx_branch: "1.30"
+
+# Where the certificate comes from; the gateway never serves without TLS.
+#   files  web_gateway_tls_cert_src and _key_src, files under the inventory (the key vaulted)
+#   acme   issued and renewed by nginx itself (ngx_http_acme_module, nginx.org's
+#          nginx-module-acme) for web_gateway_server_name, a DNS name or an IP address
+#          (RFC 8738): an address alone, no name, is enough
+web_gateway_tls: files
 web_gateway_tls_cert_src: ""
 web_gateway_tls_key_src: ""
 web_gateway_tls_dir: /etc/ssl/web-gateway
+
+# The ACME server (Let's Encrypt's), an optional contact for its account (an e-mail
+# address), and the profile asked for: Let's Encrypt issues a certificate for an IP
+# address only on its shortlived profile, 160 hours (letsencrypt.org, "6-day and IP
+# Address Certificates are Generally Available"), which nginx renews by itself; a name
+# takes the server's default.
+web_gateway_acme_uri: https://acme-v02.api.letsencrypt.org/directory
+web_gateway_acme_contact: ""
+web_gateway_acme_profile: "{{ 'shortlived' if web_gateway_by_address | bool else '' }}"
+# How the ACME server checks the host holds the name or address: http-01 asks for a file
+# on port 80, tls-alpn-01 connects to port 443 (RFC 8555, RFC 8737), either from the
+# internet. http-01 needs port 80 open to it (ingress_policy_tcp_ports), where the gateway
+# answers nothing else; tls-alpn-01 needs web_gateway_port 443.
+web_gateway_acme_challenge: http-01
+# The resolvers nginx asks for the ACME server's address (it uses no system resolver).
+web_gateway_resolvers: "{{ ansible_facts.dns.nameservers | default([]) }}"
 
 # Where Grafana listens, as the gateway reaches it.
 web_gateway_upstream: "{{ grafana_upstream }}"

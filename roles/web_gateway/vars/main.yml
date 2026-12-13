@@ -1,10 +1,54 @@
 ---
-# The site, read by the package's nginx.conf, and the package's own default site, a page
-# on port 80 that its first installation switches on.
+# nginx.org's repository as its "Linux packages" page sets it up (roles/package_repos
+# tasks_from: repo): its signing key, whose three fingerprints the page lists, checked by
+# checksum; on Ubuntu the source with apt preferring its packages ("Pin: release o=nginx",
+# 900), on the RHEL family module_hotfixes so a distribution's nginx module stream does
+# not hide them.
+web_gateway_repo:
+  name: nginx
+  uris: >-
+    {{ 'https://nginx.org/packages/' ~ ansible_facts.distribution | lower
+       if ansible_facts.os_family == 'Debian' else 'https://nginx.org/packages/centos/$releasever/$basearch/' }}
+  components: [nginx]
+  key_url: https://nginx.org/keys/nginx_signing.key
+  key_checksum: "sha256:55385da31d198fa6a5012d40ae98ecb272a6c4e8fffffba94719ffd3e87de37a"
+  key_fingerprint: 8540A6F18833A80E9C1653A42FD21310B49F6B46
+  pin: {pin: "release o=nginx", priority: 900, packages: "*"}
+  module_hotfixes: true
+# The packages, of the pinned branch: nginx, and its ACME module where nginx issues the
+# certificate (built for each nginx release, "<nginx version>+<module version>").
+web_gateway_packages: >-
+  {{ ['nginx'] + (['nginx-module-acme'] if web_gateway_tls == 'acme' else []) }}
+# Whether people reach the gateway by an IP address rather than a name (an IPv4 address is
+# digits and dots, an IPv6 one holds a colon, which no name does). A browser sends no name
+# for an address (RFC 6066: "Literal IPv4 and IPv6 addresses are not permitted" in
+# server_name), so the gateway is then the port's default server, and the one that
+# refuses other names goes.
+web_gateway_by_address: "{{ web_gateway_server_name is match('^([0-9.]+|.*:.*)$') }}"
+# The dynamic modules nginx.conf loads, each its package's.
+web_gateway_modules: "{{ ['ngx_http_acme_module'] if web_gateway_tls == 'acme' else [] }}"
+web_gateway_package_versions: >-
+  {{ web_gateway_packages | map('regex_replace', '$', ('=' if ansible_facts.os_family == 'Debian' else '-')
+     ~ web_gateway_nginx_branch ~ '.*') | list }}
+# nginx.org's nginx.conf, which the role writes (load_module is read in the main context
+# only, where the package includes nothing); the site, read by its conf.d; and the
+# default sites, nginx.org's on port 80 and the one a distribution's nginx left.
+web_gateway_main_conf: /etc/nginx/nginx.conf
 web_gateway_conf: /etc/nginx/conf.d/deepops-web-gateway.conf
-web_gateway_default_site: /etc/nginx/sites-enabled/default
+web_gateway_default_sites: [/etc/nginx/conf.d/default.conf, /etc/nginx/sites-enabled/default]
+# The ACME module's state: its account key, and each certificate and key it was issued
+# (<first name>-<hash>.crt, nginx-acme src/conf/issuer.rs), kept across restarts so it
+# does not ask again ("avoid hitting request rate limits"). nginx makes it, for its worker
+# user, whose first worker asks for and writes the certificates (src/lib.rs), where its
+# documentation's example keeps it.
+web_gateway_acme_state: /var/cache/nginx/acme-letsencrypt
+web_gateway_cert_files: >-
+  {{ [web_gateway_acme_state ~ '/*.crt'] if web_gateway_tls == 'acme'
+     else [web_gateway_tls_dir ~ '/fullchain.pem', web_gateway_tls_dir ~ '/privkey.pem'] }}
 # What this component installs, for its record (roles/component_record).
 web_gateway_items: >-
-  {{ ['package:nginx', 'file:' ~ web_gateway_conf,
-      'file:' ~ web_gateway_tls_dir ~ '/fullchain.pem', 'file:' ~ web_gateway_tls_dir ~ '/privkey.pem',
-      'dir:' ~ web_gateway_tls_dir, 'file:' ~ tls_expiry_dir ~ '/web_gateway.json'] }}
+  {{ (web_gateway_packages | map('regex_replace', '^', 'package:') | list)
+     + ['file:' ~ web_gateway_conf, 'dir:' ~ web_gateway_tls_dir, 'dir:' ~ web_gateway_acme_state,
+        'file:' ~ tls_expiry_dir ~ '/web_gateway.json']
+     + (['file:' ~ web_gateway_tls_dir ~ '/fullchain.pem', 'file:' ~ web_gateway_tls_dir ~ '/privkey.pem']
+        if web_gateway_tls == 'files' else []) }}

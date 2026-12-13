@@ -881,11 +881,14 @@ docker_registry_mirrors: "{{ groups | machines('slurm-master') | map('regex_repl
 #grafana_slack_client_secret: ""
 
 # The web gateway: the one address people open Grafana at, over TLS (roles/web_gateway).
-# The certificate chain and its key are files under the inventory; vault the key. Open the
-# port in ingress_policy_tcp_ports on its host.
+# Its name is a DNS name or the host's public IP address. The certificate is files under
+# the inventory (vault the key), or with web_gateway_tls: acme issued and renewed by nginx
+# from Let's Encrypt, which reaches the host on port 80 to check it (open 80 too). Open the
+# port in ingress_policy_tcp_ports on its host. docs/slurm-cluster/slurm-monitor.md
 #slurm_enable_web_gateway: false
 #web_gateway_server_name: grafana.example.com  # example
 #web_gateway_port: 443
+#web_gateway_tls: files
 #web_gateway_tls_cert_src: "{{ inventory_dir }}/files/tls/grafana.fullchain.pem"  # example
 #web_gateway_tls_key_src: "{{ inventory_dir }}/files/tls/grafana.key"  # example
 # Prometheus TSDB retention; whichever limit is hit first wins.

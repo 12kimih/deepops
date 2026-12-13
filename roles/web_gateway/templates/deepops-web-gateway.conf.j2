@@ -25,6 +25,39 @@ upstream web_gateway_grafana {
     server {{ web_gateway_upstream }};
     keepalive 16;
 }
+{% if web_gateway_tls == 'acme' %}
+
+# The certificate, asked for and renewed by nginx itself (ngx_http_acme_module): the
+# account and what it was issued are kept in state_path, nginx's to write.
+{# An IPv6 resolver in brackets (ngx_http_core_module resolver). #}
+resolver {{ web_gateway_resolvers | map('regex_replace', '^(.*:.*)$', '[\\1]') | join(' ') }};
+acme_issuer web_gateway {
+    uri {{ web_gateway_acme_uri }};
+{% if web_gateway_acme_contact %}
+    contact {{ web_gateway_acme_contact }};
+{% endif %}
+{% if web_gateway_acme_profile %}
+    profile {{ web_gateway_acme_profile }} require;
+{% endif %}
+    challenge {{ web_gateway_acme_challenge }};
+    state_path {{ web_gateway_acme_state }};
+    accept_terms_of_service;
+}
+{% if web_gateway_acme_challenge == 'http-01' %}
+
+# The ACME server's check of the address, on port 80 (http-01), and nothing else here.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name _;
+    server_tokens off;
+    access_log {{ web_gateway_access_log }} web_gateway;
+    location / {
+        return 404;
+    }
+}
+{% endif %}
+{% endif %}
 {# Mozilla's intermediate configuration (ssl-config.mozilla.org), in each server: the
    package's nginx.conf sets the same directives once for all. #}
 {% macro tls() %}
@@ -33,24 +66,36 @@ upstream web_gateway_grafana {
     ssl_prefer_server_ciphers off;
 {% endmacro %}
 
+{% if not web_gateway_by_address | bool %}
 # A client that asks for another name (a scan of the address) gets no certificate.
 server {
-    listen {{ web_gateway_port }} ssl http2 default_server;
-    listen [::]:{{ web_gateway_port }} ssl http2 default_server;
+    listen {{ web_gateway_port }} ssl default_server;
+    listen [::]:{{ web_gateway_port }} ssl default_server;
+    http2 on;
     server_name _;
 {{ tls() }}    ssl_reject_handshake on;
 }
+{% endif %}
 
 # No Strict-Transport-Security: it holds for every port of the name, and people open
 # their own notebooks and servers over http on others.
 server {
-    listen {{ web_gateway_port }} ssl http2;
-    listen [::]:{{ web_gateway_port }} ssl http2;
+    listen {{ web_gateway_port }} ssl{{ ' default_server' if web_gateway_by_address | bool else '' }};
+    listen [::]:{{ web_gateway_port }} ssl{{ ' default_server' if web_gateway_by_address | bool else '' }};
+    http2 on;
     server_name {{ web_gateway_server_name }};
     server_tokens off;
 
+{% if web_gateway_tls == 'acme' %}
+{{ tls() }}    acme_certificate web_gateway;
+    ssl_certificate $acme_certificate;
+    ssl_certificate_key $acme_certificate_key;
+    # Not read again on every connection.
+    ssl_certificate_cache max=2;
+{% else %}
 {{ tls() }}    ssl_certificate {{ web_gateway_tls_dir }}/fullchain.pem;
     ssl_certificate_key {{ web_gateway_tls_dir }}/privkey.pem;
+{% endif %}
     ssl_session_timeout 1d;
     ssl_session_cache shared:web_gateway:10m;
     ssl_session_tickets off;

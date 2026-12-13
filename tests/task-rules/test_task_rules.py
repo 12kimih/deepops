@@ -292,7 +292,7 @@ BASE_DIRS = frozenset({
 PACKAGE_DIRS = {
     "/etc/enroot/enroot.conf.d": "enroot", "/etc/enroot/environ.d": "enroot", "/etc/enroot/hooks.d": "enroot",
     "/etc/enroot/mounts.d": "enroot", "/etc/munge": "munge", "/etc/sssd": "sssd", "/etc/polkit-1/rules.d": "polkitd",
-    "/etc/nginx/conf.d": "nginx",
+    "/etc/nginx/conf.d": "nginx", "/etc/nginx": "nginx",
     "/etc/unbound": "unbound", "/etc/NetworkManager/conf.d": "NetworkManager", "/etc/fail2ban/jail.d": "fail2ban", "/etc/ldap": "slapd",
     "/etc/fail2ban/filter.d": "fail2ban", "/etc/fail2ban/action.d": "fail2ban",
     "/etc/fail2ban": "fail2ban",

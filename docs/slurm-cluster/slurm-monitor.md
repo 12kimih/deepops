@@ -148,11 +148,23 @@ is removed from Grafana at the next `--tags people` run. The administrator is
 database; vault a real one in `config/`.
 
 Grafana listens on loopback. People reach it through the web gateway (`roles/web_gateway`,
-`slurm_enable_web_gateway` or `server_enable_web_gateway`): the distribution's nginx on the
-monitoring host, TLS only, at `https://<web_gateway_server_name>:<web_gateway_port>/`,
-which every message of the cluster links. It needs a name, a certificate and its key
-(`web_gateway_tls_cert_src`, `web_gateway_tls_key_src`), and the port opened in
-`ingress_policy_tcp_ports`. What it adds in front of Grafana:
+`slurm_enable_web_gateway` or `server_enable_web_gateway`): nginx from nginx.org's own
+repository on the monitoring host, TLS only, at
+`https://<web_gateway_server_name>:<web_gateway_port>/`, which every message of the cluster
+links, and its port opened in `ingress_policy_tcp_ports`. `web_gateway_server_name` is a
+name or the host's public IP address, and the certificate comes one of two ways
+(`web_gateway_tls`):
+
+- `files`: a certificate and its key under the inventory (`web_gateway_tls_cert_src`,
+  `web_gateway_tls_key_src`, the key vaulted), such as an organization's wildcard one;
+- `acme`: nginx asks Let's Encrypt for one and renews it by itself (its ACME module). An IP
+  address needs no name: Let's Encrypt issues it on its six-day `shortlived` profile, which
+  the role asks for. Let's Encrypt checks the host from the internet, on port 80
+  (`web_gateway_acme_challenge: http-01`, the default: open 80 in
+  `ingress_policy_tcp_ports` and at any firewall in front; the gateway answers nothing else
+  there) or on 443 (`tls-alpn-01`, with `web_gateway_port: 443`).
+
+What it adds in front of Grafana:
 
 - the connection's own address, in Grafana's log and in its own: Grafana alone takes the
   address a client writes in a header, so a guesser could have someone else banned;

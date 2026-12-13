@@ -317,5 +317,5 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | warewulf | Warewulf | `4.7.2` | 33 requirements |  |
 | warewulf | Warewulf node images (warewulf-rockylinux) | `10.3` | 3 requirements |  |
 | warewulf | The distribution's DHCP, TFTP and iPXE packages under Warewulf | `rocky-9, rocky-10` | 2 requirements |  |
-| web_gateway | nginx | `ubuntu-24.04` | 4 requirements |  |
+| web_gateway | nginx | `1.30` | 8 requirements |  |
 <!-- END GENERATED: conformance -->

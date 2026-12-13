@@ -74,6 +74,7 @@ pin). Each component's update steps are in [update-deepops.md](update-deepops.md
 | storage_scale_client | `storage_scale_client_gskit_version` | `8.0.55-19.1` |  |
 | tigervnc | `tigervnc_version` | `1.16.2` |  |
 | warewulf | `warewulf_version` | `4.7.2` |  |
+| web_gateway | `web_gateway_nginx_branch` | `1.30` |  |
 | examples/model-cache | `huggingface_hub` | `2.1.1` | |
 | examples/vllm | `vllm` | `0.32.0` | |
 <!-- END GENERATED: versions -->

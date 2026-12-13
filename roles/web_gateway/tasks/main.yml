@@ -3,14 +3,25 @@
   ansible.builtin.assert:
     that:
       - web_gateway_state in ['present', 'absent', 'kept']
+      - web_gateway_tls in ['files', 'acme']
+      - web_gateway_acme_challenge in ['http-01', 'tls-alpn-01']
       - >-
         web_gateway_state != 'present' or (web_gateway_server_name | length > 0
-        and web_gateway_tls_cert_src | length > 0 and web_gateway_tls_key_src | length > 0)
+        and (web_gateway_tls == 'acme'
+             or (web_gateway_tls_cert_src | length > 0 and web_gateway_tls_key_src | length > 0)))
+      - >-
+        web_gateway_state != 'present' or web_gateway_tls != 'acme'
+        or (web_gateway_resolvers | length > 0
+            and (web_gateway_acme_challenge == 'http-01' or web_gateway_port | int == 443))
     fail_msg: >-
-      web_gateway_state must be present, absent or kept (it is {{ web_gateway_state }}), and
-      present needs web_gateway_server_name ({{ web_gateway_server_name or 'empty' }}),
+      web_gateway_state must be present, absent or kept (it is {{ web_gateway_state }}),
+      web_gateway_tls files or acme ({{ web_gateway_tls }}), web_gateway_acme_challenge
+      http-01 or tls-alpn-01 ({{ web_gateway_acme_challenge }}). present needs
+      web_gateway_server_name ({{ web_gateway_server_name or 'empty' }}); with files,
       web_gateway_tls_cert_src ({{ web_gateway_tls_cert_src or 'empty' }}) and
-      web_gateway_tls_key_src ({{ web_gateway_tls_key_src or 'empty' }}).
+      web_gateway_tls_key_src ({{ web_gateway_tls_key_src or 'empty' }}); with acme, a
+      resolver (web_gateway_resolvers, from the host's facts) and, for tls-alpn-01, the
+      ACME server's port 443 as web_gateway_port ({{ web_gateway_port }}).
     quiet: true
 
 - name: "Make the web gateway {{ web_gateway_state }}"

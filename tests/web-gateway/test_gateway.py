@@ -1,11 +1,14 @@
-"""roles/web_gateway's configuration in Ubuntu 24.04's own nginx, in a throwaway container
+"""roles/web_gateway's configuration in nginx.org's nginx on each platform deepops supports
+(Ubuntu 24.04 and 26.04, Rocky Linux 9 and 10), in a throwaway container
 (no port published, removed after), in front of a server that answers with the request it
 got: the address Grafana sees and the log roles/fail2ban reads hold the connection's own
 address whatever a client claims, no password header reaches Grafana, password tries are
 slowed down, and a name that is not the gateway's gets no certificate. Opt in with
-DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and downloads Ubuntu's nginx); that Grafana
+DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and downloads nginx.org's nginx). nginx also
+reads the gateway by ACME and by address (nginx -t with the ACME module). That Grafana
 signs people in is tests/grafana-sign-in."""
 
+import ast
 import json
 import os
 import shutil
@@ -24,16 +27,38 @@ import containers  # noqa: E402
 
 NAME = "deepops-web-gateway-test"
 SITE = "grafana.example.org"
-DOCKERFILE = f"""FROM ubuntu:24.04
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \\
-    nginx python3 curl openssl >/dev/null && rm -rf /var/lib/apt/lists/*
+VARS = yaml.safe_load((ROOT / "roles/web_gateway/vars/main.yml").read_text())
+DEFAULTS = yaml.safe_load((ROOT / "roles/web_gateway/defaults/main.yml").read_text())
+REPO, BRANCH = VARS["web_gateway_repo"], DEFAULTS["web_gateway_nginx_branch"]
+CHECKSUM = REPO["key_checksum"].removeprefix("sha256:")
+# Each platform deepops supports, in its scenarios' image (roles/platforms), with nginx.org's
+# repository set up as its "Linux packages" page says (the role does it with
+# roles/package_repos) and nginx of the pinned branch with the ACME module.
+PLATFORMS = yaml.safe_load((ROOT / "roles/platforms/vars/main.yml").read_text())["deepops_platforms"]
+SETUP = {
+    "Debian": f"""RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \\
+    ca-certificates curl openssl python3 >/dev/null
+RUN curl -fsSL {REPO["key_url"]} -o /etc/apt/keyrings/nginx.asc && echo "{CHECKSUM}  /etc/apt/keyrings/nginx.asc" | sha256sum -c - \\
+    && echo "deb [signed-by=/etc/apt/keyrings/nginx.asc] https://nginx.org/packages/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) nginx" \\
+       > /etc/apt/sources.list.d/nginx.list \\
+    && printf 'Package: *\\nPin: release o=nginx\\nPin-Priority: 900\\n' > /etc/apt/preferences.d/nginx.pref \\
+    && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq 'nginx={BRANCH}.*' 'nginx-module-acme={BRANCH}.*' >/dev/null""",
+    "RedHat": f"""RUN dnf -y -q install openssl python3 >/dev/null
+RUN curl -fsSL {REPO["key_url"]} -o /etc/pki/rpm-gpg/RPM-GPG-KEY-nginx && echo "{CHECKSUM}  /etc/pki/rpm-gpg/RPM-GPG-KEY-nginx" | sha256sum -c - \\
+    && printf '[nginx]\\nname=nginx\\nbaseurl=https://nginx.org/packages/centos/$releasever/$basearch/\\ngpgcheck=1\\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-nginx\\nmodule_hotfixes=1\\n' \\
+       > /etc/yum.repos.d/nginx.repo && dnf -y -q install 'nginx-{BRANCH}.*' 'nginx-module-acme-{BRANCH}.*' >/dev/null""",
+}
+TAIL = f"""COPY nginx.conf /etc/nginx/nginx.conf
 COPY gateway.conf /etc/nginx/conf.d/deepops-web-gateway.conf
 COPY echo.py /opt/
-RUN rm /etc/nginx/sites-enabled/default && mkdir /etc/ssl/web-gateway && cd /etc/ssl/web-gateway \\
+COPY acme /etc/nginx/acme
+RUN rm -f /etc/nginx/conf.d/default.conf && mkdir /etc/ssl/web-gateway && cd /etc/ssl/web-gateway \\
     && openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN={SITE} -addext subjectAltName=DNS:{SITE} \\
-       -keyout privkey.pem -out fullchain.pem 2>/dev/null && nginx -t
+       -keyout privkey.pem -out fullchain.pem 2>/dev/null && nginx -t -q \\
+    && for c in /etc/nginx/acme/*.main; do nginx -t -q -c "$c" || exit 1; done
 CMD ["sh", "-c", "python3 /opt/echo.py & exec nginx -g 'daemon off;'"]
 """
+
 ECHO = """import http.server, json
 class Echo(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -45,7 +70,7 @@ http.server.ThreadingHTTPServer(("127.0.0.1", 3000), Echo).serve_forever()
 """
 
 
-def rendered():
+def rendered(template="deepops-web-gateway.conf.j2", **extra):
     values = {}
     for role, kind in (
         ("web_gateway_defaults", "defaults"),
@@ -53,28 +78,102 @@ def rendered():
         ("web_gateway", "vars"),
     ):
         values.update(yaml.safe_load((ROOT / f"roles/{role}/{kind}/main.yml").read_text()))
-    values.update(ansible_managed="managed", grafana_upstream="127.0.0.1:3000",
-                  web_gateway_server_name=SITE, web_gateway_upstream="127.0.0.1:3000")  # fmt: skip
+    values.update(ansible_managed="managed", grafana_upstream="127.0.0.1:3000", ansible_facts={"dns": {}, "os_family": "Debian", "distribution": "Ubuntu"},
+                  web_gateway_server_name=SITE, web_gateway_upstream="127.0.0.1:3000", tls_expiry_dir="/x")  # fmt: skip
+    values.update(extra)
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(ROOT / "roles/web_gateway/templates"),
                              trim_blocks=True, undefined=jinja2.StrictUndefined)  # fmt: skip
-    return env.get_template("deepops-web-gateway.conf.j2").render(**values)
+    env.filters["regex_replace"] = lambda v, pattern, repl="": __import__("re").sub(pattern, repl, v)
+    env.tests["match"] = lambda v, pattern: __import__("re").match(pattern, v) is not None
+    env.filters["bool"] = lambda v: v in (True, "True", "true", "yes", "1", 1)
+
+    def value(v, known):  # one of the role's templated values, rendered as Ansible would
+        if not (isinstance(v, str) and "{{" in v):
+            return v
+        out = env.from_string(v).render(**known).strip()
+        if out[:1] in "[{":  # a list or a mapping, as Ansible makes one of the text
+            try:
+                return ast.literal_eval(out)
+            except (ValueError, SyntaxError):
+                return out
+        return {"True": True, "False": False}.get(out, out)
+
+    raw = dict(values)
+    for _ in range(4):  # each from its template again, over the last pass's values
+        values = {k: value(v, values) for k, v in raw.items()}
+    return env.get_template(template).render(**values)
+
+
+def variants():
+    """{file: text} of the configurations nginx must read: the gateway by ACME, by name and
+    by address, each under a main configuration of its own (nginx -t -c)."""
+    out = {}
+    for name, extra in (("acme-name", {"web_gateway_tls": "acme", "web_gateway_resolvers": ["127.0.0.53", "2001:db8::1"]}),
+                        ("acme-address", {"web_gateway_tls": "acme", "web_gateway_server_name": "192.0.2.10",
+                                          "web_gateway_resolvers": ["127.0.0.53"]}),
+                        ("files-address", {"web_gateway_server_name": "192.0.2.10"})):  # fmt: skip
+        main = rendered("nginx.conf.j2", **extra).replace(
+            "/etc/nginx/conf.d/*.conf", f"/etc/nginx/acme/{name}.conf"
+        )
+        out[f"{name}.main"], out[f"{name}.conf"] = main, rendered(**extra)
+    return out
+
+
+class Renders(unittest.TestCase):
+    def test_by_address_the_gateway_is_the_default_server(self):
+        """A browser sends no name for an address (RFC 6066), so the server that refuses
+        other names would refuse everyone: by address it is not there."""
+        by_name, by_address = rendered(), rendered(web_gateway_server_name="192.0.2.10")
+        self.assertIn("ssl_reject_handshake on;", by_name)
+        self.assertNotIn("ssl_reject_handshake", by_address)
+        self.assertIn("listen 443 ssl default_server;\n    listen [::]:443 ssl default_server;\n    http2 on;\n"
+                      "    server_name 192.0.2.10;", by_address)  # fmt: skip
+
+    def test_acme_asks_for_a_short_lived_certificate_for_an_address(self):
+        conf = rendered(
+            web_gateway_tls="acme",
+            web_gateway_server_name="192.0.2.10",
+            web_gateway_resolvers=["2001:db8::1"],
+        )
+        self.assertIn("profile shortlived require;", conf)
+        self.assertIn("resolver [2001:db8::1];", conf)
+        self.assertIn("ssl_certificate $acme_certificate;", conf)
+        self.assertIn("listen 80;", conf)
+        self.assertNotIn("profile", rendered(web_gateway_tls="acme", web_gateway_resolvers=["127.0.0.53"]))
+        self.assertNotIn("listen 80;", rendered(web_gateway_tls="acme", web_gateway_acme_challenge="tls-alpn-01",
+                                                web_gateway_resolvers=["127.0.0.53"]))  # fmt: skip
+        self.assertIn(
+            "load_module modules/ngx_http_acme_module.so;", rendered("nginx.conf.j2", web_gateway_tls="acme")
+        )
+        self.assertNotIn("load_module modules/", rendered("nginx.conf.j2"))
 
 
 @unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),
                      "DEEPOPS_CONTAINER_TESTS=1 and Docker")  # fmt: skip
-class Gateway(unittest.TestCase):
+class Gateway:
+    """The tests, run on each platform (PLATFORM, a key of deepops_platforms) below."""
+
+    PLATFORM = ""
+
     @classmethod
     def setUpClass(cls):
+        cls.name = f"{NAME}-{cls.PLATFORM}"
+        platform = PLATFORMS[cls.PLATFORM]
+        family = "Debian" if platform["facts"]["distribution"] == "Ubuntu" else "RedHat"
         ctx = Path(tempfile.mkdtemp(prefix="web-gateway-"))
         cls.addClassCleanup(shutil.rmtree, ctx, ignore_errors=True)
-        for name, text in (("gateway.conf", rendered()), ("echo.py", ECHO), ("Dockerfile", DOCKERFILE)):
+        (ctx / "acme").mkdir()
+        files = {"gateway.conf": rendered(), "nginx.conf": rendered("nginx.conf.j2"), "echo.py": ECHO,
+                 "Dockerfile": f"FROM {platform['image']}\n{SETUP[family]}\n{TAIL}"}  # fmt: skip
+        files.update({f"acme/{name}": text for name, text in variants().items()})
+        for name, text in files.items():
             (ctx / name).write_text(text)
-        built = containers.docker("build", "-q", "-t", NAME, str(ctx), capture_output=True, text=True)
+        built = containers.docker("build", "-q", "-t", cls.name, str(ctx), capture_output=True, text=True)
         if built.returncode:
             raise AssertionError(built.stderr)
-        cls.addClassCleanup(containers.docker, "rmi", "-f", NAME, capture_output=True)
-        containers.docker("run", "-d", "--rm", "--name", NAME, NAME, check=True, capture_output=True)
-        cls.addClassCleanup(containers.docker, "stop", "-t", "2", NAME, capture_output=True)
+        cls.addClassCleanup(containers.docker, "rmi", "-f", cls.name, capture_output=True)
+        containers.docker("run", "-d", "--rm", "--name", cls.name, cls.name, check=True, capture_output=True)
+        cls.addClassCleanup(containers.docker, "stop", "-t", "2", cls.name, capture_output=True)
         for _ in range(50):
             if cls.curl("/")[0] == "200":
                 return
@@ -84,7 +183,7 @@ class Gateway(unittest.TestCase):
     @classmethod
     def curl(cls, path, *options, name=SITE):
         """(status, body) of a request from inside the container; "000" for no answer."""
-        result = containers.docker("exec", NAME, "curl", "-sk", "--resolve", f"{name}:443:127.0.0.1", "-w", "\n%{http_code}",
+        result = containers.docker("exec", cls.name, "curl", "-sk", "--resolve", f"{name}:443:127.0.0.1", "-w", "\n%{http_code}",
                                    *options, f"https://{name}{path}", capture_output=True, text=True)  # fmt: skip
         body, _, status = result.stdout.rpartition("\n")
         return status, body
@@ -103,7 +202,7 @@ class Gateway(unittest.TestCase):
         self.assertEqual((headers["host"], headers["x-forwarded-proto"]), (SITE, "https"))
         self.assertNotIn("authorization", headers)
         log = containers.docker(
-            "exec", NAME, "grep", "/claimed", "/var/log/nginx/access.log", capture_output=True, text=True
+            "exec", self.name, "grep", "/claimed", "/var/log/nginx/access.log", capture_output=True, text=True
         )
         self.assertRegex(log.stdout, r'^127\.0\.0\.1 - - \[[^]]+\] "GET /claimed HTTP/2\.0" 200 ')
 
@@ -125,6 +224,11 @@ class Gateway(unittest.TestCase):
         self.assertEqual(tries[:6], ["200"] * 6, "one at once and the burst of five")
         self.assertIn("429", tries[6:])
         self.assertEqual({self.curl("/login")[0] for _ in range(10)}, {"200"})
+
+
+for _platform in PLATFORMS:
+    _name = "Gateway_" + _platform.replace("-", "_").replace(".", "_")
+    globals()[_name] = type(_name, (Gateway, unittest.TestCase), {"PLATFORM": _platform})
 
 
 if __name__ == "__main__":
