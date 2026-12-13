@@ -59,8 +59,17 @@ the role that already holds it (`plugins/filter/maintenance_window.py`).
 
 The window stops the union of what its works need stopped, and nothing more. A window
 of these two works ends a few jobs and the login sessions, and takes minutes. The Slurm
-reservation over the nodes (flags `MAINT`, `IGNORE_JOBS`, root only) is made only when a
-work needs every job stopped.
+reservation over the nodes (flags `MAINT`, `IGNORE_JOBS`, for `maintenance_window_users`,
+root by default: the administrators' test jobs run in it with
+`sbatch --reservation=<maintenance_window_name>`) is made only when a work needs every job
+stopped. That is Slurm's way to close a cluster for maintenance (Slurm's reservations
+guide, a full-system reservation with `flags=maint,ignore_jobs nodes=ALL`: "The "maint"
+flag is used to identify the reservation for accounting purposes as system maintenance"):
+the partitions stay `UP`, so people go on submitting and their jobs wait for the end, and
+no job starts that would still run at the start. Closing it by partition state instead
+(`INACTIVE` refuses every submission, `DOWN` keeps the jobs queued but takes no account of
+the window's end) or by draining nodes (which says a node is unwell, to the health alerts
+too) leaves the window unknown to Slurm.
 
 The private directories are switched in an order that leaves no session looking at the
 shared `/tmp` while its entries move out of it: the settings first (a session opened

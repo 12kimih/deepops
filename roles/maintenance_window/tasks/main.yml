@@ -127,6 +127,7 @@
     start: "{{ _maintenance_window_start or omit }}"
     end: "{{ _maintenance_window_end or omit }}"
     nodes: "{{ maintenance_window_nodes }}"
+    users: "{{ maintenance_window_users | join(',') }}"
     scontrol: "{{ slurm_install_prefix }}/bin/scontrol"
   vars:
     _reserve: >-

@@ -25,6 +25,9 @@ maintenance_window_state: present
 maintenance_window_start: ""
 maintenance_window_end: ""
 maintenance_window_nodes: ALL
+# Who may run jobs in the reservation (sbatch --reservation=<name>): the administrators'
+# test jobs during a window of their own work (by_hand).
+maintenance_window_users: [root]
 # What the Slack lines call it: "`/home` 점검 시작: ...".
 maintenance_window_title: 점검
 # The works, in order, each a kind of cluster_tools.maintenance_window.WORKS with what is the
