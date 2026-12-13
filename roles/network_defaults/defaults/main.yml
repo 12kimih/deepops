@@ -32,6 +32,18 @@ cluster_host_addresses: >-
 # the inventory's hosts, so a machine on a shared segment that gives itself a free
 # address of the range is not one of them.
 cluster_trusted_sources: "{{ cluster_networks }}"
+# The servers of every cluster the site knows, its own and its neighbours', each address
+# with whose it is: {lab: {cluster: {host: address, or a list of them}}}. They are never
+# banned (roles/fail2ban) and trusted with nothing more: whose packets reach every port is
+# cluster_trusted_sources alone. An address is the one others see: hosts behind a NAT are
+# their gateway's. The clusters of one site hold the same value.
+#   known_servers:
+#     lab-a:
+#       a-cluster: {login: 192.0.2.1, gpu1: [192.0.2.2, 198.51.100.2]}
+#     lab-b:
+#       b-cluster: {hub: 203.0.113.1}
+known_servers: {}
+
 # The MAC of the interface that holds this host's cluster address, per host in the
 # inventory (aa:bb:cc:dd:ee:ff), declared, never learned: roles/ingress_policy binds
 # each address to it (ingress_policy_mac_binding) and the neighbour metrics compare

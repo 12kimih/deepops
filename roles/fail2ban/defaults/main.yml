@@ -35,5 +35,17 @@ fail2ban_web: true
 # Addresses never banned, besides the host's own: the sources the cluster trusts
 # (cluster_trusted_sources, roles/network_defaults: its networks, or the inventory's host
 # addresses, never facts, so a host whose facts are stale or missing is still never
-# banned); it must not hold a range the hosts share with others.
+# banned); it must not hold a range the hosts share with others. The servers of every
+# cluster the site knows are never banned either (known_servers there, each written with
+# its lab/cluster/host).
 fail2ban_ignoreip: "{{ cluster_trusted_sources }}"
+
+# Addresses banned for good from every port, declared: a file of lines
+# "YYYY-MM-DD ADDRESS NOTE" (the day it was first banned; NOTE is free text, where or why),
+# kept with the site's configuration (under config/files). fail2ban reads it as a jail of
+# its own ("blocklist"), so `fail2ban-client unban`, cluster-bans and the bot lift such a
+# ban like any other; one lifted there comes back when the list changes or where fail2ban
+# starts without its database, so take its line out too. An address whose line is gone is
+# let in again by the next deploy. One network address a line is refused, and one of the
+# servers never banned. Empty: no such jail.
+fail2ban_blocklist_file: ""

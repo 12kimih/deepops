@@ -2,7 +2,10 @@
 # roles/fail2ban: the site's settings over the distribution's (jail.d/*.conf), read after
 # jail.local.
 [DEFAULT]
-ignoreip = 127.0.0.1/8 ::1{% for address in fail2ban_ignoreip %} {{ address }}{% endfor %}
+{% for server in fail2ban_known_servers %}
+# {{ server.address }} {{ server.label }}
+{% endfor %}
+ignoreip = {{ (['127.0.0.1/8', '::1'] + fail2ban_never_banned) | join(' ') }}
 
 # Bans in nftables, on every platform: a table of fail2ban's own (inet f2b-table, its
 # chain hooked into input before firewalld's), which firewalld leaves alone where it runs
@@ -35,5 +38,20 @@ enabled = true
 filter = deepops-web
 backend = auto
 logpath = {{ fail2ban_web_log }}
+banaction = %(banaction_allports)s
+{% endif %}
+{% if fail2ban_blocklist_file | length > 0 %}
+
+# The site's declared ban list, each address banned for good whatever the settings above:
+# every line counts (findtime reaches back past the oldest) and one is enough.
+[blocklist]
+enabled = true
+filter = deepops-blocklist
+backend = auto
+logpath = {{ fail2ban_blocklist }}
+maxretry = 1
+findtime = 100y
+bantime = -1
+bantime.increment = false
 banaction = %(banaction_allports)s
 {% endif %}

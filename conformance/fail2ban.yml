@@ -61,6 +61,11 @@ upstreams:
         source: "observed: /etc/fail2ban/jail.d/defaults-debian.conf and fail2ban/client/jailreader.py, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
         code: [roles/fail2ban/templates/deepops.local.j2, roles/fail2ban/tasks/present.yml, tests/fail2ban/test_web_failures.py]
         verdict: conforms
+      - id: declared-ban-list
+        text: 'A site''s declared ban list is a jail of its own over a file (fail2ban_blocklist_file), one line an address. fail2ban starts a log it has no position for at the first line inside findtime (filter.py seekToTime) and knows a log again by its first line''s hash (FileContainer), so each line has its date, findtime reaches past the oldest, and the first line is the list''s digest: a host without its database reads the whole list, a restart keeps what was lifted, a changed list is read again.'
+        source: "observed: fail2ban/server/filter.py, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04, run by tests/fail2ban/test_blocklist.py"
+        code: ["roles/fail2ban/templates/deepops.local.j2#[blocklist]", roles/fail2ban/templates/blocklist.j2, roles/fail2ban/files/deepops-blocklist.conf, tests/fail2ban/test_blocklist.py]
+        verdict: conforms
     assumptions:
       - id: auth-limit-lines
         kind: other

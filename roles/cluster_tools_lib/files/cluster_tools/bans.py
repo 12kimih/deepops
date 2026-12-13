@@ -30,6 +30,9 @@ TIMEOUT = 30
 CLIENT = "fail2ban-client"
 # The jail a ban passed on goes in: every host that bans has it (roles/fail2ban).
 JAIL = "sshd"
+# The jail of the bans the site declares (roles/fail2ban, fail2ban_blocklist_file): every
+# host has them from its configuration.
+BLOCKLIST = "blocklist"
 
 
 class Error(CannotRun):

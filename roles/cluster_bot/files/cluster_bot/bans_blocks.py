@@ -101,12 +101,12 @@ def by_reason(errors):
     return "; ".join(f"{hosts}: {reason}" for hosts, reason, _ in unread(errors))
 
 
-def ban_list(bans, errors, command="/cluster", read=True):
+def ban_list(bans, errors, command="/cluster", read=True, declared=0):
     """The bans now as the one message kept up to date: the card (text, blocks) sums them
     up, the thread [(text, blocks)] lists every one, newest first. ERRORS ({host: Failed})
     are the hosts not read this time, by reason with what to do; their bans stay as last
-    seen. READ: any host was read. COMMAND is the bot's. The administrators' channel:
-    English."""
+    seen. READ: any host was read. DECLARED: how many more the site's configuration bans,
+    counted only. COMMAND is the bot's. The administrators' channel: English."""
     if bans:
         (text, blocks), thread = _listing(bans)
     else:
@@ -121,6 +121,8 @@ def ban_list(bans, errors, command="/cluster", read=True):
         ]
         blocks += cards.part("Hosts not read", "\n".join(shown))
         blocks.append(cards.note("Their bans are as last read."))
+    if declared:
+        blocks.append(cards.note(f"The configuration bans {addresses(declared)} more (the blocklist jail)."))
     note = f"An unban is asked with `{command} unban` and approved here."
     if thread:
         note = f"Every ban is in this message's thread. {note}"
