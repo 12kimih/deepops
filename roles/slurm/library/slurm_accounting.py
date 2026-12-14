@@ -280,9 +280,19 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
         ),
     }
     revoke = set(revoke)
+    going = {}
     for item in unmanaged["associations"]:
         user, account = item.split("@")
         if prune or user in revoke:
+            going.setdefault(user, []).append(account)
+    for user, accounts in sorted(going.items()):
+        # Slurm will not remove a user's default account while the user stays ("You can
+        # not remove the default account of a user"): one who leaves every account here
+        # goes as a whole, on this cluster.
+        if user not in want_users and set(accounts) == set(cur_users.get(user, {})):
+            cmds.append(["delete", "user", "where", f"name={user}", *where_cluster])
+            continue
+        for account in accounts:
             cmds.append(["delete", "user", "where", f"name={user}", f"account={account}", *where_cluster])
     unmanaged["associations"] = [i for i in unmanaged["associations"] if i.split("@")[0] not in revoke]
 

@@ -265,7 +265,7 @@ class Plan(unittest.TestCase):
         self.assertEqual(unmanaged["associations"], ["bob@a"])
         self.assertFalse(any(c[0] == "delete" for c in cmds))
         cmds, _ = plan(s, prune=True)
-        self.assertIn(["delete", "user", "where", "name=bob", "account=a", f"cluster={CLUSTER}"], cmds)
+        self.assertIn(["delete", "user", "where", "name=bob", f"cluster={CLUSTER}"], cmds)
 
     def test_new_qos_only_creates_the_missing_qos_and_nothing_else(self):
         # Before slurmctld restarts on partitions naming them: additions only, so a
@@ -295,9 +295,21 @@ class Plan(unittest.TestCase):
         s["accounts"]["a"]["members"] = ["alice"]
         s["accounts"]["a"]["description"] = "changed"
         cmds, _ = plan(s, prune=True)
-        gone = cmds.index(["delete", "user", "where", "name=bob", "account=a", f"cluster={CLUSTER}"])
+        gone = cmds.index(["delete", "user", "where", "name=bob", f"cluster={CLUSTER}"])
         account = next(i for i, c in enumerate(cmds) if c[:2] == ["modify", "account"] and "name=a" in c)
         self.assertLess(gone, account, cmds)
+
+    def test_a_user_leaving_one_account_of_several_loses_that_one(self):
+        # bob stays in lab: only the association with a goes. Leaving every account, he
+        # goes as a whole, since Slurm keeps a staying user's default account.
+        s = copy(SPEC)
+        s["accounts"]["a"]["members"] = ["alice"]
+        s["accounts"]["lab"]["members"] = ["bob"]
+        cmds, _ = plan(s, prune=True)
+        deletes = [c for c in cmds if c[:2] == ["delete", "user"]]
+        self.assertEqual(
+            deletes, [["delete", "user", "where", "name=bob", "account=a", f"cluster={CLUSTER}"]]
+        )
 
     def test_a_revoked_user_loses_their_associations_without_prune(self):
         # Someone who left: their access ends at the deploy, whatever prune says, and
@@ -306,9 +318,7 @@ class Plan(unittest.TestCase):
         s["accounts"]["a"]["members"] = []
         cmds, unmanaged = plan(s, revoke=["bob"])
         deletes = [c for c in cmds if c[0] == "delete"]
-        self.assertEqual(
-            deletes, [["delete", "user", "where", "name=bob", "account=a", f"cluster={CLUSTER}"]]
-        )
+        self.assertEqual(deletes, [["delete", "user", "where", "name=bob", f"cluster={CLUSTER}"]])
         self.assertNotIn("bob@a", unmanaged["associations"])
         self.assertIn("alice@a", unmanaged["associations"])
 
