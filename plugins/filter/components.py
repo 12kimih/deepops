@@ -27,11 +27,15 @@ and the Kubernetes deploy keeps what either wants. A component another present
 component needs is present too.
 
 A component with hardware: (one of HARDWARE) is present only on a host whose own facts
-(roles/facts, kept between runs by plugins/cache/inventory_facts.py) say it has that
-hardware: an exporter of GPUs or of a BMC has nothing to export elsewhere, and a host its
-role skipped while Prometheus still scraped it was an exporter down forever. The facts are
-the host's (FACTS, its ansible_local; component_hosts reads each host's from HOSTVARS), so
-every reader of the map (the role's state, Prometheus's targets) agrees on one answer.
+(roles/facts) say it has that hardware: an exporter of GPUs or of a BMC has nothing to
+export elsewhere, and a host its role skipped while Prometheus still scraped it was an
+exporter down forever. The facts are the host's (FACTS, its ansible_local), so every
+reader of the map (the role's state, Prometheus's targets) agrees on one answer: a reader
+on another host (component_hosts) takes them as a run read them from each host
+(roles/peer_read), never from hostvars, which hold another host's facts only when the run
+contacted it or the fact cache kept them. A run limited with -l, or one after the cache's
+day, saw no GPUs and no BMC on the hosts it left out, and Prometheus stopped scraping
+their DCGM and IPMI exporters (2026-12-14).
 
 A component with not_with: is absent on a host where any component it names is present
 (the log client on the log server itself, which would forward its lines to itself).
@@ -285,33 +289,44 @@ def components_order(registry):
     return order
 
 
-def component_hosts(registry, groups, component, removals=(), hostvars=None):
+def component_hosts(registry, groups, component, removals=(), facts=None, unknown="absent"):
     """The machines where COMPONENT is installed (present, or kept: an explicit-removal
     component a rule stopped wanting stays installed), in inventory order: never a node
     image, whose nodes are the hosts. What another
     host serves or watches follows the same map: Prometheus scrapes each exporter there.
-    A component with hardware: needs HOSTVARS, each host's facts read from it (a host
-    whose facts are unknown has none of it)."""
+    A component with hardware: needs FACTS, {host: its ansible_local} as this run read
+    them from each host (roles/peer_read: never another host's hostvars, which hold only
+    what a run limited with -l, or the fact cache, happened to keep). A host whose
+    hardware is unknown (not read, or read without every hardware fact: hardware_known)
+    counts as without it, or with UNKNOWN "present" as with every kind: the hosts it
+    would be on if it had the hardware, for a caller that keeps what it knew of them."""
     hosts = machines(groups, *groups)
     installed = ("present", "kept")
     hardware = "hardware" in (registry.get(component) or {})
-    if hardware and hostvars is None:
+    if hardware and facts is None:
         from ansible.errors import AnsibleFilterError
 
         raise AnsibleFilterError(
-            f"component_hosts: {component} depends on each host's hardware: pass hostvars"
+            f"component_hosts: {component} depends on each host's hardware: pass the facts read from them"
         )
+    if unknown not in ("absent", "present"):
+        from ansible.errors import AnsibleFilterError
 
-    def facts(host):
+        raise AnsibleFilterError(f"component_hosts: unknown is absent or present, not {unknown}")
+    every_kind = {"gpus": {"count": 1}, "bmc": {"present": True}, "infiniband": {"present": True}}
+
+    def local(host):
         if not hardware:
             return None
-        known = hostvars[host] if host in hostvars else {}
-        return ((known.get("ansible_facts") or {}).get("ansible_local")) or {}
+        own = (facts or {}).get(host)
+        if hardware_known(own):
+            return own
+        return every_kind if unknown == "present" else {}
 
     return [
         h
         for h in hosts
-        if components_desired(registry, groups, h, removals, facts(h)).get(component) in installed
+        if components_desired(registry, groups, h, removals, local(h)).get(component) in installed
     ]
 
 

@@ -522,20 +522,31 @@ class Desired(unittest.TestCase):
         self.assertEqual(
             components.components_desired(reg, self.GROUPS, "n1", (), {"gpus": {"count": 0}})["dep"], "absent"
         )
-        # The targets read each host's own facts, as its own run does; a host never seen has none.
-        hostvars = {h: {"ansible_facts": {"ansible_local": f}} for h, f in facts.items()}
-        self.assertEqual(components.component_hosts(reg, self.GROUPS, "gpu", (), hostvars), ["n1"])
-        self.assertEqual(components.component_hosts(reg, self.GROUPS, "bmc", (), hostvars), ["n1"])
+        # The targets read each host's own facts as a run read them from it (peer_read);
+        # a host not read, or read without every hardware fact, is unknown: without the
+        # hardware, or with unknown="present" with every kind (a caller keeping what it
+        # knew of it).
+        known = {h: {"infiniband": {"present": False}, "bmc": {"present": False}, "gpus": {}, **f}
+                 for h, f in facts.items()}  # fmt: skip
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "gpu", (), known), ["n1"])
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "bmc", (), known), ["n1"])
         self.assertEqual(components.component_hosts(reg, self.GROUPS, "bmc", (), {}), [])
-        with self.assertRaisesRegex(Exception, "hostvars"):
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "gpu", (), facts), [])
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "gpu", (), {}, "present"), ["n1"])
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "bmc", (), {"n1": known["n1"]}, "present"),
+                         ["n1", "k1"])  # fmt: skip
+        with self.assertRaisesRegex(Exception, "facts read from them"):
             components.component_hosts(reg, self.GROUPS, "gpu")
+        with self.assertRaisesRegex(Exception, "absent or present"):
+            components.component_hosts(reg, self.GROUPS, "gpu", (), {}, "kept")
         self.assertTrue(components.check({"x": {"rules": [], "hardware": "tpu"}}))
 
     def test_the_exporters_name_what_their_roles_need(self):
         self.assertEqual(REGISTRY["dcgm_exporter"].get("hardware"), "gpus")
         self.assertEqual(REGISTRY["ipmi_exporter"].get("hardware"), "bmc")
         template = (ROOT / "roles/prometheus/templates/deepops-exporters.yml").read_text()
-        self.assertIn("deepops_component_removals, hostvars)", template)
+        self.assertIn("deepops_component_removals, _prometheus_hardware)", template)
+        self.assertNotIn("hostvars", template)
         desired = yaml.safe_load((ROOT / "roles/deploy_defaults/vars/main.yml").read_text())[
             "deepops_components"
         ]
@@ -545,6 +556,34 @@ class Desired(unittest.TestCase):
             text = (ROOT / f"roles/{role}/tasks/present.yml").read_text()
             self.assertNotIn("has_gpus", text)
             self.assertNotIn("Skip hosts", text)
+
+    def test_the_targets_keep_a_host_not_read_and_drop_one_read_without_the_hardware(self):
+        """A run limited with -l saw no GPUs on the nodes it left out, and Prometheus lost
+        every DCGM target (2026-12-14): the targets come from the facts read in the run,
+        and a host not read keeps what the file in place gave it."""
+        import jinja2
+        from ansible.plugins.filter.core import FilterModule as Core
+
+        spec = importlib.util.spec_from_file_location("machines_f", ROOT / "plugins/filter/machines.py")
+        machines_f = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(machines_f)
+        env = jinja2.Environment(extensions=["jinja2.ext.do"])
+        env.filters.update(Core().filters())
+        env.filters.update(machines_f.FilterModule().filters())
+        env.filters["component_hosts"] = components.component_hosts
+        env.filters["comment"] = lambda text: "# " + text
+        reg = {"gpu": {"rules": [{"switch": True, "group": "slurm-node"}], "hardware": "gpus"}}
+        groups = {"slurm-node": ["n1", "n2", "n3", "n4"], "all": ["n1", "n2", "n3", "n4"]}
+        no_gpu = {"gpus": {"count": 0}, "bmc": {"present": False}, "infiniband": {"present": False}}
+        gpus = {**no_gpu, "gpus": {"count": 8}}
+        text = (ROOT / "roles/prometheus/templates/deepops-exporters.yml").read_text()
+        out = env.from_string(text).render(
+            ansible_managed="managed", prometheus_exporters=[{"component": "gpu", "port": 9400, "module": "dcgm"}],
+            deepops_component_registry=reg, groups=groups, deepops_component_removals=[],
+            _prometheus_hardware={"n1": gpus, "n2": no_gpu}, _prometheus_unread=["n3", "n4"],
+            _prometheus_targets_in_place={"dcgm": ["n2", "n3"]}, monitoring_scope="cluster", inventory_hostname="m",
+        )  # fmt: skip
+        self.assertEqual(yaml.safe_load(out)[0]["targets"], ["n1:9400", "n3:9400"])
 
     def test_order_puts_needs_first(self):
         order = components.components_order(self.REG)

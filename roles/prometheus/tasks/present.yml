@@ -237,6 +237,28 @@
     managed_dir_validate: "docker run --rm -u 0 --entrypoint promtool --mount type=bind,src=%s,dst=/check.yml,readonly {{ prometheus_container }} check rules /check.yml"
     managed_dir_notify: [Reload prometheus]
 
+# An exporter of hardware (DCGM's of GPUs, IPMI's of a BMC) is scraped where the host's
+# own facts say it has the hardware. A host this run has no hardware facts of (left out by
+# -l, its cached facts a day old and expired) is asked for them now (roles/peer_read):
+# read as none, a run on the Prometheus host alone dropped every DCGM and IPMI target of
+# the hosts it left out (2026-12-14). One that does not answer keeps the targets the file
+# in place gives it.
+- name: Read the hardware of the hosts this run has no facts of
+  ansible.builtin.include_role:
+    name: peer_read
+  vars:
+    peer_read_hosts: >-
+      {{ groups | machines | reject('in', _prometheus_hardware_known) | list
+         if monitoring_scope != 'host' else [] }}
+    peer_read_facts: ["!all", "!min", local]
+    peer_read_what: the hardware of the hosts this run has no facts of, for the exporters' scrape targets
+
+- name: Read the scrape targets in place
+  ansible.builtin.slurp:
+    src: "{{ prometheus_cfg_endpoint_dir }}/{{ prometheus_targets_file }}"
+  register: _prometheus_targets_before
+  failed_when: false
+
 # The targets of every exporter, from the component map; the endpoint directory holds
 # that one file (what exporters wrote there before goes).
 - name: Locate the scrape targets template

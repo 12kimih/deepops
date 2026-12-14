@@ -41,6 +41,37 @@ prometheus_rule_items: >-
 # The scrape targets of every exporter, from where the component map makes it present
 # (templates/<this name>).
 prometheus_targets_file: deepops-exporters.yml
+# Each host's hardware facts ({host: its local facts}): this run's (or the fact cache's)
+# where they hold every hardware fact, else what tasks/present.yml read from the host now
+# (roles/peer_read); with monitoring_scope host, this host's own. The hosts that could
+# not be read keep the hosts each exporter's targets named before this run ({module:
+# [host]}, templates/deepops-exporters.yml).
+_prometheus_hardware_known: >-
+  {%- set out = [] -%}
+  {%- for host in groups | machines if host in hostvars
+        and (hostvars[host].ansible_facts.ansible_local | default({})) | hardware_known -%}
+  {%-   set _ = out.append(host) -%}
+  {%- endfor -%}
+  {{ out }}
+_prometheus_hardware: >-
+  {%- set out = {} -%}
+  {%- for host in groups | machines -%}
+  {%-   if host in _prometheus_hardware_known -%}
+  {%-     set _ = out.update({host: hostvars[host].ansible_facts.ansible_local}) -%}
+  {%-   elif host in (peer_read_output | default({})) -%}
+  {%-     set _ = out.update({host: peer_read_output[host].ansible_local | default({})}) -%}
+  {%-   endif -%}
+  {%- endfor -%}
+  {{ out }}
+_prometheus_unread: "{{ [] if monitoring_scope == 'host' else peer_read_unread | default([]) }}"
+_prometheus_targets_in_place: >-
+  {%- set out = {} -%}
+  {%- set groups_before = (_prometheus_targets_before.content | default('') | b64decode | from_yaml) or [] -%}
+  {%- for entry in groups_before if entry is mapping and entry.labels is mapping -%}
+  {%-   set _ = out.update({entry.labels.module: out.get(entry.labels.module, [])
+                           + (entry.targets | default([]) | map('regex_replace', ':[^:]*$', '') | list)}) -%}
+  {%- endfor -%}
+  {{ out }}
 # The passwords Prometheus signs in with (roles/prometheus_paths: Alertmanager's and each
 # exporter's that asks for one), under its configuration directory: readable by root and
 # the container's user (nobody) only.
