@@ -25,6 +25,9 @@
   ansible.builtin.include_role:
     name: facts
     tasks_from: mounts
+    apply:
+      tags: [always]
+  tags: [always]
 
 # Names the roster's users and their limits: root's to read.
 - name: Write the disk quota configuration

@@ -79,6 +79,9 @@
       ansible.builtin.include_role:
         name: facts
         tasks_from: mounts
+        apply:
+          tags: [always]
+      tags: [always]
 
     - name: Ask for a reboot for the options a remount could not take
       ansible.builtin.include_role:

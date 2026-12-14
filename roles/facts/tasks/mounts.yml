@@ -12,6 +12,10 @@
 # A node image's are its nodes': built in a chroot, its /proc is the server's, so the
 # image play names the mounts a node booted from it has (roles/warewulf, image_open:
 # deepops_image_mounts), set here as the same facts, without sizes.
+#
+# A role includes it with tags [always]: its record (component_record claim) runs in a
+# run of any tags and may read what these decide (2026-12-14: --tags rdma-core on an
+# image failed in journald's record, the mounts never read).
 - name: Read the mounts as the kernel has them
   ansible.builtin.mount_facts:
     sources: [dynamic]

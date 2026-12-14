@@ -13,6 +13,9 @@
   ansible.builtin.include_role:
     name: facts
     tasks_from: mounts
+    apply:
+      tags: [always]
+  tags: [always]
 
 - name: Check the scratch filesystem is mounted
   ansible.builtin.assert:

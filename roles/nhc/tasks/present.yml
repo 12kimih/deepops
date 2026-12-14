@@ -59,6 +59,9 @@
   ansible.builtin.include_role:
     name: facts
     tasks_from: mounts
+    apply:
+      tags: [always]
+  tags: [always]
 
 - name: Install the command check_gres_topology runs
   ansible.builtin.include_role:

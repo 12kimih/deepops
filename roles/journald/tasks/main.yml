@@ -13,6 +13,9 @@
   ansible.builtin.include_role:
     name: facts
     tasks_from: mounts
+    apply:
+      tags: [always]
+  tags: [always]
 
 # journald keeps the journal on disk only where its directory exists (Storage=auto,
 # journald.conf(5)), and the RHEL family's systemd ships without one: there "the systemd

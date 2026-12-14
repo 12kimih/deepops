@@ -11,6 +11,9 @@
   ansible.builtin.include_role:
     name: facts
     tasks_from: mounts
+    apply:
+      tags: [always]
+  tags: [always]
 
 - name: Give the maintenance window the private directories work
   ansible.builtin.set_fact:
