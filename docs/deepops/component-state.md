@@ -135,7 +135,8 @@ or a run from another operator's machine.
   the defaults that code reads, of the component map only the entries it names; the
   playbook that applies it; the in-tree plugins and repository files those name; and the
   config values of the settings its code reads (another role's too, and through hostvars
-  every host's), of the settings those values name, and the config files they name.
+  every host's), of the settings those values or the defaults name (a gateway's upstream,
+  grafana_upstream, names grafana_port), and the config files they name.
   Files count by git blob id, so an unrelated commit changes nothing and a working tree
   with uncommitted changes counts as it is; a config file in YAML (the roster) counts by
   what it says, so a comment changes nothing. component_record itself is left out of every

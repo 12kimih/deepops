@@ -252,6 +252,26 @@ class Digest(unittest.TestCase):
                 self.assertEqual({h for h, c in self.moved(before, self.digests()) if c == "app"}, hosts)
                 self.edit(rel, new, old, root=self.config)
 
+    def test_a_setting_a_default_names_counts_by_the_config(self):
+        """2026-12-14: the gateway's upstream defaults to grafana_upstream, whose default,
+        in a role of defaults alone (inert), names grafana_port: a site's grafana_port
+        never moved the gateway's digest, and the deploy left its upstream on the old port."""
+        self.edit("roles/app/meta/main.yml", "  - role: check\n", "  - role: check\n  - role: paths\n")
+        self.edit(
+            "roles/app/defaults/main.yml",
+            "app_setting: plain\n",
+            'app_setting: plain\napp_upstream: "{{ paths_upstream }}"\n',
+        )
+        self.edit("roles/app/templates/app.conf.j2", "{{ roster }}", "{{ roster }} {{ app_upstream }}")
+        path = self.repo / "roles/paths/defaults/main.yml"
+        path.parent.mkdir(parents=True)
+        path.write_text('paths_upstream: "127.0.0.1:{{ paths_port }}"\npaths_port: 3000\n')
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "paths")
+        before = self.digests()
+        (self.config / "host_vars/n1").write_text("paths_port: 3001\n")
+        self.assertEqual(self.moved(before, self.digests()), {("n1", "app")})
+
     def test_a_comment_in_a_yaml_config_file_moves_nothing(self):
         """2026-12-09: a comment fixed in people.yml put every component of every host
         behind; a YAML config file counts by what it says, another file by its bytes."""

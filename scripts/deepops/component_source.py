@@ -12,9 +12,10 @@ What decides a component, read from the tree, never listed apart:
     repository files they name by path (scripts/deepops/component_expected.py), with the
     Python modules those import beside them;
   - per host, the config values of the settings those roles own or their code names
-    (whichever role owns it), of the settings those values name in turn, and the config
-    files those files and values name under inventory_dir; a setting read of other
-    hosts (through hostvars) by every host's value.
+    (whichever role owns it), of the settings those values or the defaults name in turn
+    (a default that is a template), and the config files those files and values name
+    under inventory_dir; a setting read of other hosts (through hostvars) by every
+    host's value.
 component_record is left out of every other closure and has its own digest: every
 component calls it, and a fix there would otherwise flag every component at once. A
 shared role (deepops_managed_roles, kind shared: a role many roles pull in whole, whose run
@@ -682,24 +683,32 @@ class Sources:
         resolved = resolved if resolved is not None else self.resolved(host)
         values = {}
         # A value that is a template reads the settings it names (people, from the
-        # roster's file through people_roster): those count too, to any depth.
-        todo = sorted(owned, reverse=True)
+        # roster's file through people_roster): those count too, to any depth. So does a
+        # default that is one, hashed or not: a role of defaults alone (prometheus_paths)
+        # is inert, and grafana_upstream's default named the site's grafana_port, which
+        # moved no gateway digest (2026-12-14).
+        todo, followed = sorted(owned, reverse=True), set()
         while todo:
             name = todo.pop()
-            if name in values:
+            if name in values or name in followed:
                 continue
+            followed.add(name)
             if name in fleet:
                 each = {h: self._site_value(name, self.resolved(h)) for h in sorted(self.config.hosts)}
                 found = [v for v in each.values() if v is not _HASHED]
-                if not found:
-                    continue
-                values[name] = {h: _value(v) for h, v in each.items() if v is not _HASHED}
+                if found:
+                    values[name] = {h: _value(v) for h, v in each.items() if v is not _HASHED}
             else:
                 value = self._site_value(name, resolved)
-                if value is _HASHED:
+                found = [] if value is _HASHED else [value]
+                if found:
+                    values[name] = _value(value)
+            if not found and name in resolved:
+                found = [resolved[name][0]]  # the default's own names, its value hashed
+                if not isinstance(found[0], str):
                     continue
-                values[name] = _value(value)
-                found = [value]
+                todo.extend(n for n in IDENTIFIER.findall(found[0]) if n in resolved and n not in values)
+                continue
             for value in found:
                 if isinstance(value, str):
                     paths = paths | config_files([value])
