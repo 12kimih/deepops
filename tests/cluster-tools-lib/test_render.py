@@ -166,5 +166,82 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(g.widths(), [5, 5])
 
 
+class FitTests(unittest.TestCase):
+    """2026-12-14: no table or note runs past the terminal's width. Free-text columns
+    wrap, balanced; a table too wide even so, or too tall wrapped, shows records."""
+
+    LIMIT = "every allocated GPU at 5% or less for over 2 h"
+
+    def grid(self, cols):
+        t = render.Theme(color=False, ascii=True, cols=cols)
+        g = render.Grid(t, ["RULE", "MINE", "LIMIT", "STATE"], wrap=[0, 2])
+        g.row([("Jobs leaving GPUs idle", ""), ("no GPU job", ""), (self.LIMIT, ""), ("ok", "")])
+        g.row([("Tunnel programs", ""), ("none", ""), ("forbidden", ""), ("ok", "")])
+        g.row([("  login01", ""), ("0", ""), ("100 sessions in 10 min", ""), ("ok", "")])
+        return g
+
+    def widest(self, text):
+        return max(render.width(line) for line in text.splitlines())
+
+    def test_wrap_breaks_at_spaces_commas_and_slashes(self):
+        self.assertEqual(render.wrap("100 sessions in 10 min", 12), ["100 sessions", "in 10 min"])
+        self.assertEqual(render.wrap("high_t1,high_t2,low", 9), ["high_t1,", "high_t2,", "low"])
+        self.assertEqual(render.wrap("/home/kim/runs", 6), ["/home/", "kim/", "runs"])
+        self.assertEqual(render.wrap("abcdefghij", 4), ["abcd", "efgh", "ij"])
+
+    def test_a_wide_table_keeps_its_natural_form(self):
+        out = self.grid(200).render("usage", [("the numbers", "")])
+        self.assertIn(self.LIMIT, out)
+        self.assertEqual(len(out.splitlines()), 6)
+
+    def test_free_text_wraps_within_the_width_and_loses_nothing(self):
+        for cols in (60, 70, 80):
+            with self.subTest(cols=cols):
+                out = self.grid(cols).render("usage", [("the numbers", "")])
+                self.assertLessEqual(self.widest(out), cols)
+                self.assertIn("RULE", out.splitlines()[1])  # still a table
+                words = " ".join(x.strip() for x in out.splitlines())
+                for word in self.LIMIT.split() + ["login01", "forbidden"]:
+                    self.assertIn(word, words)
+
+    def test_a_wrapped_cell_is_balanced(self):
+        # At 21 columns plain wrapping leaves "min" alone on a line; balanced, the two
+        # lines share the words.
+        self.assertEqual(render.wrap("100 sessions in 10 min", 21), ["100 sessions in 10", "min"])
+        cell = self.grid(80)._wrapped(2, [("100 sessions in 10 min", "")], 21)
+        self.assertEqual([x[0][0] for x in cell], ["100 sessions", "in 10 min"])
+
+    def test_too_narrow_a_width_shows_records(self):
+        out = self.grid(36).render("usage", [("the numbers the rules act on", "")])
+        self.assertLessEqual(self.widest(out), 36)
+        lines = out.splitlines()
+        self.assertEqual(lines[0].strip(), "|usage".replace("|", lines[0].strip()[0]))
+        self.assertIn("the numbers the rules act on", lines[1])
+        self.assertIn("  Tunnel programs", lines)
+        self.assertIn("    LIMIT  forbidden", lines)
+        self.assertIn("    login01", lines)  # a row under another stays under it
+        self.assertIn("      MINE   0", lines)
+
+    def test_a_note_wraps_with_a_hanging_indent(self):
+        t = render.Theme(color=True, ascii=True, cols=30)
+        out = t.note([("alice", "self"), (" submits as normal unless --qos says otherwise.", "sub")])
+        lines = [plain(x) for x in out.splitlines()]
+        self.assertTrue(all(len(x) <= 30 for x in lines), lines)
+        self.assertTrue(lines[0].startswith("  alice submits"))
+        self.assertTrue(all(x.startswith("    ") for x in lines[1:]))
+        self.assertEqual(
+            " ".join(x.strip() for x in lines), "alice submits as normal unless --qos says otherwise."
+        )
+
+    def test_a_heading_too_wide_puts_its_tally_under_the_title(self):
+        t = render.Theme(color=False, ascii=True, cols=30)
+        lines = t.section(
+            "folders worth cleaning", 30, [("unused the longest first", ""), ("scanned", "")]
+        ).splitlines()
+        self.assertEqual(lines[0].strip()[1:], "folders worth cleaning")
+        self.assertTrue(all(len(x) <= 30 for x in lines), lines)
+        self.assertIn("unused the longest first", " ".join(lines[1:]))
+
+
 if __name__ == "__main__":
     unittest.main()

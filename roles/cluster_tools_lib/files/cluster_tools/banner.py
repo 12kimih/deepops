@@ -67,23 +67,19 @@ def text(title, commands=(), links=(), flavour=render.DEFAULT_FLAVOUR, color=Tru
     if links:
         lines.append(rule)
         lines += [f"   {paint('link', render.pad(c['name'], w))}  {paint('text', c['text'])}" for c in links]
-    lines.append("")
-    return "\n".join(lines)
+    # A blank line above and below: what the login prints next ("Last login", the prompt)
+    # stands apart, whichever form prints the banner.
+    return "\n".join(lines) + "\n\n"
 
 
 def script(title, commands=(), links=(), flavour=render.DEFAULT_FLAVOUR, color=True):
     """The update-motd.d fragment that prints text()."""
     # Every line is empty or indented and none holds a newline, so none can read BANNER.
-    body = text(title, commands, links, flavour, color)
-    return "\n".join(
-        [
-            "#!/bin/sh",
-            "# Printed once per login by update-motd; drawn at deploy time by roles/cluster_tools.",
-            "cat <<'BANNER'",
-            body,
-            "BANNER",
-            "",
-        ]
+    # The here-document holds text() to the byte: both forms print the same.
+    return (
+        "#!/bin/sh\n"
+        "# Printed once per login by update-motd; drawn at deploy time by roles/cluster_tools.\n"
+        f"cat <<'BANNER'\n{text(title, commands, links, flavour, color)}BANNER\n"
     )
 
 

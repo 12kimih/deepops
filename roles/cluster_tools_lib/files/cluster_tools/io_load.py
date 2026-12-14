@@ -142,7 +142,7 @@ def render(data, theme, share):
     out = []
     for key, label, heading, title in (("jobs", "job_id", "JOB", "I/O of jobs"), ("logins", "device", "DISK", "I/O of logins")):  # fmt: skip
         rows = data[key]
-        grid = Grid(theme, [heading, "HOST", "READ", "WRITTEN"], align=["l", "l", "r", "r"])
+        grid = Grid(theme, [heading, "HOST", "READ", "WRITTEN"], align=["l", "l", "r", "r"], wrap=[0, 1])
         for r in rows:
             grid.row(
                 [
@@ -155,7 +155,7 @@ def render(data, theme, share):
         tally = [(f"last {data['hours']}h", "sub")] + ([] if rows else [("none", "muted")])
         out.append(grid.render(title, tally))
     if data.get("disks") is not None:
-        grid = Grid(theme, ["DISK", "FROM", "HOST", "SHARE"], align=["l", "l", "l", "r"])
+        grid = Grid(theme, ["DISK", "FROM", "HOST", "SHARE"], align=["l", "l", "l", "r"], wrap=[0, 1, 2])
         for d in data["disks"]:
             hot = d["share"] >= share
             grid.row(
@@ -193,7 +193,9 @@ def render(data, theme, share):
         )
         out.append(grid.render("your share of the shared storage's disk time", tally))
     if data["nodes"]:
-        grid = Grid(theme, ["NODE", "EXPORT", "WAY", "NOW", "DISK TIME"], align=["l", "l", "l", "r", "r"])
+        grid = Grid(
+            theme, ["NODE", "EXPORT", "WAY", "NOW", "DISK TIME"], align=["l", "l", "l", "r", "r"], wrap=[1]
+        )
         for n in data["nodes"]:
             grid.row([(n["host"], "text"), (n["mount"], "muted"), (n["direction"], "muted"), (f"{size(n['rate'])}/s", "text"),
                       (percent(n["share"]), "text")])  # fmt: skip

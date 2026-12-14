@@ -66,13 +66,13 @@ class BannerTests(unittest.TestCase):
 
     def test_the_text_is_what_the_fragment_prints(self):
         """pam_motd (the RHEL family) prints the text as it stands; update-motd (Debian)
-        runs the fragment: both show the same banner."""
+        runs the fragment: both show the same banner, to the byte, and end on a blank
+        line, so "Last login" and the prompt stand apart from it."""
         for color in (True, False):
             with self.subTest(color=color):
-                self.assertEqual(
-                    banner.text("t", COMMANDS, LINKS, color=color) + "\n",
-                    shown(banner.script("t", COMMANDS, LINKS, color=color)),
-                )
+                text = banner.text("t", COMMANDS, LINKS, color=color)
+                self.assertEqual(text, shown(banner.script("t", COMMANDS, LINKS, color=color)))
+                self.assertTrue(text.startswith("\n") and text.endswith("\n\n"), repr(text[-20:]))
 
     def test_main_writes_the_form_asked(self):
         settings = {"title": "t", "commands": COMMANDS, "links": LINKS, "color": False}

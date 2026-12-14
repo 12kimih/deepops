@@ -178,7 +178,7 @@ class CollectTests(unittest.TestCase):
         self.assertIn("your folders by size", text)
         self.assertRegex(text, r"/home/kim/runs +3T +4,000,000 +nfs1:/home")
         self.assertRegex(text, r"120 smaller folders +1G +700 +nfs1:/home")
-        self.assertRegex(text, r"your folders by size .* scanned nfs1:/home 20")
+        self.assertRegex(text, r"your folders by size\s.*scanned nfs1:/home 20")
         self.assertNotIn("scratch1:/scratch 20", text, "only the filesystems whose folders are shown")
         self.assertNotIn("/home/lee/x", text)
 

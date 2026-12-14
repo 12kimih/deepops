@@ -184,14 +184,14 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
     }
 
 
-def _table(t, model, bar, caps):
+def _table(t, model, bar):
     rows, types = model["qos"], model["gpu_types"]
     exempt = any(r["exempt_seconds"] for r in rows)
     grace = any(r["grace_seconds"] for r in rows)
     headers = ["NAME", "PRIORITY", "PREEMPTS", "PREEMPTED BY", *types, "MAX WALL"]
     headers += ["EXEMPT"] * exempt + ["GRACE"] * grace
     align = ["l", "r", "l", "l", *["l"] * len(types), "l"] + ["r"] * (exempt + grace)
-    g = Grid(t, headers, align=align, maxw=[NAME_MAX, 8, caps[0], caps[1]])
+    g = Grid(t, headers, align=align, maxw=[NAME_MAX, 8], wrap=[2, 3])
     dot = t.g["dot"]
     figures = {
         ty: max(width(quota_figure(t, r["gpu"][ty]["used"], r["gpu"][ty]["limit"])) for r in rows)
@@ -224,26 +224,15 @@ def _table(t, model, bar, caps):
 def show(t, model, only_mine=False):
     rows = model["qos"]
     if not rows:
-        return "  " + t.paint("warn", f"{model['user']} may not submit against any QoS.") + "\n"
+        return t.note([(f"{model['user']} may not submit against any QoS.", "warn")]) + "\n"
 
     # The bars go first: they restate the numbers. Then the two free-text preemption
-    # columns narrow, the wider one first.
+    # lists wrap (Grid), so no QoS name is ever cut.
     bar = BAR if model["gpu_types"] else 0
-    natural = [
-        max([width(",".join(r[k])) for r in rows] + [len(h)])
-        for k, h in (("preempts", "PREEMPTS"), ("preempted_by", "PREEMPTED BY"))
-    ]
-    caps = list(natural)
-    g = _table(t, model, bar, caps)
-    while g.total() > t.cols:
-        if bar >= BAR_MIN:
-            bar = bar - 1 if bar > BAR_MIN else 0
-        else:
-            wide = max((0, 1), key=lambda i: caps[i])
-            if caps[wide] <= len(("PREEMPTS", "PREEMPTED BY")[wide]):
-                break
-            caps[wide] -= 1
-        g = _table(t, model, bar, caps)
+    g = _table(t, model, bar)
+    while g.total() > t.cols and bar:
+        bar = bar - 1 if bar > BAR_MIN else 0
+        g = _table(t, model, bar)
 
     mine = sum(r["mine"] for r in rows)
     tally = [(f"{len(rows)} QoS", "sub")]
@@ -255,9 +244,14 @@ def show(t, model, only_mine=False):
 
     if model["default_qos"]:
         out.append(
-            f"  {t.paint('self', model['user'])}{t.paint('sub', ' submits as ')}"
-            f"{t.paint(t.c['part'] + t.bold, model['default_qos'])}"
-            f"{t.paint('sub', ' unless --qos says otherwise.')}"
+            t.note(
+                [
+                    (model["user"], "self"),
+                    (" submits as ", "sub"),
+                    (model["default_qos"], t.c["part"] + t.bold),
+                    (" unless --qos says otherwise.", "sub"),
+                ]
+            )  # fmt: skip
         )
     for r in rows:
         pu, parts = r["per_user"], []
@@ -268,9 +262,9 @@ def show(t, model, only_mine=False):
         if pu["submitted_jobs"]:
             parts.append(f"max {pu['submitted_jobs']} submitted/user")
         if parts:
-            out.append(f"  {t.paint('part', r['name'])} {t.paint('sub', ', '.join(parts))}")
+            out.append(t.note([(r["name"] + " ", "part"), (", ".join(parts), "sub")], hang=4))
     if model.get("usage_error"):
-        out.append("  " + t.paint("crit", f"live usage unavailable: {model['usage_error']}"))
+        out.append(t.note([(f"live usage unavailable: {model['usage_error']}", "crit")]))
     return "\n".join(out).rstrip() + "\n\n"
 
 

@@ -230,7 +230,9 @@ def _when(seconds):
 def _heading(theme, title, tally):
     """A section heading with nothing under it, its tally beside the title as a table's."""
     plain = "   ".join(t for t, _ in tally)
-    return theme.section(title, 2 + width(theme.g["sec"]) + width(title) + 3 + width(plain), tally)
+    return theme.section(
+        title, min(2 + width(theme.g["sec"]) + width(title) + 3 + width(plain), theme.cols), tally
+    )
 
 
 def _scanned(data, rows):
@@ -245,7 +247,7 @@ def render(data, theme):
     out = []
     grid = Grid(theme, ["WHERE", "USED", "WARN", "LIMIT", "FILES", "WARN", "LIMIT"],
                 align=["l", "r", "r", "r", "r", "r", "r"],
-                groups=[("SPACE", 1, 3), ("FILES", 4, 6)])  # fmt: skip
+                groups=[("SPACE", 1, 3), ("FILES", 4, 6)], wrap=[0])  # fmt: skip
     for r in data["space"]:
         start = f" from {starts_at(r)}" if r.get("from") else ""
         grid.row(
@@ -265,14 +267,14 @@ def render(data, theme):
     else:
         out.append(_heading(theme, title, [(f"no space of {who} is counted on any filesystem", "muted")]))
     if data["folders"]:
-        grid = Grid(theme, ["FOLDER", "SIZE", "UNUSED", "WHERE"], align=["l", "r", "r", "l"])
+        grid = Grid(theme, ["FOLDER", "SIZE", "UNUSED", "WHERE"], align=["l", "r", "r", "l"], wrap=[0, 3])
         for c in data["folders"]:
             grid.row([(c["path"], "text"), (size(c["bytes"]), "text"),
                       (f"{c['unused_days']}d", "text"), (c["where"], "muted")])  # fmt: skip
         tally = [("unused the longest and largest first", "sub"), *_scanned(data, data["folders"])]
         out.append(grid.render("folders worth cleaning", tally))
     if data.get("sizes"):
-        grid = Grid(theme, ["FOLDER", "SIZE", "FILES", "WHERE"], align=["l", "r", "r", "l"])
+        grid = Grid(theme, ["FOLDER", "SIZE", "FILES", "WHERE"], align=["l", "r", "r", "l"], wrap=[0, 3])
         for c in data["sizes"]:
             name = c["path"] or f"{c['folders']:,} smaller folders"
             grid.row([(name, "text" if c["path"] else "muted"), (size(c["bytes"]), "text"),
@@ -280,7 +282,7 @@ def render(data, theme):
         tally = [("the largest first, as of the scan: no du needed", "sub"), *_scanned(data, data["sizes"])]
         out.append(grid.render("your folders by size", tally))
     if data.get("shared"):
-        grid = Grid(theme, ["FOLDER", "SIZE", "PROJECT", "WHERE"], align=["l", "r", "l", "l"])
+        grid = Grid(theme, ["FOLDER", "SIZE", "PROJECT", "WHERE"], align=["l", "r", "l", "l"], wrap=[0, 2, 3])
         for p in data["shared"]:
             grid.row([(p["part"], "text"), (size(p["bytes"]), "text"),
                       (p["project"], "text"), (p["where"], "muted")])  # fmt: skip

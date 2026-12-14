@@ -108,8 +108,11 @@ def table(rows, theme, title):
     """The rules' rows as a table under TITLE; a rule this cluster does not run is left out,
     and a table of none says so."""
     if all(r.state == "off" for r in rows):
-        return f"{title}: no rule of these runs on this cluster\n"
-    grid = Grid(theme, ["RULE", "MINE", "LIMIT", "STATE", "WHEN", "CHECK"], align=["l"] * 6)
+        return theme.note([(f"{title}: no rule of these runs on this cluster", "")], indent=0) + "\n"
+    # Every column but the state and the command is free text: it wraps to fit the width.
+    grid = Grid(
+        theme, ["RULE", "MINE", "LIMIT", "STATE", "WHEN", "CHECK"], align=["l"] * 6, wrap=[0, 1, 2, 4]
+    )
     for r in rows:
         if r.state == "off":  # not run here: left out, as in Slack (rules.lines)
             continue

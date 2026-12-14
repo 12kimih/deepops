@@ -264,7 +264,7 @@ def render(reports, theme):
     out = []
     for r in reports:
         grid = Grid(theme, ["GPU / STEP", *(c[0] for c in COLUMNS), "SOURCE"],
-                    align=["l", *("r" for _ in COLUMNS), "l"])  # fmt: skip
+                    align=["l", *("r" for _ in COLUMNS), "l"], wrap=[0, len(COLUMNS) + 1])  # fmt: skip
         for row in r["rows"]:
             grid.row(
                 [
@@ -283,8 +283,8 @@ def render(reports, theme):
         ]
         title = f"job {r['job']} on {r['cluster']}"
         out.append(grid.render(title, tally) if r["rows"] else theme.section(title, theme.cols, tally))
-        out.append(f"  {theme.paint('sub', cpu_line(r))}")
-        out += [f"  {theme.paint('muted', note)}" for note in r["notes"]]
+        out.append(theme.note([(cpu_line(r), "sub")]))
+        out += [theme.note([(note, "muted")]) for note in r["notes"]]
     return "\n".join(out) + "\n"
 
 
@@ -338,7 +338,7 @@ def main(argv=None):
         detail = slurm.load("jobs_detail") if cfg.get("gpu_idle") and api else None
         row = rules.gpu_idle(user, cfg, detail, api, now)
         text = table([row], theme, f"idle GPUs of {user}") + (render(reports, theme) if reports else "")
-        text += "".join(f"  {theme.paint('muted', note)}\n" for note in skipped)
+        text += "".join(theme.note([(note, "muted")]) + "\n" for note in skipped)
         return emit("usage gpu", user, [row], args, theme, text, jobs=reports, skipped=missing)
 
     return run_main("usage gpu", body)

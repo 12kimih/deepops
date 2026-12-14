@@ -1022,7 +1022,7 @@ def show_why(t, model, detail=False):
 
 def show_resources(t, model, view="grouped", split=False, detail=False, cpu_nodes=True):
     if not model["nodes"]:
-        return "  " + t.paint("warn", "No node data (run on a Slurm client with scontrol access).") + "\n"
+        return t.note([("No node data (run on a Slurm client with scontrol access).", "warn")]) + "\n"
     rows = resource_rows(model, view, split, t.g, cpu_nodes)
     gl, has_gres = model["gres"].upper(), model["has_gres"]
     real = [r for p, r in (x for x in rows if x)]
@@ -1209,7 +1209,7 @@ def watch(theme, args):
             except slurm.Missing:
                 raise  # it will not appear by waiting
             except slurm.Error as e:  # a failing, silent or garbled reply may pass
-                text = "  " + theme.paint("crit", str(e)) + "\n"
+                text = theme.note([(str(e), "crit")]) + "\n"
                 wait = max(args.interval, min(wait * 2, MAX_BACKOFF))  # never sooner than asked
                 pace = theme.c["warn"] + f"Slurm read failed, next try in {wait}s"
             if sys.stdout.isatty():
