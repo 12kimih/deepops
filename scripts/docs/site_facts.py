@@ -1303,6 +1303,37 @@ def render(data):
     return json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
 
 
+# Public keys a site may keep private by its own guard rules: left out, never refused.
+# The partitions table names partitions, which some sites publish (their pages show the
+# table) and others keep to `sq` (their sensitive-patterns refuse the names).
+KEPT_BY_RULES = ("partitions",)
+
+
+def kept_private(data, config):
+    """DATA with what the site's own guard rules keep private left out, and the problems
+    left over. The site's sensitive-patterns (beside its config, read as its public
+    repositories read them: --site-public) is the one list of what a site keeps to itself;
+    data/site.json is public, so a value one of its rules matches is a leak. A key of
+    KEPT_BY_RULES that a rule matches is left out (the site keeps it private); any other
+    is a problem, named by key and rule, never by the value (2026-12-14: the partitions
+    table published names a site's rules refuse)."""
+    patterns = Path(config or "") / "sensitive-patterns"
+    if not config or not patterns.is_file():
+        return data, []
+    import sensitive_guard
+
+    rules = sensitive_guard.load_site_rules(patterns, site_public=True)
+    out, problems = dict(data), []
+    for key, value in data.items():
+        text = render(value)
+        hit = next((r.name for r in rules if r.regex.search(text)), None)
+        if hit and key in KEPT_BY_RULES:
+            out.pop(key)
+        elif hit:
+            problems.append(f"{key}: {hit} matches what the public data would say; it is the site's to keep")
+    return out, problems
+
+
 def site_mismatches(public_file, config):
     """What the docs site says of itself (the zensical.toml beside its data/ directory)
     against what the cluster says of it: its site_url against cluster_info.docs_url
@@ -1335,8 +1366,9 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args(argv)
     config = args.config if Path(args.config).is_dir() else None
-    path, text = Path(args.public), render(public(facts(config)))
-    mismatches = site_mismatches(path, config)
+    data, leaks = kept_private(public(facts(config)), config)
+    path, text = Path(args.public), render(data)
+    mismatches = leaks + site_mismatches(path, config)
     for mismatch in mismatches:
         print(mismatch, file=sys.stderr)
     if mismatches:

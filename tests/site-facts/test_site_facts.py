@@ -96,6 +96,26 @@ class RetiredCommands(unittest.TestCase):
                          {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "disk": "스토리지 사용 현황"})  # fmt: skip
 
 
+class KeptPrivate(unittest.TestCase):
+    def test_what_the_sites_own_rules_keep_private_is_never_published(self):
+        """2026-12-14: the partitions table published names a site's sensitive-patterns
+        refuse; the public data holds to the site's own rules, as its docs repository does."""
+        data = {"partitions": [{"name": "secret-a100"}], "names": {"title": "Lab cluster"}, "paths": {}}
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(sf.kept_private(data, tmp), (data, []), "no rules: as it is")
+            (Path(tmp) / "sensitive-patterns").write_text(
+                "regex:\\bsecret-\\w+==>gpu\npublic:regex:(?i)\\blab\\b==>example\n"
+            )
+            out, problems = sf.kept_private(data, tmp)
+            self.assertNotIn("partitions", out, "the site keeps its partitions to itself")
+            self.assertEqual((out["names"], problems), (data["names"], []), "public: rules pass")
+            (Path(tmp) / "sensitive-patterns").write_text("regex:(?i)\\blab\\b==>example\n")
+            out, problems = sf.kept_private(data, tmp)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertTrue(problems[0].startswith("names: site rule 1"), problems)
+            self.assertNotIn("Lab cluster", problems[0], "never the value")
+
+
 class SiteMatches(unittest.TestCase):
     """The docs site's site_url and the config's cluster_info.docs_url were never
     compared (2026-11-27): the banner, the bot and the agent rules send people to one.
