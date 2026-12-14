@@ -121,13 +121,14 @@ request brings the same file back. A removal that fails is told to the administr
 once per reason; the rounds keep retrying.
 
 `shared_space_data_cleanup` is the cleanup's mode (`cluster_tools.enforcement`):
-`enforce` (the default) removes; `report` sends the requester a notice that says nothing
-is removed ("시행 전 (기록만)", no date), tells the administrators once, in a day log of
+`enforce` (the default) removes; `report` sends the requester nothing (owner
+2026-12-14: a DM only of what is done), tells the administrators once,
+`shared_space_data_grace_days` after the entry was first due, in a day log of
 its own (the data removal preview; what is removed goes in the data removal log), each
 entry it would have removed, and removes nothing (the service refuses a
-removal on anything but `enforce`); `off` sends no notice and removes nothing. A notice
-sent on `report` is no notice of a removal: on `enforce` the entry gets one first and
-goes `shared_space_data_grace_days` after it. The same holds after a pause: a notice of
+removal on anything but `enforce`); `off` sends no notice and removes nothing. On
+`enforce` the entry gets a notice first and goes `shared_space_data_grace_days` after
+it. The same holds after a pause: a notice of
 a removal stands only while every round since judged on `enforce`, so once the cleanup
 was `off` or `report`, or the clock unknown, for a round, the entry gets a fresh notice
 before it goes. A notice that fails, in Slack or before it, never holds a removal back.

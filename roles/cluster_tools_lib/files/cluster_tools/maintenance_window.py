@@ -1291,7 +1291,11 @@ class Run:
         has to tell (tells()), once when the window is first seen and once a day before;
         where the cluster tells no one (notify_medium none), in the administrators' record
         alone, and not at all without one. Only a notice: the start cancels what it
-        cancels whether or not anyone was told."""
+        cancels whether or not anyone was told. On report nothing will be taken, so nobody
+        is told (owner 2026-12-14: a DM only of what is done); the administrators' line
+        says what would be."""
+        if not self.acts:
+            return
         if not notices.made(self.cfg.get("notify_medium", notices.SLACK), self.cfg.get("dm_log_channel")):
             return
         if not (self.slack() and self.start and self.host.now() < self.start):
@@ -1317,8 +1321,6 @@ class Run:
                     (NOTICE_KIND, user, NOTICE_TITLE, self.worded(notice_text(self.start, end, left)))
                 )
         point = "day" if self.host.now() >= self.start - self.cfg["notify_day_hours"] * 3600 else "set"
-        # A notice on report said nothing would be taken: once on enforce, it is told again.
-        point += "" if self.acts else f"-{self.mode}"
         by_key = {
             f"{self.cfg['start']}|{point}|{kind}|{user}": (kind, user, title, text)
             for kind, user, title, text in messages

@@ -149,15 +149,14 @@ So a date in a list or a DM is the earliest a unit goes, never a promise that it
 ### Enforce or report
 
 `scratch_space_purge` is the cleanup's mode (`cluster_tools.enforcement`, the I/O
-rule's switch too): `enforce` removes; `report` does everything above but remove: it
-lists, measures and sends the notices, which say nothing is removed
-("시행 전 (기록만)", no date), counts what it would have removed
+rule's switch too): `enforce` removes; `report` does everything above but remove and
+tell: it lists and measures, sends nobody a notice (owner 2026-12-14: a DM only of what
+is done), counts what it would have removed
 (`scratch_space_purge_would_remove_files`, `_bytes`, and a "would remove" line per unit
 in the run's log), and the function that removes refuses on anything but `enforce`;
 `off` removes the timer. `true` and `false` mean `enforce` and `off`, as before the
-modes. A notice sent on `report` is never the record a removal waits for, and the first
-run on `enforce` starts every date again, so nothing goes on a date announced as "not
-removed".
+modes. The first run on `enforce` starts every date again, so each removal follows a
+notice of its own.
 
 ### Last used
 

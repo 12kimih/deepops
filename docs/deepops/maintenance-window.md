@@ -133,8 +133,9 @@ out, the administrators' group is mentioned in their channel, and `maintenance-w
 `enforce` (the default) does all of the above. `report` runs the same steps and takes
 nothing: no reservation is made, no job is cancelled, no session ended and no work
 carried. The jobs it would cancel, the sessions it would end and what would refuse each
-work are listed for the administrators, and every line and DM people read carries the
-words that say nothing is taken yet (`enforcement.REPORT_ONLY`). The works end not done, so `MaintenanceWindowWorkNotDone` fires
+work are listed for the administrators, nobody is sent a DM (owner 2026-12-14: a DM
+only of what is done), and every line people read carries the words that say nothing
+is taken yet (`enforcement.REPORT_ONLY`). The works end not done, so `MaintenanceWindowWorkNotDone` fires
 once the window is over, as it should: what was announced did not happen. No window at
 all is `maintenance_window_state: absent`.
 

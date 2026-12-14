@@ -66,8 +66,8 @@ groups:
       # containers are allowed (owner 2026-12-07). One that still runs is nobody's the
       # host can name, an administrator's, or on a host where the rule only reports. The
       # owner (the user label, cluster_tools.docker_containers.owner; none when no bind
-      # mount names a person's home) is told by DM (user_rule, cluster_tools.person_alerts),
-      # the administrators at the same time.
+      # mount names a person's home) sees it in `usage` and gets no DM (user_rule,
+      # cluster_tools.person_alerts told); the administrators are told.
       - alert: ContainerOutsideSlurm
         expr: |
           sum by (instance, host, user) (host_evidence_docker_unmanaged_stale{state="running"}) > 0
@@ -82,7 +82,7 @@ groups:
             Docker containers deepops did not start have run on the node for more than a
             minute, outside Slurm's limits and cleanup:
             `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing
-            node: an owner named here is told by DM too (none: no bind mount names a
+            node: an owner named here sees it in `usage` (none: no bind mount names a
             person's home). A person's are stopped within the minute
             (cluster_stop_containers); these were not: stop them, and have the work run as
             a job (pyxis, or podman in a job; docs/container/podman.md).

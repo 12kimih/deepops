@@ -687,20 +687,19 @@ class TheRun(Base):
         """2026-12-10: dry_run silenced Slack and nothing else: the jobs were cancelled,
         the sessions ended and the directories moved, unseen. The window's mode is every
         enforcer's (cluster_tools.enforcement): on report it is worked out, listed and
-        told as it would run, in words that say nothing is taken yet, and takes nothing."""
+        posted as it would run, in words that say nothing is taken yet, and takes nothing;
+        nobody is sent a DM (owner 2026-12-14: a DM only of what is done)."""
         data = str(self.w.dir / "data")
         self.w.t = mw.when("2026-12-06T12:00")
         self.w.queue = [job(2, "user2", "2026-12-12T00:00", cwd=f"{data}/alice/exp")]
         self.w.reserved = False
         run, chat = self.started([self.move(), self.private()], mode="report")
         run.tick_now()
-        self.assertTrue(
-            chat.posts and all(t.endswith(f"\n{enforcement.REPORT_ONLY}") for _, _, t in chat.posts)
-        )
+        self.assertFalse(getattr(chat, "dms", []), "no DM on report")
         self.w.t += mw.NOTIFY_EVERY
         enforced, told_again = self.started([self.move(), self.private()])
         enforced.tick_now()
-        self.assertEqual(len(told_again.dms), len(chat.dms), "told again once it will be taken")
+        self.assertTrue(told_again.dms, "told once it will be taken")
         self.assertFalse([t for _, _, t in told_again.posts if enforcement.REPORT_ONLY in t])
         self.w.t, chat.posts = mw.when(START), []
         run, chat = self.started([self.move(), self.private()], mode="report")

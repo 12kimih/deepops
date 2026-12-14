@@ -39,8 +39,9 @@ groups:
       # (node_user_policy_jobs_only_users, cluster_exempt_uids) and system accounts are
       # not counted. The node ends each once it has run a minute
       # (cluster_end_processes_outside_jobs, ProcessOutsideJobEnded below), so one counted
-      # for minutes is where the rule only reports, or would not end. The person is told
-      # by DM while it runs (user_rule, cluster_tools.person_alerts).
+      # for minutes is where the rule only reports, or would not end. The person sees it in
+      # `usage` and gets no DM (user_rule, cluster_tools.person_alerts told); the notices'
+      # record has it for the administrators.
       - alert: ProcessOutsideJob
         expr: sum by (instance, host, user) (host_evidence_outside_job_processes)
         for: 10m
@@ -53,7 +54,7 @@ groups:
             job's cgroup, where the job's limits, accounting and end reach it, and the node
             ends what is not (cluster_end_processes_outside_jobs). These still run: the rule
             only reports here, or `journalctl -u host-evidence` on the host says why they
-            were not ended. {{ $labels.user }} is told by DM while they run. The
+            were not ended. {{ $labels.user }} sees them in `usage` (no DM while they run). The
             evidence names the commands; as root on the host
             `ps -u {{ $labels.user }} -o pid,lstart,args` lists them and
             `cat /proc/PID/cgroup` shows where each runs (a crontab's under cron.service,

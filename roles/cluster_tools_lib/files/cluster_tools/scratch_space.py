@@ -57,8 +57,8 @@ the list. The date of a unit is kept in the state file while the unit stays as i
 (its files and bytes), so the grace period starts when it was dated, never earlier.
 
 mode (cluster_tools.enforcement): enforce removes; report does all of the above but
-remove: it lists, measures and notifies (the notice and the list say nothing is removed)
-and counts what it would have removed (scratch_space_purge_would_remove_*); the function
+remove: it lists and measures, nobody is told (owner 2026-12-14: a DM only of what is
+done), and it counts what it would have removed (scratch_space_purge_would_remove_*); the function
 that removes refuses but on enforce. Dates set on report are no notice of a removal:
 the first run on enforce starts every clock again.
 

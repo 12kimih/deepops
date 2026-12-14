@@ -168,18 +168,16 @@ class Watch(unittest.TestCase):
         self.assertEqual(self.round(69 * DAY), [("done", "datasets/coco")])
         self.assertEqual(self.round(71 * DAY), [("notice", "datasets/coco")])
 
-    def test_on_report_the_notice_says_nothing_goes_and_nothing_is_removed(self):
+    def test_on_report_nobody_is_told_and_nothing_is_removed(self):
         """cluster_tools.enforcement: the service's listing says the mode; on report the
-        round notifies (enforced False), tells the administrators once at the date, and
-        never asks for a removal; on enforce the entry gets a notice of a removal first."""
+        requester is told nothing (owner 2026-12-14: a DM only of what is done), the
+        administrators are told once grace_days after the entry was first due, and no
+        removal is asked for; on enforce the entry gets a notice of a removal first."""
         self.service.more = {"cleanup": "report", "clock_known": True}
         self.round(0)
         self.service.entries["datasets/coco"].update(state="done", ended=DAY, used=DAY)
         self.round(DAY)
-        notices = []
-        data.watch(self.feature, self.seen, 61 * DAY, 60, 14,
-                   lambda event, key, entry, **more: notices.append((event, more.get("enforced"))))  # fmt: skip
-        self.assertEqual(notices, [("notice", False)])
+        self.assertEqual(self.round(61 * DAY), [], "no notice on report")
         self.assertEqual(self.round(75 * DAY), [("would_remove", "datasets/coco")])
         self.assertEqual(self.round(76 * DAY), [], "told once")
         self.assertNotIn(("remove", "datasets", "coco"), self.service.calls)

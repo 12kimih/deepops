@@ -128,7 +128,7 @@ def data_rounds(dms, data, cfg, slack_of):
     stale, grace = settings["stale_days"], settings["grace_days"]
     told = tells(cfg)
 
-    def say(event, key, entry, removal=0, error="", enforced=True, untold=False):
+    def say(event, key, entry, removal=0, error="", untold=False):
         login = entry.get("requester")
         # Nobody is told (tells): the requester's DMs go unsent, the administrators' lines not.
         path, who = f"{data.root}/{key}", slack_of(login) if told else None
@@ -137,7 +137,7 @@ def data_rounds(dms, data, cfg, slack_of):
         elif event == "notice":
             # A requester not linked to Slack raises NotDelivered (Slack.dm): the notice
             # is recorded as tried and as missed (data.watch).
-            text, blocks = data_blocks.notice_dm(path, stale, removal, enforced)
+            text, blocks = data_blocks.notice_dm(path, stale, removal)
             dms.dm(who or "", text, blocks, kind="data-unused", login=login)
         elif event == "would_remove":
             line = data_blocks.would_remove_admin(path, stale, grace)

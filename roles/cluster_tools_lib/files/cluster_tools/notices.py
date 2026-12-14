@@ -11,6 +11,13 @@ window's cancel) once. The hours of each are the site's (TABLE, DEFAULT_HOURS). 
 comes at a warning level any more (owner 2026-12-14: a disk warn level, the I/O rule
 before its cancel); the warning tier is retired (RETIRED_TIERS).
 
+A person is sent a DM only of what a rule did, or will do on a date, where it acts
+(owner 2026-12-14). A rule on report, or a thing an end failed to end, reaches the
+administrators alone: their alert, their list of what would have been done, or the
+record of notices (RECORD below; Slack.record), never the person, who sees it in
+`usage`. Each tool keeps to it where it acts (cluster_tools.enforcement.acts;
+cluster_tools.person_alerts.told for the alerts).
+
 TOLD ({key: Unix time of the last notice}) is the caller's, kept in its state file; a
 key is a person, or a person and what they are told about. A key in CURRENT is due when
 it was never told, or when REPEAT seconds have passed since its last notice (None: told

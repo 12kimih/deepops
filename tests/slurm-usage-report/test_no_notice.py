@@ -373,7 +373,7 @@ class Recorded(StatusChannel):
 
     def test_what_only_tells_a_person_still_refuses(self):
         """It makes the notices the record keeps, so here it runs."""
-        item = {"rule": "tunnel", "user": "alice", "host": "n1", "labels": {}}
+        item = {"rule": "tunnel", "user": "alice", "host": "n1", "labels": {"outcome": "ended"}}
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(report.person_alerts, "collect", lambda *_: [item]), \
                 mock.patch.object(report.person_alerts, "key", lambda _: "tunnel n1 alice"), \

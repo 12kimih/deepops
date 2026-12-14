@@ -17,6 +17,13 @@ class FakeDM:
         self.dms.append((kind, login, log))
         return channel, ts
 
+    def record(self, kind, login, text, blocks=None):
+        """Slack.record: the administrators' record alone, in self.records."""
+        if not hasattr(self, "records"):
+            self.records = []
+        self.records.append((kind, login, text))
+        return "", ""
+
 
 def refuse_unlinked(member, kind, login):
     """Slack.dm's answer to a DM for LOGIN with no MEMBER (not linked to Slack):

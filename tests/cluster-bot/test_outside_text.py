@@ -68,7 +68,6 @@ class Builders(unittest.TestCase):
                 self.check(data_blocks.ended("failed", f"/data/{v}", {"error": v}), v)
                 self.check(data_blocks.ended("done", "/data/x", {"file": v, "bytes": 1}), v)
                 self.check(data_blocks.notice_dm(f"/data/{v}", 60, 0)[0], v)
-                self.check(data_blocks.notice_dm(f"/data/{v}", 60, 0, enforced=False)[0], v)
                 self.check(data_blocks.would_remove_admin(f"/data/{v}", 60, 14), v)
                 self.check(data_blocks.removed_admin(f"/data/{v}", 60, 14), v)
                 self.check(data_blocks.failed_removal_admin("/data/x", v), v)

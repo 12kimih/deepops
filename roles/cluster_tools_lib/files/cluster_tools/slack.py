@@ -598,6 +598,12 @@ class Slack:
             return self._record(kind, login, rich.message(text, blocks or None), log)
         return self._dm(member, text, blocks, kind=kind, login=login, log=log, thread_ts=thread_ts)
 
+    def record(self, kind, login, text, blocks=None):
+        """TEXT (and BLOCKS) logged as a notice of KIND about LOGIN that nobody is sent,
+        on any client: what a rule would have said of a thing it did nothing about (on
+        report, or an end that failed; cluster_tools.notices). NotDelivered with no log."""
+        return self._record(kind, login, rich.message(text, blocks or None), True)
+
     def _record(self, kind, login, msg, log):
         """MSG logged as the notice of KIND about LOGIN that nobody is sent; ("", ""), no
         message of theirs. The log is all there is of it, so a log that fails is an Error

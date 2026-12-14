@@ -36,8 +36,9 @@ groups:
       # port (or relays a login into it), past both the egress and the inbound policy.
       # Forbidden, so the host ends it in the run that finds it (cluster_end_tunnels,
       # EgressTunnelEnded); one that still runs minutes later is on a host where the rule
-      # only reports, or would not end: the administrators and the person are both told
-      # (user_rule: the rule of cluster_tools.rules its DM is of). Each alert that tells a
+      # only reports, or would not end: the administrators are told, the person sees it in
+      # `usage` (user_rule: the rule of cluster_tools.rules it is of; a DM goes only of what
+      # was done, cluster_tools.person_alerts told). Each alert that names a
       # person stands only while its figures are young: node_exporter serves a stopped
       # producer's last file for ever (EgressPolicyMetricsStale says that).
       - alert: EgressTunnelRunning
@@ -53,7 +54,7 @@ groups:
             Tunnel programs are forbidden on the cluster and ended as they are found
             (cluster_end_tunnels), and this one still runs: the rule only reports here, or
             `journalctl -u egress-policy-metrics` on the host says why it was not ended.
-            {{ $labels.user }} is told by DM while it runs;
+            {{ $labels.user }} sees it in `usage` (no DM while it runs);
             `pgrep -u {{ $labels.user }} -a` shows it.
           # evidence: fact('Processes: {value}');
           #   rows('The same user elsewhere', 'egress_policy_tunnel_processes{user=%q, allowed!="true"} > 0', '{process} on {host}', by='user');

@@ -3,7 +3,6 @@ file name and an error are the home server's answer: each escaped into the text
 (cluster_tools.slack.escape)."""
 
 from cluster_tools import dates, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
-from cluster_tools.enforcement import REPORT_ONLY
 from cluster_tools.render import files, size
 from cluster_tools.slack import UNTOLD, escape
 
@@ -55,17 +54,11 @@ def _date(ts):
     return dates.day(ts)
 
 
-def notice_dm(path, stale_days, removal, enforced=True):
-    """The requester's notice: (text, blocks). Use is read from the files themselves, so
-    there is nothing to press: using it keeps it, and asking again brings it back. On
-    report (not ENFORCED, cluster_tools.enforcement) it says nothing is removed, and no
-    date."""
-    if enforced:
-        text = f"공유 데이터 정리 예정: {escape(path)}, {_date(removal)} ({stale_days}일 동안 읽기 없음)."
-    else:
-        text = (
-            f"공유 데이터 정리 대상 {REPORT_ONLY}: {escape(path)} ({stale_days}일 동안 읽기 없음), 삭제 없음."
-        )
+def notice_dm(path, stale_days, removal):
+    """The requester's notice of a removal: (text, blocks). Use is read from the files
+    themselves, so there is nothing to press: using it keeps it, and asking again brings
+    it back. A cleanup on report tells nobody (cluster_bot.data watch)."""
+    text = f"공유 데이터 정리 예정: {escape(path)}, {_date(removal)} ({stale_days}일 동안 읽기 없음)."
     return text, [rich.section(text)]
 
 

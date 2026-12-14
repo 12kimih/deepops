@@ -22,7 +22,8 @@ What is forbidden is ended at once where it runs (cluster_tools.forbidden, owner
 ended for one that was ended on its host, refused for one the firewall never let
 through; a job outside the GPU counts is cancelled by cluster_tools.usage_report, which
 sets cancelled. Without the label it still runs (the rule is on report, or it could not
-be ended), and the person has to stop it.
+be ended): `usage` shows it to the person, and no DM goes (told; owner 2026-12-14: a
+DM only of what was done).
 
 A rule with a figure says it (owner 2026-12-04: "빈도 초과" told no one how often): the
 outbound SSH limit is the one the hosts publish with their counts (SSH_LIMIT, SSH_BURST,
@@ -264,6 +265,19 @@ def collect(prom, user=None):
 def fact(item):
     """What ITEM's alert says of the person, without the host."""
     return TEXTS[item["rule"]][0](item["labels"])
+
+
+# The rules whose alert fires while its host refuses the thing: the firing is what was
+# done (outbound SSH connections refused past the per-user limit).
+REFUSES = {"outbound-ssh"}
+
+
+def told(item):
+    """Whether the person of ITEM is sent a DM: only of what was done (owner 2026-12-14):
+    its outcome (OUTCOMES), or a refusal while it fires (REFUSES). One that still runs,
+    on report or because its end failed, is the administrators' (their alert, the record
+    of notices) and the person's `usage` row."""
+    return bool(item["labels"].get(OUTCOME)) or item["rule"] in REFUSES
 
 
 def forbids(rule_id):

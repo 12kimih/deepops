@@ -35,7 +35,6 @@ from datetime import datetime
 
 from .i18n import tr
 from . import cards, dates, rules
-from .enforcement import REPORT_ONLY
 from .render import count, files, size
 from .site import host_key
 from .slack import bar, escape, pages, table
@@ -631,11 +630,11 @@ PURGE_FORGET = 90 * DAY
 
 
 def purge_key(k, entry):
-    """A person is told once per removal date: a new date is a new notice. A notice of a
-    cleanup on report ("purge-report ...") says nothing is removed, so it is never the
-    record a removal waits for (purge_told_at reads "purge" keys alone)."""
-    kind = "purge" if entry.get("enforced", True) else "purge-report"
-    return f"{kind} {k[0]} {k[1]} {dates.day(entry['next'])}"
+    """A person is told once per removal date: a new date is a new notice. Only a cleanup
+    that removes tells anyone (usage_report purge_notices); a record of one on report
+    from before 2026-12-14 ("purge-report ...") is read by nothing (purge_told_at reads
+    "purge" keys alone) and forgotten (PURGE_FORGET)."""
+    return f"purge {k[0]} {k[1]} {dates.day(entry['next'])}"
 
 
 # A person whose list grew since their last notice is told again, this far apart at
@@ -687,10 +686,7 @@ def purge_told_metrics(told, missed=()):
 def purge_dm_text(k, entry):
     when = dates.day(entry["next"])
     unused = f"{entry['stale_days']}일 넘게 쓰지 않은 {files(entry['files'])} ({size(entry['bytes'])})"
-    if entry.get("enforced", True):
-        lines = [f"삭제 예정: {unused}, {when}부터"]
-    else:
-        lines = [f"삭제 대상 {REPORT_ONLY}: {unused}, 삭제 없음"]
+    lines = [f"삭제 예정: {unused}, {when}부터"]
     if entry.get("deferred"):
         lines.append(
             f"그중 연기: {count(entry['deferred'])} (실행 중인 잡이 쓰는 파일, {entry['stale_days']}일 연기)"

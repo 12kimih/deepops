@@ -208,7 +208,8 @@ cluster_notify_medium: slack
 # 2026-12-13); the person is told that it was, where anyone is told. Each is a mode
 # (cluster_tools.enforcement):
 #   enforce  it is ended
-#   report   it is seen, measured and told, and nothing is ended: whom the rule would hit
+#   report   it is seen and measured, nothing is ended and nobody is sent a DM (the
+#            administrators' record alone, owner 2026-12-14): whom the rule would hit
 # A tunnel program a person runs, anywhere on a host with the egress policy, but those of
 # egress_policy_tunnel_programs_allowed (roles/egress_policy): within a minute.
 cluster_end_tunnels: enforce

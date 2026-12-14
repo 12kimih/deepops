@@ -33,6 +33,10 @@ CONTAINER = alert("container-outside-slurm", "lee", host="n2", alertname="Contai
 GPU = alert("gpu-outside-job", "kim", host="n3", alertname="GpuProcessOutsideJob", process="python",
             device="nvidia2", **{"class": "user"})  # fmt: skip
 SSH = alert("outbound-ssh", "lee", host="n2", alertname="EgressSshUserRejected", **{"class": "user"})
+# What the hosts did: the alerts of an end (outcome ended), the ones a person is sent.
+ENDED = alert("tunnel", "kim", alertname="EgressTunnelEnded", process="ngrok", outcome="ended")
+STOPPED = alert("container-outside-slurm", "lee", host="n2", alertname="ContainerStopped", process="web",
+                outcome="ended")  # fmt: skip
 
 
 class Prom:
@@ -115,6 +119,8 @@ class Texts(unittest.TestCase):
         self.assertEqual({person_alerts.follows(i) for i in items}, {""})
         running = person_alerts.collect(Prom([TUNNEL]))[0]
         ended = items[-1]
+        self.assertTrue(all(person_alerts.told(i) for i in items), "what was done is sent")
+        self.assertFalse(person_alerts.told(running), "what still runs is not (owner 2026-12-14)")
         self.assertNotEqual(
             person_alerts.key(running), person_alerts.key(ended), "another fact: told at once"
         )
@@ -297,7 +303,7 @@ class Run(unittest.TestCase):
                admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE"}, notice_repeat_hours={},
                gpu_per_node="report")  # fmt: skip
 
-    def run_alerts(self, series, state, now=NOW, fail=(), figures=None, **settings):
+    def run_alerts(self, series, state, now=NOW, fail=(), figures=None, records=None, **settings):
         sent = []
 
         class Slack(FakeDM):
@@ -316,6 +322,11 @@ class Run(unittest.TestCase):
                     raise RuntimeError("slack down")
                 sent.append((member, kind, text.splitlines()[0]))
 
+            def record(self, kind, login, text, blocks=None):
+                if records is not None:
+                    records.append((login, kind, text.splitlines()[0]))
+                return "", ""
+
         cfg = dict(self.CFG, state_file=f"{state}/state.json", **settings)
         with (
             mock.patch.object(report, "Prometheus", lambda url: Prom(series, figures)),
@@ -326,18 +337,34 @@ class Run(unittest.TestCase):
         return sent
 
     def test_each_person_is_told_at_once_and_again_by_the_kinds_tier(self):
-        """A tunnel or a container outside Slurm repeats hourly while it lasts (a resource
-        held now, counted every minute), never within the hour."""
+        """What was ended is told at once, again by its tier while its alert stands, never
+        within it."""
         with tempfile.TemporaryDirectory() as d:
-            first = self.run_alerts([TUNNEL, CONTAINER], d)
+            first = self.run_alerts([ENDED, STOPPED], d)
             self.assertEqual(
                 first,
-                [("ULEE", "container-outside-slurm", "`n2` Slurm 잡 밖 Docker 컨테이너 실행 중"),
-                 ("UKIM", "tunnel", "`n1` 터널 프로그램 `ngrok` 실행 중")],
+                [("ULEE", "container-outside-slurm", "`n2` Slurm 잡 밖 Docker 컨테이너 `web` 자동 중지"),
+                 ("UKIM", "tunnel", "`n1` 터널 프로그램 `ngrok` 자동 종료")],
             )  # fmt: skip
-            self.assertEqual(self.run_alerts([TUNNEL, CONTAINER], d, NOW + 300), [], "five minutes on")
-            hour = self.run_alerts([TUNNEL, CONTAINER], d, NOW + HOUR)
+            self.assertEqual(self.run_alerts([ENDED, STOPPED], d, NOW + 300), [], "five minutes on")
+            hour = self.run_alerts([ENDED, STOPPED], d, NOW + HOUR)
             self.assertEqual([k for _, k, _ in hour], ["container-outside-slurm", "tunnel"])
+
+    def test_what_still_runs_is_the_administrators_record_alone(self):
+        """Owner 2026-12-14: a DM only of what was done. A thing that still runs (on
+        report, or an end that failed) is written to the record of notices once while
+        it fires, and its person is sent nothing; a refusal while it fires is told."""
+        records = []
+        with tempfile.TemporaryDirectory() as d:
+            sent = self.run_alerts([TUNNEL, CONTAINER, SSH], d, records=records)
+            self.assertEqual(
+                sent, [("ULEE", "outbound-ssh", "`n2` 외부 SSH 접속 빈도 초과, 새 접속 거부 중")]
+            )
+            self.assertEqual(records, [("lee", "container-outside-slurm", "`n2` Slurm 잡 밖 Docker 컨테이너 실행 중"),
+                                       ("kim", "tunnel", "`n1` 터널 프로그램 `ngrok` 실행 중")])  # fmt: skip
+            again = []
+            self.run_alerts([TUNNEL, CONTAINER, SSH], d, NOW + 2 * HOUR, records=again)
+            self.assertEqual(again, [], "recorded once while it fires")
 
     def test_a_job_outside_the_gpu_counts_is_cancelled_once_and_its_person_told(self):
         """Owner 2026-12-13: told only until then. One job on two nodes is one cancel and
@@ -378,7 +405,9 @@ class Run(unittest.TestCase):
             ):
                 self.run_alerts(off, d, gpu_per_node="enforce")
             told = json.loads(Path(d, "alerts.json").read_text())["told"]
-            self.assertEqual(list(told), ["gpu-per-node n4 kim 77"], "it still runs, and is told so")
+            self.assertEqual(
+                list(told), ["gpu-per-node n4 kim 77"], "it still runs: recorded, nobody sent a DM"
+            )
 
     def test_a_record_of_a_retired_kind_is_dropped_and_stops_no_one(self):
         """2026-12-07: the rules on open ports and login-node containers went, and their
@@ -386,34 +415,36 @@ class Run(unittest.TestCase):
         not fail the run for everyone."""
         with tempfile.TemporaryDirectory() as d:
             Path(d, "alerts.json").write_text(json.dumps({"users": {}, "told": {
-                "exposed-port n1 kim python 0.0.0.0 8888 tcp": NOW - 60, "tunnel n1 kim ngrok": NOW - 60}}))  # fmt: skip
+                "exposed-port n1 kim python 0.0.0.0 8888 tcp": NOW - 60, "tunnel n1 kim ngrok ended": NOW - 60}}))  # fmt: skip
             self.assertEqual(
-                [k for _, k, _ in self.run_alerts([TUNNEL, CONTAINER], d)], ["container-outside-slurm"]
+                [k for _, k, _ in self.run_alerts([ENDED, STOPPED], d)], ["container-outside-slurm"]
             )
             told = json.loads(Path(d, "alerts.json").read_text())["told"]
-            self.assertEqual(sorted(told), ["container-outside-slurm n2 lee", "tunnel n1 kim ngrok"])
+            self.assertEqual(
+                sorted(told), ["container-outside-slurm n2 lee web ended", "tunnel n1 kim ngrok ended"]
+            )
 
     def test_a_second_tunnel_program_is_a_notice_of_its_own(self):
         with tempfile.TemporaryDirectory() as d:
-            self.run_alerts([TUNNEL], d)
-            other = alert("tunnel", "kim", alertname="EgressTunnelRunning", process="frpc")
-            self.assertEqual([t for _, _, t in self.run_alerts([TUNNEL, other], d, NOW + 300)],
-                             ["`n1` 터널 프로그램 `frpc` 실행 중"])  # fmt: skip
+            self.run_alerts([ENDED], d)
+            other = alert("tunnel", "kim", alertname="EgressTunnelEnded", process="frpc", outcome="ended")
+            self.assertEqual([t for _, _, t in self.run_alerts([ENDED, other], d, NOW + 300)],
+                             ["`n1` 터널 프로그램 `frpc` 자동 종료"])  # fmt: skip
 
     def test_a_failed_dm_is_tried_again_and_does_not_stop_the_others(self):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaisesRegex(RuntimeError, "notifying kim"):
-                self.run_alerts([TUNNEL, CONTAINER], d, fail=("kim",))
-            again = self.run_alerts([TUNNEL, CONTAINER], d, NOW + 300)
+                self.run_alerts([ENDED, STOPPED], d, fail=("kim",))
+            again = self.run_alerts([ENDED, STOPPED], d, NOW + 300)
             self.assertEqual([k for _, k, _ in again], ["tunnel"], "lee was told, kim is told now")
 
     def test_a_person_not_linked_to_slack_is_not_recorded_as_told(self):
         """Owner 2026-12-06: told is a DM Slack confirmed. One for a person with no Slack
         member reached no one: not recorded, and the run does not fail for it (the sender
         counts it for SlackDmUnlinked)."""
-        zed = alert("tunnel", "zed", alertname="EgressTunnelRunning", process="ngrok")
+        zed = alert("tunnel", "zed", alertname="EgressTunnelEnded", process="ngrok", outcome="ended")
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual([m for m, _, _ in self.run_alerts([TUNNEL, zed], d)], ["UKIM"])
+            self.assertEqual([m for m, _, _ in self.run_alerts([ENDED, zed], d)], ["UKIM"])
             told = json.loads(Path(d, "alerts.json").read_text())["told"]
             self.assertEqual([k for k in told if "zed" in k], [], "zed was told nothing")
 

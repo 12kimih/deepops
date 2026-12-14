@@ -652,14 +652,15 @@ def ended(entry, setting, done):
 
 def forbidden_rule(data, entry, what, done):
     """The sentences of a thing ENTRY forbids: WHAT is forbidden and, where the cluster
-    ends it, DONE (ended); then who hears of it: the person, that it was done."""
+    ends it, DONE (ended); then who hears of it: the person, that it was done. Where the
+    rule only reports, the person is told nothing (owner 2026-12-14: a DM only of what
+    was done): the administrators alone, when they hear of it."""
     said = f"{what} **금지**이며, {done}." if done else f"{what} **금지**입니다."
     if not tells(data):
         return said + _admins(entry, data)
-    again = entry.get("repeat_hours")
-    if done or not again:
-        return f"{said} {hears(entry, data)} 알립니다."
-    return f"{said} {hears(entry, data)} 알리고, 계속되면 {_span(again * 3600)}마다 다시 알려 드립니다."
+    if not done:
+        return said + (" 관리자에게 알립니다." if admins_after(entry) is not None else "")
+    return f"{said} {hears(entry, data)} 알립니다."
 
 
 def gpu_outside_rule(data):

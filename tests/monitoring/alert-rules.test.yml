@@ -1104,7 +1104,7 @@ tests:
               summary: "GPU nvidia0 on n1 is 100% busy with no Slurm job holding it"
               description: >-
                 A process outside Slurm, or one left behind by a finished job: the evidence
-                names it where one holds memory on the card (its owner is told by DM,
+                names it where one holds memory on the card (its owner sees it in `usage`,
                 GpuProcessOutsideJob). With none listed, as root on the host
                 `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
       - eval_time: 20m
@@ -1115,7 +1115,7 @@ tests:
               evidence: "GPU memory: 1GiB. Their processes on GPUs in no job: python on n1 nvidia0. Held by: no job."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "python of kim holds GPU nvidia0 on n1 in no Slurm job"
-              description: "GPUs are used through Slurm jobs, and a computing node ends what is not in one (cluster_end_gpu_processes). This one still runs: the rule only reports here, or `journalctl -u host-evidence` on the host says why it was not ended. kim is told by DM while it runs; `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the host shows it."
+              description: "GPUs are used through Slurm jobs, and a computing node ends what is not in one (cluster_end_gpu_processes). This one still runs: the rule only reports here, or `journalctl -u host-evidence` on the host says why it was not ended. kim sees it in `usage` (no DM while it runs); `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the host shows it."
       - eval_time: 20m
         alertname: SlurmGpuMetricsStale
         exp_alerts: []
@@ -1314,7 +1314,7 @@ tests:
               summary: "GPU nvidia1 on n1 is 100% busy with no Slurm job holding it"
               description: >-
                 A process outside Slurm, or one left behind by a finished job: the evidence
-                names it where one holds memory on the card (its owner is told by DM,
+                names it where one holds memory on the card (its owner sees it in `usage`,
                 GpuProcessOutsideJob). With none listed, as root on the host
                 `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
 
@@ -1579,7 +1579,7 @@ tests:
               summary: "GPU nvidia0 on n1 is 100% busy with no Slurm job holding it"
               description: >-
                 A process outside Slurm, or one left behind by a finished job: the evidence
-                names it where one holds memory on the card (its owner is told by DM,
+                names it where one holds memory on the card (its owner sees it in `usage`,
                 GpuProcessOutsideJob). With none listed, as root on the host
                 `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
 
@@ -1667,7 +1667,7 @@ tests:
               evidence: "Processes: 1. The same user elsewhere: cloudflared on n1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob runs the tunnel program cloudflared on n1"
-              description: "Tunnel programs are forbidden on the cluster and ended as they are found (cluster_end_tunnels), and this one still runs: the rule only reports here, or `journalctl -u egress-policy-metrics` on the host says why it was not ended. bob is told by DM while it runs; `pgrep -u bob -a` shows it."
+              description: "Tunnel programs are forbidden on the cluster and ended as they are found (cluster_end_tunnels), and this one still runs: the rule only reports here, or `journalctl -u egress-policy-metrics` on the host says why it was not ended. bob sees it in `usage` (no DM while it runs); `pgrep -u bob -a` shows it."
 
   - name: a tunnel service refused names who tried, and one that stays up is told once
     interval: 1m
@@ -1750,7 +1750,7 @@ tests:
               evidence: "Processes: 1. The same user elsewhere: cloudflared on n1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob runs the tunnel program cloudflared on n1"
-              description: "Tunnel programs are forbidden on the cluster and ended as they are found (cluster_end_tunnels), and this one still runs: the rule only reports here, or `journalctl -u egress-policy-metrics` on the host says why it was not ended. bob is told by DM while it runs; `pgrep -u bob -a` shows it."
+              description: "Tunnel programs are forbidden on the cluster and ended as they are found (cluster_end_tunnels), and this one still runs: the rule only reports here, or `journalctl -u egress-policy-metrics` on the host says why it was not ended. bob sees it in `usage` (no DM while it runs); `pgrep -u bob -a` shows it."
       - eval_time: 42m
         alertname: EgressTunnelRunning
         exp_alerts:
@@ -1759,7 +1759,7 @@ tests:
               evidence: "Processes: 1. The same user elsewhere: cloudflared on n1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob runs the tunnel program cloudflared on n1"
-              description: "Tunnel programs are forbidden on the cluster and ended as they are found (cluster_end_tunnels), and this one still runs: the rule only reports here, or `journalctl -u egress-policy-metrics` on the host says why it was not ended. bob is told by DM while it runs; `pgrep -u bob -a` shows it."
+              description: "Tunnel programs are forbidden on the cluster and ended as they are found (cluster_end_tunnels), and this one still runs: the rule only reports here, or `journalctl -u egress-policy-metrics` on the host says why it was not ended. bob sees it in `usage` (no DM while it runs); `pgrep -u bob -a` shows it."
       - eval_time: 46m
         alertname: EgressTunnelRunning
         exp_alerts: []
@@ -2112,13 +2112,13 @@ tests:
               evidence: "Containers outside Slurm on the host: none. Over a minute old:  running 1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "1 container(s) of an unknown owner on n1 run outside Slurm"
-              description: "Docker containers deepops did not start have run on the node for more than a minute, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). A person's are stopped within the minute (cluster_stop_containers); these were not: stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
+              description: "Docker containers deepops did not start have run on the node for more than a minute, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here sees it in `usage` (none: no bind mount names a person's home). A person's are stopped within the minute (cluster_stop_containers); these were not: stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
           - exp_labels: {severity: warning, user_rule: container-outside-slurm, user: bob, host: n2, instance: "n2:9100"}
             exp_annotations:
               evidence: "Containers outside Slurm on the host: none. Over a minute old:  stopped 3, bob running 2. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n2&"
               summary: "2 container(s) of bob on n2 run outside Slurm"
-              description: "Docker containers deepops did not start have run on the node for more than a minute, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). A person's are stopped within the minute (cluster_stop_containers); these were not: stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
+              description: "Docker containers deepops did not start have run on the node for more than a minute, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here sees it in `usage` (none: no bind mount names a person's home). A person's are stopped within the minute (cluster_stop_containers); these were not: stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
 
   - name: a confirmed GPU diagnostics failure pages; flaky and tool errors warn; a pass is quiet
     interval: 1m
@@ -3922,7 +3922,7 @@ tests:
               evidence: "Processes: 3. Outside jobs here: cron-task 2, systemd 1. On other hosts: n2 1. Jobs holding its GPUs: none."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "user1 runs 3 process(es) outside every Slurm job on n1"
-              description: "n1 is jobs-only: every process of a person belongs in a Slurm job's cgroup, where the job's limits, accounting and end reach it, and the node ends what is not (cluster_end_processes_outside_jobs). These still run: the rule only reports here, or `journalctl -u host-evidence` on the host says why they were not ended. user1 is told by DM while they run. The evidence names the commands; as root on the host `ps -u user1 -o pid,lstart,args` lists them and `cat /proc/PID/cgroup` shows where each runs (a crontab's under cron.service, an at job's under atd.service, a user manager's under user@UID.service)."
+              description: "n1 is jobs-only: every process of a person belongs in a Slurm job's cgroup, where the job's limits, accounting and end reach it, and the node ends what is not (cluster_end_processes_outside_jobs). These still run: the rule only reports here, or `journalctl -u host-evidence` on the host says why they were not ended. user1 sees them in `usage` (no DM while they run). The evidence names the commands; as root on the host `ps -u user1 -o pid,lstart,args` lists them and `cat /proc/PID/cgroup` shows where each runs (a crontab's under cron.service, an at job's under atd.service, a user manager's under user@UID.service)."
       - eval_time: 15m
         alertname: UserManagerNotAllowed
         exp_alerts: []

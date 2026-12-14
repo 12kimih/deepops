@@ -198,12 +198,12 @@ class Blocks(unittest.TestCase):
         own = [
             {"alert": "A", "after_seconds": 900}
         ]  # the administrators' own alert, by its time against the person's
+        # On report the person is told nothing (owner 2026-12-14: a DM only of what was done).
         self.assertEqual(said("gpu-outside-job", repeat_hours=1.0, admins_after_seconds=None, admins_alerts=own),
-                         "Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**입니다. 본인에게 DM으로 알리고, "
-                         "계속되면 1시간마다 다시 알려 드립니다.\n")  # fmt: skip
+                         "Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**입니다. 관리자에게 알립니다.\n")  # fmt: skip
         self.assertNotIn("관리자", said("gpu-outside-job"), "unsaid while the register does not say")
         self.assertEqual(said("container-outside-slurm", admins_after_seconds=0),
-                         "컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**입니다. 본인과 관리자에게 알립니다.\n")  # fmt: skip
+                         "컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**입니다. 관리자에게 알립니다.\n")  # fmt: skip
         listed = {
             "egress_policy_mode": "reject",
             "tunnel_programs": ["cloudflared", "ngrok", "frpc", "code tunnel"],

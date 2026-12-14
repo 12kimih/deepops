@@ -23,10 +23,11 @@ removal that fails is told to the administrators once per reason, never every ro
 
 The service's listing says the cleanup's mode (cluster_tools.enforcement, the service's
 setting shared_space_data_cleanup) and whether the clock it reads is recorded there
-(cluster_tools.cleanup clock_known). On report the requester's notice says nothing is
-removed, and at its date the entry is told to the administrators once as one the cleanup
-would have removed ("would_remove"), never removed (the service refuses too); a notice
-sent on report is no notice of a removal, so on enforce the entry gets one first. On
+(cluster_tools.cleanup clock_known). On report the requester is told nothing (owner
+2026-12-14: a DM only of what is done): grace_days after the entry was first due it is
+told to the administrators once as one the cleanup would have removed ("would_remove"),
+never removed (the service refuses too), and on enforce the entry gets a notice of a
+removal first. On
 off, or while the clock is unknown, no notice goes and nothing is removed, and every
 notice before is over: a cleanup that was paused and turns back on tells first, never
 removes on a notice from before the pause.
@@ -136,7 +137,7 @@ def _telling(say, event, key, entry, **more):
 def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True):
     """One round: SAY(event, key, entry, **more) for each download that ended since the
     last round ("done", "failed"), each entry newly due for a notice ("notice", with
-    removal: when it goes, and enforced: whether it will), each removed after its notice
+    removal: when it goes; on enforce alone), each removed after its notice
     ("removed", with untold: that notice reached no one), each that would have been on report ("would_remove", once) and each
     removal that failed for a reason not told yet ("failed_removal", with error). SEEN
     ({told, notices, missed, reported, would, failed}, the caller keeps it) is updated; the first
@@ -149,8 +150,8 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True)
     is done whatever its telling comes to (the next round cannot remove it again). A
     notice of a removal stands only while every round since judged on enforce: a round
     on report, off or with the clock unknown ends it, so a removal always follows a
-    notice that said it (a notice on report likewise only while the rounds judge on
-    report). Where the cluster tells nobody (TELLS false: cluster_person_notices) no
+    notice that said it (the date an entry on report was first due likewise only while
+    the rounds judge on report). Where the cluster tells nobody (TELLS false: cluster_person_notices) no
     notice is sent: each counts as tried and missed (OFF) when its entry is first due, so
     the removal comes grace_days later all the same, said to the administrators as
     untold. The round's failures: a line for each removal due that failed."""
@@ -182,10 +183,10 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True)
     judged = listing.get("clock_known", True) and mode != enforcement.OFF
     first = "told" not in seen
     told, notices = seen.setdefault("told", {}), seen.setdefault("notices", {})
-    # Notices sent on report (no removal said), and the entries told as would-be removals.
+    # When each entry on report was first due (nobody told), and those told to the
+    # administrators as would-be removals.
     reported, would = seen.setdefault("reported", {}), seen.setdefault("would", {})
     failed, missed = seen.setdefault("failed", {}), seen.setdefault("missed", {})
-    marks = notices if enforced else reported
     problems = []
     for key, entry in sorted(entries.items()):
         state = entry.get("state")
@@ -207,18 +208,19 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True)
         if now - last_use(entry) < stale_days * DAY:
             for kept in (notices, reported, would, failed, missed):
                 kept.pop(key, None)  # used again: the notice is over
-        elif key not in marks or (key in missed and now - marks[key] < grace_days * DAY):
-            removal = marks.get(key, now) + grace_days * DAY
-            if key in marks and missed.get(key) == OFF:
+        elif not enforced:
+            reported.setdefault(key, now)  # nobody is told on report
+            if now - reported[key] >= grace_days * DAY and key not in would:
+                mark(would, key, now, "would_remove", entry)
+        elif key not in notices or (key in missed and now - notices[key] < grace_days * DAY):
+            removal = notices.get(key, now) + grace_days * DAY
+            if key in notices and missed.get(key) == OFF:
                 continue  # nobody is told: nothing to try again
-            error = attempt([(marks, key, missed)], now,
-                            lambda: _telling(say, "notice", key, entry, removal=removal, enforced=enforced),
+            error = attempt([(notices, key, missed)], now,
+                            lambda: _telling(say, "notice", key, entry, removal=removal),
                             token=tells)  # fmt: skip
             if error is not None and getattr(error, "code", None) != OFF:
                 log(f"notice {key} not delivered: {error}")
-        elif not enforced:
-            if now - marks[key] >= grace_days * DAY and key not in would:
-                mark(would, key, now, "would_remove", entry)
         elif now - notices[key] >= grace_days * DAY:
             try:
                 feature.run("remove", entry["kind"], entry["name"])

@@ -457,16 +457,16 @@ the administrators see it:
 | Alert | `user_rule` | The rule | The person | The administrators |
 |---|---|---|---|---|
 | `ContainerStopped` (computing nodes) | `container-outside-slurm` | forbidden: stopped after a minute (`cluster_stop_containers`) | DM, once | Slack, at the same time |
-| `ContainerOutsideSlurm` (computing nodes) | `container-outside-slurm` | forbidden, not stopped (report, or the stop failed) | DM, hourly | Slack, at the same time |
+| `ContainerOutsideSlurm` (computing nodes) | `container-outside-slurm` | forbidden, not stopped (report, or the stop failed) | `usage` only | Slack, and the notices' record |
 | `EgressTunnelEnded` | `tunnel` | forbidden: ended within the minute (`cluster_end_tunnels`) | DM, once | Slack, at the same time |
-| `EgressTunnelRunning` | `tunnel` | forbidden, not ended (report, or the end failed) | DM, hourly | Slack, at the same time |
+| `EgressTunnelRunning` | `tunnel` | forbidden, not ended (report, or the end failed) | `usage` only | Slack, and the notices' record |
 | `EgressTunnelTried` | `tunnel` | forbidden | DM, hourly | Slack, at the same time |
 | `GpuProcessEnded` | `gpu-outside-job` | forbidden: ended after a minute (`cluster_end_gpu_processes`) | DM, once | Slack, at the same time |
-| `GpuProcessOutsideJob` | `gpu-outside-job` | forbidden, not ended (report, or the end failed) | DM, hourly | `GpuBusyWithoutJob`, once the card is busy with no job holding it |
+| `GpuProcessOutsideJob` | `gpu-outside-job` | forbidden, not ended (report, or the end failed) | `usage` only | the notices' record; `GpuBusyWithoutJob`, once the card is busy with no job holding it |
 | `ProcessOutsideJobEnded` (jobs-only nodes) | `process-outside-job` | forbidden: ended after a minute (`cluster_end_processes_outside_jobs`) | DM, once | Slack, at the same time |
-| `ProcessOutsideJob` (jobs-only nodes) | `process-outside-job` | forbidden, not ended (report, or the end failed) | DM, hourly | Slack, at the same time |
+| `ProcessOutsideJob` (jobs-only nodes) | `process-outside-job` | forbidden, not ended (report, or the end failed) | `usage` only | the notices' record |
 | `EgressSshUserRejected` | `outbound-ssh` | a limit | DM, hourly | `EgressSshRejected` |
-| `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job | never (class user) |
+| `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job cancelled; `usage` only on report | the notices' record (class user) |
 
 A rule forbids a thing or limits an amount; none only tells (owner 2026-12-07). What a
 forbidden rule names is ended as it is found (owner 2026-12-13; `cluster_tools.forbidden`:
@@ -476,7 +476,9 @@ what was done; the administrators of `cluster_exempt_uids` are never ended. Each
 setting (`cluster_end_tunnels`, `cluster_end_gpu_processes`,
 `cluster_end_processes_outside_jobs`, `cluster_stop_containers`,
 `cluster_cancel_gpu_per_node`) is `enforce` or `report`; on report, or where an end
-failed, the alert of the running thing fires and its DM says it still runs. A limit has a level of its own there (`cluster_tools.person_alerts`, `TEXTS`).
+failed, the alert of the running thing fires, the notices' record has it once, and the
+person gets no DM (owner 2026-12-14: a DM only of what was done; `cluster_tools.person_alerts`
+`told`) and sees it in `usage`. A limit has a level of its own there (`cluster_tools.person_alerts`, `TEXTS`).
 Containers on a login node are allowed, and a port a person opens is closed from outside
 by the ingress policy: neither is a rule.
 

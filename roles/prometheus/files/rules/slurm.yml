@@ -135,7 +135,7 @@ groups:
           summary: "GPU {{ $labels.device }} on {{ $labels.host }} is {{ $value | humanizePercentage }} busy with no Slurm job holding it"
           description: >-
             A process outside Slurm, or one left behind by a finished job: the evidence
-            names it where one holds memory on the card (its owner is told by DM,
+            names it where one holds memory on the card (its owner sees it in `usage`,
             GpuProcessOutsideJob). With none listed, as root on the host
             `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
           # dashboard: gpus()
@@ -151,7 +151,8 @@ groups:
       # a service of their own) or left behind by a job that ended. A computing node ends
       # it once it has run a minute (cluster_end_gpu_processes, GpuProcessEnded); one that
       # still runs after minutes is where the rule only reports, or would not end. The
-      # person is told by DM (user_rule, cluster_tools.person_alerts); the alert stays
+      # person sees it in `usage` and gets no DM (user_rule, cluster_tools.person_alerts
+      # told), the notices' record has it; the alert stays
       # on the dashboards (class user), and the administrators' is GpuBusyWithoutJob
       # above, once the card is busy with no job holding it. root's are not a person's
       # (a diagnostic, a burn-in). Only while the figures are young: node_exporter serves
@@ -169,7 +170,7 @@ groups:
             GPUs are used through Slurm jobs, and a computing node ends what is not in one
             (cluster_end_gpu_processes). This one still runs: the rule only reports here, or
             `journalctl -u host-evidence` on the host says why it was not ended.
-            {{ $labels.user }} is told by DM while it runs;
+            {{ $labels.user }} sees it in `usage` (no DM while it runs);
             `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the host
             shows it.
           # dashboard: gpus()

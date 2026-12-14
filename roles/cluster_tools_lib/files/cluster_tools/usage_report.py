@@ -41,8 +41,9 @@ while it lasts. The warning level is shown (`usage`), never sent (owner 2026-12-
 With --alerts it cancels each job holding a number of GPUs on a node outside the site's
 counts (gpu_per_node, cancel_over_counts) and tells each person an alert names (a
 container outside Slurm, a tunnel program: cluster_tools.person_alerts, the alerts
-Prometheus holds firing) in a DM what was done about it, or, while it still runs, that it
-does, again at its tier's repeat.
+Prometheus holds firing) in a DM what was done about it, again at its tier's repeat; one
+that still runs (on report, or an end that failed) goes to the administrators' record of
+notices alone, once (owner 2026-12-14: a DM only of what was done).
 
 Every DM repeats by its kind's tier (cluster_tools.notices.KINDS), the hours of each in
 notice_repeat_hours (owner 2026-12-03).
@@ -1605,7 +1606,7 @@ def cancel_over_counts(items, cfg, cancelled, now, failures):
                 )
             )
         elif len(failures) > before:
-            out.append(item)  # it could not be cancelled, so it still runs
+            out.append(item)  # it could not be cancelled: it still runs, the administrators' record
     return out
 
 
@@ -1613,10 +1614,13 @@ def alerts(cfg, args):
     """The alerts that name a person (cluster_tools.person_alerts: the alerts Prometheus
     holds firing with a user_rule label): a job outside the GPU counts per node is
     cancelled first (cancel_over_counts; what else a rule forbids was ended on its host),
-    then each is a DM under its rule's title, again at its kind's tier while it fires. Nothing goes to a channel
-    from here: whether the administrators see the alert is its class (roles/
-    alertmanager), and each notice is in their log. A preview prints to --to and records
-    nothing; one failed DM does not stop the others, and the run fails naming them."""
+    then each of what was done (person_alerts.told) is a DM under its rule's title, again at
+    its kind's tier while it fires. One that still runs (on report, or an end that failed)
+    is written to the administrators' record of notices alone (Slack.record), once while
+    it fires. Nothing goes to a channel from here: whether the administrators see the alert
+    is its class (roles/alertmanager), and each notice is in their log. A preview prints
+    to --to and records nothing; one failed DM does not stop the others, and the run fails
+    naming them."""
     now = time.time()
     items = person_alerts.collect(Prometheus(cfg["prometheus_url"]))
     slack = client(cfg, args)
@@ -1644,6 +1648,19 @@ def alerts(cfg, args):
     for item, k in zip(items, keys):
         if k not in due or args.dry_run or not made(cfg) or not slack.token:
             continue
+        if not person_alerts.told(item):
+            if k in told:
+                continue  # recorded once while it fires
+            try:
+                slack.record(
+                    item["rule"], item["user"], *cards.notice(item["rule"], person_alerts.dm_text(item))
+                )
+                told[k] = int(now)
+            except NotDelivered:
+                pass  # no record kept: nothing to write
+            except (RuntimeError, OSError) as e:
+                failures.append(f"recording {item['user']}: {e}")
+            continue
         try:
             member = slack_id(item["user"], cfg, slack, cache)
             slack.dm(member, *cards.notice(item["rule"], person_alerts.dm_text(item)),
@@ -1669,7 +1686,11 @@ def purge_notices(cfg, slack, cache, state, now, preview):
     The failures, as text."""
     purge = disk_report.collect_purge(Prometheus(cfg["prometheus_url"]))
     told, missed = state.setdefault("purge_told", {}), state.setdefault("purge_missed", {})
-    entries = {disk_report.purge_key(k, e): (k, e) for k, e in purge["due"].items()}
+    # A cleanup on report removes nothing, so nobody is told of it (owner 2026-12-14: a
+    # DM only of what is done); its run counts what it would have removed.
+    entries = {
+        disk_report.purge_key(k, e): (k, e) for k, e in purge["due"].items() if e.get("enforced", True)
+    }
     keys = set(notices.due(
         list(entries), told, now, notices.repeat_seconds("scratch-purge"), forget=disk_report.PURGE_FORGET
     ))  # fmt: skip
