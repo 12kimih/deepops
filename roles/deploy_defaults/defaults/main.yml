@@ -232,7 +232,9 @@ cluster_cancel_idle_gpus: enforce
 # (slurm_job_submit_policy), which a job no filter saw can: cancelled
 # (roles/slurm_usage_report).
 cluster_cancel_gpu_per_node: enforce
-# The people no such rule ends anything of: cluster_exempt_uids (roles/people_defaults).
+# No person is exempt from these rules (owner 2026-12-14): the administrators' and the
+# deployers' tunnels, GPU processes in no job and containers outside Slurm are ended too.
+# Only the jobs-only rule leaves its own list out (node_user_policy_jobs_only_users).
 
 # How long before it removes a person's files the cluster tells them: unused files on
 # /scratch, unused shared data, and every other cleanup that gives notice reads this one

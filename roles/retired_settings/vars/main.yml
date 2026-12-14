@@ -4,6 +4,7 @@
 # this role and a deploy stops on it; scripts/deepops/config_lint.py reports a document
 # or config that still names one. Add a name here when a setting is renamed or removed.
 retired_settings:
+  cluster_exempt_uids: nothing; no person is exempt from a forbidden thing, and each rule names who it leaves out by role in its own defaults (egress_policy_exempt_uids, node_user_policy_jobs_only_users, ssh_rate_exempt_users; owner 2026-12-14)
   egress_policy_allowed_tcp_ports: egress_policy_unlimited_tcp_ports in roles/egress_policy, the TCP ports users reach outside the cluster with no limit; every other TCP port but egress_policy_denied_tcp_ports goes through the new-connection limits (owner 2026-12-14)
   egress_policy_ssh_ports: nothing; every outbound TCP port but egress_policy_unlimited_tcp_ports and egress_policy_denied_tcp_ports goes through the new-connection limits (owner 2026-12-14)
   egress_policy_ssh_rate: egress_policy_connection_rate in roles/egress_policy, the per-user and destination limit of new outbound connections on every limited port (owner 2026-12-14)

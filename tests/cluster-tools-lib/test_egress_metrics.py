@@ -218,15 +218,16 @@ class EgressMetricsTests(unittest.TestCase):
             self.assertIn("tunnel: tunnel program frpc (pid 204) of bob: still there after SIGKILL", said)
             signalled.clear()
             em.end_tunnels(dict(cfg, exempt_uids=[2000]), self.proc, lambda line: None)
-            self.assertEqual(sorted(pid for pid, _ in signalled), [201, 202], "an administrator's stay")
+            self.assertEqual(sorted(pid for pid, _ in signalled), [200, 201, 202, 204, 206],
+                             "no person is exempt (owner 2026-12-14): the old list changes nothing")  # fmt: skip
 
-    def test_an_end_is_published_for_a_while_and_an_exempt_accounts_is_allowed(self):
+    def test_an_end_is_published_for_a_while_and_no_account_is_allowed_by_exemption(self):
         key = prom.key("rule_ended_timestamp_seconds", rule="tunnel", user="bob", process="lt")
         old = prom.key("rule_ended_timestamp_seconds", rule="tunnel", user="bob", process="gost")
         other = prom.key("rule_ended_timestamp_seconds", rule="gpu-outside-job", user="bob", process="x")
         now = 1700000000
         values = prom.parse(em.textfile(
-            dict(CFG, exempt_uids=[2000]), TABLE, INBOUND, proc_root=self.proc, now=now,
+            dict(CFG), TABLE, INBOUND, proc_root=self.proc, now=now,
             ended=[{"user": "dave", "process": "lt"}], kept={key: str(now - 60), old: str(now - 3601), other: "1"}))  # fmt: skip
         ends = {k: v for k, v in values.items() if k[0] == "rule_ended_timestamp_seconds"}
         self.assertEqual(ends, {
@@ -234,7 +235,7 @@ class EgressMetricsTests(unittest.TestCase):
             prom.key("rule_ended_timestamp_seconds", rule="tunnel", user="dave", process="lt"): str(now)})  # fmt: skip
         allowed = {dict(labels)["allowed"] for (name, labels) in values
                    if name == "egress_policy_tunnel_processes" and dict(labels)["user"] == "bob"}  # fmt: skip
-        self.assertEqual(allowed, {"true"})
+        self.assertEqual(allowed, {"false"}, "an administrator's too (owner 2026-12-14)")
 
     def listeners(self, values):
         return {

@@ -97,17 +97,17 @@ def outside(container, label):
     return label not in (container.get("Labels") or {})
 
 
-def remove_outside(mode, path, label, containers, made_before, homes, exempt, log):
+def remove_outside(mode, path, label, containers, made_before, homes, log):
     """Stop and remove, on MODE, the containers of CONTAINERS the rule forbids: running,
-    without LABEL, made before MADE_BEFORE and a person's (owner(), but the logins of
-    EXEMPT). The containers left, and the labels of those removed (user, process: its
-    name)."""
+    without LABEL, made before MADE_BEFORE and a person's (owner(); nobody is exempt,
+    owner 2026-12-14). The containers left, and the labels of those removed (user,
+    process: its name)."""
     found = []
     for container in containers:
         if container.get("State") != "running" or container.get("Created", 0) >= made_before:
             continue
         user = owner(container, homes) if outside(container, label) else ""
-        if user and user not in exempt:
+        if user:
             name = (container.get("Names") or [container["Id"][:12]])[0].lstrip("/")
             found.append({"id": container["Id"], "user": user, "process": name, "what": f"container {name}"})
     removed, _ = forbidden.act(

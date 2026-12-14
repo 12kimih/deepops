@@ -26,5 +26,6 @@ ssh_rate_block_minutes: 10
 ssh_rate_block_max_minutes: 60
 
 # Never counted: root and the system's accounts (below UID_MIN of /etc/login.defs, the
-# services), and these logins, by default the roster's administrators.
-ssh_rate_exempt_users: "{{ people | default({}) | people_with_role('admin') }}"
+# services), and these logins, by default the last-resort accounts (people.yml role
+# break_glass, roles/people_defaults), the way in when everything else is refused.
+ssh_rate_exempt_users: "{{ people_break_glass }}"

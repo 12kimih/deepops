@@ -36,8 +36,7 @@ groups:
       # counts them each minute by their cgroup): the fact itself, whatever door started
       # it (a crontab, an at job, a user manager, a container, a daemon that left its
       # job's cgroup, a path not known yet). The administrators
-      # (node_user_policy_jobs_only_users, cluster_exempt_uids) and system accounts are
-      # not counted. The node ends each once it has run a minute
+      # (node_user_policy_jobs_only_users) and system accounts are not counted. The node ends each once it has run a minute
       # (cluster_end_processes_outside_jobs, ProcessOutsideJobEnded below), so one counted
       # for minutes is where the rule only reports, or would not end. The person sees it in
       # `usage` and gets no DM (user_rule, cluster_tools.person_alerts told); the notices'

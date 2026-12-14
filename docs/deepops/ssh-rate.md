@@ -19,7 +19,7 @@ and log in again from a new connection before closing it.
 | `ssh_rate_window_minutes` | 10 | |
 | `ssh_rate_block_minutes` | 10 | how long a refusal lasts |
 | `ssh_rate_block_max_minutes` | 60 | the longest a retrying client is kept out |
-| `ssh_rate_exempt_users` | the roster's administrators | never counted |
+| `ssh_rate_exempt_users` | the last-resort accounts (role `break_glass`) | never counted |
 
 The warning level is `cluster_user_warn_fraction` of the refuse level, the level every
 rule warns at; it is shown (`usage login-node`, the bot, `SshSessionRateHigh` for the

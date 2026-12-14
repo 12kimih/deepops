@@ -127,7 +127,7 @@ class Gpu(unittest.TestCase):
             (h.d / f"proc/{pid}/stat").write_text(f"{pid} (python) {after} {(1000 - age) * hz} 0\n")
         found = [{"device": "nvidia0", "pid": pid, "uid": uid, "process": "python", "bytes": 1}
                  for pid, uid in ((100, 2001), (101, 2001), (103, 2002), (104, 0))]  # fmt: skip
-        cfg = dict(h.cfg(), people_uids=[1000, 60000], exempt_uids=[2002])
+        cfg = dict(h.cfg(), people_uids=[1000, 60000])
         signalled = []
 
         def end(pid, start, judge, proc_root, **_):
@@ -138,9 +138,9 @@ class Gpu(unittest.TestCase):
         with mock.patch.object(he.forbidden, "end", end), mock.patch("builtins.print"):
             self.assertEqual(he.end_gpu_processes(cfg, found, 1000), ([], found), "no mode: told only")
             ended, left = he.end_gpu_processes(dict(cfg, gpu_outside_mode="enforce"), found, 1000)
-        self.assertEqual(signalled, [100])
-        self.assertEqual(ended, [{"device": "nvidia0", "user": he.name_of(2001), "process": "python"}])
-        self.assertEqual([r["pid"] for r in left], [101, 103, 104])
+        self.assertEqual(sorted(signalled), [100, 103], "an administrator's too (owner 2026-12-14)")
+        self.assertEqual(sorted(e["user"] for e in ended), sorted([he.name_of(2001), he.name_of(2002)]))
+        self.assertEqual([r["pid"] for r in left], [101, 104])
 
     def test_a_part_that_keeps_failing_keeps_the_time_it_last_answered(self):
         """nvidia-smi refused one query every minute on every node: a line in the journal,
@@ -713,8 +713,8 @@ class JobsOnly(unittest.TestCase):
     def test_a_persons_process_in_no_job_is_ended_where_the_rule_enforces(self):
         """Owner 2026-12-13: using a computing node outside Slurm is forbidden, whatever
         the process. One that has run a minute is ended and said for an hour; one just
-        started (on its way into its job), a job's and an exempt person's stay."""
-        h = self.host()
+        started (on its way into its job), a job's and one of the rule's own exempt stay."""
+        h = self.host(exempt=[he.name_of(UID + 1)])
         hz = he.os.sysconf("SC_CLK_TCK")
         for pid, uid, comm, cgroup, age in ((11, UID, "tmux", "0::/system.slice/ssh.service", 600),
                                             (12, 500123, "conmon", "0::/user.slice", 600),
@@ -724,7 +724,7 @@ class JobsOnly(unittest.TestCase):
             h.process(pid, uid, comm, cgroup)
             after = "S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0"
             (h.d / f"proc/{pid}/stat").write_text(f"{pid} ({comm}) {after} {(1000 - age) * hz} 0\n")
-        cfg = dict(h.cfg(), outside_mode="enforce", exempt_uids=[UID + 1])
+        cfg = dict(h.cfg(), outside_mode="enforce")
         signalled = []
 
         def end(pid, start, judge, proc_root, **_):

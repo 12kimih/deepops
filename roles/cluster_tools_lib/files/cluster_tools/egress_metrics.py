@@ -6,7 +6,7 @@ node_exporter metrics.
 roles/egress_policy limits where users' connections may go. It cannot stop a user from
 serving on every address, nor a tunnel over a port it allows (ngrok on 443). So this ends
 each tunnel program a person runs (CONFIG's tunnel_mode, cluster_tools.forbidden; not one
-the site allows, nor an administrator's, exempt_uids) and reports the rest, read from
+the site allows; nobody is exempt, owner 2026-12-14) and reports the rest, read from
 /proc and the policy's nftables table. A tailscaled that lets a Tailscale Funnel through
 is the tunnel program "tailscale funnel" (FUNNEL), whether or not the site allows
 tailscaled:
@@ -299,13 +299,12 @@ def tunnels(found, cfg, proc_root=None, pid=None):
     programs it is (tunnel_matches; a tailscaled's Funnel asked where PID is given and
     tunnel_programs names FUNNEL), and
     whether the site lets this user run each: one it lets everyone run
-    (tunnel_programs_allowed), or any of an administrator's (exempt_uids)."""
+    (tunnel_programs_allowed)."""
     uid, names, argv = found
-    exempt = uid in cfg.get("exempt_uids", ())
     watched = pid is not None and FUNNEL in cfg["tunnel_programs"]
     funnel = (lambda: funnels(proc_root, pid, argv)) if watched else None
     hits = tunnel_matches(names, argv, cfg["tunnel_programs"], cfg.get("cluster_hosts", ()), funnel)
-    return [(uid, hit, exempt or hit in cfg.get("tunnel_programs_allowed", ())) for hit in hits]
+    return [(uid, hit, hit in cfg.get("tunnel_programs_allowed", ())) for hit in hits]
 
 
 def end_tunnels(cfg, proc_root="/proc", log=lambda line: print(f"egress-policy-metrics: {line}"), **how):
@@ -575,13 +574,14 @@ CONFIG_KEYS = {"table": str, "inbound_table": str, "user_uids": list, "tunnel_pr
 # and egress_policy_connection_burst): published with the counts, so what tells a person they are
 # refused states the figures (cluster_tools.person_alerts). Absent: none is published.
 # tunnel_programs_allowed: of tunnel_programs, what the site lets people run. cluster_hosts:
-# the cluster's host names, where an ssh -R stays inside. exempt_uids: the administrators,
-# who may run any. tunnel_mode: whether the others' are ended (cluster_tools.enforcement).
+# the cluster's host names, where an ssh -R stays inside. tunnel_mode: whether a person's
+# are ended (cluster_tools.enforcement).
 CONFIG_OPTIONAL = {"connection_rate": str, "connection_burst": int, "tunnel_programs_allowed": list, "cluster_hosts": list,
-                   "exempt_uids": list, "tunnel_mode": str}  # fmt: skip
-# Renamed 2026-12-14 (the limit covers every port but the web's): accepted until the
-# role writes the config again, never read.
-CONFIG_RETIRED = {"ssh_rate": "2026-12-14", "ssh_burst": "2026-12-14"}
+                   "tunnel_mode": str}  # fmt: skip
+# Renamed 2026-12-14 (the limit covers every port but the web's), and the exempt
+# administrators (no person is exempt from the tunnel rule): accepted until the role
+# writes the config again, never read.
+CONFIG_RETIRED = {"ssh_rate": "2026-12-14", "ssh_burst": "2026-12-14", "exempt_uids": "2026-12-14"}
 RATE = re.compile(r"([0-9]+)/(second|minute|hour|day)")
 
 

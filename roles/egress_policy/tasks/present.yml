@@ -99,7 +99,6 @@
                       'tunnel_programs': egress_policy_tunnel_programs,
                       'tunnel_programs_allowed': egress_policy_tunnel_programs_allowed,
                       'tunnel_mode': cluster_end_tunnels | enforcement_mode('cluster_end_tunnels'),
-                      'exempt_uids': egress_policy_exempt_uids | map('int') | unique | sort,
                       'cluster_hosts': groups | machines,
                       'connection_rate': egress_policy_connection_rate,
                       'connection_burst': egress_policy_connection_burst | int}

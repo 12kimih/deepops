@@ -15,8 +15,8 @@ read them. Node_exporter textfile series, every minute:
       A job's own processes are not listed: Slurm's allocation says whose they are.
       A person's are ended in the run that finds them (CONFIG's gpu_outside_mode,
       cluster_tools.forbidden) once they have run OUTSIDE_AFTER seconds, so a process
-      on its way into a job's cgroup is not one; an administrator's (exempt_uids) and a
-      system account's are listed alone.
+      on its way into a job's cgroup is not one; nobody's is exempt (owner 2026-12-14),
+      a system account's is listed alone.
   rule_ended_timestamp_seconds{rule="gpu-outside-job",device,user,process}
       When such a process was ended (for an hour after).
   host_evidence_user_memory_bytes{user,source}
@@ -99,7 +99,8 @@ read them. Node_exporter textfile series, every minute:
   host_evidence_outside_job_processes{user,process}
       On a host where people run only inside Slurm jobs (JOBS_ONLY, the rule
       roles/node_user_policy writes): each person's processes in no job's cgroup, by
-      command, but the exempt's (the administrators). A person is an account from the
+      command, but those of the rule's exempt (node_user_policy_jobs_only_users). A
+      person is an account from the
       rule's uid_min to uid_max, or the owner of a subordinate ID range in SUBUID (a
       rootless container's processes run as one). Whatever started a process (a
       crontab, an at job, a user manager, a container, a daemon a job left), the fact
@@ -120,7 +121,7 @@ read them. Node_exporter textfile series, every minute:
       Where the site forbids them (a computing node: mode enforce) a person's that runs
       past OUTSIDE_AFTER is stopped and removed in the run that finds it, its volumes
       kept; one whose
-      owner nobody can tell, or an administrator's (exempt_uids), is counted alone.
+      owner nobody can tell is counted alone; nobody's is exempt (owner 2026-12-14).
   rule_ended_timestamp_seconds{rule="container-outside-slurm",user,process}
       When such a container (process: its name) was removed (for an hour after).
   host_evidence_part_last_success_timestamp_seconds{part}
@@ -163,7 +164,10 @@ from .files import write_textfile
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
 CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str, "run": str,
                    "nft": str, "resolv_conf": str, "gpu_outside_mode": str, "outside_mode": str, "people_uids": list,
-                   "exempt_uids": list, "docker": dict}  # fmt: skip
+                   "docker": dict}  # fmt: skip
+# The administrators no rule ended anything of: since 2026-12-14 no person is exempt but
+# from the jobs-only rule, its own list (roles/node_user_policy). Accepted, never read.
+CONFIG_RETIRED = {"exempt_uids": "2026-12-14"}
 DOCKER_KEYS = {"socket", "label", "mode"}
 # How long a process has run in no job before it is ended: one an SSH session starts
 # is moved into the job's cgroup within the login.
@@ -230,7 +234,7 @@ NFSD_WAITS = (
 
 def load_config(path):
     """The config roles/host_evidence writes (cluster_tools.config)."""
-    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
     if "gpu_outside_mode" in cfg:
         cfg["gpu_outside_mode"] = enforcement.mode(
             cfg["gpu_outside_mode"], "gpu_outside_mode", path, enforcement.SETTINGS
@@ -394,7 +398,7 @@ def containers_outside(cfg, kept, now, log=lambda line: print(f"host-evidence: {
     owners = docker_containers.homes(*map(int, cfg["people_uids"]))
     made_before = now - OUTSIDE_AFTER
     found, removed = docker_containers.remove_outside(docker["mode"], docker["socket"], docker["label"], found,
-                                                      made_before, owners, exempt_names(cfg), log)  # fmt: skip
+                                                      made_before, owners, log)  # fmt: skip
     values = {}
     for (state, past, user), count in docker_containers.counted(
         found, docker["label"], made_before, owners
@@ -405,26 +409,24 @@ def containers_outside(cfg, kept, now, log=lambda line: print(f"host-evidence: {
     return values
 
 
-def exempt_names(cfg, rule=None):
-    """The logins no rule ends anything of: CFG's exempt_uids, and the jobs-only RULE's."""
-    return {name_of(uid) for uid in cfg.get("exempt_uids", ())} | set((rule or {}).get("exempt", ()))
+def exempt_names(rule):
+    """The logins the jobs-only RULE leaves out, the one rule with an exempt list."""
+    return set((rule or {}).get("exempt", ()))
 
 
 def end_gpu_processes(cfg, found, uptime, **how):
     """End each process of FOUND (gpu_processes) that the rule forbids, on CFG's
-    gpu_outside_mode: a person's (person_of, by people_uids; but exempt_uids) in no job
-    (end_forbidden). (labels of the ones ended, the rows of FOUND left)."""
+    gpu_outside_mode: a person's (person_of, by people_uids) in no job (end_forbidden).
+    (labels of the ones ended, the rows of FOUND left)."""
     root = cfg["proc_root"]
     low, high = cfg.get("people_uids") or (1, 0)
     span = {"uid_min": low, "uid_max": high}
     ranges = subordinate_ids(cfg.get("subuid", SUBUID))
-    exempt = exempt_names(cfg)
 
     def barred(pid):
         """Whose process PID is while the rule forbids it, else None."""
         row = in_no_job(os.path.join(root, str(pid)))
-        user = person_of(row[0], span, ranges) if row else None
-        return user if user not in exempt else None
+        return person_of(row[0], span, ranges) if row else None
 
     ended, left = end_forbidden(cfg, "gpu-outside-job", cfg.get("gpu_outside_mode", enforcement.REPORT), found,
                                 barred, lambda r: f"{r['process']} (pid {r['pid']}) on a GPU in no job", uptime,
@@ -434,11 +436,11 @@ def end_gpu_processes(cfg, found, uptime, **how):
 
 def end_outside_jobs(cfg, rule, ranges, found, uptime, **how):
     """End each process of FOUND (outside_jobs) on a jobs-only host, on CFG's
-    outside_mode: a person's (RULE's span, the subordinate RANGES; but the exempt of RULE
-    and of exempt_uids) in no job (end_forbidden). (labels of the ones ended, the rows of
+    outside_mode: a person's (RULE's span, the subordinate RANGES; but the exempt of RULE)
+    in no job (end_forbidden). (labels of the ones ended, the rows of
     FOUND left)."""
     root = cfg["proc_root"]
-    exempt = exempt_names(cfg, rule)
+    exempt = exempt_names(rule)
 
     def barred(pid):
         row = in_no_job(os.path.join(root, str(pid)))
@@ -924,7 +926,7 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     values.update(forbidden.ended_series("gpu-outside-job", ended, kept, now))
     if rule:
         ranges = subordinate_ids(cfg.get("subuid", SUBUID))
-        found = outside_jobs(cfg["proc_root"], rule, ranges, exempt_names(cfg, rule))
+        found = outside_jobs(cfg["proc_root"], rule, ranges, exempt_names(rule))
         gone, found = end_outside_jobs(cfg, rule, ranges, found, uptime)
         values.update(forbidden.ended_series("process-outside-job", gone, kept, now))
         for (user, command), count in Counter((r["user"], r["process"]) for r in found).items():

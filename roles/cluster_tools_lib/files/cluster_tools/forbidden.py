@@ -22,8 +22,9 @@ producer's own measure: a rule on report, or a process that would not end. That 
 alert that was there before.
 
 Each rule's MODE is the site's ("enforce" or "report": cluster_end_tunnels and the like, roles/
-deploy_defaults). Administrators (exempt_uids) and the accounts outside the people's UIDs
-are never touched: the caller leaves them out of FOUND, and its JUDGE, asked again right
+deploy_defaults). No person is exempt (owner 2026-12-14; the jobs-only rule's own list
+aside, roles/node_user_policy), and the accounts outside the people's UIDs are never
+touched: the caller leaves them out of FOUND, and its JUDGE, asked again right
 before the signal, refuses anything that is no longer what it was. A process is signalled
 through a pidfd opened before that check, so nothing else can take the pid in between.
 Python 3.9 or newer, standard library only.

@@ -136,20 +136,24 @@ class Containers(unittest.TestCase):
         dockerd = FakeDockerd(sock, rows)
         self.addCleanup(dockerd.close)
         homes = {"/home/user1": "user1", "/home/boss": "boss"}
-        for mode, removed in (("report", []), ("enforce", [{"user": "user1", "process": "web"}])):
+        both = [{"user": "user1", "process": "web"}, {"user": "boss", "process": "admins"}]
+        for mode, removed in (("report", []), ("enforce", both)):  # no person is exempt (owner 2026-12-14)
             with self.subTest(mode=mode):
                 dockerd.server.paths.clear()
                 said = []
-                after, got = dc.remove_outside(mode, str(sock), LABEL, rows, self.now - MINUTE, homes, {"boss"},
-                                               said.append)  # fmt: skip
-                self.assertEqual(got, removed)
-                self.assertEqual(
-                    dockerd.server.paths, ["/containers/a1/stop?t=10", "DELETE /containers/a1"] * len(removed)
+                after, got = dc.remove_outside(
+                    mode, str(sock), LABEL, rows, self.now - MINUTE, homes, said.append
                 )
+                self.assertEqual(
+                    sorted(got, key=lambda r: r["user"]), sorted(removed, key=lambda r: r["user"])
+                )
+                gone = [
+                    r for i in ("a1", "a6") for r in (f"/containers/{i}/stop?t=10", f"DELETE /containers/{i}")
+                ]
+                self.assertEqual(sorted(dockerd.server.paths), sorted(gone) if removed else [])
                 self.assertEqual("a1" in [c["Id"] for c in after], not removed)
-                self.assertEqual(
-                    said, ["container-outside-slurm: container web of user1: ended"] * len(removed)
-                )
+                self.assertEqual(sorted(said), [f"container-outside-slurm: container {n} of {u}: ended"
+                                                for u, n in (("boss", "admins"), ("user1", "web"))] if removed else [])  # fmt: skip
 
 
 class EveryMinute(unittest.TestCase):
@@ -164,7 +168,7 @@ class EveryMinute(unittest.TestCase):
 
     def cfg(self, mode="enforce", socket=None):
         docker = {"socket": str(socket or self.sock), "label": LABEL, "mode": mode}
-        return {"docker": docker, "people_uids": [1000, 60000], "exempt_uids": []}
+        return {"docker": docker, "people_uids": [1000, 60000]}
 
     def test_a_persons_container_is_removed_and_said_for_an_hour(self):
         rows = [{"Id": "b1", "Names": ["/nb"], "State": "running", "Created": self.now - 2 * MINUTE,

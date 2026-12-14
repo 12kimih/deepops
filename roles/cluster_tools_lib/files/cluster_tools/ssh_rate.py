@@ -19,7 +19,7 @@ before a block's start never count toward the next one (with block_minutes below
 window_minutes they are still in the window when it ends). Only a new SSH
 connection passes PAM: the channels of a ControlMaster connection and open sessions are
 never counted or refused. root, the system's accounts (below UID_MIN of
-/etc/login.defs: services) and exempt_users (the roster's administrators) are never
+/etc/login.defs: services) and exempt_users (the last-resort accounts) are never
 counted.
 Python 3.9 or newer, standard library only.
 """

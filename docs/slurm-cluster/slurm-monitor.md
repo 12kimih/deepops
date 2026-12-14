@@ -474,7 +474,8 @@ A rule forbids a thing or limits an amount; none only tells (owner 2026-12-07). 
 forbidden rule names is ended as it is found (owner 2026-12-13; `cluster_tools.forbidden`:
 the process the rule judged and no other, its start time checked again before each
 signal, SIGTERM then SIGKILL; a container is stopped and removed, its volumes kept), and its DM says
-what was done; the administrators of `cluster_exempt_uids` are never ended. Each rule's
+what was done; no person is exempt (owner 2026-12-14), but the jobs-only rule's own
+list (`node_user_policy_jobs_only_users`). Each rule's
 setting (`cluster_end_tunnels`, `cluster_end_gpu_processes`,
 `cluster_end_processes_outside_jobs`, `cluster_remove_containers`,
 `cluster_cancel_gpu_per_node`) is `enforce` or `report`; on report, or where an end

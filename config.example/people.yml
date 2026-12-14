@@ -35,6 +35,12 @@ roles:
   docker:
     description: the Docker daemon socket, which is root-equivalent
     requires: admin
+  # The top of the ladder (user < admin < deployer): who runs the playbooks. The only
+  # people who may leave work running outside a job on a compute node (crontabs, at,
+  # user services, lingering) and reach outside the cluster unlimited.
+  deployer:
+    description: runs the playbooks; work outside jobs on compute nodes, outbound traffic unlimited
+    requires: admin
 
 # Extra per-person keys this site uses, and which of them every active Slurm user
 # must set.

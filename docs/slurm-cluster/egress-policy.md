@@ -31,8 +31,8 @@ Outbound, for a **user** (a uid in `egress_policy_restricted_uids`, by default
 Not limited: root and system accounts (below 1000), systemd's DynamicUser range and
 `nobody` (60001-65535, which containerized services such as Prometheus run as),
 traffic without a socket (forwarded packets, the kernel's NFS client), replies to
-accepted connections, and the uids in `egress_policy_exempt_uids` (by default
-`cluster_exempt_uids`, the administrators of the people roster, whom no rule ends anything of). A VPN daemon running as root (tailscaled) keeps working. A
+accepted connections, and the uids in `egress_policy_exempt_uids` (by default the
+deployers, people.yml role `deployer`; owner 2026-12-14). A VPN daemon running as root (tailscaled) keeps working. A
 user's own tailscaled (userspace networking) reaches its tailnet through Tailscale's
 relays over 443 when its direct paths are closed; a site that allows it
 (`egress_policy_tunnel_programs_allowed`) may open UDP 3478 (STUN) and 41641 in
@@ -322,8 +322,8 @@ the mention that critical alerts carry, so they never page; `EgressConnectionsUs
 (`class: user`) goes to no channel, the administrators' is `EgressConnectionsRejected`
 (`tests/monitoring-smoke` checks the routing). `EgressTunnelEnded`, `EgressTunnelTried` and `EgressTunnelRunning` also tell the person they name, by DM (its `user_rule` label;
 docs/slurm-cluster/slurm-monitor.md), with what was done: tunnel programs are forbidden, and
-`cluster_tools.egress_metrics` ends each it finds within the minute (`cluster_end_tunnels`; the
-administrators of `cluster_exempt_uids` excepted), SIGTERM first and SIGKILL 10 seconds later.
+`cluster_tools.egress_metrics` ends each it finds within the minute (`cluster_end_tunnels`;
+nobody is exempt), SIGTERM first and SIGKILL 10 seconds later.
 `EgressListenerExposed` is the administrators' alone: the ingress policy closes every
 port a person opens, so it fires only where that policy is missing. A program in `egress_policy_tunnel_programs_allowed`
 is in the metrics with `allowed="true"`, and nobody is told of it.
@@ -331,13 +331,13 @@ is in the metrics with `allowed="true"`, and nobody is told of it.
 ## Turning it on
 
 1. Set the site's resolvers, the cluster's networks (`cluster_networks`, every network
-   jobs talk over: the management network, an IPoIB or storage network) and the exempt
-   administrators in `config/group_vars/all.yml`:
+   jobs talk over: the management network, an IPoIB or storage network) in
+   `config/group_vars/all.yml`, and give the people.yml role `deployer` to whoever the
+   limits leave out (`egress_policy_exempt_uids`):
 
    ```yaml
    dns_resolver_upstreams: [192.0.2.53, 198.51.100.53]
    cluster_networks: [10.0.0.0/16]
-   cluster_exempt_uids: "{{ people | people_uids('admin') }}"
    ```
 
 2. Preview on one host, apply there, test, then the rest; the resolver first:
@@ -368,8 +368,8 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `egress_policy_state` | `present` | present applies the policy; absent removes the table, its unit, the SSH drop-in and the metrics (the way back); kept does nothing. A deploy sets it from slurm_enable_egress_policy (docs/deepops/component-state.md). |
 | `egress_policy_audit_timeout` | `7d` | How long audit mode (egress_policy_mode, roles/network_defaults) keeps a user, protocol and port it has not seen again (nft timeout units); its count starts over. |
 | `egress_policy_restricted_uids` | `['{{ people_uid_min }}-{{ people_uid_max }}', 65536-4294967294]` | Who is a user: the uids whose outside traffic is limited ("A-B" or "N"): a person's account (people_uid_min to people_uid_max, roles/people_defaults; below are root and system accounts, above systemd's DynamicUser range and nobody, which containerized services run as), and the subordinate uids above 65535, which a rootless container's processes run as. |
-| `egress_policy_exempt_uids` | `'{{ cluster_exempt_uids }}'` | Users exempt from the limits, by uid: the cluster's one list (roles/deploy_defaults). |
-| `egress_policy_denied_networks` | `'{{ hostvars \| bmc_networks(groups \| machines) }}'` | Destinations users may never reach, on any port, the cluster's networks included: the BMC networks the inventory names (each host's bmc_mgmt_address network and every bmc_ipaddr, plugins/filter/bmc.py bmc_networks), whose web and Redfish interfaces are guarded by the BMC's login alone. The administrators (egress_policy_exempt_uids) still reach them. |
+| `egress_policy_exempt_uids` | `'{{ people \| people_uids(''deployer'') }}'` | Users exempt from the limits, by uid: the deployers (people.yml role deployer, the top of the roster's ladder, roles/people_defaults). Tunnel programs stay forbidden to them. |
+| `egress_policy_denied_networks` | `'{{ hostvars \| bmc_networks(groups \| machines) }}'` | Destinations users may never reach, on any port, the cluster's networks included: the BMC networks the inventory names (each host's bmc_mgmt_address network and every bmc_ipaddr, plugins/filter/bmc.py bmc_networks), whose web and Redfish interfaces are guarded by the BMC's login alone. The deployers (egress_policy_exempt_uids) still reach them. |
 | `egress_policy_unlimited_tcp_ports` | `[80, 443]` | Outside the cluster users open TCP connections to any port: to these with no limit (web), |
 | `egress_policy_denied_tcp_ports` | `[25]` | to these never (mail submission straight to other servers: spam from a compromised account gets the cluster's address listed), |
 | `egress_policy_allowed_udp_ports` | `[123]` | and to every other port through the new-connection limits below. UDP only to these ports (NTP; QUIC on UDP 443 is not allowed). |

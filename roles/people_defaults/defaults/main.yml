@@ -17,10 +17,13 @@ people_default_shell: /bin/bash
 people_uid_min: 1000
 people_uid_max: 60000
 
-# The people no rule ends anything of and the egress policy does not limit, by uid: the
-# administrators, who test and repair. One list for every rule (cluster_end_tunnels and
-# the like, roles/deploy_defaults; egress_policy_exempt_uids).
-cluster_exempt_uids: "{{ people | people_uids('admin') }}"
+# The roster's ladder of permissions (owner 2026-12-14): a user < an administrator (role
+# admin) < a deployer (role deployer, which requires admin: who runs the playbooks). Each
+# rule names who it leaves out in its own role's defaults, by role: no person is exempt
+# from a forbidden thing (cluster_end_tunnels and the like); the deployers alone may
+# leave work running outside a job on a jobs-only host (roles/node_user_policy) and
+# reach outside the cluster unlimited (egress_policy_exempt_uids).
+people_deployers: "{{ people | people_with_role('deployer') }}"
 
 # Where home directories live; a new account's home is created from /etc/skel.
 people_home_root: /home

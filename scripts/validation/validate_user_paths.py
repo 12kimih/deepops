@@ -1426,7 +1426,7 @@ def judge_jobs_only_doors(ctx, text, rc):
         judge_keys(linger="refused")(ctx, text, rc)
         raise Skip(
             "this account may run outside a job here (node_user_policy_jobs_only_users), so cron, at and a "
-            "user manager may be open to it; run this tier as an ordinary user"
+            "user manager may be open to it (node_user_policy_jobs_only_keepers); run this tier as an ordinary user"
         )
     return judge_keys(cron="closed|absent", at="closed|absent", linger="refused", manager="none")(
         ctx, text, rc

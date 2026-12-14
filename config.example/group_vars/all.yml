@@ -41,7 +41,8 @@
 ################################################################################
 # What users may leave running outside a Slurm job (roles/node_user_policy). Lingering
 # (loginctl enable-linger) starts a user's services outside any job, so on a compute
-# node they escape its cgroup: only the admins keep it, and only root may enable it.
+# node they escape its cgroup: on a jobs-only host only the deployers keep it (managed
+# there always), elsewhere the admins where it is managed; only root may enable it.
 # Crontabs stay open on the login node (jobs there run under the per-user limits) and
 # are closed on compute nodes, where they would run outside every job. User managers
 # (user@UID.service, which run the services a user enabled for themselves) start on no
@@ -49,14 +50,17 @@
 # stay everyone's on the login node, where they end at logout inside the user's limits;
 # node_user_policy_user_manager_users (a list) would restrict them to those users.
 #node_user_policy_manage_linger: true  # example
-#node_user_policy_linger_users: "{{ people | people_with_role('admin') }}"
+#node_user_policy_linger_users: "{{ node_user_policy_jobs_only_keepers if node_user_policy_jobs_only | bool else people | people_with_role('admin') }}"
 #node_user_policy_cron_users: "{{ none if inventory_hostname in groups['slurm-login'] | default([]) else cluster_admins }}"  # example
-# A jobs-only host (the compute nodes that are no login node, by default): crontabs, at
-# jobs and user managers only for the listed users (the roster's administrators), the
-# crontabs installed before set aside (kept), and every person's process outside a Slurm
+# A jobs-only host (the compute nodes that are no login node, by default): processes
+# outside a job only for node_user_policy_jobs_only_users (the roster's administrators),
+# crontabs, at jobs, user managers and lingering only for node_user_policy_jobs_only_keepers
+# (the deployers; the ladder user < admin < deployer, owner 2026-12-14), the crontabs
+# installed before set aside (kept), and every other person's process outside a Slurm
 # job ended by roles/host_evidence (cluster_end_processes_outside_jobs).
 #node_user_policy_jobs_only: "{{ inventory_hostname in groups['slurm-node'] | default([]) and inventory_hostname not in groups['slurm-login'] | default([]) }}"
 #node_user_policy_jobs_only_users: "{{ people | people_with_role('admin') }}"
+#node_user_policy_jobs_only_keepers: "{{ people_deployers }}"
 
 ################################################################################
 # NETWORK                                                                      #
@@ -80,9 +84,8 @@
 # Egress policy (roles/egress_policy, docs/slurm-cluster/egress-policy.md): outside
 # the cluster, users reach web (TCP 80, 443) freely, every other TCP port (SSH among
 # them) through a limit on new connections, never TCP 25, and of UDP only NTP and their
-# host's resolver; the administrators
-# and system accounts are exempt (cluster_exempt_uids, below). Switched on by
-# slurm_enable_egress_policy.
+# host's resolver; the deployers (people.yml role deployer) and system accounts are
+# exempt (egress_policy_exempt_uids). Switched on by slurm_enable_egress_policy.
 # audit lets everything through and counts what reject would refuse, per user,
 # protocol and port, to see whom the limits would stop before they do.
 #egress_policy_mode: reject
@@ -853,12 +856,12 @@ etcd_deployment_type: kubeadm
 # computing node, a container outside Slurm past its days on a computing node, a job
 # holding a GPU count per node the site does not allow, a job whose GPUs stayed idle
 # slurm_usage_report_idle_hours (owner 2026-12-14: cancelled with no notice before). Each
-# "enforce" (the default) or "report" (only counted: the administrators' record, no DM). Nothing of the people in
-# cluster_exempt_uids is ended: the administrators of the people roster by default.
+# "enforce" (the default) or "report" (only counted: the administrators' record, no DM).
+# No person is exempt (owner 2026-12-14), but from the jobs-only rule
+# (node_user_policy_jobs_only_users).
 #cluster_end_tunnels: enforce
 #cluster_end_gpu_processes: enforce
 #cluster_end_processes_outside_jobs: enforce
 #cluster_remove_containers: enforce
 #cluster_cancel_gpu_per_node: enforce
 #cluster_cancel_idle_gpus: enforce
-#cluster_exempt_uids: "{{ people | people_uids('admin') }}"

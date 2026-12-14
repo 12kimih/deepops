@@ -15,16 +15,19 @@
 #            compute node's SSH login started one outside its job while pam_systemd
 #            was back on (2026-12-03, a user's own daemon among them).
 #
-# Users not in node_user_policy_linger_users (the roster's administrators, as for the
-# jobs-only nodes below) have their linger disabled, and only root may enable it (polkit),
-# so an admin uses sudo. Opt-in: off until enabled.
-node_user_policy_manage_linger: false
-node_user_policy_linger_users: "{{ people | people_with_role('admin') }}"
+# Users not in node_user_policy_linger_users have their linger disabled, and only root
+# may enable it (polkit), so an admin uses sudo. Opt-in, but always on a jobs-only host:
+# there a manager only the deployers may have (node_user_policy_user_manager_users) is
+# not left lingering for anyone else.
+node_user_policy_manage_linger: "{{ node_user_policy_jobs_only | bool }}"
+# Who may linger: on a jobs-only host the deployers (node_user_policy_jobs_only_keepers),
+# elsewhere the administrators (owner 2026-12-14).
+node_user_policy_linger_users: "{{ node_user_policy_jobs_only_keepers if node_user_policy_jobs_only | bool else people | people_with_role('admin') }}"
 
 # A host where people run only inside Slurm jobs (a compute node), whose every process
 # of a person is in a job's cgroup: GPU and CPU isolation, accounting and the job's end
 # reach all of it. On such a host the doors that start work outside a job are closed to
-# everyone but node_user_policy_jobs_only_users, each at its own standard place
+# everyone but node_user_policy_jobs_only_keepers, each at its own standard place
 # (crontabs, at jobs, user managers below; lingering is node_user_policy_linger_users'),
 # and the crontabs installed before go aside. The fact itself is watched whatever
 # started a process: roles/host_evidence reads deepops_jobs_only_file (the rule) and
@@ -38,12 +41,17 @@ node_user_policy_jobs_only: "{{ inventory_hostname in groups['slurm-node'] | def
 # Who may run outside a job there (the operators who log in without one): the roster's
 # administrators.
 node_user_policy_jobs_only_users: "{{ people | people_with_role('admin') }}"
+# Who may leave work running there that outlives their session: crontabs, at jobs, a
+# user manager and lingering. The deployers (people.yml role deployer, the top of the
+# roster's ladder, roles/people_defaults; owner 2026-12-14), the one list these four
+# default from.
+node_user_policy_jobs_only_keepers: "{{ people_deployers }}"
 
 # Who may have a crontab on this host (/etc/cron.allow; root is always added).
 # null leaves cron open to everyone (the login node, where cron jobs run under the
 # per-user limits); a list closes it (compute nodes). Switching back to null removes
 # the file again.
-node_user_policy_cron_users: "{{ node_user_policy_jobs_only_users if node_user_policy_jobs_only | bool else none }}"
+node_user_policy_cron_users: "{{ node_user_policy_jobs_only_keepers if node_user_policy_jobs_only | bool else none }}"
 # Who may queue at jobs, as for crontabs: atd runs them outside every job. at(1): "For
 # other users [than root], permission to use at is determined by the files /etc/at.allow
 # and /etc/at.deny" (at.allow(5)). null leaves at as its package has it; a list writes
@@ -69,7 +77,7 @@ node_user_policy_cron_aside_dir: /var/backups/deepops-crontabs
 # podman, D-Bus and gpg-agent's sockets need it, while nohup and tmux would outlive a
 # session without one anyway. Compute nodes start none (pam_systemd is off under
 # pam_slurm_adopt, roles/slurm), so a list there only guards a path around that.
-node_user_policy_user_manager_users: "{{ node_user_policy_jobs_only_users if node_user_policy_jobs_only | bool else none }}"
+node_user_policy_user_manager_users: "{{ node_user_policy_jobs_only_keepers if node_user_policy_jobs_only | bool else none }}"
 # A person's account is a UID from people_uid_min to people_uid_max (roles/people_defaults).
 # Where a running user manager is reported (alert UserManagerNotAllowed) unless its user
 # lingers: the Slurm compute nodes, where none should start (2026-12-03: pam_systemd

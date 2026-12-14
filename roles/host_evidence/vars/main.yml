@@ -19,7 +19,6 @@ _host_evidence_cfg:
   # Read where the host is jobs-only (jobs_only, roles/node_user_policy) alone.
   outside_mode: "{{ cluster_end_processes_outside_jobs | enforcement_mode('cluster_end_processes_outside_jobs') }}"
   people_uids: ["{{ people_uid_min | int }}", "{{ people_uid_max | int }}"]
-  exempt_uids: "{{ cluster_exempt_uids | map('int') | unique | sort }}"
   # The containers dockerd holds outside Slurm: counted, and on a computing node a
   # person's stopped and removed once it has run a minute, its volumes kept. Elsewhere containers are allowed; where no Slurm runs,
   # there is no outside of it: off.

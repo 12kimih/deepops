@@ -85,7 +85,9 @@ class Doors(unittest.TestCase):
 
     def doors(self, **extra):
         names = ["node_user_policy_cron_users", "node_user_policy_at_users", "node_user_policy_user_manager_users",
-                 "node_user_policy_cron_remove_unlisted"]  # fmt: skip
+                 "node_user_policy_cron_remove_unlisted", "node_user_policy_manage_linger",
+                 "node_user_policy_linger_users"]  # fmt: skip
+        extra = {"people": {"adm": {"uid": 2001, "roles": ["admin"]}}, **extra}
         content = "{{ " + "{" + ", ".join(f"'{n}': {n}" for n in names) + "} | to_json }}"
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "doors.json"
@@ -95,17 +97,24 @@ class Doors(unittest.TestCase):
             self.assertEqual(rc, 0, text)
             return json.loads(out.read_text())
 
-    def test_jobs_only_closes_each_door_to_all_but_the_listed(self):
-        got = self.doors(node_user_policy_jobs_only=True, node_user_policy_jobs_only_users=["admin1"])
-        self.assertEqual(got, {"node_user_policy_cron_users": ["admin1"], "node_user_policy_at_users": ["admin1"],
-                               "node_user_policy_user_manager_users": ["admin1"],
-                               "node_user_policy_cron_remove_unlisted": True})  # fmt: skip
+    def test_jobs_only_closes_each_door_to_all_but_the_deployers(self):
+        """Owner 2026-12-14: the ladder user < admin < deployer. An administrator may run
+        outside a job there (node_user_policy_jobs_only_users); only a deployer may leave
+        work that outlives the session (crontab, at, user manager, lingering), and
+        lingering is managed there, so an administrator's is not left half on."""
+        got = self.doors(node_user_policy_jobs_only=True, node_user_policy_jobs_only_users=["admin1"],
+                         node_user_policy_jobs_only_keepers=["dep1"])  # fmt: skip
+        self.assertEqual(got, {"node_user_policy_cron_users": ["dep1"], "node_user_policy_at_users": ["dep1"],
+                               "node_user_policy_user_manager_users": ["dep1"],
+                               "node_user_policy_cron_remove_unlisted": True,
+                               "node_user_policy_manage_linger": True, "node_user_policy_linger_users": ["dep1"]})  # fmt: skip
 
     def test_elsewhere_every_door_is_as_before(self):
         got = self.doors()
         self.assertEqual(got, {"node_user_policy_cron_users": None, "node_user_policy_at_users": None,
                                "node_user_policy_user_manager_users": None,
-                               "node_user_policy_cron_remove_unlisted": False})  # fmt: skip
+                               "node_user_policy_cron_remove_unlisted": False,
+                               "node_user_policy_manage_linger": False, "node_user_policy_linger_users": ["adm"]})  # fmt: skip
 
 
 if __name__ == "__main__":

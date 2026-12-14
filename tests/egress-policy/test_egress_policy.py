@@ -44,6 +44,9 @@ spec.loader.exec_module(bmc)
 spec = importlib.util.spec_from_file_location("machines", ROOT / "plugins" / "filter" / "machines.py")
 machines = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(machines)
+spec = importlib.util.spec_from_file_location("people", ROOT / "plugins" / "filter" / "people.py")
+people = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(people)
 
 
 NETWORK = ROOT / "roles" / "network_defaults"
@@ -71,6 +74,7 @@ def render(role, name, host="n1", groups=None, **overrides):
     env.filters.update(nft_table.FilterModule().filters())
     env.filters.update(bmc.FilterModule().filters())
     env.filters.update(machines.FilterModule().filters())
+    env.filters.update(people.FilterModule().filters())
     env.filters["to_json"] = json.dumps
     env.filters["comment"] = lambda text: "# " + text
     env.filters["regex_escape"] = re.escape
@@ -81,7 +85,12 @@ def render(role, name, host="n1", groups=None, **overrides):
     env.filters["bool"] = lambda value: str(value).lower() in ("true", "yes", "1", "on")
     env.tests["search"] = lambda value, pattern: re.search(pattern, str(value)) is not None
     env.filters["extract"] = lambda key, container: container[key]
-    values = {**load(role), "ansible_managed": "managed", "node_exporter_prom_dir": "/run/prometheus"}
+    values = {
+        **load(role),
+        "ansible_managed": "managed",
+        "node_exporter_prom_dir": "/run/prometheus",
+        "people": {},
+    }
     values["ansible_facts"] = {"os_family": "Debian"}
     values.update(inventory_hostname=host, groups=groups or {"slurm-login": ["login1"]})
     nets = ["192.0.2.0/24", "198.51.100.7", "2001:db8::/32"]
@@ -247,6 +256,13 @@ class Filters(unittest.TestCase):
 class Ruleset(unittest.TestCase):
     def nft(self, **overrides):
         return render(ROLE, "egress-policy.nft.j2", **overrides)
+
+    def test_only_the_deployers_are_exempt_by_default(self):
+        """Owner 2026-12-14: the ladder user < admin < deployer; the egress limits leave
+        out the deployers alone."""
+        roster = {"ann": {"uid": 2001, "roles": ["admin"]}, "dee": {"uid": 2002, "roles": ["admin", "deployer"]},
+                  "uma": {"uid": 2003}}  # fmt: skip
+        self.assertIn("set exempt_uids { typeof meta skuid; elements = { 2002 }; }", self.nft(people=roster))
 
     def test_internal_networks_by_family_and_exempt_uids_sorted(self):
         text = self.nft(egress_policy_exempt_uids=[1003, "1001", 1003])
