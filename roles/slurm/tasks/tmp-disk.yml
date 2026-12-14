@@ -3,12 +3,48 @@
 # its job filesystem (roles/job_scratch, the local fact) in whole MiB rounded down to a
 # GiB like RealMemory (never above what slurmd measures, which drains the node), only
 # with per-job private directories on it; nodes without one are not listed.
+#
+# A node this run did not gather (left out by -l, its cached facts expired or never
+# kept) is asked for its local facts now: an unknown size read as none would drop its
+# TmpDisk from slurm.conf. One that does not answer keeps the TmpDisk the installed
+# slurm.conf gives it, as Slurm runs it now.
+- name: Read the local facts of the nodes this run has none of
+  ansible.builtin.include_role:
+    name: peer_read
+  vars:
+    peer_read_hosts: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- for node in groups | machines('slurm-node') if slurm_job_private_dirs | length > 0 -%}
+      {%- if hostvars[node].ansible_facts.ansible_local.job_scratch is not defined -%}
+      {%- set ns.out = ns.out + [node] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.out }}
+    peer_read_facts: ["!all", "!min", local]
+    peer_read_what: the job filesystems of the nodes this run has no facts of
+
+- name: Read the installed slurm.conf, for a node that could not answer
+  ansible.builtin.slurp:
+    src: "{{ slurm_config_dir }}/slurm.conf"
+  register: _slurm_tmp_disk_installed
+  failed_when: false
+  run_once: true
+
 - name: Work out each node's TmpDisk
   ansible.builtin.set_fact:
     slurm_tmp_disk: >-
+      {%- set installed = (_slurm_tmp_disk_installed.content | b64decode | slurm_conf_node_values('TmpDisk'))
+                          if _slurm_tmp_disk_installed.content is defined else {} -%}
       {%- set ns = namespace(out={}) -%}
       {%- for node in groups | machines('slurm-node') if slurm_job_private_dirs | length > 0 -%}
-      {%- set mb = hostvars[node]['ansible_facts']['ansible_local']['job_scratch']['size_mb'] | default(0) | int // 1024 * 1024 -%}
+      {%- set local = hostvars[node].ansible_facts.ansible_local
+                      if hostvars[node].ansible_facts.ansible_local.job_scratch is defined
+                      else (peer_read_output | default({}))[node].ansible_local | default({}) -%}
+      {%- if local.job_scratch is defined -%}
+      {%- set mb = local.job_scratch.size_mb | default(0) | int // 1024 * 1024 -%}
+      {%- else -%}
+      {%- set mb = installed[node] | default(0) | int -%}
+      {%- endif -%}
       {%- if mb > 0 %}{% set ns.out = ns.out | combine({node: mb}) %}{% endif -%}
       {%- endfor -%}
       {{ ns.out }}
