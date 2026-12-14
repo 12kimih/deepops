@@ -173,7 +173,9 @@ reported, not stopped.
 Each host then mounts the trees where software expects them, from
 `storage_scale_client_binds`: a bind mount per path, as a mount unit of its own in the
 image as on a host, after the join unit (whose `storage_scale_client_join_mounts` must hold
-each source) and before Slurm and user logins:
+each source) and before Slurm and user logins. Each is a network mount (`_netdev`,
+wanted by `remote-fs.target`): a local mount unit is wanted early in boot, before the
+network the file systems need, and systemd would find an ordering cycle:
 
 ```yaml
 storage_scale_client_binds:

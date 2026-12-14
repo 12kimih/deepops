@@ -146,8 +146,8 @@ upstreams:
     assumptions:
       - id: bind-after-mounts
         kind: other
-        text: 'gpfs.base ships gpfs-wait-mount.service, a oneshot that requires gpfs.service and waits until mmhealth reports the file systems mounted (mmsysmonc ... is-active --fs-mount --loop), RemainAfterExit. A bind of a tree in the file systems is ordered after the join unit, which waits for its mount points, or after that unit where there is no join; a mount unit named by systemd-escape --path, Type=none, Options=bind.'
-        source: "observed: systemctl cat gpfs-wait-mount.service of gpfs.base-5.2.3-6.5 on Rocky Linux 9 (2026-12-14); systemd.mount(5)"
+        text: 'gpfs.base ships gpfs-wait-mount.service, a oneshot that requires gpfs.service and waits until mmhealth reports the file systems mounted (mmsysmonc ... is-active --fs-mount --loop), RemainAfterExit. A bind of a tree in the file systems is ordered after the join unit, which waits for its mount points, or after that unit where there is no join; a mount unit named by systemd-escape --path, Type=none, Options=bind,_netdev: systemd.mount(5) orders a network mount between remote-fs-pre.target and remote-fs.target, after network-online.target, where a local one goes before local-fs.target, which a unit ordered after the network cannot (an ordering cycle, observed on the first host 2026-12-14). WantedBy=remote-fs.target.'
+        source: "observed: systemctl cat gpfs-wait-mount.service of gpfs.base-5.2.3-6.5 on Rocky Linux 9 (2026-12-14); systemd.mount(5) of systemd 252, _netdev"
         code: [roles/storage_scale_client/templates/storage-scale-bind.mount.j2, roles/storage_scale_client/vars/main.yml#_storage_scale_client_bind_after, roles/storage_scale_client/defaults/main.yml#storage_scale_client_binds]
       - id: node-defined
         kind: other

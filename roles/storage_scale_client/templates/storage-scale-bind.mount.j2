@@ -10,7 +10,10 @@ Before={{ storage_scale_client_join_before | join(' ') }}
 What={{ item.source }}
 Where={{ item.path }}
 Type=none
-Options=bind
+# A network mount (systemd.mount(5) _netdev): after the network and before
+# remote-fs.target, as the file systems it needs are. A local mount is wanted before
+# local-fs.target, early in boot, which the join unit's order makes a cycle.
+Options=bind,_netdev
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=remote-fs.target

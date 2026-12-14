@@ -127,11 +127,26 @@
   loop: "{{ _storage_scale_client_ibm_units }}"
   when: deepops_image_build | bool
 
+# Every unit file first, then the units enabled: each enable checks the boot order of the
+# units on disk, a bind's among them, so a bind unit a run corrects is already corrected.
+- name: Write the units that mount the trees of the file systems where software expects them
+  ansible.builtin.include_tasks: binds.yml
+  when: storage_scale_client_binds | length > 0
+
 - name: Set up joining the cluster at boot
   ansible.builtin.include_tasks: join.yml
 
-- name: Mount the trees of the file systems where software expects them
-  ansible.builtin.include_tasks: binds.yml
+# A live mount whose unit changed is left mounted under its users: the change takes at
+# the next boot (a host) or the next image (a node). Started too on a host (in an image
+# systemd_unit only enables), which needs its source there.
+- name: Enable the bind units
+  systemd_unit:
+    name: "{{ item.path | systemd_mount_unit }}"
+    enabled: true
+    state: started
+    daemon_reload: "{{ storage_scale_client_bind_files is changed and not deepops_image_build | bool }}"
+  loop: "{{ storage_scale_client_binds }}"
+  loop_control: {label: "{{ item.path }}"}
   when: storage_scale_client_binds | length > 0
 
 - name: Record the component as present
