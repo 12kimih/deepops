@@ -1,6 +1,6 @@
 """roles/prometheus: the query limits. Every user can query Prometheus, and one engine
 answers them, Grafana and the rule evaluations, so the role sets --query.timeout,
---query.max-concurrency and --query.max-samples (flags of the pinned v3.16.0: the
+--query.max-concurrency and --query.max-samples (flags of the pinned v3.17.0: the
 prometheus command-line page of that tag) from its defaults, and refuses a value Prometheus would
 not start with. Run in Ansible on localhost: the role's own check and command line."""
 

@@ -51,7 +51,7 @@ def prometheus_image():
 
 
 def prometheus_version():
-    """The deployed image's version, from its tag (v3.16.0: 3.16.0)."""
+    """The deployed image's version, from its tag (v3.17.0: 3.17.0)."""
     return re.search(r":v?([0-9][^@]*)", prometheus_image()).group(1)
 
 

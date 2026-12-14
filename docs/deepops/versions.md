@@ -66,7 +66,7 @@ distribution only by the policy in [conformance.md](conformance.md).
 | nvidia_versions | `nvidia_driver_open_only_min_branch` | `615` |  |
 | nvidia_versions | `nvidia_dgx_driver_branch` | `580` |  |
 | openmpi | `openmpi_version` | `5.0.11` |  |
-| prometheus | `prometheus_container` | `prom/prometheus:v3.16.0@sha256:e04987641b57` |  |
+| prometheus | `prometheus_container` | `prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d` |  |
 | prometheus-ipmi-exporter | `ipmi_exporter_container` | `quay.io/prometheuscommunity/ipmi-exporter:v1.10.1@sha256:0662cadaf268` |  |
 | prometheus-node-exporter | `node_exporter_container` | `quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bf` |  |
 | prometheus-slurm-exporter | `slurm_exporter_container` | `deepops/prometheus-slurm-exporter:2.0.0` |  |
