@@ -83,7 +83,7 @@ upstreams:
       - id: gomemlimit
         kind: other
         text: Prometheus sets GOMEMLIMIT from the container's cgroup memory limit.
-        source: "observed: GOMEMLIMIT of the deployed v3.16.0 container, under its memory limit"
+        source: "observed: GOMEMLIMIT of the deployed v3.17.0 container, 90% of its memory limit"
         code: [roles/prometheus/defaults/main.yml#prometheus_max_memory]
     commands:
       - {command: "scripts/validation/validate_monitoring.py --json", needs: [endpoint-untrusted, rule-files, reload-sighup], smoke: scripts/validation/validate_monitoring.py}
