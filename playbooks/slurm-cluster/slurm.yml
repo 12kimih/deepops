@@ -20,16 +20,20 @@
 
 # Every host first: a Slurm version change (or the retired source build) stops the
 # whole deploy before anything is installed. That is the upgrade playbook's job
-# (slurm-upgrade.yml), which orders it.
+# (slurm-upgrade.yml), which orders it. Under any --tags: the role's later steps read
+# the version it notes (slurm_installed_version), and its refusals hold for every run.
 - hosts: "slurm-cluster:&{{ hostlist | default('all') }}"
   become: true
   any_errors_fatal: true
+  tags: [always]
   tasks:
     - name: Check the installed Slurm version
       ansible.builtin.include_role:
         name: slurm
         public: true
         tasks_from: version
+        apply:
+          tags: [always]
 
 # The packages of slurm_version, built once into the repository every node installs
 # from (a no-op when the repository has them), in a container: Docker first where the

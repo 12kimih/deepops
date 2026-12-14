@@ -49,6 +49,9 @@
         name: slurm
         public: true
         tasks_from: version
+        apply:
+          tags: [always]
+      tags: [always]
       vars:
         slurm_upgrade: true
 
