@@ -2,10 +2,8 @@
 """Keep the example config, the site config and the docs honest.
 
     config_lint.py [--fix]              run every check
-    config_lint.py [--fix] CHECK ...    run some: commented, redundant, dead, doc-paths,
-                                        doc-vars, doc-limits, doc-anchors, doc-repeats, doc-gpu,
-                                        duplicates, shadow, broadcast,
-                                        copies, channel-ids
+    config_lint.py [--fix] CHECK ...    run some, by the names below (each described
+                                        here; tests/config-lint holds the list to CHECKS)
 
 A role's defaults own each setting's default and a config states only what differs
 (scripts/deepops/settings.py models both):
@@ -47,6 +45,18 @@ layers     no config sets deepops' own layer of a setting the site has one of (X
            name dropped without a word. The site sets X, which goes over it.
 removals   deepops_component_removals names only components with removal: explicit
            in the registry (any other name fails every deploy).
+retired-paths
+           no config file or doc names a retired path (RETIRED_PATHS): it points people
+           at nothing.
+proxy-credentials
+           no proxy URL in group_vars or host_vars holds a user and password: Ansible
+           puts `environment:` on each module's command line, readable in ps.
+mapping-keys
+           every `{{ name.key }}` a config's value reads names a key the setting has
+           (in a role's defaults or a config), so a renamed key never renders empty.
+cluster-names
+           cluster_info's name and title follow the one scheme of names
+           (cluster_tools.site.names: <org>-cluster, '<Org> cluster').
 duplicates no variable file sets a key twice in one mapping: Ansible keeps the last and
            only warns, so the first value is lost without a failure.
 broadcast  no config value mentions a whole channel (<!channel>, <!here>, <!everyone>):

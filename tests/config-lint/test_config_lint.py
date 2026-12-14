@@ -509,5 +509,13 @@ class Shadow(unittest.TestCase):
         self.assertTrue(any("config.example/group_vars: k8s.yaml, k8s.yml" in f for f in found), found)
 
 
+class Usage(unittest.TestCase):
+    def test_every_check_is_described_in_the_usage(self):
+        """2026-12-14: the usage listed 14 of 21 checks; each is described by its name at
+        the start of a line, so --help names every check that runs."""
+        described = set(re.findall(r"(?m)^([a-z][a-z-]+)(?:\s|$)", cl.__doc__))
+        self.assertEqual(sorted(set(cl.CHECKS) - described), [])
+
+
 if __name__ == "__main__":
     unittest.main()

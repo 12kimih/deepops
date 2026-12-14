@@ -14,7 +14,7 @@ value sits inline, both markers on its line, so it reads inside a sentence or a 
     유예 시간은 <!-- BEGIN GENERATED: slurm:preempt_grace_seconds -->120<!-- END GENERATED: slurm:preempt_grace_seconds -->초입니다.
 
 The docs-site hook (docs_site.py check) fails on a page whose block no longer matches the data;
-docs_site.py fill writes them.
+docs_site.py check --fix (the docs-site hook) writes them.
 
 Generators:
   options:CMD     the options of the cluster command CMD (CMD:SUB of its subcommand SUB), as a table
@@ -26,8 +26,8 @@ Generators:
   policy:FIELD    one value of site.json policy; warn_percent is warn_fraction as a percent;
                   gpus_per_node the allowed GPUs per node as a list (1, 2, 4, 8);
                   gpus_by_partition the partitions with counts of their own, a list item
-                  each (- `p`: 8); ports
-                  whether outside reaches a port opened here, and how to reach a server
+                  each (- `p`: 8)
+  policy:ports    whether outside reaches a port opened here, and how to reach a server
   storage:M:seq, storage:M:random
                   how fast the filesystem at M reads and writes (site.json storage, its
                   measured model): sequential in GB/s, random in operations a second
@@ -86,6 +86,9 @@ Generators:
                   that there is none
   chat:channels   the Slack channels people use, as a table: each name (the cluster's)
                   and its line (slack/<role>.md table:, channels.py)
+  service:dashboards
+                  the dashboards Grafana shows, each as Folder > Title with what it is
+                  for, or that there is no web dashboard
   service:dashboard
                   how people open the monitoring dashboard, as the cluster runs it
                   (site.json services), or that there is none; no address
@@ -110,7 +113,7 @@ Generators:
                   that each person has their own /tmp and /var/tmp on a login node, from
                   the maintenance window that turns them on, or nothing
   login:limits:parts
-                  the same limits alone, as a notice lists them: CPU 8개, 메모리 64 GiB
+                  the same limits alone, as a notice lists them: CPU 16개, 메모리 32 GiB
   bot:command     the cluster bot's slash command
   bot:subcommands the cluster bot's slash command and subcommands as a table, with their
                   Korean help
@@ -121,6 +124,10 @@ Generators:
                   show and copy; its links as written (the export makes them absolute)
   commands:table  the cluster's own commands (sq, qos, ...) as a table, with their Korean
                   summaries (site.json commands)
+  section:DIR     the pages of the navigation section in DIR/, its index left out, each
+                  linked with its title and first sentence (llms.summary)
+  name:FIELD      one of the cluster's names (site.json names): name (the system ID),
+                  title, title_ko, guide; a page writes the cluster's name only this way
   slurm:FIELD     one value of site.json slurm; slurm:FIELD:span the same in seconds as the
                   pages say a span: 하루, 7일
   slurm:preempt_signal:now|signal|cell
@@ -1180,6 +1187,11 @@ def body(data, name):
         return submit_refusals(data)
     if name == "partitions:table":
         return partitions_table(data)
+    if kind == "name":
+        value = (data.get("names") or {}).get(arg)
+        if not value:
+            raise SystemExit(f"{name}: the cluster has no such name (site.json names, cluster_info)")
+        return f"{value}\n"
     if name == "policy:ports":
         return ports(data)
     if kind == "policy":

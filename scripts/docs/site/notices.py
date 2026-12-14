@@ -3,7 +3,8 @@ library only.
 
   problems(root, base)  every notice's error; with BASE (a git revision), also a missing
                         new or changed notice when docs/policy/ changed (a page removed
-                        too), unless each commit that changed it carries No-Notice:
+                        too), on a site that keeps notices (keeps_notices: it has
+                        docs/news/), unless each commit that changed it carries No-Notice:
   export(out, root)     every notice as its Slack message, to OUT (the site's
                         notices.json): {"pins_max", "notices": [{id, date, text, blocks,
                         pin_until}]}

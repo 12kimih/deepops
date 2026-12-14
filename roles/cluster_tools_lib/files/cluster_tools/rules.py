@@ -10,7 +10,8 @@ scratch_space writes, the hot nodes of io_report.collect, the alerts person_aler
 reads (a container outside Slurm on a computing node, a tunnel, a process on a GPU in
 no job, outbound SSH past its limit, a job's GPUs on a node outside the site's counts),
 the user slice's cgroup limits
-(cluster_tools_user_slice_limits over its defaults), Slurm's MaxSubmitJobs and the membership end the
+(cluster_tools_user_slice_limits over its defaults), Slurm's caps on queued jobs (an
+association's MaxSubmitJobs, a QoS's MaxSubmitJobsPerUser) and the membership end the
 submit holds apply (submit_holds.ends_holds). Nothing is worked out a second way: a rule
 the enforcer changes changes here with it. tests/cluster-tools-lib/test_rules.py holds
 every enforcer to an entry here and each measure to its enforcer on the same fixtures.

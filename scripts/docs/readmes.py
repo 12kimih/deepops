@@ -4,13 +4,14 @@
 A translation goes stale unseen: a step is added to one file and not to the other. This
 compares what a translation keeps as it is and fails on a difference:
   - the headings, by level and order;
-  - the code blocks, but for their comments;
+  - the code blocks, but for their comments (a placeholder in code, <like-this>, is
+    written once, in English, so the two READMEs' commands are the same to copy);
   - the links' targets, in any order (a sentence's words change places), and each table's
     number of rows;
 and holds each file alone to this:
   - its third line is the language switch, the file's own language in bold;
   - README.md has no Hangul but in that line;
-  - no em dash, en dash or middle dot;
+  - no em dash, en dash, middle dot or ellipsis (typography.BANNED);
   - a link to a file of the repository names one that is there.
 
 Usage: scripts/docs/readmes.py [--site] [DIR...]   (default: the current directory;
@@ -26,14 +27,15 @@ from itertools import zip_longest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deepops"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
+from typography import BANNED  # noqa: E402
 
 ENGLISH, KOREAN = "README.md", "README.ko.md"
 SWITCH = {
     ENGLISH: "**English** | [한국어](README.ko.md)",
     KOREAN: "[English](README.md) | **한국어**",
 }
-BANNED = {"—": "an em dash", "–": "an en dash", "·": "a middle dot"}
 FENCE = re.compile(r"^([ \t]*)(`{3,})[^\n]*\n(.*?)^[ \t]*\2[ \t]*$", re.S | re.M)
 COMMENT = re.compile(r"(^|\s+)#.*$", re.M)
 LINK = re.compile(r"\]\(<?([^)\s>]+)>?\)")

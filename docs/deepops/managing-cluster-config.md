@@ -37,7 +37,7 @@ scripts/setup.sh    # starts config/ from config.example: inventory, group_vars,
 cd <deepops>/config
 git init -b main
 printf '.vault-pass\n*.vault-pass\nvault-password*\n' > .gitignore   # never commit the vault password
-git add -A && git commit -m "Initial private cluster config"
+git add -A && git commit -m "feat: the cluster's configuration"
 gh repo create <cluster>-config --private --source=. --remote=origin --push
 ```
 
@@ -51,7 +51,7 @@ cd <deepops>/config
 vim inventory                      # real hostnames / IPs
 vim group_vars/slurm-cluster.yml   # real NFS exports, secrets, slurm_conf, partitions, ...
 vim group_vars/all.yml
-git add -A && git commit -m "Real prod cluster" && git push
+git add -A && git commit -m "feat: the cluster's hosts and settings" && git push
 ```
 
 The Slurm config (every `slurm.conf` option, the node, partition and gres.conf lines)

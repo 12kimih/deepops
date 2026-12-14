@@ -81,6 +81,10 @@ Facts:
             settings (SHARED_HF_HUB_CACHE: model_cache_hub) is resolved as Ansible would
   cluster   the nodes (CPUs, memory, GPUs) and partitions (their nodes, time limit) the
             site's slurm.conf template lists (private; plugins/filter/slurm_conf.py)
+  partitions
+            the partitions people see (hidden ones left out), each {name, default,
+            max_time_seconds, tier, nodes (a count), gpus (the most a node has),
+            preemptible}, from the site's slurm.conf (public; blocks.py partitions:table)
   names     the names the cluster goes by (cluster_tools.site.names, from cluster_info's
             name and title): name (the system ID), title, title_ko and guide (the user
             docs' title, their zensical.toml site_name)

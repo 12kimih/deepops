@@ -4,6 +4,7 @@ docstring says what went wrong on a site once)."""
 
 import io
 import shutil
+import subprocess
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -11,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sitekit  # noqa: E402
+import blocks  # noqa: E402
 import checks  # noqa: E402
 import docs_site  # noqa: E402
 
@@ -55,11 +57,38 @@ class EachCheck(unittest.TestCase):
 
     def test_the_site_is_called_by_the_clusters_names(self):
         with sitekit.site() as root:
-            data = {**sitekit.data(), "names": {"guide": "Lab 클러스터 사용 가이드"}}
+            data = {**sitekit.data(), "names": {"guide": "Other 클러스터 사용 가이드"}}
             found = " ".join(checks.site_title(root, data))
-            self.assertIn("is not 'Lab 클러스터 사용 가이드'", found)
+            self.assertIn("is not 'Other 클러스터 사용 가이드'", found)
             self.assertEqual(checks.site_title(root, sitekit.data()), [], "the fixture's own name")
         self.assertNames(checks.site_title, "docs/index.md", "# Another title\n", "is not '# ", append=False)
+
+    def test_a_mark_the_writing_rules_refuse(self):
+        self.assertNames(checks.typography, "docs/guide/index.md", "\n그리고… 끝.\n", "an ellipsis")
+        self.assertNames(checks.typography, "docs/guide/index.md", "\nA — B\n", "an em dash")
+        found = self.problems(checks.typography, "docs/guide/index.md", "\n`a…b`\n\n```\nx — y\n```\n")
+        self.assertEqual(found, [], "code is as it is")
+
+    def test_the_private_repository_is_never_named(self):
+        """2026-12-14: a site's README named its private config repository."""
+        with sitekit.site() as root:
+            data = {**sitekit.data(), "names": {"name": "lab-cluster"}}
+            self.assertEqual(checks.private_repository(root, data), [])
+            (root / "README.md").write_text("settings: Lab-Cluster-Config\n")
+            subprocess.run(["git", "add", "README.md"], cwd=root, check=True)
+            self.assertIn(
+                "README.md: names the private repository", " ".join(checks.private_repository(root, data))
+            )
+
+    def test_the_clusters_name_is_never_typed(self):
+        page = "docs/guide/index.md"
+        with sitekit.site() as root:
+            data = {**sitekit.data(), "names": {"title_ko": "Lab 클러스터", "title": "Lab cluster"}}
+            (root / page).write_text((root / page).read_text() + "\nLab 클러스터를 씁니다.\n")
+            self.assertIn("Lab 클러스터: render it", " ".join(checks.typed_values(root, data)))
+            self.assertEqual(blocks.body(data, "name:title_ko"), "Lab 클러스터\n")
+            with self.assertRaises(SystemExit):
+                blocks.body(data, "name:guide")
 
     def test_a_particle_that_does_not_fit_the_value(self):
         block = "<!-- BEGIN GENERATED: x:y -->{}<!-- END GENERATED: x:y -->{} "

@@ -1,7 +1,7 @@
 ---
 # Playbook designed to run a NCCL test across nodes in a cluster of DGXs. Each step is
 # a batch job that waits for itself (sbatch --wait), whose srun runs inside it: a site
-# may refuse every srun outside a batch job (slurm_job_policy interactive_jobs: false).
+# may refuse every srun outside a batch job (slurm_job_submit_policy interactive_jobs: false).
 # The job's output file is in the directory of nccl_tests_container, which the nodes see.
 # Example to run on two nodes with no UCX, no HCOLL, and enp set for
 # out-of-band NCCL init:

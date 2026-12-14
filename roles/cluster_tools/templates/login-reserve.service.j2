@@ -1,6 +1,7 @@
 # {{ ansible_managed }}
 # roles/cluster_tools: the CPUs and memory a login node keeps for its system
-# (cluster_tools_system_reserve), sized on the host at every boot, before anyone logs in.
+# (cluster_tools_system_reserve), kept as given at every boot before anyone logs in; a
+# host it would leave people under half of is refused and keeps none.
 [Unit]
 Description=Keep CPUs and memory of this login node for its system (deepops)
 Before=systemd-user-sessions.service

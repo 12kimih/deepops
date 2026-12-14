@@ -1,10 +1,11 @@
 ---
 # A cluster's user docs site: check every change; on main, publish the site. This file is
 # deepops' (scripts/docs/site/workflow.yml), the same in every docs site: the docs-site
-# hook fails while the site's copy differs, the docs-site-fill hook writes it. The checks
-# and the build run deepops' hooks at the rev .pre-commit-config.yaml pins.
-# Its notices.json is what the cluster bot posts in Slack, each notice on its date
-# (deepops cluster_bot.notices): no Slack secret here.
+# hook fails while the site's copy differs, and writes it. The checks and the build run
+# deepops' hooks at the rev .pre-commit-config.yaml pins. Where the site keeps notices
+# (docs/news/) and its chat has an announce channel, its notices.json is what the cluster
+# bot posts in Slack, each notice on its date (deepops cluster_bot.notices): no Slack
+# secret here.
 name: docs
 
 on:
@@ -28,7 +29,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
       - run: uv sync --locked
-      - name: Checks (the sensitive guard's built-in rules, the docs site's checks, a notice for every rule change)
+      - name: Checks (the sensitive guard's built-in rules, the docs site's checks, and on a site that keeps notices, a notice for every rule change)
         run: uv run pre-commit run --all-files --show-diff-on-failure
         env:
           DOCS_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}

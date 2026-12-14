@@ -9,7 +9,8 @@ pre-commit hooks, on its own checkout (the working directory, or --root).
                     file it changed fails the run, as a formatter's (the docs-site hook)
     docs_site.py build    after `zensical build`: check every link and anchor of the built
                     site, then write its exports into it: agents/AGENTS.md, llms.txt,
-                    llms-full.txt, and with a chat notices.json and channels.json
+                    llms-full.txt, notices.json where the chat has an announce channel, and
+                    channels.json where the site has slack/
                     (the docs-site-build hook, manual; CI runs it)
 
 A site is a repository of its own holding its pages (docs/, snippets/, slack/), its

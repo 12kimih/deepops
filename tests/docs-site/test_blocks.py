@@ -1,6 +1,7 @@
 """scripts/docs/site/blocks.py: generated blocks come from data/site.json, and the check fails
 on a page whose block no longer matches."""
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -603,6 +604,21 @@ class Blocks(unittest.TestCase):
             self.assertIn(Path("snippets/job-rules.md"), stale, "the snippets are filled too")
             self.assertEqual(blocks.stale_pages(data, root, write=True), stale)
             self.assertEqual(blocks.stale_pages(data, root), [])
+
+
+class Documented(unittest.TestCase):
+    def test_every_block_body_writes_is_in_the_generators_list(self):
+        """2026-12-14: blocks the pages used (section:, service:dashboards) were missing
+        from the list the docs send readers to; every name body() answers is there."""
+        import inspect
+
+        source = inspect.getsource(blocks.body)
+        names = set(re.findall(r'name == "([^"]+)"', source))
+        names |= {f"{k}:" for k in re.findall(r'kind == "([^"]+)"', source)}
+        names |= set(re.findall(r'name\.startswith\("([^"]+)"\)', source))
+        names |= {"section:"}
+        missing = sorted(n for n in names if n not in blocks.__doc__)
+        self.assertEqual(missing, [])
 
 
 class EveryCommand(unittest.TestCase):

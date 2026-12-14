@@ -26,7 +26,9 @@ import urls  # noqa: E402
 
 DEEPOPS = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(DEEPOPS / "scripts" / "deepops"))
+sys.path.insert(0, str(DEEPOPS / "scripts" / "docs"))
 import repo_files  # noqa: E402
+from typography import BANNED  # noqa: E402
 import retired_names  # noqa: E402  (PyYAML: pre-commit's own dependency)
 
 # Where the pages people read are: the site's pages, the snippets they include, and the
@@ -179,6 +181,8 @@ def typed_forms(data):
     reports' schedules in the words the generators use."""
     p, s = data["policy"], data.get("slurm", {})
     forms = set(data.get("dates", {}).values())
+    names = data.get("names") or {}
+    forms |= {names[k] for k in ("title", "title_ko") if names.get(k)}
     forms |= {f"{p['stale_days']}일", f"{p['grace_days']}일", f"{round(p['warn_fraction'] * 100)}%"}
     forms |= {f"{p['idle_hours']}시간"}
     if p.get("cancel_after_hours"):
@@ -213,6 +217,8 @@ def typed_values(root, data):
     out = []
     for page in pages(root, ("docs", "snippets"), news=False):
         text = re.sub(r"(?s)^---\n.*?\n---\n", "", page.read_text())  # front matter (a post's date)
+        if rel(root, page) == "docs/index.md":  # its title is the site_name, held by site_title
+            text = text.split("\n", 1)[-1]
         out += [f"{rel(root, page)}: {form}: render it with a generated block"
                 for form in sorted(forms) if re.search(rf"(?<![\d.]){re.escape(form)}", outside_blocks(text))]  # fmt: skip
     return out
@@ -544,6 +550,42 @@ def channel_guides(root, data):
     return []
 
 
+def typography(root, data):
+    """No page, snippet or Slack text holds a mark the writing rules refuse
+    (typography.BANNED), outside code."""
+    out = []
+    for page in pages(root):
+        text = re.sub(r"(?ms)^[ \t]*(`{3,}).*?^[ \t]*\1[ \t]*$|`[^`\n]*`", "", prose(page.read_text()))
+        for number, line in enumerate(text.splitlines(), 1):
+            out += [f"{rel(root, page)}:{number}: {what} ({mark!r}): write a comma, a colon or a full stop"
+                    for mark, what in BANNED.items() if mark in line]  # fmt: skip
+    return out
+
+
+def private_repository(root, data):
+    """No file of the site names the cluster's private configuration repository
+    (<name>-config, data names.name): a public page would show where its facts are kept.
+    The sensitive guard refuses it where the site's pattern file is; this holds in CI too."""
+    name = (data.get("names") or {}).get("name")
+    if not name:
+        return []
+    pattern = re.compile(rf"(?i)(?<![\w.-]){re.escape(name)}-config(?![\w-])")
+    return [f"{path}: names the private repository {name}-config: write 'the cluster's configuration'"
+            for path, text in tracked_texts(root) if pattern.search(text)]  # fmt: skip
+
+
+def tracked_texts(root):
+    """(path, text) of every file git tracks in the site, but what is not text."""
+    root = urls.site_root(root)
+    out = []
+    for path in repo_files.tracked(root=root):
+        try:
+            out.append((path.relative_to(root), path.read_text()))
+        except (UnicodeDecodeError, OSError):
+            continue
+    return out
+
+
 def site_title(root, data):
     """The site is called by the cluster's names (data names.guide, cluster_tools.site.names):
     its site_name, which the tab, the header, llms.txt and the agent rules show, and its
@@ -617,7 +659,7 @@ def particles(root, data):
 CHECKS = (
     dates_outside_news, stale_blocks, notice_format, channel_guides, rule_anchors, rules_not_run, retired_commands, direct_rules,
     typed_values, environment_by_hand, stand_ins, time_bound, privilege, dates_used, shared_paths, terms, layout,
-    navigation, exports, particles, site_title,
+    navigation, exports, particles, site_title, typography, private_repository,
 )  # fmt: skip
 
 
