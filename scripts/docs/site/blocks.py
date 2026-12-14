@@ -34,8 +34,14 @@ Generators:
   partitions:table
                   the partitions people see (site.json partitions) as a table: each one's
                   time limit, nodes, GPUs a node (the counts it alone takes, policy
-                  gpus_by_partition), and where they differ its priority tier and, where
-                  partitions preempt by tier, whether its jobs may be preempted
+                  gpus_by_partition), the QoS it takes where a partition names them, and
+                  where they differ its priority tier and, where partitions preempt by
+                  tier, whether its jobs may be preempted
+  qos:table       the QoS people's jobs run on (site.json qos) as a table: each one's
+                  partitions, priority tier, the QoS it preempts, time limit, the CPUs a
+                  person may hold, how a job gets it (by its time limit, as the GPU
+                  partitions' default, else named with --qos) and the jobs a person may
+                  run at once where a license caps it
   submit:refusals the refusals of a submission the cluster's own limits give (the cap on
                   queued jobs, the submit holds), each a section with what to do
   date:NAME       one announced date (the site's schedule); in notices only (docs/news/)
@@ -234,8 +240,9 @@ def partitions_table(data):
     gpus = any(r["gpus"] for r in rows)
     tiers = len({r["tier"] for r in rows}) > 1
     preempt = any(r["preemptible"] is not None for r in rows)
-    heads = ["파티션", "최대 실행 시간", "노드"] + ["노드당 GPU"] * gpus + ["우선순위 단계"] * tiers
-    heads += ["밀려날 수 있음"] * preempt
+    qos = any(r.get("qos") for r in rows)
+    heads = ["파티션", "최대 실행 시간", "노드"] + ["노드당 GPU"] * gpus + ["받는 QoS"] * qos
+    heads += ["우선순위 단계"] * tiers + ["밀려날 수 있음"] * preempt
     lines = ["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
     for r in rows:
         cells = [
@@ -249,10 +256,67 @@ def partitions_table(data):
             cells.append(
                 f"{', '.join(str(c) for c in counts)}개만" if counts else (f"최대 {n}개" if n else "-")
             )
+        if qos:
+            cells.append(", ".join(f"`{q}`" for q in r.get("qos") or []) or "모두")
         if tiers:
             cells.append(str(r["tier"]))
         if preempt:
             cells.append("예" if r["preemptible"] else "아니요")
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def _qos_how(q):
+    """How a job gets QoS Q: by its time limit, as the GPU partitions' default, or named
+    with --qos (by the people it is granted to alone)."""
+    step = q["by_time"]
+    if step and step["max_seconds"] is None:
+        return "`--time`이 그보다 긴 CPU 잡"
+    if step:
+        return f"`--time`이 {_span(step['max_seconds'])} 이하인 CPU 잡" + (
+            " (`--time`을 적지 않은 잡 포함)" if step["first"] else ""
+        )
+    if q["gpu_default"]:
+        return "GPU 파티션에서 `--qos`를 적지 않은 잡"
+    return ("허락된 사람이 " if q["own"] else "") + f"`--qos={q['name']}`로 적은 잡"
+
+
+def qos_table(data):
+    """The qos:table block: a row a QoS, a column only where it tells something (the
+    CPUs a person may hold where a QoS caps them, the jobs at once where a license caps
+    them). Refused where the site's accounting names none."""
+    rows = data.get("qos") or []
+    if not rows:
+        raise ValueError(
+            "qos is empty: the site's accounting file (slurm_accounting_file) names no QoS people use"
+        )
+    cpus = any(r["max_cpus_per_person"] is not None for r in rows)
+    once = any(r["running_per_person"] for r in rows)
+    heads = ["QoS", "파티션", "단계", "밀어내는 QoS", "최대 실행 시간"] + ["한 사람의 CPU"] * cpus
+    heads += ["한 사람이 한 번에"] * once + ["받는 잡"]
+    lines = ["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
+    for r in rows:
+        cells = [
+            f"`{r['name']}`",
+            ", ".join(f"`{p}`" for p in r["partitions"]) or "-",
+            str(r["tier"]),
+            ", ".join(f"`{p}`" for p in r["preempt"]) or "없음",
+            _span(r["max_wall_seconds"]) if r["max_wall_seconds"] else "파티션의 한도",
+        ]
+        if cpus:
+            cells.append(f"{r['max_cpus_per_person']:,}개" if r["max_cpus_per_person"] is not None else "-")
+        if once:
+            n, group = r["running_per_person"], r["shares_license"]
+            cells.append(
+                (
+                    "-"
+                    if not n
+                    else f"{n}개"
+                    if len(group) < 2
+                    else f"{', '.join(f'`{g}`' for g in group)} 합쳐 {n}개"
+                )
+            )
+        cells.append(_qos_how(r))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
@@ -1170,6 +1234,8 @@ def body(data, name):
         return submit_refusals(data)
     if name == "partitions:table":
         return partitions_table(data)
+    if name == "qos:table":
+        return qos_table(data)
     if kind == "name":
         value = (data.get("names") or {}).get(arg)
         if not value:

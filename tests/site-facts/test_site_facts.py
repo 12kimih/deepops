@@ -243,6 +243,55 @@ class Slurm(unittest.TestCase):
             self.assertEqual({p["preemptible"] for p in sf.partitions(config)}, {None}, "the QoS decide")
         self.assertEqual(sf.PUBLIC["partitions"], set(got["top"]))
 
+    def test_each_qos_people_use_with_its_tier_partitions_and_license(self):
+        """2026-12-14: a page typed its QoS by hand. The table comes from the accounting
+        file and the partitions: a partition's own QOS= and root's QoS are left out, a QoS
+        no account lists is granted person by person, and QoS on one license share its
+        per-person limit."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp, 'slurm_accounting_file: "{{ inventory_dir }}/files/accounting.yml"\n')
+            (config / "files/slurm").mkdir(parents=True)
+            (config / "files/slurm/slurm.conf").write_text(
+                "ClusterName=c\nPreemptType=preempt/qos\nNodeName=n1 CPUs=4\n"
+                "PartitionName=p Nodes=n1 AllowQos=fast,slow QOS=shape\n"
+                "PartitionName=q Nodes=n1 AllowQos=slow,lab\n"
+            )
+            (config / "files/accounting.yml").write_text(
+                "qos:\n"
+                "  fast: {priority: 200, preempt: [slow], max_wall: 1-00:00:00, max_tres_per_user: {cpu: 8}}\n"
+                "  slow: {priority: 100}\n"
+                "  lab: {priority: 200, max_wall: 7-00:00:00}\n"
+                "  shape: {max_tres_per_user: {license/fast: 1}}\n"
+                "  diag: {priority: 100}\n"
+                "accounts:\n"
+                "  root: {qos: [diag]}\n"
+                "  team: {qos: [fast, slow]}\n"
+            )
+            policy = {
+                "qos_licenses": {"fast": "fast", "lab": "fast"},
+                "time_qos": [{"qos": "fast", "max": "1-00:00:00"}, {"qos": "slow"}],
+            }
+            got = {q["name"]: q for q in sf.qos_table(config, sf.partitions(config), policy)}
+        self.assertEqual(list(got), ["fast", "slow", "lab"])
+        self.assertEqual(
+            {n: (q["partitions"], q["tier"], q["preempt"], q["max_wall_seconds"], q["max_cpus_per_person"], q["own"])
+             for n, q in got.items()},
+            {
+                "fast": (["p"], 2, ["slow"], 86400, 8, False),
+                "slow": (["p", "q"], 1, [], None, None, False),
+                "lab": (["q"], 2, [], 604800, None, True),
+            },
+        )  # fmt: skip
+        self.assertEqual(
+            (got["fast"]["shares_license"], got["fast"]["running_per_person"]), (["fast", "lab"], 1)
+        )
+        self.assertEqual((got["slow"]["shares_license"], got["slow"]["running_per_person"]), ([], None))
+        self.assertEqual(
+            [got[n]["by_time"] for n in got],
+            [{"max_seconds": 86400, "first": True}, {"max_seconds": None, "first": False}, None],
+        )
+        self.assertEqual(sf.PUBLIC["qos"], set(got["fast"]))
+
     def test_the_partitions_time_limits_where_every_one_agrees(self):
         """A job without --time gets one day. The pages said "the QoS's
         longest" by hand; the limits are read where Slurm reads them, and stated only where

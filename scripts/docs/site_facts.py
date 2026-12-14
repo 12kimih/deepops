@@ -84,7 +84,17 @@ Facts:
   partitions
             the partitions people see (hidden ones left out), each {name, default,
             max_time_seconds, tier, nodes (a count), gpus (the most a node has),
-            preemptible}, from the site's slurm.conf (public; blocks.py partitions:table)
+            preemptible, qos (AllowQos; [] any)}, from the site's slurm.conf (public;
+            blocks.py partitions:table)
+  qos       the QoS people's jobs run on (the accounting file's, each a partition's
+            AllowQos or an account's names; a partition's own QOS= left out), each {name,
+            partitions, tier (1 the lowest priority), preempt, max_wall_seconds,
+            max_cpus_per_person, own (granted to people one by one, on no account),
+            shares_license ([] or the QoS whose jobs count against one license with it),
+            running_per_person (that license's limit a person), by_time (where the
+            submit policy's time_qos picks it: {max_seconds (None: open), first}),
+            gpu_default (the submit policy's gpu_partition_qos)} (blocks.py qos:table);
+            a site's own guard rules may keep it private, as the partitions
   names     the names the cluster goes by (cluster_tools.site.names, from cluster_info's
             name and title): name (the system ID), title, title_ko and guide (the user
             docs' title, their zensical.toml site_name)
@@ -224,7 +234,29 @@ PUBLIC = {
     "environment": {"name", "login", "job"},  # only entries whose values are paths or URLs
     "threads": {"variables"},
     "names": {"name", "title", "title_ko", "guide"},
-    "partitions": {"name", "default", "max_time_seconds", "tier", "nodes", "gpus", "preemptible"},  # each
+    "partitions": {
+        "name",
+        "default",
+        "max_time_seconds",
+        "tier",
+        "nodes",
+        "gpus",
+        "preemptible",
+        "qos",
+    },  # each
+    "qos": {
+        "name",
+        "partitions",
+        "tier",
+        "preempt",
+        "max_wall_seconds",
+        "max_cpus_per_person",
+        "own",
+        "shares_license",
+        "running_per_person",
+        "by_time",
+        "gpu_default",
+    },  # each
     "chat": {"channels", "admin_group"},
     "bot": {"command", "subcommands"},
     "reports": {"usage", "weekly", "disk"},
@@ -866,7 +898,7 @@ def partition_times(config, path):
 
 
 # What the user pages tell of each partition (blocks partitions:table), as slurm.conf sets it.
-PARTITION_KEYS = ("Default", "Hidden", "MaxTime", "PriorityTier", "Nodes", "PreemptMode")
+PARTITION_KEYS = ("Default", "Hidden", "MaxTime", "PriorityTier", "Nodes", "PreemptMode", "AllowQos")
 GPU_GRES = re.compile(r"(?:^|,)gpu(?::[^:,(]+)?:(\d+)")
 
 
@@ -877,7 +909,8 @@ def partitions(config):
     has, and whether its jobs may be preempted where partitions preempt by tier
     (PreemptType=preempt/partition_prio): a partition of a higher tier, hidden or not,
     shares a node with it, and neither it nor slurm.conf sets PreemptMode=OFF. None under
-    any other PreemptType, where the QoS decide (slurm.conf(5) PriorityTier, PreemptMode)."""
+    any other PreemptType, where the QoS decide (slurm.conf(5) PriorityTier, PreemptMode);
+    and the QoS it takes (AllowQos; [] for ALL or none set)."""
     if not config:
         return []
     path = _slurm_conf_path(config)
@@ -911,11 +944,12 @@ def partitions(config):
             "nodes": len(hosts),
             "gpus": max((gpus(h) for h in hosts), default=0),
             "off": never or str(value["PreemptMode"] or "").upper().startswith("OFF"),
+            "qos": [q for q in _names_of(value["AllowQos"]) if q.upper() != "ALL"],
             "hosts": hosts,
         })  # fmt: skip
     return [
         {
-            **{k: p[k] for k in ("name", "default", "max_time_seconds", "tier", "nodes", "gpus")},
+            **{k: p[k] for k in ("name", "default", "max_time_seconds", "tier", "nodes", "gpus", "qos")},
             "preemptible": (
                 not p["off"] and any(q["tier"] > p["tier"] and q["hosts"] & p["hosts"] for q in every)
                 if by_tier
@@ -1180,6 +1214,71 @@ def accounting_spec(config):
     return _yaml(path) if path and "{{" not in path else None
 
 
+def _names_of(value):
+    """QoS names in the order written: a list, or Slurm's comma text."""
+    if isinstance(value, list):
+        return [str(n) for n in value]
+    return [n.strip() for n in str(value or "").split(",") if n.strip()]
+
+
+def qos_table(config, parts, policy):
+    """The QoS people's jobs run on (facts qos), in the accounting file's order: those a
+    partition people see allows (PARTS, partitions()) or an account lists, so a partition's
+    own QOS= and root's are left out. Each one's tier is its rank among their priorities;
+    `own` where only a person's own association grants it; the QoS the submit POLICY's
+    qos_licenses puts on one license together, and that license's limit a person where a
+    QoS caps it (max_tres_per_user license/NAME); and how a job gets it there (time_qos,
+    gpu_partition_qos)."""
+    spec = accounting_spec(config)
+    if not spec:
+        return []
+    every = spec.get("qos") or {}
+    allowed = {}
+    for p in parts:
+        for name in p["qos"]:
+            allowed.setdefault(name, []).append(p["name"])
+    accounts = spec.get("accounts") or {}
+    listed = {
+        q for name, a in accounts.items() if name != accounting.ROOT for q in _names_of((a or {}).get("qos"))
+    }
+    shown = [n for n in every if n in allowed or n in listed]
+    ranks = sorted({int((every[n] or {}).get("priority") or 0) for n in shown})
+    licenses = policy.get("qos_licenses") or {}
+    ladder = [str(t["qos"]) for t in policy.get("time_qos") or []]
+    limits = {str(t["qos"]): t.get("max") for t in policy.get("time_qos") or []}
+    caps = {}
+    for q in every.values():
+        for key, n in ((q or {}).get("max_tres_per_user") or {}).items():
+            if str(key).startswith("license/"):
+                caps[str(key)[len("license/") :]] = int(n)
+    out = []
+    for name in shown:
+        q = every[name] or {}
+        lic = licenses.get(name)
+        cpus = (q.get("max_tres_per_user") or {}).get("cpu")
+        out.append({
+            "name": name,
+            "partitions": allowed.get(name, []),
+            "tier": ranks.index(int(q.get("priority") or 0)) + 1,
+            "preempt": _names_of(q.get("preempt")),
+            "max_wall_seconds": accounting.seconds(q["max_wall"]) if q.get("max_wall") else None,
+            "max_cpus_per_person": int(cpus) if cpus is not None else None,
+            "own": name not in listed,
+            "shares_license": [n for n in shown if lic and licenses.get(n) == lic],
+            "running_per_person": caps.get(lic) if lic else None,
+            "by_time": (
+                {
+                    "max_seconds": accounting.seconds(limits[name]) if limits[name] else None,
+                    "first": ladder[0] == name,
+                }
+                if name in limits
+                else None
+            ),
+            "gpu_default": name == str(policy.get("gpu_partition_qos") or ""),
+        })  # fmt: skip
+    return out
+
+
 def max_submit_jobs(config):
     """The cap on each person's queued and running jobs as Slurm applies it to the
     associations of the site's accounting file (slurm_accounting_spec.submit_caps, the
@@ -1204,6 +1303,7 @@ def storage(settings_):
 
 def facts(config):
     s = settings(config)
+    parts = partitions(config)
     every = {
         "commands": commands(s.get("cluster_tools_builtin") or [], s.get("cluster_tools_command_defaults")),
         "rules": rules_table(s, config),
@@ -1229,7 +1329,8 @@ def facts(config):
         "environment": environment(config),
         "threads": {"variables": threads(s.get("user_environment_cpu_knobs") or [])},
         "cluster": cluster(config),
-        "partitions": partitions(config),
+        "partitions": parts,
+        "qos": qos_table(config, parts, s.get("slurm_job_submit_policy") or {}),
         "names": names(s),
         "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")},
         "bot": bot(s),
@@ -1257,7 +1358,7 @@ def public(every):
                 for e in value or []
                 if _path_or_url(e["login"]) and _path_or_url(e["job"])
             ]
-        elif key in ("terms", "rules", "partitions"):
+        elif key in ("terms", "rules", "partitions", "qos"):
             out[key] = [{f: v for f, v in e.items() if f in fields} for e in value or []]
         elif key == "storage":
             out[key] = {
@@ -1292,9 +1393,10 @@ def render(data):
 
 
 # Public keys a site may keep private by its own guard rules: left out, never refused.
-# The partitions table names partitions, which some sites publish (their pages show the
-# table) and others keep to `sq` (their sensitive-patterns refuse the names).
-KEPT_BY_RULES = ("partitions",)
+# The partitions and QoS tables name partitions and QoS, which some sites publish (their
+# pages show the tables) and others keep to `sq` and `qos` (their sensitive-patterns
+# refuse the names).
+KEPT_BY_RULES = ("partitions", "qos")
 
 
 def kept_private(data, config):

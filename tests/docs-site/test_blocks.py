@@ -717,8 +717,51 @@ class FromTheData(unittest.TestCase):
         flat = [dict(r, tier=1, preemptible=None, gpus=0) for r in rows]
         head = blocks.body(dict(self.data(), partitions=flat), "partitions:table").splitlines()[0]
         self.assertEqual(head, "| 파티션 | 최대 실행 시간 | 노드 |")
+        # Partitions that name their QoS (AllowQos) show them; one that names none takes any.
+        named = [dict(flat[0], qos=["fast", "slow"]), dict(flat[1], qos=[])]
+        got = blocks.body(dict(self.data(), partitions=named), "partitions:table").splitlines()
+        self.assertEqual(got[0], "| 파티션 | 최대 실행 시간 | 노드 | 받는 QoS |")
+        self.assertEqual(
+            got[2:], ["| `short` | 하루 | 4대 | `fast`, `slow` |", "| `long` (기본) | 30일 | 4대 | 모두 |"]
+        )
         with self.assertRaises(ValueError):
             blocks.body(dict(self.data(), partitions=[]), "partitions:table")
+
+    def test_the_qos_table_tells_how_a_job_gets_each(self):
+        """2026-12-14: a page typed its QoS by hand; the table comes from the accounting
+        file, how a job gets each from the submit policy."""
+        rows = [
+            {"name": "fast", "partitions": ["p"], "tier": 2, "preempt": ["slow"], "max_wall_seconds": 86400,
+             "max_cpus_per_person": 1024, "own": False, "shares_license": [], "running_per_person": None,
+             "by_time": {"max_seconds": 86400, "first": True}, "gpu_default": False},
+            {"name": "slow", "partitions": ["p"], "tier": 1, "preempt": [], "max_wall_seconds": None,
+             "max_cpus_per_person": None, "own": False, "shares_license": [], "running_per_person": None,
+             "by_time": {"max_seconds": None, "first": False}, "gpu_default": False},
+            {"name": "gpu", "partitions": ["g"], "tier": 1, "preempt": [], "max_wall_seconds": 86400,
+             "max_cpus_per_person": None, "own": False, "shares_license": [], "running_per_person": None,
+             "by_time": None, "gpu_default": True},
+            {"name": "top", "partitions": ["g"], "tier": 2, "preempt": ["gpu"], "max_wall_seconds": 86400,
+             "max_cpus_per_person": None, "own": False, "shares_license": ["top", "lab"], "running_per_person": 1,
+             "by_time": None, "gpu_default": False},
+            {"name": "lab", "partitions": ["g"], "tier": 2, "preempt": [], "max_wall_seconds": 604800,
+             "max_cpus_per_person": None, "own": True, "shares_license": ["top", "lab"], "running_per_person": 1,
+             "by_time": None, "gpu_default": False},
+        ]  # fmt: skip
+        got = blocks.body(dict(self.data(), qos=rows), "qos:table")
+        self.assertEqual(
+            got.splitlines(),
+            [
+                "| QoS | 파티션 | 단계 | 밀어내는 QoS | 최대 실행 시간 | 한 사람의 CPU | 한 사람이 한 번에 | 받는 잡 |",
+                "|---|---|---|---|---|---|---|---|",
+                "| `fast` | `p` | 2 | `slow` | 하루 | 1,024개 | - | `--time`이 하루 이하인 CPU 잡 (`--time`을 적지 않은 잡 포함) |",
+                "| `slow` | `p` | 1 | 없음 | 파티션의 한도 | - | - | `--time`이 그보다 긴 CPU 잡 |",
+                "| `gpu` | `g` | 1 | 없음 | 하루 | - | - | GPU 파티션에서 `--qos`를 적지 않은 잡 |",
+                "| `top` | `g` | 2 | `gpu` | 하루 | - | `top`, `lab` 합쳐 1개 | `--qos=top`로 적은 잡 |",
+                "| `lab` | `g` | 2 | 없음 | 7일 | - | `top`, `lab` 합쳐 1개 | 허락된 사람이 `--qos=lab`로 적은 잡 |",
+            ],
+        )
+        with self.assertRaises(ValueError):
+            blocks.body(dict(self.data(), qos=[]), "qos:table")
 
     def test_a_command_is_named_only_when_the_cluster_has_it(self):
         self.assertEqual(blocks.body(self.data(), "command:usage:storage"), "`usage storage`\n")
