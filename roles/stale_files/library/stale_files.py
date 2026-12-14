@@ -55,6 +55,8 @@ package or a role holds is a mistake in the declaration, not a leftover. A unit
 file among what goes is a service somebody installed by hand: it is stopped and disabled
 first (its timer, socket or path unit before it), so no program runs on without its file
 and no enable link is left to nothing, and systemd reads its units again afterwards.
+A shared library (or a tree holding one) or a linker path file among what goes is
+followed by ldconfig, so the linker cache names no file that is gone.
 With report, files under
 `report` that no package owns and no rule matched are listed too (counted per
 directory), for a person to judge.
@@ -420,6 +422,28 @@ def remove(path, within=()):
         parent = os.path.dirname(parent)
 
 
+# --- the linker cache -------------------------------------------------------------------
+# ld.so.cache lists each shared library by path, and /usr/local/lib is on the linker's
+# path (Debian's libc.conf): a removed library stays in the cache until ldconfig runs.
+SHARED_LIBRARY = re.compile(r"\.so(\.\d+)*$")
+LD_CONF = "/etc/ld.so.conf"
+
+
+def linker_touched(paths):
+    """Whether removing PATHS (files or whole trees) takes a shared library or a linker
+    path file with it, so ldconfig must run after."""
+    for path in paths:
+        if path.startswith(LD_CONF):
+            return True
+        if os.path.isdir(path) and not os.path.islink(path):
+            names = (name for _, _, files in os.walk(path) for name in files)
+        else:
+            names = [os.path.basename(path)]
+        if any(SHARED_LIBRARY.search(name) for name in names):
+            return True
+    return False
+
+
 # --- units ----------------------------------------------------------------------------
 UNIT_DIR = "/etc/systemd/system"
 # What starts a service goes before it, or it could start the service again in between.
@@ -529,6 +553,7 @@ def main():
     stopped = units(every) if removing else []
     if removing and not module.check_mode:
         running = os.path.isdir("/run/systemd/system")  # sd_booted(3)
+        relink = linker_touched(every)  # read before the files go
         retire_units(module, stopped, running)
         # A tree first, so a file inside it is not removed on its own afterwards.
         for path in sorted(every, key=len):
@@ -538,6 +563,10 @@ def main():
             rc, _, err = deepops_command.run(module, ["systemctl", "daemon-reload"])
             if rc:
                 module.fail_json(msg=f"systemctl daemon-reload: {err.strip()}", changed=True)
+        if relink:
+            rc, _, err = deepops_command.run(module, ["ldconfig"])
+            if rc:
+                module.fail_json(msg=f"ldconfig: {err.strip()}", changed=True)
     claimed = tuple(p.rstrip("/") + "/" for p in every) + tuple(p.rstrip("/") + "/" for p in ignore)
     ignored = set(every) | {p.rstrip("/") for p in ignore}
     unowned = {}

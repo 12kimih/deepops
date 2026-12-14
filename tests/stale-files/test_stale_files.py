@@ -561,5 +561,40 @@ class Evidence(unittest.TestCase):
             self.assertFalse(mod.owned_below("/lib/modules/5.15.0-1-generic", owned))
 
 
+class LinkerCache(unittest.TestCase):
+    """A removal that takes a shared library or a linker path file asks for ldconfig."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def put(self, rel):
+        path = self.tmp / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("")
+        return str(path)
+
+    def test_a_library_or_a_tree_holding_one(self):
+        self.assertTrue(mod.linker_touched([self.put("lib/libmecab.so.2.0.0")]))
+        self.assertTrue(mod.linker_touched([self.put("lib/libav.so")]))
+        self.put("tree/sub/libfoo.so.1")
+        self.assertTrue(mod.linker_touched([str(self.tmp / "tree")]))
+        self.assertTrue(mod.linker_touched(["/etc/ld.so.conf.d/cuda-12-4.conf"]))
+
+    def test_no_library_no_ldconfig(self):
+        self.put("docs/README")
+        self.assertFalse(
+            mod.linker_touched(
+                [
+                    self.put("lib/libmecab.a"),
+                    self.put("lib/libmecab.la"),
+                    self.put("share/man/man1/ffmpeg.1"),
+                    str(self.tmp / "docs"),
+                ]
+            )
+        )
+        self.assertFalse(mod.linker_touched([self.put("lib/python3.12/site.so.py")]))
+
+
 if __name__ == "__main__":
     unittest.main()

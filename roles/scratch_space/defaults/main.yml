@@ -29,8 +29,8 @@ scratch_space_root_mode: "0755"
 # set to it, a stricter one (0700) is left as its owner chose.
 scratch_space_mode: "{{ people_home_mode }}"
 
-# The cleanup's mode (cluster_tools.enforcement): enforce removes; report lists,
-# measures and notifies, saying nothing is removed, and removes nothing; off removes the
+# The cleanup's mode (cluster_tools.enforcement): enforce removes; report lists and
+# measures for the administrators, tells no one and removes nothing; off removes the
 # timer (the list files stay as last written). true and false mean enforce and off. The
 # first run on enforce after report starts every date again. The periods are the
 # cluster's one stale period and one grace period (scratch_space_stale_days and
