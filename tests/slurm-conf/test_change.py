@@ -174,6 +174,16 @@ class Undeclared(unittest.TestCase):
         self.assertEqual(se.undeclared(snapshot(), after, declared), [])
         self.assertEqual(len(se.undeclared(snapshot(), after, [])), 3)
 
+    def test_a_licenses_change_explains_the_license_tres_of_every_partition(self):
+        # slurmctld lists the cluster's licenses in each partition's configured TRES.
+        after = snapshot(partitions=[partition(tres={"configured": "cpu=8,license/high=10"})])
+        declared = diff("Licenses=low:1\n", "Licenses=high:10\n")
+        self.assertEqual(se.undeclared(snapshot(), after, declared), [])
+        self.assertEqual(len(se.undeclared(snapshot(), after, [])), 1)
+        # Only the license entries: another change of the totals is still unexplained.
+        other = snapshot(partitions=[partition(tres={"configured": "cpu=4,license/high=10"})])
+        self.assertEqual(len(se.undeclared(snapshot(), other, declared)), 1)
+
     def test_settings_are_not_compared_across_an_upgrade(self):
         after = snapshot(SHOW.replace("26.05.6", "26.05.7").replace("120 sec", "120 seconds"))
         self.assertEqual(se.undeclared(snapshot(), after, []), [])

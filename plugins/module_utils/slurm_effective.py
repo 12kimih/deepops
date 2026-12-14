@@ -44,6 +44,15 @@ NODE_FIELDS = (
 )  # fmt: skip
 # A partition's totals, which follow its nodes' lines.
 PARTITION_TOTALS = {"tres.configured", "cpus.total", "nodes.total"}
+# The cluster's licenses (slurm.conf Licenses) are in every partition's configured TRES
+# (license/NAME=COUNT): a Licenses change explains those entries there, and only those.
+_LICENSE = re.compile(r"^license/")
+
+
+def _without_licenses(tres):
+    return ",".join(x for x in str(tres or "").split(",") if x and not _LICENSE.match(x))
+
+
 # Flags of a node out of service, or not heard from.
 OUT = {"DOWN", "DRAIN", "ERROR", "FAIL", "INVALID", "INVALID_REG", "NOT_RESPONDING", "FUTURE", "UNKNOWN"}
 # Not heard from yet after a restart: slurmctld asks every node again.
@@ -159,8 +168,15 @@ def undeclared(before, after, declared, accepted=()):
             out.append(f"partition {name}: {'gone' if y is None else 'new'}")
             continue
         for field in sorted(set(x) | set(y)):
-            if x.get(field) != y.get(field) and not (field in PARTITION_TOTALS and nodes):
-                out.append(f"partition {name}: {field}: {x.get(field)} -> {y.get(field)}")
+            if x.get(field) == y.get(field) or (field in PARTITION_TOTALS and nodes):
+                continue
+            if (
+                field == "tres.configured"
+                and "licenses" in keys
+                and _without_licenses(x.get(field)) == _without_licenses(y.get(field))
+            ):
+                continue
+            out.append(f"partition {name}: {field}: {x.get(field)} -> {y.get(field)}")
     return out
 
 
