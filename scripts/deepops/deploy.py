@@ -9,7 +9,8 @@ there (any machine that deploys reaches it, whatever the cluster's firewall), af
 writing there what this checkout deploys (the expected component state), orders it
 as the site's deploy does, and runs each playbook by
 itself on the hosts that lack it: one that fails is said at the end and stops no other.
-What the site holds back (deepops_deploy_holds) is never run, and always said with its
+Where Prometheus is not deployed yet (a new cluster), every component the deploy wants
+present on the hosts it would watch is behind: the first run is the whole deploy. What the site holds back (deepops_deploy_holds) is never run, and always said with its
 reason. The sudo password is asked once and handed to each run on its standard input,
 never in a file or an argument; left empty, the runs give sudo none (hosts whose sudo
 asks for none).
@@ -22,6 +23,7 @@ Usage (from the deepops directory, as yourself):
   uv run scripts/deepops/deploy.py --only nhc,coredump
 """
 
+import base64
 import datetime
 import getpass
 import json
@@ -133,8 +135,10 @@ class Monitor:
         self.hosts, self.host = hosts, host or hosts[0]
         values = {name: v for name, (v, _) in config.resolve(self.host, owner_map).items()}
         got = {k: component_expected.value(values.get(k), values)
-               for k in ("prometheus_port", "component_expected_dir", "component_expected_file", "monitoring_scope")}  # fmt: skip
+               for k in ("prometheus_port", "component_expected_dir", "component_expected_file", "monitoring_scope",
+                         "deepops_component_record")}  # fmt: skip
         self.scope = got.pop("monitoring_scope")
+        self.record = got.pop("deepops_component_record")
         if not str(got["prometheus_port"]).isdigit():
             sys.exit(f"prometheus_port of {self.host} is not a port: {got['prometheus_port']}")
         self.port = int(got["prometheus_port"])
@@ -169,6 +173,23 @@ class Monitor:
             return result["json"]["data"]
         except (KeyError, TypeError):
             sys.exit(f"the Prometheus on {self.host} did not answer: {result.get('msg') or 'no result'}")
+
+    def deployed(self):
+        """Whether the host's component record (deepops_component_record, readable by
+        everyone) names the prometheus component: until its first deploy there is no
+        monitoring to ask (a new cluster's first deploy.py, 2026-12-14)."""
+        got = self.task("ansible.builtin.slurp", f"src={self.record}")
+        if got.get("failed"):
+            if "not found" in str(got.get("msg", "")):
+                return False
+            sys.exit(f"could not read {self.host}:{self.record}: {got.get('msg') or 'no result'}")
+        components = json.loads(base64.b64decode(got["content"])).get("components") or {}
+        return (components.get("prometheus") or {}).get("state") in ("present", "kept")
+
+    def watched(self, hosts):
+        """The hosts of HOSTS this Prometheus says what is behind for: its own alone
+        (monitoring_scope host), or all."""
+        return [self.host] if self.scope == "host" else list(hosts)
 
     def ask(self, expr):
         """The label sets of the instant query EXPR."""
@@ -252,14 +273,41 @@ def monitors(config_dir=CONFIG, **kw):
     )
 
 
-def monitoring(config_dir=CONFIG):
+def undeployed(config_dir, hosts):
+    """The label sets the monitoring would give HOSTS before anything was deployed, as
+    its rule deepops:component_pending:info (reason never) has them: every component the
+    deploy wants present on a host and the site does not hold back is behind, with its
+    playbook; and the site's holds."""
+    import component_expected
+
+    state = component_expected.state(config_dir)
+    behind = [
+        {"host": host, "component": component, "playbook": state.playbooks.get(host, {}).get(component, "")}
+        for host in hosts
+        for component, want in sorted(state.states.get(host, {}).items())
+        if want == "present" and component not in state.holds
+    ]  # fmt: skip
+    held = [{"component": c, "reason": r} for c, r in sorted(state.holds.items())]
+    return behind, held
+
+
+def monitoring(config_dir=CONFIG, say=print):
     """The metrics' label sets, with this checkout's expected state: what is behind, what
-    the site holds back, from every Prometheus that watches some host."""
+    the site holds back, from every Prometheus that watches some host. Where Prometheus
+    was never deployed there is nothing to ask: each host it would watch is new, and
+    everything the deploy gives it is behind (undeployed())."""
     behind, held = [], []
+    hosts = list(settings.Config(settings.site_tree(config_dir)).hosts)
     for prometheus in monitors(config_dir):
-        prometheus.refresh()
-        for into, query in ((behind, BEHIND), (held, HELD)):
-            into += [m for m in prometheus.ask(query) if m not in into]
+        if not prometheus.deployed():
+            new = prometheus.watched(hosts)
+            say(f"no Prometheus deployed on {prometheus.host} yet: all of {', '.join(new)} counts as behind")
+            found = undeployed(config_dir, new)
+        else:
+            prometheus.refresh()
+            found = [prometheus.ask(BEHIND), prometheus.ask(HELD)]
+        for into, got in zip((behind, held), found):
+            into += [m for m in got if m not in into]
     return [behind, held]
 
 

@@ -2,6 +2,7 @@
 itself; a failure stops no other, but a refused password or the package's playbook does;
 and the password really reaches sudo."""
 
+import base64
 import datetime
 import json
 import shutil
@@ -166,6 +167,61 @@ class Monitor(unittest.TestCase):
         with self.assertRaises(SystemExit) as said:
             prometheus.ask("up")
         self.assertIn("UNREACHABLE", str(said.exception))
+
+    def test_prometheus_is_deployed_where_the_record_names_it(self):
+        """A new cluster's first deploy.py had no monitoring to ask and stopped
+        (2026-12-14): the host's component record says whether it has one yet."""
+
+        def record(components):
+            text = json.dumps({"components": components}).encode()
+            return lambda module, args: {"content": base64.b64encode(text).decode()}
+
+        prometheus, argv = self.monitor(record({"prometheus": {"state": "present"}}))
+        self.assertTrue(prometheus.deployed())
+        self.assertEqual(
+            argv[0][3::2], ["ansible.builtin.slurp", "src=/etc/ansible/facts.d/deepops_components.fact"]
+        )
+        self.assertFalse(self.monitor(record({"docker": {"state": "present"}}))[0].deployed())
+        self.assertFalse(self.monitor(record({"prometheus": {"state": "absent"}}))[0].deployed())
+        gone = {"failed": True, "msg": "file not found: /etc/ansible/facts.d/deepops_components.fact"}
+        self.assertFalse(self.monitor(lambda module, args: gone)[0].deployed())
+        with self.assertRaises(SystemExit) as said:
+            self.monitor(lambda module, args: {"failed": True, "msg": "Permission denied"})[0].deployed()
+        self.assertIn("Permission denied", str(said.exception))
+
+    def test_where_no_prometheus_was_deployed_all_its_hosts_get_is_behind(self):
+        config = self.config(self.SERVERS)
+        (config / "group_vars").mkdir()
+        (config / "group_vars" / "all.yml").write_text("monitoring_scope: host\n")
+        asked = []
+
+        def deployed(self):
+            return self.host == "s2"
+
+        def ask(self, expr):
+            asked.append((self.host, expr))
+            return (
+                [{"host": "s2", "component": "nhc", "playbook": "playbooks/x.yml"}]
+                if expr == deploy.BEHIND
+                else []
+            )
+
+        with mock.patch.object(deploy.Monitor, "deployed", deployed), \
+                mock.patch.object(deploy.Monitor, "refresh", lambda self: True), \
+                mock.patch.object(deploy.Monitor, "ask", ask):  # fmt: skip
+            said = []
+            behind, held = deploy.monitoring(config, say=said.append)
+        self.assertEqual([h for h, _ in asked], ["s2", "s2"])
+        self.assertIn("no Prometheus deployed on s3 yet: all of s3 counts as behind", said)
+        self.assertIn({"host": "s2", "component": "nhc", "playbook": "playbooks/x.yml"}, behind)
+        new = {s["component"]: s["playbook"] for s in behind if s["host"] == "s3"}
+        self.assertEqual(new.get("prometheus"), "playbooks/slurm-cluster/prometheus.yml")
+        # As the rule has it: what the deploy only keeps where it is (a server role the
+        # site does not switch on) is nobody's to deploy.
+        self.assertNotIn("nfs", new)
+        self.assertFalse(
+            [s for s in behind if s["host"] == "s1"], "s1 is watched by no Prometheus of its own"
+        )
 
     def refresh(self, changed=True, failed=False, scraped_at=50.0, evaluated=None, real=False):
         """refresh() over a host whose Prometheus first scrapes the written file at
