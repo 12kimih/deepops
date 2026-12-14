@@ -99,13 +99,15 @@ class FigureTests(unittest.TestCase):
     def test_free_skips_drain_and_down(self):
         c = self.m["resources"][0]
         # gpu1 4, gpu3 8, gpu5 8, gpu6 5, gpu8 4 open; gpu2 full; gpu4 drain, gpu7 down.
-        self.assertEqual(c["free"], 4 + 8 + 8 + 5 + 4)
+        self.assertEqual(c["free_gres"], 4 + 8 + 8 + 5 + 4)
         self.assertEqual(c["off"], 2)
 
     def test_node_classes(self):
         self.assertEqual(row(self.m, "node", "gpu5")["class"], "idle")
         self.assertEqual(row(self.m, "node", "gpu4")["class"], "drain")
-        self.assertEqual(row(self.m, "node", "gpu4")["free"], 0)
+        self.assertEqual(
+            (row(self.m, "node", "gpu4")["free_gres"], row(self.m, "node", "gpu4")["free_cpu"]), (0, 0)
+        )
         self.assertEqual(row(self.m, "node", "gpu7")["class"], "down")
 
     def test_a_shared_pool_counts_its_own_jobs(self):
@@ -212,6 +214,105 @@ class TableTests(unittest.TestCase):
         self.assertEqual((job["user"], job["state"], job["partition"][:3]), ("user3", "PD", "a30"))
 
 
+def _v(n):
+    return {"set": True, "infinite": False, "number": n}
+
+
+def _node(name, partitions, cpus, threads=2, gpus=0, res_cores=0, alloc=0, gpu_used=0):
+    """A node as scontrol --json shows it, CPUs counted as threads."""
+    gres = f"gpu:b200:{gpus}" if gpus else ""
+    return {
+        "name": name, "state": ["MIXED" if alloc else "IDLE"], "partitions": partitions, "cpus": cpus,
+        "effective_cpus": cpus, "alloc_cpus": alloc, "real_memory": 512000, "alloc_memory": 0,
+        "specialized_memory": 0, "threads": threads, "res_cores_per_gpu": res_cores, "gpu_spec": "", "gres": gres,
+        "tres": f"cpu={cpus},mem=500G" + (f",gres/gpu={gpus},gres/gpu:b200={gpus}" if gpus else ""),
+        "tres_used": f"cpu={alloc},gres/gpu={gpu_used},gres/gpu:b200={gpu_used}" if alloc else "",
+        "reason": "", "reason_set_by_user": "", "reason_changed_at": 0,
+    }  # fmt: skip
+
+
+def _job(job_id, partition, state, cpus, req, alloc="", nodes="", tasks=1, per_task=1, per_tres="", on=None):
+    return {
+        "job_id": job_id, "name": f"j{job_id}", "user_name": "user1", "account": "cpu", "partition": partition,
+        "qos": "low", "job_state": [state], "state_reason": "Priority" if state == "PENDING" else "None",
+        "state_description": "", "nodes": nodes, "node_count": _v(1), "cpus": _v(cpus), "tres_req_str": req,
+        "tres_alloc_str": alloc, "tres_per_node": "", "array_job_id": _v(0), "array_task_id": {"set": False},
+        "array_task_string": "", "het_job_id": _v(0), "het_job_offset": _v(0), "time_limit": _v(60),
+        "start_time": _v(0), "submit_time": _v(0), "priority": _v(1), "tasks": _v(tasks),
+        "cpus_per_task": _v(per_task), "cpus_per_tres": per_tres, "licenses": "",
+        "job_resources": {"nodes": {"allocation": [{"name": h, "cpus": {"count": c}} for h, c in (on or {}).items()]}},
+    }  # fmt: skip
+
+
+class TieredClusterTests(unittest.TestCase):
+    """A cluster of CPU nodes and GPU nodes that keep most of their cores for GPU jobs
+    (RestrictedCoresPerGPU), where every task takes a core of its own: what a node has
+    free for a job with GPUs and for one without, and what a pending job will hold."""
+
+    CONFIG = {"slurm_conf": {"SelectTypeParameters": ["CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE"]}}
+
+    def build(self, jobs):
+        # g1: 2 sockets x 8 cores x 2 threads, 4 GPUs keeping 3 cores each: 12 of its 16
+        # cores, so 4 cores (8 CPUs) are open to jobs without GPUs.
+        nodes = {"nodes": [_node("c1", ["cpu"], 32, alloc=4),
+                           _node("g1", ["gpu"], 32, gpus=4, res_cores=3, alloc=4 + 12, gpu_used=2)]}  # fmt: skip
+        parts = {"partitions": [{"name": p, "partition": {"state": ["UP"]}} for p in ("cpu", "gpu")]}
+        sel = sq_tool.Filters()
+        return sq_tool.build(nodes, parts, {"jobs": jobs}, sel, "user1", config=self.CONFIG)
+
+    def jobs(self):
+        return [
+            _job(1, "cpu", "RUNNING", 4, "cpu=4", "cpu=4", "c1", on={"c1": 4}),
+            # A job without GPUs on the GPU node: it holds 4 of the node's 8 open CPUs.
+            _job(2, "gpu", "RUNNING", 4, "cpu=4", "cpu=4", "g1", on={"g1": 4}),
+            _job(3, "gpu", "RUNNING", 12, "cpu=12,gres/gpu=2", "cpu=12,gres/gpu=2,gres/gpu:b200=2", "g1",
+                 on={"g1": 12}),
+            # Pending: one task of 1 CPU gets a whole core (2); 2 GPUs at 3 cores each get 12.
+            _job(4, "cpu", "PENDING", 1, "cpu=1"),
+            _job(5, "gpu", "PENDING", 1, "cpu=1,gres/gpu=2,gres/gpu:b200=2", per_tres="gpu:3"),
+            _job(6, "cpu", "PENDING", 2, "cpu=2", tasks=2),
+        ]  # fmt: skip
+
+    def test_free_cpus_leave_out_the_cores_kept_for_gpu_jobs(self):
+        m = self.build(self.jobs())
+        g1 = next(n for n in m["nodes"] if n["name"] == "g1")
+        c1 = next(n for n in m["nodes"] if n["name"] == "c1")
+        self.assertEqual((g1["free_gres"], g1["free_cpu"]), (2, 8 - 4))
+        self.assertEqual((c1["free_gres"], c1["free_cpu"]), (0, 32 - 4))
+        self.assertEqual((m["pools"]["cluster"]["free_gres"], m["pools"]["cluster"]["free_cpu"]), (2, 4 + 28))
+
+    def test_a_pending_job_shows_the_cpus_it_will_get(self):
+        m = self.build(self.jobs())
+        cpus = {j["id"]: j["cpus"] for j in m["jobs"]}
+        self.assertEqual((cpus[4], cpus[5], cpus[6]), (2, 2 * 3 * 2, 2 * 2))
+        self.assertEqual(cpus[3], 12)
+
+    def test_the_gres_cell_is_the_untyped_total_with_its_type(self):
+        m = self.build(self.jobs())
+        gres = {j["id"]: j["gres"] for j in m["jobs"]}
+        self.assertEqual((gres[3], gres[5], gres[1]), ("gpu:b200:2", "gpu:b200:2", ""))
+        job = _job(7, "gpu", "PENDING", 1, "cpu=1,gres/gpu=3")  # --gpus=3, no type
+        self.assertEqual(sq_tool._gres_label(sq_tool.slurm.tres_str(job["tres_req_str"]), "gpu"), "gpu:3")
+
+    def test_without_the_config_cpus_are_slurms_own(self):
+        nodes = {"nodes": [_node("c1", ["cpu"], 32)]}
+        parts = {"partitions": [{"name": "cpu", "partition": {"state": ["UP"]}}]}
+        m = sq_tool.build(
+            nodes, parts, {"jobs": [_job(4, "cpu", "PENDING", 1, "cpu=1")]}, sq_tool.Filters(), "u"
+        )
+        self.assertEqual(m["jobs"][0]["cpus"], 1)
+
+    def test_the_root_account_is_no_team(self):
+        classes = {"low": {"high": False, "team": False}, "high": {"high": True, "team": False}}
+        assoc = {"associations": [
+            {"account": "root", "parent_account": "", "qos": ["high", "low"]},
+            {"account": "cpu", "parent_account": "root", "qos": ["low"]},
+            {"user": "u1", "account": "cpu", "qos": ["low"]},
+        ]}  # fmt: skip
+        self.assertEqual(sq_tool._user_teams(assoc, classes), {})
+        self.assertEqual(sq_tool._team_quotas(assoc, classes, {"jobs": []}), ([], []))
+
+
 class GpuUserTests(unittest.TestCase):
     """USERS on a typed-GPU cluster: the plain table, then each person's team and, per GPU
     type, what they hold under a high QoS and a low one as high/low."""
@@ -231,7 +332,7 @@ class GpuUserTests(unittest.TestCase):
         self.assertEqual(u["user2"]["teams"], ["acct4"])  # theirs under acct1 and acct16
 
     def test_a_team_is_an_account_granting_a_high_qos_its_parent_does_not(self):
-        classes = {"low": {"high": False}, "high_a": {"high": True}}
+        classes = {"low": {"high": False, "team": False}, "high_a": {"high": True, "team": True}}
         assoc = {"associations": [
             {"account": "root", "parent_account": "", "qos": ["low"]},
             {"account": "admin", "parent_account": "root", "qos": ["low"]},
@@ -303,7 +404,7 @@ class ColumnOrderTests(unittest.TestCase):
 
     def test_resources(self):
         self.assertEqual(self.header("NAME", "--no-queue", "--no-users", "--no-why"),
-                         ["NAME", "STATE", "IDLE", "OFF", "CPU", "MEMORY", "GPU", "FREE"])  # fmt: skip
+                         ["NAME", "STATE", "IDLE", "OFF", "CPU", "MEMORY", "GPU", "GPU", "CPU"])  # fmt: skip
 
     def test_why(self):
         self.assertEqual(self.header("REASON", "--no-queue", "--no-users", "--no-resources", "-W", "-d")[:5],

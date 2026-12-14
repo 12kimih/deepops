@@ -88,7 +88,7 @@ COMMAND = Command(
         Opt("--teams", negate=True, fallback=True, section="Sections",
             help="with USERS, each user's team and each team's high QoS quota in use"),
         Opt("-W", "--why", negate=True, default=False, brief=True, section="Sections",
-            help="why jobs wait: reason families, then Slurm's codes"),
+            help="why jobs wait: reason families, then Slurm's codes and its words for each"),
         Opt("--resources", negate=True, default=True, section="Sections", help="the CPU / memory / GPU table"),
         Opt("-d", "--detail", negate=True, default=False, brief=True, section="Sections",
             help="full node states and reasons, and who is behind each pending reason"),
@@ -118,6 +118,11 @@ COMMAND = Command(
         "Defaults: $SQ_OPTIONS is read as if typed before the arguments (export SQ_OPTIONS=\"--no-users -W\"),\n"
         "so the command line always has the last word. --json ignores it.",
         "A pool's use comes from its nodes, or from its own jobs when it shares nodes with another partition.",
+        "A CPU is what Slurm counts as one: a hardware thread where a core has several. A pending\n"
+        "job's CPUs are those it will get: whole cores, and its GPUs' own (--cpus-per-gpu or the\n"
+        "partition's DefCpuPerGPU). FREE counts the GPUs a new job can still get, and the CPUs\n"
+        "a new job without GPUs can: never the cores a GPU node keeps for GPU jobs\n"
+        "(RestrictedCoresPerGPU).",
         _keys,
     ],
     refuse={
@@ -216,12 +221,16 @@ def _read_nodes(data, gres):
     for n in data["nodes"]:
         tres, used = slurm.tres_str(n["tres"]), slurm.tres_str(n["tres_used"])
         mem_t = (slurm.num(n["real_memory"]) or 0) - (slurm.num(n["specialized_memory"]) or 0)
+        cpu_total = slurm.num(n["effective_cpus"]) or slurm.num(n["cpus"]) or 0
+        threads = slurm.num(n["threads"]) or 1
         nodes.append({
             "name": n["name"], "state": vocab.node_state(n["state"]),
             "class": vocab.node_class(n["state"]), "open": vocab.node_schedulable(n["state"]),
             "partitions": list(n["partitions"] or []),
-            "cpu_total": slurm.num(n["effective_cpus"]) or slurm.num(n["cpus"]) or 0,
-            "cpu_used": slurm.num(n["alloc_cpus"]) or 0,
+            "cpu_total": cpu_total, "cpu_used": slurm.num(n["alloc_cpus"]) or 0, "threads": threads,
+            # The CPUs a job without GPUs may take: all but the cores kept for GPU jobs
+            # (RestrictedCoresPerGPU).
+            "cpu_room": max(0, cpu_total - slurm.node_gpu_cores(n) * threads), "cpu_only_used": 0,
             "mem_total": mem_t, "mem_used": slurm.num(n["alloc_memory"]) or 0,
             "_tres": tres, "_used": used,
         })  # fmt: skip
@@ -250,13 +259,32 @@ def _parts(text):
     return sorted({p for p in (text or "").split(",") if p}, key=natural)
 
 
-def _read_jobs(data, gres, now):
+def _gres_label(tres, gres):
+    """A job's GRES as Slurm spells a request, from its TRES: gpu:<type>:<count>, the
+    count the untyped total (a typed request counts there too, never twice), gpu:<count>
+    without a type; "" for none."""
+    total = _int(tres.get(f"gres/{gres}"))
+    if not total:
+        return ""
+    kinds = sorted(_typed(tres, gres), key=natural)
+    return f"{gres}:{','.join(kinds)}:{total}" if kinds else f"{gres}:{total}"
+
+
+def _read_jobs(data, gres, now, threads=None, config=None):
+    """The jobs of DATA. A pending job's CPUs are what it will hold (slurm.expected_cpus),
+    its partitions' nodes having THREADS ({partition: threads a core}) and jobs taking
+    what CONFIG says."""
+    threads = threads or {}
     jobs = []
     for j in data["jobs"]:
         holds = vocab.job_holds(j["job_state"])
         alloc = slurm.tres_str(j["tres_alloc_str"]) if holds else {}
         req = slurm.tres_str(j["tres_req_str"])
         start = slurm.num(j["start_time"])
+        parts = _parts(j["partition"])
+        cpus = slurm.num(j["cpus"]) or 0
+        if not holds:
+            cpus = slurm.expected_cpus(j, max((threads.get(p, 1) for p in parts), default=1), config)
         jobs.append({
             "id": j["job_id"], "label": slurm.job_label(j), "array": slurm.num(j["array_job_id"]) or "",
             "name": j["name"] or "", "user": j["user_name"], "account": j["account"] or "",
@@ -265,8 +293,8 @@ def _read_jobs(data, gres, now):
             "partition": ",".join(_parts(j["partition"])), "partitions": _parts(j["partition"]),
             "qos": j["qos"] or "", "state": vocab.job_code(j["job_state"]), "active": vocab.job_active(j["job_state"]),
             "holds": holds, "nodes": j["nodes"] or "", "hosts": slurm.hostnames(j["nodes"] or ""),
-            "node_count": slurm.num(j["node_count"]) or 0, "cpus": slurm.num(j["cpus"]) or 0,
-            "gres": (j["tres_per_node"] or "").replace("gres/", "").replace("gres:", ""),
+            "node_count": slurm.num(j["node_count"]) or 0, "cpus": cpus,
+            "gres": _gres_label(alloc if holds else req, gres), "node_cpus": slurm.job_node_cpus(j) if holds else {},
             "elapsed": max(0, now - start) if holds and start else 0,
             "limit_minutes": slurm.num(j["time_limit"]),
             "limit_unlimited": isinstance(j["time_limit"], dict) and bool(j["time_limit"].get("infinite")),
@@ -277,7 +305,7 @@ def _read_jobs(data, gres, now):
                       "gres": _int(alloc.get(f"gres/{gres}"))},
             "alloc_types": _typed(alloc, gres), "req_types": _typed(req, gres),
             "req": {"nodes": _int(req.get("node")) or slurm.num(j["node_count"]) or 0,
-                    "cpu": _int(req.get("cpu")) or slurm.num(j["cpus"]) or 0,
+                    "cpu": cpus,
                     "gres": _int(req.get(f"gres/{gres}"))},
         })  # fmt: skip
     return jobs
@@ -326,10 +354,11 @@ def _pool_name(names):
 
 
 def _qos_classes(qos_data):
-    """{QoS: {"priority", "high", "limits"}} from sacctmgr's JSON, or {} without it. A
-    QoS is high when its priority is above the lowest any QoS has (the tier that may
+    """{QoS: {"priority", "high", "limits", "team"}} from sacctmgr's JSON, or {} without
+    it. A QoS is high when its priority is above the lowest any QoS has (the tier that may
     preempt); its limits are its GrpTRES GPU quotas as the qos command reads them
-    (qos.gpu_limits: {gpu column: n})."""
+    (qos.gpu_limits: {gpu column: n}); a team's QoS is a high one with such a quota, the
+    share of the GPUs one team holds."""
     if not qos_data:
         return {}
     rows = {}
@@ -338,14 +367,15 @@ def _qos_classes(qos_data):
     floor = min((r["priority"] for r in rows.values()), default=0)
     for r in rows.values():
         r["high"] = r["priority"] > floor
+        r["team"] = r["high"] and bool(r["limits"])
     return rows
 
 
 def _user_teams(assoc_data, classes):
     """{user: [account, ...]}: each person's own accounts inside a team, a team being an
-    account that grants a high QoS its parent does not (its sub-accounts are in it). The
-    person's, not a job's: a job under another account (an admin one) still shows the
-    team the high QoS belongs to. Read from the associations the roster makes."""
+    account below the root that grants a team's QoS its parent does not (its sub-accounts
+    are in it). The person's, not a job's: a job under another account (an admin one)
+    still shows the team the QoS belongs to. Read from the associations the roster makes."""
     if not assoc_data:
         return {}
     rows = assoc_data.get("associations") or []
@@ -356,10 +386,10 @@ def _user_teams(assoc_data, classes):
             grants[a["account"]] = set(a.get("qos") or [])
 
     def in_team(account, seen=()):
-        if not account or account in seen:
+        if not account or account in seen or not parent.get(account):
             return False
         own = grants.get(account, set()) - grants.get(parent.get(account, ""), set())
-        return any((classes.get(q) or {}).get("high") for q in own) or in_team(
+        return any((classes.get(q) or {}).get("team") for q in own) or in_team(
             parent.get(account), (*seen, account)
         )
 
@@ -372,10 +402,10 @@ def _user_teams(assoc_data, classes):
 
 def _team_quotas(assoc_data, classes, jobs_data):
     """[{"team", "qos", "gpu": {column: {"used", "limit"}}}, ...] and the GPU columns: per
-    high QoS, the team account that grants it (its parent does not), its quota and what
-    its jobs hold now, counted as the qos command counts (qos.gpu_used), so the two show
-    the same figures. Every row has every column; a limit of None is none set."""
-    high = [name for name, c in classes.items() if c["high"]]
+    team's QoS, the account below the root that grants it (its parent does not), its quota
+    and what its jobs hold now, counted as the qos command counts (qos.gpu_used), so the
+    two show the same figures. Every row has every column; a limit of None is none set."""
+    high = [name for name, c in classes.items() if c["team"]]
     if not high or not assoc_data:
         return [], []
     parent, grants = {}, {}
@@ -385,6 +415,8 @@ def _team_quotas(assoc_data, classes, jobs_data):
             grants[a["account"]] = set(a.get("qos") or [])
     team_of = {}
     for account, own in grants.items():
+        if not parent.get(account):
+            continue
         for q in own - grants.get(parent.get(account, ""), set()):
             team_of.setdefault(q, account)
     used = quota.gpu_used(jobs_data)
@@ -444,16 +476,31 @@ def build(
     qos_data=None,
     assoc_data=None,
     groups=None,
+    config=None,
 ):
     """The model of one snapshot: jobs, users, why jobs wait, and the resource pools.
     TITLE names the cluster row; Slurm's ClusterName otherwise. GROUPS, the reader's group
     names, leaves out the pools of partitions closed to them, as sinfo does; None lists
-    every partition (sq -a, as sinfo -a)."""
+    every partition (sq -a, as sinfo -a). CONFIG, slurm.conf as Slurm holds it, says how
+    a pending job's CPUs will be counted."""
     now = int(time.time() if now is None else now)  # whole seconds, as Slurm keeps time
     nodes, key = _read_nodes(nodes_data, gres)
     by_name = {n["name"]: n for n in nodes}
     has_gres = any(n["gres_total"] for n in nodes)
-    jobs = _read_jobs(jobs_data, key, now)
+    threads = {}
+    for n in nodes:
+        for p in n["partitions"]:
+            threads[p] = max(threads.get(p, 1), n["threads"])
+    jobs = _read_jobs(jobs_data, key, now, threads, config)
+    # What the jobs without GPUs hold on each node: on a GPU node they have its cores
+    # outside those kept for GPU jobs (cpu_room) and no more.
+    for j in jobs:
+        if not j["holds"] or j["alloc"]["gres"]:
+            continue
+        on = j["node_cpus"] or {h: j["alloc"]["cpu"] // max(len(j["hosts"]), 1) for h in j["hosts"]}
+        for host, cpus in on.items():
+            if host in by_name:
+                by_name[host]["cpu_only_used"] += cpus
 
     # Partitions: slurm.conf order, then any seen only on a node. One hidden (Hidden=YES)
     # or closed to the reader's groups (AllowGroups) is read for its jobs, which hold
@@ -528,7 +575,7 @@ def build(
     def empty():
         return dict.fromkeys(
             ("nodes", "cpu_total", "cpu_used", "mem_total", "mem_used", "gres_total", "gres_used",
-             "idle", "off", "free", "occupancy"), 0)  # fmt: skip
+             "idle", "off", "free_gres", "free_cpu", "occupancy"), 0)  # fmt: skip
 
     pools = {"c": empty()}
 
@@ -539,7 +586,8 @@ def build(
             a[k] += n[k]
         a["idle"] += n["class"] == "idle"
         a["off"] += not n["open"]
-        a["free"] += _free(n, has_gres)
+        a["free_gres"] += _free_gres(n)
+        a["free_cpu"] += _free_cpu(n)
         # The binding resource sets how full a node is: every GPU taken is full.
         occ = 1000 * n["cpu_used"] // n["cpu_total"] if n["cpu_total"] else 0
         if n["gres_total"]:
@@ -580,7 +628,8 @@ def build(
             "class": vocab.node_class(state) if state else "", "state": vocab.node_state(state) if state else "",
             "cpu_used": cu, "cpu_total": a["cpu_total"], "mem_used": mu, "mem_total": a["mem_total"],
             "gres_used": gu, "gres_total": a["gres_total"], "idle": a["idle"], "off": a["off"],
-            "free": a["free"], "used_from": src, "nodes": a["nodes"], "occupancy": a["occupancy"],
+            "free_gres": a["free_gres"], "free_cpu": a["free_cpu"], "used_from": src, "nodes": a["nodes"],
+            "occupancy": a["occupancy"],
         }  # fmt: skip
 
     def node_row(n, parent):
@@ -588,7 +637,8 @@ def build(
             "kind": "node", "name": n["name"], "parent": parent, "class": n["class"], "state": n["state"],
             "cpu_used": n["cpu_used"], "cpu_total": n["cpu_total"], "mem_used": n["mem_used"],
             "mem_total": n["mem_total"], "gres_used": n["gres_used"], "gres_total": n["gres_total"],
-            "idle": None, "off": None, "free": _free(n, has_gres), "used_from": "nodes", "mine": n["name"] in mine,
+            "idle": None, "off": None, "free_gres": _free_gres(n), "free_cpu": _free_cpu(n), "used_from": "nodes",
+            "mine": n["name"] in mine,
             "partitions": n["partitions"],
         }  # fmt: skip
 
@@ -614,7 +664,7 @@ def build(
         pool_tree["families"].append(entry)
 
     return {
-        "cluster": cluster, "gres": key, "has_gres": has_gres, "free_what": key if has_gres else "cpu",
+        "cluster": cluster, "gres": key, "has_gres": has_gres,
         "gres_pinned": bool(gres), "jobs": [_public(j) for j in chosen],
         "users": user_rows, "user_nodes": user_nodes, "gpu_types": gpu_types,
         "qos_read": bool(classes), "teams": team_quotas, "quota_columns": quota_columns,
@@ -626,18 +676,24 @@ def build(
     }  # fmt: skip
 
 
-def _free(n, has_gres):
-    """What a node could still give a new job; nothing on one closed to work."""
+def _free_gres(n):
+    """The GRES a node could still give a new job; none on one closed to work."""
+    return max(0, n["gres_total"] - n["gres_used"]) if n["open"] else 0
+
+
+def _free_cpu(n):
+    """The CPUs a node could still give a new job without GPUs: of its free CPUs, those
+    outside the cores it keeps for GPU jobs that such jobs do not hold yet; none on one
+    closed to work."""
     if not n["open"]:
         return 0
-    if has_gres:
-        return max(0, n["gres_total"] - n["gres_used"])
-    return max(0, n["cpu_total"] - n["cpu_used"])
+    return max(0, min(n["cpu_total"] - n["cpu_used"], n["cpu_room"] - n["cpu_only_used"]))
 
 
 def _public(j):
     return {k: v for k, v in j.items()
-            if k not in ("hosts", "partitions", "alloc", "req", "active", "alloc_types", "req_types")}  # fmt: skip
+            if k not in ("hosts", "partitions", "alloc", "req", "active", "alloc_types", "req_types",
+                         "node_cpus")}  # fmt: skip
 
 
 def resource_rows(model, view, split, glyphs, cpu_nodes=True):
@@ -948,7 +1004,7 @@ def show_teams(t, model):
 
 def show_why(t, model, detail=False):
     """Why jobs wait, as a tree: family, then Slurm's code, then (-d) the partition and
-    user behind it, with Slurm's own detail for a code in a last column. Nothing is
+    user behind it, with Slurm's own words for a code in a last column. Nothing is
     written between the rows, so the tree and the figures stay unbroken; what a family
     means is in `sq --help`."""
     rows = model["why"]
@@ -994,7 +1050,7 @@ def show_why(t, model, detail=False):
             for i, (code, figs) in enumerate(code_list):
                 last = i == len(code_list) - 1
                 row(t.g["end"] if last else t.g["tee"], code, style, figs, "text",
-                    note=model["why_details"].get(code, "") if detail else "")  # fmt: skip
+                    note=model["why_details"].get(code, ""))  # fmt: skip
                 if not detail:
                     continue
                 leaves = sorted(((f"{r['partition']}\x00{r['user']}", r) for r in codes[code]), key=weight)
@@ -1008,9 +1064,10 @@ def show_why(t, model, detail=False):
         row("", "total", s, total(rows), s)
         return g
 
-    # The detail column takes what the window has left, and only when Slurm gave one.
+    # Slurm's own words for a code (Reserved for maintenance) take what the window has
+    # left, and only when Slurm gave some.
     width = 0
-    if detail and any(model["why_details"].get(r["code"]) for r in rows):
+    if any(model["why_details"].get(r["code"]) for r in rows):
         width = max(0, t.cols - grid(0).total() - 1)
         width = width if width >= 12 else 0
     sums = total(rows)
@@ -1049,10 +1106,14 @@ def show_resources(t, model, view="grouped", split=False, detail=False, cpu_node
 
     def grid(barw):
         # Who and state, then Slurm's TRES order: nodes (idle, off), CPUs, memory, GPUs and
-        # the free ones as their breakdown.
-        heads = ["NAME", "STATE", "IDLE", "OFF", "CPU", "MEMORY"] + ([gl] if has_gres else []) + ["FREE"]
-        g = Grid(t, heads, align=["l", "l", "r", "r", "l", "l"] + (["l"] if has_gres else []) + ["r"],
-                 maxw=[NAME_MAX, STATE_MAX])  # fmt: skip
+        # the free ones as their breakdown: on a cluster with GPUs, the GPUs a new job may
+        # take and the CPUs a new job without GPUs may (FREE CPU leaves out the cores a node
+        # keeps for GPU jobs).
+        free = [gl, "CPU"] if has_gres else ["FREE"]
+        heads = ["NAME", "STATE", "IDLE", "OFF", "CPU", "MEMORY"] + ([gl] if has_gres else []) + free
+        groups = [("FREE", len(heads) - 2, len(heads) - 1)] if has_gres else []
+        g = Grid(t, heads, align=["l", "l", "r", "r", "l", "l"] + (["l"] if has_gres else []) + ["r"] * len(free),
+                 maxw=[NAME_MAX, STATE_MAX], groups=groups)  # fmt: skip
         for item in rows:
             if item is None:
                 g.rule()
@@ -1071,7 +1132,9 @@ def show_resources(t, model, view="grouped", split=False, detail=False, cpu_node
                      figure(gib(r["mem_used"]), gib(r["mem_total"]), "mem", "G", barw)]  # fmt: skip
             if has_gres:
                 cells.append(figure(r["gres_used"], r["gres_total"], "gres", "", barw))
-            cells.append(count(r["free"], "ok"))
+            if has_gres:
+                cells.append(count(r["free_gres"], "ok"))
+            cells.append(count(r["free_cpu"], "ok"))
             g.row(cells, prefix=prefix, gutter=(t.g["self"], "self") if r.get("mine") else "")
         return g
 
@@ -1089,7 +1152,7 @@ def show_resources(t, model, view="grouped", split=False, detail=False, cpu_node
     if model["gres_pinned"] and not has_gres:
         out = (
             "  "
-            + t.paint("warn", f"no node advertises gres/{model['gres']}; FREE counts cpu instead.")
+            + t.paint("warn", f"no node advertises gres/{model['gres']}; FREE counts CPUs alone.")
             + "\n\n"
         )
     return out + grid(barw).render("RESOURCES", tally) + "\n"
@@ -1137,7 +1200,7 @@ def to_json(model, args):
     plain = dict.fromkeys(("end", "tee", "gap", "pipe"), "")
     resources = [item[1] for item in resource_rows(model, "grouped", True, plain) if item]
     return {
-        "cluster": model["cluster"], "gres": model["gres"], "free": model["free_what"],
+        "cluster": model["cluster"], "gres": model["gres"],
         "jobs": model["jobs"], "users": model["users"], "gpu_types": model["gpu_types"], "teams": model["teams"],
         "pending": model["why"],
         "resources": [{k: v for k, v in r.items() if k not in ("occupancy", "partitions")} for r in resources],
@@ -1148,15 +1211,17 @@ def to_json(model, args):
 
 
 QOS_TTL = 60  # how long a watch reuses an accounting read (sacctmgr asks slurmdbd)
+CONFIG_TTL = 3600  # and slurm.conf, which changes with a deploy
 _cache = {}
 
 
-def _accounting(kind, watching):
-    """sacctmgr's KIND (qos, associations), for the USERS view's high/low split and each
-    person's team; None when the accounting database does not answer (the view says so).
-    A watch reads it again every QOS_TTL seconds, not at every redraw."""
+def _accounting(kind, watching, ttl=QOS_TTL):
+    """Slurm's KIND (qos, associations: for the USERS view's high/low split and each
+    person's team; config: for the CPUs a pending job will get); None when it does not
+    answer (the view goes without). A watch reads it again every TTL seconds, not at
+    every redraw."""
     hit = _cache.get(kind)
-    if watching and hit and time.time() - hit[0] < QOS_TTL:
+    if watching and hit and time.time() - hit[0] < ttl:
         return hit[1]
     try:
         data = slurm.load(kind)
@@ -1167,11 +1232,18 @@ def _accounting(kind, watching):
 
 
 def snapshot(args):
-    """One consistent read: three controller calls, and the QoS for the USERS view."""
+    """One consistent read: three controller calls; slurm.conf, read once a watch, for the
+    CPUs pending jobs will get; the QoS for the USERS view, and the associations for its
+    teams."""
     nodes, parts, jobs = slurm.load("nodes"), slurm.load("partitions"), slurm.load("jobs")
     wanted = args.users or args.json
     qos = _accounting("qos", bool(args.interval)) if wanted else None
-    assoc = _accounting("associations", bool(args.interval)) if wanted and qos else None
+    assoc = (
+        _accounting("associations", bool(args.interval))
+        if (args.teams and args.users or args.json) and qos
+        else None
+    )
+    config = _accounting("config", bool(args.interval), CONFIG_TTL)
     me = cli.me()
     sel = Filters(me if args.me else "", args.user, args.partition, args.nodelist, args.states, args.jobs,
                   args.account, args.qos, args.name)  # fmt: skip
@@ -1186,6 +1258,7 @@ def snapshot(args):
         qos_data=qos,
         assoc_data=assoc,
         groups=reader_groups(args.all),
+        config=config,
     )
 
 
