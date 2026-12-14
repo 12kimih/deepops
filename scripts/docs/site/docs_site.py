@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --no-config --script
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml>=6"]
@@ -25,7 +25,8 @@ site (docs/deepops/docs-site.md).
 
 It needs Python 3.11 (tomllib) and PyYAML, which the script declares (PEP 723) and uv
 provides: a hook runs it as git starts it, with whatever python3 comes first on PATH, and
-a host's own (Rocky 9's is 3.9) has neither.
+a host's own (Rocky 9's is 3.9) has neither. --no-config: the script sits in pre-commit's
+copy of deepops, whose uv settings (its required-version) are not the site's.
 """
 
 import json

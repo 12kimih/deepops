@@ -67,9 +67,19 @@ class Interpreter(unittest.TestCase):
         """2026-12-14: a commit on a Rocky 9 host ran the docs-site hook with the host's
         Python 3.9, which has no tomllib: a hook runs as git starts it, by its shebang."""
         head = docs_site.__file__ and Path(docs_site.__file__).read_text().splitlines()[:5]
-        self.assertEqual(head[0], "#!/usr/bin/env -S uv run --script")
+        self.assertEqual(head[0], "#!/usr/bin/env -S uv run --no-config --script")
         self.assertIn('# requires-python = ">=3.11"', head)
         self.assertTrue(any(line.startswith("# dependencies = [") and "pyyaml" in line for line in head))
+
+    def test_the_sites_ci_runs_deepops_uv(self):
+        """2026-12-14: the sites' CI installed the newest uv, which deepops' pinned one
+        refused; the workflow runs the uv deepops requires."""
+        import re
+        import tomllib
+
+        want = tomllib.loads((sitekit.ROOT / "pyproject.toml").read_text())["tool"]["uv"]["required-version"]
+        got = re.search(r'version: "([^"]+)"', docs_site.WORKFLOW.read_text())
+        self.assertEqual(f"=={got.group(1)}" if got else None, want)
 
 
 class EachCheck(unittest.TestCase):
