@@ -41,10 +41,8 @@ slack_channels:
 slack_channel_ids: {}
 
 # Who every announcement in the announce channel notifies (a user docs' notice, which the
-# cluster bot posts: cluster_bot.notices), opening the notice's closing line (owner
-# 2026-12-02), as Slack's API writes it: @here (the channel's members online), @channel
-# (all of them), a user group by its S... ID, or empty for no one (owner 2026-12-01:
-# @here). The bot's earlier notice posts take it too, by an edit that notifies no one again.
+# cluster bot posts: cluster_bot.notices), opening the notice's closing line, as Slack's API writes it: @here (the channel's members online), @channel
+# (all of them), a user group by its S... ID, or empty for no one (@here). The bot's earlier notice posts take it too, by an edit that notifies no one again.
 slack_announce_mention: "<!here>"
 
 # Where Alertmanager posts the alerts (roles/alertmanager), where each alert group's first
@@ -54,7 +52,7 @@ slack_announce_mention: "<!here>"
 slack_alert_channel: "{{ slack_channel_targets.admin }}"
 # How often an alert still unresolved is said again, in hours: its group's message shows
 # it as it stands, and any change (a host added or recovered, all resolved) is said at
-# once, so this is only the reminder (owner 2026-12-02: once a day, every severity alike).
+# once, so this is only the reminder (once a day, every severity alike).
 # A known long issue is acknowledged in alertmanager_acknowledged (roles/alertmanager) instead. Read by
 # Alertmanager (repeat_interval) and by `cluster-bot tidy`, which deletes earlier copies
 # that only repeated the one before them sooner than this.

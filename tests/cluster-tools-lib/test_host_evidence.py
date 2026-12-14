@@ -1,6 +1,6 @@
 """cluster_tools.host_evidence on a stand-in /proc and cgroup tree, with stand-ins for
 nvidia-smi and systemctl answering as the real ones print: the facts an alert states
-that no exporter gave (owner 2026-12-04: a GPU busy with no job named no process, a
+that no exporter gave (a GPU busy with no job named no process, a
 host out of memory no person, a failed unit no result)."""
 
 import os
@@ -139,7 +139,7 @@ class Gpu(unittest.TestCase):
         with mock.patch.object(he.forbidden, "end", end), mock.patch("builtins.print"):
             self.assertEqual(he.end_gpu_processes(cfg, found, 1000), ([], found), "no mode: told only")
             ended, left = he.end_gpu_processes(dict(cfg, gpu_outside_mode="enforce"), found, 1000)
-        self.assertEqual(sorted(signalled), [100, 103], "an administrator's too (owner 2026-12-14)")
+        self.assertEqual(sorted(signalled), [100, 103], "an administrator's too")
         self.assertEqual(sorted(e["user"] for e in ended), sorted([he.name_of(2001), he.name_of(2002)]))
         self.assertEqual([r["pid"] for r in left], [101, 104])
 
@@ -206,7 +206,7 @@ class Memory(unittest.TestCase):
 
 class LoginKills(unittest.TestCase):
     def test_a_login_process_killed_at_the_memory_limit_is_an_end_told_after(self):
-        """Owner 2026-12-14: a login process the kernel killed at the person's memory limit
+        """A login process the kernel killed at the person's memory limit
         (their user slice's memory.events oom_kill) is recorded as an end, told by DM; a
         first run compares nothing, and a slice without a limit tells nothing."""
         h = Host(self)
@@ -239,7 +239,7 @@ class LoginKills(unittest.TestCase):
     def test_a_kill_at_everyones_limit_is_the_persons_end_too(self):
         """A standalone server has no limit of each person's, only everyone's together
         (user.slice memory.max, the host's memory less the system's reserve): a person's
-        process the kernel killed there is told as one at their own (owner 2026-12-14)."""
+        process the kernel killed there is told as one at their own."""
         h = Host(self)
         h.memory(f"/user.slice/user-{UID}.slice", anon=10, shmem=0)
         d = h.d / f"cgroup/user.slice/user-{UID}.slice"
@@ -740,7 +740,7 @@ class JobsOnly(unittest.TestCase):
         self.assertEqual(outside(values), {(ME, "cron-task"): 1})
 
     def test_a_persons_process_in_no_job_is_ended_where_the_rule_enforces(self):
-        """Owner 2026-12-13: using a computing node outside Slurm is forbidden, whatever
+        """Using a computing node outside Slurm is forbidden, whatever
         the process. One that has run a minute is ended and said for an hour; one just
         started (on its way into its job), a job's and one of the rule's own exempt stay."""
         h = self.host(exempt=[he.name_of(UID + 1)])

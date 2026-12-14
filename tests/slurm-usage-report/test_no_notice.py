@@ -348,7 +348,7 @@ class Recorded(StatusChannel):
         self.assertEqual((code, self.made), (0, []), err)
 
     def test_an_idle_job_not_cancelled_makes_no_notice(self):
-        """Owner 2026-12-14: no notice before a cancel, so none where the cancel is on report."""
+        """No notice before a cancel, so none where the cancel is on report."""
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(self.SETTINGS, idle_cancel="report"):
             self.run_(d)
             self.assertEqual(self.made, [])
@@ -419,7 +419,7 @@ class IoNone(unittest.TestCase):
 
 class IoRecorded(unittest.TestCase):
     """The I/O rule where nobody is told and the administrators keep the record: the cancel
-    is recorded, nothing before it (owner 2026-12-14); it comes at the same time as with no
+    is recorded, nothing before it; it comes at the same time as with no
     record."""
 
     CFG = dict(IoNone.CFG, dm_log_channel="#admins")

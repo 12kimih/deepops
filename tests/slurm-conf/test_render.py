@@ -74,7 +74,7 @@ def lines(text):
 
 
 class Retention(unittest.TestCase):
-    """Owner 2026-12-10: every kind of accounting record kept 24 months, archived first;
+    """Every kind of accounting record kept 24 months, archived first;
     one figure (slurm_db_keep_months)."""
 
     def dbd(self, **site):
@@ -278,7 +278,7 @@ class Equivalence(unittest.TestCase):
         )
 
     def test_a_default_written_out_or_left_out_is_the_same_to_slurm(self):
-        """Owner 2026-12-10: the role restates no Slurm default. Dropping such a line
+        """The role restates no Slurm default. Dropping such a line
         (a plugin of none included) is listed, the same to Slurm, and refused nowhere."""
         old = "AuthType=auth/munge\nSwitchType=switch/none\nSlurmctldPort=6817\nMinJobAge=120\n"
         diff = sc.slurm_conf_diff(old, "MinJobAge=120\n", "slurm.conf")
@@ -340,7 +340,7 @@ class Equivalence(unittest.TestCase):
 
 class Role(unittest.TestCase):
     def test_no_default_restates_slurms_own(self):
-        """Owner 2026-12-10: deepops' defaults state only what differs from Slurm's
+        """Deepops' defaults state only what differs from Slurm's
         (plugins/filter/slurm_conf.py DEFAULTS, NONE_IS_UNSET): 15 such keys had to be
         nulled one by one by a site that wanted Slurm's defaults."""
         v = role_variables("slurm")

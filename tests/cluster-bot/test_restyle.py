@@ -1,7 +1,6 @@
 """cluster_bot.restyle: every message of the bot's, in a channel or a thread, records too,
 takes on a later look that changed only its form, in place; the copies of an earlier look
-the first restyle kept go, logged; integrations' messages are never touched (owner
-2026-11-30)."""
+the first restyle kept go, logged; integrations' messages are never touched."""
 
 import json
 import re
@@ -112,7 +111,7 @@ class Rules(unittest.TestCase):
         self.assertIn(":red_circle: alice", shown, "a row keeps its mark, as today's")
 
     def test_the_earlier_marks_become_todays_in_an_alerts_attachment_too(self):
-        """Owner 2026-11-30: the circles and the white check back."""
+        """The circles and the white check back."""
         m, applied = restyled(rich.message(OLD)["text"], rich.blocks(OLD))
         self.assertIn("today's marks", applied)
         self.assertNotIn("small_red_triangle", str(m))
@@ -141,16 +140,16 @@ class Rules(unittest.TestCase):
         for now in ("user1: 21.6T (한도 10T 초과)", "user2: 9.86T (경고 수준 9T 초과, 한도 10T)",
                     "+1.82T\n\n경고 수준 초과 사용자", "한도 적용 시작: 2026-12-09 (master:/home, gpu8:/scratch)\n"):  # fmt: skip
             self.assertIn(now, shown)
-        # Owner 2026-12-03: a public record names no one's next step; the DM keeps it.
+        # A public record names no one's next step; the DM keeps it.
         self.assertNotIn("내 현황", shown)
         self.assertNotIn("usage disk", shown)
-        # Owner 2026-12-01: the fuller filesystem's group goes from the earlier cards too.
+        # The fuller filesystem's group goes from the earlier cards too.
         self.assertNotIn("여유 공간 부족", shown)
         self.assertNotIn("가장 많이 쓰는 분", shown)
         self.assertEqual(restyled(m["text"], m["blocks"])[1], [], "today's look: nothing more")
 
     def test_a_shared_place_loses_its_host_where_the_nodes_mount_it(self):
-        """Owner 2026-12-03: "/home" is the same on every node; an earlier card or DM that
+        """ "/home" is the same on every node; an earlier card or DM that
         said "m1:/home" says "/home" once Prometheus shows the nodes mount it, and a node's
         own disk ("m1:/") keeps its host."""
         blocks = [old_title("디스크 사용량", "2026-11-30"),
@@ -165,7 +164,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(restyle.restyled(m, restyle.Context(shared=("m1:/home",)))[1], [], "once")
 
     def test_an_old_days_summary_takes_the_day_messages_title(self):
-        """Owner 2026-11-30: "일간" read as an old message; the summary keeps the title."""
+        """ "일간" read as an old message; the summary keeps the title."""
         blocks = [
             old_title("일간 GPU 사용", "2026-11-29"),
             rich.context("스레드의 시간별 기록 24건에서 셌습니다 (1건 = 1시간)."),
@@ -176,7 +175,7 @@ class Rules(unittest.TestCase):
         self.assertIn("집계: 시간별 기록 24건, 1시간 단위.", rich.read(m["blocks"]))
 
     def test_an_earlier_table_header_is_drawn_again_aligned(self):
-        """Owner 2026-11-30: "주인" and "안 쓴 기간" as nouns; the table is drawn again so
+        """ "주인" and "안 쓴 기간" as nouns; the table is drawn again so
         its columns line up under the new header, the cells as they were."""
         from cluster_tools import disk_report
 
@@ -195,7 +194,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(rich.read(m["blocks"]), slack.FOLD_TEXT["ko"].format(n=20, until="22:00"))
 
     def test_every_message_the_code_posted_reads_as_todays_whole(self):
-        """Owner 2026-12-01: an earlier message reads as today's, whole, no part the code
+        """An earlier message reads as today's, whole, no part the code
         dropped left. Each fixture is what one renderer posted in a channel at a commit,
         made by that commit's own code from restyle_cases' data (restyle_fixtures.py);
         restyled, it is what today's code posts for the same data, every message, block
@@ -253,13 +252,13 @@ class Rules(unittest.TestCase):
                 self.assertEqual(again, [[]] * len(got), "today's look: nothing more")
 
     def test_an_io_dm_of_the_byte_measure_keeps_its_facts_in_todays_wording(self):
-        """Owner 2026-12-01: an earlier I/O DM's copy in the DM log reads as today's, with
+        """An earlier I/O DM's copy in the DM log reads as today's, with
         the figures it had (a node's bytes against the disk's throughput), never today's
         measure it did not have."""
         old = json.loads((FIXTURES / "io-dm-2026-11-30-80faa59d.json").read_text())
         m, names = restyle.restyled(old)
         self.assertEqual(names, ["today's words", "no step line"])
-        # Owner 2026-12-04: the line naming a command goes from the earlier DMs' copies too.
+        # The line naming a command goes from the earlier DMs' copies too.
         self.assertEqual(
             m["text"],
             "`/home` 쓰기 평균 400M/s, 디스크 처리량의 50% (최근 15분 평균, `n1` 노드).\n"
@@ -269,7 +268,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(rich.markdown(m["blocks"][1]), m["text"], "the blocks say it too")
 
     def test_an_io_dm_of_the_share_takes_todays_name_and_bullets(self):
-        """Owner 2026-12-05: the rule is 과다 점유; an earlier DM's copy (the share on its
+        """The rule is 과다 점유; an earlier DM's copy (the share on its
         first line, the slow nodes on the next, the rule titled 공유 스토리지 부하) reads as
         today's: the name first, the two measures as bullets, the sources under 출처."""
         text = ("`/home` I/O 점유율: 71% (최근 15분, 알림 기준 40%)\n같은 시각 `/home` 응답 지연: 노드 2대\n"
@@ -302,7 +301,7 @@ class Rules(unittest.TestCase):
             self.assertEqual(restyle.restyled(m)[1], [], "once")
 
     def test_a_disk_dm_takes_todays_bullets_with_the_facts_it_had(self):
-        """Owner 2026-12-05: the disk DM states its figures as bullets under where the
+        """The disk DM states its figures as bullets under where the
         person stands. An earlier DM's copy in the DM log takes that frame with the two
         facts it had; an amount it never stated is not made up, and the card's note,
         which says the day for its places, is left."""
@@ -322,7 +321,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(restyle.restyled({"text": note, "blocks": rich.blocks(note)})[1], [])
 
     def test_a_dms_copy_says_the_rule_directly_as_todays(self):
-        """Owner 2026-12-07: no case where nothing happens, no edge of the implementation."""
+        """No case where nothing happens, no edge of the implementation."""
         start = maintenance_window.when("2026-12-09T02:00")
         moved = maintenance_window.move_text(
             start, start + 3600, [("/a", "/b")], {"cancel": ["1"], "pending": ["3"]}
@@ -345,7 +344,7 @@ class Rules(unittest.TestCase):
                 self.assertEqual(restyle.restyled(m)[1], [], "once")
 
     def test_a_place_the_disk_report_no_longer_shows_goes_from_its_earlier_cards(self):
-        """Owner 2026-12-02: a filesystem only counted (a login node's own disk) left the
+        """A filesystem only counted (a login node's own disk) left the
         disk report; its part goes from the earlier cards, its tables and their small print
         from the thread's pages, its figure from the card's fallback, and nothing else."""
         from cluster_tools import disk_report
@@ -386,7 +385,7 @@ class Rules(unittest.TestCase):
         )
 
     def test_a_line_naming_a_command_goes_from_every_earlier_message(self):
-        """Owner 2026-12-04: no message ends with "내 현황: `usage ...`"; an earlier DM's
+        """No message ends with "내 현황: `usage ...`"; an earlier DM's
         copy in the DM log, a record and a card's small print lose the line, and the I/O
         DM's pointer to the docs with it, each in its blocks and its fallback alike."""
         dm = {"text": "`n1:/home` 사용량 9.5T: 경고 수준 9T 초과\n내 현황: `usage storage`",
@@ -415,7 +414,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(restyle.restyled(facts)[1], [], "a line that only starts alike is a fact: it stays")
 
     def test_an_earlier_disk_card_gets_its_largest_users_from_its_thread(self):
-        """Owner 2026-12-02: an earlier message reads as today's, what today adds too. Each
+        """An earlier message reads as today's, what today adds too. Each
         place's largest users go after its gauge, before who is past a level, from the
         thread's table of the same people; a second run adds nothing; without the table
         (no thread, or another place's) nothing is added."""
@@ -446,7 +445,7 @@ class Rules(unittest.TestCase):
         )
 
     def test_every_earlier_gpu_message_gets_todays_gpu_hours_over_its_window(self):
-        """Owner 2026-12-03: the day message, a day's summary and a week each show "GPU 시간
+        """The day message, a day's summary and a week each show "GPU 시간
         상위", drawn from Prometheus over the window its header names (the day, the day
         so far, the week ending when it was posted), in place of an earlier list; without
         Prometheus a message stays as it is; a second run changes nothing."""
@@ -559,7 +558,7 @@ class Rules(unittest.TestCase):
         self.assertTrue(said and "none is taken out" in said[0], said)
 
     def test_a_job_notice_title_loses_its_count(self):
-        """Owner 2026-12-03: no count in a title; how many jobs the bullets show
+        """No count in a title; how many jobs the bullets show
         (cluster_tools.job_notice.render)."""
         from cluster_tools import job_notice
 
@@ -579,7 +578,7 @@ class Rules(unittest.TestCase):
 
 
 class StatusTitles(unittest.TestCase):
-    """Owner 2026-12-06: every status message is titled in one form, "<자원> 사용 현황"
+    """Every status message is titled in one form, "<자원> 사용 현황"
     (a week's "주간 <자원> 사용 현황"), built in one place (cluster_tools.cards.status_title);
     an earlier title is renamed in place, once, and what finds a message by its title
     finds it under either."""
@@ -700,7 +699,7 @@ class StatusTitles(unittest.TestCase):
 
 
 class AdminTitles(unittest.TestCase):
-    """Owner 2026-12-07: every administrators' day log is titled by one builder
+    """Every administrators' day log is titled by one builder
     (cluster_tools.cards.day_log: its name and day the header, how many the first line),
     each log its own name; a title of theirs is a name, its count the line below
     (cards.counted). An earlier message is brought to that look in place, once."""
@@ -780,7 +779,7 @@ class AdminTitles(unittest.TestCase):
 
 
 class LaterClocks(unittest.TestCase):
-    """Owner 2026-12-07: a time to come on another day than the message's says its date
+    """A time to come on another day than the message's says its date
     (cluster_tools.dates.moment); an earlier message that wrote such a clock alone takes
     the date from its own moment (ts), once; a clock later the same day stays."""
 
@@ -847,7 +846,7 @@ class Run(unittest.TestCase):
         return rich.read(self.ch.at(ts)["blocks"]).startswith(":small_red_triangle:")
 
     def test_every_message_of_the_bots_in_every_thread_takes_todays_look(self):
-        """Owner 2026-11-30: thread replies in an earlier look stood; a look is no record,
+        """Thread replies in an earlier look stood; a look is no record,
         so a record takes it too, its facts and its mark kept, under a deleted message
         too; an integration's message is counted, never tried."""
         card = self.ch.add(

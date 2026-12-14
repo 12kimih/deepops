@@ -28,7 +28,7 @@ def info(path=None):
     return dict(_read(path or PATH))
 
 
-# The names a cluster goes by, one scheme for every cluster (owner 2026-12-14), all from
+# The names a cluster goes by, one scheme for every cluster, all from
 # cluster_info: the system ID `<org>-cluster` (name: its repositories <name>-config, -docs
 # and -bot, its Slack app, the alerts' label), the name people see `<Org> cluster` (title:
 # sq's header, the login banner), the same in Korean `<Org> 클러스터` and the user docs

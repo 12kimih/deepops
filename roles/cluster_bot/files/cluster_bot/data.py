@@ -23,8 +23,7 @@ removal that fails is told to the administrators once per reason, never every ro
 
 The service's listing says the cleanup's mode (cluster_tools.enforcement, the service's
 setting shared_space_data_cleanup) and whether the clock it reads is recorded there
-(cluster_tools.cleanup clock_known). On report the requester is told nothing (owner
-2026-12-14: a DM only of what is done): grace_days after the entry was first due it is
+(cluster_tools.cleanup clock_known). On report the requester is told nothing (a DM only of what is done): grace_days after the entry was first due it is
 told to the administrators once as one the cleanup would have removed ("would_remove"),
 never removed (the service refuses too), and on enforce the entry gets a notice of a
 removal first. On
@@ -145,8 +144,7 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True,
     it) is updated; the first round only learns what ended already. Failed when the
     service cannot be read: nothing changes. A SAY that raises is said (LOG) and its mark
     taken back, so the next round tells that one again; it never stops the round nor
-    repeats what was told. With REQUIRES_NOTICE (cluster_removal_requires_notice, owner
-    2026-12-14) a removal waits for a notice that reached its requester, its grace counted
+    repeats what was told. With REQUIRES_NOTICE (cluster_removal_requires_notice) a removal waits for a notice that reached its requester, its grace counted
     from the delivery (cluster_tools.notices.attempt delivered): one nobody got is tried
     again each round, the entry stays, and past its grace the administrators hear so once;
     where the cluster tells nobody (TELLS false) none is sent, so nothing goes. Without it

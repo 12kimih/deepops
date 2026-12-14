@@ -66,7 +66,6 @@ def decided_admin(outcome, approved, by):
 
 def decided(message, line):
     """(text, blocks) of a held MESSAGE (Slack's, as the button's payload carries it) once
-    decided: all it said, as it said it, its buttons gone, and LINE below (owner
-    2026-11-29: an edit never takes a record away)."""
+    decided: all it said, as it said it, its buttons gone, and LINE below (an edit never takes a record away)."""
     kept = [b for b in message.get("blocks") or [] if b.get("type") != "actions"]
     return f"{message.get('text', '')}\n{line}", kept + [rich.section(line)]

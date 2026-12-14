@@ -159,7 +159,7 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(unavailable[0][2], report.datetime.fromtimestamp(NOW).isoformat(timespec="seconds"))
 
     def test_span(self):
-        # one Korean form for every message (owner 2026-12-03), never squeue's clock-like one
+        # one Korean form for every message, never squeue's clock-like one
         from cluster_tools.render import span
 
         self.assertEqual(span(93784), "1일 2시간")
@@ -311,19 +311,18 @@ class RenderTests(unittest.TestCase):
             len(rich.read(summary)), slack.MAX_PAGE, "the card is one message, whatever the size"
         )
         self.assertLessEqual(len(summary[0]["text"]["text"]), 150)
-        # One noun for these jobs in the notification, the card and the thread (owner,
-        # 2026-11-27).
+        # One noun for these jobs in the notification, the card and the thread.
         for shown in (text, rich.read(summary), rich.read(thread[0][1])):
             self.assertIn(report.IDLE_JOB, shown)
         self.assertIn(f"*{report.DOWN_TITLE}*", rich.read(summary))
         self.assertNotIn("<@", str(summary) + str(thread), "a record names, never mentions")
-        # The time the card stands for, in its header (owner 2026-11-30: small print went unseen).
+        # The time the card stands for, in its header (small print went unseen).
         when = report.datetime.fromtimestamp(data["now"])
         self.assertTrue(summary[0]["text"]["text"].endswith(f"{when:%Y-%m-%d %H:%M} 기준"), summary[0])
         self.assertNotIn("기준", rich.read(summary[1:]))
 
     def test_every_status_message_shows_gpu_hours_alike(self):
-        """Owner 2026-12-03: the day message, the day's summary and the week each show the
+        """The day message, the day's summary and the week each show the
         GPU-hours their window held by person (collect_hours: today so far, the day, the
         week), the same part, the same row ("260시간 (유휴 12%)"), the first cards.TOP;
         never GPUs held now, nor a list of idle hours alone."""
@@ -405,7 +404,7 @@ class RenderTests(unittest.TestCase):
 
     def test_an_idle_job_leaves_everyone_in_the_per_person_table(self):
         """The per-person table lists every running GPU job, not the idle section's last
-        owner's jobs (owner 2026-11-26: with one job leaving its GPUs idle, the thread showed only it)."""
+        owner's jobs (with one job leaving its GPUs idle, the thread showed only it)."""
 
         def gpu_job(jid, user, idle):
             return {"id": jid, "label": jid, "user": user, "runtime": 7200, "gpus": [("gpu1", int(jid))],
@@ -492,7 +491,7 @@ class RunTests(unittest.TestCase):
         return dms, kept, codes
 
     def test_the_clock_is_saved_and_nobody_told_before_a_cancel(self):
-        """Owner 2026-12-14: no DM comes before the cancel (here on report: none at all)."""
+        """No DM comes before the cancel (here on report: none at all)."""
         idle = [idle_job("1", "alice"), idle_job("2", "bob")]
         with tempfile.TemporaryDirectory() as d:
             dms, _, codes = self.run_hours(d, [NOW, NOW + 3600], idle)
@@ -506,7 +505,7 @@ class RunTests(unittest.TestCase):
     def test_one_message_a_day_a_record_an_hour_and_the_days_summary_after_midnight(self):
         """Decision 12 (2026-11-28): 24 posts a day became one message, edited hourly; each
         hour's full record is appended under it once and never touched again, the summary
-        included (owner 2026-11-29: an edit never takes a record away)."""
+        included (an edit never takes a record away)."""
         midnight = report.datetime.fromtimestamp(NOW).replace(hour=0, minute=0, second=0).timestamp()
         hours = [midnight + 3600 * h for h in (2, 3, 4)]
         with tempfile.TemporaryDirectory() as d:
@@ -527,7 +526,7 @@ class RunTests(unittest.TestCase):
                 shown = "\n".join(replies)
                 self.assertIn("(alice)", shown, "the owner named as text")
                 self.assertIn("`1`", shown, "the hour's jobs leaving their GPUs idle, in full")
-            self.assertEqual(dms, [], "no DM before a cancel (owner 2026-12-14)")
+            self.assertEqual(dms, [], "no DM before a cancel")
             dms, kept2, _ = self.run_hours(d, [midnight + 86400 + 600], [idle_job("1", "alice")])
             summary = kept2[key][0]
             self.assertTrue(summary[0].startswith(f"{report.DAY_TITLE} "), summary[0])
@@ -606,7 +605,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_a_config_with_the_retired_ways_to_tell_still_loads_and_ignores_them(self):
         """notify, disk_notify and disk_fill_mentions retired (decision 12), disk_fill and
-        disk_fill_top (owner 2026-12-01): a host gets the package before its role rewrites
+        disk_fill_top: a host gets the package before its role rewrites
         the config."""
         cfg = self.load(notify=["mention"], disk_notify=["mention"], disk_fill_mentions=3, disk_fill=0.8,
                         disk_fill_top=5)  # fmt: skip
@@ -621,7 +620,7 @@ class ConfigTests(unittest.TestCase):
         self.assertNotIn("cancel_after_hours", old)
 
     def test_no_repeat_is_read(self):
-        """Owner 2026-12-14: nothing is told again while it lasts. A config still carrying
+        """Nothing is told again while it lasts. A config still carrying
         a repeat (written before its role was rerun) loads, and it is never read."""
         old = self.load(notify_repeat_hours=0, disk_repeat_days=7, io_repeat_hours=6, ssh_repeat_hours=24,
                         notice_repeat_hours={"resource": 1, "limit": 24, "warning": 168})  # fmt: skip
@@ -658,7 +657,7 @@ def rich_text(call):
 
 
 class CancelTests(unittest.TestCase):
-    """Cancelling (owner 2026-12-14): any job, batch or interactive, in the run that finds
+    """Cancelling: any job, batch or interactive, in the run that finds
     it idle idle_hours, with no notice before; one DM per person after, for all their
     jobs that went."""
 
@@ -700,7 +699,7 @@ class CancelTests(unittest.TestCase):
         return [c.args[1] for c in run.call_args_list if c.args[0] == "scancel"]
 
     def test_cancelled_in_the_run_that_finds_it_and_nobody_told_before(self):
-        """Owner 2026-12-14: no notice comes before a cancel."""
+        """No notice comes before a cancel."""
         self.assertEqual(self.run_act([self.job("7")]), ["7"])
         self.assertEqual([c.kwargs["kind"] for c in self.slack.dm.call_args_list], ["idle-cancelled"])
         self.assertEqual(self.run_act([self.job("7", since=NOW - 23 * 3600)]), [], "not before its time")
@@ -726,7 +725,7 @@ class CancelTests(unittest.TestCase):
 
     def test_marked_where_only_an_administrator_writes_then_cancelled(self):
         """The job's AdminComment carries the rule's mark before its scancel: the MailProg
-        (job_notice) then sends no end notice of its own (owner 2026-12-01)."""
+        (job_notice) then sends no end notice of its own."""
         from cluster_tools import vocab
 
         self.assertEqual(self.run_act([self.job("7")]), ["7"])
@@ -797,7 +796,7 @@ class CancelTests(unittest.TestCase):
         self.slack.post.assert_not_called()
 
     def test_the_dm_states_the_criterion_and_the_measure(self):
-        """Owner 2026-12-05: a DM that judges a job says by which figures: how many jobs,
+        """A DM that judges a job says by which figures: how many jobs,
         each with how long its GPUs were idle by the rule's clock and the highest any
         reached in the window, then the criteria the rule's settings give."""
         cfg = dict(self.CFG, idle_hours=2, idle_util_threshold=5)
@@ -882,8 +881,8 @@ class WeeklyTests(unittest.TestCase):
             return [{"metric": {"user": u}, "value": [0, str(v)]} for u, v in values.items()]
 
     def test_the_summary_lists_the_top_by_gpu_hours_mentioning_no_one(self):
-        """Owner, 2026-11-28: the weekly summary mentions no one; it names the top people
-        by GPU-hours, as plain names, each with their idle share. Owner 2026-12-01: no
+        """The weekly summary mentions no one; it names the top people
+        by GPU-hours, as plain names, each with their idle share. No
         list ranked by idle hours."""
         rows = report.collect_week(self.Prom(), 0)
         self.assertEqual([r["user"] for r in rows], ["bob", "alice", "carol"], "the most held first")

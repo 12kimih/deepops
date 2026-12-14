@@ -7,7 +7,7 @@
     ended_series(rule, ended, kept, now)   -> {series: when it was ended}, KEEP seconds long
     start_of(stat), running_for(stat, up)  -> a process's start time; how long it has run
 
-A rule that forbids a thing ends it at once (owner 2026-12-13): the program that measures
+A rule that forbids a thing ends it at once: the program that measures
 the thing on its host ends what it found in the same run (cluster_tools.egress_metrics a
 tunnel program, cluster_tools.host_evidence a process on a GPU in no job and a container
 outside Slurm, stopped and never removed), so what is forbidden is judged once. What it
@@ -22,7 +22,7 @@ producer's own measure: a rule on report, or a process that would not end. That 
 alert that was there before.
 
 Each rule's MODE is the site's ("enforce" or "report": cluster_end_tunnels and the like, roles/
-deploy_defaults). No person is exempt (owner 2026-12-14; the jobs-only rule's own list
+deploy_defaults). No person is exempt (the jobs-only rule's own list
 aside, roles/node_user_policy), and the accounts outside the people's UIDs are never
 touched: the caller leaves them out of FOUND, and its JUDGE, asked again right
 before the signal, refuses anything that is no longer what it was. A process is signalled

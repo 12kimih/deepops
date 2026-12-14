@@ -303,7 +303,7 @@ def duration(seconds, short=True):
 
 
 def span(seconds):
-    """A duration as every Korean message says it (owner 2026-12-03: one format, never a
+    """A duration as every Korean message says it (one format, never a
     clock-like H:MM:SS): "45분", "5시간", "5시간 12분", "3일 2시간"; "0분" under a minute."""
     minutes = int(seconds) // 60
     days, rest = divmod(minutes, 1440)

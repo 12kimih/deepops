@@ -165,7 +165,7 @@ class Cleanup(Base):
 
     def test_a_file_goes_only_once_its_owner_was_told(self):
         """A file goes by its notice, not by the day it was listed: one that reached its
-        owner while it was listed, the grace period ago (owner 2026-12-14)."""
+        owner while it was listed, the grace period ago."""
         old = self.file("alice/run1/out.bin", 70)
 
         def run(day, told, **cfg):  # noqa: E306
@@ -191,7 +191,7 @@ class Cleanup(Base):
         self.assertFalse(run(24, {"alice": NOW + 10 * DAY})[0], "the grace period after the notice")
 
     def test_a_notice_that_reached_no_one_removes_nothing(self):
-        """Owner 2026-12-14: a removal waits for a notice that reached its owner (TOLD is
+        """A removal waits for a notice that reached its owner (TOLD is
         when it first did); one that reached no one keeps the files, counted, however long
         ago it was tried. A later notice not delivered leaves the one before standing."""
         old = self.file("alice/run1/out.bin", 70)
@@ -738,7 +738,7 @@ class FillHost(Host):
 
 
 class AboveFill(Base):
-    """above_fill and down_to_fill (owner 2026-12-06, 2026-12-08): a unit is listed without a
+    """above_fill and down_to_fill: a unit is listed without a
     date while there is room; over the level the units unused longest get one, as many as
     bring the fill down, and go grace_days later unless there is room again by then."""
 

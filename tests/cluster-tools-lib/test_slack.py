@@ -79,7 +79,7 @@ class SlackTests(unittest.TestCase):
         )
 
     def test_a_dm_is_delivered_only_once_slack_confirmed_it(self):
-        """Owner 2026-12-06: no rule acts on a notice whose delivery was not confirmed.
+        """No rule acts on a notice whose delivery was not confirmed.
         A person not linked to Slack (no member) and a dry run raise NotDelivered, and
         an answer without the message's ts is a failure, never a delivery."""
         d = tempfile.TemporaryDirectory()
@@ -275,7 +275,7 @@ class DmLogTests(unittest.TestCase):
         self.assertTrue(slack.shows_alike(copy["blocks"], sent["blocks"]), "the DM's own blocks, nothing cut")
         self.assertEqual([r["metadata"]["event_payload"]["part"] for r in (head, copy)], [0, 1])
         self.assertEqual(day["text"], cards.day_log("dm-log", time.strftime("%Y-%m-%d"), 1)[0])
-        # Its header the log's name and day, how many its first line (owner 2026-12-07).
+        # Its header the log's name and day, how many its first line.
         self.assertEqual(
             rich.read(day["blocks"]).split("\n")[:2],
             [f"Notices to people  {time.strftime('%Y-%m-%d')}", "1 notice, each in the thread"],
@@ -339,7 +339,7 @@ class DmLogTests(unittest.TestCase):
                 self.assertEqual(self.days(), [])
 
     def test_a_cluster_that_tells_no_one_keeps_the_same_record_and_sends_nothing(self):
-        """Owner 2026-12-13: what a person would have been told is in the administrators'
+        """What a person would have been told is in the administrators'
         daily thread, word for word, and reaches no person."""
         sender = Sender(self.ch, tells=False)
         text = "Your job left its GPUs idle."
@@ -450,7 +450,7 @@ class DmCountTests(unittest.TestCase):
 
 
 class ClosingMention(unittest.TestCase):
-    """Owner 2026-12-02: a notice's mention opens its closing line ("궁금한 점은 ... 남겨
+    """A notice's mention opens its closing line ("궁금한 점은 ... 남겨
     주세요."), read as part of that sentence, not leading the message."""
 
     ASK = "궁금한 점은 #infra-help 채널에 편하게 남겨 주세요."

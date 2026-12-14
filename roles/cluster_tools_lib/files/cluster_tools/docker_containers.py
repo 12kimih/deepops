@@ -7,7 +7,7 @@ made a container (everyone in its group speaks to one root daemon), so its owner
 one person whose home directory holds its bind mounts (owner()), "" when they name
 nobody or several people. A person's container the rule ends is stopped and removed,
 as `docker stop` then `docker rm` without -v: its volumes stay, named or not, and what
-its bind mounts wrote stays where it is (owner 2026-12-14). Any other stopped container
+its bind mounts wrote stays where it is. Any other stopped container
 stays until docker-prune.timer (roles/docker) removes what is stopped and old.
 
     listed(socket)              every container (GET /containers/json?all=1), None
@@ -103,8 +103,7 @@ def outside(container, label):
 
 def remove_outside(mode, path, label, containers, made_before, homes, log):
     """Stop and remove, on MODE, the containers of CONTAINERS the rule forbids: running,
-    without LABEL, made before MADE_BEFORE and a person's (owner(); nobody is exempt,
-    owner 2026-12-14). The containers left, and the labels of those removed (user,
+    without LABEL, made before MADE_BEFORE and a person's (owner(); nobody is exempt). The containers left, and the labels of those removed (user,
     process: its name)."""
     found = []
     for container in containers:

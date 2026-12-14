@@ -421,7 +421,7 @@ class Metrics(unittest.TestCase):
 
 
 class Announced(unittest.TestCase):
-    """A limit with "from" is told before it is enforced (owner 2026-11-28): its levels and
+    """A limit with "from" is told before it is enforced: its levels and
     its date are exported at once, the kernel gets it only from then, and the metrics run
     sets it on the day by itself."""
 

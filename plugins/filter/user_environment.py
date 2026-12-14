@@ -15,12 +15,12 @@ read-only cache is published under a name of its own (SHARED_HF_HUB_CACHE) that 
 read from, never as the library's default (a writer-owned HF_HUB_CACHE fails every
 download not yet in it, and older huggingface_hub releases a moved branch too).
 
-Three kinds of value are refused, as none is the cluster's to set (owner 2026-12-02):
+Three kinds of value are refused, as none is the cluster's to set:
 a login value equal to the library's own default (TOOL_DEFAULTS: it changes nothing but
 hides the user's XDG_CACHE_HOME), what only the user's terminal can know (TERMINAL: its
 type, size and whether the user wants colour at all), and a standard command's output
 format (STANDARD_FORMATS: scripts and agents read that output as the command's
-documentation shows it). COLORTERM is the cluster's default (owner 2026-12-02: 24-bit
+documentation shows it). COLORTERM is the cluster's default (24-bit
 colour without setting each client): sshd accepts the client's own, which wins.
 """
 

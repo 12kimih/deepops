@@ -136,7 +136,7 @@ class Tidy(unittest.TestCase):
             self.assertIn(ts, kept)
         self.assertEqual(pauses, [tidy.PAUSE] * 2)
         self.assertTrue(next(a for a in actions if a["ts"] == self.bans).get("done"))
-        # Logged whole first, with the reply it took (owner 2026-11-29).
+        # Logged whole first, with the reply it took.
         [day] = [
             m for m in self.slack.posts("CADMIN") if m["text"].startswith(f"{cards.DAY_LOGS[remove.LOG][0]} ")
         ]
@@ -280,7 +280,7 @@ class Unmentioning(unittest.TestCase):
 
 
 class AlertRepeats(unittest.TestCase):
-    """Owner 2026-12-02: an unresolved alert is said again once a day, not every hour; the
+    """An unresolved alert is said again once a day, not every hour; the
     copies an alert thread holds that only repeated the one before, sooner than the
     reminder interval, go (cluster_tools.alert_notices.repeats), logged whole first; a change, the
     first notice's record and today's daily reminder stay."""
@@ -369,8 +369,7 @@ class Config(unittest.TestCase):
 
 
 class StatusChannel(unittest.TestCase):
-    """Owner 2026-11-30: the hourly GPU posts of before the day's one message go. Owner
-    2026-12-01: each dated report (the GPU day message, the disk report, the weekly
+    """The hourly GPU posts of before the day's one message go. Each dated report (the GPU day message, the disk report, the weekly
     summary) is a message of its own and stays; only the pin moves to today's."""
 
     def test_the_hourly_posts_go_every_dated_report_stays(self):
@@ -405,8 +404,8 @@ class StatusChannel(unittest.TestCase):
 
 
 class Clearances(unittest.TestCase):
-    """What the owner ordered cleared (tidy.CLEARANCES) goes through its day and no later:
-    owner 2026-12-01, the disk reports of 11-26 and before go, those of 11-27 on stay; the
+    """What the administrators approved clearing (tidy.CLEARANCES) goes through its day and no later:
+    the disk reports of 11-26 and before go, those of 11-27 on stay; the
     hourly GPU posts went through the day's one message (decision 12, 2026-11-28)."""
 
     def posted(self, s, m, when):
@@ -439,7 +438,7 @@ class Clearances(unittest.TestCase):
             self.assertEqual(self.planned(self.posted(s, kept, "2026-11-26 09:00")), [], "a kept one stays")
 
     def test_an_old_disk_report_restyled_to_todays_title_still_goes(self):
-        """Owner 2026-12-06: the disk status message is "디스크 사용 현황"; the restyle
+        """The disk status message is "디스크 사용 현황"; the restyle
         renames an old look's title too, and the clearance still knows it by either
         (cards.status_titles), through its day and no later."""
         from cluster_bot import restyle
@@ -458,7 +457,7 @@ class Clearances(unittest.TestCase):
                 self.assertEqual(self.planned(self.posted(FakeChannel(), renamed, "2026-11-27 09:00")), [])
 
     def test_the_first_weekly_summary_goes_and_no_later_one(self):
-        """Owner 2026-12-03: the first weekly summary (English, 0 GPU-hours, 2026-11-23)
+        """The first weekly summary (English, 0 GPU-hours, 2026-11-23)
         goes; a weekly of a later day, or one the bot keeps, stays."""
         title = "GPU usage, last 7 days: 0 GPU-hours held, 0 idle (0%)"
         first = {"text": title, "blocks": [{"type": "header", "text": {"type": "plain_text", "text": title}}]}
@@ -499,7 +498,7 @@ class Clearances(unittest.TestCase):
 
 
 class Records(unittest.TestCase):
-    """A tidy never takes the only copy of a record (owner 2026-12-01, after c5d372cc's rule
+    """A tidy never takes the only copy of a record (after c5d372cc's rule
     took three days' disk reports): each rule says where what it deletes survives, a
     message the bot keeps is never planned, and no rule matches a message any of the
     cluster's dated reports and logs ever posted, in any look since it began."""
@@ -511,7 +510,7 @@ class Records(unittest.TestCase):
 
         for c in tidy.CLEARANCES:
             date.fromisoformat(c.through)  # the last day it covers, a real date
-            self.assertRegex(c.word, r"owner \d{4}-\d{2}-\d{2}", c.what)
+            self.assertRegex(c.word, r"approved \d{4}-\d{2}-\d{2}", c.what)
 
     def test_a_kept_message_is_never_planned(self):
         """Whatever a rule says: a rule matching everything plans no message with a key."""

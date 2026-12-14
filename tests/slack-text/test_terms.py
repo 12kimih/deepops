@@ -50,7 +50,7 @@ class Glossary(unittest.TestCase):
                     self.assertEqual(len(terms.scan_site()), 1, "the staged tree, as the hook names it")
 
     def test_the_site_config_names_no_retired_command(self):
-        """The site config's hook refuses a retired command's name (owner, 2026-11-27: no
+        """The site config's hook refuses a retired command's name (no
         text sends people to a command that is gone), as deepops' and the docs' own checks."""
         old, new = next(iter(retired_names.RETIRED.items()))
         with tempfile.TemporaryDirectory() as tmp:
@@ -137,7 +137,7 @@ class Glossary(unittest.TestCase):
         return terms.title_violations(ENTRIES, rel, text.split("\n"))
 
     def test_one_thing_has_one_name_in_titles_and_sentences(self):
-        """Owner, 2026-11-29: the 2026-11-27 split (중단 노드 in a title, 쓸 수 없는 노드 in
+        """The 2026-11-27 split (중단 노드 in a title, 쓸 수 없는 노드 in
         a sentence) is retired; the word is the same in both, the other name refused."""
         for text in ("## 중단 노드\n\n중단 노드는 잡을 받지 않습니다.\n", 'x = f"평균 {DOWN_TITLE} {n}대"\n'):
             path = "a.py" if text.startswith("x") else "a.md"
@@ -182,7 +182,7 @@ class Glossary(unittest.TestCase):
         )
 
     def test_the_rules_that_act_on_a_person_have_the_glossarys_titles(self):
-        """Owner, 2026-11-27: usage, the bot and the docs title each rule alike."""
+        """Usage, the bot and the docs title each rule alike."""
 
         def found(title):
             return terms.check_texts(ENTRIES, [("a.md", f"## {title}\n")])

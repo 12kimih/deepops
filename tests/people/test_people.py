@@ -155,7 +155,7 @@ class Derive(unittest.TestCase):
         )
 
     def test_a_roles_limits_lie_between_the_sites_and_a_persons_own(self):
-        """Owner 2026-12-02: a login node's own disk limits everyone, administrators with
+        """A login node's own disk limits everyone, administrators with
         more room (the admin role), a person's own disk_quota over both; the filesystem's
         other keys (roles, report) never reach the tool."""
         p = copy.deepcopy(self.p)

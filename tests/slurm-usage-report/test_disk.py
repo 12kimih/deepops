@@ -115,7 +115,7 @@ class CollectTests(unittest.TestCase):
 
     def test_the_disks_in_the_inventorys_order(self):
         """The card, its thread and `usage storage` list the hosts in the inventory's order
-        (cluster_tools.site hosts: the login node first), not by name (owner 2026-11-29)."""
+        (cluster_tools.site hosts: the login node first), not by name."""
         from cluster_tools import site as site_facts
 
         self.assertEqual(list(disk_report.collect(site(), NOW)["disks"]), [("login", "/"), ("nfs", "/home")])
@@ -137,7 +137,7 @@ class CollectTests(unittest.TestCase):
         self.assertIn('"mountpoint", "$1", "filesystem"', disk)
 
     def test_a_place_only_counted_is_the_operators(self):
-        """Owner 2026-12-02: a filesystem whose space nobody has a level on (a login node's
+        """A filesystem whose space nobody has a level on (a login node's
         own disk) is left out of the report, card, thread and folders alike, named in
         "hidden"; while no place has a level, every counted place shows."""
         prom = site()
@@ -161,7 +161,7 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(list(disk_report.collect(prom, NOW)["disks"]), [("nfs", "/")], "no level anywhere")
 
     def test_a_guard_on_a_hosts_own_disk_is_left_out_though_limited(self):
-        """Owner 2026-12-02: a login node's own disk gets everyone's limit, but is no place
+        """A login node's own disk gets everyone's limit, but is no place
         people keep data: disk_quota_filesystem_reported 0 leaves it out of the report,
         named in "hidden"; the person's own figures stay in "users" (`usage storage`, DMs)."""
         prom = site()
@@ -218,13 +218,13 @@ class RenderTests(unittest.TestCase):
         self.assertIn("login:/ 75%", text)
         self.assertIn("경고 수준 초과 2건", text)
         body = text_of(card)
-        # Owner 2026-11-28: a part per filesystem, its gauge, then its people as bullets,
+        # A part per filesystem, its gauge, then its people as bullets,
         # named as text (the status channel mentions no one: decision 12).
         login = body[body.index("login:/\n") : body.index("nfs:/home\n")]
         self.assertIn("`████████░░  75%` 남은 공간 100G (전체 400G), 어제보다 +10G", login)
         self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G (한도 20G 도달)", login)
         self.assertIn("- :large_orange_circle: alice: 18G (경고 수준 15G 초과, 한도 20G)", login)
-        # Owner 2026-12-02: the largest users first, then everyone past a level.
+        # The largest users first, then everyone past a level.
         self.assertIn(f"{cards.TOP_TITLE}\n- bob: 21G\n- alice: 18G\n- carol: 2G", login)
         self.assertNotIn("carol", login[login.index(disk_report.PAST_TITLE) :], "carol is past no level")
         self.assertNotIn("<@", str(card), "a record never mentions")
@@ -240,9 +240,9 @@ class RenderTests(unittest.TestCase):
             self.assertLessEqual(len(blocks), 50)
 
     def test_how_full_a_filesystem_is_shows_on_its_gauge_alone(self):
-        """Owner 2026-12-01: the "disk nearly full" part and its DM told the same people
+        """The "disk nearly full" part and its DM told the same people
         what their own levels do, twice; a fuller filesystem names nobody of its own. Its
-        largest users show every day, however full (owner 2026-12-02), and are told nothing."""
+        largest users show every day, however full, and are told nothing."""
         data = disk_report.collect(site(), NOW)
         (text, card), _ = disk_report.render(data)
         self.assertIn("`████████░░  75%`", text_of(card))
@@ -255,7 +255,7 @@ class RenderTests(unittest.TestCase):
             self.assertIn(f"{cards.TOP_TITLE}\n- bob: 21G", text_of(card))
 
     def test_rows_carry_the_circles_section_names_none(self):
-        """Owner 2026-11-30: an orange circle before a person or project past a warning
+        """An orange circle before a person or project past a warning
         level, a red one at a limit; none before a section's name; a divider between the
         filesystems and a blank line between the groups within one."""
         from cluster_tools import cards
@@ -275,7 +275,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn("carol: 2G\n\n" + disk_report.PAST_TITLE, shown, "and before the next")
 
     def test_a_shared_filesystem_is_named_by_its_path_alone(self):
-        """Owner 2026-12-03: "/home" is the same on every node, so no host before it; a
+        """ "/home" is the same on every node, so no host before it; a
         node's own disk ("login:/") keeps its host. Shared means the nodes mount it over NFS
         (disk_report.EXPORTS, node_mountstats' export label)."""
         prom = site()
@@ -336,7 +336,7 @@ class RenderTests(unittest.TestCase):
         data["users"][("login", "/", "mysql")] = dict(data["users"][("login", "/", "carol")], used=16 * G)
         _, thread = disk_report.render(data, people={"alice", "bob", "carol"})
         details = text_of(thread[0][1])
-        self.assertIn("login:/ 사용자별 사용량\n", details, "no count in a title (owner 2026-12-03)")
+        self.assertIn("login:/ 사용자별 사용량\n", details, "no count in a title")
         people, others = details.split(f"login:/ {disk_report.OTHERS_TITLE}")
         self.assertNotIn("root", people, "root is not ranked with the people")
         self.assertIn("시스템 및 기타 계정: root, 서비스 계정, 떠난 분의 계정. 합계 176G", others)
@@ -347,7 +347,7 @@ class RenderTests(unittest.TestCase):
 
     def test_a_hard_limit_says_what_it_means_for_slurm_by_dm_only(self):
         """The card is a public record of where each person stands; what a limit means
-        for their jobs is the DM's (owner 2026-11-29: the line repeated on every row)."""
+        for their jobs is the DM's (the line repeated on every row)."""
         data = disk_report.collect(site(), NOW)
         (_, card), _ = disk_report.render(data)
         self.assertNotIn("Slurm", text_of(card))
@@ -359,10 +359,10 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(disk_report.dm_text(bob).split("\n")[-1], "- 현재: 쓰기 거부", "no holds: none said")
 
     def test_an_announced_limit_is_shown_now_its_day_said_once(self):
-        """Owner 2026-11-28: people see where they stand against the announced limits at
+        """People see where they stand against the announced limits at
         once; writes are refused and jobs held only from the limit's day (disk_quota
         "from"). The card says the day once, for its filesystems, never on each person's
-        row (owner 2026-11-29). Owner 2026-12-14: no DM before the limit is enforced."""
+        row. No DM before the limit is enforced."""
         prom = site()
         day = NOW + 2 * disk_report.DAY
         prom.now["disk_quota_limit_from_timestamp_seconds"] = [
@@ -378,7 +378,7 @@ class RenderTests(unittest.TestCase):
         text = text_of(card)
         self.assertIn("bob: 21G (한도 20G 초과)\n", rich.plain(text))
         self.assertIn("alice: 18G (경고 수준 15G 초과, 한도 20G)\n", rich.plain(text))
-        # Owner 2026-12-05: every place a person reads says the moment the limit starts,
+        # Every place a person reads says the moment the limit starts,
         # its time too where it is not the day's first minute (a limit from 10:00 read
         # "from the 9th" in the card while the DM said the hour): the card's note, the
         # DM and `usage storage` take it from the one reading, starts_at.
@@ -407,7 +407,7 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(disk_report.change(4 * G, 5 * G), "-1G")
 
     def test_dm(self):
-        """Owner 2026-12-14: a DM at a hard limit only; past a warn level, none."""
+        """A DM at a hard limit only; past a warn level, none."""
         data = disk_report.collect(site(), NOW)
         rows = disk_report.over_warn(data)
         self.assertEqual([(r[2], disk_report.at_hard(disk_report.row_key(r))) for r in rows],
@@ -420,8 +420,7 @@ class RenderTests(unittest.TestCase):
 
 class RunTests(unittest.TestCase):
     """usage_report --disk: posts the report naming everyone past a level as text, tells
-    each at a hard limit by DM when due (decision 12: never a mention; owner 2026-12-14:
-    nobody at a warn level), and posts nothing when no disk usage is counted."""
+    each at a hard limit by DM when due (decision 12: never a mention; nobody at a warn level), and posts nothing when no disk usage is counted."""
 
     CFG = dict(channel="#status", dm_log_channel="", prometheus_url="", slack_token="t", email_domain="",
                user_map={"alice": "UALICE", "bob": "UBOB"},
@@ -529,7 +528,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(saved["told"], {})
 
     def test_the_days_card_is_kept_drawn_again_in_place_and_pinned(self):
-        """Owner 2026-11-30: the status channel's pins show today's disk report, and a second
+        """The status channel's pins show today's disk report, and a second
         run the same day draws the day's card again instead of posting another; the card
         posted before the key (its fallback: the title and the day) is taken over."""
         self.run_disk(site())  # bob's DM fails in this fake; the card goes all the same
@@ -546,7 +545,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(self.pinned, [], "a preview pins nothing")
 
     def test_no_dm_at_a_warn_level_and_everyone_named_on_the_card_every_day(self):
-        """Owner 2026-12-14: no notice ahead of a limit. alice past her warn level gets no
+        """No notice ahead of a limit. alice past her warn level gets no
         DM, bob at his hard limit is tried every run until it reached him; the card names
         both."""
         with tempfile.TemporaryDirectory() as d:
@@ -565,7 +564,7 @@ class RunTests(unittest.TestCase):
 
     def test_a_hard_limit_is_told_when_it_starts_and_after_it_cleared(self):
         """alice, past her warn level (no DM), reaches her hard limit the next day: told at
-        once, not again while it lasts (owner 2026-12-14); back under it she is not told,
+        once, not again while it lasts; back under it she is not told,
         and at it again after that she is."""
         with tempfile.TemporaryDirectory() as d:
             prom = site()
@@ -591,7 +590,7 @@ class RunTests(unittest.TestCase):
             )
 
     def test_a_scratch_cleanup_run_is_told_after_it_once(self):
-        """Owner 2026-12-14: each person whose files a run of the scratch cleanup removed is
+        """Each person whose files a run of the scratch cleanup removed is
         told after it in one DM, once: how many and how much."""
         prom = site()
         prom.now.update({
@@ -620,7 +619,7 @@ class RunTests(unittest.TestCase):
         return prom
 
     def test_the_dm_after_a_cleanup_run_names_its_units_from_the_hosts_record(self):
-        """Owner 2026-12-14: the DM after a run lists the top-level units it removed, the
+        """The DM after a run lists the top-level units it removed, the
         largest first, from the cleanup host's record of that run (read here when the
         report runs on it), matched by the run's time; a record of another run names none."""
         with tempfile.TemporaryDirectory() as d:
@@ -703,7 +702,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(lines[-1], "- 외 3개")
 
     def test_a_projects_owner_is_told_at_its_hard_limit_only(self):
-        """Owner 2026-12-14: an owner of a project past its warn level gets no DM, at its
+        """An owner of a project past its warn level gets no DM, at its
         limit one, as a person at their own."""
         prom = site()
         where = dict(host="nfs", filesystem="/home", project="/home/shared/datasets")
@@ -749,7 +748,7 @@ class RunTests(unittest.TestCase):
             self.CFG = RunTests.CFG
 
     def test_an_earlier_days_report_drawn_again_as_its_own_message(self):
-        """Owner 2026-12-01: each day's report is a message of its own, kept; one deleted
+        """Each day's report is a message of its own, kept; one deleted
         (the tidy of 2026-11-30 took three) is drawn again from what Prometheus held at
         its time, as that day's message: told to no one, recorded nowhere, not pinned."""
         prom = site()
@@ -801,7 +800,7 @@ class RunTests(unittest.TestCase):
             dm = [p for p in posted if p[0] == "UALICE" and "삭제 예정" in p[1]]
             self.assertEqual(len(dm), 1)
             self.assertIn("60일 넘게 쓰지 않은 파일 3개 (2G)", dm[0][1])
-            self.assertNotIn("내 현황", dm[0][1], "facts only: no line naming a command (owner 2026-12-04)")
+            self.assertNotIn("내 현황", dm[0][1], "facts only: no line naming a command")
             self.assertFalse([p for p in posted if p[0] == self.CFG["admin_channel"] and "스크래치" in p[1]],
                              "the cleanup is the person's business, never an administrator's")  # fmt: skip
             self.assertEqual(len(saved["purge_told"]), 1)
@@ -811,7 +810,7 @@ class RunTests(unittest.TestCase):
 
     def test_the_cleanup_reads_who_was_told_and_a_list_that_grew_is_told_again(self):
         """The cleanup removes a file only once a notice reached its owner while it was
-        listed (owner 2026-12-14), so when each first reached them is exported for it, and
+        listed, so when each first reached them is exported for it, and
         whom one has not reached yet (a DM that failed, no Slack member): tried again each
         run. Entries listed after the last notice are told again, a week apart at least."""
         prom = site()
@@ -877,7 +876,7 @@ class RunTests(unittest.TestCase):
 
     def test_a_cleanup_on_report_tells_no_one(self):
         """cluster_tools.enforcement: on report nothing is removed, so nobody is told
-        (owner 2026-12-14: a DM only of what is done) and nothing is recorded: a removal
+        (a DM only of what is done) and nothing is recorded: a removal
         later needs a notice of a removal."""
         prom = site()
         prom.now.update({

@@ -17,11 +17,11 @@ The job's name is shown as text (Slack's control characters escaped).
 A person's notices close together become one message: within `coalesce_seconds` of
 the first, each later one is added to it (chat.update), so a burst of jobs ending
 is one DM, not hundreds. A message lists SHOWN jobs; the rest go in its thread, SHOWN a
-reply, so none is ever dropped (owner 2026-11-29: a message is a record). Anyone may
+reply, so none is ever dropped (a message is a record). Anyone may
 turn them off without touching their jobs: a login listed under `muted` in the
 preferences file gets none. A job the cluster cancelled under one of its rules, marked
 so in its AdminComment (vocab.RULE_CANCEL_MARK), gets no notice here: the rule's own DM
-told its owner (owner 2026-12-01: one fact, one notice). The mark is read from
+told its owner (one fact, one notice). The mark is read from
 slurmctld only for a cancelled job, and a read that fails sends the notice.
 
 CONFIG: token_file, members {login: Slack ID or email}, email_domain, state_file,
@@ -157,7 +157,7 @@ def deliver(slack, state, slack_id, login, text_line, now, window):
             slack.update(open_["channel"], posted[-1], thread[-1])
         return open_
     # A job's start and end are the person's own business: in the journal, not logged
-    # for the administrators (owner 2026-11-24).
+    # for the administrators.
     channel, ts = dm(slack, slack_id, render([text_line]), kind="job", login=login, log=False)
     state[slack_id] = {"channel": channel, "ts": ts, "first": now, "lines": [text_line]}
     return state[slack_id]

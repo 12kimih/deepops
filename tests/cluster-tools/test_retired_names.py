@@ -1,6 +1,6 @@
 """The commands usage replaced (cluster_tools_retired_builtin: gpu-usage, disk-usage,
 scratch-space) are named nowhere else: a page, a notice, a help line or a test that still
-said one sent people to a command that is gone (owner, 2026-11-27: no old names kept).
+said one sent people to a command that is gone (no old names kept).
 A word that only looks like one is allowed by file and line, with why."""
 
 import re

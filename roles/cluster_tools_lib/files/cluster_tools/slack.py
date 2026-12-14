@@ -43,7 +43,7 @@ works from the record alone and says so. Its pages are the only replies it edits
 deletes: a reply marked otherwise (append(), a day log's entry) is a record, left as
 posted whatever happens to the message.
 
-The one rule of a message edited in place (owner 2026-11-29): its body shows the latest,
+The one rule of a message edited in place: its body shows the latest,
 its thread every record before. A message whose state its own records tell (the GPU day
 message's hours, the ban list's changes, an alert group's notices) appends those
 (append()); one whose text is simply replaced (a docs notice) is edited with revise(),
@@ -55,8 +55,7 @@ Every message in a channel goes through post(), and a top-level one says what it
 (CLASSES): a message kept up to date (keep()), a day log's message (DailyLog), a
 scheduled report, an administrators' action, or the answer to a person's request; a
 reply is bounded by its parent and says nothing. A top-level post without a class is
-refused, so no tool can open a new stream of channel messages unnoticed (owner,
-2026-11-28: "nothing may flood a channel"). A person is told only by DM: no channel post
+refused, so no tool can open a new stream of channel messages unnoticed ("nothing may flood a channel"). A person is told only by DM: no channel post
 may mention one, in any class; only an administrators' action may mention their group
 (or everyone), and an action carries a key and a repeat, so the same one is posted
 again only after the repeat (found in the channel's history: every sender alike)
@@ -79,8 +78,7 @@ reports) shares one day message and one count.
 
 A cluster that tells no one (cluster_tools.notices: medium none) makes the same notices
 through the same dm(), on a client with TELLS false: no DM goes, the log's entry is the
-notice, word for word what a person would have read, and says it was not sent (owner
-2026-12-13). One log, one look and one caller's code on every cluster.
+notice, word for word what a person would have read, and says it was not sent. One log, one look and one caller's code on every cluster.
 
 Every failure is an Error naming the method and Slack's reason; Error is a RuntimeError.
 Each call is bounded by TIMEOUT seconds. A call Slack rate-limits (HTTP 429) is sent
@@ -143,7 +141,7 @@ MAX_PAGE = 12000
 # The metadata event_type of a message kept up to date (keep()) and of its pages.
 KEPT = "cluster_kept"
 # The metadata event_type of a record appended under a message (append()): never edited
-# or deleted once posted (owner 2026-11-29: an edit never takes a record away).
+# or deleted once posted (an edit never takes a record away).
 RECORD = "cluster_record"
 # What Slack says of a message that is not there any more, or that it will not edit.
 GONE = ("message_not_found", "thread_not_found", "cant_update_message")
@@ -177,8 +175,8 @@ GROUP = re.compile(r"<!(?:subteam\^|here\b|channel\b|everyone\b)")
 # The bot's top-level posts in one channel within an hour past which the rest are folded
 # into one message's thread (post()); the budget alert fires at the same count.
 POST_BUDGET = 20
-# The language the cluster writes in each channel role (slack_channels) and in a DM
-# (owner, 2026-11-28): the administrators' channel all English, so it reads as one; every
+# The language the cluster writes in each channel role (slack_channels) and in a DM:
+# the administrators' channel all English, so it reads as one; every
 # place people read, Korean. A text copied into a log (a DM, a deleted message) stays as
 # it was sent. The tests hold every message to its place's language.
 LANGUAGE = {"admin": "en", "status": "ko", "help": "ko", "announce": "ko", "dm": "ko"}
@@ -852,8 +850,7 @@ def mentioning(who, text, blocks=None):
 
 def mentioning_closing(who, blocks):
     """BLOCKS with WHO (a mention) opening their closing line: the last line of the last
-    rich text, before a button or small print (a notice's "궁금한 점은 ... 남겨 주세요.", owner
-    2026-12-02), so the mention reads as part of that sentence. Without rich text, WHO
+    rich text, before a button or small print (a notice's "궁금한 점은 ... 남겨 주세요."), so the mention reads as part of that sentence. Without rich text, WHO
     leads the blocks (mentioning()). An empty WHO leaves them as they are."""
     if not who:
         return blocks
@@ -1317,8 +1314,7 @@ def key_of(message):
 def pin_only(slack, channel, ts, family, oldest):
     """TS pinned in CHANNEL (an ID) as the one standing of FAMILY (a key's first word:
     "gpu-day", "disk-day"): every other of the bot's messages of that family pinned since
-    OLDEST (a Unix time) is unpinned, so the channel's pins show today's (owner
-    2026-11-30)."""
+    OLDEST (a Unix time) is unpinned, so the channel's pins show today's."""
     pin_message(slack, channel, ts)
     ids = own(slack)
     for m in history(slack, channel, oldest):

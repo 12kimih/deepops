@@ -12,8 +12,7 @@ The scratch space is for data in use. What nobody has used for stale_days (by th
 cleanup's clock, cluster_tools.cleanup: by default the latest of access, modification and
 change times) is listed in its owner's list file. A listed unit gets a removal date, grace_days
 ahead, and its owner a notice of it; it goes on that date unless it is used before then.
-Without a fill level every listed unit gets its date at once. With one (above_fill, owner
-2026-12-06) dates are given only while the filesystem is fuller than that: to the units
+Without a fill level every listed unit gets its date at once. With one (above_fill) dates are given only while the filesystem is fuller than that: to the units
 unused longest, as many as bring it down to down_to_fill; the rest stay listed without a
 date, and nothing is removed while there is room.
 
@@ -43,7 +42,7 @@ A unit goes only after a notice that reached its owner: the DM that it is listed
 sent elsewhere (cluster_tools.usage_report --disk), which records when each first reached
 its person and exports it (TOLD, read from Prometheus), and whose has not yet (MISSED). A
 unit is removed when that record shows a notice delivered while it was on the list and
-grace_days or more ago (owner 2026-12-14: a removal waits for a delivered notice, its
+grace_days or more ago (a removal waits for a delivered notice, its
 grace counted from the delivery; a person not linked to Slack keeps their files, counted
 for the administrators). The record holds each person's latest notice only, and a person
 whose list grows is told again a week apart (usage_report purge_again), so each unit
@@ -63,7 +62,7 @@ the list. The date of a unit is kept in the state file while the unit stays as i
 (its files and bytes), so the grace period starts when it was dated, never earlier.
 
 mode (cluster_tools.enforcement): enforce removes; report does all of the above but
-remove: it lists and measures, nobody is told (owner 2026-12-14: a DM only of what is
+remove: it lists and measures, nobody is told (a DM only of what is
 done), and it counts what it would have removed (scratch_space_purge_would_remove_*); the function
 that removes refuses but on enforce. Dates set on report are no notice of a removal:
 the first run on enforce starts every clock again.

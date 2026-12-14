@@ -78,12 +78,11 @@ slurm_enable_fail2ban: false
 slurm_login_on_compute: false
 slurm_cluster_configure_gpu_power_limit: true
 # PCIe ACS off on the compute nodes for GPU peer-to-peer (roles/pcie_acs), on by default
-# (owner 2026-12-13: every GPU cluster runs so): false only on a host that passes devices
+# (every GPU cluster runs so): false only on a host that passes devices
 # to virtual machines, which the role refuses while a device is bound to vfio-pci.
 slurm_disable_pcie_acs: true
 # Every host's power management at full performance (roles/power_policy): CPU governor,
-# turbo, PCIe ASPM, SATA and NVMe link power, at boot and held on a timer (owner
-# 2026-11-24: a compute cluster keeps every device at full speed)
+# turbo, PCIe ASPM, SATA and NVMe link power, at boot and held on a timer (a compute cluster keeps every device at full speed)
 slurm_enable_power_policy: true
 slurm_install_enroot: true
 slurm_install_pyxis: true
@@ -140,7 +139,7 @@ slurm_enable_disk_quota: false
 slurm_enable_login_private_dirs: false
 # A limit on how many new SSH sessions each person opens on the login nodes
 # (roles/ssh_rate, docs/deepops/ssh-rate.md): past it a new login is refused for a while;
-# the channels of a ControlMaster connection are never counted (owner 2026-11-28: one
+# the channels of a ControlMaster connection are never counted (one
 # person's SSH per command loads the login node for everyone).
 slurm_enable_ssh_rate: true
 # The shared space on the home server (roles/shared_space, on the first slurm-nfs): shared
@@ -207,12 +206,11 @@ slurm_enable_job_notices: "{{ cluster_person_notices }}"
 # user docs say it (site.json services.notify, scripts/docs/site_facts.py).
 cluster_notify_medium: slack
 
-# What a rule forbids is ended as soon as it is seen, with no step before it (owner
-# 2026-12-13); the person is told that it was, where anyone is told. Each is a mode
+# What a rule forbids is ended as soon as it is seen, with no step before it; the person is told that it was, where anyone is told. Each is a mode
 # (cluster_tools.enforcement):
 #   enforce  it is ended
 #   report   it is seen and measured, nothing is ended and nobody is sent a DM (the
-#            administrators' record alone, owner 2026-12-14): whom the rule would hit
+#            administrators' record alone): whom the rule would hit
 # A tunnel program a person runs, anywhere on a host with the egress policy, but those of
 # egress_policy_tunnel_programs_allowed (roles/egress_policy): within a minute.
 cluster_end_tunnels: enforce
@@ -234,7 +232,7 @@ cluster_cancel_idle_gpus: enforce
 # (slurm_job_submit_policy), which a job no filter saw can: cancelled
 # (roles/slurm_usage_report).
 cluster_cancel_gpu_per_node: enforce
-# No person is exempt from these rules (owner 2026-12-14): the administrators' and the
+# No person is exempt from these rules: the administrators' and the
 # deployers' tunnels, GPU processes in no job and containers outside Slurm are ended too.
 # Only the jobs-only rule leaves its own list out (node_user_policy_jobs_only_users).
 
@@ -243,7 +241,7 @@ cluster_cancel_gpu_per_node: enforce
 # value. Quotas have none: their warn level only shows (the disk card, `usage storage`),
 # and only the hard limit refuses a write.
 cluster_user_grace_days: 3
-# A person's files are removed only after a notice of it reached them (owner 2026-12-14):
+# A person's files are removed only after a notice of it reached them:
 # the /scratch cleanup and the shared data's go cluster_user_grace_days after a delivered
 # notice, and one never delivered keeps the files. A cluster that tells nobody
 # (cluster_person_notices false) refuses true with a cleanup on enforce. False, for a

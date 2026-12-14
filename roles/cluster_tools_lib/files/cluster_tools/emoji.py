@@ -1,10 +1,10 @@
 """emoji: every emoji the cluster shows in Slack, chosen in this one place.
 
-An emoji earns its place where it helps the reader, nowhere else (owner, 2026-11-28):
+An emoji earns its place where it helps the reader, nowhere else:
 - REPORT, before the title of a usage report (the hourly and weekly GPU reports and the
   daily disk report), so the reports stand out in the status channel.
 - STATE, before a rule's state or a row that needs a look: an orange circle for a
-  warning, a red one for what is at its limit (owner 2026-11-30: the circles read best;
+  warning, a red one for what is at its limit (the circles read best;
   the small diamond and triangle of 2026-11-28 went). A state that needs nothing (ok,
   off, unknown) shows its word alone. Never before a section's name
   (cluster_tools.cards.part), which marks would hide among its rows.

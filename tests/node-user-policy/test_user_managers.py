@@ -1,5 +1,5 @@
 """roles/node_user_policy: user managers (user@UID.service) only for the allowed users
-(owner 2026-12-03; off by default: null keeps everyone's, a list restricts them). user@.service's ExecCondition runs the check as the user: exit 0
+(off by default: null keeps everyone's, a list restricts them). user@.service's ExecCondition runs the check as the user: exit 0
 starts the manager, exit 1 skips it without failing the unit (systemd.service(5)), and
 it must never exit 255, which fails the unit. Root, the system accounts and, with no
 list, everyone get one, so a broken deploy never takes an administrator's away."""

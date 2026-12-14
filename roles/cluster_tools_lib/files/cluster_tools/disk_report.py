@@ -10,7 +10,7 @@
 
 For each of the people's filesystems (shown(): those whose users' space has a level,
 roles/disk_quota; a filesystem only counted, such as a login node's own disk, is the
-operators', watched by the alerts; owner 2026-12-02), the disk: how full, how much is
+operators', watched by the alerts), the disk: how full, how much is
 free and how that changed in a day, its largest users (cards.ranked) and everyone past
 a level; in the thread its users among PEOPLE (the roster's active logins), every one,
 largest first, with their day's growth and their levels, and everyone else (root, the
@@ -20,9 +20,9 @@ warn level only notifies, and the hard limit is the one the kernel enforces (ove
 refusal reaches a program at a later write, fsync or close: docs/deepops/disk-quota.md).
 A person is told by DM at a hard limit the kernel enforces, when it starts and again
 only after it cleared (usage_report disk_due, every 5 minutes), and never at a warn
-level or a limit only announced (owner 2026-12-14); the card names everyone past a
+level or a limit only announced; the card names everyone past a
 level every day, as text, never a mention. How full a filesystem is shows on its gauge
-alone: nobody is told of it (owner 2026-12-01: a second notice of the same people,
+alone: nobody is told of it (a second notice of the same people,
 retired). The thread lists each
 filesystem's folders worth cleaning (cluster_tools.cleanup's metrics: unused past the
 stale period, the largest and longest unused first). It reads
@@ -41,7 +41,7 @@ from .site import host_key
 from .slack import bar, escape, pages, table
 
 DAY = 86400
-# The card's and the thread's titles, nouns (the glossary's title forms; owner 2026-11-28).
+# The card's and the thread's titles, nouns (the glossary's title forms).
 TITLE = cards.status_title("disk")  # the card's header (cluster_bot.restyle knows the card by it)
 PAST_TITLE = cards.TITLES["past_users"]
 PROJECTS_TITLE = cards.TITLES["past_projects"]
@@ -250,7 +250,7 @@ def consequences(holds):
 
 
 def level_text(kind, level, hard, figure, enforced_now=True):
-    """Where a person or project stands, as a noun phrase (owner 2026-11-30): "한도 10T
+    """Where a person or project stands, as a noun phrase: "한도 10T
     도달" at an enforced hard limit, "한도 10T 초과" past one announced (nothing stops at it
     yet), "경고 수준 9T 초과, 한도 10T" past a warning level; FIGURE writes the amounts."""
     if kind == "hard":
@@ -356,8 +356,7 @@ def at_hard(key):
 def told_of(row, key):
     """Whether the person of ROW (over_warn's or projects_owned's) is told of it by DM,
     KEY its key: at a hard limit the kernel enforces, the one level a DM is of (notices
-    kind disk-hard). A warn level and an announced limit are shown, never sent (owner
-    2026-12-14: no notice ahead of a limit)."""
+    kind disk-hard). A warn level and an announced limit are shown, never sent (no notice ahead of a limit)."""
     return at_hard(key) and enforced(row[3])
 
 
@@ -377,7 +376,7 @@ def exports(prom, at=None):
 
 
 def where(host, filesystem, shared=False):
-    """A place as every message names it (owner 2026-12-03): a SHARED filesystem by its
+    """A place as every message names it: a SHARED filesystem by its
     path alone ("/home": the same on every node), a node's own disk with its host
     ("master:/")."""
     return filesystem if shared else f"{host}:{filesystem}"
@@ -436,7 +435,7 @@ def past_line(row):
 def announced_note(data):
     """The card's one line on limits announced but not yet enforced: from when which
     filesystems' limits start ("한도 적용 시작: 2026-12-09 10:00 (login:/)", starts_at),
-    "" when none is. Said once for the card, never per person (owner 2026-11-29)."""
+    "" when none is. Said once for the card, never per person."""
     moments = {}
     for (host, filesystem, _), e in data["users"].items():
         if (e["hard"] or e["inode_hard"]) and not enforced(e):
@@ -568,8 +567,7 @@ def render(data, *, people=(), stale_days=0):
 
 def overage(row):
     """How far past the level it names the person of a row of over_warn is, as text (""
-    for not past it): the figure a notice states beside the usage and the level (owner
-    2026-12-05)."""
+    for not past it): the figure a notice states beside the usage and the level."""
     _, what, used, level, _, _ = amounts(row)
     figure = size if what == "space" else files
     return figure(used - level) if used > level else ""
@@ -577,7 +575,7 @@ def overage(row):
 
 def dm_text(row, holds=False):
     """The note to someone at an enforced hard limit (a row of over_warn told_of: no
-    other is told), facts only (owner 2026-11-29), in figures (owner 2026-12-05): where,
+    other is told), facts only, in figures: where,
     how much and the limit; under it how far past it (overage) and what the limit does
     now, with HOLDS the hold on new Slurm jobs too (consequences)."""
     place, amount, state, _ = describe(row)

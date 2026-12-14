@@ -6,7 +6,7 @@ node_exporter metrics.
 roles/egress_policy limits where users' connections may go. It cannot stop a user from
 serving on every address, nor a tunnel over a port it allows (ngrok on 443). So this ends
 each tunnel program a person runs (CONFIG's tunnel_mode, cluster_tools.forbidden; not one
-the site allows; nobody is exempt, owner 2026-12-14) and reports the rest, read from
+the site allows; nobody is exempt) and reports the rest, read from
 /proc and the policy's nftables table. A tailscaled that lets a Tailscale Funnel through
 is the tunnel program "tailscale funnel" (FUNNEL), whether or not the site allows
 tailscaled:

@@ -55,7 +55,7 @@
 # A jobs-only host (the compute nodes that are no login node, by default): processes
 # outside a job only for node_user_policy_jobs_only_users (the roster's administrators),
 # crontabs, at jobs, user managers and lingering only for node_user_policy_jobs_only_keepers
-# (the deployers; the ladder user < admin < deployer, owner 2026-12-14), the crontabs
+# (the deployers; the ladder user < admin < deployer), the crontabs
 # installed before set aside (kept), and every other person's process outside a Slurm
 # job ended by roles/host_evidence (cluster_end_processes_outside_jobs).
 #node_user_policy_jobs_only: "{{ inventory_hostname in groups['slurm-node'] | default([]) and inventory_hostname not in groups['slurm-login'] | default([]) }}"
@@ -319,8 +319,7 @@
 # How long before it removes a person's files (unused on /scratch, unused shared data,
 # ...) the cluster tells them: one value for all of them.
 #cluster_user_grace_days: 3
-# A person's files are removed only after a notice of it reached them (owner
-# 2026-12-14): /scratch and the shared data go the grace period after a delivered
+# A person's files are removed only after a notice of it reached them: /scratch and the shared data go the grace period after a delivered
 # notice. A cluster that tells nobody (cluster_person_notices false) refuses true with a
 # cleanup on enforce; false, for a site that tells its people another way, removes a
 # unit the grace period after it is listed.
@@ -864,13 +863,13 @@ dns_domain: cluster.local
 #is_fedora_coreos: false
 etcd_deployment_type: kubeadm
 
-# What the rules forbid is ended as it is found (owner 2026-12-13): a tunnel program, a
+# What the rules forbid is ended as it is found: a tunnel program, a
 # person's process on a GPU in no job, any process of a person in no job on a jobs-only
 # computing node, a container outside Slurm past its days on a computing node, a job
 # holding a GPU count per node the site does not allow, a job whose GPUs stayed idle
-# slurm_usage_report_idle_hours (owner 2026-12-14: cancelled with no notice before). Each
+# slurm_usage_report_idle_hours (cancelled with no notice before). Each
 # "enforce" (the default) or "report" (only counted: the administrators' record, no DM).
-# No person is exempt (owner 2026-12-14), but from the jobs-only rule
+# No person is exempt, but from the jobs-only rule
 # (node_user_policy_jobs_only_users).
 #cluster_end_tunnels: enforce
 #cluster_end_gpu_processes: enforce

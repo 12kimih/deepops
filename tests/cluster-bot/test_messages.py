@@ -104,7 +104,7 @@ class Messages(unittest.TestCase):
             [],
         )
         # Markdown Slack draws nothing of: a table, a heading, a list marked * or +,
-        # ~~struck~~ (owner 2026-12-05). A fenced block shows as typed and is none.
+        # ~~struck~~. A fenced block shows as typed and is none.
         for text in ("| 잡 | GPU |\n|---|---|\n| 1 | 8 |", "# 제목", "* 항목", "+ 항목", "~~지움~~"):
             with self.subTest(text=text):
                 self.assertTrue(rich.problems(rich.blocks(text)), text)

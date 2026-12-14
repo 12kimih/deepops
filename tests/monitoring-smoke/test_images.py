@@ -246,7 +246,7 @@ class MonitoringImages(unittest.TestCase):
         for labels, receiver in (
             (["alertname=EgressTunnelRunning", "severity=warning", "host=n1"], "slack"),
             (["alertname=HostDown", "severity=critical", "host=n1"], "slack-critical"),
-            # who can act decides (owner 2026-12-03): a person's own state goes by PERSONAL,
+            # who can act decides: a person's own state goes by PERSONAL,
             # a deadline's stage once (critical stages page), an expired one daily
             (["alertname=DiskQuotaOverWarnLevel", "severity=info", "class=user", "user=u1"], personal),
             (["alertname=SshLoginRefused", "severity=warning", "class=user", "user=u1"], personal),
@@ -278,7 +278,7 @@ class MonitoringImages(unittest.TestCase):
         every alert the notice carries, firing with when it started and its evidence (the
         facts of that moment; a resolved one's are of the past, left out), resolved with when
         it fired and ended: Alertmanager edits the first message into each later notice, so
-        no notice may leave out what an earlier one said (owner 2026-11-29)."""
+        no notice may leave out what an earlier one said."""
         image = default("alertmanager", "alertmanager_container")
         data = self.tmp / "slack-cases"
         data.mkdir()

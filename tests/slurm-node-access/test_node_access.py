@@ -2,7 +2,7 @@
 """Node access (roles/slurm tasks/node-access.yml): the account lines appended to
 /etc/pam.d/sshd keep the operators' bypass before pam_slurm_adopt on every path the role
 renders, and pam_slurm_adopt refuses on its own failures (pam_slurm_adopt.html: deny "in
-production"; owner 2026-12-06). An operator kept out of the nodes is the failure that
+production"). An operator kept out of the nodes is the failure that
 matters most here: a lockout closed every node once."""
 
 import ast

@@ -104,7 +104,7 @@ class Timeline(unittest.TestCase):
 
 class IdleGpu(Timeline):
     """Docs: cancelled in the run that finds the GPUs idle idle_hours, told after, nothing
-    before (owner 2026-12-14)."""
+    before."""
 
     IDLE = 2
 
@@ -165,7 +165,7 @@ class IdleGpu(Timeline):
 
 class SharedDiskIo(Timeline):
     """Docs: cancelled in the run that finds io_cancel_after_hours held, told after, no DM
-    before (owner 2026-12-14). Runs every 5 minutes (io_schedule)."""
+    before. Runs every 5 minutes (io_schedule)."""
 
     def test_jobs(self):
         self.assertEqual(REPORT["slurm_usage_report_io_schedule"], "*:0/5")
@@ -345,7 +345,7 @@ class DiskHold(Timeline):
                 seen.append((now, held))
         self.assertEqual(disk_quota_interval(), 15 * MIN)
         self.assertEqual(seen, [(starts, True), (freed, False)], "held once, freed once")
-        # Owner 2026-12-14: no DM ahead of a limit; at the day's report it is only announced.
+        # No DM ahead of a limit; at the day's report it is only announced.
         self.assertEqual(told, [], "the day's report sends no DM of a limit not yet enforced")
 
 
@@ -394,7 +394,7 @@ class MembershipEnd(Timeline):
 
 class ContainerStore(Timeline):
     """A store nobody used for container_storage_gc_unused_days goes at the next daily run; no
-    notice (owner 2026-12-07: it stays so)."""
+    notice (it stays so)."""
 
     def test_removed_once_after_the_period(self):
         self.assertEqual(

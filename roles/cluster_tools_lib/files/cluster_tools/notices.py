@@ -3,7 +3,7 @@
     keys = due(current, told, now, clear=CLEARED, seen=True)
     ... tell each of keys; once a notice reached them:  told[key] = now
 
-A person is told once of each thing (owner 2026-12-14), by its kind (KINDS):
+A person is told once of each thing, by its kind (KINDS):
 - an action (a program ended, a job cancelled): once, in one DM per person per run of the
   unit that did it, the run's actions together;
 - a state (new logins refused, outbound connections refused, an enforced disk hard
@@ -22,8 +22,8 @@ is forgotten CLEAR seconds after it (an event's record); CLEAR None keeps it for
 An alert stops firing only after keep_firing_for without its condition, so a key read
 from the alerts is forgotten as soon as its alert is gone (clear 0).
 
-A person is sent a DM only of what a rule did, or will do on a date, where it acts
-(owner 2026-12-14). A rule on report, or a thing an end failed to end, reaches the
+A person is sent a DM only of what a rule did, or will do on a date, where it acts.
+A rule on report, or a thing an end failed to end, reaches the
 administrators alone: their alert, their list of what would have been done, or the
 record of notices (RECORD below; Slack.record), never the person, who sees it in
 `usage`. Each tool keeps to it where it acts (cluster_tools.enforcement.acts;
@@ -33,7 +33,7 @@ cluster_tools.person_alerts.told for the alerts).
     attempt(..., delivered=True)               its time recorded once it reached them
 
 A removal waits for a notice that reached its person, its grace period counted from the
-delivery (owner 2026-12-14: delivered=True): someone not linked to Slack or Slack away
+delivery (delivered=True): someone not linked to Slack or Slack away
 keeps their files, counted for the administrators. A cluster that tells no one refuses
 this wait with a cleanup on enforce; only cluster_removal_requires_notice false (the site
 tells its people another way) lets a removal wait on no notice. Any other measure waits

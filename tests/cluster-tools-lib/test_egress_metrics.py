@@ -215,7 +215,7 @@ class EgressMetricsTests(unittest.TestCase):
         return prom.parse(em.textfile(CFG, table, inbound, proc_root=self.proc, now=1700000000))
 
     def test_every_tunnel_program_the_site_does_not_allow_is_ended(self):
-        """Owner 2026-12-13: what is forbidden is ended, not only told. Bob's and dave's
+        """What is forbidden is ended, not only told. Bob's and dave's
         tunnels go; tailscaled, which the site allows, root's own, an ssh inside the cluster
         and every other program stay, and so does everything of an administrator."""
         for entry in self.proc.iterdir():
@@ -239,7 +239,7 @@ class EgressMetricsTests(unittest.TestCase):
             signalled.clear()
             em.end_tunnels(dict(cfg, exempt_uids=[2000]), self.proc, lambda line: None)
             self.assertEqual(sorted(pid for pid, _ in signalled), [200, 201, 202, 204, 206],
-                             "no person is exempt (owner 2026-12-14): the old list changes nothing")  # fmt: skip
+                             "no person is exempt: the old list changes nothing")  # fmt: skip
 
     def test_an_end_is_published_for_a_while_and_no_account_is_allowed_by_exemption(self):
         key = prom.key("rule_ended_timestamp_seconds", rule="tunnel", user="bob", process="lt")
@@ -255,7 +255,7 @@ class EgressMetricsTests(unittest.TestCase):
             prom.key("rule_ended_timestamp_seconds", rule="tunnel", user="dave", process="lt"): str(now)})  # fmt: skip
         allowed = {dict(labels)["allowed"] for (name, labels) in values
                    if name == "egress_policy_tunnel_processes" and dict(labels)["user"] == "bob"}  # fmt: skip
-        self.assertEqual(allowed, {"false"}, "an administrator's too (owner 2026-12-14)")
+        self.assertEqual(allowed, {"false"}, "an administrator's too")
 
     def listeners(self, values):
         return {
@@ -341,7 +341,7 @@ class EgressMetricsTests(unittest.TestCase):
         self.assertTrue(em.in_set(state, "inbound_tcp", 22))
 
     def test_who_is_refused_now_and_how_many_destinations_each_opened(self):
-        """Owner 2026-12-04: the alert on rejected outbound SSH named a host and a count; the
+        """The alert on rejected outbound SSH named a host and a count; the
         administrator read the kernel log for the uid. The table keeps each refused user
         for 10 minutes (rejected_by_<reason>) and the new-connection buckets say how many addresses
         each connects to; no address becomes a label."""
@@ -383,7 +383,7 @@ class EgressMetricsTests(unittest.TestCase):
         )
 
     def test_the_per_user_connection_limit_is_published_where_the_config_names_it(self):
-        """Owner 2026-12-04: a DM said "빈도 초과" with no figure. The host publishes the
+        """A DM said "빈도 초과" with no figure. The host publishes the
         limit its table is loaded with, so what tells a person states it."""
         self.assertFalse(
             [key for key in self.metrics(TABLE) if key[0].startswith("egress_policy_connection_user_")]
@@ -436,7 +436,7 @@ class EgressMetricsTests(unittest.TestCase):
         })  # fmt: skip
 
     def test_a_funnel_is_a_tunnel_the_site_allows_only_by_name(self):
-        """Owner 2026-12-13: a Funnel is blocked by default. Dave's tailscaled that lets one
+        """A Funnel is blocked by default. Dave's tailscaled that lets one
         through, at the top of its serve configuration or in a foreground session's, and
         bob's whose socket is gone are the tunnel program FUNNEL; their tailscaled itself
         stays allowed, and so does dave's that serves its tailnet alone."""

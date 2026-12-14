@@ -52,7 +52,7 @@ class Partition(unittest.TestCase):
 
     def test_whole_nodes_without_gpus_and_slurms_defaults_left_out(self):
         """Slurm 26.05 has Exclusive=NODE in place of OverSubscribe=EXCLUSIVE; State=UP,
-        OverSubscribe=NO and MaxTime=UNLIMITED are Slurm's own (owner 2026-12-10)."""
+        OverSubscribe=NO and MaxTime=UNLIMITED are Slurm's own."""
         for manage_gpus, expected in ((True, None), (False, "NODE")):
             with self.subTest(slurm_manage_gpus=manage_gpus):
                 partition = self.partition(slurm_manage_gpus=manage_gpus)

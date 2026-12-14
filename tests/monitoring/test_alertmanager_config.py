@@ -48,7 +48,7 @@ class Repeat(unittest.TestCase):
         """2026-12-01: HostDown said again with @sysadmin every 65 minutes all night (the
         critical route's 1h); the administrators act on the first notice, and a change is
         said at once (group_interval). One reminder interval, slack_alert_repeat_hours,
-        once a day (owner 2026-12-02); only the heartbeat repeats by the minute."""
+        once a day; only the heartbeat repeats by the minute."""
         cfg = config()
         self.assertEqual(cfg["route"]["repeat_interval"], "24h")
         self.assertEqual(config(slack_alert_repeat_hours=48)["route"]["repeat_interval"], "48h")
@@ -84,7 +84,7 @@ def stage_seconds():
 
 
 class WhoCanAct(unittest.TestCase):
-    """Owner 2026-12-03: an alert reaches only whoever can act on it, by its class label."""
+    """An alert reaches only whoever can act on it, by its class label."""
 
     def test_a_persons_own_state_reaches_no_one(self):
         """They are told by DM and on the status cards (cluster_tools.notices)."""
@@ -190,7 +190,7 @@ class Transport(unittest.TestCase):
                 self.assertNotIn("update_message", configs[0])
 
     def test_the_bot_edits_its_message_and_threads_the_rest(self):
-        """The message turns green once resolved (owner 2026-11-29); the first notice the
+        """The message turns green once resolved; the first notice the
         edit replaces, this role keeps in the thread (cluster_tools.alert_notices)."""
         cfg = config(alertmanager_slack_bot=True, slack_bot_token="xoxb-example",
                      alertmanager_slack_api_url="https://hooks.slack.example/x")  # fmt: skip

@@ -109,7 +109,7 @@ class MountOptionsPending(unittest.TestCase):
 
 class AccessTime(unittest.TestCase):
     """mount_atime: a site's access-time policy sets only that option, whatever else an
-    entry was installed with (owner 2026-11-23: system disks relatime, data noatime)."""
+    entry was installed with (system disks relatime, data noatime)."""
 
     FSTAB = (
         "UUID=a / ext4 defaults,noatime,errors=remount-ro,usrjquota=aquota.user,jqfmt=vfsv1 0 1\n"

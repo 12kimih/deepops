@@ -14,7 +14,7 @@ alertmanager_slack_api_url: ""
 # (Alertmanager 0.35: update_message, post_updates_to_thread). The first notice, which
 # the edit replaces and Alertmanager posts nowhere else, this role copies into the thread
 # before that (alert-notices.service beside Alertmanager, cluster_tools.alert_notices;
-# no cluster bot needed), so every notice stays (owner 2026-11-29). The token's scopes:
+# no cluster bot needed), so every notice stays. The token's scopes:
 # chat:write, channels:history, groups:history and users:read (and channels:read,
 # groups:read for a channel given by #name): `python3 -m cluster_bot.commands manifest
 # --posts-only` prints an app that posts alerts and status reports and no more. A group that fires again after it resolved

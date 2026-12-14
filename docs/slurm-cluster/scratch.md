@@ -109,7 +109,7 @@ what is listed and what goes.)
    is removed from its deepest entries up, each judged again. A file used in the
    seconds between the two reads stops it there and keeps the rest. A person's own
    directory and a collaboration folder itself always stay.
-   After the run, each person whose files it removed gets one DM (owner 2026-12-14):
+   After the run, each person whose files it removed gets one DM:
    how many files and how much (`scratch_space_purge_user_removed_*`), then the top-level
    units it removed (the first name below their own directory or a collaboration folder,
    a folder's ending in `/`), the 10 largest and how many more, sent by the 5-minute run
@@ -137,7 +137,7 @@ what is listed and what goes.)
    records when each first reached its person and exports it
    (`slurm_usage_report_purge_told_timestamp_seconds{scratch_host, user}`); the cleanup
    reads that record from Prometheus. A unit goes when a notice first reached its owner
-   since it got its date and `cluster_user_grace_days` or more ago (owner 2026-12-14: a
+   since it got its date and `cluster_user_grace_days` or more ago (a
    removal waits for a delivered notice): one that reached no one (no Slack member, a DM
    that failed) is tried again at each run and exported
    (`slurm_usage_report_purge_undelivered{scratch_host, user}`), and their files stay.
@@ -166,7 +166,7 @@ So a date in a list or a DM is the earliest a unit goes, never a promise that it
 
 `scratch_space_purge` is the cleanup's mode (`cluster_tools.enforcement`, the I/O
 rule's switch too): `enforce` removes; `report` does everything above but remove and
-tell: it lists and measures, sends nobody a notice (owner 2026-12-14: a DM only of what
+tell: it lists and measures, sends nobody a notice (a DM only of what
 is done), counts what it would have removed
 (`scratch_space_purge_would_remove_files`, `_bytes`, and a "would remove" line per unit
 in the run's log), and the function that removes refuses on anything but `enforce`;

@@ -108,7 +108,7 @@ groups:
       # The ingress policy keeps a person's sockets (user.slice) to the cluster's hosts and
       # every other socket to its open ports, so this fires only where it is off or not
       # loaded, or for a user's process outside user.slice (a job) on an open port: a fault
-      # for the administrators, no rule for the person (owner 2026-12-07).
+      # for the administrators, no rule for the person.
       - alert: EgressListenerExposed
         expr: |
           egress_policy_user_listener{exposed="true"} == 1

@@ -1,6 +1,5 @@
 ---
-# break_glass -- the last-resort accounts (people.yml role break_glass; owner
-# 2026-12-02): kept, with their sudo and their own way in, and every session one of them
+# break_glass -- the last-resort accounts (people.yml role break_glass): kept, with their sudo and their own way in, and every session one of them
 # opens on any host (console, SSH, su, sudo) reported, so the administrators hear of each
 # use (alert BreakGlassLogin, roles/prometheus/files/rules/break-glass.yml). A PAM
 # session hook (pam_exec, optional, and its command always succeeds) writes the time of

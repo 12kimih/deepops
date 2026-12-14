@@ -23,7 +23,7 @@ class SliceLimits(unittest.TestCase):
         self.assertEqual(rules.slice_limits({"MemoryMax": "infinity", "CPUQuota": "x"}), {})
 
     def test_usage_says_each_as_read_and_nothing_else(self):
-        """The I/O caps are not announced (owner 2026-12-02); usage showed them under
+        """The I/O caps are not announced; usage showed them under
         systemd's own names (2026-12-09)."""
         text = rules.login_limits({"MemoryMax": "68719476736", "CPUQuota": "150%", "TasksMax": 4096,
                                    "IOAccounting": "yes", "IOReadBandwidthMax": "/dev/sda 250M"})  # fmt: skip

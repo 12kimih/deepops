@@ -94,8 +94,7 @@ def node_state(state):
     return "+".join(f.lower() for f in _flags(state))
 
 
-# The words every Korean message uses for what Slurm writes in English (owner 2026-12-03:
-# no drained or Priority in a Korean line): a node's unavailability with Slurm's word kept
+# The words every Korean message uses for what Slurm writes in English (no drained or Priority in a Korean line): a node's unavailability with Slurm's word kept
 # in parentheses (the word sinfo shows an admin), a waiting job's reason and an ended
 # job's state in Korean alone. A code not listed is shown as Slurm writes it.
 NODE_STATE_KO = {"down": "다운 (down)", "fail": "장애 (fail)", "draining": "배정 중지 중 (draining)",
@@ -238,7 +237,7 @@ def job_code(state):
 # The mark the cluster puts on a job it cancels under one of its rules and tells the
 # owner of by DM itself (cluster_tools.usage_report act: a job leaving its GPUs idle), in
 # the job's AdminComment before the cancel, followed by the rule's id: the MailProg (cluster_tools.job_notice)
-# sends no end notice of its own for it, one fact told once (owner 2026-12-01).
+# sends no end notice of its own for it, one fact told once.
 # AdminComment, since only a Slurm administrator may set it (scontrol(1)): a user can
 # neither forge the mark nor wipe it.
 RULE_CANCEL_MARK = "cluster-rule-cancel"

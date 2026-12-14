@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """retired_names: where a retired command is still named, so a page, a notice, a help
-line or a test never sends people to a command that is gone (owner, 2026-11-27).
+line or a test never sends people to a command that is gone.
 
     mentions(text, retired)  -> [(line number, the name, its replacement)]
     RETIRED                  {old: new}, cluster_tools_retired_builtin (roles/cluster_tools_defaults)

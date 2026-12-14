@@ -24,7 +24,7 @@ and log in again from a new connection before closing it.
 
 The warning level is `cluster_user_warn_fraction` of the refuse level, the level every
 rule warns at; it is shown (`usage login-node`, the bot, `SshSessionRateHigh` for the
-administrators) and sent to no one (owner 2026-12-14: no notice ahead). Past the refuse level a new login is refused for `ssh_rate_block_minutes`.
+administrators) and sent to no one (no notice ahead). Past the refuse level a new login is refused for `ssh_rate_block_minutes`.
 A client that keeps trying while refused (as many attempts as the refuse level within
 the window) is kept out for another block, up to `ssh_rate_block_max_minutes` from its
 start, so a person who stops is free when the block ends and only a loop stays out:

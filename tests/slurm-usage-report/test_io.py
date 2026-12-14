@@ -1,5 +1,5 @@
 """The I/O rule, cluster_tools.io_report, and their run in cluster_tools.usage_report
---io (no cluster needed). Owner 2026-12-01: a person is judged by their own share of the
+--io (no cluster needed). A person is judged by their own share of the
 disk time, their jobs on every node and their logins summed; bytes per node missed one
 person on five nodes and a login scanning small files."""
 
@@ -156,7 +156,7 @@ class Collect(unittest.TestCase):
         self.assertEqual([(p["user"], p["mount"]) for p in heavy], [("alice", "/home")])
 
     def test_holding_counts_only_while_the_clients_are_slow(self):
-        """Owner 2026-12-03: a share is a load on the others only while someone waits; the
+        """A share is a load on the others only while someone waits; the
         disk was 60 to 80 % busy through that day's stalls, so how busy does not tell.
         Prometheus records nobody as holding a mount whose clients are fast."""
         quiet = io_report.collect(Prom(slow=(), held={}), MOUNTS, 15, WINDOW)
@@ -198,7 +198,7 @@ class Collect(unittest.TestCase):
         self.assertEqual(io_report.saturated(rep, 0.9, []), [])
 
     def test_the_jobs_to_cancel_are_the_largest_until_the_rest_is_under_the_share(self):
-        """Owner 2026-12-04: one person's load split over many jobs (57 % in all, the
+        """One person's load split over many jobs (57 % in all, the
         largest job 37 %) passed a rule that judged each job alone."""
         alice = io_report.collect(Prom(), MOUNTS, 15, WINDOW)["people"][0]
         # 71 % over five jobs of 14 % each: under 40 % once three are gone
@@ -224,7 +224,7 @@ class Collect(unittest.TestCase):
         self.assertEqual([j["job"] for j in io_report.targets(mixed, 0.25)], ["8"], "the one that matters")
 
     def test_a_job_whose_part_is_only_an_estimate_is_not_cancelled(self):
-        """Owner 2026-12-06: a job reading its dataset from its local /tmp weighs much by
+        """A job reading its dataset from its local /tmp weighs much by
         its calls, so the split of a node it shares with others charges it their NFS
         traffic. Only a proven part (Prometheus' job:io_split:proven) is a cancel's ground;
         the jobs the estimate alone would take are named to the caller."""
@@ -246,7 +246,7 @@ class Collect(unittest.TestCase):
         self.assertTrue(io_report.collect(Prom(), MOUNTS, 15, WINDOW)["proven_known"])
 
     def test_slow_is_said_in_figures_from_the_alerts_own_threshold(self):
-        """Owner 2026-12-04: "응답 지연" told no one how slow. The threshold is the
+        """ "응답 지연" told no one how slow. The threshold is the
         NfsClientSlow alert's (SLOW_AT, by mount), read from Prometheus; a mount it names
         no figure for keeps the word."""
         rep = io_report.collect(Prom(), MOUNTS, 15, WINDOW)
@@ -288,10 +288,10 @@ class Collect(unittest.TestCase):
         )
 
     def test_the_dm_shows_in_slack_as_written(self):
-        """Owner 2026-12-05: a message renders in Slack with no raw marker. Each line of a
+        """A message renders in Slack with no raw marker. Each line of a
         list is a rich_text list item (cluster_tools.rich, the one renderer), a label a
         paragraph; the card is the rule's title, then the text. The rule's one DM, after
-        its cancel (owner 2026-12-14), states facts and no condition (owner 2026-12-05)."""
+        its cancel, states facts and no condition."""
         rep = io_report.collect(Prom(), MOUNTS, 15, WINDOW)
         alice = io_report.heavy(rep, 900)[0]
         jobs = io_report.targets(alice, 0.4)
@@ -305,7 +305,7 @@ class Collect(unittest.TestCase):
                                  "rich_text_section"])  # fmt: skip
         self.assertNotIn("- ", rich.read(blocks).replace("\n- ", "\n"), "no bullet left as typed text")
         for word in ("내 현황", "usage io", "문서", "조건", "제외", "가장 이른", "추정"):
-            self.assertNotIn(word, gone, "no command, page or condition line (owner 2026-12-04, 12-05)")
+            self.assertNotIn(word, gone, "no command, page or condition line (12-05)")
         self.assertEqual(
             gone.splitlines(),
             ["자동 취소: `/home` I/O 과다 점유 누적 1시간 (최근 3시간)", "- 내 I/O 점유율: 71% (기준 40%)",
@@ -365,7 +365,7 @@ class Run(unittest.TestCase):
 
     def test_the_people_past_the_share_are_recorded_and_sent_nothing(self):
         """Decision 12 (2026-11-28): they and their shares go in the status channel's
-        hourly line (io.json "recent"), nothing in the admin channel; owner 2026-12-14: no
+        hourly line (io.json "recent"), nothing in the admin channel; no
         DM before a cancel, and none here, where the cancel is off."""
         with tempfile.TemporaryDirectory() as d:
             posted, error, saved = self.run_io(Prom(), d)
@@ -390,7 +390,7 @@ class Run(unittest.TestCase):
                 self.assertEqual(report.io_recent(self.CFG, NOW - 3600), [("/home", ["디스크 사용률 95%"])])
 
     def test_no_record_while_every_client_is_fast(self):
-        """Owner 2026-12-03: today's 40 % share alone told a person every hour of a day the
+        """Today's 40 % share alone told a person every hour of a day the
         disk was idle for everyone else; a share counts only while the clients wait."""
         with tempfile.TemporaryDirectory() as d:
             posted, _, saved = self.run_io(Prom(slow=(), held={}), d)
@@ -411,7 +411,7 @@ class Run(unittest.TestCase):
 
 
 class IoCancel(unittest.TestCase):
-    """Owner 2026-12-03, by person and added-up time 2026-12-04: a person who holds a disk
+    """By person and added-up time 2026-12-04: a person who holds a disk
     whose clients are slow for io_cancel_after_hours within the window, added up, has
     their largest jobs there cancelled in the run that finds it, with no notice waited
     for, the rule the GPU-idle cancel keeps (cluster_tools.ladder), and are told after.
@@ -487,7 +487,7 @@ class IoCancel(unittest.TestCase):
         return all_posted, all_calls, saved
 
     def test_a_person_holding_a_slow_disk_has_their_largest_jobs_cancelled_then_is_told(self):
-        """Owner 2026-12-14: no DM before the cancel. The cancel comes in the run that
+        """No DM before the cancel. The cancel comes in the run that
         finds the hour held, and its DM, the rule's only one, follows it."""
         with tempfile.TemporaryDirectory() as d:
             posted, calls, _ = self.steps(d, 55)
@@ -524,7 +524,7 @@ class IoCancel(unittest.TestCase):
         self.assertTrue(posted[0][1].startswith("자동 취소: `/home` I/O 과다 점유 누적 1시간"))
 
     def test_the_cancel_comes_at_its_time_whatever_slack_does(self):
-        """Owner 2026-12-14: a cancel never waits on a notice: with Slack away
+        """A cancel never waits on a notice: with Slack away
         throughout, or nobody linked, it comes at the same time as ever."""
         for how in ({"fail": True}, {"member": False}):
             with self.subTest(how), tempfile.TemporaryDirectory() as d:
@@ -572,7 +572,7 @@ class IoCancel(unittest.TestCase):
     def test_a_cancel_on_report_only_is_worked_out_and_cancels_nothing(self):
         """2026-12-06: a new cancel is watched on the site's own load before it acts.
         With the jobs' cancel on report only nothing is cancelled at its time, so the
-        person gets no DM (owner 2026-12-14: none comes before a cancel), the
+        person gets no DM (none comes before a cancel), the
         administrators get the day's list once, and no job is in the public record of
         cancels."""
         with tempfile.TemporaryDirectory() as d:
@@ -601,7 +601,7 @@ class IoCancel(unittest.TestCase):
             self.assertEqual(calls, self.CANCELS, "the next run that knows cancels")
 
     def test_jobs_whose_part_is_only_an_estimate_are_never_cancelled(self):
-        """Owner 2026-12-06: cancel stays on, on what is proven. alice's five jobs each
+        """Cancel stays on, on what is proven. alice's five jobs each
         share their node with another person and fetch nothing of the NFS traffic the
         split charges them: she is on the hourly line, and no job is named or cancelled."""
         everyone = {str(100 + i) for i in range(1, 6)}
@@ -688,7 +688,7 @@ class IoCancel(unittest.TestCase):
                                io_login_host="srv")  # fmt: skip
 
     def test_a_login_process_is_a_source_like_a_job_and_is_ended_the_same_way(self):
-        """Owner 2026-12-05: a rule that only told people who load the disk from a login
+        """A rule that only told people who load the disk from a login
         taught them to. carol's logins on srv take 24 % of /home: rsync moved nine tenths
         of it between the runs, her shell (a session's leader) the rest. An hour held,
         rsync is ended and named in the DM after: the shell never."""

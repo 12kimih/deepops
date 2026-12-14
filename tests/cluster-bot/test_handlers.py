@@ -425,7 +425,7 @@ class Handlers(unittest.TestCase):
 
     def test_a_decided_message_keeps_all_it_said_and_a_late_click_edits_nothing(self):
         """Deciding replaced the held message with "Approved by boss: ...", which named no
-        asker, and a second click replaced it with "Already decided." (owner 2026-11-29: an
+        asker, and a second click replaced it with "Already decided." (an
         edit never takes a record away): it keeps every block but its buttons, the
         decision below."""
         self.engine.deny.return_value = mock.Mock(status="refused", text="거절되었습니다 (boss)", data={},

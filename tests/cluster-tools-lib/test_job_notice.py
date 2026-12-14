@@ -76,7 +76,7 @@ class JobNotice(unittest.TestCase):
         return mock.patch.object(jn.slurm, "run", run)
 
     def test_a_job_the_cluster_cancelled_under_a_rule_gets_no_notice_here(self):
-        """Owner 2026-12-01: the own DM of the rule on jobs leaving their GPUs idle tells of its cancel; the end notice of
+        """The own DM of the rule on jobs leaving their GPUs idle tells of its cancel; the end notice of
         the same job would tell it twice. The mark is the job's AdminComment, which only
         an administrator may set (vocab.RULE_CANCEL_MARK)."""
         from cluster_tools import vocab
@@ -170,14 +170,14 @@ class JobNotice(unittest.TestCase):
 
     def test_a_long_burst_keeps_every_job_the_rest_in_the_thread(self):
         """Past 15 jobs the oldest were cut ("앞의 N건 생략"): every job stays, the first 15
-        in the DM, each next 15 a reply in its thread (owner 2026-11-29)."""
+        in the DM, each next 15 a reply in its thread."""
         for i in range(32):
             self.run_notice("alice", env=dict(ENV, SLURM_JOB_ID=str(i)), now=1000 + i)
         posts = [c for c in FakeSlack.calls if c[0] == "post"]
         self.assertEqual(len(posts), 3, "the DM and two replies")
         self.assertEqual([p[3] for p in posts], [None, posts[0][4], posts[0][4]], "the replies in its thread")
         parent = [c for c in FakeSlack.calls if c[0] == "update" and c[2] == posts[0][4]][-1][3]
-        self.assertTrue(parent.startswith("**잡 알림**\n"), "no count in the title (owner 2026-12-03)")
+        self.assertTrue(parent.startswith("**잡 알림**\n"), "no count in the title")
         self.assertIn("나머지 17건: 스레드", parent)
         shown = parent + "".join(c[3] for c in FakeSlack.calls if c[0] == "update" and c[2] != posts[0][4])
         shown += "".join(p[2] for p in posts[1:])

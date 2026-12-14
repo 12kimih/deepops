@@ -245,7 +245,7 @@ class Reconcile(Base):
         self.run_round()
         self.assertEqual(self.slack.did("update"), [("update", "later, reworded")])
         self.assertEqual(self.slack.posts(), ["later, reworded", "today"], "edited, never posted again")
-        # Its body the latest, what it said before in its thread (owner 2026-11-29).
+        # Its body the latest, what it said before in its thread.
         post = next(m for m in self.slack.messages if m["text"] == "later, reworded")
         label, earlier = self.slack.replies[post["ts"]]
         self.assertIn("까지의 이전 내용", label["text"])
@@ -253,7 +253,7 @@ class Reconcile(Base):
         self.assertEqual({r["metadata"]["event_type"] for r in (label, earlier)}, {slack_lib.RECORD})
 
     def test_every_post_carries_the_mention_earlier_ones_gain_it_unrecorded(self):
-        """Owner 2026-12-01: each notice carries @here, the earlier ones too; 2026-12-02: it
+        """Each notice carries @here, the earlier ones too; 2026-12-02: it
         opens the closing line, where to ask, as part of that sentence. The edit notifies no
         one again and keeps no "이전 내용" copy: nothing said changed."""
         self.doc = {"notices": [md_notice("qos", "2026-02-01", ASK), md_notice("ssh", "2026-02-02", ASK)]}

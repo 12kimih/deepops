@@ -188,7 +188,7 @@ Docker containers deepops did not start have run on the node for more than a min
 
 Evidence: Containers outside Slurm on the host, Over a minute old, Their jobs on the node.
 
-Why: A running container without deepops' label (roles/container_service sets it), made more than a minute ago: someone's own, outside Slurm, its limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job). Forbidden on a computing node, whose host evidence removes a person's within the minute (cluster_remove_containers, ContainerRemoved); on any other host (a login node) containers are allowed (owner 2026-12-07). One that still runs is nobody's the host can name, an administrator's, or on a host where the rule only reports. The owner (the user label, cluster_tools.docker_containers.owner; none when no bind mount names a person's home) sees it in `usage` and gets no DM (user_rule, cluster_tools.person_alerts told); the administrators are told.
+Why: A running container without deepops' label (roles/container_service sets it), made more than a minute ago: someone's own, outside Slurm, its limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job). Forbidden on a computing node, whose host evidence removes a person's within the minute (cluster_remove_containers, ContainerRemoved); on any other host (a login node) containers are allowed. One that still runs is nobody's the host can name, an administrator's, or on a host where the rule only reports. The owner (the user label, cluster_tools.docker_containers.owner; none when no bind mount names a person's home) sees it in `usage` and gets no DM (user_rule, cluster_tools.person_alerts told); the administrators are told.
 
 ### ContainerRemoved
 
@@ -228,7 +228,7 @@ Nothing is refused yet: only the hard limit stops writes (a limit announced for 
 
 Evidence: Used, Levels, Limit in force from, Files.
 
-Why: The person's own state: named on the daily disk card and in their `usage storage` (no DM at a warn level, owner 2026-12-14); the alert stays for the dashboards and never reaches Slack (class user, roles/alertmanager).
+Why: The person's own state: named on the daily disk card and in their `usage storage` (no DM at a warn level); the alert stays for the dashboards and never reaches Slack (class user, roles/alertmanager).
 
 ### DiskQuotaProjectOverWarnLevel
 
@@ -308,7 +308,7 @@ No inbound filter keeps this socket from outside the cluster. The ingress policy
 
 Evidence: Exposed listeners of the user.
 
-Why: The ingress policy keeps a person's sockets (user.slice) to the cluster's hosts and every other socket to its open ports, so this fires only where it is off or not loaded, or for a user's process outside user.slice (a job) on an open port: a fault for the administrators, no rule for the person (owner 2026-12-07).
+Why: The ingress policy keeps a person's sockets (user.slice) to the cluster's hosts and every other socket to its open ports, so this fires only where it is off or not loaded, or for a user's process outside user.slice (a job) on an open port: a fault for the administrators, no rule for the person.
 
 ### EgressConnectionsRejected
 
@@ -660,7 +660,7 @@ The kernel killed a process of {user}'s logins: together they reached the memory
 
 Evidence: Their limit, Limit of all logins, Their logins hold.
 
-Why: A login process of a person the kernel killed because their logins reached their memory limit (their user slice's MemoryMax, cluster_tools_user_slice_limits) or everyone's reached theirs together (user.slice's MemoryMax, the host's memory less cluster_tools_system_reserve; the slice's memory.events oom_kill, counted by cluster_tools.host_evidence every minute): the person is told by DM after it (owner 2026-12-14), and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
+Why: A login process of a person the kernel killed because their logins reached their memory limit (their user slice's MemoryMax, cluster_tools_user_slice_limits) or everyone's reached theirs together (user.slice's MemoryMax, the host's memory less cluster_tools_system_reserve; the slice's memory.events oom_kill, counted by cluster_tools.host_evidence every minute): the person is told by DM after it, and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
 
 ### HostClockNotSynchronised
 
@@ -1652,7 +1652,7 @@ Their date has come and no notice reached their owners: an owner not linked to S
 
 Evidence: Kept.
 
-Why: Files past their date kept a day or more for want of a delivered notice: their owners cannot be reached (not linked to Slack, SlackDmUnlinked), or the usage report's disk run (slurm-usage-report-disk), which tries each, is not running or not recording; the cleanup waits on it (owner 2026-12-14).
+Why: Files past their date kept a day or more for want of a delivered notice: their owners cannot be reached (not linked to Slack, SlackDmUnlinked), or the usage report's disk run (slurm-usage-report-disk), which tries each, is not running or not recording; the cleanup waits on it.
 
 ## shared-space.yml
 

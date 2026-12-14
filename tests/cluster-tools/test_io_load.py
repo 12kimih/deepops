@@ -37,7 +37,7 @@ class IoTests(unittest.TestCase):
         self.assertRegex(text, r"I/O of logins\s+last 24h\s+none")
 
     def test_your_share_of_each_disk_and_where_it_comes_from(self):
-        """The I/O rule's measure (owner 2026-12-01): disk time, jobs on every node and logins."""
+        """The I/O rule's measure: disk time, jobs on every node and logins."""
         report = {"minutes": 15, "mounts": {"/home": {"total": 2.0, "busy": 0.9}},
                   "people": [{"user": "kim", "mount": "/home", "seconds": 1.0, "share": 0.5,
                               "jobs": [("gpu1", "11", 0.6)], "logins": [("srv", 0.3)], "nodes": [("gpu2", 0.1)]}]}  # fmt: skip

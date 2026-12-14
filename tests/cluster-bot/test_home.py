@@ -75,7 +75,7 @@ class Home(unittest.TestCase):
             self.assertEqual(rich.problems(view["blocks"], name), [], "nothing shows raw")
 
     def test_each_rule_is_a_bullet_marked_by_its_state_not_a_word(self):
-        """Owner 2026-11-30: "괜찮음" before every rule read as noise. A bullet each, its mark
+        """ "괜찮음" before every rule read as noise. A bullet each, its mark
         (orange or red) only when something needs a look, the rule's name in bold, then its
         limit and command a level below."""
         shown = rich.read(full()["blocks"])
@@ -93,7 +93,7 @@ class Home(unittest.TestCase):
         self.assertTrue(any(e.get("indent") == 1 for e in lists), "the limit and command a level below")
 
     def test_an_empty_figure_is_left_out(self):
-        """Owner 2026-11-30: "확인 불가 (로그인 노드 집계 없음)" told nothing. A rule measured
+        """ "확인 불가 (로그인 노드 집계 없음)" told nothing. A rule measured
         only on another host shows its limit and where to look; one not run is left out."""
         bot = rules.elsewhere("login-limits", "메모리 64G", "로그인 노드")
         self.assertEqual(rules.lines([bot]),
@@ -123,7 +123,7 @@ class Home(unittest.TestCase):
         flat = commands.cluster_lines(["usage"])
         self.assertIn("- `usage storage`: " + disk_usage.COMMAND.summary_ko, flat)
         self.assertFalse([line for line in flat if line.startswith(" ")],
-                         "a subcommand an item of the same list, as /cluster's (owner 2026-12-01)")  # fmt: skip
+                         "a subcommand an item of the same list, as /cluster's")  # fmt: skip
         self.assertIn("- `usage storage`: ", commands.help_lines("/cluster", (), cluster=["usage"]))
 
 

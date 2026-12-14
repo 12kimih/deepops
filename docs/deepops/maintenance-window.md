@@ -109,7 +109,7 @@ and once a day before. At the start the run:
 1. says the start in the status channel (`maintenance_window_channel`);
 2. cancels the jobs the works need gone, each marked first as the cluster's cancel (its
    `AdminComment`, as `cluster_tools.ladder` marks one, so Slurm's end mail stays out of
-   it), and tells each person by DM which of theirs it cancelled, once (owner 2026-12-14);
+   it), and tells each person by DM which of theirs it cancelled, once;
 3. carries each work in order, each only once what it needs stopped is seen stopped.
    Before a work, Slurm is read again: a work is skipped when Slurm does not answer or
    still lists one of its jobs running (the cancel refused, or a job still there after
@@ -135,7 +135,7 @@ out, the administrators' group is mentioned in their channel, and `maintenance-w
 `enforce` (the default) does all of the above. `report` runs the same steps and takes
 nothing: no reservation is made, no job is cancelled, no session ended and no work
 carried. The jobs it would cancel, the sessions it would end and what would refuse each
-work are listed for the administrators, nobody is sent a DM (owner 2026-12-14: a DM
+work are listed for the administrators, nobody is sent a DM (a DM
 only of what is done), and every line people read carries the words that say nothing
 is taken yet (`enforcement.REPORT_ONLY`). The works end not done, so `MaintenanceWindowWorkNotDone` fires
 once the window is over, as it should: what was announced did not happen. No window at

@@ -58,7 +58,7 @@ def gauge(value, **labels):
 
 class Texts(unittest.TestCase):
     def test_each_dm_is_the_host_the_fact_and_the_rules_check(self):
-        """Facts only (owner 2026-11-29): where, what runs, and the command that shows
+        """Facts only: where, what runs, and the command that shows
         the person where they stand; nothing of what follows or what to do."""
         items = person_alerts.collect(Prom([TUNNEL, CONTAINER]))
         got = {i["rule"]: person_alerts.dm_text(i) for i in items}
@@ -82,7 +82,7 @@ class Texts(unittest.TestCase):
         )
 
     def test_every_rule_forbids_a_thing_or_limits_an_amount(self):
-        """Owner 2026-12-07: a rule forbids or allows; none only tells. A forbidden
+        """A rule forbids or allows; none only tells. A forbidden
         thing's DM, level and next step say so; a limit has a level of its own."""
         forbidden = ["container-outside-slurm", "gpu-outside-job", "process-outside-job", "tunnel"]
         self.assertEqual(sorted(filter(person_alerts.forbids, person_alerts.TEXTS)), forbidden)
@@ -102,7 +102,7 @@ class Texts(unittest.TestCase):
         self.assertEqual(person_alerts.limit("gpu-outside-job"), "금지")
 
     def test_what_was_done_is_said_and_nothing_is_left_to_do(self):
-        """Owner 2026-12-13: what a rule forbids is ended at once, and the DM of a program
+        """What a rule forbids is ended at once, and the DM of a program
         that had ended, or of a try the firewall had refused, still said "종료 필요"."""
         done = {"outcome": "ended"}
         items = person_alerts.collect(Prom([
@@ -122,13 +122,13 @@ class Texts(unittest.TestCase):
         running = person_alerts.collect(Prom([TUNNEL]))[0]
         ended = items[-1]
         self.assertTrue(all(person_alerts.told(i) for i in items), "what was done is sent")
-        self.assertFalse(person_alerts.told(running), "what still runs is not (owner 2026-12-14)")
+        self.assertFalse(person_alerts.told(running), "what still runs is not")
         self.assertNotEqual(
             person_alerts.key(running), person_alerts.key(ended), "another fact: told at once"
         )
 
     def test_a_container_is_told_with_how_many_as_its_host_counts(self):
-        """Owner 2026-12-05: a criterion is said in its figure. The host publishes the
+        """A criterion is said in its figure. The host publishes the
         count (cluster_tools.host_evidence); the bare words only where it publishes none."""
         figures = {f"sum by (host, user) ({person_alerts.CONTAINERS})": [gauge(2, host="n2", user="lee")]}
         other = alert("container-outside-slurm", "lee", host="n3")
@@ -169,7 +169,7 @@ class Texts(unittest.TestCase):
         )
 
     def test_a_gpu_process_in_no_job_and_refused_outbound_ssh_are_told_as_facts(self):
-        """Owner 2026-12-04: the two alerts whose cause is a person and whose metric named
+        """The two alerts whose cause is a person and whose metric named
         none. The fact is what runs and where; each card is told by its own key."""
         items = {i["rule"]: i for i in person_alerts.collect(Prom([GPU, SSH]))}
         self.assertEqual(person_alerts.fact(items["gpu-outside-job"]),
@@ -186,7 +186,7 @@ class Texts(unittest.TestCase):
         )
 
     def test_a_login_process_the_kernel_killed_is_told_with_the_limit(self):
-        """Owner 2026-12-14: a login process killed at the person's memory limit is told by
+        """A login process killed at the person's memory limit is told by
         DM after it, with the limit of the host that killed it."""
         killed = alert("login-limits", "lee", host="login1", alertname="LoginProcessKilled", outcome="ended")
         limits = {person_alerts.LOGIN_MAX: [gauge(32 * 2**30, host="login1", user="lee")]}
@@ -201,7 +201,7 @@ class Texts(unittest.TestCase):
         self.assertEqual(person_alerts.fact(item), "로그인 전체 메모리 한도 471G 도달로 프로세스 자동 종료")
 
     def test_refused_outbound_ssh_states_the_limit_of_the_host_that_refuses(self):
-        """Owner 2026-12-04: "빈도 초과" told no one how often. The limit is the one the
+        """ "빈도 초과" told no one how often. The limit is the one the
         host publishes (cluster_tools.egress_metrics); the bare words only without it."""
 
         class Named:
@@ -271,7 +271,7 @@ class Texts(unittest.TestCase):
         self.assertEqual(sorted(named), sorted(person_alerts.TEXTS))
 
     def test_the_administrators_alert_of_a_persons_names_it(self):
-        """Owner 2026-12-05: asked who hears of a GPU process outside a job, one answer
+        """Asked who hears of a GPU process outside a job, one answer
         said the administrators with the person and the next said never; the rule files
         said a third thing in a comment (their own alert, once the card is in use). The
         pairing is the alert's person_alert annotation: it names a person's alert, is not
@@ -364,7 +364,7 @@ class Run(unittest.TestCase):
         return sent
 
     def test_what_was_done_is_told_once_in_one_dm_per_person(self):
-        """Owner 2026-12-14: what was ended is told once while its alert stands, a run's
+        """What was ended is told once while its alert stands, a run's
         together in one DM per person; an alert gone and back is a new action."""
         with tempfile.TemporaryDirectory() as d:
             first = self.run_alerts([ENDED, STOPPED], d)
@@ -388,7 +388,7 @@ class Run(unittest.TestCase):
             self.assertEqual([(m, k) for m, k, _ in both], [("UKIM", "alerts")], "one DM, two rules")
 
     def test_what_still_runs_is_the_administrators_record_alone(self):
-        """Owner 2026-12-14: a DM only of what was done. A thing that still runs (on
+        """A DM only of what was done. A thing that still runs (on
         report, or an end that failed) is written to the record of notices once while
         it fires, and its person is sent nothing; a refusal while it fires is told."""
         records = []
@@ -404,7 +404,7 @@ class Run(unittest.TestCase):
             self.assertEqual(again, [], "recorded once while it fires")
 
     def test_a_job_outside_the_gpu_counts_is_cancelled_once_and_its_person_told(self):
-        """Owner 2026-12-13: told only until then. One job on two nodes is one cancel and
+        """Told only until then. One job on two nodes is one cancel and
         one DM; its alert stands for minutes after, and is not told again."""
         off = [alert("gpu-per-node", "kim", host=n, node=n, job_id="77") for n in ("n4", "n5")]
         figures = {person_alerts.JOB_NODE_GPUS: [gauge(3, job_id="77", node=n) for n in ("n4", "n5")],
@@ -476,7 +476,7 @@ class Run(unittest.TestCase):
             self.assertEqual([k for _, k, _ in again], ["tunnel"], "lee was told, kim is told now")
 
     def test_a_person_not_linked_to_slack_is_not_recorded_as_told(self):
-        """Owner 2026-12-06: told is a DM Slack confirmed. One for a person with no Slack
+        """Told is a DM Slack confirmed. One for a person with no Slack
         member reached no one: not recorded, and the run does not fail for it (the sender
         counts it for SlackDmUnlinked)."""
         zed = alert("tunnel", "zed", alertname="EgressTunnelEnded", process="ngrok", outcome="ended")

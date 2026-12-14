@@ -29,7 +29,7 @@ class Days(unittest.TestCase):
                 self.assertEqual(days.day_start(value), MIDNIGHT)
 
     def test_a_day_and_an_hour_begins_at_its_own_moment(self):
-        """Owner 2026-12-05: disk limits begin when a maintenance window ends, not at the
+        """Disk limits begin when a maintenance window ends, not at the
         midnight before it."""
         ten = MIDNIGHT + 10 * 3600
         for value in ("2026-12-09T10:00", "2026-12-09 10:00", datetime.datetime(2026, 12, 9, 10, 0)):

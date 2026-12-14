@@ -4040,7 +4040,7 @@ tests:
               summary: "The facts of n2 its alerts state were never read"
               description: "`journalctl -u host-evidence` on the host names why it failed."
   # roles/maintenance_window: a window in the schedule must be reserved and armed before
-  # its start, run at it, and its works done at its end (owner 2026-12-05: the window of
+  # its start, run at it, and its works done at its end (the window of
   # that day passed unmet and nothing said so).
   - name: an announced maintenance window is seen to be prepared, run and done
     interval: 1m

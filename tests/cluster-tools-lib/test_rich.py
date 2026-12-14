@@ -124,7 +124,7 @@ class NoHandWrittenMrkdwn(unittest.TestCase):
 
 
 class Dividers(unittest.TestCase):
-    """Owner 2026-12-09: the disk status had a rule under its title, the GPU status none;
+    """The disk status had a rule under its title, the GPU status none;
     every message lays out its dividers in one place (rich.message)."""
 
     def test_a_divider_only_between_two_parts(self):

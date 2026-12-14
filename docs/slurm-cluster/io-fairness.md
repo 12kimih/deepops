@@ -88,8 +88,7 @@ publishes it as `deepops_io_heavy_share`) or more and `slurm_usage_report_io_slo
 were slow at once in those minutes (`host_mount_operation:nfs_response_seconds:slow`,
 the judgement `NfsClientSlow` fires on). The symptom, not the disk's own figures, decides: a disk
 that keeps up (its write cache on) holds nobody however much one person writes. That
-state has one name in every text, "I/O 과다 점유" (`vocab.IO_OVER`, the glossary's;
-owner 2026-12-05), and every text says it in figures, from one place
+state has one name in every text, "I/O 과다 점유" (`vocab.IO_OVER`, the glossary's), and every text says it in figures, from one place
 (`io_report.over_words`, `measures`): the share and the response time past which a node
 is slow (the alert's own threshold, `prometheus_nfs_client_slow_ms`, read from
 Prometheus as `deepops_nfs_client_slow_seconds`: "응답 시간 0.1초 초과", never "slow"
@@ -99,7 +98,7 @@ which a job is never cancelled. The rule's steps count how long that held within
 `slurm_usage_report_io_cancel_window_hours` (3), added up, by
 `slurm-usage-report-io.timer` (every 5 minutes), for the people who hold the disk now:
 
-- No DM comes before the cancel (owner 2026-12-14: no notice ahead of a measure; it
+- No DM comes before the cancel (no notice ahead of a measure; it
   went at `slurm_usage_report_io_minutes` held until then). Held
   `slurm_usage_report_io_minutes` (15) or more, a person is named with their share in
   the day message's hourly line, and `usage io` warns them, with their sources
@@ -114,7 +113,7 @@ which a job is never cancelled. The rule's steps count how long that held within
   are told once the jobs went (`io_report.cancelled_text`: the time held, the two
   measures of the state, what went and the share they are left with), the rule's only
   DM; it lists no condition: the cancel's guards below only ever spare a job, and a list
-  of them read as too many conditions (owner 2026-12-05), so the user docs' rule page
+  of them read as too many conditions, so the user docs' rule page
   states them. Each job is marked first like the idle cancel
   (`vocab.RULE_CANCEL_MARK`, so no end mail of its own) and checked to be still the
   person's (an id Slurm reused names another job), and the hour's record names it with
@@ -141,7 +140,7 @@ which a job is never cancelled. The rule's steps count how long that held within
   only with `EnableExtraControllers=io` in `cgroup.conf`) a cold read of a local disk
   counts as a fetch too: the guard then catches what the page cache served, not what a
   local disk read for the first time (`io_usage_job_local_unmeasured`).
-- Login processes are sources like jobs (owner 2026-12-05: a rule that only told the
+- Login processes are sources like jobs (a rule that only told the
   people who load the disk from a login taught them to). On the node the report runs
   on, where those logins are counted (the NFS server that is also the login node), the
   report names the processes behind a holder's logins (`usage_report.name_logins`,

@@ -14,7 +14,7 @@ ssh_rate_state: present
 ssh_rate_mode: refuse
 
 # New SSH sessions per person within the window that refuse a new login. The warning
-# level (shown in usage, never sent: owner 2026-12-14) is cluster_user_warn_fraction of it.
+# level (shown in usage, never sent) is cluster_user_warn_fraction of it.
 ssh_rate_refuse_sessions: 100
 ssh_rate_window_minutes: 10
 

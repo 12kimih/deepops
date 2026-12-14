@@ -1,4 +1,4 @@
-"""roles/cluster_sudoers: the administrators' local groups (owner 2026-12-02: sudo, and
+"""roles/cluster_sudoers: the administrators' local groups (sudo, and
 adm, which reads every log). Each run puts the administrators with a local account in
 each group and takes out everyone else the roster names; a member the roster does not
 name (syslog in adm, an account a package added) stays. Before, the one group was set

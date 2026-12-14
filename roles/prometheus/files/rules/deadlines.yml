@@ -1,5 +1,5 @@
 ---
-# Every deadline the cluster watches, one way (owner 2026-12-03): seconds left, and the
+# Every deadline the cluster watches, one way: seconds left, and the
 # stage it has reached. A deadline is said once per stage, never as a daily reminder:
 # repeating "expires in 28 days" every day teaches people to skip it, and buries the
 # notice that matters. The stage label changes at each threshold, so Alertmanager sends

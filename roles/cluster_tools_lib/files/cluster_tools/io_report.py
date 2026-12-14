@@ -20,14 +20,14 @@ disk time there on every node (JOB) and their logins' on the NFS server (LOGIN),
 the disk's time, one second a second, or over everyone's together where the model makes
 that more. A person holds a mount (HEAVY) while their share is the rule's share or more
 and a client of that mount is slow (the NfsClientSlow alert's judgement): a share is a
-load on the others only while someone waits (owner 2026-12-03; the disk was 60 to 80 %
+load on the others only while someone waits (the disk was 60 to 80 %
 busy through that day's stalls, so how busy it is does not tell). The rule's steps count
 how long that held within the window, added up: a person's jobs together, however many
-they split the load over, and stalls that come and go (owner 2026-12-04: one job at 37 %
+they split the load over, and stalls that come and go (one job at 37 %
 of a person's 57 %, and a clock a 15-minute lull reset, never reached the cancel).
 MOUNTS names the measured exports. It reads Prometheus and changes nothing;
 cluster_tools.usage_report --io cancels, tells the people after (no DM comes before a
-cancel: owner 2026-12-14) and records them for the status channel's day message. Python 3.9 or newer, standard library only.
+cancel) and records them for the status channel's day message. Python 3.9 or newer, standard library only.
 """
 
 from collections import defaultdict
@@ -56,7 +56,7 @@ BUSY = "mount:disk_busy:ratio5m"
 SLOW = "host_mount_operation:nfs_response_seconds:slow"
 # The response time past which SLOW holds, by mount (prometheus_nfs_client_slow_ms, the
 # NfsClientSlow alert's), and the minutes its mean is taken over (the record's 5m): every
-# text that says "slow" says this figure (owner 2026-12-04: "응답 지연" told no one how
+# text that says "slow" says this figure ("응답 지연" told no one how
 # slow).
 SLOW_AT = "deepops_nfs_client_slow_seconds"
 SLOW_MINUTES = 5

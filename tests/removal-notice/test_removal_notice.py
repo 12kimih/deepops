@@ -1,4 +1,4 @@
-"""A person's files are removed only after a notice of it reached them (owner 2026-12-14):
+"""A person's files are removed only after a notice of it reached them:
 one switch, cluster_removal_requires_notice (roles/deploy_defaults), true on every
 cluster, for both cleanups that remove a person's files (/scratch, roles/scratch_space;
 the shared data, roles/cluster_bot). Where the cluster tells nobody the deploy refuses

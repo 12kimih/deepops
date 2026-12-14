@@ -111,7 +111,7 @@ class Keep(unittest.TestCase):
         self.assertIn("Import the app manifest", self.said[0])
 
     def test_records_are_never_edited_or_deleted_whatever_happens_to_the_message(self):
-        """Owner 2026-11-29: an edit never takes a record away. keep() edits and deletes its
+        """An edit never takes a record away. keep() edits and deletes its
         own pages only: a record appended under the message (append()) or a day log's entry
         stays when the pages shrink, when a second copy goes, and when the message must be
         posted again."""
@@ -147,7 +147,7 @@ class Keep(unittest.TestCase):
 
 class Revise(unittest.TestCase):
     def test_the_body_is_the_latest_and_the_thread_every_earlier_version(self):
-        """Owner 2026-11-29: a message edited in place keeps what it said in its thread."""
+        """A message edited in place keeps what it said in its thread."""
         ch = FakeChannel()
         ts = ch.add("first", blocks=rich.blocks("**first**"))
         slack.revise(ch, "CADMIN", ts, "second", rich.blocks("second"), key="n1")
@@ -176,7 +176,7 @@ class Revise(unittest.TestCase):
 
 class PinOnly(unittest.TestCase):
     def test_todays_report_pinned_the_earlier_ones_of_its_family_not(self):
-        """Owner 2026-11-30: the status channel's pins show today's GPU and disk reports."""
+        """The status channel's pins show today's GPU and disk reports."""
         ch = FakeChannel()
         old = ch.add("disk", metadata=slack.marked("disk-day 2026-11-29"))
         gpu = ch.add("gpu", metadata=slack.marked("gpu-day 2026-11-29"))

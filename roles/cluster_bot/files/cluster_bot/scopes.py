@@ -32,7 +32,7 @@ from . import commands
 TEXTFILE = "cluster-bot-scopes.prom"
 # The same scopes missing are said again at most daily (cluster_tools.slack, an action).
 SCOPES_REPEAT = 86400
-# The notice's title: a name, how many the first line below it (owner 2026-12-07).
+# The notice's title: a name, how many the first line below it.
 MISSING_TITLE = "Missing scopes"
 
 

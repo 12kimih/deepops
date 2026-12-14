@@ -21,8 +21,7 @@ LOOKUP = next(t for t in TASKS if "block" in t)
 ID_CHECK = next(t for t in TASKS if "assert" in t)
 # A Slack mention of everyone in a channel.
 BROADCAST = re.compile(r"<!(?:channel|here|everyone)\b")
-# The one other mention a site sets: who an announcement notifies (owner 2026-12-01:
-# <!here>), its default in slack_defaults and its commented copy in config.example.
+# The one other mention a site sets: who an announcement notifies (<!here>), its default in slack_defaults and its commented copy in config.example.
 ANNOUNCE = re.compile(r"#?slack_announce_mention: ")
 GROUPS = {"ok": True, "usergroups": [{"id": "S1", "handle": "gpu"}, {"id": "S2", "handle": "sysadmin"}]}
 

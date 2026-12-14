@@ -54,7 +54,7 @@ SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 # bullet each, starting with the day it takes effect. A bullet's further lines are indented.
 TITLE_MAX = 40
 LEAD_ITEM = re.compile(r"- \*\*\d{4}-\d{2}-\d{2}\D")
-# The lead is noun phrases, as every message the cluster says in Slack (owner 2026-12-05):
+# The lead is noun phrases, as every message the cluster says in Slack:
 # no line of it ends a sentence. One sentence may stand, a correction or an apology said to
 # the readers, as a dated bullet of its own.
 SENTENCE = re.compile(r"(?:니다|세요|시오|어요|아요|해요|지요|까요)[.!?]?(?=\s|$)")

@@ -1,4 +1,4 @@
-"""roles/break_glass (owner 2026-12-02): every session a last-resort account opens is
+"""roles/break_glass: every session a last-resort account opens is
 written to node_exporter's textfile directory by a PAM session hook, which never blocks
 a login; BreakGlassLogin (severity info) records it. Run with the rendered command and
 PAM's environment, no PAM needed."""

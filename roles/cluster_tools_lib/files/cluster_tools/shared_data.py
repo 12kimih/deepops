@@ -51,7 +51,7 @@ A model or dataset read daily from the same nodes' caches can therefore look unu
 
 Whose each part of the data is, is the ledger's fact: an entry is its requester's, as
 long as they are one of PEOPLE (the roster's active people; none: everyone who asked).
-Nobody is named by hand (owner 2026-12-04: one person written down for a space many
+Nobody is named by hand (one person written down for a space many
 fill is told of data that is not theirs). A name under a kind that no entry records is
 the site's where the config declares it (DECLARED: what another role writes there, a
 model cache), else nobody's: put there by hand. Each part is exported with its size, its

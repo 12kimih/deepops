@@ -1,7 +1,7 @@
 """cluster_tools.alert_notices: each alert group's first notice, which Alertmanager edits
-away, copied into its thread once, as it showed, mentioning no one (owner 2026-11-29);
+away, copied into its thread once, as it showed, mentioning no one;
 and the copies that only repeated the one before them, sooner than the reminder interval
-(owner 2026-12-02: once a day, not every hour), told apart for `cluster-bot tidy`. It
+(once a day, not every hour), told apart for `cluster-bot tidy`. It
 runs on its own, beside Alertmanager (roles/alertmanager), with the bot token alone."""
 
 import json

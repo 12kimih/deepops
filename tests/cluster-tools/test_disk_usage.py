@@ -202,7 +202,7 @@ class RenderTests(unittest.TestCase):
         self.assertRegex(text, r"/home/kim/big\s+1T\s+90d\s+nfs1:/home")
 
     def test_an_announced_limit_shows_when_it_starts(self):
-        """Owner 2026-12-05: a limit that starts at 10:00 read "from 2026-12-09" here
+        """A limit that starts at 10:00 read "from 2026-12-09" here
         while the DM said the hour. The one reading, disk_report.starts_at: the day, and
         its time where it is not the day's first minute."""
         for hour, said in ((10, "2026-12-09 10:00"), (0, "2026-12-09")):

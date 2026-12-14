@@ -1,6 +1,6 @@
 """No text bound for Slack is hard-wrapped. Slack breaks a line wherever the text has
 a newline, so a paragraph wrapped at the editor's width (a YAML literal block, a
-string continued over lines) shows as broken mid-sentence (owner, 2026-11-18; the
+string continued over lines) shows as broken mid-sentence (the
 user docs fixed their own case by unwrapping before posting). A line break in such a
 text is deliberate (a list, a placeholder that expands to lines, a new sentence), so a
 newline between two lower-case words is refused, here, at the source:

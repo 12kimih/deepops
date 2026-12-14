@@ -1,5 +1,4 @@
-"""alert_notices: Alertmanager's notices in the alert channel, every one kept (owner
-2026-11-29).
+"""alert_notices: Alertmanager's notices in the alert channel, every one kept.
 
     alert-notices CONFIG.json          a round every EVERY seconds, for good (its service)
     alert-notices CONFIG.json once     one round; exit 3 when it failed
@@ -94,7 +93,7 @@ def repeats(thread, ids, repeat):
     """The notices of THREAD (an alert group's replies, oldest first) that only repeat the
     one kept before them (shown() alike), sooner than REPEAT seconds after it: what
     Alertmanager sent while its repeat interval was shorter than today's
-    (slack_alert_repeat_hours; owner 2026-12-02). A copy that says anything new, the bot's
+    (slack_alert_repeat_hours). A copy that says anything new, the bot's
     record of the first notice and anything not of Alertmanager's are kept."""
     out, last = [], None
     for r in thread:

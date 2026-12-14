@@ -470,17 +470,17 @@ the administrators see it:
 | `LoginProcessKilled` (login nodes, standalone servers) | `login-limits` | a limit: the kernel killed a login process at the person's memory limit (`cluster_tools_user_slice_limits`) or everyone's together (`cluster_tools_system_reserve`; its slice's `memory.events` `oom_kill`) | DM, once | the notices' record (class user) |
 | `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job cancelled; `usage` only on report | the notices' record (class user) |
 
-A rule forbids a thing or limits an amount; none only tells (owner 2026-12-07). What a
-forbidden rule names is ended as it is found (owner 2026-12-13; `cluster_tools.forbidden`:
+A rule forbids a thing or limits an amount; none only tells. What a
+forbidden rule names is ended as it is found (`cluster_tools.forbidden`:
 the process the rule judged and no other, its start time checked again before each
 signal, SIGTERM then SIGKILL; a container is stopped and removed, its volumes kept), and its DM says
-what was done; no person is exempt (owner 2026-12-14), but the jobs-only rule's own
+what was done; no person is exempt, but the jobs-only rule's own
 list (`node_user_policy_jobs_only_users`). Each rule's
 setting (`cluster_end_tunnels`, `cluster_end_gpu_processes`,
 `cluster_end_processes_outside_jobs`, `cluster_remove_containers`,
 `cluster_cancel_gpu_per_node`) is `enforce` or `report`; on report, or where an end
 failed, the alert of the running thing fires, the notices' record has it once, and the
-person gets no DM (owner 2026-12-14: a DM only of what was done; `cluster_tools.person_alerts`
+person gets no DM (a DM only of what was done; `cluster_tools.person_alerts`
 `told`) and sees it in `usage`. A limit has a level of its own there (`cluster_tools.person_alerts`, `TEXTS`).
 Containers on a login node are allowed, and a port a person opens is closed from outside
 by the ingress policy: neither is a rule.
@@ -639,7 +639,7 @@ monitoring host that reports GPU usage to the status channel every hour
 (`slurm_usage_report_schedule`). The status channel is a public record that names people
 as text and never mentions anyone; a person is told only by DM (owner decision 12). A
 record and a DM alike state facts only and end with no line naming a command or a page
-(owner 2026-12-03, every message 2026-12-04: the "내 현황: `usage ...`" line was the same
+(the "내 현황: `usage ...`" line was the same
 in each and read by no one): where a person stands is the bot's Home tab and `usage`,
 whose rows name each rule by a link to its page in the user docs (`rules.lines`; a DM's
 header takes plain text only, so the link is there). `cluster-bot restyle` takes the
@@ -658,16 +658,16 @@ that cannot run jobs, waiting jobs and each person's GPUs. The first run after m
 edits the last day's message once more into the day's summary (under the same title: peak and
 mean GPUs allocated, mean use, the jobs leaving their GPUs idle, the cancellations, the
 day's GPU-hours by person); its thread stays as it was.
-Every GPU status message shows GPU-hours one way (owner 2026-12-03): one measure over its
+Every GPU status message shows GPU-hours one way: one measure over its
 window (`usage_report.collect_hours`, each minute a job held a GPU and whether it sat at
 or under the idle threshold: the day message's day so far, the day's summary's day, the
 week's 7 x 24 hours), one part, "상위 사용자" (`usage_report.hours_part`: the first
 `cards.TOP` people, "260시간 (유휴 12%)" each, as text), and one figure, hours under a
 label that names the measure (`usage_report.hours_text`; the glossary refuses "GPU시간"
 as a unit). Each filesystem's largest users on the disk card come from `cards.ranked`
-too (owner 2026-12-02). Every status message's top list has the one title "상위 사용자"
+too. Every status message's top list has the one title "상위 사용자"
 (`cards.TOP_TITLE`): the list names people, and the message's own title says what is
-measured. Every section's and list's title follows one rule (owner 2026-12-03):
+measured. Every section's and list's title follows one rule:
 "[qualifier] [subject]", naming what the list holds (상위 사용자, 경고 수준 초과 사용자,
 GPU 유휴 잡, 자동 취소 잡과 프로세스, 중단 노드, 시스템 및 기타 계정), with no count, unit or
 parentheses; how many is what the list shows. They are written once, in `cards.TITLES`,
@@ -675,7 +675,7 @@ and `cards.part`, `cards.sub` and `cards.facts` refuse a title that breaks the r
 message's header (a status message, an administrators' log, a DM, the bot's Home tab) is
 built in `cluster_tools.cards` (`title`, `status`, `notice`), which refuses such a title
 too; a notice the user docs wrote keeps its own title (`cards.announcement`). A header
-built anywhere else fails `tests/cluster-tools-lib/test_cards.py` (owner 2026-12-07). Every
+built anywhere else fails `tests/cluster-tools-lib/test_cards.py`. Every
 date, time and period a message shows takes one form, ISO's date and the 24-hour clock
 (`cluster_tools.dates`: "2026-12-07", "2026-12-07 14:00", a period "2026-11-30 14:00 ~
 2026-12-07 14:00"; a moment shows its clock alone, "14:00", only on the message's own day,
@@ -692,7 +692,7 @@ under `slurm_usage_report_idle_util_threshold` percent the whole time
 (DCGM `DCGM_FI_DEV_GPU_UTIL_RATIO`, shown in percent).
 `cluster_cancel_idle_gpus` (enforce, report or off) cancels any job, batch or
 interactive, whose GPUs sat idle `slurm_usage_report_idle_hours`, in the run that finds
-it: no notice comes before it (owner 2026-12-14) and none is waited for
+it: no notice comes before it and none is waited for
 (`cluster_tools.ladder`, the one rule of every cancel). The owner is told after, one DM
 for the run's jobs, and the hour's line names it;
 it marks the job's AdminComment first (`vocab.RULE_CANCEL_MARK`, set as root, a Slurm
@@ -762,8 +762,8 @@ The thread takes as many replies as Slack's limits need: no list is cut. The car
 sends no DM: the people at an enforced hard limit (their writes fail) get one from the
 5-minute run (`--alerts`, with the other notices of that run) when it starts, and again
 only after it cleared (`cluster_tools.notices`); past a warn level or a limit only
-announced nobody gets one (owner 2026-12-14: no notice ahead of a limit). Nobody is told
-how full a filesystem is: its gauge shows it (owner 2026-12-01). The card names everyone
+announced nobody gets one (no notice ahead of a limit). Nobody is told
+how full a filesystem is: its gauge shows it. The card names everyone
 past a level every day. Who was told when is kept in `disk-notices.json` beside the
 hourly state.
 A host whose usage was not reported in the last hour is named, since its figures are

@@ -15,7 +15,7 @@ its notice as announced (cluster_bot.notices SEEN_PATH) and, the post gone, says
 administrators like the DMs (cluster_tools.slack.DailyLog, log()): one message a day in
 their channel, each delete in its thread, in English, naming who as text (no mention),
 where, and every message it deleted (the bot's replies under it too) as it was: a
-delete takes nothing away unrecorded (owner 2026-11-29). Each copy carries where its
+delete takes nothing away unrecorded. Each copy carries where its
 message was, so `cluster-bot restore` posts it back whole (cluster_bot.restore).
 """
 
@@ -116,7 +116,7 @@ def decide(message, ids, known):
 def delete_logged(slack, channel, found, ids, name, deletes):
     """Delete the bot's message FOUND (as Slack holds it) in CHANNEL (an ID) with the
     bot's replies under it, logged whole first in DELETES (log()) as done by NAME: the one
-    way the bot deletes a message that is not its own page (owner 2026-11-29: a delete
+    way the bot deletes a message that is not its own page (a delete
     takes nothing away unlogged). A log that fails deletes nothing; a delete Slack
     refuses is logged as refused and raised."""
     ts = found["ts"]

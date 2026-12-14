@@ -102,8 +102,7 @@ such account exists on every node: if the directory goes down and no local path 
 (SSSD's cache carries logins only for those who logged in before), nobody can sudo
 anywhere.
 
-A last-resort account (people.yml role `break_glass`, which requires `admin`; owner
-2026-12-02: the installer's account, used at the KVM switch) keeps its sudo and its own
+A last-resort account (people.yml role `break_glass`, which requires `admin`; the installer's account, used at the KVM switch) keeps its sudo and its own
 way in. `playbooks/generic/break-glass.yml` (`roles/break_glass`, in the Slurm deploy)
 adds a PAM session hook on every host that writes the time, service, terminal and
 remote host of each session such an account opens (console, SSH, su, sudo) to

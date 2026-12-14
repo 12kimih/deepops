@@ -32,7 +32,7 @@ MAX_STEPS = 1500
 # read as written by promtool, the smoke test and the dashboards' checks, so the value
 # is in each alert; this is the one it must be. Watchdog is the heartbeat. It is the
 # time a person's state must be gone before it counts as cleared (cluster_tools.notices
-# CLEARED, owner 2026-12-14), read from there: one figure in one place.
+# CLEARED), read from there: one figure in one place.
 sys.path.insert(0, str(promtool_runner.ROOT / "roles/cluster_tools_lib/files"))
 from cluster_tools import notices  # noqa: E402
 
@@ -252,7 +252,7 @@ class AlertRuleTests(unittest.TestCase):
         self.assertEqual(bare, [], "give each alert a description: what to run, where")
 
     def test_no_annotation_holds_markdown_slack_would_show_raw(self):
-        """Owner 2026-12-05: every message reads in Slack as it was meant. An alert's
+        """Every message reads in Slack as it was meant. An alert's
         notice is mrkdwn (roles/alertmanager slack.tmpl): its summary goes between stars
         (bold) or tildes (struck), so it holds neither and no line break, which would
         end the style; and no annotation holds Markdown mrkdwn draws nothing of (two

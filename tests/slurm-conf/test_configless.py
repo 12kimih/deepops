@@ -99,7 +99,7 @@ class SlurmConf(unittest.TestCase):
         self.assertGreater(lines.index("Include urgent.conf"), last)
 
     def test_one_task_a_core_only_where_a_core_runs_more_threads(self):
-        """Owner 2026-12-10: CR_ONE_TASK_PER_CORE only changes nodes with more than one
+        """CR_ONE_TASK_PER_CORE only changes nodes with more than one
         thread a core (slurm.conf(5)); it follows the nodes rather than being kept or dropped."""
         smt = settings(rendered("slurm_conf_template"))["SelectTypeParameters"].split(",")
         self.assertEqual(smt, ["CR_Core_Memory", "CR_CORE_DEFAULT_DIST_BLOCK", "CR_ONE_TASK_PER_CORE"])

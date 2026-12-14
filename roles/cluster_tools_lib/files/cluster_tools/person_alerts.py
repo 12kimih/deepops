@@ -7,8 +7,8 @@
 An alert about something one person runs (a container outside Slurm on a computing
 node, a tunnel program, a process on a GPU in no job, new outbound connections past the
 limit, a job holding GPUs on a node outside the site's counts) is acted on by that
-person, so they are told, not only the administrators who would have to pass it on
-(owner 2026-12-04). Such an alert says so in
+person, so they are told, not only the administrators who would have to pass it on.
+Such an alert says so in
 its rule file (roles/prometheus/files/rules): the label user_rule names the rule of
 cluster_tools.rules it is, and its user label the person. This reads the alerts
 Prometheus holds firing (the ALERTS series), so the DM and the alert are one judgement:
@@ -17,15 +17,14 @@ Whether the administrators are told too is the alert's class there (roles/alertm
 and their own alert of the same matter names the person's in its person_alert annotation
 (ADMINS: what each is about, as the docs say it).
 
-What is forbidden is ended at once where it runs (cluster_tools.forbidden, owner
-2026-12-13), so an alert says what came of its thing: the label outcome (OUTCOMES) is
+What is forbidden is ended at once where it runs (cluster_tools.forbidden), so an alert says what came of its thing: the label outcome (OUTCOMES) is
 ended for one that was ended on its host, refused for one the firewall never let
 through; a job outside the GPU counts is cancelled by cluster_tools.usage_report, which
 sets cancelled. Without the label it still runs (the rule is on report, or it could not
-be ended): `usage` shows it to the person, and no DM goes (told; owner 2026-12-14: a
+be ended): `usage` shows it to the person, and no DM goes (told; a
 DM only of what was done).
 
-A rule with a figure says it (owner 2026-12-04: "빈도 초과" told no one how often): the
+A rule with a figure says it ("빈도 초과" told no one how often): the
 limit of new outbound connections is the one the hosts publish with their counts
 (CONNECTION_LIMIT, CONNECTION_BURST, cluster_tools.egress_metrics, from
 egress_policy_connection_rate and egress_policy_connection_burst),
@@ -33,7 +32,7 @@ and a container's the count its host publishes (CONTAINERS, cluster_tools.host_e
 read here by host; the bare words stay only where no host publishes it.
 
 Each rule here forbids what its alert names, or limits an amount and has a level of its
-own (TEXTS; owner 2026-12-07: none only tells). A forbidden thing's DM ends with the
+own (TEXTS; none only tells). A forbidden thing's DM ends with the
 rule (rules.BARRED, or rules.MUST_STOP while it still runs) and its level reads
 as forbidden; a limit's states the fact.
 
@@ -241,7 +240,7 @@ def _connections_level(prom):
 
 # Each rule: what its DM and its `usage` row say of one alert (from the alert's labels),
 # and for a limit its level, a function of the figures the hosts publish (PROM, or None);
-# none for a thing the rule forbids. Facts only (owner 2026-11-29).
+# none for a thing the rule forbids. Facts only.
 TEXTS = {
     "container-outside-slurm": (_container, None),
     "tunnel": (_tunnel, None),
@@ -316,7 +315,7 @@ REFUSES = {"outbound-connections"}
 
 
 def told(item):
-    """Whether the person of ITEM is sent a DM: only of what was done (owner 2026-12-14):
+    """Whether the person of ITEM is sent a DM: only of what was done:
     its outcome (OUTCOMES), or a refusal while it fires (REFUSES). One that still runs,
     on report or because its end failed, is the administrators' (their alert, the record
     of notices) and the person's `usage` row."""

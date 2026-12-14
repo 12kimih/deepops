@@ -412,7 +412,7 @@ def json_commands(data):
 def idle_rule(data):
     """The rule on jobs leaving their GPUs idle: the idle hours, and whether a job is then
     cancelled (cluster_cancel_idle_gpus on enforce) and its owner told after; no notice
-    comes before (owner 2026-12-14). On report or off, where the person sees it."""
+    comes before. On report or off, where the person sees it."""
     r = rule(data, "gpu-idle")
     v = r["values"]
     if not r["active"]:
@@ -463,8 +463,7 @@ def scratch_figures(data):
 
 def ssh_rate_rule(data):
     """The rule on how often one person opens new SSH sessions (ssh_rate_mode: refuse,
-    or warn, which only counts and shows). No notice comes at the warning level (owner
-    2026-12-14): the page says none."""
+    or warn, which only counts and shows). No notice comes at the warning level: the page says none."""
     r = rule(data, "ssh-rate")
     if not r["active"]:
         return "새 SSH 접속의 빈도에 따로 한도는 없습니다.\n"
@@ -561,8 +560,8 @@ def io_rule(data):
     """The rule on one person's share of a shared filesystem's I/O while its clients are
     slow, in the notice's terms: what 과다 점유 is (the share, the slow response), the
     time added up, and with a cancel what is cancelled, in which order, and the DM after
-    it, the rule's only one (owner 2026-12-14: no DM ahead of the cancel). The cancel's
-    guards only ever spare a job, so they are not listed (owner 2026-12-07)."""
+    it, the rule's only one (no DM ahead of the cancel). The cancel's
+    guards only ever spare a job, so they are not listed."""
     r = rule(data, "io-heavy")
     if not r["active"]:
         return "공유 스토리지의 I/O를 사용자별로 따로 알리거나 제한하지 않습니다.\n"
@@ -659,7 +658,7 @@ def ended(entry, setting, done):
 def forbidden_rule(data, entry, what, done):
     """The sentences of a thing ENTRY forbids: WHAT is forbidden and, where the cluster
     ends it, DONE (ended); then who hears of it: the person, that it was done. Where the
-    rule only reports, the person is told nothing (owner 2026-12-14: a DM only of what
+    rule only reports, the person is told nothing (a DM only of what
     was done): the administrators alone, when they hear of it."""
     said = f"{what} **금지**이며, {done}." if done else f"{what} **금지**입니다."
     if not tells(data):
@@ -746,7 +745,7 @@ RULE_SENTENCES = {
     "gpu-outside-job": gpu_outside_rule, "process-outside-job": outside_rule, "container-outside-slurm": container_rule,
     "tunnel": tunnel_rule,
 }  # fmt: skip
-# The rules that forbid a thing; every other is a limit (owner 2026-12-07: none only tells).
+# The rules that forbid a thing; every other is a limit (none only tells).
 FORBIDDEN = ("gpu-outside-job", "process-outside-job", "container-outside-slurm", "tunnel")
 
 
@@ -1012,7 +1011,7 @@ def quota_section(data):
     """The per-person disk limits as the cluster sets them (site.json quota): what happens
     at a limit and what lifts it, from when the schedule gives (limits_from: people are
     told of the limits before they hold), a table, the files per TiB; or that there are
-    none. No sentence promises a notice ahead of a limit (owner 2026-12-14: none goes)."""
+    none. No sentence promises a notice ahead of a limit (none goes)."""
     q, p = data["quota"], data["policy"]
     if not q:
         if notify(data) != "slack":  # the disk report is the status channel's
@@ -1344,7 +1343,7 @@ def fill(text, data, page="", root=None):
 # A date says when a change takes effect: that belongs to a notice. A guide, the policy
 # or a reference states the rule as it is, so a date block anywhere else is refused, and
 # so is a date typed by hand. A rule's own block may say the day the schedule gives for it
-# (quota:section: the limits people are told of before they hold, owner 2026-12-05): that
+# (quota:section: the limits people are told of before they hold): that
 # day is the cluster's, written by no one, and goes when the schedule drops it.
 DATE_BLOCK = re.compile(r"<!-- BEGIN GENERATED: (?:date|day|time|window):\S+ -->")
 DATE_TYPED = re.compile(r"(?<!\d)20\d\d-[01]\d-[0-3]\d(?!\d)|\d{1,2}월 ?\d{1,2}일")

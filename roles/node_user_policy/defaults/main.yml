@@ -21,7 +21,7 @@
 # not left lingering for anyone else.
 node_user_policy_manage_linger: "{{ node_user_policy_jobs_only | bool }}"
 # Who may linger: on a jobs-only host the deployers (node_user_policy_jobs_only_keepers),
-# elsewhere the administrators (owner 2026-12-14).
+# elsewhere the administrators.
 node_user_policy_linger_users: "{{ node_user_policy_jobs_only_keepers if node_user_policy_jobs_only | bool else people_admins }}"
 
 # A host where people run only inside Slurm jobs (a compute node), whose every process
@@ -35,7 +35,7 @@ node_user_policy_linger_users: "{{ node_user_policy_jobs_only_keepers if node_us
 # ProcessOutsideJobEnded, ProcessOutsideJob). A person is an account from people_uid_min
 # to people_uid_max, and the subordinate IDs /etc/subuid gives them (their rootless
 # containers' processes). On by default on the Slurm computing nodes that are no login
-# node (owner 2026-12-13: using a computing node outside Slurm is forbidden); a login
+# node (using a computing node outside Slurm is forbidden); a login
 # node keeps cron and user services.
 node_user_policy_jobs_only: "{{ inventory_hostname in groups['slurm-node'] | default([]) and inventory_hostname not in groups['slurm-login'] | default([]) }}"
 # Who may run outside a job there (the operators who log in without one): the roster's
@@ -43,7 +43,7 @@ node_user_policy_jobs_only: "{{ inventory_hostname in groups['slurm-node'] | def
 node_user_policy_jobs_only_users: "{{ people_admins }}"
 # Who may leave work running there that outlives their session: crontabs, at jobs, a
 # user manager and lingering. The deployers (people.yml role deployer, the top of the
-# roster's ladder, roles/people_defaults; owner 2026-12-14), the one list these four
+# roster's ladder, roles/people_defaults), the one list these four
 # default from.
 node_user_policy_jobs_only_keepers: "{{ people_deployers }}"
 

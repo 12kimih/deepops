@@ -1,6 +1,6 @@
 """cluster_tools.notices: who is told this run. A key not in the record is told; one
 still current is marked seen, and one gone for CLEAR seconds is forgotten, so a state
-is told again only after it cleared (owner 2026-12-14: nothing is told again while it
+is told again only after it cleared (nothing is told again while it
 lasts)."""
 
 import sys
@@ -102,7 +102,7 @@ class AttemptTests(unittest.TestCase):
 
 
 class KindTests(unittest.TestCase):
-    """Owner 2026-12-14: one DM per action, one per a state's start; no repeat while it
+    """One DM per action, one per a state's start; no repeat while it
     lasts, so the site's repeat table is retired."""
 
     def test_each_kind_is_an_action_a_state_or_an_event(self):

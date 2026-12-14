@@ -1,6 +1,6 @@
 """A maintenance window's settings as the roles read them: the schedule's value forms
 (plugins/filter/schedule.py) and each work completed from where its settings are held
-(plugins/filter/maintenance_window.py). Owner 2026-12-05: the schedule held a window's day
+(plugins/filter/maintenance_window.py). The schedule held a window's day
 alone, so the reservation, the run and the limits that follow it each needed a person
 to restate the hours."""
 

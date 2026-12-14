@@ -32,7 +32,7 @@ groups:
           evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(disk-quota.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-person?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
       # The person's own state: named on the daily disk card and in their `usage storage`
-      # (no DM at a warn level, owner 2026-12-14); the alert stays for the dashboards and
+      # (no DM at a warn level); the alert stays for the dashboards and
       # never reaches Slack (class user, roles/alertmanager).
       - alert: DiskQuotaOverWarnLevel
         expr: |

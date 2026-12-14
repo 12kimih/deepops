@@ -9,7 +9,7 @@ process is killed by the kernel inside user.slice, the largest first, and the sy
 goes on. With --no-swap people's processes never swap (user.slice's MemorySwapMax=0, as
 Slurm's jobs get none: AllowedSwapSpace=0): one at the limit is killed at once rather
 than slowing the host on its swap. The figures are kept as given, as Slurm and the
-kubelet keep theirs (owner 2026-12-14: the same on every cluster); a host on which they
+kubelet keep theirs (the same on every cluster); a host on which they
 would leave people less than half of its CPUs or memory (SHARE) is refused and keeps
 nothing, so a site sets a figure of its own for it (cluster_tools_system_reserve) rather
 than one quietly changed here. Run at every boot (roles/cluster_tools,

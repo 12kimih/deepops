@@ -4,14 +4,14 @@
 # this role and a deploy stops on it; scripts/deepops/config_lint.py reports a document
 # or config that still names one. Add a name here when a setting is renamed or removed.
 retired_settings:
-  cluster_exempt_uids: nothing; no person is exempt from a forbidden thing, and each rule names who it leaves out by role in its own defaults (egress_policy_exempt_uids, node_user_policy_jobs_only_users, ssh_rate_exempt_users; owner 2026-12-14)
-  egress_policy_allowed_tcp_ports: egress_policy_unlimited_tcp_ports in roles/egress_policy, the TCP ports users reach outside the cluster with no limit; every other TCP port but egress_policy_denied_tcp_ports goes through the new-connection limits (owner 2026-12-14)
-  egress_policy_ssh_ports: nothing; every outbound TCP port but egress_policy_unlimited_tcp_ports and egress_policy_denied_tcp_ports goes through the new-connection limits (owner 2026-12-14)
-  egress_policy_ssh_rate: egress_policy_connection_rate in roles/egress_policy, the per-user and destination limit of new outbound connections on every limited port (owner 2026-12-14)
-  egress_policy_ssh_burst: egress_policy_connection_burst in roles/egress_policy (owner 2026-12-14)
-  egress_policy_ssh_node_rate: egress_policy_connection_node_rate in roles/egress_policy, the node-wide limit of new outbound connections (owner 2026-12-14)
-  egress_policy_ssh_node_burst: egress_policy_connection_node_burst in roles/egress_policy (owner 2026-12-14)
-  cluster_stop_containers: cluster_remove_containers in roles/deploy_defaults; a person's container outside Slurm on a computing node is stopped and removed, its volumes kept (owner 2026-12-14)
+  cluster_exempt_uids: nothing; no person is exempt from a forbidden thing, and each rule names who it leaves out by role in its own defaults (egress_policy_exempt_uids, node_user_policy_jobs_only_users, ssh_rate_exempt_users)
+  egress_policy_allowed_tcp_ports: egress_policy_unlimited_tcp_ports in roles/egress_policy, the TCP ports users reach outside the cluster with no limit; every other TCP port but egress_policy_denied_tcp_ports goes through the new-connection limits
+  egress_policy_ssh_ports: nothing; every outbound TCP port but egress_policy_unlimited_tcp_ports and egress_policy_denied_tcp_ports goes through the new-connection limits
+  egress_policy_ssh_rate: egress_policy_connection_rate in roles/egress_policy, the per-user and destination limit of new outbound connections on every limited port
+  egress_policy_ssh_burst: egress_policy_connection_burst in roles/egress_policy
+  egress_policy_ssh_node_rate: egress_policy_connection_node_rate in roles/egress_policy, the node-wide limit of new outbound connections
+  egress_policy_ssh_node_burst: egress_policy_connection_node_burst in roles/egress_policy
+  cluster_stop_containers: cluster_remove_containers in roles/deploy_defaults; a person's container outside Slurm on a computing node is stopped and removed, its volumes kept
   docker_apt_lock_timeout: deepops_package_lock_timeout in roles/deepops_paths, the one wait of every package task for apt's or dnf's lock
   slurm_partition_defaults: slurm_partition_conf, the site's layer over deepops' slurm_partition_conf_defaults (setting deepops' layer replaced it whole, its DefaultTime too)
   slurm_max_job_timelimit: MaxTime in slurm_partition_conf, which every partition reads (this reached only the default partition)
@@ -24,37 +24,37 @@ retired_settings:
   has_gpus: nothing; the component map reads each host's GPUs from its own facts (hardware gpus on dcgm_exporter in roles/deploy_defaults/vars/main.yml, roles/facts gpus.fact), so the exporter runs, and Prometheus scrapes it, only where they are
   rsyslog_server_udp_port: nothing; the log server listens on TCP only (rsyslog_server_tcp_port), which every client forwards over, and rsyslog cannot tell a spoofed UDP sender
   raid_metrics_storcli: raid_storcli in roles/raid_defaults, the one storcli path roles/raid_metrics and roles/raid_policy share
-  slurm_usage_report_notice_repeat_hours: nothing; a person is told once of each thing, a state again only after it cleared (owner 2026-12-14)
-  slurm_usage_report_notify_repeat_hours: nothing; a person is told once of each thing, a state again only after it cleared (owner 2026-12-14)
-  slurm_usage_report_disk_repeat_days: nothing; a person is told once of each thing, a state again only after it cleared (owner 2026-12-14)
-  slurm_usage_report_io_repeat_hours: nothing; a person is told once of each thing, a state again only after it cleared (owner 2026-12-14)
-  slurm_usage_report_ssh_repeat_hours: nothing; a person is told once of each thing, a state again only after it cleared (owner 2026-12-14)
+  slurm_usage_report_notice_repeat_hours: nothing; a person is told once of each thing, a state again only after it cleared
+  slurm_usage_report_notify_repeat_hours: nothing; a person is told once of each thing, a state again only after it cleared
+  slurm_usage_report_disk_repeat_days: nothing; a person is told once of each thing, a state again only after it cleared
+  slurm_usage_report_io_repeat_hours: nothing; a person is told once of each thing, a state again only after it cleared
+  slurm_usage_report_ssh_repeat_hours: nothing; a person is told once of each thing, a state again only after it cleared
   node_user_policy_people_uid_min: people_uid_min in roles/people_defaults, the one range of a person's UIDs (node_user_policy, egress_policy and move-home-dirs read it)
   node_user_policy_people_uid_max: people_uid_max in roles/people_defaults, the one range of a person's UIDs (node_user_policy, egress_policy and move-home-dirs read it)
   slurm_backup_database: slurm_accounting_database in roles/slurm_paths, the one name of the accounting database (StorageLoc, its grant, the backup)
   deploy_lock_group: deepops_admin_group in roles/deepops_paths, the administrators' local group (sudo, wheel on the RHEL family) the deploy locks, the local accounts a move to LDAP keeps and cluster_sudoers_local_groups all name
-  cluster_sudoers_local_group: cluster_sudoers_local_groups, a list (owner 2026-12-02, adm too, which reads every log), with cluster_sudoers_local_people naming the roster's logins it may take out; members outside the roster stay
-  maintenance_window_notify: nothing; the user docs' notice of kind maintenance (owner 2026-12-01, the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
-  maintenance_window_reason: nothing; the user docs' notice of kind maintenance (owner 2026-12-01, the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
-  maintenance_window_text_present: nothing; the user docs' notice of kind maintenance (owner 2026-12-01, the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
-  maintenance_window_text_absent: nothing; the user docs' notice of kind maintenance (owner 2026-12-01, the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
-  alertmanager_repeat_interval: slack_alert_repeat_hours in roles/slack_defaults (owner 2026-12-02), one reminder interval for every severity, once a day by default; any change of an alert group is said at once
-  alertmanager_critical_repeat_interval: slack_alert_repeat_hours in roles/slack_defaults (owner 2026-12-02), one reminder interval for every severity, once a day by default; any change of an alert group is said at once
-  alertmanager_slack_channel: slack_alert_channel in roles/slack_defaults (owner 2026-11-29), read by Alertmanager and by the cluster bot, which keeps each alert group's first notice in its thread
-  scratch_space_purge_requires_notice: cluster_removal_requires_notice in roles/deploy_defaults, the one switch of every cleanup that removes a person's files (/scratch and the shared data); true by default everywhere, and refused with a cleanup on enforce where the cluster tells nobody (owner 2026-12-14)
-  scratch_space_purge_burst_files: nothing (owner 2026-11-29); the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)
-  scratch_space_purge_burst_share: nothing (owner 2026-11-29); the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)
-  scratch_space_purge_burst_window: nothing (owner 2026-11-29); the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)
-  slurm_usage_report_io_top_jobs: nothing (owner 2026-12-01); a person is judged by their own share of the disk time (slurm_usage_report_io_share), their jobs on every node and their logins summed, not as one of a node's top jobs
-  slurm_usage_report_io_advice: nothing (owner 2026-11-29); the I/O rule's DM states facts only, with no advice line
+  cluster_sudoers_local_group: cluster_sudoers_local_groups, a list (adm too, which reads every log), with cluster_sudoers_local_people naming the roster's logins it may take out; members outside the roster stay
+  maintenance_window_notify: nothing; the user docs' notice of kind maintenance (the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
+  maintenance_window_reason: nothing; the user docs' notice of kind maintenance (the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
+  maintenance_window_text_present: nothing; the user docs' notice of kind maintenance (the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
+  maintenance_window_text_absent: nothing; the user docs' notice of kind maintenance (the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
+  alertmanager_repeat_interval: slack_alert_repeat_hours in roles/slack_defaults, one reminder interval for every severity, once a day by default; any change of an alert group is said at once
+  alertmanager_critical_repeat_interval: slack_alert_repeat_hours in roles/slack_defaults, one reminder interval for every severity, once a day by default; any change of an alert group is said at once
+  alertmanager_slack_channel: slack_alert_channel in roles/slack_defaults, read by Alertmanager and by the cluster bot, which keeps each alert group's first notice in its thread
+  scratch_space_purge_requires_notice: cluster_removal_requires_notice in roles/deploy_defaults, the one switch of every cleanup that removes a person's files (/scratch and the shared data); true by default everywhere, and refused with a cleanup on enforce where the cluster tells nobody
+  scratch_space_purge_burst_files: nothing; the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)
+  scratch_space_purge_burst_share: nothing; the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)
+  scratch_space_purge_burst_window: nothing; the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)
+  slurm_usage_report_io_top_jobs: nothing; a person is judged by their own share of the disk time (slurm_usage_report_io_share), their jobs on every node and their logins summed, not as one of a node's top jobs
+  slurm_usage_report_io_advice: nothing; the I/O rule's DM states facts only, with no advice line
   slurm_usage_report_notify: nothing (owner decision 12, 2026-11-28); the owners of jobs leaving their GPUs idle always get a DM, and the status channel names them as text, never a mention
   slurm_usage_report_disk_notify: nothing (owner decision 12, 2026-11-28); a person at a disk hard limit always gets a DM, and the disk card names everyone past a level as text, never a mention
-  slurm_usage_report_disk_fill_mentions: nothing (owner 2026-12-01); a fuller filesystem's largest people are told nothing, each person's own levels being on the disk card and in their usage storage
-  slurm_usage_report_disk_fill_top: nothing (owner 2026-12-01); a fuller filesystem's largest people are told nothing, each person's own levels being on the disk card and in their usage storage
+  slurm_usage_report_disk_fill_mentions: nothing; a fuller filesystem's largest people are told nothing, each person's own levels being on the disk card and in their usage storage
+  slurm_usage_report_disk_fill_top: nothing; a fuller filesystem's largest people are told nothing, each person's own levels being on the disk card and in their usage storage
   slurm_usage_report_cancel_warn_hours: nothing; a rule acts when its condition holds and tells the person after (the idle GPU cancel in the run that finds a job idle slurm_usage_report_idle_hours)
-  slurm_usage_report_cancel_after_hours: cluster_cancel_idle_gpus in roles/deploy_defaults (enforce, report or off; owner 2026-12-14), the cancel coming at slurm_usage_report_idle_hours, with no notice before it to leave time for
+  slurm_usage_report_cancel_after_hours: cluster_cancel_idle_gpus in roles/deploy_defaults (enforce, report or off), the cancel coming at slurm_usage_report_idle_hours, with no notice before it to leave time for
   slurm_usage_report_io_cancel_warn_hours: nothing; a rule acts when its condition holds and tells the person after (the I/O cancel in the run that finds the disk held slurm_usage_report_io_cancel_after_hours)
-  cluster_disk_fill_fraction: nothing (owner 2026-12-01); how full a filesystem is shows on the disk card's gauge, and nobody is told of it
+  cluster_disk_fill_fraction: nothing; how full a filesystem is shows on the disk card's gauge, and nobody is told of it
   shared_space_data_unused_days: shared_space_data_stale_days in roles/shared_space_defaults (cluster_user_stale_days by default); a shared data entry's use is read from its files' access times, never recorded by a button
   cluster_bot_retired_bot_ids: cluster_bot_known_integrations in roles/cluster_bot, a mapping of bot_id to what the integration is; Slack lets the bot delete only its own messages, so `cluster-bot tidy` lists an integration's to delete by hand
   cluster_tools_environment: user_environment in roles/user_environment_defaults (the one list of the users' environment; a value may differ inside jobs)
@@ -242,7 +242,7 @@ retired_settings:
   slurm_usage_report_storage_top: nothing (the disk report lists every person, in its thread)
   slurm_usage_report_disk_top: nothing (the disk report lists every person, in its thread)
   slurm_usage_report_storage_notify: slurm_usage_report_disk_notify in roles/slurm_usage_report
-  slurm_usage_report_storage_repeat_days: nothing; a person is told once of each thing, a state again only after it cleared (owner 2026-12-14)
+  slurm_usage_report_storage_repeat_days: nothing; a person is told once of each thing, a state again only after it cleared
   scratch_alloc_auto_days: nothing (scratch space is no longer allocated on request; every person has a directory on /scratch, roles/scratch_space, and their space there is their user quota, disk_quota_filesystems on the scratch server)
   scratch_alloc_auto_extensions: nothing (scratch space is no longer allocated on request; every person has a directory on /scratch, roles/scratch_space, and their space there is their user quota, disk_quota_filesystems on the scratch server)
   scratch_alloc_auto_size: nothing (scratch space is no longer allocated on request; every person has a directory on /scratch, roles/scratch_space, and their space there is their user quota, disk_quota_filesystems on the scratch server)

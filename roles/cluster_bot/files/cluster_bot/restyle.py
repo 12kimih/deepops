@@ -22,11 +22,11 @@ Each run reads the channels the bot posts in (slack_channels): every message the
 every reply in every thread, the threads of a deleted message too, and edits each of the
 bot's that a rule changes, in place (KINDS: a message, a page of what it keeps up to date,
 a record). A look is no record: a rule changes how a message reads, and a part the owner
-had the code stop writing goes from every message (owner 2026-12-01: an earlier message
+had the code stop writing goes from every message (an earlier message
 reads as today's, whole), so
 a record (an hour of the GPU day message, an alert's first notice, an earlier version, a
 log's entry) takes today's look too, with its facts and its mark, and no copy of the
-earlier look is kept (owner 2026-11-30: the thread shows the facts once, in today's
+earlier look is kept (the thread shows the facts once, in today's
 look). The copies of an earlier look that the first restyle put in threads (COPY: each
 copied a message that stands, every fact in it) are deleted, the delete logged. A
 message another app or an incoming webhook posted is not the bot's to edit: it is counted
@@ -113,7 +113,7 @@ _HEAD = re.compile(r"^\*\*[^*\n]+\*\*(?: \([^\n]*\))?$")
 
 def _status_titles():
     """[(pattern, replacement)] taking each status message's earlier title to today's
-    (cards.status_titles, owner 2026-12-06: one form, "<자원> 사용 현황"): where a title
+    (cards.status_titles; one form, "<자원> 사용 현황"): where a title
     stands, first in a header, a fallback or a thread page's text, after the report's
     mark (an emoji's name, or the character as the code wrote it before 2026-11-27) or
     bold, and never inside today's (an earlier title may begin today's)."""
@@ -132,7 +132,7 @@ def _status_titles():
     return out
 
 
-# Each earlier phrase the code wrote and what it writes now (owner 2026-11-30: noun
+# Each earlier phrase the code wrote and what it writes now (noun
 # phrases), as patterns on the Markdown of a message, in order.
 WORDING = (
     *_status_titles(),
@@ -329,7 +329,7 @@ def _clock(m):
 # Each part's or group's name the code no longer writes, and since when: it goes from every
 # earlier message, a part with its divider, a group (cards.sub) with its lines. A name
 # matches whole or with its figures after it in parentheses ("여유 공간 부족 (90% 사용,
-# 사용량 상위)"). Owner 2026-12-01: the weekly summary ranks no one by idle hours; the disk
+# 사용량 상위)"). The weekly summary ranks no one by idle hours; the disk
 # card's fuller-filesystem group told the same people their own levels did.
 DROPPED = {
     "GPU 유휴 시간 상위": "2026-12-01",
@@ -482,7 +482,7 @@ def _todays_words(m):
 
 
 def _shared_by_path(m, ctx):
-    """A shared filesystem named by its path alone (disk_report.where, owner 2026-12-03):
+    """A shared filesystem named by its path alone (disk_report.where):
     each "host:/path" the nodes mount over NFS (CTX.shared, from Prometheus) as "/path"
     wherever M says it; a node's own disk keeps its host. Without Prometheus it stays."""
     if not ctx.shared:
@@ -576,8 +576,7 @@ def _of_place(name, places):
 
 def _unshown_places(m, ctx):
     """A disk report's card and thread pages without the places it no longer shows
-    (CTX.hidden, disk_report.shown: a filesystem only counted is the operators'; owner
-    2026-12-02): each such part gone with the divider above it and a table's small print
+    (CTX.hidden, disk_report.shown: a filesystem only counted is the operators'): each such part gone with the divider above it and a table's small print
     below it, and the place's figure gone from the card's fallback line."""
     if not ctx.hidden or not m["text"].startswith(DISK_TITLE):
         return m
@@ -623,8 +622,7 @@ def _tables(replies):
 
 
 def _disk_tops(m, ctx):
-    """Each place on an earlier disk card shows its largest users (disk_report.top_group,
-    owner 2026-12-02) as today's card writes them: from the thread's table of the same
+    """Each place on an earlier disk card shows its largest users (disk_report.top_group) as today's card writes them: from the thread's table of the same
     people, the same figures the card was drawn from, largest first. A group in that place
     is judged by what it says, as the GPU list is (_gpu_hours), and replaced when it differs."""
     head = next((b for b in m["blocks"] if b.get("type") == "header"), None)
@@ -687,7 +685,7 @@ def _window(header, ts):
 
 def _gpu_hours(m, ctx):
     """An earlier GPU status message (the day message, a day's summary, the week) shows
-    today's top list (usage_report.hours_part, cards.TOP_TITLE, owner 2026-12-03) after its
+    today's top list (usage_report.hours_part, cards.TOP_TITLE) after its
     figures, drawn from Prometheus over the window its header names (CTX.hours): any list
     it had in that place (an earlier one, or one an earlier rule only renamed, 2026-12-03)
     is replaced by what today's code draws, so the part is judged by what it says, not its
@@ -720,8 +718,7 @@ _OTHERS_COUNTED = re.compile(r"\*\*([^*\n]* " + re.escape(OTHERS_TITLE) + r") \(
 
 
 def _others_total(m):
-    """The table of the accounts the roster does not name titled as today's (owner
-    2026-12-03: no count or unit in a title), its total moved to the note under it, as
+    """The table of the accounts the roster does not name titled as today's (no count or unit in a title), its total moved to the note under it, as
     disk_report.render writes it ("시스템 및 기타 계정: root, ... 합계 1.2T")."""
     out, total = [], None
     for block in m["blocks"]:
@@ -749,7 +746,7 @@ _STAND = re.compile(r"(\d\d:\d\d) 기준, (매시간 갱신\..*)", re.S)
 
 def _time_in_header(m):
     """The time the GPU day message stands for in its header, not its note
-    (cluster_tools.usage_report.status_card, owner 2026-11-30: small print went unseen)."""
+    (cluster_tools.usage_report.status_card; small print went unseen)."""
     head = next((b for b in m["blocks"] if b.get("type") == "header"), None)
     note = next((e for b in m["blocks"] if b.get("type") == "context" for e in b.get("elements") or []
                  if _STAND.fullmatch(e.get("text") or "")), None)  # fmt: skip
@@ -841,9 +838,8 @@ def _is_pointer(line):
 
 
 def _step_dropped(m):
-    """A message states facts and names no command or page to look at (owner 2026-12-03
-    for the records, 2026-12-04 for every message: the line was read by no one): each
-    such line (_STEP_LINES) goes from a message's text blocks, its small print and its
+    """A message states facts and names no command or page to look at (the line was read
+    by no one): each such line (_STEP_LINES) goes from a message's text blocks, its small print and its
     fallback; the Home tab and the docs' page of the rule show where a person stands."""
     out = []
     for block in m["blocks"]:

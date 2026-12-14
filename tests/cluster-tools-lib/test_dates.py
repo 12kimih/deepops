@@ -1,5 +1,4 @@
-"""cluster_tools.dates: every date, time and period a message shows in one form (owner
-2026-12-07: the weekly status message's period had no year, the day messages had it),
+"""cluster_tools.dates: every date, time and period a message shows in one form (the weekly status message's period had no year, the day messages had it),
 and no date formatted anywhere else in the cluster's code but what no message shows."""
 
 import ast

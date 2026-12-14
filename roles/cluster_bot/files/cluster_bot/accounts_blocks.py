@@ -61,8 +61,7 @@ def leave_reminder(person, days_left):
 
 
 def leave_held(person):
-    """The DM once someone's new jobs are held, the day after their last (owner
-    2026-12-14: a DM of what was done). (text, blocks)"""
+    """The DM once someone's new jobs are held, the day after their last (a DM of what was done). (text, blocks)"""
     held = date.fromisoformat(person["ends"]) + timedelta(days=1)
     text = (
         f"클러스터 사용 종료: {person['ends']}\n"

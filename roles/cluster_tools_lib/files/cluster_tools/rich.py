@@ -425,7 +425,7 @@ def message(text, blocks_=None):
 def dividers(blocks_):
     """BLOCKS with each divider kept only where it parts two parts: never first or last,
     never right under a header (the title already parts the message from what is above;
-    the owner, 2026-12-09: the disk status had a rule under its title, the GPU status
+    the disk status had a rule under its title, the GPU status
     none), never twice in a row. A part (cluster_tools.cards.part) puts a divider above
     itself without knowing what is above it; this is where that is decided, for every
     message alike."""
@@ -546,8 +546,7 @@ def read(blocks_):
 
 # A marker in shown text: a style, a link or a reference typed out, an entity or an escape.
 # Markdown this grammar does not have, left as typed: *one star*, __two__, ~~struck~~, a
-# heading, a table (a row between bars, its rule), a list item marked * or + (owner
-# 2026-12-05: Slack draws none of them, so a message that uses one shows its marks).
+# heading, a table (a row between bars, its rule), a list item marked * or + (Slack draws none of them, so a message that uses one shows its marks).
 _RAW = re.compile(
     r"\*\*|`|\]\(|<(?:https?:|mailto:|@|!|#)|&(?:lt|gt|amp);|\\[\\*_`\[\]<>:]"
     r"|(?<!\*)\*(?=[^\s*])[^*\n]+?(?<=[^\s*])\*(?!\*)|(?<!\w)__\S|^#{1,6} "

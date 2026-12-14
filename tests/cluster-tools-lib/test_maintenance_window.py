@@ -1,5 +1,5 @@
 """cluster_tools.maintenance_window on a stand-in host and real directories: a maintenance window
-carried out at its start with nobody there (owner 2026-12-05: the window of that day
+carried out at its start with nobody there (the window of that day
 passed unmet, every step a hand step at 02:00). The works are real (a directory moved
 into its owners' homes, each login's own /tmp turned on); Slurm, logind and Slack are
 stand-ins that keep what was asked of them, in order. What must hold: the window stops
@@ -671,7 +671,7 @@ class TheRun(Base):
         )
 
     def test_the_starts_cancel_is_marked_and_told_after_once(self):
-        """Owner 2026-12-14: each job the start cancels is marked as the cluster's cancel
+        """Each job the start cancels is marked as the cluster's cancel
         (its AdminComment, as cluster_tools.ladder marks one), so the MailProg sends no end
         notice of its own, and its person gets one DM of them after the cancel, once."""
         self.w.queue = [job(2, "user2", "2026-12-12T00:00"), job(3, "user2", "2026-12-12T00:00")]
@@ -720,7 +720,7 @@ class TheRun(Base):
         the sessions ended and the directories moved, unseen. The window's mode is every
         enforcer's (cluster_tools.enforcement): on report it is worked out, listed and
         posted as it would run, in words that say nothing is taken yet, and takes nothing;
-        nobody is sent a DM (owner 2026-12-14: a DM only of what is done)."""
+        nobody is sent a DM (a DM only of what is done)."""
         data = str(self.w.dir / "data")
         self.w.t = mw.when("2026-12-06T12:00")
         self.w.queue = [job(2, "user2", "2026-12-12T00:00", cwd=f"{data}/alice/exp")]

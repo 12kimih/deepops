@@ -147,7 +147,7 @@ class Jobs(unittest.TestCase):
 
     def test_the_calls_are_counted_beside_the_bytes_and_kept_like_them(self):
         """syscr and syscw: many small reads load a hard disk as few large ones do not
-        (the rules split a node's disk time by them with the bytes, owner 2026-12-01)."""
+        (the rules split a node's disk time by them with the bytes)."""
         with tempfile.TemporaryDirectory() as d:
             h = Host(d)
             h.task(10, 7, 100, 10, syscr=25, syscw=3)
@@ -465,7 +465,7 @@ class Services(unittest.TestCase):
 
 class DeviceMounts(unittest.TestCase):
     """Which local disk holds each measured mount, so a login's io.stat lines (named by
-    disk) are charged to the mount without iocost (owner 2026-12-01: it stays off)."""
+    disk) are charged to the mount without iocost (it stays off)."""
 
     def disks(self, sys_root, mounts):
         """A stand-in sysfs: each mount's filesystem a partition (or the whole device)."""

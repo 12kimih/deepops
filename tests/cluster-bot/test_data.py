@@ -180,7 +180,7 @@ class Watch(unittest.TestCase):
         self.assertNotIn("datasets/coco", self.service.entries)
 
     def test_a_removal_waits_for_a_notice_that_reached_its_requester(self):
-        """Owner 2026-12-14: a notice nobody got is tried each round and removes nothing;
+        """A notice nobody got is tried each round and removes nothing;
         past its grace the administrators hear once that it is kept, and the grace counts
         from the round it reached them."""
         said, reach = [], [False]
@@ -259,7 +259,7 @@ class Watch(unittest.TestCase):
 
     def test_on_report_nobody_is_told_and_nothing_is_removed(self):
         """cluster_tools.enforcement: the service's listing says the mode; on report the
-        requester is told nothing (owner 2026-12-14: a DM only of what is done), the
+        requester is told nothing (a DM only of what is done), the
         administrators are told once grace_days after the entry was first due, and no
         removal is asked for; on enforce the entry gets a notice of a removal first."""
         self.service.more = {"cleanup": "report", "clock_known": True}

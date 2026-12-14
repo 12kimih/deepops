@@ -1,5 +1,5 @@
-"""Every path that edits or deletes a Slack message, reviewed: none takes a record away
-(owner 2026-11-29). A new edit or delete fails here until it is listed with how what the
+"""Every path that edits or deletes a Slack message, reviewed: none takes a record away.
+A new edit or delete fails here until it is listed with how what the
 message said survives (its thread, the edited text itself, a log, or its source in git)."""
 
 import re
@@ -14,7 +14,7 @@ CODE = (ROOT / "roles/cluster_tools_lib/files/cluster_tools", ROOT / "roles/clus
 EDIT = re.compile(
     r"slack_?\.update\(|\.chat_update\(|\"chat\.(?:update|delete)\"|(?<!def )\b(?:delete|revise|delete_logged)\(\s*(?:slack|self)"
 )
-# Where each is, how many, and why no record goes with it (owner 2026-11-29: a message's
+# Where each is, how many, and why no record goes with it (a message's
 # body the latest, its thread every record before; a delete logged whole).
 REVIEWED = {
     "cluster_tools/slack.py": (

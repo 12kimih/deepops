@@ -146,7 +146,7 @@ NOTIFY_EVERY = 1800  # seconds between two looks for jobs whose owners are told
 ALL = "all"  # a work's need: every job stops
 NOTICE_KIND = "maintenance-cancel"
 NOTICE_TITLE = "점검으로 취소될 잡"
-# The DM after the start's cancel (owner 2026-12-14), and the rule its AdminComment mark
+# The DM after the start's cancel, and the rule its AdminComment mark
 # names (cluster_tools.ladder, vocab.rule_cancel_comment): the MailProg then sends no end
 # notice of its own.
 CANCELLED_KIND = "maintenance-cancelled"
@@ -230,7 +230,7 @@ def move_text(start, end, moves, fates):
     [(old path, new path)], and what happens to each job by how it stands (FATES:
     "cancel" the ids running at the start by their time limit, "pending" the ids still to
     start), a line and a list each. A job whose limit ends before the window ("before")
-    is not listed: nothing happens to it (owner 2026-12-07)."""
+    is not listed: nothing happens to it."""
     paths = "\n".join(f"옛 경로: `{old}`\n새 경로: `{new}`" for old, new in moves)
     groups = (
         ("cancel", f"점검 시작 시 실행 중인 잡: {day(start)} 취소"),
@@ -1000,7 +1000,7 @@ class Run:
 
     def tell_cancelled(self, by_user):
         """After the start's cancel: each person whose jobs it cancelled (BY_USER: {user:
-        [job id]}), one DM of them, once per window (owner 2026-12-14: a DM of what was
+        [job id]}), one DM of them, once per window (a DM of what was
         done); where the cluster tells no one, the administrators' record alone, as
         notify()."""
         if not by_user or not self.slack():
@@ -1359,7 +1359,7 @@ class Run:
         where the cluster tells no one (notify_medium none), in the administrators' record
         alone, and not at all without one. Only a notice: the start cancels what it
         cancels whether or not anyone was told. On report nothing will be taken, so nobody
-        is told (owner 2026-12-14: a DM only of what is done); the administrators' line
+        is told (a DM only of what is done); the administrators' line
         says what would be."""
         if not self.acts:
             return

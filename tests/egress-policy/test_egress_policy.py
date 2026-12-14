@@ -285,7 +285,7 @@ class Ruleset(unittest.TestCase):
         return render(ROLE, "egress-policy.nft.j2", **overrides)
 
     def test_only_the_deployers_are_exempt_by_default(self):
-        """Owner 2026-12-14: the ladder user < admin < deployer; the egress limits leave
+        """The ladder user < admin < deployer; the egress limits leave
         out the deployers alone."""
         roster = {"ann": {"uid": 2001, "roles": ["admin"]}, "dee": {"uid": 2002, "roles": ["admin", "deployer"]},
                   "uma": {"uid": 2003}}  # fmt: skip
@@ -330,7 +330,7 @@ class Ruleset(unittest.TestCase):
         self.assertNotIn("denied", self.nft())
 
     def test_web_free_mail_never_every_other_tcp_port_limited(self):
-        """Owner 2026-12-14: outbound TCP to any port; web with no limit, 25 never, every
+        """Outbound TCP to any port; web with no limit, 25 never, every
         other port (SSH among them, on any port) through the new-connection buckets."""
         user = self.nft()[self.nft().index("chain user") :]
         self.assertLess(
@@ -388,7 +388,7 @@ class Ruleset(unittest.TestCase):
         self.assertNotIn("hook input", self.nft())
 
     def test_audit_counts_where_reject_rejects(self):
-        """Owner 2026-12-01: a week of what the limits would stop before they stop it. Every
+        """A week of what the limits would stop before they stop it. Every
         place reject mode rejects, audit mode counts per user, protocol and port, and lets
         the packet through; nothing else in the table differs."""
         reject, audit = self.nft(), self.nft(egress_policy_mode="audit")
@@ -416,7 +416,7 @@ class Ruleset(unittest.TestCase):
         self.assertEqual(self.nft().count(" log prefix "), self.nft().count(" level info flags skuid"))
 
     def test_reject_mode_keeps_who_it_refuses(self):
-        """Owner 2026-12-04: the alert on rejected outbound SSH named no one. Before the
+        """The alert on rejected outbound SSH named no one. Before the
         reject, each reason's chain counts the packet's user in a set that lets go of them
         10 minutes after their last rejection: who is refused now, and no address kept."""
         reject, audit = self.nft(), self.nft(egress_policy_mode="audit")
@@ -694,7 +694,7 @@ class Resolver(unittest.TestCase):
         self.assertNotIn("module-config", text)
 
     def test_the_block_follows_the_egress_mode(self):
-        """Owner 2026-12-01: audit blocks nothing for a week. While the egress policy audits,
+        """Audit blocks nothing for a week. While the egress policy audits,
         a blocked name resolves and is logged (inform); otherwise it is NXDOMAIN."""
         actions = {
             mode: set(re.findall(r'(?m)^\s+local-zone: "ngrok\.io\." (\S+)$', render(RESOLVER, "unbound.conf.j2", **mode_vars)))
@@ -713,7 +713,7 @@ class Resolver(unittest.TestCase):
         )
 
     def test_a_tunnel_program_the_site_allows_is_marked(self):
-        """Owner 2026-12-02: users may run their own tailscaled. The site's allowed list goes
+        """Users may run their own tailscaled. The site's allowed list goes
         to the metrics, which mark it allowed="true": the alert leaves it out."""
         from ansible_yaml import load as load_tasks
 

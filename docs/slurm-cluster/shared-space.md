@@ -92,7 +92,7 @@ When the data reaches the budget, the people told are the active requesters whos
 entries are the larger half of what people hold, the largest first
 (`shared_data.ANSWERING`, exported as `disk_quota_project_owner`): the disk DM (daily
 while it lasts) names the project and lists their own entries with sizes. Past the warn
-level the daily disk card names the project and nobody gets a DM (owner 2026-12-14). A requester of a small entry is told nothing and still sees the
+level the daily disk card names the project and nobody gets a DM. A requester of a small entry is told nothing and still sees the
 project's standing beside their entries in `usage storage`. With no entry of an active
 person, `DiskQuotaProjectOverWarnLevel` is the administrators'.
 
@@ -121,14 +121,13 @@ request brings the same file back. A removal that fails is told to the administr
 once per reason; the rounds keep retrying.
 
 `shared_space_data_cleanup` is the cleanup's mode (`cluster_tools.enforcement`):
-`enforce` (the default) removes; `report` sends the requester nothing (owner
-2026-12-14: a DM only of what is done), tells the administrators once,
+`enforce` (the default) removes; `report` sends the requester nothing (a DM only of what is done), tells the administrators once,
 `shared_space_data_grace_days` after the entry was first due, in a day log of
 its own (the data removal preview; what is removed goes in the data removal log), each
 entry it would have removed, and removes nothing (the service refuses a
 removal on anything but `enforce`); `off` sends no notice and removes nothing. On
 `enforce` the entry gets a notice first and goes `shared_space_data_grace_days` after
-the notice reached its requester (owner 2026-12-14). A notice that fails, in Slack or
+the notice reached its requester. A notice that fails, in Slack or
 before it (a requester not linked to Slack), is tried again each round and the entry
 stays; once its grace would have passed, the data removal log says once that it is kept
 for want of a delivered notice. The wait is `cluster_removal_requires_notice`

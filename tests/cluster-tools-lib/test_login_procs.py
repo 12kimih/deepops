@@ -72,7 +72,7 @@ class Sample(unittest.TestCase):
                          "a session's leader and what a session stands on are never ended")  # fmt: skip
 
     def test_editor_servers_and_tmux_clients_are_kept_by_name_or_by_path(self):
-        """Owner 2026-12-06: `code-*` and `tmux: client` by name; a node only where its
+        """`code-*` and `tmux: client` by name; a node only where its
         executable lies in the editor server's folder in the user's own home, by the exe
         link, never the name. What the server starts is judged as any other."""
         with tempfile.TemporaryDirectory() as d:

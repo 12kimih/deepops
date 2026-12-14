@@ -75,7 +75,7 @@ class Run(unittest.TestCase):
         return posted
 
     def test_a_refusal_once_until_it_cleared_no_warning_and_no_channel_line(self):
-        """Owner 2026-12-14: no notice at the warning level; a refusal is told when it
+        """No notice at the warning level; a refusal is told when it
         starts, and again only after it cleared (cluster_tools.notices CLEARED)."""
         text = counts({"kim": 95, "lee": 120, "park": 12}, blocked=("lee",))
         with tempfile.TemporaryDirectory() as d:
@@ -86,7 +86,7 @@ class Run(unittest.TestCase):
             self.assertIn(
                 "까지\n이유: 최근 10분 새 접속 120번 (차단 기준 100번)", lee, "the real count, not the level"
             )
-            self.assertNotIn("내 현황", lee, "facts only: no line naming a command (owner 2026-12-04)")
+            self.assertNotIn("내 현황", lee, "facts only: no line naming a command")
             self.assertEqual(self.run_ssh(text, d, NOW + 300), [], "told already: nothing again")
             later = counts({"kim": 95, "lee": 120, "park": 12}, blocked=("lee",), start=NOW + 1200)
             self.assertEqual(self.run_ssh(later, d, NOW + 1200), [], "blocked again before it cleared")
@@ -104,7 +104,7 @@ class Run(unittest.TestCase):
             self.assertEqual(json.loads(Path(d, "ssh.json").read_text())["told"], {})
 
     def test_a_person_not_linked_to_slack_is_not_recorded_as_told(self):
-        """Owner 2026-12-06: told is a DM Slack confirmed. One for a person with no Slack
+        """Told is a DM Slack confirmed. One for a person with no Slack
         member reached no one: it is no notice, and the next run tries again."""
         text = counts({"zed": 120, "kim": 120}, blocked=("zed", "kim"))
         with tempfile.TemporaryDirectory() as d:

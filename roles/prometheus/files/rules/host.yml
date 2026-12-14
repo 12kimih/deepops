@@ -251,7 +251,7 @@ groups:
       # everyone's reached theirs together (user.slice's MemoryMax, the host's memory less
       # cluster_tools_system_reserve; the slice's memory.events oom_kill, counted by
       # cluster_tools.host_evidence every minute): the
-      # person is told by DM after it (owner 2026-12-14), and the administrators read it
+      # person is told by DM after it, and the administrators read it
       # in the notices' record (class user). It stands minutes, so the run that tells
       # people (every 5) sees it.
       - alert: LoginProcessKilled

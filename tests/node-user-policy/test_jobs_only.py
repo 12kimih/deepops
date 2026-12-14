@@ -1,4 +1,4 @@
-"""roles/node_user_policy: a jobs-only host (owner 2026-12-06: on compute nodes no way to
+"""roles/node_user_policy: a jobs-only host (on compute nodes no way to
 run a process outside a job). One switch closes each door at its own place for everyone
 but node_user_policy_jobs_only_users (crontabs, at jobs, user managers) and writes the
 rule cluster_tools.host_evidence judges; the rule's text is evaluated by Ansible itself
@@ -98,7 +98,7 @@ class Doors(unittest.TestCase):
             return json.loads(out.read_text())
 
     def test_jobs_only_closes_each_door_to_all_but_the_deployers(self):
-        """Owner 2026-12-14: the ladder user < admin < deployer. An administrator may run
+        """The ladder user < admin < deployer. An administrator may run
         outside a job there (node_user_policy_jobs_only_users); only a deployer may leave
         work that outlives the session (crontab, at, user manager, lingering), and
         lingering is managed there, so an administrator's is not left half on."""

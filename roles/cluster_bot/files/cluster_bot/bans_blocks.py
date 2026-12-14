@@ -45,7 +45,7 @@ def _summary(bans):
 
 
 # The ban list's and its records' titles: names, each count the first line below it
-# (cards.counted, owner 2026-12-07).
+# (cards.counted).
 LIST_TITLE, NEW_TITLE, LIFTED_TITLE = "Banned addresses", "New bans", "Lifted bans"
 
 
@@ -81,7 +81,7 @@ def new_bans(bans):
 
 def lifted_bans(bans):
     """The day log's entry of the bans gone since the last look, lifted by a request, by
-    hand or by their ban time: the list drops them, the log keeps them (owner 2026-11-29)."""
+    hand or by their ban time: the list drops them, the log keeps them."""
     return _logged(LIFTED_TITLE, bans)
 
 

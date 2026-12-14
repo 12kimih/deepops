@@ -99,7 +99,7 @@ disk_quota_filesystems:
 Until that day the limit is announced: its levels are exported with the day
 (`disk_quota_limit_from_timestamp_seconds`), so the daily disk report, `usage storage`,
 the bot's Home tab and the alerts show people at once where they stand, each saying when
-the limit starts; nothing is refused, no job is held and no DM goes (owner 2026-12-14: a
+the limit starts; nothing is refused, no job is held and no DM goes (a
 DM only at an enforced hard limit). A person past the announced hard limit sees it in
 figures (their `usage storage` row): the usage and the limit, how far past it, the moment the limit starts (the day,
 and its time where the series holds one that is not the day's first minute:
@@ -193,8 +193,7 @@ figures each morning: every filesystem with a level (one only counted is left ou
 largest people and their day's growth,
 the projects, and everyone past a warn level. The people at an enforced hard limit get a
 DM within minutes of reaching it (the report's 5-minute run, `--alerts`), and again only
-after it cleared; nobody gets one at a warn level or at a limit only announced (owner
-2026-12-14). The card never mentions anyone, and nobody is told how full a filesystem is (its gauge
+after it cleared; nobody gets one at a warn level or at a limit only announced. The card never mentions anyone, and nobody is told how full a filesystem is (its gauge
 shows it). The thread lists each
 filesystem's folders worth cleaning: a folder (one level below a home or a collaboration
 folder) unused past `cluster_user_stale_days`, the largest and longest unused first,

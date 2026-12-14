@@ -156,7 +156,7 @@ class SharedData(unittest.TestCase):
         self.assertEqual(self.round(81 * DAY)[0], [], "a removal is never tried twice")
 
     def test_the_removal_waits_for_a_notice_that_arrived(self):
-        """Owner 2026-12-14: a removal follows a notice that reached its requester, the
+        """A removal follows a notice that reached its requester, the
         grace counted from the delivery. One nobody got keeps the entry, and the data
         removal log says once that it is kept."""
         for case, linked, broken, sent, gone in (

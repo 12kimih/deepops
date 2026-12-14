@@ -12,9 +12,9 @@ goes is what RULES name, one row each: the channel (by its role in slack_channel
 the message is, a matcher, why it no longer belongs, and where what it said survives
 (kept_in): a tidy never takes the only copy of a record. A message the bot keeps (a
 key: each day's GPU and disk report, a day log, the ban list) is never a rule's; each
-dated report is a message of its own, only the pin moving to today's. What the owner
-ordered cleared is CLEARANCES, a table with the last day each covers and the owner's
-word: nothing of a later day goes, and what goes is in the delete log, whole. In the
+dated report is a message of its own, only the pin moving to today's. What the
+administrators approved clearing is CLEARANCES, a table with the last day each covers
+and the approval's date: nothing of a later day goes, and what goes is in the delete log, whole. In the
 alert channel's threads, a notice that only repeated the one before it sooner than the
 reminder interval goes too (REPEATED, cluster_tools.alert_notices.repeats).
 
@@ -152,8 +152,7 @@ Rule = namedtuple("Rule", "channel what match why kept_in")
 # What each rule deletes, and where its facts survive (KEPT_IN): a tidy never takes the only
 # copy of a record away. A message the bot keeps (key_of: a dated report, a day log, the
 # ban list) is never a rule's (plan()): each day's GPU and disk report and each week's
-# summary is a message of its own, kept, only the pin moving to today's (owner
-# 2026-12-01: c5d372cc's rule deleting earlier days' disk reports was never the owner's,
+# summary is a message of its own, kept, only the pin moving to today's (c5d372cc's rule deleting earlier days' disk reports was never approved,
 # and took three days' reports away).
 RULES = (
     Rule("admin", "an alert", _alert_by_webhook,
@@ -168,9 +167,9 @@ RULES = (
          "the notice page on the docs site and its git history"),
 )  # fmt: skip
 
-# What the owner ordered cleared, one row each: the channel, what, how it is recognized,
+# What the administrators approved clearing, one row each: the channel, what, how it is recognized,
 # the last day it covers (THROUGH, inclusive: a message of a later day is never cleared,
-# whatever it looks like) and the owner's word with its date. Nothing else deletes a
+# whatever it looks like) and the approval with its date. Nothing else deletes a
 # record, and a clearance only what is dated on or before its day; what it deletes
 # survives in the delete log, whole (cluster_bot.remove), from where `cluster-bot
 # restore` posts it back.
@@ -178,14 +177,14 @@ Clearance = namedtuple("Clearance", "channel what match through word")
 CLEARED_KEPT_IN = "the delete log, whole (cluster-bot restore posts it back)"
 CLEARANCES = (
     Clearance("status", "an hourly GPU report", _hourly_gpu_report, "2026-11-28",
-              "the hourly posts of before the day's one message (decision 12): owner 2026-11-30, "
-              "confirmed 2026-12-01"),
+              "the hourly posts of before the day's one message (decision 12): approved "
+              "2026-11-30, confirmed 2026-12-01"),
     Clearance("status", "a disk report of the old look", _old_disk_report, "2026-11-26",
-              "the disk reports of 2026-11-26 and before, for a tidy channel: owner 2026-12-01; "
+              "the disk reports of 2026-11-26 and before, for a tidy channel: approved 2026-12-01; "
               "those of 2026-11-27 on are kept"),
     Clearance("status", "the weekly summary's first look", _first_weekly, "2026-11-23",
               "the first weekly summary, in English and of no GPU-hours, which no restyle reads: "
-              "owner 2026-12-03"),
+              "approved 2026-12-03"),
 )  # fmt: skip
 
 
@@ -206,7 +205,7 @@ def rule_of(role, m, ctx):
 # channel is the alert channel (Context.alerts), its matcher reads a thread, not a message.
 REPEATED = Rule(None, "a repeated alert notice", alerts.repeats,
                 "the same as the notice before it, sent again sooner than the reminder interval "
-                "(slack_alert_repeat_hours; owner 2026-12-02: once a day, not every hour)",
+                "(slack_alert_repeat_hours; once a day, not every hour)",
                 "the notice before it in the same thread, word for word")  # fmt: skip
 
 

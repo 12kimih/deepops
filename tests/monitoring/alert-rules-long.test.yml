@@ -712,7 +712,7 @@ tests:
               description: "Their date has come and no notice reached their owners: an owner not linked to Slack (SlackDmUnlinked, slurm_usage_report_purge_undelivered) keeps their files until one is linked; otherwise the usage report's disk run tries each, so `systemctl list-timers 'slurm-usage-report-disk*'` and `journalctl -u slurm-usage-report-disk` on its host."
 
   - name: shared data nobody asked for is the administrators' after a day, named with what leavers hold
-    # Owner 2026-12-04: each entry is its requester's (the ledger); a name no entry
+    # Each entry is its requester's (the ledger); a name no entry
     # records was put there by hand.
     interval: 1h
     input_series:
@@ -1052,7 +1052,7 @@ tests:
               description: "Its hourly timer stopped or fails: `systemctl status rolling-updates.timer rolling-updates.service` on ctl."
 
   - name: a leaver's files are said once a week before they are due, then as the task they are
-    # Owner 2026-12-04: one notice 7 days ahead, on the deadlines' own stages; the 7d
+    # One notice 7 days ahead, on the deadlines' own stages; the 7d
     # and 1d stages are one alert (no second notice), and past the due time the task is
     # PeopleFilesDue's, reminded daily.
     interval: 1h

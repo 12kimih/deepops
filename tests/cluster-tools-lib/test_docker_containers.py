@@ -91,7 +91,7 @@ class Containers(unittest.TestCase):
 
     def test_the_owner_is_the_one_person_whose_home_holds_the_bind_mounts(self):
         """Docker records no creator: the person told is the one whose home the container
-        was given (owner 2026-12-04: the one who can stop it is told, not the
+        was given (the one who can stop it is told, not the
         administrators). Nobody's home, or two people's, names no one."""
         homes = {"/home/user1": "user1", "/home/user2": "user2"}
 
@@ -121,7 +121,7 @@ class Containers(unittest.TestCase):
         self.assertIsNone(dc.listed(str(Path(self.tmp.name, "missing.sock"))), "no dockerd: nothing to count")
 
     def test_a_persons_container_past_the_minute_is_removed_and_no_other(self):
-        """Owner 2026-12-14: stopped, then removed as `docker rm` without -v (no v=1 in
+        """Stopped, then removed as `docker rm` without -v (no v=1 in
         the request: its volumes stay)."""
         old, home = self.now - 5 * MINUTE, [{"Type": "bind", "Source": "/home/user1/work"}]
         boss = [{"Type": "bind", "Source": "/home/boss/x"}]
@@ -137,7 +137,7 @@ class Containers(unittest.TestCase):
         self.addCleanup(dockerd.close)
         homes = {"/home/user1": "user1", "/home/boss": "boss"}
         both = [{"user": "user1", "process": "web"}, {"user": "boss", "process": "admins"}]
-        for mode, removed in (("report", []), ("enforce", both)):  # no person is exempt (owner 2026-12-14)
+        for mode, removed in (("report", []), ("enforce", both)):  # no person is exempt
             with self.subTest(mode=mode):
                 dockerd.server.paths.clear()
                 said = []

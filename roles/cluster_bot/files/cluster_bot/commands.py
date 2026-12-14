@@ -154,7 +154,7 @@ def cluster_lines(names):
     """One line per cluster command a login has (NAMES: cluster_tools_commands), with
     what its definition says (cluster_tools.<name, - as _>.COMMAND.summary_ko), a command
     of subcommands (usage) followed by each of them, every one an item of the same list
-    as the bot's own commands (owner 2026-12-01); none, no lines. The bot's help listed
+    as the bot's own commands; none, no lines. The bot's help listed
     only its own subcommands, never the cluster commands (2026-11-27)."""
     if not names:
         return []

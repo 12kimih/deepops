@@ -113,7 +113,7 @@ class Watch(unittest.TestCase):
         self.assertEqual(len(self.slack.posts()), 1, "the list is edited in place")
 
     def test_new_bans_go_in_the_lists_thread_every_one_mentioning_no_one(self):
-        """The list's body shows the bans now, its thread every change (owner 2026-11-29)."""
+        """The list's body shows the bans now, its thread every change."""
         self.round()
         wave = [{"ip": f"198.51.100.{i}", "jail": "sshd", "since": f"2026-11-22 10:{i // 60:02d}:{i % 60:02d}"}
                 for i in range(200)]  # fmt: skip
@@ -175,7 +175,7 @@ class Watch(unittest.TestCase):
 
     def test_a_lifted_ban_leaves_the_list_and_goes_in_the_log(self):
         """The list shows the bans now; one gone (an unban, by hand, its ban time over) left
-        no trace (owner 2026-11-29): the day's log keeps it. A host that cannot be read
+        no trace: the day's log keeps it. A host that cannot be read
         lifts nothing."""
         self.round()
         self.hosts["node1"].banned = [{**BAN, "ip": "198.51.100.9"}]

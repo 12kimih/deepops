@@ -168,7 +168,7 @@ def decide(data, cfg, now):
 
 
 def refused_text(window, count, refuse, until):
-    """The refusal's facts, as noun phrases (owner 2026-11-30), a line each: what is
+    """The refusal's facts, as noun phrases, a line each: what is
     refused until when (UNTIL, HH:MM), then why: COUNT new sessions within WINDOW minutes
     against the refusal's level REFUSE (차단 기준: the disk's 한도 is another concept). The
     one wording of it, sshd's and the DM's (cluster_tools.usage_report)."""

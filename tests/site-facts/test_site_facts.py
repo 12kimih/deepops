@@ -88,7 +88,7 @@ class RetiredCommands(unittest.TestCase):
     """What the docs name by the code: each report's title."""
 
     def test_each_reports_message_title_is_the_codes(self):
-        """Owner 2026-12-06: the docs name each status message as the code titles it, read
+        """The docs name each status message as the code titles it, read
         from the one place it is built (cluster_tools.cards.status_title), never typed."""
         data = sf.public(sf.facts(None))
         self.assertEqual(set(data["report_titles"]), set(data["reports"]))
@@ -244,7 +244,7 @@ class Slurm(unittest.TestCase):
         self.assertEqual(sf.PUBLIC["partitions"], set(got["top"]))
 
     def test_the_partitions_time_limits_where_every_one_agrees(self):
-        """Owner 2026-12-10: a job without --time gets one day. The pages said "the QoS's
+        """A job without --time gets one day. The pages said "the QoS's
         longest" by hand; the limits are read where Slurm reads them, and stated only where
         every partition has the same."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -265,7 +265,7 @@ class Slurm(unittest.TestCase):
         self.assertIn("default_time_seconds", sf.PUBLIC["slurm"])
 
     def test_whether_a_preempted_job_gets_its_signal(self):
-        """Owner 2026-12-10: PreemptParameters=send_user_signal; the pages said by hand that
+        """PreemptParameters=send_user_signal; the pages said by hand that
         --signal never comes at a preemption."""
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp)
@@ -405,7 +405,7 @@ class Dates(unittest.TestCase):
         )
 
     def test_the_schedule_carries_hours_windows_and_what_follows_a_window(self):
-        """Owner 2026-12-05: a window announced with its hours passed unmet; the schedule
+        """A window announced with its hours passed unmet; the schedule
         held its day alone, so nothing but the notice read it. A window is stated once,
         with its hours, and what begins when it ends says so instead of restating them."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -474,7 +474,7 @@ class WhoIsTold(unittest.TestCase):
     def test_slack_with_a_token_tells(self):
         services, rules = self.facts()
         self.assertEqual((services["notify"], services["job_notices"]), ("slack", True))
-        self.assertNotIn("repeat_hours", rules["tunnel"], "nothing told again (owner 2026-12-14)")
+        self.assertNotIn("repeat_hours", rules["tunnel"], "nothing told again")
 
     def test_no_token_or_none_tells_nobody(self):
         for all_yml, token in (("", False), ("cluster_notify_medium: none\n", True),
@@ -732,7 +732,7 @@ class RulesActive(unittest.TestCase):
 
     def test_a_rule_says_when_it_tells(self):
         """The docs state the alert's time from the same sources as the tools; whether a
-        rule forbids is no field (owner 2026-12-07: none only tells)."""
+        rule forbids is no field (none only tells)."""
         with tempfile.TemporaryDirectory() as tmp:
             rows = {r["id"]: r for r in sf.public(sf.facts(site(tmp)))["rules"]}
         self.assertNotIn("forbids", rows["tunnel"])
@@ -745,7 +745,7 @@ class RulesActive(unittest.TestCase):
         self.assertNotIn("alert", rows["disk"])
 
     def test_when_the_administrators_hear_of_a_persons_alert_is_read_from_the_rule_files(self):
-        """Owner 2026-12-05: asked who is told, the answer said the administrators hear
+        """Asked who is told, the answer said the administrators hear
         of a GPU process outside a job with the person, and the rule file said they never
         do. The docs state it from the rule files: with the person (not class user), after
         the alert that escalates it has held, or never."""
@@ -826,7 +826,7 @@ class RulesActive(unittest.TestCase):
         self.assertIs(facts["policy"]["ports_closed"], True)
 
     def test_the_io_rule_carries_its_figures_to_the_public_data(self):
-        """Owner 2026-12-04: a notice typed "0.1초" and "5%" by hand; the rule's values hold
+        """A notice typed "0.1초" and "5%" by hand; the rule's values hold
         them (cluster_tools.rules.figures), from the settings and the code."""
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp)

@@ -1,4 +1,4 @@
-"""cluster_tools.cards: one look for every message the cluster posts (owner, 2026-11-27):
+"""cluster_tools.cards: one look for every message the cluster posts:
 a header with the message's noun and time, parts under short bold labels with the CLI's
 state marks, aligned tables, small print only for notes, and the step last with the rule's
 own command. The reports and the rule DMs are built from it, never laid out by hand."""
@@ -27,7 +27,7 @@ class Cards(unittest.TestCase):
         )
 
     def test_a_part_is_its_bold_name_with_no_mark(self):
-        """Marks before section names hid where a section begins (owner 2026-11-30)."""
+        """Marks before section names hid where a section begins."""
         divider, block = cards.part("디스크", "본문")
         self.assertEqual(divider, cards.DIVIDER, "a part begins with a divider")
         first = block["elements"][0]["elements"]
@@ -40,7 +40,7 @@ class Cards(unittest.TestCase):
         self.assertEqual(rich.read([block]), "master:/home\n게이지\n\n경고 수준 초과 사용자\n- a")
 
     def test_a_title_is_a_qualifier_and_its_subject_alone(self):
-        """Owner 2026-12-03: one title rule, "[qualifier] [subject]": no count, no unit,
+        """One title rule, "[qualifier] [subject]": no count, no unit,
         nothing in parentheses; part(), sub() and facts() refuse one that breaks it, and
         every title is written once, in TITLES."""
         for bad in ("중단 노드 (drain, down)", "상위 사용자 5명", "잡 알림 3건", "사용자별 사용량 (12명)"):
@@ -59,7 +59,7 @@ class Cards(unittest.TestCase):
             cards.facts([("a", "1", "")] * 11)
 
     def test_a_rule_dm_has_the_rules_title_and_its_facts_alone(self):
-        """Owner 2026-12-04: no DM ends with a line naming a command ("내 현황: `usage`")."""
+        """No DM ends with a line naming a command ("내 현황: `usage`")."""
         text = "`n1:/home` 사용량 9.5T: 경고 수준 9T 초과, 한도 10T\n한도 적용 시작: 2026-12-09"
         fallback, blocks = cards.notice("disk", text)
         self.assertEqual(fallback, text)
@@ -101,7 +101,7 @@ def header_builders(path):
 
 
 class Headers(unittest.TestCase):
-    """Owner 2026-12-07: every header of every message (status, the administrators' logs,
+    """Every header of every message (status, the administrators' logs,
     notices, DMs, the Home tab) goes through cards, where its title is checked; a header
     built anywhere else escaped the check (the maintenance DMs' did)."""
 

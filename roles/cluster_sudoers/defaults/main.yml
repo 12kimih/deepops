@@ -28,7 +28,7 @@ cluster_sudoers_netgroup: ""
 # (deepops_admin_group, roles/deepops_paths: sudo, wheel on the RHEL family; list it as
 # "{{ deepops_admin_group }}", never by name), the path that still works when the
 # directory is down and nothing is cached (a directory-only account may not log in then), and adm,
-# which reads every log (auth.log, the journal; owner 2026-12-02). Each run puts in
+# which reads every log (auth.log, the journal). Each run puts in
 # every administrator with a LOCAL account on this node (cluster_sudoers_local_members,
 # the roster's administrators) and takes out everyone else the roster names
 # (cluster_sudoers_local_people, every login it lists, those who left too): someone

@@ -152,7 +152,7 @@ def retired_commands(root, data):
     return out
 
 
-# A rule told by what does not happen (owner 2026-12-07: "누적 1시간째에 취소한다" says it):
+# A rule told by what does not happen ("누적 1시간째에 취소한다" says it):
 # "종료하지는 않습니다", a list headed "취소하지 않는 경우:", "금지가 아니며, 사실만".
 INDIRECT = re.compile(r"지는 않습니다|지 않는 경우:|사실만 알려|금지하지는")
 
@@ -252,7 +252,7 @@ STANDIN = re.compile(r"<([^<>\n]{1,40})>")
 TIME_BOUND = re.compile(
     r"도입 중|도입될|예정입니다|예정이|준비 중|지금은|현재는|아직 (?:없|지원|안 )|곧 (?:도입|적용|시작|바뀝|열립)"
 )
-# Wording that shows what administrators may and others may not (owner 2026-11-25): a page
+# Wording that shows what administrators may and others may not: a page
 # says what people use. Who approves a request, or whom to ask, stays.
 PRIVILEGE = re.compile(r"관리자 전용|관리자만|일반 사용자는|권한이 없|admin-only", re.I)
 # A shared path as the pages write it, in commands too, and where the cluster's value is.
@@ -400,7 +400,7 @@ def bare(title):
 
 
 def title_problems(name, text, data):
-    """Titles are nouns and sentences stay descriptive (owner, 2026-11-27): an entry with a
+    """Titles are nouns and sentences stay descriptive: an entry with a
     title form of its own has it in every title and its sentence form everywhere else, the
     title idioms refused in titles, and no title ending a sentence outside the exempt files."""
     entries, formed, endings, exempt = glossary(data)
@@ -471,7 +471,7 @@ def rule_lines(text):
 
 def layout(root, data):
     """One layout for every page: sections are parted by their headings, never by a hand
-    horizontal rule (owner 2026-12-09: three guides put `---` before each heading, the
+    horizontal rule (three guides put `---` before each heading, the
     other pages none)."""
     return [f"{rel(root, p)}:{n}: a heading parts a section, not a horizontal rule"
             for p in pages(root, ("docs", "slack")) for n in rule_lines(p.read_text())]  # fmt: skip

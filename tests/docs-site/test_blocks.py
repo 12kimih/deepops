@@ -78,7 +78,7 @@ class Blocks(unittest.TestCase):
             if r["id"] == rule_id else r for r in DATA["rules"]])  # fmt: skip
 
     def test_the_idle_rule_says_whether_a_cancel_is_active(self):
-        """Owner 2026-12-14: no notice before the cancel; it comes at the idle hours and is
+        """No notice before the cancel; it comes at the idle hours and is
         told after. On report or off the rule says where the person sees the jobs."""
         self.assertEqual(blocks.idle_rule(self.ruled("gpu-idle")), "잡이 할당받은 GPU를 **2시간 동안 모두 쓰지 않으면** "
                          "**자동으로 취소**하고 알려 드립니다. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
@@ -116,7 +116,7 @@ class Blocks(unittest.TestCase):
         self.assertIn("**10분 동안 새 SSH 접속을 100번**", ssh)
         self.assertIn("**10분 동안 차단**", ssh)
         self.assertIn("최대 60분", ssh)
-        self.assertNotIn("미리", ssh, "no notice at the warning level (owner 2026-12-14)")
+        self.assertNotIn("미리", ssh, "no notice at the warning level")
         warn = blocks.body(dict(self.ruled("ssh-rate", ssh_rate_mode="warn"),
                                 commands={**DATA["commands"], **NobodyTold.USAGE}), "rule:ssh-rate")  # fmt: skip
         self.assertNotIn("차단", warn, "a rule that only counts refuses nothing")
@@ -135,10 +135,8 @@ class Blocks(unittest.TestCase):
                 blocks.body(DATA, bad)
 
     def test_the_io_rule_counts_added_up_time_and_cancels_only_where_the_cluster_does(self):
-        """Owner 2026-12-14: no DM ahead, the cancel at its time, told after; the figures
-        are the register's, so a notice and the rules page cannot state two rules. Owner 2026-12-05:
-        the notice says the rule in few words (과다 점유, the time added up);
-        owner 2026-12-07: so does the rules page, with no list of the cases nothing is
+        """No DM ahead, the cancel at its time, told after; the figures
+        are the register's, so a notice and the rules page cannot state two rules. The notice says the rule in few words (과다 점유, the time added up); so does the rules page, with no list of the cases nothing is
         cancelled."""
         on = blocks.body(DATA, "rule:io-heavy")
         for part in ("`/home` 디스크를 쓴 시간 가운데", "최근 15분 평균 점유율이 **25% 이상**",
@@ -159,7 +157,7 @@ class Blocks(unittest.TestCase):
         self.assertNotIn("DM", blocks.body(off, "rule:io-heavy"))
         self.assertNotIn("취소", blocks.body(off, "rule:io-heavy"))
         self.assertNotIn("누적", blocks.body(off, "rule:io-heavy"))
-        # Owner 2026-12-09: the page said login processes were cancelled while their switch
+        # The page said login processes were cancelled while their switch
         # was on report; each switch says what is cancelled, none on report names it.
         jobs = self.ruled("io-heavy", slurm_usage_report_io_end_processes="report")
         self.assertIn("**1시간**: 내 잡 가운데", blocks.body(jobs, "rule:io-heavy"))
@@ -187,7 +185,7 @@ class Blocks(unittest.TestCase):
         self.assertNotIn("평균", text)
 
     def test_a_forbidden_thing_says_so_and_who_is_told(self):
-        """Owner 2026-12-07: a rule forbids or allows; none only tells."""
+        """A rule forbids or allows; none only tells."""
 
         def said(rule_id, values=None, **more):
             rules = [
@@ -199,7 +197,7 @@ class Blocks(unittest.TestCase):
         own = [
             {"alert": "A", "after_seconds": 900}
         ]  # the administrators' own alert, by its time against the person's
-        # On report the person is told nothing (owner 2026-12-14: a DM only of what was done).
+        # On report the person is told nothing (a DM only of what was done).
         self.assertEqual(said("gpu-outside-job", admins_after_seconds=None, admins_alerts=own),
                          "Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**입니다. 관리자에게 알립니다.\n")  # fmt: skip
         self.assertNotIn("관리자", said("gpu-outside-job"), "unsaid while the register does not say")
@@ -214,7 +212,7 @@ class Blocks(unittest.TestCase):
                          "알립니다. Tailscale은 사용할 수 있습니다.\n")  # fmt: skip
         self.assertNotIn("Tailscale", said("tunnel", listed))
         self.assertNotIn("차단", said("tunnel", {**listed, "egress_policy_mode": "audit"}))
-        # Where the cluster ends what it forbids (owner 2026-12-13), the page says so.
+        # Where the cluster ends what it forbids, the page says so.
         self.assertEqual(said("gpu-outside-job", {"cluster_end_gpu_processes": "enforce"}),
                          "Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**이며, 발견하면 바로 자동 종료합니다. 본인에게 DM으로 알립니다.\n")  # fmt: skip
         self.assertEqual(said("container-outside-slurm", {"cluster_remove_containers": "enforce"}),
@@ -300,7 +298,7 @@ class Blocks(unittest.TestCase):
         )
 
     def test_a_notice_lists_a_rule_by_its_figures(self):
-        """Owner 2026-12-05: a notice's lead is noun phrases, so it takes a rule's figures,
+        """A notice's lead is noun phrases, so it takes a rule's figures,
         not the rules page's sentence."""
         self.assertEqual(
             [blocks.body(DATA, f"rule:gpu-idle:{f}") for f in ("told", "cancel", "level")],
@@ -519,7 +517,7 @@ class Blocks(unittest.TestCase):
             blocks.threads_section(dict(DATA, threads={"variables": [dict(knobs[0], kind="io")]}))
 
     def test_a_date_block_outside_the_notices_is_refused(self):
-        """A guide states the rule as it is; when it changes is a notice's (owner 2026-11-25)."""
+        """A guide states the rule as it is; when it changes is a notice's."""
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:

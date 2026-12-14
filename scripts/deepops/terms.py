@@ -15,7 +15,7 @@ deepops, the site config's commit hook (scripts/deepops/config-pre-commit.sh) ru
 user docs, whose own test applies it. A refused variant is a phrase, never a lone
 common word, so a verb in its own sense passes.
 
-One word per thing, in titles and sentences alike (owner, 2026-11-29): an entry has no
+One word per thing, in titles and sentences alike: an entry has no
 second form, since two names for one thing (중단 노드 in titles beside 쓸 수 없는 노드
 in sentences, 2026-11-27) read as a broken promise of one word; the other name goes
 under not. Titles are nouns: a title idiom (title_not) is refused in titles only, and no
@@ -84,9 +84,7 @@ def load(path=GLOSSARY):
     entries = Glossary(data.get("terms") or [])
     for e in entries:
         if "title" in e:
-            raise ValueError(
-                f"{path}: one word per thing (owner, 2026-11-29): put the other name under not: {e!r}"
-            )
+            raise ValueError(f"{path}: one word per thing: put the other name under not: {e!r}")
         if not (e.get("use") and (e.get("not") or e.get("title_not")) and e.get("why")):
             raise ValueError(f"{path}: every entry needs a word, what it refuses, and why: {e!r}")
         e.setdefault("scope", [])

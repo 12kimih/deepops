@@ -95,7 +95,7 @@ class Registry(unittest.TestCase):
                 self.assertTrue(r.settings and r.title)
 
     def test_every_text_a_row_shows_is_a_noun_phrase(self):
-        """Owner 2026-11-30: "끝나는 날 없음" and "GPU 유휴가 2시간 이어지면 취소" read as
+        """ "끝나는 날 없음" and "GPU 유휴가 2시간 이어지면 취소" read as
         clauses. Every Korean text rules.py writes into a row (mine, limit, when, a
         reason) is a noun phrase: no clause before a noun ("끝나는 날"), no condition
         ("이어지면", "이르면") and no sentence end ("없습니다")."""
@@ -164,7 +164,7 @@ class Agreement(unittest.TestCase):
             entry.update(used=5, **{"from": NOW + 86400})  # announced: its day to come
             row = rules.disk("kim", {"disk": {"holds_on": True}}, object(), NOW)
             self.assertEqual(row.state, "warn", "past an announced hard limit: shown, nothing refused")
-            # Owner 2026-12-05: the amount over, the moment and what happens then.
+            # The amount over, the moment and what happens then.
             self.assertEqual(row.when, f"{disk_report.starts_text(entry)} {disk_report.consequences(True)}")
             entry["used"] = 7
             row = rules.disk("kim", {"disk": {"holds_on": False}}, object(), NOW)
@@ -178,7 +178,7 @@ class Agreement(unittest.TestCase):
             self.assertTrue(row.limit.endswith("부터)"), row.limit)
 
     def test_every_filesystem_is_shown_not_only_the_worst(self):
-        """Owner 2026-12-01: the Home tab showed /scratch alone, /home hidden behind it.
+        """The Home tab showed /scratch alone, /home hidden behind it.
         Every filesystem the person is counted on is a part, in the inventory's order,
         each with its own limit; the row's own fields are the worst part's."""
         home = {"used": 1, "hard": 10, "warn": 9, "inodes": 1, "inode_hard": 0, "inode_warn": 0}
@@ -222,7 +222,7 @@ class Agreement(unittest.TestCase):
                          ["- **SSH 접속 빈도**\n  - login1: 3번\n  - login2: 0번\n  - 기준: 10분에 100번"])  # fmt: skip
 
     def test_a_rules_name_links_its_page_in_the_docs_where_the_site_has_them(self):
-        """Owner 2026-12-04: no message ends with a line naming a command; the Home tab's
+        """No message ends with a line naming a command; the Home tab's
         and /cluster usage's rows name each rule by a link to its page, which says what
         the rule is and the command that shows more. A site without docs shows the name."""
         row = rules.row("disk", "5T", "10T", "ok")
@@ -298,7 +298,7 @@ class Agreement(unittest.TestCase):
         )
 
     def test_an_alert_naming_the_person_is_their_row_as_their_dm_reads_it(self):
-        """The rules an alert enforces (owner 2026-12-04): the row is the alerts firing for
+        """The rules an alert enforces: the row is the alerts firing for
         the caller, read as the DMs are (person_alerts.collect), a part each host."""
         prom = FakeProm(
             'ALERTS{alertname="EgressTunnelRunning",alertstate="firing",user_rule="tunnel",'
@@ -318,9 +318,9 @@ class Agreement(unittest.TestCase):
         self.assertEqual(rules.person_alert("tunnel", "kim", on, None).state, "?")
 
     def test_a_project_the_caller_answers_for_is_a_place_of_the_disk_row(self):
-        """Owner 2026-12-04: a project past a level is its owners' to act on, so their
+        """A project past a level is its owners' to act on, so their
         `usage storage` shows it, judged as disk_report.projects_owned judges it; past its
-        warn level it gets no DM (owner 2026-12-14)."""
+        warn level it gets no DM."""
         prom = FakeProm(
             'disk_quota_project_used_bytes{filesystem="/home",project="data",host="n1"} 950\n'
             'disk_quota_project_limit_bytes{filesystem="/home",project="data",host="n1",kind="warn"} 900\n'
@@ -339,7 +339,7 @@ class Agreement(unittest.TestCase):
         self.assertNotIn("내 현황", text)
 
     def test_the_parts_of_a_shared_tree_a_person_holds_are_theirs_to_see_and_to_be_told_of(self):
-        """Owner 2026-12-04: nobody is written down for the shared data; each entry is
+        """Nobody is written down for the shared data; each entry is
         its requester's (the ledger), the larger holders answer for the budget, and each
         is told of their own entries."""
         part = 'disk_quota_project_part_bytes{filesystem="/home",project="data",host="n1",part="%s",user="%s",held="%s"} %d\n'
@@ -387,8 +387,7 @@ class Agreement(unittest.TestCase):
     def test_io_is_the_callers_share_and_time_held_of_each_measured_disk(self):
         """A part per measured mount: the caller's share of its disk time and how long
         they held it (the share or more while its clients were slow) within the rule's
-        window, warned from io_minutes of it, as the enforcer judges it (owner 2026-12-03:
-        a share alone tells no one; owner 2026-12-14: no DM comes before a cancel)."""
+        window, warned from io_minutes of it, as the enforcer judges it (a share alone tells no one; no DM comes before a cancel)."""
         cfg = {"io": {"share": 0.4, "minutes": 15, "mounts": ["/data", "/home"]}}
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1200)) as asked:
             kim = rules.io("kim", cfg, judging(cfg))
@@ -402,7 +401,7 @@ class Agreement(unittest.TestCase):
         self.assertEqual(
             kim.parts[1].limit,
             "I/O 점유율 40% 이상, 응답 시간 0.1초 초과 노드 1대 이상",
-            "how slow is slow, in figures (owner 2026-12-04)",
+            "how slow is slow, in figures",
         )
         self.assertEqual(
             kim.parts[0].limit,
@@ -417,7 +416,7 @@ class Agreement(unittest.TestCase):
             self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "nothing held now")
 
     def test_io_says_a_cancel_ahead_from_io_minutes(self):
-        """The I/O cancel (owner 2026-12-03, by person 2026-12-04): from io_minutes held
+        """The I/O cancel: from io_minutes held
         the caller's jobs there are on their way to the cancel."""
         cfg = {"io": {"share": 0.25, "minutes": 15, "mounts": ["/home"], "cancel_after_hours": 1,
                       "cancel_window_hours": 3}}  # fmt: skip
@@ -449,7 +448,7 @@ class Agreement(unittest.TestCase):
         )
 
     def test_io_says_a_cancel_ahead_for_logins_the_report_names_by_process(self):
-        """Owner 2026-12-05: login processes are cancelled like jobs. `usage io` cannot
+        """Login processes are cancelled like jobs. `usage io` cannot
         name them (another account, another node), so a login on a node the report names
         processes on (login_hosts) counts as one the cancel will take."""
         people = [{"user": "kim", "mount": "/home", "share": 0.3, "seconds": 0.3, "held": 1800, "now": True,
@@ -555,7 +554,7 @@ class Overview(unittest.TestCase):
         self.assertTrue(rules.queued_on({}), "a file written before the part: on, as it was")
 
     def test_the_io_rules_figures_come_from_the_settings_and_the_code(self):
-        """Owner 2026-12-04: "응답이 느린 동안" and "거의 쓰지 않는 잡" are figures (0.1 s,
+        """ "응답이 느린 동안" and "거의 쓰지 않는 잡" are figures (0.1 s,
         5 %); the docs state them from the registry, not typed by hand."""
         from cluster_tools import io_report
 
@@ -646,7 +645,7 @@ class NobodyTold(unittest.TestCase):
         self.assertEqual(rules.action(rules.BY_ID["ssh-rate"], "none"), "refuse")
 
     def test_an_idle_job_is_shown_as_its_cancel_takes_it_and_never_with_a_notice(self):
-        """Owner 2026-12-14: no notice before the idle cancel, so none is promised; the row
+        """No notice before the idle cancel, so none is promised; the row
         says the cancel on enforce, that it is not in force on report, the jobs alone off."""
         job = {
             "id": "7",
@@ -670,7 +669,7 @@ class NobodyTold(unittest.TestCase):
             self.assertEqual((row.state, row.when), (state, when))
 
     def test_the_io_limit_names_no_dm(self):
-        """Owner 2026-12-14: no DM comes before the cancel, on any cluster."""
+        """No DM comes before the cancel, on any cluster."""
         alone = rules.io_limit(0.25, 0, 3, 0.1)
         cancel = rules.io_limit(0.25, 1, 3, 0.1)
         self.assertNotIn("알림", alone + cancel)

@@ -11,9 +11,8 @@ GPUs idle, the jobs cancelled for it and the users of the nodes whose I/O was he
 first run after midnight edits the last day's message into the day's summary. A job
 whose GPUs all stayed idle for idle_hours is cancelled in the run that finds it, with
 idle_cancel on enforce (cluster_tools.ladder, cluster_tools.enforcement), and its
-owner told by DM after, once for all of the run's (idle_text: owner 2026-12-05, a
-message that judges a job says by which figures). No DM comes before the cancel (owner
-2026-12-14); on report the journal says once what it would have cancelled.
+owner told by DM after, once for all of the run's (idle_text: A
+message that judges a job says by which figures). No DM comes before the cancel; on report the journal says once what it would have cancelled.
 
 With --weekly it posts the week instead: the GPU-hours jobs held and how many sat idle,
 the top people by each as text. Seeing it is the point: no job is touched. Someone who
@@ -30,24 +29,23 @@ time behind it, their jobs on every node and their logins summed, at the rule's 
 (Prometheus', io_report.judged_share) or more while that export's clients were slow:
 cluster_tools.io_report) io_minutes or more for the hour's line, and, with the I/O
 cancel on, cancels their largest jobs there in the run that finds they held it
-io_cancel_after_hours, then tells them by DM. No DM comes before the cancel (owner
-2026-12-14).
+io_cancel_after_hours, then tells them by DM. No DM comes before the cancel.
 
 With --ssh it tells each person whose new logins on a login node are refused
 (cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM when it starts, and again
 only after it cleared (cluster_tools.notices STATE). The warning level is shown
-(`usage`), never sent (owner 2026-12-14).
+(`usage`), never sent.
 
 With --alerts it cancels each job holding a number of GPUs on a node outside the site's
 counts (gpu_per_node, cancel_over_counts) and tells each person an alert names (a
 container outside Slurm, a tunnel program: cluster_tools.person_alerts, the alerts
 Prometheus holds firing) what was done about it, a run's together in one DM; one
 that still runs (on report, or an end that failed) goes to the administrators' record of
-notices alone, once (owner 2026-12-14: a DM only of what was done).
+notices alone, once (a DM only of what was done).
 
 A person is told once of each thing, by its kind (cluster_tools.notices.KINDS): an
 action once, in one DM per person per run; a state at its start, and again only after it
-cleared (owner 2026-12-14).
+cleared.
 
 Whom it tells is the cluster's one switch (notify_medium: cluster_notify_medium, cluster_tools.
 notices CHANNELS). On none, nobody is told: no person gets a DM. Each cancel comes in the
@@ -57,7 +55,7 @@ in the run's journal and marked in the job's AdminComment, as on every cluster.
 
 The administrators' record of those notices (dm_log_channel, cluster_tools.slack.DmLog) is
 kept on every cluster: on none each notice, at its own tier, and each cancel is written
-there alone, for a person no one told (owner 2026-12-13). With neither a person told nor
+there alone, for a person no one told. With neither a person told nor
 a record kept no notice is made (made()), and the run that only makes them (--ssh)
 refuses to run.
 
@@ -141,7 +139,7 @@ from .vocab import (
 
 # The one name, in every text this tool sends, for a job whose allocated GPUs all sat
 # idle the whole window (the rule is in the text beside it): a noun, in titles and
-# sentences alike (owner, 2026-11-27); tests/slack-text/test_terms.py holds it to the
+# sentences alike; tests/slack-text/test_terms.py holds it to the
 # glossary. Named once in cluster_tools.rules, whose rule of it usage shows.
 IDLE_JOB = rules.IDLE_JOB
 # A drained or down node: in sentences what it means, in a title its noun.
@@ -163,7 +161,7 @@ PIN_LOOKBACK = 31 * 86400
 SLACK_BUDGET = 600
 WEEK_DAYS = 7
 WEEK_TITLE = cards.status_title("weekly")  # the weekly summary's (cards.status_title)
-# Every GPU status message's top people, in one measure and look (owner 2026-12-03): the
+# Every GPU status message's top people, in one measure and look: the
 # GPU-hours their jobs held in the message's window (the day message: today so far; the
 # day's summary: that day; the week's: its 7 x 24 hours), each with the share left idle
 # (collect_hours, hours_part).
@@ -354,7 +352,7 @@ def idle_share(row):
 
 
 def hours_part(rows, top=cards.TOP):
-    """The top list every GPU status message carries (cards.TOP_TITLE, owner 2026-12-03):
+    """The top list every GPU status message carries (cards.TOP_TITLE):
     the TOP people by GPU-hours held (collect_hours ROWS), each with the share left idle,
     named as text; "GPU 잡 없음" when nobody held a GPU."""
     held = [r for r in sorted(rows, key=lambda r: (-r["held"], r["user"])) if round(r["held"], 1) > 0]
@@ -367,8 +365,7 @@ def hours_part(rows, top=cards.TOP):
 def render_week(rows, threshold, days=WEEK_DAYS, top=cards.TOP, now=None):
     """(text, blocks): the totals, then the TOP people by GPU-hours (hours_part, as every
     GPU status message), each with their idle share, as plain names: the weekly summary
-    mentions no one (owner, 2026-11-28) and ranks no one by idle hours (owner
-    2026-12-01). THRESHOLD is collect_week's, in percent; NOW ends the period in the
+    mentions no one and ranks no one by idle hours. THRESHOLD is collect_week's, in percent; NOW ends the period in the
     header (default: now)."""
     held = sum(r["held"] for r in rows)
     idle = sum(r["idle"] for r in rows)
@@ -485,10 +482,9 @@ def idle_criteria(cfg):
 
 def idle_text(jobs, cfg, now):
     """The DM after an idle cancel about a person's JOBS: how many, each with what was
-    measured of it (idle_measured), then the rule's criteria (idle_criteria). Owner
-    2026-12-05: the criterion in figures and the measured value, written here as every
+    measured of it (idle_measured), then the rule's criteria (idle_criteria). The criterion in figures and the measured value, written here as every
     other rule's DM is by its module: a site changes the rule's settings, never its
-    words. The rule's only DM (owner 2026-12-14: none before the cancel)."""
+    words. The rule's only DM (none before the cancel)."""
     lines = [f"{IDLE_LEAD}: {len(jobs)}개"]
     for j in jobs:
         lines += [job_line(j, True), *idle_measured(j, cfg, now)]
@@ -569,8 +565,7 @@ def status_card(report, cfg):
         (cards.TITLES["pending_jobs"], f"{pend_jobs}개, GPU {pend_gpus}장", ""),
         (DOWN_TITLE, f"{len(report['reasons'])}대", "warn" if report["reasons"] else "ok"),
     ]
-    # The time the card stands for in its header, where it is read first (owner 2026-11-30:
-    # small print went unseen).
+    # The time the card stands for in its header, where it is read first (small print went unseen).
     blocks = [cards.status("usage", f"{now} 기준"), cards.facts(facts)]
     if report.get("hours") is not None:  # today so far (record_day); None: Prometheus did not answer
         blocks += hours_part(report["hours"])
@@ -589,8 +584,7 @@ def status_card(report, cfg):
 
 
 def hour_record(report, cfg, cancelled=(), hot=()):
-    """The hour's record in the day message's thread, in full and never edited after (owner
-    2026-11-29: the thread is the record): the hour's line (hour_line), then the jobs
+    """The hour's record in the day message's thread, in full and never edited after (the thread is the record): the hour's line (hour_line), then the jobs
     leaving their GPUs idle, the nodes that cannot run jobs, the waiting jobs and each
     person's GPUs, in as many replies as Slack's limits need."""
     line = hour_line(report, cancelled, hot)
@@ -811,21 +805,20 @@ CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (
 # disk_top: the disk report lists every person. holds_from: each limit has its own day
 # (disk_quota_limit_from_timestamp_seconds). notify, disk_notify: a person is told by DM,
 # never mentioned (decision 12). disk_fill_mentions, disk_fill, disk_fill_top: a fuller
-# filesystem's largest people are told nothing (owner 2026-12-01: a second notice of the
+# filesystem's largest people are told nothing (a second notice of the
 # people their own levels already tell). io_advice: the
-# I/O DM states facts only (owner 2026-11-29). io_top_jobs: a person is judged by their own
-# share of the disk time, not as one of a hot node's top jobs (owner 2026-12-01).
+# I/O DM states facts only. io_top_jobs: a person is judged by their own
+# share of the disk time, not as one of a hot node's top jobs.
 # notify_repeat_hours, disk_repeat_days, io_repeat_hours, ssh_repeat_hours: every DM
-# repeated by its kind's tier (owner 2026-12-03, notice_repeat_hours below). dm_text,
+# repeated by its kind's tier (notice_repeat_hours below). dm_text,
 # cancel_warn_text: the DMs about jobs leaving their GPUs idle are written by idle_text, as every other rule's
-# are by its module (owner 2026-12-05: each states its criterion and what was measured,
+# are by its module (each states its criterion and what was measured,
 # which a template of three fields could not). io_share: the share is the one Prometheus
 # judges by (io_report.judged_share), never a second copy here (2026-12-09).
 # cancel_warn_hours, io_cancel_warn_hours: no warning comes before a cancel; a rule
 # cancels in the run its condition holds and tells the person after (cluster_tools.ladder).
-# cancel_after_hours: the idle cancel comes at idle_hours, on idle_cancel's mode (owner
-# 2026-12-14: no notice before it, so no time between the two). notice_repeat_hours:
-# nothing is told again while it lasts (owner 2026-12-14, cluster_tools.notices).
+# cancel_after_hours: the idle cancel comes at idle_hours, on idle_cancel's mode (no notice before it, so no time between the two). notice_repeat_hours:
+# nothing is told again while it lasts (cluster_tools.notices).
 CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify": "2026-11-28",
                   "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28", "io_advice": "2026-11-29",
                   "disk_fill": "2026-12-01", "disk_fill_top": "2026-12-01",
@@ -1043,7 +1036,7 @@ def repeaters(weeks, cfg):
 
 
 # The administrators' notice of the people idle over the thresholds week after week: its
-# title, a name (owner 2026-12-07: a title carries no count), and the weeks as its first
+# title, a name (a title carries no count), and the weeks as its first
 # line (repeat_weeks).
 REPEATERS_TITLE = "Repeated idle GPU use"
 
@@ -1143,14 +1136,13 @@ def local_time(text):
 def disk(cfg, args):
     """The daily disk usage report: the card names everyone past a level, as text
     (decision 12), and nobody is sent a DM of it: a hard limit is told within minutes
-    by the 5-minute run (disk_notices), how full a filesystem is never (owner
-    2026-12-01). The scratch cleanup's notices go from here (purge_notices).
+    by the 5-minute run (disk_notices), how full a filesystem is never. The scratch cleanup's notices go from here (purge_notices).
     A preview posts to --to and sends and records nothing;
     one failed DM does not stop the others, and the run fails at the end naming them.
     With --at (ARGS.at), the report of that time's day as Prometheus held it then: posted
     as that day's own message (its key and date), told to no one, recorded nowhere, and
-    pinned only when that day is today: each day's report is a message of its own, kept
-    (owner 2026-12-01), so one deleted is drawn again from the same numbers."""
+    pinned only when that day is today: each day's report is a message of its own, kept,
+    so one deleted is drawn again from the same numbers."""
     again = getattr(args, "at", None) is not None
     now = args.at if again else time.time()
     data = disk_report.collect(Prometheus(cfg["prometheus_url"]), now)
@@ -1179,7 +1171,7 @@ def disk(cfg, args):
         # The day's one card, kept as DISK_KEY and its date (cluster_tools.slack.keep): a
         # second run that day draws it again in place, the one posted before the key
         # (its fallback, its title of then or now and the day) taken over; pinned, the
-        # earlier days' not (owner 2026-11-30).
+        # earlier days' not.
         try:
             kept = keep(slack, cfg["channel"], f"{DISK_KEY} {stamp}", card, thread,
                         legacy=lambda m: (m.get("text") or "").startswith(
@@ -1209,7 +1201,7 @@ def disk_due(cfg, now):
     (disk_report.told_of), is told when it starts and again only after it cleared
     (cluster_tools.notices STATE): the quota metrics come every 15 minutes, so a limit
     is told within minutes of its first refused write, not at the next morning's card. A
-    warn level and a limit only announced get none (owner 2026-12-14). The record is a
+    warn level and a limit only announced get none. The record is a
     file of its own (disk-notices.json); with none yet, the daily run's record of before
     (disk.json told) is taken over, so nobody is told again for the move."""
     data = disk_report.collect(Prometheus(cfg["prometheus_url"]), now)
@@ -1243,7 +1235,7 @@ def purged_due(cfg, now):
     """The scratch cleanup's removals due a DM this run, for the 5-minute run (alerts):
     (the record's path, the record, {login: [(rule, key, text)]}). Each run of the cleanup
     that removed someone's files is told to them once, how many, how much and the
-    largest (owner 2026-12-14: a DM of what was done), read from what the run exports
+    largest (a DM of what was done), read from what the run exports
     (disk_report.collect_removed), with the units it removed from the cleanup host's
     own record of that run (removed_parts). The record is purged.json; a key is forgotten
     disk_report.PURGE_FORGET after it was told."""
@@ -1343,8 +1335,8 @@ def io_cancel(source, item, failures, mode):
 
 
 def io(cfg, args):
-    """The I/O rule: its cancel and the DM after it (owner 2026-12-03, by person and
-    added-up time 2026-12-04; no DM before the cancel, owner 2026-12-14). Each person who
+    """The I/O rule: its cancel and the DM after it (by person and
+    added-up time 2026-12-04; no DM before the cancel). Each person who
     holds a measured export now (cluster_tools.io_report: their jobs on every node and
     their logins together at the share Prometheus judges by or more of the disk while its
     clients are slow) is tracked; the run that finds they held it io_cancel_after_hours
@@ -1352,7 +1344,7 @@ def io(cfg, args):
     the share (io_report.targets; cluster_tools.ladder) and tells them by DM after. Their
     login processes on this node are sources like their jobs (name_logins: named by
     process where io_login_host says which node this is) and are ended the same way
-    (io_cancel; owner 2026-12-05: a rule that only told people who load the disk from a
+    (io_cancel; a rule that only told people who load the disk from a
     login taught them to). What of a login no process is named for is never cancelled.
     The people who held it io_minutes or more, with their shares, and each disk busy past
     io_busy with nobody holding it, are recorded (io.json "recent", RECENT_HOURS) for the
@@ -1567,7 +1559,7 @@ def ssh(cfg, args):
     """The SSH rate notices (cluster_tools.ssh_rate's metrics, from every login node): a
     refusal, a DM when it starts, one per person for every login node at once, and again
     only once no block of theirs was seen for notices.CLEARED (someone cycling through
-    blocks all day was told each one). The warning level gets none (owner 2026-12-14: no notice ahead). Nothing goes to the
+    blocks all day was told each one). The warning level gets none (no notice ahead). Nothing goes to the
     administrators' channel: each notice is in their log. A preview prints to --to and
     records nothing; one failed DM does not stop the others, and the run fails naming
     them."""
@@ -1742,14 +1734,14 @@ def purge_notices(cfg, slack, cache, state, now, preview):
     """Tell each person once per removal date of the scratch cleanup (cluster_tools.
     scratch_space) in a DM (it is their files going, not a disk card), and again, a
     week apart at least, when their list grew since: the cleanup removes a file only
-    once a notice reached its owner while the file was listed (owner 2026-12-14). The
+    once a notice reached its owner while the file was listed. The
     record (purge_told: when each first reached its person, purge_missed: why nobody got
     it yet, notices.attempt delivered) is exported for the cleanup to read
     (purge_told_textfile); one nobody got is tried again each run.
     The failures, as text."""
     purge = disk_report.collect_purge(Prometheus(cfg["prometheus_url"]))
     told, missed = state.setdefault("purge_told", {}), state.setdefault("purge_missed", {})
-    # A cleanup on report removes nothing, so nobody is told of it (owner 2026-12-14: a
+    # A cleanup on report removes nothing, so nobody is told of it (a
     # DM only of what is done); its run counts what it would have removed.
     entries = {
         disk_report.purge_key(k, e): (k, e) for k, e in purge["due"].items() if e.get("enforced", True)
@@ -1825,7 +1817,7 @@ def record_day(slack, cfg, state, report, cancelled, hot, failures):
     day["samples"].append(day_sample(report, cancelled))
     key = f"{DAY_KEY} {today}"
     day["kept"] = keep(slack, cfg["channel"], key, status_card(report, cfg), None, day["kept"])
-    # Today's message stands pinned, the earlier days' not (owner 2026-11-30); every run,
+    # Today's message stands pinned, the earlier days' not; every run,
     # so a pin taken off by hand comes back.
     try:
         pin_only(slack, day["kept"]["channel"], day["kept"]["ts"], DAY_KEY, report["now"] - PIN_LOOKBACK)
@@ -1874,7 +1866,7 @@ def journal(line):
 
 def act(report, cfg, slack, cache, now, failures):
     """Cancel the jobs idle idle_hours (idle_cancel on enforce), then tell each owner by
-    one DM what went. No DM comes before (owner 2026-12-14). The cancels come first: a
+    one DM what went. No DM comes before. The cancels come first: a
     Slack that hangs (bounded by the client's budget, SLACK_BUDGET) cannot keep a run
     that ends at its unit's time from them. On report the journal says once per job what
     it would have cancelled, and nobody is told. One failed DM or cancellation does not

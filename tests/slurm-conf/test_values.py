@@ -47,7 +47,7 @@ class Values(unittest.TestCase):
         self.assertEqual(bf([{"MaxTime": "90-0"}]), ["bf_window=43200", "bf_resolution=1800"], "Slurm's most")
 
     def test_a_shared_default_time_never_passes_a_partitions_max_time(self):
-        """Owner 2026-12-14: slurmctld logged "partition maint DefaultTime exceeds MaxTime
+        """Slurmctld logged "partition maint DefaultTime exceeds MaxTime
         (720 > 240)" for the shared twelve hours on a four-hour partition."""
         shared = {"DefaultTime": "12:00:00"}
         short = conf.slurm_partition_settings([shared, {}, {"PartitionName": "p", "MaxTime": "04:00:00"}])

@@ -3,7 +3,7 @@
 # DMs, the bot, reports, alerts, comments and docs, in deepops, the site config and the
 # user docs (each docs site reads it from its data/site.json, written by
 # scripts/docs/site_facts.py). Under terms, each entry names its one word (use), the
-# same in titles and sentences (owner, 2026-11-29: two names for one thing break the
+# same in titles and sentences (two names for one thing break the
 # promise of one word, so an entry has no second form), the variants refused anywhere
 # (not) or in titles only (title_not), regular expressions over a line that match
 # phrases, never a lone common word, the code constant that sends the word (code), and
@@ -22,7 +22,7 @@ terms:
       - 유휴 GPU
       - 쉬(?:는|던) (?:잡|GPU)
       - 잡아 둔
-    why: 'A noun in titles and sentences alike (owner, 2026-11-27); "GPU를 쓰지 않는 잡"
+    why: 'A noun in titles and sentences alike; "GPU를 쓰지 않는 잡"
       alone read as a CPU-only job. Its definition is kept once, in the user docs'' GPU
       session rules (every GPU the job was allocated sat idle the whole time).'
   - use: GPU 유휴 시간
@@ -38,7 +38,7 @@ terms:
   - use: GPU 시간
     not:
       - \d[\d,.]* ?GPU ?시간
-    why: GPU-hours, the one measure of every GPU status message (owner 2026-12-03); the
+    why: GPU-hours, the one measure of every GPU status message; the
       label names what is measured (GPU 할당 시간, GPU 유휴 시간) and the
       figure says hours (260시간), so a figure never carries "GPU시간" as its unit.
   - use: a job leaving its GPUs idle
@@ -79,8 +79,8 @@ terms:
       - 디스크 (?:한도|사용량|사용 현황|리포트|할당량|상한)
       - 저장 공간
       - usage disk
-    why: The space people use, its limit (스토리지 한도), amounts and status message
-      (owner, 2026-12-08); 공유 스토리지 is what they load together, 디스크 the hardware (a
+    why: The space people use, its limit (스토리지 한도), amounts and status message;
+      공유 스토리지 is what they load together, 디스크 the hardware (a
       node's own disk, a RAID's). Its command is `usage storage`.
   - use: 잡을 제출할 수 없습니다
     not:
@@ -109,7 +109,7 @@ terms:
     not:
       - (?:매시간|매일|봇이|자동으로|최신으로|늘) 고(?:치|칩|쳐|친)
       - 고쳐 (?:두|씁|쓰|씀)
-    why: A message, record or pin the bot refreshes is 갱신됩니다 (owner, 2026-11-29);
+    why: A message, record or pin the bot refreshes is 갱신됩니다;
       고치다 is to correct a mistake, so "매시간 고칩니다" read as hourly errors. Editing a
       file stays 고칩니다.
   - use: 사용자별
@@ -149,8 +149,8 @@ terms:
   - use: 소유자
     not:
       - (?:폴더|잡의?) 주인
-    why: A folder's or a job's owner, as the disk report's table and the bot name it
-      (owner, 2026-11-30); 주인 is spoken.
+    why: A folder's or a job's owner, as the disk report's table and the bot name it;
+      주인 is spoken.
   - use: 소유자
     scope: [roles/cluster_bot/]
     not:
@@ -164,7 +164,7 @@ terms:
       - 쓸 수 없는 노드
       - 사용 불가(?:능한)? 노드
       - 장애 노드
-    why: A drained or down node, in titles and sentences alike (owner, 2026-11-29; the
+    why: A drained or down node, in titles and sentences alike (the
       2026-11-27 split with 쓸 수 없는 노드 in sentences is retired); not 장애 노드,
       since a drain is no failure.
   # Wording a native reader trips on (sweep of every Korean text, 2026-11-27): each
@@ -272,28 +272,27 @@ terms:
     why: The agents' mode that runs without asking, as the agent rules name it; the owner
       found the long phrase awkward (2026-11-27).
   # The rules that act on a person (usage, the bot, the docs): each title is the
-  # glossary's word (owner, 2026-11-27); GPU 유휴 잡 and 스토리지 한도 are above.
+  # glossary's word; GPU 유휴 잡 and 스토리지 한도 are above.
   - use: /scratch 정리
     title_not:
       - 스크래치 정리
     not:
       - 스크래치 공간
     why: The scratch purge, named by the path people type; the place is /scratch in
-      titles and sentences alike (owner 2026-12-03).
+      titles and sentences alike.
   - use: 공유 스토리지 I/O 과다 점유
     title_not:
       - ^공유 스토리지 I/O$
     not:
       - 공유 스토리지 부하
-    why: The I/O rule, named by what it counts the time of (owner 2026-12-05; before, 공유
+    why: The I/O rule, named by what it counts the time of (before, 공유
       스토리지 부하, which did not say that only a person far over their part is meant).
   - use: I/O 과다 점유
     not:
       - I/O 과다(?! 점유)
       - I/O 과도
     why: 'The state the I/O rule counts: a person''s I/O 점유율 at the rule''s share or
-      more while a node''s reads or writes there are slow. One name (owner 2026-12-05:
-      a second name, "점유 상태", read as another thing; a bare "I/O 과다" names no measure).'
+      more while a node''s reads or writes there are slow. One name (a second name, "점유 상태", read as another thing; a bare "I/O 과다" names no measure).'
   - use: 로그인 노드 한도
     not:
       - 로그인 노드 (?:제한|상한)
@@ -318,7 +317,7 @@ terms:
       - (?<!컴퓨팅 노드의 )Slurm 잡 밖 컨테이너
       - 미관리 컨테이너
     why: A container someone started on a computing node outside a Slurm job, which is
-      forbidden (owner 2026-12-05); the title says where, as the notice does, and
+      forbidden; the title says where, as the notice does, and
       Slurm 잡 밖 as the rule on a GPU process outside a job does.
   - use: 터널 프로그램
     title_not:
@@ -330,7 +329,7 @@ terms:
     title_not:
       - 잡 없는 GPU 프로세스
       - 미할당 GPU 사용
-    why: A process holding a GPU in no Slurm job (owner 2026-12-04, the rule its owner is
+    why: A process holding a GPU in no Slurm job (the rule its owner is
       told of); the process is the thing the person stops, as 터널 프로그램.
   - use: 노드당 GPU 수
     title_not:
@@ -344,19 +343,19 @@ terms:
       - 외부 SSH 접속 빈도
       - 아웃바운드 SSH
     why: How often a person opens new connections from the cluster to one outside
-      address, SSH and every port but the web's (owner 2026-12-14); 빈도 as the logins'
+      address, SSH and every port but the web's; 빈도 as the logins'
       rule (SSH 접속 빈도), 외부 for the direction.
   - use: 차단 기준
     not:
       - 새 (?:SSH )?접속[^\n]*\(한도 \d+번\)
-    why: The SSH rule's level is where new logins are refused (owner 2026-12-03); 한도 is
+    why: The SSH rule's level is where new logins are refused; 한도 is
       the disk's and the login node's word, one concept each.
   - use: I/O 점유율
     not:
       - 디스크 시간의 \d
       - 디스크 시간 중 내 몫
-    why: A person's or a job's share of the time a shared disk spent on reads and writes
-      (owner 2026-12-03); 디스크 시간 was a word nobody knew, 스토리지 사용량 is the space.
+    why: A person's or a job's share of the time a shared disk spent on reads and writes;
+      디스크 시간 was a word nobody knew, 스토리지 사용량 is the space.
   - use: 제출 잡 한도
     title_not:
       - 낼 수 있는 잡 수
@@ -365,7 +364,7 @@ terms:
     title_not:
       - 구성원 기간
     why: What acts on a person is the end of their membership, not the period itself.
-  # The status messages' titles (owner, 2026-11-28: fixed nouns the docs name too;
+  # The status messages' titles (fixed nouns the docs name too;
   # 2026-12-06: one form, "<자원> 사용 현황", a week's "주간 <자원> 사용 현황"), built in
   # one place (cluster_tools.cards.status_title). 현황 names the message, a state at a
   # time; 사용량 stays the word for an amount (사용자별 사용량, a 사용량 column) and is
@@ -375,7 +374,7 @@ terms:
     title_not:
       - ^(?::\w+:\s+)?일간 GPU 사용
     why: The GPU status message, the day's one message and its summary; "일간" read as an
-      old message (owner 2026-11-30).
+      old message.
   - use: 주간 GPU 사용 현황
     code: WEEK_TITLE
     title_not:
@@ -389,7 +388,7 @@ terms:
       - ^(?::\w+:\s+)?스토리지 (?:사용량|리포트)(?:$|\s+[\d{])
     why: The daily storage status message. 스토리지 사용량 is the amount a person or a place
       uses, the message is the status of them all.
-  # The disk report's parts (owner, 2026-11-28: nouns; 2026-11-29: the same noun in
+  # The disk report's parts (nouns; 2026-11-29: the same noun in
   # sentences, the clause forms refused).
   - use: 경고 수준 초과 사용자
     code: PAST_TITLE
@@ -397,7 +396,7 @@ terms:
       - 경고 수준을 넘은 사용량
       - 경고 수준을 넘은 (?:사람|사용자)
       - 경고 수준 초과 사용량
-    why: A part of the disk card, naming the people it lists (owner 2026-12-03, one title
+    why: A part of the disk card, naming the people it lists (one title
       rule "[qualifier] [subject]", cluster_tools.cards.TITLES).
   - use: 경고 수준 초과 프로젝트
     code: PROJECTS_TITLE
@@ -407,7 +406,7 @@ terms:
   - use: 여유 공간 부족
     title_not:
       - 가득 차 가는
-    why: A filesystem near full, as a title (owner, 2026-11-28, on "가득 차 가는 공간"); the disk card's part of it was retired 2026-12-01.
+    why: A filesystem near full, as a title (on "가득 차 가는 공간"); the disk card's part of it was retired 2026-12-01.
   - use: 정리 후보 폴더
     code: CLEANUP_TITLE
     not:
@@ -418,8 +417,8 @@ terms:
     not:
       - 명부에 없는 계정
       - 명부 외 계정
-    why: root, the services and people who left, on a disk (owner 2026-12-03).
-  # Owner 2026-12-03: a title is "[qualifier] [subject]", no count, unit or parentheses
+    why: root, the services and people who left, on a disk.
+  # A title is "[qualifier] [subject]", no count, unit or parentheses
   # (cluster_tools.cards.TITLES, check_label); these are its titles of before.
   - use: 중단 노드, 자동 취소 잡과 프로세스, 최대 대기 중인 잡, 사용자별 실행 중인 GPU 잡, 프로젝트별 사용량
     not:
@@ -428,8 +427,7 @@ terms:
       - 대기 중인 잡 \(최대\)
       - 사용자별 GPU 잡 \(실행 중\)
     why: The state is in the table's 상태 column, the qualifier before the subject.
-  # A title of a Slack message names a thing, never describes it with a clause (owner,
-  # 2026-11-28: "섹션 헤더/타이틀은 모두 명사형"; 대기 중인 잡 and 실행 중인 잡 are allowed,
+  # A title of a Slack message names a thing, never describes it with a clause ("섹션 헤더/타이틀은 모두 명사형"; 대기 중인 잡 and 실행 중인 잡 are allowed,
   # 2026-11-27). Scoped to the code that writes Slack messages: the site's admin guides
   # keep their own headings.
   - use: 명사형 제목 (관형절 대신 명사 - 경고 수준 초과, 여유 공간 부족)
@@ -438,7 +436,7 @@ terms:
     scope: [roles/cluster_tools_lib/, roles/cluster_bot/, roles/slurm_usage_report/]
     why: A clause in a title ("가득 차 가는 공간", "경고 수준을 넘은 사용량") reads as a sentence
       cut short; its noun says it.
-  # Title idioms (owner, 2026-11-27): a verb phrase that names a thing has a noun for
+  # Title idioms: a verb phrase that names a thing has a noun for
   # it in a title; refused in titles only, sentences keep them.
   - use: 역할
     title_not:
@@ -460,7 +458,7 @@ terms:
     title_not:
       - 받는 노드
     why: The nodes a step applies to, as a table header.
-  # Owner 2026-11-30: wording that reads as a translation or as a clause where a common
+  # Wording that reads as a translation or as a clause where a common
   # noun says it ("끝나는 날 없음", "글 하나, 이어지는 이야기는 그 글의 스레드에").
   - use: 종료일
     not:
@@ -497,7 +495,7 @@ terms:
       - 사용량 상위
       - GPU (?:할당 )?시간 상위
     why: The people using the most of something, the one title of every status message's
-      top list (owner 2026-12-03, superseding 사용량 상위 of 2026-11-30); the message's own
+      top list (superseding 사용량 상위 of 2026-11-30); the message's own
       title says what is measured and each figure its unit ("Top users" in dashboards and
       sreport).
   - use: 규칙별
@@ -532,4 +530,4 @@ titles:
   exempt:
     - path: docs/guide/troubleshooting.md
       why: Its headings are the readers' own questions (FAQ), asked as they would ask
-        them (owner, 2026-11-27).
+        them.

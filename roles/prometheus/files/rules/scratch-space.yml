@@ -85,7 +85,7 @@ groups:
       # Files past their date kept a day or more for want of a delivered notice: their
       # owners cannot be reached (not linked to Slack, SlackDmUnlinked), or the usage
       # report's disk run (slurm-usage-report-disk), which tries each, is not running or
-      # not recording; the cleanup waits on it (owner 2026-12-14).
+      # not recording; the cleanup waits on it.
       - alert: ScratchSpaceCleanupKeptUntold
         expr: sum by (instance, host) (scratch_space_purge_untold_files) > 0
         for: 1d

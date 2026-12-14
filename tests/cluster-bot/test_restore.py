@@ -1,6 +1,6 @@
 """cluster_bot.restore: a deleted bot message is posted back from the delete log, whole,
 with its metadata and its replies; what the log cannot give back whole is refused and
-said (owner 2026-12-01: three days' disk reports were taken by a tidy rule, and their
+said (three days' disk reports were taken by a tidy rule, and their
 log copies said neither where they were nor what replied to what)."""
 
 import sys

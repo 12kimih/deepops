@@ -28,7 +28,7 @@ act: the enforcer acts, off: not run here, elsewhere: measured only on another h
 its source did not answer), when (what happens next and when, Korean), check (the command
 that shows the detail), parts (a rule measured at several places, places(): each place
 as a Part, every one shown; the row's own fields are its worst). A rule whose enforcer has published nothing is not in effect:
-off, as a rule the site does not run. Every text is a noun phrase (owner 2026-11-30: no
+off, as a rule the site does not run. Every text is a noun phrase (no
 clause before a noun, no condition; tests/cluster-tools-lib/test_rules.py).
 Python 3.9 or newer, standard library only.
 """
@@ -47,8 +47,8 @@ from .exits import AT_RISK, OK, UNKNOWN
 from .vocab import IO_OVER, IO_SHARE
 
 PATH = "/etc/cluster-tools/usage.json"
-# A job leaving its GPUs idle, the glossary's idle_job: one noun in titles and sentences
-# (owner, 2026-11-27), the usage report's word (usage_report.IDLE_JOB) and this rule's title.
+# A job leaving its GPUs idle, the glossary's idle_job: one noun in titles and sentences,
+# the usage report's word (usage_report.IDLE_JOB) and this rule's title.
 IDLE_JOB = "GPU 유휴 잡"
 CONFIG_KEYS = {"prometheus_url": str}
 CONFIG_OPTIONAL = {
@@ -169,7 +169,7 @@ RULES = (
 BY_ID = {r.id: r for r in RULES}
 # What a thing a rule forbids is for the person, in its row's level (BARRED), as the next
 # step while it still runs (MUST_STOP), and after RULE in the line its DM ends with. A rule forbids a thing or limits an
-# amount; none only tells (owner 2026-12-07).
+# amount; none only tells.
 BARRED = "금지"
 MUST_STOP = f"{BARRED} (종료 필요)"
 RULE = "규정:"
@@ -268,8 +268,7 @@ PRESSING = ("act", "warn", "?", "ok")
 
 
 def places(rule_id, parts, **detail):
-    """RULE_ID measured at several places, every one a Part in PARTS (owner 2026-12-01:
-    the worst place alone hid the others, /home behind /scratch). The row's own fields
+    """RULE_ID measured at several places, every one a Part in PARTS (the worst place alone hid the others, /home behind /scratch). The row's own fields
     are its worst part's, the place named, for a reader of schema 1."""
     worst = min(parts, key=lambda p: PRESSING.index(p.state))
     r = row(rule_id, f"{worst.name} {worst.mine}".strip(), worst.limit, worst.state, worst.when, **detail)
@@ -498,8 +497,8 @@ def io_limit(share, cancel=0, window=0, slow_at=None, report=(), nodes=1):
     """The I/O rule's levels, as the rule row says them, in figures: what holding a
     mount is (io_report.over_words: the share, the response time, SLOW_AT seconds,
     past which a node is slow, and how many NODES are) and the time of it, added up within
-    WINDOW hours, the cancel comes at (CANCEL hours, 0: none); no DM comes before it
-    (owner 2026-12-14). REPORT: the kinds of source ("job", "process") whose cancel the
+    WINDOW hours, the cancel comes at (CANCEL hours, 0: none); no DM comes before it.
+    REPORT: the kinds of source ("job", "process") whose cancel the
     site only records for now."""
     from . import io_report
     from .render import span
@@ -629,7 +628,7 @@ def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.s
 
 # The user slice's limits a person is told, as slice_limits reads them, in the order
 # `usage` shows their own figures (login): no other setting is told (the /home I/O caps
-# stay unannounced, owner 2026-12-02).
+# stay unannounced).
 LOGIN_LIMITS = (
     ("memory_bytes", "메모리"),
     ("memory_high_bytes", "메모리 (속도 저하)"),
@@ -681,7 +680,7 @@ def login_limits(limits):
 
 def elsewhere(rule_id, limit, where):
     """RULE_ID, measured only on WHERE, the hosts it limits (the bot reads no login node's
-    user slice): its limit and where to look, no state (owner 2026-11-30: a row that is
+    user slice): its limit and where to look, no state (a row that is
     always unknown told nothing)."""
     return row(rule_id, "", limit, "elsewhere", where=where)
 
@@ -892,9 +891,9 @@ def lines(rows):
     warning or what needs acting on; none when nothing does), the rule's name in bold (a
     link to its page in the user docs, _named) and where the person stands, then, a
     level below, the rule's limit and, unless all is
-    well, the command that shows more (owner 2026-11-30: a state word before every rule
+    well, the command that shows more (a state word before every rule
     read as noise). A rule not run here is left out; one measured elsewhere shows its
-    limit and where to look (owner 2026-11-30: a row that is always unknown told nothing).
+    limit and where to look (a row that is always unknown told nothing).
     A rule measured at places shows every place a level below, each with its own mark
     (the disk card's way: no mark before a name), the limit once when all share it.
     The cluster bot's /cluster usage and Home tab show these, from the rows the CLI
@@ -930,7 +929,7 @@ def lines(rows):
 def _named(row):
     """ROW's rule by its name in bold, a link to the rule's page in the user docs where
     the site publishes them (doc_link): the one place a message's reader finds what the
-    rule is and the command that shows more (owner 2026-12-04: no message ends with
+    rule is and the command that shows more (no message ends with
     a line naming a command; a DM's header takes no link, so the link is here)."""
     link = doc_link(row.rule)
     return f"**[{row.title}]({link})**" if link else f"**{row.title}**"

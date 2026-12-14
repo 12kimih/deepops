@@ -11,7 +11,7 @@ slurm_usage_report_idle_hours: 2
 slurm_usage_report_idle_util_threshold: 5
 
 # Whether such a job is cancelled is cluster_cancel_idle_gpus (roles/deploy_defaults):
-# the run that finds it idle idle_hours cancels it, no notice before (owner 2026-12-14).
+# the run that finds it idle idle_hours cancels it, no notice before.
 
 # The I/O rule. A person holds a measured export (io_fairness_models, roles/io_defaults)
 # while their share of the disk time behind it, their jobs on every node and their
@@ -21,7 +21,7 @@ slurm_usage_report_idle_util_threshold: 5
 # how long that held within the last io_cancel_window_hours, added up, so the load split
 # over many jobs and stalls that come and go count as what they are: io_minutes of it
 # and the person is named in the day message's hourly line and warned in `usage io`;
-# no DM comes before the cancel (owner 2026-12-14).
+# no DM comes before the cancel.
 slurm_usage_report_io_share: 0.4
 # One node's few writes pass the slow mark now and then with the disk as it always is;
 # a person who holds the disk slows most nodes (scripts/deepops/nfs_stalls.py replays it).

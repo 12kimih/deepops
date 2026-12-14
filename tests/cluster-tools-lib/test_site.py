@@ -91,7 +91,7 @@ class SiteTests(unittest.TestCase):
 
 
 class Names(unittest.TestCase):
-    """One naming scheme for every cluster (owner 2026-12-14): <org>-cluster, '<Org>
+    """One naming scheme for every cluster: <org>-cluster, '<Org>
     cluster', '<Org> 클러스터', '<Org> 클러스터 사용 가이드'."""
 
     def test_the_names_follow_from_the_title(self):

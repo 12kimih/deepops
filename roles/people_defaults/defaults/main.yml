@@ -17,7 +17,7 @@ people_default_shell: /bin/bash
 people_uid_min: 1000
 people_uid_max: 60000
 
-# The roster's ladder of permissions (owner 2026-12-14): a user < an administrator (role
+# The roster's ladder of permissions: a user < an administrator (role
 # admin) < a deployer (role deployer, which requires admin: who runs the playbooks). Each
 # rule names who it leaves out in its own role's defaults, by role: no person is exempt
 # from a forbidden thing (cluster_end_tunnels and the like); the deployers alone may

@@ -1,4 +1,4 @@
-"""No tool may flood a channel (owner, 2026-11-28: "메시지가 넘치지 않도록, 과다로 올라올
+"""No tool may flood a channel ("메시지가 넘치지 않도록, 과다로 올라올
 수 있는 상황 모두 검사하고 다시 발생하지 않게"). Every channel post goes through
 cluster_tools.slack.Slack.post: a top-level one says what it is (CLASSES) or is refused,
 each is counted by channel role, class and place, and past POST_BUDGET top-level posts
@@ -110,7 +110,7 @@ AROUND = re.compile(r"\bchat_postMessage\(|\bcall\(\s*\"chat\.postMessage\"")
 class Mentions(unittest.TestCase):
     """Decision 12 (2026-11-28): a person is told only by DM; only an administrators'
     action mentions their group, once per its key within its repeat; an announcement in
-    the announce channel alone besides leads with everyone's mention (owner 2026-12-01)."""
+    the announce channel alone besides leads with everyone's mention."""
 
     def setUp(self):
         self.ch = FakeChannel()
@@ -144,7 +144,7 @@ class Mentions(unittest.TestCase):
             news.post("CNEWS", "<@U1> 공지", cls="notice")
 
     def test_an_edit_that_changes_only_the_mention_records_no_earlier_version(self):
-        """An earlier notice gaining the channel's mention (owner 2026-12-01: "이전 공지들에도
+        """An earlier notice gaining the channel's mention ("이전 공지들에도
         모두 적용") lost nothing it said: no "이전 내용" reply under each."""
         said = slack.said("공지", rich.blocks("**공지** 본문"))
         self.assertEqual(slack.said(*slack.mentioning("<!here>", "공지", rich.blocks("**공지** 본문"))), said)

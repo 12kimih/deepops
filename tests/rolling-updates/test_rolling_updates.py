@@ -1,6 +1,6 @@
 """cluster_tools.rolling_updates: the compute nodes' monthly update through Slurm's own
-reboot, one node at a time (owner 2026-12-03); a node with nothing to do is not drained
-and the node whose jobs end soonest goes first (owner 2026-12-06). A fake Slurm stands
+reboot, one node at a time; a node with nothing to do is not drained
+and the node whose jobs end soonest goes first. A fake Slurm stands
 in for the cluster, a table for Prometheus."""
 
 import io

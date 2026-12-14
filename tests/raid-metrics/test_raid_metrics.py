@@ -132,7 +132,7 @@ class Collect(unittest.TestCase):
         {"Ctrl_Prop": "CC Number of iterations", "Value": "0"}]})  # fmt: skip
 
     def test_what_the_site_declares_of_the_cache_is_said_beside_what_is_measured(self):
-        """A controller that will get no CacheVault is declared so (owner 2026-12-06): the
+        """A controller that will get no CacheVault is declared so: the
         alert compares the two, so the absence it was told of is no fault."""
         k = prom.key("raid_cache_protection_declared", controller="0")
         self.assertEqual(rm.collect(self.storcli(ANSWERS), now=1)[k], 1, "expected unless said")

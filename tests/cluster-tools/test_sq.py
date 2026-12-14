@@ -472,8 +472,7 @@ class FailureTests(unittest.TestCase):
 
 class SiteDefaultsTests(unittest.TestCase):
     """A cluster sets its own view (cluster_info.command_defaults.sq): one without teams,
-    whose job list is everyone's and whose USERS and CPU nodes come with -a (owner
-    2026-12-13). The command line has the last word."""
+    whose job list is everyone's and whose USERS and CPU nodes come with -a. The command line has the last word."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -550,7 +549,7 @@ class PoolTests(unittest.TestCase):
 
 class TitleTests(unittest.TestCase):
     def test_the_title_is_the_site_facts_not_the_environment(self):
-        """Owner 2026-12-02: CLUSTER_TITLE was set in every user's environment for sq's
+        """CLUSTER_TITLE was set in every user's environment for sq's
         header alone. The title is a site fact (cluster_info.title, cluster_tools.site)."""
         args = mock.Mock(users=False, json=False, interval=None, me=False)
         with mock.patch.object(sq_tool.slurm, "load", return_value={}), \

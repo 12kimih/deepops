@@ -263,7 +263,7 @@ class SharedData(unittest.TestCase):
         self.assertNotIn("disk_quota_project_used_bytes", Path(self.cfg["textfile"]).read_text())
 
     def test_each_part_is_its_requesters_by_the_ledger_and_the_larger_holders_answer(self):
-        """Owner 2026-12-04: no list of owners written by hand. An entry is its
+        """No list of owners written by hand. An entry is its
         requester's while they are one of the people; what the site declares is the
         site's; a name no entry records is nobody's."""
         for part, size in (("datasets/a", 6), ("datasets/b", 3), ("datasets/c", 1), ("datasets/gone", 2),

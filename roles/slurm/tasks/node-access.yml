@@ -100,7 +100,7 @@
 #     directories joined) and nodename (unset: NodeName is the host name here) keep their
 #     defaults; the docs advise none.
 # deny on both failures is what pam_slurm_adopt.html advises for production ("plugin
-# failures may allow users to log in unconfined"; owner 2026-12-06).
+# failures may allow users to log in unconfined").
 - name: Configure /etc/pam.d/sshd to restrict node access without jobs
   ansible.builtin.blockinfile:
     path: /etc/pam.d/sshd

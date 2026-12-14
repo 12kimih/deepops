@@ -1,5 +1,4 @@
-"""Every text the cluster shows people is a noun phrase (owner 2026-11-28, 2026-11-30,
-2026-12-03): titles, labels, statuses, notes, figures, the status messages, DMs, the
+"""Every text the cluster shows people is a noun phrase: titles, labels, statuses, notes, figures, the status messages, DMs, the
 Home tab and the commands' output. Sentences stay only where the owner kept them, each
 kind named below with its decision: forms, help, and the replies to a request (a
 validation, a refusal, a result). One check over everything:
@@ -8,7 +7,7 @@ validation, a refusal, a result). One check over everything:
   is built from, user data never being a literal), by the function it is in;
 - every message the channel renderers post today, rendered (tests/cluster-bot/
   restyle_cases.py), as it reads;
-- one title for every status message's top list (cards.TOP_TITLE, owner 2026-12-03).
+- one title for every status message's top list (cards.TOP_TITLE).
 
 A sentence end (…니다, …세요, …어요, …까요, …다.) or a clause (a condition, …면; a
 clause before a noun) outside ALLOWED fails, naming the file, function and text."""
@@ -33,7 +32,7 @@ SENTENCE = re.compile(
     r"(?=[.!?]?(?:\s|$|['\"`)\]*]))"
 )
 # A clause where a noun phrase belongs (the rows' rule, tests/cluster-tools-lib/
-# test_rules.py, owner 2026-11-30): a condition, or a clause before a noun.
+# test_rules.py): a condition, or a clause before a noun.
 CLAUSE = re.compile(
     r"[가-힣](?:하|되|이|으|오|지|르|라|리|키|우|추|주)면(?![가-힣])|[가-힣]는 [가-힣]+ (?:없음|있음)|끝나는|이어지"
 )
@@ -41,12 +40,11 @@ CLAUSE = re.compile(
 # Where a sentence stays, and why: (file, function) -> kind. The kinds are the owner's.
 KINDS = {
     "form": "a form's words to the person filling it in stay polite sentences "
-    "(owner 2026-11-30: forms, help and validation stay sentences)",
-    "help": "help, how to ask or to get an account, stays polite sentences (owner 2026-11-30)",
-    "reply": "the reply to a person's request (a validation, a refusal, a result) stays a polite "
-    "sentence (owner 2026-11-30)",
+    "(forms, help and validation stay sentences)",
+    "help": "help, how to ask or to get an account, stays polite sentences",
+    "reply": "the reply to a person's request (a validation, a refusal, a result) stays a polite sentence",
     "earlier": "an earlier message's words, matched to be found or replaced, never shown "
-    "(cluster_bot.restyle, owner 2026-11-30)",
+    "(cluster_bot.restyle)",
 }
 BOT = "roles/cluster_bot/files/cluster_bot/"
 ALLOWED = {
@@ -166,7 +164,7 @@ STEP_WRITERS = ("check_note(", "_step(")
 
 
 class NoMessageNamesAStep(unittest.TestCase):
-    """Owner 2026-12-03, for every message 2026-12-04: a message states facts only, a
+    """A message states facts only, a
     public record and a person's DM alike. The line every DM ended with ("내 현황:
     `usage ...`") was the same in each and read by no one; where a person stands is the
     Home tab's and `usage`'s, and what a rule is, its page's in the docs."""
@@ -212,7 +210,7 @@ class NounPhrases(unittest.TestCase):
         self.assertEqual(found, [])
 
     def test_every_status_messages_top_list_has_the_one_title(self):
-        """Owner 2026-12-03: one title, the people listed; the message's own title says
+        """One title, the people listed; the message's own title says
         what is measured."""
         from cluster_tools import cards
 
@@ -226,7 +224,7 @@ class NounPhrases(unittest.TestCase):
         self.assertEqual(others, [], "a top list's title is cards.TOP_TITLE, written nowhere else")
 
     def test_every_section_title_is_one_of_the_tables(self):
-        """Owner 2026-12-03: every part's and group's title is "[qualifier] [subject]" with
+        """Every part's and group's title is "[qualifier] [subject]" with
         no count, unit or parentheses, written once in cards.TITLES (a place's list led by
         the place's name, cards.titled), or a place's own name; English admin titles aside."""
         from cluster_tools import cards
@@ -245,7 +243,7 @@ class NounPhrases(unittest.TestCase):
                     if name in titles or (place.fullmatch(lead) and rest in titles) or place.fullmatch(name):
                         continue
                     wrong.add(f"{case}: {name}")
-        self.assertEqual(sorted(wrong), [], "a title is one of cards.TITLES (owner 2026-12-03)")
+        self.assertEqual(sorted(wrong), [], "a title is one of cards.TITLES")
 
     def test_a_sentence_or_a_clause_is_caught(self):
         """The check fails on a sentence end or a clause, and passes noun phrases."""

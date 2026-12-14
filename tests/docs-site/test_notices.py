@@ -71,7 +71,7 @@ class ParseTests(unittest.TestCase):
                 notices.parse(path, text)
 
     def test_the_lead_is_noun_phrases_with_one_sentence_at_most(self):
-        """Owner 2026-12-05: a notice reads as every Slack message of the cluster does, in
+        """A notice reads as every Slack message of the cluster does, in
         noun phrases; a correction or an apology may be said once, as a bullet of its own."""
         path = "docs/news/posts/2026-11-19-docs-site.md"
         nouns = GOOD.replace(
@@ -261,7 +261,7 @@ class GitTests(unittest.TestCase):
         self.assertEqual(notices.problems(self.root, self.base), [])
 
     def test_a_site_without_news_asks_for_no_notice(self):
-        """Owner 2026-12-14: a cluster that tells nobody keeps no news section; its policy
+        """A cluster that tells nobody keeps no news section; its policy
         page is the notice."""
         shutil.rmtree(self.root / "docs/news")
         (self.root / "docs/policy/index.md").write_text("# 규정\n\n바뀜\n")

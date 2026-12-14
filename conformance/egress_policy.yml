@@ -108,5 +108,5 @@ upstreams:
       egress_policy_dns_local_only: deepops' own policy, users send DNS only to the host's resolver (roles/dns_resolver); no nftables capability.
       egress_policy_allow_ping: deepops' own policy, users may ping outside hosts; no nftables capability.
       egress_policy_metrics: deepops' own listener and tunnel metrics (node_exporter textfile); no nftables capability.
-      ingress_policy_people_sockets_cluster_only: "deepops' own policy (people's sockets reached from the inventory's hosts alone, owner 2026-12-14); its match is nft's socket cgroupv2 (socket-cgroupv2)"
+      ingress_policy_people_sockets_cluster_only: "deepops' own policy (people's sockets reached from the inventory's hosts alone); its match is nft's socket cgroupv2 (socket-cgroupv2)"
       ingress_policy_lockout_check: deepops' own refusal to cut the SSH session the run came in on; no nftables capability.

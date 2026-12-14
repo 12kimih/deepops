@@ -58,7 +58,7 @@ only once Slack answered it with the message: one for a person not linked to Sla
 reaches no one and is counted by login (`slack_dm_unlinked_total`, `SlackDmUnlinked`). A
 cancel (I/O, idle GPUs) comes in the run its condition holds, with no notice before it,
 and is told after (`cluster_tools.ladder`). A cleanup (the scratch or shared data)
-waits for delivery (owner 2026-12-14): its lead time counts from the notice that
+waits for delivery: its lead time counts from the notice that
 reached the person (`cluster_tools.notices`, `attempt` with `delivered`), one nobody got
 is tried again each run and removes nothing, and the administrators see what is kept
 for it (`ScratchSpaceCleanupKeptUntold`, the data removal log). The one switch of both
@@ -81,7 +81,7 @@ saying so, and `SlackChannelPostsHigh` names the channel; what the administrator
 not act on (deletes, removed shared entries, the notices to people) goes in day logs, one
 message a day each, mentioning no one: the notices' log, the delete log, the data removal log
 and the data removal preview (`cluster_tools.cards.DAY_LOGS`), each titled by its name
-and day, how many entries the first line below (owner 2026-12-07: a title is a name; the
+and day, how many entries the first line below (a title is a name; the
 administrators' messages carry no count in a title either, as "Banned addresses" and
 "New bans" with the number below).
 
@@ -101,7 +101,7 @@ people` run and its countdown starts over. A stage the deadline was already insi
 the bot first saw it is skipped (an allocation made for ten days gets no 14-day reminder;
 a bot started late does not catch up), except the last, which is always sent. Once
 their new jobs are held (the day after `ends`) and once their login stops, the bot DMs
-them that it was done, once each (owner 2026-12-14); a bot that finds one more than a day
+them that it was done, once each; a bot that finds one more than a day
 late tells nothing of it.
 
 Collaboration folders (`/<cluster> project` and the Home tab): start a project, ask to join one,
@@ -159,8 +159,7 @@ of their own, and the docs site toolkit's `docs-site` hook checks each commit's 
 with `cluster_bot.notices.check` (`scripts/docs/site/checks.py`), so a notice the bot
 could not show fails where it is written. A notice still published as Slack blocks is posted as it is. Every post
 carries `slack_announce_mention` (default @here) at the start of its closing line, the
-docs' "where to ask" sentence, read as part of it (owner 2026-12-02;
-`cluster_tools.slack.mentioning_closing`), so a notice reaches the channel's members;
+docs' "where to ask" sentence, read as part of it (`cluster_tools.slack.mentioning_closing`), so a notice reaches the channel's members;
 the bot's earlier posts take it there by an edit, which notifies no one again and
 records no earlier version, nothing said having changed (`slack.said` drops a mention
 wherever it stands). The docs repository holds no Slack
@@ -271,8 +270,7 @@ messages' "상위 사용자" (the day message, a day's summary, a week) from Pro
 the window its header names, the week ending when it was posted (`restyle.context`
 reads `usage_report.collect_hours` with the rules' idle threshold; Prometheus keeps
 `prometheus_retention_time`, 90 days by default; unreadable, a message keeps its earlier
-list). Every earlier top list takes the one title, "상위 사용자" (`cards.TOP_TITLE`,
-owner 2026-12-03), whatever it was called before. A thread's reply left
+list). Every earlier top list takes the one title, "상위 사용자" (`cards.TOP_TITLE`), whatever it was called before. A thread's reply left
 with no block is deleted, the delete logged first. The copies the first
 restyle kept in threads (2026-11-30) are deleted, the delete logged first. Each channel's line says how many of each kind it read, changed and
 deleted, and how many messages in an earlier look another app or an incoming webhook

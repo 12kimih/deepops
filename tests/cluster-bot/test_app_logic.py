@@ -130,7 +130,7 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(accounts_blocks.leave_reminder(item, 14)[0], "클러스터 사용 종료 안내")
 
     def test_a_leaving_person_is_told_once_their_jobs_are_held_and_once_their_login_stops(self):
-        """Owner 2026-12-14: a DM after each thing done, once: new jobs held the day after
+        """A DM after each thing done, once: new jobs held the day after
         the last, login stopped; one found more than a day late is not told."""
         dates = {"ends": "2027-02-28", "login_expires": "2027-03-30"}
         events = app.event_sources({"leave": {"remind_days": [1], "leaving": {"alice": dates}}})

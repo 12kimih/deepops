@@ -1,4 +1,4 @@
-"""What every Slack message the cluster sends holds to (owner, 2026-11-28):
+"""What every Slack message the cluster sends holds to:
 
 - Its language is its place's (cluster_tools.slack.LANGUAGE): the administrators' channel
   all English, the places people read Korean. A text copied into a log stays as sent.
@@ -148,7 +148,7 @@ class Emoji(unittest.TestCase):
                 self.assertLessEqual(used, emoji.ALLOWED, name)
 
     def test_the_marks_are_the_circles_and_no_pointer(self):
-        """Owner 2026-11-30: an orange circle warns, a red one is at its limit, a white
+        """An orange circle warns, a red one is at its limit, a white
         check mark is resolved; no pointer anywhere."""
         self.assertEqual((emoji.STATE["warn"], emoji.STATE["act"]), (":large_orange_circle:", ":red_circle:"))
         self.assertEqual(emoji.ALERT["resolved"], ":white_check_mark:")
@@ -160,7 +160,7 @@ class Emoji(unittest.TestCase):
         self.assertEqual(cards.title("x")["text"]["text"], "x")
 
     def test_a_notice_is_its_title_and_its_facts(self):
-        """A DM names no command or page to look at (owner 2026-12-04): cards.notice adds
+        """A DM names no command or page to look at: cards.notice adds
         the rule's title and nothing after the facts."""
         text, blocks = cards.notice("disk", "`n1:/home` 사용량 9.5T: 경고 수준 9T 초과")
         self.assertEqual([b["type"] for b in blocks], ["header", "rich_text"])

@@ -1,5 +1,4 @@
-"""dates: every date, time and period a message of the cluster shows, in one form (owner
-2026-12-07: the weekly status message's period read "MM-DD HH:MM ~ MM-DD HH:MM", with no
+"""dates: every date, time and period a message of the cluster shows, in one form (the weekly status message's period read "MM-DD HH:MM ~ MM-DD HH:MM", with no
 year, beside the day messages' "YYYY-MM-DD"). ISO 8601's calendar date and the 24-hour
 clock, in local time:
 
@@ -7,7 +6,7 @@ clock, in local time:
     minute(t)           -> "2026-12-07 14:00"
     moment(t, now)      -> "14:00" when T is on the local day of NOW (the moment the
                            message stands at), else "2026-12-08 01:00": a clock alone
-                           is read as that day's (owner 2026-12-07: a cancel at 01:00
+                           is read as that day's (a cancel at 01:00
                            posted at 23:00 read as earlier the same day); weekday=True
                            writes another day as weekday_minute does
     period(start, end)  -> "2026-11-30 14:00 ~ 2026-12-07 14:00"

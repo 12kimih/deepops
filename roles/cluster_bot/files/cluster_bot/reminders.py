@@ -2,7 +2,7 @@
 each, for every feature that has deadlines (people leaving), sent through a
 cluster_tools.slack.Slack (DMS) as a "<source>-reminder" the administrators see logged;
 and a DM once each of a source's events has come, of what was done then (a person's new
-jobs held, their login stopped: owner 2026-12-14).
+jobs held, their login stopped).
 
     remind(sources, dms, slack_of, state, now)
     tell_done(events, dms, slack_of, state, now)

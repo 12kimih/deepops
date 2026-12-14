@@ -206,8 +206,7 @@ def show(feature, found, errors, slack, channel, seen, log):
     channel, never posted twice, pinned): a summary, every ban in its thread; and the bans
     new since the last round, and those gone since, are appended to that thread as records
     (cluster_tools.slack.append), mentioning no one (a ban needs nobody to act, an unban
-    comes as a request to approve): the body the latest, the thread every change (owner
-    2026-11-29). A round whose list or changes could not be posted records nothing, so the
+    comes as a request to approve): the body the latest, the thread every change. A round whose list or changes could not be posted records nothing, so the
     next tells the same changes again. SEEN ({"bans": {key: ban}, "list": the kept
     record, "read": the hosts read once}, the caller keeps it) is updated. A host's first
     read only learns what it bans already: nothing of it is new then, whether that is the

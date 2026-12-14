@@ -159,7 +159,7 @@ host_baseline_mount_options: {}
 # stay), so one policy line fits every host whatever its filesystems were installed
 # with. A mount point in host_baseline_mount_options keeps its full options there.
 # Applied as those are (remounted now). Empty = left as they are. By default the system
-# disk relatime (owner 2026-11-23); a container's root is its host's.
+# disk relatime; a container's root is its host's.
 host_baseline_mount_atime: "{{ {} if deepops_containerized | bool else {'/': 'relatime'} }}"
 
 # Kernel settings (tasks_from: sysctl): the including role passes both.
@@ -189,8 +189,7 @@ host_baseline_set_aside_paths: []
 host_baseline_set_aside_dir: ""
 
 # What a server has no use for, by what it is for, removed from every Debian-family host
-# of every kind (the RHEL family names its packages otherwise: a site lists its own;
-# owner 2026-11-22, every node a server, and 2026-12-13, every cluster alike): the
+# of every kind (the RHEL family names its packages otherwise: a site lists its own; every node a server, and 2026-12-13, every cluster alike): the
 # desktop a workstation image brings (its session, display manager, applications, the
 # daemons GNOME needs: upower, udisks2, BlueZ, and snapd: Ubuntu's Firefox and
 # Thunderbird are snaps, and a server's only snap was LXD), systemd-oomd (it kills by
@@ -239,7 +238,7 @@ host_baseline_server_sets:
 # (host_baseline_masked_units): ubuntu-server brings them, or purging their package would
 # take one that stays (sysstat: enroot needs parallel, which needs it). Multipath without
 # a SAN, a VMware guest's tools on bare metal and pollinate's seeding from Ubuntu's
-# servers at boot (owner 2026-11-22), sysstat's collection, which node_exporter records
+# servers at boot, sysstat's collection, which node_exporter records
 # (2026-11-23), iSCSI, the socket that installs LXD on first use and the boot-time chooser
 # of a desktop's graphics card (2026-12-08). A set named as a kept one is kept with it.
 host_baseline_server_units:

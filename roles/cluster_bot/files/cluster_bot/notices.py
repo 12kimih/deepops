@@ -15,8 +15,8 @@ what of a notices.json the bot could not show as written; the docs run it on eve
 commit (scripts/docs/site/checks.py, the docs-site hook). A notice published
 before the docs sent Markdown carries its own "blocks", posted as they are. Every post
 carries the channel's mention (MENTION, the config's notices.mention, which
-slack_announce_mention sets: <!here>, owner 2026-12-01), opening the notice's closing
-line, where to ask (owner 2026-12-02), so a notice reaches everyone there; an earlier
+slack_announce_mention sets: <!here>), opening the notice's closing
+line, where to ask, so a notice reaches everyone there; an earlier
 post takes it there by the same edit as a reworded one, which notifies no
 one again (Slack notifies only on posting) and records no earlier version (nothing
 said changed: cluster_tools.slack.revise).
@@ -161,7 +161,7 @@ def _day(value):
 def posted(notice, mention=""):
     """NOTICE as the bot posts it: {"text", "blocks"}, what it says (render()) with the
     channel's MENTION opening its closing line (slack.mentioning_closing: the docs end
-    every notice with where to ask, and the mention reads as part of it; owner 2026-12-02),
+    every notice with where to ask, and the mention reads as part of it),
     the fallback led by it (none: as it is)."""
     msg = render(notice)
     return {"text": mentioning(mention, msg["text"])[0], "blocks": mentioning_closing(mention, msg["blocks"])}

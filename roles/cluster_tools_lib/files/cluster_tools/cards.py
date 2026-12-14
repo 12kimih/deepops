@@ -1,6 +1,6 @@
 """cards: the one look of every message the cluster posts in Slack, the reports' and the
 bot's alike, so a disk report, the hourly GPU status, a rule's DM and the bot's Home tab
-read the same way (owner, 2026-11-27: "structured, eye-catching, easy to read").
+read the same way ("structured, eye-catching, easy to read").
 
     title(name, when)          -> a header block: the message's noun and its time; every
                                   header the code builds is built here (rich.header is
@@ -21,7 +21,7 @@ read the same way (owner, 2026-11-27: "structured, eye-catching, easy to read").
     sub(label, body)           -> one piece of a part: its own bold label and body
     facts(pairs)               -> a section of up to ten (label, value, state) side by side
 
-A title, a label and a fact's label follow one rule (owner 2026-12-03): "[qualifier]
+A title, a label and a fact's label follow one rule: "[qualifier]
 [subject]", a noun phrase naming what the list holds (사용자, 프로젝트, 잡, 노드, 계정,
 폴더), with no count, no unit and nothing in parentheses; how many is what the list shows.
 part(), sub() and facts() refuse a label that breaks it (check_label).
@@ -44,21 +44,21 @@ from .slack import escape, table
 
 MAX_FACTS = 10  # fields of one section (Slack)
 # The people a status message's top list names (ranked()), in each of the status
-# channel's messages alike (owner 2026-12-02: every status message shows its top people).
+# channel's messages alike (every status message shows its top people).
 TOP = 5
-# That list's one title, in every status message (owner 2026-12-03): the list names
+# That list's one title, in every status message: the list names
 # people (dashboards' and sreport's "Top users"); the message's own title says what is
 # measured (disk, GPU) and each figure carries its unit (9.5T, 260시간).
 TOP_TITLE = "상위 사용자"
 # Every section's and list's title in the cluster's messages, the one place each is
-# written (owner 2026-12-03: one rule, "[qualifier] [subject]", no count or unit).
+# written (one rule, "[qualifier] [subject]", no count or unit).
 TITLES = {
     "top": TOP_TITLE,
     "past_users": "경고 수준 초과 사용자",
     "past_projects": "경고 수준 초과 프로젝트",
     "per_user": "사용자별 사용량",
     "per_project": "프로젝트별 사용량",
-    # Accounts the roster does not name: root, services, people who left (owner 2026-12-03).
+    # Accounts the roster does not name: root, services, people who left.
     "other_accounts": "시스템 및 기타 계정",
     "cleanup": "정리 후보 폴더",
     "idle_jobs": rules.IDLE_JOB,
@@ -71,7 +71,7 @@ TITLES = {
     "peak_pending_jobs": "최대 대기 중인 잡",
     "running_jobs": "사용자별 실행 중인 GPU 잡",
 }
-# A status message's title (owner 2026-12-06: one form for all of them): what it is the
+# A status message's title (one form for all of them): what it is the
 # status of, then STATUS; a week's has WEEKLY first. 현황 names the message, a state at
 # a time; 사용량 is an amount and stays in its tables and columns (사용자별 사용량), 사용률
 # a percentage.
@@ -81,7 +81,7 @@ WEEKLY = "주간"
 # docs' site.json names them): (what it is the status of, its period's word or "").
 STATUS_MESSAGES = {"usage": ("GPU", ""), "weekly": ("GPU", WEEKLY), "disk": ("스토리지", "")}
 # The administrators' day logs (cluster_tools.slack.DailyLog: one message a day, each entry
-# in its thread), by the key their day's message is marked with (owner 2026-12-07: one
+# in its thread), by the key their day's message is marked with (one
 # form, a name, never a count): its name, then what one entry is and what more are. The
 # header is the name and the day (day_log); how many is the body's first line. English:
 # the administrators' channel.
@@ -176,7 +176,7 @@ def status(report, when=""):
 
 
 def counted(n, one, many):
-    """How many, as the first line of a body under a title (owner 2026-12-07: a title is
+    """How many, as the first line of a body under a title (a title is
     a name; its count goes below it): "1 address", "3 addresses"."""
     return f"{n} {one if n == 1 else many}"
 
@@ -196,8 +196,7 @@ PEOPLE_SHOWN = 20
 
 
 def by_person(entries):
-    """The part of the notices' day message that says who keeps coming up (owner
-    2026-12-13): of ENTRIES [(login, kind)], a row per person, the most notices first, with
+    """The part of the notices' day message that says who keeps coming up: of ENTRIES [(login, kind)], a row per person, the most notices first, with
     how many of each kind; [] for none."""
     people = {}
 
@@ -224,7 +223,7 @@ def part(label, *pieces):
     """One part of a message: a divider above it (cluster_tools.rich.dividers keeps it only
     between two parts, so none right under the title), LABEL in bold, then PIECES (Markdown:
     plain text, or a sub()), a blank line between each, so a reader sees where a part
-    begins and where each group within it does (owner 2026-11-30: one section ran into the
+    begins and where each group within it does (one section ran into the
     next). A label is a section's name and carries no mark; a state shows on the rows and
     values that have it."""
     check_label(label)
@@ -264,7 +263,7 @@ def note(text):
 def notice(rule_id, text):
     """(text, blocks) of a DM about RULE_ID: the rule's title as the header (the glossary's
     word, rules.RULES), then TEXT, its facts. A message states facts and names no command
-    or page to look at (owner 2026-12-04: the line every DM ended with, "내 현황: `usage`",
+    or page to look at (the line every DM ended with, "내 현황: `usage`",
     was read by no one; the Home tab and the docs' page of the rule show where a person
     stands). A header takes plain text only (Slack), so the title is no link. TEXT stays
     the notification's fallback and the notices' log's line."""
@@ -272,8 +271,7 @@ def notice(rule_id, text):
 
 
 def notices(parts):
-    """(text, blocks) of one DM of several notices PARTS [(rule_id, text)], in order (owner
-    2026-12-14: one DM per person per run): each rule's title once, then its texts; one
+    """(text, blocks) of one DM of several notices PARTS [(rule_id, text)], in order (one DM per person per run): each rule's title once, then its texts; one
     part is notice()'s."""
     if len(parts) == 1:
         return notice(*parts[0])

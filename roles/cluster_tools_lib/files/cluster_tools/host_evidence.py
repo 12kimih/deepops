@@ -15,7 +15,7 @@ read them. Node_exporter textfile series, every minute:
       A job's own processes are not listed: Slurm's allocation says whose they are.
       A person's are ended in the run that finds them (CONFIG's gpu_outside_mode,
       cluster_tools.forbidden) once they have run OUTSIDE_AFTER seconds, so a process
-      on its way into a job's cgroup is not one; nobody's is exempt (owner 2026-12-14),
+      on its way into a job's cgroup is not one; nobody's is exempt,
       a system account's is listed alone.
   rule_ended_timestamp_seconds{rule="gpu-outside-job",device,user,process}
       When such a process was ended (for an hour after).
@@ -37,8 +37,7 @@ read them. Node_exporter textfile series, every minute:
       slice's memory.events oom_kill), as the kernel counts them since the slice began.
   rule_ended_timestamp_seconds{rule="login-limits",user}
       When the kernel last killed one of them (for an hour after): a count above this
-      host's last run's (LOGIN_RULE). The person is told by DM after it (owner
-      2026-12-14; cluster_tools.person_alerts). A host's first run tells nothing: it has
+      host's last run's (LOGIN_RULE). The person is told by DM after it (cluster_tools.person_alerts). A host's first run tells nothing: it has
       no count to compare.
   host_evidence_unit_failed_info{name,result,detail}  1
       Each failed systemd unit: systemd's Result (exit-code, signal, timeout,
@@ -126,7 +125,7 @@ read them. Node_exporter textfile series, every minute:
       Where the site forbids them (a computing node: mode enforce) a person's that runs
       past OUTSIDE_AFTER is stopped and removed in the run that finds it, its volumes
       kept; one whose
-      owner nobody can tell is counted alone; nobody's is exempt (owner 2026-12-14).
+      owner nobody can tell is counted alone; nobody's is exempt.
   rule_ended_timestamp_seconds{rule="container-outside-slurm",user,process}
       When such a container (process: its name) was removed (for an hour after).
   host_evidence_part_last_success_timestamp_seconds{part}
