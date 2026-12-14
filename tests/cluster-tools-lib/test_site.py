@@ -72,6 +72,15 @@ class SiteTests(unittest.TestCase):
             },
         )
 
+    def test_the_scratch_root_is_published_only_where_the_scratch_space_is_on(self):
+        defaults = load(ROOT / "roles/cluster_tools_lib/defaults/main.yml")
+        meta = load(ROOT / "roles/cluster_tools_lib/meta/main.yml")
+        self.assertEqual(
+            defaults["cluster_tools_lib_derived_info"]["scratch_root"],
+            "{{ scratch_space_root if slurm_enable_scratch_space | bool else '' }}",
+        )
+        self.assertIn("deploy_defaults", [d["role"] for d in meta["dependencies"]])
+
     def test_every_fact_a_program_reads_is_published(self):
         # A key read but published by neither dict is always missing on a host.
         defaults = load(ROOT / "roles/cluster_tools_lib/defaults/main.yml")

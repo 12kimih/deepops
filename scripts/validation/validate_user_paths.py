@@ -689,13 +689,14 @@ def home_links(ctx):
 
 
 def scratch_root():
-    return site.info().get("scratch_root") or "/scratch"
+    """The scratch space's root, None where the cluster has none (cluster.json)."""
+    return site.info().get("scratch_root")
 
 
 @step("storage_df", "local", covers=[r"df -h( /\S+)+"])
 def storage_df(ctx):
-    """/home and the scratch space are mounted and answer df."""
-    out = ctx.must(["df", "-h", "/home", scratch_root()], timeout=30, what="df")
+    """/home, and the scratch space where the cluster has one, are mounted and answer df."""
+    out = ctx.must(["df", "-h", "/home", *filter(None, [scratch_root()])], timeout=30, what="df")
     return f"{len(out.splitlines()) - 1} filesystems"
 
 
@@ -1695,6 +1696,8 @@ def judge_job_steps(ctx, steps, output, command):
 def work_dir(ctx):
     """A directory the compute nodes see, under the user's scratch directory; removed at
     the end."""
+    if not (ctx.args.work_base or scratch_root()):
+        raise Skip("no scratch space here (cluster.json): no shared work directory (--work-base)")
     base = Path(ctx.args.work_base or Path(scratch_root()) / user())
     if not base.is_dir():
         raise Skip(f"{base} does not exist: no shared work directory (--work-base)")

@@ -28,7 +28,8 @@ cluster_tools_lib_derived_info:
   dashboard_url: "{{ grafana_root_url }}"
   prometheus_url: "{{ prometheus_url }}"  # usage reads Prometheus here
   gpu_allocation_interval: "{{ slurm_metrics_interval }}"  # and its shortest window
-  scratch_root: "{{ scratch_space_root }}"  # usage storage and the disk report
+  # Where the scratch space is on: the user-path validator's df and work directory.
+  scratch_root: "{{ scratch_space_root if slurm_enable_scratch_space | bool else '' }}"
   hosts: "{{ groups | machines }}"  # the inventory's order, every list of hosts alike (cluster_tools.site)
   command_defaults: "{{ cluster_tools_command_defaults }}"  # cluster_tools.cli
   service_uids: "{{ system_account_uids }}"  # cluster_tools.accounts: services, never people
