@@ -165,7 +165,7 @@ RULES = (
          ("slurm_job_submit_policy", "cluster_cancel_gpu_per_node"), "usage", "policy/rules/#gpu-per-node"),
     Rule("queued-jobs", "제출 잡 한도", "refuse", "slurm",
          ("max_submit_jobs (accounting.yml)", "MaxSubmitJobsPerUser (a QoS)"), "usage submit", "policy/rules/#submit"),
-    Rule("membership-end", "소속 기간 종료", "hold", "submit_holds",
+    Rule("membership-end", "계정 종료", "hold", "submit_holds",
          ("people (ends)", "people_leave_grace_days"), "usage submit", "policy/rules/#leave"),
 )  # fmt: skip
 BY_ID = {r.id: r for r in RULES}

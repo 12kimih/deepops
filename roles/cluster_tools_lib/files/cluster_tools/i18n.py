@@ -45,7 +45,7 @@ EN = {
     "외부 새 접속 빈도": "Outbound connection rate",
     "노드당 GPU 수": "GPUs per node",
     "제출 잡 한도": "Submitted job limit",
-    "소속 기간 종료": "Membership end",
+    "계정 종료": "Account end",
     "금지": "forbidden",
     "금지 (종료 필요)": "forbidden (must stop)",
     "Prometheus 주소 없음": "no Prometheus address",
