@@ -155,14 +155,14 @@ class SharedData(unittest.TestCase):
         self.assertNotIn("datasets/b", self.entries, "removed though its telling failed")
         self.assertEqual(self.round(81 * DAY)[0], [], "a removal is never tried twice")
 
-    def test_the_removal_follows_the_notice_tried_whether_or_not_it_arrived(self):
-        """Owner 2026-12-07: every automatic measure runs even when its notice could not be
-        delivered. The grace counts from the first attempt; a later one that arrives says
-        the same date; the removal log says when none did."""
-        for case, linked, broken, sent, untold in (
-            ("delivered", {"x": "UX"}, (), 1, False),
-            ("not linked", {}, (), 0, True),
-            ("Slack refuses throughout", {"x": "UX"}, {"UX"}, 0, True),
+    def test_the_removal_waits_for_a_notice_that_arrived(self):
+        """Owner 2026-12-14: a removal follows a notice that reached its requester, the
+        grace counted from the delivery. One nobody got keeps the entry, and the data
+        removal log says once that it is kept."""
+        for case, linked, broken, sent, gone in (
+            ("delivered", {"x": "UX"}, (), 1, True),
+            ("not linked", {}, (), 0, False),
+            ("Slack refuses throughout", {"x": "UX"}, {"UX"}, 0, False),
         ):
             with self.subTest(case), tempfile.TemporaryDirectory() as tmp:
                 cfg = {**CFG, "data": {"stale_days": 60, "grace_days": 14, "seen": f"{tmp}/seen.json"}}
@@ -177,10 +177,11 @@ class SharedData(unittest.TestCase):
                         self.assertIn("datasets/a", self.entries, day)
                     with mock.patch.object(rounds.time, "time", lambda: 75 * DAY):
                         rounds.data_rounds(dms, self.feature, cfg, linked.get)()
-                self.assertNotIn("datasets/a", self.entries)
+                self.assertEqual("datasets/a" not in self.entries, gone)
                 self.assertEqual(len([s for s in dms.sent if s[3] == "data-unused"]), sent)
                 line = log.return_value.record.call_args.args[1][0][0]
-                self.assertEqual("(notice before it not delivered)" in line, untold)
+                self.assertTrue(line.startswith("Removed " if gone else "Kept "), line)
+                self.assertNotIn("not delivered", line)
 
 
 class Held(unittest.TestCase):

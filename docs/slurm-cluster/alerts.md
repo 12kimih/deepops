@@ -1616,21 +1616,21 @@ Why: The filesystem does not record what the cleanup's clock reads (noatime unde
 
 The scratch space cleanup on {host} cannot read whom it told (severity `warning`)
 
-It removes a file only after its owner's notice was tried and could not read that record from Prometheus, so it removes nothing: `journalctl -u scratch-space-purge` on the host names the reason.
+It removes a file only after its owner's notice reached them and could not read that record from Prometheus, so it removes nothing: `journalctl -u scratch-space-purge` on the host names the reason.
 
 Evidence: Units listed.
 
-Why: The cleanup removes a file only once its owner's notice was tried (notice_required, cluster_person_notices: where people are told); it could not read that record (Prometheus away, no prometheus_url), so nothing goes until it can.
+Why: The cleanup removes a file only once its owner's notice reached them (notice_required, cluster_person_notices: where people are told); it could not read that record (Prometheus away, no prometheus_url), so nothing goes until it can.
 
 ### ScratchSpaceCleanupKeptUntold
 
 The scratch space cleanup on {host} has kept files for want of a notice for a day (severity `warning`, after `1d`)
 
-Their date has come and no notice to their owners was tried: the usage report's disk run tries each, so `systemctl list-timers 'slurm-usage-report-disk*'` and `journalctl -u slurm-usage-report-disk` on its host. Where nobody is told, scratch_space_purge_requires_notice is false and nothing waits.
+Their date has come and no notice reached their owners: an owner not linked to Slack (SlackDmUnlinked, slurm_usage_report_purge_undelivered) keeps their files until one is linked; otherwise the usage report's disk run tries each, so `systemctl list-timers 'slurm-usage-report-disk*'` and `journalctl -u slurm-usage-report-disk` on its host. Where nobody is told, scratch_space_purge_requires_notice is false and nothing waits.
 
 Evidence: Kept.
 
-Why: Files past their date kept a day or more for want of a tried notice: the usage report's disk run (slurm-usage-report-disk), which tries each, is not running or not recording, and the cleanup waits on it.
+Why: Files past their date kept a day or more for want of a delivered notice: their owners cannot be reached (not linked to Slack, SlackDmUnlinked), or the usage report's disk run (slurm-usage-report-disk), which tries each, is not running or not recording; the cleanup waits on it (owner 2026-12-14).
 
 ## shared-space.yml
 

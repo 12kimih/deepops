@@ -85,6 +85,13 @@ def removed_admin(path, stale_days, grace_days, untold=False):
             + (f" ({UNTOLD})" if untold else ""))  # fmt: skip
 
 
+def kept_untold_admin(path, stale_days, grace_days):
+    """The data removal log's line on an entry kept past its grace because no notice of
+    its removal reached its requester (English): it goes only after one does."""
+    return (f"Kept {escape(path)}: no file read in {stale_days} days, and no notice of its removal "
+            f"reached its requester in {grace_days} days of trying")  # fmt: skip
+
+
 def failed_removal_admin(path, error):
     """The administrators' notice of an entry that could not be removed (English)."""
     return f"Shared data not removed: {escape(path)}: {escape(error)}"

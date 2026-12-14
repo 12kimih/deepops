@@ -1674,9 +1674,10 @@ def purge_notices(cfg, slack, cache, state, now, preview):
     """Tell each person once per removal date of the scratch cleanup (cluster_tools.
     scratch_space) in a DM (it is their files going, not a disk card), and again, a
     week apart at least, when their list grew since: the cleanup removes a file only
-    once a notice was tried while the file was listed. The record (purge_told: when each
-    was first tried, purge_missed: why nobody got it, notices.attempt) is exported for
-    the cleanup to read (purge_told_textfile); one nobody got is tried again each run.
+    once a notice reached its owner while the file was listed (owner 2026-12-14). The
+    record (purge_told: when each first reached its person, purge_missed: why nobody got
+    it yet, notices.attempt delivered) is exported for the cleanup to read
+    (purge_told_textfile); one nobody got is tried again each run.
     The failures, as text."""
     purge = disk_report.collect_purge(Prometheus(cfg["prometheus_url"]))
     told, missed = state.setdefault("purge_told", {}), state.setdefault("purge_missed", {})
@@ -1690,15 +1691,16 @@ def purge_notices(cfg, slack, cache, state, now, preview):
     ))  # fmt: skip
     last = disk_report.purge_told_at(told)
     again = {key for key, (k, e) in entries.items() if disk_report.purge_again(e, last.get(k), now)}
-    for key in set(missed) - set(told):
+    for key in set(missed) - set(entries):
         del missed[key]
     failures = []
     keys |= again | (set(missed) & set(entries))
     for key in sorted(keys):
         if preview:
             continue
-        if key in again:
-            told.pop(key, None)  # a notice of its own, of the entries listed since
+        # A notice of its own, of the entries listed since; until it reached them the
+        # delivery before stands for the entries it told of.
+        earlier = told.pop(key, None) if key in again else None
 
         def send(key=key):
             k, entry = entries[key]
@@ -1706,7 +1708,9 @@ def purge_notices(cfg, slack, cache, state, now, preview):
             slack.dm(slack_id(k[1], cfg, slack, cache), *cards.notice("scratch-purge", text),
                      kind="scratch-purge", login=k[1])  # fmt: skip
 
-        error = notices.attempt([(told, key, missed)], int(now), send, slack.token)
+        error = notices.attempt([(told, key, missed)], int(now), send, slack.token, delivered=True)
+        if error is not None and earlier is not None:
+            told[key] = earlier
         if error is not None and not isinstance(error, NotDelivered):  # that is SlackDmUnlinked's
             failures.append(f"scratch cleanup notice {key}: {error}")
     if not preview and cfg.get("purge_told_textfile"):

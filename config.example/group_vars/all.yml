@@ -287,8 +287,8 @@
 #deepops_component_removals: []
 
 # How the cluster tells a person of a rule (a notice, a cancel): slack (a DM; a cancel
-# comes when its condition holds and is told after, a removal follows its notice, tried,
-# delivered or not), none (nobody is told: each rule acts once its condition has held
+# comes when its condition holds and is told after, a removal follows its notice once
+# it was delivered), none (nobody is told: each rule acts once its condition has held
 # its time, with no notice or repeat; the published policy page is the notice), or email (no role sends
 # it yet). Every sender of a person's notice reads one answer that follows from it,
 # cluster_person_notices (slack with slack_bot_token set): false turns off what reaches
@@ -334,8 +334,9 @@
 #scratch_space_purge_keep_marker: ""
 # A listed file goes only once a notice of it reached its owner (a DM Slack took,
 # recorded by the usage report), the grace period ago or more; no record, no removal.
-# Off where nobody is told (cluster_person_notices false), which refuses it on: a listed
-# file goes the grace period after its listing.
+# Off where nobody is told (cluster_person_notices false: cluster_notify_medium none, or
+# no bot token), which refuses it on: a listed file goes the grace period after its
+# listing. Off is the one way such a site removes anything.
 #scratch_space_purge_requires_notice: "{{ cluster_person_notices }}"
 # Listed files get a removal date only while /scratch is fuller than above_fill (0.8: 80%),
 # the ones unused longest first, as many as bring it down to down_to_fill; null: all at once.

@@ -119,14 +119,15 @@ what is listed and what goes.)
    where the cluster tells people, `cluster_person_notices`; off, and refused on, where
    it tells nobody: there a unit goes `cluster_user_grace_days` after its listing, with
    no DM): the notice is the usage report's DM (`roles/slurm_usage_report`), which
-   records when each was first tried and exports it
+   records when each first reached its person and exports it
    (`slurm_usage_report_purge_told_timestamp_seconds{scratch_host, user}`); the cleanup
-   reads that record from Prometheus. A unit goes when a notice was first tried since it
-   got its date and `cluster_user_grace_days` or more ago, delivered or not: one that
-   reached no one (no Slack member, a DM that failed) is tried again at each run,
-   exported (`slurm_usage_report_purge_undelivered{scratch_host, user}`), and the
-   cleanup's journal says so beside each unit it removes. Units with no notice tried yet
-   stay listed past their date, counted in `scratch_space_purge_untold_files{user}`;
+   reads that record from Prometheus. A unit goes when a notice first reached its owner
+   since it got its date and `cluster_user_grace_days` or more ago (owner 2026-12-14: a
+   removal waits for a delivered notice): one that reached no one (no Slack member, a DM
+   that failed) is tried again at each run and exported
+   (`slurm_usage_report_purge_undelivered{scratch_host, user}`), and their files stay.
+   Units with no notice delivered yet stay listed past their date, counted in
+   `scratch_space_purge_untold_files{user}`;
    entries listed after a person's last notice are told again a week later at the
    earliest and wait the grace period from then. The record keeps each person's latest
    notice only, so the cleanup keeps, per unit in its state file, the first notice the
@@ -134,8 +135,8 @@ what is listed and what goes.)
    later notice of what was listed since never restarts it. While
    the record cannot be read (`scratch_space_purge_notice_known` 0: no Prometheus, the
    usage report not deployed) nothing is removed (`ScratchSpaceCleanupNoticeRecordUnknown`);
-   units kept a day for want of a tried notice raise `ScratchSpaceCleanupKeptUntold`. The
-   usage report's disk run tries each notice whether or not any disk usage is counted.
+   units kept a day for want of a delivered notice raise `ScratchSpaceCleanupKeptUntold`.
+   The usage report's disk run tries each notice whether or not any disk usage is counted.
 6. With a fill level, a run that finds the filesystem at the level or under (`statvfs`,
    in use as `df` counts it) takes every date back: people made the room themselves, and a
    unit dated again later gets a new date and a new DM. Over it, the units whose date has

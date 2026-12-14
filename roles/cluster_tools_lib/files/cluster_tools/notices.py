@@ -30,13 +30,16 @@ record of notices (RECORD below; Slack.record), never the person, who sees it in
 cluster_tools.person_alerts.told for the alerts).
 
     error = attempt(marks, now, send, token)   a notice tried, its first time recorded
+    attempt(..., delivered=True)               its time recorded once it reached them
 
-A removal with a grace period after its notice comes that long after the notice was
-first tried, delivered or not (owner 2026-12-07): someone not linked to Slack, Slack
-away, or no token at all stops no rule. A cancel waits on no notice (cluster_tools.ladder).
+A removal waits for a notice that reached its person, its grace period counted from the
+delivery (owner 2026-12-14: delivered=True): someone not linked to Slack or Slack away
+keeps their files, counted for the administrators, and where the cluster tells no one
+the removal waits on no notice (scratch_space_purge_requires_notice false, its default
+there). Any other measure waits on no notice (a cancel: cluster_tools.ladder).
 Each mark is (times, key, missed), dictionaries of the caller's state: the first
-attempt's time is times[key], which a retry never moves, and missed[key] says why nobody
-got it, until a retry does. The caller saves both before a later run may act, so a run
+attempt's time (with delivered, the first delivery's) is times[key], which a retry
+never moves, and missed[key] says why nobody got it, until a retry does. The caller saves both before a later run may act, so a run
 that never tried, or whose record was lost, is no notice.
 
     medium = channel(cfg["notify_medium"], "notify_medium", path)   at load: checked
@@ -112,10 +115,11 @@ def made(value, record):
 OFF = "off"
 
 
-def attempt(marks, now, send, token=True):
+def attempt(marks, now, send, token=True, delivered=False):
     """Try a notice with SEND() and record it in MARKS; None once it was delivered, else the
     error. The one place a notice counts as tried: every attempt is recorded, its time
-    first, whatever came of it, so a measure that follows its notice never waits on one.
+    first, whatever came of it, so a measure that follows its notice never waits on one;
+    with DELIVERED its time only once it reached the person (a removal's gate).
     Without a TOKEN nothing is sent and the notice is recorded as tried and missed (OFF);
     any failure of SEND is recorded as missed, never raised. Only a dry run records
     nothing: it tried nothing."""
@@ -130,7 +134,7 @@ def attempt(marks, now, send, token=True):
                 return e
             error = e
     for times, key, missed in marks:
-        if told_at(times, key) is None:
+        if told_at(times, key) is None and (error is None or not delivered):
             times[key] = now
         if error is None:
             missed.pop(key, None)

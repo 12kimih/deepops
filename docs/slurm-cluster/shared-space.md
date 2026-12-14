@@ -128,10 +128,15 @@ its own (the data removal preview; what is removed goes in the data removal log)
 entry it would have removed, and removes nothing (the service refuses a
 removal on anything but `enforce`); `off` sends no notice and removes nothing. On
 `enforce` the entry gets a notice first and goes `shared_space_data_grace_days` after
-it. The same holds after a pause: a notice of
+the notice reached its requester (owner 2026-12-14). A notice that fails, in Slack or
+before it (a requester not linked to Slack), is tried again each round and the entry
+stays; once its grace would have passed, the data removal log says once that it is kept
+for want of a delivered notice. Where the cluster tells nobody
+(`cluster_person_notices` false) no notice is sent or waited for: the entry goes its
+grace after it was first due. The same holds after a pause: a notice of
 a removal stands only while every round since judged on `enforce`, so once the cleanup
 was `off` or `report`, or the clock unknown, for a round, the entry gets a fresh notice
-before it goes. A notice that fails, in Slack or before it, never holds a removal back.
+before it goes.
 
 **Alerts** (`roles/prometheus` rules `shared-space.yml`): `SharedDataUsageStale` and
 `SharedDataUsageNeverReported` when the hourly export stops (the report's figures go

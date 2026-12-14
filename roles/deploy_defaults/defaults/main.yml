@@ -189,7 +189,7 @@ slurm_enable_job_notices: "{{ cluster_person_notices }}"
 # channel (cluster_tools.notices CHANNELS):
 #   slack  a DM through the Slack bot token (roles/slack_defaults); a cancel comes in the
 #          run its condition holds and is told after (cluster_tools.ladder), a removal
-#          follows its notice, tried in an earlier run, delivered or not. Without a token
+#          follows its notice, delivered in an earlier run. Without a token
 #          nobody is told, as under none
 #   none   nobody is told: each measure acts once its condition has held its configured
 #          time, with no notice or repeat before or after it; the published
@@ -200,7 +200,8 @@ slurm_enable_job_notices: "{{ cluster_person_notices }}"
 #          is then written with nobody sent it
 #   email  no role sends it yet: the usage report refuses it until one does
 #          (docs/deepops/multi-cluster.md)
-# A measure never waits on a notice: the notice is a sink, tried where one is sent. The
+# Only a removal waits on a notice, one that reached its person (scratch, shared data);
+# any other measure acts whatever its notice came to. The
 # user docs say it (site.json services.notify, scripts/docs/site_facts.py).
 cluster_notify_medium: slack
 

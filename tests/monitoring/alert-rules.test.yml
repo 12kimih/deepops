@@ -3455,7 +3455,7 @@ tests:
               evidence: "Units listed: no data."
               dashboard: "d/storage-io?"
               summary: "The scratch space cleanup on u cannot read whom it told"
-              description: "It removes a file only after its owner's notice was tried and could not read that record from Prometheus, so it removes nothing: `journalctl -u scratch-space-purge` on the host names the reason."
+              description: "It removes a file only after its owner's notice reached them and could not read that record from Prometheus, so it removes nothing: `journalctl -u scratch-space-purge` on the host names the reason."
 
   - name: a journal losing entries below its target warns; one filling or past the target does not
     interval: 1m

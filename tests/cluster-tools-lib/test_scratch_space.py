@@ -52,7 +52,7 @@ class Host(ss.Host):
         self.uids = uids or {}  # {path: the UID it seems to have}
 
     def told(self, cfg):
-        """{login: when their notice was tried}; EVERYONE: each as their files were
+        """{login: when their notice reached them}; EVERYONE: each as their files were
         first listed (NOW); None: the record cannot be read."""
         if self.told_at is None:
             return None
@@ -162,8 +162,8 @@ class Cleanup(Base):
         self.assertEqual(values[prom.key("scratch_space_purge_removed_files")], "1")
 
     def test_a_file_goes_only_once_its_owner_was_told(self):
-        """A file goes by its notice, not by the day it was listed: one tried while it was
-        listed, the grace period ago (owner 2026-12-07: delivered or not)."""
+        """A file goes by its notice, not by the day it was listed: one that reached its
+        owner while it was listed, the grace period ago (owner 2026-12-14)."""
         old = self.file("alice/run1/out.bin", 70)
 
         def run(day, told, **cfg):  # noqa: E306
@@ -173,7 +173,7 @@ class Cleanup(Base):
             return os.path.exists(old), values
 
         run(0, {})
-        there, values = run(14, {})  # no notice was tried
+        there, values = run(14, {})  # no notice reached alice
         self.assertTrue(there)
         self.assertEqual(values[prom.key("scratch_space_purge_untold_files", user="alice")], "1")
         self.assertEqual(
@@ -188,13 +188,23 @@ class Cleanup(Base):
         self.assertTrue(run(23, {"alice": NOW + 10 * DAY})[0])
         self.assertFalse(run(24, {"alice": NOW + 10 * DAY})[0], "the grace period after the notice")
 
-    def test_a_notice_that_reached_no_one_removes_as_any_and_the_run_says_so(self):
+    def test_a_notice_that_reached_no_one_removes_nothing(self):
+        """Owner 2026-12-14: a removal waits for a notice that reached its owner (TOLD is
+        when it first did); one that reached no one keeps the files, counted, however long
+        ago it was tried. A later notice not delivered leaves the one before standing."""
         old = self.file("alice/run1/out.bin", 70)
-        self.run_at(NOW, host=Host())
-        self.run_at(NOW + 14 * DAY, host=Host(missed=["alice"]))
+        self.run_at(NOW, host=Host(told={}, missed=["alice"]))
+        self.run_at(NOW + 30 * DAY, host=Host(told={}, missed=["alice"]))
+        values = prom.parse(Path(self.cfg["textfile"]).read_text())
+        self.assertTrue(os.path.exists(old), "never delivered: kept")
+        self.assertEqual(values[prom.key("scratch_space_purge_untold_files", user="alice")], "1")
+        self.assertIn("no notice of it reached them", " ".join(self.said))
+        self.run_at(NOW + 44 * DAY, host=Host(told={"alice": NOW + 31 * DAY}, missed=["alice"]))
+        self.assertTrue(os.path.exists(old), "delivered on day 31: not before day 45")
+        self.run_at(NOW + 45 * DAY, host=Host(told={"alice": NOW + 31 * DAY}, missed=["alice"]))
         self.assertFalse(os.path.exists(old))
         line = next(s for s in self.said if s.startswith("remove ") and "emptied" not in s)
-        self.assertIn("(notice before it not delivered)", line)
+        self.assertNotIn("not delivered", line, "every removal had its notice delivered")
 
     def test_a_notice_that_arrived_is_not_said_missing(self):
         self.file("alice/run1/out.bin", 70)

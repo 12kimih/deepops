@@ -126,6 +126,42 @@ class Watch(unittest.TestCase):
         self.assertEqual(said, [("removed", "datasets/coco", {"untold": True})])
         self.assertNotIn("datasets/coco", self.service.entries)
 
+    def test_a_removal_waits_for_a_notice_that_reached_its_requester(self):
+        """Owner 2026-12-14: a notice nobody got is tried each round and removes nothing;
+        past its grace the administrators hear once that it is kept, and the grace counts
+        from the round it reached them."""
+        said, reach = [], [False]
+
+        def say(event, key, entry, **more):
+            if event == "notice" and not reach[0]:
+                raise RuntimeError("not linked")
+            said.append((event, key))
+
+        def run(now):
+            data.watch(self.feature, self.seen, now, 60, 14, say, log=lambda line: None)
+
+        run(0)
+        self.service.entries["datasets/coco"].update(state="done", ended=DAY, used=DAY)
+        run(DAY)
+        said.clear()
+        run(61 * DAY)
+        self.assertIn("datasets/coco", self.seen["missed"])
+        self.assertNotIn("datasets/coco", self.seen["delivered"])
+        run(75 * DAY)
+        self.assertEqual(said, [("kept_untold", "datasets/coco")], "past its grace: kept, said once")
+        run(76 * DAY)
+        self.assertEqual(said, [("kept_untold", "datasets/coco")])
+        self.assertIn("datasets/coco", self.service.entries)
+        reach[0] = True
+        run(80 * DAY)
+        self.assertEqual(said[-1], ("notice", "datasets/coco"))
+        self.assertEqual(self.seen["delivered"], {"datasets/coco": 80 * DAY})
+        run(93 * DAY)
+        self.assertIn("datasets/coco", self.service.entries, "its grace counts from the delivery")
+        run(94 * DAY)
+        self.assertEqual(said[-1], ("removed", "datasets/coco"))
+        self.assertNotIn("datasets/coco", self.service.entries)
+
     def test_an_ended_download_is_told_once_and_the_first_round_only_learns(self):
         done = {
             "kind": "datasets",

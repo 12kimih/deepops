@@ -144,6 +144,11 @@ def data_rounds(dms, data, cfg, slack_of):
             DailyLog(channels["admin"], data_blocks.WOULD_LOG, data_blocks.WOULD_LOGGED).record(
                 dms, pages(line, rich.blocks(line))
             )
+        elif event == "kept_untold":
+            line = data_blocks.kept_untold_admin(path, stale, grace)
+            DailyLog(channels["admin"], data_blocks.LOG, data_blocks.LOGGED).record(
+                dms, pages(line, rich.blocks(line))
+            )
         elif event == "removed":  # done: the requester's DM and the log, neither stops the other
             failed = None
             if who:

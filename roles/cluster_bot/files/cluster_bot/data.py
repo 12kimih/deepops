@@ -138,23 +138,24 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True)
     """One round: SAY(event, key, entry, **more) for each download that ended since the
     last round ("done", "failed"), each entry newly due for a notice ("notice", with
     removal: when it goes; on enforce alone), each removed after its notice
-    ("removed", with untold: that notice reached no one), each that would have been on report ("would_remove", once) and each
+    ("removed", with untold: that notice reached no one), each that would have been on report ("would_remove", once),
+    each kept past its grace for want of a delivered notice ("kept_untold", once) and each
     removal that failed for a reason not told yet ("failed_removal", with error). SEEN
-    ({told, notices, missed, reported, would, failed}, the caller keeps it) is updated; the first
-    round only learns what ended already. Failed when the service cannot be read: nothing
-    changes. A SAY that raises is said (LOG) and its mark taken back, so the next round
-    tells that one again; it never stops the round nor repeats what was told. A notice
-    counts from when it was first tried, delivered or not (cluster_tools.notices.attempt;
-    owner 2026-12-07): one nobody got is tried again each round, its removal date the
-    first one's. A removal
+    ({told, notices, delivered, missed, untold, reported, would, failed}, the caller keeps
+    it) is updated; the first round only learns what ended already. Failed when the
+    service cannot be read: nothing changes. A SAY that raises is said (LOG) and its mark
+    taken back, so the next round tells that one again; it never stops the round nor
+    repeats what was told. A removal waits for a notice that reached its requester, its
+    grace counted from the delivery (cluster_tools.notices.attempt delivered; owner
+    2026-12-14): one nobody got is tried again each round, and the entry stays. A removal
     is done whatever its telling comes to (the next round cannot remove it again). A
     notice of a removal stands only while every round since judged on enforce: a round
     on report, off or with the clock unknown ends it, so a removal always follows a
     notice that said it (the date an entry on report was first due likewise only while
     the rounds judge on report). Where the cluster tells nobody (TELLS false: cluster_person_notices) no
-    notice is sent: each counts as tried and missed (OFF) when its entry is first due, so
-    the removal comes grace_days later all the same, said to the administrators as
-    untold. The round's failures: a line for each removal due that failed."""
+    notice is sent and none is waited for: each counts as tried and missed (OFF) when its
+    entry is first due, and the removal comes grace_days later, said to the
+    administrators as untold. The round's failures: a line for each removal due that failed."""
     log = log or (lambda line: print(f"cluster-bot: shared data: {line}", file=sys.stderr))
 
     def told_ok(event, key, entry, **more):
@@ -187,6 +188,12 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True)
     # administrators as would-be removals.
     reported, would = seen.setdefault("reported", {}), seen.setdefault("would", {})
     failed, missed = seen.setdefault("failed", {}), seen.setdefault("missed", {})
+    # When each notice of a removal first reached its requester; a record from before
+    # 2026-12-14 has none, and a notice of it not missed had reached them.
+    if "delivered" not in seen:
+        seen["delivered"] = {k: t for k, t in notices.items() if k not in missed}
+    delivered, untold = seen["delivered"], seen.setdefault("untold", {})
+    marks = (notices, delivered, untold, reported, would, failed, missed)
     problems = []
     for key, entry in sorted(entries.items()):
         state = entry.get("state")
@@ -198,30 +205,33 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True)
         if state != "done":
             continue
         if not judged:  # paused: every mark is over (its date, and any use the clock missed)
-            for kept in (notices, reported, would, failed, missed):
+            for kept in marks:
                 kept.pop(key, None)
             continue
         # The other mode's marks are over: a notice of a removal stands only while every
         # round since judged on enforce, a notice on report only while every one on report.
-        if [kept.pop(key) for kept in ((reported, would) if enforced else (notices, failed)) if key in kept]:
+        over = (reported, would) if enforced else (notices, delivered, untold, failed)
+        if [kept.pop(key) for kept in over if key in kept]:
             missed.pop(key, None)
         if now - last_use(entry) < stale_days * DAY:
-            for kept in (notices, reported, would, failed, missed):
+            for kept in marks:
                 kept.pop(key, None)  # used again: the notice is over
         elif not enforced:
             reported.setdefault(key, now)  # nobody is told on report
             if now - reported[key] >= grace_days * DAY and key not in would:
                 mark(would, key, now, "would_remove", entry)
-        elif key not in notices or (key in missed and now - notices[key] < grace_days * DAY):
-            removal = notices.get(key, now) + grace_days * DAY
-            if key in notices and missed.get(key) == OFF:
-                continue  # nobody is told: nothing to try again
+        elif key not in notices or (key in missed and missed[key] != OFF):
+            removal = now + grace_days * DAY  # from its delivery: this round's, if it is
             error = attempt([(notices, key, missed)], now,
                             lambda: _telling(say, "notice", key, entry, removal=removal),
                             token=tells)  # fmt: skip
-            if error is not None and getattr(error, "code", None) != OFF:
+            if error is None:
+                delivered[key] = now
+            elif getattr(error, "code", None) != OFF:
                 log(f"notice {key} not delivered: {error}")
-        elif now - notices[key] >= grace_days * DAY:
+                if now - notices[key] >= grace_days * DAY and key not in untold:
+                    mark(untold, key, now, "kept_untold", entry)
+        elif now - delivered.get(key, notices[key]) >= grace_days * DAY:
             try:
                 feature.run("remove", entry["kind"], entry["name"])
             except Failed as e:
@@ -229,10 +239,10 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True)
                 if failed.get(key) != str(e):  # told once per reason, the next rounds retry
                     mark(failed, key, str(e), "failed_removal", entry, error=str(e))
                 continue
-            notices.pop(key)
-            failed.pop(key, None)
+            for kept in (notices, delivered, untold, failed):
+                kept.pop(key, None)
             told_ok("removed", key, entry, untold=missed.pop(key, None) is not None)
-    for kept in (told, notices, reported, would, failed, missed):
+    for kept in (told, *marks):
         for gone in set(kept) - set(entries):
             kept.pop(gone)
     return problems
