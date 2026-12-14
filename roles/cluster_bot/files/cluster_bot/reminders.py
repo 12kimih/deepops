@@ -1,8 +1,11 @@
 """Reminders before a deadline: a DM at each of a source's stages (days before), once
 each, for every feature that has deadlines (people leaving), sent through a
-cluster_tools.slack.Slack (DMS) as a "<source>-reminder" the administrators see logged.
+cluster_tools.slack.Slack (DMS) as a "<source>-reminder" the administrators see logged;
+and a DM once each of a source's events has come, of what was done then (a person's new
+jobs held, their login stopped: owner 2026-12-14).
 
     remind(sources, dms, slack_of, state, now)
+    tell_done(events, dms, slack_of, state, now)
 
 A Source has `stages` (days, e.g. [14, 7, 1]), `deadlines()` -> {key: (deadline in
 epoch seconds, cluster user, item)} and `message(item, days_left)` -> (text, blocks).
@@ -28,6 +31,20 @@ class Source:
     stages: list
     deadlines: Callable
     message: Callable
+
+
+@dataclass(frozen=True)
+class Events:
+    """`events()` -> {key: (when in epoch seconds, cluster user, item)} and
+    `message(item)` -> (text, blocks)."""
+
+    events: Callable
+    message: Callable
+
+
+# An event older than this when the bot first finds it due is not told: a bot started
+# late does not catch up (its date is in the reminders before it).
+LATE = DAY
 
 
 def due(deadlines, stages, sent, now):
@@ -79,3 +96,32 @@ def remind(sources, dms, slack_of, state, now):
                 print(f"cluster-bot: {name} reminder {key}: {e}", file=sys.stderr)
                 continue
             sent[key][1] = stage
+
+
+def tell_done(events, dms, slack_of, state, now):
+    """One DM for each event of each source in EVENTS ({name: Events}) whose time has come,
+    once (STATE: per source, the keys told or passed, as when); one found more than LATE
+    after its time is passed untold. SLACK_OF as remind's; a failed message is tried again
+    next round. Keys no longer listed leave STATE."""
+    for name, source in events.items():
+        try:
+            items = source.events()
+        except Exception as e:  # noqa: BLE001 - one source's failure must not stop the rest
+            print(f"cluster-bot: {name}: {e}", file=sys.stderr)
+            continue
+        sent = state.setdefault(name, {})
+        for key in set(sent) - set(items):
+            del sent[key]
+        for key, (when, user, item) in sorted(items.items()):
+            if key in sent or now < when:
+                continue
+            if now - when <= LATE:
+                try:
+                    slack_id = slack_of(user)
+                    if slack_id:
+                        text, blocks = source.message(item)
+                        dms.dm(slack_id, text, blocks, kind=name, login=user)
+                except Exception as e:  # noqa: BLE001 - the next round tries it again
+                    print(f"cluster-bot: {name} {key}: {e}", file=sys.stderr)
+                    continue
+            sent[key] = int(now)

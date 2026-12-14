@@ -65,7 +65,7 @@ from . import (
 from . import (
     notices as docs_notices,
 )
-from .accounts import JoinFeature, LeaveFeature, leaving_deadlines
+from .accounts import JoinFeature, LeaveFeature, leaving_deadlines, leaving_events
 from .bans import SERVICE as BANS
 from .bans import UnbanFeature, address
 from .data import SERVICE as SHARED_DATA
@@ -617,6 +617,18 @@ def reminder_sources(cfg):
     return sources
 
 
+def event_sources(cfg):
+    """What the bot tells people once it was done (cluster_bot.reminders tell_done): a
+    leaving person's new jobs held, and their login stopped."""
+    leaving = cfg["leave"]["leaving"]
+    return {
+        "leave-hold": reminders.Events(lambda: leaving_events(leaving, "hold"), accounts_blocks.leave_held),
+        "leave-login": reminders.Events(
+            lambda: leaving_events(leaving, "login"), accounts_blocks.leave_login_stopped
+        ),
+    }
+
+
 def every(seconds, name, round_, done=None):
     """ROUND_() now and then every SECONDS, on a thread of its own; a failed round is
     printed and the next one runs. DONE(NAME) after each round that raised nothing: its
@@ -699,6 +711,7 @@ def main(argv=None):
     app = build(cfg, engine, join, unban, project, data, dms=dms)
 
     sources, slack_of = reminder_sources(cfg), {u: s for s, u in cfg["members"].items()}.get
+    events = event_sources(cfg)
     # Each round's last success, beside the rounds' units' (cluster_bot.rounds); none in a
     # config from before them.
     metrics = (cfg.get("rounds") or {}).get("metrics")
@@ -713,6 +726,7 @@ def main(argv=None):
             return
         with state.locked(cfg["reminders"], {}) as sent:
             reminders.remind(sources, dms, slack_of, sent, time.time())
+            reminders.tell_done(events, dms, slack_of, sent.setdefault("done", {}), time.time())
 
     every(REMIND_EVERY, "reminders", remind_round, done)
 

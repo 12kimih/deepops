@@ -8,8 +8,8 @@
 #
 # Its features are subcommands of one slash command (cluster_bot_command; Slack commands
 # are not namespaced, and /leave is Slack's own), listed once in cluster_bot.commands
-# SUBCOMMANDS; besides them, reminders before a person's last day (the roster's `ends`)
-# and the Home tab. It acts on other hosts through the services they offer it
+# SUBCOMMANDS; besides them, reminders before a person's last day (the roster's `ends`),
+# a DM once their new jobs are held and once their login stops, and the Home tab. It acts on other hosts through the services they offer it
 # (roles/cluster_bot_access).
 cluster_bot_state: present
 

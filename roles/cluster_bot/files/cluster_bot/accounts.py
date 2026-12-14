@@ -37,6 +37,20 @@ def leaving_deadlines(leaving):
     return out
 
 
+def leaving_events(leaving, kind):
+    """People leaving (as leaving_deadlines) as cluster_bot.reminders events of KIND:
+    "hold", their new jobs held from the day after their last (roles/submit_holds), or
+    "login", their login stopped (login_expires). Each at local midnight of its day."""
+    out = {}
+    for login, dates in leaving.items():
+        if kind == "hold":
+            day = datetime.date.fromisoformat(dates["ends"]) + datetime.timedelta(days=1)
+        else:
+            day = datetime.date.fromisoformat(dates["login_expires"])
+        out[f"{login} {kind} {day}"] = (int(time.mktime(day.timetuple())), login, {"user": login, **dates})
+    return out
+
+
 class RosterFeature(Feature):
     """A feature that proposes roster edits: reads the roster at the base branch and opens
     a pull request with the edited file (Join, Leave, projects)."""

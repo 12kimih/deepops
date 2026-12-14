@@ -98,7 +98,10 @@ the roster as deployed (`people_leaving` in `plugins/filter/people.py`, the same
 derivation the accounts apply), so a changed `ends` reaches the bot with the next `--tags
 people` run and its countdown starts over. A stage the deadline was already inside when
 the bot first saw it is skipped (an allocation made for ten days gets no 14-day reminder;
-a bot started late does not catch up), except the last, which is always sent.
+a bot started late does not catch up), except the last, which is always sent. Once
+their new jobs are held (the day after `ends`) and once their login stops, the bot DMs
+them that it was done, once each (owner 2026-12-14); a bot that finds one more than a day
+late tells nothing of it.
 
 Collaboration folders (`/<cluster> project` and the Home tab): start a project, ask to join one,
 and, as its owner, add people with a role (owner, member, viewer), change roles, take

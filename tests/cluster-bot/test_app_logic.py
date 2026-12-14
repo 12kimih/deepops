@@ -129,6 +129,30 @@ class LogicTests(unittest.TestCase):
         self.assertIn("새 잡 제출 중단: 2027-03-01부터\n- 로그인 차단: 2027-03-30부터", text)
         self.assertEqual(accounts_blocks.leave_reminder(item, 14)[0], "클러스터 사용 종료 안내")
 
+    def test_a_leaving_person_is_told_once_their_jobs_are_held_and_once_their_login_stops(self):
+        """Owner 2026-12-14: a DM after each thing done, once: new jobs held the day after
+        the last, login stopped; one found more than a day late is not told."""
+        dates = {"ends": "2027-02-28", "login_expires": "2027-03-30"}
+        events = app.event_sources({"leave": {"remind_days": [1], "leaving": {"alice": dates}}})
+
+        def at(*when):
+            return time.mktime(datetime.datetime(*when).timetuple())
+
+        client, told = Client(), {}
+        reminders.tell_done(events, client, SLACK_OF, told, at(2027, 2, 28, 23))
+        self.assertEqual(client.sent, [], "not before")
+        reminders.tell_done(events, client, SLACK_OF, told, at(2027, 3, 1, 0, 5))
+        reminders.tell_done(events, client, SLACK_OF, told, at(2027, 3, 1, 0, 10))
+        self.assertEqual(len(client.sent), 1, "once")
+        self.assertIn("새 잡 제출 중단: 2027-03-01부터", rich.read(client.sent[0]["blocks"]))
+        reminders.tell_done(events, client, SLACK_OF, told, at(2027, 3, 30, 0, 5))
+        self.assertEqual(len(client.sent), 2)
+        self.assertIn("로그인 차단: 2027-03-30부터", rich.read(client.sent[1]["blocks"]))
+        late, told = Client(), {}
+        reminders.tell_done(events, late, SLACK_OF, told, at(2027, 3, 5))
+        self.assertEqual(late.sent, [], "four days late: not told")
+        self.assertEqual(len(told["leave-hold"]), 1, "passed, not tried again")
+
     def test_state_is_replaced_whole_with_its_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "sub", "state.json")

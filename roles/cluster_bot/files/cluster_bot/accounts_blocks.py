@@ -58,3 +58,20 @@ def leave_reminder(person, days_left):
         f"- 새 잡 제출 중단: {held}부터\n- 로그인 차단: {person['login_expires']}부터"
     )
     return "클러스터 사용 종료 안내", [rich.section(text)]
+
+
+def leave_held(person):
+    """The DM once someone's new jobs are held, the day after their last (owner
+    2026-12-14: a DM of what was done). (text, blocks)"""
+    held = date.fromisoformat(person["ends"]) + timedelta(days=1)
+    text = (
+        f"클러스터 사용 종료: {person['ends']}\n"
+        f"- 새 잡 제출 중단: {held}부터\n- 로그인 차단: {person['login_expires']}부터"
+    )
+    return "클러스터 사용 종료", [rich.section(text)]
+
+
+def leave_login_stopped(person):
+    """The DM once someone's login stopped. (text, blocks)"""
+    text = f"클러스터 사용 종료: {person['ends']}\n- 로그인 차단: {person['login_expires']}부터"
+    return "클러스터 사용 종료", [rich.section(text)]
