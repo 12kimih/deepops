@@ -1,0 +1,124 @@
+---
+# The filesystem of one use (local_disk_use, a key of local_disk_uses) on this host's
+# own disks (local_disk_devices): made once, found again by its label at every later run
+# and boot. A disk that holds anything stops the run unless local_disk_wipe names it.
+- name: Check the disks requested
+  ansible.builtin.assert:
+    that:
+      - local_disk_use in local_disk_uses
+      - local_disk_devices is not string
+      - local_disk_devices | length > 0
+      - local_disk_devices | select('match', '^/dev/[^ ,]+$') | list | length == local_disk_devices | length
+      - local_disk_wipe is not string
+      - local_disk_wipe | difference(local_disk_devices) | length == 0
+      - local_disk_claims | length == 1
+    fail_msg: >-
+      local_disk_devices is a list of whole disks under /dev (got {{ local_disk_devices }}),
+      local_disk_wipe a list of some of them (got {{ local_disk_wipe }}), and the disks
+      serve one use: {{ local_disk_claims | join(' and ') }} are on this host.
+    quiet: true
+
+- name: Look for the filesystem of {{ local_disk_use }}
+  ansible.builtin.command:
+    argv: [blkid, --label, "{{ local_disk_uses[local_disk_use].label }}"]
+  register: local_disk_labelled
+  changed_when: false
+  failed_when: local_disk_labelled.rc not in [0, 2]  # 2: no such label
+  check_mode: false  # read-only; --check needs the result
+
+- name: Make the filesystem on the disks
+  when: local_disk_labelled.rc != 0
+  vars:
+    # One line per disk: "empty", "holds ..." (what local_disk_wipe may clear), or
+    # "refused ..." (never cleared: not a whole disk, in use, unreadable).
+    _read_disk: |
+      d=$(readlink -f -- "$1")
+      [ -b "$d" ] || { echo "refused: $1 is no block device"; exit 0; }
+      [ "$(lsblk --nodeps --noheadings --output TYPE -- "$d")" = disk ] || { echo "refused: $1 is not a whole disk"; exit 0; }
+      kinds=$(lsblk --noheadings --output TYPE -- "$d" | grep -vxE 'disk|part' | sort -u)
+      [ -z "$kinds" ] || { echo "refused: $1 is in use ($(echo $kinds))"; exit 0; }
+      [ -z "$(lsblk --noheadings --output MOUNTPOINT -- "$d" | tr -d ' \n')" ] || { echo "refused: $1 is in use (mounted or swap)"; exit 0; }
+      sigs=
+      for p in $(lsblk --list --noheadings --paths --output NAME -- "$d"); do
+        s=$(wipefs --no-act --noheadings --output TYPE -- "$p") || { echo "refused: $p is unreadable"; exit 0; }
+        sigs="$sigs $s"
+      done
+      parts=$(($(lsblk --list --noheadings --output NAME -- "$d" | wc -l) - 1))
+      [ -z "$(echo $sigs)" ] && [ "$parts" -eq 0 ] && { echo empty; exit 0; }
+      echo "holds: $1 has $parts partitions and $(echo $sigs | tr ' ' '\n' | sort -u | paste -sd ' ')"
+  block:
+    # A whole disk, in use by nothing, with no partition and no signature at all
+    # (wipefs: a partition table, a filesystem, RAID or LVM metadata).
+    - name: Read whether each disk is empty
+      ansible.builtin.command:
+        argv: [sh, -c, "{{ _read_disk }}", read-disk, "{{ item }}"]
+      loop: "{{ local_disk_devices }}"
+      register: local_disk_found
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Check every disk is empty or may be cleared
+      ansible.builtin.assert:
+        that: _held | length == 0
+        fail_msg: >-
+          The {{ local_disk_use }} filesystem is made only on empty whole disks, and found:
+          {{ _held | join('; ') }}. Name other disks in local_disk_devices, or name these in
+          local_disk_wipe once nothing on them is wanted (a disk in use is never cleared);
+          nothing was changed.
+        quiet: true
+      vars:
+        _held: >-
+          {{ local_disk_found.results | rejectattr('stdout', 'equalto', 'empty')
+             | rejectattr('stdout', 'match', '^holds') | map(attribute='stdout') | list
+             + local_disk_found.results | selectattr('stdout', 'match', '^holds')
+             | rejectattr('item', 'in', local_disk_wipe) | map(attribute='stdout') | list }}
+
+    # Each partition's signatures, then the disk's (its partition table, both GPT
+    # copies), in one wipefs, which opens each exclusively (refused while in use) and,
+    # once all are erased, has the kernel read the now empty table again (wipefs(8)).
+    - name: Clear the disks the site lets go
+      change_command:
+        argv:
+          - sh
+          - -c
+          - |
+            d=$(readlink -f -- "$1")
+            wipefs --all --quiet -- $(lsblk --list --noheadings --paths --output NAME -- "$d" | tail -n +2) "$d" && udevadm settle
+          - clear-disk
+          - "{{ item.item }}"
+      loop: "{{ local_disk_found.results | selectattr('stdout', 'match', '^holds') | selectattr('item', 'in', local_disk_wipe) | list }}"
+      loop_control:
+        label: "{{ item.item }}: {{ item.stdout }}"
+      register: local_disk_cleared
+
+    - name: Read whether the cleared disks are empty now
+      ansible.builtin.command:
+        argv: [sh, -c, "{{ _read_disk }}", read-disk, "{{ item.item.item }}"]
+      loop: "{{ local_disk_cleared.results | selectattr('changed') | list }}"
+      loop_control:
+        label: "{{ item.item.item }}"
+      register: local_disk_after
+      changed_when: false
+      failed_when: local_disk_after.stdout != 'empty'
+      when: not ansible_check_mode
+
+    # Several disks: one striped array, which udev assembles at every boot from the
+    # disks' own metadata (no mdadm.conf, so a node image needs none).
+    - name: Stripe the disks into one
+      change_command:
+        argv: >-
+          {{ ['mdadm', '--create', _local_disk_array, '--run', '--level=0', '--metadata=1.2',
+              '--name=' ~ local_disk_uses[local_disk_use].label, '--raid-devices=' ~ (local_disk_devices | length)]
+             + local_disk_devices }}
+      when: local_disk_devices | length > 1
+
+    # After udev has made the array's name.
+    - name: Make the filesystem
+      change_command:
+        argv:
+          - sh
+          - -c
+          - 'udevadm settle && mkfs.xfs -q -L "$1" -- "$2"'
+          - make-local-disk
+          - "{{ local_disk_uses[local_disk_use].label }}"
+          - "{{ _local_disk_array if local_disk_devices | length > 1 else local_disk_devices[0] }}"

@@ -274,6 +274,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | ldap_server | OpenLDAP slapd | `ubuntu-24.04` | 14 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05 other)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05 other)<br>`hash-scheme` (identity LDAP-5, 2027-01-05 other)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05 other) |
 | ldap_server | 389 Directory Server | `rocky-9, rocky-10` | 17 requirements |  |
 | lmod | Lmod | `9.5.1` | 19 requirements |  |
+| local_tmp | systemd mounts and util-linux wipefs (systemd, util-linux) | `ubuntu-24.04, rocky-9, rocky-10` | 6 requirements |  |
 | locale | glibc locales, locale.conf and the time zone (Rocky Linux packages) | `rocky-9, rocky-10` | 3 requirements |  |
 | login_private_dirs | pam_namespace (libpam-modules, pam) | `ubuntu-24.04, rocky-9, rocky-10` | 7 requirements | `last-in-session` (storage L1, 2026-12-31 user) |
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |
@@ -340,7 +341,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | storage_scale_client | IBM Storage Scale | `5.2.3-6.5` | 21 requirements |  |
 | storage_scale_client | IBM Storage Scale GSKit (gpfs.gskit) | `8.0.55-19.1` | 1 requirements |  |
 | tigervnc | tigervnc | `1.16.2` | 3 requirements |  |
-| warewulf | Warewulf | `4.7.2` | 34 requirements |  |
+| warewulf | Warewulf | `4.7.2` | 35 requirements |  |
 | warewulf | Warewulf node images (warewulf-rockylinux) | `10.3` | 3 requirements |  |
 | warewulf | The distribution's DHCP, TFTP and iPXE packages under Warewulf | `rocky-9, rocky-10` | 2 requirements |  |
 | web_gateway | nginx | `1.30` | 8 requirements |  |

@@ -1,0 +1,13 @@
+---
+# The use of the host's disks (roles/local_disk) this role makes.
+_local_tmp: "{{ local_disk_uses.local_tmp }}"
+# Each login's instance parents go on the disk too where roles/login_private_dirs is on.
+_local_tmp_private: "{{ deepops_components[_local_tmp.private] | default('absent') in ['present', 'kept'] }}"
+_local_tmp_dirs: "{{ _local_tmp | local_disk_dirs(_local_tmp_private) }}"
+_local_tmp_mounts: "{{ _local_tmp | local_disk_mounts(_local_tmp_private) }}"
+_local_tmp_on_disks: "{{ local_disk_devices | length > 0 and not deepops_image_build | bool }}"
+
+# What this component installs, for its record (roles/component_record): the fstab
+# entries. Never the filesystem or what is on it: absent leaves both, unmounted from the
+# next boot. A node image holds no mount: each node's is its own (roles/warewulf).
+local_tmp_items: "{{ _local_tmp_mounts | map(attribute='file') | map('regex_replace', '^', 'mount:') | list if _local_tmp_on_disks | bool else [] }}"

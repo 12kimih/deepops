@@ -104,6 +104,7 @@ Every guide, by what you want to do. New here? Start with the [main README](../R
 | [Scratch](slurm-cluster/scratch.md) | Space that is cleaned up |
 | [Shared space](slurm-cluster/shared-space.md) | Common data and project folders |
 | [Disk quotas](deepops/disk-quota.md) | Limits per person |
+| [Local disks](deepops/local-disks.md) | A host's own disks: job scratch on nodes, /tmp on logins |
 | [I/O sharing](slurm-cluster/io-fairness.md) | Keeping one job from slowing storage for all |
 | [IBM Storage Scale](slurm-cluster/storage-scale-client.md) | The client on nodes |
 

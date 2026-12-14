@@ -11,8 +11,6 @@
   ansible.builtin.assert:
     that:
       - slurm_job_private_dirs | length > 0
-      - job_scratch_devices is not string
-      - job_scratch_devices | select('match', '^/dev/[^ ,]+$') | list | length == job_scratch_devices | length
       - job_scratch_size is match('^[1-9][0-9]*([GT]|%)$')
       - job_scratch_reserve is match('^[0-9]+%$')
       - (job_scratch_size is not match('.*%$')) or (job_scratch_size[:-1] | int + job_scratch_reserve[:-1] | int <= 100)
@@ -20,8 +18,7 @@
       - not job_scratch_file.startswith(slurm_job_private_base ~ '/')
     fail_msg: >-
       job_scratch holds slurm_job_private_dirs (now {{ slurm_job_private_dirs }}, which must
-      not be empty); job_scratch_devices is a list of disks under /dev (got
-      {{ job_scratch_devices }}); job_scratch_size is a percentage or a size in G or T (got
+      not be empty); job_scratch_size is a percentage or a size in G or T (got
       {{ job_scratch_size }}), job_scratch_reserve a percentage, the two together at most
       100%, and job_scratch_file an absolute path outside {{ slurm_job_private_base }}.
     quiet: true
@@ -30,10 +27,10 @@
 # every node's memory) and no mount. Each node's filesystem is made on its own disks by a
 # run on the booted node, and mounted from its own nodes.conf entry (roles/warewulf); its
 # array is assembled at boot from the disks' metadata, by mdadm's udev rules.
-- name: Install the XFS tools, and mdadm for several disks
-  repo_package:
-    name: "{{ ['xfsprogs'] + (['mdadm'] if job_scratch_devices | length > 1 or deepops_image_build | bool else []) }}"
-    state: present
+- name: Install the tools the filesystem is made with
+  ansible.builtin.include_role:
+    name: local_disk
+    tasks_from: tools
 
 # Which filesystem an image file would be on (_job_scratch_kind below).
 - name: Read the mounts as the kernel has them
@@ -80,7 +77,7 @@
 - name: Say a host in memory without disks keeps its job directories
   ansible.builtin.debug:
     msg: >-
-      {{ job_scratch_file | dirname }} is in memory and job_scratch_devices names no disk:
+      {{ job_scratch_file | dirname }} is in memory and local_disk_devices names no disk:
       no filesystem is made, and the job directories stay where they are (each job's
       files count in its memory). Name the node's own disks to give them one.
   when: _job_scratch_kind == 'none' and not deepops_image_build | bool
@@ -94,9 +91,17 @@
       drain the node and let its jobs end before the first deploy of job_scratch.
     quiet: true
 
-- name: Make the filesystem
-  ansible.builtin.include_tasks: "present-{{ _job_scratch_kind }}.yml"
-  when: _job_scratch_kind != 'none' and not deepops_image_build | bool
+- name: Make the filesystem on the host's own disks
+  ansible.builtin.include_role:
+    name: local_disk
+    tasks_from: make
+  vars:
+    local_disk_use: job_scratch
+  when: _job_scratch_kind == 'disks' and not deepops_image_build | bool
+
+- name: Make the filesystem in an image file
+  ansible.builtin.include_tasks: present-image.yml
+  when: _job_scratch_kind == 'image' and not deepops_image_build | bool
 
 # Mounted when it is not; a changed entry (options, image) of the live mount, which
 # running jobs' directories are in, waits for the next drained reboot (roles/maintenance

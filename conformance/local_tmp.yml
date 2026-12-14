@@ -1,0 +1,50 @@
+---
+# The temporary directories on a host's own disk (roles/local_tmp), made and mounted
+# through roles/local_disk, which roles/job_scratch shares: systemd's fstab mounts and
+# util-linux's wipefs, the distributions' own, unpinned. Read 2026-12-15 at the versions
+# each platform ships (systemd 252 on Rocky Linux 9, 255 on Ubuntu 24.04, 257 on Rocky
+# Linux 10; util-linux 2.37.4, 2.39.3, 2.40.2), the same text on each point below.
+upstreams:
+  - name: systemd mounts and util-linux wipefs (systemd, util-linux)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, rocky-9, rocky-10]
+    roles: [local_tmp]
+    release_notes: https://github.com/systemd/systemd/blob/main/NEWS
+    documents:
+      - {url: https://github.com/systemd/systemd/blob/v252/man/systemd.mount.xml, title: "systemd.mount(5), systemd 252 (255 and 257 the same on nofail, x-systemd.before, x-systemd.requires-mounts-for, x-systemd.device-timeout)", read: 2026-12-15}
+      - {url: https://github.com/util-linux/util-linux/blob/v2.37.4/misc-utils/wipefs.8.adoc, title: "wipefs(8), util-linux 2.37.4 (2.39.3 and 2.40.2 the same on erasing and BLKRRPART)", read: 2026-12-15}
+      - {url: https://github.com/util-linux/util-linux/blob/v2.37.4/misc-utils/wipefs.c, title: "wipefs.c, util-linux 2.37.4 (O_EXCL unless --force; BLKRRPART after a partition table is erased)", read: 2026-12-15}
+    requirements:
+      - id: nofail
+        text: 'nofail: "this mount will be only wanted, not required, by local-fs.target ... Moreover the mount unit is not ordered before these target units. This means that the boot will continue without waiting for the mount unit". Every entry of a use is nofail, so a boot without the disk goes on.'
+        source: https://github.com/systemd/systemd/blob/v252/man/systemd.mount.xml
+        code: [plugins/filter/local_disk.py#def local_disk_mounts]
+        verdict: conforms
+      - id: before-local-fs
+        text: 'x-systemd.before= "is particularly useful for mount point declarations with nofail option that are mounted asynchronously but need to be mounted before or after some unit start, for example, before local-fs.target unit." The temporary directories are mounted before local-fs.target, so systemd-tmpfiles and the services find them in place.'
+        source: https://github.com/systemd/systemd/blob/v252/man/systemd.mount.xml
+        code: [plugins/filter/local_disk.py#EARLY, roles/local_disk/vars/main.yml#local_disk_uses]
+        verdict: conforms
+      - id: requires-mounts-for
+        text: 'x-systemd.requires-mounts-for= "Configures a RequiresMountsFor= dependency between the created mount unit and other mount units." Each bind requires the filesystem it is bound from, so a missing disk leaves the directory as it was.'
+        source: https://github.com/systemd/systemd/blob/v252/man/systemd.mount.xml
+        code: [plugins/filter/local_disk.py#def local_disk_mounts]
+        verdict: conforms
+      - id: device-timeout
+        text: 'x-systemd.device-timeout= "Configure how long systemd should wait for a device to show up before giving up on an entry from /etc/fstab." One minute.'
+        source: https://github.com/systemd/systemd/blob/v252/man/systemd.mount.xml
+        code: [plugins/filter/local_disk.py#DEVICE_TIMEOUT]
+        verdict: conforms
+      - id: wipe-in-one-call
+        text: 'wipefs "calls the BLKRRPART ioctl when it has erased a partition-table signature to inform the kernel about the change ... when all specified signatures from all specified devices are already erased. This feature can be used to wipe content on partitions devices as well as partition table on a disk device, for example by wipefs -a /dev/sdc1 /dev/sdc2 /dev/sdc". A disk the site lets go is cleared so, its partitions then itself.'
+        source: https://github.com/util-linux/util-linux/blob/v2.37.4/misc-utils/wipefs.8.adoc
+        code: ["roles/local_disk/tasks/make.yml#Clear the disks the site lets go"]
+        verdict: conforms
+      - id: wipe-exclusive
+        text: Without --force wipefs opens each device with O_EXCL (wipefs.c, do_wipe), which the kernel refuses for a mounted filesystem, active swap or a device held by an array or volume; the role never passes --force, and refuses a disk in use before.
+        source: https://github.com/util-linux/util-linux/blob/v2.37.4/misc-utils/wipefs.c
+        code: ["roles/local_disk/tasks/make.yml#Clear the disks the site lets go", "roles/local_disk/tasks/make.yml#Read whether each disk is empty"]
+        verdict: conforms
+    commands:
+      - {command: "findmnt /tmp (the bind from the disk, /dev/<disk>[/tmp])", needs: [nofail, before-local-fs, requires-mounts-for, device-timeout]}

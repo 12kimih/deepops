@@ -1,0 +1,13 @@
+---
+dependencies:
+  - role: slurm_paths  # slurm_job_private_base (job_scratch's root)
+  - role: deepops_paths  # deepops_image_build
+  - role: retired_settings  # job_scratch_devices
+
+galaxy_info:
+  namespace: deepops
+  role_name: local_disk
+  author: DeepOps
+  description: A host's own disks made into one filesystem for one use, named once for the roles that use them and roles/warewulf
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

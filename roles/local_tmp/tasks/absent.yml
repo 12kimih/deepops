@@ -1,0 +1,10 @@
+---
+# The fstab entries go; the mounts stay until the next boot (people's files and
+# sessions are in them), and the filesystem and its files stay on the disk.
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: local_tmp
+    component_record_action: absent
+    component_record_items: "{{ local_tmp_items }}"

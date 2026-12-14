@@ -1,0 +1,120 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: local_tmp
+    component_record_action: begin
+    component_record_items: "{{ local_tmp_items }}"
+
+# A node image gets the tools alone: each of its nodes names its own disks, and gets its
+# mounts from its own nodes.conf entry (roles/warewulf).
+- name: Install the tools the filesystem is made with
+  ansible.builtin.include_role:
+    name: local_disk
+    tasks_from: tools
+
+- name: Say a host without disks keeps its temporary directories
+  ansible.builtin.debug:
+    msg: >-
+      local_disk_devices names no disk: {{ _local_tmp_dirs | map(attribute='path') | join(', ') }}
+      stay where they are. Name the host's own disk to put them on it.
+  when: local_disk_devices | length == 0 and not deepops_image_build | bool
+
+- name: Put the temporary directories on the disk
+  when: _local_tmp_on_disks | bool
+  vars:
+    _local_tmp_moving: >-
+      {{ (local_tmp_live.results | default([]) | rejectattr('skipped', 'defined')
+          | rejectattr('stdout', 'equalto', _local_tmp.label) | map(attribute='item.path') | list) }}
+  block:
+    - name: Make the filesystem on the host's own disks
+      ansible.builtin.include_role:
+        name: local_disk
+        tasks_from: make
+      vars:
+        local_disk_use: local_tmp
+
+    # Out of the way: nothing uses it until its directories are bound into place.
+    - name: Mount the filesystem
+      ansible.builtin.include_role:
+        name: maintenance
+        tasks_from: fstab_mount
+      vars:
+        maintenance_mount:
+          path: "{{ _local_tmp_mounts[0].file }}"
+          src: "{{ _local_tmp_mounts[0].spec }}"
+          fstype: "{{ _local_tmp_mounts[0].vfstype }}"
+          opts: "{{ _local_tmp_mounts[0].mntops }}"
+      when: not deepops_containerized | bool
+
+    # Root's alone: the directories are reached through their binds, never through it.
+    - name: Keep the filesystem's top to root
+      ansible.builtin.file:
+        path: "{{ _local_tmp.root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    # /tmp and /var/tmp as everyone's (1777); the instance parents root's with mode 0000,
+    # as pam_namespace requires (roles/login_private_dirs checks them again).
+    - name: Make the directories on it
+      ansible.builtin.file:
+        path: "{{ item.source }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop: "{{ _local_tmp_dirs }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    # Written now, mounted at the next boot: a bind over the live /tmp would hide what
+    # runs now keeps there (its sockets, tmux's, each service's private directories).
+    - name: Bind the directories into place from the next boot
+      ansible.builtin.include_role:
+        name: maintenance
+        tasks_from: fstab_mount
+      vars:
+        maintenance_mount:
+          path: "{{ local_tmp_bind.file }}"
+          src: "{{ local_tmp_bind.spec }}"
+          fstype: "{{ local_tmp_bind.vfstype }}"
+          opts: "{{ local_tmp_bind.mntops }}"
+        maintenance_mount_now: false
+      loop: "{{ _local_tmp_mounts[1:] }}"
+      loop_control:
+        loop_var: local_tmp_bind
+        label: "{{ local_tmp_bind.file }}"
+      when: not deepops_containerized | bool
+
+    - name: Read which directories are on the disk now
+      ansible.builtin.command:
+        argv: [findmnt, --noheadings, --output, LABEL, --mountpoint, "{{ item.path }}"]
+      loop: "{{ _local_tmp_dirs }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: local_tmp_live
+      changed_when: false
+      failed_when: local_tmp_live.rc not in [0, 1]  # 1: not a mount point
+      check_mode: false  # read-only; --check needs the result
+      when: not deepops_containerized | bool
+
+    - name: Ask for the reboot that moves them
+      ansible.builtin.include_role:
+        name: maintenance
+        tasks_from: reboot_request
+      vars:
+        maintenance_reason: >-
+          put {{ _local_tmp_moving | join(', ') }} on the local disk (the filesystem
+          {{ _local_tmp.label }} is mounted at {{ _local_tmp.root }} meanwhile)
+      when: _local_tmp_moving | length > 0 and not ansible_check_mode
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: local_tmp
+    component_record_action: present
+    component_record_items: "{{ local_tmp_items }}"

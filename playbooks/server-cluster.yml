@@ -295,6 +295,13 @@
   vars:
     deepops_phase: install
 
+- name: Put the temporary directories on the hosts' own disks
+  import_playbook: generic/local-tmp.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - local-tmp
+
 - name: Give each login its own temporary directories
   import_playbook: generic/login-private-dirs.yml
   vars:
@@ -465,6 +472,13 @@
   import_playbook: generic/login-private-dirs.yml
   vars:
     deepops_phase: remove
+
+- name: Take the temporary directories off the hosts' own disks where no longer wanted
+  import_playbook: generic/local-tmp.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - local-tmp
 
 - name: Remove the SSH session limit where it is no longer wanted
   import_playbook: generic/ssh-rate.yml

@@ -1,0 +1,14 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: local_tmp}
+  - role: deepops_paths  # deepops_image_build, deepops_containerized
+  - role: local_disk  # local_disk_devices, local_disk_uses
+
+galaxy_info:
+  namespace: deepops
+  role_name: local_tmp
+  author: DeepOps
+  description: /tmp and /var/tmp, and each login's own instances of them, on the host's own disk
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

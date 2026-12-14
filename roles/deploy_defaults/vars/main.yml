@@ -527,6 +527,13 @@ deepops_component_registry:
       - {switch: "{{ slurm_enable_disk_quota }}", group: slurm-nfs}
       - {switch: "{{ slurm_enable_disk_quota }}", group: scratch-server}
       - {switch: "{{ server_enable_disk_quota }}", group: server-cluster}
+  # The temporary directories on the host's own disk (local_disk_devices), before each
+  # login's own instances of them are made there.
+  local_tmp:
+    user: [login_tmp_disk]
+    rules:
+      - {switch: "{{ slurm_enable_local_tmp }}", group: slurm-login}
+      - {switch: "{{ server_enable_local_tmp }}", group: server-cluster}
   # Each login's own /tmp and /var/tmp on the login nodes (pam_namespace).
   login_private_dirs:
     user: [login_private_tmp]

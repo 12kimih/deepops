@@ -1,0 +1,83 @@
+# A host's own disks
+
+A host's spare local disks serve one use, chosen by the component on the host that uses
+them: the job directories on a compute node (`roles/job_scratch`,
+[job-scoped cleanup](../slurm-cluster/epilog-job-scoped-cleanup.md)), the temporary
+directories on a login node (`roles/local_tmp`). The disks, the filesystem made on them
+and its mounts are one mechanism, `roles/local_disk`, which both roles and
+`roles/warewulf` read.
+
+## The disks
+
+Name them per host, in its `host_vars`, by a stable name: the kernel's names (`sda`,
+`nvme0n1`) follow the order it found the disks in, which can change at a boot.
+
+```yaml
+# config/host_vars/<host>.yml
+local_disk_devices: [/dev/disk/by-id/<disk>]   # ls -l /dev/disk/by-id /dev/disk/by-path
+local_disk_wipe: []                            # those of them that may be cleared first
+```
+
+One disk is formatted as it is; several are striped into one md RAID 0 first (what the
+uses keep there is temporary). The filesystem is XFS with the use's label (`job-scratch`,
+`local-tmp`), found by it at every run and every boot; once there, it is taken as it is.
+
+The role formats only whole disks that hold nothing: no partition table, filesystem or
+array metadata. A disk that holds anything stops the run, saying what it holds, and
+nothing is changed, unless `local_disk_wipe` names it: then its partitions' and its own
+signatures are erased (`wipefs --all`) and the filesystem made. A disk in use (mounted,
+swap, a member of an active array or volume group) is never cleared. Read a disk before
+naming it:
+
+```bash
+lsblk -o NAME,SIZE,TYPE,MODEL,FSTYPE,LABEL,MOUNTPOINT /dev/disk/by-id/<disk>
+wipefs --no-act /dev/disk/by-id/<disk>
+```
+
+A host's disks serve one use: a host where two components that use them are on is refused.
+
+## The uses
+
+| Use | Component, switch | Filesystem at | Bound from it |
+|---|---|---|---|
+| `job_scratch` | `slurm_enable_job_scratch` (slurm-node) | `slurm_job_private_base`, `noatime,nodev,nosuid,prjquota` | nothing: the filesystem is the job directories' base |
+| `local_tmp` | `slurm_enable_local_tmp` (slurm-login), `server_enable_local_tmp` | `/var/lib/local-tmp`, `nodev,nosuid`, root's 0700 | `/tmp`, `/var/tmp` (1777); where `login_private_dirs` is on, its instance parents `/tmp-inst`, `/var/tmp-inst` (root's, 0000) |
+
+Every entry is `nofail` with a one-minute device timeout: a boot that does not find the
+disk goes on without it (a Warewulf node would otherwise wait in emergency mode, out of
+reach). For job_scratch slurmd then stays stopped and the node shows down; for local_tmp
+each bind requires the filesystem's mount (`x-systemd.requires-mounts-for`), so the
+directories stay on the root filesystem as before. local_tmp's entries are ordered before
+`local-fs.target` (`x-systemd.before`), which `nofail` alone drops (systemd.mount(5)), so
+systemd-tmpfiles and every service find the directories in place.
+
+local_tmp makes the filesystem and mounts it at `/var/lib/local-tmp` at once, and writes
+the binds for the next boot: a bind over the live `/tmp` would hide what runs now keeps
+there (sockets, tmux sessions, each service's private directories). The run asks for the
+reboot (`/var/run/reboot-required`, `roles/maintenance`). What is on the disk survives a
+reboot; the host's own systemd-tmpfiles rule cleans it daily by age (Rocky Linux: 10 days
+in `/tmp`, 30 in `/var/tmp`; Ubuntu: `/tmp` emptied at boot too, `/var/tmp` never), and
+roles/login_private_dirs keeps each person's instances by the same rule.
+
+## Warewulf nodes
+
+Warewulf writes a node's `/etc/fstab` at every boot, so a node's mounts come from its own
+entry in `nodes.conf` (`roles/warewulf`: `warewulf_fstab`, then its use's mounts), and
+the node image carries the tools (xfsprogs, mdadm). The filesystem is made by a run of
+the component's playbook on the booted node, once: Warewulf's own disk provisioning
+(Ignition) is a tech preview, and "The necessary file system may alternatively be
+prepared out-of-band" (Warewulf 4.7, Provisioning disks). The order for a node:
+
+1. the component's playbook on the booted node (makes the filesystem, the directories on it);
+2. `playbooks/provisioning/warewulf.yml` (the node's entry in `nodes.conf`);
+3. `playbooks/provisioning/warewulf-image.yml` (the tools in the image);
+4. a reboot of the node.
+
+A node rebooted before step 1 boots without the mounts (`nofail`) and keeps its
+directories in memory until the next boot after it.
+
+## Checking
+
+`validate_user_paths.py` (step `login_tmp_disk`) proves, as a user on a login node, that
+`/tmp` is on the disk where `/etc/fstab` puts it there; `findmnt /tmp` shows the bind
+(`/dev/<disk>[/tmp]`).

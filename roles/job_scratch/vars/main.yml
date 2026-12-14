@@ -3,11 +3,11 @@
 # land on the root filesystem again. A host with no mount there (a Warewulf node without
 # disks, booted from an image that has the drop-in) has nothing to wait for.
 _job_scratch_dropin: /etc/systemd/system/slurmd.service.d/job-scratch.conf
-# Several disks striped into one, under the name mdadm gives the array.
-_job_scratch_array: /dev/md/job-scratch
-_job_scratch_on_disks: "{{ job_scratch_devices | length > 0 }}"
+# On the host's own disks (roles/local_disk): their filesystem's mount, the one entry of
+# the job_scratch use, which a Warewulf node gets from its nodes.conf entry instead.
+_job_scratch_on_disks: "{{ local_disk_devices | length > 0 }}"
 _job_scratch_entry: >-
-  {{ job_scratch_disk_mount if _job_scratch_on_disks
+  {{ (local_disk_uses.job_scratch | local_disk_mounts)[0] if _job_scratch_on_disks
      else {'spec': job_scratch_file, 'file': slurm_job_private_base, 'vfstype': 'xfs',
            'mntops': 'loop,noatime,nodev,nosuid,prjquota'} }}
 # Its size for slurm.conf, read afresh on every fact gathering (cached facts are a day old).

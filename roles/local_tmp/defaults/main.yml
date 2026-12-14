@@ -1,0 +1,27 @@
+---
+# present, absent or kept (docs/deepops/component-state.md): /tmp and /var/tmp on the
+# host's own disk (local_disk_devices, roles/local_disk), and where each login has its
+# own (roles/login_private_dirs) every person's instances of them too, instead of the
+# root filesystem: on a Warewulf node that is memory, which what people leave there
+# takes from everything else, and no disk stops it before the host runs short. A deploy
+# sets it from deepops_components (slurm_enable_local_tmp, on slurm-login).
+#
+# One XFS filesystem, labelled local-tmp, mounted at /var/lib/local-tmp (local_disk_uses,
+# roles/local_disk), each directory a directory of it bound into place, all mounted
+# before local-fs.target so systemd-tmpfiles and every service find them there; a boot
+# that does not find the disk in a minute goes on with the directories on the root
+# filesystem, as before. The filesystem is made and mounted out of the way at once; the
+# directories move onto it at the next boot (a reboot is asked for: what runs now keeps
+# its files, sockets and tmux sessions where they are). On a Warewulf node the mounts
+# come from its own entry in nodes.conf (roles/warewulf), its image carries the tools.
+#
+# The cleanup is the host's own: systemd-tmpfiles-clean.timer, daily, removes what was
+# not used for the age the distribution's rule gives each directory (Rocky Linux: 10
+# days in /tmp, 30 in /var/tmp; Ubuntu: /tmp emptied at boot too, /var/tmp never), and
+# roles/login_private_dirs keeps each person's instances by the same rule. On a disk
+# what is there survives a reboot until that age.
+#
+# A host whose local_disk_devices names no disk keeps its directories where they are.
+# absent removes the entries; the directories go back to the root filesystem at the
+# next boot, the files on the disk stay there.
+local_tmp_state: present

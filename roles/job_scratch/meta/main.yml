@@ -3,7 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: job_scratch}
   - role: slurm_paths  # slurm_job_private_base, slurm_job_private_dirs
-  - role: job_scratch_defaults  # job_scratch_devices, job_scratch_disk_mount
+  - role: local_disk  # local_disk_devices, local_disk_uses (the disks' filesystem and its mount)
   - role: deepops_paths  # deepops_containerized, deepops_memory_filesystems
 
 galaxy_info:

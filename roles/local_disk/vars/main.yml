@@ -1,0 +1,35 @@
+---
+# What each use of a host's own disks makes of them (plugins/filter/local_disk.py): the
+# filesystem's label, where it is mounted, its mount options, whether it is mounted
+# before local-fs.target (early), the directories it holds as {path: mode}, each bound
+# into place from the filesystem, and the component whose per-login instance parents
+# (roles/login_private_dirs) it holds too where that component is on the host. Each
+# use is the component of its name; one host's disks serve one use. Role vars: structure,
+# never set.
+local_disk_uses:
+  # The job directories' base is the filesystem itself.
+  job_scratch:
+    label: job-scratch
+    root: "{{ slurm_job_private_base }}"
+    options: noatime,nodev,nosuid,prjquota
+    early: false
+    dirs: {}
+  # /tmp and /var/tmp, and each login's own instances of them, bound from a filesystem
+  # mounted out of the way; before local-fs.target, so systemd-tmpfiles and every
+  # service find them in place. Access times kept (relatime): the age systemd-tmpfiles
+  # cleans by counts reads.
+  local_tmp:
+    label: local-tmp
+    root: /var/lib/local-tmp
+    options: nodev,nosuid
+    early: true
+    dirs: {/tmp: "1777", /var/tmp: "1777"}
+    private: login_private_dirs
+
+# The uses whose component is on this host (deepops_components, roles/deploy_defaults):
+# the one its disks serve.
+local_disk_claims: >-
+  {{ local_disk_uses | select('in', deepops_components | dict2items
+       | selectattr('value', 'in', ['present', 'kept']) | map(attribute='key') | list) | list }}
+# Several disks striped into one, under the name mdadm gives the array.
+_local_disk_array: "/dev/md/{{ local_disk_uses[local_disk_use].label }}"

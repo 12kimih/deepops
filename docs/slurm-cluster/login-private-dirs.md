@@ -47,7 +47,9 @@ ansible-playbook -K -e component_record_host_view=true playbooks/slurm-cluster/c
 
 So `docker run -v /tmp/x:/x` from a login mounts the daemon's `/tmp/x`, not the
 person's: give Docker a path under the home. Files are counted to their owner's quota on
-the root filesystem as before.
+the root filesystem as before. Where the host has a disk of its own for them
+(`slurm_enable_local_tmp`, [local disks](../deepops/local-disks.md)), the directories and
+the instance parents are on it, not on the root filesystem (on a Warewulf node, memory).
 
 ## Safety
 

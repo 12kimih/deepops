@@ -74,20 +74,22 @@ _warewulf_node_mounts: >-
                           'options': entry.mntops | default('defaults')}) -%}
   {%- endfor -%}
   {{ out }}
-# Each node's mounts of its own, {node: [fstab entries]}: its job directories' disks,
-# on a node of [warewulf-node] job_scratch is on for that names its disks
-# (job_scratch_devices, roles/job_scratch_defaults). The filesystem is made by a run on
-# the booted node (roles/job_scratch); its mount is here, since Warewulf writes a node's
-# /etc/fstab at every boot.
+# Each node's mounts of its own, {node: [fstab entries]}: the filesystem on its own disks
+# (local_disk_devices, roles/local_disk) and the directories bound from it, on a node of
+# [warewulf-node] that names disks and has a component that uses them (job_scratch,
+# local_tmp: local_disk_uses). The filesystem is made by a run on the booted node (the
+# component's role); its mounts are here, since Warewulf writes a node's /etc/fstab at
+# every boot ("The necessary file system may alternatively be prepared out-of-band",
+# Provisioning disks).
 _warewulf_node_own_fstab: >-
-  {%- set out = {} -%}
-  {%- set scratch = deepops_component_registry | component_hosts(groups, 'job_scratch', deepops_component_removals) -%}
-  {%- for node in groups | machines('warewulf-node') if node in scratch -%}
-  {%-   if (hostvars[node].job_scratch_devices | default([])) | length > 0 -%}
-  {%-     set _ = out.update({node: [job_scratch_disk_mount]}) -%}
-  {%-   endif -%}
+  {%- set on = {} -%}
+  {%- for use, spec in local_disk_uses.items() -%}
+  {%-   for component in [use] + ([spec.private] if spec.private is defined else []) -%}
+  {%-     set _ = on.update({component: deepops_component_registry
+                             | component_hosts(groups, component, deepops_component_removals)}) -%}
+  {%-   endfor -%}
   {%- endfor -%}
-  {{ out }}
+  {{ local_disk_uses | local_disk_node_mounts(hostvars, groups | machines('warewulf-node'), on) }}
 # What the image play read of each node the image boots (the play on warewulf-node,
 # playbooks/provisioning/warewulf-image.yml): its name, memory and local facts (roles/facts),
 # for every node it reached with every hardware fact (hardware_known: facts cached from

@@ -51,6 +51,8 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/wwinit/rootfs/warewulf/run-init, title: "wwinit's run-init (each /warewulf/init.d script run with sh, in name order, before init)", read: 2026-12-13}
       - {url: https://www.freedesktop.org/software/systemd/man/latest/systemd.path.html, title: "systemd.path (PathChanged: activated when a file open for writing is closed)", read: 2026-12-13}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/troubleshooting/troubleshooting.rst, title: "Troubleshooting (container runtimes need a tmpfs root; tmpfs and NUMA)", read: 2026-12-12}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/disks.rst, title: "Provisioning disks (Ignition a tech preview; ignition and sgdisk in the image; prepared out-of-band)", read: 2026-12-15}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/fstab/rootfs/etc/fstab.ww, title: "The fstab overlay's template (a node's resources fstab entries: spec, file, vfstype, mntops, freq, passno)", read: 2026-12-15}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/selinux.rst, title: "SELinux-enabled Images (tmpfs root, the image's /etc/sysconfig/selinux)", read: 2026-12-12}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/wwinit/rootfs/warewulf/init.d/90-selinux, title: "wwinit's SELinux prescript (selinux=0, a rootfs root, then load_policy and restorecon)", read: 2026-12-12}
     requirements:
@@ -146,6 +148,11 @@ upstreams:
         text: 'The packaged nodes.conf''s default profile (runtime overlays hosts and ssh.authorized_keys, the system overlays, kernel args quiet crashkernel=no net.ifnames=1, init /sbin/init, root initramfs, ipxe template default, ipmi template); each node includes it, with root tmpfs instead (node-root). Its fstab resources mount the server''s /home and /opt, which the role does not export (nfs-separate): warewulf_fstab instead.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/etc/nodes.conf
         code: [roles/warewulf/templates/nodes.conf.j2, roles/warewulf/defaults/main.yml#warewulf_kernel_args]
+        verdict: conforms
+      - id: node-own-disks
+        text: 'Warewulf''s disk provisioning is "a tech preview" that needs ignition and sgdisk in the image, and "The necessary file system may alternatively be prepared out-of-band" (Provisioning disks). A node''s own disks get their filesystem from a run of the component''s role on the booted node, and their mounts as the node''s resources fstab entries, which the fstab overlay writes into its /etc/fstab at every boot (spec, file, vfstype, mntops).'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/disks.rst
+        code: [roles/warewulf/vars/main.yml#_warewulf_node_own_fstab, plugins/filter/warewulf.py#def warewulf_nodes, plugins/filter/local_disk.py#def local_disk_node_mounts, roles/local_disk/tasks/make.yml]
         verdict: conforms
       - id: node-sets
         text: '"It''s possible to create multiple profiles, and even to apply multiple profiles to each node", one of them setting the image (Node Profiles, Multiple Profiles). Each node set is a profile of its name on top of default, setting its own image: login hosts boot an image the roles deploy for the login groups, the compute nodes theirs, and each set''s profile replaces only the fields warewulf_node_sets names for it (a login''s default route leaves by its public interface).'

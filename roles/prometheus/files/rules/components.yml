@@ -168,6 +168,9 @@ groups:
         labels: {component: lmod, playbook: playbooks/slurm-cluster/lmod.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: local_tmp, playbook: playbooks/generic/local-tmp.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: locale, playbook: playbooks/generic/locale.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

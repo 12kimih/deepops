@@ -1,0 +1,27 @@
+---
+# A host's own disks, made into one filesystem for the one use a component on the host
+# has for them (local_disk_uses, vars): the job directories on a compute node
+# (roles/job_scratch), the temporary directories on a login node (roles/local_tmp).
+# roles/warewulf reads them too: a Warewulf node gets the mounts from its own entry in
+# nodes.conf, since Warewulf writes a node's /etc/fstab at every boot.
+#
+# Whole disks by a stable name (/dev/disk/by-id/..., /dev/disk/by-path/...): the
+# kernel's names (sda, nvme0n1) follow the order it found the disks in, which can change
+# at a boot. The names serve only to make the filesystem; from then on it is found by its
+# label, at every run and every boot. One disk is formatted as it is; several are striped
+# into one first (an md RAID 0: what the uses keep there is temporary, so nothing is kept
+# twice). A filesystem with the use's label is taken as it is, and nothing is cleared. A
+# host whose root filesystem lives in memory (a Warewulf node) keeps those places in its
+# memory without them. []: no disk of its own (job_scratch then makes an image file on
+# the root filesystem, roles/job_scratch; local_tmp leaves the directories where they
+# are). Set per host (host_vars).
+local_disk_devices: []
+# Those of local_disk_devices that may be cleared of whatever they hold (a partition
+# table, filesystems, an old install, RAID or LVM metadata) before the filesystem is
+# made: the role never clears a disk unless named here, and stops at one that holds
+# anything, saying what. Only while the use's filesystem is not there yet: once made it
+# is found by its label and nothing is cleared again. A disk in use (mounted, swap, a
+# member of an active array or volume group) is never cleared. Name a disk here only
+# once nothing on it is wanted; take it out after the first deploy if the disk may be
+# replaced by one whose data matters.
+local_disk_wipe: []

@@ -161,7 +161,6 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── io_usage
 │   ├── job_notice
 │   ├── job_scratch
-│   ├── job_scratch_defaults
 │   ├── journald
 │   ├── k8s-internal-container-registry
 │   ├── kerberos_client
@@ -169,6 +168,8 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── ldap_server
 │   ├── lmod
 │   ├── local_accounts
+│   ├── local_disk
+│   ├── local_tmp
 │   ├── locale
 │   ├── login_private_dirs
 │   ├── login_shells

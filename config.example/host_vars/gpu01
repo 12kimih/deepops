@@ -8,3 +8,9 @@
 # This host's GPU cap when it must differ from its model's
 # (nvidia_power_limit_watts_by_model in group_vars; roles/nvidia_power_limit).
 #nvidia_power_limit_watts: 450  # example
+
+# This host's own disks, by a stable name, for the use a component on it has for them
+# (job_scratch on a compute node, local_tmp on a login node; docs/deepops/local-disks.md),
+# and those of them that may be cleared of what they hold first
+#local_disk_devices: [/dev/disk/by-id/nvme-EXAMPLE_SERIAL1, /dev/disk/by-id/nvme-EXAMPLE_SERIAL2]  # example
+#local_disk_wipe: []

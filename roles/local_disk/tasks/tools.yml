@@ -1,0 +1,8 @@
+---
+# The tools the filesystem is made and assembled with: XFS's, and mdadm for several disks.
+# A node image gets mdadm whatever its own host names: each of its nodes names its own
+# disks, and their arrays are assembled at boot by mdadm's udev rules.
+- name: Install the XFS tools, and mdadm for several disks
+  repo_package:
+    name: "{{ ['xfsprogs'] + (['mdadm'] if local_disk_devices | length > 1 or deepops_image_build | bool else []) }}"
+    state: present

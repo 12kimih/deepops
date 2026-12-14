@@ -74,6 +74,7 @@ deepops_platforms:
       - kerberos_client
       - ldap_server
       - lmod
+      - local_tmp
       - locale
       - login_private_dirs
       - login_shells

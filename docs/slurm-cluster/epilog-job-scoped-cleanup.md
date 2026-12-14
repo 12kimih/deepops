@@ -112,7 +112,8 @@ loop-mounted at the base
 (`nodev,nosuid,noatime`, with `prjquota` so a limit per job needs no remount).
 slurmd starts only with it mounted.
 
-A node with empty disks of its own takes them instead (`job_scratch_devices`): one is
+A node with empty disks of its own takes them instead (`local_disk_devices`,
+[local disks](../deepops/local-disks.md)): one is
 formatted as it is, several are striped into one md RAID 0 first, and the filesystem
 is labelled `job-scratch` and mounted by its label, so every boot finds it whatever
 names the kernel gave the disks. A Warewulf node gets the mount from its own entry in
@@ -121,7 +122,8 @@ its image the tools and slurmd's ordering, and a run on the booted node makes th
 filesystem once (`playbooks/slurm-cluster/job-scratch.yml`). That is the way for a node whose root filesystem
 lives in memory (a Warewulf node), where the base would otherwise be memory a job's
 `/tmp` takes from its own allocation. The role formats only whole disks that hold
-nothing (no partition table, filesystem or array metadata) and stops on any other; a
+nothing (no partition table, filesystem or array metadata) and stops on any other,
+unless `local_disk_wipe` names it; a
 boot that does not find the filesystem in a minute goes on without it, and slurmd then
 stays stopped, so the node shows down rather than running jobs with their `/tmp` in
 memory. A node image never holds an image file or a mount: nodes of one image that

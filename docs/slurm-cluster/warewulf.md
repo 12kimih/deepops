@@ -50,10 +50,13 @@ warewulf_fstab:                  # what every node mounts
 
 Warewulf writes each node's `/etc/fstab` at every boot from these entries (its `fstab`
 overlay), so a line a role writes into the image never reaches a node. A node's own
-mounts are its own entries: a node with `job_scratch_devices` (and job_scratch on) gets
-`warewulf_fstab` and then its job directories' disks (`job_scratch_disk_mount`,
-roles/job_scratch_defaults), and a run on the booted node makes that filesystem once
-(`playbooks/slurm-cluster/job-scratch.yml`).
+mounts are its own entries: a node with `local_disk_devices` and a component that uses
+them (job_scratch on a compute node, local_tmp on a login node) gets `warewulf_fstab`
+and then that use's mounts (`local_disk_uses`, roles/local_disk), and a run on the
+booted node makes the filesystem once (the component's playbook): Warewulf's own disk
+provisioning through Ignition is a tech preview, and "The necessary file system may
+alternatively be prepared out-of-band" (Provisioning disks).
+[docs/deepops/local-disks.md](../deepops/local-disks.md) says what each use mounts.
 
 Name each interface by the predictable name the kernel and udev give it (`eno1`,
 `ibp65s0`; `udevadm test-builtin net_id /sys/class/net/<if>` prints it on a running

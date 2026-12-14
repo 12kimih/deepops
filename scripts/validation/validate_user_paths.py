@@ -680,6 +680,28 @@ def login_private_tmp(ctx):
     return "own /tmp"
 
 
+MEMORY_FSTYPES = {"tmpfs", "ramfs", "rootfs"}
+
+
+@step("login_tmp_disk", "local")
+def login_tmp_disk(ctx):
+    """This login's /tmp is on the host's own disk where /etc/fstab puts it on one
+    (roles/local_tmp): mounted there, not memory, and writable."""
+    fstab = Path("/etc/fstab")
+    entries = [ln.split() for ln in (fstab.read_text().splitlines() if fstab.exists() else [])]
+    if not any(len(e) > 1 and not e[0].startswith("#") and e[1] == "/tmp" for e in entries):
+        raise Skip("/etc/fstab puts no filesystem at /tmp")
+    fstype = ctx.must(["findmnt", "-n", "-o", "FSTYPE", "-T", "/tmp"], timeout=10, what="findmnt").strip()
+    if fstype in MEMORY_FSTYPES:
+        raise Fail(
+            f"/tmp is {fstype}, memory: the disk was not mounted at the last boot (or no boot since the deploy)"
+        )
+    with tempfile.NamedTemporaryFile(dir="/tmp", prefix="deepops-marker-") as marker:
+        marker.write(b"x")
+        marker.flush()
+    return f"/tmp on {fstype}, writable"
+
+
 @step("home_links", "local")
 def home_links(ctx):
     """Each entry roles/home_links keeps of this person's home is a link to their own
