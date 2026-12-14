@@ -115,6 +115,8 @@ upstreams:
     unaudited: [rocky-9]
     unaudited_reason: Ubuntu's package; dnf-automatic restarts nothing and the role installs no needrestart on the RHEL family.
     roles: [os_updates]
+    packages: {ubuntu-24.04: needrestart}
+    upstream: 'git https://github.com/liske/needrestart v(\d+)\.(\d+)'
     release_notes: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
     documents:
       - {url: https://ubuntu.com/server/docs/how-to/software/automatic-updates/, title: Automatic updates (Ubuntu Server), read: 2026-12-06}

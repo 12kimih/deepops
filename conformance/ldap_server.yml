@@ -9,6 +9,8 @@ upstreams:
     scheme: distro
     version: [ubuntu-24.04]
     roles: [ldap_server]
+    packages: {ubuntu-24.04: slapd}
+    upstream: 'git https://git.openldap.org/openldap/openldap.git OPENLDAP_REL_ENG_(\d+)_(\d+)_(\d+)'
     release_notes: https://www.openldap.org/software/release/
     documents:
       - {url: "https://www.openldap.org/doc/admin26/security.html", title: "OpenLDAP 2.6 Administrator's Guide, Security Considerations", read: 2026-12-06}

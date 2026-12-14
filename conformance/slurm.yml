@@ -478,6 +478,8 @@ upstreams:
     scheme: distro
     version: [rocky-10, rocky-9, ubuntu-24.04]
     roles: [slurm]
+    packages: {ubuntu-24.04: munge, rocky-9: munge, rocky-10: munge}
+    upstream: 'git https://github.com/dun/munge munge-(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/dun/munge/tags
     documents:
       - {url: https://github.com/dun/munge/wiki/Installation-Guide, title: MUNGE Installation Guide, read: 2026-12-10}

@@ -11,6 +11,8 @@ upstreams:
     scheme: distro
     version: [ubuntu-24.04, rocky-9, rocky-10]
     roles: [rsyslog_server, rsyslog_defaults]
+    packages: {ubuntu-24.04: rsyslog, rocky-9: rsyslog, rocky-10: rsyslog}
+    upstream: 'git https://github.com/rsyslog/rsyslog v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/rsyslog/rsyslog/releases
     documents:
       - {url: https://docs.rsyslog.com/doc/configuration/input_directives/rsconf1_allowedsender.html, title: "$AllowedSender (current docs)", read: 2026-12-06}

@@ -14,6 +14,8 @@ upstreams:
     unaudited: [rocky-9, rocky-10]
     unaudited_reason: The Rocky Linux package is the next record, read for both releases.
     roles: [sshd]
+    packages: {ubuntu-24.04: openssh-server}
+    upstream: 'git https://github.com/openssh/openssh-portable V_(\d+)_(\d+)_P(\d+)'
     release_notes: https://www.openssh.org/releasenotes.html
     documents:
       - {url: "https://ubuntu.com/server/docs/how-to/security/openssh-server/", title: "Ubuntu Server, OpenSSH server", read: 2026-12-06}
@@ -120,6 +122,8 @@ upstreams:
     unaudited: [ubuntu-24.04]
     unaudited_reason: The Ubuntu package is the record above.
     roles: [sshd]
+    packages: {rocky-9: openssh-server, rocky-10: openssh-server}
+    upstream: 'git https://github.com/openssh/openssh-portable V_(\d+)_(\d+)_P(\d+)'
     release_notes: https://www.openssh.com/releasenotes.html
     documents:
       - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/securing_networks/Red_Hat_Enterprise_Linux-9-Securing_networks-en-US.pdf", title: "RHEL 9 Securing networks, chapter 1 (1.3 Setting key-based authentication as the only method; 1.6 Making OpenSSH more secure)", read: 2026-12-10}

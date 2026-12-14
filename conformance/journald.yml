@@ -10,6 +10,8 @@ upstreams:
     scheme: distro
     version: [ubuntu-24.04, rocky-9, rocky-10]
     roles: [journald]
+    packages: {ubuntu-24.04: systemd, rocky-9: systemd, rocky-10: systemd}
+    upstream: 'git https://github.com/systemd/systemd v(\d+)'
     release_notes: https://launchpad.net/ubuntu/noble/+source/systemd/+changelog
     documents:
       - {url: https://www.freedesktop.org/software/systemd/man/255/journald.conf.html, title: journald.conf(5) (systemd 255), read: 2026-12-10}

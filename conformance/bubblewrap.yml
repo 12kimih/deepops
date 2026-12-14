@@ -11,6 +11,8 @@ upstreams:
     unaudited: [rocky-9]
     unaudited_reason: The Rocky Linux package is the record below.
     roles: [bubblewrap, apparmor_userns]
+    packages: {ubuntu-24.04: bubblewrap}
+    upstream: 'git https://github.com/containers/bubblewrap v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/containers/bubblewrap/releases
     documents:
       - {url: https://github.com/containers/bubblewrap/blob/main/README.md, title: bubblewrap README, read: 2026-12-06}
@@ -71,6 +73,8 @@ upstreams:
     unaudited: [ubuntu-24.04]
     unaudited_reason: The Ubuntu package is the record above.
     roles: [bubblewrap]
+    packages: {rocky-9: bubblewrap}
+    upstream: 'git https://github.com/containers/bubblewrap v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/containers/bubblewrap/releases
     documents:
       - {url: https://github.com/containers/bubblewrap/blob/main/README.md, title: bubblewrap README, read: 2026-12-14}

@@ -426,6 +426,21 @@ class Gate(unittest.TestCase):
         self.edit("roles/platforms/vars/main.yml", "pending: [app]", "pending: []")
         self.assertFails("now names ubuntu-26.04")
 
+    def test_a_distro_record_names_its_packages_and_their_upstream_together(self):
+        named = DISTRO.replace(
+            "    roles: [app]\n",
+            "    roles: [app]\n    packages: {ubuntu-24.04: tool}\n"
+            "    upstream: 'git https://example.org/tool v(\\d+)\\.(\\d+)'\n",
+        )
+        self.write("conformance/app.yml", RECORD + named)
+        self.assertEqual(self.problems(), [])
+        self.write("conformance/app.yml", RECORD + named.replace("ubuntu-24.04: tool", "rocky-9: tool"))
+        self.assertFails("packages names a package for each of the record's platforms")
+        self.write("conformance/app.yml", RECORD + named.replace("'git https", "'manual https"))
+        self.assertFails("upstream is a git or pypi source")
+        self.write("conformance/app.yml", RECORD + named.replace("    packages: {ubuntu-24.04: tool}\n", ""))
+        self.assertFails("packages and upstream go together")
+
     def test_a_distro_record_reads_a_mapping_of_releases(self):
         self.edit("roles/app/defaults/main.yml", "app_force", 'app_images:\n  "24.04": x\napp_force')
         self.write(

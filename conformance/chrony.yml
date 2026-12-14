@@ -16,6 +16,8 @@ upstreams:
     unaudited: [rocky-9, rocky-10]
     unaudited_reason: The Rocky Linux package is the next record, read for both releases.
     roles: [deepops_chrony]
+    packages: {ubuntu-24.04: chrony}
+    upstream: 'git https://gitlab.com/chrony/chrony (\d+)\.(\d+)(?:\.(\d+))?'
     release_notes: https://chrony-project.org/news.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man5/chrony.conf.5.html, title: chrony.conf(5) (chrony 4.5), read: 2026-12-06}
@@ -102,6 +104,8 @@ upstreams:
     unaudited: [ubuntu-24.04]
     unaudited_reason: The Ubuntu package is the record above.
     roles: [deepops_chrony]
+    packages: {rocky-9: chrony, rocky-10: chrony}
+    upstream: 'git https://gitlab.com/chrony/chrony (\d+)\.(\d+)(?:\.(\d+))?'
     release_notes: https://chrony-project.org/news.html
     documents:
       - {url: https://chrony-project.org/doc/4.8/chrony.conf.html, title: "chrony.conf(5), chrony 4.8 (the version of Rocky Linux 9.9 and 10.3)", read: 2026-12-10}

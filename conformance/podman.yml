@@ -11,6 +11,8 @@ upstreams:
     unaudited: [rocky-9, rocky-10]
     unaudited_reason: The Rocky Linux packages are the record below.
     roles: [podman]
+    packages: {ubuntu-24.04: podman}
+    upstream: 'git https://github.com/containers/podman v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://raw.githubusercontent.com/containers/podman/v4.9.3/RELEASE_NOTES.md
     documents:
       - {url: https://raw.githubusercontent.com/containers/podman/v4.9.3/docs/tutorials/rootless_tutorial.md, title: Basic setup and use of Podman in a rootless environment, read: 2026-12-06}
@@ -119,6 +121,8 @@ upstreams:
     unaudited: [ubuntu-24.04]
     unaudited_reason: The Ubuntu package is the record above.
     roles: [podman]
+    packages: {rocky-9: podman, rocky-10: podman}
+    upstream: 'git https://github.com/containers/podman v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://raw.githubusercontent.com/containers/podman/v5.6.0/RELEASE_NOTES.md
     documents:
       - {url: https://raw.githubusercontent.com/containers/podman/v5.6.0/docs/tutorials/rootless_tutorial.md, title: "Basic setup and use of Podman in a rootless environment (v5.6.0, Rocky Linux 9.7)", read: 2026-12-12}

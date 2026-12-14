@@ -8,6 +8,8 @@ upstreams:
     scheme: distro
     version: [rocky-9, rocky-10, ubuntu-24.04]
     roles: [rdma_core]
+    packages: {ubuntu-24.04: rdma-core, rocky-9: rdma-core, rocky-10: rdma-core}
+    upstream: 'git https://github.com/linux-rdma/rdma-core v(\d+)\.(\d+)'
     release_notes: https://github.com/linux-rdma/rdma-core/releases
     documents:
       - {url: https://github.com/linux-rdma/rdma-core/blob/v57.0/Documentation/udev.md, title: "rdma-core: Kernel Module Loading (v57.0, Rocky Linux 9.7's)", read: 2026-12-12}

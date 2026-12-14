@@ -8,6 +8,8 @@ upstreams:
     scheme: distro
     version: [ubuntu-24.04]
     roles: [sssd_client]
+    packages: {ubuntu-24.04: sssd}
+    upstream: 'git https://github.com/SSSD/sssd (\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/SSSD/sssd/releases
     documents:
       - {url: "https://ubuntu.com/server/docs/how-to/sssd/with-ldap/", title: "Ubuntu Server, SSSD with LDAP", read: 2026-12-06}

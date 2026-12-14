@@ -8,6 +8,8 @@ upstreams:
     scheme: distro
     version: [ubuntu-24.04]
     roles: [netplan]
+    packages: {ubuntu-24.04: netplan.io}
+    upstream: 'git https://github.com/canonical/netplan (\d+)\.(\d+)(?:\.(\d+))?'
     release_notes: https://manpages.ubuntu.com/manpages/noble/man8/netplan-apply.8.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/netplan-try.8.html, title: netplan-try(8), read: 2026-12-06}

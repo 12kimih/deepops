@@ -10,6 +10,8 @@ upstreams:
     scheme: distro
     version: [ubuntu-24.04]
     roles: [bmc, bmc_defaults, bmc_power]
+    packages: {ubuntu-24.04: ipmitool}
+    upstream: 'git https://codeberg.org/IPMITool/ipmitool.git IPMITOOL_(\d+)_(\d+)_(\d+)'
     release_notes: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html, title: ipmitool(1) (1.8.19), read: 2026-12-06}

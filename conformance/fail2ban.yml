@@ -110,6 +110,8 @@ upstreams:
     unaudited: [ubuntu-24.04]
     unaudited_reason: Ubuntu takes fail2ban's own package, the record above.
     roles: [fail2ban]
+    packages: {rocky-9: fail2ban-server, rocky-10: fail2ban-server}
+    upstream: 'git https://github.com/fail2ban/fail2ban (\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/fail2ban/fail2ban/blob/1.1.1/ChangeLog
     documents:
       - {url: "https://github.com/fail2ban/fail2ban/wiki/How-to-install-fail2ban-packages", title: "fail2ban wiki: How to install fail2ban packages (CentOS / RHEL based)", read: 2026-12-10}

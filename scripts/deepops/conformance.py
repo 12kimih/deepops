@@ -92,7 +92,7 @@ UPSTREAM_ONLY = re.compile(r"_packages?$|(^|_)install(_|$)|_caps$|_capabilities$
 RECORD_KEYS = {
     "name", "pin", "scheme", "version", "version_from", "release_notes", "audit", "reason",
     "roles", "documents", "patches", "requirements", "assumptions", "commands", "own_settings",
-    "unaudited", "unaudited_reason",
+    "unaudited", "unaudited_reason", "packages", "upstream",
 }  # fmt: skip
 ASSUMPTION_KINDS = ("config-path", "service", "port", "file-capability", "maintainer-script", "path", "other")
 
@@ -441,6 +441,18 @@ def check_record(tree, comp, r, today, problems, notes, dates=None, overdue=None
     if r.get("scheme") not in SCHEMES:
         bad(f"scheme is one of {', '.join(SCHEMES)}")
         return
+    # A distribution package's name per platform and its project's releases
+    # (scripts/deepops/upstream.py --distro): both or neither, on a distro record.
+    if bool(r.get("packages")) != bool(r.get("upstream")):
+        bad("packages and upstream go together")
+    elif r.get("packages") and r["scheme"] != "distro":
+        bad("packages and upstream belong to a distro record (a pin has its own upstream line)")
+    elif r.get("packages"):
+        named = set(r["version"] if isinstance(r["version"], list) else []) | set(r.get("unaudited") or [])
+        if not isinstance(r["packages"], dict) or set(r["packages"]) - named:
+            bad(f"packages names a package for each of the record's platforms ({', '.join(sorted(named))})")
+        if r["upstream"].split(" ", 1)[0] not in ("git", "pypi"):
+            bad("upstream is a git or pypi source, as an upstream line")
     if "pin" not in r or "version" not in r:
         return
     try:

@@ -4,6 +4,7 @@
     upstream.py          report every pin and its newest upstream release
     upstream.py --check  exit 1 when any pin is behind (or its upstream cannot be read)
     upstream.py --json   the same as JSON
+    upstream.py --distro also each distribution package against its upstream (report only)
 
 Every version deepops installs is pinned in a role's defaults, and the line above each
 pin says where its releases are published, so the pin and its source sit together:
@@ -30,15 +31,30 @@ major (a build image per platform: Rocky Linux's 9 and 10) is a pin per major, e
 compared within its own: 9 is not behind 10. A line above an image pin narrows
 it (`# upstream: registry REGEX`, e.g. Ubuntu's LTS releases only) or holds it
 (`# upstream: hold REASON`). Python's pins are pyproject.toml's.
+
+What deepops installs from a distribution is no pin: it moves with the platform's
+updates. Its conformance record (scheme distro) may name the package on each platform
+and its project's releases, in the grammar above (git or pypi):
+
+    packages: {ubuntu-24.04: unbound, rocky-9: unbound}
+    upstream: git https://github.com/NLnetLabs/unbound release-(\\d+)\\.(\\d+)\\.(\\d+)
+
+and --distro reads each package's newest version in its platform's indexes (ARCHIVES:
+every pocket a host takes updates from) beside the project's newest release, so what
+lags is seen. A lag is no failure: --check leaves these rows out.
 The standard library, PyYAML and packaging (the locked .venv).
 """
 
+import functools
 import gzip
 import json
+import lzma
 import re
 import subprocess
 import sys
 import urllib.request
+import xml.etree.ElementTree as ET
+from compression import zstd
 from pathlib import Path
 
 import yaml
@@ -70,7 +86,8 @@ def fetch(url):
     request = urllib.request.Request(url, headers={"User-Agent": "deepops-upstream"})
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
         body = response.read()
-    return gzip.decompress(body) if url.endswith(".gz") else body
+    decompress = {".gz": gzip.decompress, ".xz": lzma.decompress, ".zst": zstd.decompress}
+    return decompress.get(Path(url).suffix, bytes)(body)
 
 
 def newest_git(url, pattern):
@@ -307,14 +324,112 @@ def report():
     return rows
 
 
+# Where each platform's packages are published, as its hosts take them: Ubuntu's archive
+# with its updates and security pockets (main and universe), Rocky Linux's BaseOS,
+# AppStream and CRB and EPEL (roles/package_repos).
+_UBUNTU = "http://archive.ubuntu.com/ubuntu/dists/{suite}/{component}/binary-amd64/Packages.gz"
+_ROCKY = "https://dl.rockylinux.org/pub/rocky/{release}/{repo}/x86_64/os/"
+_EPEL = "https://dl.fedoraproject.org/pub/epel/{release}/Everything/x86_64/"
+ARCHIVES = {
+    "ubuntu-24.04": [_UBUNTU.format(suite=s, component=c)
+                     for s in ("noble", "noble-updates", "noble-security") for c in ("main", "universe")],
+    **{f"rocky-{r}": [_ROCKY.format(release=r, repo=repo) for repo in ("BaseOS", "AppStream", "CRB")]
+       + [_EPEL.format(release=r)] for r in ("9", "10")},
+}  # fmt: skip
+RPM = "{http://linux.duke.edu/metadata/common}"
+REPO = "{http://linux.duke.edu/metadata/repo}"
+
+
+def upstream_version(version):
+    """The project's version within a distribution's (epoch and packaging revision aside):
+    1:9.6p1-3ubuntu13.5 -> 9.6p1."""
+    return version.split(":", 1)[-1].rsplit("-", 1)[0] if "-" in version else version.split(":", 1)[-1]
+
+
+def package_order(version):
+    """A distribution version's order: its epoch, then every number of the rest
+    (1:9.6p1-3ubuntu13.5 -> (1, (9, 6, 1, 3, 13, 5))), revisions included."""
+    epoch, _, rest = version.rpartition(":")
+    return int(epoch or 0), numbers(rest)
+
+
+@functools.lru_cache(maxsize=None)
+def index(url):
+    """{package: newest version} of one index: an APT Packages file, or the primary
+    metadata of the rpm repository at URL (epoch:version-release)."""
+    found = {}
+    if url.endswith("Packages.gz"):
+        text = fetch(url).decode(errors="replace")
+        for name, version in re.findall(r"^Package: (\S+)\n(?:[^\n]+\n)*?Version: (\S+)", text, re.M):
+            if name not in found or package_order(version) > package_order(found[name]):
+                found[name] = version
+        return found
+    repomd = ET.fromstring(fetch(url + "repodata/repomd.xml"))
+    primary = next(d for d in repomd.iter(REPO + "data") if d.get("type") == "primary")
+    href = primary.find(REPO + "location").get("href")
+    for package in ET.fromstring(fetch(url + href)).iter(RPM + "package"):
+        name, v = package.find(RPM + "name").text, package.find(RPM + "version")
+        version = f"{v.get('epoch') or 0}:{v.get('ver')}-{v.get('rel')}"
+        if name not in found or package_order(version) > package_order(found[name]):
+            found[name] = version
+    return found
+
+
+def distro_version(platform, package):
+    """PACKAGE's newest version on PLATFORM over all its indexes, or None."""
+    versions = [v for url in ARCHIVES[platform] if (v := index(url).get(package))]
+    return max(versions, key=package_order) if versions else None
+
+
+def distro_records(root=ROOT):
+    """(record name, file, {platform: package}, kind, args) of every conformance record
+    that names its packages and its project's releases."""
+    found = []
+    for path in tracked("conformance/*.yml", root=root):
+        for r in (yaml.safe_load(path.read_text()) or {}).get("upstreams") or []:
+            if r.get("packages") and r.get("upstream"):
+                kind, _, args = r["upstream"].partition(" ")
+                found.append(
+                    (r["name"], path.relative_to(root).as_posix(), r["packages"], kind, args.strip())
+                )
+    return found
+
+
+def distro_report():
+    rows = []
+    for name, where, packages, kind, args in distro_records():
+        try:
+            latest, error = newest(kind, args), None
+        except Exception as e:  # an unreadable upstream is a finding, not a crash
+            latest, error = None, f"{type(e).__name__}: {e}"[:200]
+        for platform, package in sorted(packages.items()):
+            row = {"pin": f"{package} ({platform})", "record": name, "where": where, "latest": latest,
+                   "source": f"distro {platform}"}  # fmt: skip
+            try:
+                have = distro_version(platform, package)
+            except Exception as e:
+                have, error = None, error or f"{type(e).__name__}: {e}"[:200]
+            row["current"] = have or "?"
+            if have is None or latest is None:
+                row.update(status="distro?", **({"error": error} if error else {}))
+            else:
+                row["status"] = "lags" if is_behind(upstream_version(have), latest) else "distro"
+            rows.append(row)
+    return rows
+
+
 def main(argv):
     parser = cli.parser(__doc__)
     parser.add_argument("--check", action="store_true", help="exit 1 when any pin is behind or unreadable")
     parser.add_argument("--json", action="store_true", help="the report as JSON")
+    parser.add_argument(
+        "--distro", action="store_true", help="also each distribution package against its upstream"
+    )
     args = parser.parse_args(argv)
     rows = report()
+    distro = distro_report() if args.distro else []
     if args.json:
-        print(json.dumps(rows, indent=2))
+        print(json.dumps(rows + distro, indent=2))
     else:
         for r in sorted(rows, key=lambda r: (r["status"] != "behind", r["status"] != "unknown", r["pin"])):
             latest = f" -> {r['latest']}" if r.get("latest") and r["status"] == "behind" else ""
@@ -325,6 +440,10 @@ def main(argv):
                 if r["status"] in ("manual", "held")
                 else ""
             )
+            print(f"{r['status']:8} {r['pin']} {r['current']}{latest}  {r['where']}{extra}")
+        for r in sorted(distro, key=lambda r: (r["status"] != "lags", r["pin"])):
+            latest = f" (upstream {r['latest']})" if r.get("latest") else ""
+            extra = f"  ({r['error']})" if r.get("error") else ""
             print(f"{r['status']:8} {r['pin']} {r['current']}{latest}  {r['where']}{extra}")
     bad = [r for r in rows if r["status"] in ("behind", "unknown")]
     return 1 if args.check and bad else 0

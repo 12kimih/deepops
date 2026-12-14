@@ -102,6 +102,10 @@ upstreams:
   `unaudited_reason`). A package taken from the distribution without a version pin is
   each platform's own package: its record uses `distro`, and a role ported to a new
   platform needs the record read again for it, from that distribution's documents.
+  `packages` (a package name per platform of the record) with `upstream` (where its
+  project's releases are published, as a pin's upstream line: `git` or `pypi`) lets
+  `scripts/deepops/upstream.py --distro` show how far the distribution's version is
+  behind ([Component versions](versions.md)).
 - `source`: a document of the record (its `#anchor` is kept), or `observed: <what was
   run and on which release>` for a fact read from an installed package.
 - Code anchors: `path`, or `path#name`, where the name is a variable or any key of a
@@ -120,6 +124,24 @@ upstreams:
   an upgrade, and the user-path steps that prove the component: the registry's
   `user:` list for it (`roles/deploy_defaults/vars/main.yml`), which the suite in
   `scripts/validation/validate_user_paths.py` runs.
+
+## Where a package comes from
+
+Each piece of software is taken from the first of these that has it, so its security
+fixes reach the hosts without deepops in the way:
+
+1. The distribution, for the operating system's own parts (the kernel, systemd,
+   OpenSSH, sudo, SSSD, nftables, chrony): its maintainers backport security fixes and
+   the hosts' unattended updates install them. A newer release comes with the next
+   platform (a `distro` record).
+2. The project's own signed package repository, where it has one (nginx.org, Docker,
+   NVIDIA, Grafana): the repository's key is pinned by checksum.
+3. The project's own release files, pinned by checksum, for what the distribution ships
+   without security support (Ubuntu's universe) and the project publishes itself
+   (fail2ban's signed `.deb`, TigerVNC's packages).
+
+`upstream.py --distro` shows what tier 1 lags behind, so a package that should move to
+tier 2 or 3 is seen.
 
 ## Deadlines
 

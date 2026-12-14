@@ -11,6 +11,8 @@ upstreams:
     unaudited: [rocky-10, rocky-9]
     unaudited_reason: The Rocky Linux package is the record below.
     roles: [cluster_sudoers]
+    packages: {ubuntu-24.04: sudo}
+    upstream: 'git https://github.com/sudo-project/sudo v(\d+)\.(\d+)\.(\d+)(?:p(\d+))?'
     release_notes: https://www.sudo.ws/releases/stable/
     documents:
       - {url: "man:sudoers(5)", title: "sudoers(5), sudo 1.9.15p5-3ubuntu5.24.04.4 (Ubuntu 24.04)", read: 2026-12-06}
@@ -62,6 +64,8 @@ upstreams:
     unaudited: [ubuntu-24.04]
     unaudited_reason: The Ubuntu package is the record above.
     roles: [cluster_sudoers]
+    packages: {rocky-9: sudo, rocky-10: sudo}
+    upstream: 'git https://github.com/sudo-project/sudo v(\d+)\.(\d+)\.(\d+)(?:p(\d+))?'
     release_notes: https://www.sudo.ws/releases/stable/
     documents:
       - {url: "man:sudoers(5)", title: "sudoers(5), sudo-1.9.17p2-4.el9_9.3 (Rocky Linux 9.9) and sudo-1.9.17-10.p2.el10_3.13 (10.3)", read: 2026-12-11}

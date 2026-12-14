@@ -11,6 +11,8 @@ upstreams:
     scheme: distro
     version: [ubuntu-24.04, rocky-9]
     roles: [nft_table, egress_policy, ingress_policy]
+    packages: {ubuntu-24.04: nftables, rocky-9: nftables}
+    upstream: 'git https://git.netfilter.org/nftables v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?'
     release_notes: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html, title: nft(8) (nftables 1.0.9), read: 2026-12-06}

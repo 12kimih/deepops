@@ -11,6 +11,8 @@ upstreams:
     unaudited: [rocky-9]
     unaudited_reason: Rocky Linux's packages are the records below.
     roles: [dns_resolver]
+    packages: {ubuntu-24.04: unbound}
+    upstream: 'git https://github.com/NLnetLabs/unbound release-(\d+)\.(\d+)\.(\d+)'
     release_notes: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html, title: unbound.conf(5) (unbound 1.19.2), read: 2026-12-06}
@@ -124,6 +126,8 @@ upstreams:
     unaudited: [ubuntu-24.04]
     unaudited_reason: Ubuntu's packages are the records above.
     roles: [dns_resolver]
+    packages: {rocky-9: unbound}
+    upstream: 'git https://github.com/NLnetLabs/unbound release-(\d+)\.(\d+)\.(\d+)'
     release_notes: https://nlnetlabs.nl/projects/unbound/download/
     documents:
       - {url: https://nlnetlabs.nl/documentation/unbound/unbound-anchor/, title: unbound-anchor(8), read: 2026-12-13}

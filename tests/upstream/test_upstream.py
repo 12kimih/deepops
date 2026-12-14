@@ -3,6 +3,7 @@ requirement as pip does, a tag pattern's optional parts as absent numbers."""
 
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +60,65 @@ class Images(unittest.TestCase):
     def test_an_image_pinned_once_moves_to_any_newer_release(self):
         shape = upstream.image_shape("v3.15.0")
         self.assertTrue(shape.fullmatch("v4.0.0"))
+
+
+class Distro(unittest.TestCase):
+    """A distribution package beside its project's newest release (--distro)."""
+
+    DEB = (
+        "Package: unbound\nArchitecture: amd64\nVersion: 1.19.2-1ubuntu3\n\n"
+        "Package: unbound\nArchitecture: amd64\nVersion: 1.19.2-1ubuntu3.4\n\n"
+        "Package: openssh-server\nVersion: 1:9.6p1-3ubuntu13.5\n\n"
+    )
+    REPOMD = (
+        '<repomd xmlns="http://linux.duke.edu/metadata/repo"><data type="primary">'
+        '<location href="repodata/x-primary.xml.gz"/></data></repomd>'
+    )
+    PRIMARY = (
+        '<metadata xmlns="http://linux.duke.edu/metadata/common">'
+        '<package type="rpm"><name>unbound</name><version epoch="0" ver="1.16.2" rel="8.el9"/></package>'
+        '<package type="rpm"><name>unbound</name><version epoch="0" ver="1.20.0" rel="1.el9"/></package>'
+        "</metadata>"
+    )
+
+    def setUp(self):
+        upstream.index.cache_clear()
+        self.addCleanup(upstream.index.cache_clear)
+
+    def fetch(self, url):
+        if url.endswith("Packages.gz"):
+            return self.DEB.encode() if "noble-updates/main" in url else b""
+        return (self.REPOMD if url.endswith("repomd.xml") else self.PRIMARY).encode()
+
+    def test_the_projects_version_within_a_distributions(self):
+        self.assertEqual(upstream.upstream_version("1:9.6p1-3ubuntu13.5"), "9.6p1")
+        self.assertEqual(upstream.upstream_version("1.19.2-1ubuntu3.4"), "1.19.2")
+        self.assertEqual(upstream.upstream_version("262"), "262")
+
+    def test_the_newest_over_every_pocket_and_repository(self):
+        with mock.patch.object(upstream, "fetch", side_effect=self.fetch):
+            self.assertEqual(upstream.distro_version("ubuntu-24.04", "unbound"), "1.19.2-1ubuntu3.4")
+            self.assertEqual(upstream.distro_version("ubuntu-24.04", "openssh-server"), "1:9.6p1-3ubuntu13.5")
+            self.assertEqual(upstream.distro_version("rocky-9", "unbound"), "0:1.20.0-1.el9")
+            self.assertIsNone(upstream.distro_version("rocky-9", "nothing"))
+
+    def test_a_lag_is_reported_never_failed(self):
+        records = [("unbound", "conformance/dns_resolver.yml", {"ubuntu-24.04": "unbound", "rocky-9": "unbound"},
+                    "git", "https://example.org/unbound release-(\\d+)")]  # fmt: skip
+        with (
+            mock.patch.object(upstream, "fetch", side_effect=self.fetch),
+            mock.patch.object(upstream, "distro_records", return_value=records),
+            mock.patch.object(upstream, "newest", return_value="1.20.0"),
+        ):
+            rows = {r["pin"]: r for r in upstream.distro_report()}
+        self.assertEqual(rows["unbound (ubuntu-24.04)"]["status"], "lags")
+        self.assertEqual(rows["unbound (rocky-9)"]["status"], "distro")
+        self.assertEqual(rows["unbound (ubuntu-24.04)"]["latest"], "1.20.0")
+
+    def test_the_records_name_platforms_the_archives_know(self):
+        for _name, where, packages, kind, _args in upstream.distro_records():
+            self.assertLessEqual(set(packages), set(upstream.ARCHIVES), where)
+            self.assertIn(kind, ("git", "pypi"), where)
 
 
 if __name__ == "__main__":

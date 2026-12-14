@@ -11,6 +11,8 @@ upstreams:
     scheme: distro
     version: [ubuntu-24.04, rocky-9, rocky-10]
     roles: [rsyslog_client]
+    packages: {ubuntu-24.04: rsyslog, rocky-9: rsyslog, rocky-10: rsyslog}
+    upstream: 'git https://github.com/rsyslog/rsyslog v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/rsyslog/rsyslog/releases
     documents:
       - {url: https://docs.rsyslog.com/doc/configuration/modules/omfwd.html, title: "omfwd: syslog forwarding output module (current docs)", read: 2026-12-06}

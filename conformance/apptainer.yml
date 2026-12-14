@@ -8,6 +8,8 @@ upstreams:
     scheme: distro
     version: [rocky-9, rocky-10, ubuntu-24.04]
     roles: [apptainer]
+    packages: {rocky-9: apptainer, rocky-10: apptainer}
+    upstream: 'git https://github.com/apptainer/apptainer v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/apptainer/apptainer/releases
     documents:
       - {url: https://github.com/apptainer/apptainer-admindocs/blob/1.6/installation.rst, title: "Apptainer 1.6 admin guide: Installing Apptainer", read: 2026-12-12}

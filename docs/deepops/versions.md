@@ -13,6 +13,14 @@ the reason), so a new pin is tracked from the start; container images are compar
 their registry's tags (`scripts/deepops/image_pins.py pin IMAGE:TAG` prints the line to
 pin). Each component's update steps are in [update-deepops.md](update-deepops.md).
 
+What a role installs from a distribution moves with the platform's updates and has no
+pin. `upstream.py --distro` adds a row for each such package whose conformance record
+names it per platform and its project's releases (`packages:` and `upstream:`, the same
+source grammar): its newest version in the platform's archives (every pocket a host takes
+updates from, EPEL included) beside the project's newest release, `lags` where the
+distribution is behind. The rows are for reading, never a failure: a package leaves the
+distribution only by the policy in [conformance.md](conformance.md).
+
 <!-- BEGIN GENERATED: versions -->
 | Role | Variable | Default | config.example |
 |---|---|---|---|

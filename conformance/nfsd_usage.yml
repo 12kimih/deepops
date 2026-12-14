@@ -10,6 +10,8 @@ upstreams:
     scheme: distro
     version: [ubuntu-24.04]
     roles: [nfsd_usage]
+    packages: {ubuntu-24.04: bpftrace}
+    upstream: 'git https://github.com/bpftrace/bpftrace v(\d+)\.(\d+)\.(\d+)'
     release_notes: https://github.com/bpftrace/bpftrace/releases/tag/v0.20.2
     documents:
       - {url: "https://github.com/bpftrace/bpftrace/blob/v0.20.2/man/adoc/bpftrace.adoc", title: "bpftrace(8)", read: 2026-12-06}
