@@ -15,10 +15,16 @@ from repo_scan import shell_scripts  # noqa: E402
 PIPEFAIL = re.compile(
     r"^\s*set\s+-[a-z]*o\s+pipefail|^\s*set\s+-o\s+pipefail|set -euo pipefail|set -uo pipefail", re.M
 )
-EARLY_READER = re.compile(r"\|\s*grep\s+-[A-Za-z]*[qm]")
+# A pipe, never the `||` of a list: `a || grep -q x file` reads a file, not a pipe.
+EARLY_READER = re.compile(r"(?<!\|)\|(?!\|)\s*grep\s+-[A-Za-z]*[qm]")
 
 
 class Pipefail(unittest.TestCase):
+    def test_a_pipe_is_one_bar(self):
+        self.assertTrue(EARLY_READER.search('echo "$out" | grep -q x'))
+        self.assertTrue(EARLY_READER.search("a || b | grep -m1 x"))
+        self.assertFalse(EARLY_READER.search('[ -e f ] || grep -qs x "$f"'))
+
     def test_no_early_reader_in_a_pipefail_script(self):
         offenders, scanned = [], 0
         for path, text in shell_scripts():
