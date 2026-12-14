@@ -105,7 +105,8 @@ read them. Node_exporter textfile series, every minute:
       roles/node_user_policy writes): each person's processes in no job's cgroup, by
       command, but those of the rule's exempt (node_user_policy_jobs_only_users). A
       person is an account from the
-      rule's uid_min to uid_max, or the owner of a subordinate ID range in SUBUID (a
+      rule's uid_min to uid_max but deepops' service accounts (cluster_tools.accounts,
+      from the site facts: site_info in CONFIG, default cluster_tools.site's), or the owner of a subordinate ID range in SUBUID (a
       rootless container's processes run as one). Whatever started a process (a
       crontab, an at job, a user manager, a container, a daemon a job left), the fact
       is the same. Each is ended in the run that finds it (CONFIG's outside_mode,
@@ -160,7 +161,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import config, docker_containers, enforcement, forbidden, job_cgroup, proc, prom, unit_guard
+from . import accounts, config, docker_containers, enforcement, forbidden, job_cgroup, proc, prom, unit_guard
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_textfile
@@ -168,7 +169,7 @@ from .files import write_textfile
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
 CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str, "run": str,
                    "nft": str, "resolv_conf": str, "gpu_outside_mode": str, "outside_mode": str, "people_uids": list,
-                   "docker": dict}  # fmt: skip
+                   "docker": dict, "site_info": str}  # fmt: skip
 # The administrators no rule ended anything of: since 2026-12-14 no person is exempt but
 # from the jobs-only rule, its own list (roles/node_user_policy). Accepted, never read.
 CONFIG_RETIRED = {"exempt_uids": "2026-12-14"}
@@ -399,7 +400,8 @@ def containers_outside(cfg, kept, now, log=lambda line: print(f"host-evidence: {
         return {}
     if found is None:
         return {}
-    owners = docker_containers.homes(*map(int, cfg["people_uids"]))
+    services = accounts.service_uids(cfg.get("site_info"))
+    owners = docker_containers.homes(*map(int, cfg["people_uids"]), services)
     made_before = now - OUTSIDE_AFTER
     found, removed = docker_containers.remove_outside(docker["mode"], docker["socket"], docker["label"], found,
                                                       made_before, owners, log)  # fmt: skip
@@ -418,13 +420,13 @@ def exempt_names(rule):
     return set((rule or {}).get("exempt", ()))
 
 
-def end_gpu_processes(cfg, found, uptime, **how):
+def end_gpu_processes(cfg, found, uptime, services=frozenset(), **how):
     """End each process of FOUND (gpu_processes) that the rule forbids, on CFG's
     gpu_outside_mode: a person's (person_of, by people_uids) in no job (end_forbidden).
     (labels of the ones ended, the rows of FOUND left)."""
     root = cfg["proc_root"]
     low, high = cfg.get("people_uids") or (1, 0)
-    span = {"uid_min": low, "uid_max": high}
+    span = {"uid_min": low, "uid_max": high, "services": services}
     ranges = subordinate_ids(cfg.get("subuid", SUBUID))
 
     def barred(pid):
@@ -491,9 +493,10 @@ def subordinate_ids(path):
 
 def person_of(uid, rule, ranges):
     """The person a process running as UID belongs to, or None for a system account
-    (below uid_min), nobody and the like (above uid_max) outside every subordinate range."""
+    (below uid_min, or a deepops service's of RULE's services: cluster_tools.accounts),
+    nobody and the like (above uid_max) outside every subordinate range."""
     if rule["uid_min"] <= uid <= rule["uid_max"]:
-        return name_of(uid)
+        return None if uid in rule.get("services", ()) else name_of(uid)
     for first, count, name in ranges:
         if first <= uid < first + count:
             return name_of(int(name)) if name.isdigit() else name
@@ -925,6 +928,8 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         values[prom.key("host_evidence_nfsd_blocked", waits_on=label)] = count
     rule = jobs_only_rule(cfg.get("jobs_only", JOBS_ONLY))
     values[prom.key("host_evidence_jobs_only")] = 1 if rule else 0
+    services = accounts.service_uids(cfg.get("site_info"))
+    rule = {**rule, "services": services} if rule else rule
     uptime = time.clock_gettime(time.CLOCK_BOOTTIME) if uptime is None else uptime
     now = time.time() if now is None else now
     kept = prom.parse(read(cfg["textfile"]) or "")
@@ -932,7 +937,9 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     # there every GPU is in no job, and that is how it is used.
     ended, left = [], []
     if cfg.get("gpu_outside_mode", enforcement.REPORT) != enforcement.OFF:
-        ended, left = end_gpu_processes(cfg, gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]), uptime)
+        ended, left = end_gpu_processes(
+            cfg, gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]), uptime, services
+        )
     values.update(forbidden.ended_series("gpu-outside-job", ended, kept, now))
     if rule:
         ranges = subordinate_ids(cfg.get("subuid", SUBUID))

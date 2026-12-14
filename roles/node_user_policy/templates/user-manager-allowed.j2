@@ -3,13 +3,18 @@
 # user@.service's ExecCondition: whether UID ($1) may have a user manager on this host.
 # It runs as that user. Exit 0 starts the manager; exit 1 skips it (not a failure,
 # systemd.service(5)), and the login goes on without it. It never exits 255, which
-# would fail the unit: root, the system accounts and, with no list, everyone get one.
+# would fail the unit: root, the system accounts (deepops' own too) and, with no list,
+# everyone get one.
 allow={{ _node_user_policy_manager_allow | quote }}
 uid=${1:-}
 case $uid in
 '' | *[!0-9]*) exit 1 ;;
 esac
 [ "$uid" -lt {{ people_uid_min | int }} ] && exit 0
+# deepops' service accounts (system_account_uids), whatever their number: services.
+case " {{ system_account_uids | join(' ') }} " in
+*" $uid "*) exit 0 ;;
+esac
 [ -r "$allow" ] || exit 0
 name=$(getent passwd "$uid" | cut -d: -f1)
 if [ -n "$name" ] && grep -qxF -- "$name" "$allow"; then

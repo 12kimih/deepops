@@ -141,17 +141,19 @@ def cluster_sudoers_group_plan(groups, getent_group, getent_passwd, members, peo
     return out
 
 
-def local_people(getent_passwd, uid_min, uid_max):
+def local_people(getent_passwd, uid_min, uid_max, services=()):
     """The local accounts (GETENT_PASSWD, ansible's getent passwd facts: {name: [password,
     uid, ...]}) whose UID is a person's, from UID_MIN to UID_MAX (login.defs UID_MIN and
-    UID_MAX): every person, roster or none; root and the system's accounts are below."""
+    UID_MAX) and none of SERVICES (deepops' service accounts, system_account_uids, whose
+    numbers may lie in that range): every person, roster or none; root and the system's
+    accounts are below."""
     found = []
     for name, entry in (getent_passwd or {}).items():
         try:
             uid = int((entry or [None, None])[1])
         except (TypeError, ValueError):
             continue
-        if int(uid_min) <= uid <= int(uid_max):
+        if int(uid_min) <= uid <= int(uid_max) and uid not in {int(u) for u in services}:
             found.append(name)
     return sorted(found)
 

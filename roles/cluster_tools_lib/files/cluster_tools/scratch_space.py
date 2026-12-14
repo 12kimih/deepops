@@ -71,7 +71,8 @@ the first run on enforce starts every clock again.
 Only each active person's own directory (<root>/<login>) and the collaboration folders
 (<projects>/<name>/...) are looked at, every file counted to its owner: the roster's
 person with its UID, else in a person's own directory that person, but never a file of
-root or a system account (below UID_MIN of /etc/login.defs): such a file is nobody's,
+root or a system account (below UID_MIN of /etc/login.defs, or deepops' service accounts:
+cluster_tools.accounts): such a file is nobody's,
 never removed, and keeps the folder it is in. Nothing is
 followed through a symbolic link and nothing on another filesystem is entered; a person's
 own directory, a collaboration folder itself and the list files are never removed. Names
@@ -150,7 +151,7 @@ from .prom import key, render
 from .prometheus import Error as PrometheusError
 from .prometheus import Prometheus
 from .render import size
-from .ssh_rate import uid_min
+from .accounts import service_uids, uid_min
 
 DAY = 86400
 LIST_NAME = ".purge-list"
@@ -496,13 +497,14 @@ def tops(host, cfg):
     return out
 
 
-def owner_rule(cfg, login, own, first):
+def owner_rule(cfg, login, own, first, services=frozenset()):
     """OWNER(uid): whose a file with that UID counts as under a top: the roster's person
     with it, else in a person's own directory that person when the UID is a person's
-    account's (FIRST, login.defs UID_MIN, or above), else nobody (None, never removed):
-    root's and a system account's files are never a person's to lose."""
+    account's (FIRST, login.defs UID_MIN, or above, and none of deepops' SERVICES:
+    cluster_tools.accounts), else nobody (None, never removed): root's and a system
+    account's files are never a person's to lose."""
     login_of = {int(uid): name for name, uid in cfg["people"].items()}
-    return lambda uid: login_of.get(uid, login if own and uid >= first else None)
+    return lambda uid: login_of.get(uid, login if own and uid >= first and uid not in services else None)
 
 
 class _Dir:
@@ -534,7 +536,7 @@ def scan(host, cfg, now, folders=None):
     host.root = cfg["root"]
     units, unseen = {}, set()
     budget = [cfg["max_entries"]]
-    first = uid_min()
+    first, services = uid_min(), service_uids()
     for top, login, own in tops(host, cfg):
         if budget[0] <= 0:
             unseen.add(top)
@@ -545,7 +547,7 @@ def scan(host, cfg, now, folders=None):
             continue
         if not stat.S_ISDIR(st.st_mode) or st.st_dev != dev:
             continue
-        owner = owner_rule(cfg, login, own, first)
+        owner = owner_rule(cfg, login, own, first, services)
         skip = {os.path.join(top, cfg["list_name"])} if own else set()
         stack = [_Dir(top, st, owner(st.st_uid))]
         while stack:
@@ -767,7 +769,7 @@ def judge_for(cfg, entry, now):
     """JUDGE(st, is_dir) for removing ENTRY: why an entry under it must stay (in use since
     the cutoff by the cleanup's clock, another's, root's or a system account's (owner_rule),
     the keep marker's place), or None."""
-    cutoff, first = now - cfg["stale_days"] * DAY, uid_min()
+    cutoff, first, services = now - cfg["stale_days"] * DAY, uid_min(), service_uids()
     owners = {int(uid) for login, uid in cfg["people"].items() if login == entry["user"]}
     others = {int(uid) for login, uid in cfg["people"].items() if login != entry["user"]}
     in_own = os.path.dirname(entry_path_top(cfg, entry)) == cfg["root"]
@@ -778,7 +780,7 @@ def judge_for(cfg, entry, now):
             return f"used {time.strftime('%Y-%m-%d', time.localtime(used))}"
         if st.st_uid in owners:
             return None
-        if st.st_uid < first:
+        if st.st_uid < first or st.st_uid in services:
             return "root's or a system account's"
         if in_own and st.st_uid not in others:
             return None

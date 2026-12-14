@@ -84,7 +84,8 @@ A port a deepops service listens on is never a person's, also while the service 
 on the Slurm hosts (`service_ports_reserved`).
 
 - `roles/node_user_policy` (every host) drops what a person's socket (a UID from
-  `people_uid_min` to `people_uid_max`: a login, a user unit, a Slurm job) sends from those
+  `people_uid_min` to `people_uid_max`, but deepops' service accounts in that range,
+  `system_account_uids`: a login, a user unit, a Slurm job) sends from those
   ports (nftables table `inet node_user_policy`), so a person's server there answers no
   one, and keeps them out of the ports the kernel hands out
   (`net.ipv4.ip_local_reserved_ports`).

@@ -32,7 +32,8 @@ the sessions before a block never count toward the next one, even when the windo
 longer than the block.
 
 Never counted or refused: root, the system's accounts (below `UID_MIN` of
-/etc/login.defs: the services), `ssh_rate_exempt_users`, every PAM service other than
+/etc/login.defs, and deepops' service accounts above it: `cluster_tools.accounts`),
+`ssh_rate_exempt_users`, every PAM service other than
 sshd (sudo, su, cron), and everything over an open connection: the channels of a
 ControlMaster connection, scp, rsync and sftp through it, and open sessions.
 

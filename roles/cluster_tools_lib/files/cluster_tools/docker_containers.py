@@ -68,12 +68,16 @@ def remove(path, container):
     return True
 
 
-def homes(first, last):
-    """{home directory: login} of the people's accounts (uids FIRST to LAST)."""
+def homes(first, last, services=frozenset()):
+    """{home directory: login} of the people's accounts (uids FIRST to LAST, none of
+    deepops' SERVICES: cluster_tools.accounts)."""
     return {
         os.path.normpath(p.pw_dir): p.pw_name
         for p in pwd.getpwall()
-        if first <= p.pw_uid <= last and p.pw_dir.startswith("/") and os.path.normpath(p.pw_dir) != "/"
+        if first <= p.pw_uid <= last
+        and p.pw_uid not in services
+        and p.pw_dir.startswith("/")
+        and os.path.normpath(p.pw_dir) != "/"
     }
 
 

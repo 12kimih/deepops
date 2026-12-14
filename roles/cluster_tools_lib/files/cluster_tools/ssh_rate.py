@@ -19,8 +19,8 @@ before a block's start never count toward the next one (with block_minutes below
 window_minutes they are still in the window when it ends). Only a new SSH
 connection passes PAM: the channels of a ControlMaster connection and open sessions are
 never counted or refused. root, the system's accounts (below UID_MIN of
-/etc/login.defs: services) and exempt_users (the last-resort accounts) are never
-counted.
+/etc/login.defs) and deepops' service accounts (cluster_tools.accounts: their numbers
+may lie above it), and exempt_users (the last-resort accounts) are never counted.
 Python 3.9 or newer, standard library only.
 """
 
@@ -32,6 +32,7 @@ import pwd
 import sys
 import time
 
+from .accounts import is_service
 from . import dates
 from .config import require
 from .files import write_textfile
@@ -85,28 +86,6 @@ def load_config(path):
     return cfg
 
 
-def _login_defs(name, default, path="/etc/login.defs"):
-    try:
-        with open(path) as f:
-            for line in f:
-                words = line.split()
-                if len(words) >= 2 and words[0] == name and words[1].isdigit():
-                    return int(words[1])
-    except OSError:
-        pass
-    return default
-
-
-def uid_min(path="/etc/login.defs"):
-    """The first UID of a person's account, as the system's own tools read it."""
-    return _login_defs("UID_MIN", 1000, path)
-
-
-def uid_max(path="/etc/login.defs"):
-    """The last UID of a person's account (above it: nobody, and what a container maps)."""
-    return _login_defs("UID_MAX", 60000, path)
-
-
 def exempt(login, cfg):
     """root, a system account (a service), or one of exempt_users."""
     if login in cfg["exempt_users"]:
@@ -115,7 +94,7 @@ def exempt(login, cfg):
         account = pwd.getpwnam(login)
     except KeyError:
         return True  # no such account: sshd refuses it on its own
-    return account.pw_uid < uid_min()
+    return is_service(account.pw_uid)
 
 
 class State:

@@ -20,12 +20,15 @@
   when: not move_home_dirs_done.stat.exists
   block:
     # A person's account: a UID in the roster's range (people_uid_min to people_uid_max,
-    # roles/people_defaults), not root, the system accounts, nobody or this role's own.
+    # roles/people_defaults), not root, the system accounts (deepops' own in that range
+    # too, system_account_uids), nobody or this role's own.
     - name: Find non-system users who need moving
       ansible.builtin.shell: >-
         set -o pipefail && awk -F: -v min={{ people_uid_min | int }} -v max={{ people_uid_max | int }}
         -v tmp={{ tmp_user | quote }} -v root={{ (move_home_dirs_new_root ~ '/') | quote }}
-        '$1 != tmp && $3 >= min && $3 <= max && index($6, root) != 1 {print $1 ":" $6}' /etc/passwd
+        -v services={{ (',' ~ (system_account_uids | join(',')) ~ ',') | quote }}
+        '$1 != tmp && $3 >= min && $3 <= max && index(services, "," $3 ",") == 0 && index($6, root) != 1
+        {print $1 ":" $6}' /etc/passwd
       args:
         executable: /bin/bash
       changed_when: false

@@ -7,6 +7,7 @@ dependencies:
   - role: prometheus_paths  # grafana_root_url, prometheus_url
   - role: scratch_space_defaults  # scratch_space_root
   - role: deepops_paths  # units_kept_program
+  - role: system_accounts  # system_account_uids (cluster_tools_lib_derived_info)
 
 galaxy_info:
   namespace: deepops

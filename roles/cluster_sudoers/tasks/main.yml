@@ -96,7 +96,7 @@
             | cluster_sudoers_group_plan(ansible_facts.getent_group, ansible_facts.getent_passwd,
                                          cluster_sudoers_local_members,
                                          ansible_facts.getent_passwd
-                                         | local_people(people_uid_min, people_uid_max))) }}
+                                         | local_people(people_uid_min, people_uid_max, system_account_uids))) }}
   block:
     - name: Refuse to take every administrator out
       ansible.builtin.assert:

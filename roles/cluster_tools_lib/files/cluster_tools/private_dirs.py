@@ -21,7 +21,7 @@ it a first login after the switch finds an empty /tmp and /var/tmp, the files ou
 sight in the shared ones. An instance is made as pam_namespace makes it (the shared
 directory's owner and mode; instance name: the login, method user), and one it made
 already is used as it is. What stays in the shared directory: entries of root and the
-system's accounts (below UID_MIN, above UID_MAX, or without a login shell: their
+system's accounts (below UID_MIN, above UID_MAX, deepops' services, or without a login shell: their
 processes keep the shared directory), of the excluded accounts, of a UID no account has,
 and one whose name the instance holds already (listed). Within one filesystem, so each
 move is a rename. Each entry stands for itself: one gone by its turn (a process that
@@ -65,7 +65,7 @@ from .cleanup import unescape_mount
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
 from .files import held_open, rename_seen, write_atomic
-from .ssh_rate import uid_max, uid_min
+from .accounts import service_uids, uid_max, uid_min
 
 INSTANCE_SUFFIX = "-inst"
 # Why an entry stays that another took the name of between the look and the move
@@ -149,10 +149,10 @@ NO_LOGIN = frozenset({"/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "/usr/
 
 def _login(uid, first, excluded, last=None):
     """The login whose instance takes an entry of UID, or None when it stays: an account
-    below FIRST or above LAST (the system's, nobody), one without a login shell (a
-    service's: it keeps the shared directory, as its processes do), one EXCLUDED, a UID
-    with no account."""
-    if uid < first or (last is not None and uid > last):
+    below FIRST or above LAST (the system's, nobody), a deepops service's
+    (cluster_tools.accounts) or one without a login shell (a service's: it keeps the
+    shared directory, as its processes do), one EXCLUDED, a UID with no account."""
+    if uid < first or (last is not None and uid > last) or uid in service_uids():
         return None
     try:
         account = pwd.getpwuid(uid)

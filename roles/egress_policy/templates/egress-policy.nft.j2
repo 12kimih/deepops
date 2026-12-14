@@ -50,6 +50,9 @@ table inet egress_policy {
 	set dns6 { type ipv6_addr; flags interval; auto-merge;{{ elements(egress_policy_dns_addresses | networks_of_version(6)) }} }
 {% endif %}
 	set exempt_uids { typeof meta skuid;{{ elements(egress_policy_exempt_uids | map('int') | unique | sort) }} }
+	# deepops' service accounts (roles/system_accounts): services, never users, whatever
+	# their number (slurm's lies in a person's range).
+	set service_uids { typeof meta skuid;{{ elements(system_account_uids) }} }
 
 	# A token bucket of new connections per user and destination; an idle entry expires
 	# once full again.
@@ -65,6 +68,7 @@ table inet egress_policy {
 		# address, so no one is exempt and every try is counted with its uid.
 		ip daddr {{ egress_policy_sinkhole }} jump tunnel_reject
 		meta skuid @exempt_uids accept
+		meta skuid @service_uids accept
 		meta skuid { {{ egress_policy_restricted_uids | join(', ') }} } jump user
 	}
 

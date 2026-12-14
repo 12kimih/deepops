@@ -67,6 +67,12 @@ class ExclusiveGroups(unittest.TestCase):
     def test_local_people_are_the_person_uids(self):
         self.assertEqual(accounts.local_people(self.GETENT, 1000, 60000), ["alice", "bob"])
 
+    def test_a_service_account_in_the_range_stays(self):
+        """deepops' service accounts may hold numbers in the range (slurm's 22078,
+        2026-12-15): never a person to take out of a group."""
+        getent = {**self.GETENT, "cluster-bot": ["x", "22081"]}
+        self.assertEqual(accounts.local_people(getent, 1000, 60000, [22081]), ["alice", "bob"])
+
     def test_the_admins_stay_and_every_other_person_goes(self):
         people = accounts.local_people(self.GETENT, 1000, 60000)
         got = plan(["docker"], {"docker": group("bob", "dockerd-svc")}, self.GETENT, ["alice"], people)
@@ -77,7 +83,7 @@ class ExclusiveGroups(unittest.TestCase):
     def test_the_role_plans_the_exclusive_groups_by_uid(self):
         text = str(load("roles/cluster_sudoers/tasks/main.yml"))
         self.assertIn("cluster_sudoers_local_exclusive_groups", text)
-        self.assertIn("local_people(people_uid_min, people_uid_max)", text)
+        self.assertIn("local_people(people_uid_min, people_uid_max, system_account_uids)", text)
 
 
 class Role(unittest.TestCase):
@@ -144,6 +150,7 @@ class EmptyMembers(unittest.TestCase):
             "cluster_sudoers_local_exclusive_groups": list(exclusive),
             "people_uid_min": 1000,
             "people_uid_max": 60000,
+            "system_account_uids": [22078],
             "fake_group": {"sudo": ["x", "27", sudo]},
             "fake_passwd": {"alice": [], "bob": [], "syslog": []},
         }

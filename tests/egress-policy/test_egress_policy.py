@@ -63,6 +63,15 @@ def load(role):
             ).items()
             if key in ("people_uid_min", "people_uid_max")
         },
+        # deepops' service accounts' UIDs (roles/system_accounts system_account_uids)
+        "system_account_uids": sorted(
+            {
+                int(account["uid"])
+                for account in yaml.safe_load(
+                    (NETWORK.parent / "system_accounts" / "defaults" / "main.yml").read_text()
+                )["system_accounts_declared"].values()
+            }
+        ),
         **yaml.safe_load((role / "defaults" / "main.yml").read_text()),
         **yaml.safe_load((role / "vars" / "main.yml").read_text()),
     }
@@ -313,6 +322,10 @@ class Ruleset(unittest.TestCase):
         # Administrators are accepted in the output chain before the user chain.
         output = text[text.index("chain output") : text.index("chain user")]
         self.assertLess(output.index("meta skuid @exempt_uids accept"), output.index("jump user"))
+        # deepops' service accounts too, whatever their number (2026-12-15: slurm's 22078
+        # lies in a person's range).
+        self.assertLess(output.index("meta skuid @service_uids accept"), output.index("jump user"))
+        self.assertRegex(text, r"set service_uids \{ typeof meta skuid; elements = \{ [^}]*\b22078\b")
         # No BMC in the inventory: no rule and no reason.
         self.assertNotIn("denied", self.nft())
 

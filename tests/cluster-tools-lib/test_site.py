@@ -68,6 +68,7 @@ class SiteTests(unittest.TestCase):
                 "scratch_root",
                 "hosts",
                 "command_defaults",
+                "service_uids",
             },
         )
 

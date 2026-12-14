@@ -117,6 +117,9 @@ class World(mw.Host):
     def first_uid(self):
         return 1000
 
+    def service_uids(self):
+        return getattr(self, "services", frozenset())
+
     def outside_sessions(self, keep):
         return {k: v for k, v in self.stray.items() if k not in keep}
 
@@ -390,6 +393,14 @@ class TheRun(Base):
         self.assertEqual(
             [c for c in self.words() if c.startswith("loginctl")], ["loginctl terminate-user 2001"]
         )
+
+    def test_a_service_account_in_a_person_s_range_keeps_its_sessions(self):
+        """2026-12-15: deepops' service accounts may hold numbers from UID_MIN on (slurm's
+        22078); a session of one is a service's (cluster_tools.accounts)."""
+        self.w.mine, self.w.services = 2002, frozenset({2001})
+        run, _ = self.started([self.private()])
+        run.tick_now()
+        self.assertEqual([c for c in self.words() if c.startswith("loginctl")], [])
 
     def test_a_work_that_needs_all_jobs_stopped_closes_and_opens_the_cluster(self):
         self.w.queue = [job(1, "x", "2026-12-12T00:00"), job(2, "y", "2026-12-12T00:00", state="PENDING")]

@@ -22,7 +22,8 @@ run at the deploy and every `home_links_interval` (1 hour) by `home-links.timer`
 
 ## What a run does
 
-Every account with a person's UID (`login.defs` `UID_MIN` to `UID_MAX`) whose home is on
+Every account with a person's UID (`login.defs` `UID_MIN` to `UID_MAX`, none of deepops'
+service accounts: `cluster_tools.accounts`) whose home is on
 a filesystem of the host is read; a home on NFS or another shared filesystem is left
 alone, as a link there would lead to each host's own disk. Each entry is one of:
 

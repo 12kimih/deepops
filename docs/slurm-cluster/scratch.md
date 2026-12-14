@@ -44,8 +44,8 @@ A daily timer on the scratch server (`scratch-space-purge.timer`, `roles/scratch
 `scratch_space_purge`) looks at everything in each person's directory and in the
 collaboration folders (`/scratch/projects`, each file counted to its owner). A file
 counts as a person's when its UID is theirs in the roster, or, in their own directory,
-when it is any other person's account (`UID_MIN` of `/etc/login.defs` or above). A file
-of root or a system account is nobody's: it never goes, and the folder holding it is
+when it is any other person's account (`UID_MIN` of `/etc/login.defs` or above, none of
+deepops' service accounts). A file of root or a system account is nobody's: it never goes, and the folder holding it is
 never one unit.
 
 ### What goes: a unit, never part of one

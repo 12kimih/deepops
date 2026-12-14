@@ -17,6 +17,7 @@ TASKS = "roles/move-home-dirs/tasks/main.yml"
 PASSWD = """root:x:0:0:root:/root:/bin/bash
 svc:x:999:999::/var/lib/svc:/usr/sbin/nologin
 alice:x:2001:2001::/home/alice:/bin/bash
+slurm:x:22078:22078::/var/spool/slurm:/usr/sbin/nologin
 moved:x:2002:2002::/local/moved:/bin/bash
 nobody:x:65534:65534::/nonexistent:/usr/sbin/nologin
 ansible-tmp-user-move_home_dirs:x:2003:2003::/home/tmp:/bin/sh
@@ -42,6 +43,8 @@ class MoveHomeDirs(unittest.TestCase):
             "people_uid_max": 60000,
             "tmp_user": "ansible-tmp-user-move_home_dirs",
             "move_home_dirs_new_root": "/local",
+            # deepops' service accounts, in the range too (2026-12-15): never moved
+            "system_account_uids": [472, 22078],
         }
         with tempfile.TemporaryDirectory() as tmp:
             passwd = Path(tmp) / "passwd"

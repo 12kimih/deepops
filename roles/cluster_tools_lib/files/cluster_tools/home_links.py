@@ -7,7 +7,8 @@ on it.
     home-links run  [--config PATH]   make what is missing and move what is in the way
     home-links plan [--config PATH]   say what run would do; nothing changes
 
-For each person's account (a UID from login.defs UID_MIN to UID_MAX) whose home is a
+For each person's account (a UID from login.defs UID_MIN to UID_MAX, none of deepops'
+services: cluster_tools.accounts) whose home is a
 directory on a local filesystem, each entry is one of:
 
   linked     a link to <root>/<login>/<entry> (by where it leads): nothing to do
@@ -49,7 +50,7 @@ from .exits import CannotRun
 from .files import held as held_alone
 from .files import write_atomic
 from .fstypes import network_fstype
-from .ssh_rate import uid_max, uid_min
+from .accounts import is_person, service_uids, uid_max, uid_min
 
 PATH = "/etc/cluster-tools/home-links.json"
 # One run at a time (files.held: the lock is this path with .lock), the timer's or a person's.
@@ -103,12 +104,13 @@ def load_config(path):
 
 
 def people(first=None, last=None):
-    """[(login, uid, gid, home)]: the accounts with a person's UID and a home here."""
+    """[(login, uid, gid, home)]: the accounts with a person's UID (none of deepops'
+    services, cluster_tools.accounts) and a home here."""
     first = uid_min() if first is None else first
     last = uid_max() if last is None else last
-    found = []
+    services, found = service_uids(), []
     for entry in pwd.getpwall():
-        if first <= entry.pw_uid <= last and os.path.isdir(entry.pw_dir):
+        if is_person(entry.pw_uid, first, last, services) and os.path.isdir(entry.pw_dir):
             found.append((entry.pw_name, entry.pw_uid, entry.pw_gid, entry.pw_dir))
     return sorted(found)
 

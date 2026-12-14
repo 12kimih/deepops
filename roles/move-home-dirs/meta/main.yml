@@ -7,3 +7,4 @@ dependencies:
     vars: {platforms_role: move-home-dirs}
   - role: deepops_paths  # deepops_state_dir
   - role: people_defaults  # people_uid_min, people_uid_max
+  - role: system_accounts  # system_account_uids (never a person)

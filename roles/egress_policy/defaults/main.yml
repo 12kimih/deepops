@@ -17,8 +17,9 @@ egress_policy_audit_timeout: 7d
 # port: list every network jobs talk over there, or multi-node jobs break.
 
 # Who is a user: the uids whose outside traffic is limited ("A-B" or "N"): a person's
-# account (people_uid_min to people_uid_max, roles/people_defaults; below are root and
-# system accounts, above systemd's DynamicUser range and nobody, which containerized
+# account (people_uid_min to people_uid_max, roles/people_defaults, but deepops' service
+# accounts in it, system_account_uids; below are root and the system's accounts, above
+# systemd's DynamicUser range and nobody, which containerized
 # services run as), and the subordinate uids above 65535, which a rootless container's
 # processes run as.
 egress_policy_restricted_uids: ["{{ people_uid_min }}-{{ people_uid_max }}", "65536-4294967294"]

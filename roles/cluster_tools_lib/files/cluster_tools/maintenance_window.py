@@ -84,7 +84,7 @@ from .files import held, write_atomic, write_textfile
 from .prom import key, render
 from .slack import Error as SlackError
 from .slack import DmLog, Slack, member
-from .ssh_rate import uid_max, uid_min
+from .accounts import is_person, service_uids, uid_min
 
 CONFIG_KEYS = {
     "name": str,  # the reservation's
@@ -323,6 +323,9 @@ class Host:
     def first_uid(self):
         return uid_min()
 
+    def service_uids(self):
+        return service_uids()
+
     def session_groups(self, uid):
         """{cgroup directory: inode} of the login sessions and the manager of UID now. A
         session opened later is another directory, or the same name with another inode."""
@@ -371,7 +374,7 @@ class Host:
         run in no login session and no Slurm job: a cron job's, a web service's
         per-user server's. `loginctl terminate-user` does not end them, and no session stack
         gives them a directory of their own."""
-        out = {}
+        out, services = {}, service_uids()
         for pid in os.listdir("/proc"):
             if not pid.isdigit():
                 continue
@@ -380,7 +383,7 @@ class Host:
             except OSError:  # gone meanwhile
                 continue
             uid = next((int(line.split()[1]) for line in status.splitlines() if line.startswith("Uid:")), 0)
-            if uid < uid_min() or uid > uid_max() or job_cgroup.classify(cgroup)[0] != "none":
+            if not is_person(uid, services=services) or job_cgroup.classify(cgroup)[0] != "none":
                 continue
             if re.search(r"/user-\d+\.slice", cgroup):
                 continue
@@ -1139,9 +1142,14 @@ class Run:
 
     def to_end(self, users, keep):
         """[(uid, login)] of USERS (loginctl's) whose sessions end_sessions ends: not the
-        logins KEEP, the system's accounts, or whoever carries this run."""
-        mine, first = self.host.own_user(), self.host.first_uid()
-        return [(uid, login) for uid, login in users if uid >= first and login not in keep and uid != mine]
+        logins KEEP, the system's accounts, deepops' services (cluster_tools.accounts), or
+        whoever carries this run."""
+        mine, first, services = self.host.own_user(), self.host.first_uid(), self.host.service_uids()
+        return [
+            (uid, login)
+            for uid, login in users
+            if uid >= first and uid not in services and login not in keep and uid != mine
+        ]
 
     def clear_managers(self, users, logins):
         """The failed systemd managers of LOGINS (of USERS, [(uid, login)]), which this run

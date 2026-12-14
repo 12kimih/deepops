@@ -1,8 +1,9 @@
 ---
 # The service's port is its container's alone. Held by another (a member's own server on
 # the same loopback port), the container cannot bind it and its health check is answered
-# by the other. A person's holder (a UID from people_uid_min to people_uid_max: a login, a
-# user unit, a Slurm job alike) is stopped: deepops' service ports are never a person's
+# by the other. A person's holder (a UID from people_uid_min to people_uid_max but deepops'
+# service accounts, system_account_uids: a login, a user unit, a Slurm job alike) is
+# stopped: deepops' service ports are never a person's
 # (roles/service_ports_defaults; roles/node_user_policy keeps their sockets from answering
 # there). Any other holder, a system service, is a conflict for an administrator: refused,
 # before the service starts and around its check.
@@ -11,6 +12,7 @@
     port: "{{ _container_service_port | int }}"
     container: "{{ _container_service.unit }}"
     people: ["{{ people_uid_min | int }}", "{{ people_uid_max | int }}"]
+    services: "{{ system_account_uids }}"
   register: container_service_port_holders
 
 - name: Report the people's processes stopped on the port of {{ _container_service.unit }}

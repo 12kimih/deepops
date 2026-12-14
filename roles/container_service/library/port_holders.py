@@ -14,7 +14,8 @@ description:
   - A service on the host network whose port another holds cannot bind it, and its health
     check is answered by the other (a member's own Grafana on 127.0.0.1:3000): the caller
     refuses before it starts and after its check.
-  - Given I(people) (the first and last UID of a person's account), a person's holder is
+  - Given I(people) (the first and last UID of a person's account; none of I(services),
+    deepops' service accounts, whose numbers may lie in it), a person's holder is
     stopped, as deepops' service ports are never a person's (roles/service_ports_defaults),
     wherever it runs (a login, a user unit, a Slurm job): its user unit disabled and
     stopped (systemctl --user -M USER@ disable --now), else the process terminated
@@ -30,6 +31,11 @@ options:
     default: ""
   people:
     description: The first and last UID of a person's account; empty stops nobody.
+    type: list
+    elements: int
+    default: []
+  services:
+    description: The UIDs of deepops' service accounts, never a person's.
     type: list
     elements: int
     default: []
@@ -167,11 +173,15 @@ def describe(proc, pid, path, container_id):
     return holder
 
 
-def people_of(holders, people):
+def people_of(holders, people, services=()):
     """The HOLDERS that are a person's: not the container's, run by a UID of PEOPLE
-    (first, last)."""
+    (first, last) that none of SERVICES (deepops' service accounts) has."""
     first, last = people if len(people) == 2 else (1, 0)
-    return [h for h in holders if not h["ours"] and h["uid"] is not None and first <= h["uid"] <= last]
+    return [
+        h
+        for h in holders
+        if not h["ours"] and h["uid"] is not None and first <= h["uid"] <= last and h["uid"] not in services
+    ]
 
 
 def how(holder):
@@ -247,6 +257,7 @@ def main():
             "port": {"type": "int", "required": True},
             "container": {"type": "str", "default": ""},
             "people": {"type": "list", "elements": "int", "default": []},
+            "services": {"type": "list", "elements": "int", "default": []},
             "grace": {"type": "float", "default": 10},
             "proc": {"type": "path", "default": "/proc"},
         },
@@ -254,7 +265,7 @@ def main():
     )
     p = module.params
     holders = scan(module, p)
-    people = people_of(holders, p["people"])
+    people = people_of(holders, p["people"], set(p["services"]))
     stopped = [dict(h, how=how(h)) for h in people]
     handled = people  # under --check: to be stopped, so no conflict
     if people and not module.check_mode:

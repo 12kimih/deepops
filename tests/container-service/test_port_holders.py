@@ -116,6 +116,9 @@ class Proc(unittest.TestCase):
             [h["pid"] for h in people], [3551, 3600, 3700, 3800], "a system account is no person"
         )
         self.assertEqual(mod.people_of([unit, login], []), [], "no range given: nobody is stopped")
+        # deepops' service accounts may hold numbers in the range (slurm's 22078,
+        # 2026-12-15): a service, never stopped.
+        self.assertEqual(mod.people_of([unit, login], [1000, 60000], {1001}), [], "a service is no person")
         self.assertEqual(unit["user_unit"], {"uid": 1001, "name": "gpumon-grafana.service"})
         self.assertIsNone(login["user_unit"], "a login's scope has no unit to disable")
         self.assertIsNone(tmux["user_unit"], "nor a scope under the user manager")

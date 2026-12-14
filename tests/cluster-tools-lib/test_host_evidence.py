@@ -77,7 +77,8 @@ class Host:
                 "systemctl": systemctl or self.command("systemctl", "exit 0\n"),
                 "resolv_conf": str(self.d / "resolv.conf"),  # none: no server is asked
                 "run": str(self.d / "run"), "nft": self.command("nft", "echo asked >&2; exit 1\n"),
-                "wtmp": str(self.d / "wtmp"), "jobs_only": str(self.d / "jobs-only.json"), "subuid": str(self.d / "subuid")}  # fmt: skip
+                "wtmp": str(self.d / "wtmp"), "jobs_only": str(self.d / "jobs-only.json"), "subuid": str(self.d / "subuid"),
+                "site_info": str(self.d / "cluster.json")}  # fmt: skip
 
 
 NVIDIA_SMI = """case "$*" in
@@ -727,6 +728,16 @@ class JobsOnly(unittest.TestCase):
         self.assertEqual(outside(values), {
             (ME, "cron-task"): 2, (ME, "systemd"): 1, (ME, "conmon"): 1, (ME, "stepd-child"): 1,
         })  # fmt: skip
+
+    def test_a_service_account_in_the_range_is_no_person(self):
+        """2026-12-15: deepops' service accounts hold numbers in a person's range (slurm's
+        22078; cluster-bot's forced commands on every node were a person's processes)."""
+        h = self.host()
+        (h.d / "cluster.json").write_text(he.json.dumps({"service_uids": [UID + 2]}))
+        h.process(11, UID, "cron-task", "0::/system.slice/cron.service")
+        h.process(12, UID + 2, "sh", "0::/user.slice/user-1.slice/session-1.scope")
+        values = he.collect(h.cfg(), now=5)
+        self.assertEqual(outside(values), {(ME, "cron-task"): 1})
 
     def test_a_persons_process_in_no_job_is_ended_where_the_rule_enforces(self):
         """Owner 2026-12-13: using a computing node outside Slurm is forbidden, whatever
