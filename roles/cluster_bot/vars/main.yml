@@ -75,7 +75,7 @@ _cluster_bot_cfg:
   manifest: "{{ _cluster_bot_manifest }}"
   # The cluster commands the help and the Home tab list, each with its own definition's
   # summary (cluster_bot.commands.cluster_lines): what the bot host publishes.
-  cluster_commands: "{{ cluster_tools_commands }}"
+  cluster_commands: "{{ cluster_tools_commands_here }}"
   admin_group: "{{ slack_admin_group }}"
   # Whose members may delete the bot's messages (cluster_bot.remove), read live from Slack.
   admin_group_id: "{{ slack_admin_group_id }}"
