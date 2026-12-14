@@ -483,7 +483,10 @@ def promised_names(path=None):
     exports."""
     text = (path or PROFILE).read_text()
     names = set(re.findall(r"export (\w+)=", text))
-    for m in re.finditer(r"export ((?:\w+ ?)+)$", text, re.M):
+    # Each space between the names is one the line has: with it optional ("(?:\w+ ?)+"),
+    # `export LONG_NAME=x` split LONG_NAME every way before failing at "=" (2**30 ways for
+    # COPILOT_CUSTOM_INSTRUCTIONS_DIRS, 2026-12-15: the suite ran into its timeout).
+    for m in re.finditer(r"export (\w+(?: +\w+)*) *$", text, re.M):
         names |= set(m.group(1).split())
     return sorted(names)
 

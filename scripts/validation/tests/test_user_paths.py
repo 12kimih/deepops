@@ -16,6 +16,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -819,6 +820,21 @@ class Facts(unittest.TestCase):
             f.write('[ -n "${A:-}" ] || export A=1\nif x; then\n    B=$C\n    export C B\nfi\n')
             f.flush()
             self.assertEqual(vup.promised_names(Path(f.name)), ["A", "B", "C"])
+
+    def test_a_long_name_set_in_place_is_read_at_once(self):
+        """2026-12-15: a 31-letter name with `=` after it took the old pattern 2**30 tries."""
+        line = (
+            '[ -n "${COPILOT_CUSTOM_INSTRUCTIONS_DIRS:-}" ] || export COPILOT_CUSTOM_INSTRUCTIONS_DIRS=/x\n'
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".sh") as f:
+            f.write(line * 3 + "export A_VERY_LONG_NAME_OF_FORTY_LETTERS_AND_MORE B \n")
+            f.flush()
+            started = time.monotonic()
+            names = vup.promised_names(Path(f.name))
+        self.assertLess(time.monotonic() - started, 1)
+        self.assertEqual(
+            names, ["A_VERY_LONG_NAME_OF_FORTY_LETTERS_AND_MORE", "B", "COPILOT_CUSTOM_INSTRUCTIONS_DIRS"]
+        )
 
     def test_the_small_image_is_pinned_by_digest(self):
         self.assertRegex(args().image, r"^[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}$")
