@@ -12,6 +12,13 @@
  },
  "partitions": [
   {
+   "maximums": {
+    "time": {
+     "infinite": true,
+     "number": 0,
+     "set": false
+    }
+   },
    "name": "a10-1",
    "nodes": {
     "configured": "gpu8"
@@ -20,9 +27,21 @@
     "state": [
      "UP"
     ]
+   },
+   "qos": {
+    "allowed": "",
+    "assigned": "",
+    "deny": ""
    }
   },
   {
+   "maximums": {
+    "time": {
+     "infinite": true,
+     "number": 0,
+     "set": false
+    }
+   },
    "name": "a10-2",
    "nodes": {
     "configured": "gpu[1,3,5]"
@@ -31,9 +50,21 @@
     "state": [
      "UP"
     ]
+   },
+   "qos": {
+    "allowed": "",
+    "assigned": "",
+    "deny": ""
    }
   },
   {
+   "maximums": {
+    "time": {
+     "infinite": true,
+     "number": 0,
+     "set": false
+    }
+   },
    "name": "a30-1",
    "nodes": {
     "configured": "gpu[2,4]"
@@ -42,9 +73,21 @@
     "state": [
      "UP"
     ]
+   },
+   "qos": {
+    "allowed": "",
+    "assigned": "",
+    "deny": ""
    }
   },
   {
+   "maximums": {
+    "time": {
+     "infinite": true,
+     "number": 0,
+     "set": false
+    }
+   },
    "name": "a30-2",
    "nodes": {
     "configured": "gpu[6-7]"
@@ -53,6 +96,11 @@
     "state": [
      "UP"
     ]
+   },
+   "qos": {
+    "allowed": "",
+    "assigned": "",
+    "deny": ""
    }
   }
  ]

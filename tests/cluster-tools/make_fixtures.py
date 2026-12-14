@@ -4,7 +4,7 @@
 Capture on a Slurm client (read-only):
     scontrol --json show nodes > nodes.json;  scontrol --json show partitions > partitions.json
     scontrol -d --json show jobs > jobs.json; sacctmgr --json show qos > qos.json
-    sacctmgr --json show assoc > assoc.json
+    sacctmgr --json show assoc > assoc.json;  scontrol --json show config > config.json
     sacct --json --clusters=all -a -S now-3days -E now > accounting.json
 then run:  make_fixtures.py CAPTURE_DIR fixtures/slurm-<release>
 Only the files the capture holds are written, so a part can be refreshed alone.
@@ -33,6 +33,9 @@ NODE_FIELDS = (
     "real_memory",
     "alloc_memory",
     "specialized_memory",
+    "threads",
+    "res_cores_per_gpu",
+    "gpu_spec",
     "gres",
     "gres_used",
     "tres",
@@ -67,8 +70,14 @@ JOB_FIELDS = (
     "start_time",
     "submit_time",
     "priority",
+    "tasks",
+    "cpus_per_task",
+    "cpus_per_tres",
+    "licenses",
+    "job_resources",
 )
-QOS_FIELDS = ("name", "priority", "preempt", "flags", "limits")
+QOS_FIELDS = ("name", "description", "priority", "preempt", "flags", "limits")
+CONFIG_FIELDS = ("SelectTypeParameters", "PreemptType", "PreemptMode")
 ASSOC_FIELDS = ("cluster", "account", "user", "qos", "default", "is_default", "partition")
 ACCOUNTING_FIELDS = (
     "cluster",
@@ -88,7 +97,7 @@ ACCOUNTING_KEPT = 12  # each record carries its steps' TRES lists
 STEPS_KEPT = 4  # the first of a job's steps: a job of many srun steps would swell the file
 STEP_NAMES = {"batch", "extern", "interactive"}  # Slurm's own; others are commands
 JOBS_KEPT = 40
-FILES = ("nodes", "partitions", "jobs", "qos", "assoc", "accounting")
+FILES = ("nodes", "partitions", "jobs", "qos", "assoc", "accounting", "config")
 
 
 def _whole(name):
@@ -100,6 +109,15 @@ def _whole(name):
 
 def pick(d, fields):
     return {k: d[k] for k in fields if k in d}
+
+
+def job_resources(job):
+    """A job's job_resources with what the tools read of it: each node's CPU count."""
+    nodes = (job.get("job_resources") or {}).get("nodes") or {}
+    if not nodes:
+        return job.get("job_resources")
+    return {"nodes": {"allocation": [{"name": a["name"], "cpus": {"count": a["cpus"]["count"]}}
+                                     for a in nodes.get("allocation") or []]}}  # fmt: skip
 
 
 def accounting_jobs(jobs):
@@ -199,14 +217,20 @@ def main(src, dst):
                     "name": p["name"],
                     "partition": {"state": p["partition"]["state"]},
                     "nodes": {"configured": p["nodes"]["configured"]},
+                    "qos": p["qos"],
+                    "maximums": {"time": p["maximums"]["time"]},
                 }
                 for p in d["partitions"]
             ]
         },
         "jobs": lambda d: {
-            "jobs": [dict(pick(j, JOB_FIELDS), name=f"job{i + 1}") for i, j in enumerate(kept)]
+            "jobs": [
+                dict(pick(j, JOB_FIELDS), name=f"job{i + 1}", job_resources=job_resources(j))
+                for i, j in enumerate(kept)
+            ]
         },
-        "qos": lambda d: {"qos": [pick(q, QOS_FIELDS) for q in d["qos"]]},
+        "qos": lambda d: {"qos": [dict(pick(q, QOS_FIELDS), description=q["name"]) for q in d["qos"]]},
+        "config": lambda d: {"slurm_conf": pick(d["slurm_conf"], CONFIG_FIELDS)},
         "assoc": lambda d: {"associations": [pick(a, ASSOC_FIELDS) for a in d["associations"]]},
         "accounting": lambda d: {"jobs": accounting_jobs(accounting)},
     }
@@ -244,7 +268,7 @@ def main(src, dst):
     for f, text in texts.items():
         (dst / f"{f}.json").write_text(text + "\n")
     counts = ", ".join(
-        f"{f} {len(next(v for v in d.values() if isinstance(v, list)))}" for f, d in out.items()
+        f"{f} {len(next((v for v in d.values() if isinstance(v, list)), [d]))}" for f, d in out.items()
     )
     print(f"wrote {dst}: {counts}; {len(names)} names replaced")
 

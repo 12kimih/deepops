@@ -181,6 +181,7 @@ FIXTURE_FILE = {
     "jobs": "jobs",
     "jobs_detail": "jobs",
     "qos": "qos",
+    "config": "config",
     "associations": "assoc",
     "accounting": "accounting",
 }

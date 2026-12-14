@@ -12,6 +12,7 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 FIELDS = ("partitions", "cpus", "alloc_cpus", "effective_cpus", "real_memory", "alloc_memory")
 FIELDS += ("specialized_memory", "gres", "tres", "tres_used", "reason_set_by_user", "reason_changed_at")
+FIELDS += ("threads", "res_cores_per_gpu", "gpu_spec")
 
 
 def reply(*state, reason="", started=1795120699):

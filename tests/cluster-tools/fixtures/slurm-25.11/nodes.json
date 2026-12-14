@@ -16,6 +16,7 @@
    "alloc_memory": 0,
    "cpus": 96,
    "effective_cpus": 92,
+   "gpu_spec": "",
    "gres": "gpu:a10:8(S:0-1)",
    "gres_used": "gpu:a10:0(IDX:N/A)",
    "name": "gpu1",
@@ -30,11 +31,13 @@
     "set": true
    },
    "reason_set_by_user": "root",
+   "res_cores_per_gpu": 0,
    "specialized_memory": 8192,
    "state": [
     "IDLE",
     "DRAIN"
    ],
+   "threads": 2,
    "tres": "cpu=92,mem=515616M,billing=8,gres/gpu=8,gres/gpu:a10=8",
    "tres_used": ""
   },
@@ -43,6 +46,7 @@
    "alloc_memory": 0,
    "cpus": 96,
    "effective_cpus": 92,
+   "gpu_spec": "",
    "gres": "gpu:a30:8(S:0-1)",
    "gres_used": "gpu:a30:0(IDX:N/A)",
    "name": "gpu2",
@@ -57,11 +61,13 @@
     "set": true
    },
    "reason_set_by_user": "root",
+   "res_cores_per_gpu": 0,
    "specialized_memory": 8192,
    "state": [
     "IDLE",
     "DRAIN"
    ],
+   "threads": 2,
    "tres": "cpu=92,mem=515616M,billing=12,gres/gpu=8,gres/gpu:a30=8",
    "tres_used": ""
   },
@@ -70,6 +76,7 @@
    "alloc_memory": 0,
    "cpus": 96,
    "effective_cpus": 92,
+   "gpu_spec": "",
    "gres": "gpu:a10:8(S:0-1)",
    "gres_used": "gpu:a10:0(IDX:N/A)",
    "name": "gpu3",
@@ -84,11 +91,13 @@
     "set": true
    },
    "reason_set_by_user": "root",
+   "res_cores_per_gpu": 0,
    "specialized_memory": 8192,
    "state": [
     "IDLE",
     "DRAIN"
    ],
+   "threads": 2,
    "tres": "cpu=92,mem=515616M,billing=8,gres/gpu=8,gres/gpu:a10=8",
    "tres_used": ""
   },
@@ -97,6 +106,7 @@
    "alloc_memory": 0,
    "cpus": 96,
    "effective_cpus": 92,
+   "gpu_spec": "",
    "gres": "gpu:a30:7(S:0-1)",
    "gres_used": "gpu:a30:0(IDX:N/A)",
    "name": "gpu4",
@@ -111,11 +121,13 @@
     "set": true
    },
    "reason_set_by_user": "root",
+   "res_cores_per_gpu": 0,
    "specialized_memory": 8192,
    "state": [
     "IDLE",
     "DRAIN"
    ],
+   "threads": 2,
    "tres": "cpu=92,mem=515616M,billing=10,gres/gpu=7,gres/gpu:a30=7",
    "tres_used": ""
   },
@@ -124,6 +136,7 @@
    "alloc_memory": 0,
    "cpus": 96,
    "effective_cpus": 92,
+   "gpu_spec": "",
    "gres": "gpu:a10:8(S:0-1)",
    "gres_used": "gpu:a10:0(IDX:N/A)",
    "name": "gpu5",
@@ -138,11 +151,13 @@
     "set": true
    },
    "reason_set_by_user": "root",
+   "res_cores_per_gpu": 0,
    "specialized_memory": 8192,
    "state": [
     "IDLE",
     "DRAIN"
    ],
+   "threads": 2,
    "tres": "cpu=92,mem=515616M,billing=8,gres/gpu=8,gres/gpu:a10=8",
    "tres_used": ""
   },
@@ -151,6 +166,7 @@
    "alloc_memory": 0,
    "cpus": 144,
    "effective_cpus": 140,
+   "gpu_spec": "",
    "gres": "gpu:a30:8(S:0-1)",
    "gres_used": "gpu:a30:0(IDX:N/A)",
    "name": "gpu6",
@@ -165,11 +181,13 @@
     "set": true
    },
    "reason_set_by_user": "root",
+   "res_cores_per_gpu": 0,
    "specialized_memory": 8192,
    "state": [
     "IDLE",
     "DRAIN"
    ],
+   "threads": 2,
    "tres": "cpu=140,mem=515616M,billing=12,gres/gpu=8,gres/gpu:a30=8",
    "tres_used": ""
   },
@@ -178,6 +196,7 @@
    "alloc_memory": 0,
    "cpus": 144,
    "effective_cpus": 140,
+   "gpu_spec": "",
    "gres": "gpu:a30:8(S:0-1)",
    "gres_used": "gpu:a30:0(IDX:N/A)",
    "name": "gpu7",
@@ -192,11 +211,13 @@
     "set": true
    },
    "reason_set_by_user": "root",
+   "res_cores_per_gpu": 0,
    "specialized_memory": 8192,
    "state": [
     "IDLE",
     "DRAIN"
    ],
+   "threads": 2,
    "tres": "cpu=140,mem=515616M,billing=12,gres/gpu=8,gres/gpu:a30=8",
    "tres_used": ""
   },
@@ -205,6 +226,7 @@
    "alloc_memory": 0,
    "cpus": 80,
    "effective_cpus": 76,
+   "gpu_spec": "",
    "gres": "gpu:a10:4(S:0-1)",
    "gres_used": "gpu:a10:0(IDX:N/A)",
    "name": "gpu8",
@@ -219,11 +241,13 @@
     "set": true
    },
    "reason_set_by_user": "root",
+   "res_cores_per_gpu": 0,
    "specialized_memory": 8192,
    "state": [
     "IDLE",
     "DRAIN"
    ],
+   "threads": 2,
    "tres": "cpu=76,mem=515616M,billing=4,gres/gpu=4,gres/gpu:a10=4",
    "tres_used": ""
   }

@@ -12,6 +12,7 @@
  },
  "qos": [
   {
+   "description": "normal",
    "flags": [],
    "limits": {
     "factor": {
@@ -145,6 +146,7 @@
    }
   },
   {
+   "description": "low",
    "flags": [],
    "limits": {
     "factor": {
@@ -278,6 +280,7 @@
    }
   },
   {
+   "description": "high_t5",
    "flags": [],
    "limits": {
     "factor": {
@@ -426,6 +429,7 @@
    }
   },
   {
+   "description": "high_t4",
    "flags": [],
    "limits": {
     "factor": {
@@ -574,6 +578,7 @@
    }
   },
   {
+   "description": "hotfix",
    "flags": [],
    "limits": {
     "factor": {
@@ -714,6 +719,7 @@
    }
   },
   {
+   "description": "high_t2",
    "flags": [],
    "limits": {
     "factor": {
@@ -862,6 +868,7 @@
    }
   },
   {
+   "description": "high_t1",
    "flags": [],
    "limits": {
     "factor": {
@@ -1010,6 +1017,7 @@
    }
   },
   {
+   "description": "high_t3",
    "flags": [],
    "limits": {
     "factor": {

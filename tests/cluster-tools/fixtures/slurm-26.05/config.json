@@ -1,0 +1,24 @@
+{
+ "meta": {
+  "slurm": {
+   "cluster": "testcluster",
+   "release": "26.05.6",
+   "version": {
+    "major": "26",
+    "micro": "6",
+    "minor": "05"
+   }
+  }
+ },
+ "slurm_conf": {
+  "PreemptMode": [
+   "REQUEUE"
+  ],
+  "PreemptType": "preempt/qos",
+  "SelectTypeParameters": [
+   "CR_CORE_MEMORY",
+   "CR_ONE_TASK_PER_CORE",
+   "CR_CORE_DEFAULT_DIST_BLOCK"
+  ]
+ }
+}

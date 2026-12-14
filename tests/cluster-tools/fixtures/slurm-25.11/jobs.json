@@ -18,6 +18,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -30,9 +36,11 @@
     "set": true
    },
    "job_id": 83790,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job1",
    "node_count": {
     "infinite": false,
@@ -57,6 +65,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794983755,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -87,6 +100,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -99,9 +118,11 @@
     "set": true
    },
    "job_id": 83811,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job2",
    "node_count": {
     "infinite": false,
@@ -126,6 +147,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1795008060,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -156,6 +182,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -168,9 +200,11 @@
     "set": true
    },
    "job_id": 83819,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job3",
    "node_count": {
     "infinite": false,
@@ -195,6 +229,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1795008066,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -225,6 +264,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -237,9 +282,11 @@
     "set": true
    },
    "job_id": 83823,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job4",
    "node_count": {
     "infinite": false,
@@ -264,6 +311,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794983620,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -294,6 +346,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -306,9 +364,11 @@
     "set": true
    },
    "job_id": 83970,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job5",
    "node_count": {
     "infinite": false,
@@ -333,6 +393,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794984006,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -363,6 +428,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -375,9 +446,11 @@
     "set": true
    },
    "job_id": 83844,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job6",
    "node_count": {
     "infinite": false,
@@ -402,6 +475,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794979764,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -432,6 +510,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -444,9 +528,11 @@
     "set": true
    },
    "job_id": 83846,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job7",
    "node_count": {
     "infinite": false,
@@ -471,6 +557,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794979764,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -501,6 +592,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -513,9 +610,11 @@
     "set": true
    },
    "job_id": 84111,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job8",
    "node_count": {
     "infinite": false,
@@ -540,6 +639,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794984286,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -570,6 +674,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -582,9 +692,11 @@
     "set": true
    },
    "job_id": 84114,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job9",
    "node_count": {
     "infinite": false,
@@ -609,6 +721,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794984446,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -639,6 +756,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -651,9 +774,11 @@
     "set": true
    },
    "job_id": 84148,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job10",
    "node_count": {
     "infinite": false,
@@ -678,6 +803,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794986485,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -708,6 +838,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -720,9 +856,11 @@
     "set": true
    },
    "job_id": 84151,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job11",
    "node_count": {
     "infinite": false,
@@ -747,6 +885,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794987702,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -777,6 +920,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -789,9 +938,11 @@
     "set": true
    },
    "job_id": 84161,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job12",
    "node_count": {
     "infinite": false,
@@ -816,6 +967,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794988858,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -846,6 +1002,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -858,9 +1020,11 @@
     "set": true
    },
    "job_id": 84163,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job13",
    "node_count": {
     "infinite": false,
@@ -885,6 +1049,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794988859,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -915,6 +1084,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -927,9 +1102,11 @@
     "set": true
    },
    "job_id": 84169,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job14",
    "node_count": {
     "infinite": false,
@@ -954,6 +1131,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794991443,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -984,6 +1166,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -996,9 +1184,11 @@
     "set": true
    },
    "job_id": 84171,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job15",
    "node_count": {
     "infinite": false,
@@ -1023,6 +1213,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794991443,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -1053,6 +1248,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1065,9 +1266,11 @@
     "set": true
    },
    "job_id": 84172,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job16",
    "node_count": {
     "infinite": false,
@@ -1092,6 +1295,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794991443,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -1122,6 +1330,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1134,9 +1348,11 @@
     "set": true
    },
    "job_id": 83791,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job17",
    "node_count": {
     "infinite": false,
@@ -1163,6 +1379,11 @@
     "number": 1794982504,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -1191,6 +1412,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1203,9 +1430,11 @@
     "set": true
    },
    "job_id": 83792,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job18",
    "node_count": {
     "infinite": false,
@@ -1232,6 +1461,11 @@
     "number": 1794982507,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -1260,6 +1494,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1272,9 +1512,11 @@
     "set": true
    },
    "job_id": 83793,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job19",
    "node_count": {
     "infinite": false,
@@ -1301,6 +1543,11 @@
     "number": 1794983756,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -1329,6 +1576,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1341,9 +1594,11 @@
     "set": true
    },
    "job_id": 83794,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job20",
    "node_count": {
     "infinite": false,
@@ -1370,6 +1625,11 @@
     "number": 1794982294,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -1398,6 +1658,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1410,9 +1676,11 @@
     "set": true
    },
    "job_id": 83796,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job21",
    "node_count": {
     "infinite": false,
@@ -1439,6 +1707,11 @@
     "number": 1794983686,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -1467,6 +1740,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1479,9 +1758,11 @@
     "set": true
    },
    "job_id": 83797,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job22",
    "node_count": {
     "infinite": false,
@@ -1508,6 +1789,11 @@
     "number": 1794982586,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -1536,6 +1822,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1548,9 +1840,11 @@
     "set": true
    },
    "job_id": 83798,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job23",
    "node_count": {
     "infinite": false,
@@ -1577,6 +1871,11 @@
     "number": 1794982521,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -1605,6 +1904,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1617,9 +1922,11 @@
     "set": true
    },
    "job_id": 83799,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job24",
    "node_count": {
     "infinite": false,
@@ -1646,6 +1953,11 @@
     "number": 1795008062,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -1674,6 +1986,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1686,9 +2004,11 @@
     "set": true
    },
    "job_id": 83800,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job25",
    "node_count": {
     "infinite": false,
@@ -1715,6 +2035,11 @@
     "number": 1795008062,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -1743,6 +2068,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1755,9 +2086,11 @@
     "set": true
    },
    "job_id": 83801,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job26",
    "node_count": {
     "infinite": false,
@@ -1784,6 +2117,11 @@
     "number": 1795008060,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -1812,6 +2150,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1824,9 +2168,11 @@
     "set": true
    },
    "job_id": 83802,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job27",
    "node_count": {
     "infinite": false,
@@ -1853,6 +2199,11 @@
     "number": 1795008078,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -1881,6 +2232,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1893,9 +2250,11 @@
     "set": true
    },
    "job_id": 83803,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job28",
    "node_count": {
     "infinite": false,
@@ -1922,6 +2281,11 @@
     "number": 1795008067,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -1950,6 +2314,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -1962,9 +2332,11 @@
     "set": true
    },
    "job_id": 83804,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job29",
    "node_count": {
     "infinite": false,
@@ -1989,6 +2361,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1795008066,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -2019,6 +2396,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2031,9 +2414,11 @@
     "set": true
    },
    "job_id": 83813,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job30",
    "node_count": {
     "infinite": false,
@@ -2058,6 +2443,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1795008060,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -2088,6 +2478,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2100,9 +2496,11 @@
     "set": true
    },
    "job_id": 83820,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job31",
    "node_count": {
     "infinite": false,
@@ -2129,6 +2527,11 @@
     "number": 1794982682,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -2157,6 +2560,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2169,9 +2578,11 @@
     "set": true
    },
    "job_id": 83821,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job32",
    "node_count": {
     "infinite": false,
@@ -2198,6 +2609,11 @@
     "number": 1794982979,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 1440,
@@ -2226,6 +2642,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2238,9 +2660,11 @@
     "set": true
    },
    "job_id": 83822,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job33",
    "node_count": {
     "infinite": false,
@@ -2265,6 +2689,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1795008060,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -2295,6 +2724,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2307,9 +2742,11 @@
     "set": true
    },
    "job_id": 83824,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job34",
    "node_count": {
     "infinite": false,
@@ -2334,6 +2771,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794981943,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -2364,6 +2806,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2376,9 +2824,11 @@
     "set": true
    },
    "job_id": 83825,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job35",
    "node_count": {
     "infinite": false,
@@ -2403,6 +2853,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794979353,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -2433,6 +2888,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2445,9 +2906,11 @@
     "set": true
    },
    "job_id": 83848,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job36",
    "node_count": {
     "infinite": false,
@@ -2474,6 +2937,11 @@
     "number": 1794979764,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 20,
@@ -2502,6 +2970,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2514,9 +2988,11 @@
     "set": true
    },
    "job_id": 83849,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job37",
    "node_count": {
     "infinite": false,
@@ -2543,6 +3019,11 @@
     "number": 1794979764,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 20,
@@ -2571,6 +3052,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2583,9 +3070,11 @@
     "set": true
    },
    "job_id": 83850,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job38",
    "node_count": {
     "infinite": false,
@@ -2612,6 +3101,11 @@
     "number": 1794979764,
     "set": true
    },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
    "time_limit": {
     "infinite": false,
     "number": 20,
@@ -2640,6 +3134,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2652,9 +3152,11 @@
     "set": true
    },
    "job_id": 83851,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job39",
    "node_count": {
     "infinite": false,
@@ -2679,6 +3181,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794979764,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {
@@ -2709,6 +3216,12 @@
     "number": 1,
     "set": true
    },
+   "cpus_per_task": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "cpus_per_tres": "",
    "gres_detail": [],
    "het_job_id": {
     "infinite": false,
@@ -2721,9 +3234,11 @@
     "set": true
    },
    "job_id": 84071,
+   "job_resources": null,
    "job_state": [
     "PENDING"
    ],
+   "licenses": "",
    "name": "job40",
    "node_count": {
     "infinite": false,
@@ -2748,6 +3263,11 @@
    "submit_time": {
     "infinite": false,
     "number": 1794979764,
+    "set": true
+   },
+   "tasks": {
+    "infinite": false,
+    "number": 1,
     "set": true
    },
    "time_limit": {

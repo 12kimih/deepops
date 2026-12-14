@@ -109,6 +109,8 @@ QUERIES = {
     "jobs": (("scontrol", "--all", "--json", "show", "jobs"), "jobs"),
     "jobs_detail": (("scontrol", "--all", "-d", "--json", "show", "jobs"), "jobs"),
     "qos": (("sacctmgr", "--json", "show", "qos"), "qos"),
+    # slurm.conf as slurmctld holds it: one record, not a list.
+    "config": (("scontrol", "--json", "show", "config"), "slurm_conf"),
     "associations": (("sacctmgr", "--json", "show", "assoc"), "associations"),
     # The database keeps every cluster's associations; parse() keeps this cluster's
     # (LOCAL_CLUSTER), so a renamed cluster's old grants never read as current.
@@ -144,6 +146,11 @@ _JOB_FIELDS = (
     "start_time",
     "submit_time",
     "priority",
+    "tasks",
+    "cpus_per_task",
+    "cpus_per_tres",
+    "licenses",
+    "job_resources",
 )
 FIELDS = {
     "nodes": (
@@ -156,6 +163,9 @@ FIELDS = {
         "real_memory",
         "alloc_memory",
         "specialized_memory",
+        "threads",
+        "res_cores_per_gpu",
+        "gpu_spec",
         "gres",
         "tres",
         "tres_used",
@@ -163,10 +173,11 @@ FIELDS = {
         "reason_set_by_user",
         "reason_changed_at",
     ),
-    "partitions": ("name", "partition", "nodes"),
+    "partitions": ("name", "partition", "nodes", "qos", "maximums"),
     "jobs": _JOB_FIELDS,
     "jobs_detail": (*_JOB_FIELDS, "gres_detail"),
-    "qos": ("name", "priority", "preempt", "flags", "limits"),
+    "qos": ("name", "description", "priority", "preempt", "flags", "limits"),
+    "config": ("SelectTypeParameters", "PreemptType", "PreemptMode"),
     "associations": ("cluster", "account", "parent_account", "user", "qos", "default", "is_default"),
     "accounting": (
         "cluster",
@@ -193,12 +204,13 @@ def check(kind, data):
     errors = [e.get("description") or e.get("error") for e in data.get("errors") or []]
     if errors:
         raise SchemaError(f"Slurm {release} reported an error reading {kind}: {errors[0]}")
-    if not isinstance(data.get(key), list):
+    records = [data.get(key)] if kind == "config" else data.get(key)
+    if not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
         raise SchemaError(
-            f"Slurm {release} gave no '{key}' list for {kind}; "
+            f"Slurm {release} gave no '{key}' {'object' if kind == 'config' else 'list'} for {kind}; "
             "cluster_tools.slurm.QUERIES needs updating for this release"
         )
-    for record in data[key]:
+    for record in records:
         missing = [f for f in FIELDS[kind] if f not in record]
         if missing:
             raise SchemaError(
@@ -562,6 +574,85 @@ def job_gpus(job):
                 gpus.append((host, i))
                 types[(host, i)] = gtype
     return gpus, types
+
+
+# --- CPUs ---------------------------------------------------------------------------
+# A CPU to Slurm is what the node calls one: a hardware thread where ThreadsPerCore is
+# above 1. Where jobs are given whole cores (a core-based SelectTypeParameters), a job
+# holds every thread of each core it has; where every task takes a core of its own
+# (CR_ONE_TASK_PER_CORE), each task does, and --cpus-per-gpu (DefCpuPerGPU) counts cores:
+# on Slurm 26.05, two threads a core, --cpus-per-gpu=12 gave 24 CPUs a GPU, -c 16 gave 16
+# and -c 1 gave 2 (roles/slurm _slurm_gpu_cpu_threads).
+
+
+def select_flags(config):
+    """SelectTypeParameters of a config reply (QUERIES config), upper case; () without one."""
+    flags = ((config or {}).get("slurm_conf") or {}).get("SelectTypeParameters") or []
+    return tuple(str(f).upper() for f in ([flags] if isinstance(flags, str) else flags))
+
+
+def whole_cores(config):
+    """Are jobs given whole cores (CR_Core, CR_Socket and their _Memory forms)?"""
+    return any(
+        f.startswith(("CR_CORE", "CR_SOCKET")) and "DEFAULT_DIST" not in f for f in select_flags(config)
+    )
+
+
+def task_per_core(config):
+    """Does every task take a core of its own (CR_ONE_TASK_PER_CORE)?"""
+    return "CR_ONE_TASK_PER_CORE" in select_flags(config)
+
+
+def node_gpu_cores(node):
+    """The cores of NODE kept for GPU jobs (RestrictedCoresPerGPU): its gpu_spec core list,
+    else res_cores_per_gpu for each of its GPUs; 0 where none are."""
+    spec = node.get("gpu_spec") or ""
+    if spec:
+        try:
+            return len(expand_ranges(spec))
+        except ValueError:
+            pass
+    return (node.get("res_cores_per_gpu") or 0) * sum(node_gpus(node.get("gres")).values())
+
+
+def job_node_cpus(job):
+    """{host: CPUs} the job holds on each of its nodes (its job_resources); {} before it
+    starts."""
+    nodes = (job.get("job_resources") or {}).get("nodes") or {}
+    out = {}
+    for a in nodes.get("allocation") or [] if isinstance(nodes, dict) else []:
+        count = ((a.get("cpus") or {}).get("count")) if isinstance(a.get("cpus"), dict) else a.get("cpus")
+        if a.get("name") and count:
+            out[a["name"]] = out.get(a["name"], 0) + int(count)
+    return out
+
+
+def _per_gpu(job):
+    """The CPUs a job asks for each GPU (cpus_per_tres gpu:N), or 0."""
+    for item in (job.get("cpus_per_tres") or "").split(","):
+        name, _, count = item.rpartition(":")
+        if name.split("/")[-1] == "gpu" and count.isdigit():
+            return int(count)
+    return 0
+
+
+def expected_cpus(job, threads, config):
+    """The CPUs a pending JOB will hold when it starts, as Slurm counts them where its
+    nodes have THREADS a core and jobs take what CONFIG says: its tasks' CPUs, whole
+    cores each, or its GPUs' cores, whichever is more. A job past its start holds what it
+    holds (num(cpus))."""
+    cpus = num(job.get("cpus")) or 0
+    threads = max(int(threads or 1), 1)
+    tasks, per_task = num(job.get("tasks")) or 1, num(job.get("cpus_per_task")) or 1
+    if threads > 1 and task_per_core(config):
+        cpus = max(cpus, tasks * -(-per_task // threads) * threads)
+    elif threads > 1 and whole_cores(config):
+        nodes = num(job.get("node_count")) or 1
+        per_node = -(-cpus // nodes)
+        cpus = max(cpus, nodes * -(-per_node // threads) * threads)
+    gpus = int(tres_str(job.get("tres_req_str")).get("gres/gpu") or 0)
+    per_gpu = _per_gpu(job) * (threads if task_per_core(config) else 1)
+    return max(cpus, gpus * per_gpu)
 
 
 # --- Trackable resources (TRES) -----------------------------------------------------
