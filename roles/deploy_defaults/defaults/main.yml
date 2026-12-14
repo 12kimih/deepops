@@ -222,8 +222,8 @@ cluster_end_gpu_processes: enforce
 # a minute. Containers' processes too (rootless ones by their subordinate IDs).
 cluster_end_processes_outside_jobs: enforce
 # A person's Docker container outside Slurm on a computing node, once it has run a minute
-# (roles/host_evidence): stopped, never removed.
-cluster_stop_containers: enforce
+# (roles/host_evidence): stopped and removed, as `docker rm` without -v (its volumes stay).
+cluster_remove_containers: enforce
 # A job whose GPUs all stayed idle slurm_usage_report_idle_hours (batch or interactive
 # alike, roles/slurm_usage_report_defaults): cancelled in the run that finds it, its
 # owner told after (roles/slurm_usage_report). Announce the policy.

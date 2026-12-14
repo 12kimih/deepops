@@ -1,18 +1,21 @@
 """docker_containers: the containers a host's dockerd holds that deepops did not start,
-whose each is, and stopping a person's (cluster_tools.host_evidence, every minute).
+whose each is, and removing a person's (cluster_tools.host_evidence, every minute).
 
 roles/container_service labels every container deepops starts (the config's label);
 any other runs outside Slurm, its limits and its cleanup. Docker keeps no record of who
 made a container (everyone in its group speaks to one root daemon), so its owner is the
 one person whose home directory holds its bind mounts (owner()), "" when they name
-nobody or several people. A stopped container stays, with what it holds, until
-docker-prune.timer (roles/docker) removes what is stopped and old.
+nobody or several people. A person's container the rule ends is stopped and removed,
+as `docker stop` then `docker rm` without -v: its volumes stay, named or not, and what
+its bind mounts wrote stays where it is (owner 2026-12-14). Any other stopped container
+stays until docker-prune.timer (roles/docker) removes what is stopped and old.
 
     listed(socket)              every container (GET /containers/json?all=1), None
                                 without a dockerd there
     stop(socket, id)            as `docker stop` does (POST /containers/{id}/stop)
-    stop_outside(...)           a person's running ones made before a moment, on the
-                                rule's mode (cluster_tools.forbidden)
+    remove(socket, id)          as `docker rm` does, without -v (DELETE /containers/{id})
+    remove_outside(...)         a person's running ones made before a moment, stopped and
+                                removed on the rule's mode (cluster_tools.forbidden)
     counted(...)                {(state, past, user): n}, the unowned zeros always there
     homes(first, last)          {home directory: login} of the people's accounts
 
@@ -29,10 +32,11 @@ RULE = "container-outside-slurm"
 # How long Docker gives a container to stop before it kills it (its own default).
 STOP_GRACE = 10
 # How long an answer may take: a list is the daemon's own memory, a stop its grace and
-# the kill after it. Both fit the per-minute unit's start timeout (host-evidence.service,
+# the kill after it, a removal its writable layer's files. They fit the per-minute unit's start timeout (host-evidence.service,
 # TimeoutStartSec) with the rest of its run, so a hung dockerd costs this part alone.
 LIST_TIMEOUT = 5
 STOP_TIMEOUT = STOP_GRACE + 5
+REMOVE_TIMEOUT = 15
 
 
 def listed(path):
@@ -50,6 +54,16 @@ def stop(path, container):
     already (304) or is gone (404)."""
     status, _ = unix_http.call(path, "POST", f"/containers/{container}/stop?t={STOP_GRACE}", STOP_TIMEOUT)
     if status not in (204, 304, 404):
+        raise OSError(f"{path}: the Docker API answered {status}")
+    return True
+
+
+def remove(path, container):
+    """Remove the stopped CONTAINER (its id) at the dockerd of PATH as `docker rm` does
+    without -v: its volumes stay (the Engine API's v is false unless asked). Whether it is
+    removed (204) or was gone (404)."""
+    status, _ = unix_http.call(path, "DELETE", f"/containers/{container}", REMOVE_TIMEOUT)
+    if status not in (204, 404):
         raise OSError(f"{path}: the Docker API answered {status}")
     return True
 
@@ -83,11 +97,11 @@ def outside(container, label):
     return label not in (container.get("Labels") or {})
 
 
-def stop_outside(mode, path, label, containers, made_before, homes, exempt, log):
-    """Stop, on MODE, the containers of CONTAINERS the rule forbids: running, without
-    LABEL, made before MADE_BEFORE and a person's (owner(), but the logins of EXEMPT).
-    The containers, the stopped ones' State now "exited", and the labels of those
-    stopped (user, process: its name)."""
+def remove_outside(mode, path, label, containers, made_before, homes, exempt, log):
+    """Stop and remove, on MODE, the containers of CONTAINERS the rule forbids: running,
+    without LABEL, made before MADE_BEFORE and a person's (owner(), but the logins of
+    EXEMPT). The containers left, and the labels of those removed (user, process: its
+    name)."""
     found = []
     for container in containers:
         if container.get("State") != "running" or container.get("Created", 0) >= made_before:
@@ -96,11 +110,13 @@ def stop_outside(mode, path, label, containers, made_before, homes, exempt, log)
         if user and user not in exempt:
             name = (container.get("Names") or [container["Id"][:12]])[0].lstrip("/")
             found.append({"id": container["Id"], "user": user, "process": name, "what": f"container {name}"})
-    stopped, _ = forbidden.act(mode, RULE, found, lambda item: stop(path, item["id"]), log)
-    gone = {i["id"] for i in stopped}
+    removed, _ = forbidden.act(
+        mode, RULE, found, lambda item: stop(path, item["id"]) and remove(path, item["id"]), log
+    )
+    gone = {i["id"] for i in removed}
     return (
-        [dict(c, State="exited") if c.get("Id") in gone else c for c in containers],
-        [{"user": i["user"], "process": i["process"]} for i in stopped],
+        [c for c in containers if c.get("Id") not in gone],
+        [{"user": i["user"], "process": i["process"]} for i in removed],
     )
 
 

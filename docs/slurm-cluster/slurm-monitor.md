@@ -457,8 +457,8 @@ the administrators see it:
 
 | Alert | `user_rule` | The rule | The person | The administrators |
 |---|---|---|---|---|
-| `ContainerStopped` (computing nodes) | `container-outside-slurm` | forbidden: stopped after a minute (`cluster_stop_containers`) | DM, once | Slack, at the same time |
-| `ContainerOutsideSlurm` (computing nodes) | `container-outside-slurm` | forbidden, not stopped (report, or the stop failed) | `usage` only | Slack, and the notices' record |
+| `ContainerRemoved` (computing nodes) | `container-outside-slurm` | forbidden: stopped and removed after a minute (`cluster_remove_containers`) | DM, once | Slack, at the same time |
+| `ContainerOutsideSlurm` (computing nodes) | `container-outside-slurm` | forbidden, not removed (report, or the removal failed) | `usage` only | Slack, and the notices' record |
 | `EgressTunnelEnded` | `tunnel` | forbidden: ended within the minute (`cluster_end_tunnels`) | DM, once | Slack, at the same time |
 | `EgressTunnelRunning` | `tunnel` | forbidden, not ended (report, or the end failed) | `usage` only | Slack, and the notices' record |
 | `EgressTunnelTried` | `tunnel` | forbidden | DM, once | Slack, at the same time |
@@ -472,10 +472,10 @@ the administrators see it:
 A rule forbids a thing or limits an amount; none only tells (owner 2026-12-07). What a
 forbidden rule names is ended as it is found (owner 2026-12-13; `cluster_tools.forbidden`:
 the process the rule judged and no other, its start time checked again before each
-signal, SIGTERM then SIGKILL; a container is stopped, never removed), and its DM says
+signal, SIGTERM then SIGKILL; a container is stopped and removed, its volumes kept), and its DM says
 what was done; the administrators of `cluster_exempt_uids` are never ended. Each rule's
 setting (`cluster_end_tunnels`, `cluster_end_gpu_processes`,
-`cluster_end_processes_outside_jobs`, `cluster_stop_containers`,
+`cluster_end_processes_outside_jobs`, `cluster_remove_containers`,
 `cluster_cancel_gpu_per_node`) is `enforce` or `report`; on report, or where an end
 failed, the alert of the running thing fires, the notices' record has it once, and the
 person gets no DM (owner 2026-12-14: a DM only of what was done; `cluster_tools.person_alerts`

@@ -107,10 +107,11 @@ read them. Node_exporter textfile series, every minute:
       home holds the bind mounts, "" for nobody's), and of those the ones made more than
       OUTSIDE_AFTER seconds ago. They run outside Slurm, its limits and its cleanup.
       Where the site forbids them (a computing node: mode enforce) a person's that runs
-      past OUTSIDE_AFTER is stopped in the run that finds it, never removed; one whose
+      past OUTSIDE_AFTER is stopped and removed in the run that finds it, its volumes
+      kept; one whose
       owner nobody can tell, or an administrator's (exempt_uids), is counted alone.
   rule_ended_timestamp_seconds{rule="container-outside-slurm",user,process}
-      When such a container (process: its name) was stopped (for an hour after).
+      When such a container (process: its name) was removed (for an hour after).
   host_evidence_part_last_success_timestamp_seconds{part}
       When each command a part of this is read with last answered (since when it has not,
       for one that never did): a part that keeps failing leaves the others' time current,
@@ -378,15 +379,15 @@ def containers_outside(cfg, kept, now, log=lambda line: print(f"host-evidence: {
         return {}
     owners = docker_containers.homes(*map(int, cfg["people_uids"]))
     made_before = now - OUTSIDE_AFTER
-    found, stopped = docker_containers.stop_outside(docker["mode"], docker["socket"], docker["label"], found,
-                                                    made_before, owners, exempt_names(cfg), log)  # fmt: skip
+    found, removed = docker_containers.remove_outside(docker["mode"], docker["socket"], docker["label"], found,
+                                                      made_before, owners, exempt_names(cfg), log)  # fmt: skip
     values = {}
     for (state, past, user), count in docker_containers.counted(
         found, docker["label"], made_before, owners
     ).items():
         name = "host_evidence_docker_unmanaged_stale" if past else "host_evidence_docker_unmanaged"
         values[prom.key(name, state=state, user=user)] = count
-    values.update(forbidden.ended_series(docker_containers.RULE, stopped, kept, now))
+    values.update(forbidden.ended_series(docker_containers.RULE, removed, kept, now))
     return values
 
 

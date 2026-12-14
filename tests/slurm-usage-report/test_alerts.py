@@ -35,7 +35,7 @@ GPU = alert("gpu-outside-job", "kim", host="n3", alertname="GpuProcessOutsideJob
 SSH = alert("outbound-ssh", "lee", host="n2", alertname="EgressSshUserRejected", **{"class": "user"})
 # What the hosts did: the alerts of an end (outcome ended), the ones a person is sent.
 ENDED = alert("tunnel", "kim", alertname="EgressTunnelEnded", process="ngrok", outcome="ended")
-STOPPED = alert("container-outside-slurm", "lee", host="n2", alertname="ContainerStopped", process="web",
+STOPPED = alert("container-outside-slurm", "lee", host="n2", alertname="ContainerRemoved", process="web",
                 outcome="ended")  # fmt: skip
 
 
@@ -110,7 +110,7 @@ class Texts(unittest.TestCase):
             alert("container-outside-slurm", "lee", host="n2", process="web", **done),
             alert("process-outside-job", "kim", host="n4", process="tmux", **done)]))  # fmt: skip
         self.assertEqual([person_alerts.dm_text(i) for i in items], [
-            "`n2` Slurm 잡 밖 Docker 컨테이너 `web` 자동 중지\n규정: 금지",
+            "`n2` Slurm 잡 밖 Docker 컨테이너 `web` 자동 삭제\n규정: 금지",
             "`n3` Slurm 잡 밖 GPU 프로세스 `python` 자동 종료 (`nvidia2`)\n규정: 금지",
             "`n4` Slurm 잡 밖 프로세스 `tmux` 자동 종료\n규정: 금지",
             "`n1` 터널 서비스 접속 차단\n규정: 금지",
@@ -343,7 +343,7 @@ class Run(unittest.TestCase):
             first = self.run_alerts([ENDED, STOPPED], d)
             self.assertEqual(
                 first,
-                [("ULEE", "container-outside-slurm", "`n2` Slurm 잡 밖 Docker 컨테이너 `web` 자동 중지"),
+                [("ULEE", "container-outside-slurm", "`n2` Slurm 잡 밖 Docker 컨테이너 `web` 자동 삭제"),
                  ("UKIM", "tunnel", "`n1` 터널 프로그램 `ngrok` 자동 종료")],
             )  # fmt: skip
             self.assertEqual(self.run_alerts([ENDED, STOPPED], d, NOW + 300), [], "five minutes on")

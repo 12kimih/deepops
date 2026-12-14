@@ -21,14 +21,13 @@ _host_evidence_cfg:
   people_uids: ["{{ people_uid_min | int }}", "{{ people_uid_max | int }}"]
   exempt_uids: "{{ cluster_exempt_uids | map('int') | unique | sort }}"
   # The containers dockerd holds outside Slurm: counted, and on a computing node a
-  # person's stopped once it has run a minute, never removed (roles/docker's prune removes
-  # what Docker keeps stopped). Elsewhere containers are allowed; where no Slurm runs,
+  # person's stopped and removed once it has run a minute, its volumes kept. Elsewhere containers are allowed; where no Slurm runs,
   # there is no outside of it: off.
   docker:
     socket: "{{ docker_api_socket }}"
     label: "{{ deepops_container_label }}"
     mode: >-
-      {{ cluster_stop_containers | enforcement_mode('cluster_stop_containers')
+      {{ cluster_remove_containers | enforcement_mode('cluster_remove_containers')
          if 'slurm-node' in group_names else 'report' if 'slurm-cluster' in group_names else 'off' }}
 # What this component installs, for its record (roles/component_record): the timer and
 # its service before their files. The cluster tools' directory stays (shared).

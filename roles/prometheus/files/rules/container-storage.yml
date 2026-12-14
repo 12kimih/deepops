@@ -61,8 +61,8 @@ groups:
       # A running container without deepops' label (roles/container_service sets it),
       # made more than a minute ago: someone's own, outside Slurm, its limits and its
       # cleanup. Containers belong in jobs (pyxis, or podman in a job). Forbidden on a
-      # computing node, whose host evidence stops a person's within the minute
-      # (cluster_stop_containers, ContainerStopped); on any other host (a login node)
+      # computing node, whose host evidence removes a person's within the minute
+      # (cluster_remove_containers, ContainerRemoved); on any other host (a login node)
       # containers are allowed (owner 2026-12-07). One that still runs is nobody's the
       # host can name, an administrator's, or on a host where the rule only reports. The
       # owner (the user label, cluster_tools.docker_containers.owner; none when no bind
@@ -83,31 +83,32 @@ groups:
             minute, outside Slurm's limits and cleanup:
             `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing
             node: an owner named here sees it in `usage` (none: no bind mount names a
-            person's home). A person's are stopped within the minute
-            (cluster_stop_containers); these were not: stop them, and have the work run as
+            person's home). A person's are removed within the minute
+            (cluster_remove_containers); these were not: remove them, and have the work run as
             a job (pyxis, or podman in a job; docs/container/podman.md).
           # evidence: rows('Containers outside Slurm on the host', 'host_evidence_docker_unmanaged{host=%q} > 0', '{user} {state} {value}', by='host', none='none');
           #   rows('Over a minute old', 'host_evidence_docker_unmanaged_stale{host=%q} > 0', '{user} {state} {value}', by='host', none='none');
           #   rows('Their jobs on the node', 'count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})', '{job_id}', by=('host', 'user'), none='none holding a GPU')
           evidence: "Containers outside Slurm on the host: {{ with printf `host_evidence_docker_unmanaged{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Over a minute old: {{ with printf `host_evidence_docker_unmanaged_stale{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Their jobs on the node: {{ with printf `count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.job_id }}{{ end }}{{ else }}none holding a GPU{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
-      # A container of a person's the node stopped (cluster_tools.host_evidence; it and what
-      # it holds stay): its owner is told by DM, and the administrators read it in the
+      # A container of a person's the node stopped and removed (cluster_tools.host_evidence;
+      # its volumes stay): its owner is told by DM, and the administrators read it in the
       # notices' record (class user). It stands minutes, so the run that tells people
-      # (every 5) sees it.
-      - alert: ContainerStopped
+      # (every 5) sees it. Named ContainerStopped until 2026-12-14, when the node only
+      # stopped it: its history starts again under this name.
+      - alert: ContainerRemoved
         expr: |
           time() - max by (instance, host, user, process) (rule_ended_timestamp_seconds{rule="container-outside-slurm"}) < 10 * 60
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: container-outside-slurm, outcome: ended}
         annotations:
-          summary: "{{ $labels.host }} stopped the container {{ $labels.process }} of {{ $labels.user }}, which ran outside Slurm"
+          summary: "{{ $labels.host }} removed the container {{ $labels.process }} of {{ $labels.user }}, which ran outside Slurm"
           description: >-
             Containers outside Slurm are forbidden on a computing node; a person's is
-            stopped once it has run a minute (cluster_stop_containers). {{ $labels.user }} is told by DM (user_rule,
-            cluster_tools.person_alerts). It is stopped, not removed: `docker ps -a` on the
-            host.
-          # evidence: fact('Stopped {value:duration} ago');
-          #   rows('Stopped in the last hour', 'rule_ended_timestamp_seconds{rule="container-outside-slurm", user=%q}', '{process} on {host} {value:time}', by='user')
-          evidence: "Stopped {{ $value | humanizeDuration }} ago. Stopped in the last hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"container-outside-slurm\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+            stopped and removed once it has run a minute (cluster_remove_containers), as
+            `docker rm` without -v: its volumes stay (`docker volume ls` on the host).
+            {{ $labels.user }} is told by DM (user_rule, cluster_tools.person_alerts).
+          # evidence: fact('Removed {value:duration} ago');
+          #   rows('Removed in the last hour', 'rule_ended_timestamp_seconds{rule="container-outside-slurm", user=%q}', '{process} on {host} {value:time}', by='user')
+          evidence: "Removed {{ $value | humanizeDuration }} ago. Removed in the last hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"container-outside-slurm\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

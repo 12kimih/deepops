@@ -79,9 +79,9 @@ def _container(m):
     """A container's line: how many, in the figure its host publishes (the bare words
     where it publishes none)."""
     n = m.get(CONTAINERS)
-    ended = m.get(OUTCOME) == ENDED  # one container, stopped and kept
+    ended = m.get(OUTCOME) == ENDED  # one container, stopped and removed
     if ended:
-        return tr("Slurm 잡 밖 Docker 컨테이너 {name} 자동 중지").format(name=f"`{_code(m, 'process')}`")
+        return tr("Slurm 잡 밖 Docker 컨테이너 {name} 자동 삭제").format(name=f"`{_code(m, 'process')}`")
     if n:
         return tr("Slurm 잡 밖 Docker 컨테이너 {n:g}개 {state}").format(n=n, state=tr(RUNS))
     return tr("Slurm 잡 밖 Docker 컨테이너 {state}").format(state=tr(RUNS))

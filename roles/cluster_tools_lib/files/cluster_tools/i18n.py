@@ -108,7 +108,7 @@ EN = {
     "차단": "refused",
     "자동 취소": "cancelled",
     "실행 중": "running",
-    "Slurm 잡 밖 Docker 컨테이너 {name} 자동 중지": "Docker container {name} outside Slurm jobs, stopped",
+    "Slurm 잡 밖 Docker 컨테이너 {name} 자동 삭제": "Docker container {name} outside Slurm jobs, removed",
     "Slurm 잡 밖 Docker 컨테이너 {n:g}개 {state}": "{n:g} Docker containers outside Slurm jobs, {state}",
     "Slurm 잡 밖 Docker 컨테이너 {state}": "Docker containers outside Slurm jobs, {state}",
     "터널 서비스 접속 {state}": "tunnel service connection {state}",

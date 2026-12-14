@@ -37,6 +37,11 @@ class FakeDockerd:
                 self.send_response(204)
                 self.end_headers()
 
+            def do_DELETE(self):
+                self.server.paths.append(f"DELETE {self.path}")
+                self.send_response(204)
+                self.end_headers()
+
             def do_GET(self):
                 self.server.paths.append(self.path)
                 self.send_response(status)
@@ -115,7 +120,9 @@ class Containers(unittest.TestCase):
         self.assertEqual(dockerd.server.paths, ["/containers/json?all=1"])
         self.assertIsNone(dc.listed(str(Path(self.tmp.name, "missing.sock"))), "no dockerd: nothing to count")
 
-    def test_a_persons_container_past_the_minute_is_stopped_and_no_other(self):
+    def test_a_persons_container_past_the_minute_is_removed_and_no_other(self):
+        """Owner 2026-12-14: stopped, then removed as `docker rm` without -v (no v=1 in
+        the request: its volumes stay)."""
         old, home = self.now - 5 * MINUTE, [{"Type": "bind", "Source": "/home/user1/work"}]
         boss = [{"Type": "bind", "Source": "/home/boss/x"}]
         rows = [{"Id": "a1", "Names": ["/web"], "State": "running", "Created": old, "Mounts": home},
@@ -129,23 +136,25 @@ class Containers(unittest.TestCase):
         dockerd = FakeDockerd(sock, rows)
         self.addCleanup(dockerd.close)
         homes = {"/home/user1": "user1", "/home/boss": "boss"}
-        for mode, stopped in (("report", []), ("enforce", [{"user": "user1", "process": "web"}])):
+        for mode, removed in (("report", []), ("enforce", [{"user": "user1", "process": "web"}])):
             with self.subTest(mode=mode):
                 dockerd.server.paths.clear()
                 said = []
-                after, got = dc.stop_outside(mode, str(sock), LABEL, rows, self.now - MINUTE, homes, {"boss"},
-                                             said.append)  # fmt: skip
-                self.assertEqual(got, stopped)
-                self.assertEqual(dockerd.server.paths, ["/containers/a1/stop?t=10"] * len(stopped))
-                self.assertEqual([c["State"] for c in after][0], "exited" if stopped else "running")
+                after, got = dc.remove_outside(mode, str(sock), LABEL, rows, self.now - MINUTE, homes, {"boss"},
+                                               said.append)  # fmt: skip
+                self.assertEqual(got, removed)
                 self.assertEqual(
-                    said, ["container-outside-slurm: container web of user1: ended"] * len(stopped)
+                    dockerd.server.paths, ["/containers/a1/stop?t=10", "DELETE /containers/a1"] * len(removed)
+                )
+                self.assertEqual("a1" in [c["Id"] for c in after], not removed)
+                self.assertEqual(
+                    said, ["container-outside-slurm: container web of user1: ended"] * len(removed)
                 )
 
 
 class EveryMinute(unittest.TestCase):
-    """host_evidence counts them every minute and, on enforce, stops a person's (roles/
-    host_evidence: cluster_stop_containers on a computing node, report elsewhere)."""
+    """host_evidence counts them every minute and, on enforce, removes a person's (roles/
+    host_evidence: cluster_remove_containers on a computing node, report elsewhere)."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -157,14 +166,14 @@ class EveryMinute(unittest.TestCase):
         docker = {"socket": str(socket or self.sock), "label": LABEL, "mode": mode}
         return {"docker": docker, "people_uids": [1000, 60000], "exempt_uids": []}
 
-    def test_a_persons_container_is_stopped_and_said_for_an_hour(self):
+    def test_a_persons_container_is_removed_and_said_for_an_hour(self):
         rows = [{"Id": "b1", "Names": ["/nb"], "State": "running", "Created": self.now - 2 * MINUTE,
                  "Mounts": [{"Type": "bind", "Source": "/home/kim/x"}]}]  # fmt: skip
         dockerd = FakeDockerd(self.sock, rows)
         self.addCleanup(dockerd.close)
         with mock.patch.object(dc, "homes", return_value={"/home/kim": "kim"}):
             values = he.containers_outside(self.cfg(), {}, self.now, log=lambda line: None)
-        self.assertEqual(values[prom.key("host_evidence_docker_unmanaged", state="stopped", user="kim")], 1)
+        self.assertNotIn(prom.key("host_evidence_docker_unmanaged", state="stopped", user="kim"), values)
         self.assertEqual(values[prom.key("host_evidence_docker_unmanaged", state="running", user="")], 0)
         self.assertEqual(
             values[
@@ -174,7 +183,10 @@ class EveryMinute(unittest.TestCase):
             ],
             int(self.now),
         )
-        self.assertEqual(dockerd.server.paths, ["/containers/json?all=1", "/containers/b1/stop?t=10"])
+        self.assertEqual(
+            dockerd.server.paths,
+            ["/containers/json?all=1", "/containers/b1/stop?t=10", "DELETE /containers/b1"],
+        )
 
     def test_no_dockerd_or_one_that_fails_says_nothing_and_fails_nothing(self):
         self.assertEqual(

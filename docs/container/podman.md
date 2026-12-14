@@ -240,12 +240,13 @@ Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `pass
   host evidence counts the node's Docker containers without it every minute, running and
   stopped, and those made more than a minute ago (`host_evidence_docker_unmanaged`,
   `host_evidence_docker_unmanaged_stale`). On a computing node, where containers outside
-  jobs are forbidden, a person's running one is stopped once it has run a minute
-  (`cluster_stop_containers`; never removed) and its owner (the one person whose home
+  jobs are forbidden, a person's running one is stopped and removed once it has run a
+  minute (`cluster_remove_containers`; as `docker rm` without `-v`: its volumes stay, and
+  what its bind mounts wrote stays in place) and its owner (the one person whose home
   directory holds its bind mounts; Docker records no creator) gets a DM; one it could not
-  stop, or whose owner nobody can tell, raises `ContainerOutsideSlurm` for the
+  remove, or whose owner nobody can tell, raises `ContainerOutsideSlurm` for the
   administrators. On a login node containers are allowed.
-  `docker-prune.timer` (`roles/docker`, `docker_prune_after`) removes stopped
+  `docker-prune.timer` (`roles/docker`, `docker_prune_after`) removes other stopped
   containers, unused images and build cache by age, but never the images deepops'
   services run (`docker-prune-images` holds each for the prune). BuildKit's own garbage
   collection (daemon.json `builder.gc`, capped at `docker_build_cache_max`) runs

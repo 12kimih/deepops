@@ -854,7 +854,7 @@ etcd_deployment_type: kubeadm
 #cluster_end_tunnels: enforce
 #cluster_end_gpu_processes: enforce
 #cluster_end_processes_outside_jobs: enforce
-#cluster_stop_containers: enforce
+#cluster_remove_containers: enforce
 #cluster_cancel_gpu_per_node: enforce
 #cluster_cancel_idle_gpus: enforce
 #cluster_exempt_uids: "{{ people | people_uids('admin') }}"

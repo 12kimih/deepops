@@ -1721,10 +1721,10 @@ tests:
           - exp_labels: {severity: warning, class: user, user_rule: gpu-outside-job, outcome: ended, host: n2, instance: "n2:9100", device: nvidia3, user: bob, process: python}
             exp_annotations: {dashboard: "d/gpu-nodes?var-hostname=n2&", summary: "n2 ended python of bob, which held GPU nvidia3 in no Slurm job", description: "GPUs are used through Slurm jobs (cluster_end_gpu_processes). bob is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -u host-evidence` on the host names each process ended.", evidence: "Ended 2m 0s ago. Ended within an hour: python on n2 nvidia3 1970-01-01 00:01:00 +0000 UTC."}
       - eval_time: 3m
-        alertname: ContainerStopped
+        alertname: ContainerRemoved
         exp_alerts:
           - exp_labels: {severity: warning, class: user, user_rule: container-outside-slurm, outcome: ended, host: n2, instance: "n2:9100", user: bob, process: web}
-            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=n2&", summary: "n2 stopped the container web of bob, which ran outside Slurm", description: "Containers outside Slurm are forbidden on a computing node; a person's is stopped once it has run a minute (cluster_stop_containers). bob is told by DM (user_rule, cluster_tools.person_alerts). It is stopped, not removed: `docker ps -a` on the host.", evidence: "Stopped 2m 0s ago. Stopped in the last hour: web on n2 1970-01-01 00:01:00 +0000 UTC."}
+            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=n2&", summary: "n2 removed the container web of bob, which ran outside Slurm", description: "Containers outside Slurm are forbidden on a computing node; a person's is stopped and removed once it has run a minute (cluster_remove_containers), as `docker rm` without -v: its volumes stay (`docker volume ls` on the host). bob is told by DM (user_rule, cluster_tools.person_alerts).", evidence: "Removed 2m 0s ago. Removed in the last hour: web on n2 1970-01-01 00:01:00 +0000 UTC."}
       - eval_time: 3m
         alertname: ProcessOutsideJobEnded
         exp_alerts:
@@ -2112,13 +2112,13 @@ tests:
               evidence: "Containers outside Slurm on the host: none. Over a minute old:  running 1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "1 container(s) of an unknown owner on n1 run outside Slurm"
-              description: "Docker containers deepops did not start have run on the node for more than a minute, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here sees it in `usage` (none: no bind mount names a person's home). A person's are stopped within the minute (cluster_stop_containers); these were not: stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
+              description: "Docker containers deepops did not start have run on the node for more than a minute, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here sees it in `usage` (none: no bind mount names a person's home). A person's are removed within the minute (cluster_remove_containers); these were not: remove them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
           - exp_labels: {severity: warning, user_rule: container-outside-slurm, user: bob, host: n2, instance: "n2:9100"}
             exp_annotations:
               evidence: "Containers outside Slurm on the host: none. Over a minute old:  stopped 3, bob running 2. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n2&"
               summary: "2 container(s) of bob on n2 run outside Slurm"
-              description: "Docker containers deepops did not start have run on the node for more than a minute, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here sees it in `usage` (none: no bind mount names a person's home). A person's are stopped within the minute (cluster_stop_containers); these were not: stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
+              description: "Docker containers deepops did not start have run on the node for more than a minute, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here sees it in `usage` (none: no bind mount names a person's home). A person's are removed within the minute (cluster_remove_containers); these were not: remove them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
 
   - name: a confirmed GPU diagnostics failure pages; flaky and tool errors warn; a pass is quiet
     interval: 1m
