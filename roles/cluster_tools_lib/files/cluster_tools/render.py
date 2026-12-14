@@ -250,16 +250,24 @@ def trunc(text, cols, mark="~"):
     return out + mark
 
 
+# A link: one word, never broken. Broken across lines it is two strings, neither of which
+# opens (2026-12-15: the login banner's AI agents link printed as https://<org>.github.io/
+# and the rest on the next line); longer than the line, it runs past it, and the
+# terminal folds it as one string.
+URL = r"[a-z][a-z0-9+.-]*://\S+ ?"
+
+
 def wrap(text, cols):
     """TEXT as lines of at most COLS columns, broken after a space, a comma or a slash
-    (a path); a word longer than a line is cut where the line ends."""
-    words, lines, line = re.findall(r"[^ ,/]*[,/]|[^ ,/]+ ?|[ ]", text), [], ""
+    (a path); a word longer than a line is cut where the line ends, but a link (URL),
+    which stays whole on a line of its own."""
+    words, lines, line = re.findall(rf"{URL}|[^ ,/]*[,/]|[^ ,/]+ ?|[ ]", text), [], ""
     for word in words:
         if width(line + word.rstrip()) > cols and line.strip():
             lines.append(line.rstrip())
             line = ""
         line += word if line or word.strip() else ""
-        while width(line.rstrip()) > cols:  # one word longer than a line
+        while width(line.rstrip()) > cols and not re.fullmatch(URL, line):  # one word longer than a line
             cut, used = 0, 0
             for i, c in enumerate(line):
                 if used + width(c) > cols:

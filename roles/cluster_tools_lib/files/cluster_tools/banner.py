@@ -9,7 +9,8 @@ uses. In the fragment the text sits in a quoted here-document: a title or descri
 holding $ or a backquote is printed as written, never run by the login shell.
 
 Every line fits COLUMNS (80, the width a terminal opens at): a row's text that would
-run past it continues on the next line, under the text column, its lines balanced.
+run past it continues on the next line, under the text column, its lines balanced. A
+link is never broken (cluster_tools.render.wrap): one longer than the room runs past.
 
 main() reads the banner settings as JSON on stdin (and "form": "script", the default, or
 "text") and writes the banner in that form to stdout as a JSON string, for the

@@ -189,6 +189,15 @@ class FitTests(unittest.TestCase):
         self.assertEqual(render.wrap("/home/kim/runs", 6), ["/home/", "kim/", "runs"])
         self.assertEqual(render.wrap("abcdefghij", 4), ["abcd", "efgh", "ij"])
 
+    def test_a_link_is_never_broken(self):
+        """2026-12-15: the login banner printed its AI agents link in two lines, neither
+        of which opened; a link longer than the line runs past it, whole."""
+        url = "https://org.example.io/cluster-docs/policy/ai-agents/"
+        self.assertEqual(render.wrap(url, 30), [url])
+        self.assertEqual(render.wrap("see " + url + " now", 30), ["see", url, "now"])
+        self.assertEqual(render.balanced(url, 30), [url])
+        self.assertEqual(render.wrap("/home/kim/runs", 6), ["/home/", "kim/", "runs"], "a path still breaks")
+
     def test_a_wide_table_keeps_its_natural_form(self):
         out = self.grid(200).render("usage", [("the numbers", "")])
         self.assertIn(self.LIMIT, out)

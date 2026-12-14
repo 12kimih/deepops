@@ -101,6 +101,14 @@ class BannerTests(unittest.TestCase):
         self.assertGreater(len(out[at + 1].split()), 1, "balanced: no word alone on the last line")
         self.assertEqual(len(out[2].strip()), max(len(line) for line in out) - 2)
 
+    def test_a_link_is_one_line_however_long(self):
+        """2026-12-15: beside a long name the AI agents link broke after its host, and
+        neither line opened the page."""
+        url = "https://organisation.example.io/organisation-cluster-docs/policy/ai-agents/"
+        links = [{"name": "/sw/examples", "text": "worked job examples"}, {"name": "AI agents", "text": url}]
+        out = banner.text("t", COMMANDS, links, color=False).splitlines()
+        self.assertTrue(any(line.endswith(url) for line in out), out)
+
     def test_a_row_named_like_the_terminator_cannot_end_the_text(self):
         rows = [{"name": "BANNER", "text": "x"}, {"name": "y", "text": "BANNER"}]
         out = shown(banner.script("t", rows, LINKS, color=False))
