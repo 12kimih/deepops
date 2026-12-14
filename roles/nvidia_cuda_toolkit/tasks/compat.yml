@@ -28,17 +28,19 @@
   register: cuda_compat_held
   failed_when: false
 
+# By version alone, so every host unpacking the same one runs one include
+# (present.yml, Install each missing toolkit).
 - name: Unpack each compat package a tree lacks or holds another of
   ansible.builtin.include_tasks: compat_one.yml
-  loop: "{{ cuda_compat_held.results }}"
+  loop: "{{ cuda_compat_held.results | map(attribute='item.version') | list }}"
   loop_control:
-    loop_var: cuda_compat_held_one
-    label: "{{ cuda_compat_held_one.item.version }}"
+    loop_var: cuda_compat_version
   vars:
-    cuda_compat: "{{ cuda_compat_held_one.item }}"
+    _cuda_compat_held: "{{ cuda_compat_held.results | selectattr('item.version', 'equalto', cuda_compat_version) | first }}"
+    cuda_compat: "{{ _cuda_compat_held.item }}"
   when:
     - not ansible_check_mode
-    - (cuda_compat_held_one.content | default('') | b64decode | trim) != cuda_compat_held_one.item.compat_package.package
+    - (_cuda_compat_held.content | default('') | b64decode | trim) != cuda_compat.compat_package.package
 
 - name: Find the compat directories in the software tree
   find_present:

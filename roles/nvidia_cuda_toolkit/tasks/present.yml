@@ -153,13 +153,16 @@
   block:
     # One toolkit at a time (space check, download, install, drop the runfile): the peak
     # is one runfile and its unpacked copy, not the whole catalog, on a disk the host
-    # shares.
+    # shares. The loop is over the version alone: Ansible runs one include for every
+    # host only when their loop values are equal, and an entry holds the host's own
+    # compiler, so hosts on other compilers installed one after another.
     - name: Install each missing toolkit
       ansible.builtin.include_tasks: install_one.yml
-      loop: "{{ cuda_to_install }}"
+      loop: "{{ cuda_to_install | map(attribute='version') | list }}"
       loop_control:
-        loop_var: cuda_toolkit
-        label: "{{ cuda_toolkit.version }}"
+        loop_var: cuda_toolkit_version
+      vars:
+        cuda_toolkit: "{{ cuda_to_install | selectattr('version', 'equalto', cuda_toolkit_version) | first }}"
   always:
     - name: Put the site's /usr/local/cuda back
       ansible.builtin.file:
