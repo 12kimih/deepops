@@ -70,6 +70,10 @@
   ansible.builtin.include_tasks: backup.yml
   when: _container_service.backup.paths | default([]) | length > 0
 
+- name: Refuse a port another holds
+  ansible.builtin.include_tasks: port.yml
+  when: _container_service.state == 'started' and _container_service_port | int > 0
+
 - name: Install the unit {{ _container_service.unit }}
   ansible.builtin.template:
     src: container.service.j2

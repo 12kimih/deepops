@@ -1,3 +1,9 @@
 ---
 # The request with its defaults filled in.
 _container_service: "{{ container_service_keys | combine(container_service) }}"
+# The port the service answers on, from its health_url (the host network's: every caller
+# runs on it); 0 without one.
+_container_service_port: >-
+  {{ (_container_service.health_url | urlsplit('port'))
+     or ({'https': 443, 'http': 80}[_container_service.health_url | urlsplit('scheme')] | default(0))
+     if _container_service.health_url | length > 0 else 0 }}

@@ -1,0 +1,19 @@
+---
+# The service's port is its container's alone. Held by another (a member's own server on
+# the same loopback port), the container cannot bind it and its health check is answered
+# by the other: refused before the service starts and again after its check passed.
+- name: Find who listens on the port of {{ _container_service.unit }}
+  port_holders:
+    port: "{{ _container_service_port | int }}"
+    container: "{{ _container_service.unit }}"
+  check_mode: false  # read-only
+  register: container_service_port_holders
+
+- name: Refuse a port another holds, {{ _container_service.unit }}
+  ansible.builtin.assert:
+    that: container_service_port_holders.foreign | length == 0
+    fail_msg: >-
+      {{ _container_service.unit }}: port {{ _container_service_port }} is held by
+      {{ container_service_port_holders.foreign | map(attribute='label') | join(', ') }};
+      move the service to a free port.
+    quiet: true

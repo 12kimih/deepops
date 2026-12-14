@@ -44,7 +44,9 @@
 #   notify       the caller's handlers to notify when the unit changes
 #   health_url   where it answers 200 once serving (/-/ready, /metrics); with it the role
 #                runs the pending handlers and waits for that before going on
-#                (tasks/verify.yml; without it, only that the container runs)
+#                (tasks/verify.yml; without it, only that the container runs). Its port
+#                is the container's alone: held by any other process, the service is
+#                refused before it starts and after its check (tasks/port.yml)
 #   health_timeout   seconds it may take (a large Prometheus TSDB replays its WAL first)
 #   health_auth  {user, password} for a health_url behind basic authentication; {} none
 #   exec_condition   commands, each a list of words, that must succeed for the unit to

@@ -35,6 +35,11 @@
       delay: 5
       when: _container_service.health_url | length > 0
 
+    # The answer above was the container's, not another server's on the same port.
+    - name: Check the port is the container's
+      ansible.builtin.include_tasks: port.yml
+      when: _container_service_port | int > 0
+
     - name: Stop if it is not running
       ansible.builtin.assert:
         that: container_service_running.stdout | trim == 'true'
