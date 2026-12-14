@@ -210,6 +210,11 @@
 45. A role opens firewalld through roles/firewalld_open, never the firewalld module
    itself: four roles had four tests of whether the host has one, and three wrote to a
    firewalld the ingress policy had masked (2026-12-13).
+46. A role leaves a host with meta end_role, never end_host: end_host ends the whole play
+   for it, the play's record step too (component_record), so the host never counted as
+   deployed and every deploy ran the playbook again (root_access on the break-glass host,
+   2026-12-14). end_role ends the role for that host alone; a run_once after it runs on
+   another host.
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -244,6 +249,7 @@ from repo_scan import (  # noqa: E402
     references,
     role_var_files,
     tasks,
+    text_of,
     tracked,
 )
 
@@ -1044,6 +1050,20 @@ class TaskRules(unittest.TestCase):
                 offenders.append(rel(services[0]))
         self.assertGreaterEqual(seen, 5, "the scan finds the periodic timers")
         self.assertEqual(offenders, [], "set SyslogLevel=notice and LogLevelMax=notice in these")
+
+    def test_a_role_ends_a_host_with_end_role(self):
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, ansible_files()):
+            if not rel(path).startswith("roles/") or "/molecule/" in rel(path):
+                continue
+            for task in tasks(path):
+                name, args = module(task)
+                if name == "meta" and "end_host" in text_of(task).split():
+                    offenders.append(f"{rel(path)}: {task.get('name')}")
+        self.assertEqual(
+            offenders, [], "end the role for the host (meta: end_role): end_host skips the play's record"
+        )
+        scan.check(self)
 
     def test_only_the_maintenance_role_reboots(self):
         scan, offenders = Scan(minimum=MINIMUM_FILES), []

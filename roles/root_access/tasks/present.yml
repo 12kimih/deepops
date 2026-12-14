@@ -1,12 +1,13 @@
 ---
 # No-op until root_access_from_hosts names the break-glass hosts, which keep their own
-# root access: they leave the play here, so the run_once steps run on another host.
+# root access: they leave the role here (the play's record step still runs), so the
+# run_once steps run on another host.
 - name: Nothing to do until root_access_from_hosts is set
   ansible.builtin.meta: end_role
   when: root_access_from_hosts | length == 0
 
 - name: Leave the break-glass hosts themselves alone
-  ansible.builtin.meta: end_host
+  ansible.builtin.meta: end_role
   when: inventory_hostname in root_access_from_hosts
 
 # Read in this run from each break-glass host (roles/peer_read). One that cannot be read
