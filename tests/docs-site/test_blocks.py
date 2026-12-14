@@ -464,6 +464,23 @@ class Blocks(unittest.TestCase):
         self.assertEqual(blocks.body(dict(on, quota={**small, **q}), "quota:ratio"), "300만 개\n")
         self.assertEqual(blocks.body(dict(on, quota=small), "quota:/:block_warn"), "45 GiB\n")
 
+    def test_limits_of_size_alone_name_no_file_count(self):
+        """A GPFS fileset's user quota limits blocks alone: its inode limit is 0, none, and
+        no page may state "0개" as a limit, or a ratio no limit follows."""
+        sizes = {"/data": {"block_hard_bytes": 43980465111040, "block_warn_bytes": 39582418599936,
+                           "inode_hard": 0, "inode_warn": 0}}  # fmt: skip
+        on = dict(DATA, quota=sizes, policy=dict(DATA["policy"], submit_holds_disk=True, inodes_per_tib=0))
+        text = blocks.quota_section(on)
+        self.assertIn("| 공간 | 용량 한도 |\n|---|---|\n| `/data` | 40 TiB |\n", text)
+        self.assertIn("새 잡 제출도 보류", text)
+        self.assertNotIn("파일 수", text)
+        self.assertNotIn("0개", text)
+        counted = {"/home": {"block_hard_bytes": 10995116277760, "block_warn_bytes": 9895604649984,
+                             "inode_hard": 30000000, "inode_warn": 27000000}}  # fmt: skip
+        mixed = blocks.quota_section(dict(on, quota={**counted, **sizes}))
+        self.assertIn("| `/data` | 40 TiB | - |", mixed, "a filesystem without a count among those with one")
+        self.assertNotIn("1 TiB당", mixed, "no ratio where the site sets none")
+
     def test_sizes_and_counts_as_the_limits_are_set(self):
         """2026-12-09: 50 GiB went through 0.049 TiB and tens of GiB; a 5 GiB limit read 0 GiB."""
         self.assertEqual(

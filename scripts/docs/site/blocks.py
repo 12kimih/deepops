@@ -1121,13 +1121,21 @@ def quota_section(data):
     start = since(data, "limits_from")
     start = f"**{start}부터** " if start else ""
     at = "더 쓸 수 없고, 새 잡 제출도 보류됩니다" if p.get("submit_holds_disk") else "더 쓸 수 없습니다"
-    rows = [(_place(m), f"{size(v['block_hard_bytes'])} | {count(v['inode_hard'])}") for m, v in q.items()]
+    lead = f"{start}한도에 도달하면 그 공간에 {at}. 사용량이 한도 아래로 내려가면 바로 풀립니다.\n\n"
+    if not any(v["inode_hard"] for v in q.values()):  # sizes alone (a GPFS fileset's quota, say)
+        return (
+            f"사람마다 아래 스토리지 용량 한도가 있습니다. {lead}| 공간 | 용량 한도 |\n|---|---|\n"
+            + "".join(f"| {_place(m)} | {size(v['block_hard_bytes'])} |\n" for m, v in q.items())
+        )
+    rows = [(_place(m), f"{size(v['block_hard_bytes'])} | {count(v['inode_hard']) if v['inode_hard'] else '-'}")
+            for m, v in q.items()]  # fmt: skip
+    per_tib = (f"파일 수 한도는 용량에 비례합니다(1 TiB당 약 {_per_tib(data)}). "
+               if data["policy"].get("inodes_per_tib") else "")  # fmt: skip
     return (
-        f"사람마다 아래 스토리지 한도(용량과 파일 수)가 있습니다. {start}한도에 도달하면 그 공간에 {at}. "
-        "사용량이 한도 아래로 내려가면 바로 풀립니다.\n\n"
+        f"사람마다 아래 스토리지 한도(용량과 파일 수)가 있습니다. {lead}"
         + "| 공간 | 용량 한도 | 파일 수 한도 |\n|---|---|---|\n"
         + "".join(f"| {a} | {b} |\n" for a, b in rows)
-        + f"\n- 파일 수 한도는 용량에 비례합니다(1 TiB당 약 {_per_tib(data)}). "
+        + f"\n- {per_tib}"
         "작은 파일 수천만 개는 파일 서버의 모든 사용자를 느리게 하니 묶음 포맷(tar, WebDataset, HDF5, Arrow 등)을 써 주세요.\n"
     )
 

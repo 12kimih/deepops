@@ -251,6 +251,15 @@ class EachCheck(unittest.TestCase):
                 rule["active"] = rule["active"] and rule["id"] not in ("disk", "membership-end")
             self.assertEqual(checks.typed_values(root, data), [])
 
+    def test_a_limit_of_none_is_no_value(self):
+        """A quota of sizes alone (inode limits 0): "0개" in a page is no limit typed by hand."""
+        data = {**sitekit.data(), "quota": {"/data": {"block_hard_bytes": 2**40, "block_warn_bytes": 0,
+                                                      "inode_hard": 0, "inode_warn": 0}}}  # fmt: skip
+        forms = checks.typed_forms(data)
+        self.assertIn("1 TiB", forms)
+        self.assertNotIn("0개", forms)
+        self.assertNotIn("0 B", forms)
+
     def test_a_variable_the_cluster_sets(self):
         self.assertNames(checks.environment_by_hand, "docs/guide/index.md", "\n```\nexport UV_CACHE_DIR=/x\n```\n",
                          "the cluster sets it")  # fmt: skip

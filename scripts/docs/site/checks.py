@@ -208,9 +208,9 @@ def typed_forms(data):
         for kind in ("seq", "random"):
             # each figure as the sentence writes it: "1.3 GB/s", "1,600번"
             forms |= set(re.findall(r"[\d.,]+ GB/s|[\d,]+번", blocks.storage(data, mount, kind)))
-    for q in data.get("quota", {}).values():
-        forms |= {blocks.size(q["block_hard_bytes"]), blocks.size(q["block_warn_bytes"])}
-        forms |= {blocks.count(q["inode_hard"]), blocks.count(q["inode_warn"])}
+    for q in data.get("quota", {}).values():  # 0: no such limit, no figure a page states
+        forms |= {blocks.size(q[k]) for k in ("block_hard_bytes", "block_warn_bytes") if q[k]}
+        forms |= {blocks.count(q[k]) for k in ("inode_hard", "inode_warn") if q[k]}
     return forms
 
 
