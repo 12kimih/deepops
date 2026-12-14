@@ -159,8 +159,8 @@ class Language(unittest.TestCase):
             {"rule": "container-outside-slurm", "host": "n1", "user": "alice",
              "labels": {person_alerts.CONTAINERS: 2.0}},
             {"rule": "tunnel", "host": "n1", "user": "alice", "labels": {"process": "ngrok"}},
-            {"rule": "outbound-ssh", "host": "n1", "user": "alice",
-             "labels": {person_alerts.SSH_LIMIT: (20.0, "minute", 30.0)}},
+            {"rule": "outbound-connections", "host": "n1", "user": "alice",
+             "labels": {person_alerts.CONNECTION_LIMIT: (20.0, "minute", 30.0)}},
         ):  # fmt: skip
             text, blocks = cards.notice(item["rule"], person_alerts.dm_text(item))
             self.assertKorean(item["rule"], text)

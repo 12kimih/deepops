@@ -75,7 +75,7 @@ ACTION, STATE, EVENT = "action", "state", "event"
 CLEARED = 15 * 60
 KINDS = {
     "ssh-block": STATE,  # new logins refused (cluster_tools.ssh_rate)
-    "outbound-ssh": STATE,  # outbound SSH connections refused past the per-user limit
+    "outbound-connections": STATE,  # new outbound connections refused past the per-user limit
     "disk-hard": STATE,  # an enforced disk hard limit reached: writes fail
     # what a rule ended or cancelled (cluster_tools.person_alerts outcome)
     "tunnel": ACTION,

@@ -10,7 +10,7 @@
    user, gone 10 minutes after their last rejection, so the set says who is being
    refused now); audit mode counts it per user, protocol and port in audit_<reason> and
    lets it through. #}
-{% set reasons = ['tunnel', 'port', 'ssh_user', 'ssh_node'] + (['dns'] if egress_policy_dns_local_only else [])
+{% set reasons = ['tunnel', 'port', 'connection_user', 'connection_node'] + (['dns'] if egress_policy_dns_local_only else [])
                  + (['denied'] if egress_policy_denied_networks | length > 0 else []) %}
 {% macro refuse(reason) %}
 	chain {{ reason }}_reject {
@@ -51,9 +51,10 @@ table inet egress_policy {
 {% endif %}
 	set exempt_uids { typeof meta skuid;{{ elements(egress_policy_exempt_uids | map('int') | unique | sort) }} }
 
-	# A token bucket per user and destination; an idle entry expires once full again.
-	set ssh_user4 { typeof meta skuid . ip daddr; size 65535; flags dynamic,timeout; timeout 10m; }
-	set ssh_user6 { typeof meta skuid . ip6 daddr; size 65535; flags dynamic,timeout; timeout 10m; }
+	# A token bucket of new connections per user and destination; an idle entry expires
+	# once full again.
+	set connection_user4 { typeof meta skuid . ip daddr; size 65535; flags dynamic,timeout; timeout 10m; }
+	set connection_user6 { typeof meta skuid . ip6 daddr; size 65535; flags dynamic,timeout; timeout 10m; }
 
 	# Traffic without a socket (forwarded, kernel replies, the NFS client) has no uid and
 	# never matches a uid rule, so it is never limited.
@@ -86,22 +87,24 @@ table inet egress_policy {
 		icmp type echo-request accept
 		icmpv6 type echo-request accept
 {% endif %}
-{% if egress_policy_allowed_tcp_ports | length > 0 %}
-		tcp dport { {{ egress_policy_allowed_tcp_ports | join(', ') }} } accept
+{% if egress_policy_denied_tcp_ports | length > 0 %}
+		tcp dport { {{ egress_policy_denied_tcp_ports | join(', ') }} } jump port_reject
+{% endif %}
+{% if egress_policy_unlimited_tcp_ports | length > 0 %}
+		tcp dport { {{ egress_policy_unlimited_tcp_ports | join(', ') }} } accept
 {% endif %}
 {% if egress_policy_allowed_udp_ports | length > 0 %}
 		udp dport { {{ egress_policy_allowed_udp_ports | join(', ') }} } accept
 {% endif %}
-{% if egress_policy_ssh_ports | length > 0 %}
-		tcp dport { {{ egress_policy_ssh_ports | join(', ') }} } jump ssh
-{% endif %}
+		# Every other TCP port: new connections through the buckets.
+		meta l4proto tcp jump connection
 		jump port_reject
 	}
 
-	chain ssh {
-		update @ssh_user4 { meta skuid . ip daddr limit rate over {{ egress_policy_ssh_rate }} burst {{ egress_policy_ssh_burst }} packets } jump ssh_user_reject
-		update @ssh_user6 { meta skuid . ip6 daddr limit rate over {{ egress_policy_ssh_rate }} burst {{ egress_policy_ssh_burst }} packets } jump ssh_user_reject
-		limit rate over {{ egress_policy_ssh_node_rate }} burst {{ egress_policy_ssh_node_burst }} packets jump ssh_node_reject
+	chain connection {
+		update @connection_user4 { meta skuid . ip daddr limit rate over {{ egress_policy_connection_rate }} burst {{ egress_policy_connection_burst }} packets } jump connection_user_reject
+		update @connection_user6 { meta skuid . ip6 daddr limit rate over {{ egress_policy_connection_rate }} burst {{ egress_policy_connection_burst }} packets } jump connection_user_reject
+		limit rate over {{ egress_policy_connection_node_rate }} burst {{ egress_policy_connection_node_burst }} packets jump connection_node_reject
 		accept
 	}
 

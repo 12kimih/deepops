@@ -65,11 +65,11 @@ TABLE = {
         {"metainfo": {"version": "1.0.9"}},
         {"table": {"family": "inet", "name": "egress_policy"}},
         {"counter": {"family": "inet", "name": "rejected_port", "table": "egress_policy", "packets": 4, "bytes": 240}},
-        {"counter": {"family": "inet", "name": "rejected_ssh_node", "table": "egress_policy", "packets": 2, "bytes": 1}},
+        {"counter": {"family": "inet", "name": "rejected_connection_node", "table": "egress_policy", "packets": 2, "bytes": 1}},
     ]
 }  # fmt: skip
 # roles/egress_policy in audit mode, as nft 1.0.9 printed it after a user (2001) tried
-# TCP 9, UDP 5000, DNS elsewhere and SSH past the bucket.
+# TCP 9, UDP 5000, DNS elsewhere and new connections past the bucket.
 AUDIT = {
     "nftables": [
         {"metainfo": {"version": "1.0.9"}},
@@ -82,10 +82,10 @@ AUDIT = {
                      {"elem": {"val": {"concat": [2001, "udp", 5000]}, "timeout": 604800, "expires": 604799,
                                "counter": {"packets": 1, "bytes": 29}}},
                      {"elem": {"val": {"concat": ["carol", "gre", 0]}, "counter": {"packets": 3, "bytes": 9}}}]}},
-        {"set": {"family": "inet", "name": "audit_ssh_user", "table": "egress_policy",
+        {"set": {"family": "inet", "name": "audit_connection_user", "table": "egress_policy",
                  "type": ["uid", "inet_proto", "inet_service"], "elem": [
                      {"elem": {"val": {"concat": [2001, "tcp", 22]}, "counter": {"packets": 4, "bytes": 240}}}]}},
-        {"set": {"family": "inet", "name": "audit_ssh_node", "table": "egress_policy",
+        {"set": {"family": "inet", "name": "audit_connection_node", "table": "egress_policy",
                  "type": ["uid", "inet_proto", "inet_service"]}},
         {"set": {"family": "inet", "name": "internal4", "table": "egress_policy", "type": "ipv4_addr",
                  "elem": [{"prefix": {"addr": "10.0.0.0", "len": 16}}]}},
@@ -287,81 +287,92 @@ class EgressMetricsTests(unittest.TestCase):
         # The egress table alone filters nothing inbound.
         self.assertEqual({entry[5] for entry in self.listeners(self.metrics(TABLE, None))}, {"true"})
 
-    def test_an_outbound_ssh_bucket_is_no_address_set(self):
-        """While a user's outbound SSH bucket lived (uid . address, roles/
-        egress_policy ssh_user4), every run failed reading its element as an address and
+    def test_a_new_connection_bucket_is_no_address_set(self):
+        """While a user's outbound SSH bucket (now the new-connection bucket) lived (uid . address, roles/
+        egress_policy connection_user4), every run failed reading its element as an address and
         the unit failed 16 times in a day. A set keyed by a concatenation is skipped; the
         address and port sets still read."""
         table = {"nftables": [*INBOUND["nftables"],
-                              {"set": {"family": "inet", "name": "ssh_user4", "table": "ingress_policy",
+                              {"set": {"family": "inet", "name": "connection_user4", "table": "ingress_policy",
                                        "type": ["uid", "ipv4_addr"], "flags": ["timeout", "dynamic"],
                                        "elem": [{"elem": {"val": {"concat": [2001, "203.0.113.4"]},
                                                           "timeout": 600, "expires": 571}}]}}]}  # fmt: skip
         state = em.policy(table)
-        self.assertNotIn("ssh_user4", state["sets"])
+        self.assertNotIn("connection_user4", state["sets"])
         self.assertTrue(em.in_set(state, "inbound_tcp", 22))
 
-    def test_who_is_refused_now_and_how_many_ssh_destinations_each_opened(self):
+    def test_who_is_refused_now_and_how_many_destinations_each_opened(self):
         """Owner 2026-12-04: the alert on rejected outbound SSH named a host and a count; the
         administrator read the kernel log for the uid. The table keeps each refused user
-        for 10 minutes (rejected_by_<reason>) and the SSH buckets say how many addresses
+        for 10 minutes (rejected_by_<reason>) and the new-connection buckets say how many addresses
         each connects to; no address becomes a label."""
         table = {"nftables": [*TABLE["nftables"],
-                              {"set": {"family": "inet", "name": "rejected_by_ssh_user", "table": "egress_policy",
+                              {"set": {"family": "inet", "name": "rejected_by_connection_user", "table": "egress_policy",
                                        "type": "uid", "flags": ["timeout", "dynamic"], "timeout": 600, "elem": [
                                            {"elem": {"val": 2001, "timeout": 600, "expires": 540,
                                                      "counter": {"packets": 37, "bytes": 2220}}},
                                            {"elem": {"val": "carol", "counter": {"packets": 2, "bytes": 120}}}]}},
                               {"set": {"family": "inet", "name": "rejected_by_port", "table": "egress_policy",
                                        "type": "uid", "flags": ["timeout", "dynamic"]}},
-                              {"set": {"family": "inet", "name": "ssh_user4", "table": "egress_policy",
+                              {"set": {"family": "inet", "name": "connection_user4", "table": "egress_policy",
                                        "type": ["uid", "ipv4_addr"], "flags": ["timeout", "dynamic"], "elem": [
                                            {"elem": {"val": {"concat": [2001, "192.0.2.4"]}, "expires": 571,
                                                      "limit": {"rate": 20, "burst": 30, "per": "minute"}}},
                                            {"elem": {"val": {"concat": [2001, "192.0.2.5"]}, "expires": 10}},
                                            {"elem": {"val": {"concat": [2000, "192.0.2.4"]}, "expires": 10}}]}},
-                              {"set": {"family": "inet", "name": "ssh_user6", "table": "egress_policy",
+                              {"set": {"family": "inet", "name": "connection_user6", "table": "egress_policy",
                                        "type": ["uid", "ipv6_addr"], "flags": ["timeout", "dynamic"], "elem": [
                                            {"elem": {"val": {"concat": [2001, "2001:db8::4"]}, "expires": 10}}]}}]}  # fmt: skip
         values = self.metrics(table)
         k = prom.key
         self.assertEqual(
-            values[k("egress_policy_user_rejected_packets", reason="ssh_user", user="dave")], "37"
+            values[k("egress_policy_user_rejected_packets", reason="connection_user", user="dave")], "37"
         )
         self.assertEqual(
-            values[k("egress_policy_user_rejected_packets", reason="ssh_user", user="carol")], "2"
+            values[k("egress_policy_user_rejected_packets", reason="connection_user", user="carol")], "2"
         )
         self.assertFalse([key for key in values if key[0] == "egress_policy_user_rejected_packets"
                           and dict(key[1])["reason"] == "port"], "nobody refused: no series")  # fmt: skip
         self.assertEqual(
-            values[k("egress_policy_ssh_destinations", user="dave")], "3", "both address families"
+            values[k("egress_policy_connection_destinations", user="dave")], "3", "both address families"
         )
-        self.assertEqual(values[k("egress_policy_ssh_destinations", user="bob")], "1")
+        self.assertEqual(values[k("egress_policy_connection_destinations", user="bob")], "1")
         self.assertFalse([key for key in values if any("192.0.2" in str(v) for _, v in key[1])])
-        self.assertNotIn("ssh_user4", em.policy(table)["sets"])
-        self.assertFalse([key for key in self.metrics(TABLE) if key[0] == "egress_policy_ssh_destinations"])
+        self.assertNotIn("connection_user4", em.policy(table)["sets"])
+        self.assertFalse(
+            [key for key in self.metrics(TABLE) if key[0] == "egress_policy_connection_destinations"]
+        )
 
-    def test_the_per_user_ssh_limit_is_published_where_the_config_names_it(self):
+    def test_the_per_user_connection_limit_is_published_where_the_config_names_it(self):
         """Owner 2026-12-04: a DM said "빈도 초과" with no figure. The host publishes the
         limit its table is loaded with, so what tells a person states it."""
-        self.assertFalse([key for key in self.metrics(TABLE) if key[0].startswith("egress_policy_ssh_user_")])
-        cfg = {**CFG, "ssh_rate": "20/minute", "ssh_burst": 30}
+        self.assertFalse(
+            [key for key in self.metrics(TABLE) if key[0].startswith("egress_policy_connection_user_")]
+        )
+        cfg = {**CFG, "connection_rate": "20/minute", "connection_burst": 30}
         values = prom.parse(em.textfile(cfg, TABLE, None, proc_root=self.proc, now=1700000000))
-        self.assertEqual(values[prom.key("egress_policy_ssh_user_limit", per="minute")], "20")
-        self.assertEqual(values[prom.key("egress_policy_ssh_user_burst")], "30")
-        self.assertIsNone(em.ssh_limit({**CFG, "ssh_rate": "20/minute"}), "half a limit is none")
+        self.assertEqual(values[prom.key("egress_policy_connection_user_limit", per="minute")], "20")
+        self.assertEqual(values[prom.key("egress_policy_connection_user_burst")], "30")
+        self.assertIsNone(
+            em.connection_limit({**CFG, "connection_rate": "20/minute"}), "half a limit is none"
+        )
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, "c.json")
-            path.write_text(json.dumps({**CFG, "ssh_rate": "often", "ssh_burst": 30}))
+            path.write_text(json.dumps({**CFG, "connection_rate": "often", "connection_burst": 30}))
             with self.assertRaises(config.ConfigError):
                 em.load_config(str(path))
             path.write_text(json.dumps(cfg))
-            self.assertEqual(em.ssh_limit(em.load_config(str(path))), (20, "minute", 30))
+            self.assertEqual(em.connection_limit(em.load_config(str(path))), (20, "minute", 30))
+            path.write_text(json.dumps({**CFG, "ssh_rate": "20/minute", "ssh_burst": 30}))
+            self.assertIsNone(em.connection_limit(em.load_config(str(path))),
+                              "the names before 2026-12-14: accepted until the role writes them again, not read")  # fmt: skip
 
     def test_reject_counters(self):
         values = self.metrics(TABLE)
         self.assertEqual(values[prom.key("egress_policy_rejected_packets_total", reason="port")], "4")
-        self.assertEqual(values[prom.key("egress_policy_rejected_packets_total", reason="ssh_node")], "2")
+        self.assertEqual(
+            values[prom.key("egress_policy_rejected_packets_total", reason="connection_node")], "2"
+        )
         self.assertNotIn(prom.key("egress_policy_rejected_packets_total", reason="dropped_inbound"), values)
 
     def test_audit_counts_per_rule_user_protocol_and_port(self):
@@ -369,7 +380,7 @@ class EgressMetricsTests(unittest.TestCase):
         audit = {tuple(dict(labels)[k] for k in ("reason", "user", "proto", "port")): v
                  for (name, labels), v in values.items() if name == "egress_policy_audit_packets_total"}  # fmt: skip
         self.assertEqual(audit, {("port", "dave", "tcp", "9"): "1", ("port", "dave", "udp", "5000"): "1",
-                                 ("port", "carol", "gre", "0"): "3", ("ssh_user", "dave", "tcp", "22"): "4"})  # fmt: skip
+                                 ("port", "carol", "gre", "0"): "3", ("connection_user", "dave", "tcp", "22"): "4"})  # fmt: skip
         self.assertFalse(
             [k for k in values if k[0] == "egress_policy_rejected_packets_total"], "audit rejects none"
         )

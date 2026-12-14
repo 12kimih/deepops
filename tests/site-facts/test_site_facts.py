@@ -754,7 +754,7 @@ class RulesActive(unittest.TestCase):
         self.assertEqual(
             {i: r["admins_after_seconds"] for i, r in rows.items() if "alert" in r},
             {"container-outside-slurm": 0, "tunnel": 0, "gpu-outside-job": None, "process-outside-job": None,
-             "outbound-ssh": None, "gpu-per-node": None, "login-limits": None},
+             "outbound-connections": None, "gpu-per-node": None, "login-limits": None},
         )  # fmt: skip
         self.assertNotIn("admins_after_seconds", rows["disk"])
         # The administrators' own alert of the same matter, with its own condition: a
@@ -764,8 +764,8 @@ class RulesActive(unittest.TestCase):
             {"gpu-outside-job": [{"alert": "GpuBusyWithoutJob", "after_seconds": 900,
                                   "about": "Slurm 잡 없이 사용 중인 GPU",
                                   "person_only": "GPU 메모리만 잡고 있는 프로세스"}],
-             "outbound-ssh": [{"alert": "EgressSshRejected", "after_seconds": 0,
-                               "about": "외부 SSH 새 접속을 거부한 노드", "person_only": None}]},
+             "outbound-connections": [{"alert": "EgressConnectionsRejected", "after_seconds": 0,
+                               "about": "외부 새 접속을 거부한 노드", "person_only": None}]},
         )  # fmt: skip
 
     def test_an_alert_added_to_the_rule_files_with_its_pairing_is_all_it_takes(self):
@@ -844,8 +844,8 @@ class RulesActive(unittest.TestCase):
             self.assertFalse({"io_kept_processes", "io_kept_editor_dirs"} & set(got))
             self.assertEqual(
                 (
-                    values["outbound-ssh"]["egress_policy_ssh_rate"],
-                    values["outbound-ssh"]["egress_policy_ssh_burst"],
+                    values["outbound-connections"]["egress_policy_connection_rate"],
+                    values["outbound-connections"]["egress_policy_connection_burst"],
                 ),
                 ("20/minute", 30),
             )

@@ -32,9 +32,13 @@ egress_policy_exempt_uids: "{{ cluster_exempt_uids }}"
 # guarded by the BMC's login alone. The administrators (egress_policy_exempt_uids) still
 # reach them.
 egress_policy_denied_networks: "{{ hostvars | bmc_networks(groups | machines) }}"
-# Destination ports users may reach outside the cluster: web (TCP only: QUIC on UDP
-# 443 is not allowed) and NTP.
-egress_policy_allowed_tcp_ports: [80, 443]
+# Outside the cluster users open TCP connections to any port: to these with no limit (web),
+egress_policy_unlimited_tcp_ports: [80, 443]
+# to these never (mail submission straight to other servers: spam from a compromised
+# account gets the cluster's address listed),
+egress_policy_denied_tcp_ports: [25]
+# and to every other port through the new-connection limits below. UDP only to these
+# ports (NTP; QUIC on UDP 443 is not allowed).
 egress_policy_allowed_udp_ports: [123]
 
 # Users send DNS (53, and DNS over TLS on 853) only to this host's own resolver
@@ -73,16 +77,16 @@ egress_policy_dns_addresses:
 # Users may ping hosts outside the cluster (ICMP echo).
 egress_policy_allow_ping: true
 
-# Outbound SSH outside the cluster, limited per user and destination address by a
-# token bucket (burst, then rate), and for the whole node: a client looping on a
-# failing login gets the cluster's address blocked by the remote site long before a
-# person notices. New connections only; a rejected one fails at once.
-egress_policy_ssh_ports: [22]
-egress_policy_ssh_rate: 20/minute
-egress_policy_ssh_burst: 30
+# New outbound TCP connections outside the cluster on a port of neither list above (SSH
+# and every other but web), limited per user and destination address by a token bucket
+# (burst, then rate), and for the whole node: a client looping on a failing login gets
+# the cluster's address blocked by the remote site long before a person notices. New
+# connections only; a rejected one fails at once.
+egress_policy_connection_rate: 20/minute
+egress_policy_connection_burst: 30
 # The node-wide bucket is generous on login nodes, where many people work at once.
-egress_policy_ssh_node_rate: "{{ '600/minute' if inventory_hostname in groups['slurm-login'] | default([]) else '60/minute' }}"
-egress_policy_ssh_node_burst: "{{ 1200 if inventory_hostname in groups['slurm-login'] | default([]) else 120 }}"
+egress_policy_connection_node_rate: "{{ '600/minute' if inventory_hostname in groups['slurm-login'] | default([]) else '60/minute' }}"
+egress_policy_connection_node_burst: "{{ 1200 if inventory_hostname in groups['slurm-login'] | default([]) else 120 }}"
 
 # Log rejected connections to the kernel log, with the uid (journalctl -k), at most
 # this often, and at this level (nft's names: emerg, alert, crit, err, warn, notice,

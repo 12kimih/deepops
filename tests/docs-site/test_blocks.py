@@ -39,8 +39,8 @@ DATA = {
                     "io_slow_seconds": {"/home": 0.1}, "io_cancel_spared_share": 0.05}},
         *({"id": i, "title": i, "action": "notice", "check": "tool", "active": True, "anchor": f"policy/rules/#{i}", "values": {}}
           for i in ("tunnel", "gpu-outside-job", "process-outside-job", "container-outside-slurm")),
-        {"id": "outbound-ssh", "title": "외부 SSH 접속 빈도", "action": "notice, refuse", "check": "tool", "active": True,
-         "anchor": "policy/rules/#outbound-ssh", "values": {"egress_policy_ssh_rate": "20/minute", "egress_policy_ssh_burst": 30}},
+        {"id": "outbound-connections", "title": "외부 새 접속 빈도", "action": "notice, refuse", "check": "tool", "active": True,
+         "anchor": "policy/rules/#outbound-connections", "values": {"egress_policy_connection_rate": "20/minute", "egress_policy_connection_burst": 30}},
     ],
     "slurm": {"kill_wait_seconds": 30, "preempt_grace_seconds": 30, "sigkill_after_seconds": 60},
     "quota": {"/data": {"block_hard_bytes": 2199023255552, "block_warn_bytes": 1979120929996, "inode_hard": 6000000,
@@ -239,11 +239,13 @@ class Blocks(unittest.TestCase):
         self.assertTrue(blocks.body(DATA, "policy:ports").startswith("노트북이나 추론 서버에는"))
 
     def test_outbound_ssh_says_the_rate_the_register_gives(self):
-        text = blocks.body(DATA, "rule:outbound-ssh")
+        text = blocks.body(DATA, "rule:outbound-connections")
         self.assertIn("**1분에 20번** 넘게 열면, 넘는 접속은 거부되고 DM으로 알려 드립니다.", text)
-        hourly = self.ruled("outbound-ssh", egress_policy_ssh_rate="100/hour")
-        self.assertIn("**1시간에 100번**", blocks.body(hourly, "rule:outbound-ssh"))
-        self.assertEqual(blocks.body(self.ruled("outbound-ssh", active=False), "rule:outbound-ssh"), "\n")
+        hourly = self.ruled("outbound-connections", egress_policy_connection_rate="100/hour")
+        self.assertIn("**1시간에 100번**", blocks.body(hourly, "rule:outbound-connections"))
+        self.assertEqual(
+            blocks.body(self.ruled("outbound-connections", active=False), "rule:outbound-connections"), "\n"
+        )
 
     def test_the_schedule_reads_as_the_notices_write_it(self):
         timed = dict(
@@ -767,7 +769,7 @@ class NobodyTold(unittest.TestCase):
 
     def test_no_rule_promises_a_notice(self):
         d = self.data()
-        for block in ("rule:gpu-idle", "rule:scratch-purge", "rule:ssh-rate", "rule:io-heavy", "rule:outbound-ssh",
+        for block in ("rule:gpu-idle", "rule:scratch-purge", "rule:ssh-rate", "rule:io-heavy", "rule:outbound-connections",
                       "rule:tunnel", "rule:gpu-outside-job", "rule:process-outside-job", "rule:container-outside-slurm",
                       "quota:section"):  # fmt: skip
             with self.subTest(block=block):
@@ -784,7 +786,7 @@ class NobodyTold(unittest.TestCase):
         self.assertIn("- 누적 **1시간**: 내 잡과 로그인 노드 프로세스 가운데 점유율이 큰 것부터", io)
         self.assertNotIn("- 누적 **15분**", io, "no notice step")
         self.assertIn("알림 없이 자동으로 취소합니다", io)
-        self.assertEqual(blocks.body(d, "rule:outbound-ssh").count("거부됩니다"), 1)
+        self.assertEqual(blocks.body(d, "rule:outbound-connections").count("거부됩니다"), 1)
 
     def test_no_figure_of_a_notice_step(self):
         d = self.data()

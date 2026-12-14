@@ -108,7 +108,7 @@ class KindTests(unittest.TestCase):
     def test_each_kind_is_an_action_a_state_or_an_event(self):
         self.assertEqual(
             {k: v for k, v in notices.KINDS.items()},
-            {"ssh-block": "state", "outbound-ssh": "state", "disk-hard": "state", "tunnel": "action",
+            {"ssh-block": "state", "outbound-connections": "state", "disk-hard": "state", "tunnel": "action",
              "gpu-outside-job": "action", "process-outside-job": "action", "container-outside-slurm": "action",
              "gpu-per-node": "action", "login-limits": "action", "scratch-purge": "event", "maintenance-cancel": "event", "maintenance-cancelled": "action",
              "maintenance-move": "event"},

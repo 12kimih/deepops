@@ -282,6 +282,21 @@ class Ruleset(unittest.TestCase):
         # No BMC in the inventory: no rule and no reason.
         self.assertNotIn("denied", self.nft())
 
+    def test_web_free_mail_never_every_other_tcp_port_limited(self):
+        """Owner 2026-12-14: outbound TCP to any port; web with no limit, 25 never, every
+        other port (SSH among them, on any port) through the new-connection buckets."""
+        user = self.nft()[self.nft().index("chain user") :]
+        self.assertLess(
+            user.index("tcp dport { 25 } jump port_reject"), user.index("tcp dport { 80, 443 } accept")
+        )
+        self.assertLess(
+            user.index("tcp dport { 80, 443 } accept"), user.index("meta l4proto tcp jump connection")
+        )
+        self.assertLess(user.index("meta l4proto tcp jump connection"), user.index("jump port_reject\n\t}"))
+        self.assertNotIn("tcp dport { 22 }", user)
+        self.assertIn("chain connection {", user)
+        self.assertNotIn("dport { 25 }", self.nft(egress_policy_denied_tcp_ports=[]))
+
     def test_web_ntp_and_ping_but_not_quic(self):
         text = self.nft()
         self.assertIn("tcp dport { 80, 443 } accept", text)
@@ -312,11 +327,14 @@ class Ruleset(unittest.TestCase):
             text.index("ip daddr 192.0.2.53 jump tunnel_reject"), text.index("meta skuid @exempt_uids accept")
         )
 
-    def test_the_node_ssh_bucket_is_generous_on_login_nodes(self):
+    def test_the_node_connection_bucket_is_generous_on_login_nodes(self):
         self.assertIn("limit rate over 20/minute burst 30 packets", self.nft())
-        self.assertIn("limit rate over 60/minute burst 120 packets jump ssh_node_reject", self.nft(host="n1"))
         self.assertIn(
-            "limit rate over 600/minute burst 1200 packets jump ssh_node_reject", self.nft(host="login1")
+            "limit rate over 60/minute burst 120 packets jump connection_node_reject", self.nft(host="n1")
+        )
+        self.assertIn(
+            "limit rate over 600/minute burst 1200 packets jump connection_node_reject",
+            self.nft(host="login1"),
         )
 
     def test_no_inbound_chain(self):
@@ -327,7 +345,7 @@ class Ruleset(unittest.TestCase):
         place reject mode rejects, audit mode counts per user, protocol and port, and lets
         the packet through; nothing else in the table differs."""
         reject, audit = self.nft(), self.nft(egress_policy_mode="audit")
-        reasons = ["tunnel", "port", "ssh_user", "ssh_node", "dns"]
+        reasons = ["tunnel", "port", "connection_user", "connection_node", "dns"]
         for reason in reasons:
             self.assertIn(f'counter name "rejected_{reason}" reject with icmpx admin-prohibited', reject)
             self.assertIn(f"set audit_{reason} {{ typeof meta skuid . meta l4proto . th dport; size 65535;"
@@ -345,7 +363,7 @@ class Ruleset(unittest.TestCase):
         nft's own order of a log statement's parts: prefix, level, flags."""
         for mode, word in (("reject", ""), ("audit", "audit ")):
             text = self.nft(egress_policy_mode=mode)
-            for reason in ("tunnel", "port", "ssh user", "ssh node", "dns"):
+            for reason in ("tunnel", "port", "connection user", "connection node", "dns"):
                 self.assertIn(f'log prefix "egress-policy {word}{reason}: " level info flags skuid\n', text)
         self.assertIn(" level notice flags skuid\n", self.nft(egress_policy_log_level="notice"))
         self.assertEqual(self.nft().count(" log prefix "), self.nft().count(" level info flags skuid"))
@@ -355,7 +373,7 @@ class Ruleset(unittest.TestCase):
         reject, each reason's chain counts the packet's user in a set that lets go of them
         10 minutes after their last rejection: who is refused now, and no address kept."""
         reject, audit = self.nft(), self.nft(egress_policy_mode="audit")
-        for reason in ("tunnel", "port", "ssh_user", "ssh_node", "dns"):
+        for reason in ("tunnel", "port", "connection_user", "connection_node", "dns"):
             self.assertIn(f"set rejected_by_{reason} {{ typeof meta skuid; size 65535;"
                           " flags dynamic,timeout; timeout 10m; }", reject)  # fmt: skip
             self.assertRegex(reject, rf"(?m)^\t\tupdate @rejected_by_{reason} {{ meta skuid counter }}\n"

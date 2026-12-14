@@ -466,7 +466,7 @@ the administrators see it:
 | `GpuProcessOutsideJob` | `gpu-outside-job` | forbidden, not ended (report, or the end failed) | `usage` only | the notices' record; `GpuBusyWithoutJob`, once the card is busy with no job holding it |
 | `ProcessOutsideJobEnded` (jobs-only nodes) | `process-outside-job` | forbidden: ended after a minute (`cluster_end_processes_outside_jobs`) | DM, once | Slack, at the same time |
 | `ProcessOutsideJob` (jobs-only nodes) | `process-outside-job` | forbidden, not ended (report, or the end failed) | `usage` only | the notices' record |
-| `EgressSshUserRejected` | `outbound-ssh` | a limit | DM, when it starts and again after it cleared | `EgressSshRejected` |
+| `EgressConnectionsUserRejected` | `outbound-connections` | a limit | DM, when it starts and again after it cleared | `EgressConnectionsRejected` |
 | `LoginProcessKilled` (login nodes) | `login-limits` | a limit: the kernel killed a login process at the person's memory limit (`cluster_tools_user_slice_limits`, its slice's `memory.events` `oom_kill`) | DM, once | the notices' record (class user) |
 | `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job cancelled; `usage` only on report | the notices' record (class user) |
 
@@ -491,7 +491,7 @@ one place the two are paired. One that reads the person's alert firing
 `for`, 0 where the person's alert is not `class: user` (the administrators get it with
 the person), and none where nothing passes it on. One with a condition of its own
 (`GpuBusyWithoutJob`: a card in use, so a process that only holds memory reaches the
-person alone; `EgressSshRejected`: by host, at once) is listed in
+person alone; `EgressConnectionsRejected`: by host, at once) is listed in
 `rules[].admins_alerts` with its `for` and its words (`cluster_tools.person_alerts`,
 `ADMINS`): what it is about, and what reaches the person alone. A computing node is
 a host of the inventory's `slurm-node` group, which the Prometheus host publishes as

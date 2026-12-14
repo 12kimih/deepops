@@ -8,7 +8,7 @@ A rule's measure imports the enforcer's decision and applies it to one person: t
 GPUs of usage_report.analyze, the levels of disk_report.past, the scratch list
 scratch_space writes, the hot nodes of io_report.collect, the alerts person_alerts.collect
 reads (a container outside Slurm on a computing node, a tunnel, a process on a GPU in
-no job, outbound SSH past its limit, a job's GPUs on a node outside the site's counts),
+no job, new outbound connections past their limit, a job's GPUs on a node outside the site's counts),
 the user slice's cgroup limits
 (cluster_tools_user_slice_limits over its defaults), Slurm's caps on queued jobs (an
 association's MaxSubmitJobs, a QoS's MaxSubmitJobsPerUser) and the membership end the
@@ -149,8 +149,8 @@ RULES = (
     Rule("process-outside-job", "컴퓨팅 노드의 Slurm 잡 밖 프로세스", "notice, end", "person_alerts",
          ("node_user_policy_jobs_only", "cluster_end_processes_outside_jobs"), "usage",
          "policy/rules/#process-outside-job"),
-    Rule("outbound-ssh", "외부 SSH 접속 빈도", "notice, refuse", "person_alerts",
-         ("egress_policy_ssh_rate", "egress_policy_ssh_burst"), "usage", "policy/rules/#outbound-ssh"),
+    Rule("outbound-connections", "외부 새 접속 빈도", "notice, refuse", "person_alerts",
+         ("egress_policy_connection_rate", "egress_policy_connection_burst"), "usage", "policy/rules/#outbound-connections"),
     Rule("gpu-per-node", "노드당 GPU 수", "notice, cancel", "person_alerts",
          ("slurm_job_submit_policy", "cluster_cancel_gpu_per_node"), "usage", "policy/rules/#gpu-per-node"),
     Rule("queued-jobs", "제출 잡 한도", "refuse", "slurm",
@@ -846,7 +846,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         ("tunnel", lambda: person_alert("tunnel", user, cfg, prom)),
         ("gpu-outside-job", lambda: person_alert("gpu-outside-job", user, cfg, prom)),
         ("process-outside-job", lambda: person_alert("process-outside-job", user, cfg, prom)),
-        ("outbound-ssh", lambda: person_alert("outbound-ssh", user, cfg, prom)),
+        ("outbound-connections", lambda: person_alert("outbound-connections", user, cfg, prom)),
         ("gpu-per-node", lambda: person_alert("gpu-per-node", user, cfg, prom)),
         ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg), load("qos"))),
         ("membership-end", lambda: membership(user, cfg, now, ends)),

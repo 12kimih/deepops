@@ -18,9 +18,9 @@
       - cluster_networks | networks_invalid | length == 0
       - egress_policy_restricted_uids | reject('match', '^[0-9]+(-[0-9]+)?$') | list | length == 0
       - egress_policy_exempt_uids | map('string') | reject('match', '^[0-9]+$') | list | length == 0
-      - (egress_policy_allowed_tcp_ports + egress_policy_allowed_udp_ports + egress_policy_ssh_ports)
+      - (egress_policy_unlimited_tcp_ports + egress_policy_denied_tcp_ports + egress_policy_allowed_udp_ports)
         | map('string') | reject('match', '^[0-9]+(-[0-9]+)?$') | list | length == 0
-      - ([egress_policy_ssh_rate, egress_policy_ssh_node_rate, egress_policy_log_rate]
+      - ([egress_policy_connection_rate, egress_policy_connection_node_rate, egress_policy_log_rate]
          | reject('match', '^[0-9]+/(second|minute|hour|day)$') | list | length == 0)
     fail_msg: >-
       egress_policy_mode is reject or audit, egress_policy_audit_timeout a number and
@@ -101,7 +101,8 @@
                       'tunnel_mode': cluster_end_tunnels | enforcement_mode('cluster_end_tunnels'),
                       'exempt_uids': egress_policy_exempt_uids | map('int') | unique | sort,
                       'cluster_hosts': groups | machines,
-                      'ssh_rate': egress_policy_ssh_rate, 'ssh_burst': egress_policy_ssh_burst | int}
+                      'connection_rate': egress_policy_connection_rate,
+                      'connection_burst': egress_policy_connection_burst | int}
                      | to_nice_json }}\n"
         validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.egress_metrics %s"
 

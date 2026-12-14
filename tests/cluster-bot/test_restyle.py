@@ -332,7 +332,8 @@ class Rules(unittest.TestCase):
         self.assertNotEqual(earlier, moved)
         for old, new in (
             ("`n2` 외부 SSH 새 접속 거부 중 (같은 주소로 연속 30번, 그 뒤 분당 20번 초과)",
-             "`n2` 외부 SSH 새 접속 거부 중 (같은 주소로 분당 20번 초과)"),
+             "`n2` 외부 새 접속 거부 중 (같은 주소로 분당 20번 초과)"),
+            ("`n2` 외부 SSH 접속 빈도 초과, 새 접속 거부 중", "`n2` 외부 새 접속 빈도 초과, 새 접속 거부 중"),
             ("공유 데이터 정리 완료: /d/x (60일 동안 읽기 없음, 알림 후 14일 동안도 읽기 없음).",
              data_blocks.removed("/d/x", 60, 14)),
             (earlier, moved),

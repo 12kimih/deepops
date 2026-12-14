@@ -23,9 +23,10 @@ Outbound, for a **user** (a uid in `egress_policy_restricted_uids`, by default
 | this host (its local resolver included) | everything |
 | DNS (53, and DNS over TLS on 853) to any other address | rejected, internal resolvers included |
 | the cluster's networks (`cluster_networks`) | everything else |
-| anywhere else | TCP 80 and 443, UDP 123 (NTP), ICMP echo (ping); not UDP 443 (QUIC) |
-| anywhere else, TCP 22 | new connections through a token bucket per user and destination address (30 at once, then 20 a minute), and a node-wide one (on `[slurm-login]` hosts 1200, then 600 a minute; elsewhere 120, then 60) |
-| anywhere else, any other port | rejected at once (ICMP administratively prohibited) and logged with the uid |
+| anywhere else, TCP 80 and 443 (`egress_policy_unlimited_tcp_ports`) | everything |
+| anywhere else, TCP 25 (`egress_policy_denied_tcp_ports`) | rejected at once (ICMP administratively prohibited) and logged with the uid |
+| anywhere else, every other TCP port (SSH on 22 or any other) | new connections through a token bucket per user and destination address (30 at once, then 20 a minute), and a node-wide one (on `[slurm-login]` hosts 1200, then 600 a minute; elsewhere 120, then 60) |
+| anywhere else, UDP and ICMP | UDP 123 (NTP), ICMP echo (ping); not UDP 443 (QUIC); anything else rejected at once and logged with the uid |
 
 Not limited: root and system accounts (below 1000), systemd's DynamicUser range and
 `nobody` (60001-65535, which containerized services such as Prometheus run as),
@@ -105,11 +106,13 @@ Without the local resolver (`egress_policy_dns_local_only: true` and a non-loopb
 resolver first in `/etc/resolv.conf`) users would have no DNS, so the egress role
 refuses to run then.
 
-### Outbound SSH
+### New outbound connections
 
-The SSH limit exists because a client looping on a failing login (a script, an AI
-agent retrying) gets the cluster's address blocked by the remote site long before a
-person notices. Cluster-internal SSH is never limited. A rejected connection fails at
+The new-connection limit covers every outbound TCP port but the web's and the denied
+ones: SSH on any port, and every other service. It exists because a client looping on a
+failing login (a script, an AI agent retrying) gets the cluster's address blocked by the
+remote site long before a person notices. Connections inside the cluster are never
+limited, nor an established connection's traffic. A rejected connection fails at
 once with "No route to host"; `journalctl -k --grep egress-policy` shows the uid.
 
 `/etc/ssh/ssh_config.d/40-egress-policy.conf` sets for every user (their own
@@ -251,9 +254,9 @@ its containers' traffic is forwarded, so the per-uid limits do not apply to it.
 `egress_policy_mode: audit` (in `roles/network_defaults`, default `reject`, as the
 resolver's block follows it too) loads the same table, except that where reject mode
 rejects (a port no rule allows, DNS to another resolver, the per-user and node-wide
-SSH buckets) the packet goes through and is counted in a per-rule set keyed by user,
-protocol and destination port (`audit_port`, `audit_dns`, `audit_ssh_user`,
-`audit_ssh_node`; a protocol without ports counts as port 0), and logged as
+new-connection buckets) the packet goes through and is counted in a per-rule set keyed by user,
+protocol and destination port (`audit_port`, `audit_dns`, `audit_connection_user`,
+`audit_connection_node`; a protocol without ports counts as port 0), and logged as
 `egress-policy audit <rule>:` with the uid. The client SSH settings apply in both
 modes. An entry not seen again for `egress_policy_audit_timeout` (7 days) is dropped
 and its count starts over; a set holds at most 65535 entries, past which new ones go
@@ -283,7 +286,8 @@ journalctl -u unbound --grep ' inform ' --since -7d
 
 `journalctl -k --grep 'egress-policy audit'` on a host gives the destination address
 of a logged packet (at most `egress_policy_log_rate`). With the week read, either open
-the port for everyone (`egress_policy_allowed_tcp_ports`), exempt the account, or tell
+the port for everyone (`egress_policy_allowed_udp_ports`, or a TCP port in
+`egress_policy_unlimited_tcp_ports` past the new-connection limits), exempt the account, or tell
 its user; then set `egress_policy_mode: reject`.
 
 ## Alerts
@@ -297,8 +301,8 @@ its user; then set `egress_policy_mode: reject`.
 | `EgressTunnelEnded` | a host ended a tunnel program (`cluster_end_tunnels: enforce`, the default): the person is told what was done |
 | `EgressTunnelTried` | a user's program connects to a blocked tunnel service; it names who, however short the try |
 | `EgressListenerExposed` | a user's socket listens on a non-loopback address, on a port no inbound filter closes, for 30 minutes |
-| `EgressSshRejected` | outbound SSH hit the per-user or node-wide limit in the last 10 minutes; its evidence names who is refused now and how many addresses each connects to |
-| `EgressSshUserRejected` | a person's own connections pass the per-user limit: they are told by DM while refused (`user_rule: outbound-ssh`); the alert stays on the dashboards (`class: user`) |
+| `EgressConnectionsRejected` | new outbound connections hit the per-user or node-wide limit in the last 10 minutes; its evidence names who is refused now and how many addresses each connects to |
+| `EgressConnectionsUserRejected` | a person's own connections pass the per-user limit: they are told by DM while refused (`user_rule: outbound-connections`); the alert stays on the dashboards (`class: user`) |
 | `EgressPolicyMetricsStale` | the metrics are over 15 minutes old |
 
 The table itself gone missing is `HostFirewallTableMissing`, the same alert for every
@@ -307,15 +311,15 @@ table deepops loads (docs/misc/firewall.md).
 Who is refused comes from the table itself: in reject mode each reason keeps a set of
 the users it refused (`rejected_by_<reason>`, an element a user with its count, gone 10
 minutes after their last rejection: `egress_policy_user_rejected_packets{reason,user}`),
-and the outbound SSH buckets say how many addresses each user connects to
-(`egress_policy_ssh_destinations{user}`). No address is a label. Each host also publishes the per-user limit
-its table is loaded with (`egress_policy_ssh_user_limit{per}`, `egress_policy_ssh_user_burst`, from
-`egress_policy_ssh_rate` and `egress_policy_ssh_burst`), so the DM and the person's `usage` row state it in
+and the new-connection buckets say how many addresses each user connects to
+(`egress_policy_connection_destinations{user}`). No address is a label. Each host also publishes the per-user limit
+its table is loaded with (`egress_policy_connection_user_limit{per}`, `egress_policy_connection_user_burst`, from
+`egress_policy_connection_rate` and `egress_policy_connection_burst`), so the DM and the person's `usage` row state it in
 figures.
 
 All five are `severity: warning`: Alertmanager posts them to the Slack channel without
-the mention that critical alerts carry, so they never page; `EgressSshUserRejected`
-(`class: user`) goes to no channel, the administrators' is `EgressSshRejected`
+the mention that critical alerts carry, so they never page; `EgressConnectionsUserRejected`
+(`class: user`) goes to no channel, the administrators' is `EgressConnectionsRejected`
 (`tests/monitoring-smoke` checks the routing). `EgressTunnelEnded`, `EgressTunnelTried` and `EgressTunnelRunning` also tell the person they name, by DM (its `user_rule` label;
 docs/slurm-cluster/slurm-monitor.md), with what was done: tunnel programs are forbidden, and
 `cluster_tools.egress_metrics` ends each it finds within the minute (`cluster_end_tunnels`; the
@@ -366,16 +370,16 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `egress_policy_restricted_uids` | `['{{ people_uid_min }}-{{ people_uid_max }}', 65536-4294967294]` | Who is a user: the uids whose outside traffic is limited ("A-B" or "N"): a person's account (people_uid_min to people_uid_max, roles/people_defaults; below are root and system accounts, above systemd's DynamicUser range and nobody, which containerized services run as), and the subordinate uids above 65535, which a rootless container's processes run as. |
 | `egress_policy_exempt_uids` | `'{{ cluster_exempt_uids }}'` | Users exempt from the limits, by uid: the cluster's one list (roles/deploy_defaults). |
 | `egress_policy_denied_networks` | `'{{ hostvars \| bmc_networks(groups \| machines) }}'` | Destinations users may never reach, on any port, the cluster's networks included: the BMC networks the inventory names (each host's bmc_mgmt_address network and every bmc_ipaddr, plugins/filter/bmc.py bmc_networks), whose web and Redfish interfaces are guarded by the BMC's login alone. The administrators (egress_policy_exempt_uids) still reach them. |
-| `egress_policy_allowed_tcp_ports` | `[80, 443]` | Destination ports users may reach outside the cluster: web (TCP only: QUIC on UDP 443 is not allowed) and NTP. |
-| `egress_policy_allowed_udp_ports` | `[123]` |  |
+| `egress_policy_unlimited_tcp_ports` | `[80, 443]` | Outside the cluster users open TCP connections to any port: to these with no limit (web), |
+| `egress_policy_denied_tcp_ports` | `[25]` | to these never (mail submission straight to other servers: spam from a compromised account gets the cluster's address listed), |
+| `egress_policy_allowed_udp_ports` | `[123]` | and to every other port through the new-connection limits below. UDP only to these ports (NTP; QUIC on UDP 443 is not allowed). |
 | `egress_policy_dns_local_only` | `true` | Users send DNS (53, and DNS over TLS on 853) only to this host's own resolver (roles/dns_resolver, which blocks tunnel services by name), never to another resolver, internal ones included, so the block cannot be bypassed. The role refuses to run while /etc/resolv.conf does not name a loopback resolver first. false lets users query any resolver. |
 | `egress_policy_dns_addresses` | `[8.8.8.8, 8.8.4.4, 1.1.1.1, 1.0.0.1, 1.1.1.2, 1.0.0.2, 1.1.1.3, 1.0.0.3, 104.16.248.249, 104.16.249.249, 9.9.9.9, 149.112.112.112, 208.67.222.222, 208.67.220.220, 94.140.14.14, 94.140.15.15, '2001:4860:4860::8888', '2001:4860:4860::8844', '2606:4700:4700::1111', '2606:4700:4700::1001', '2620:fe::fe', '2620:fe::9']` | Public resolvers that answer DNS over HTTPS, closed to users on every port with the above (their names: dns_resolver_doh_domains): a program with its own resolver would get past the resolver's block. |
 | `egress_policy_allow_ping` | `true` | Users may ping hosts outside the cluster (ICMP echo). |
-| `egress_policy_ssh_ports` | `[22]` | Outbound SSH outside the cluster, limited per user and destination address by a token bucket (burst, then rate), and for the whole node: a client looping on a failing login gets the cluster's address blocked by the remote site long before a person notices. New connections only; a rejected one fails at once. |
-| `egress_policy_ssh_rate` | `20/minute` |  |
-| `egress_policy_ssh_burst` | `30` |  |
-| `egress_policy_ssh_node_rate` | `'{{ ''600/minute'' if inventory_hostname in groups[''slurm-login''] \| default([]) else ''60/minute'' }}'` | The node-wide bucket is generous on login nodes, where many people work at once. |
-| `egress_policy_ssh_node_burst` | `'{{ 1200 if inventory_hostname in groups[''slurm-login''] \| default([]) else 120 }}'` |  |
+| `egress_policy_connection_rate` | `20/minute` | New outbound TCP connections outside the cluster on a port of neither list above (SSH and every other but web), limited per user and destination address by a token bucket (burst, then rate), and for the whole node: a client looping on a failing login gets the cluster's address blocked by the remote site long before a person notices. New connections only; a rejected one fails at once. |
+| `egress_policy_connection_burst` | `30` |  |
+| `egress_policy_connection_node_rate` | `'{{ ''600/minute'' if inventory_hostname in groups[''slurm-login''] \| default([]) else ''60/minute'' }}'` | The node-wide bucket is generous on login nodes, where many people work at once. |
+| `egress_policy_connection_node_burst` | `'{{ 1200 if inventory_hostname in groups[''slurm-login''] \| default([]) else 120 }}'` |  |
 | `egress_policy_log_rate` | `10/minute` | Log rejected connections to the kernel log, with the uid (journalctl -k), at most this often, and at this level (nft's names: emerg, alert, crit, err, warn, notice, info, debug). A refusal is the policy at work, not a fault of the kernel's: left to nft's own default (warn) each one counted among the host's warnings. |
 | `egress_policy_log_level` | `info` |  |
 | `egress_policy_ssh_client_options` | `{ConnectTimeout: 10, ConnectionAttempts: 1}` | Client SSH settings for every user (/etc/ssh/ssh_config.d; a user's ~/.ssh/config wins). One attempt with a timeout, so a script cannot retry in a tight loop. |

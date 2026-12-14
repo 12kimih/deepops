@@ -310,23 +310,25 @@ Evidence: Exposed listeners of the user.
 
 Why: The ingress policy closes every port from outside, so this fires only where it is off or not loaded: a fault for the administrators, no rule for the person (owner 2026-12-07).
 
-### EgressSshRejected
+### EgressConnectionsRejected
 
-{host} rejected outbound SSH connections over the {reason} limit (severity `warning`)
+{host} rejected new outbound connections over the {reason} limit (severity `warning`)
 
-A client is connecting faster than the policy allows, often a loop retrying a failing login; left alone, the remote site blocks the cluster's address. The evidence names who is refused now (told by DM, EgressSshUserRejected); `journalctl -k --grep egress-policy` on the host names each destination.
+A client is connecting faster than the policy allows, often a loop retrying a failing login; left alone, the remote site blocks the cluster's address. The evidence names who is refused now (told by DM, EgressConnectionsUserRejected); `journalctl -k --grep egress-policy` on the host names each destination.
 
-Evidence: Packets rejected in 10m, Refused now, SSH destinations in 10m, Rejected in 10m on the host, Hosts rejecting SSH now.
+Evidence: Packets rejected in 10m, Refused now, Destinations in 10m, Rejected in 10m on the host, Hosts rejecting new connections now.
 
-### EgressSshUserRejected
+Why: New outbound connections on a limited port (every TCP port but the web's and the denied ones, egress_policy) past a limit. Renamed 2026-12-14 from EgressSshRejected and EgressSshUserRejected (the limit had covered SSH alone): the history of both starts again under the new names.
 
-{host} refuses outbound SSH connections of {user} (severity `warning`, class `user`)
+### EgressConnectionsUserRejected
 
-{user} opens SSH connections to one address faster than the policy allows (egress_policy_ssh_rate) and is told by DM while they are refused (user_rule, cluster_tools.person_alerts).
+{host} refuses new outbound connections of {user} (severity `warning`, class `user`)
 
-Evidence: Attempts refused, SSH destinations in 10m, Refused on.
+{user} opens new connections to one outside address faster than the policy allows (egress_policy_connection_rate) and is told by DM while they are refused (user_rule, cluster_tools.person_alerts).
 
-Why: The person whose own connections pass the per-user limit (one user to one address: a loop retrying a login) is told by DM while they are refused (user_rule, cluster_tools.person_alerts; the set holds a user for 10 minutes after their last rejection). The alert stays on the dashboards (class user): the administrators' is EgressSshRejected above. The node's limit (ssh_node) is everyone's together and names no one.
+Evidence: Attempts refused, Destinations in 10m, Refused on.
+
+Why: The person whose own connections pass the per-user limit (one user to one address: a loop retrying a login) is told by DM while they are refused (user_rule, cluster_tools.person_alerts; the set holds a user for 10 minutes after their last rejection). The alert stays on the dashboards (class user): the administrators' is EgressConnectionsRejected above. The node's limit (connection_node) is everyone's together and names no one.
 
 ## gpu.yml
 

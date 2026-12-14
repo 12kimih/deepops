@@ -126,47 +126,51 @@ groups:
           # evidence: rows('Exposed listeners of the user', 'egress_policy_user_listener{user=%q, exposed="true"} == 1', '{process} {address} {port}/{proto} on {host}', by='user')
           evidence: "Exposed listeners of the user: {{ with printf `egress_policy_user_listener{user=%q, exposed=\"true\"} == 1` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"address\" (sortByLabel \"port\" (sortByLabel \"proto\" (sortByLabel \"host\" .)))) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} {{ $s.Labels.address }} {{ $s.Labels.port }}/{{ $s.Labels.proto }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
-      - alert: EgressSshRejected
-        expr: sum by (host, reason) (increase(egress_policy_rejected_packets_total{reason=~"ssh_.*"}[10m])) > 0
+      # New outbound connections on a limited port (every TCP port but the web's and the
+      # denied ones, egress_policy) past a limit. Renamed 2026-12-14 from
+      # EgressSshRejected and EgressSshUserRejected (the limit had covered SSH alone): the
+      # history of both starts again under the new names.
+      - alert: EgressConnectionsRejected
+        expr: sum by (host, reason) (increase(egress_policy_rejected_packets_total{reason=~"connection_.*"}[10m])) > 0
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           # The administrators' alert of what the person's alert named here is about: by
           # host, at once, whoever is refused.
-          person_alert: EgressSshUserRejected
-          summary: "{{ $labels.host }} rejected outbound SSH connections over the {{ $labels.reason }} limit"
+          person_alert: EgressConnectionsUserRejected
+          summary: "{{ $labels.host }} rejected new outbound connections over the {{ $labels.reason }} limit"
           description: >-
             A client is connecting faster than the policy allows, often a loop retrying a
             failing login; left alone, the remote site blocks the cluster's address.
-            The evidence names who is refused now (told by DM, EgressSshUserRejected);
+            The evidence names who is refused now (told by DM, EgressConnectionsUserRejected);
             `journalctl -k --grep egress-policy` on the host names each destination.
           # evidence: fact('Packets rejected in 10m: {value:count}');
           #   rows('Refused now', 'egress_policy_user_rejected_packets{host=%q, reason=%q}', '{user} {value:count}', by=('host', 'reason'), none='nobody');
-          #   rows('SSH destinations in 10m', 'egress_policy_ssh_destinations{host=%q}', '{user} {value:count}', by='host', none='none');
+          #   rows('Destinations in 10m', 'egress_policy_connection_destinations{host=%q}', '{user} {value:count}', by='host', none='none');
           #   rows('Rejected in 10m on the host', 'sum by (reason) (increase(egress_policy_rejected_packets_total{host=%q}[10m])) > 0', '{reason} {value:count}', by='host');
-          #   rows('Hosts rejecting SSH now', 'sum by (host) (increase(egress_policy_rejected_packets_total{reason=~"ssh_.*"}[10m])) > 0', '{host} {value:count}')
-          evidence: "Packets rejected in 10m: {{ printf \"%.0f\" $value }}. Refused now: {{ with printf `egress_policy_user_rejected_packets{host=%q, reason=%q}` $labels.host $labels.reason | query }}{{ range $i, $s := sortByLabel \"user\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}nobody{{ end }}. SSH destinations in 10m: {{ with printf `egress_policy_ssh_destinations{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Rejected in 10m on the host: {{ with printf `sum by (reason) (increase(egress_policy_rejected_packets_total{host=%q}[10m])) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"reason\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.reason }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Hosts rejecting SSH now: {{ with query `sum by (host) (increase(egress_policy_rejected_packets_total{reason=~\"ssh_.*\"}[10m])) > 0` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          #   rows('Hosts rejecting new connections now', 'sum by (host) (increase(egress_policy_rejected_packets_total{reason=~"connection_.*"}[10m])) > 0', '{host} {value:count}')
+          evidence: "Packets rejected in 10m: {{ printf \"%.0f\" $value }}. Refused now: {{ with printf `egress_policy_user_rejected_packets{host=%q, reason=%q}` $labels.host $labels.reason | query }}{{ range $i, $s := sortByLabel \"user\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}nobody{{ end }}. Destinations in 10m: {{ with printf `egress_policy_connection_destinations{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Rejected in 10m on the host: {{ with printf `sum by (reason) (increase(egress_policy_rejected_packets_total{host=%q}[10m])) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"reason\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.reason }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Hosts rejecting new connections now: {{ with query `sum by (host) (increase(egress_policy_rejected_packets_total{reason=~\"connection_.*\"}[10m])) > 0` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The person whose own connections pass the per-user limit (one user to one
       # address: a loop retrying a login) is told by DM while they are refused
       # (user_rule, cluster_tools.person_alerts; the set holds a user for 10 minutes
       # after their last rejection). The alert stays on the dashboards (class user):
-      # the administrators' is EgressSshRejected above. The node's limit (ssh_node) is
-      # everyone's together and names no one.
-      - alert: EgressSshUserRejected
+      # the administrators' is EgressConnectionsRejected above. The node's limit
+      # (connection_node) is everyone's together and names no one.
+      - alert: EgressConnectionsUserRejected
         expr: |
-          max by (instance, host, user) (egress_policy_user_rejected_packets{reason="ssh_user"}) > 0
+          max by (instance, host, user) (egress_policy_user_rejected_packets{reason="connection_user"}) > 0
           and on (instance) time() - egress_policy_metrics_timestamp_seconds <= 15 * 60
         keep_firing_for: 15m
-        labels: {severity: warning, class: user, user_rule: outbound-ssh}
+        labels: {severity: warning, class: user, user_rule: outbound-connections}
         annotations:
-          summary: "{{ $labels.host }} refuses outbound SSH connections of {{ $labels.user }}"
+          summary: "{{ $labels.host }} refuses new outbound connections of {{ $labels.user }}"
           description: >-
-            {{ $labels.user }} opens SSH connections to one address faster than the
-            policy allows (egress_policy_ssh_rate) and is told by DM while they are
+            {{ $labels.user }} opens new connections to one outside address faster than the
+            policy allows (egress_policy_connection_rate) and is told by DM while they are
             refused (user_rule, cluster_tools.person_alerts).
           # evidence: fact('Attempts refused: {value:count}');
-          #   rows('SSH destinations in 10m', 'egress_policy_ssh_destinations{host=%q, user=%q}', '{value:count}', by=('host', 'user'));
-          #   rows('Refused on', 'egress_policy_user_rejected_packets{user=%q, reason="ssh_user"}', '{host} {value:count}', by='user')
-          evidence: "Attempts refused: {{ printf \"%.0f\" $value }}. SSH destinations in 10m: {{ with printf `egress_policy_ssh_destinations{host=%q, user=%q}` $labels.host $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Refused on: {{ with printf `egress_policy_user_rejected_packets{user=%q, reason=\"ssh_user\"}` $labels.user | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          #   rows('Destinations in 10m', 'egress_policy_connection_destinations{host=%q, user=%q}', '{value:count}', by=('host', 'user'));
+          #   rows('Refused on', 'egress_policy_user_rejected_packets{user=%q, reason="connection_user"}', '{host} {value:count}', by='user')
+          evidence: "Attempts refused: {{ printf \"%.0f\" $value }}. Destinations in 10m: {{ with printf `egress_policy_connection_destinations{host=%q, user=%q}` $labels.host $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Refused on: {{ with printf `egress_policy_user_rejected_packets{user=%q, reason=\"connection_user\"}` $labels.user | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

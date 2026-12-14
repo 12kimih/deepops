@@ -338,12 +338,14 @@ terms:
       - GPU 요청 크기
     why: The GPUs one job holds on one node, judged on Slurm's allocation against the
       site's counts (1, 2, 4 or 8); the user docs' word for the rule.
-  - use: 외부 SSH 접속 빈도
+  - use: 외부 새 접속 빈도
     title_not:
       - 외부 SSH 제한
+      - 외부 SSH 접속 빈도
       - 아웃바운드 SSH
-    why: How often a person opens new SSH connections from the cluster to one outside
-      address; 빈도 as the logins' rule (SSH 접속 빈도), 외부 for the direction.
+    why: How often a person opens new connections from the cluster to one outside
+      address, SSH and every port but the web's (owner 2026-12-14); 빈도 as the logins'
+      rule (SSH 접속 빈도), 외부 for the direction.
   - use: 차단 기준
     not:
       - 새 (?:SSH )?접속[^\n]*\(한도 \d+번\)

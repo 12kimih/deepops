@@ -308,6 +308,10 @@ WORDING = (
     # 2026-12-08 (owner): the space people use is 스토리지, 디스크 the hardware.
     (r"디스크 (한도|사용량|사용 현황|수치 없음)", r"스토리지 \1"),
     (r"\busage disk\b", "usage storage"),
+    # 2026-12-14 (owner): the outbound limit covers every port but the web's, SSH among
+    # them (rules outbound-connections).
+    (r"외부 SSH 새 접속 거부 중", "외부 새 접속 거부 중"),
+    (r"외부 SSH 접속 빈도", "외부 새 접속 빈도"),
 )  # fmt: skip
 
 

@@ -52,7 +52,7 @@ Generators:
                   values the register's: gpu-idle (the idle hours, the cancel and the notice
                   after it, or where it shows when no cancel is in force), scratch-purge, ssh-rate,
                   queued-jobs, io-heavy (the share while the storage is slow, the time
-                  added up and the cancel, told after), outbound-ssh, and the forbidden ones
+                  added up and the cancel, told after), outbound-connections, and the forbidden ones
                   (below); a rule the cluster does not run says so, or nothing. How a
                   person is told is the cluster's (services.notify: TOLD, "DM으로" or "메일로";
                   none: nobody is told, so no sentence promises a notice or a repeat, and
@@ -67,8 +67,9 @@ Generators:
                   how full /scratch is before its purge removes anything: 80%
   rule:gpu-idle:criterion
                   what counts as not using a GPU (the register's threshold)
-  rule:outbound-ssh
-                  the limit on new SSH connections to one outside address
+  rule:outbound-connections
+                  the limit on new connections (SSH and every port but the web's)
+                  to one outside address
   rule:gpu-outside-job, rule:process-outside-job, rule:container-outside-slurm, rule:tunnel
                   that the thing is forbidden, and who is told
   rule:ID:forbids 금지 for one of those, as a notice lists it
@@ -591,19 +592,21 @@ def io_rule(data):
     )
 
 
-SSH_UNITS = {"second": "1초", "minute": "1분", "hour": "1시간"}
+RATE_UNITS = {"second": "1초", "minute": "1분", "hour": "1시간"}
 
 
-def outbound_ssh_rule(data):
-    """The limit on new SSH connections from the cluster to one outside address: the rate
-    the register gives, that the excess is refused and the person told."""
-    r = rule(data, "outbound-ssh")
+def outbound_connections_rule(data):
+    """The limit on new connections from the cluster to one outside address, SSH and every
+    port but the web's: the rate the register gives, that the excess is refused and the
+    person told."""
+    r = rule(data, "outbound-connections")
     if not r["active"]:
         return "\n"
-    count_, _, unit = str(r["values"]["egress_policy_ssh_rate"]).partition("/")
+    count_, _, unit = str(r["values"]["egress_policy_connection_rate"]).partition("/")
     then = f"거부되고 {told(data)} 알려 드립니다" if "notice" in r["action"] else "거부됩니다"
     return (
-        f"한 사람이 클러스터에서 밖의 같은 주소로 새 SSH 접속을 **{SSH_UNITS[unit]}에 {count_}번** 넘게 열면, "
+        f"한 사람이 클러스터에서 밖의 같은 주소로 웹(HTTP, HTTPS) 말고 SSH를 비롯한 새 접속을 "
+        f"**{RATE_UNITS[unit]}에 {count_}번** 넘게 열면, "
         f"넘는 접속은 {then}.\n"
     )
 
@@ -736,7 +739,7 @@ def ports(data):
 # policy:gpus_per_node).
 RULE_SENTENCES = {
     "gpu-idle": idle_rule, "scratch-purge": scratch_rule, "ssh-rate": ssh_rate_rule, "queued-jobs": queued_rule,
-    "io-heavy": io_rule, "outbound-ssh": outbound_ssh_rule,
+    "io-heavy": io_rule, "outbound-connections": outbound_connections_rule,
     "gpu-outside-job": gpu_outside_rule, "process-outside-job": outside_rule, "container-outside-slurm": container_rule,
     "tunnel": tunnel_rule,
 }  # fmt: skip

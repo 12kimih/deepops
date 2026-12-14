@@ -32,7 +32,9 @@ CONTAINER = alert("container-outside-slurm", "lee", host="n2", alertname="Contai
 
 GPU = alert("gpu-outside-job", "kim", host="n3", alertname="GpuProcessOutsideJob", process="python",
             device="nvidia2", **{"class": "user"})  # fmt: skip
-SSH = alert("outbound-ssh", "lee", host="n2", alertname="EgressSshUserRejected", **{"class": "user"})
+SSH = alert(
+    "outbound-connections", "lee", host="n2", alertname="EgressConnectionsUserRejected", **{"class": "user"}
+)
 # What the hosts did: the alerts of an end (outcome ended), the ones a person is sent.
 ENDED = alert("tunnel", "kim", alertname="EgressTunnelEnded", process="ngrok", outcome="ended")
 STOPPED = alert("container-outside-slurm", "lee", host="n2", alertname="ContainerRemoved", process="web",
@@ -173,14 +175,14 @@ class Texts(unittest.TestCase):
         self.assertEqual(person_alerts.fact(items["gpu-outside-job"]),
                          "Slurm 잡 밖 GPU 프로세스 `python` 실행 중 (`nvidia2`)")  # fmt: skip
         self.assertEqual(
-            person_alerts.fact(items["outbound-ssh"]), "외부 SSH 접속 빈도 초과, 새 접속 거부 중"
+            person_alerts.fact(items["outbound-connections"]), "외부 새 접속 빈도 초과, 새 접속 거부 중"
         )
         self.assertEqual(person_alerts.key(items["gpu-outside-job"]), "gpu-outside-job n3 kim python nvidia2")
         other = alert("gpu-outside-job", "kim", host="n3", process="python", device="nvidia3")
         self.assertNotEqual(person_alerts.key(person_alerts.collect(Prom([other]))[0]),
                             person_alerts.key(items["gpu-outside-job"]))  # fmt: skip
         self.assertTrue(
-            person_alerts.dm_text(items["outbound-ssh"]).startswith("`n2` 외부 SSH 접속 빈도 초과")
+            person_alerts.dm_text(items["outbound-connections"]).startswith("`n2` 외부 새 접속 빈도 초과")
         )
 
     def test_a_login_process_the_kernel_killed_is_told_with_the_limit(self):
@@ -201,35 +203,39 @@ class Texts(unittest.TestCase):
         class Named:
             def query(self, expr, at=None):
                 return {
-                    person_alerts.SSH_LIMIT: [
+                    person_alerts.CONNECTION_LIMIT: [
                         {"metric": {"host": "n2", "per": "minute"}, "value": [0, "20"]},
                         {"metric": {"host": "n3", "per": "hour"}, "value": [0, "600"]},
                         {"metric": {"host": "n4", "per": "minute"}, "value": [0, "20"]},
                     ],
-                    person_alerts.SSH_BURST: [
+                    person_alerts.CONNECTION_BURST: [
                         {"metric": {"host": "n2"}, "value": [0, "30"]},
                         {"metric": {"host": "n3"}, "value": [0, "30"]},
                     ],
-                }.get(expr, [SSH, alert("outbound-ssh", "kim", host="n9")])
+                }.get(expr, [SSH, alert("outbound-connections", "kim", host="n9")])
 
         items = {i["host"]: i for i in person_alerts.collect(Named())}
         self.assertEqual(
             person_alerts.dm_text(items["n2"]),
-            "`n2` 외부 SSH 새 접속 거부 중 (같은 주소로 분당 20번 초과)",
+            "`n2` 외부 새 접속 거부 중 (같은 주소로 분당 20번 초과)",
         )
-        self.assertEqual(person_alerts.dm_text(items["n9"]), "`n9` 외부 SSH 접속 빈도 초과, 새 접속 거부 중")
+        self.assertEqual(person_alerts.dm_text(items["n9"]), "`n9` 외부 새 접속 빈도 초과, 새 접속 거부 중")
         self.assertEqual(
-            person_alerts.key(items["n2"]), "outbound-ssh n2 lee", "the figures are no part of the key"
+            person_alerts.key(items["n2"]),
+            "outbound-connections n2 lee",
+            "the figures are no part of the key",
         )
-        self.assertEqual(person_alerts.limit("outbound-ssh", Named()), "같은 주소로의 새 접속 빈도 제한",
+        self.assertEqual(person_alerts.limit("outbound-connections", Named()), "같은 주소로의 새 접속 빈도 제한",
                          "hosts that differ: no one figure")  # fmt: skip
 
         class Same(Named):
             def query(self, expr, at=None):
                 return [r for r in super().query(expr) if r["metric"].get("host") == "n2"]
 
-        self.assertEqual(person_alerts.limit("outbound-ssh", Same()), "새 접속: 같은 주소로 분당 20번까지")
-        self.assertEqual(person_alerts.limit("outbound-ssh"), "같은 주소로의 새 접속 빈도 제한")
+        self.assertEqual(
+            person_alerts.limit("outbound-connections", Same()), "새 접속: 같은 주소로 분당 20번까지"
+        )
+        self.assertEqual(person_alerts.limit("outbound-connections"), "같은 주소로의 새 접속 빈도 제한")
         self.assertEqual(person_alerts.limit("tunnel", Same()), "금지")
 
     def test_every_rule_here_is_a_rule_with_a_notice_kind_and_this_enforcer(self):
@@ -308,7 +314,10 @@ class Texts(unittest.TestCase):
         self.assertEqual(sorted(set(paired) - set(reading)), sorted(person_alerts.ADMINS))
         self.assertEqual(
             paired,
-            {"GpuBusyWithoutJob": "GpuProcessOutsideJob", "EgressSshRejected": "EgressSshUserRejected"},
+            {
+                "GpuBusyWithoutJob": "GpuProcessOutsideJob",
+                "EgressConnectionsRejected": "EgressConnectionsUserRejected",
+            },
         )
 
 
@@ -382,7 +391,7 @@ class Run(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             sent = self.run_alerts([TUNNEL, CONTAINER, SSH], d, records=records)
             self.assertEqual(
-                sent, [("ULEE", "outbound-ssh", "`n2` 외부 SSH 접속 빈도 초과, 새 접속 거부 중")]
+                sent, [("ULEE", "outbound-connections", "`n2` 외부 새 접속 빈도 초과, 새 접속 거부 중")]
             )
             self.assertEqual(records, [("lee", "container-outside-slurm", "`n2` Slurm 잡 밖 Docker 컨테이너 실행 중"),
                                        ("kim", "tunnel", "`n1` 터널 프로그램 `ngrok` 실행 중")])  # fmt: skip

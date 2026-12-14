@@ -16,12 +16,14 @@ tailscaled:
                                                 whom it refuses now: a user's rejected
                                                 attempts since their first, gone 10
                                                 minutes after their last
-  egress_policy_ssh_destinations{user}          the addresses a user opened outbound SSH
-                                                connections to in the last 10 minutes
-                                                (a count: no address is a label)
-  egress_policy_ssh_user_limit{per}, egress_policy_ssh_user_burst
+  egress_policy_connection_destinations{user}   the addresses a user opened new outbound
+                                                connections to on a limited port in the
+                                                last 10 minutes (a count: no address is
+                                                a label)
+  egress_policy_connection_user_limit{per}, egress_policy_connection_user_burst
                                                 the limit on them, of one user to one
-                                                address (CONFIG's ssh_rate, ssh_burst)
+                                                address (CONFIG's connection_rate and
+                                                connection_burst)
   egress_policy_audit_packets_total{reason,user,proto,port}
                                                 in audit mode, what would be rejected,
                                                 let through and counted per user,
@@ -374,10 +376,10 @@ def in_set(state, name, value):
 
 AUDIT_SET = "audit_"
 # The users the policy refuses now, a set per reason (an element a user with its count,
-# gone 10 minutes after their last rejection), and the outbound SSH buckets (an element
+# gone 10 minutes after their last rejection), and the new-connection buckets (an element
 # a user and a destination, for 10 minutes): roles/egress_policy's table.
 REJECTED_SET = "rejected_by_"
-SSH_BUCKETS = ("ssh_user4", "ssh_user6")
+CONNECTION_BUCKETS = ("connection_user4", "connection_user6")
 
 
 def _elements(elems):
@@ -394,7 +396,7 @@ def rejected_users(elems):
 
 
 def destinations(elems):
-    """Counter {uid: destinations} of an outbound SSH bucket set (uid . address)."""
+    """Counter {uid: destinations} of a new-connection bucket set (uid . address)."""
     out = Counter()
     for value, _ in _elements(elems):
         parts = value.get("concat") if isinstance(value, dict) else None
@@ -433,12 +435,12 @@ def policy(table_json):
             state["rejected"][item["set"]["name"][len(REJECTED_SET) :]] = rejected_users(
                 item["set"].get("elem")
             )
-        elif "set" in item and item["set"]["name"] in SSH_BUCKETS:
+        elif "set" in item and item["set"]["name"] in CONNECTION_BUCKETS:
             state["ssh_destinations"] += destinations(item["set"].get("elem"))
         elif "set" in item and not isinstance(item["set"].get("type"), list):
             state["sets"][item["set"]["name"]] = set_elements(item["set"].get("elem"))
         # Any other set keyed by a concatenation holds tuples, no address or port range:
-        # none is read as one (2026-12-03: an outbound SSH bucket's element, uid . address,
+        # none is read as one (2026-12-03: a new-connection bucket's element, uid . address,
         # failed every run while it lived; those are counted above, by name).
     return state
 
@@ -502,23 +504,23 @@ def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None, en
                 series("egress_policy_user_rejected_packets", {"reason": reason, "user": user}, packets)
             )
     lines += [
-        "# HELP egress_policy_ssh_destinations Addresses a user opened outbound SSH connections to"
+        "# HELP egress_policy_connection_destinations Addresses a user opened new outbound connections to"
         " in the last 10 minutes.",
-        "# TYPE egress_policy_ssh_destinations gauge",
+        "# TYPE egress_policy_connection_destinations gauge",
     ]
     for user, count in sorted((user_name(uid), n) for uid, n in state["ssh_destinations"].items()):
-        lines.append(series("egress_policy_ssh_destinations", {"user": user}, count))
-    limit = ssh_limit(cfg)
+        lines.append(series("egress_policy_connection_destinations", {"user": user}, count))
+    limit = connection_limit(cfg)
     if limit:
         lines += [
-            "# HELP egress_policy_ssh_user_limit New outbound SSH connections of one user to one address the"
+            "# HELP egress_policy_connection_user_limit New outbound connections of one user to one address the"
             " policy lets through in each PER, after the burst.",
-            "# TYPE egress_policy_ssh_user_limit gauge",
-            series("egress_policy_ssh_user_limit", {"per": limit[1]}, limit[0]),
-            "# HELP egress_policy_ssh_user_burst New outbound SSH connections of one user to one address the"
+            "# TYPE egress_policy_connection_user_limit gauge",
+            series("egress_policy_connection_user_limit", {"per": limit[1]}, limit[0]),
+            "# HELP egress_policy_connection_user_burst New outbound connections of one user to one address the"
             " policy lets through at once.",
-            "# TYPE egress_policy_ssh_user_burst gauge",
-            series("egress_policy_ssh_user_burst", {}, limit[2]),
+            "# TYPE egress_policy_connection_user_burst gauge",
+            series("egress_policy_connection_user_burst", {}, limit[2]),
         ]
     lines += [
         "# HELP egress_policy_audit_packets_total Packets the egress policy would have rejected"
@@ -569,28 +571,35 @@ def load_table(name):
 
 
 CONFIG_KEYS = {"table": str, "inbound_table": str, "user_uids": list, "tunnel_programs": list}
-# The per-user outbound SSH limit the table is loaded with (egress_policy_ssh_rate, "N/unit",
-# and egress_policy_ssh_burst): published with the counts, so what tells a person they are
+# The per-user limit of new outbound connections the table is loaded with (egress_policy_connection_rate, "N/unit",
+# and egress_policy_connection_burst): published with the counts, so what tells a person they are
 # refused states the figures (cluster_tools.person_alerts). Absent: none is published.
 # tunnel_programs_allowed: of tunnel_programs, what the site lets people run. cluster_hosts:
 # the cluster's host names, where an ssh -R stays inside. exempt_uids: the administrators,
 # who may run any. tunnel_mode: whether the others' are ended (cluster_tools.enforcement).
-CONFIG_OPTIONAL = {"ssh_rate": str, "ssh_burst": int, "tunnel_programs_allowed": list, "cluster_hosts": list,
+CONFIG_OPTIONAL = {"connection_rate": str, "connection_burst": int, "tunnel_programs_allowed": list, "cluster_hosts": list,
                    "exempt_uids": list, "tunnel_mode": str}  # fmt: skip
+# Renamed 2026-12-14 (the limit covers every port but the web's): accepted until the
+# role writes the config again, never read.
+CONFIG_RETIRED = {"ssh_rate": "2026-12-14", "ssh_burst": "2026-12-14"}
 RATE = re.compile(r"([0-9]+)/(second|minute|hour|day)")
 
 
-def ssh_limit(cfg):
-    """(rate, per, burst) of CFG's per-user outbound SSH limit, or None where it names none."""
-    m = RATE.fullmatch(cfg.get("ssh_rate") or "")
-    return (int(m.group(1)), m.group(2), int(cfg["ssh_burst"])) if m and "ssh_burst" in cfg else None
+def connection_limit(cfg):
+    """(rate, per, burst) of CFG's per-user limit of new outbound connections, or None where it names none."""
+    m = RATE.fullmatch(cfg.get("connection_rate") or "")
+    return (
+        (int(m.group(1)), m.group(2), int(cfg["connection_burst"]))
+        if m and "connection_burst" in cfg
+        else None
+    )
 
 
 def load_config(path):
     """The config roles/egress_policy writes (cluster_tools.config)."""
-    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
-    if cfg.get("ssh_rate") and not RATE.fullmatch(cfg["ssh_rate"]):
-        raise config.ConfigError(f"{path}: ssh_rate is N/second, N/minute, N/hour or N/day")
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
+    if cfg.get("connection_rate") and not RATE.fullmatch(cfg["connection_rate"]):
+        raise config.ConfigError(f"{path}: connection_rate is N/second, N/minute, N/hour or N/day")
     if "tunnel_mode" in cfg:
         cfg["tunnel_mode"] = enforcement.mode(cfg["tunnel_mode"], "tunnel_mode", path, enforcement.SETTINGS)
     return cfg

@@ -4,6 +4,12 @@
 # this role and a deploy stops on it; scripts/deepops/config_lint.py reports a document
 # or config that still names one. Add a name here when a setting is renamed or removed.
 retired_settings:
+  egress_policy_allowed_tcp_ports: egress_policy_unlimited_tcp_ports in roles/egress_policy, the TCP ports users reach outside the cluster with no limit; every other TCP port but egress_policy_denied_tcp_ports goes through the new-connection limits (owner 2026-12-14)
+  egress_policy_ssh_ports: nothing; every outbound TCP port but egress_policy_unlimited_tcp_ports and egress_policy_denied_tcp_ports goes through the new-connection limits (owner 2026-12-14)
+  egress_policy_ssh_rate: egress_policy_connection_rate in roles/egress_policy, the per-user and destination limit of new outbound connections on every limited port (owner 2026-12-14)
+  egress_policy_ssh_burst: egress_policy_connection_burst in roles/egress_policy (owner 2026-12-14)
+  egress_policy_ssh_node_rate: egress_policy_connection_node_rate in roles/egress_policy, the node-wide limit of new outbound connections (owner 2026-12-14)
+  egress_policy_ssh_node_burst: egress_policy_connection_node_burst in roles/egress_policy (owner 2026-12-14)
   cluster_stop_containers: cluster_remove_containers in roles/deploy_defaults; a person's container outside Slurm on a computing node is stopped and removed, its volumes kept (owner 2026-12-14)
   docker_apt_lock_timeout: deepops_package_lock_timeout in roles/deepops_paths, the one wait of every package task for apt's or dnf's lock
   slurm_partition_defaults: slurm_partition_conf, the site's layer over deepops' slurm_partition_conf_defaults (setting deepops' layer replaced it whole, its DefaultTime too)

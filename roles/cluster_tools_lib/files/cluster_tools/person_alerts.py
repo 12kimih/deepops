@@ -5,7 +5,7 @@
     dm_text(item)                            what the person is told
 
 An alert about something one person runs (a container outside Slurm on a computing
-node, a tunnel program, a process on a GPU in no job, outbound SSH connections past the
+node, a tunnel program, a process on a GPU in no job, new outbound connections past the
 limit, a job holding GPUs on a node outside the site's counts) is acted on by that
 person, so they are told, not only the administrators who would have to pass it on
 (owner 2026-12-04). Such an alert says so in
@@ -26,8 +26,9 @@ be ended): `usage` shows it to the person, and no DM goes (told; owner 2026-12-1
 DM only of what was done).
 
 A rule with a figure says it (owner 2026-12-04: "빈도 초과" told no one how often): the
-outbound SSH limit is the one the hosts publish with their counts (SSH_LIMIT, SSH_BURST,
-cluster_tools.egress_metrics, from egress_policy_ssh_rate and egress_policy_ssh_burst),
+limit of new outbound connections is the one the hosts publish with their counts
+(CONNECTION_LIMIT, CONNECTION_BURST, cluster_tools.egress_metrics, from
+egress_policy_connection_rate and egress_policy_connection_burst),
 and a container's the count its host publishes (CONTAINERS, cluster_tools.host_evidence),
 read here by host; the bare words stay only where no host publishes it.
 
@@ -186,26 +187,26 @@ def _counts_level(prom):
     return tr("노드당 GPU {counts}장").format(counts=counts) if counts else tr("노드당 GPU 수 제한")
 
 
-# The per-user outbound SSH limit each host publishes: new connections of one user to
-# one address, SSH_BURST at once and then SSH_LIMIT each `per`.
-SSH_LIMIT = "egress_policy_ssh_user_limit"
-SSH_BURST = "egress_policy_ssh_user_burst"
+# The per-user limit of new outbound connections each host publishes: new connections of one user to
+# one address, CONNECTION_BURST at once and then CONNECTION_LIMIT each `per`.
+CONNECTION_LIMIT = "egress_policy_connection_user_limit"
+CONNECTION_BURST = "egress_policy_connection_user_burst"
 PER = {"second": "초당", "minute": "분당", "hour": "시간당", "day": "하루"}
 
 
-def ssh_limits(prom):
-    """{host: (rate, per, burst)}: the outbound SSH limit of each host that publishes one."""
-    burst = {host_of(r["metric"]): float(r["value"][1]) for r in prom.query(SSH_BURST)}
+def connection_limits(prom):
+    """{host: (rate, per, burst)}: the new-connection limit of each host that publishes one."""
+    burst = {host_of(r["metric"]): float(r["value"][1]) for r in prom.query(CONNECTION_BURST)}
     out = {}
-    for r in prom.query(SSH_LIMIT):
+    for r in prom.query(CONNECTION_LIMIT):
         host, per = host_of(r["metric"]), r["metric"].get("per", "")
         if host in burst and per in PER:
             out[host] = (float(r["value"][1]), per, burst[host])
     return out
 
 
-def ssh_words(limit):
-    """The outbound SSH limit LIMIT (rate, per, burst) as its rate, or "" for none: the
+def connection_words(limit):
+    """The new-connection limit LIMIT (rate, per, burst) as its rate, or "" for none: the
     burst only lets more through, so no text says it."""
     if not limit:
         return ""
@@ -213,18 +214,18 @@ def ssh_words(limit):
     return tr("같은 주소로 {per} {rate:g}번").format(per=tr(PER[per]), rate=rate)
 
 
-def _ssh(m):
-    words = ssh_words(m.get(SSH_LIMIT))
+def _connections(m):
+    words = connection_words(m.get(CONNECTION_LIMIT))
     if words:
-        return tr("외부 SSH 새 접속 거부 중 ({words} 초과)").format(words=words)
-    return tr("외부 SSH 접속 빈도 초과, 새 접속 거부 중")
+        return tr("외부 새 접속 거부 중 ({words} 초과)").format(words=words)
+    return tr("외부 새 접속 빈도 초과, 새 접속 거부 중")
 
 
-def _ssh_level(prom):
-    """The rule's level over the hosts' limits (ssh_limits): the figures where every host
+def _connections_level(prom):
+    """The rule's level over the hosts' limits (connection_limits): the figures where every host
     has the same, the bare words where they differ or none publishes one."""
-    same = set(ssh_limits(prom).values()) if prom is not None else set()
-    words = ssh_words(next(iter(same))) if len(same) == 1 else ""
+    same = set(connection_limits(prom).values()) if prom is not None else set()
+    words = connection_words(next(iter(same))) if len(same) == 1 else ""
     return tr("새 접속: {words}까지").format(words=words) if words else tr("같은 주소로의 새 접속 빈도 제한")
 
 
@@ -236,7 +237,7 @@ TEXTS = {
     "tunnel": (_tunnel, None),
     "gpu-outside-job": (_gpu, None),
     "process-outside-job": (_outside, None),
-    "outbound-ssh": (_ssh, _ssh_level),
+    "outbound-connections": (_connections, _connections_level),
     "gpu-per-node": (_gpus_per_node, _counts_level),
     "login-limits": (_login, _login_level),
 }
@@ -250,7 +251,7 @@ AFTER = {"login-limits"}
 # nothing the person is told of).
 ADMINS = {
     "GpuBusyWithoutJob": ("Slurm 잡 없이 사용 중인 GPU", "GPU 메모리만 잡고 있는 프로세스"),
-    "EgressSshRejected": ("외부 SSH 새 접속을 거부한 노드", None),
+    "EgressConnectionsRejected": ("외부 새 접속을 거부한 노드", None),
 }
 
 
@@ -273,9 +274,9 @@ def collect(prom, user=None):
         if user and m["user"] != user:
             continue
         labels = dict(m)
-        if m[LABEL] == "outbound-ssh":  # the figures of the host that refuses, for its line
-            limits = ssh_limits(prom) if limits is None else limits
-            labels[SSH_LIMIT] = limits.get(host_of(m))
+        if m[LABEL] == "outbound-connections":  # the figures of the host that refuses, for its line
+            limits = connection_limits(prom) if limits is None else limits
+            labels[CONNECTION_LIMIT] = limits.get(host_of(m))
         elif m[LABEL] == "container-outside-slurm":  # how many, as the host counts them
             containers = container_figures(prom) if containers is None else containers
             labels[CONTAINERS] = containers.get((host_of(m), m["user"]))
@@ -299,8 +300,8 @@ def fact(item):
 
 
 # The rules whose alert fires while its host refuses the thing: the firing is what was
-# done (outbound SSH connections refused past the per-user limit).
-REFUSES = {"outbound-ssh"}
+# done (new outbound connections refused past the per-user limit).
+REFUSES = {"outbound-connections"}
 
 
 def told(item):

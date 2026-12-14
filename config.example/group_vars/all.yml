@@ -78,19 +78,23 @@
 #cluster_mac: "02:00:00:00:00:01"  # example
 
 # Egress policy (roles/egress_policy, docs/slurm-cluster/egress-policy.md): outside
-# the cluster, users reach only web, DNS, NTP and rate-limited SSH; the administrators
+# the cluster, users reach web (TCP 80, 443) freely, every other TCP port (SSH among
+# them) through a limit on new connections, never TCP 25, and of UDP only NTP and their
+# host's resolver; the administrators
 # and system accounts are exempt (cluster_exempt_uids, below). Switched on by
 # slurm_enable_egress_policy.
 # audit lets everything through and counts what reject would refuse, per user,
 # protocol and port, to see whom the limits would stop before they do.
 #egress_policy_mode: reject
 #egress_policy_audit_timeout: 7d
-#egress_policy_ssh_rate: 20/minute
-#egress_policy_ssh_burst: 30
-# The node-wide SSH bucket defaults to 600/minute, burst 1200 on [slurm-login] hosts
+#egress_policy_unlimited_tcp_ports: [80, 443]
+#egress_policy_denied_tcp_ports: [25]
+#egress_policy_connection_rate: 20/minute
+#egress_policy_connection_burst: 30
+# The node-wide new-connection bucket defaults to 600/minute, burst 1200 on [slurm-login] hosts
 # and 60/minute, burst 120 elsewhere.
-#egress_policy_ssh_node_rate: 600/minute  # example
-#egress_policy_ssh_node_burst: 1200  # example
+#egress_policy_connection_node_rate: 600/minute  # example
+#egress_policy_connection_node_burst: 1200  # example
 # A mesh VPN the site lets users run (their own tailscaled): left out of the tunnel
 # alert, its direct paths (STUN 3478, 41641) opened; without them it relays over 443.
 #egress_policy_tunnel_programs_allowed: [tailscaled]  # example

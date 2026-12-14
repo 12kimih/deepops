@@ -1800,55 +1800,55 @@ tests:
               summary: "bob's python3 on n1 listens on 0.0.0.0 port 8888/tcp, open from outside the cluster"
               description: "No inbound filter keeps this port from the internet. The ingress policy (slurm_enable_ingress_policy) closes every such port on the host: `systemctl status ingress-policy` there."
 
-  - name: outbound SSH over a limit warns per host and limit; other rejections do not
+  - name: new outbound connections over a limit warn per host and limit; other rejections do not
     interval: 1m
     input_series:
-      - series: 'egress_policy_rejected_packets_total{host="n1", instance="n1:9100", reason="ssh_node"}'
+      - series: 'egress_policy_rejected_packets_total{host="n1", instance="n1:9100", reason="connection_node"}'
         values: '0 0 0 5 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9'
       - series: 'egress_policy_rejected_packets_total{host="n1", instance="n1:9100", reason="port"}'
         values: '0+10x19'
-      - series: 'egress_policy_rejected_packets_total{host="n2", instance="n2:9100", reason="ssh_user"}'
+      - series: 'egress_policy_rejected_packets_total{host="n2", instance="n2:9100", reason="connection_user"}'
         values: '0x19'
       # Who is refused now and how many addresses each connects to (the policy's sets:
       # a user is held 10 minutes after their last rejection; no address is a label). One
       # past their own limit is told by DM; the node's limit names no one to tell.
       - series: 'egress_policy_metrics_timestamp_seconds{host="n1", instance="n1:9100"}'
         values: '0+60x40'
-      - series: 'egress_policy_user_rejected_packets{host="n1", instance="n1:9100", reason="ssh_node", user="kim"}'
+      - series: 'egress_policy_user_rejected_packets{host="n1", instance="n1:9100", reason="connection_node", user="kim"}'
         values: '_ _ _ 5 9 9 9 9 9 9 9 9 9 9 _ _ _ _ _ _'
-      - series: 'egress_policy_user_rejected_packets{host="n1", instance="n1:9100", reason="ssh_user", user="lee"}'
+      - series: 'egress_policy_user_rejected_packets{host="n1", instance="n1:9100", reason="connection_user", user="lee"}'
         values: '_ _ _ 3 3 3 3 3 3 3 3 3 3 3 _ _ _ _ _ _'
-      - series: 'egress_policy_ssh_destinations{host="n1", instance="n1:9100", user="kim"}'
+      - series: 'egress_policy_connection_destinations{host="n1", instance="n1:9100", user="kim"}'
         values: '4x19'
-      - series: 'egress_policy_ssh_destinations{host="n1", instance="n1:9100", user="lee"}'
+      - series: 'egress_policy_connection_destinations{host="n1", instance="n1:9100", user="lee"}'
         values: '1x19'
     alert_rule_test:
       - eval_time: 5m
-        alertname: EgressSshRejected
+        alertname: EgressConnectionsRejected
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, reason: ssh_node}
+          - exp_labels: {severity: warning, host: n1, reason: connection_node}
             exp_annotations:
-              person_alert: EgressSshUserRejected
-              evidence: "Packets rejected in 10m: 9. Refused now: kim 9. SSH destinations in 10m: kim 4, lee 1. Rejected in 10m on the host: port 50, ssh_node 9. Hosts rejecting SSH now: n1 9."
+              person_alert: EgressConnectionsUserRejected
+              evidence: "Packets rejected in 10m: 9. Refused now: kim 9. Destinations in 10m: kim 4, lee 1. Rejected in 10m on the host: connection_node 9, port 50. Hosts rejecting new connections now: n1 9."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
-              summary: "n1 rejected outbound SSH connections over the ssh_node limit"
-              description: "A client is connecting faster than the policy allows, often a loop retrying a failing login; left alone, the remote site blocks the cluster's address. The evidence names who is refused now (told by DM, EgressSshUserRejected); `journalctl -k --grep egress-policy` on the host names each destination."
+              summary: "n1 rejected new outbound connections over the connection_node limit"
+              description: "A client is connecting faster than the policy allows, often a loop retrying a failing login; left alone, the remote site blocks the cluster's address. The evidence names who is refused now (told by DM, EgressConnectionsUserRejected); `journalctl -k --grep egress-policy` on the host names each destination."
       - eval_time: 5m
-        alertname: EgressSshUserRejected
+        alertname: EgressConnectionsUserRejected
         exp_alerts:
-          - exp_labels: {severity: warning, class: user, user_rule: outbound-ssh, host: n1, instance: "n1:9100", user: lee}
+          - exp_labels: {severity: warning, class: user, user_rule: outbound-connections, host: n1, instance: "n1:9100", user: lee}
             exp_annotations:
-              evidence: "Attempts refused: 3. SSH destinations in 10m: 1. Refused on: n1 3."
+              evidence: "Attempts refused: 3. Destinations in 10m: 1. Refused on: n1 3."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
-              summary: "n1 refuses outbound SSH connections of lee"
-              description: "lee opens SSH connections to one address faster than the policy allows (egress_policy_ssh_rate) and is told by DM while they are refused (user_rule, cluster_tools.person_alerts)."
+              summary: "n1 refuses new outbound connections of lee"
+              description: "lee opens new connections to one outside address faster than the policy allows (egress_policy_connection_rate) and is told by DM while they are refused (user_rule, cluster_tools.person_alerts)."
       # The set let go of them 10 minutes after their last rejection; cleared keep_firing_for later.
       - eval_time: 35m
-        alertname: EgressSshUserRejected
+        alertname: EgressConnectionsUserRejected
         exp_alerts: []
       # Cleared keep_firing_for (15m) after the 10-minute window emptied.
       - eval_time: 35m
-        alertname: EgressSshRejected
+        alertname: EgressConnectionsRejected
         exp_alerts: []
 
   - name: a busy GPU on a drained node is maintenance, not an alert
