@@ -1,0 +1,10 @@
+---
+# The packages the record names go, with what they alone pulled in; an OpenHPC package
+# installed before the record, or by hand, stays.
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: openhpc_software
+    component_record_action: absent
+    component_record_items: "{{ openhpc_software_items }}"

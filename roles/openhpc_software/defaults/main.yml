@@ -1,0 +1,34 @@
+---
+# roles/openhpc_software -- OpenHPC's development environment (compilers, MPI stacks,
+# libraries, tools, the default `ohpc` module) in OpenHPC's shared tree, /opt/ohpc/pub,
+# installed with the package manager on the one host that owns the tree, as OpenHPC's
+# install guide does on its head node (section 8, Install OpenHPC Development
+# Components): every host that mounts the tree sees them. From OpenHPC's repository
+# (roles/openhpc_repos, a component it needs). The packages require lmod-ohpc, which
+# stays on that host as their dependency with its own files off disk while deepops'
+# Lmod serves the modules (roles/lmod, lmod_packaged_kept_paths).
+
+# present, absent or kept (docs/deepops/component-state.md); the playbook sets it.
+openhpc_software_state: present
+
+# The packages, each the newest the repository's line holds: names, or OpenHPC's
+# meta-packages (ohpc-gnu16-serial-libs, ohpc-gnu16-openmpi5-parallel-libs). Every
+# other installed *-ohpc package is upgraded with them (Appendix B, Upgrading OpenHPC
+# Packages: dnf upgrade "*-ohpc"). A default environment package (lmod-defaults-*: each
+# ships the same `ohpc` module and none declares a conflict) installs after the retired
+# packages went, so the one it replaces is among them. Example: section 8's set for the
+# line's default compiler family.
+#   openhpc_software_packages: [ohpc-autotools, EasyBuild-ohpc, hwloc-ohpc, spack-ohpc,
+#     valgrind-ohpc, gnu16-compilers-ohpc, openmpi5-pmix-gnu16-ohpc, mpich-ofi-gnu16-ohpc,
+#     ohpc-gnu16-perf-tools, lmod-defaults-gnu16-openmpi5-ohpc]
+openhpc_software_packages: []
+# Shell patterns of installed OpenHPC packages the site retires (an older compiler
+# family's stack, its default environment): removed once the list is installed, so a
+# stack goes only after its replacement is there, through roles/host_baseline, which
+# names what it removes and refuses a removal that would take a package the list or
+# another component holds. Programs users built against a retired stack stop running.
+openhpc_software_absent: []
+# Shell patterns of installed *-ohpc packages the upgrade leaves at their version: one
+# whose newer build needs what the site does not install (intel-*-ohpc requires the
+# Intel oneAPI release it was built for).
+openhpc_software_held: []

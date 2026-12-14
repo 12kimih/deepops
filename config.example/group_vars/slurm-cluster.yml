@@ -632,6 +632,28 @@ nfs_mounts:
 #cuda_toolkit_replaces: [{tree: /opt/site/cuda, modules: /opt/site/modulefiles/cuda}]  # example
 
 ################################################################################
+# OpenHPC's development environment and Miniforge                              #
+################################################################################
+# OpenHPC's compilers, MPI stacks, libraries and default `ohpc` module in its shared
+# tree, /opt/ohpc/pub (playbooks/slurm-cluster/openhpc-software.yml; needs
+# slurm_enable_openhpc_repos): installed by the first slurm-master with dnf.
+#slurm_enable_openhpc_software: false
+# The packages (OpenHPC's names or meta-packages), each the newest of the line:
+#openhpc_software_packages: [ohpc-autotools, gnu16-compilers-ohpc, openmpi5-pmix-gnu16-ohpc, lmod-defaults-gnu16-openmpi5-ohpc]  # example
+# Shell patterns of installed OpenHPC packages retired, removed once the list is in place:
+#openhpc_software_absent: ["gnu12-*", "*-gnu12-*"]  # example
+# Shell patterns of installed *-ohpc packages the upgrade leaves at their version:
+#openhpc_software_held: ["intel-*-ohpc"]  # example
+
+# conda and mamba from conda-forge's Miniforge as `module load miniforge`, installed by
+# the first slurm-master into the shared tree (playbooks/slurm-cluster/miniforge.yml):
+#slurm_enable_miniforge: false
+# The base installation's conda settings (<prefix>/.condarc):
+#miniforge_condarc: {channels: [conda-forge, bioconda]}  # example
+# A site's earlier conda trees, removed once Miniforge works:
+#miniforge_replaces: [/opt/site/anaconda3]  # example
+
+################################################################################
 # NVIDIA HPC SDK                                                               #
 ################################################################################
 #slurm_install_hpcsdk: false

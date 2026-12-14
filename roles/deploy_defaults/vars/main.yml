@@ -373,6 +373,19 @@ deepops_component_registry:
       - {switch: "{{ slurm_install_cuda_toolkit }}", group: slurm-master, first: true}
       - {switch: "{{ server_enable_cuda_toolkit }}", group: server-cluster}
     needs: [cuda_host_compiler]
+  # OpenHPC's development environment, installed by the first controller into OpenHPC's
+  # shared tree from its repository.
+  openhpc_software:
+    user: [module_avail, module_commands]
+    rules:
+      - {switch: "{{ slurm_enable_openhpc_software }}", group: slurm-master, first: true}
+    needs: [openhpc_repos]
+  # Miniforge (conda, mamba), installed by the first controller into the shared software
+  # tree; users' environments are theirs.
+  miniforge:
+    user: [module_avail, module_commands]
+    rules:
+      - {switch: "{{ slurm_enable_miniforge }}", group: slurm-master, first: true}
   # EasyBuild, installed by the first controller into the shared software tree; what it
   # built is data.
   easybuild:

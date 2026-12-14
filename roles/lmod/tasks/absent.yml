@@ -1,4 +1,36 @@
 ---
+# A packaged Lmod present kept as a dependency gets its own files back: with this Lmod
+# gone it is the host's module system again.
+- name: Look for the macros that kept a packaged Lmod's files off disk
+  ansible.builtin.stat:
+    path: "{{ lmod_rpm_macros_file }}"
+  register: lmod_packaged_macros
+
+- name: Give the packaged Lmod its files back
+  when: lmod_packaged_macros.stat.exists
+  block:
+    - name: Remove the macros
+      ansible.builtin.file:
+        path: "{{ lmod_rpm_macros_file }}"
+        state: absent
+
+    - name: Read the OS-specific package names
+      ansible.builtin.include_vars: "{{ ansible_facts.os_family | lower }}.yml"
+
+    - name: Install the packaged Lmod's files again
+      change_shell:
+        cmd: >-
+          for p in {{ lmod_packaged_kept_paths | list | map('quote') | join(' ') }}; do
+            rpm -q --quiet "$p" && dnf -y -q --disableexcludes=main reinstall "$p";
+          done; true
+        executable: /bin/bash
+
+# The macros went above, the packaged Lmod's files with them: no item of the record
+# names them any more.
+- name: Note that no packaged Lmod is kept
+  ansible.builtin.set_fact:
+    _lmod_kept: []
+
 # Lmod goes with every place present put it: the install (its manifest), the shell init
 # link and the module path file, and what earlier versions wrote for shells. The shared
 # software and module trees are data and stay.

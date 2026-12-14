@@ -1,0 +1,76 @@
+---
+# The packaged Lmod this one replaces (lmod_distro_packages) goes, unless an installed
+# package requires it: then it stays as that dependency with its own files off disk
+# (lmod_packaged_kept_paths, vars/redhat.yml), so no init of its defines `module`.
+- name: Find the installed packages that require a packaged Lmod
+  ansible.builtin.shell:
+    cmd: >-
+      for p in {{ lmod_distro_packages | map('quote') | join(' ') }}; do
+        rpm -q --quiet "$p" || continue;
+        for cap in $(rpm -q --provides "$p" | awk '{print $1}'); do
+          rpm -q --whatrequires "$cap" --queryformat '%{NAME}\n' | grep -v '^no package' | sed "s|^|$p |";
+        done;
+      done | sort -u
+    executable: /bin/bash
+  register: lmod_packaged_required
+  changed_when: false
+  check_mode: false  # read-only
+  when: lmod_packaged_kept_paths | length > 0
+
+- name: Note which packaged Lmod stays as a dependency
+  ansible.builtin.set_fact:
+    _lmod_kept: >-
+      {{ lmod_packaged_required.stdout_lines | default([]) | map('split', ' ')
+         | rejectattr(1, 'in', lmod_distro_packages) | map(attribute=0)
+         | select('in', lmod_packaged_kept_paths) | unique | list }}
+
+- name: Remove the packaged Lmod nothing requires
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: absent
+  vars:
+    host_baseline_absent_packages: "{{ lmod_distro_packages | difference(_lmod_kept) }}"
+
+- name: Keep the files of the packaged Lmod that stays off disk
+  ansible.builtin.copy:
+    content: |
+      # Managed by roles/lmod: the files of {{ _lmod_kept | join(', ') }}, which installed
+      # packages require, are never installed (lmod_packaged_kept_paths).
+      %_netsharedpath {{ _lmod_kept | map('extract', lmod_packaged_kept_paths) | flatten | join(':') }}
+    dest: "{{ lmod_rpm_macros_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: _lmod_kept | length > 0
+
+- name: Remove the macros once no packaged Lmod stays
+  ansible.builtin.file:
+    path: "{{ lmod_rpm_macros_file }}"
+    state: absent
+  when: lmod_packaged_kept_paths | length > 0 and _lmod_kept | length == 0
+
+- name: Read which of its files rpm holds as installed
+  ansible.builtin.command:
+    argv: "{{ ['rpm', '-q', '--queryformat', '[%{FILESTATES:fstate} %{FILENAMES}\\n]'] + _lmod_kept }}"
+  register: lmod_packaged_states
+  changed_when: false
+  check_mode: false  # read-only
+  when: _lmod_kept | length > 0
+
+# A reinstall with the macros in place records them as not installed (netshared); the
+# repository may hold only a newer build, which an upgrade records the same way.
+- name: Install it again under the macros
+  change_shell:
+    cmd: >-
+      dnf -y -q --disableexcludes=main reinstall {{ _lmod_kept | map('quote') | join(' ') }}
+      || dnf -y -q --disableexcludes=main upgrade {{ _lmod_kept | map('quote') | join(' ') }}
+    executable: /bin/bash
+  when:
+    - _lmod_kept | length > 0
+    - lmod_packaged_states.stdout_lines | select('match', '^normal (' ~ (_lmod_kept | map('extract', lmod_packaged_kept_paths) | flatten | map('regex_escape') | join('|')) ~ ')(/|$)') | list | length > 0
+
+- name: Remove the files an earlier install of it left
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ _lmod_kept | map('extract', lmod_packaged_kept_paths) | flatten }}"

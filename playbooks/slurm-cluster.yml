@@ -259,6 +259,17 @@
   vars:
     deepops_phase: install
 
+# After the CUDA modules and EasyBuild: what it retires goes once those replacing it work.
+- name: Install OpenHPC's development environment
+  import_playbook: slurm-cluster/openhpc-software.yml
+  vars:
+    deepops_phase: install
+
+- name: Install Miniforge
+  import_playbook: slurm-cluster/miniforge.yml
+  vars:
+    deepops_phase: install
+
 # Monitoring: present where the switch and group say; removed in the removal phase.
 - name: Install monitoring services | Install prometheus
   import_playbook: slurm-cluster/prometheus.yml
@@ -560,6 +571,16 @@
     deepops_phase: remove
   tags:
     - rolling-updates
+
+- name: Remove Miniforge where it is no longer wanted
+  import_playbook: slurm-cluster/miniforge.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove OpenHPC's development environment where it is no longer wanted
+  import_playbook: slurm-cluster/openhpc-software.yml
+  vars:
+    deepops_phase: remove
 
 - name: Remove EasyBuild where it is no longer wanted
   import_playbook: slurm-cluster/easybuild-modules.yml

@@ -1,0 +1,7 @@
+---
+# The default environment packages (OpenHPC's lmod-defaults-<compiler>-<mpi>-ohpc), which
+# all ship /opt/ohpc/pub/modulefiles/ohpc: installed after the retired ones go.
+_openhpc_software_defaults: "{{ openhpc_software_packages | select('match', 'lmod-defaults-') | list }}"
+# What the component installs, for its record (roles/component_record): the packages
+# named, which absent removes with what they alone pulled in.
+openhpc_software_items: "{{ openhpc_software_packages | map('regex_replace', '^', 'package:') | list }}"

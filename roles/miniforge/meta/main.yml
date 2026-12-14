@@ -1,0 +1,13 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: miniforge}
+  - role: deepops_paths  # sm_* paths, deepops_cache_dir
+
+galaxy_info:
+  namespace: deepops
+  role_name: miniforge
+  author: DeepOps
+  description: conda-forge's Miniforge in the shared software tree as an Lmod module (a component)
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

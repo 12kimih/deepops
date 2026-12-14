@@ -20,3 +20,5 @@ lmod_build_deps:
   - make
   - bc
 lmod_distro_packages: [lmod]
+# Debian's packaged Lmod goes in every case (lmod_distro_packages): nothing is kept.
+lmod_packaged_kept_paths: {}

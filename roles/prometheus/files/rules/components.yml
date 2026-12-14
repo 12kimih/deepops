@@ -186,6 +186,9 @@ groups:
         labels: {component: maintenance_window, playbook: playbooks/utilities/maintenance-window.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: miniforge, playbook: playbooks/slurm-cluster/miniforge.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: mofed, playbook: playbooks/utilities/mofed.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
@@ -259,6 +262,9 @@ groups:
       - record: deepops:component_playbook:info
         expr: vector(1)
         labels: {component: openhpc_repos, playbook: playbooks/generic/openhpc-repos.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
+        labels: {component: openhpc_software, playbook: playbooks/slurm-cluster/openhpc-software.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
         labels: {component: openmpi, playbook: playbooks/slurm-cluster/openmpi.yml}

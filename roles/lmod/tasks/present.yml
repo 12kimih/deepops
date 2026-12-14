@@ -35,13 +35,9 @@
   when: ansible_facts.os_family == "RedHat"
 
 # The distribution's older Lmod would shadow this one (its profile.d script defines
-# `module` too).
+# `module` too): it goes, or where a package requires it its files do.
 - name: Remove the distribution's Lmod
-  ansible.builtin.include_role:
-    name: host_baseline
-    tasks_from: absent
-  vars:
-    host_baseline_absent_packages: "{{ lmod_distro_packages }}"
+  ansible.builtin.include_tasks: packaged.yml
 
 # An Lmod on disk is not ours at this version (an older lmod_version, or none yet): only
 # the record of our last build says so (roles/source_build). "./configure

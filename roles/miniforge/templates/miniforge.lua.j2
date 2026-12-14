@@ -1,0 +1,22 @@
+-- -*- lua -*-
+-- Miniforge {{ miniforge_version }} (conda and mamba from conda-forge), managed by the deepops miniforge role.
+whatis("Name        : Miniforge")
+whatis("Version     : {{ miniforge_version }}")
+whatis("Description : conda and mamba with conda-forge as the channel")
+help([[ Miniforge {{ miniforge_version }}: conda and mamba, with conda-forge as the channel{{ ' (and ' ~ (miniforge_condarc.channels | reject('equalto', 'conda-forge') | join(', ')) ~ ')' if miniforge_condarc.channels is defined and miniforge_condarc.channels | length > 1 else '' }}.
+The base environment is shared and read-only: create your own,
+  conda create -n myenv python=3.12 && conda activate myenv
+which go to ~/.conda/envs. A job script loads this module before conda activate.
+]])
+
+family("conda")
+
+-- conda's own shell setup (the installer's etc/profile.d/conda.sh, as its README says to
+-- source it after an install without conda init): the conda function conda activate
+-- needs and its variables, captured at load and undone at unload.
+-- https://lmod.readthedocs.io/en/latest/260_sh_to_modulefile.html
+source_sh("bash", "{{ miniforge_prefix }}/etc/profile.d/conda.sh")
+-- mamba's, likewise ("For mamba support also run the following command").
+if isFile("{{ miniforge_prefix }}/etc/profile.d/mamba.sh") then
+  source_sh("bash", "{{ miniforge_prefix }}/etc/profile.d/mamba.sh")
+end

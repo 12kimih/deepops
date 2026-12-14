@@ -42,6 +42,10 @@ lmod_items: >-
   {{ lmod_init_links | map('regex_replace', '^', 'file:') | list
      + ['file:/etc/lmod/.modulespath', 'file:' ~ lmod_properties_file, 'dir:/etc/lmod']
      + (['file:' ~ lmod_default_modules_file] if lmod_default_modules | length > 0 else [])
-     + (['mount:' ~ sm_prefix] if sm_storage | length > 0 else []) }}
+     + (['mount:' ~ sm_prefix] if sm_storage | length > 0 else [])
+     + (['file:' ~ lmod_rpm_macros_file] if _lmod_kept | default([]) | length > 0 else []) }}
+# The rpm macros file that keeps a packaged Lmod's own files off disk where a package
+# requires it (lmod_packaged_kept_paths, tasks/packaged.yml).
+lmod_rpm_macros_file: /etc/rpm/macros.deepops-lmod
 # The standard set's file, read after Lmod's init (z00) defines `module`.
 lmod_default_modules_file: "/etc/profile.d/{{ user_environment_files.lmod_defaults }}"

@@ -1,0 +1,15 @@
+---
+miniforge_prefix: "{{ miniforge_root }}/{{ miniforge_version }}"
+# The installer while it waits to run (removed once installed).
+miniforge_installer: "{{ deepops_cache_dir }}/Miniforge3-{{ miniforge_version }}-Linux-{{ ansible_facts.architecture }}.sh"
+# Written last into a finished install: a tree without it is an install that stopped.
+miniforge_done_file: "{{ miniforge_prefix }}/.deepops-installed"
+# conda's own init block, as `conda init` writes it into a shell's rc file.
+miniforge_init_markers: {begin: "# >>> conda initialize >>>", end: "# <<< conda initialize <<<"}
+miniforge_skeleton_files: [/etc/skel/.bashrc, /etc/skel/.zshrc]
+# What the component installs, for its record (roles/component_record): the trees it
+# owns whole, on the host that installs them.
+miniforge_items:
+  - "tree:{{ miniforge_root }}"
+  - "tree:{{ miniforge_modroot }}"
+  - "file:{{ miniforge_installer }}"

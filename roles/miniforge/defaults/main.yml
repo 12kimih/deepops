@@ -1,0 +1,44 @@
+---
+# roles/miniforge -- conda and mamba for users from conda-forge's Miniforge installer, in
+# the shared software tree as `module load miniforge` (the first slurm-master installs
+# it, every host that mounts the tree sees it). Its base environment and its only
+# channel are conda-forge's, which no organization needs a license for, unlike Anaconda's
+# repository (docs/slurm-cluster/software-modules.md). Users create their environments
+# in their own home (~/.conda/envs): the shared base is root's.
+
+# present, absent or kept (docs/deepops/component-state.md); the playbook sets it.
+miniforge_state: present
+
+# The installer release (https://github.com/conda-forge/miniforge/releases) and the
+# sha256 its release publishes beside each installer (<installer>.sha256), by
+# architecture; add a row when changing miniforge_version.
+# upstream: git https://github.com/conda-forge/miniforge (\d+)\.(\d+)\.(\d+)-(\d+)
+miniforge_version: "26.9.4-2"
+miniforge_checksums:
+  "26.9.4-2":
+    x86_64: "sha256:bbaf16b3897da24c4be50315934ba74848f617b4495982841d6a0a60e0edbbdf"
+    aarch64: "sha256:1adf18b530e4ffb00886ce6d5bd2eb1fa6311d2f14709b13bd154d8cd98d94c8"
+miniforge_url: >-
+  https://github.com/conda-forge/miniforge/releases/download/{{ miniforge_version }}/Miniforge3-{{
+  miniforge_version }}-Linux-{{ ansible_facts.architecture }}.sh
+
+# Where each release goes ({{ sm_software_path }}/miniforge/<version>) and its module
+# (miniforge/<version>, the newest the default). A release this role no longer installs
+# goes with its module once the new one works.
+miniforge_root: "{{ sm_software_path }}/miniforge"
+miniforge_modroot: "{{ sm_module_path }}/miniforge"
+
+# The base installation's own conda settings (<prefix>/.condarc, conda's system file,
+# read before a user's ~/.condarc), as conda's configuration keys: channels a site adds
+# to conda-forge (bioconda), for one. Empty: Miniforge's own (conda-forge only).
+#   miniforge_condarc: {channels: [conda-forge, bioconda], channel_priority: strict}
+miniforge_condarc: {}
+
+# A site's earlier conda installs Miniforge replaces (an Anaconda tree in the shared
+# tree): each goes once Miniforge is installed and its module works for a user, with
+# conda's init block in the account skeleton (/etc/skel) where it names one of them. A
+# user's own ~/.bashrc is theirs: a block there that names a removed tree finds no conda
+# and changes nothing (`conda init --reverse` from the new module takes it out). A path a
+# package owns stops the run (roles/stale_files, owned: refuse).
+#   miniforge_replaces: [/opt/site/anaconda3]
+miniforge_replaces: []

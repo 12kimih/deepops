@@ -51,6 +51,13 @@ slurm_install_easybuild: false
 # CUDA toolkits from NVIDIA's runfiles as `module load cuda/<minor>` (roles/
 # nvidia_cuda_toolkit): about 8 GB of shared software tree per CUDA minor
 slurm_install_cuda_toolkit: false
+# OpenHPC's compilers, MPI stacks, libraries and default `ohpc` module
+# (openhpc_software_packages) in its shared tree, by the first slurm-master
+# (roles/openhpc_software; needs slurm_enable_openhpc_repos)
+slurm_enable_openhpc_software: false
+# conda and mamba from conda-forge's Miniforge as `module load miniforge`, in the shared
+# software tree by the first slurm-master (roles/miniforge)
+slurm_enable_miniforge: false
 slurm_enable_monitoring: true
 # Grafana for the people, over TLS at the address of roles/web_gateway_defaults (needs a
 # name and a certificate, roles/web_gateway)

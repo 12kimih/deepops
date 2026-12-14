@@ -22,6 +22,8 @@ deepops_platforms:
     release: noble
     image: "geerlingguy/docker-ubuntu2404-ansible:latest@sha256:01adc699145ab47eb196b5aa7b056af80548502f8bc99e230afcffb6700cac3d"
     pending:
+      - miniforge
+      - openhpc_software
       - storage_scale_client
       - storage_scale_filesets
   ubuntu-26.04:
@@ -81,6 +83,7 @@ deepops_platforms:
       - maas-controller
       - maintenance
       - maintenance_window
+      - miniforge
       - mofed
       - move-home-dirs
       - nat_gateway
@@ -115,6 +118,7 @@ deepops_platforms:
       - nvidia_hpc_sdk
       - nvidia_power_limit
       - openhpc_repos
+      - openhpc_software
       - openmpi
       - os_updates
       - package_repos
@@ -217,6 +221,7 @@ deepops_platforms:
       - k8s-internal-container-registry
       - kerberos_client
       - maas-controller
+      - miniforge
       - mofed
       - move-home-dirs
       - nat_gateway
@@ -239,6 +244,7 @@ deepops_platforms:
       - nvidia-network-operator
       - nvidia_cuda
       - nvidia_hpc_sdk
+      - openhpc_software
       - openmpi
       - os_updates
       - pcie_acs

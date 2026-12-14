@@ -1,0 +1,63 @@
+---
+# OpenHPC's development environment in its shared tree (roles/openhpc_software), as
+# OpenHPC's install guide installs it on the head node: section 8 (Development Tools,
+# Compilers, MPI Stacks, Performance Tools, the default environment, 3rd Party
+# Libraries) and Appendix B (Upgrading OpenHPC Packages). The packages are the
+# repository's own (roles/openhpc_repos), the newest of the line its pin names.
+upstreams:
+  - name: OpenHPC 3.x development components (Rocky Linux 9)
+    pin: roles/openhpc_repos/defaults/main.yml#openhpc_repos_releases
+    version_from: 'release: "(3\.[\d.]+)"'
+    scheme: semver
+    version: "3.7"
+    roles: [openhpc_software]
+    release_notes: https://github.com/openhpc/ohpc/releases/tag/v3.7.GA
+    documents:
+      - {url: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf, title: "OpenHPC (v3.7) Install Guide, Rocky 9/x86_64 + Warewulf + Slurm (section 8, Appendix B)", read: 2026-12-15}
+    requirements:
+      - id: development-components
+        text: 'Section 8: the tools ("dnf -y install ohpc-autotools", EasyBuild-ohpc, hwloc-ohpc, spack-ohpc, valgrind-ohpc), the compiler family ("dnf -y install gnu16-compilers-ohpc"), the MPI stacks ("dnf -y install openmpi5-pmix-gnu16-ohpc mpich-ofi-gnu16-ohpc", mpich-ucx and mvapich2 by fabric), the performance tools (ohpc-gnu16-perf-tools) and the 3rd party libraries ("dnf -y install ohpc-gnu16-serial-libs" and the other meta-packages) install with dnf on the head node; which of them is the site''s choice.'
+        source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
+        code: ["roles/openhpc_software/tasks/present.yml#Install the packages"]
+        verdict: conforms
+      - id: shared-tree
+        text: '"OpenHPC-provided 3rd party builds are configured to be installed into a common top-level repository so that they can be easily exported to desired hosts within the cluster. This common top-level path (/opt/ohpc/pub) was previously configured to be mounted on compute nodes ... the packages will be immediately available for use on the cluster after installation on the head node" (section 8.6, Tip).'
+        source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
+        code: [roles/deploy_defaults/vars/main.yml#openhpc_software]
+        verdict: conforms
+      - id: default-environment
+        text: '"The following package install provides a default environment that enables autotools, the GNU compiler toolchain, and the OpenMPI stack": "dnf -y install lmod-defaults-gnu16-openmpi5-ohpc", the mpich and mvapich2 variants as alternatives (section 8.5); "the OpenHPC modules environment is pre-configured to load an ohpc module on login (if present)".'
+        source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
+        code: [roles/openhpc_software/vars/main.yml#_openhpc_software_defaults, "roles/openhpc_software/tasks/present.yml#Install the default environment"]
+        verdict: conforms
+      - id: upgrade
+        text: 'Appendix B, Upgrading OpenHPC Packages: "package builds available from the OpenHPC repositories have -ohpc appended to their names so that wild cards can be used as a simple way to obtain updates": on the head node "dnf -y upgrade \"*-ohpc\"".'
+        source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
+        code: ["roles/openhpc_software/tasks/present.yml#Upgrade the other OpenHPC packages"]
+        verdict: conforms
+      - id: login-module
+        text: 'The compute nodes and the head node run OpenHPC''s Lmod (lmod-ohpc, "dnf -y install lmod-ohpc" in the compute image), whose profile script loads the ohpc module on login.'
+        source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
+        code: [roles/lmod/vars/redhat.yml#lmod_packaged_kept_paths]
+        verdict: deviates
+        reason: >-
+          deepops' Lmod (roles/lmod) serves the modules on every host, the ohpc module
+          among its standard set (lmod_default_modules); lmod-ohpc stays on the host of
+          this component only as the dependency every OpenHPC package declares, its own
+          files off disk.
+    assumptions:
+      - id: site-chooses
+        kind: other
+        text: 'The guide installs one set as an example ("a starting set of MPI families", "To install all available package offerings"): which packages a site installs, retires and holds back from the upgrade is its own, so the defaults name none.'
+        source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
+        code: [roles/openhpc_software/defaults/main.yml#openhpc_software_packages, roles/openhpc_software/defaults/main.yml#openhpc_software_held]
+      - id: defaults-share-a-file
+        kind: path
+        text: Every lmod-defaults-*-ohpc package ships /opt/ohpc/pub/modulefiles/ohpc and none declares a conflict with another, so one replaces another only after the other is removed.
+        source: "observed: rpm -ql of lmod-defaults-gnu12-openmpi4-ohpc 2.0-300 and lmod-defaults-gnu16-openmpi5-ohpc 2.0-370, dnf repoquery --conflicts, 2026-12-15"
+        code: [roles/openhpc_software/vars/main.yml#_openhpc_software_defaults]
+      - id: retired-stack
+        kind: other
+        text: A compiler family's stack (its compilers, MPI builds, libraries and meta-packages, all named for it) is required by nothing outside it, so its shell patterns remove it alone.
+        source: "observed: rpm -q --whatrequires over the 104 installed gnu12 packages, gnu13-compilers-ohpc and EasyBuild-ohpc of a 3.4-era head node, 2026-12-15"
+        code: [roles/openhpc_software/defaults/main.yml#openhpc_software_absent, "roles/openhpc_software/tasks/present.yml#Remove the retired packages"]

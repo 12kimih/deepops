@@ -178,6 +178,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── maintenance_window
 │   ├── managed_dir
 │   ├── marked_files
+│   ├── miniforge
 │   ├── model_cache_defaults
 │   ├── mofed
 │   ├── move-home-dirs
@@ -221,6 +222,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── nvidia_power_limit
 │   ├── nvidia_versions
 │   ├── openhpc_repos
+│   ├── openhpc_software
 │   ├── openmpi
 │   ├── os_updates
 │   ├── os_updates_defaults

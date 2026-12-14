@@ -5,6 +5,8 @@
   - [Installing EasyBuild](#installing-easybuild)
     - [Configuration](#configuration)
     - [Usage](#usage)
+  - [OpenHPC's development environment](#openhpcs-development-environment)
+  - [Miniforge (conda and mamba)](#miniforge-conda-and-mamba)
 
 ## Introduction
 
@@ -200,3 +202,47 @@ login01:~$ echo $EBROOTZLIB
 ```
 
 For more information on using EasyBuild, see the [EasyBuild documentation](https://docs.easybuild.io/).
+
+## OpenHPC's development environment
+
+On a cluster whose nodes share OpenHPC's tree (`/opt/ohpc/pub`), `slurm_enable_openhpc_software:
+true` installs OpenHPC's compilers, MPI stacks, libraries, tools and default `ohpc` module
+there (`roles/openhpc_software`, `playbooks/slurm-cluster/openhpc-software.yml`), with dnf
+on the first slurm-master as OpenHPC's install guide does on its head node (section 8),
+from OpenHPC's repository (`slurm_enable_openhpc_repos`, the line `openhpc_repos_releases`
+names). Put `/opt/ohpc/pub/modulefiles` in `lmod_module_paths` and the `ohpc` module in
+`lmod_default_modules` to give every login OpenHPC's default environment.
+
+- `openhpc_software_packages`: the packages or OpenHPC meta-packages, each the newest of
+  the line. Every other installed `*-ohpc` package is upgraded with them (Appendix B),
+  except those matching `openhpc_software_held` (an `intel-*-ohpc` package requires the
+  oneAPI release it was built for).
+- `openhpc_software_absent`: shell patterns of the installed packages the site retires
+  (an older compiler family's stack). They go once the list is installed, through
+  `roles/host_baseline`, which names everything it removes; programs built against them
+  stop running. A default environment package (`lmod-defaults-*`) installs after them:
+  each ships the same `ohpc` module.
+- Every OpenHPC package requires `lmod-ohpc`. On that host it stays installed as their
+  dependency, but `roles/lmod` keeps its own files off disk (rpm's `%_netsharedpath`,
+  `lmod_packaged_kept_paths`), so deepops' Lmod is the host's `module` as on the nodes.
+
+## Miniforge (conda and mamba)
+
+`slurm_enable_miniforge: true` installs conda-forge's Miniforge
+(`roles/miniforge`, `playbooks/slurm-cluster/miniforge.yml`) into
+`/sw/software/miniforge/<version>` on the first slurm-master, from the release's installer
+checked against its published sha256, as `module load miniforge`. The module runs conda's
+own shell setup (`etc/profile.d/conda.sh`, and `mamba.sh`) through Lmod's `source_sh`, so
+`conda activate` works in bash and zsh without `conda init`; the role checks that as an
+unprivileged user after installing. The base environment is shared and read-only: users
+create theirs (`conda create -n myenv python=3.12`), which conda puts in `~/.conda/envs`.
+
+Its only channel is conda-forge. Anaconda's repository (the `defaults` channel) needs a paid
+plan for a for-profit organization of more than 200 people, and is free to an academic
+institution only for each person who signed Anaconda's Academic EULA (renewed yearly) and
+for non-commercial, educational use: a cluster that offered Anaconda to everyone leaves
+that to each user. `miniforge_condarc` sets the base installation's own conda settings
+(more channels, such as bioconda). `miniforge_replaces` names a site's earlier conda
+trees: they go once Miniforge works, with conda's init block in `/etc/skel` that names
+one of them; a user's own `~/.bashrc` keeps its block, which then finds no conda and
+does nothing (`conda init --reverse` after `module load miniforge` takes it out).

@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: openhpc_software_state in ['present', 'absent', 'kept']
+    fail_msg: "openhpc_software_state must be present, absent or kept, not {{ openhpc_software_state }}."
+    quiet: true
+
+- name: "Make OpenHPC's development environment {{ openhpc_software_state }}"
+  ansible.builtin.include_tasks: "{{ openhpc_software_state }}.yml"
+  when: openhpc_software_state != 'kept'

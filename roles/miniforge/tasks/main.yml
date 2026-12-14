@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: miniforge_state in ['present', 'absent', 'kept']
+    fail_msg: "miniforge_state must be present, absent or kept, not {{ miniforge_state }}."
+    quiet: true
+
+- name: "Make Miniforge {{ miniforge_state }}"
+  ansible.builtin.include_tasks: "{{ miniforge_state }}.yml"
+  when: miniforge_state != 'kept'

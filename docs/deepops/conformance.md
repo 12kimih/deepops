@@ -273,12 +273,13 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | kerberos_client | MIT Kerberos client (krb5-user) | `` | 5 requirements | `role-state` (identity KRB-1, parked other)<br>`pam-profile` (cannot verify: the profile's Default: was not read, the package is not installed (identity KRB-2 b), parked user)<br>`selinux-package` (identity KRB-2 c, parked other)<br>`boolean-syntax` (cannot verify: the krb5.conf page does not say whether True is read as true (identity KRB-2 d), parked user) |
 | ldap_server | OpenLDAP slapd | `ubuntu-24.04` | 14 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05 other)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05 other)<br>`hash-scheme` (identity LDAP-5, 2027-01-05 other)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05 other) |
 | ldap_server | 389 Directory Server | `rocky-9, rocky-10` | 18 requirements |  |
-| lmod | Lmod | `9.5.1` | 19 requirements |  |
+| lmod | Lmod | `9.5.1` | 20 requirements |  |
 | local_tmp | systemd mounts and util-linux wipefs (systemd, util-linux) | `ubuntu-24.04, rocky-9, rocky-10` | 6 requirements |  |
 | locale | glibc locales, locale.conf and the time zone (Rocky Linux packages) | `rocky-9, rocky-10` | 3 requirements |  |
 | login_private_dirs | pam_namespace (libpam-modules, pam) | `ubuntu-24.04, rocky-9, rocky-10` | 7 requirements | `last-in-session` (storage L1, 2026-12-31 user) |
 | login_shells | bash and zsh (Rocky Linux packages) | `rocky-9, rocky-10` | 5 requirements |  |
 | maintenance | dnf (upgrade and reboot hint) | `rocky-9, rocky-10` | 6 requirements | `stateful-databases` (maintenance stateful databases unverified on the RHEL family (EL port, 2026-12-11), 2027-01-05 other) |
+| miniforge | Miniforge | `26.9.4-2` | 4 requirements |  |
 | mofed | NVIDIA DOCA (MOFED) | `3.2.3` | 3 requirements | `driver-after-ofed` (nvidia M3, parked other)<br>`install-guide` (nvidia 10.4 unverified claim (DOCA-Host installation guide not read), parked other) |
 | mofed | nvidia_peermem (ships with the driver branch) | `620` | 2 requirements |  |
 | netapp-trident | Trident | `26.10.2` | pending |  |
@@ -300,8 +301,9 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.2-1` | 12 requirements |  |
 | nvidia_container_toolkit | NVIDIA Container Toolkit's distribution packages (prerequisites and libraries) | `rocky-10, rocky-9, ubuntu-24.04` | 2 requirements |  |
 | nvidia_driver | NVIDIA GPU driver | `620` | 43 requirements | `return-thunk-blobs` (R620 precompiled objects without return thunks (kernel warning at load), 2027-01-05 other)<br>`hopper-vbios` (R620 release notes (Hopper VBIOS), 2027-01-05 other)<br>`repo-headers` (nvidia F7, 2027-01-05 other)<br>`archive-pin-reach` (nvidia F4, 2027-01-05 other)<br>`removal-list` (nvidia F5, 2027-01-05 other)<br>`profiling-counters` (nvidia F16, 2026-12-31 user)<br>`claim-module-license` (nvidia F9 unverified claim (C11), 2027-01-05 other) |
-| openhpc_repos | OpenHPC 3.x repository (Rocky Linux 9) | `3.6` | 6 requirements |  |
+| openhpc_repos | OpenHPC 3.x repository (Rocky Linux 9) | `3.7` | 6 requirements |  |
 | openhpc_repos | OpenHPC 4.x repository (Rocky Linux 10) | `4.2.1` | 6 requirements |  |
+| openhpc_software | OpenHPC 3.x development components (Rocky Linux 9) | `3.7` | 5 requirements |  |
 | openmpi | Open MPI | `5.0.11` | 4 requirements | `external-pmix` (scheduler 8 deviation (internal PMIx), its reason an unverified claim, parked other)<br>`v5-configure-claim` (scheduler 8 unverified claim (v5 configure options), parked other) |
 | os_updates | unattended-upgrades | `ubuntu-24.04` | 11 requirements | `held-services` (os-base OSU-1, 2027-01-05 other)<br>`reboot-program-timeout` (os-base OSU-2, 2027-01-05 other)<br>`reexec-hang` (os-base OSU unverified claim (daemon-reexec hang), 2027-01-05 other) |
 | os_updates | needrestart | `ubuntu-24.04` | 2 requirements | `outdated-services-seen` (os-base OSU-3, 2027-01-05 other) |

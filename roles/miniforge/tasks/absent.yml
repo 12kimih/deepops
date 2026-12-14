@@ -1,0 +1,10 @@
+---
+# The releases and their modules go by the record, from the host that installed them;
+# a site's earlier conda install it removed does not come back.
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: miniforge
+    component_record_action: absent
+    component_record_items: "{{ miniforge_items }}"

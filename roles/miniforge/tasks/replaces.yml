@@ -1,0 +1,35 @@
+---
+# The site's earlier conda installs (miniforge_replaces), once Miniforge works for a
+# user: conda's init block in the account skeleton where it names one, then the trees.
+- name: Read the account skeleton's shell files
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: "{{ miniforge_skeleton_files }}"
+  register: miniforge_skeleton
+  failed_when: false
+
+- name: Take conda's init block naming a replaced install out of the skeleton
+  ansible.builtin.blockinfile:
+    path: "{{ item.item }}"
+    marker: "{mark}"
+    marker_begin: "{{ miniforge_init_markers.begin }}"
+    marker_end: "{{ miniforge_init_markers.end }}"
+    state: absent
+  loop: "{{ miniforge_skeleton.results | selectattr('content', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: >-
+    (item.content | b64decode | regex_search('(?s)' ~ (miniforge_init_markers.begin | regex_escape) ~ '.*?'
+                                             ~ (miniforge_init_markers.end | regex_escape)) or '')
+    is search(miniforge_replaces | map('regex_escape') | join('|'))
+
+- name: Remove the conda installs Miniforge replaces
+  ansible.builtin.include_role:
+    name: stale_files
+  vars:
+    stale_files_state: absent
+    stale_files_rules:
+      - name: the conda installs Miniforge replaces (miniforge_replaces)
+        type: glob
+        globs: "{{ miniforge_replaces }}"
+        owned: refuse

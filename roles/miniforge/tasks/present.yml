@@ -1,0 +1,142 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: miniforge
+    component_record_action: begin
+    component_record_items: "{{ miniforge_items }}"
+
+- name: Make the software tree Miniforge goes into
+  ansible.builtin.include_role:
+    name: lmod
+    tasks_from: tree
+    public: true  # lmod's dependency deepops_paths resolves sm_prefix and sm_storage
+
+- name: Refuse a release without its checksum
+  ansible.builtin.assert:
+    that: miniforge_checksums[miniforge_version][ansible_facts.architecture] is defined
+    fail_msg: >-
+      miniforge_checksums has no sha256 for Miniforge {{ miniforge_version }} on
+      {{ ansible_facts.architecture }}: add the one its release publishes
+      (Miniforge3-{{ miniforge_version }}-Linux-{{ ansible_facts.architecture }}.sh.sha256).
+    quiet: true
+
+- name: Make the install and module directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: ["{{ miniforge_root }}", "{{ miniforge_modroot }}"]
+
+- name: Look for a finished install of this release
+  ansible.builtin.stat:
+    path: "{{ miniforge_done_file }}"
+  register: miniforge_done
+
+- name: Install the release
+  when: not miniforge_done.stat.exists
+  block:
+    - name: Download the installer
+      ansible.builtin.include_role:
+        name: download
+      vars:
+        download_url: "{{ miniforge_url }}"
+        download_checksum: "{{ miniforge_checksums[miniforge_version][ansible_facts.architecture] }}"
+        download_dest: "{{ miniforge_installer }}"
+
+    # conda's prefix is written into its scripts and cannot move, so the install goes to
+    # its own path; one that stopped (no done file) is removed first.
+    - name: Remove what an earlier attempt left
+      ansible.builtin.file:
+        path: "{{ miniforge_prefix }}"
+        state: absent
+
+    # The README's non-interactive install: "bash Miniforge3.sh -b -p <prefix>" ("In
+    # non-interactive installations, the conda initialization commands will not be run").
+    - name: Run the installer
+      change_command:
+        argv: [bash, "{{ miniforge_installer }}", -b, -p, "{{ miniforge_prefix }}"]
+
+    - name: Mark the install finished
+      ansible.builtin.copy:
+        content: "{{ miniforge_version }}\n"
+        dest: "{{ miniforge_done_file }}"
+        mode: "0644"
+
+- name: Remove the installer
+  ansible.builtin.file:
+    path: "{{ miniforge_installer }}"
+    state: absent
+
+- name: Write the base installation's conda settings
+  ansible.builtin.copy:
+    content: "{{ miniforge_condarc | to_nice_yaml(indent=2) }}"
+    dest: "{{ miniforge_prefix }}/.condarc"
+    mode: "0644"
+  when: miniforge_condarc | length > 0 and (not ansible_check_mode or miniforge_done.stat.exists)
+
+- name: Remove the base installation's settings the site no longer sets
+  ansible.builtin.file:
+    path: "{{ miniforge_prefix }}/.condarc"
+    state: absent
+  when: miniforge_condarc | length == 0
+
+- name: Write the module
+  ansible.builtin.template:
+    src: miniforge.lua.j2
+    dest: "{{ miniforge_modroot }}/{{ miniforge_version }}.lua"
+    mode: "0644"
+  when: not ansible_check_mode or miniforge_done.stat.exists
+
+# As a user meets it: an unprivileged account (nobody) with a clean login shell loads
+# the module, finds conda and activates the base environment.
+- name: Check the module gives a user conda
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - nobody
+      - --
+      - env
+      - -i
+      - HOME=/
+      - PATH=/usr/local/bin:/usr/bin:/bin
+      - TERM=dumb
+      - bash
+      - -l
+      - -c
+      - >-
+        module load miniforge/{{ miniforge_version }} && conda activate base
+        && test "$CONDA_PREFIX" = {{ miniforge_prefix | quote }} && conda --version
+  register: miniforge_check
+  changed_when: false
+  when: not ansible_check_mode
+
+# Only once the new release works: the releases before it, their modules, and the
+# site's earlier conda installs it replaces.
+- name: Find the releases this role no longer installs
+  find_present:
+    paths: ["{{ miniforge_root }}", "{{ miniforge_modroot }}"]
+    file_type: any
+    excludes: ["{{ miniforge_version }}", "{{ miniforge_version }}.lua"]
+  register: miniforge_old
+
+- name: Remove them
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ miniforge_old.files | map(attribute='path') | list }}"
+
+- name: Remove the conda installs Miniforge replaces
+  ansible.builtin.include_tasks: replaces.yml
+  when: miniforge_replaces | length > 0
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: miniforge
+    component_record_action: present
+    component_record_items: "{{ miniforge_items }}"
+    component_record_version: "{{ miniforge_version }}"

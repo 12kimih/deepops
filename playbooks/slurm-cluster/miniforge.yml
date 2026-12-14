@@ -1,0 +1,23 @@
+---
+# conda and mamba for users, from conda-forge's Miniforge, in the shared software tree as
+# `module load miniforge` (roles/miniforge).
+#
+#   ansible-playbook -K playbooks/slurm-cluster/miniforge.yml
+#
+# Every host it runs on converges to deepops_components: present on the first
+# slurm-master while slurm_enable_miniforge is on (it owns the shared tree, so the
+# module is on every node), absent elsewhere. Users see the module through Lmod
+# (slurm-cluster/lmod.yml).
+- name: Miniforge in the shared software tree
+  hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: miniforge
+      miniforge_state: "{{ deepops_components.miniforge | component_phase(deepops_phase) }}"
+  environment: "{{ proxy_env }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

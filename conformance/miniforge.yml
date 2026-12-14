@@ -1,0 +1,60 @@
+---
+# conda-forge's Miniforge in the shared software tree as an Lmod module (roles/miniforge):
+# its README at the release's tag (install, activation, uninstall), the release's
+# published checksums, Lmod's source_sh for the activation script, and Anaconda's terms,
+# which are why a site moves its users from Anaconda's repository to conda-forge.
+upstreams:
+  - name: Miniforge
+    pin: roles/miniforge/defaults/main.yml#miniforge_version
+    scheme: semver
+    version: "26.9.4-2"
+    roles: [miniforge]
+    release_notes: https://github.com/conda-forge/miniforge/releases/tag/26.9.4-2
+    documents:
+      - {url: https://github.com/conda-forge/miniforge/blob/26.9.4-2/README.md, title: "Miniforge README at 26.9.4-2 (Requirements and installers, Install: Unix-like platforms, Uninstall)", read: 2026-12-15}
+      - {url: https://github.com/conda-forge/miniforge/releases/tag/26.9.4-2, title: "Release 26.9.4-2 (Miniforge3-26.9.4-2-Linux-<arch>.sh and the .sha256 beside each)", read: 2026-12-15}
+      - {url: https://lmod.readthedocs.io/en/latest/260_sh_to_modulefile.html, title: "Lmod: Converting shell scripts to modulefiles (source_sh)", read: 2026-12-15}
+      - {url: https://www.anaconda.com/legal/terms/terms-of-service, title: "Anaconda Terms of Service (July 15, 2025), section 1", read: 2026-12-15}
+      - {url: https://www.anaconda.com/legal/terms/academic, title: "Anaconda Academic Policy (July 14, 2025)", read: 2026-12-15}
+    requirements:
+      - id: batch-install
+        text: '"Run the shell script with the command in batch mode with the -b flag: bash Miniforge3.sh -b -p \"${HOME}/conda\"", "-p is prefix option"; "In non-interactive installations, the conda initialization commands will not be run by default."'
+        source: https://github.com/conda-forge/miniforge/blob/26.9.4-2/README.md
+        code: ["roles/miniforge/tasks/present.yml#Run the installer"]
+        verdict: conforms
+      - id: checksum
+        text: The release publishes Miniforge3-<version>-Linux-<arch>.sh.sha256 beside each installer; the role downloads only the installer of the pinned release whose sha256 it holds.
+        source: https://github.com/conda-forge/miniforge/releases/tag/26.9.4-2
+        code: ["roles/miniforge/tasks/present.yml#Refuse a release without its checksum", "roles/miniforge/tasks/present.yml#Download the installer"]
+        verdict: conforms
+      - id: activation
+        text: '"Then you should create the path to conda and activate conda. Run this command: source \"${HOME}/conda/etc/profile.d/conda.sh\" # For mamba support also run the following command source \"${HOME}/conda/etc/profile.d/mamba.sh\"", then "conda activate". The module sources both through Lmod''s source_sh, which "Sources the script", "Compares the new environment with the old one to extract module commands" (shell functions included) and reverses them at unload.'
+        source: https://github.com/conda-forge/miniforge/blob/26.9.4-2/README.md
+        code: [roles/miniforge/templates/miniforge.lua.j2#source_sh, "roles/miniforge/tasks/present.yml#Check the module gives a user conda"]
+        verdict: conforms
+      - id: uninstall
+        text: 'Uninstall: "conda init --reverse" for the rc files conda init changed, then "rm -rf \"${CONDA_BASE_ENVIRONMENT}\"" for the base environment''s folder, then the global configuration files left behind.'
+        source: https://github.com/conda-forge/miniforge/blob/26.9.4-2/README.md
+        code: ["roles/miniforge/tasks/replaces.yml#Take conda's init block naming a replaced install out of the skeleton", "roles/miniforge/tasks/replaces.yml#Remove the conda installs Miniforge replaces"]
+        verdict: deviates
+        reason: >-
+          A replaced install's init block goes from the account skeleton only, not from
+          users' own rc files (theirs; a block naming a removed tree finds no conda and
+          changes nothing); conda init --reverse of the removed install cannot run once it
+          is gone, so the block is taken out by conda's own markers.
+    assumptions:
+      - id: only-channel
+        kind: other
+        text: '"The conda-forge channel is set as the default (and only) channel" and the base environment''s packages come from it; Anaconda''s terms require a paid plan for a for-profit organization of more than 200 people, and grant an academic institution free use only once each person signs the Academic EULA (renewed every 12 months) for non-commercial, educational purposes; conda-forge has no such terms, so the base installation names no Anaconda channel.'
+        source: https://github.com/conda-forge/miniforge/blob/26.9.4-2/README.md
+        code: [roles/miniforge/defaults/main.yml#miniforge_condarc]
+      - id: prefix-fixed
+        kind: path
+        text: A conda install cannot be moved after it is made (its prefix is written into its scripts' first lines), so each release installs at its own path, and one that stopped is removed and installed again.
+        source: "observed: the #! line of bin/conda in a conda 26.5 install names its prefix (bin/python), 2026-12-15"
+        code: ["roles/miniforge/tasks/present.yml#Remove what an earlier attempt left"]
+      - id: replaces
+        kind: other
+        text: What a site names in miniforge_replaces is its own earlier conda, removed once Miniforge works; a path a package owns stops the run.
+        source: "observed: Anaconda 2024.06 and a conda 26.5 tree installed by hand under a shared tree, 2026-12-15"
+        code: [roles/miniforge/defaults/main.yml#miniforge_replaces]

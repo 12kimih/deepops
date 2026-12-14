@@ -1,0 +1,56 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: openhpc_software
+    component_record_action: begin
+    component_record_items: "{{ openhpc_software_items }}"
+
+- name: Refuse a host without OpenHPC's repository
+  ansible.builtin.assert:
+    that: deepops_components.openhpc_repos | default('absent') == 'present'
+    fail_msg: >-
+      OpenHPC's packages come from its repository, which roles/openhpc_repos sets up
+      (slurm_enable_openhpc_repos): it is not present on {{ inventory_hostname }}.
+    quiet: true
+
+# Sections 8.1 to 8.4 and 8.6 of the install guide: the tools, the compiler family, the
+# MPI stacks and the libraries, the newest the line holds.
+- name: Install the packages
+  repo_package:
+    name: "{{ openhpc_software_packages | difference(_openhpc_software_defaults) }}"
+    state: latest
+  when: openhpc_software_packages | difference(_openhpc_software_defaults) | length > 0
+
+# Only now: what they replace is in place.
+- name: Remove the retired packages
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: absent
+  vars:
+    host_baseline_absent_packages: "{{ openhpc_software_absent }}"
+
+# Section 8.5: the `ohpc` module a login loads, which the retired one's package shipped too.
+- name: Install the default environment
+  repo_package:
+    name: "{{ _openhpc_software_defaults }}"
+    state: latest
+  when: _openhpc_software_defaults | length > 0
+
+# Appendix B: every installed *-ohpc package to the newest of the line, but the held ones
+# (the repository's own excludes keep its Slurm out: roles/openhpc_repos).
+- name: Upgrade the other OpenHPC packages
+  repo_package:
+    name: "*-ohpc"
+    state: latest
+    update_only: true
+    exclude: "{{ openhpc_software_held }}"
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: openhpc_software
+    component_record_action: present
+    component_record_items: "{{ openhpc_software_items }}"

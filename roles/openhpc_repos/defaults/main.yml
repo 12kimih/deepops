@@ -22,5 +22,5 @@ openhpc_repos_state: present
 #   fingerprint  the key the line's packages are signed with (Appendix F, "Package
 #                Signatures")
 openhpc_repos_releases:
-  "9": {release: "3.6", tree: "3", package: "1", fingerprint: 6E19BE11D9A082C00A7DB41A7AC05F0940A90CC8}
+  "9": {release: "3.7", tree: "3", package: "1", fingerprint: 6E19BE11D9A082C00A7DB41A7AC05F0940A90CC8}
   "10": {release: "4.2.1", tree: "4", package: "1", fingerprint: 5E333CA3A1BDBBC9DF149D7409ADFAE4D722A692}

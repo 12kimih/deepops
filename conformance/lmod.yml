@@ -20,11 +20,18 @@ upstreams:
       - {url: https://src.fedoraproject.org/rpms/Lmod/raw/epel9/f/Lmod.spec, title: "EPEL 9 Lmod.spec (9.4.2: Provides environment(modules), the modules.sh alternative at priority 20)", read: 2026-12-12}
       - {url: https://gitlab.com/redhat/centos-stream/rpms/environment-modules/-/raw/c9s/environment-modules.spec, title: "CentOS Stream 9 environment-modules.spec (5.3.0: Provides environment(modules), the modules.sh alternative)", read: 2026-12-12}
       - {url: https://gitlab.com/redhat/centos-stream/rpms/openmpi/-/raw/c9s/openmpi.spec, title: "CentOS Stream 9 openmpi.spec (Requires environment(modules))", read: 2026-12-12}
+      - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.1.3/macros.in, title: "rpm 4.16.1.3 macros.in (%_netsharedpath), the rpm of Rocky Linux 9", read: 2026-12-15}
+      - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.1.3/lib/transaction.c, title: "rpm 4.16.1.3 lib/transaction.c (skipInstallFiles, skipEraseFiles: FA_SKIPNETSHARED) and lib/verify.c (RPMFILE_STATE_NETSHARED)", read: 2026-12-15}
     requirements:
       - id: rhel-modules-alternative
-        text: 'On the RHEL family a packaged module system stays where a package needs one: openmpi "Requires: environment(modules)", which EPEL''s Lmod and environment-modules each provide, and each links its init with "update-alternatives --install /etc/profile.d/modules.sh modules.sh <its init/profile> 20" (environment-modules: 40). Removing one has dnf install another; selecting this Lmod''s init as the alternative leaves the packaged one unread. OpenHPC''s lmod-ohpc writes /etc/profile.d/lmod.sh outside the alternatives and goes.'
+        text: 'On the RHEL family a packaged module system stays where a package needs one: openmpi "Requires: environment(modules)", which EPEL''s Lmod and environment-modules each provide, and each links its init with "update-alternatives --install /etc/profile.d/modules.sh modules.sh <its init/profile> 20" (environment-modules: 40). Removing one has dnf install another; selecting this Lmod''s init as the alternative leaves the packaged one unread. OpenHPC''s lmod-ohpc writes /etc/profile.d/lmod.sh outside the alternatives and goes, unless an installed package requires it (packaged-kept).'
         source: https://src.fedoraproject.org/rpms/Lmod/raw/epel9/f/Lmod.spec
         code: [roles/lmod/vars/main.yml#lmod_profile_alternative, "roles/lmod/tasks/present.yml#Select this Lmod's init as the module system's alternative", roles/lmod/vars/redhat.yml#lmod_distro_packages]
+        verdict: conforms
+      - id: packaged-kept
+        text: 'rpm installs no file under a path of %_netsharedpath ("A colon separated list of paths where files should *not* be installed. Usually, these are network file system mount points.", macros.in): skipInstallFiles and skipEraseFiles mark such a file FA_SKIPNETSHARED, so an install records it as net shared without writing it and an erase leaves it, and rpm -V passes over a net shared file. A packaged Lmod an installed package requires stays installed with its own files under that path, installed again once so its record says so, and the copies an earlier install wrote are removed.'
+        source: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.1.3/lib/transaction.c
+        code: [roles/lmod/vars/redhat.yml#lmod_packaged_kept_paths, "roles/lmod/tasks/packaged.yml#Keep the files of the packaged Lmod that stays off disk", "roles/lmod/tasks/packaged.yml#Install it again under the macros", "roles/lmod/tasks/absent.yml#Give the packaged Lmod its files back"]
         verdict: conforms
       - id: standard-modules
         text: 'A standard set of modules for all users: a z01_StdEnv.sh in /etc/profile.d that, the first time a shell sources it, exports __Init_Default_Modules, sets LMOD_SYSTEM_DEFAULT_MODULES (unless predefined) and runs "module --initial_load --no_redirect restore" (the user''s default collection, else that list), and otherwise runs "module refresh"; --no_redirect keeps messages off stdout, which would break scp.'
@@ -137,6 +144,11 @@ upstreams:
         text: Ubuntu 24.04's lmod package is 8.6.19, which the role removes and replaces with the release build.
         source: "observed: apt-cache policy lmod, Ubuntu 24.04 (candidate 8.6.19-1)"
         code: [roles/lmod/tasks/present.yml#Remove the distribution's Lmod]
+      - id: ohpc-requires-lmod
+        kind: other
+        text: 'Every OpenHPC 3.x library and tool package requires lmod-ohpc (543 packages of the 3.x repository, ohpc-base and the gnu16 stack among them), and lmod-ohpc alone owns /etc/profile.d/lmod.sh and lmod.csh, /opt/ohpc/admin/lmod and /usr/bin/modulecmd, besides its doc and the os module under /opt/ohpc/pub, which stay.'
+        source: "observed: dnf repoquery --whatrequires lmod-ohpc and rpm -ql lmod-ohpc (8.7.37 installed, 9.5.1 in the repository) over OpenHPC-3 Base and Updates, Rocky Linux 9, 2026-12-15"
+        code: [roles/lmod/vars/redhat.yml#lmod_packaged_kept_paths]
       - id: modulespath-file
         kind: config-path
         text: Lmod reads /etc/lmod/.modulespath when a shell starts, and module reset returns to it.

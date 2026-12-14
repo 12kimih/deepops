@@ -42,6 +42,7 @@ distribution only by the policy in [conformance.md](conformance.md).
 | grafana | `grafana_container` | `grafana/grafana:13.4.0@sha256:0dcf4655bb13` |  |
 | k8s-internal-container-registry | `container_registry_version` | `2.1.0` |  |
 | lmod | `lmod_version` | `9.5.1` |  |
+| miniforge | `miniforge_version` | `26.9.4-2` |  |
 | mofed | `mofed_doca_version` | `3.2.3` |  |
 | netapp-trident | `trident_version` | `26.10.2` |  |
 | netapp-trident | `trident_helm_chart_version` | `100.2610.2` |  |
