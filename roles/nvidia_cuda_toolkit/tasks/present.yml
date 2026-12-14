@@ -41,6 +41,37 @@
   loop_control:
     label: "{{ item.version }}"
 
+# The modules follow nvidia_driver_branch: which toolkits are newer than the driver, and
+# which get NVIDIA's forward compatibility libraries. Where roles/nvidia_driver does not
+# install the driver (its component not present here), that branch must be the one the
+# host runs: on 2026-12-14 a server running a hand-installed R595 got modules written for
+# the default R620, and programs built with CUDA 13.5 failed there without a word of why.
+# Where the role installs it, a running driver older than its branch waits for a reboot.
+- name: Read the GPU driver this host runs
+  ansible.builtin.command: cat {{ cuda_driver_version_file }}
+  register: cuda_toolkit_running_driver
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: not deepops_image_build | bool
+
+- name: Refuse a driver branch the host does not run while deepops does not install it
+  vars:
+    _running: "{{ cuda_toolkit_running_driver.stdout | default('') | regex_search('Kernel Module(?: for x86_64)?\\s+(\\d+)\\.', '\\1') | default([], true) | first | default('') }}"
+  ansible.builtin.assert:
+    that: _running in ['', nvidia_driver_branch | string]
+    fail_msg: >-
+      This host runs the NVIDIA driver branch {{ _running }}, and roles/nvidia_driver does
+      not install the driver here (deepops_components.nvidia_driver:
+      {{ deepops_components.nvidia_driver | default('not set') }}), but nvidia_driver_branch
+      is {{ nvidia_driver_branch }}: the CUDA modules would be written for a driver the host
+      does not have. Set nvidia_driver_branch to {{ _running }} for this host until the
+      driver moves, or let roles/nvidia_driver install it.
+    quiet: true
+  when:
+    - deepops_components.nvidia_driver | default('absent') != 'present'
+    - cuda_toolkit_running_driver.stdout is defined
+
 # On the RHEL family NVIDIA ships a release for some RHEL releases only (the catalog's
 # shipped: RHEL 10's start at 13.0). cuda_versions offers only those; a site's own list
 # naming another is refused.
