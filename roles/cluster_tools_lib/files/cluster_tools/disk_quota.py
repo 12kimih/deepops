@@ -27,6 +27,14 @@ leaves it out (cluster_tools.disk_report.shown). Every name in release
 that a filesystem does not limit has whatever limit it had there lifted (the roster:
 someone left, or limited no longer).
 
+The tool sets and lifts the limits of the people it is given (a filesystem's limits and
+release) and of no one else. Any other account that holds a limit of its own there (a
+service's or a vendor's account, one the site leaves alone, a uid no roster names) keeps
+it as the filesystem holds it, never set nor lifted here (on Storage Scale never given
+mmsetquota or mmedquota -d). Each run names them once, "not a person, left as it is",
+on a line per filesystem and as disk_quota_left_as_is{filesystem,user} 1, which no alert
+reads.
+
 scan walks each filesystem of "scan" ({filesystem: [base glob, ...]}, e.g. each home and
 each collaboration folder; a base inside another is walked once, as itself) and writes
 the scan_top folders most worth cleaning, unused past stale_days, to scan_textfile
@@ -70,6 +78,30 @@ alerts tell people now, and set in the kernel only from that time. The metrics r
 (every few minutes) sets each limit that has come due itself, on a filesystem whose
 quotas are on; no deploy is needed on the day.
 
+A person's limit may carry an exception ("exception": {"factor", "from", "until"}, Unix
+times; the roster's disk_quota_exceptions, plugins/filter/people.py): from "from" until
+"until" their hard limits there are "factor" times as large, set by the metrics run on
+both days with no deploy. It is exported while configured, expired or not, so `usage
+storage` shows it with its end and an alert names one past its end for the roster to
+drop:
+
+  disk_quota_exception_factor{filesystem,user}
+  disk_quota_exception_from_timestamp_seconds{filesystem,user}
+  disk_quota_exception_until_timestamp_seconds{filesystem,user}
+
+On IBM Storage Scale (GPFS) a filesystem's user quotas are the file system's own,
+enforced by the file system for every node that mounts it: the tool reads them with
+mmrepquota and sets them with mmsetquota, on a node of the storage cluster that may run
+its administration commands (root, and a remote shell to every node of the cluster
+without a password: IBM's mmsetquota). It never turns quotas on (mmchfs -Q is the
+storage cluster's administrators'): a file system whose user quotas are not enforced, or
+whose user quotas are per fileset (--perfileset-quota), is refused, saying so, and only
+a file system's own mount point is taken (a user's quota there is the whole file
+system's). The hard limit is rounded up to the file system's block size, as Storage Scale
+rounds it. A limit lifted (the person left the roster or is limited there no longer, or
+the tool removed) goes back to the file system's default quota (mmedquota -d), which
+its administrators set.
+
 User quotas are on ext4 and XFS. An ext4 filesystem with its quota feature (tune2fs -O
 quota) needs usrquota in its mount options; one without it keeps journaled quota files
 (usrjquota=aquota.user,jqfmt=vfsv1, created by quotacheck), which can be turned on while
@@ -80,7 +112,7 @@ feature and prjquota, or on XFS with prjquota (pquota). The mount options are no
 tool's to write: /etc/fstab has one writer (roles/host_baseline,
 host_baseline_mount_options), which also remounts, so a filesystem mounted without them
 is refused, saying which to add. Accounts with no entry in limits (root, system
-accounts) are never limited.
+accounts) are never limited, and a limit they hold stays (left as it is, above).
 
 Python 3.9 or newer, standard library only.
 """
@@ -97,7 +129,7 @@ import time
 from functools import partial
 from pathlib import Path
 
-from . import cleanup, config, proc
+from . import cleanup, config, proc, storage_scale
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
 from .files import write_atomic, write_textfile
@@ -114,6 +146,12 @@ PROJECT_OPTIONS = {"ext4": ("prjquota",), "xfs": ("prjquota", "pquota", "pqnoenf
 _UNITS = {"": 1, "K": 1, "M": 1024, "G": 1024**2, "T": 1024**3}
 _INODE_UNITS = {"": 1, "k": 10**3, "m": 10**6, "g": 10**9, "t": 10**12}
 TIMEOUT = 600
+# IBM Storage Scale: its file system type in the mount table, and where its
+# administration commands are (gpfs.base).
+GPFS = "gpfs"
+MMFS_BIN = "/usr/lpp/mmfs/bin"
+# The most users one mmsetquota or mmedquota names (a list on one command line).
+GPFS_USERS_PER_COMMAND = 50
 # quotacheck and chattr -R read every inode of a filesystem or tree: hours for hundreds
 # of millions of files (a home server), so they get a day, at a low CPU priority. No I/O
 # priority: mq-deadline and none read only its class, where best-effort is everyone's
@@ -153,15 +191,27 @@ def figure(n, digits=2):
 LIMIT_KEYS = ("block_hard", "inode_hard")
 # Not a level: the time the kernel enforces a limit from (none: at once).
 FROM = "from"
+# Not a level: a temporary larger limit ({factor, from, until}, Unix times).
+EXCEPTION = "exception"
+LEFT_AS_IS = "not a person, left as it is"
 TIB_KIB = 1024**3
 
 
-def levels(name, lim, cfg):
-    """(block_warn, block_hard, inode_warn, inode_hard) of LIM in KiB and inodes: the
-    hard limits, the inodes from the blocks where LIM names none (cfg's inodes_per_tib, to
-    two significant figures),
-    each warn level cfg's warn_fraction of its hard limit."""
-    unknown = sorted(set(lim) - set(LIMIT_KEYS) - {FROM})
+def exception_at(lim, now):
+    """LIM's exception while it holds at NOW (from <= NOW < until), or None."""
+    exc = lim.get(EXCEPTION)
+    if exc and now is not None and int(exc["from"]) <= now < int(exc["until"]):
+        return exc
+    return None
+
+
+def levels(name, lim, cfg, now=None, block_kib=1):
+    """(block_warn, block_hard, inode_warn, inode_hard) of LIM in KiB and inodes at NOW:
+    the hard limits, the inodes from the blocks where LIM names none (cfg's
+    inodes_per_tib, to two significant figures), each times the factor of an exception
+    holding at NOW, the space rounded up to BLOCK_KIB (a Storage Scale file system's block
+    size); each warn level cfg's warn_fraction of its hard limit."""
+    unknown = sorted(set(lim) - set(LIMIT_KEYS) - {FROM, EXCEPTION})
     if unknown:
         raise Error(
             f"{name}: {', '.join(unknown)}: a limit is {' and '.join(LIMIT_KEYS)};"
@@ -173,13 +223,18 @@ def levels(name, lim, cfg):
         if "inode_hard" in lim
         else figure(block * int(cfg["inodes_per_tib"]) // TIB_KIB)
     )
+    exc = exception_at(lim, now)
+    if exc:
+        block, count = int(block * float(exc["factor"])), int(count * float(exc["factor"]))
+    block = -(-block // block_kib) * block_kib
     fraction = float(cfg["warn_fraction"])
     return int(block * fraction), block, int(count * fraction), count
 
 
-def wanted(limits, cfg):
-    """{user: (block_warn, block_hard, inode_warn, inode_hard)}, announced or enforced."""
-    return {user: levels(user, lim, cfg) for user, lim in (limits or {}).items()}
+def wanted(limits, cfg, now=None, block_kib=1):
+    """{user: (block_warn, block_hard, inode_warn, inode_hard)}, announced or enforced,
+    as they are at NOW (an exception holding then)."""
+    return {user: levels(user, lim, cfg, now, block_kib) for user, lim in (limits or {}).items()}
 
 
 def starts(lim):
@@ -271,7 +326,16 @@ def user_report(host, mount, known=()):
     a number, which dropped their levels from the metrics and judged their limits
     against a report missing them. A login is never all digits
     (plugins/filter/logins.py), so a number is a uid not named."""
-    rows = report(host.run(["repquota", "-u", "-v", "-n", "-O", "csv", mount]))
+    device, fstype, _ = mounts(host.read(MOUNTS)).get(mount, ("", "", []))
+    if fstype == GPFS:
+        rows = {uid: row for uid, (row, _) in gpfs_rows(host, device).items()}
+    else:
+        rows = report(host.run(["repquota", "-u", "-v", "-n", "-O", "csv", mount]))
+    return _named(host, mount, rows, known)
+
+
+def _named(host, mount, rows, known):
+    """ROWS ({uid or name: value}) keyed by login, as user_report says."""
     out = {host.owner(int(uid)) if uid.isdigit() else uid: row for uid, row in rows.items()}
     unnamed = sorted((name for name in out if name.isdigit()), key=int)
     if unnamed and known and not any(host.has_login(login) for login in sorted(known)):
@@ -282,6 +346,143 @@ def user_report(host, mount, known=()):
             " nothing reported under a number, the next run tries again"
         )
     return out
+
+
+# IBM Storage Scale (GPFS): its file system's own quotas, read and set with its commands.
+
+
+def mm(command):
+    """The path of IBM's administration command COMMAND."""
+    return f"{MMFS_BIN}/{command}"
+
+
+def gpfs_attributes(host, device):
+    """{fieldName: data} of DEVICE's quota settings, block size and mount point (mmlsfs)."""
+    text = host.run([mm("mmlsfs"), device, "-Q", "--perfileset-quota", "-B", "-T", "-Y"])
+    try:
+        return storage_scale.filesystem_attributes(text)
+    except ValueError as e:
+        raise Error(f"mmlsfs {device}: {e}") from None
+
+
+def gpfs_ready(host, mount, device):
+    """The block size of DEVICE (mounted at MOUNT) in KiB, or Error saying why its user
+    quotas cannot be set here: not enforced, per fileset, or MOUNT not its own mount point."""
+    attrs = gpfs_attributes(host, device)
+    enforced = attrs.get("quotasEnforced", "")
+    if "user" not in enforced.split(";"):
+        raise Error(
+            f"{mount} ({device}): user quotas are not enforced (mmlsfs -Q: {enforced or 'none'});"
+            f" the storage cluster's administrators turn them on (mmchfs {device} -Q yes), never this tool"
+        )
+    if attrs.get("perfilesetQuotas", "no") != "no":
+        raise Error(
+            f"{mount} ({device}): user quotas are per fileset (--perfileset-quota);"
+            " this tool sets a user's limit for the whole file system only"
+        )
+    own = attrs.get("defaultMountPoint", "")
+    if own and own != mount:
+        raise Error(
+            f"{mount} is not {device}'s mount point {own}: a user's quota there is the whole"
+            f" file system's; list {own} instead"
+        )
+    return max(1, int(attrs.get("blockSize") or 1024) // 1024)
+
+
+def gpfs_rows(host, device):
+    """{uid: ((block_used, block_soft, block_hard, inode_used, inode_soft, inode_hard),
+    remarks)} of DEVICE's user quotas (mmrepquota, numbers: -n), blocks in KiB; a usage
+    Storage Scale reports below 0 (its figures from several nodes not yet joined) as 0."""
+    text = host.run([mm("mmrepquota"), "-u", "-n", "-Y", device])
+    try:
+        rows = storage_scale.user_quotas(text)
+    except ValueError as e:
+        raise Error(f"mmrepquota {device}: {e}") from None
+    return {
+        uid: (
+            (max(0, r["blockUsage"]), r["blockQuota"], r["blockLimit"],
+             max(0, r["filesUsage"]), r["filesQuota"], r["filesLimit"]),
+            r["remarks"],
+        )
+        for uid, r in rows.items()
+    }  # fmt: skip
+
+
+def held(host, mount, cfg):
+    """{login: (limits, own)} of MOUNT's user quotas: own when the account holds a limit
+    of its own there (on Storage Scale an explicit entry, IBM's entryType e, even of no
+    limit; elsewhere any limit), not the file system's default or none."""
+    device, fstype, _ = mounts(host.read(MOUNTS)).get(mount, ("", "", []))
+    if fstype == GPFS:
+        return _explicit(host, mount, device, cfg)
+    return {
+        login: (row, any(_limits_of(row)))
+        for login, row in user_report(host, mount, known_logins(cfg)).items()
+    }
+
+
+def managed(cfg, mount):
+    """The logins whose limits the tool sets or lifts on MOUNT: the people it is given."""
+    return set((cfg.get("filesystems") or {}).get(mount) or {}) | set(cfg.get("release") or [])
+
+
+def left_as_is(have, cfg, mount):
+    """The logins of HAVE (held()) with a limit of their own on MOUNT that the tool
+    leaves as it is: not a person it is given (a service's or a vendor's account, one
+    the site leaves alone, a uid no roster names), numbers last."""
+    mine = managed(cfg, mount)
+    names = [login for login, (_, own) in have.items() if own and login not in mine]
+    return sorted(names, key=lambda n: (n.isdigit(), int(n) if n.isdigit() else 0, n))
+
+
+def left_as_is_line(mount, logins):
+    return f"{mount}: {LEFT_AS_IS}: {', '.join(logins)}"
+
+
+def _chunks(names):
+    names = sorted(names)
+    return [names[i : i + GPFS_USERS_PER_COMMAND] for i in range(0, len(names), GPFS_USERS_PER_COMMAND)]
+
+
+def gpfs_default_steps(host, device, users):
+    """[(description, action)] that give USERS back DEVICE's default quota (mmedquota -d)."""
+    steps = []
+    for chunk in _chunks(users):
+        argv = [mm("mmedquota"), "-d", "-u", *chunk, device]
+        steps.append((" ".join(argv), lambda a=argv: host.run(a)))
+    return steps
+
+
+def _explicit(host, mount, device, cfg):
+    """{login: (limits, explicit)} of DEVICE's user quotas: explicit when set for that
+    user (IBM's entryType e), not the file system's default."""
+    named = _named(host, mount, gpfs_rows(host, device), known_logins(cfg))
+    return {login: (row, remarks == "e") for login, (row, remarks) in named.items()}
+
+
+def gpfs_limit_steps(host, mount, device, cfg, now):
+    """[(description, action)] that set every user's hard limits due at NOW on the
+    Storage Scale file system DEVICE (soft 0, the hard limits rounded up to its block
+    size, users with the same limits in one mmsetquota), and give a released user whose
+    limit was set back the file system's default."""
+    block_kib = gpfs_ready(host, mount, device)
+    want = wanted(due(cfg["filesystems"][mount], now), cfg, now, block_kib)
+    have = _explicit(host, mount, device, cfg)
+    by_limits = {}
+    for user, values in sorted(want.items()):
+        if user not in have or _limits_of(have[user][0]) != kernel(values):
+            by_limits.setdefault(kernel(values), []).append(user)
+    steps = []
+    for (_, block, _, files), users in sorted(by_limits.items()):
+        for chunk in _chunks(users):
+            argv = [mm("mmsetquota"), device, "--user", ",".join(chunk),
+                    "--block", f"0:{block}K" if block else "0:0", "--files", f"0:{files}"]  # fmt: skip
+            steps.append((" ".join(argv), lambda a=argv: host.run(a)))
+    released = [
+        u for u in set(cfg.get("release") or []) - set(want)
+        if u in have and have[u][1] and any(_limits_of(have[u][0]))
+    ]  # fmt: skip
+    return steps + gpfs_default_steps(host, device, released)
 
 
 class Host:
@@ -357,13 +558,17 @@ def quota_options(feature):
 def filesystem_steps(host, mount, cfg):
     """[(description, action)] that turn MOUNT's per-user quotas on, in order."""
     device, fstype, live = _mounted(host, mount)
+    if fstype == GPFS:
+        # The storage cluster's own, on or off there: refused here when off.
+        gpfs_ready(host, mount, device)
+        return []
     if fstype == "xfs":
         # On from the mount itself: nothing to create or turn on.
         if not set(live) & set(XFS_USER_OPTIONS):
             _refuse_options(mount, "usrquota")
         return []
     if fstype != "ext4":
-        raise Error(f"{mount} is {fstype}; user quotas are set on ext4 and xfs")
+        raise Error(f"{mount} is {fstype}; user quotas are set on ext4, xfs and gpfs")
     feature = has_feature(host.run(["tune2fs", "-l", device]))
     options = quota_options(feature)
     if not all(o in live for o in options):
@@ -387,7 +592,10 @@ def filesystem_steps(host, mount, cfg):
 def limit_steps(host, mount, cfg, now, fresh=False):
     """[(description, action)] that set every user's hard limits due at NOW on MOUNT
     (soft 0); an announced one not yet due is none in the kernel."""
-    want = wanted(due(cfg["filesystems"][mount], now), cfg)
+    device, fstype, _ = _mounted(host, mount)
+    if fstype == GPFS:
+        return gpfs_limit_steps(host, mount, device, cfg, now)
+    want = wanted(due(cfg["filesystems"][mount], now), cfg, now)
     have = {} if fresh else user_report(host, mount, known_logins(cfg))
     steps = []
     for user, values in sorted(want.items()):
@@ -531,7 +739,15 @@ def remove_steps(host, mount, cfg):
     quotas and the quota file. The mount options are host_baseline_mount_options' to
     drop: with them left, the next boot turns quotas on again."""
     steps = []
-    _, fstype, _ = _mounted(host, mount)
+    device, fstype, _ = _mounted(host, mount)
+    if fstype == GPFS:
+        # The file system's quotas stay on (its administrators'); each limit this tool set
+        # goes back to its default.
+        have = _explicit(host, mount, device, cfg)
+        users = set(cfg["filesystems"][mount]) | set(cfg.get("release") or [])
+        return gpfs_default_steps(
+            host, device, [u for u in users if u in have and have[u][1] and any(_limits_of(have[u][0]))]
+        )
     if fstype == "xfs":
         # Its quotas go with the mount option; the limits are lifted here.
         have = user_report(host, mount, known_logins(cfg))
@@ -577,10 +793,28 @@ def metrics(host, cfg, now):
     """Usage and limits, as textfile metrics: each configured limit's levels (announced
     or enforced) and, while the kernel does not hold it yet, the time it starts; a hard
     limit the configuration does not name, as the kernel holds it."""
-    values = {}
+    return render(measure(host, cfg, now)[0])
+
+
+def measure(host, cfg, now):
+    """metrics' {series: value}, and {filesystem: the logins left as they are there}
+    (left_as_is), from one read of each filesystem's quotas."""
+    values, left = {}, {}
     for mount, limits in (cfg.get("filesystems") or {}).items():
-        want = wanted(limits, cfg)
-        for user, (bu, _, kbh, iu, _, kih) in user_report(host, mount, known_logins(cfg)).items():
+        device, fstype, _ = _mounted(host, mount)
+        want = wanted(limits, cfg, now, gpfs_ready(host, mount, device) if fstype == GPFS else 1)
+        for user, lim in sorted((limits or {}).items()):
+            exc = lim.get(EXCEPTION)
+            if exc:
+                labels = {"filesystem": mount, "user": user}
+                values[key("disk_quota_exception_factor", **labels)] = float(exc["factor"])
+                values[key("disk_quota_exception_from_timestamp_seconds", **labels)] = int(exc["from"])
+                values[key("disk_quota_exception_until_timestamp_seconds", **labels)] = int(exc["until"])
+        have = held(host, mount, cfg)
+        for user in left_as_is(have, cfg, mount):
+            values[key("disk_quota_left_as_is", filesystem=mount, user=user)] = 1
+            left.setdefault(mount, []).append(user)
+        for user, ((bu, _, kbh, iu, _, kih), _) in have.items():
             labels = {"filesystem": mount, "user": user}
             values[key("disk_quota_used_bytes", **labels)] = bu * 1024
             values[key("disk_quota_used_inodes", **labels)] = iu
@@ -612,7 +846,7 @@ def metrics(host, cfg, now):
     for mount in cfg.get("filesystems") or {}:
         values[key("disk_quota_filesystem_reported", filesystem=mount)] = int(mount not in unreported)
     values[key("disk_quota_last_success_timestamp_seconds")] = int(now)
-    return render(values)
+    return values, left
 
 
 class Tally:
@@ -716,6 +950,16 @@ def scan(host, cfg, now):
     return values
 
 
+def left_as_is_lines(host, cfg):
+    """One line per filesystem naming the accounts left as they are there (left_as_is)."""
+    out = []
+    for mount in cfg.get("filesystems") or {}:
+        logins = left_as_is(held(host, mount, cfg), cfg, mount)
+        if logins:
+            out.append(left_as_is_line(mount, logins))
+    return out
+
+
 def due_steps(host, cfg, now):
     """[(description, action)] that set the limits come due at NOW, on each filesystem
     whose quotas are on (the metrics run's): never a quotacheck or a quotaon, which are
@@ -812,7 +1056,10 @@ def main(argv=None):
                     print(f"disk-quota: {text}: {e}", file=sys.stderr)
                     refused += 1
             if cfg.get("textfile"):
-                write_atomic(cfg["textfile"], metrics(host, cfg, time.time()))
+                values, left = measure(host, cfg, time.time())
+                write_atomic(cfg["textfile"], render(values))
+                for mount, logins in left.items():
+                    print(left_as_is_line(mount, logins))
             # A limit not set fails the unit, which an alert names (HostSystemdUnitFailed).
             return 1 if refused else OK
         if args[1] == "scan":
@@ -827,6 +1074,9 @@ def main(argv=None):
             print(text)
             if not check:
                 action()
+        if args[1] == "apply":
+            for line in left_as_is_lines(host, cfg):
+                print(line)
         return OK
 
     return run_main("disk-quota", body)

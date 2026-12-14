@@ -10,7 +10,7 @@ upstreams:
     pin: roles/storage_scale_client/defaults/main.yml#storage_scale_client_version
     scheme: semver
     version: "5.2.3-6.5"
-    roles: [storage_scale_client, storage_scale_filesets]
+    roles: [storage_scale_client, storage_scale_filesets, disk_quota]
     release_notes: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=summary-changes"
     documents:
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=summary-changes", title: "Summary of changes for IBM Storage Scale 5.2.3 (RHEL 9.6 from 5.2.3.1; nothing on 9.7 or 10)", read: 2026-12-11}
@@ -30,6 +30,11 @@ upstreams:
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmchfileset-command", title: "mmchfileset command (--inode-limit of an independent fileset)", read: 2026-12-14}
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlsfileset-command", title: "mmlsfileset command (-L, -Y)", read: 2026-12-14}
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsetquota-command", title: "mmsetquota command (Device:FilesetName --block; K, M, G, T; rounding to the block size; root not enforced by default)", read: 2026-12-14}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsetquota-command", title: "mmsetquota command, read again for user limits (--user IdOrName[,IdOrName], --files; root, a node where the file system is mounted, remote shell)", read: 2026-12-15}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmrepquota-command", title: "mmrepquota command (-u, -n, -e, -Y; 1 K units; entryType e, d_fsys, i; usage without -e)", read: 2026-12-15}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmedquota-command", title: "mmedquota command (-d: default limits again for an explicit entry; 0 is no limit)", read: 2026-12-15}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlsfs-command", title: "mmlsfs command (-Q, --perfileset-quota, -B, -T, -Y)", read: 2026-12-15}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=quotas-default", title: "Default quotas (mmdefedquota, mmdefquotaon; new entries start at no limit without them)", read: 2026-12-15}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/kernel/kernel.go, title: "Warewulf v4.7.2: the kernel an image's nodes boot (the newest, unless the node names one)", read: 2026-12-11}
     requirements:
       - id: site-source
@@ -143,7 +148,37 @@ upstreams:
         source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlsfileset-command"
         code: [plugins/module_utils/storage_scale.py#records, plugins/module_utils/storage_scale.py#filesets]
         verdict: conforms
+      - id: user-quota-set
+        text: 'mmsetquota Device --user IdOrName[,IdOrName] --block SoftLimit:HardLimit --files SoftLimit:HardLimit sets users'' limits, a list of users in one command; it needs root authority, "can be issued only from a node in the cluster where the file system is mounted", and that node must run remote shell commands on the other nodes without a password; "Data block limits will be rounded up to the next multiple of the file system block size". The disk quotas set each roster person''s hard limit so (soft 0: no grace period), people with the same limits in one command, from the one node of storage-scale-admin, and round each hard limit up to the block size mmlsfs -B gives, so a limit set reads back as set.'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsetquota-command"
+        code: [roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#def gpfs_limit_steps, roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#block = -(-block // block_kib) * block_kib, roles/deploy_defaults/defaults/main.yml#slurm_enable_disk_quota]
+        verdict: conforms
+      - id: user-quota-enforced
+        text: 'mmlsfs -Q "Displays which quotas are currently enforced on the file system", --perfileset-quota whether user quotas are per fileset, -B "the block size of the file system in bytes", -T its default mount point. The disk quotas refuse a file system whose user quotas are not enforced (turning them on, mmchfs -Q, is the storage cluster''s administrators''), one with per-fileset user quotas, and a path that is not the file system''s own mount point (a bind of a tree in it: a user''s quota there is the whole file system''s).'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlsfs-command"
+        code: [roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#def gpfs_ready, plugins/module_utils/storage_scale.py#def filesystem_attributes]
+        verdict: conforms
+      - id: user-quota-report
+        text: 'mmrepquota -u "Lists only user quotas", -n "Displays a numerical user ID", in 1 K units by default; entryType e is "Explicit limits", d_fsys the file system''s defaults, i none set ("no limit"). Without -e "incorrect usage values might be displayed as the quota server may process a combination of current and dated information", corrected later; -e loads a busy cluster''s network. The disk quotas read mmrepquota -u -n -Y every few minutes without -e, name each uid themselves (as with repquota), and read a usage below 0 as 0.'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmrepquota-command"
+        code: [roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#def gpfs_rows, plugins/module_utils/storage_scale.py#def user_quotas]
+        verdict: conforms
+      - id: user-quota-default
+        text: 'mmedquota -d "Reestablish default quota limits for a specific user, group, or fileset that had an explicit quota limit set"; "A block or inode limit of 0 indicates no limit", so setting a user''s limits to 0 exempts them where the file system has default quotas. A limit the disk quotas lift (someone who left the roster, the component removed) goes back to the file system''s defaults with mmedquota -d -u, only for an explicit entry, never to 0.'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmedquota-command"
+        code: [roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#def gpfs_default_steps]
+        verdict: conforms
+      - id: user-quota-root
+        text: 'mmsetquota: quota limits are not enforced for root users by default. Root and the system accounts have no roster entry, so the disk quotas never set a limit for them.'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsetquota-command"
+        code: [roles/disk_quota/defaults/main.yml#disk_quota_filesystems]
+        verdict: conforms
     assumptions:
+      - id: mmedquota-d-batch
+        kind: other
+        text: 'mmedquota -d -u User ... runs without opening an editor (the reference''s -d example, mmedquota -d -g blueteam, shows none; the editor is for setting limits).'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmedquota-command"
+        code: [roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#def gpfs_default_steps]
       - id: bind-after-mounts
         kind: other
         text: 'gpfs.base ships gpfs-wait-mount.service, a oneshot that requires gpfs.service and waits until mmhealth reports the file systems mounted (mmsysmonc ... is-active --fs-mount --loop), RemainAfterExit. A bind of a tree in the file systems is ordered after the join unit, which waits for its mount points, or after that unit where there is no join; a mount unit named by systemd-escape --path, Type=none, Options=bind,_netdev: systemd.mount(5) orders a network mount between remote-fs-pre.target and remote-fs.target, after network-online.target, where a local one goes before local-fs.target, which a unit ordered after the network cannot (an ordering cycle, observed on the first host 2026-12-14). WantedBy=remote-fs.target.'

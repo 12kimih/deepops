@@ -41,6 +41,29 @@ class Config(unittest.TestCase):
             (cfg["warn_fraction"], cfg["inodes_per_tib"]), (0.9, 0), "the cluster's one fraction"
         )
 
+    def test_accounts_that_are_not_people_are_neither_limited_nor_released(self):
+        """A login the site leaves alone, and one holding a role left alone (break_glass by
+        default), reach the tool in neither limits nor release: what the file system holds
+        for them stays."""
+        people = {**PEOPLE, "vendor": {"uid": 1900, "roles": ["break_glass"]}, "svc": {"uid": 1901}}
+        cfg = config(people=people, disk_quota_filesystems={"/": {"block_hard": "20G"}},
+                     disk_quota_left_alone=["svc"])  # fmt: skip
+        self.assertEqual(sorted(cfg["filesystems"]["/"]), ["alice", "bob", "dave"])
+        self.assertEqual(cfg["release"], ["alice", "bob", "carol", "dave"])
+        cfg = config(people=people, disk_quota_filesystems={"/": {"block_hard": "20G"}},
+                     disk_quota_left_alone_roles=[])  # fmt: skip
+        self.assertEqual(sorted(cfg["filesystems"]["/"]), ["alice", "bob", "dave", "svc", "vendor"])
+
+    def test_an_exception_for_an_account_left_alone_is_refused(self):
+        exc = {"factor": 1.5, "from": "2026-12-15", "until": "2027-01-10", "reason": "a deadline"}
+        people = {**PEOPLE, "svc": {"uid": 1901, "disk_quota_exceptions": {"/": exc}}}
+        with self.assertRaisesRegex(Exception, "svc is left as the file system holds them"):
+            config(
+                people=people,
+                disk_quota_filesystems={"/": {"block_hard": "20G"}},
+                disk_quota_left_alone=["svc"],
+            )
+
     def test_site_limits_reach_every_active_person(self):
         cfg = config(disk_quota_filesystems={"/": {"block_hard": "20G"}})
         self.assertEqual(sorted(cfg["filesystems"]["/"]), ["alice", "bob", "dave"])
@@ -79,6 +102,22 @@ class Config(unittest.TestCase):
             cfg["projects"],
             {"/home/shared/datasets": {"id": 101, "block_hard": "20T", "filesystem": "/home"}},
         )
+
+    def test_an_exception_reaches_the_tool_and_its_bounds_are_checked(self):
+        """people.yml disk_quota_exceptions: the tool gets the factor and the days (it
+        applies them itself); the deploy holds them to disk_quota_exception_bounds."""
+        exc = {"factor": 1.5, "from": "2026-12-15", "until": "2027-02-13", "reason": "paper deadline"}
+        roster = {**PEOPLE, "bob": {**PEOPLE["bob"], "disk_quota_exceptions": {"/": exc}}}
+        cfg = config(people=roster, disk_quota_filesystems={"/": {"block_hard": "20G"}})
+        self.assertEqual(cfg["filesystems"]["/"]["bob"]["exception"]["factor"], 1.5)
+        problems = render("{{ _disk_quota_exception_problems | to_json }}",
+                          {**role_defaults("disk_quota"), **VARS, "people": roster})  # fmt: skip
+        self.assertEqual(json.loads(problems), [])
+        wide = {**roster, "bob": {**roster["bob"], "disk_quota_exceptions": {"/": {**exc, "factor": 3}}}}
+        problems = render("{{ _disk_quota_exception_problems | to_json }}",
+                          {**role_defaults("disk_quota"), **VARS, "people": wide})  # fmt: skip
+        self.assertEqual(json.loads(problems), [
+            "people.bob.disk_quota_exceptions[/].factor: at most 1.5 (disk_quota_exception_bounds)"])  # fmt: skip
 
     def test_no_roster_names_nobody(self):
         cfg = config(people={}, disk_quota_filesystems={"/": {"block_hard": "20G"}})

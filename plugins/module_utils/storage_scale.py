@@ -66,3 +66,36 @@ def fileset_quota(text):
                 "block_hard": int(rec.get("blockLimit") or 0) * 1024,
             }
     raise ValueError("no FILESET record in the mmlsquota output")
+
+
+def filesystem_attributes(text):
+    """`mmlsfs DEVICE ... -Y` TEXT as {fieldName: data}: one record per attribute asked
+    for (quotasEnforced "user;group;fileset" or "none", perfilesetQuotas "yes" or "no",
+    blockSize in bytes, defaultMountPoint, ...)."""
+    return {rec["fieldName"]: rec.get("data", "") for rec in records(text) if rec.get("fieldName")}
+
+
+# The columns of an `mmrepquota -Y` user record read here, all in KiB or files.
+USER_QUOTA_FIELDS = ("blockUsage", "blockQuota", "blockLimit", "filesUsage", "filesQuota", "filesLimit")
+
+
+def user_quotas(text):
+    """`mmrepquota -u -n -Y DEVICE` TEXT as {id or name: {blockUsage, blockQuota,
+    blockLimit, filesUsage, filesQuota, filesLimit, remarks}}: the user (USR) records,
+    blocks in KiB, the limits 0 for none; remarks says where they come from ("e"
+    explicit, "d_fsys" the file system's defaults, "i" none set: IBM's entryType). A
+    record without one of the figures is refused: a limit read as none would be set
+    again on every run."""
+    out = {}
+    for rec in records(text):
+        if rec.get("quotaType") != "USR":
+            continue
+        missing = [f for f in USER_QUOTA_FIELDS if f not in rec]
+        if missing:
+            raise ValueError(f"an mmrepquota user record without {', '.join(missing)}")
+        name = rec.get("name") or rec.get("id") or ""
+        if not name:
+            continue
+        figures = {f: int(rec[f] or 0) for f in USER_QUOTA_FIELDS}
+        out[name] = {**figures, "remarks": rec.get("remarks", "")}
+    return out

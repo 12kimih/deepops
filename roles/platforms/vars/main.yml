@@ -166,7 +166,6 @@ deepops_platforms:
     image: "geerlingguy/docker-rockylinux9-ansible:latest@sha256:bf9cfa0ab99bbb0897a8d281f0b4cbcc8ae2a2cb45dc0913babcbfa9ec261616"
     pending:
       - bmc
-      - disk_quota
       - docker-login
       - docker_socket_group
       - easy-build

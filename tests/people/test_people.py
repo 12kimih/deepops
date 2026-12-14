@@ -484,6 +484,177 @@ class Check(unittest.TestCase):
                 self.assertIn(problem, self.problems(mutate))
 
 
+def exception(factor=1.5, start="2026-12-15", until="2027-02-13", reason="paper deadline"):
+    return {"factor": factor, "from": start, "until": until, "reason": reason}
+
+
+class QuotaExceptions(unittest.TestCase):
+    """people.<login>.disk_quota_exceptions: {filesystem: {factor, from, until, reason}},
+    checked for its shape always and, with the site's bounds, for its caps: the largest
+    factor, the longest span, the most people at once and the most of one team at once."""
+
+    BOUNDS = people.EXCEPTION_CAPS
+
+    def roster(self, **exceptions):
+        r = copy.deepcopy(EXAMPLE)
+        for login, exc in exceptions.items():
+            r["people"][login]["disk_quota_exceptions"] = exc
+        return r
+
+    def test_the_bounds_are_the_roles_defaults(self):
+        defaults = yaml.safe_load((ROOT / "roles/disk_quota/defaults/main.yml").read_text())
+        self.assertEqual(defaults["disk_quota_exception_bounds"], people.EXCEPTION_CAPS)
+
+    def test_a_valid_exception_passes_with_its_bounds(self):
+        self.assertEqual(
+            people.check(self.roster(bob={"/scratch": exception()}), exception_caps=self.BOUNDS), []
+        )
+        self.assertEqual(
+            people.check(self.roster(bob={"/scratch": exception(start="2026-12-15", until="2027-02-13")})),
+            [],
+            "60 days: from + 60 is until",
+        )
+
+    def test_its_shape(self):
+        cases = {
+            "[/scratch].reason: required": {"/scratch": {**exception(), "reason": ""}},
+            "[/scratch].until: required": {
+                "/scratch": {k: v for k, v in exception().items() if k != "until"}
+            },
+            "[/scratch].factor: a number above 1": {"/scratch": exception(factor=1)},
+            "[/scratch].factor: a number above 1 ": {"/scratch": exception(factor=True)},
+            "[/scratch].from: a day": {"/scratch": exception(start="soon")},
+            "[/scratch].until: after from": {"/scratch": exception(until="2026-12-15")},
+            "[/scratch].size: unknown key": {"/scratch": {**exception(), "size": "1T"}},
+            "disk_quota_exceptions: filesystem ->": [exception()],
+        }
+        for said, exc in cases.items():
+            with self.subTest(said=said):
+                found = people.check(self.roster(bob=exc))
+                self.assertTrue(any(said.strip() in x for x in found), found)
+
+    def test_someone_who_left_has_none(self):
+        r = self.roster(carol={"/scratch": exception()})
+        self.assertIn(
+            "people.carol.disk_quota_exceptions: must be empty for someone who has left", people.check(r)
+        )
+
+    def test_factor_and_days_within_the_bounds(self):
+        found = people.check(self.roster(bob={"/scratch": exception(factor=2, until="2027-02-14")}),
+                             exception_caps=self.BOUNDS)  # fmt: skip
+        self.assertEqual(found, [
+            "people.bob.disk_quota_exceptions[/scratch].factor: at most 1.5 (disk_quota_exception_bounds)",
+            "people.bob.disk_quota_exceptions[/scratch]: 61 days from from to until, at most 60"
+            " (disk_quota_exception_bounds)",
+        ])  # fmt: skip
+        self.assertEqual(
+            people.check(self.roster(bob={"/scratch": exception(factor=2)})), [], "no bounds: shape only"
+        )
+
+    def test_at_most_so_many_people_on_any_day(self):
+        r = copy.deepcopy(EXAMPLE)
+        for i in range(6):
+            r["people"][f"user{i}"] = {
+                "uid": 2000 + i,
+                "slack": f"U{i}",
+                "accounts": {f"lab{i}": {}},
+                "disk_quota_exceptions": {"/data": exception(start=f"2027-01-0{i + 1}")},
+            }
+        found = people.check(r, exception_caps=self.BOUNDS)
+        self.assertEqual(found, [
+            "disk_quota_exceptions: 6 people hold one on 2027-01-06 (user0, user1, user2, user3, user4, user5),"
+            " at most 5 at once (disk_quota_exception_bounds)"])  # fmt: skip
+        r["people"]["user0"]["disk_quota_exceptions"]["/data"] = exception(
+            start="2026-11-07", until="2027-01-06"
+        )
+        self.assertEqual(people.check(r, exception_caps=self.BOUNDS), [], "one ends the day the sixth starts")
+
+    def test_one_person_on_two_filesystems_is_one_person(self):
+        two = {"/data": exception(), "/scratch": exception(start="2026-12-20", until="2027-01-20")}
+        r = self.roster(bob=two)
+        self.assertEqual(people.check(r, exception_caps={**self.BOUNDS, "people": 1}), [])
+
+    def test_at_most_so_many_of_one_team_at_once(self):
+        r = self.roster(alice={"/": exception()}, bob={"/scratch": exception(start="2027-01-01")})
+        self.assertEqual(people.check(r, exception_caps=self.BOUNDS), [
+            "disk_quota_exceptions: 2 people of team team-a hold one on 2027-01-01 (alice, bob),"
+            " at most 1 of a team at once (disk_quota_exception_bounds)"])  # fmt: skip
+        r = self.roster(
+            alice={"/": exception(until="2027-01-01")}, bob={"/scratch": exception(start="2027-01-01")}
+        )
+        self.assertEqual(people.check(r, exception_caps=self.BOUNDS), [], "one after the other")
+        r = self.roster(bob={"/scratch": exception()}, dave={"/scratch": exception()})
+        self.assertEqual(people.check(r, exception_caps=self.BOUNDS), [], "two teams")
+
+    def test_the_accounts_every_member_holds_make_no_team(self):
+        r = copy.deepcopy(EXAMPLE)
+        r["member_accounts"], r["member_default_account"] = {"cpu": {}, "gpu": {}}, "cpu"
+        r["people"]["bob"]["accounts"] = {"gpu": {"qos": ["high"]}}
+        r["people"]["dave"]["accounts"] = {"gpu": {"qos": ["high"]}}
+        for login in ("bob", "dave"):
+            r["people"][login]["disk_quota_exceptions"] = {"/scratch": exception()}
+        self.assertEqual(people.person_teams(r, r["people"]["bob"]), [])
+        self.assertEqual(people.check(r, exception_caps=self.BOUNDS), [])
+
+    def test_an_exception_past_its_end_is_reported_never_refused(self):
+        r = self.roster(bob={"/scratch": exception(start="2026-01-01", until="2026-02-01")})
+        self.assertEqual(people.check(r, exception_caps=self.BOUNDS), [])
+        self.assertEqual(people.people_quota_exceptions_expired(r["people"], "2026-02-01"),
+                         [{"login": "bob", "filesystem": "/scratch", "until": "2026-02-01"}])  # fmt: skip
+        self.assertEqual(people.people_quota_exceptions_expired(r["people"], "2026-01-31"), [])
+
+    def test_the_limits_carry_it_as_unix_times(self):
+        import datetime
+        import time
+
+        p = self.roster(bob={"/scratch": exception(), "/elsewhere": exception()})["people"]
+        got = people.people_disk_quotas(p, {"/scratch": {"block_hard": "5T"}})["/scratch"]
+        midnight = int(time.mktime(datetime.date(2026, 12, 15).timetuple()))
+        end = int(time.mktime(datetime.date(2027, 2, 13).timetuple()))
+        self.assertEqual(
+            got["bob"], {"block_hard": "5T", "exception": {"factor": 1.5, "from": midnight, "until": end}}
+        )
+        self.assertNotIn("exception", got["dave"])
+        with self.assertRaisesRegex(Exception, "bob has no limit on /scratch to raise"):
+            people.people_disk_quotas(p, {"/scratch": {}})
+
+    def test_leaving_drops_it(self):
+        text = yaml.safe_dump(self.roster(bob={"/scratch": exception()}))
+        bob = yaml.safe_load(people.roster_leave(text, "bob"))["people"]["bob"]
+        self.assertNotIn("disk_quota_exceptions", bob)
+
+    def test_the_cli_holds_the_configs_bounds_and_names_an_ended_one(self):
+        script = ROOT / "scripts" / "deepops" / "people.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            roster = Path(tmp, "people.yml")
+            roster.write_text(yaml.safe_dump(self.roster(bob={"/scratch": exception(factor=1.6)})))
+            done = subprocess.run(
+                [sys.executable, str(script), "check", str(roster)], capture_output=True, text=True
+            )
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("factor: at most 1.5", done.stderr)
+            Path(tmp, "group_vars").mkdir()
+            Path(tmp, "group_vars", "all.yml").write_text(
+                "disk_quota_exception_bounds: {factor: 2, days: 60, people: 5, per_team: 1}\n"
+            )
+            done = subprocess.run(
+                [sys.executable, str(script), "check", str(roster)], capture_output=True, text=True
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            roster.write_text(
+                yaml.safe_dump(
+                    self.roster(bob={"/scratch": exception(start="2026-01-01", until="2026-02-01")})
+                )
+            )
+            done = subprocess.run(
+                [sys.executable, str(script), "check", str(roster)], capture_output=True, text=True
+            )
+            self.assertEqual(done.returncode, 0)
+            self.assertIn(
+                "note: people.bob.disk_quota_exceptions[/scratch] ended on 2026-02-01: remove it", done.stderr
+            )
+
+
 class OwnGroup(unittest.TestCase):
     """A person's own group has a GID of its own (people_gid): their `gid`, else their
     UID. A migrated site numbers groups apart from users, often one apart, so one

@@ -65,5 +65,55 @@ class FilesetQuota(unittest.TestCase):
             storage_scale.fileset_quota(QUOTA.split("\n")[0])
 
 
+MMLSFS = "\n".join(
+    [
+        "mmlsfs::HEADER:version:reserved:reserved:deviceName:fieldName:data:remarks:",
+        "mmlsfs::0:1:::fs1:quotasEnforced:user;group;fileset::",
+        "mmlsfs::0:1:::fs1:blockSize:16777216::",
+        "mmlsfs::0:1:::fs1:perfilesetQuotas:no::",
+        "mmlsfs::0:1:::fs1:defaultMountPoint:%2Fgpfs%2Ffs1::",
+    ]
+)
+REPQUOTA_HEAD = (
+    "mmrepquota::HEADER:version:reserved:reserved:filesystemName:quotaType:id:name:blockUsage:blockQuota:"
+    "blockLimit:blockInDoubt:blockGrace:filesUsage:filesQuota:filesLimit:filesInDoubt:filesGrace:remarks:"
+    "quota:defQuota:fid:filesetname:"
+)
+REPQUOTA = "\n".join(
+    [
+        REPQUOTA_HEAD,
+        "mmrepquota::0:1:::fs1:USR:0:0:427191792:0:0:655312:none:727275:0:0:38:none:default on:on:on:::",
+        "mmrepquota::0:1:::fs1:USR:1001:1001:50779888:0:42949672960:0:none:36827:0:0:0:none:e:on:on:::",
+        "mmrepquota::0:1:::fs1:USR:1002:1002:-64:0:0:0:none:3:0:0:0:none:d_fsys:on:on:::",
+        "mmrepquota::0:1:::fs1:GRP:100:100:5:0:0:0:none:3:0:0:0:none:i:on:on:::",
+    ]
+)
+
+
+class FilesystemAttributes(unittest.TestCase):
+    def test_each_attribute_by_its_field_name(self):
+        self.assertEqual(
+            storage_scale.filesystem_attributes(MMLSFS),
+            {"quotasEnforced": "user;group;fileset", "blockSize": "16777216", "perfilesetQuotas": "no",
+             "defaultMountPoint": "/gpfs/fs1"},
+        )  # fmt: skip
+
+
+class UserQuotas(unittest.TestCase):
+    def test_the_user_records_by_name_in_kib(self):
+        got = storage_scale.user_quotas(REPQUOTA)
+        self.assertEqual(sorted(got), ["0", "1001", "1002"], "users alone, no group record")
+        self.assertEqual(
+            got["1001"],
+            {"blockUsage": 50779888, "blockQuota": 0, "blockLimit": 42949672960, "filesUsage": 36827,
+             "filesQuota": 0, "filesLimit": 0, "remarks": "e"},
+        )  # fmt: skip
+        self.assertEqual(got["1002"]["blockUsage"], -64, "as printed: the reader decides")
+
+    def test_a_record_without_a_figure_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "blockLimit"):
+            storage_scale.user_quotas(REPQUOTA.replace("blockLimit:", "", 1))
+
+
 if __name__ == "__main__":
     unittest.main()

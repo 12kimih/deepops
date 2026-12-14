@@ -37,10 +37,11 @@ def tearDownModule():
 class Shipped(unittest.TestCase):
     def test_the_shared_modules_are_the_package_s_own_imports(self):
         # unit_guard is shared too, for units_kept and host_evidence (tests/cluster-tools-lib);
-        # dpkg_status for host_audit; logins (plugins/filter) for shared_data's requester.
+        # dpkg_status for host_audit; logins (plugins/filter) for shared_data's requester;
+        # storage_scale for disk_quota on a Storage Scale file system.
         self.assertEqual(sorted(Path(p).name for p in SHARED),
                          ["deepops_marks.py", "dpkg_status.py", "fstypes.py", "host_audit.py", "logins.py",
-                          "package_files.py", "unit_guard.py"])  # fmt: skip
+                          "package_files.py", "storage_scale.py", "unit_guard.py"])  # fmt: skip
         shipped = importlib.import_module("cluster_tools.units_kept")
         self.assertTrue(
             shipped.unit_guard.__name__.startswith("cluster_tools."), "the shipped copy, not Ansible's"

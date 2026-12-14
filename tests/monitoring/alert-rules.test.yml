@@ -2143,6 +2143,29 @@ tests:
         alertname: SubmitHoldsStale
         exp_alerts: []
 
+  - name: a disk quota exception past its end is the administrators' to remove
+    interval: 1m
+    input_series:
+      - series: 'disk_quota_exception_until_timestamp_seconds{host="hub", instance="hub:9100", filesystem="/data", user="alice"}'
+        values: '600x20'
+      - series: 'disk_quota_exception_factor{host="hub", instance="hub:9100", filesystem="/data", user="alice"}'
+        values: '1.5x20'
+      - series: 'disk_quota_used_bytes{host="hub", instance="hub:9100", filesystem="/data", user="alice"}'
+        values: '2048x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: DiskQuotaExceptionExpired
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: DiskQuotaExceptionExpired
+        exp_alerts:
+          - exp_labels: {severity: info, host: hub, instance: "hub:9100", filesystem: /data, user: alice}
+            exp_annotations:
+              evidence: "Ended: 1970-01-01 00:10:00 +0000 UTC. Factor: 1.5. Used: 2kiB."
+              dashboard: "d/storage-person?var-user=alice&"
+              summary: "The disk quota exception of alice on hub:/data has ended"
+              description: "Their limit is back to what it is without it. Remove the entry from people.yml (people.alice.disk_quota_exceptions) and run playbooks/generic/disk-quota.yml; `scripts/deepops/people.py check` names every one that ended."
+
   - name: disk quota usage that stops, or never starts, being reported warns
     interval: 1m
     input_series:

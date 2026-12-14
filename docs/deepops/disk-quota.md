@@ -3,7 +3,11 @@
 `roles/disk_quota` (switch `slurm_enable_disk_quota`, off by default) sets per-user
 quotas on local ext4 and XFS filesystems, the login nodes' disks (`slurm-login`), the
 home server's `/home` (`slurm-nfs`) and the scratch server's `/scratch`
-(`scratch-server`), and per-directory (project) quotas, a whole tree's total. Each host
+(`scratch-server`), on IBM Storage Scale (GPFS) file systems from the node that
+administers them (`storage-scale-admin`, [below](#ibm-storage-scale)), and
+per-directory (project) quotas, a whole tree's total. One policy covers them all: the
+same limits, levels, exceptions, metrics, holds and `usage storage`; only the commands
+that read and set a limit differ by the filesystem's type. Each host
 lists its filesystems in `disk_quota_filesystems`, each with its own limits (default
 `{"/": {}}`); a host that plays several parts lists them all, e.g.
 `{"/": {...}, "/home": {...}}`.
@@ -62,6 +66,60 @@ people:
 ```
 
 Someone who leaves the roster loses their limits; their files stay.
+
+The role sets and lifts the limits of people only. An account that is not a person (a
+service's, a vendor's) keeps whatever limit the filesystem holds for it: it is never set
+nor lifted, and on Storage Scale never given `mmsetquota` or `mmedquota -d`. That is so
+for every account the roster does not name, for each roster login the site lists in
+`disk_quota_left_alone`, and for each roster login holding a role of
+`disk_quota_left_alone_roles` (`[break_glass]` by default: the last-resort accounts).
+An exception for such an account is refused. Each run names the ones holding a limit of
+their own, once per filesystem: a line in the log of the deploy and of the metrics run
+(`/home: not a person, left as it is: <logins and uids>`) and
+`disk_quota_left_as_is{filesystem,user} 1`, which no alert reads.
+
+```yaml
+# group_vars: a monitoring account the roster lists, left as the filesystem holds it
+disk_quota_left_alone: [monitor]
+```
+
+## A larger limit for a while (exceptions)
+
+An administrator may approve a person a larger limit on one filesystem for a while: a
+factor of the limit they have there without it, from one day to another, in the roster:
+
+```yaml
+people:
+  alice:
+    disk_quota_exceptions:
+      /data: {factor: 1.5, from: 2026-12-15, until: 2027-02-13, reason: paper deadline}
+```
+
+Every key is required: `factor` (above 1) multiplies their hard limits there (space and
+files), `from` is the day it starts (its midnight), `until` the day it ends (its
+midnight: from then the limit is what it was), `reason` why it was approved. The metrics
+run (every `disk_quota_metrics_interval`) raises the limit on `from` and takes it back
+on `until` by itself, with no deploy. One for a filesystem that does not limit the
+person is refused; one for another host's filesystem is that host's.
+
+`disk_quota_exception_bounds` (role default, a site may change it in group_vars) caps
+them: `factor` the largest factor (1.5), `days` the most days from `from` to `until`
+(60), `people` the most people holding one on any day on the cluster (5), `per_team`
+the most of one team on any day (1). A person's team is their own Slurm accounts in the
+roster (`accounts`) beyond the roster's `member_accounts`, which every member holds; a
+person with none is held by the cluster-wide cap alone. The caps count days, never
+today, so a roster that passed stays valid. `scripts/deepops/people.py check` holds the
+roster to the config's bounds, and a deploy of the role refuses a roster past them.
+The one validation is `quota_exception_problems` in `plugins/filter/people.py`; the
+edits of the roster go through it.
+
+An exception past its `until` changes nothing (the limit is back already) and is
+reported, never refused: `scripts/deepops/people.py check` names it ("ended on ...:
+remove it") and `DiskQuotaExceptionExpired` (the administrators', info) fires until its
+entry is gone from the roster and the role has run. The person sees it in `usage
+storage`: the factor and the day it ends while it holds, its start before, that it
+ended after (`disk_quota_exception_factor`, `disk_quota_exception_from_timestamp_seconds`,
+`disk_quota_exception_until_timestamp_seconds`).
 
 ## A role's limits, and a guard on a host's own disk
 
@@ -183,6 +241,8 @@ every `disk_quota_metrics_interval`:
 | `disk_quota_used_bytes`, `disk_quota_used_inodes` | `filesystem`, `user` |
 | `disk_quota_limit_bytes`, `disk_quota_limit_inodes` | `filesystem`, `user`, `kind` (warn, hard); announced or enforced |
 | `disk_quota_limit_from_timestamp_seconds` | `filesystem`, `user`: while a limit is announced and not in the kernel yet, its day |
+| `disk_quota_exception_factor`, `disk_quota_exception_from_timestamp_seconds`, `disk_quota_exception_until_timestamp_seconds` | `filesystem`, `user`: a person's exception while the roster names it, ended or not |
+| `disk_quota_left_as_is` | `filesystem`, `user`: an account that is not a person with a limit of its own, left as it is |
 | `disk_quota_project_used_bytes` | `filesystem`, `project`, `project_id` |
 | `disk_quota_project_limit_bytes` | `filesystem`, `project`, `project_id`, `kind` |
 | `disk_quota_last_success_timestamp_seconds` | |
@@ -326,8 +386,54 @@ Put `usrquota` in `/scratch`'s entry in `host_baseline_mount_options` first (it 
 `/etc/fstab`), then the commands above, then `/scratch` with its limits in the scratch
 server's `disk_quota_filesystems` and `playbooks/generic/disk-quota.yml` for it.
 
+## IBM Storage Scale
+
+On an IBM Storage Scale (GPFS) file system a user's quota is the file system's own: the
+file system enforces it for every node that mounts it, so a write past the hard limit
+fails on the compute nodes and the login nodes alike, with no NFS client in between
+(nothing is cached past it). The role sets it from one node, the host of
+`[storage-scale-admin]`: a node of the storage cluster where the file system is
+mounted and IBM's administration commands run (root, and a remote shell to every node of
+the cluster without a password: IBM's mmsetquota). Each file system is listed by its
+mount point in that host's `disk_quota_filesystems`, with the same limits as any other:
+
+```yaml
+# host_vars/<the admin node>.yml
+disk_quota_filesystems:
+  /home: {block_hard: 3T}
+  /data: {block_hard: 40T}
+```
+
+| Step | Command |
+|---|---|
+| Is it ready (every run) | `mmlsfs <device> -Q --perfileset-quota -B -T -Y` |
+| Usage and limits (every run) | `mmrepquota -u -n -Y <device>` |
+| A limit (soft 0, the hard one rounded up to the block size) | `mmsetquota <device> --user a,b --block 0:<KiB>K --files 0:<n>` |
+| A limit lifted | `mmedquota -d -u <user> <device>`: the file system's default quota again |
+
+The role never turns quotas on. User quotas must be enforced on the file system already
+(`mmlsfs <device> -Q`: "user" among those enforced); while they are not, the role stops
+and the metrics run fails, saying so, and the storage cluster's administrators turn them
+on (`mmchfs <device> -Q yes`, a change of the storage cluster). Per-fileset user quotas
+(`--perfileset-quota yes`) are refused, and so is a path that is not the file system's
+own mount point (`mmlsfs -T`): a user's quota there is the whole file system's, never a
+bind-mounted tree's. Storage Scale rounds a hard limit up to the file system's block
+size; the role does too, so a limit reads back as it was set. A limit lifted goes back
+to the file system's default quota (`mmedquota -d`), never to 0, which on Storage Scale
+means no limit at all, beyond the defaults. The file system's default quotas
+(`mmdefedquota`) are its administrators' and stay as they are: they hold everyone the
+roster does not name. So does an explicit limit an account that is not a person holds
+(its own `mmsetquota`, of a size or of none): never changed here, and named once each
+run (Who is limited).
+
+Usage comes from `mmrepquota` without `-e`: IBM says the figures "might" mix current
+and dated information for a while, corrected later; a usage below 0 is read as 0. The
+weekly walk (`disk_quota_scan`) is not for such a file system: it would walk every
+node's data over the network.
+
 ## Removing it
 
 Turning the switch off (or a host leaving the groups) lifts the users' and the projects'
-limits, turns user quotas off and removes the quota file. Drop the options from
+limits, turns user quotas off and removes the quota file. On Storage Scale it gives each
+person the file system's default quota again and leaves its quotas on. Drop the options from
 `host_baseline_mount_options` too, or the next boot turns quotas on again.

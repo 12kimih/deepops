@@ -240,6 +240,16 @@ Evidence: Used, Levels, Owners.
 
 Why: A project's owners (disk_quota_projects owners, disk_quota_project_owner) see it on the daily disk card and in their `usage storage`, and get a DM at its hard limit as a person at their own does: the alert then stays on the dashboards (class user). With no owner nobody is told, so it is the administrators'.
 
+### DiskQuotaExceptionExpired
+
+The disk quota exception of {user} on {host}:{filesystem} has ended (severity `info`)
+
+Their limit is back to what it is without it. Remove the entry from people.yml (people.{user}.disk_quota_exceptions) and run playbooks/generic/disk-quota.yml; `scripts/deepops/people.py check` names every one that ended.
+
+Evidence: Ended, Factor, Used.
+
+Why: A person's temporary larger limit past its until (people.yml disk_quota_exceptions): the metrics run gave the limit back that day, and the roster still names the exception, so the next one granted counts it against the caps (disk_quota_exception_bounds) until an administrator removes it.
+
 ### DiskQuotaAccountingDrift
 
 The quota accounting of {user} on {host}:{filesystem} differs from what is on disk (severity `warning`)

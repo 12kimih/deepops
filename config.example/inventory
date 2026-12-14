@@ -92,6 +92,13 @@ kube_node
 [storage-scale-client]
 #login
 
+# The one node of the Storage Scale cluster that runs its administration commands for
+# the per-user quotas on its file systems (roles/disk_quota, slurm_enable_disk_quota:
+# root, and a remote shell to every node of that cluster without a password). Leave
+# empty without one.
+[storage-scale-admin]
+#login
+
 # The following groups are used to break out individual cluster services onto
 # different nodes. By default, we put all these functions on the cluster head
 # node. To break these out into different nodes, replace the

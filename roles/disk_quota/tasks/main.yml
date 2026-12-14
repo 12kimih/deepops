@@ -15,6 +15,30 @@
     quiet: true
   when: disk_quota_state == 'present'
 
+# The caps a site sets on temporary larger limits (people.yml disk_quota_exceptions), as
+# scripts/deepops/people.py check holds them.
+- name: Check the disk quota exceptions against their caps
+  ansible.builtin.assert:
+    that:
+      - disk_quota_exception_bounds.keys() | sort == ['days', 'factor', 'people', 'per_team']
+      - _disk_quota_exception_problems | length == 0
+    fail_msg: >-
+      disk_quota_exception_bounds is {factor, days, people, per_team}, and people.yml's
+      disk_quota_exceptions keep within it: {{ _disk_quota_exception_problems | join('; ') }}
+    quiet: true
+  when: disk_quota_state == 'present'
+
+- name: Check the accounts left as the file system holds them
+  ansible.builtin.assert:
+    that:
+      - disk_quota_left_alone is sequence and disk_quota_left_alone is not string
+      - disk_quota_left_alone | reject('string') | list | length == 0
+      - disk_quota_left_alone_roles is sequence and disk_quota_left_alone_roles is not string
+      - disk_quota_left_alone_roles | reject('string') | list | length == 0
+    fail_msg: disk_quota_left_alone is a list of logins, disk_quota_left_alone_roles a list of roster roles.
+    quiet: true
+  when: disk_quota_state == 'present'
+
 - name: "Make per-user disk quotas {{ disk_quota_state }}"
   ansible.builtin.include_tasks: "{{ disk_quota_state }}.yml"
   when: disk_quota_state != 'kept'

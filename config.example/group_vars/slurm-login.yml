@@ -37,6 +37,9 @@
 #disk_quota_filesystems:  # example
 #  /: {block_hard: 20G, inode_hard: 500k, report: false, roles: {admin: {block_hard: 100G, inode_hard: 1000k}}}
 #  /home: {block_hard: 10T, from: 2026-12-09}
+# On the node of [storage-scale-admin], its IBM Storage Scale file systems by their mount
+# points (host_vars; user quotas enforced there already, mmlsfs -Q):
+#disk_quota_filesystems: {/home: {block_hard: 3T}, /data: {block_hard: 40T}}  # example
 #disk_quota_projects: {}
 # The folders worth cleaning for the daily disk report, weighed weekly: base globs per
 # filesystem (the scratch space weighs its own: never list it here).

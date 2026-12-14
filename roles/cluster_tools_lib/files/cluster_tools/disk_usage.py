@@ -47,6 +47,13 @@ SPACE = (
 )
 # A limit announced and not enforced yet: the time the kernel holds it from (not drawn).
 STARTS = "disk_quota_limit_from_timestamp_seconds"
+# A temporary larger limit approved for the person (people.yml disk_quota_exceptions):
+# its factor and its days, from and until (the limit is back at until).
+EXCEPTION = (
+    ("factor", "disk_quota_exception_factor"),
+    ("from", "disk_quota_exception_from_timestamp_seconds"),
+    ("until", "disk_quota_exception_until_timestamp_seconds"),
+)
 FOLDERS = (("bytes", "disk_cleanup_candidate_bytes"), ("unused_days", "disk_cleanup_candidate_unused_days"))
 # Each person's folders by size (cluster_tools.cleanup Folders.sized: their largest one
 # by one, the rest of theirs as one figure).
@@ -98,7 +105,8 @@ NOTES = [
     "           level (a notice) and the limit (the kernel refuses the write past it; over\n"
     "           NFS the error comes at a later write, at fsync or at close, so check them; a\n"
     "           limit announced and not enforced yet, from the moment shown with it).\n"
-    "           The host itself answers `quota -s` with the live figures.\n"
+    "           The host itself answers `quota -s` with the live figures. An exception\n"
+    "           (a larger limit approved for a while) shows its factor and its end.\n"
     "  folders  the folders worth cleaning: unused past the stale period, the largest and\n"
     "           longest unused first, from each filesystem's last scan (its time shown; the\n"
     "           scans run on their own schedules, not daily everywhere).\n"
@@ -153,11 +161,18 @@ def collect(api, user, top):
         for k, v in _series(api, expr, ("filesystem",)).items():
             figures.setdefault(k, dict.fromkeys(f for f, _, _ in SPACE))[figure] = v
     starts = _series(api, f"max by (host, filesystem) ({STARTS}{{{selector}}})", ("filesystem",))
+    exceptions = {}
+    for figure, metric in EXCEPTION:
+        for k, v in _series(
+            api, f"max by (host, filesystem) ({metric}{{{selector}}})", ("filesystem",)
+        ).items():
+            exceptions.setdefault(k, {})[figure] = v if figure == "factor" else int(v)
     rows = [
-        {"where": where(*k, k in shared), **f, **({"from": int(starts[k])} if starts.get(k) else {})}
+        {"where": where(*k, k in shared), **f, **({"from": int(starts[k])} if starts.get(k) else {}),
+         **({"exception": exceptions[k]} if len(exceptions.get(k, {})) == len(EXCEPTION) else {})}
         for k, f in sorted(figures.items(), key=lambda r: place_key(r[0]))
         if f["used"] is not None
-    ]
+    ]  # fmt: skip
     found = {}
     for figure, expr in folders(selector).items():
         for k, v in _series(api, expr, ("filesystem", "path")).items():
@@ -227,6 +242,25 @@ def _when(seconds):
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(seconds))
 
 
+def _day(seconds):
+    """A day (an exception's from or until, its local midnight) as YYYY-MM-DD."""
+    return time.strftime("%Y-%m-%d", time.localtime(seconds))
+
+
+def exception_text(row, now):
+    """What the person's exception on ROW's filesystem does at NOW, or "": the factor and
+    its end while it holds, its start before, that it ended after."""
+    exc = row.get("exception")
+    if not exc:
+        return ""
+    factor = f"{exc['factor']:g}"
+    if now >= exc["until"]:
+        return f"{row['where']}: the exception (limit x{factor}) ended on {_day(exc['until'])}"
+    if now < exc["from"]:
+        return f"{row['where']}: limit x{factor} from {_day(exc['from'])} until {_day(exc['until'])}"
+    return f"{row['where']}: limit x{factor} (an exception) until {_day(exc['until'])}, then back"
+
+
 def _heading(theme, title, tally):
     """A section heading with nothing under it, its tally beside the title as a table's."""
     plain = "   ".join(t for t, _ in tally)
@@ -242,7 +276,8 @@ def _scanned(data, rows):
     return [("scanned " + ", ".join(scanned), "muted")] if scanned else []
 
 
-def render(data, theme):
+def render(data, theme, now=None):
+    now = time.time() if now is None else now
     who = data["user"]
     out = []
     grid = Grid(theme, ["WHERE", "USED", "WARN", "LIMIT", "FILES", "WARN", "LIMIT"],
@@ -262,8 +297,9 @@ def render(data, theme):
             ]
         )
     title = f"disk usage of {who}"
+    notes = [(t, "warn") for t in (exception_text(r, now) for r in data["space"]) if t]
     if data["space"]:
-        out.append(grid.render(title, [("warn: a notice   limit: writes refused", "sub")]))
+        out.append(grid.render(title, [("warn: a notice   limit: writes refused", "sub"), *notes]))
     else:
         out.append(_heading(theme, title, [(f"no space of {who} is counted on any filesystem", "muted")]))
     if data["folders"]:
@@ -323,7 +359,9 @@ def main(argv=None):
         data = collect(api, user, args.top)
         rows = [rules.disk(user, cfg, api, now), rules.scratch(user, cfg, api, now)]
         text = (
-            table(rows, theme, f"space of {user}") + render(data, theme) + scratch(user, cfg, args.top, now)
+            table(rows, theme, f"space of {user}")
+            + render(data, theme, now)
+            + scratch(user, cfg, args.top, now)
         )
         data.pop("user", None)
         return emit(USAGE, user, rows, args, theme, text, **data)

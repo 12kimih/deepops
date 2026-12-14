@@ -216,6 +216,28 @@ class RenderTests(unittest.TestCase):
                 self.assertEqual(disk_report.starts_at(data["space"][0]), said)
                 self.assertRegex(disk_usage.render(data, self.theme()), rf"5T from {said}\s")
 
+    def test_an_exception_shows_its_factor_and_its_end(self):
+        """A larger limit approved for a while (people.yml disk_quota_exceptions): the
+        person sees it with the day it ends, and that it ended once past it."""
+        start = int(disk_usage.time.mktime((2026, 12, 15, 0, 0, 0, 0, 0, -1)))
+        end = int(disk_usage.time.mktime((2027, 2, 13, 0, 0, 0, 0, 0, -1)))
+        labels = {"host": "nfs1", "filesystem": "/home", "user": "kim"}
+        series = merged(SERIES, {
+            "disk_quota_exception_factor": [{**labels, "value": 1.5}],
+            "disk_quota_exception_from_timestamp_seconds": [{**labels, "value": start}],
+            "disk_quota_exception_until_timestamp_seconds": [{**labels, "value": end}],
+        })  # fmt: skip
+        data = disk_usage.collect(FakePrometheus(series), "kim", 10)
+        self.assertEqual(data["space"][0]["exception"], {"factor": 1.5, "from": start, "until": end})
+        self.assertNotIn("exception", data["space"][1])
+        for now, said in (
+            (start + 3600, "nfs1:/home: limit x1.5 (an exception) until 2027-02-13, then back"),
+            (start - 3600, "nfs1:/home: limit x1.5 from 2026-12-15 until 2027-02-13"),
+            (end, "nfs1:/home: the exception (limit x1.5) ended on 2027-02-13"),
+        ):
+            with self.subTest(now=now):
+                self.assertIn(said, " ".join(disk_usage.render(data, self.theme(), now).split()))
+
     def test_the_folders_say_when_their_filesystem_was_scanned(self):
         # 2026-11-27: the help said "the last daily scan"; the home filesystem's is weekly
         data = disk_usage.collect(FakePrometheus(SERIES), "kim", 10)

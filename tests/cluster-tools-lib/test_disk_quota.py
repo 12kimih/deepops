@@ -227,6 +227,19 @@ class Apply(unittest.TestCase):
             "carol is no one's to release: limits set by hand stay",
         )
 
+    def test_an_account_that_is_not_a_person_is_named_once_and_left_as_it_is(self):
+        csv = f"alice,ok,ok,10,0,{20 * GB},,1,0,500000,\ncarol,ok,ok,10,{GB},{2 * GB},,1,0,0,\n"
+        host = FakeHost(quota_file=True, on=True, csv=csv)
+        self.assertEqual(plan(host, CFG), [])
+        self.assertEqual(
+            plan(host, CFG, "remove"),
+            ["setquota -u alice 0 0 0 0 /", "quotaoff -u /", "remove /aquota.user"],
+        )
+        values = prom.parse(dq.metrics(host, CFG, NOW))
+        self.assertEqual(values[prom.key("disk_quota_left_as_is", filesystem="/", user="carol")], "1")
+        self.assertNotIn(prom.key("disk_quota_left_as_is", filesystem="/", user="alice"), values)
+        self.assertEqual(dq.left_as_is_lines(host, CFG), ["/: not a person, left as it is: carol"])
+
     def test_accounting_only_sets_no_limit(self):
         steps = plan(FakeHost(), {"filesystems": {"/": {}}, "release": ["alice"], **LEVELS})
         self.assertFalse([s for s in steps if s.startswith("setquota -u ")])
@@ -502,6 +515,230 @@ class Announced(unittest.TestCase):
 
     def test_a_from_is_not_a_level(self):
         self.assertEqual(dq.levels("x", {"block_hard": "1T", "from": 5}, LEVELS)[1], TB)
+
+
+class Exceptions(unittest.TestCase):
+    """A person's temporary larger limit (people.yml disk_quota_exceptions): FACTOR times
+    their limit from its from to its until, set by the metrics run on both days with no
+    deploy, and exported while it is configured, so `usage storage` shows its end and an
+    alert names one past it."""
+
+    START, END = NOW, NOW + 60 * 86400
+    EXC = {"factor": 1.5, "from": NOW, "until": NOW + 60 * 86400}
+    CFG = {
+        "filesystems": {"/": {"alice": {"block_hard": "40T", "exception": EXC}}},
+        "release": ["alice"],
+        **LEVELS,
+    }
+    CSV = f"alice,ok,ok,2048,0,{40 * TB},,5,0,0,\n"
+
+    def test_the_factor_holds_from_its_from_until_its_until(self):
+        for now, hard in (
+            (self.START - 1, 40 * TB),
+            (self.START, 60 * TB),
+            (self.END - 1, 60 * TB),
+            (self.END, 40 * TB),
+        ):
+            with self.subTest(now=now):
+                self.assertEqual(
+                    dq.levels("alice", self.CFG["filesystems"]["/"]["alice"], LEVELS, now)[1], hard
+                )
+        self.assertEqual(dq.levels("alice", {"block_hard": "40T", "exception": self.EXC}, LEVELS)[1], 40 * TB,
+                         "no time: no exception")  # fmt: skip
+
+    def test_the_metrics_run_sets_it_on_its_day_and_takes_it_back_on_its_end(self):
+        host = FakeHost(quota_file=True, on=True, csv=self.CSV)
+        self.assertEqual([t for t, _ in dq.due_steps(host, self.CFG, self.START)],
+                         [f"setquota -u alice 0 {60 * TB} 0 0 /"])  # fmt: skip
+        raised = FakeHost(quota_file=True, on=True, csv=f"alice,ok,ok,2048,0,{60 * TB},,5,0,0,\n")
+        self.assertEqual(dq.due_steps(raised, self.CFG, self.START + 86400), [])
+        self.assertEqual([t for t, _ in dq.due_steps(raised, self.CFG, self.END)],
+                         [f"setquota -u alice 0 {40 * TB} 0 0 /"])  # fmt: skip
+
+    def test_it_is_exported_with_its_days_ended_or_not(self):
+        raised = FakeHost(quota_file=True, on=True, csv=f"alice,ok,ok,2048,0,{60 * TB},,5,0,0,\n")
+        labels = {"filesystem": "/", "user": "alice"}
+        for now in (self.START, self.END + 86400):
+            with self.subTest(now=now):
+                values = prom.parse(dq.metrics(raised, self.CFG, now))
+                self.assertEqual(values[prom.key("disk_quota_exception_factor", **labels)], "1.5")
+                self.assertEqual(values[prom.key("disk_quota_exception_from_timestamp_seconds", **labels)],
+                                 str(self.START))  # fmt: skip
+                self.assertEqual(values[prom.key("disk_quota_exception_until_timestamp_seconds", **labels)],
+                                 str(self.END))  # fmt: skip
+        values = prom.parse(dq.metrics(raised, self.CFG, self.START))
+        self.assertEqual(
+            values[prom.key("disk_quota_limit_bytes", kind="hard", **labels)], str(60 * TB * 1024)
+        )
+        self.assertNotIn(prom.key("disk_quota_limit_from_timestamp_seconds", **labels), values, "in force")
+
+
+# mmlsfs and mmrepquota -Y as Storage Scale 5.2.3 prints them (names changed).
+MMLSFS = """mmlsfs::HEADER:version:reserved:reserved:deviceName:fieldName:data:remarks:
+mmlsfs::0:1:::fs1:quotasAccountingEnabled:user;group;fileset::
+mmlsfs::0:1:::fs1:quotasEnforced:{enforced}::
+mmlsfs::0:1:::fs1:defaultQuotasEnabled:user;group;fileset::
+mmlsfs::0:1:::fs1:blockSize:16777216::
+mmlsfs::0:1:::fs1:perfilesetQuotas:{perfileset}::
+mmlsfs::0:1:::fs1:defaultMountPoint:%2Fdata::
+"""
+MMREPQUOTA_HEAD = (
+    "mmrepquota::HEADER:version:reserved:reserved:filesystemName:quotaType:id:name:blockUsage:blockQuota:"
+    "blockLimit:blockInDoubt:blockGrace:filesUsage:filesQuota:filesLimit:filesInDoubt:filesGrace:remarks:"
+    "quota:defQuota:fid:filesetname:\n"
+)
+
+
+def mmrepquota_row(uid, used, soft, hard, remarks="e"):
+    return (
+        f"mmrepquota::0:1:::fs1:USR:{uid}:{uid}:{used}:{soft}:{hard}:0:none:7:0:0:0:none:{remarks}:on:on:::\n"
+    )
+
+
+class FakeScale(FakeHost):
+    """A node of a Storage Scale cluster: fs1 mounted at /data, and IBM's commands."""
+
+    names = {1035: "dana", 1036: "eve", 1037: "finn"}
+
+    def __init__(self, rows="", enforced="user;group;fileset", perfileset="no", mount="/data"):
+        super().__init__()
+        self.files["/proc/self/mounts"] = f"/dev/sda4 / ext4 rw 0 0\nfs1 {mount} gpfs rw,relatime 0 0\n"
+        self.rows, self.attrs = rows, MMLSFS.format(enforced=enforced, perfileset=perfileset)
+
+    def run(self, argv, check=True, timeout=None):
+        if argv[0].startswith(dq.MMFS_BIN):
+            self.ran.append(argv)
+            command = argv[0].rsplit("/", 1)[1]
+            if command == "mmlsfs":
+                return self.attrs
+            if command == "mmrepquota":
+                assert "-n" in argv, "uids named here, as with repquota"
+                return MMREPQUOTA_HEAD + self.rows
+            return ""
+        return super().run(argv, check, timeout)
+
+
+SCALE = {"filesystems": {"/data": {u: {"block_hard": "40T"} for u in ("dana", "eve")}},
+         "release": ["dana", "eve", "finn"], **LEVELS}  # fmt: skip
+
+
+class StorageScale(unittest.TestCase):
+    """IBM Storage Scale: the file system's own user quotas, read with mmrepquota and set
+    with mmsetquota from the node that administers them; never turned on here."""
+
+    def test_users_with_the_same_limit_are_set_in_one_command_soft_zero(self):
+        host = FakeScale(
+            mmrepquota_row(1035, 100, 40 * TB, 40 * TB) + mmrepquota_row(1036, 5, 0, 0, "d_fsys")
+        )
+        self.assertEqual(plan(host, SCALE), [
+            f"{dq.MMFS_BIN}/mmsetquota fs1 --user dana,eve --block 0:{40 * TB}K --files 0:0"])  # fmt: skip
+        self.assertFalse([a for a in host.ran if a[0] in ("setquota", "quotaon", "quotacheck", "repquota")])
+
+    def test_a_host_that_matches_needs_nothing(self):
+        rows = mmrepquota_row(1035, 1, 0, 40 * TB) + mmrepquota_row(1036, 1, 0, 40 * TB)
+        self.assertEqual(plan(FakeScale(rows), SCALE), [])
+        self.assertEqual(dq.due_steps(FakeScale(rows), SCALE, NOW), [])
+
+    def test_the_hard_limit_is_rounded_up_to_the_block_size_as_scale_does(self):
+        cfg = {**SCALE, "filesystems": {"/data": {"dana": {"block_hard": "1000M"}}}}
+        block = 16 * 1024  # KiB: 16 MiB
+        rounded = -(-1000 * 1024 // block) * block
+        self.assertEqual(plan(FakeScale(mmrepquota_row(1035, 1, 0, rounded)), cfg), [], "reads back as set")
+        values = prom.parse(dq.metrics(FakeScale(mmrepquota_row(1035, 1, 0, rounded)), cfg, NOW))
+        self.assertEqual(values[prom.key("disk_quota_limit_bytes", kind="hard", filesystem="/data", user="dana")],
+                         str(rounded * 1024))  # fmt: skip
+        self.assertNotIn(
+            prom.key("disk_quota_limit_from_timestamp_seconds", filesystem="/data", user="dana"), values
+        )
+
+    def test_a_released_user_goes_back_to_the_default_quota_never_to_none(self):
+        rows = (mmrepquota_row(1035, 1, 0, 40 * TB) + mmrepquota_row(1036, 1, 0, 40 * TB)
+                + mmrepquota_row(1037, 1, 40 * TB, 40 * TB) + mmrepquota_row(1038, 1, 0, 0))  # fmt: skip
+        self.assertEqual(plan(FakeScale(rows), {**SCALE, "release": ["dana", "eve", "finn", "1038"]}),
+                         [f"{dq.MMFS_BIN}/mmedquota -d -u finn fs1"])  # fmt: skip
+        defaults = mmrepquota_row(1035, 1, 0, 40 * TB) + mmrepquota_row(1036, 1, 0, 40 * TB) \
+            + mmrepquota_row(1037, 1, 40 * TB, 40 * TB, "d_fsys")  # fmt: skip
+        self.assertEqual(plan(FakeScale(defaults), SCALE), [], "already the file system's default")
+
+    def test_accounts_that_are_not_people_keep_what_scale_holds_for_them(self):
+        """A service's account (svc) and a uid no roster names (1038) with limits of
+        their own are never given mmsetquota or mmedquota -d, whatever the run; one on
+        the default (1040) is not named either."""
+        rows = (mmrepquota_row(1035, 1, 0, 40 * TB) + mmrepquota_row(1036, 1, 0, 0)
+                + mmrepquota_row(1039, 9, 3 * TB, 3 * TB) + mmrepquota_row(1038, 9, 0, 0)
+                + mmrepquota_row(1040, 9, 40 * TB, 40 * TB, "d_fsys"))  # fmt: skip
+        host = FakeScale(rows)
+        host.names = {**FakeScale.names, 1039: "svc"}
+        self.assertEqual(plan(host, SCALE), [
+            f"{dq.MMFS_BIN}/mmsetquota fs1 --user eve --block 0:{40 * TB}K --files 0:0"])  # fmt: skip
+        self.assertEqual(plan(host, SCALE, "remove"), [f"{dq.MMFS_BIN}/mmedquota -d -u dana fs1"])
+        self.assertEqual(
+            [t for t, _ in dq.due_steps(host, SCALE, NOW)], plan(host, SCALE), "the metrics run alike"
+        )
+        values, left = dq.measure(host, SCALE, NOW)
+        self.assertEqual(left, {"/data": ["svc", "1038"]})
+        for user in ("svc", "1038"):
+            self.assertEqual(values[prom.key("disk_quota_left_as_is", filesystem="/data", user=user)], 1)
+        self.assertEqual(
+            values[prom.key("disk_quota_limit_bytes", kind="hard", filesystem="/data", user="svc")],
+            3 * TB * 1024,
+        )
+        self.assertNotIn(prom.key("disk_quota_left_as_is", filesystem="/data", user="1040"), values)
+        self.assertEqual(dq.left_as_is_lines(host, SCALE), ["/data: not a person, left as it is: svc, 1038"])
+        self.assertFalse([a for a in host.ran if "svc" in " ".join(a) or "1038" in " ".join(a)])
+
+    def test_quotas_not_enforced_are_refused_and_never_turned_on(self):
+        for host, said in (
+            (FakeScale(enforced="none"), "not enforced"),
+            (FakeScale(enforced="group;fileset"), "not enforced"),
+            (FakeScale(perfileset="yes"), "per fileset"),
+            (FakeScale(mount="/srv/data"), "not fs1's mount point /data"),
+        ):
+            with self.subTest(said=said):
+                cfg = {
+                    **SCALE,
+                    "filesystems": {
+                        host.files["/proc/self/mounts"].split()[-5]: {"dana": {"block_hard": "1T"}}
+                    },
+                }
+                with self.assertRaisesRegex(dq.Error, said):
+                    plan(host, cfg)
+                [(text, act)] = dq.due_steps(host, cfg, NOW)
+                with self.assertRaisesRegex(dq.Error, "disk-quota.yml"):
+                    act()
+                self.assertFalse([a for a in host.ran if "mmchfs" in a[0] or "mmsetquota" in a[0]])
+
+    def test_usage_and_limits_by_login_a_negative_usage_as_zero(self):
+        rows = mmrepquota_row(1035, 2048, 0, 40 * TB) + mmrepquota_row(1036, -5, 0, 40 * TB)
+        values = prom.parse(dq.metrics(FakeScale(rows), SCALE, NOW))
+        self.assertEqual(
+            values[prom.key("disk_quota_used_bytes", filesystem="/data", user="dana")], str(2048 * 1024)
+        )
+        self.assertEqual(values[prom.key("disk_quota_used_bytes", filesystem="/data", user="eve")], "0")
+        self.assertEqual(values[prom.key("disk_quota_limit_bytes", kind="warn", filesystem="/data", user="dana")],
+                         str(int(40 * TB * 0.9) * 1024))  # fmt: skip
+
+    def test_an_exception_is_set_with_mmsetquota_on_its_day(self):
+        exc = {"factor": 1.5, "from": NOW, "until": NOW + 86400}
+        cfg = {**SCALE, "filesystems": {"/data": {"dana": {"block_hard": "40T", "exception": exc}}}}
+        host = FakeScale(mmrepquota_row(1035, 1, 0, 40 * TB))
+        self.assertEqual([t for t, _ in dq.due_steps(host, cfg, NOW)],
+                         [f"{dq.MMFS_BIN}/mmsetquota fs1 --user dana --block 0:{60 * TB}K --files 0:0"])  # fmt: skip
+        self.assertEqual(dq.due_steps(host, cfg, NOW + 86400), [], "ended: 40T again, as set")
+
+    def test_removal_gives_back_the_default_and_leaves_quotas_on(self):
+        rows = mmrepquota_row(1035, 1, 0, 40 * TB) + mmrepquota_row(1036, 1, 0, 0, "i")
+        self.assertEqual(plan(FakeScale(rows), SCALE, "remove"), [f"{dq.MMFS_BIN}/mmedquota -d -u dana fs1"])
+
+    def test_a_listing_without_a_figure_is_an_error_never_a_zero(self):
+        host = FakeScale()
+        host.rows = ""
+        head = MMREPQUOTA_HEAD.replace("blockLimit:", "")
+        host.run = lambda argv, check=True, timeout=None: (
+            head + "mmrepquota::0:1:::fs1:USR:1035:1035:1:0:0:none:7:0:0:0:none:e:on:on:::\n"
+            if argv[0].endswith("mmrepquota") else FakeScale.run(host, argv, check, timeout))  # fmt: skip
+        with self.assertRaisesRegex(dq.Error, "blockLimit"):
+            dq.metrics(host, SCALE, NOW)
 
 
 class Cli(unittest.TestCase):

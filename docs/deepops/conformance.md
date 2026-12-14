@@ -243,7 +243,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | deploy_defaults | NGC TensorFlow container (validation) | `25.02-tf2-py3` | pending |  |
 | deploy_defaults | Python container (validation) | `3.15-slim` | pending |  |
 | deploy_defaults | Alpine container (user-path suite) | `3.25` | pending |  |
-| disk_quota | quota tools (quota) | `ubuntu-24.04` | 12 requirements | `quotacheck-live` (storage D1, 2027-01-05 other)<br>`nfs-write-errors` (storage D2, 2026-12-31 user)<br>`io-class` (storage D3 unverified claim, 2027-01-05 other) |
+| disk_quota | quota tools (quota) | `ubuntu-24.04, rocky-9` | 12 requirements | `quotacheck-live` (storage D1, 2027-01-05 other)<br>`nfs-write-errors` (storage D2, 2026-12-31 user)<br>`io-class` (storage D3 unverified claim, 2027-01-05 other) |
 | dns_resolver | unbound | `ubuntu-24.04` | 6 requirements | `reload-keep-cache` (os-base D-F1, 2027-01-05 other)<br>`upgrade-restart` (os-base D-F2, 2027-01-05 other) |
 | dns_resolver | systemd-resolved | `ubuntu-24.04` | 5 requirements | `empty-dns-reset` (os-base D-F4 unverified claim, 2027-01-05 other)<br>`docker-resolv-conf` (os-base D-F5 unverified claim, 2027-01-05 other) |
 | dns_resolver | unbound (Rocky Linux package) | `rocky-9` | 3 requirements |  |
@@ -342,7 +342,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | sssd_client | SSSD and authselect (Rocky Linux) | `rocky-9, rocky-10` | 8 requirements |  |
 | stale_files | rpm (configuration file copies) | `rocky-9, rocky-10` | 4 requirements |  |
 | standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 8 requirements |  |
-| storage_scale_client | IBM Storage Scale | `5.2.3-6.5` | 21 requirements |  |
+| storage_scale_client | IBM Storage Scale | `5.2.3-6.5` | 26 requirements |  |
 | storage_scale_client | IBM Storage Scale GSKit (gpfs.gskit) | `8.0.55-19.1` | 1 requirements |  |
 | tigervnc | tigervnc | `1.16.2` | 3 requirements |  |
 | warewulf | Warewulf | `4.7.2` | 35 requirements |  |

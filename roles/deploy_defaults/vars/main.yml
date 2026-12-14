@@ -542,7 +542,8 @@ deepops_component_registry:
     hardware: infiniband
     rules:
       - {switch: "{{ slurm_enable_rdma_core }}", group: slurm-cluster}
-  # The login nodes' disks, the home server's /home and the scratch server's /scratch
+  # The login nodes' disks, the home server's /home, the scratch server's /scratch and
+  # the IBM Storage Scale file systems, set from the node that administers them
   # (disk_quota_filesystems per host).
   disk_quota:
     user: [tool_usage_storage, policy_disk_limits]
@@ -550,6 +551,7 @@ deepops_component_registry:
       - {switch: "{{ slurm_enable_disk_quota }}", group: slurm-login}
       - {switch: "{{ slurm_enable_disk_quota }}", group: slurm-nfs}
       - {switch: "{{ slurm_enable_disk_quota }}", group: scratch-server}
+      - {switch: "{{ slurm_enable_disk_quota }}", group: storage-scale-admin}
       - {switch: "{{ server_enable_disk_quota }}", group: server-cluster}
   # The temporary directories on the host's own disk (local_disk_devices), before each
   # login's own instances of them are made there.

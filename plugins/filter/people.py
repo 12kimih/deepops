@@ -43,6 +43,12 @@ A roster file declares the roles a site uses and the people:
         roles: [admin]
         disk_quota:               # optional, per filesystem, over the site's limits
           /home: {block_hard: 20T}  # there (roles/disk_quota)
+        disk_quota_exceptions:    # optional, per filesystem: a larger limit for a
+          /data:                  # while, approved (quota_exception_problems)
+            factor: 1.5           # times the limit they have there without it
+            from: 2026-12-15      # the day it starts (its midnight)
+            until: 2027-02-13     # the day it ends (its midnight): the limit is back
+            reason: paper deadline
         status: active            # active (default), left or purged
         ends: 2027-02-28          # optional: the last day of membership (graduation)
         ssh_keys:                 # optional: their OpenSSH public keys, one line each,
@@ -127,6 +133,7 @@ KEYS = {
     "roles",
     "status",
     "disk_quota",
+    "disk_quota_exceptions",
     "ends",
     "ssh_keys",
 }
@@ -141,6 +148,15 @@ QUOTA_KEYS = ("block_hard", "inode_hard")  # warn levels: cluster_user_warn_frac
 # or a day and an hour, plugins/filter/days.py; none: at once). Before it the limit is announced: shown and
 # warned about, never set (roles/disk_quota).
 LIMIT_KEYS = QUOTA_KEYS + ("from",)
+# A temporary larger limit on one filesystem (a person's disk_quota_exceptions): every
+# key required. factor multiplies the limits they have there without it; from and until
+# are days, the exception holding from from's midnight to until's.
+EXCEPTION_KEYS = ("factor", "from", "until", "reason")
+# The most an exception may give, and how many may hold at once (roles/disk_quota
+# disk_quota_exception_bounds, which a site may change; tests/people holds the two equal):
+# factor, the largest factor; days, the longest from..until; people, the most people
+# with one at once on the cluster; per_team, the most people of one team at once.
+EXCEPTION_CAPS = {"factor": 1.5, "days": 60, "people": 5, "per_team": 1}
 # A filesystem's keys in disk_quota_filesystems beside its limits: the limits of the
 # people holding a role there ({role: limits}), and whether the daily disk report shows
 # it (report: false: a guard on a host's own disk, not a place people keep data).
@@ -518,11 +534,13 @@ def _sorted_keys(keys):
     return sorted(keys, key=str)
 
 
-def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=()):
+def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exception_caps=None):
     """Problems in a roster document, as a list of messages; empty means valid. Any
     shape of document is reported, never raised on. UID_MIN and UID_MAX bound a person's
     IDs (a gid must lie between them); RESERVED_IDS holds the IDs no person's own group may
-    take (the system accounts' and groups', people_reserved_ids)."""
+    take (the system accounts' and groups', people_reserved_ids). EXCEPTION_CAPS (the
+    site's disk_quota_exception_bounds) holds the disk quota exceptions to their caps too;
+    without them only their shape is checked (quota_exception_problems)."""
     if not isinstance(roster, dict) or not isinstance(roster.get("people"), dict):
         return ["the roster must be a mapping with a `people` mapping"]
     problems = [f"{key}: unknown top-level key" for key in _sorted_keys(set(roster) - TOP_KEYS)]
@@ -649,7 +667,7 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=()):
                 "(several_accounts): each association is its own fair share"
             )
         if status == "left":
-            for key in ("roles", "accounts"):
+            for key in ("roles", "accounts", "disk_quota_exceptions"):
                 if p.get(key):
                     problems.append(f"{where}.{key}: must be empty for someone who has left")
         elif status == "purged":
@@ -662,6 +680,7 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=()):
                 if p.get(key) in (None, ""):
                     problems.append(f"{where}.{key}: required for an active Slurm user")
     problems += gid_problems(roster["people"], uid_min, uid_max, reserved_ids)
+    problems += quota_exception_problems(roster, exception_caps)
     return problems + project_problems(roster, uid_min)
 
 
@@ -1667,12 +1686,202 @@ def people_disk_quotas(people, filesystems):
     ({filesystem: the site's limits there, a mapping of LIMIT_KEYS, with SITE_KEYS}) the
     site's, over them the limits of a role they hold (roles), over those their own
     disk_quota for it, its from as Unix time. Someone with none there is left out of it:
-    not limited there."""
+    not limited there. A person's exception there (disk_quota_exceptions) goes with their
+    limits as "exception": {factor, from, until}, the days as Unix time (their local
+    midnights): the tool applies it from from and drops it at until, with no deploy. One
+    for a filesystem that does not limit them is refused: a factor of no limit."""
     out = _disk_limits(people, filesystems)
     for mount, limits in out.items():
         for lim in limits.values():
             if "from" in lim:  # as Unix time, the tool's reading: a day's midnight, an hour's own moment
                 lim["from"] = days.moment_start(lim["from"]) if _day_ok(lim["from"]) else _bad_day(mount)
+    for name, p in sorted(_active(people).items()):
+        for mount, exc in sorted(((p or {}).get("disk_quota_exceptions") or {}).items()):
+            if mount not in out:
+                continue  # another host's filesystem
+            if name not in out[mount]:
+                _filter_error(
+                    f"people.{name}.disk_quota_exceptions[{mount}]: {name} has no limit on {mount}"
+                    " to raise (disk_quota_filesystems, their disk_quota)"
+                )
+            problems = _exception_shape(f"people.{name}.disk_quota_exceptions[{mount}]", exc)
+            if problems:
+                _filter_error("; ".join(problems))
+            out[mount][name]["exception"] = {
+                "factor": float(exc["factor"]),
+                "from": days.day_start(exc["from"]),
+                "until": days.day_start(exc["until"]),
+            }
+    return out
+
+
+def _exception_shape(where, exc):
+    """Problems of one exception EXC (a mapping of EXCEPTION_KEYS), WHERE naming it."""
+    if not isinstance(exc, dict):
+        return [f"{where}: a mapping of {', '.join(EXCEPTION_KEYS)}"]
+    problems = [f"{where}.{k}: unknown key" for k in _sorted_keys(set(exc) - set(EXCEPTION_KEYS))]
+    problems += [f"{where}.{k}: required" for k in EXCEPTION_KEYS if exc.get(k) in (None, "")]
+    factor = exc.get("factor")
+    if factor is not None and (
+        isinstance(factor, bool) or not isinstance(factor, (int, float)) or factor <= 1
+    ):
+        problems.append(f"{where}.factor: a number above 1 (1.5: half as much again)")
+    for k in ("from", "until"):
+        if exc.get(k) in (None, ""):
+            continue
+        try:
+            days.parse(exc[k])
+        except (TypeError, ValueError):
+            problems.append(f"{where}.{k}: a day, YYYY-MM-DD")
+    if not problems and days.parse(exc["until"]) <= days.parse(exc["from"]):
+        problems.append(f"{where}.until: after from")
+    if exc.get("reason") is not None and not isinstance(exc["reason"], str):
+        problems.append(f"{where}.reason: text, why the exception was approved")
+    return problems
+
+
+def _exception_spans(people):
+    """{login: [(from, until), ...]}, each active person's exceptions as days, the
+    overlapping ones joined: when they hold one (on any filesystem). Exceptions whose
+    shape is wrong are left out (their own problems say so)."""
+    out = {}
+    for name, p in _active({n: p for n, p in (people or {}).items() if isinstance(p, dict)}).items():
+        spans = []
+        exceptions = p.get("disk_quota_exceptions")
+        for mount, exc in exceptions.items() if isinstance(exceptions, dict) else ():
+            if not _exception_shape(mount, exc):
+                spans.append((days.parse(exc["from"]), days.parse(exc["until"])))
+        joined = []
+        for start, end in sorted(spans):
+            if joined and start <= joined[-1][1]:
+                joined[-1] = (joined[-1][0], max(end, joined[-1][1]))
+            else:
+                joined.append((start, end))
+        if joined:
+            out[name] = joined
+    return out
+
+
+def _most_at_once(spans):
+    """(the most people holding an exception at once, the first day it happens, who) of
+    SPANS ({login: [(from, until), ...]}, each until the first day without it)."""
+    starts = sorted({start for joined in spans.values() for start, _ in joined})
+    best = (0, None, [])
+    for day in starts:
+        holding = sorted(n for n, joined in spans.items() if any(s <= day < e for s, e in joined))
+        if len(holding) > best[0]:
+            best = (len(holding), day, holding)
+    return best
+
+
+def person_teams(roster, person):
+    """PERSON's teams: their own Slurm accounts in the roster (`accounts`) beyond the
+    roster's member_accounts, which every member holds alike. A person with none is in
+    no team: only the cluster-wide cap holds them."""
+    shared = set(((roster or {}).get("member_accounts") or {}))
+    accounts = (person or {}).get("accounts") or {}
+    return sorted(set(accounts) - shared) if isinstance(accounts, dict) else []
+
+
+def quota_exception_problems(roster, caps=None):
+    """Problems of the disk quota exceptions in ROSTER (people.<login>.disk_quota_exceptions:
+    {filesystem: {factor, from, until, reason}}), as a list of messages; empty means
+    valid. The shape always: every key of EXCEPTION_KEYS, factor a number above 1, from
+    and until days (YYYY-MM-DD) with until after from, reason text. With CAPS (a mapping
+    of EXCEPTION_CAPS' keys, the site's disk_quota_exception_bounds) their caps too: factor
+    at most caps.factor, until at most caps.days after from, at most caps.people people
+    holding one on any day, and at most caps.per_team of one team (person_teams) on any
+    day. The caps are of days, never of today, so a roster that passed stays valid as
+    time goes by; an exception past its until is reported (people_quota_exceptions_expired,
+    the disk quota metrics), never refused here. The one validation of the shape:
+    scripts/deepops/people.py and the cluster bot write it through this."""
+    people = (roster or {}).get("people") if isinstance(roster, dict) else None
+    if not isinstance(people, dict):
+        return []
+    problems = []
+    for name, p in people.items():
+        exceptions = (p or {}).get("disk_quota_exceptions") if isinstance(p, dict) else None
+        if exceptions is None:
+            continue
+        where = f"people.{name}.disk_quota_exceptions"
+        if not isinstance(exceptions, dict) or not all(
+            isinstance(m, str) and m.startswith("/") for m in exceptions
+        ):
+            problems.append(
+                f"{where}: filesystem -> {{{', '.join(EXCEPTION_KEYS)}}} (/data: {{factor: 1.5, ...}})"
+            )
+            continue
+        for mount, exc in exceptions.items():
+            shape = _exception_shape(f"{where}[{mount}]", exc)
+            problems += shape
+            if shape or caps is None:
+                continue
+            if exc["factor"] > float(caps["factor"]):
+                problems.append(
+                    f"{where}[{mount}].factor: at most {caps['factor']} (disk_quota_exception_bounds)"
+                )
+            span = (days.parse(exc["until"]) - days.parse(exc["from"])).days
+            if span > int(caps["days"]):
+                problems.append(
+                    f"{where}[{mount}]: {span} days from from to until, at most {caps['days']}"
+                    " (disk_quota_exception_bounds)"
+                )
+    if caps is None:
+        return problems
+    spans = _exception_spans(people)
+    count, day, who = _most_at_once(spans)
+    if count > int(caps["people"]):
+        problems.append(
+            f"disk_quota_exceptions: {count} people hold one on {day.isoformat()} ({', '.join(who)}),"
+            f" at most {caps['people']} at once (disk_quota_exception_bounds)"
+        )
+    teams = {}
+    for name in spans:
+        for team in person_teams(roster, people[name]):
+            teams.setdefault(team, {})[name] = spans[name]
+    for team, members in sorted(teams.items()):
+        count, day, who = _most_at_once(members)
+        if count > int(caps["per_team"]):
+            problems.append(
+                f"disk_quota_exceptions: {count} people of team {team} hold one on {day.isoformat()}"
+                f" ({', '.join(who)}), at most {caps['per_team']} of a team at once (disk_quota_exception_bounds)"
+            )
+    return problems
+
+
+def people_quota_left_alone(people, logins, roles):
+    """{login: person} of PEOPLE less the accounts the disk quota tool leaves as the file
+    system holds them (not people: a service's, a vendor's, the last-resort ones): each
+    of LOGINS, and each login holding one of ROLES. Their limits are never set nor lifted
+    (roles/disk_quota); one with disk_quota_exceptions is refused, an exception of a
+    limit never set."""
+    roles, logins = set(roles or []), set(logins or [])
+    left = {n for n, p in (people or {}).items() if n in logins or roles & set((p or {}).get("roles") or [])}
+    for name in sorted(left):
+        if ((people or {}).get(name) or {}).get("disk_quota_exceptions"):
+            _filter_error(
+                f"people.{name}.disk_quota_exceptions: {name} is left as the file system holds"
+                " them (disk_quota_left_alone, disk_quota_left_alone_roles), never limited here"
+            )
+    return {n: p for n, p in (people or {}).items() if n not in left}
+
+
+def people_quota_exceptions_expired(people, today=None):
+    """[{login, filesystem, until}] of the exceptions past their until on TODAY (the
+    limit is back): what the roster should drop, by login and filesystem."""
+    day = _today(today)
+    out = []
+    for name, p in sorted((people or {}).items(), key=lambda item: str(item[0])):
+        exceptions = p.get("disk_quota_exceptions") if isinstance(p, dict) else None
+        if not isinstance(exceptions, dict):
+            continue  # none, or a shape check() names
+        for mount, exc in sorted(exceptions.items(), key=lambda item: str(item[0])):
+            try:
+                until = days.parse((exc or {}).get("until"))
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if until is not None and until <= day:
+                out.append({"login": name, "filesystem": mount, "until": until.isoformat()})
     return out
 
 
@@ -1813,11 +2022,11 @@ def people_disk_limited(people, filesystems_each):
     return any(any(_disk_limits(people, fs or {}).values()) for fs in filesystems_each)
 
 
-def people_check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=()):
+def people_check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exception_caps=None):
     """The roster unchanged, or an error listing every problem (check)."""
     from ansible.errors import AnsibleFilterError
 
-    problems = check(roster, uid_min, uid_max, reserved_ids)
+    problems = check(roster, uid_min, uid_max, reserved_ids, exception_caps)
     if problems:
         raise AnsibleFilterError("invalid people roster:\n  " + "\n  ".join(problems))
     return roster
@@ -1851,6 +2060,9 @@ class FilterModule:
             "people_disk_quotas": people_disk_quotas,
             "people_disk_limited": people_disk_limited,
             "people_disk_unreported": people_disk_unreported,
+            "people_quota_exception_problems": quota_exception_problems,
+            "people_quota_exceptions_expired": people_quota_exceptions_expired,
+            "people_quota_left_alone": people_quota_left_alone,
             "people_slice_limits": people_slice_limits,
             "people_check": people_check,
             "people_project_groups": people_project_groups,

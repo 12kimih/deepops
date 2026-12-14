@@ -99,6 +99,11 @@ people:
     slack: U0BOB0002
     accounts:
       team-a: {}
+    # A larger limit for a while, approved by the administrators: factor times his limit
+    # on a filesystem from the day `from` to the day `until` (its midnight: the limit is
+    # back), within roles/disk_quota's disk_quota_exception_bounds (docs/deepops/disk-quota.md).
+    #disk_quota_exceptions:
+    #  /scratch: {factor: 1.5, from: 2026-12-15, until: 2027-02-13, reason: paper deadline}
   dave:
     uid: 1004
     slack: U0DAVE004

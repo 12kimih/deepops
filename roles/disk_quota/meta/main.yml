@@ -12,6 +12,6 @@ galaxy_info:
   namespace: deepops
   role_name: disk_quota
   author: DeepOps
-  description: Per-user disk quotas on local ext4 filesystems, with usage metrics
+  description: Per-user disk quotas on local ext4 and XFS and on IBM Storage Scale file systems, with usage metrics
   license: BSD-3-Clause
   min_ansible_version: "2.17"

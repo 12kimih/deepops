@@ -1,7 +1,9 @@
 ---
 # present, absent or kept (docs/deepops/component-state.md): per-user disk quotas on
-# local ext4 and XFS filesystems and per-directory (project) quotas (cluster_tools.disk_quota). A deploy sets it from
-# deepops_components (slurm_enable_disk_quota, on slurm-login and slurm-nfs): a login
+# local ext4 and XFS filesystems and on IBM Storage Scale file systems, and per-directory
+# (project) quotas (cluster_tools.disk_quota). A deploy sets it from deepops_components
+# (slurm_enable_disk_quota, on slurm-login, slurm-nfs, scratch-server and
+# storage-scale-admin): a login
 # node shares its disk with whatever else runs there (on a small cluster the controller,
 # its database and the logs), and one user's /tmp, /var/tmp or enroot cache could fill
 # it; the home server's /home is everyone's. docs/deepops/disk-quota.md.
@@ -43,7 +45,38 @@ disk_quota_state: present
 # the metrics run with no deploy, on a filesystem whose quotas are on. A site that
 # starts its limits when a maintenance window ends reads that from its schedule
 # ({after: the window}, plugins/filter/schedule.py).
+#
+# A filesystem may be an IBM Storage Scale (GPFS) file system's mount point, on a node of
+# the storage cluster that runs its administration commands (the group
+# storage-scale-admin): the same limits, set with mmsetquota and enforced by the file
+# system for every node that mounts it (docs/deepops/disk-quota.md, "IBM Storage
+# Scale"). Its user quotas must be enforced there already (mmlsfs -Q): turning them on is
+# the storage cluster's administrators', and the role stops, saying so, while they are not.
 disk_quota_filesystems: {"/": {}}
+
+# The caps of a person's temporary larger limit (people.yml disk_quota_exceptions:
+# {filesystem: {factor, from, until, reason}}, plugins/filter/people.py): the largest
+# factor of their limit, the most days from from to until, the most people holding one on
+# the same day on the cluster, and the most of one team (their own Slurm accounts beyond
+# the roster's member_accounts) on the same day. A deploy refuses a roster past them, as
+# `scripts/deepops/people.py check` does with the site's caps. The limit grows on from and
+# is back on until with no deploy (the metrics run); an exception past its until is
+# reported (DiskQuotaExceptionExpired) for its entry to go from the roster.
+disk_quota_exception_bounds: {factor: 1.5, days: 60, people: 5, per_team: 1}
+
+# The Slurm accounts every member holds (the roster's member_accounts), which make no
+# team for the per_team cap. A site with a roster sets it from the roster it loads:
+# "{{ people_roster.member_accounts | default({}) }}".
+disk_quota_member_accounts: {}
+
+# The accounts the roster lists that are not people (a service's, a vendor's), whose limits
+# are left as the file system holds them: never set nor lifted here (on Storage Scale never
+# given mmsetquota or mmedquota -d), as with every account the roster does not name. Each
+# run names the ones holding a limit of their own, "not a person, left as it is"
+# (disk_quota_left_as_is), which no alert reads. Those with a role of
+# disk_quota_left_alone_roles are left so too; a site lists the others by login.
+disk_quota_left_alone: []
+disk_quota_left_alone_roles: [break_glass]
 
 # Files allowed per TiB of a block_hard where no inode_hard is set, to two significant
 # figures, so the file count follows the space (3000000: a full quota's files average a

@@ -6,16 +6,26 @@ _disk_quota_scan_textfile: "{{ node_exporter_prom_dir }}/disk-quota-scan.prom"
 _disk_quota_scan_kept: "{{ node_exporter_prom_keep_dir }}/disk-quota-scan.prom"
 _disk_quota_units: [disk-quota.service, disk-quota.timer, disk-quota-scan.service, disk-quota-scan.timer]
 _disk_quota_roster: "{{ people | default({}) }}"
+# The people whose limits the tool sets and lifts: the roster less the accounts left as the
+# file system holds them (disk_quota_left_alone, disk_quota_left_alone_roles).
+_disk_quota_people: >-
+  {{ _disk_quota_roster | people_quota_left_alone(disk_quota_left_alone, disk_quota_left_alone_roles) }}
+# The roster as its check reads it: the people, and the Slurm accounts every member holds
+# (member_accounts, which make no team).
+_disk_quota_exception_problems: >-
+  {{ {'people': _disk_quota_roster, 'member_accounts': disk_quota_member_accounts}
+     | people_quota_exception_problems(disk_quota_exception_bounds) }}
 # The projects' owners the roster does not name as active (none: the check passes).
 _disk_quota_owners_unknown: >-
   {{ disk_quota_projects.values() | map(attribute='owners', default=[]) | flatten | unique
      | difference(_disk_quota_roster | people_active | list) | sort }}
 _disk_quota_cfg:
-  filesystems: "{{ _disk_quota_roster | people_disk_quotas(disk_quota_filesystems) }}"
+  filesystems: "{{ _disk_quota_people | people_disk_quotas(disk_quota_filesystems) }}"
   unreported: "{{ disk_quota_filesystems | people_disk_unreported }}"
-  # Everyone the roster names: where a filesystem no longer limits them (left, or
-  # limited no longer), what they had there is lifted.
-  release: "{{ _disk_quota_roster | list | sort }}"
+  # Every person the roster names: where a filesystem no longer limits them (left, or
+  # limited no longer), what they had there is lifted. The accounts left alone are not
+  # here, so nothing of theirs is lifted.
+  release: "{{ _disk_quota_people | list | sort }}"
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"
   inodes_per_tib: "{{ disk_quota_inodes_per_tib | int }}"
   projects: "{{ disk_quota_projects | project_filesystems(ansible_facts.mount_points) }}"

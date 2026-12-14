@@ -44,7 +44,10 @@ A person's life in the roster:
 
 The rules live in plugins/filter/people.py (check, and the roster_* editors the cluster
 bot uses too), which the playbooks apply through the people_check filter, so a roster
-that passes here is one the deploy accepts.
+that passes here is one the deploy accepts. check also holds the disk quota exceptions
+(disk_quota_exceptions) to the config's disk_quota_exception_bounds (roles/disk_quota's,
+as the deploy does), and names each one past its end, for its entry to go (a note: it
+fails nothing).
 
 import drafts a roster from a host's live accounts, for a site moving onto deepops:
 `getent passwd` and `getent group` saved to files (either may be -, standard input),
@@ -127,6 +130,13 @@ def system_ids(config=CONFIG):
     accounts = merged(data["system_accounts_declared"], site_settings(config, "system_account_ids", {}) or {})
     groups = merged(data["system_groups_declared"], site_settings(config, "system_group_ids", {}) or {})
     return set(people.people_reserved_ids(accounts, groups))
+
+
+def exception_bounds(config=CONFIG):
+    """disk_quota_exception_bounds as CONFIG's group_vars give it, else roles/disk_quota's
+    default: the caps the deploy holds disk_quota_exceptions to."""
+    default = role_defaults("disk_quota")["disk_quota_exception_bounds"]
+    return site_settings(config, "disk_quota_exception_bounds", default)
 
 
 def people_defaults():
@@ -223,10 +233,16 @@ def cmd_check(args):
     failed, d = False, people_defaults()
     for path in files:
         # The numbers of the configuration the roster is in.
-        problems = people.check(yaml_load.load(path.read_text()), int(d["people_uid_min"]),
-                                int(d["people_uid_max"]), system_ids(path.parent))  # fmt: skip
+        roster = yaml_load.load(path.read_text())
+        problems = people.check(roster, int(d["people_uid_min"]), int(d["people_uid_max"]),
+                                system_ids(path.parent), exception_bounds(path.parent))  # fmt: skip
         for problem in problems:
             print(f"{path}: {problem}", file=sys.stderr)
+        for e in people.people_quota_exceptions_expired(
+            (roster or {}).get("people") if isinstance(roster, dict) else {}
+        ):
+            print(f"{path}: note: people.{e['login']}.disk_quota_exceptions[{e['filesystem']}] ended on"
+                  f" {e['until']}: remove it", file=sys.stderr)  # fmt: skip
         failed |= bool(problems)
     return 1 if failed else 0
 
