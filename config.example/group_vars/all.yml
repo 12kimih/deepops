@@ -277,6 +277,9 @@
 # The dpkg foreign architectures a host keeps (i386 for 32-bit programs); another one goes
 # with its packages.
 #host_baseline_foreign_architectures: []
+# Directories written by root alone, with their direct subdirectories (a hand chmod
+# g+w is undone); [] leaves them.
+#host_baseline_root_only_dirs: [/usr/local]
 # The site's own leftovers for roles/stale_files (what a person installed by hand and the
 # site retired, a hand copy beside a managed file); a path a package owns or a role's
 # record claims stops the run instead. playbooks/utilities/stale-files-diff.yml shows each

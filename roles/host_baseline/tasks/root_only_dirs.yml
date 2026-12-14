@@ -1,0 +1,22 @@
+---
+# Directories every program on the host trusts, written by root alone: a group or world
+# write bit lets someone else put a program or library where root's programs look first
+# (/usr/local/bin is ahead of /usr/bin in PATH), and installers refuse such a tree (the
+# CUDA runfile: "existing path component is not protected from non-root users"). The
+# write bits of group and others come off each listed directory and its direct
+# subdirectories; owners and other bits stay.
+- name: Find the subdirectories of the root-only directories
+  find_present:
+    paths: "{{ host_baseline_root_only_dirs }}"
+    file_type: directory
+    recurse: false
+  register: host_baseline_root_only_found
+
+- name: Take group and other write off the root-only directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: go-w
+  loop: >-
+    {{ (host_baseline_root_only_dirs
+        + host_baseline_root_only_found.files | map(attribute='path') | list) | unique }}

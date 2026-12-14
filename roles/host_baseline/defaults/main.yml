@@ -124,6 +124,11 @@ host_baseline_purge_removed: false
 # under the same guard of the host's running units.
 host_baseline_purge_reviewed: []
 
+# Directories written by root alone (tasks/root_only_dirs.yml): each, and its direct
+# subdirectories, loses any group or other write bit. Ubuntu and Rocky Linux ship them
+# so; a hand chmod is what this undoes. [] leaves them as they are.
+host_baseline_root_only_dirs: [/usr/local]
+
 # The dpkg foreign architectures a host keeps (Debian family; i386 for 32-bit programs).
 # Another one is removed with its packages (through the absent removal and its
 # protected-package refusal), a listed one added. Cluster hosts run 64-bit programs only.

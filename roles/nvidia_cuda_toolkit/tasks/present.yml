@@ -138,14 +138,37 @@
   ansible.builtin.include_tasks: system_files.yml
   when: cuda_to_install | length > 0
 
-# One toolkit at a time (space check, download, install, drop the runfile): the peak is
-# one runfile and its unpacked copy, not the whole catalog, on a disk the host shares.
-- name: Install each missing toolkit
-  ansible.builtin.include_tasks: install_one.yml
-  loop: "{{ cuda_to_install }}"
-  loop_control:
-    loop_var: cuda_toolkit
-    label: "{{ cuda_toolkit.version }}"
+# A /usr/local/cuda the site made (a link into another tree) is not this role's: the
+# runfile replaces it with a link into the tree it installs, so it is put back after.
+- name: Read the /usr/local/cuda link before the installs
+  ansible.builtin.stat:
+    path: /usr/local/cuda
+    get_checksum: false
+  register: cuda_site_link
+  when: cuda_to_install | length > 0
+
+- name: Install the missing toolkits, keeping the site's /usr/local/cuda
+  when: cuda_to_install | length > 0
+  block:
+    # One toolkit at a time (space check, download, install, drop the runfile): the peak
+    # is one runfile and its unpacked copy, not the whole catalog, on a disk the host
+    # shares.
+    - name: Install each missing toolkit
+      ansible.builtin.include_tasks: install_one.yml
+      loop: "{{ cuda_to_install }}"
+      loop_control:
+        loop_var: cuda_toolkit
+        label: "{{ cuda_toolkit.version }}"
+  always:
+    - name: Put the site's /usr/local/cuda back
+      ansible.builtin.file:
+        path: /usr/local/cuda
+        src: "{{ cuda_site_link.stat.lnk_target }}"
+        state: link
+        force: true
+      when:
+        - cuda_site_link.stat.islnk | default(false)
+        - not cuda_site_link.stat.lnk_target.startswith(cuda_install_root ~ '/')
 
 - name: Remove the host-wide files the installs wrote
   ansible.builtin.include_tasks: system_files.yml

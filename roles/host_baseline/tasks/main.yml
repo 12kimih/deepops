@@ -98,6 +98,10 @@
 - name: Set the local filesystems' mount options
   ansible.builtin.include_tasks: mount_options.yml
 
+- name: Keep the shared system directories root's alone
+  ansible.builtin.include_tasks: root_only_dirs.yml
+  when: host_baseline_root_only_dirs | length > 0
+
 # What a host keeps after its interpreters change (roles/stale_files): an OS release
 # upgrade left python3.10's, ruby 3.0's and perl 5.34's trees and scripts behind.
 - name: Remove what retired runtimes left
