@@ -25,7 +25,7 @@ upstreams:
         code: [roles/cuda_toolkit_defaults/vars/main.yml#cuda_toolkit_gxx_package, "roles/cuda_toolkit_defaults/tasks/host_compilers.yml#Read the version of the distribution's default g++", "roles/cuda_host_compiler/tasks/present.yml#Install the host compilers"]
         verdict: conforms
       - id: older-gcc
-        text: A toolkit whose range ends below the default GCC needs an older one (CUDA 11.8 takes GCC 11 at most, 12.0 to 12.3 GCC 12, by their guides' Table 3). Ubuntu 24.04 carries versioned g++-N packages; the module gives nvcc that compiler (NVCC_CCBIN, or -ccbin before 12.5).
+        text: A toolkit whose range ends below the default GCC needs an older one (CUDA 11.8 takes GCC 11 at most, 12.0 to 12.3 GCC 12, by their guides' Table 3). Ubuntu 24.04 carries versioned g++-N packages; the module gives nvcc that compiler by its path (NVCC_CCBIN, or -ccbin before 12.5), as it does the default one, since the g++ first on PATH is whatever GCC module was loaded last.
         source: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html
         code: ["roles/cuda_toolkit_defaults/tasks/host_compilers.yml#List the versioned g++ packages the distribution carries", roles/cuda_host_compiler/vars/main.yml#cuda_host_compiler_items, roles/nvidia_cuda_toolkit/templates/cuda.lua.j2#NVCC_CCBIN]
         verdict: conforms

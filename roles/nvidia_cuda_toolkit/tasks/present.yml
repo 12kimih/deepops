@@ -305,6 +305,10 @@
     msg: "{{ cuda_compile_check.stdout_lines }}"
   when: cuda_compile_check.stdout_lines is defined
 
+- name: Remove the site's earlier trees the modules replace
+  ansible.builtin.include_tasks: replaces.yml
+  when: cuda_toolkit_replaces | length > 0
+
 # The record the modulefiles were tracked with before the role owned the directory.
 - name: Remove the retired modulefile record
   ansible.builtin.file:

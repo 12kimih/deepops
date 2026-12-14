@@ -626,6 +626,10 @@ nfs_mounts:
 # Free space (GB) each toolkit install needs on the cache and install disks before it
 # starts; the toolkits install one at a time and each runfile is removed after:
 #cuda_install_free_gb: 30
+# A site's earlier CUDA trees the modules replace: a minor goes from both directories
+# once its module here built a program, and every minor below cuda_toolkit_oldest;
+# any other stays:
+#cuda_toolkit_replaces: [{tree: /opt/site/cuda, modules: /opt/site/modulefiles/cuda}]  # example
 
 ################################################################################
 # NVIDIA HPC SDK                                                               #

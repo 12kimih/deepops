@@ -24,16 +24,22 @@ while the module is loaded (compat). A later major is not offered.
     {{ offered | cuda_default_toolkit(policy) }} -> "13.0": the default module
 
     {{ offered | cuda_host_compilers(gcc_table, default_major, available) }}
-        -> the same entries, each with gcc (a major, or None), gcc_package and ccbin (empty
-           for the default g++) and no_compiler (why there is none, else empty)
+        -> the same entries, each with gcc (a major, or None), gcc_package (empty for
+           the default g++), ccbin (the compiler's absolute path) and no_compiler (why
+           there is none, else empty)
 
 nvcc refuses a GCC newer than its release supports (crt/host_config.h, "#error --
 unsupported GNU version!"). GCC_TABLE gives the newest GCC major each CUDA minor accepts,
 DEFAULT_MAJOR the major of the distribution's default g++, AVAILABLE the majors of the
 versioned g++-N packages the distribution carries. A toolkit that accepts the default
 compiler uses it; one that does not gets the newest g++-N it accepts; one with neither
-has no compiler and is not offered.
+has no compiler and is not offered. Each module names its compiler by absolute path
+(GXX_DIR): a g++ found on PATH is whatever a module loaded last put there (a GCC module
+of the site's, OpenHPC's gnu12 or newer), which an older nvcc refuses.
 """
+
+import os
+import re
 
 
 def _minor(version):
@@ -99,6 +105,10 @@ def cuda_default_toolkit(offered, policy="driver"):
     return _text(max(fits)) if fits else ""
 
 
+# Where the distribution's g++ and its versioned g++-N live, on every supported platform.
+GXX_DIR = "/usr/bin"
+
+
 def cuda_host_compilers(offered, gcc_table, default_major, available):
     table = {_minor(k): int(v) for k, v in (gcc_table or {}).items()}
     default = int(default_major) if str(default_major or "").strip() else None
@@ -111,12 +121,12 @@ def cuda_host_compilers(offered, gcc_table, default_major, available):
         if newest is None:
             choice["no_compiler"] = f"CUDA {_text(minor)} has no row in cuda_toolkit_host_gcc"
         elif default is not None and default <= newest:
-            choice["gcc"] = default
+            choice.update(gcc=default, ccbin=f"{GXX_DIR}/g++")
         else:
             fits = [n for n in versioned if n <= newest]
             if fits:
                 name = f"g++-{fits[-1]}"
-                choice.update(gcc=fits[-1], gcc_package=name, ccbin=name)
+                choice.update(gcc=fits[-1], gcc_package=name, ccbin=f"{GXX_DIR}/{name}")
             else:
                 carried = ", ".join(f"g++-{n}" for n in versioned) or "none"
                 choice["no_compiler"] = (
@@ -144,6 +154,30 @@ def cuda_gcc_major(text, package="g++"):
     return int(head) if head.isdigit() else ""
 
 
+_VERSIONED = re.compile(r"^(\d+)\.(\d+)(?:\.\d+)?(?:\.lua)?$")
+
+
+def cuda_replaced_paths(entries, dirs, offered, oldest):
+    """What a site's earlier CUDA trees lose (cuda_toolkit_replaces): of ENTRIES (paths
+    found in DIRS), each named by a version (<minor>, <minor>.<patch>, either with .lua)
+    whose minor is OFFERED (versions of the toolkits whose modules now serve it) or below
+    OLDEST (no module serves it); then each of DIRS left with nothing. Any other entry
+    stays, and keeps its directory."""
+    served = {_minor(v) for v in offered or []}
+    floor = _minor(oldest)
+    gone = []
+    for path in entries or []:
+        match = _VERSIONED.match(os.path.basename(path))
+        if match and ((int(match[1]), int(match[2])) in served or (int(match[1]), int(match[2])) < floor):
+            gone.append(path)
+    emptied = []
+    for d in dirs or []:
+        held = [p for p in entries or [] if os.path.dirname(p) == d.rstrip("/")]
+        if held and all(p in gone for p in held):
+            emptied.append(d)
+    return gone + emptied
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -153,4 +187,5 @@ class FilterModule:
             "cuda_default_toolkit": cuda_default_toolkit,
             "cuda_host_compilers": cuda_host_compilers,
             "cuda_gcc_major": cuda_gcc_major,
+            "cuda_replaced_paths": cuda_replaced_paths,
         }

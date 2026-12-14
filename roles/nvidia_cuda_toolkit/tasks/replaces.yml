@@ -1,0 +1,35 @@
+---
+# The site's earlier CUDA trees this role's toolkits replace (cuda_toolkit_replaces):
+# runs after every module built a program, so a minor goes only once its replacement
+# works. A preview lists what a run removes.
+- name: Find the toolkits and modulefiles of the earlier trees
+  find_present:
+    paths: "{{ cuda_toolkit_replaces | map(attribute='tree') | list + cuda_toolkit_replaces | map(attribute='modules') | list }}"
+    file_type: any
+    hidden: true
+  register: cuda_replaced_entries
+
+- name: Note what the earlier trees lose
+  ansible.builtin.set_fact:
+    cuda_replaced: >-
+      {{ cuda_replaced_entries.files | map(attribute='path') | list
+         | cuda_replaced_paths(_dirs, cuda_offered | map(attribute='version') | list, cuda_toolkit_oldest) }}
+  vars:
+    _dirs: "{{ cuda_toolkit_replaces | map(attribute='tree') | list + cuda_toolkit_replaces | map(attribute='modules') | list }}"
+
+- name: Say what replaces the earlier trees
+  ansible.builtin.debug:
+    msg: "Removed, each replaced by this role's module of its minor or below cuda_toolkit_oldest: {{ cuda_replaced }}"
+  when: cuda_replaced | length > 0
+
+- name: Remove what the toolkits replace
+  ansible.builtin.include_role:
+    name: stale_files
+  vars:
+    stale_files_state: absent
+    stale_files_rules:
+      - name: the CUDA toolkits and modulefiles this role's modules replace (cuda_toolkit_replaces)
+        type: glob
+        globs: "{{ cuda_replaced }}"
+        owned: refuse
+  when: cuda_replaced | length > 0

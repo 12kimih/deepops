@@ -133,9 +133,9 @@ class HostCompilers(unittest.TestCase):
 
     def test_older_toolkits_get_the_newest_versioned_g_plus_plus_they_accept(self):
         out = self.choose()
-        self.assertEqual(out["11.8"]["ccbin"], "g++-11")
-        self.assertEqual({out[m]["ccbin"] for m in ("12.0", "12.1", "12.2", "12.3")}, {"g++-12"})
-        self.assertEqual(out["12.4"]["ccbin"], "")
+        self.assertEqual(out["11.8"]["ccbin"], "/usr/bin/g++-11")
+        self.assertEqual({out[m]["ccbin"] for m in ("12.0", "12.1", "12.2", "12.3")}, {"/usr/bin/g++-12"})
+        self.assertEqual(out["12.4"]["ccbin"], "/usr/bin/g++")
         self.assertEqual(out["12.4"]["gcc"], 13)
         self.assertEqual(out["13.5"]["gcc_package"], "")
 
@@ -149,8 +149,14 @@ class HostCompilers(unittest.TestCase):
 
     def test_a_newer_default_compiler_moves_more_toolkits_to_versioned_ones(self):
         out = self.choose(default=15, available=[12, 13, 14, 15])
-        self.assertEqual(out["12.9"]["ccbin"], "g++-14")
-        self.assertEqual(out["13.0"]["ccbin"], "")
+        self.assertEqual(out["12.9"]["ccbin"], "/usr/bin/g++-14")
+        self.assertEqual(out["13.0"]["ccbin"], "/usr/bin/g++")
+
+    def test_every_module_names_its_compiler_by_path(self):
+        # A GCC module (OpenHPC's gnu12 and newer) puts a g++ nvcc refuses first on PATH.
+        out = self.choose(default=11, available=[])
+        self.assertEqual({e["ccbin"] for e in out.values()}, {"/usr/bin/g++"})
+        self.assertEqual({e["gcc_package"] for e in out.values()}, {""})
 
     def test_the_default_compiler_major_from_apt_or_dnf(self):
         show = "Package: g++\nVersion: 4:13.2.0-7ubuntu1\nDepends: g++-13\n"
@@ -210,6 +216,43 @@ class Tables(unittest.TestCase):
         template = (ROOT / "roles/nvidia_cuda_toolkit/templates/cuda.lua.j2").read_text()
         for name, value in re.findall(r'add_property\("(\w+)", "(\w+)"\)', template):
             self.assertIn(value, paths["lmod_properties"].get(name, {}), name)
+
+
+class Replaced(unittest.TestCase):
+    TREE, MODS = "/opt/site/cuda", "/opt/site/modulefiles/cuda"
+
+    def entries(self, *names):
+        return [f"{self.TREE}/{n}" for n in names] + [f"{self.MODS}/{n}" for n in names]
+
+    def test_a_served_minor_goes_and_its_patch_named_tree_too(self):
+        out = ct.cuda_replaced_paths(
+            [f"{self.TREE}/12.4", f"{self.TREE}/12.6.3", f"{self.MODS}/12.4.lua"],
+            [self.TREE, self.MODS],
+            ["12.4.1", "12.6.3"],
+            "11.8",
+        )
+        self.assertEqual(
+            sorted(out),
+            sorted(
+                [f"{self.TREE}/12.4", f"{self.TREE}/12.6.3", f"{self.MODS}/12.4.lua", self.TREE, self.MODS]
+            ),
+        )
+
+    def test_a_minor_below_the_oldest_goes_without_a_replacement(self):
+        out = ct.cuda_replaced_paths(self.entries("11.7", "11.8"), [self.TREE, self.MODS], ["11.8.0"], "11.8")
+        self.assertIn(f"{self.TREE}/11.7", out)
+        self.assertIn(f"{self.MODS}/11.7", out)
+
+    def test_a_minor_no_module_serves_stays_with_its_directory(self):
+        # 13.0 kept out (the driver, a missing compiler): its tree is the only one there is.
+        out = ct.cuda_replaced_paths(self.entries("12.4", "13.0"), [self.TREE, self.MODS], ["12.4.1"], "11.8")
+        self.assertEqual(sorted(out), sorted([f"{self.TREE}/12.4", f"{self.MODS}/12.4"]))
+
+    def test_anything_not_named_by_a_version_stays(self):
+        out = ct.cuda_replaced_paths(
+            self.entries("12.4") + [f"{self.MODS}/.version"], [self.TREE, self.MODS], ["12.4.1"], "11.8"
+        )
+        self.assertEqual(sorted(out), sorted([f"{self.TREE}/12.4", f"{self.MODS}/12.4", self.TREE]))
 
 
 if __name__ == "__main__":
