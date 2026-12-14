@@ -598,16 +598,19 @@ RATE_UNITS = {"second": "1초", "minute": "1분", "hour": "1시간"}
 def outbound_connections_rule(data):
     """The limit on new connections from the cluster to one outside address, SSH and every
     port but the web's: the rate the register gives, that the excess is refused and the
-    person told."""
+    person told; and the ports no one reaches."""
     r = rule(data, "outbound-connections")
     if not r["active"]:
         return "\n"
     count_, _, unit = str(r["values"]["egress_policy_connection_rate"]).partition("/")
     then = f"거부되고 {told(data)} 알려 드립니다" if "notice" in r["action"] else "거부됩니다"
+    ports = r["values"].get("egress_policy_denied_tcp_ports") or []
     return (
         f"한 사람이 클러스터에서 밖의 같은 주소로 웹(HTTP, HTTPS) 말고 SSH를 비롯한 새 접속을 "
         f"**{RATE_UNITS[unit]}에 {count_}번** 넘게 열면, "
-        f"넘는 접속은 {then}.\n"
+        f"넘는 접속은 {then}."
+        + (f" 밖의 TCP {', '.join(map(str, ports))}번 포트로는 접속할 수 없습니다." if ports else "")
+        + "\n"
     )
 
 

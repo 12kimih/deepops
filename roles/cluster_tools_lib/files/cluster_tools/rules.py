@@ -150,7 +150,8 @@ RULES = (
          ("node_user_policy_jobs_only", "cluster_end_processes_outside_jobs"), "usage",
          "policy/rules/#process-outside-job"),
     Rule("outbound-connections", "외부 새 접속 빈도", "notice, refuse", "person_alerts",
-         ("egress_policy_connection_rate", "egress_policy_connection_burst"), "usage", "policy/rules/#outbound-connections"),
+         ("egress_policy_connection_rate", "egress_policy_connection_burst", "egress_policy_denied_tcp_ports"), "usage",
+         "policy/rules/#outbound-connections"),
     Rule("gpu-per-node", "노드당 GPU 수", "notice, cancel", "person_alerts",
          ("slurm_job_submit_policy", "cluster_cancel_gpu_per_node"), "usage", "policy/rules/#gpu-per-node"),
     Rule("queued-jobs", "제출 잡 한도", "refuse", "slurm",
@@ -199,7 +200,8 @@ def figures(rule_id, settings):
     io_report.MATERIAL). The tunnel rule's: the best known of the programs it forbids
     (tunnel_programs, of TUNNEL_EXAMPLES) and those of its list the site lets people run
     (tunnel_programs_allowed). The SSH rule's: the sessions at which a person is warned
-    (ssh_rate_warn_sessions, ssh_rate.warn_sessions).
+    (ssh_rate_warn_sessions, ssh_rate.warn_sessions). The outbound rule's: the TCP ports
+    outside the cluster no one reaches (egress_policy_denied_tcp_ports).
 
     What an enforcer spares or matches by name (login_procs.NEVER and EDITOR_DIRS, the
     whole tunnel list) is never a figure: the data is public, and a list of the names a
@@ -218,6 +220,9 @@ def figures(rule_id, settings):
         allowed = settings.get("egress_policy_tunnel_programs_allowed") or []
         return {"tunnel_programs": [p for p in programs if p in TUNNEL_EXAMPLES and p not in allowed],
                 "tunnel_programs_allowed": [p for p in programs if p in allowed]}  # fmt: skip
+    if rule_id == "outbound-connections":
+        ports = settings.get("egress_policy_denied_tcp_ports") or []
+        return {"egress_policy_denied_tcp_ports": sorted(p for p in ports if isinstance(p, int))}
     if rule_id != "io-heavy":
         return {}
     from . import io_report

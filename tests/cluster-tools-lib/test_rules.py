@@ -555,6 +555,11 @@ class Overview(unittest.TestCase):
         })  # fmt: skip
         self.assertEqual(rules.figures("disk", {"io_fairness_models": {"/home": {}}}), {})
 
+    def test_the_outbound_rule_states_the_ports_no_one_reaches(self):
+        self.assertEqual(rules.figures("outbound-connections", {"egress_policy_denied_tcp_ports": [587, 25]}),
+                         {"egress_policy_denied_tcp_ports": [25, 587]})  # fmt: skip
+        self.assertEqual(rules.figures("outbound-connections", {}), {"egress_policy_denied_tcp_ports": []})
+
     def test_a_reader_who_is_not_the_person_gets_reasons_never_errors(self):
         """rules.overview as the bot reads it (another account, not on the login node):
         each source that fails is "?" with a short Korean reason, never an errno, a path

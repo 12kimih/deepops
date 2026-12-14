@@ -40,7 +40,8 @@ DATA = {
         *({"id": i, "title": i, "action": "notice", "check": "tool", "active": True, "anchor": f"policy/rules/#{i}", "values": {}}
           for i in ("tunnel", "gpu-outside-job", "process-outside-job", "container-outside-slurm")),
         {"id": "outbound-connections", "title": "외부 새 접속 빈도", "action": "notice, refuse", "check": "tool", "active": True,
-         "anchor": "policy/rules/#outbound-connections", "values": {"egress_policy_connection_rate": "20/minute", "egress_policy_connection_burst": 30}},
+         "anchor": "policy/rules/#outbound-connections", "values": {"egress_policy_connection_rate": "20/minute", "egress_policy_connection_burst": 30,
+                                                              "egress_policy_denied_tcp_ports": [25]}},
     ],
     "slurm": {"kill_wait_seconds": 30, "preempt_grace_seconds": 30, "sigkill_after_seconds": 60},
     "quota": {"/data": {"block_hard_bytes": 2199023255552, "block_warn_bytes": 1979120929996, "inode_hard": 6000000,
@@ -243,6 +244,11 @@ class Blocks(unittest.TestCase):
         self.assertIn("**1분에 20번** 넘게 열면, 넘는 접속은 거부되고 DM으로 알려 드립니다.", text)
         hourly = self.ruled("outbound-connections", egress_policy_connection_rate="100/hour")
         self.assertIn("**1시간에 100번**", blocks.body(hourly, "rule:outbound-connections"))
+        self.assertIn(
+            "넘는 접속은 거부되고 DM으로 알려 드립니다. 밖의 TCP 25번 포트로는 접속할 수 없습니다.\n", text
+        )
+        open_ = self.ruled("outbound-connections", egress_policy_denied_tcp_ports=[])
+        self.assertNotIn("포트로는", blocks.body(open_, "rule:outbound-connections"))
         self.assertEqual(
             blocks.body(self.ruled("outbound-connections", active=False), "rule:outbound-connections"), "\n"
         )
