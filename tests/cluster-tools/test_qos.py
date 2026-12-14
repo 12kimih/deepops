@@ -3,6 +3,7 @@
 import json
 import re
 import unittest
+from unittest import mock
 
 from common import load, run_tool, running
 from cluster_tools import qos
@@ -75,6 +76,19 @@ class BuildTests(unittest.TestCase):
         m = dict(model(), accounts=got)
         text = ANSI.sub("", qos.show(render.Theme(color=True, cols=120), m))
         self.assertIn("account gpu max 1 running/user (1 running), max 50 submitted/user", text)
+
+    def test_rows_follow_the_sites_declared_order_the_rest_after(self):
+        names = [q["name"] for q in load("qos")["qos"]]
+        declared = list(reversed(names))[:-1]
+        rows = model(show_all=True, order=declared)["qos"]
+        self.assertEqual([r["name"] for r in rows], declared + names[:1])
+        self.assertEqual([r["name"] for r in model(show_all=True)["qos"]], names)
+
+    def test_no_order_where_the_rules_file_cannot_be_read(self):
+        with mock.patch.object(qos.rules, "load_config", side_effect=qos.config.ConfigError("gone")):
+            self.assertEqual(qos.site_order(), [])
+        with mock.patch.object(qos.rules, "load_config", return_value={"qos_order": ["b", "a"]}):
+            self.assertEqual(qos.site_order(), ["b", "a"])
 
     def test_no_usage(self):
         m = model(usage=False)

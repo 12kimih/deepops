@@ -164,6 +164,11 @@ _cluster_tools_usage_cfg:
     {{ ['container-outside-slurm', 'tunnel', 'gpu-outside-job', 'process-outside-job', 'outbound-connections', 'gpu-per-node'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
        | list }}
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"
+  # The QoS in the order the site's accounting file declares them, the order `qos` lists
+  # them in (Slurm's own is the order they were made in).
+  qos_order: >-
+    {{ (lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml).qos | default({}, true) | list
+       if slurm_accounting_file | length > 0 else [] }}
   # Whether a person is told of a rule (roles/deploy_defaults): where nobody is (none),
   # no row promises a DM or a notice.
   notify_medium: "{{ cluster_notify_medium if cluster_person_notices | bool else 'none' }}"

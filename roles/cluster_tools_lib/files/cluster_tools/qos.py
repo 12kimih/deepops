@@ -8,7 +8,7 @@ itself, so a script reads the same figures a person sees.
 import json
 import sys
 
-from . import slurm, vocab
+from . import config, rules, slurm, vocab
 from .cli import Command, Opt, me, opt_all, opt_json, opt_me, opt_user, run_main
 from .render import Grid, duration, width
 
@@ -155,8 +155,16 @@ def account_limits(assoc_data, jobs_data, who):
     return sorted(out, key=lambda x: x["account"])
 
 
-def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, show_all=False):
-    """The model: one entry per QoS shown, with what WHO may use and live usage."""
+def ordered(qos_list, order=()):
+    """QOS_LIST in the order the site declares its QoS (ORDER, its accounting file's), the
+    ones it does not name after them as Slurm lists them."""
+    rank = {name: i for i, name in enumerate(order or ())}
+    return sorted(qos_list, key=lambda q: rank.get(q.get("name"), len(rank)))
+
+
+def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, show_all=False, order=()):
+    """The model: one entry per QoS shown, with what WHO may use and live usage, in the
+    site's ORDER."""
     mine, granted, default = set(), set(), ""
     for a in assoc_data.get("associations", []):
         names = set(a.get("qos") or [])
@@ -172,7 +180,7 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
 
     used = gpu_used(jobs_data) if usage else {}  # (qos, gpu column) -> GPUs held by its jobs
 
-    qos_list = qos_data.get("qos", [])
+    qos_list = ordered(qos_data.get("qos", []), order)
     preempted_by = {}
     for q in qos_list:
         for victim in (q.get("preempt") or {}).get("list") or []:
@@ -313,6 +321,15 @@ def show(t, model, only_mine=False):
     return "\n".join(out).rstrip() + "\n\n"
 
 
+def site_order():
+    """The QoS in the order the site declares them (the rules file's qos_order), or none
+    where the file is not there or cannot be read: Slurm's order then."""
+    try:
+        return rules.load_config().get("qos_order", [])
+    except config.ConfigError:
+        return []
+
+
 def main(argv=None):
     def body():
         args, theme = COMMAND.parse(argv)
@@ -325,7 +342,7 @@ def main(argv=None):
             except (slurm.Failed, slurm.SchemaError) as e:
                 usage_error = str(e)
         usage = args.usage and not usage_error
-        model = build(qos_data, assoc_data, jobs, args.user or me(), usage, args.me, args.all)
+        model = build(qos_data, assoc_data, jobs, args.user or me(), usage, args.me, args.all, site_order())
         model["usage_error"] = usage_error
         if args.json:
             json.dump(model, sys.stdout, indent=1)

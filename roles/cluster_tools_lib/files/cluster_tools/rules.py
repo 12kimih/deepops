@@ -19,6 +19,7 @@ every enforcer to an entry here and each measure to its enforcer on the same fix
 The thresholds are the settings the enforcers read, as the cluster_tools role renders
 them for every node (CONFIG, /etc/cluster-tools/usage.json): gpu_idle, disk, scratch,
 io, login, ssh, queued, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
+qos_order is the order the site declares its QoS in, the order `qos` lists them in.
 How the cluster tells a person (notify_medium, cluster_tools.notices CHANNELS) decides
 what a row promises: where nobody is told (none) no row says a DM or a notice comes,
 only what the enforcer does and when (owner: the published policy is the notice there).
@@ -64,6 +65,7 @@ CONFIG_OPTIONAL = {
     "ends_dir": str,
     "warn_fraction": (int, float),
     "notify_medium": str,
+    "qos_order": list,
 }
 STATES = ("ok", "warn", "act", "off", "elsewhere", "?")
 RISKY = ("warn", "act")
