@@ -52,6 +52,16 @@ options:
     description: Delete QoS, accounts and associations that I(spec) does not list.
     type: bool
     default: false
+  new_qos_only:
+    description:
+      - Only create the QoS of I(spec) that the database lacks, with Slurm's defaults,
+        and change nothing else. slurmctld refuses to start on a slurm.conf whose
+        partitions name a QoS the database does not hold (AllowQOS, QOS), so the role
+        runs this before it restarts slurmctld on a new configuration, and the whole
+        converge after. Additions only: a restart that fails and puts the previous
+        configuration back finds every QoS and association it used as they were.
+    type: bool
+    default: false
   priority_weights:
     description:
       - "PriorityWeight* values from slurm.conf: {qos, assoc, fairshare, age}. With
@@ -404,6 +414,11 @@ def default_account(user, account, cluster):
     ]
 
 
+def new_qos(cmds):
+    """Of the planned commands, those creating a QoS (new_qos_only)."""
+    return [c for c in cmds if c[:2] == ["add", "qos"]]
+
+
 def commands(planned, default_accounts, cluster):
     """PLANNED (plan's steps) as sacctmgr argument lists: a DefaultAccount only where the
     user's current default (DEFAULT_ACCOUNTS, {user: account}) differs, in CLUSTER, the
@@ -424,6 +439,7 @@ def main():
             "spec": {"type": "dict", "required": True},
             "cluster": {"type": "str", "required": True},
             "prune": {"type": "bool", "default": False},
+            "new_qos_only": {"type": "bool", "default": False},
             "revoke": {"type": "list", "elements": "str", "default": []},
             "sacctmgr": {"type": "str", "default": "sacctmgr"},
             "priority_weights": {"type": "dict", "default": {}},
@@ -499,6 +515,8 @@ def converge(module):
         module.fail_json(msg=str(exc))
 
     cmds = commands(planned, default_accounts, cluster)
+    if module.params["new_qos_only"]:
+        cmds = new_qos(cmds)
 
     lines = [shlex.join(["sacctmgr", "-i", *c]) for c in cmds]
     result = {"changed": bool(cmds), "commands": lines, "unmanaged": unmanaged}

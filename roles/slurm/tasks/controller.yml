@@ -612,6 +612,42 @@
              sh, "{{ item }}", "{{ slurm_acct_account }}", "{{ slurm_cluster_name }}"]
   loop: "{{ slurm_acct_users }}"
 
+# slurmctld refuses to start on partitions that name a QoS the database lacks (AllowQOS,
+# QOS): the QoS a new slurm.conf names are created first, and nothing else changed, so a
+# restart that fails and puts the previous configuration back finds all it used (the
+# whole converge runs after the restart). Under any --tags, as the restart.
+- name: Create the QoS slurm.conf may name before slurmctld reads it
+  when:
+    - slurm_accounting_file | length > 0
+    - is_dbd_host
+  timeout: 600
+  tags:
+    - always
+  vars: &slurm_accounting_vars
+    _slurm_conf_rendered: "{{ lookup('ansible.builtin.template', slurm_conf_template) }}"
+    _slurm_conf_values: "{{ _slurm_conf_rendered | slurm_conf_values }}"
+    _slurm_spec: "{{ lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml }}"
+  slurm_accounting:
+    <<: &slurm_accounting_args
+      spec: "{{ _slurm_spec | combine({'users': (_slurm_spec.users | default({})) | combine(slurm_accounting_users, recursive=true)}) }}"
+      sacctmgr: "{{ slurm_install_prefix }}/bin/sacctmgr"
+      cluster: "{{ slurm_cluster_name }}"
+      prune: "{{ slurm_accounting_prune }}"
+      revoke: "{{ slurm_accounting_revoke }}"
+      priority_flags: "{{ (_slurm_conf_values.priorityflags | default('')).split(',') | select | list }}"
+      preserve_case_user: "{{ _slurm_preserve_case_user }}"
+      # What slurmctld counts, so a QoS limit on anything else fails the run.
+      accounting_storage_tres: "{{ (_slurm_conf_values.accountingstoragetres | default('')).split(',') | select | list }}"
+      # A preempted job gets as long to stop as one at its time limit: slurm.conf's
+      # KillWait (Slurm's default 30 s when unset), one value for both.
+      preempted_grace_time: "{{ _slurm_conf_rendered | slurm_kill_wait }}"
+      priority_weights:
+        qos: "{{ _slurm_conf_values.priorityweightqos | default(0) }}"
+        assoc: "{{ _slurm_conf_values.priorityweightassoc | default(0) }}"
+        fairshare: "{{ _slurm_conf_values.priorityweightfairshare | default(0) }}"
+        age: "{{ _slurm_conf_values.priorityweightage | default(0) }}"
+    new_qos_only: true
+
 # Under any --tags: a restart the handlers noted must not be dropped.
 - name: Run slurmctld on its configuration
   ansible.builtin.include_tasks:
@@ -634,25 +670,5 @@
   tags:
     - accounting
     - people
-  vars:
-    _slurm_conf_rendered: "{{ lookup('ansible.builtin.template', slurm_conf_template) }}"
-    _slurm_conf_values: "{{ _slurm_conf_rendered | slurm_conf_values }}"
-    _slurm_spec: "{{ lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml }}"
-  slurm_accounting:
-    spec: "{{ _slurm_spec | combine({'users': (_slurm_spec.users | default({})) | combine(slurm_accounting_users, recursive=true)}) }}"
-    sacctmgr: "{{ slurm_install_prefix }}/bin/sacctmgr"
-    cluster: "{{ slurm_cluster_name }}"
-    prune: "{{ slurm_accounting_prune }}"
-    revoke: "{{ slurm_accounting_revoke }}"
-    priority_flags: "{{ (_slurm_conf_values.priorityflags | default('')).split(',') | select | list }}"
-    preserve_case_user: "{{ _slurm_preserve_case_user }}"
-    # What slurmctld counts, so a QoS limit on anything else fails the run.
-    accounting_storage_tres: "{{ (_slurm_conf_values.accountingstoragetres | default('')).split(',') | select | list }}"
-    # A preempted job gets as long to stop as one at its time limit: slurm.conf's
-    # KillWait (Slurm's default 30 s when unset), one value for both.
-    preempted_grace_time: "{{ _slurm_conf_rendered | slurm_kill_wait }}"
-    priority_weights:
-      qos: "{{ _slurm_conf_values.priorityweightqos | default(0) }}"
-      assoc: "{{ _slurm_conf_values.priorityweightassoc | default(0) }}"
-      fairshare: "{{ _slurm_conf_values.priorityweightfairshare | default(0) }}"
-      age: "{{ _slurm_conf_values.priorityweightage | default(0) }}"
+  vars: *slurm_accounting_vars
+  slurm_accounting: *slurm_accounting_args

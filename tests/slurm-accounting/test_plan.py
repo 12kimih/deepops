@@ -267,6 +267,16 @@ class Plan(unittest.TestCase):
         cmds, _ = plan(s, prune=True)
         self.assertIn(["delete", "user", "where", "name=bob", "account=a", f"cluster={CLUSTER}"], cmds)
 
+    def test_new_qos_only_creates_the_missing_qos_and_nothing_else(self):
+        # Before slurmctld restarts on partitions naming them: additions only, so a
+        # restart put back on the previous configuration finds everything it used.
+        s = copy(SPEC)
+        s["qos"]["fresh"] = {"priority": 5, "preempt": ["low"]}
+        s["accounts"]["a"]["qos"] = ["fresh", "low"]
+        cmds, _ = plan(s, prune=True)
+        self.assertTrue(any(c[0] in ("modify", "delete") for c in cmds))
+        self.assertEqual(acct.new_qos(cmds), [["add", "qos", "fresh"]])
+
     def test_slurms_own_qos_normal_is_pruned_like_any_other(self):
         # Slurm makes normal with the cluster; a file that does not list it has every job
         # on its own QoS, so normal is unmanaged and goes with prune, as any other does.
