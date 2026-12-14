@@ -1,5 +1,6 @@
-"""The CPUs and memory a login node keeps for its system (cluster_tools.login_reserve): whole cores,
-the last of each socket in turn, read from sysfs as the kernel lays it out."""
+"""The CPUs and memory a host people log in to keeps for its system (cluster_tools.login_reserve):
+whole cores, the last of each socket in turn, read from sysfs as the kernel lays it out; the
+rest of the memory is everyone's together, and with --no-swap their processes never swap."""
 
 import sys
 import tempfile
@@ -94,19 +95,38 @@ class Main(unittest.TestCase):
         return rc, [c.args[0][-2:] for c in run.call_args_list]
 
     def test_the_system_keeps_its_cpus_and_memory_for_this_boot(self):
-        rc, calls = self.run_main("8", "32G")
+        rc, calls = self.run_main("8", "32G", "--no-swap")
         self.assertEqual(rc, 0)
         self.assertEqual(
             calls,
-            [["user.slice", "AllowedCPUs=0-9,12-21,24-33,36-45"], ["system.slice", f"MemoryMin={32 << 30}"]],
+            [
+                ["user.slice", "AllowedCPUs=0-9,12-21,24-33,36-45"],
+                ["system.slice", f"MemoryMin={32 << 30}"],
+                ["user.slice", f"MemoryMax={(125 - 32) << 30}"],
+                ["user.slice", "MemorySwapMax=0"],
+            ],
         )
+
+    def test_people_swap_unless_told_not_to(self):
+        _, calls = self.run_main("8", "32G")
+        self.assertEqual(calls[3], ["user.slice", "MemorySwapMax=infinity"])
 
     def test_a_host_the_figures_would_leave_people_under_half_of_is_refused(self):
         # 48 CPUs and 62 GiB: 32 GiB would leave people under half; so would 26 CPUs.
         for args, memtotal_kb in ((("8", "32G"), 62 * 1024 * 1024), (("26", "32G"), 125 * 1024 * 1024)):
             rc, calls = self.run_main(*args, memtotal_kb=memtotal_kb)
             self.assertEqual(rc, lr.CANNOT_RUN, args)
-            self.assertEqual(calls, [["user.slice", "AllowedCPUs="], ["system.slice", "MemoryMin="]], args)
+            self.assertEqual(calls, self.NONE, args)
+        # --no-swap needs no figure: it holds where the figures are refused.
+        _, calls = self.run_main("8", "32G", "--no-swap", memtotal_kb=62 * 1024 * 1024)
+        self.assertEqual(calls[3], ["user.slice", "MemorySwapMax=0"])
+
+    NONE = [
+        ["user.slice", "AllowedCPUs="],
+        ["system.slice", "MemoryMin="],
+        ["user.slice", "MemoryMax=infinity"],
+        ["user.slice", "MemorySwapMax=infinity"],
+    ]
 
     def test_half_is_still_allowed(self):
         rc, calls = self.run_main("8", "32G", memtotal_kb=64 * 1024 * 1024)
@@ -114,7 +134,7 @@ class Main(unittest.TestCase):
 
     def test_a_figure_of_0_gives_its_share_back(self):
         _, calls = self.run_main("0", "0")
-        self.assertEqual(calls, [["user.slice", "AllowedCPUs="], ["system.slice", "MemoryMin="]])
+        self.assertEqual(calls, self.NONE)
 
     def test_a_dry_run_changes_nothing(self):
         rc, calls = self.run_main("8", "32G", "--dry-run")

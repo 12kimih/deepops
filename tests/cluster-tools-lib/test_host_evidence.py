@@ -235,6 +235,24 @@ class LoginKills(unittest.TestCase):
         self.assertEqual(later[ended], 125, "no limit: the host's own OOM killer, no new end")
         self.assertNotIn(prom.key("host_evidence_user_memory_max_bytes", user=ME), later)
 
+    def test_a_kill_at_everyones_limit_is_the_persons_end_too(self):
+        """A standalone server has no limit of each person's, only everyone's together
+        (user.slice memory.max, the host's memory less the system's reserve): a person's
+        process the kernel killed there is told as one at their own (owner 2026-12-14)."""
+        h = Host(self)
+        h.memory(f"/user.slice/user-{UID}.slice", anon=10, shmem=0)
+        d = h.d / f"cgroup/user.slice/user-{UID}.slice"
+        (h.d / "cgroup/user.slice/memory.max").write_text("5000\n")
+        (d / "memory.events").write_text("oom_kill 0\n")
+        cfg = h.cfg()
+        Path(cfg["textfile"]).parent.mkdir(parents=True, exist_ok=True)
+        first = he.collect(cfg, now=5)
+        self.assertEqual(first[prom.key("host_evidence_people_memory_max_bytes")], 5000)
+        Path(cfg["textfile"]).write_text(prom.render(first))
+        (d / "memory.events").write_text("oom_kill 1\n")
+        ended = prom.key("rule_ended_timestamp_seconds", rule=he.LOGIN_RULE, user=ME)
+        self.assertEqual(he.collect(cfg, now=65)[ended], 65)
+
 
 class Units(unittest.TestCase):
     def test_each_failed_unit_with_its_result_and_how_its_main_process_ended(self):

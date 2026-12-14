@@ -110,6 +110,7 @@ EN = {
     "실행 중": "running",
     "Slurm 잡 밖 Docker 컨테이너 {name} 자동 삭제": "Docker container {name} outside Slurm jobs, removed",
     "메모리 한도 {size}": "memory limit {size}",
+    "전체 메모리 한도 {size}": "everyone's memory limit {size}",
     "메모리 한도": "memory limit",
     "로그인 {limit} 도달로 프로세스 {state}": "login {limit} reached, a process {state}",
     "로그인 노드 메모리 한도": "login node memory limit",

@@ -1,22 +1,28 @@
-"""Keep CPUs and memory of a login node for its system, as Slurm keeps cores and memory
-of a compute node from jobs (CoreSpecCount, MemSpecLimit). CPUs: whole cores, the last
-core of each socket in turn, on which no person's processes run (user.slice's
-AllowedCPUs); the system's own services may still use every CPU. Memory: what the
-system's services keep when memory runs short (system.slice's MemoryMin), never a cap
-on people. The figures are kept as given, as Slurm and the kubelet keep theirs
-(owner 2026-12-14: the same on every cluster); a host on which they would leave people
-less than half of its CPUs or memory (SHARE) is refused and keeps nothing, so a site
-sets a figure of its own for it (cluster_tools_system_reserve) rather than one quietly
-changed here. Run at every boot (roles/cluster_tools, login-reserve.service): a host's
-CPUs and memory are known only on the host itself, and a login node's image is built
-elsewhere.
+"""Keep CPUs and memory of a host people log in to for its system, as Slurm keeps cores
+and memory of a compute node from jobs (CoreSpecCount, MemSpecLimit) and the kubelet
+keeps its system-reserved from pods. CPUs: whole cores, the last core of each socket in
+turn, on which no person's processes run (user.slice's AllowedCPUs); the system's own
+services may still use every CPU. Memory: what the system's services keep when memory
+runs short (system.slice's MemoryMin), and the host's memory less it as the most
+everyone's processes hold together (user.slice's MemoryMax): one person's runaway
+process is killed by the kernel inside user.slice, the largest first, and the system
+goes on. With --no-swap people's processes never swap (user.slice's MemorySwapMax=0, as
+Slurm's jobs get none: AllowedSwapSpace=0): one at the limit is killed at once rather
+than slowing the host on its swap. The figures are kept as given, as Slurm and the
+kubelet keep theirs (owner 2026-12-14: the same on every cluster); a host on which they
+would leave people less than half of its CPUs or memory (SHARE) is refused and keeps
+nothing, so a site sets a figure of its own for it (cluster_tools_system_reserve) rather
+than one quietly changed here. Run at every boot (roles/cluster_tools,
+login-reserve.service): a host's CPUs and memory are known only on the host itself, and
+a login node's image is built elsewhere.
 
-    login-reserve CPUS MEMORY             keep at least CPUS logical CPUs in whole cores,
-                                          and MEMORY (systemd's size: 32G; 0 none)
-    login-reserve CPUS MEMORY --dry-run   print what it would keep, change nothing
+    login-reserve CPUS MEMORY [--no-swap]  keep at least CPUS logical CPUs in whole
+                                           cores, and MEMORY (systemd's size: 32G; 0 none)
+    login-reserve CPUS MEMORY --dry-run    print what it would keep, change nothing
 
-Both are set for this boot alone (systemctl set-property --runtime), each run setting
-both, so a figure turned to 0, or a host refused, gives its share back. The CPUs come from sysfs (each
+All are set for this boot alone (systemctl set-property --runtime), each run setting
+all, so a figure turned to 0, or a host refused, gives its share back; --no-swap holds
+on a refused host too, as it needs no figure. The CPUs come from sysfs (each
 online CPU's socket and its core's siblings), as the facts' topology does (roles/facts
 topology.fact): lscpu's labels change with its version; the memory from /proc/meminfo.
 https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html
@@ -122,14 +128,14 @@ def mem_total(path=None):
 
 def main(argv=None):
     args = (sys.argv if argv is None else argv)[1:]
-    dry = "--dry-run" in args
-    args = [a for a in args if a != "--dry-run"]
+    dry, no_swap = "--dry-run" in args, "--no-swap" in args
+    args = [a for a in args if a not in ("--dry-run", "--no-swap")]
     try:
         if len(args) != 2 or not args[0].isdigit():
             raise ValueError("two figures")
         want_cpus, want_memory = int(args[0]), size(args[1])
     except ValueError:
-        print("usage: login-reserve CPUS MEMORY [--dry-run]", file=sys.stderr)
+        print("usage: login-reserve CPUS MEMORY [--no-swap] [--dry-run]", file=sys.stderr)
         return CANNOT_RUN
 
     def body():
@@ -137,7 +143,7 @@ def main(argv=None):
         total = mem_total()
         if SHARE * len(left) < len(kept) + len(left) or SHARE * (total - want_memory) < total:
             if not dry:
-                set_slices("", "")
+                set_slices("", "", "", no_swap)
             raise CannotRun(
                 f"{len(kept)} CPUs and {want_memory} bytes of memory would leave people less than half of this "
                 f"host's {len(kept) + len(left)} CPUs or {total} bytes: nothing kept; set "
@@ -149,16 +155,27 @@ def main(argv=None):
             if kept
             else "no CPU kept"
         )
-        print(f"login-reserve: {cpus}; memory kept for the system's services {memory} bytes")
+        people = total - memory
+        print(
+            f"login-reserve: {cpus}; memory kept for the system's services {memory} bytes"
+            + (f", everyone's processes together at most {people} bytes" if memory else "")
+            + (", which never swap" if no_swap else "")
+        )
         if not dry:
-            set_slices(cpu_list(left) if kept else "", memory or "")
+            set_slices(cpu_list(left) if kept else "", memory or "", people if memory else "", no_swap)
         return OK
 
     return run_main("login-reserve", body)
 
 
-def set_slices(cpus, memory):
-    """People's CPUs and the system's memory for this boot (--runtime: what this boot
-    found, never a stale figure in /etc for the next); empty is systemd's default."""
-    for unit, setting in (("user.slice", f"AllowedCPUs={cpus}"), ("system.slice", f"MemoryMin={memory}")):
+def set_slices(cpus, memory, people, no_swap):
+    """People's CPUs, the system's memory, everyone's memory together and whether people
+    swap, for this boot (--runtime: what this boot found, never a stale figure in /etc for
+    the next); empty is systemd's default (no limit)."""
+    for unit, setting in (
+        ("user.slice", f"AllowedCPUs={cpus}"),
+        ("system.slice", f"MemoryMin={memory}"),
+        ("user.slice", f"MemoryMax={people or 'infinity'}"),
+        ("user.slice", f"MemorySwapMax={0 if no_swap else 'infinity'}"),
+    ):
         proc.run(["systemctl", "set-property", "--runtime", unit, setting], timeout=TIMEOUT)

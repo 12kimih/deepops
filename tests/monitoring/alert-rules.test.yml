@@ -1740,7 +1740,7 @@ tests:
         alertname: LoginProcessKilled
         exp_alerts:
           - exp_labels: {severity: warning, class: user, user_rule: login-limits, outcome: ended, host: login1, instance: "login1:9100", user: bob}
-            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=login1&", summary: "login1 killed a process of bob at their login memory limit", description: "The kernel killed a process of bob's logins: together they reached the memory limit each person has on the host (MemoryMax of their user slice, cluster_tools_user_slice_limits). bob is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -k --grep oom` on the host names the process.", evidence: "Killed 2m 0s ago. Their limit: 32GiB. Their logins hold: 32GiB."}
+            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=login1&", summary: "login1 killed a process of bob at a login memory limit", description: "The kernel killed a process of bob's logins: together they reached the memory limit each person has on the host (MemoryMax of their user slice, cluster_tools_user_slice_limits), or everyone's logins reached theirs together (MemoryMax of user.slice: the host's memory less what it keeps for its system, cluster_tools_system_reserve), the largest process killed first. bob is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -k --grep oom` on the host names the process.", evidence: "Killed 2m 0s ago. Their limit: 32GiB. Limit of all logins: none. Their logins hold: 32GiB."}
 
   - name: a scrape gap keeps an alert firing; its real end clears it keep_firing_for later
     # 2026-12-02 14:45-15:00: master's node_exporter timed out three times while an NFS

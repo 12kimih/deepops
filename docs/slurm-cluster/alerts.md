@@ -654,13 +654,13 @@ Why: Slurm gives jobs a node's RealMemory less its MemSpecLimit (slurm.conf(5));
 
 ### LoginProcessKilled
 
-{host} killed a process of {user} at their login memory limit (severity `warning`, class `user`)
+{host} killed a process of {user} at a login memory limit (severity `warning`, class `user`)
 
-The kernel killed a process of {user}'s logins: together they reached the memory limit each person has on the host (MemoryMax of their user slice, cluster_tools_user_slice_limits). {user} is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -k --grep oom` on the host names the process.
+The kernel killed a process of {user}'s logins: together they reached the memory limit each person has on the host (MemoryMax of their user slice, cluster_tools_user_slice_limits), or everyone's logins reached theirs together (MemoryMax of user.slice: the host's memory less what it keeps for its system, cluster_tools_system_reserve), the largest process killed first. {user} is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -k --grep oom` on the host names the process.
 
-Evidence: Their limit, Their logins hold.
+Evidence: Their limit, Limit of all logins, Their logins hold.
 
-Why: A login process of a person the kernel killed because their logins reached their memory limit (their user slice's MemoryMax, cluster_tools_user_slice_limits; the slice's memory.events oom_kill, counted by cluster_tools.host_evidence every minute): the person is told by DM after it (owner 2026-12-14), and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
+Why: A login process of a person the kernel killed because their logins reached their memory limit (their user slice's MemoryMax, cluster_tools_user_slice_limits) or everyone's reached theirs together (user.slice's MemoryMax, the host's memory less cluster_tools_system_reserve; the slice's memory.events oom_kill, counted by cluster_tools.host_evidence every minute): the person is told by DM after it (owner 2026-12-14), and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
 
 ### HostClockNotSynchronised
 

@@ -107,7 +107,8 @@ cluster_tools_motd_news: false
 # cluster_tools_user_slice_limits goes over them key by key (a null drops one). Other
 # hosts get only the site's: a shell that a user opens on a compute node is normally
 # adopted into their job's cgroup, so a limit there would either do nothing or fight
-# the job's own accounting.
+# the job's own accounting; on a standalone server people run their GPU work directly,
+# and everything the system does not keep is theirs (owner 2026-12-14; the reserve below).
 #
 # Keys are [Slice] directives (CPUQuota, MemoryMax, TasksMax, ...); see systemd.resource-control(5).
 # A read cap on a disk (IOReadIOPSMax, IOReadBandwidthMax) is safe; a write cap
@@ -132,19 +133,27 @@ cluster_tools_user_slice_file: 50-limits.conf
 # their own user-<uid>.slice, gone with the role. Only where everyone's limits are set.
 cluster_tools_user_slice_role_limits: {}
 
-# What a login node (slurm-login) keeps for its system, as a compute node keeps cores and
-# memory from jobs (CoreSpecCount, MemSpecLimit), the same on every cluster (owner
-# 2026-12-14): cpus, whole cores no person's processes run on, and memory the system's
-# services keep when memory runs short (system.slice MemoryMin), both set on the host at
-# every boot as given (login-reserve.service, cluster_tools.login_reserve); a host they
-# would leave people under half of keeps none and its unit fails, until the site sets
-# figures of its own for that host. Neither caps people:
-# the system's services may use every CPU, and memory the system does not use is
-# people's. Sized over the login nodes' own use, a head node's services included
-# (2026-12-14: at most 16 GiB, and under one CPU on average). The site's
-# cluster_tools_system_reserve goes over these key by key; 0 keeps none of that kind.
+# What a host people log in to and work on (a login node, slurm-login, or a standalone
+# server, server-cluster) keeps for its system, as a compute node keeps cores and memory
+# from jobs (CoreSpecCount, MemSpecLimit) and the kubelet its system-reserved from pods,
+# the same on every cluster (owner 2026-12-14): cpus, whole cores no person's processes
+# run on, and memory the system's services keep when memory runs short (system.slice
+# MemoryMin); the rest of the memory is the most everyone's processes hold together
+# (user.slice MemoryMax), so the kernel kills a runaway process inside user.slice, the
+# largest first, and the host goes on. All set on the host at every boot as given
+# (login-reserve.service, cluster_tools.login_reserve); a host they would leave people
+# under half of keeps none and its unit fails, until the site sets figures of its own
+# for that host. The system's services may use every CPU. Sized over the login nodes'
+# own use, a head node's services included (2026-12-14: at most 16 GiB, and under one
+# CPU on average), and over the standalone servers' (at most 67 GiB with page cache,
+# 1 GiB without; under 0.1 CPU). The site's cluster_tools_system_reserve goes over these
+# key by key; 0 keeps none of that kind.
 cluster_tools_system_reserve_defaults: {cpus: 8, memory: 32G}
 cluster_tools_system_reserve: {}
+# Whether people's processes may swap where the system keeps its reserve: never (owner
+# 2026-12-14), as Slurm's jobs get no swap (AllowedSwapSpace=0): a process at the limit
+# is killed at once rather than slowing the whole host on its swap disk.
+cluster_tools_people_swap: false
 
 # One read of Slurm's nodes, partitions and jobs for everyone on a host, reused for this
 # many seconds (cluster_tools.slurm_share, started by its socket when a command asks), so

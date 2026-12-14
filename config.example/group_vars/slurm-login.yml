@@ -10,10 +10,13 @@
 #cluster_tools_user_slice_limits: {}
 #cluster_tools_user_slice_limits: {IOReadBandwidthMax: "/dev/sda 200M"}  # example
 # What each login node keeps for its system over deepops' 8 CPUs (whole cores people's
-# sessions never run on) and 32 GiB (memory its services keep when memory runs short):
+# sessions never run on) and 32 GiB (memory its services keep when memory runs short; the
+# rest is the most everyone's sessions hold together):
 # cluster_tools_system_reserve_defaults, these key by key; 0 keeps none of that kind.
 #cluster_tools_system_reserve: {}
 #cluster_tools_system_reserve: {cpus: 16}  # example
+# Whether people's processes may swap where the system keeps its reserve.
+#cluster_tools_people_swap: false
 # Other limits for the holders of a role in people.yml, each key over everyone's. Never a
 # weight: with equal weights a higher quota takes only what the others leave.
 #cluster_tools_user_slice_role_limits: {}

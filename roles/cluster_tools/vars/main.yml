@@ -2,16 +2,19 @@
 # The login banner's form in cluster_tools_motd_dir: a fragment update-motd runs (the
 # Debian family), or the text pam_motd prints as it stands (the RHEL family).
 _cluster_tools_motd_form: "{{ 'text' if ansible_facts.os_family == 'RedHat' else 'script' }}"
-# The limits everyone's sessions get here, and what the host keeps for its system: on a
-# login node deepops' defaults under the site's, a null key dropped; elsewhere the site's.
+# The limits everyone's sessions get here: on a login node deepops' defaults under the
+# site's, a null key dropped; elsewhere the site's. What the host keeps for its system:
+# deepops' under the site's where people log in and work (a login node or a standalone
+# server); elsewhere none.
 _cluster_tools_login_node: "{{ 'slurm-login' in group_names }}"
+_cluster_tools_reserve_host: "{{ _cluster_tools_login_node or 'server-cluster' in group_names }}"
 _cluster_tools_slice_limits: >-
   {{ ((cluster_tools_user_slice_limits_defaults | combine(cluster_tools_user_slice_limits))
       if _cluster_tools_login_node else cluster_tools_user_slice_limits)
      | dict2items | rejectattr('value', 'none') | items2dict }}
 _cluster_tools_reserve: >-
   {{ (cluster_tools_system_reserve_defaults | combine(cluster_tools_system_reserve))
-     if _cluster_tools_login_node else {'cpus': 0, 'memory': 0} }}
+     if _cluster_tools_reserve_host else {'cpus': 0, 'memory': 0} }}
 _cluster_tools_reserve_cpus: "{{ _cluster_tools_reserve.cpus | default(0, true) | int }}"
 _cluster_tools_reserve_memory: "{{ _cluster_tools_reserve.memory | default(0, true) | string }}"
 _cluster_tools_reserve_on: "{{ _cluster_tools_reserve_cpus | int > 0 or _cluster_tools_reserve_memory not in ['', '0'] }}"

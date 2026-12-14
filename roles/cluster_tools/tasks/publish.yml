@@ -398,6 +398,16 @@
     - not _cluster_tools_reserve_on | bool
     - cluster_tools_reserve_was.stat.exists
 
+# The command itself gives back all it set (figures of 0: every CPU, no memory kept,
+# no cap on everyone's, swap), so the settings live in it alone.
+- name: Give people every CPU, the memory and swap back for this boot
+  change_command:
+    argv: ["{{ _cluster_tools_reserve_command }}", "0", "0"]
+  when:
+    - not _cluster_tools_reserve_on | bool
+    - cluster_tools_reserve_was.stat.exists
+    - not deepops_image_build
+
 - name: Remove the reserve's unit and command
   ansible.builtin.file:
     path: "{{ item }}"
@@ -408,19 +418,6 @@
   when:
     - not _cluster_tools_reserve_on | bool
     - cluster_tools_reserve_was.stat.exists
-
-- name: Give people every CPU and the system's memory back for this boot
-  change_command:
-    argv: [systemctl, set-property, --runtime, "{{ item.unit }}", "{{ item.setting }}"]
-  loop:
-    - {unit: user.slice, setting: AllowedCPUs=}
-    - {unit: system.slice, setting: MemoryMin=}
-  loop_control:
-    label: "{{ item.unit }}"
-  when:
-    - not _cluster_tools_reserve_on | bool
-    - cluster_tools_reserve_was.stat.exists
-    - not deepops_image_build
 
 # The Debian family's cron PAM stack has no pam_systemd, so a cron job runs in
 # cron.service, outside every user's slice and its limits: a server started from @reboot

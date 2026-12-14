@@ -134,20 +134,30 @@ def _outside(m):
 
 # The memory limit of each person's logins on each host (cluster_tools.host_evidence).
 LOGIN_MAX = "host_evidence_user_memory_max_bytes"
+# Everyone's logins together (user.slice): on a host without a limit of each person's.
+PEOPLE_MAX = "host_evidence_people_memory_max_bytes"
 
 
 def login_maxes(prom):
-    """{(host, user): bytes}: the limit a kill at the login memory limit states."""
-    return {
+    """{(host, user): bytes} of each person's own login memory limit, and {(host, None):
+    bytes} of everyone's together: the limit a kill at a login memory limit states."""
+    own = {
         (host_of(r["metric"]), r["metric"].get("user", "")): float(r["value"][1])
         for r in prom.query(LOGIN_MAX)
     }
+    return own | {(host_of(r["metric"]), None): float(r["value"][1]) for r in prom.query(PEOPLE_MAX)}
 
 
 def _login(m):
-    """A login process the kernel killed at the person's memory limit (LoginProcessKilled)."""
-    top = m.get(LOGIN_MAX)
-    limit = tr("메모리 한도 {size}").format(size=size(top)) if top else tr("메모리 한도")
+    """A login process the kernel killed at a login memory limit (LoginProcessKilled): the
+    person's own where they have one, else everyone's together."""
+    top, everyone = m.get(LOGIN_MAX), m.get(PEOPLE_MAX)
+    if top:
+        limit = tr("메모리 한도 {size}").format(size=size(top))
+    elif everyone:
+        limit = tr("전체 메모리 한도 {size}").format(size=size(everyone))
+    else:
+        limit = tr("메모리 한도")
     return tr("로그인 {limit} 도달로 프로세스 {state}").format(limit=limit, state=_state(m))
 
 
@@ -286,6 +296,7 @@ def collect(prom, user=None):
         elif m[LABEL] == "login-limits":  # the limit it reached
             maxes = login_maxes(prom) if maxes is None else maxes
             labels[LOGIN_MAX] = maxes.get((host_of(m), m["user"]))
+            labels[PEOPLE_MAX] = maxes.get((host_of(m), None))
         elif m[LABEL] == "gpu-per-node":  # how many, as the alert counts them
             held = job_node_gpus(prom) if held is None else held
             labels[JOB_NODE_GPUS] = held.get((m.get("job_id", ""), m.get("node", "")))

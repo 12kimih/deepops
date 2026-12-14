@@ -6,6 +6,13 @@
 # Each server's name and address in every server's /etc/hosts, these hosts alone
 hosts_add_ansible_managed_hosts_groups: ["server-cluster"]
 
+# What each server keeps for its system, as the login nodes do (roles/cluster_tools):
+# deepops' 8 CPUs (whole cores people's processes never run on) and 32 GiB; the rest is
+# people's, the memory the most their processes hold together, which never swap. No
+# limit of each person's: their GPU work runs here.
+#cluster_tools_system_reserve: {}
+#cluster_tools_people_swap: false
+
 # TigerVNC desktops (roles/tigervnc): login -> display, reached through SSH
 # (ssh -L 5901:localhost:5901 <host>); every other vncserver@ instance is closed
 #server_enable_tigervnc: false

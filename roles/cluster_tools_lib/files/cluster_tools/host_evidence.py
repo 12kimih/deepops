@@ -28,8 +28,12 @@ read them. Node_exporter textfile series, every minute:
   host_evidence_user_memory_max_bytes{user}
       The memory limit of each person's logins (their user slice's memory.max; none
       where it is unlimited): the login node limit (cluster_tools_user_slice_limits, roles/cluster_tools).
+  host_evidence_people_memory_max_bytes
+      The memory limit of everyone's logins together (user.slice's memory.max; none where
+      it is unlimited): the host's memory less what it keeps for its system
+      (cluster_tools_system_reserve, roles/cluster_tools).
   host_evidence_user_oom_kills{user}
-      How many of a person's login processes the kernel killed at that limit (the
+      How many of a person's login processes the kernel killed at either limit (the
       slice's memory.events oom_kill), as the kernel counts them since the slice began.
   rule_ended_timestamp_seconds{rule="login-limits",user}
       When the kernel last killed one of them (for an hour after): a count above this
@@ -541,6 +545,12 @@ def user_slices(cgroup_root):
     return [(name_of(int(m[1])), os.path.join(base, e)) for e in entries if (m := USER_SLICE.match(e))]
 
 
+def people_limit(cgroup_root):
+    """user.slice's memory.max in bytes: everyone's logins together; None unlimited."""
+    top = (read(os.path.join(cgroup_root, "user.slice", "memory.max")) or "").strip()
+    return int(top) if top.isdigit() else None
+
+
 def login_limits(cgroup_root):
     """({user: memory.max bytes}, {user: oom_kill count}) of each user slice: a slice
     with no limit (max) has no entry in the first, one unreadable in neither."""
@@ -940,10 +950,14 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     limits, kills = login_limits(cfg["cgroup_root"])
     for user, n in limits.items():
         values[prom.key("host_evidence_user_memory_max_bytes", user=user)] = n
+    everyone = people_limit(cfg["cgroup_root"])
+    if everyone is not None:
+        values[prom.key("host_evidence_people_memory_max_bytes")] = everyone
     for user, n in kills.items():
         values[prom.key(OOM_KILLS, user=user)] = n
-    # Only where the logins have a limit: elsewhere a kill is the host's own OOM killer's.
-    limited = {user: n for user, n in kills.items() if user in limits}
+    # Only where the logins have a limit, a person's own or everyone's together (the
+    # reserve's): elsewhere a kill is the host's own OOM killer's.
+    limited = {user: n for user, n in kills.items() if user in limits or everyone is not None}
     values.update(forbidden.ended_series(LOGIN_RULE, oom_killed(limited, kept), kept, now))
     for source, table in (("login", login_memory(cfg["cgroup_root"])),
                           ("job", job_memory(cfg["proc_root"], cfg["cgroup_root"]))):  # fmt: skip

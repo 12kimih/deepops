@@ -195,6 +195,10 @@ class Texts(unittest.TestCase):
         self.assertEqual(person_alerts.fact(item), "로그인 메모리 한도 32G 도달로 프로세스 자동 종료")
         bare = person_alerts.collect(Prom([killed]))[0]
         self.assertEqual(person_alerts.fact(bare), "로그인 메모리 한도 도달로 프로세스 자동 종료")
+        # A standalone server limits everyone's logins together alone.
+        everyone = {person_alerts.PEOPLE_MAX: [gauge(471 * 2**30, host="login1")]}
+        item = person_alerts.collect(Prom([killed], everyone))[0]
+        self.assertEqual(person_alerts.fact(item), "로그인 전체 메모리 한도 471G 도달로 프로세스 자동 종료")
 
     def test_refused_outbound_ssh_states_the_limit_of_the_host_that_refuses(self):
         """Owner 2026-12-04: "빈도 초과" told no one how often. The limit is the one the
