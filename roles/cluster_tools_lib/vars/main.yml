@@ -55,7 +55,12 @@ cluster_tools_lib_config_validate: >-
 # switches them, kept beside them; the controller's built archives, named by content.
 _cluster_tools_lib_releases: "{{ cluster_tools_lib_dir }}/releases"
 _cluster_tools_lib_release_tool: "{{ cluster_tools_lib_dir }}/release.py"
-_cluster_tools_lib_release_dir: "{{ _cluster_tools_lib_releases }}/{{ cluster_tools_lib_release.hash }}"
+# The release this run publishes; in a run that publishes none (--tags leaving the role
+# out), the live package (LIVE -> RELEASE/cluster_tools, the same layout): the site-end
+# checks run whatever the tags, against what the tools run on.
+_cluster_tools_lib_release_dir: >-
+  {{ (_cluster_tools_lib_releases ~ '/' ~ cluster_tools_lib_release.hash)
+     if cluster_tools_lib_release is defined else cluster_tools_lib_dir }}
 _cluster_tools_lib_build_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/deepops/cluster-tools"
 # What the role writes (component_record claim): the library, every release in it.
 cluster_tools_lib_items: ["dir:{{ cluster_tools_lib_dir }}"]
