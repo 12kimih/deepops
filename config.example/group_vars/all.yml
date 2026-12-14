@@ -49,7 +49,7 @@
 # stay everyone's on the login node, where they end at logout inside the user's limits;
 # node_user_policy_user_manager_users (a list) would restrict them to those users.
 #node_user_policy_manage_linger: true  # example
-#node_user_policy_linger_users: "{{ cluster_admins }}"  # example
+#node_user_policy_linger_users: "{{ people | people_with_role('admin') }}"
 #node_user_policy_cron_users: "{{ none if inventory_hostname in groups['slurm-login'] | default([]) else cluster_admins }}"  # example
 # A jobs-only host (the compute nodes that are no login node, by default): crontabs, at
 # jobs and user managers only for the listed users (the roster's administrators), the

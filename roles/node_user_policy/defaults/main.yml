@@ -15,10 +15,11 @@
 #            compute node's SSH login started one outside its job while pam_systemd
 #            was back on (2026-12-03, a user's own daemon among them).
 #
-# Users not in node_user_policy_linger_users have their linger disabled, and only root
-# may enable it (polkit), so an admin uses sudo. Opt-in: off until enabled.
+# Users not in node_user_policy_linger_users (the roster's administrators, as for the
+# jobs-only nodes below) have their linger disabled, and only root may enable it (polkit),
+# so an admin uses sudo. Opt-in: off until enabled.
 node_user_policy_manage_linger: false
-node_user_policy_linger_users: []
+node_user_policy_linger_users: "{{ people | people_with_role('admin') }}"
 
 # A host where people run only inside Slurm jobs (a compute node), whose every process
 # of a person is in a job's cgroup: GPU and CPU isolation, accounting and the job's end

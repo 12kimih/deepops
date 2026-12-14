@@ -11,6 +11,7 @@ dependencies:
   - role: system_accounts  # system_accounts: the slurm and build accounts
   - role: user_environment_defaults  # user_environment_entries (the task prolog's job values)
   - role: os_updates_defaults  # os_updates_reboot_program, os_updates_reboot_seconds
+  - role: people_defaults  # people (slurm_allow_ssh_user: the administrators)
 
 galaxy_info:
   namespace: deepops
