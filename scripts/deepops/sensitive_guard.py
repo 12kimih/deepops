@@ -18,6 +18,10 @@ Site file, one rule per line, '#' starts a comment line:
   public:RULE                        RULE names what the site publishes itself (its
                                      name): refused here, passed in the site's own
                                      public repositories (its docs), --site-public
+Every site file adds one rule of its own: the name of the private repository that holds
+it (its origin remote's last part, as lab-cluster-config), refused everywhere, the
+site's public repositories too, where public: names the site and its name would pass:
+a public page that names a private repository shows where to look for the site's facts.
 The same file feeds `replace-text`, the git-filter-repo input that scrubs history, so
 detection and cleanup share one source.
 
@@ -128,8 +132,21 @@ def mapping_keys(path: Path, variable: str) -> list[str]:
     return keys
 
 
+def own_repository(path: Path) -> str:
+    """The name of the repository holding PATH, from its origin remote (owner/NAME.git,
+    or a path); "" where it has none."""
+    url = subprocess.run(
+        ["git", "-C", str(path.parent), "remote", "get-url", "origin"],
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+    ).stdout.strip()
+    return re.sub(r"\.git$", "", url.rstrip("/").rpartition("/")[2].rpartition(":")[2])
+
+
 def load_site_rules(path: Path, site_public: bool = False) -> list[Rule]:
-    """The site file's rules; with SITE_PUBLIC, those marked public: left out."""
+    """The site file's rules; with SITE_PUBLIC, those marked public: left out. First the
+    private repository's own name (own_repository), never public."""
     lines = [(number, raw.strip()) for number, raw in enumerate(path.read_text().splitlines(), 1)]
     lines = [(number, line) for number, line in lines if line and not line.startswith("#")]
     lines = [
@@ -139,6 +156,9 @@ def load_site_rules(path: Path, site_public: bool = False) -> list[Rule]:
     ]
     allowed = {line[len("allow:") :] for _, line in lines if line.startswith("allow:")}
     rules = []
+    if name := own_repository(path):
+        pattern = re.compile(rf"(?i)(?<![\w.-]){re.escape(name)}(?![\w-])")
+        rules.append(Rule(f"site rule: its private repository's name ({path})", pattern, "<cluster>-config"))
     for number, line in lines:
         if line.startswith("allow:"):
             continue

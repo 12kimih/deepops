@@ -321,6 +321,24 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.guard("message", "--site-public", str(message))[0], 0)
         self.assertIn("labname==>example", self.guard("replace-text")[1], "history is scrubbed of it")
 
+    def test_the_private_repositorys_own_name_never_passes(self):
+        """2026-12-14: a site's public docs named its private config repository; the
+        site's public: rules let its name through. The repository holding the site file
+        is refused by its own name everywhere, its site's public repositories too."""
+        site = self.repo / "config"
+        subprocess.run(["git", "init", "-q"], cwd=site, check=True, env=ENV)
+        subprocess.run(["git", "remote", "add", "origin", "git@example.com:org/lab-cluster-config.git"],
+                       cwd=site, check=True, env=ENV)  # fmt: skip
+        patterns = site / "sensitive-patterns"
+        patterns.write_text(patterns.read_text() + "public:regex:(?i)\\blab\\b==>example\n")
+        self.commit("repos", {"r.txt": "settings: Lab-Cluster-Config (private)\n"})
+        for public in ((), ("--site-public",)):
+            code, out = self.guard(*public, "tree")
+            self.assertEqual(code, 1, out)
+            self.assertIn("private repository's name", out)
+        self.commit("repos", {"r.txt": "the lab-cluster-configs and lab-cluster-config2 differ\n"})
+        self.assertEqual(self.guard("--site-public", "tree")[0], 0, "only the whole name")
+
     def test_replace_text(self):
         code, out = self.guard("replace-text")
         self.assertEqual(code, 0)
