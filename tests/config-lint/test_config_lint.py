@@ -509,6 +509,19 @@ class Shadow(unittest.TestCase):
         self.assertTrue(any("config.example/group_vars: k8s.yaml, k8s.yml" in f for f in found), found)
 
 
+class Vaulted(unittest.TestCase):
+    """A vars file encrypted whole has no names settings.py can read without the vault
+    password: a change there moved no component digest, and deploy.py left it undeployed."""
+
+    setUp = Shadow.setUp
+
+    def test_a_file_vaulted_whole_is_reported_and_a_value_vaulted_inline_is_not(self):
+        (self.site / "group_vars/all.yml").write_text("a: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  3132\n")
+        self.assertEqual(cl.check_vaulted(), [])
+        (self.site / "host_vars/gpu1.yml").write_text("$ANSIBLE_VAULT;1.1;AES256\n3132\n")
+        self.assertEqual(cl.check_vaulted(), ["vaulted: config/host_vars/gpu1.yml:1"])
+
+
 class Reach(Configs):
     """2026-12-14: a site set login_private_dirs_admins to people_admins, which only
     people_defaults defines and no role of the login-private-dirs play loaded: the deploy

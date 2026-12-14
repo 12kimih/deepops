@@ -12,10 +12,13 @@ What decides a component, read from the tree, never listed apart:
     repository files they name by path (scripts/deepops/component_expected.py), with the
     Python modules those import beside them;
   - per host, the config values of the settings those roles own or their code names
-    (whichever role owns it), of the settings those values or the defaults name in turn
-    (a default that is a template), and the config files those files and values name
-    under inventory_dir; a setting read of other hosts (through hostvars) by every
-    host's value.
+    (whichever role owns it, or none: a setting only the config sets), of the settings
+    those values or the defaults read in turn (their templates, in a mapping or a list
+    too), and the config files those files, values and defaults name under inventory_dir
+    (a file the config's git ignores by its size); a setting read of other hosts (through
+    hostvars) by every host's value;
+  - the inventory's groups the code and those values read (groups, group_names, the
+    play's hosts): adding a host to a group changes what reads that group everywhere.
 component_record is left out of every other closure and has its own digest: every
 component calls it, and a fix there would otherwise flag every component at once. A
 shared role (deepops_managed_roles, kind shared: a role many roles pull in whole, whose run
@@ -51,7 +54,9 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "module_utils"))
 import cli  # noqa: E402
+import deepops_machines  # noqa: E402
 import platforms  # noqa: E402
 import repo_files  # noqa: E402
 import settings  # noqa: E402
@@ -70,17 +75,31 @@ TASK_INCLUDES = (
 PLAYBOOK_IMPORTS = ("ansible.builtin.import_playbook", "import_playbook")
 SKIP_PARTS = ("molecule",)
 FILTERS, ACTIONS, MODULE_UTILS = "plugins/filter", "plugins/action", "plugins/module_utils"
+# The Python that reads a variable by its name (Ansible's task_vars, settings.py).
+BY_NAME = ("scripts/", "plugins/action/", "plugins/lookup/", "plugins/vars/", "plugins/callback/")
 # A repository path named in a file: a script a task runs, an awk file it ships.
 REPO_GLOB = re.compile(r"\broles/[\w-]+/files/[\w./-]*\*[\w.*-]*")
 REPO_PATH = re.compile(r"\b((?:scripts|plugins)/[\w./-]+\.\w+)")
-# A config file named through inventory_dir, in a default or a config value.
-CONFIG_PATH = re.compile(r"inventory_dir\s*\}\}\s*/([\w./-]+)|inventory_dir\s*~\s*['\"]/([\w./-]+)['\"]")
 DIGEST_LENGTH = 16
 IDENTIFIER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 # A comment line (YAML, shell, Python) or a Jinja comment: names there are not read.
 COMMENT = re.compile(r"(?m)^[ \t]*#[^\n]*|\{#(?s:.*?)#\}")
 # An expression that reads other hosts' settings: the names in it count for every host.
 FLEET = re.compile(r"\{\{(?:(?!\}\}).)*\bhostvars\b(?:(?!\}\}).)*\}\}", re.S)
+# A read of the inventory's groups in an expression: groups (one by a literal name, or
+# all), the host's own (group_names, or whether it is in a group by name), or the play's
+# hosts (all groups, as with any).
+GROUPS = re.compile(
+    r"(?P<member>\binventory_hostname\s+(?:not\s+)?in\s+)?(?<![\w.'\"])groups\b(?!\s*=[^=])"
+    r"(?:\s*\[\s*(?P<q>['\"])(?P<name>[^'\"]+)(?P=q)\s*\]|\.get\(\s*(?P<q2>['\"])(?P<got>[^'\"]+)(?P=q2))?"
+)
+# The groups' hosts through the machines filter (plugins/filter): the groups named, or all,
+# and the node images it leaves out.
+MACHINES = re.compile(r"(?<![\w.'\"])groups\s*\|\s*machines\b(?:\(([^()]*)\))?")
+PLAY_HOSTS = re.compile(
+    r"(?<![\w.'\"])(?:ansible_play_hosts_all|ansible_play_hosts|ansible_play_batch|play_hosts)\b"
+)
+OWN_GROUPS = re.compile(r"(?<![\w.'\"])group_names\b")
 REGISTRY = "deepops_component_registry"
 # Each platform's roles not yet ported there (roles/platforms): a role's play reads only
 # whether its own roles are among them (platform_refusal, components_desired).
@@ -209,6 +228,51 @@ class Closure:
         if rel not in self._parsed:
             self._parsed[rel] = _load(self.text(rel))
         return self._parsed[rel]
+
+    def expressions(self, rel):
+        """What REL evaluates (settings.evaluated): a task or vars file's templates and bare
+        conditions, a template's expressions; nothing of a program (it is handed values)."""
+        if rel.endswith((".yml", ".yaml")) and "/templates/" not in rel:
+            parsed = self.parsed(rel)
+            return (
+                settings.evaluated(parsed) if parsed is not None else settings.JINJA.findall(self.text(rel))
+            )
+        if rel.endswith(".j2") or "/templates/" in rel:
+            return settings.JINJA.findall(self.text(rel))
+        return []
+
+    def words(self, rel):
+        """The names REL can read a setting by: what a task, vars file or template
+        evaluates (expressions()); of a Python program on the controller (a script, an
+        action or lookup plugin) its strings that are a name or a template, as it reads a
+        setting by name, never its prose or its own variables; nothing of a filter, a
+        module or a host's program, which are handed values; of any other file every
+        word outside its comments."""
+        if rel.endswith((".yml", ".yaml", ".j2")) or "/templates/" in rel:
+            return set(IDENTIFIER.findall(" ".join(self.expressions(rel))))
+        if rel.endswith(".py") and not rel.startswith(BY_NAME):
+            return set()
+        if rel.endswith(".py"):
+            try:
+                module = ast.parse(self.text(rel))
+            except SyntaxError:
+                return set(IDENTIFIER.findall(COMMENT.sub("", self.text(rel))))
+            docs = {
+                id(node.body[0].value)
+                for node in ast.walk(module)
+                if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.body and isinstance(node.body[0], ast.Expr)
+                and isinstance(node.body[0].value, ast.Constant)
+            }  # fmt: skip
+            found = set()
+            for node in ast.walk(module):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
+                    if IDENTIFIER.fullmatch(node.value):
+                        found.add(node.value)
+                    else:
+                        found |= settings.evaluated_words(node.value)
+            return found
+        return set(IDENTIFIER.findall(COMMENT.sub("", self.text(rel))))
 
     def _filter_names(self):
         """{filter name: its plugin file}, from each file's filters() mapping."""
@@ -476,7 +540,9 @@ class Closure:
 
     def code(self, component, role):
         """What decides COMPONENT, recorded by ROLE: (the roles, the lines to hash, the
-        names its code reads, the texts that may name config files).
+        names its code reads, the texts that may name config files, the expressions its
+        code and the defaults it takes evaluate, the names they can read a setting by
+        (words())).
 
         ROLE's own files count whole. A role it pulls in counts by what of it runs: the
         tasks files reached, its handlers, the templates, files and modules those name,
@@ -526,6 +592,8 @@ class Closure:
             files.add("roles/requirements.yml")  # a Galaxy role: pinned there
         files |= self.named(files)
         texts = [self.text(p) for p in sorted(files)]
+        exprs = [e for p in sorted(files) for e in self.expressions(p)]
+        words = set().union(*(self.words(p) for p in sorted(files)))
         code = "\n".join(self.text(p) for p in sorted(files) if PurePosixPath(p).parts[2:3] != ("meta",))
         names = set(IDENTIFIER.findall(code))
         quoted = set(re.findall(r"['\"](\w+)['\"]", code)) | {component}
@@ -550,9 +618,13 @@ class Closure:
                     for k, v in value.items()
                 }
             taken[name] = (rel, value)
-            dumped = json.dumps(value, sort_keys=True, default=str)
-            texts.append(dumped)
-            for more in set(IDENTIFIER.findall(dumped)) - names:
+            # Only what the value's templates read: a plain string is a literal (a list
+            # of role names put every component behind at each change of the roster,
+            # its people naming a setting).
+            texts += settings.templates(value)
+            exprs += settings.evaluated(value)
+            words |= settings.evaluated_words(value)
+            for more in settings.names_read(value) - names:
                 names.add(more)
                 if more in entries:
                     todo.append(more)
@@ -560,7 +632,7 @@ class Closure:
         for name, (rel, value) in sorted(taken.items()):
             dumped = json.dumps(value, sort_keys=True, default=str)
             lines.append(f"{rel}:{name} {hashlib.sha256(dumped.encode()).hexdigest()}")
-        return roles, lines, names, texts
+        return roles, lines, names, texts, exprs, words
 
 
 # A path-like token of a role's code: a glob over its files (role_path ~ '/files/x/*.py',
@@ -595,13 +667,30 @@ def matches(path, globs, dirs):
     return False
 
 
-def config_files(texts):
-    """The config paths (relative to the config directory) TEXTS name via inventory_dir."""
-    out = set()
+def inventory_reads(texts):
+    """What of the inventory TEXTS (expressions) read: (every group, frozenset of the
+    groups read by name, the host's own groups, frozenset of the groups only whether the
+    host is in is read of: inventory_hostname in groups['x'])."""
+    every, named, own, member = False, set(), False, set()
     for text in texts:
-        for a, b in CONFIG_PATH.findall(text):
-            out.add((a or b).strip("/"))
-    return out
+        for m in MACHINES.finditer(text):
+            names = re.findall(r"['\"]([^'\"]+)['\"]", m.group(1) or "") or ["all"]
+            named.update([*names, deepops_machines.IMAGES])
+        text = MACHINES.sub("", text)
+        for m in GROUPS.finditer(text):
+            name = m.group("name") or m.group("got")
+            if not name:
+                every = True
+            elif m.group("member") and m.group("name"):
+                member.add(name)
+            else:
+                named.add(name)
+        every = every or bool(PLAY_HOSTS.search(text))
+        own = own or bool(OWN_GROUPS.search(text))
+    return every, frozenset(named), own, frozenset(member)
+
+
+config_files = settings.config_files
 
 
 YAML_FILES = (".yml", ".yaml")
@@ -635,22 +724,29 @@ class Sources:
         self._config_blobs = {}
         self._resolved = {}
         self._owner_roles = {n: o.roles for n, o in owner_map.items()}
+        # The settings only the config sets (no role's default): a role reads them with a
+        # default of its own, or Ansible does (ansible_host).
+        self._site_only = {
+            n for _, settings_of in (s for h in config.hosts for s in config.chain(h)) for n in settings_of
+        } - set(owner_map)
 
     def code(self, component):
         if component not in self._code:
             role = self.components[component]
-            roles, lines, names, texts = self.closure.code(component, role)
+            roles, lines, names, texts, exprs, words = self.closure.code(component, role)
             # the settings it reads: every one its own role owns, and of the roles it
             # pulls in, those its code names
             owned = {n for n, r in self._owner_roles.items() if role in r or (r & roles and n in names)}
-            # and those of roles it never runs that its code (not a comment) names: their
-            # defaults never reach it, only a config value does (the roster's people,
-            # another role's limits); component_record's are its own digest's
-            live = set(IDENTIFIER.findall(COMMENT.sub("", "\n".join(texts))))
+            # and those of roles it never runs that its code reads (words(): not a comment,
+            # a task's name or a program's prose, which put every component behind at
+            # each change of the roster): their defaults never reach it, only a config
+            # value does (the roster's people, another role's limits); component_record's
+            # are its own digest's; and those only the config sets
+            live = words
             outside = {
                 n for n, r in self._owner_roles.items()
                 if n in live and n not in owned and not r & (roles | set(SELF))
-            }  # fmt: skip
+            } | (live & self._site_only)  # fmt: skip
             # and of those, the ones it reads of every host (hostvars): each host's value
             fleet = {n for expr in FLEET.findall("\n".join(texts)) for n in IDENTIFIER.findall(expr)}
             self._code[component] = (
@@ -659,6 +755,7 @@ class Sources:
                 outside,
                 fleet & (owned | outside),
                 config_files(texts),
+                inventory_reads(exprs),
             )
         return self._code[component]
 
@@ -672,12 +769,18 @@ class Sources:
         (settings.load: a vaulted value by its ciphertext), any other file's its blob's."""
         if rel not in self._config_blobs:
             found = []
-            for path, blob in sorted(self.config.tree.blob_ids(rel).items()):
-                data = settings.load(self.config.tree.text(path)) if path.endswith(YAML_FILES) else None
+            tree = self.config.tree
+            blobs = tree.blob_ids(rel)
+            for path, blob in sorted(blobs.items()):
+                data = settings.load(tree.text(path)) if path.endswith(YAML_FILES) else None
                 if data is not None:
                     said = json.dumps(data, sort_keys=True, default=_said)
                     blob = "yaml:" + hashlib.sha256(said.encode()).hexdigest()
                 found.append((path, blob))
+            # A file the config's git ignores (licensed packages kept beside it, never
+            # committed) is on disk alone: by its size, never read whole.
+            for path in tree.ignored(rel):
+                found.append((path, f"size:{(tree.root / path).stat().st_size}"))
             self._config_blobs[rel] = found
         return self._config_blobs[rel]
 
@@ -691,8 +794,22 @@ class Sources:
             return _HASHED  # the default: in the role's own files above, or never there
         return value
 
+    def inventory(self, host, reads):
+        """What of the inventory READS (inventory_reads()) names for HOST: {group: its
+        hosts, in the inventory's order}, the host's own groups, and whether it is in each
+        group only that is read of."""
+        every, named, own, member = reads
+        groups = {**self.config.group_hosts, "all": list(self.config.hosts)}
+        out = {g: groups.get(g, []) for g in (sorted(groups) if every else sorted(named))}
+        if own:
+            out[" group_names"] = self.config.hosts.get(host, [])
+        for g in sorted(member - set(out)):
+            out[f" in {g}"] = host in groups.get(g, [])
+        return out
+
     def digest(self, host, component, resolved=None):
-        lines, owned, _, fleet, paths = self.code(component)
+        lines, owned, _, fleet, paths, reads = self.code(component)
+        exprs = []
         resolved = resolved if resolved is not None else self.resolved(host)
         values = {}
         # A value that is a template reads the settings it names (people, from the
@@ -717,15 +834,13 @@ class Sources:
                 if found:
                     values[name] = _value(value)
             if not found and name in resolved:
-                found = [resolved[name][0]]  # the default's own names, its value hashed
-                if not isinstance(found[0], str):
-                    continue
-                todo.extend(n for n in IDENTIFIER.findall(found[0]) if n in resolved and n not in values)
-                continue
+                found = [resolved[name][0]]  # the default: what it reads, its value hashed
+            # What each value's templates read, and the config files they name, in a
+            # mapping or a list too.
             for value in found:
-                if isinstance(value, str):
-                    paths = paths | config_files([value])
-                    todo.extend(n for n in IDENTIFIER.findall(value) if n in resolved and n not in values)
+                paths = paths | config_files(settings.templates(value))
+                exprs += settings.evaluated(value)
+                todo.extend(n for n in settings.names_read(value) if n in resolved and n not in values)
         h = hashlib.sha256()
         h.update("\n".join(lines).encode())
         h.update(b"\nconfig\n")
@@ -733,6 +848,11 @@ class Sources:
         for rel in sorted(paths):
             for path, blob in self.config_blobs(rel):
                 h.update(f"\n{path} {blob}".encode())
+        more = inventory_reads(exprs)
+        reads = (reads[0] or more[0], reads[1] | more[1], reads[2] or more[2], reads[3] | more[3])
+        inventory = self.inventory(host, reads)
+        if inventory:  # none read: the digest is what it was before groups counted
+            h.update(b"\ninventory\n" + json.dumps(inventory, sort_keys=True).encode())
         return h.hexdigest()[:DIGEST_LENGTH]
 
     def all(self, hosts=None):
@@ -767,6 +887,9 @@ def _state_key(config_dir):
                 path = repo / os.fsdecode(rel[3:])
                 if path.is_file():
                     h.update(hashlib.sha256(path.read_bytes()).digest())
+    # the config's ignored files, which a digest counts by their size (Sources.config_blobs)
+    for rel in settings.Tree(config_dir, tracked_only=False).ignored():
+        h.update(f"{rel} {(Path(config_dir) / rel).stat().st_size}\0".encode())
     return h.hexdigest()
 
 

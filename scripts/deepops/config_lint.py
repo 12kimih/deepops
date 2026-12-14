@@ -65,6 +65,10 @@ reach      every role default a config's value reads (through other config value
            people_admins, which no role of that play defined).
 duplicates no variable file sets a key twice in one mapping: Ansible keeps the last and
            only warns, so the first value is lost without a failure.
+vaulted    no variable file is vault-encrypted whole: its names are unseen by everything
+           that reads the config without decrypting it (settings.py, the deploy preview,
+           the component digests deploy.py judges by), so a change there reached no
+           host. Vault each value inline (ansible-vault encrypt_string).
 broadcast  no config value mentions a whole channel (<!channel>, <!here>, <!everyone>):
            what the administrators must act on mentions their group
            (slack_admin_group_id, roles/slack_defaults), everyone else is told by DM.
@@ -100,8 +104,6 @@ import tokenize
 from pathlib import Path
 
 from ansible.plugins.inventory import detect_range, expand_hostname_range
-import jinja2
-import jinja2.meta
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
@@ -876,6 +878,23 @@ def check_duplicates():
     return problems
 
 
+def check_vaulted():
+    problems = []
+    for label, tree, private in configs():
+        for rel in settings.var_files(tree.files()):
+            if (tree.text(rel) or "").lstrip().startswith("$ANSIBLE_VAULT"):
+                problems.append(
+                    found(
+                        "vaulted",
+                        f"{label}/{rel}",
+                        1,
+                        "encrypted whole, its settings unseen by every reader of the config: vault each value inline",
+                        private,
+                    )
+                )
+    return problems
+
+
 # A proxy URL with a user and password (http://user:pass@proxy) in proxy_env reaches every
 # task that uses it through `environment:`, which Ansible puts on the module's command
 # line, readable in ps by every user of the host.
@@ -997,9 +1016,7 @@ def check_cluster_names():
 # the setting does not have: Ansible fails the task that renders it, on the hosts, at
 # deploy time (a login banner that named a key moved elsewhere failed every node).
 REFERENCE = re.compile(r"\b([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\b(?!\s*\()")
-JINJA = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
-# Only parsed, never rendered: Ansible's filters and tests need not be known.
-JINJA_ENV = jinja2.Environment()
+JINJA = settings.JINJA
 QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")  # a path or a word in a template, not a reference
 
 
@@ -1067,19 +1084,8 @@ def role_closures():
 # expressions and the conditions Ansible reads as bare expressions, never a message that
 # names a setting.
 ROLE_READ_DIRS = ("defaults", "vars", "tasks", "handlers", "templates", "meta")
-BARE = ("when", "that", "failed_when", "changed_when", "until")
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-
-
-def evaluated_words(node, bare=False):
-    """The identifiers NODE (parsed YAML) evaluates."""
-    if isinstance(node, str):
-        return set(WORD.findall(node if bare else " ".join(JINJA.findall(node))))
-    if isinstance(node, dict):
-        return set().union(set(), *(evaluated_words(v, bare or k in BARE) for k, v in node.items()))
-    if isinstance(node, list):
-        return set().union(set(), *(evaluated_words(v, bare) for v in node))
-    return set()
+evaluated_words = settings.evaluated_words
 
 
 def role_words():
@@ -1105,20 +1111,7 @@ def role_words():
     return words
 
 
-def names_read(value):
-    """The variables VALUE's templates read (a mapping's and a list's values too)."""
-    if isinstance(value, str):
-        if "{{" not in value and "{%" not in value:
-            return set()
-        try:
-            return set(jinja2.meta.find_undeclared_variables(JINJA_ENV.parse(value)))
-        except jinja2.TemplateSyntaxError:
-            return set()
-    if isinstance(value, dict):
-        return set().union(set(), *(names_read(v) for v in value.values()))
-    if isinstance(value, list):
-        return set().union(set(), *(names_read(v) for v in value))
-    return set()
+names_read = settings.names_read
 
 
 def check_reach():
@@ -1221,6 +1214,7 @@ CHECKS = {
     "doc-repeats": check_doc_repeats,
     "doc-gpu": check_doc_gpu,
     "duplicates": check_duplicates,
+    "vaulted": check_vaulted,
     "proxy-credentials": check_proxy_credentials,
     "broadcast": check_broadcast,
     "mapping-keys": check_mapping_keys,

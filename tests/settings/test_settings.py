@@ -195,6 +195,36 @@ class Revisions(unittest.TestCase):
             found = S.changes(config, owned(a=0, b=1, c=1), config, owned(a=0, b=2, c=1))
             self.assertEqual(found, {"h1": [("b", 1, 2, "roles/r/defaults/main.yml#b")]})
 
+    def test_a_config_file_a_value_reads_is_said_when_it_changes(self):
+        """The roster's value is the same lookup whatever people.yml holds: the preview
+        said "no setting changes" while the roster and the accounting file moved."""
+        with tempfile.TemporaryDirectory() as d:
+            write(d, {
+                "inventory": "[g]\nh1\n[rest]\nh2\n",
+                "group_vars/all.yml": "roster: \"{{ lookup('file', inventory_dir ~ '/people.yml') | from_yaml }}\"\n",
+                "group_vars/g.yml": 'acc: {file: "{{ inventory_dir }}/files/acc.yml"}\n',
+                "people.yml": "people: {a: {}}\n",
+                "files/acc.yml": "qos: {}\n",
+            })  # fmt: skip
+            git(d, "init", "-q")
+            git(d, "add", "-A")
+            git(d, "commit", "-qm", "c")
+            old, owners = S.Config(S.site_tree(d, "HEAD")), owned(roster={}, acc={})
+            write(d, {"people.yml": "# who\npeople: {a: {}}\n"})  # a comment changes nothing
+            self.assertEqual(S.file_changes(old, S.Config(S.site_tree(d)), owners), {})
+            write(d, {"people.yml": "people: {a: {}, b: {}}\n", "files/acc.yml": "qos: {x: {}}\n"})
+            self.assertEqual(
+                S.file_changes(old, S.Config(S.site_tree(d)), owners),
+                {
+                    "h1": [("files/acc.yml", ["acc"]), ("people.yml", ["roster"])],
+                    "h2": [("people.yml", ["roster"])],
+                },
+            )
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                S.main(["--config", d, "diff", "--from", "HEAD", "--config-from", "HEAD"])
+            self.assertIn("people.yml changed, which roster reads", out.getvalue())
+
 
 class DeployRecords(unittest.TestCase):
     """Each host carries what was deployed to it (roles/deploy_record); the preview reads

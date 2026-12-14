@@ -308,6 +308,87 @@ class Digest(unittest.TestCase):
         self.edit("people.yml", "  kim: {}\n", "  kim: {disk_quota: {/: 1G}}\n", root=self.config)
         self.assertEqual({c for _, c in self.moved(before, self.digests())}, {"app"})
 
+    def test_what_reads_no_setting_never_brings_the_roster_in(self):
+        """2026-12-15: a list of role names in a default ("people") and a program's prose
+        named the roster's setting, so each change of people.yml put 120 components of
+        every host behind; only what a template evaluates, or a script reads by name, is a
+        read."""
+        self.edit("roles/other/tasks/main.yml", "- ansible.builtin.include_role:",
+                  "- name: Set up for the roster\n  ansible.builtin.include_role:")  # fmt: skip
+        (self.repo / "roles/other/defaults").mkdir()
+        (self.repo / "roles/other/defaults/main.yml").write_text("other_after: [roster, app]\n")
+        (self.repo / "plugins/filter/used.py").write_text(
+            '"""Reads the roster."""\n\nclass FilterModule:\n    def filters(self):\n        return {"myfilter": str, "x": "roster"}\n'
+        )
+        git(self.repo, "add", "-A")
+        before = self.digests()
+        self.edit("people.yml", "kim: {}", "kim: {disk_quota: {/: 1G}}", root=self.config)
+        self.assertEqual({c for _, c in self.moved(before, self.digests())}, {"app"})
+
+    def test_every_config_file_a_value_names_counts(self):
+        """A config file named in a list or a mapping, by a role default the config
+        leaves as it is, or below a directory the config's git ignores; and a setting
+        only the config sets, which the role reads with a default of its own."""
+        self.edit("roles/app/defaults/main.yml", "app_setting: plain\n",
+                  "app_setting: plain\napp_list: []\n")  # fmt: skip
+        self.edit("roles/roster/defaults/main.yml", "roster: {}\n",
+                  'roster: {}\nroster_file: "{{ inventory_dir }}/files/roster/extra"\n')  # fmt: skip
+        self.edit("roles/app/templates/app.conf.j2", "{{ roster }}",
+                  "{{ roster }} {{ app_list }} {{ roster_file }} {{ app_site_only | default('') }}")  # fmt: skip
+        git(self.repo, "add", "-A")
+        (self.config / "group_vars/all.yml").write_text(
+            (self.config / "group_vars/all.yml").read_text()
+            + 'app_list: [{src: "{{ inventory_dir }}/files/app/list"}, "{{ inventory_dir }}/files/big"]\n'
+            + "app_site_only: one\n"
+        )
+        for rel in ("files/app/list", "files/roster/extra", "files/big/pkg-1.rpm"):
+            (self.config / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.config / rel).write_text("1\n")
+        (self.config / ".gitignore").write_text("files/big/\n")
+        git(self.base, "init", "-q", str(self.config))
+        git(self.config, "add", "-A")
+        cases = [
+            ("files/app/list", "1", "2"),  # in a list's mapping
+            ("files/roster/extra", "1", "2"),  # by a default of a role app never runs
+            ("files/big/pkg-1.rpm", "1", "22"),  # ignored by the config's git: by its size
+            ("group_vars/all.yml", "app_site_only: one", "app_site_only: two"),  # no role's default
+        ]
+        for rel, old, new in cases:
+            with self.subTest(rel=rel):
+                before = self.digests()
+                self.edit(rel, old, new, root=self.config)
+                self.assertEqual(self.moved(before, self.digests()), {("n1", "app"), ("n2", "app")})
+                self.edit(rel, new, old, root=self.config)
+        before = self.digests()
+        (self.config / "files/big/pkg-2.rpm").write_text("2\n")
+        self.assertEqual(self.moved(before, self.digests()), {("n1", "app"), ("n2", "app")})
+
+    def test_the_groups_a_component_reads_count(self):
+        """A host added to the inventory changes slurm.conf, /etc/hosts and cluster.json
+        (its hosts) on every host, yet moved no digest: the inventory's groups were no
+        setting. A test of the host's own membership counts for that host alone."""
+        self.edit("roles/other/tasks/main.yml", "    component_record_action: present\n",
+                  "    component_record_action: present\n  when: inventory_hostname in groups['g']\n")  # fmt: skip
+        git(self.repo, "add", "-A")
+        before = self.digests()
+        self.edit("inventory", "[rest]\nn2\n", "[rest]\nn2\nn3\n", root=self.config)
+        after = self.digests()
+        self.assertEqual(self.moved(before, {h: after[h] for h in before}), {("n1", "app"), ("n2", "app")})
+        before = after
+        self.edit("inventory", "[g]\nn1\n", "[g]\nn1\nn3\n", root=self.config)
+        self.assertEqual(
+            {(h, c) for h, c in self.moved(before, self.digests()) if c == "other"}, {("n3", "other")}
+        )
+        reads = component_source.inventory_reads(
+            ["{{ groups | machines('a', 'b') }}", "{{ x in groups['c'] }}", "{{ group_names }}",
+             "{{ inventory_hostname not in groups.get('d', []) }}", "{{ item.groups }}"]
+        )  # fmt: skip
+        self.assertEqual(reads, (False, frozenset({"a", "b", "c", "d", "warewulf-image"}), True, frozenset()))
+        self.assertEqual(
+            component_source.inventory_reads(["{{ groups | machines }}"])[1], {"all", "warewulf-image"}
+        )
+        self.assertTrue(component_source.inventory_reads(["{{ ansible_play_hosts }}"])[0])
+
     def test_an_unrelated_commit_moves_nothing(self):
         before = self.digests("HEAD")
         (self.repo / "README.md").write_text("words\n")

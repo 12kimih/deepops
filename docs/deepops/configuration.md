@@ -137,6 +137,7 @@ A run with `--tags` is kept apart as the deploy's partial record and never repla
 The record is bookkeeping: it never counts as a change (a converged rerun stays `changed=0`) and `--check` does not write it.
 It reads those records from what the controller keeps of each host's facts (`plugins/cache/inventory_facts.py`); when they are missing or expired it prints the command that refreshes them (`ansible ... -m ansible.builtin.setup -a filter=ansible_local`, which connects).
 `--from <revision>` (with `--config-from <revision>`) starts every host from one revision instead.
+Besides the values, `diff` names each config file a value reads (the roster `people.yml` through `people_roster`, the Slurm accounting file through `slurm_accounting_file`) whose content changed, with the settings that read it: such a value is the same text whatever the file holds.
 Apart from that refresh, nothing connects to a host or decrypts a vaulted value.
 
 ### Which file should my variables go in?
@@ -253,6 +254,10 @@ Typical values that should be encrypted include:
 Each secret is vaulted inline with `ansible-vault encrypt_string`, in the same
 group_vars file as its plaintext neighbours; how to encrypt, read back and re-key a
 value is in [Managing private cluster config](managing-cluster-config.md#4-secrets-via-ansible-vault-encrypted-values-grep-able-names).
+`scripts/deepops/config_lint.py` refuses a vars file vaulted whole (check `vaulted`): its
+setting names are unseen by everything that reads the config without the password (the
+deploy preview, the component digests `deploy.py` judges by), so a change there would
+reach no host.
 
 So that you don't have to type the vault password on every run,
 [`ansible.cfg`](../../ansible.cfg) already points Ansible at a password file, read only

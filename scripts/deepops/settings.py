@@ -15,7 +15,9 @@ vars, role vars and set_fact are not settings and are not modelled.
 
 `diff` resolves every host twice, once with the role defaults and config it was last
 deployed from and once with the working trees, and prints each value that changes; a
-setting that only gained a default (it was unset) is listed apart. Each host's start is
+setting that only gained a default (it was unset) is listed apart, and each config file
+a value names (the roster, the accounting file) whose content changed, with the
+settings that read it. Each host's start is
 its own record (roles/deploy_record writes ansible_local.deepops_deploy at the end of a
 deploy), read from the controller's fact cache; --from and --config-from set one start
 for every host instead. Nothing is decrypted (a vaulted value is compared as its
@@ -32,6 +34,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+import jinja2
+import jinja2.meta
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -94,6 +98,17 @@ class Tree:
             for p in base.rglob("*")
             if p.is_file() and ".git" not in p.parts
         )
+
+    def ignored(self, prefix=""):
+        """Relative paths of the files under PREFIX the working tree's git ignores (a
+        licensed package kept beside the config); none at a revision or outside git."""
+        if self.rev or not (self.root / prefix).exists():
+            return []
+        done = self._git("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", prefix or ".",
+                         check=False)  # fmt: skip
+        if done.returncode != 0:
+            return []
+        return sorted(p for p in filter(None, done.stdout.split("\0")) if (self.root / p).is_file())
 
     def blob_ids(self, prefix=""):
         """{path: git blob id} of the files under PREFIX: the commit's at a revision, the
@@ -227,6 +242,72 @@ class _Missing:
 MISSING = _Missing()  # no default and no config value
 AMBIGUOUS = type("Ambiguous", (), {"__repr__": lambda self: "<roles disagree>"})()
 OVERRIDDEN = type("Overridden", (), {"__repr__": lambda self: "<overridden>"})()
+
+
+# Templates ---------------------------------------------------------------------------
+
+# What a template evaluates: its {{ }} and {% %}, and whole the values of the keys
+# Ansible reads as bare expressions; never the prose of a task's name or a message, nor
+# a plain string (a list of role names reads no setting).
+JINJA = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
+BARE = ("when", "that", "failed_when", "changed_when", "until")
+IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Only parsed, never rendered: Ansible's filters and tests need not be known.
+JINJA_ENV = jinja2.Environment()
+
+
+def evaluated(node, bare=False):
+    """The expressions NODE (parsed YAML) evaluates, as text: each string's templates,
+    and whole the values of the keys Ansible reads bare (BARE)."""
+    if isinstance(node, str):
+        return [node] if bare else JINJA.findall(node)
+    if isinstance(node, dict):
+        return [e for k, v in node.items() for e in evaluated(v, bare or k in BARE)]
+    if isinstance(node, list):
+        return [e for v in node for e in evaluated(v, bare)]
+    return []
+
+
+def evaluated_words(node, bare=False):
+    """The identifiers NODE (parsed YAML) evaluates."""
+    return set(IDENTIFIER.findall(" ".join(evaluated(node, bare))))
+
+
+def templates(value):
+    """The strings of VALUE (a mapping's and a list's values too) that are templates."""
+    if isinstance(value, str):
+        return [value] if JINJA.search(value) else []
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in templates(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in templates(v)]
+    return []
+
+
+# A config file named through inventory_dir, in a default or a config value.
+CONFIG_PATH = re.compile(r"inventory_dir\s*\}\}\s*/([\w./-]+)|inventory_dir\s*~\s*['\"]/([\w./-]+)['\"]")
+
+
+def config_files(texts):
+    """The config paths (relative to the config directory) TEXTS name via inventory_dir."""
+    out = set()
+    for text in texts:
+        for a, b in CONFIG_PATH.findall(text):
+            out.add((a or b).strip("/"))
+    return out
+
+
+def names_read(value):
+    """The variables VALUE's templates read (a mapping's and a list's values too): those
+    Jinja finds undeclared, never a filter, an attribute or a quoted word; every
+    identifier of the expressions where Jinja cannot parse one."""
+    found = set()
+    for text in templates(value):
+        try:
+            found |= jinja2.meta.find_undeclared_variables(JINJA_ENV.parse(text))
+        except jinja2.TemplateSyntaxError:
+            found |= set(IDENTIFIER.findall(" ".join(JINJA.findall(text))))
+    return found
 
 
 # Owners ------------------------------------------------------------------------------
@@ -601,6 +682,39 @@ def changes(old, old_owners, new, new_owners, hosts=None):
     return out
 
 
+def _file_state(tree, rel):
+    """{path: content id} of the config files under REL in TREE: a YAML file by what it
+    says (a comment changes nothing), any other by its bytes."""
+    out = {}
+    for path, blob in tree.blob_ids(rel).items():
+        data = load(tree.text(path)) if path.endswith((".yml", ".yaml")) else None
+        out[path] = blob if data is None else json.dumps(data, sort_keys=True, default=repr)
+    return out
+
+
+def file_changes(old, new, new_owners, hosts=None):
+    """{host: [(config file, the settings that read it)]} for each config file a
+    setting's value names (through inventory_dir, in a mapping or a list too) whose
+    content differs between OLD and NEW (two Config): a value that reads a file (the
+    roster through people_roster, the accounting file) stays the same text when the file
+    changes, so changes() never says it."""
+    out, states = {}, {}
+    for host in sorted(hosts if hosts is not None else new.hosts):
+        reads = {}
+        for name, (value, _) in new.resolve(host, new_owners).items():
+            for rel in config_files(templates(value)):
+                reads.setdefault(rel, set()).add(name)
+        rows = []
+        for rel, names in sorted(reads.items()):
+            if rel not in states:
+                states[rel] = _file_state(old.tree, rel) != _file_state(new.tree, rel)
+            if states[rel]:
+                rows.append((rel, sorted(names)))
+        if rows:
+            out[host] = rows
+    return out
+
+
 def deployed(config_dir, hosts):
     """{host: record}: each host's latest deploy record (ansible_local.deepops_deploy),
     read through Ansible from the controller's fact cache. An ad-hoc debug task runs on
@@ -675,22 +789,26 @@ def cmd_diff(args):
                 "cache expired. Refresh it (this connects): uv run ansible "
                 f"{':'.join(missing)} -m ansible.builtin.setup -a filter=ansible_local; or pass --from REV."
             )
-    found = {}
+    found, files = {}, {}
     for (rev, config_rev), hosts in starts.items():
         old = Config(site_tree(config_dir, config_rev or None))
         found.update(changes(old, owners(Tree(ROOT, rev=rev)), new, new_owners, hosts))
+        files.update(file_changes(old, new, new_owners, hosts))
     # Hosts that change alike print once, together.
     groups = {}
-    for host, rows in sorted(found.items()):
-        groups.setdefault(repr(rows), (rows, []))[1].append(host)
-    for rows, hosts in groups.values():
+    for host in sorted(set(found) | set(files)):
+        rows, read = found.get(host, []), files.get(host, [])
+        groups.setdefault(repr((rows, read)), (rows, read, []))[2].append(host)
+    for rows, read, hosts in groups.values():
         print(f"{', '.join(hosts)}:")
         for name, before, after, where in (row for row in rows if row[1] is not MISSING):
             print(f"  {name}: {show(before)} -> {show(after)}  ({where})")
         added = [name for name, before, *_ in rows if before is MISSING]
         if added:
             print(f"  newly defined (they were unset): {', '.join(added)}")
-    if starts and not found:
+        for rel, names in read:
+            print(f"  {rel} changed, which {', '.join(names)} read{'s' if len(names) == 1 else ''}")
+    if starts and not found and not files:
         compared = sum(len(h) for h in starts.values())
         print(f"no setting changes on the {compared} host(s) compared")
     return 0
