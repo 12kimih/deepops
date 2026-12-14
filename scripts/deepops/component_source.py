@@ -52,6 +52,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
+import platforms  # noqa: E402
 import repo_files  # noqa: E402
 import settings  # noqa: E402
 import yaml_load  # noqa: E402
@@ -81,6 +82,9 @@ COMMENT = re.compile(r"(?m)^[ \t]*#[^\n]*|\{#(?s:.*?)#\}")
 # An expression that reads other hosts' settings: the names in it count for every host.
 FLEET = re.compile(r"\{\{(?:(?!\}\}).)*\bhostvars\b(?:(?!\}\}).)*\}\}", re.S)
 REGISTRY = "deepops_component_registry"
+# Each platform's roles not yet ported there (roles/platforms): a role's play reads only
+# whether its own roles are among them (platform_refusal, components_desired).
+PLATFORMS = "deepops_platforms"
 MANAGED, MANAGED_FILE = "deepops_managed_roles", "roles/deploy_defaults/vars/main.yml"
 # Modules that change nothing on a host (a role of only these is inert).
 INERT_MODULES = {
@@ -479,7 +483,8 @@ class Closure:
         and, of its defaults and vars, only the entries that code reads, to any depth (a
         shared role of paths or defaults changes many times a day, almost never for this
         component); an inert role not at all. Of the component map
-        (deepops_component_registry), only the entries the code names."""
+        (deepops_component_registry), only the entries the code names; of the platforms
+        (deepops_platforms), each one's pending roles among those it runs."""
         reached = self.reached(role)
         roles = {r for r in reached if r == role or not self.inert(r)}
         # A shared role is its whole run, like a role it pulls in: the parts only others
@@ -536,6 +541,14 @@ class Closure:
             rel, value = entries[name]
             if name == REGISTRY and isinstance(value, dict):
                 value = {k: v for k, v in value.items() if k in quoted}
+            elif name == PLATFORMS and isinstance(value, dict):
+                # one more role pending on a platform is no change to the components that
+                # never run it (2026-12-15: a new role in the lists put every component of
+                # every cluster behind)
+                value = {
+                    k: {**v, "pending": platforms.pending(value, k, reached)} if isinstance(v, dict) else v
+                    for k, v in value.items()
+                }
             taken[name] = (rel, value)
             dumped = json.dumps(value, sort_keys=True, default=str)
             texts.append(dumped)

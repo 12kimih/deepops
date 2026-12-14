@@ -45,7 +45,9 @@ FILES = {
 - ansible.builtin.template:
     src: app.conf.j2
     dest: /etc/app.conf
-  when: inventory_hostname in deepops_component_registry | component_hosts(groups, 'app')
+  when:
+    - inventory_hostname in deepops_component_registry | component_hosts(groups, 'app')
+    - deepops_platforms | length > 0
 - ansible.builtin.include_role:
     name: component_record
   vars:
@@ -56,7 +58,12 @@ FILES = {
     "roles/check/tasks/main.yml": "- ansible.builtin.assert:\n    that: check_list | length > 0\n",
     "roles/check/vars/main.yml": "check_list: [a]\n",
     "roles/helper/defaults/main.yml": 'helper_used: "{{ helper_inner }}"\nhelper_inner: "1"\nhelper_unused: "2"\n',
-    "roles/helper/vars/main.yml": "deepops_component_registry:\n  app: {group: all}\n  other: {group: all}\n",
+    "roles/helper/vars/main.yml": (
+        "deepops_component_registry:\n  app: {group: all}\n  other: {group: all}\n"
+        "deepops_platforms:\n"
+        "  p1: {name: P1, facts: {distribution: X}, pending: [other]}\n"
+        "  p2: {name: P2, facts: {distribution: Y}, pending: all}\n"
+    ),
     "roles/helper/tasks/setup.yml": "- ansible.builtin.copy:\n    src: setup.txt\n    dest: /tmp/x\n",
     "roles/helper/tasks/other.yml": "- ansible.builtin.copy:\n    src: other.txt\n    dest: /tmp/y\n",
     "roles/helper/files/setup.txt": "setup\n",
@@ -159,6 +166,22 @@ class Digest(unittest.TestCase):
                 False,
             ),  # another's entry
             ("roles/helper/vars/main.yml", "app: {group: all}", "app: {group: g}", True),  # its own entry
+            # 2026-12-15: one role added to the platforms' pending lists put every component
+            # of every cluster behind
+            ("roles/helper/vars/main.yml", "pending: [other]", "pending: [other, third]", False),
+            ("roles/helper/vars/main.yml", "pending: [other]", "pending: [other, app]", True),  # its own role
+            (
+                "roles/helper/vars/main.yml",
+                "pending: [other]",
+                "pending: [other, helper]",
+                True,
+            ),  # one it runs
+            (
+                "roles/helper/vars/main.yml",
+                "distribution: X",
+                "distribution: Z",
+                True,
+            ),  # which platform it is
             ("roles/component_record/tasks/main.yml", "record", "record2", False),  # its own digest
             # 2026-11-28: cluster_tools_lib installs its modules by a fileglob, so no fix
             # to one ever moved a digest
@@ -170,8 +193,10 @@ class Digest(unittest.TestCase):
             with self.subTest(rel=rel, change=new):
                 before = self.digests()
                 self.edit(rel, old, new)
-                self.assertEqual(("n1", "app") in self.moved(before, self.digests()), counts)
-                self.edit(rel, new, old)
+                try:
+                    self.assertEqual(("n1", "app") in self.moved(before, self.digests()), counts)
+                finally:  # a failed case leaves the next ones their own fixture
+                    self.edit(rel, new, old)
 
     def test_component_record_has_its_own_digest(self):
         before = self.digests()
