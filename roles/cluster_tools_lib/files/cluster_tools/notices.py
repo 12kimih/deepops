@@ -83,6 +83,7 @@ KINDS = {
     "process-outside-job": ACTION,
     "container-outside-slurm": ACTION,
     "gpu-per-node": ACTION,
+    "login-limits": ACTION,  # a login process the kernel killed at the memory limit
     "scratch-purge": EVENT,  # files to be removed on a date (cluster_tools.scratch_space)
     # jobs a maintenance window will cancel at its start (cluster_tools.maintenance_window): once
     # when the window is first seen, once a day before

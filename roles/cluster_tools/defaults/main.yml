@@ -118,6 +118,8 @@ cluster_tools_motd_news: true
 # family's crond includes system-auth, which runs pam_systemd already.
 # IOAccounting counts each person's I/O per disk (the slice's io.stat), which the I/O rule
 # reads to name a login's part (cluster_tools.io_report).
+# A login process the kernel kills at MemoryMax is told to its person by DM after it
+# (roles/host_evidence counts the slice's oom_kill; alert LoginProcessKilled).
 cluster_tools_user_slice_limits_defaults: {CPUQuota: "1600%", MemoryMax: 32G, TasksMax: 4096, IOAccounting: "yes"}
 cluster_tools_user_slice_limits: {}
 cluster_tools_user_slice_dir: /etc/systemd/system/user-.slice.d

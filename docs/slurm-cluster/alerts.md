@@ -650,6 +650,16 @@ Evidence: Outside jobs, Kept for the system, Memory-backed files, Locked, Kernel
 
 Why: Slurm gives jobs a node's RealMemory less its MemSpecLimit (slurm.conf(5)); the rest is the system's. What the system holds that the kernel cannot drop (all that is not available, less what the jobs hold: roles/host_evidence, anon and shmem of each job's cgroup) outgrowing that share means jobs that fill their memory push the node into the OOM killer. Only on a node with a reserve (the effective memory below the total). Slurm 26.05 serves the node memory series in MiB under their _bytes names (26.11 changes them to bytes: conformance/slurm.yml).
 
+### LoginProcessKilled
+
+{host} killed a process of {user} at their login memory limit (severity `warning`, class `user`)
+
+The kernel killed a process of {user}'s logins: together they reached the memory limit each person has on the host (MemoryMax of their user slice, cluster_tools_user_slice_limits). {user} is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -k --grep oom` on the host names the process.
+
+Evidence: Their limit, Their logins hold.
+
+Why: A login process of a person the kernel killed because their logins reached their memory limit (their user slice's MemoryMax, cluster_tools_user_slice_limits; the slice's memory.events oom_kill, counted by cluster_tools.host_evidence every minute): the person is told by DM after it (owner 2026-12-14), and the administrators read it in the notices' record (class user). It stands minutes, so the run that tells people (every 5) sees it.
+
 ### HostClockNotSynchronised
 
 Clock on {host} is not synchronised (severity `warning`, after `10m`)

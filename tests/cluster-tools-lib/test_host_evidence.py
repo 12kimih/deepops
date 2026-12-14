@@ -203,6 +203,39 @@ class Memory(unittest.TestCase):
         self.assertFalse([k for k in he.collect(h.cfg(), now=5) if k[0] == "host_evidence_user_memory_bytes"])
 
 
+class LoginKills(unittest.TestCase):
+    def test_a_login_process_killed_at_the_memory_limit_is_an_end_told_after(self):
+        """Owner 2026-12-14: a login process the kernel killed at the person's memory limit
+        (their user slice's memory.events oom_kill) is recorded as an end, told by DM; a
+        first run compares nothing, and a slice without a limit tells nothing."""
+        h = Host(self)
+        h.memory(f"/user.slice/user-{UID}.slice", anon=10, shmem=0)
+        d = h.d / f"cgroup/user.slice/user-{UID}.slice"
+        (d / "memory.max").write_text("1000\n")
+        (d / "memory.events").write_text("low 0\nhigh 0\nmax 3\noom 1\noom_kill 1\n")
+        cfg = h.cfg()
+        Path(cfg["textfile"]).parent.mkdir(parents=True, exist_ok=True)
+        ended = prom.key("rule_ended_timestamp_seconds", rule=he.LOGIN_RULE, user=ME)
+        first = he.collect(cfg, now=5)
+        self.assertEqual(first[prom.key("host_evidence_user_memory_max_bytes", user=ME)], 1000)
+        self.assertEqual(first[prom.key(he.OOM_KILLS, user=ME)], 1)
+        self.assertNotIn(ended, first, "a first run has no count to compare")
+        Path(cfg["textfile"]).write_text(prom.render(first))
+        same = he.collect(cfg, now=65)
+        self.assertNotIn(ended, same)
+        Path(cfg["textfile"]).write_text(prom.render(same))
+        (d / "memory.events").write_text("low 0\nhigh 0\nmax 9\noom 2\noom_kill 2\n")
+        killed = he.collect(cfg, now=125)
+        self.assertEqual(killed[ended], 125)
+        Path(cfg["textfile"]).write_text(prom.render(killed))
+        self.assertEqual(he.collect(cfg, now=185)[ended], 125, "kept for the hour after")
+        (d / "memory.max").write_text("max\n")
+        (d / "memory.events").write_text("low 0\nhigh 0\nmax 9\noom 3\noom_kill 3\n")
+        later = he.collect(cfg, now=245)
+        self.assertEqual(later[ended], 125, "no limit: the host's own OOM killer, no new end")
+        self.assertNotIn(prom.key("host_evidence_user_memory_max_bytes", user=ME), later)
+
+
 class Units(unittest.TestCase):
     def test_each_failed_unit_with_its_result_and_how_its_main_process_ended(self):
         h = Host(self)

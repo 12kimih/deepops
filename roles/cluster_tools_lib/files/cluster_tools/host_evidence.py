@@ -25,6 +25,17 @@ read them. Node_exporter textfile series, every minute:
       frees it before anyone is killed), of their logins (source "login":
       user-<uid>.slice) and of their jobs (source "job": each job's cgroup, the user
       its processes run as).
+  host_evidence_user_memory_max_bytes{user}
+      The memory limit of each person's logins (their user slice's memory.max; none
+      where it is unlimited): the login node limit (cluster_tools_user_slice_limits, roles/cluster_tools).
+  host_evidence_user_oom_kills{user}
+      How many of a person's login processes the kernel killed at that limit (the
+      slice's memory.events oom_kill), as the kernel counts them since the slice began.
+  rule_ended_timestamp_seconds{rule="login-limits",user}
+      When the kernel last killed one of them (for an hour after): a count above this
+      host's last run's (LOGIN_RULE). The person is told by DM after it (owner
+      2026-12-14; cluster_tools.person_alerts). A host's first run tells nothing: it has
+      no count to compare.
   host_evidence_unit_failed_info{name,result,detail}  1
       Each failed systemd unit: systemd's Result (exit-code, signal, timeout,
       oom-kill, start-limit-hit, ...) and, in detail, the main process's exit status
@@ -174,6 +185,9 @@ SEL_ENTRIES = 16
 SEL_AFTER, SEL_UNTIL = 180, 3600
 SUPPLY = re.compile(r"Power Supply (.+?), Presence detected\b.*, Asserted$")
 USER_SLICE = re.compile(r"^user-(\d+)\.slice$")
+# The rule a kill at the login memory limit is published under, and its count's series.
+LOGIN_RULE = "login-limits"
+OOM_KILLS = "host_evidence_user_oom_kills"
 # memory.stat's counts of what cannot be dropped under pressure.
 HELD = ("anon", "shmem")
 # How the main process of a unit ended (ExecMainCode: the CLD_* of waitid(2)).
@@ -515,13 +529,39 @@ def held(cgroup):
 
 def login_memory(cgroup_root):
     """{user: bytes} of each user-<uid>.slice."""
-    out, base = {}, os.path.join(cgroup_root, "user.slice")
-    for entry in sorted(os.listdir(base)) if os.path.isdir(base) else []:
-        match = USER_SLICE.match(entry)
-        size = held(os.path.join(base, entry)) if match else None
-        if size is not None:
-            out[name_of(int(match[1]))] = size
-    return out
+    return {user: size for user, path in user_slices(cgroup_root) if (size := held(path)) is not None}
+
+
+def user_slices(cgroup_root):
+    """[(user, the slice's directory)] of each user-<uid>.slice."""
+    base = os.path.join(cgroup_root, "user.slice")
+    entries = sorted(os.listdir(base)) if os.path.isdir(base) else []
+    return [(name_of(int(m[1])), os.path.join(base, e)) for e in entries if (m := USER_SLICE.match(e))]
+
+
+def login_limits(cgroup_root):
+    """({user: memory.max bytes}, {user: oom_kill count}) of each user slice: a slice
+    with no limit (max) has no entry in the first, one unreadable in neither."""
+    limits, kills = {}, {}
+    for user, path in user_slices(cgroup_root):
+        top = (read(os.path.join(path, "memory.max")) or "").strip()
+        if top.isdigit():
+            limits[user] = int(top)
+        events = dict(line.split()[:2] for line in (read(os.path.join(path, "memory.events")) or "").splitlines()
+                      if len(line.split()) >= 2)  # fmt: skip
+        if events.get("oom_kill", "").isdigit():
+            kills[user] = int(events["oom_kill"])
+    return limits, kills
+
+
+def oom_killed(kills, kept):
+    """[{user}] of each person whose KILLS (login_limits) grew since KEPT (the last run's
+    textfile): one killed since. Nothing on a first run (no textfile): it cannot tell a
+    kill of now from one before. A slice new since then counts from zero."""
+    if not kept:
+        return []
+    before = {dict(k[1]).get("user"): float(v) for k, v in kept.items() if k[0] == OOM_KILLS}
+    return [{"user": user} for user, n in sorted(kills.items()) if n > before.get(user, 0)]
 
 
 def job_memory(proc_root, cgroup_root):
@@ -895,6 +935,14 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         key = prom.key("host_evidence_gpu_process_bytes", device=row["device"], user=name_of(row["uid"]),
                        process=row["process"])  # fmt: skip
         values[key] = values.get(key, 0) + row["bytes"]
+    limits, kills = login_limits(cfg["cgroup_root"])
+    for user, n in limits.items():
+        values[prom.key("host_evidence_user_memory_max_bytes", user=user)] = n
+    for user, n in kills.items():
+        values[prom.key(OOM_KILLS, user=user)] = n
+    # Only where the logins have a limit: elsewhere a kill is the host's own OOM killer's.
+    limited = {user: n for user, n in kills.items() if user in limits}
+    values.update(forbidden.ended_series(LOGIN_RULE, oom_killed(limited, kept), kept, now))
     for source, table in (("login", login_memory(cfg["cgroup_root"])),
                           ("job", job_memory(cfg["proc_root"], cfg["cgroup_root"]))):  # fmt: skip
         for user, size in table.items():

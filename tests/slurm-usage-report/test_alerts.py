@@ -183,6 +183,17 @@ class Texts(unittest.TestCase):
             person_alerts.dm_text(items["outbound-ssh"]).startswith("`n2` 외부 SSH 접속 빈도 초과")
         )
 
+    def test_a_login_process_the_kernel_killed_is_told_with_the_limit(self):
+        """Owner 2026-12-14: a login process killed at the person's memory limit is told by
+        DM after it, with the limit of the host that killed it."""
+        killed = alert("login-limits", "lee", host="login1", alertname="LoginProcessKilled", outcome="ended")
+        limits = {person_alerts.LOGIN_MAX: [gauge(32 * 2**30, host="login1", user="lee")]}
+        item = person_alerts.collect(Prom([killed], limits))[0]
+        self.assertTrue(person_alerts.told(item))
+        self.assertEqual(person_alerts.fact(item), "로그인 메모리 한도 32G 도달로 프로세스 자동 종료")
+        bare = person_alerts.collect(Prom([killed]))[0]
+        self.assertEqual(person_alerts.fact(bare), "로그인 메모리 한도 도달로 프로세스 자동 종료")
+
     def test_refused_outbound_ssh_states_the_limit_of_the_host_that_refuses(self):
         """Owner 2026-12-04: "빈도 초과" told no one how often. The limit is the one the
         host publishes (cluster_tools.egress_metrics); the bare words only without it."""
@@ -224,10 +235,13 @@ class Texts(unittest.TestCase):
     def test_every_rule_here_is_a_rule_with_a_notice_kind_and_this_enforcer(self):
         for rule_id in person_alerts.TEXTS:
             with self.subTest(rule=rule_id):
-                self.assertEqual(rules.BY_ID[rule_id].enforcer, "person_alerts")
+                self.assertEqual(
+                    rules.BY_ID[rule_id].enforcer == "person_alerts", rule_id not in person_alerts.AFTER
+                )
                 self.assertIn(rule_id, notices.KINDS)
         self.assertEqual(
-            sorted(r.id for r in rules.RULES if r.enforcer == "person_alerts"), sorted(person_alerts.TEXTS)
+            sorted(r.id for r in rules.RULES if r.enforcer == "person_alerts"),
+            sorted(set(person_alerts.TEXTS) - person_alerts.AFTER),
         )
 
     def test_the_rule_files_and_the_texts_name_the_same_rules(self):

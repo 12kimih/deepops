@@ -467,6 +467,7 @@ the administrators see it:
 | `ProcessOutsideJobEnded` (jobs-only nodes) | `process-outside-job` | forbidden: ended after a minute (`cluster_end_processes_outside_jobs`) | DM, once | Slack, at the same time |
 | `ProcessOutsideJob` (jobs-only nodes) | `process-outside-job` | forbidden, not ended (report, or the end failed) | `usage` only | the notices' record |
 | `EgressSshUserRejected` | `outbound-ssh` | a limit | DM, when it starts and again after it cleared | `EgressSshRejected` |
+| `LoginProcessKilled` (login nodes) | `login-limits` | a limit: the kernel killed a login process at the person's memory limit (`cluster_tools_user_slice_limits`, its slice's `memory.events` `oom_kill`) | DM, once | the notices' record (class user) |
 | `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job cancelled; `usage` only on report | the notices' record (class user) |
 
 A rule forbids a thing or limits an amount; none only tells (owner 2026-12-07). What a

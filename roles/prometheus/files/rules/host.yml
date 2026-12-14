@@ -246,6 +246,30 @@ groups:
           #   memory_users()
           evidence: "Outside jobs: {{ $value | humanize1024 }}B. Kept for the system: {{ with printf `sum(node_memory_MemTotal_bytes{host=%q}) - 1048576 * max(slurm_node_memory_effective_bytes{node=%q})` $labels.host $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Memory-backed files: {{ with printf `node_memory_Shmem_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Locked: {{ with printf `node_memory_Mlocked_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Kernel slab: {{ with printf `node_memory_SUnreclaim_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Most memory held: {{ with printf `sort_desc(topk(3, sum by (user) (host_evidence_user_memory_bytes{host=%q})))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A login process of a person the kernel killed because their logins reached their
+      # memory limit (their user slice's MemoryMax, cluster_tools_user_slice_limits; the slice's
+      # memory.events oom_kill, counted by cluster_tools.host_evidence every minute): the
+      # person is told by DM after it (owner 2026-12-14), and the administrators read it
+      # in the notices' record (class user). It stands minutes, so the run that tells
+      # people (every 5) sees it.
+      - alert: LoginProcessKilled
+        expr: |
+          time() - max by (instance, host, user) (rule_ended_timestamp_seconds{rule="login-limits"}) < 10 * 60
+        keep_firing_for: 15m
+        labels: {severity: warning, class: user, user_rule: login-limits, outcome: ended}
+        annotations:
+          summary: "{{ $labels.host }} killed a process of {{ $labels.user }} at their login memory limit"
+          description: >-
+            The kernel killed a process of {{ $labels.user }}'s logins: together they
+            reached the memory limit each person has on the host (MemoryMax of their user
+            slice, cluster_tools_user_slice_limits). {{ $labels.user }} is told by DM
+            (user_rule, cluster_tools.person_alerts). `journalctl -k --grep oom` on the
+            host names the process.
+          # evidence: fact('Killed {value:duration} ago');
+          #   rows('Their limit', 'host_evidence_user_memory_max_bytes{host=%q, user=%q}', '{value:bytes}', by=('host', 'user'), none='none');
+          #   rows('Their logins hold', 'host_evidence_user_memory_bytes{host=%q, user=%q, source="login"}', '{value:bytes}', by=('host', 'user'))
+          evidence: "Killed {{ $value | humanizeDuration }} ago. Their limit: {{ with printf `host_evidence_user_memory_max_bytes{host=%q, user=%q}` $labels.host $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}none{{ end }}. Their logins hold: {{ with printf `host_evidence_user_memory_bytes{host=%q, user=%q, source=\"login\"}` $labels.host $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostClockNotSynchronised
         expr: min_over_time(node_timex_sync_status[5m]) == 0 and node_timex_maxerror_seconds >= 16
         for: 10m

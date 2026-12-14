@@ -46,6 +46,7 @@ from . import rules
 from .i18n import tr
 from .disk_report import host_of
 from .io_report import quoted
+from .render import size
 from .slack import escape
 
 ALERTS = "ALERTS"
@@ -128,6 +129,29 @@ def _outside(m):
     if n:
         return tr("Slurm 잡 밖 프로세스 {n:g}개 {state}").format(n=n, state=_state(m))
     return tr("Slurm 잡 밖 프로세스 {state}").format(state=_state(m))
+
+
+# The memory limit of each person's logins on each host (cluster_tools.host_evidence).
+LOGIN_MAX = "host_evidence_user_memory_max_bytes"
+
+
+def login_maxes(prom):
+    """{(host, user): bytes}: the limit a kill at the login memory limit states."""
+    return {
+        (host_of(r["metric"]), r["metric"].get("user", "")): float(r["value"][1])
+        for r in prom.query(LOGIN_MAX)
+    }
+
+
+def _login(m):
+    """A login process the kernel killed at the person's memory limit (LoginProcessKilled)."""
+    top = m.get(LOGIN_MAX)
+    limit = tr("메모리 한도 {size}").format(size=size(top)) if top else tr("메모리 한도")
+    return tr("로그인 {limit} 도달로 프로세스 {state}").format(limit=limit, state=_state(m))
+
+
+def _login_level(prom):
+    return tr("로그인 노드 메모리 한도")
 
 
 # The GPUs each job holds on each node, as the alert counts them (rules/slurm.yml
@@ -214,7 +238,11 @@ TEXTS = {
     "process-outside-job": (_outside, None),
     "outbound-ssh": (_ssh, _ssh_level),
     "gpu-per-node": (_gpus_per_node, _counts_level),
+    "login-limits": (_login, _login_level),
 }
+# The rules here whose `usage` row is their own enforcer's (cluster_tools.rules), told by
+# this module only after what the kernel did.
+AFTER = {"login-limits"}
 # The administrators' own alert of what a person's alert is about (in the rule files, an
 # alert naming the person's in its person_alert annotation whose condition is its own),
 # as the docs say it (scripts/docs/site_facts.py): what it is about, and what reaches
@@ -237,7 +265,7 @@ def collect(prom, user=None):
     [{rule, user, host, labels}], by rule, host and person. An alert whose rule has no
     entry in TEXTS is left out (a rule file newer than this module)."""
     pick = f'{ALERTS}{{alertstate="firing", {LABEL}!=""' + (f", user={quoted(user)}" if user else "") + "}"
-    out, limits, containers, held, outside = [], None, None, None, None
+    out, limits, containers, held, outside, maxes = [], None, None, None, None, None
     for r in prom.query(pick):
         m = r["metric"]
         if m.get("alertstate", "firing") != "firing" or m.get(LABEL) not in TEXTS or not m.get("user"):
@@ -254,6 +282,9 @@ def collect(prom, user=None):
         elif m[LABEL] == "process-outside-job" and not m.get(OUTCOME):  # how many run
             outside = outside_figures(prom) if outside is None else outside
             labels[OUTSIDE] = outside.get((host_of(m), m["user"]))
+        elif m[LABEL] == "login-limits":  # the limit it reached
+            maxes = login_maxes(prom) if maxes is None else maxes
+            labels[LOGIN_MAX] = maxes.get((host_of(m), m["user"]))
         elif m[LABEL] == "gpu-per-node":  # how many, as the alert counts them
             held = job_node_gpus(prom) if held is None else held
             labels[JOB_NODE_GPUS] = held.get((m.get("job_id", ""), m.get("node", "")))

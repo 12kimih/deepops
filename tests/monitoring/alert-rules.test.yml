@@ -1706,6 +1706,12 @@ tests:
         values: '60x40'
       - series: 'rule_ended_timestamp_seconds{host="n3", instance="n3:9100", rule="process-outside-job", user="bob", process="tmux"}'
         values: '60x40'
+      - series: 'rule_ended_timestamp_seconds{host="login1", instance="login1:9100", rule="login-limits", user="bob"}'
+        values: '60x40'
+      - series: 'host_evidence_user_memory_max_bytes{host="login1", instance="login1:9100", user="bob"}'
+        values: '34359738368x40'
+      - series: 'host_evidence_user_memory_bytes{host="login1", instance="login1:9100", user="bob", source="login"}'
+        values: '34359738368x40'
     alert_rule_test:
       - eval_time: 3m
         alertname: EgressTunnelEnded
@@ -1730,6 +1736,11 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, class: user, user_rule: process-outside-job, outcome: ended, host: n3, instance: "n3:9100", user: bob, process: tmux}
             exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=n3&", summary: "n3 ended tmux of bob, which ran outside every Slurm job", description: "n3 is jobs-only: a person's processes run inside Slurm jobs (cluster_end_processes_outside_jobs). bob is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -u host-evidence` on the host names each process ended.", evidence: "Ended 2m 0s ago. Ended within an hour: tmux on n3 1970-01-01 00:01:00 +0000 UTC."}
+      - eval_time: 3m
+        alertname: LoginProcessKilled
+        exp_alerts:
+          - exp_labels: {severity: warning, class: user, user_rule: login-limits, outcome: ended, host: login1, instance: "login1:9100", user: bob}
+            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=login1&", summary: "login1 killed a process of bob at their login memory limit", description: "The kernel killed a process of bob's logins: together they reached the memory limit each person has on the host (MemoryMax of their user slice, cluster_tools_user_slice_limits). bob is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -k --grep oom` on the host names the process.", evidence: "Killed 2m 0s ago. Their limit: 32GiB. Their logins hold: 32GiB."}
 
   - name: a scrape gap keeps an alert firing; its real end clears it keep_firing_for later
     # 2026-12-02 14:45-15:00: master's node_exporter timed out three times while an NFS
