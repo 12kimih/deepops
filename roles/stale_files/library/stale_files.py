@@ -33,6 +33,10 @@ Each rule names its evidence, never a guess from a file name alone:
                the running kernel's (an rc kernel's purge or a hand install left them)
     ld_conf    files under `dirs` (ld.so.conf.d) every directory of which is gone: a
                removed install's library path (a CUDA runfile's /usr/local/cuda-X.Y)
+    obsolete_conffiles  the conffiles of `packages` dpkg marks obsolete (a later version
+               no longer ships them; dpkg leaves them, still in the package's list) that
+               hold what the package shipped and that no other package lists or ucf
+               keeps: what the package's earlier version left (a changed one stays)
     unit_links an enable link (systemctl enable: a <unit>.wants, .requires or .upholds
                directory under `dirs`) to nothing, whose unit systemd itself no longer
                finds by its name (LoadState not-found): a removal that left it (a package
@@ -90,12 +94,14 @@ the site declares it for removal; never a file that may hold a secret.
 
 import fnmatch
 import glob
+import hashlib
 import os
 import re
 import shutil
 import struct
 
 from ansible.module_utils import deepops_command, deepops_diff
+from ansible.module_utils import package_files
 from ansible.module_utils.package_files import FS, canonical, owned_paths, shipped_checksums, staged_paths
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.host_audit import (
@@ -252,6 +258,7 @@ REQUIRED_LISTS = {
     "files": ("dirs",),
     "prompt_copies": ("dirs",),
     "unit_links": ("dirs",),
+    "obsolete_conffiles": ("packages",),
 }
 
 # The directories of a unit's enable links (systemd.unit(5): .wants/, .requires/, .upholds/).
@@ -265,6 +272,27 @@ def unit_load_state(module, name):
         module, ["systemctl", "show", "--property=LoadState", "--value", "--", name]
     )
     return out.strip() if rc == 0 else ""
+
+
+def obsolete_conffiles(packages):
+    """The conffiles of PACKAGES dpkg marks obsolete, each still as its package shipped it,
+    named by no other package's list and not kept through ucf: what an earlier version of
+    the package left behind, which its own version no longer reads."""
+    marked = package_files.obsolete_conffiles(packages)
+    others, ucf = package_files.listed_by(marked), package_files.ucf_paths()
+    found = []
+    for path, (package, md5) in sorted(marked.items()):
+        if (
+            path in ucf
+            or others.get(path, set()) - {package}
+            or os.path.islink(path)
+            or not os.path.isfile(path)
+        ):
+            continue
+        with open(path, "rb") as f:
+            if hashlib.md5(f.read(), usedforsecurity=False).hexdigest() == md5:
+                found.append(path)
+    return found
 
 
 def match_rule(rule, claimed=frozenset(), unit_state=lambda name: ""):
@@ -372,6 +400,8 @@ def match_rule(rule, claimed=frozenset(), unit_state=lambda name: ""):
             dirs = [d for d in dirs if d and not d.startswith("include")]
             if dirs and not any(os.path.isdir(d) for d in dirs):
                 found.append(path)
+    elif kind == "obsolete_conffiles":
+        found += obsolete_conffiles(rule["packages"])
     elif kind == "unit_links":
         for top in rule["dirs"]:
             for wants in sorted(glob.glob(os.path.join(top, "*"))):
@@ -496,7 +526,10 @@ def plan(rules, owned, ignore, refused=None, unit_state=lambda name: ""):
             paths = match_rule(rule, claimed, unit_state)
         except (KeyError, ValueError, re.error) as err:
             raise RuleError(f"stale_files rule {rule.get('name', rule)}: {err}") from err
-        mine = [p for p in paths if not owned_below(p, keep)]
+        # An obsolete conffile is still in its own package's list, the one owner the rule
+        # itself vouches for (no other package lists it).
+        held_by = (keep - set(paths)) | claimed if rule["type"] == "obsolete_conffiles" else keep
+        mine = [p for p in paths if not owned_below(p, held_by)]
         held = [p for p in paths if p not in mine]
         if held and rule.get("owned", "keep") == "refuse" and refused is not None:
             refused[rule.get("name", rule["type"])] = held

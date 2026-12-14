@@ -1,6 +1,7 @@
 """roles/stale_files/library/stale_files.py: each kind of evidence, on a scratch tree."""
 
 import sys
+import hashlib
 import os
 import shutil
 import subprocess
@@ -594,6 +595,43 @@ class LinkerCache(unittest.TestCase):
             )
         )
         self.assertFalse(mod.linker_touched([self.put("lib/python3.12/site.so.py")]))
+
+
+class ObsoleteConffiles(unittest.TestCase):
+    """Conffiles a package's later version no longer ships: the ones as shipped go."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def put(self, name, text):
+        path = self.tmp / name
+        path.write_text(text)
+        return str(path)
+
+    def plan(self, marked, lists, ucf=()):
+        md5 = {p: (pkg, hashlib.md5(shipped.encode()).hexdigest()) for p, (pkg, shipped) in marked.items()}
+        rule = {"name": "obsolete", "type": "obsolete_conffiles", "packages": ["fail2ban"]}
+        with mock.patch.object(pf, "obsolete_conffiles", return_value=md5), \
+                mock.patch.object(pf, "listed_by", return_value=lists), \
+                mock.patch.object(pf, "ucf_paths", return_value=set(ucf)):  # fmt: skip
+            owned = {p for paths in lists.values() for p in paths} | set(marked)
+            return mod.plan([rule], owned, [])[0].get("obsolete", [])
+
+    def test_as_shipped_goes_changed_or_held_stays(self):
+        same = self.put("defaults-debian.conf", "a")
+        changed = self.put("paths-arch.conf", "local edit")
+        other = self.put("moved.conf", "b")
+        kept = self.put("ucf.conf", "c")
+        marked = {same: ("fail2ban", "a"), changed: ("fail2ban", "a"), other: ("fail2ban", "b"),
+                  kept: ("fail2ban", "c"), str(self.tmp / "gone.conf"): ("fail2ban", "d")}  # fmt: skip
+        lists = {same: {"fail2ban"}, changed: {"fail2ban"}, other: {"fail2ban", "fail2ban-extra"},
+                 kept: {"fail2ban"}}  # fmt: skip
+        self.assertEqual(self.plan(marked, lists, ucf=[kept]), [same])
+
+    def test_the_rule_names_its_packages(self):
+        with self.assertRaises(mod.RuleError):
+            mod.plan([{"name": "x", "type": "obsolete_conffiles", "packages": []}], set(), [])
 
 
 if __name__ == "__main__":

@@ -5,7 +5,10 @@ fail2ban_dropin: /etc/fail2ban/jail.d/deepops.local
 # PCRE greps replaced as fail2ban 1.1.1 does (files/nftables.local).
 fail2ban_nftables_local: /etc/fail2ban/action.d/nftables.local
 # What differs between the platforms (roles/platforms), by platform:
-#   packages  what is installed. Ubuntu's fail2ban. On Rocky Linux EPEL's fail2ban-server,
+#   deb       fail2ban's own package (fail2ban_deb_url), which fail2ban makes for the
+#             Debian family alone
+#   packages  what is installed. On Ubuntu fail2ban, from its own package. On Rocky Linux
+#             EPEL's fail2ban-server,
 #             the server alone ("You can install this directly if you want to have a
 #             small installation", fail2ban.spec): the fail2ban metapackage adds
 #             fail2ban-firewalld, whose rich-rule ban shuts only the jail's own ports
@@ -13,11 +16,12 @@ fail2ban_nftables_local: /etc/fail2ban/action.d/nftables.local
 #             fail2ban-server brings nftables, and its SELinux policy (fail2ban-selinux)
 #             where the targeted policy is installed.
 fail2ban_platform_config:
-  ubuntu-24.04: {packages: [fail2ban]}
+  ubuntu-24.04: {packages: [fail2ban], deb: true}
   rocky-9: {packages: [fail2ban-server]}
   rocky-10: {packages: [fail2ban-server]}
 fail2ban_platform: "{{ fail2ban_platform_config[ansible_facts | platform(deepops_platforms)] }}"
 fail2ban_packages: "{{ fail2ban_platform.packages }}"
+fail2ban_deb: "{{ fail2ban_platform.deb | default(false) }}"
 # The web jail's filter (files/deepops-web.conf) and the log it reads: empty when
 # fail2ban_web is off or this host does not run the web gateway.
 fail2ban_web_filter: /etc/fail2ban/filter.d/deepops-web.conf

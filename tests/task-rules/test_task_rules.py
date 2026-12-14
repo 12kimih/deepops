@@ -604,6 +604,7 @@ INSTALL_GATED_OK = {
     "roles/nvidia-mig-manager/tasks/main.yml": "a downloaded package file, only on a MIG-capable GPU",
     "roles/warewulf/tasks/present.yml": "a preview has not downloaded the release RPM yet",
     "roles/tigervnc/tasks/present.yml": "a preview has not downloaded the package yet",
+    "roles/fail2ban/tasks/present.yml": "a preview has not downloaded the package yet",
     "roles/package_repos/tasks/cuda.yml": "a preview has not downloaded the keyring package yet",
     "roles/quiet_install/tasks/main.yml": "installs what is missing under a start hold; its last task names all",
     "roles/storage_scale_client/tasks/install.yml": "what IBM's files require, read from the copies an install makes",

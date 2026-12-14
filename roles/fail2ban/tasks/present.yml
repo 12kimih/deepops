@@ -18,6 +18,7 @@
   vars:
     component_record_name: fail2ban
     component_record_action: begin
+    component_record_version: "{{ fail2ban_version if fail2ban_deb | bool else '' }}"
     component_record_items: "{{ fail2ban_items }}"
 
 # fail2ban's own instructions for the RHEL family: "install the EPEL repository", then
@@ -32,8 +33,44 @@
   repo_package:
     name: "{{ fail2ban_packages }}"
     state: present
-    update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
-    cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"  # a fresh host has no package index yet
+  when: not fail2ban_deb | bool
+
+# Its own package replaces the archive's of the same name in place (a later version), and
+# apt never takes the archive's older one back.
+- name: Install fail2ban's own package
+  when: fail2ban_deb | bool
+  vars:
+    fail2ban_deb_path: "{{ deepops_cache_dir }}/{{ fail2ban_deb_file }}"
+  block:
+    - name: Fetch fail2ban's own package
+      ansible.builtin.include_role:
+        name: download
+      vars:
+        download_url: "{{ fail2ban_deb_url }}"
+        download_checksum: "{{ fail2ban_deb_checksum }}"
+        download_dest: "{{ fail2ban_deb_path }}"
+
+    # Under --check a file not fetched yet is not there to install.
+    - name: Install fail2ban from its own package
+      repo_package:
+        use: apt
+        deb: "{{ fail2ban_deb_path }}"
+        update_cache: true
+        cache_valid_time: 3600  # a fresh host has no package index for its dependencies yet
+      when: not (ansible_check_mode and download_fetch is changed)
+
+    # Ubuntu's package shipped files fail2ban's own does not (jail.d/defaults-debian.conf,
+    # whose settings its paths-debian.conf holds; the configs of other distributions),
+    # and so did earlier releases; dpkg leaves them, marked obsolete.
+    - name: Remove the files only an earlier fail2ban package shipped
+      ansible.builtin.include_role:
+        name: stale_files
+      vars:
+        stale_files_state: absent
+        stale_files_rules:
+          - name: the conffiles an earlier fail2ban package shipped
+            type: obsolete_conffiles
+            packages: "{{ fail2ban_packages }}"
 
 - name: Install the nftables ban action's fix
   ansible.builtin.copy:
@@ -189,4 +226,5 @@
   vars:
     component_record_name: fail2ban
     component_record_action: present
+    component_record_version: "{{ fail2ban_version if fail2ban_deb | bool else '' }}"
     component_record_items: "{{ fail2ban_items }}"

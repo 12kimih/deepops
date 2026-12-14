@@ -12,6 +12,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from repo_scan import ansible_files, tracked  # noqa: E402
 
+# A role's name as roles/ spells them: fail2ban, nvidia-k8s-gpu-device-plugin.
+ROLE = r"[a-z0-9_-]+"
+
 spec = importlib.util.spec_from_file_location("fleet", ROOT / "plugins" / "filter" / "fleet.py")
 fleet = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fleet)
@@ -115,12 +118,12 @@ class SysctlOwners(unittest.TestCase):
         for key, playbook in owners.items():
             with self.subTest(key=key):
                 text = (ROOT / playbook).read_text()
-                roles = set(re.findall(r"(?:role|name): ([a-z_]+)", text))
+                roles = set(re.findall(rf"(?:role|name): ({ROLE})", text))
                 # and the roles those include (roles/apparmor_userns, from each that lets a
                 # program create user namespaces)
                 for role in list(roles):
                     for tasks in tracked(f"roles/{role}/tasks/*.yml"):
-                        roles |= set(re.findall(r"^\s+name: ([a-z_]+)$", tasks.read_text(), re.M))
+                        roles |= set(re.findall(rf"^\s+name: ({ROLE})$", tasks.read_text(), re.M))
                 setters = [
                     p
                     for p in ansible_files()
@@ -142,7 +145,7 @@ class SysctlOwners(unittest.TestCase):
         named = set()
         for playbook in set(owners.values()):
             text = (ROOT / playbook).read_text()
-            named |= set(re.findall(r"(?:role|name): ([a-z_-]+)", text))
+            named |= set(re.findall(rf"(?:role|name): ({ROLE})", text))
         # The CUDA keyring's .deb bootstraps the CUDA repository, which then carries it.
         levelled_by_their_repository = {"package_repos"}
         self.assertTrue(from_files, "no role installs a release file")

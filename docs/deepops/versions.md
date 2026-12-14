@@ -30,6 +30,7 @@ pin). Each component's update steps are in [update-deepops.md](update-deepops.md
 | easy-build | `easybuild_version` | `5.4.2` |  |
 | easy-build | `easybuild_setuptools_version` | `82.0.1` |  |
 | enroot | `enroot_version` | `4.2.1` |  |
+| fail2ban | `fail2ban_version` | `1.1.1` |  |
 | grafana | `grafana_container` | `grafana/grafana:13.4.0@sha256:0dcf4655bb13` |  |
 | k8s-internal-container-registry | `container_registry_version` | `2.1.0` |  |
 | lmod | `lmod_version` | `9.5.1` |  |

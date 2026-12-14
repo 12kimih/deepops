@@ -67,10 +67,7 @@ def owned_paths():
                     paths.update(line.rstrip("\n") for line in listing if line.strip())
         if not paths:
             raise Unread(f"{info} lists no package's files: the dpkg database is damaged")
-        if os.path.isfile(UCF_REGISTRY):
-            with open(UCF_REGISTRY, **FS) as registry:
-                paths.update(line.split()[-1] for line in registry if len(line.split()) > 1)
-        return paths
+        return paths | ucf_paths()
     try:
         out = query(["rpm", "-qal"])
     except Unread as e:
@@ -81,6 +78,44 @@ def owned_paths():
     if not paths:
         raise Unread("rpm -qal named no file: the rpm database is damaged")
     return paths
+
+
+def ucf_paths():
+    """The configuration files packages' scripts keep through ucf (its registry), which
+    dpkg does not list."""
+    if not os.path.isfile(UCF_REGISTRY):
+        return set()
+    with open(UCF_REGISTRY, **FS) as registry:
+        return {line.split()[-1] for line in registry if len(line.split()) > 1}
+
+
+def obsolete_conffiles(packages):
+    """{path: (package, md5)} of the conffiles of the installed PACKAGES (names, without
+    an architecture) that dpkg marks obsolete: a later version of the package no longer
+    ships them, and dpkg leaves them where they are, still in the package's list. {}
+    where dpkg is not."""
+    if not os.path.isdir(DPKG_INFO):
+        return {}
+    found, package = {}, None
+    for line in query(["dpkg-query", "-W", "-f", "${Package}\n${Conffiles}\n"]).splitlines():
+        words = line.split()
+        if line and not line[0].isspace():
+            package = line.strip()
+        elif package in packages and len(words) == 3 and words[2] == "obsolete":
+            found[words[0]] = (package, words[1])
+    return found
+
+
+def listed_by(paths):
+    """{path: {package}} of the dpkg packages whose list names each of PATHS."""
+    wanted, found = set(paths), {}
+    for name in os.listdir(DPKG_INFO) if os.path.isdir(DPKG_INFO) else ():
+        if name.endswith(".list"):
+            with open(os.path.join(DPKG_INFO, name), **FS) as listing:
+                for line in listing:
+                    if line.rstrip("\n") in wanted:
+                        found.setdefault(line.rstrip("\n"), set()).add(name[: -len(".list")].split(":")[0])
+    return found
 
 
 # rpm's line per file of every installed package (rpm(8) --queryformat, [] iterating

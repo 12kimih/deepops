@@ -6,6 +6,17 @@
 # administrator approves; roles/cluster_bot_access).
 fail2ban_state: present
 
+# upstream: git https://github.com/fail2ban/fail2ban (\d+)\.(\d+)\.(\d+)
+fail2ban_version: "1.1.1"
+# fail2ban's own package, where the platform takes it (roles/fail2ban vars, deb): the
+# archive's is older (Ubuntu 24.04: 1.0.2, in universe, which has no security support).
+# Its file name and sha256; its maintainer's signature (key
+# 8738559E26F671DF9E2C6D9E683BF1BEBD0A882C, every release since 1.0.2) is checked when
+# the pin moves (conformance/fail2ban.yml).
+fail2ban_deb_file: "fail2ban_{{ fail2ban_version }}-1.upstream2_all.deb"
+fail2ban_deb_url: "https://github.com/fail2ban/fail2ban/releases/download/{{ fail2ban_version }}/{{ fail2ban_deb_file }}"
+fail2ban_deb_checksum: "sha256:3510ee97a0a3cfdf4c1d7dcaeb15a36a1f7aaf6a488f18373c97561c55754019"
+
 # [DEFAULT] settings of the site's jail.d/deepops.local, beside its nftables bans
 # (templates/deepops.local.j2), over the distribution's defaults: bantime (-1 bans for
 # good), findtime, maxretry. fail2ban's own: 10m, 10m, 5. jail.conf documents the escalating
