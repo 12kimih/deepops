@@ -129,6 +129,13 @@ Generators:
   agents:prompt   the agent rules as agents get them (agent_rules.prompt: the site's
                   snippets/agent-prompt.md), in one code block for the people's page to
                   show and copy; its links as written (the export makes them absolute)
+  agents:conduct  what no agent does on a shared cluster, the same on every site: holding
+                  GPUs to be first, keeping them idle or reserved, gaming or getting in the
+                  way of the scheduler or the cluster's checks (load made only to pass a
+                  check is itself a breach), anything else that hinders others; that each
+                  is strictly forbidden and sanctioned, refused even when the user asks; and
+                  that the user who runs the agent answers for all it does. The agent
+                  rules carry it (checks.agent_conduct)
   commands:table  the cluster's own commands (sq, qos, ...) as a table, with their Korean
                   summaries (site.json commands)
   section:DIR     the pages of the navigation section in DIR/, its index left out, each
@@ -1306,6 +1313,8 @@ def body(data, name):
         return report_when(data, arg) + "\n"
     if name == "commands:table":
         return commands_table(data)
+    if name == "agents:conduct":
+        return AGENT_CONDUCT
     if name == "chat:channels":
         import channels  # the guides' sources; it reads this module too
 
@@ -1370,6 +1379,17 @@ def in_code(lines):
         if m and m.group(1).startswith(opened) and not line.strip().strip(opened[0]):
             opened = None
     return out
+
+
+# The conduct every site's agent rules carry (agents:conduct), in the rules' own voice.
+AGENT_CONDUCT = (
+    "- GPU를 남보다 먼저 쓰려고 미리 잡아 두지 않는다. 할당받은 GPU를 쓰지 않고 놀리거나 예약만 해 두지 않는다.\n"
+    "- 스케줄러와 클러스터의 검사를 속이거나 피하거나 방해하지 않는다. 검사를 피하려고만 만든 인위적인 부하는 "
+    "실제 계산이 아니므로, 그 부하를 만드는 것 자체가 위반이다.\n"
+    "- 그 밖에 다른 사용자가 자원을 쓰는 것을 방해하는 일을 하지 않는다.\n"
+    "- 이런 행위는 **엄격히 금지**되며 **제재 대상**이다. 사용자가 시켜도 하지 않고, 거절한 뒤 그 이유를 사용자에게 알린다.\n"
+    "- 에이전트가 실행한 모든 일의 책임은 **전적으로 그 에이전트를 실행한 사용자**에게 있다.\n"
+)
 
 
 def agents_prompt(root=None):

@@ -232,6 +232,25 @@ class EachCheck(unittest.TestCase):
     def test_a_value_typed_by_hand(self):
         self.assertNames(checks.typed_values, "docs/guide/index.md", "\n60일 동안 쓰지 않은 파일\n", "60일")
 
+    def test_a_period_is_the_datas_only_where_its_rule_runs(self):
+        """The account end's grace is typed nowhere (2026-12-15: it moved from 60 to 14
+        days); a period of a rule the cluster does not run is a site's own words."""
+        data = sitekit.data()
+        data["policy"]["leave_grace_days"] = 14
+        for rule in data["rules"]:
+            rule["active"] = rule["active"] or rule["id"] == "disk"
+        with sitekit.site() as root:
+            page = root / "docs/guide/index.md"
+            page.write_text(
+                page.read_text() + "\n종료일 14일 뒤 로그인이 막힙니다. 예외는 최대 60일입니다.\n"
+            )
+            found = " ".join(checks.typed_values(root, data))
+            self.assertIn("14일: render it", found)
+            self.assertIn("60일: render it", found, "the disk rule's stale days")
+            for rule in data["rules"]:
+                rule["active"] = rule["active"] and rule["id"] not in ("disk", "membership-end")
+            self.assertEqual(checks.typed_values(root, data), [])
+
     def test_a_variable_the_cluster_sets(self):
         self.assertNames(checks.environment_by_hand, "docs/guide/index.md", "\n```\nexport UV_CACHE_DIR=/x\n```\n",
                          "the cluster sets it")  # fmt: skip
@@ -272,6 +291,93 @@ class EachCheck(unittest.TestCase):
         self.assertNames(
             checks.terms, "docs/guide/index.md", "\n## 잡을 제출합니다\n\n본문\n", "ends a sentence"
         )
+
+    def test_a_parenthesis_in_a_heading(self):
+        """2026-12-15: headings carried English glosses and asides in parentheses."""
+        page = "docs/guide/index.md"
+        for heading in ("## Slurm이란 (노드에 바로 접속하지 않는 이유)", "### 체크포인트（선점）",
+                        "# 제목 (`sq`)", "## 한도 { #x } (끝)"):  # fmt: skip
+            with self.subTest(heading=heading):
+                self.assertNames(checks.heading_parentheses, page, f"\n{heading}\n", "holds a parenthesis")
+        for fine in ("## `Invalid generic resource (gres) specification`", "## [규정](rules.md#a) 보기",
+                     "## 한도 { #disk }", "```bash\n# 주석 (괄호)\n```", "본문 (괄호)은 됩니다."):  # fmt: skip
+            with self.subTest(fine=fine):
+                self.assertEqual(self.problems(checks.heading_parentheses, page, f"\n{fine}\n"), [])
+
+    def test_a_partition_or_qos_the_cluster_does_not_have(self):
+        """2026-12-15: hand-written pages told people to submit to partitions a redesign
+        had removed."""
+        data = {
+            **sitekit.data(),
+            "partitions": [{"name": "batch"}],
+            "qos": [{"name": "low"}, {"name": "high"}],
+        }
+        cases = {
+            "#SBATCH --partition=old-gpu": "partition old-gpu",
+            "sbatch -p batch,old-gpu run.sh": "partition old-gpu",
+            "squeue -q normal": "qos normal",
+            "`--qos=normal`": "qos normal",
+        }
+        fine = ("#SBATCH --partition=batch", "sbatch --qos=high run.sh", "mkdir -p logs && sbatch run.sh",
+                "ssh -p 2222 host", "grep -q x f", "--partition=NAME", "--qos=<QoS>")  # fmt: skip
+        with sitekit.site() as root:
+            page = root / "docs/guide/index.md"
+            base = page.read_text()
+            for line, needle in cases.items():
+                with self.subTest(line=line):
+                    page.write_text(f"{base}\n```bash\n{line}\n```\n")
+                    self.assertIn(needle, " ".join(checks.slurm_names(root, data)))
+            page.write_text(base + "\n```bash\n" + "\n".join(fine) + "\n```\n")
+            self.assertEqual(checks.slurm_names(root, data), [])
+            self.assertEqual(
+                checks.slurm_names(root, {**data, "partitions": [], "qos": []}), [], "kept private"
+            )
+
+    def test_a_parenthesis_in_a_generated_heading(self):
+        """A heading a block writes is checked as the page shows it, filled: a rule's title
+        from the register, and a block that writes headings of its own."""
+        data = sitekit.data()
+        for rule in data["rules"]:
+            if rule["id"] == "gpu-idle":
+                rule["title"] = "GPU 유휴 잡 (Idle)"
+        with sitekit.site() as root:
+            page = root / "docs/guide/index.md"
+            page.write_text(
+                page.read_text()
+                + "\n## <!-- BEGIN GENERATED: rule:gpu-idle:title --><!-- END GENERATED: rule:gpu-idle:title -->\n"
+            )
+            blocks.stale_pages(data, root, write=True)
+            found = checks.heading_parentheses(root, data)
+            self.assertTrue(any("docs/guide/index.md" in p for p in found), found)
+
+    def test_no_generator_writes_a_heading_with_a_parenthesis(self):
+        """Every block of the fixture, filled from config.example's facts, and every rule's
+        title of the register, as a heading would carry it."""
+        data = sitekit.data()
+        with sitekit.site() as root:
+            self.assertEqual(checks.heading_parentheses(root, data), [])
+        for rule in data["rules"]:
+            self.assertIsNone(checks.PARENS.search(rule["title"]), rule["title"])
+        for name in ("options:all", "submit:refusals", "threads:section", "bot:section", "quota:section"):
+            text = blocks.body(
+                dict(data, policy=dict(data["policy"], submit_holds=True, submit_holds_disk=True)), name
+            )
+            for line in text.splitlines():
+                words = checks.heading_words(line)
+                self.assertFalse(words and checks.PARENS.search(words), f"{name}: {line}")
+
+    def test_the_agent_rules_carry_the_conduct(self):
+        """2026-12-15: no site's agent rules said that holding GPUs or gaming the scheduler is
+        forbidden, nor that the user answers for the agent."""
+        text = blocks.body(sitekit.data(), "agents:conduct")
+        for needle in ("엄격히 금지", "제재 대상", "인위적인 부하", "전적으로 그 에이전트를 실행한 사용자"):
+            self.assertIn(needle, text)
+        page = "docs/policy/ai-agents.md"
+        stripped = (sitekit.FIXTURE / page).read_text().replace("agents:conduct", "agents:none")
+        with sitekit.site() as root:
+            self.assertEqual(checks.agent_conduct(root, sitekit.data()), [])
+            (root / page).write_text(stripped)
+            self.assertIn("carry no agents:conduct", " ".join(checks.agent_conduct(root, sitekit.data())))
 
     def test_a_horizontal_rule(self):
         self.assertNames(

@@ -183,7 +183,14 @@ def typed_forms(data):
     forms = set(data.get("dates", {}).values())
     names = data.get("names") or {}
     forms |= {names[k] for k in ("title", "title_ko") if names.get(k)}
-    forms |= {f"{p['stale_days']}일", f"{p['grace_days']}일", f"{round(p['warn_fraction'] * 100)}%"}
+    runs = {r["id"]: r.get("active", True) for r in data.get("rules", [])}
+    # A period is the data's where the rule that states it runs: the disk rule's stale and
+    # grace days (a site without it states a 60-day period of its own), the account end's.
+    if runs.get("disk", True):
+        forms |= {f"{p['stale_days']}일", f"{p['grace_days']}일"}
+    if runs.get("membership-end", True) and p.get("leave_grace_days"):
+        forms |= {f"{p['leave_grace_days']}일"}
+    forms |= {f"{round(p['warn_fraction'] * 100)}%"}
     forms |= {f"{p['idle_hours']}시간"}
     forms |= set(blocks.login_parts(data))
     forms |= {v for v in ((data.get("chat") or {}).get("channels") or {}).values() if v}
@@ -493,6 +500,90 @@ def navigation(root, data):
     return out
 
 
+# A heading as the reader sees it: its generated values (their markers gone), without its
+# code, its link targets and its attribute list ({ #anchor }), which are no part of its words.
+HEADING_LINE = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
+PARENS = re.compile(r"[()（）]")
+
+
+def heading_words(line):
+    """The words of the heading LINE as a reader sees them, or None for a line that is
+    no heading."""
+    m = HEADING_LINE.match(line)
+    if not m:
+        return None
+    text = blocks.MARKERS.sub("", m.group(1))
+    text = re.sub(r"`[^`]*`", "", text)
+    text = re.sub(r"\]\([^)]*\)", "]", text)
+    return re.sub(r"\s*\{[^}]*\}\s*$", "", text)
+
+
+def heading_parentheses(root, data):
+    """A page's title and its section headings hold no parenthesis, typed or generated: a
+    heading is a short noun, and what a parenthesis added (an English gloss, "강력 추천",
+    the command it is about) belongs in the text under it (the owner, 2026-12-15: "Slurm이란
+    (컴퓨팅 노드에 바로 접속하지 않는 이유)" and every rule heading's English title). An
+    error message quoted in code keeps its own."""
+    out = []
+    for page in pages(root):
+        lines = page.read_text().split("\n")
+        for n, (line, code) in enumerate(zip(lines, blocks.in_code(lines), strict=True), 1):
+            words = None if code else heading_words(line)
+            if words is not None and PARENS.search(words):
+                out.append(f"{rel(root, page)}:{n}: a heading holds a parenthesis: reword it, "
+                           "and say the rest under it")  # fmt: skip
+    return out
+
+
+# A partition or QoS a command names: --partition=X, --qos X (Slurm's alone), and -p X or
+# -q X in a Slurm command of the line (elsewhere they are mkdir's, ssh's, grep's).
+SLURM_LONG = re.compile(r"--(partition|qos)[= ]([A-Za-z0-9_][\w.,-]*)")
+SLURM_SHORT = re.compile(r"(?<![\w-])-([pq]) ([A-Za-z0-9_][\w.,-]*)")
+STAND_IN_NAME = re.compile(r"[A-Z_]+")  # NAME, QOS: a stand-in, not a name
+SLURM_COMMAND = re.compile(r"#SBATCH|\b(sbatch|srun|salloc|squeue|sinfo|sacct|scontrol|sq)\b")
+
+
+def slurm_names(root, data):
+    """Each partition and QoS a page names in a command is one the cluster has
+    (data/site.json partitions and qos): pages written by hand kept the partitions a
+    redesign had removed (the owner, 2026-12-15: a site still told people to submit to
+    partitions the cluster no longer had). A site whose data keeps either list private
+    is not checked for it."""
+    known = {
+        "partition": {p["name"] for p in data.get("partitions") or []},
+        "qos": {q["name"] for q in data.get("qos") or []},
+    }
+    out = []
+    for page in pages(root):
+        for n, line in enumerate(page.read_text().split("\n"), 1):
+            found = [(m[1], m[2]) for m in SLURM_LONG.finditer(line)]
+            for part in re.split(r"&&|\|\||[;|]", line):
+                if SLURM_COMMAND.search(part):
+                    found += [
+                        ({"p": "partition", "q": "qos"}[m[1]], m[2]) for m in SLURM_SHORT.finditer(part)
+                    ]
+            for kind, value in found:
+                for name in value.rstrip(".,").split(","):
+                    if known[kind] and name and not STAND_IN_NAME.fullmatch(name) and name not in known[kind]:
+                        out.append(f"{rel(root, page)}:{n}: {kind} {name} is none the cluster has "
+                                   f"(data/site.json: {', '.join(sorted(known[kind]))})")  # fmt: skip
+    return out
+
+
+def agent_conduct(root, data):
+    """The agent rules carry what no agent does on a shared cluster (agents:conduct): holding
+    GPUs, gaming the scheduler or its checks, hindering others, and that the user answers
+    for what the agent does (the owner, 2026-12-15: the rules said it on no site)."""
+    try:
+        text = agent_rules.source(root).read_text()
+    except OSError:
+        return []
+    if "<!-- BEGIN GENERATED: agents:conduct -->" in text:
+        return []
+    return [f"{rel(urls.site_root(root), agent_rules.source(root))}: the agent rules carry no "
+            "agents:conduct block: add it under a heading of its own"]  # fmt: skip
+
+
 # --- Exports --------------------------------------------------------------------------
 
 MARK = "GENERATED:"
@@ -695,6 +786,7 @@ CHECKS = (
     dates_outside_news, stale_blocks, notice_format, channel_guides, rule_anchors, rules_not_run, retired_commands, direct_rules,
     typed_values, environment_by_hand, stand_ins, time_bound, privilege, dates_used, shared_paths, terms, layout,
     navigation, exports, particles, site_title, site_settings, typography, private_repository,
+    heading_parentheses, agent_conduct, slurm_names,
 )  # fmt: skip
 
 
