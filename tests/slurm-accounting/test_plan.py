@@ -267,6 +267,17 @@ class Plan(unittest.TestCase):
         cmds, _ = plan(s, prune=True)
         self.assertIn(["delete", "user", "where", "name=bob", "account=a", f"cluster={CLUSTER}"], cmds)
 
+    def test_slurms_own_qos_normal_is_pruned_like_any_other(self):
+        # Slurm makes normal with the cluster; a file that does not list it has every job
+        # on its own QoS, so normal is unmanaged and goes with prune, as any other does.
+        s = copy(SPEC)
+        del s["qos"]["normal"]
+        s["accounts"]["root"] = {"qos": ["low"]}
+        _, unmanaged = plan(s)
+        self.assertEqual(unmanaged["qos"], ["normal"])
+        cmds, _ = plan(s, prune=True)
+        self.assertIn(["delete", "qos", "where", "name=normal"], cmds)
+
     def test_a_revoked_user_loses_their_associations_without_prune(self):
         # Someone who left: their access ends at the deploy, whatever prune says, and
         # nothing else unmanaged goes with them.

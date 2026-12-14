@@ -117,7 +117,6 @@ from ansible.module_utils.basic import AnsibleModule
 QOS_FIELDS = ",".join(["name"] + [f.name for f in fields(QOS)])
 ASSOC_FIELDS = ",".join(["account", "user", "parentname"] + [f.name for f in fields(ASSOC)])
 ACCOUNT_FIELDS = ",".join(["account"] + [f.name for f in fields(ACCOUNT)])
-BUILTIN_QOS = {"normal"}
 
 
 # --- parsing sacctmgr -nP output -------------------------------------------------
@@ -264,7 +263,7 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
             cmds.append(DefaultAccount(name, want_users[name]["default_account"]))
 
     unmanaged = {
-        "qos": sorted(set(cur_qos) - set(want_qos) - BUILTIN_QOS),
+        "qos": sorted(set(cur_qos) - set(want_qos)),
         "accounts": sorted(set(cur_accounts) - set(want_accounts) - {ROOT}),
         "associations": sorted(
             f"{u}@{a}"
