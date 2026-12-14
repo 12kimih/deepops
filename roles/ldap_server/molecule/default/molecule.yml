@@ -1,6 +1,7 @@
 ---
-# The directory and a client of it in one container: slapd filled from a roster, SSSD
-# reading it over StartTLS with the cluster CA (docs/deepops/accounts.md).
+# The directory and a client of it in one container: slapd (389 Directory Server on the
+# RHEL family) filled from a roster, SSSD reading it over StartTLS with the cluster CA
+# (docs/deepops/accounts.md); on the RHEL family, without SSSD yet, the LDAP tools.
 provisioner:
   inventory:
     hosts:

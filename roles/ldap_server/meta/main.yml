@@ -11,6 +11,6 @@ galaxy_info:
   namespace: deepops
   role_name: ldap_server
   author: DeepOps
-  description: The cluster's OpenLDAP directory, filled from the people roster
+  description: The cluster's LDAP directory (OpenLDAP or 389 Directory Server), filled from the people roster
   license: BSD-3-Clause
   min_ansible_version: "2.17"

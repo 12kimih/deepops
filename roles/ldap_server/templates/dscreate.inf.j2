@@ -1,0 +1,21 @@
+{{ ansible_managed | comment(decoration='; ') }}
+; The 389 Directory Server instance of roles/ldap_server, for dscreate from-file (keys
+; as dscreate create-template writes them). The Directory Manager's password is added
+; to [slapd] only in the copy dscreate reads (tasks/dirsrv.yml), so [slapd] is last.
+[general]
+config_version = 2
+start = True
+
+[backend-{{ ldap_server_dirsrv_backend }}]
+suffix = {{ ldap_suffix }}
+; No create_suffix_entry: the top entry is the role's (ldap_server_dirsrv_config), with
+; its access rules. lib389 reads the key as a string, so any value, "False" too, would
+; make dscreate add one readable by anyone.
+sample_entries = no
+
+[slapd]
+instance_name = {{ ldap_server_dirsrv_instance }}
+port = 389
+secure_port = 636
+; A self-signed certificate turns TLS on; the cluster CA's replaces it right after.
+self_sign_cert = True

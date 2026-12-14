@@ -1,8 +1,10 @@
 ---
 # Data stays: slapd keeps its database at the purge (slapd/purge_database false) and
-# moves it under /var/backups when installed again (slapd/move_old_database), and the
-# daily dumps stay. A server installed again is filled from the roster; passwords come
-# back with a restore from a dump (docs/deepops/accounts.md).
+# moves it under /var/backups when installed again (slapd/move_old_database); removing
+# 389-ds-base leaves its instance (/etc/dirsrv/slapd-<instance>, /var/lib/dirsrv), which
+# the role takes up again when installed again (dscreate makes none where one exists).
+# The daily dumps stay. A server installed again is filled from the roster; passwords
+# come back with a restore from a dump (docs/deepops/accounts.md).
 - name: Remove what this component installed
   ansible.builtin.include_role:
     name: component_record
@@ -10,7 +12,15 @@
     component_record_name: ldap_server
     component_record_action: absent
     component_record_items: "{{ ldap_server_items }}"
-    component_record_exclusive_packages: [slapd]
+    component_record_exclusive_packages: "{{ ldap_server_exclusive_packages }}"
+
+- name: Close the server's ports in firewalld
+  ansible.builtin.include_role:
+    name: firewalld_open
+  vars:
+    firewalld_open_services: [ldap, ldaps]
+    firewalld_open_state: disabled
+  when: not ldap_server_openldap
 
 # Their expiry goes from the metrics with the declarations.
 - name: Publish the certificate expiry without the directory's

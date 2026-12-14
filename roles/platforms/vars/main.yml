@@ -166,7 +166,6 @@ deepops_platforms:
       - home_links
       - k8s-internal-container-registry
       - kerberos_client
-      - ldap_server
       - maas-controller
       - mofed
       - move-home-dirs
@@ -216,7 +215,6 @@ deepops_platforms:
       - ingress_policy
       - k8s-internal-container-registry
       - kerberos_client
-      - ldap_server
       - maas-controller
       - mofed
       - move-home-dirs

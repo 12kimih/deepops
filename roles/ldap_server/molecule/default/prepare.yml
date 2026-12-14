@@ -6,6 +6,7 @@
     - name: Update the apt cache
       ansible.builtin.apt:
         update_cache: true
+      when: ansible_facts.os_family == 'Debian'
 
     # What roles/site_secrets makes, vaulted, in a site's config.
     - name: Make the directory of the password files

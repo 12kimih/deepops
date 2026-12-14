@@ -6,7 +6,7 @@ every node reads:
 
 | | NIS | LDAP |
 |---|---|---|
-| Server | `roles/nis_server` on the `[nis-master]` host | `roles/ldap_server` (OpenLDAP) on the `[ldap-server]` host |
+| Server | `roles/nis_server` on the `[nis-master]` host | `roles/ldap_server` (OpenLDAP on Ubuntu, 389 Directory Server on Rocky Linux) on the `[ldap-server]` host |
 | Accounts | the server's local files, made by `roles/people` | entries made from the roster on every run |
 | Client | `roles/nis_client` (ypbind) | `roles/sssd_client` (SSSD) |
 | Passwords | the server's `/etc/shadow` | the directory (`passwd` on any node changes it) |
@@ -253,6 +253,46 @@ into a scratch directory with `slapadd`, and the same metrics as the Slurm backu
 `ldap_backup_` (last run, success, size and status per destination; the restore test's).
 A destination holds every password hash: choose one only administrators can read.
 
+### On Rocky Linux: 389 Directory Server
+
+Rocky Linux ships no OpenLDAP server; there the role runs 389 Directory Server, the
+RHEL family's (`389-ds-base`), as one instance, `deepops` (`dirsrv@deepops`), made once
+with `dscreate` from `/etc/dirsrv/deepops-dscreate.inf`. Its Directory Manager password
+is random and kept nowhere: root manages it over its socket
+(`ldapi://%2Frun%2Fslapd-deepops.socket`, SASL EXTERNAL, `dsconf deepops ...`). The
+tree, the readers, TLS (StartTLS on 389, and 636 from the first byte), the access rules
+and `ldap_server_password_policy` mean the same, with these differences:
+
+- The password policy is 389's (`passwordPolicy` entries under `ou=policies`, each
+  person's `pwdPolicySubentry`). A `pwdPolicy` setting 389 has no equivalent for
+  (`pwdMaxLength`, `pwdSafeModify`, `pwdGraceExpiry`, `pwdMaxIdle`, `pwdMinDelay`,
+  `pwdMaxDelay`, `pwdMaxRecordedFailure`) stops the run. Its syntax check, which
+  `pwdCheckQuality` 1 or 2 turns on, also refuses a password holding the person's own
+  `uid` or `cn` (a part of 3 characters or more), and `ldap_server_refused_passwords`
+  is its own dictionary check (`/etc/dirsrv/refused-passwords`).
+- A locked account's bind is answered "Exceed password retry limit": 389 cannot hide the
+  lock. An operator lifts it:
+
+  ```sh
+  sudo ldapmodify -Y EXTERNAL -H ldapi://%2Frun%2Fslapd-deepops.socket <<'EOF'
+  dn: uid=<login>,ou=people,<suffix>
+  changetype: modify
+  replace: passwordRetryCount
+  passwordRetryCount: 0
+  -
+  delete: accountUnlockTime
+  EOF
+  ```
+
+- 389 has no `pwdEndTime`: someone past their end day, and everyone who has left, gets
+  `nsAccountLock: true` ("Account inactivated"), set by the first deploy on or after the
+  day, not at midnight.
+- The daily dumps are `dirsrv-config-*.ldif.gz` (the instance's `dse.ldif`) and
+  `dirsrv-data-*.ldif.gz` (`dsconf deepops backend export`); an off-host set holds
+  `dirsrv-config.ldif.gz` and `dirsrv-data.ldif.gz`. The monthly restore test reads the
+  set back (the top entry, someone under `ou=people`, the suffix in the configuration)
+  but loads it nowhere: 389 imports only into an instance.
+
 ## Moving from NIS to LDAP
 
 The cluster keeps working at every step, and each step is reversible until NIS goes.
@@ -385,6 +425,12 @@ someone taken off it is removed from Grafana at the next `--tags people` run.
   4. `chown -R openldap:openldap /etc/ldap/slapd.d /var/lib/ldap`.
   5. Start slapd and rerun the playbook.
 
+  On 389 Directory Server: run the playbook (it makes the instance), then
+  `dsctl deepops stop`, `dsctl deepops ldif2db userroot <file>` with the newest
+  `dirsrv-data-*.ldif.gz` decompressed (or the set's `dirsrv-data.ldif.gz`) under
+  `/var/lib/dirsrv/slapd-deepops/ldif/`, `dsctl deepops start`, and run the playbook
+  again. The configuration dump is for reading what the instance had.
+
   Everything except the passwords comes back from the roster anyway.
 - **Removing the directory:**
   1. Name `sssd_client` and `ldap_server` in `deepops_component_removals`.
@@ -392,4 +438,6 @@ someone taken off it is removed from Grafana at the next `--tags people` run.
   3. Clear `ldap_suffix`.
 
   The database stays: slapd keeps it at the purge, and moves it under `/var/backups`
-  when installed again. The daily dumps stay too.
+  when installed again; 389's instance (`/etc/dirsrv/slapd-deepops`,
+  `/var/lib/dirsrv/slapd-deepops`) stays and is taken up again (`dsctl deepops remove
+  --do-it` deletes it). The daily dumps stay too.

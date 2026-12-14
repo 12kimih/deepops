@@ -1,13 +1,19 @@
 ---
-# The cluster's directory (roles/ldap_server): Ubuntu's OpenLDAP slapd 2.6, unpinned.
-# From the upstream conformance audit (identity group, section 1). Man pages are the
-# installed ones of the audited packages; package files read on a host are observed:
-# sources.
+# The cluster's directory (roles/ldap_server): Ubuntu's OpenLDAP slapd 2.6, unpinned,
+# and on Rocky Linux 389 Directory Server (2.9 on 9.9, 3.3 on 10.3), the RHEL family's
+# LDAP server. From the upstream conformance audit (identity group, section 1) for
+# OpenLDAP; the Rocky Linux port of 2026-12-15 for 389 Directory Server, read in its
+# project's pages (port389.org) and Red Hat Directory Server 12 and 13's guides (the
+# product built from it: RHDS 12 is 389-ds-base 2.x, RHDS 13 3.x), with the packages
+# (rpm scripts, schema, lib389) unpacked and read. Man pages are the installed ones of
+# the audited packages; package files read on a host are observed: sources.
 upstreams:
   - name: OpenLDAP slapd
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: Rocky Linux runs 389 Directory Server instead, the next record.
     roles: [ldap_server]
     packages: {ubuntu-24.04: slapd}
     upstream: 'git https://git.openldap.org/openldap/openldap.git OPENLDAP_REL_ENG_(\d+)_(\d+)_(\d+)'
@@ -39,7 +45,7 @@ upstreams:
       - id: tls
         text: TLS with a trusted CA (step 5).
         source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
-        code: [roles/ldap_server/vars/main.yml#olcTLSCertificateFile, roles/ldap_server/tasks/present.yml#Issue the server's certificate]
+        code: [roles/ldap_server/vars/main.yml#olcTLSCertificateFile, roles/ldap_server/tasks/tls.yml#Issue the server's certificate]
         verdict: conforms
       - id: password-hash
         text: Password Modify hashes with olcPasswordHash on the frontend; the crypt salt format is global.
@@ -77,7 +83,7 @@ upstreams:
       - id: password-policy
         text: 'The ppolicy overlay gives "minimum password length, lockout after repeated failed binds ... arbitrary quality checks". The people policy takes the site''s pwdPolicy values (ldap_server_password_policy: pwdLockout with pwdMaxFailure, pwdLockoutDuration and pwdFailureCountInterval; pwdCheckQuality 2 with pwdMinLength, "if the server is unable to check the syntax it will return an error refusing the password", slapo-ppolicy(5)); the read-only accounts have a policy with none of its checks. "An identity with manage access to the userPassword attribute is considered a password administrator", which ppolicy.c exempts from the quality checks (ppolicy_modify: if (is_pwdadmin) goto do_modify).'
         source: https://www.openldap.org/doc/admin26/overlays.html
-        code: [roles/ldap_server/vars/main.yml#ldap_server_config, plugins/filter/directory.py#POLICY_ATTRIBUTES, tests/directory/test_password_policy.py]
+        code: [roles/ldap_server/vars/main.yml#ldap_server_slapd_config, plugins/filter/directory.py#POLICY_ATTRIBUTES, tests/directory/test_password_policy.py]
         verdict: conforms
       - id: check-module
         text: 'slapd-contrib''s ppm (slapm-ppm(5), OpenLDAP 2.6) is loaded by olcPPolicyCheckModule and enabled per policy with objectClass pwdPolicyChecker, pwdUseCheckModule TRUE and its configuration in pwdCheckModuleArg; "If for some reasons, any parameter is not found, it will be given its default value", and minQuality defaults to 3, so the role sets minQuality 0. With useCracklib 1 it refuses what FascistCheck refuses against cracklibDict (<prefix>.pwd, .pwi, .hwm, made by cracklib-format and cracklib-packer, cracklib-format(8)). The module runs only "if pwdCheckQuality is set to one (1) or two (2)" (slapo-ppolicy(5)). Ubuntu''s AppArmor profile for slapd reads /etc/ldap/** only, so the dictionary is there.'
@@ -109,12 +115,12 @@ upstreams:
         kind: service
         text: slapd runs from its SysV init script through systemd's generator (Type=forking).
         source: "observed: systemctl cat slapd, slapd 2.6.10+dfsg-0ubuntu0.24.04.1, Ubuntu 24.04"
-        code: [roles/ldap_server/tasks/present.yml#Start slapd]
+        code: [roles/ldap_server/tasks/openldap.yml#Start slapd]
       - id: init-ldif
         kind: config-path
         text: Ubuntu's /usr/share/slapd/slapd.init.ldif makes the first database, with olcDbMaxSize 1073741824.
         source: "observed: /usr/share/slapd/slapd.init.ldif, slapd 2.6.10+dfsg-0ubuntu0.24.04.1, Ubuntu 24.04"
-        code: [roles/ldap_server/tasks/present.yml#Answer slapd's install questions]
+        code: [roles/ldap_server/tasks/openldap.yml#Answer slapd's install questions]
       - id: argon2-module
         kind: path
         text: slapd ships the argon2 password module, /usr/lib/ldap/argon2.so (slappw-argon2(5)).
@@ -129,7 +135,164 @@ upstreams:
         kind: maintainer-script
         text: The package's maintainer scripts restart slapd on upgrade (security updates apply unattended); they dump and reload on format changes (not re-verified).
         source: "observed: slapd 2.6.10+dfsg-0ubuntu0.24.04.1 package and the unattended-upgrades hold list, Ubuntu 24.04"
-        code: [roles/ldap_server/handlers/main.yml#Restart slapd]
+        code: [roles/ldap_server/handlers/main.yml#Restart the directory server]
     commands:
       - {command: "LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldapwhoami -x -ZZ -H ldap://SERVER -D uid=ME,ou=people,SUFFIX -W", needs: [ssf, tls, no-anonymous]}
       - {command: "passwd (changes the directory password through SSSD)", needs: [password-hash]}
+  - name: 389 Directory Server
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: Ubuntu runs OpenLDAP's slapd instead, the record above.
+    roles: [ldap_server]
+    packages: {rocky-9: 389-ds-base, rocky-10: 389-ds-base}
+    upstream: 'git https://github.com/389ds/389-ds-base 389-ds-base-(\d+)\.(\d+)\.(\d+)'
+    release_notes: https://www.port389.org/docs/389ds/releases/release-notes.html
+    documents:
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/install-setting_up_an_instance_using_the_command_line", title: "RHDS 13, Setting up an instance using the command line", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/install-removing_a_ds_instance", title: "RHDS 13, Removing a Directory Server instance", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-renewing_a_tls_certificate_using_the_command_line", title: "RHDS 13, Renewing a TLS certificate using the command line", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-disabling_anonymous_binds", title: "RHDS 13, Disabling anonymous binds", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/reference-cn_config", title: "RHDS 13 configuration reference, cn=config", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-configure_global_and_local_password_policies", title: "RHDS 13, Configuring global and local password policies", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-configure_account_lockout_to_block_brute_force_attacks", title: "RHDS 13, Configuring account lockout", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/reference-nsaccountlock", title: "RHDS 13 schema reference, nsAccountLock", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/reference-ldapsubentry", title: "RHDS 13 schema reference, ldapSubEntry", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/plan-design_aci_targets_permissions_and_bind_rules", title: "RHDS 13, Designing ACI targets, permissions and bind rules", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-setting_access_control_on_the_directory_manager_account", title: "RHDS 13, Setting access control on the Directory Manager account", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/administer-backing_up_ds", title: "RHDS 13, Backing up Directory Server", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/administer-exporting_data_from_ds", title: "RHDS 13, Exporting data from Directory Server", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/administer-restoring_ds", title: "RHDS 13, Restoring Directory Server", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/configure-maintaining_the_indexes_of_a_specific_database", title: "RHDS 13, Maintaining the indexes of a specific database", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/plan-using_selinux_policies", title: "RHDS 13, Using SELinux policies", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/12/html-single/managing_access_control/index", title: "RHDS 12, Managing access control", read: 2026-12-15}
+      - {url: "https://docs.redhat.com/en/documentation/red_hat_directory_server/12/html-single/securing_red_hat_directory_server/index", title: "RHDS 12, Securing Red Hat Directory Server", read: 2026-12-15}
+      - {url: "https://www.port389.org/docs/389ds/howto/howto-ssl.html", title: "389 Directory Server, Configuring TLS/SSL", read: 2026-12-15}
+      - {url: "https://www.port389.org/docs/389ds/howto/howto-starttls.html", title: "389 Directory Server, StartTLS", read: 2026-12-15}
+      - {url: "https://www.port389.org/docs/389ds/design/ldapi-and-access-control.html", title: "389 Directory Server design, LDAPI and access control", read: 2026-12-15}
+      - {url: "https://www.port389.org/docs/389ds/design/pwpolicy-syntax-design.html", title: "389 Directory Server design, password syntax checking", read: 2026-12-15}
+      - {url: "https://www.port389.org/docs/389ds/design/expanded-backup-design.html", title: "389 Directory Server design, expanded backup", read: 2026-12-15}
+      - {url: "https://www.port389.org/docs/389ds/howto/howto-account-inactivation.html", title: "389 Directory Server, account inactivation", read: 2026-12-15}
+      - {url: "https://www.port389.org/docs/389ds/design/account-policy-inactivity-and-expiration-design.html", title: "389 Directory Server design, Account Policy inactivity and expiration", read: 2026-12-15}
+      - {url: "https://github.com/389ds/389-ds-base/blob/389-ds-base-2.9.0/ldap/servers/slapd/pw.c", title: "389-ds-base 2.9.0 pw.c (3.3.0's the same where read)", read: 2026-12-15}
+      - {url: "https://github.com/389ds/389-ds-base/blob/389-ds-base-2.9.0/ldap/servers/slapd/connection.c", title: "389-ds-base 2.9.0 connection.c", read: 2026-12-15}
+      - {url: "https://github.com/389ds/389-ds-base/blob/389-ds-base-2.9.0/ldap/servers/slapd/libglobs.c", title: "389-ds-base 2.9.0 libglobs.c", read: 2026-12-15}
+    requirements:
+      - id: dirsrv-instance
+        text: 'An instance is made with "dscreate from-file" from an .inf file holding at least instance_name and root_password in [slapd]; "The dscreate utility automatically starts the instance and configures RHEL to start the service when the system boots." The role writes the .inf without the password, adds a random one only to the copy dscreate reads, and makes the instance once (creates: its dse.ldif); root manages it over ldapi by autobind (defaults.inf ldapi_autobind on), so the password is kept nowhere.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/install-setting_up_an_instance_using_the_command_line"
+        code: [roles/ldap_server/templates/dscreate.inf.j2, "roles/ldap_server/tasks/dirsrv.yml#Make the instance", roles/ldap_server/vars/main.yml#ldap_server_uri]
+        verdict: conforms
+      - id: dirsrv-suffix
+        text: '"If you do not create a suffix during instance creation, you must create it later manually before you can store data on this instance." The .inf sets the suffix in [backend-userroot] without create_suffix_entry (lib389 reads it with config.get, a string, so "False" would add one, with an anonymous-read ACI); the role adds the top entry itself, with its access rules, and stops when the backend serves another suffix.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/install-setting_up_an_instance_using_the_command_line"
+        code: [roles/ldap_server/vars/main.yml#ldap_server_dirsrv_config, "roles/ldap_server/tasks/dirsrv.yml#Check the server serves ldap_suffix", roles/ldap_server/templates/dscreate.inf.j2]
+        verdict: conforms
+      - id: dirsrv-firewall
+        text: 'After dscreate: "Open the required ports in the firewall: firewall-cmd --permanent --add-port={389/tcp,636/tcp}". The role enables firewalld''s ldap and ldaps services (the same ports), permanently and at once, where firewalld keeps the host''s firewall, and disables them at removal.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/install-setting_up_an_instance_using_the_command_line"
+        code: ["roles/ldap_server/tasks/dirsrv.yml#Let the clients reach the server through firewalld", "roles/ldap_server/tasks/absent.yml#Close the server's ports in firewalld"]
+        verdict: conforms
+      - id: dirsrv-tls
+        text: 'A certificate whose key was made elsewhere is imported with "dsctl <instance_name> tls import-server-key-cert" (certificate first, then key; "This method always sets the nickname of the certificate to Server-Cert"), the CA with "dsconf ... security ca-certificate add --file ... --name" and trust flags CT,, (which lib389 sets on add). The role imports the cluster CA''s certificate for the server, and the CA, whenever the NSS database''s copies are not the files'' (a renewal, a new CA, dscreate''s self-signed one), and restarts the instance. The guide''s removal of cn=AES and cn=3DES attribute encryption keys does not apply: no attribute is encrypted.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-renewing_a_tls_certificate_using_the_command_line"
+        code: ["roles/ldap_server/tasks/dirsrv.yml#Put the cluster CA's certificate in the server's database", roles/ldap_server/tasks/tls.yml, roles/ldap_server/vars/main.yml#ldap_server_restart_paths]
+        verdict: conforms
+      - id: dirsrv-ssf
+        text: '"Connections with SSF values below the configured minimum are rejected" (nsslapd-minssf); LDAPI connections get nsslapd-localssf, "Default Value 71", and are allowed only when it meets nsslapd-minssf. connection.c lets a BIND, an EXTENDED operation (StartTLS), UNBIND and ABANDON through below the minimum, so StartTLS is still reached. nsslapd-require-secure-binds refuses a simple bind without TLS. The role sets nsslapd-minssf 71, as slapd''s olcSecurity ssf=71.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/reference-cn_config"
+        code: [roles/ldap_server/vars/main.yml#ldap_server_dirsrv_config]
+        verdict: conforms
+      - id: dirsrv-anonymous
+        text: 'nsslapd-allow-anonymous-access: "on" allows every anonymous bind, "rootdse" only reading the root DSE, "off" none; the change needs a restart. The disabling guide sets off; the role sets rootdse (clients read the root DSE before StartTLS, as slapd allows) and restarts the instance when cn=config changes.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/reference-cn_config"
+        code: [roles/ldap_server/vars/main.yml#ldap_server_dirsrv_config, "roles/ldap_server/tasks/dirsrv.yml#Load the changed settings"]
+        verdict: conforms
+      - id: dirsrv-access
+        text: '"By default, Directory Server denies access of any kind to all users, with the exception of the Directory Manager"; ACIs grant. The RHDS guides advise against targetattr="*" and the != operator; ldap:///all matches any bound user, never anonymous, ldap:///self the entry''s own. The role''s ACIs on the top entry grant signed-in users read, search and compare of the tree''s attributes by name under people, groups, netgroups and policies, a reader its own entry, and a person write of their own userPassword; userPassword is read by no one.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/plan-design_aci_targets_permissions_and_bind_rules"
+        code: [plugins/filter/directory.py#ldap_dirsrv_acis, roles/ldap_server/vars/main.yml#ldap_server_dirsrv_read_attributes, tests/directory/test_dirsrv.py]
+        verdict: conforms
+      - id: dirsrv-root
+        text: '"The privileges of the Directory Manager account are hard-coded, and you cannot use this account in bind rules." Root over ldapi (autobind as the Directory Manager) is the role''s, and the shadow mirror''s, password administrator; password checks do not apply to it.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-setting_access_control_on_the_directory_manager_account"
+        code: [roles/ldap_server/vars/main.yml#ldap_server_uri]
+        verdict: conforms
+      - id: dirsrv-password-policy
+        text: 'Local policies (nsslapd-pwpolicy-local on) are passwordPolicy entries a user names with pwdpolicysubentry; pw.c loads the entry by that DN wherever it is, starting from pwpolicy_init_defaults (libglobs.c), whose defaults differ from slapo-ppolicy''s: passwordMaxFailure 3, passwordResetFailureCount 600, passwordUnlock on with passwordLockoutDuration 3600, passwordMinLength 8 and passwordMinCategories 3 with syntax checking. The role maps each pwdPolicy setting onto its 389 attribute within the ranges cn=config gives (passwordMinLength 2 to 512, passwordInHistory 0 to 24, durations up to 2147483647), declares every one so a dropped setting is removed, sets ppolicy''s meaning where a setting is left out, and refuses the run for the settings 389 has none for.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-configure_global_and_local_password_policies"
+        code: [plugins/filter/directory.py#DIRSRV_POLICY, plugins/filter/directory.py#_dirsrv_policy, roles/ldap_server/vars/main.yml#ldap_server_dirsrv_config, tests/directory/test_dirsrv.py]
+        verdict: conforms
+      - id: dirsrv-lockout-message
+        text: 'A locked account''s bind is answered with constraint violation, "Exceed password retry limit. Please try later." (or "Contact system administrator to reset."), so 389 tells the client the account is locked, where slapd with ppolicy_use_lockout off does not.'
+        source: "https://github.com/389ds/389-ds-base/blob/389-ds-base-2.9.0/ldap/servers/slapd/pw.c"
+        code: [plugins/filter/directory.py#DIRSRV_POLICY]
+        verdict: deviates
+        reason: 389 has no setting that hides a lock; the lock itself works, and docs/deepops/accounts.md says what a person sees.
+      - id: dirsrv-syntax-tokens
+        text: 'With syntax checking on, pw.c also refuses a password holding a part (passwordMinTokenLength, 3 by default) of the entry''s uid, cn, sn, givenName, ou or mail, which slapo-ppolicy does not check.'
+        source: "https://github.com/389ds/389-ds-base/blob/389-ds-base-2.9.0/ldap/servers/slapd/pw.c"
+        code: [plugins/filter/directory.py#DIRSRV_POLICY]
+        verdict: deviates
+        reason: Stricter than on OpenLDAP and only with pwdCheckQuality 1 or 2; docs/deepops/accounts.md says so.
+      - id: dirsrv-dictionary
+        text: 'passwordDictCheck on with passwordDictPath, "<PATH TO CUSTOM CRACKLIB DICTIONARY FILES>", runs FascistCheck(password, path) among the syntax checks (passwordCheckSyntax). The refused passwords are built into that dictionary (cracklib-format, cracklib-packer) under /etc/dirsrv, which the unit leaves readable, and the people policy names it; refused passwords need pwdCheckQuality 1 or 2, as with ppm.'
+        source: "https://www.port389.org/docs/389ds/design/pwpolicy-syntax-design.html"
+        code: [roles/ldap_server/vars/main.yml#ldap_server_refused_dictionary, roles/ldap_server/vars/main.yml#ldap_server_password_checker, roles/ldap_server/tasks/refused_passwords.yml, tests/directory/test_dirsrv.py]
+        verdict: conforms
+      - id: dirsrv-end-time
+        text: '"nsAccountLock: true" inactivates an account: its binds are refused ("Account inactivated"). 389 has no pwdEndTime; the role sets nsAccountLock on everyone who has left and on anyone whose end day has come at the run. The Account Policy plugin expires accounts only relative to a time attribute of the entry (createTimestamp, last login), not at a given day.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/reference-nsaccountlock"
+        code: [plugins/filter/directory.py#nsAccountLock, tests/directory/test_dirsrv.py]
+        verdict: deviates
+        reason: The server refuses a person's binds from the first deploy on or after their end day rather than from its first second; SSSD's shadowExpire and Slurm's holds still act on the day without a deploy.
+      - id: dirsrv-groups
+        text: 'posixGroup is AUXILIARY in 389''s schema (10rfc2307compat.ldif), so a group entry needs a structural class; groupOfNames, as lib389''s PosixGroup uses, whose member is optional in 389''s 00core.ldif (MUST cn).'
+        source: "observed: /usr/share/dirsrv/schema/10rfc2307compat.ldif and 00core.ldif, 389-ds-base 2.9.0-6.el9_9 and 3.3.0-6.el10_3"
+        code: [plugins/filter/directory.py#group_classes]
+        verdict: conforms
+      - id: dirsrv-indexes
+        text: '"dsconf <instance_name> backend index add --attr roomNumber --index-type eq ... --reindex userRoot"; "The --reindex option causes that Directory Server automatically re-indexes the database." The role writes the index entries (cn=<attr>,cn=index,<backend>, nsIndexType merged into 389''s defaults) and runs dsconf backend index reindex for each index it added or changed.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/configure-maintaining_the_indexes_of_a_specific_database"
+        code: [plugins/filter/directory.py#ldap_dirsrv_indexes, "roles/ldap_server/tasks/dirsrv.yml#Index the tree again for the changed indexes", roles/ldap_server/defaults/main.yml#ldap_server_indexes]
+        verdict: conforms
+      - id: dirsrv-export
+        text: '"dsconf <instance_name> backend export userRoot" exports while the server runs; with -l the file is the one named, and without a path the server writes into /var/lib/dirsrv/slapd-<instance_name>/ldif/. The nightly dump is that export and the instance''s dse.ldif, compressed; the off-host set the same.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/administer-exporting_data_from_ds"
+        code: [roles/ldap_server/templates/slapd-backup.sh.j2#backend export, roles/cluster_tools_lib/files/cluster_tools/ldap_backup.py#build_dirsrv]
+        verdict: conforms
+      - id: dirsrv-restore-test
+        text: 'A restore loads an LDIF with dsctl ldif2db into the instance''s own backend while it is stopped ("The server must be stopped", lib389), or bak2db from a backup; neither loads into a scratch place. The monthly restore test of an off-host set reads the set back (its checksums, the top entry, someone under ou=people, the suffix in the configuration) and loads nothing.'
+        source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/administer-restoring_ds"
+        code: [roles/cluster_tools_lib/files/cluster_tools/ldap_backup.py#read_back, tests/cluster-tools-lib/test_ldap_backup.py]
+        verdict: deviates
+        reason: Proving a load needs a second instance; a stopped live instance is never the test's to touch. docs/deepops/accounts.md gives the restore.
+    assumptions:
+      - id: dirsrv-unit
+        kind: service
+        text: 'The instance runs as dirsrv@<instance>.service (PrivateTmp=on, ProtectSystem=full, ProtectHome=true), its ldapi socket /run/slapd-<instance>.socket, its configuration /etc/dirsrv/slapd-<instance>, its LDIF directory /var/lib/dirsrv/slapd-<instance>/ldif; lib389 takes every /etc/dirsrv/slapd-* for an instance.'
+        source: "observed: /usr/lib/systemd/system/dirsrv@.service and /usr/share/dirsrv/inf/defaults.inf, 389-ds-base 2.9.0-6.el9_9 and 3.3.0-6.el10_3"
+        code: [roles/ldap_server/vars/main.yml#ldap_server_dirsrv_socket, roles/ldap_server/vars/main.yml#ldap_server_dirsrv_inf, roles/ldap_server/vars/main.yml#ldap_server_unit]
+      - id: dirsrv-inf
+        kind: config-path
+        text: 'dscreate reads a [backend-<name>] section''s create_suffix_entry with config.get, a string, so any value present adds the top entry with lib389''s anonymous-read ACIs; left out, it is False. The backend is named for its section (userroot).'
+        source: "observed: lib389/instance/setup.py (_validate_ds_2_config, _install_ds), python3-lib389 2.9.0-6.el9_9 and 3.3.0-6.el10_3"
+        code: [roles/ldap_server/templates/dscreate.inf.j2, roles/ldap_server/vars/main.yml#ldap_server_dirsrv_backend]
+      - id: dirsrv-scriptlets
+        kind: maintainer-script
+        text: 389-ds-base's %post restarts running instances on upgrade; its %preun only removes dirsrv.target's wants links and stops no instance, so the role's record stops and disables the unit before the package goes.
+        source: "observed: rpm -q --scripts 389-ds-base, 2.9.0-6.el9_9 and 3.3.0-6.el10_3"
+        code: [roles/ldap_server/vars/main.yml#_ldap_server_dirsrv_items]
+      - id: dirsrv-packages
+        kind: path
+        text: 389-ds-base requires python3-lib389 (dscreate, dsconf, dsctl), openldap-clients, python3-ldap, cracklib-dicts and nss-tools (certutil); Rocky Linux's pam requires libpwquality, which requires cracklib (cracklib-format, cracklib-packer), so cracklib is the base system's.
+        source: "observed: rpm -qR 389-ds-base 2.9.0-6.el9_9 and 3.3.0-6.el10_3; rpm -q --whatrequires cracklib libpwquality, Rocky Linux 9"
+        code: [roles/ldap_server/vars/main.yml#ldap_server_dirsrv_packages, roles/ldap_server/vars/main.yml#ldap_server_refused_passwords_packages]
+      - id: dirsrv-subentries
+        kind: other
+        text: 'An ldapSubEntry (a password policy entry) is left out of a search whose filter does not name the class: lib389 searches with "(|(objectclass=*)(objectclass=ldapsubentry))" to see them, and so does ldap_tree (not checked against a running server).'
+        source: "observed: lib389/_mapped_object.py, python3-lib389 2.9.0-6.el9_9 and 3.3.0-6.el10_3"
+        code: [roles/ldap_server/library/ldap_tree.py#EVERY]
+    commands:
+      - {command: "LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldapwhoami -x -ZZ -H ldap://SERVER -D uid=ME,ou=people,SUFFIX -W", needs: [dirsrv-ssf, dirsrv-tls, dirsrv-anonymous]}

@@ -51,6 +51,25 @@ Passwords: with SHADOW (getent_shadow of the account source, while NIS is the so
 truth) each active person the source holds gets that hash as {CRYPT} (none if it is
 locked there); without it the directory owns passwords (users change them with passwd).
 Left people's are always removed.
+
+SERVER names the server the tree is for: "openldap" (slapd with the ppolicy overlay, the
+above) or "389ds" (389 Directory Server, the RHEL family's). The tree is the same; what
+differs is what each server's schema and password policy take:
+
+    policies      a 389 password policy entry (objectClass passwordPolicy, an
+                  ldapSubEntry, as dsconf localpwp makes it) with POLICY mapped onto 389's
+                  password* attributes (DIRSRV_POLICY); a pwdPolicy attribute 389 has no
+                  equivalent for is refused. CHECKER is then the path of the cracklib
+                  dictionary of refused passwords (passwordDictCheck, passwordDictPath).
+    people        each points at the people policy (pwdpolicysubentry, a user policy:
+                  389 has no default policy but the global one, which the readers would
+                  share). 389 has no pwdEndTime: someone who has left, or whose end day
+                  is TODAY or before (a shadow day; today's, UTC, when not given), gets
+                  nsAccountLock, which makes the server refuse every bind of theirs; an
+                  end day still to come is shadowExpire's alone until a run on or after it.
+    groups        groupOfNames with posixGroup: 389's posixGroup is auxiliary (its
+                  10rfc2307compat schema), so the entry takes the structural class
+                  dsidm gives a POSIX group.
 """
 
 import importlib.util
@@ -59,6 +78,7 @@ from pathlib import Path
 
 UID_MIN = 1000
 OUS = ("people", "groups", "netgroups", "services", "policies")
+SERVERS = ("openldap", "389ds")
 # The pwdPolicy attributes a policy may set (slapo-ppolicy(5), OpenLDAP 2.6); pwdAttribute
 # is always userPassword, the only one the overlay accepts.
 POLICY_ATTRIBUTES = (
@@ -67,6 +87,132 @@ POLICY_ATTRIBUTES = (
     "pwdMaxFailure", "pwdFailureCountInterval", "pwdMustChange", "pwdAllowUserChange", "pwdSafeModify",
     "pwdMaxRecordedFailure", "pwdMinDelay", "pwdMaxDelay", "pwdMaxIdle",
 )  # fmt: skip
+
+
+def _on(value):
+    """A pwdPolicy boolean (a YAML boolean, or LDAP's TRUE/FALSE) as 389's on or off."""
+    return "on" if value is True or str(value).upper() in ("TRUE", "ON", "1") else "off"
+
+
+def _positive(name, low=1, high=None):
+    """A check that a value is an integer in [LOW, HIGH]: the problem, or ""."""
+
+    def check(value):
+        if isinstance(value, bool) or not str(value).lstrip("-").isdigit():
+            return f"{name} takes a number, not {value!r}"
+        if int(value) < low or (high is not None and int(value) > high):
+            return (
+                f"{name} is {low} to {high} on 389 Directory Server"
+                if high
+                else f"{name} is {low} or more on 389 Directory Server"
+            )
+        return ""
+
+    return check
+
+
+# The largest duration 389 takes (a 32-bit count of seconds, RHDS 13 cn=config).
+NEVER = 2147483647
+
+# A pwdPolicy attribute (slapo-ppolicy(5)) as 389 Directory Server's password policy
+# attributes (RHDS 13, cn=config: password*): name -> (check, {389 attribute: value(v)}).
+# A duration of 0 that ppolicy reads as "never" is 389's switch off.
+DIRSRV_POLICY = {
+    "pwdLockout": (None, {"passwordLockout": _on}),
+    # ppolicy's 0 counts no failures, so locks no one: passwordLockout off (_dirsrv_policy).
+    "pwdMaxFailure": (
+        _positive("pwdMaxFailure", 0),
+        {"passwordMaxFailure": lambda v: str(v) if int(v) else None},
+    ),
+    # "When to reset the failed login counter in seconds", 1 to 2147483647: ppolicy's 0
+    # (never forget a failure) as the longest, about 68 years.
+    "pwdFailureCountInterval": (
+        _positive("pwdFailureCountInterval", 0, NEVER),
+        {"passwordResetFailureCount": lambda v: str(v) if int(v) else str(NEVER)},
+    ),
+    # 0 waits for an operator: passwordUnlock off ("locked indefinitely").
+    "pwdLockoutDuration": (
+        _positive("pwdLockoutDuration", 0, NEVER),
+        {
+            "passwordUnlock": lambda v: _on(int(v) > 0),
+            "passwordLockoutDuration": lambda v: str(v) if int(v) else None,
+        },
+    ),
+    # Syntax checking, which refuses a pre-hashed password from anyone but the Directory
+    # Manager (nsslapd-allow-hashed-passwords off) as pwdCheckQuality 2 does; its
+    # character categories off (passwordMinCategories 0), as ppolicy has none.
+    "pwdCheckQuality": (
+        _positive("pwdCheckQuality", 0, 2),
+        {
+            "passwordCheckSyntax": lambda v: _on(int(v) > 0),
+            "passwordMinCategories": lambda v: "0" if int(v) else None,
+        },
+    ),
+    "pwdMinLength": (_positive("pwdMinLength", 2, 512), {"passwordMinLength": str}),
+    "pwdMinAge": (_positive("pwdMinAge", 0), {"passwordMinAge": str}),
+    "pwdMaxAge": (
+        _positive("pwdMaxAge", 0),
+        {"passwordExp": lambda v: _on(int(v) > 0), "passwordMaxAge": lambda v: str(v) if int(v) else None},
+    ),
+    "pwdInHistory": (
+        _positive("pwdInHistory", 0, 24),
+        {
+            "passwordHistory": lambda v: _on(int(v) > 0),
+            "passwordInHistory": lambda v: str(v) if int(v) else None,
+        },
+    ),
+    "pwdExpireWarning": (_positive("pwdExpireWarning"), {"passwordWarning": str}),
+    "pwdGraceAuthnLimit": (_positive("pwdGraceAuthnLimit", 0), {"passwordGraceLimit": str}),
+    "pwdMustChange": (None, {"passwordMustChange": _on}),
+    "pwdAllowUserChange": (None, {"passwordChange": _on}),
+}
+# The 389 attributes a people policy may hold: every one is declared, so one the policy no
+# longer sets is removed.
+DIRSRV_POLICY_ATTRIBUTES = sorted(
+    {a for _, out in DIRSRV_POLICY.values() for a in out} | {"passwordDictCheck", "passwordDictPath"}
+)
+
+
+def _dirsrv_policy(policy, dictionary=""):
+    """(389 passwordPolicy attributes, problems) for POLICY (pwdPolicy attributes) and the
+    refused passwords' cracklib DICTIONARY (its path prefix, or "")."""
+    attrs, problems = {a: [] for a in DIRSRV_POLICY_ATTRIBUTES}, []
+    for name, value in sorted((policy or {}).items()):
+        if name not in DIRSRV_POLICY:
+            if name in POLICY_ATTRIBUTES:
+                problems.append(f"password policy: {name} has no equivalent in 389 Directory Server")
+            continue
+        check, out = DIRSRV_POLICY[name]
+        why = check(value) if check else ""
+        if why:
+            problems.append(f"password policy: {why}")
+            continue
+        for attr, make in out.items():
+            made = make(value)
+            attrs[attr] = [made] if made is not None else []
+    # What ppolicy does with an attribute left out, where 389's default differs (its
+    # libglobs.c, pwpolicy_init_defaults): no limit of failures locks no one (389: 3);
+    # failures are never forgotten (389: after 600 s) and a lockout lasts until an
+    # operator ends it (389: 3600 s); no minimum length (389: 8; 2 is its least).
+    if attrs["passwordLockout"] == ["on"]:
+        if not attrs["passwordMaxFailure"]:
+            attrs["passwordLockout"] = ["off"]
+        if "pwdFailureCountInterval" not in (policy or {}):
+            attrs["passwordResetFailureCount"] = [str(NEVER)]
+        if "pwdLockoutDuration" not in (policy or {}):
+            attrs["passwordUnlock"] = ["off"]
+    if attrs["passwordCheckSyntax"] == ["on"] and not attrs["passwordMinLength"]:
+        attrs["passwordMinLength"] = ["2"]
+    if dictionary:
+        attrs |= {"passwordDictCheck": ["on"], "passwordDictPath": [dictionary]}
+    return attrs, problems
+
+
+def _today():
+    """Today as a shadow day (days since 1970-01-01, UTC)."""
+    import datetime
+
+    return (datetime.datetime.now(datetime.timezone.utc).date() - datetime.date(1970, 1, 1)).days
 
 
 def _people():
@@ -127,9 +273,15 @@ def directory_entries(
     checker="",
     allow_empty=(),
     host_password=(),
+    server="openldap",
+    today=None,
 ):
     from ansible.errors import AnsibleFilterError
 
+    if server not in SERVERS:
+        raise AnsibleFilterError(f"directory_entries: server is one of {', '.join(SERVERS)}, not {server!r}")
+    dirsrv = server == "389ds"
+    today = _today() if today is None else int(today)
     people = people or {}
     active = {n: p or {} for n, p in people.items() if (p or {}).get("status", "active") == "active"}
     problems, secrets = [], {}
@@ -140,11 +292,27 @@ def directory_entries(
     unknown = sorted(set(policy or {}) - set(POLICY_ATTRIBUTES))
     if unknown:
         problems.append(f"password policy: not a pwdPolicy attribute: {', '.join(unknown)}")
-    if checker and int((policy or {}).get("pwdCheckQuality", 0)) not in (1, 2):
+    if checker and str((policy or {}).get("pwdCheckQuality", 0)) not in ("1", "2"):
         # slapo-ppolicy(5): the module "will be called to further check a new password if
-        # pwdCheckQuality is set to one (1) or two (2)".
-        problems.append("password policy: a check module runs only with pwdCheckQuality 1 or 2")
+        # pwdCheckQuality is set to one (1) or two (2)"; 389's dictionary check is one of
+        # its syntax checks (passwordCheckSyntax), which pwdCheckQuality 1 or 2 turns on.
+        problems.append("password policy: refused passwords are checked only with pwdCheckQuality 1 or 2")
     for name, attrs, check in (("people", policy or {}, checker), ("services", {}, "")):
+        if dirsrv:
+            mapped, why = _dirsrv_policy(attrs, check)
+            problems += why
+            entries.append(
+                {
+                    "dn": ldap_policy_dn(name, suffix),
+                    # What dsconf localpwp makes a policy entry of (lib389 PwPolicyEntry).
+                    "attributes": {
+                        "objectClass": ["top", "ldapSubEntry", "passwordPolicy"],
+                        "cn": [name],
+                        **mapped,
+                    },
+                }
+            )
+            continue
         entries.append(
             {
                 "dn": ldap_policy_dn(name, suffix),
@@ -163,6 +331,7 @@ def directory_entries(
             }
         )
     gid_of = _people().people_gid
+    group_classes = ["groupOfNames", "posixGroup"] if dirsrv else ["posixGroup"]
     own = {}  # a person's own group's GID -> its login
     for login, p in sorted(people.items()):
         p = p or {}
@@ -183,13 +352,18 @@ def directory_entries(
             "gecos": [name] if name.isascii() else [],
         }
         dn = _dn(f"uid={login}", "ou=people", suffix)
+        if dirsrv:
+            attrs["pwdPolicySubentry"] = [ldap_policy_dn("people", suffix)]
         if login in active:
             day = (ends or {}).get(login, "")
             attrs |= {
                 "loginShell": [p.get("shell") or shell],
                 "shadowExpire": [str(day)] if day != "" else [],
-                "pwdEndTime": [_end_time(day)] if day != "" else [],
             }
+            if dirsrv:
+                attrs["nsAccountLock"] = ["true"] if day != "" and int(day) <= today else []
+            else:
+                attrs["pwdEndTime"] = [_end_time(day)] if day != "" else []
             # Mirrored only where the source has the account: one it no longer holds (its
             # local copy retired, playbooks/utilities/retire-local-accounts.yml) keeps
             # the password the directory has; a locked one is locked here too.
@@ -205,13 +379,13 @@ def directory_entries(
         else:
             # Expiry stops every login SSSD checks (ldap_account_expire_policy shadow), SSH
             # keys too; no password, and the end time, stop every bind (Grafana's).
-            attrs |= {"loginShell": [nologin], "shadowExpire": ["1"], "pwdEndTime": [_end_time(1)],
-                      "userPassword": []}  # fmt: skip
+            attrs |= {"loginShell": [nologin], "shadowExpire": ["1"], "userPassword": []}
+            attrs |= {"nsAccountLock": ["true"]} if dirsrv else {"pwdEndTime": [_end_time(1)]}
         entries.append({"dn": dn, "attributes": attrs, "fixed": PERSON_FIXED})
         entries.append(
             {
                 "dn": _dn(f"cn={login}", "ou=groups", suffix),
-                "attributes": {"objectClass": ["posixGroup"], "cn": [login], "gidNumber": [gid]},
+                "attributes": {"objectClass": group_classes, "cn": [login], "gidNumber": [gid]},
                 "fixed": GROUP_FIXED,
             }
         )
@@ -230,7 +404,7 @@ def directory_entries(
         entry = {
             "dn": _dn(f"cn={g['name']}", "ou=groups", suffix),
             "attributes": {
-                "objectClass": ["posixGroup"],
+                "objectClass": group_classes,
                 "cn": [g["name"]],
                 "gidNumber": [gid],
                 "memberUid": sorted(members),
@@ -353,6 +527,63 @@ def ldap_reader_dn(name, suffix):
     return _dn(f"cn={name}", "ou=services", suffix)
 
 
+def _aci(target, attributes, name, permissions, who):
+    return f'{target}(targetattr = "{" || ".join(attributes)}")(version 3.0; acl "deepops: {name}"; allow ({permissions}) (userdn = "ldap:///{who}");)'
+
+
+# The branches whose entries every signed-in user reads (ou=services is the readers' own).
+READ_BRANCHES = ("people", "groups", "netgroups", "policies")
+
+
+def ldap_dirsrv_acis(suffix, attributes):
+    """389 Directory Server's access to the tree, as aci values for the top entry:
+    signed-in users (ldap:///all) read ATTRIBUTES under each branch of READ_BRANCHES, and
+    the top entry's own; a reader reads its own entry; everyone may write their own
+    userPassword. Nothing else is granted, and 389 grants nothing an ACI does not."""
+    read = "read, search, compare"
+    return (
+        [_aci('(targetfilter = "(objectClass=dcObject)")', ["dc", "o", "objectClass"], "signed-in users read the top entry", read, "all")]
+        + [_aci(f'(target = "ldap:///ou={ou},{suffix}")', attributes, f"signed-in users read ou={ou}", read, "all")
+           for ou in READ_BRANCHES]
+        + [_aci(f'(target = "ldap:///ou=services,{suffix}")', ["objectClass", "cn", "pwdPolicySubentry"],
+                "a reader reads its own entry", read, "self"),
+           _aci("", ["userPassword"], "everyone changes their own password", "write", "self")]
+    )  # fmt: skip
+
+
+INDEX_TYPES = ("eq", "pres", "sub", "approx")
+
+
+def ldap_dirsrv_indexes(indexes, backend_dn):
+    """ldap_server_indexes (slapd's olcDbIndex lines, "cn,uid eq") as 389 Directory
+    Server's index entries under BACKEND_DN for ldap_tree: each attribute gains the listed
+    types (merged: 389's default indexes keep the types they have), and a new index entry
+    is made as dsconf backend index add makes one (nsIndex, nsSystemIndex false)."""
+    from ansible.errors import AnsibleFilterError
+
+    types = {}
+    for line in indexes or ():
+        attrs, _, kinds = str(line).strip().partition(" ")
+        kinds = [k.strip() for k in kinds.split(",") if k.strip()] or ["eq"]
+        unknown = sorted(set(kinds) - set(INDEX_TYPES))
+        if unknown or not attrs:
+            raise AnsibleFilterError(
+                f"ldap_dirsrv_indexes: {line!r} is not 'ATTR[,ATTR] TYPE[,TYPE]' of {', '.join(INDEX_TYPES)}"
+            )
+        for attr in attrs.split(","):
+            have = types.setdefault(attr.strip(), [])
+            have += [k for k in kinds if k not in have]
+    return [
+        {
+            "dn": f"cn={attr},cn=index,{backend_dn}",
+            "attributes": {"nsIndexType": kinds},
+            "merge": ["nsIndexType"],
+            "initial": {"objectClass": ["top", "nsIndex"], "cn": [attr], "nsSystemIndex": ["false"]},
+        }
+        for attr, kinds in types.items()
+    ]
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -360,4 +591,6 @@ class FilterModule:
             "directory_local_leftovers": directory_local_leftovers,
             "ldap_reader_dn": ldap_reader_dn,
             "ldap_policy_dn": ldap_policy_dn,
+            "ldap_dirsrv_acis": ldap_dirsrv_acis,
+            "ldap_dirsrv_indexes": ldap_dirsrv_indexes,
         }

@@ -1,5 +1,5 @@
 ---
-- name: Restart slapd
+- name: Restart the directory server
   systemd_unit:
-    name: slapd
+    name: "{{ ldap_server_unit }}"
     state: restarted

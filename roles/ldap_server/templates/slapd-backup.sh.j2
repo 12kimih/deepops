@@ -1,5 +1,6 @@
 #!/bin/bash
 {{ ansible_managed | comment }}
+{% if ldap_server_openldap %}
 # A dump of slapd's configuration (0) and tree (1), keeping the newest {{ ldap_server_backup_keep }} of each.
 set -euo pipefail
 umask 077
@@ -16,3 +17,27 @@ for db in 0 1; do
     find "${dir}" -maxdepth 1 -name "slapd-${db}-*.ldif.gz" -printf '%f\n' | sort -r \
         | tail -n "+$((keep + 1))" | while read -r old; do rm -f -- "${dir}/${old}"; done
 done
+{% else %}
+# A dump of the 389 instance's configuration (its dse.ldif) and tree (an online export,
+# dsconf backend export, written by the server into its own LDIF directory), keeping the
+# newest {{ ldap_server_backup_keep }} of each.
+set -euo pipefail
+umask 077
+dir={{ ldap_server_backup_dir | quote }}
+keep={{ ldap_server_backup_keep | int }}
+stamp=$(date +%Y%m%d-%H%M%S)
+export_file={{ (ldap_server_dirsrv_ldif_dir ~ '/deepops-backup.ldif') | quote }}
+mkdir -p "${dir}"
+out=
+trap 'rm -f -- "${out:+${out}.tmp}" "${export_file}"' EXIT  # a dump that failed, the export
+rm -f -- "${export_file}"
+dsconf {{ ldap_server_dirsrv_instance | quote }} backend export -l "${export_file}" {{ ldap_server_dirsrv_backend | quote }} >/dev/null
+for part in config data; do
+    out="${dir}/dirsrv-${part}-${stamp}.ldif.gz"
+    if [ "${part}" = config ]; then src={{ (ldap_server_dirsrv_config_dir ~ '/dse.ldif') | quote }}; else src="${export_file}"; fi
+    gzip -c "${src}" >"${out}.tmp"
+    mv "${out}.tmp" "${out}"
+    find "${dir}" -maxdepth 1 -name "dirsrv-${part}-*.ldif.gz" -printf '%f\n' | sort -r \
+        | tail -n "+$((keep + 1))" | while read -r old; do rm -f -- "${dir}/${old}"; done
+done
+{% endif %}

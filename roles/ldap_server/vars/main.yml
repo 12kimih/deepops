@@ -1,7 +1,33 @@
 ---
+# The server that keeps the directory: OpenLDAP's slapd on Debian and Ubuntu, 389
+# Directory Server on the RHEL family, whose LDAP server it is (RHEL ships no OpenLDAP
+# server). One tree, the same TLS, readers, password policy, indexes and backups on both
+# (docs/deepops/accounts.md); what differs is below, by kind.
+ldap_server_kinds: {Debian: openldap, RedHat: 389ds}
+ldap_server_kind: "{{ ldap_server_kinds.get(ansible_facts.os_family, '') }}"
+ldap_server_openldap: "{{ ldap_server_kind == 'openldap' }}"
+
+# The server's unit, and where root reaches it (ldapi, SASL EXTERNAL: slapd's operator,
+# 389's Directory Manager by autobind).
+ldap_server_unit: "{{ 'slapd.service' if ldap_server_openldap else 'dirsrv@' ~ ldap_server_dirsrv_instance ~ '.service' }}"
+ldap_server_uri: >-
+  {{ 'ldapi:///' if ldap_server_openldap
+     else 'ldapi://' ~ (ldap_server_dirsrv_socket | replace('/', '%2F')) }}
+ldap_server_packages: "{{ ['slapd', 'ldap-utils', 'python3-ldap'] if ldap_server_openldap else ldap_server_dirsrv_packages }}"
+# What absent adopts when the record does not list it: what only this server installs.
+ldap_server_exclusive_packages: "{{ ['slapd'] if ldap_server_openldap else ['389-ds-base'] }}"
+# Who reads the server's key: slapd as its own group; 389 reads it only from its NSS
+# database, into which root imports it.
+ldap_server_key_group: "{{ 'openldap' if ldap_server_openldap else 'root' }}"
+# The files whose change the running server has not taken until it restarts.
+ldap_server_restart_paths: >-
+  {{ [ldap_server_tls_dir ~ '/server.crt', ldap_server_tls_dir ~ '/server.key', ldap_ca_file]
+     if ldap_server_openldap else [ldap_server_dirsrv_config_dir ~ '/cert9.db', ldap_server_dirsrv_config_dir ~ '/key4.db'] }}
+
 # What this component installs, for its record (roles/component_record). The database
-# (/var/lib/ldap) and the backups are data and stay; the CA goes with the server and a
-# new one is made, and trusted everywhere, if the server comes back.
+# (/var/lib/ldap; /var/lib/dirsrv/slapd-<instance> and its /etc/dirsrv configuration) and
+# the backups are data and stay; the CA goes with the server and a new one is made, and
+# trusted everywhere, if the server comes back.
 _ldap_server_items:
   - package:slapd
   - package:ldap-utils
@@ -25,17 +51,46 @@ _ldap_server_items:
   - file:{{ tls_expiry_dir }}/{{ ldap_ca_name | replace('-', '_') }}.json
   - file:{{ tls_expiry_dir }}/{{ ldap_ca_name | replace('-', '_') }}_ca.json
 
+# 389 Directory Server: its packages and its instance's unit (stopped and disabled before
+# the package goes: its scriptlets stop no instance at removal), and the .inf the instance
+# was made from.
+_ldap_server_dirsrv_items:
+  - package:389-ds-base
+  - package:openldap-clients
+  - package:python3-ldap
+  - unit:{{ ldap_server_unit }}
+  - unit:slapd-backup.timer
+  - file:/etc/systemd/system/slapd-backup.timer
+  - file:/etc/systemd/system/slapd-backup.service
+  - file:{{ ldap_server_backup_script }}
+  - file:{{ ldap_server_dirsrv_inf }}
+  - file:{{ ldap_server_tls_dir }}/server.crt
+  - file:{{ ldap_server_tls_dir }}/server.key
+  - file:{{ ldap_server_tls_dir }}/ca.pem
+  - dir:{{ ldap_server_tls_dir }}
+  # Made for the TLS directory and the CA: on Rocky Linux no package has /etc/ldap.
+  - dir:/etc/ldap
+  - file:{{ ldap_ca_file }}
+  - file:/etc/deepops/ca/{{ ldap_ca_name }}/ca.crt
+  - file:/etc/deepops/ca/{{ ldap_ca_name }}/ca.key
+  - dir:/etc/deepops/ca/{{ ldap_ca_name }}
+  - file:{{ tls_expiry_dir }}/{{ ldap_ca_name | replace('-', '_') }}.json
+  - file:{{ tls_expiry_dir }}/{{ ldap_ca_name | replace('-', '_') }}_ca.json
 # With the off-host backups while ldap_server_backup_destinations lists any (the kept
 # metrics with their boot restore, roles/textfile_keep), and the check module's packages
-# while ldap_server_refused_passwords is set; its files are listed always
+# while ldap_server_refused_passwords is set (Rocky Linux's cracklib is the base system's,
+# libpwquality's, and never this role's to remove); its files are listed always
 # (tasks/refused_passwords.yml removes them when it is not set).
 ldap_server_items: >-
-  {{ _ldap_server_items + (ldap_server_offhost_items if ldap_server_backup_destinations | length > 0 else [])
+  {{ (_ldap_server_items if ldap_server_openldap else _ldap_server_dirsrv_items)
+     + (ldap_server_offhost_items if ldap_server_backup_destinations | length > 0 else [])
      + (ldap_server_refused_passwords_packages | map('regex_replace', '^', 'package:') | list
-        if ldap_server_refused_passwords | length > 0 else [])
+        if ldap_server_refused_passwords | length > 0 and ldap_server_openldap else [])
      + ldap_server_refused_files | map('regex_replace', '^', 'file:') | list }}
-# The check module and cracklib's dictionary tools (cracklib-format, cracklib-packer).
-ldap_server_refused_passwords_packages: [slapd-contrib, cracklib-runtime]
+# The check module and cracklib's dictionary tools (cracklib-format, cracklib-packer):
+# slapd-contrib's ppm with cracklib-runtime; 389 checks the dictionary itself
+# (passwordDictCheck), and Rocky Linux's cracklib has the tools.
+ldap_server_refused_passwords_packages: "{{ ['slapd-contrib', 'cracklib-runtime'] if ldap_server_openldap else ['cracklib'] }}"
 
 # The off-host backup (cluster_tools.ldap_backup): its two timed commands and files.
 ldap_server_offhost_command: /usr/local/sbin/ldap-backup
@@ -59,8 +114,10 @@ ldap_server_offhost_items: >-
 
 # The refused passwords (ldap_server_refused_passwords) as cracklib's dictionary: the
 # list beside it, the dictionary as <prefix>.pwd, .pwi and .hwm (cracklib-format(8)).
-# Under /etc/ldap, which Ubuntu's AppArmor profile for slapd lets it read.
-ldap_server_refused_dictionary: /etc/ldap/refused-passwords
+# Under /etc/ldap, which Ubuntu's AppArmor profile for slapd lets it read; under
+# /etc/dirsrv, 389's configuration (SELinux dirsrv_config_t), which its unit leaves
+# readable (ProtectSystem=full, ProtectHome=true).
+ldap_server_refused_dictionary: "{{ '/etc/ldap/refused-passwords' if ldap_server_openldap else '/etc/dirsrv/refused-passwords' }}"
 ldap_server_refused_files: >-
   {{ ['.txt', '.pwd', '.pwi', '.hwm'] | map('regex_replace', '^', ldap_server_refused_dictionary) | list }}
 # The check module (slapd-contrib) and its configuration, the people policy's
@@ -71,12 +128,19 @@ ldap_server_ppm_config: |
   minQuality 0
   useCracklib 1
   cracklibDict {{ ldap_server_refused_dictionary }}
-ldap_server_password_checker: "{{ ldap_server_ppm_config if ldap_server_refused_passwords | length > 0 else '' }}"
+# The refused passwords as the people policy checks them: ppm's configuration, or 389's
+# passwordDictPath (plugins/filter/directory.py).
+ldap_server_password_checker: >-
+  {{ '' if ldap_server_refused_passwords | length == 0
+     else ldap_server_ppm_config if ldap_server_openldap else ldap_server_refused_dictionary }}
 
 # The identity root has over the local socket (SASL EXTERNAL), which manages everything.
 ldap_server_root: gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth
 
-# The server's settings, as ldap_tree entries (cn=config). Access: a password only to
+# The server's settings, as ldap_tree entries.
+ldap_server_config: "{{ ldap_server_slapd_config if ldap_server_openldap else ldap_server_dirsrv_config }}"
+
+# slapd's settings, as ldap_tree entries (cn=config). Access: a password only to
 # its owner (to change it) and to a bind, and the old ones the password policy may keep
 # (pwdHistory) to no one; the read-only accounts' own entries only to themselves;
 # everything else to anyone who bound (SSSD, Grafana, a person), nothing to anonymous.
@@ -88,7 +152,7 @@ ldap_server_root: gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth
 # client checks. Its module is loaded before the ACL names its attribute (pwdHistory);
 # cn=config cannot delete a loaded module, so the load is a merge (an add). The overlay
 # needs the database's rootdn, which Ubuntu's install sets (olcRootDN, no password).
-ldap_server_config:
+ldap_server_slapd_config:
   - dn: cn=config
     attributes:
       olcTLSCACertificateFile: ["{{ ldap_ca_file }}"]
@@ -131,3 +195,101 @@ ldap_server_config:
       olcPPolicyDefault: ["{{ 'people' | ldap_policy_dn(ldap_suffix) }}"]
       # The module the people policy's pwdUseCheckModule runs (ldap_server_refused_passwords).
       olcPPolicyCheckModule: "{{ [ldap_server_ppm] if ldap_server_password_checker | length > 0 else [] }}"
+
+# --- 389 Directory Server (the RHEL family) ----------------------------------------
+# One instance, made once with dscreate from an .inf file (the installation guide's
+# way), its Directory Manager password random and never kept: root manages it over the
+# instance's ldapi socket by autobind (ldapi_autobind on, defaults.inf), as dsconf does.
+# Its own self-signed certificate is replaced at once by the cluster CA's (dsctl tls
+# import-server-key-cert), and the CA joins its NSS database (dsconf security
+# ca-certificate add).
+ldap_server_dirsrv_instance: deepops
+ldap_server_dirsrv_config_dir: /etc/dirsrv/slapd-{{ ldap_server_dirsrv_instance }}
+ldap_server_dirsrv_socket: /run/slapd-{{ ldap_server_dirsrv_instance }}.socket
+ldap_server_dirsrv_backend: userroot
+ldap_server_dirsrv_backend_dn: cn={{ ldap_server_dirsrv_backend }},cn=ldbm database,cn=plugins,cn=config
+ldap_server_dirsrv_ldif_dir: /var/lib/dirsrv/slapd-{{ ldap_server_dirsrv_instance }}/ldif
+# Outside /etc/dirsrv/slapd-*: lib389 takes every slapd-* there for an instance.
+ldap_server_dirsrv_inf: /etc/dirsrv/deepops-dscreate.inf
+# 389-ds-base brings dscreate, dsconf and dsctl (python3-lib389) and the OpenLDAP
+# clients; python3-ldap is ldap_tree's.
+ldap_server_dirsrv_packages: [389-ds-base, openldap-clients, python3-ldap]
+ldap_server_dirsrv_ca_nickname: deepops-ca
+
+# What signed-in users read (no wildcard targetattr: it would grant every operational
+# attribute, aci among them): the tree's attributes, and the people policy's.
+ldap_server_dirsrv_read_attributes:
+  - objectClass
+  - ou
+  - cn
+  - uid
+  - sn
+  - gecos
+  - uidNumber
+  - gidNumber
+  - homeDirectory
+  - loginShell
+  - shadowExpire
+  - shadowLastChange
+  - shadowMin
+  - shadowMax
+  - shadowWarning
+  - shadowInactive
+  - shadowFlag
+  - memberUid
+  - member
+  - nisNetgroupTriple
+  - memberNisNetgroup
+  - description
+  - pwdPolicySubentry
+  - nsAccountLock
+  - createTimestamp
+  - modifyTimestamp
+  - passwordChange
+  - passwordCheckSyntax
+  - passwordDictCheck
+  - passwordDictPath
+  - passwordExp
+  - passwordGraceLimit
+  - passwordHistory
+  - passwordInHistory
+  - passwordLockout
+  - passwordLockoutDuration
+  - passwordMaxAge
+  - passwordMaxFailure
+  - passwordMinAge
+  - passwordMinCategories
+  - passwordMinLength
+  - passwordMustChange
+  - passwordResetFailureCount
+  - passwordUnlock
+  - passwordWarning
+# Access, as slapd's olcAccess above: everything but passwords to anyone who bound, the
+# read-only accounts' own entries only to themselves, a password only to its owner (to
+# change it) and to a bind (never subject to an ACI); nothing to anonymous, whom
+# nsslapd-allow-anonymous-access leaves the root DSE alone. Directory Manager, root over
+# ldapi, is subject to none.
+ldap_server_dirsrv_acis: "{{ ldap_suffix | ldap_dirsrv_acis(ldap_server_dirsrv_read_attributes) }}"
+
+# 389's settings, as ldap_tree entries (cn=config, its encryption entries, the top entry
+# with the access rules, and the indexes). TLS: the cluster CA's certificate (Server-Cert)
+# on 636 and by StartTLS on 389, no client certificates; every operation needs SSF 71
+# (TLS, or the ldapi socket's nsslapd-localssf, 71 by default) and a bind needs TLS.
+# Local password policies on (nsslapd-pwpolicy-local): people's and the readers' are user
+# policies (pwdpolicysubentry, plugins/filter/directory.py); the global one stays the
+# default, which applies to none of them. The password storage scheme is left to the
+# server (its strongest, PBKDF2-SHA512).
+ldap_server_dirsrv_config: >-
+  {{ [{'dn': 'cn=config', 'attributes': {
+         'nsslapd-security': ['on'], 'nsslapd-minssf': ['71'], 'nsslapd-require-secure-binds': ['on'],
+         'nsslapd-allow-anonymous-access': ['rootdse'], 'nsslapd-pwpolicy-local': ['on']}},
+      {'dn': 'cn=encryption,cn=config', 'attributes': {'nsSSLClientAuth': ['off']}},
+      {'dn': 'cn=RSA,cn=encryption,cn=config',
+       'attributes': {'nsSSLPersonalitySSL': ['Server-Cert'], 'nsSSLActivation': ['on']},
+       'initial': {'objectClass': ['top', 'nsEncryptionModule'], 'cn': ['RSA'], 'nsSSLToken': ['internal (software)']}},
+      {'dn': ldap_suffix, 'attributes': {
+         'objectClass': ['top', 'dcObject', 'organization'],
+         'dc': [ldap_suffix.split(',')[0].split('=')[1]],
+         'o': [ldap_server_organization],
+         'aci': ldap_server_dirsrv_acis}}]
+     + ldap_server_indexes | ldap_dirsrv_indexes(ldap_server_dirsrv_backend_dn) }}

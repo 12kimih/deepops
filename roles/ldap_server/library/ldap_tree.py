@@ -13,6 +13,11 @@ description:
     missing ones are added (an LDAP add, which cn=config needs for olcModuleLoad, whose
     values it cannot delete). A value matches one slapd numbered ({1}ppolicy).
   - Operational attributes an entry lists (pwdEndTime) are read and set like the others.
+  - An entry's C(initial) attributes are set only when the entry is added, never compared
+    afterwards: what a configuration entry the server may already hold must have to be
+    made (an index's objectClass and nsSystemIndex).
+  - LDAP subentries (objectClass ldapSubEntry, 389 Directory Server's password policies)
+    are read, and pruned, like any entry: every search asks for them too.
   - An attribute in an entry's C(fixed) list is never changed on an entry the directory
     has: a value there other than the declared one fails the run before any change,
     naming each such entry (a person's uidNumber and gidNumber, which the files on shared
@@ -102,6 +107,9 @@ def depth(dn):
 
 
 ORDERED = re.compile(r"^\{\d+\}")
+# Every entry, LDAP subentries too: 389 Directory Server returns an ldapSubEntry only to a
+# filter that names its objectClass; a server without that class matches the first term.
+EVERY = "(|(objectClass=*)(objectClass=ldapSubEntry))"
 
 
 def changes(current, attributes, merge=()):
@@ -122,6 +130,16 @@ def changes(current, attributes, merge=()):
         if {fold(v) for v in have} != {fold(v) for v in values}:
             out.append(("replace", name, values))
     return out
+
+
+def new_entry(attributes, initial=None, password=False):
+    """The attributes an entry is added with: the declared ATTRIBUTES that have values and
+    its INITIAL ones, with an unusable password when PASSWORD (one set right after) and
+    none is declared. A pure function, for the tests."""
+    add = {k: [str(v) for v in vs] for k, vs in {**(initial or {}), **attributes}.items() if vs}
+    if password and "userPassword" not in add:
+        add["userPassword"] = [UNUSABLE]
+    return add
 
 
 def renumbered(current, attributes, fixed=()):
@@ -185,7 +203,7 @@ def main():
             # Every user attribute, and the declared ones by name: an operational one
             # comes back only when asked for.
             try:
-                [(_, attrs)] = conn.search_s(dn, ldap.SCOPE_BASE, "(objectClass=*)", ["*", *names])
+                [(_, attrs)] = conn.search_s(dn, ldap.SCOPE_BASE, EVERY, ["*", *names])
             except ldap.NO_SUCH_OBJECT:
                 return None
             return {k.lower(): [v.decode() for v in vs] for k, vs in attrs.items()}
@@ -194,7 +212,7 @@ def main():
 
         def undeclared(base):
             try:
-                children = conn.search_s(base, ldap.SCOPE_ONELEVEL, "(objectClass=*)", ["1.1"])
+                children = conn.search_s(base, ldap.SCOPE_ONELEVEL, EVERY, ["1.1"])
             except ldap.NO_SUCH_OBJECT:
                 return []
             return [dn for dn, _ in sorted(children, key=lambda c: -depth(c[0])) if norm(dn) not in declared]
@@ -215,9 +233,10 @@ def main():
             attrs = {**(entry.get("attributes") or {}), **(p["secrets"].get(dn) or {})}
             current = read(dn, sorted(attrs))
             if current is None:
-                add = {k: [str(v).encode() for v in vs] for k, vs in attrs.items() if vs}
-                if dn in p["passwords"] and "userPassword" not in add:
-                    add["userPassword"] = [UNUSABLE.encode()]
+                add = {
+                    k: [v.encode() for v in vs]
+                    for k, vs in new_entry(attrs, entry.get("initial"), dn in p["passwords"]).items()
+                }
                 result["added"].append(dn)
                 if not check:
                     conn.add_s(dn, ldap.modlist.addModlist(add))

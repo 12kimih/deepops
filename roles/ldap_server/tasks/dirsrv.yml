@@ -1,0 +1,144 @@
+---
+# 389 Directory Server, as the Red Hat Directory Server guides set one up: the packages,
+# an instance made once from an .inf file (dscreate from-file), the cluster CA's
+# certificate in its NSS database (dsctl tls, dsconf security), and its settings in
+# cn=config over its ldapi socket as the Directory Manager (autobind).
+- name: Install 389 Directory Server, its tools and the Python LDAP library
+  repo_package:
+    name: "{{ ldap_server_packages }}"
+    state: present
+
+- name: Install cracklib's tools
+  repo_package:
+    name: "{{ ldap_server_refused_passwords_packages }}"
+    state: present
+  when: ldap_server_refused_passwords | length > 0
+
+- name: Build the refused passwords
+  ansible.builtin.import_tasks: refused_passwords.yml
+
+- name: Issue and trust the server's certificate
+  ansible.builtin.include_tasks: tls.yml
+
+# Read once, when the instance is made (dscreate create-template's keys); an instance
+# that exists is never made again, so a change here applies only to a new one.
+- name: Write the instance's installation file
+  ansible.builtin.template:
+    src: dscreate.inf.j2
+    dest: "{{ ldap_server_dirsrv_inf }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+# The Directory Manager's password is random and kept nowhere: root reaches the server
+# over ldapi by autobind. The .inf with it exists only while dscreate reads it.
+- name: Make the instance
+  change_shell:
+    cmd: >-
+      set -euo pipefail; umask 077;
+      inf=$(mktemp); trap 'rm -f -- "$inf"' EXIT;
+      cp {{ ldap_server_dirsrv_inf | quote }} "$inf";
+      printf 'root_password = %s\n' "$(openssl rand -hex 24)" >>"$inf";
+      dscreate from-file "$inf"
+    executable: /bin/bash
+    creates: "{{ ldap_server_dirsrv_config_dir }}/dse.ldif"
+
+- name: Start the instance
+  systemd_unit:
+    name: "{{ ldap_server_unit }}"
+    state: started
+    enabled: true
+
+# The installation guide opens 389/tcp and 636/tcp; firewalld names them ldap and ldaps.
+- name: Let the clients reach the server through firewalld
+  ansible.builtin.include_role:
+    name: firewalld_open
+  vars:
+    firewalld_open_services: [ldap, ldaps]
+
+# An instance made with another suffix (an earlier install) would be filled under a tree
+# nothing reads: stop instead.
+- name: Read the server's suffix
+  ansible.builtin.command:
+    argv: [ldapsearch, -Q, -LLL, -o, ldif_wrap=no, -Y, EXTERNAL, -H, "{{ ldap_server_uri }}", -s, base,
+           -b, "{{ ldap_server_dirsrv_backend_dn }}", nsslapd-suffix]
+  register: ldap_server_suffix
+  changed_when: false
+  # Under --check on a host without the instance yet there is nothing to read; what
+  # follows waits for a real run.
+  failed_when: ldap_server_suffix.rc != 0 and not ansible_check_mode
+  check_mode: false  # read-only; --check needs the result
+
+- name: Check the server serves ldap_suffix
+  ansible.builtin.assert:
+    that: "('nsslapd-suffix: ' ~ ldap_suffix) | lower in ldap_server_suffix.stdout_lines | map('lower')"
+    fail_msg: >-
+      The 389 instance {{ ldap_server_dirsrv_instance }} serves
+      {{ ldap_server_suffix.stdout_lines | select('match', '(?i)^nsslapd-suffix:') | list }},
+      not {{ ldap_suffix }}: it was made with another domain. Remove the server (name
+      ldap_server in deepops_component_removals, then dsctl {{ ldap_server_dirsrv_instance }}
+      remove --do-it) or set ldap_suffix to the one it serves.
+    quiet: true
+  when: ldap_server_suffix.rc == 0
+
+# The server presents what its NSS database holds as Server-Cert, read at its start.
+# Imported again whenever the database's copy is not the file's (a renewal, a new CA, the
+# self-signed certificate dscreate made), and the CA under its own nickname: dsconf adds
+# a PEM file only by a .pem name, and refuses a nickname it holds.
+- name: Put the cluster CA's certificate in the server's database
+  change_shell:
+    cmd: >-
+      set -euo pipefail;
+      install -m 0644 {{ ldap_ca_file | quote }} {{ (ldap_server_tls_dir ~ '/ca.pem') | quote }};
+      dsctl {{ ldap_server_dirsrv_instance | quote }} tls import-server-key-cert
+      {{ (ldap_server_tls_dir ~ '/server.crt') | quote }} {{ (ldap_server_tls_dir ~ '/server.key') | quote }};
+      while certutil -L -d {{ ldap_server_dirsrv_config_dir | quote }} -n {{ ldap_server_dirsrv_ca_nickname | quote }} >/dev/null 2>&1; do
+      dsconf {{ ldap_server_dirsrv_instance | quote }} security ca-certificate del {{ ldap_server_dirsrv_ca_nickname | quote }}; done;
+      dsconf {{ ldap_server_dirsrv_instance | quote }} security ca-certificate add
+      --file {{ (ldap_server_tls_dir ~ '/ca.pem') | quote }} --name {{ ldap_server_dirsrv_ca_nickname | quote }}
+    executable: /bin/bash
+    unless:
+      - /bin/bash
+      - -c
+      - >-
+        same() { [ "$(certutil -L -d "$1" -n "$2" -r 2>/dev/null | sha256sum)" =
+        "$(openssl x509 -in "$3" -outform DER | sha256sum)" ]; };
+        same "$0" Server-Cert "$1/server.crt" && same "$0" "$2" "$3"
+      - "{{ ldap_server_dirsrv_config_dir }}"
+      - "{{ ldap_server_tls_dir }}"
+      - "{{ ldap_server_dirsrv_ca_nickname }}"
+      - "{{ ldap_ca_file }}"
+  when: ldap_server_suffix.rc == 0
+  notify: Restart the directory server
+
+- name: Configure the server
+  ldap_tree:
+    uri: "{{ ldap_server_uri }}"
+    entries: "{{ ldap_server_config }}"
+  register: ldap_server_configured
+  when: ldap_server_suffix.rc == 0
+
+# cn=config's security settings, anonymous access among them, take effect at a restart.
+- name: Load the changed settings
+  ansible.builtin.debug:
+    msg: "The server's settings changed ({{ _changed | join(', ') }}); the instance restarts."
+  changed_when: true
+  notify: Restart the directory server
+  vars:
+    _changed: "{{ (ldap_server_configured.added | default([]) + ldap_server_configured.modified | default({}) | list)
+                  | select('search', '(?i)^cn=(config|encryption,cn=config|rsa,cn=encryption,cn=config)$') | list }}"
+  when: _changed | length > 0
+
+# A new index, or a new type of one, covers the entries already there only once they are
+# indexed again (dsconf backend index reindex).
+- name: Index the tree again for the changed indexes
+  change_command:
+    argv: >-
+      {{ ['dsconf', ldap_server_dirsrv_instance, 'backend', 'index', 'reindex']
+         + _attrs | map('regex_replace', '^', '--attr=') | list + ['--wait', ldap_server_dirsrv_backend] }}
+  vars:
+    _attrs: >-
+      {{ (ldap_server_configured.added | default([]) + ldap_server_configured.modified | default({}) | list)
+         | select('search', '(?i),cn=index,' ~ ldap_server_dirsrv_backend_dn ~ '$')
+         | map('regex_replace', '(?i)^cn=([^,]+),.*$', '\1') | list }}
+  when: _attrs | length > 0

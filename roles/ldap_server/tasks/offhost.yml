@@ -36,7 +36,10 @@
                   'textfile': ldap_server_offhost_textfile, 'work_dir': ldap_server_offhost_work_dir,
                   'metrics_file': node_exporter_prom_keep_dir ~ '/' ~ ldap_server_offhost_textfile,
                   'step_timeout': ldap_server_backup_step_timeout | int, 'suffix': ldap_suffix,
-                  'destinations': ldap_server_backup_destinations} | to_nice_json }}\n"
+                  'destinations': ldap_server_backup_destinations}
+                 | combine({} if ldap_server_openldap else
+                           {'server': ldap_server_kind, 'instance': ldap_server_dirsrv_instance})
+                 | to_nice_json }}\n"
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.ldap_backup %s"
   register: ldap_server_offhost_written
 

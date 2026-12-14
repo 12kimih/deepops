@@ -1,14 +1,17 @@
 ---
-# ldap_server -- the cluster's OpenLDAP directory (slapd) and what it holds: the people
-# roster's accounts, their per-user groups, the cluster groups and netgroups, and the
-# read-only accounts SSSD and Grafana search with (plugins/filter/directory.py). On the
-# [ldap-server] host when ldap_suffix is set (roles/deploy_defaults);
+# ldap_server -- the cluster's LDAP directory and what it holds: the people roster's
+# accounts, their per-user groups, the cluster groups and netgroups, and the read-only
+# accounts SSSD and Grafana search with (plugins/filter/directory.py). The server is
+# OpenLDAP's slapd on Debian and Ubuntu and 389 Directory Server on the RHEL family
+# (vars/main.yml, ldap_server_kind); the tree and every setting below mean the same on
+# both. On the [ldap-server] host when ldap_suffix is set (roles/deploy_defaults);
 # docs/deepops/accounts.md has the layout, the move from NIS and the checks.
 #
-# Only TLS (StartTLS on 389, with the cluster's own CA, roles/internal_ca) or the local
-# socket (root, over ldapi) reach anything; anonymous binds see nothing. The tree is
-# managed whole each run (roles/ldap_server/library/ldap_tree.py): a roster change is
-# in the directory after the next run, and nothing else is.
+# Only TLS (StartTLS on 389, with the cluster's own CA, roles/internal_ca; 389
+# Directory Server also takes it on 636 from the first byte) or the local socket (root,
+# over ldapi) reach anything; anonymous binds see nothing. The tree is managed whole each
+# run (roles/ldap_server/library/ldap_tree.py): a roster change is in the directory after
+# the next run, and nothing else is.
 
 # present, absent, or kept (do nothing) (docs/deepops/component-state.md); a deploy
 # sets it from deepops_components. Absent only when named in deepops_component_removals;
@@ -32,7 +35,12 @@ ldap_server_password_source: ldap
 # Empty, none of its checks applies. The read-only accounts have a policy of their own
 # with none, so no one can lock every host's lookups out by failing binds as sssd.
 # Whatever the policy, the server refuses a person's bind past their last day
-# (pwdEndTime, plugins/filter/directory.py). docs/deepops/accounts.md has the options.
+# (pwdEndTime, plugins/filter/directory.py; on 389 Directory Server, which has no
+# pwdEndTime, from the first run on or after it: nsAccountLock). 389 takes the policy as
+# its own password policy attributes (directory.py, DIRSRV_POLICY) and refuses the run
+# for one it has none for (pwdMaxLength, pwdSafeModify, pwdGraceExpiry, pwdMaxIdle,
+# pwdMinDelay, pwdMaxDelay, pwdMaxRecordedFailure). docs/deepops/accounts.md has the
+# options.
 #   ldap_server_password_policy:
 #     pwdLockout: true            # lock after pwdMaxFailure failed binds in a row
 #     pwdMaxFailure: 10
@@ -53,22 +61,29 @@ ldap_server_password_policy: {}
 # for dragonfly; dragonfly2026 passes). ppm's own character class rules stay off
 # (minQuality 0). tests/directory/test_password_policy.py runs it. The operator over
 # ldapi is a password administrator and is never checked. Empty: no check module.
+# On 389 Directory Server the server itself asks cracklib against the same dictionary
+# (passwordDictCheck with passwordDictPath, one of its syntax checks, which
+# pwdCheckQuality 1 or 2 turns on); the Directory Manager, root over ldapi, is never
+# checked.
 ldap_server_refused_passwords: ""
 
 # The server's key and certificate, signed by the cluster CA for ldap_server_names.
 ldap_server_tls_dir: /etc/ldap/tls
 
 # Equality indexes for what SSSD searches by: a user's or group's name and number, and a
-# user's groups (memberUid), which every login and every Slurm job asks for.
+# user's groups (memberUid), which every login and every Slurm job asks for. slapd's
+# olcDbIndex lines; on 389 Directory Server each attribute's index gains the types listed
+# (its default indexes keep theirs) and the tree is indexed again for it.
 ldap_server_indexes:
   - objectClass eq
   - cn,uid eq
   - uidNumber,gidNumber eq
   - member,memberUid eq
 
-# A daily dump of the configuration and the tree (slapcat), the newest kept; the tree's
-# dump holds password hashes, so the directory is root's alone. A restore is
-# `slapadd` of both into an empty server (docs/deepops/accounts.md).
+# A daily dump of the configuration and the tree (slapcat; on 389 Directory Server its
+# dse.ldif and an online export, dsconf backend export), the newest kept; the tree's dump
+# holds password hashes, so the directory is root's alone. A restore is `slapadd` of both
+# into an empty server, or 389's `dsctl ldif2db` (docs/deepops/accounts.md).
 ldap_server_backup_dir: /var/backups/slapd
 ldap_server_backup_keep: 14
 ldap_server_backup_schedule: "*-*-* 02:45:00"
@@ -79,7 +94,8 @@ ldap_server_backup_script: /usr/local/sbin/slapd-backup
 # daily, weekly, prepare_host} as in slurm_backup_destinations (an NFS export with
 # root_squash written as owner, its directory made on prepare_host), a dated set of both
 # dumps each day at ldap_server_backup_schedule, a monthly restore test of the first
-# destination's newest set (slapadd into a scratch directory, never the live database)
+# destination's newest set (slapadd into a scratch directory, never the live database;
+# on 389 Directory Server the set is read back and counted, docs/deepops/accounts.md)
 # and the metrics (ldap_backup_*, as slurm_backup_*). The sets are kept under
 # <path>/ldap (<path>/ldap/daily/<date>), the Slurm backups' under <path>/slurm: a path
 # both list keeps both. The sets hold every password hash:

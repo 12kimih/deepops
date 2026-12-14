@@ -1,0 +1,86 @@
+---
+# slapd's configuration, per the Ubuntu Server guides (install-openldap, ldap-and-tls)
+# and slapd-config(5): the suffix through debconf, everything else in cn=config over the
+# local socket.
+
+# Read once, at the first install; the suffix is checked against the server below.
+- name: Answer slapd's install questions
+  ansible.builtin.debconf:
+    name: slapd
+    question: "{{ item.question }}"
+    vtype: "{{ item.vtype }}"
+    value: "{{ item.value }}"
+  loop:
+    - {question: slapd/no_configuration, vtype: boolean, value: "false"}
+    - {question: slapd/domain, vtype: string, value: "{{ ldap_suffix | regex_replace('dc=', '') | replace(',', '.') }}"}
+    - {question: shared/organization, vtype: string, value: "{{ ldap_server_organization }}"}
+    - {question: slapd/purge_database, vtype: boolean, value: "false"}
+    - {question: slapd/move_old_database, vtype: boolean, value: "true"}
+  loop_control:
+    label: "{{ item.question }}"
+
+- name: Install slapd, its tools and the Python LDAP library
+  repo_package:
+    use: apt
+    name: "{{ ldap_server_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install the password check module and cracklib's tools
+  repo_package:
+    use: apt
+    name: "{{ ldap_server_refused_passwords_packages }}"
+    state: present
+  when: ldap_server_refused_passwords | length > 0
+
+- name: Build the refused passwords
+  ansible.builtin.import_tasks: refused_passwords.yml
+
+- name: Start slapd
+  systemd_unit:
+    name: slapd
+    state: started
+    enabled: true
+
+# A server made with another suffix (an earlier install) would be filled under a tree
+# nothing reads: stop instead.
+- name: Read the server's suffix
+  ansible.builtin.command:
+    argv: [ldapsearch, -Q, -LLL, -Y, EXTERNAL, -H, "ldapi:///", -b, cn=config, "(olcSuffix=*)", olcSuffix]
+  register: ldap_server_suffix
+  changed_when: false
+  # Under --check on a host without slapd yet there is nothing to read; what follows
+  # waits for a real run.
+  failed_when: ldap_server_suffix.rc != 0 and not ansible_check_mode
+  check_mode: false  # read-only; --check needs the result
+
+- name: Check the server serves ldap_suffix
+  ansible.builtin.assert:
+    that: "('olcSuffix: ' ~ ldap_suffix) in ldap_server_suffix.stdout_lines"
+    fail_msg: >-
+      slapd serves {{ ldap_server_suffix.stdout_lines | select('match', '^olcSuffix:') | list }},
+      not {{ ldap_suffix }}: it was installed with another domain. Remove the server (name
+      ldap_server in deepops_component_removals, then delete /var/lib/ldap) or set ldap_suffix
+      to the one it serves.
+    quiet: true
+  when: ldap_server_suffix.rc == 0
+
+- name: Issue and trust the server's certificate
+  ansible.builtin.include_tasks: tls.yml
+
+# slapd reads the files when cn=config names them, and again only at a restart.
+- name: Load a renewed certificate
+  ansible.builtin.debug:
+    msg: The server certificate or the CA changed; slapd restarts.
+  changed_when: true
+  notify: Restart the directory server
+  when: >-
+    (internal_ca_cert_result | default({})) is changed
+    or (internal_ca_trust_result | default({})) is changed
+
+- name: Configure the server
+  ldap_tree:
+    uri: "{{ ldap_server_uri }}"
+    entries: "{{ ldap_server_config }}"
+  when: ldap_server_suffix.rc == 0

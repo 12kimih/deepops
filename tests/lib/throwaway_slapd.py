@@ -159,6 +159,10 @@ class Slapd:
             "ansible_python_interpreter": SYSTEM_PYTHON,
             "ldap_suffix": self.suffix,
             "ldap_server_root": self.operator,
+            # The role's slapd, reached at this server's socket (ldap_server_kind is
+            # otherwise the host's family's).
+            "ldap_server_kind": "openldap",
+            "ldap_server_uri": self.ldapi,
             "ldap_ca_file": str(self.ca),
             "ldap_server_tls_dir": str(self.cert.parent),
             **variables,

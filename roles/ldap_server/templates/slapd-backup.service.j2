@@ -1,7 +1,7 @@
 {{ ansible_managed | comment }}
 [Unit]
-Description=Dump the LDAP directory (slapcat)
-After=slapd.service
+Description=Dump the LDAP directory ({{ 'slapcat' if ldap_server_openldap else 'dsconf backend export' }})
+After={{ ldap_server_unit }}
 
 [Service]
 Type=oneshot

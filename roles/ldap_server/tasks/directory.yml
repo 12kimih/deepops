@@ -10,6 +10,7 @@
 
 - name: Make the directory match the roster
   ldap_tree:
+    uri: "{{ ldap_server_uri }}"
     entries: "{{ ldap_server_tree.entries }}"
     secrets: "{{ ldap_server_tree.secrets }}"
     passwords: "{{ ldap_server_tree.passwords }}"
@@ -25,7 +26,8 @@
            exclusive=directory_groups_exclusive, ends=people_login_ends,
            policy=ldap_server_password_policy, checker=ldap_server_password_checker,
            allow_empty=directory_allow_empty,
-           host_password=(people_break_glass if break_glass_password | length > 0 else [])) }}
+           host_password=(people_break_glass if break_glass_password | length > 0 else []),
+           server=ldap_server_kind) }}
   register: ldap_server_sync
 
 # A person is never deleted from the directory: one the roster does not know stays until

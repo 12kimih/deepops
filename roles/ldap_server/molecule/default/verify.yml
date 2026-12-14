@@ -4,21 +4,30 @@
   become: true
   gather_facts: false
   vars:
+    verify_sssd: "{{ ansible_facts.os_family == 'Debian' }}"
     verify_reader: [-x, -ZZ, -LLL, -H, "ldap://{{ inventory_hostname }}", -D, "cn=sssd,ou=services,dc=example,dc=internal", -w, molecule-only]
   environment:
     LDAPTLS_CACERT: /etc/ldap/deepops-ca.crt
   tasks:
+    - name: Read the host's family
+      ansible.builtin.setup:
+        gather_subset: [min]
+
+    # SSSD is not on the RHEL family yet (converge.yml): what it would check is read
+    # from the directory itself there.
     - name: Look up the roster through SSSD
       ansible.builtin.command:
         argv: [getent, -s, sss, passwd, alice, bob, carol]
       register: verify_passwd
       changed_when: false
+      when: verify_sssd
 
     - name: Read alice's groups and the admin netgroup
       ansible.builtin.command:
         argv: [sh, -c, "id -nG alice; getent netgroup cluster_admins"]
       register: verify_groups
       changed_when: false
+      when: verify_sssd
 
     - name: Search as the reader, asking for a password too
       ansible.builtin.command:
@@ -46,8 +55,23 @@
       register: verify_left
       changed_when: false
       failed_when: false
+      when: verify_sssd
 
-    - name: Check what the directory serves and to whom
+    - name: Read the roster, alice's groups, the netgroup and carol's lock as the reader
+      ansible.builtin.command:
+        argv: "{{ ['ldapsearch'] + verify_reader + ['-o', 'ldif_wrap=no', '-b', 'dc=example,dc=internal', item.filter] + item.attributes }}"
+      loop:
+        - {filter: "(uid=*)", attributes: [uid, uidNumber, gidNumber, homeDirectory, loginShell, gecos]}
+        - {filter: "(&(objectClass=posixGroup)(memberUid=alice))", attributes: [cn]}
+        - {filter: (cn=cluster_admins), attributes: [nisNetgroupTriple]}
+        - {filter: (uid=carol), attributes: [nsAccountLock, shadowExpire]}
+      loop_control:
+        label: "{{ item.filter }}"
+      register: verify_directory
+      changed_when: false
+      when: not verify_sssd
+
+    - name: Check what the directory serves to SSSD
       ansible.builtin.assert:
         that:
           - "'alice:*:1001:1001:Alice Example:/home/alice:/bin/bash' in verify_passwd.stdout_lines"
@@ -55,9 +79,28 @@
           - "'carol:*:1003:1003:carol:/home/carol:/usr/sbin/nologin' in verify_passwd.stdout_lines"
           - "'dockerusers' in verify_groups.stdout_lines[0].split()"
           - "',alice,)' in verify_groups.stdout_lines[1]"
+          - (verify_left.stdout ~ verify_left.stderr) is search('expired')
+        quiet: true
+      when: verify_sssd
+
+    - name: Check what the directory itself serves
+      ansible.builtin.assert:
+        that:
+          - "'uidNumber: 1001' in _out[0] and 'homeDirectory: /home/alice' in _out[0] and 'gecos: Alice Example' in _out[0]"
+          - "'loginShell: /bin/sh' in _out[0] and 'loginShell: /usr/sbin/nologin' in _out[0]"
+          - "'cn: dockerusers' in _out[1]"
+          - "'(,alice,)' in _out[2]"
+          - "'nsAccountLock: true' in _out[3] and 'shadowExpire: 1' in _out[3]"
+        quiet: true
+      vars:
+        _out: "{{ verify_directory.results | map(attribute='stdout') | list }}"
+      when: not verify_sssd
+
+    - name: Check who reads what
+      ansible.builtin.assert:
+        that:
           - "'uid: alice' in verify_reader_search.stdout"
           - "'userPassword' not in verify_reader_search.stdout"
           - "'uid=alice' not in verify_anonymous.stdout"
           - verify_plain.rc != 0
-          - (verify_left.stdout ~ verify_left.stderr) is search('expired')
         quiet: true

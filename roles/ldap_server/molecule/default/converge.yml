@@ -4,4 +4,7 @@
   become: true
   roles:
     - role: ldap_server
+    # Not on the RHEL family yet (roles/platforms, pending): its directory is checked
+    # with the LDAP tools alone (verify.yml).
     - role: sssd_client
+      when: ansible_facts.os_family == 'Debian'
