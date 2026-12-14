@@ -70,6 +70,11 @@ them, as the [Lmod docs](https://lmod.readthedocs.io/en/latest/030_installing.ht
   on every deploy.
 - A cron job has no session and no prolog: begin it with `. /etc/profile.d/z00_lmod.sh`,
   or run its script as `bash -l script`.
+- Root has no `module`: Lmod is built with `--with-allowRootUse=no` (`lmod_configure_args`),
+  so a root login keeps the system's compilers and libraries in `PATH` and
+  `LD_LIBRARY_PATH` instead of the standard set's, and reads no module tree. Deploys and
+  the roles' checks load modules as an ordinary account. An administrator who wants
+  modules as root runs `export LMOD_ALLOW_ROOT_USE=yes; . /etc/profile.d/z00_lmod.sh`.
 
 DeepOps also provides tooling for managing Environment Modules with a general build
 framework, EasyBuild, plus a dedicated `nvidia_cuda_toolkit` role for CUDA. EasyBuild

@@ -45,9 +45,9 @@
 
 # An Lmod on disk is not ours at this version (an older lmod_version, or none yet): only
 # the record of our last build says so (roles/source_build). "./configure
-# --prefix=/opt/apps" then "make install": the version directory plus the
-# <prefix>/lmod/lmod link to it. Resolved here, in this role's scope: source_build
-# evaluates its arguments in its own.
+# --prefix=/opt/apps" (lmod_configure_args) then "make install": the version directory
+# plus the <prefix>/lmod/lmod link to it. Resolved here, in this role's scope:
+# source_build evaluates its arguments in its own.
 - name: Describe the Lmod build
   ansible.builtin.set_fact:
     lmod_source_build:
@@ -55,9 +55,9 @@
       version: "{{ lmod_version }}"
       url: "{{ lmod_src_url }}"
       checksum: "{{ lmod_checksums[lmod_version] | default('') }}"
-      steps: [[./configure, "--prefix={{ lmod_install_prefix }}"]]
+      steps: ["{{ ['./configure'] + lmod_configure_args }}"]
       record: "{{ lmod_install_prefix }}/lmod/{{ lmod_version }}/.built-from"
-      key: "lmod {{ lmod_version }}: --prefix={{ lmod_install_prefix }}"
+      key: "lmod {{ lmod_version }}: {{ lmod_configure_args | join(' ') }}"
       installed: ["{{ lmod_install_prefix }}/lmod/{{ lmod_version }}/libexec/lmod"]
       force: "{{ lmod_force_reinstall }}"
 
@@ -115,13 +115,16 @@
   when: lmod_profile_alternative | length > 0
 
 # "Providing A Standard Set Of Modules for all Users" (070_standard_modules), as its
-# z01_StdEnv.sh, with --no_redirect so nothing reaches stdout (scp). Off, the record
-# removes the file.
+# z01_StdEnv.sh, with --no_redirect so nothing reaches stdout (scp), in a shell that has
+# `module`: root's has none (lmod_configure_args), and its login stays quiet. Off, the
+# record removes the file.
 - name: Load the standard set of modules in every session
   ansible.builtin.copy:
     content: |
       # Managed by roles/lmod: the cluster's standard set of modules (lmod_default_modules).
-      if [ -z "${__Init_Default_Modules:-}" ]; then
+      if ! command -v module >/dev/null 2>&1; then
+        :
+      elif [ -z "${__Init_Default_Modules:-}" ]; then
         export __Init_Default_Modules=1
         LMOD_SYSTEM_DEFAULT_MODULES=${LMOD_SYSTEM_DEFAULT_MODULES:-{{ lmod_default_modules | join(':') | quote }}}
         export LMOD_SYSTEM_DEFAULT_MODULES

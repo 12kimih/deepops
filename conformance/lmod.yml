@@ -100,11 +100,12 @@ upstreams:
         code: [roles/lmod/tasks/present.yml]
         verdict: not-applicable
         reason: No system spider cache is configured (choice 1).
-      - id: root-no-module
-        text: Root does not get module (init/profile.in returns for uid 0 unless LMOD_ALLOW_ROOT_USE=yes); EasyBuild loads modules as its build account and the shell check runs as nobody.
-        source: https://github.com/TACC/Lmod/archive/refs/tags/9.5.1.tar.gz#init/profile.in
-        code: [roles/lmod/files/lmod-shell-check.py]
-        verdict: conforms
+      - id: root-use
+        text: 'configure.ac: "--with-allowRootUse=ans", "Allow root to use Lmod [yes]". init/profile.in sets LMOD_ALLOW_ROOT_USE to the configured value when the environment has none, and returns for uid 0 unless it is yes, so by default root gets module, MODULEPATH, BASH_ENV and, through z01_StdEnv.sh, the standard set of modules. Introduced in 8.4.7 ("Issue #469: Use LMOD_ALLOW_ROOT_USE to control whether root uses Lmod or not", README.old).'
+        source: https://github.com/TACC/Lmod/archive/refs/tags/9.5.1.tar.gz#configure.ac
+        code: [roles/lmod/vars/main.yml#lmod_configure_args, "roles/lmod/tasks/present.yml#Load the standard set of modules in every session", roles/lmod/files/lmod-shell-check.py, tests/lmod/test_root_use.py]
+        verdict: deviates
+        reason: 'Built with --with-allowRootUse=no. A root login loaded the standard set, whose compilers and libraries went first in PATH and LD_LIBRARY_PATH for every tool an administrator runs as root, and read the module trees on shared storage at every login; deploys and the roles'' checks load modules as the account they build as (EasyBuild''s build account, nobody), never root. An administrator opts in per session with LMOD_ALLOW_ROOT_USE=yes, which the init reads first. z01_StdEnv.sh runs only where module is defined, so a root login says nothing about it (the docs'' file runs module unconditionally).'
       - id: one-version
         text: One Lmod version at a time; an upgrade installs a new version directory and make install moves the link.
         source: https://lmod.readthedocs.io/en/latest/030_installing.html

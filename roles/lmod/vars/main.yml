@@ -1,4 +1,13 @@
 ---
+# Lmod's configure options: the docs' prefix, and no Lmod for root. configure.ac's
+# --with-allowRootUse defaults to yes, and init/profile defines `module` for root then:
+# a root login would load the standard set (lmod_default_modules), whose compilers and
+# libraries go first in PATH and LD_LIBRARY_PATH for every tool an administrator runs
+# there (a kernel module built by hand with a compiler not the kernel's), and every
+# root login would read the module trees, on shared storage. Deploys and the
+# roles' checks never use it (they load modules as the account they build as). An
+# administrator who wants it sets LMOD_ALLOW_ROOT_USE=yes, which the init reads first.
+lmod_configure_args: ["--prefix={{ lmod_install_prefix }}", --with-allowRootUse=no]
 # Where Lmod's shell init is linked in: its sh init under the name the cluster's
 # environment files list (user_environment_files), which every login reads through
 # /etc/profile.d and roles/login_shells has every shell without a login read.

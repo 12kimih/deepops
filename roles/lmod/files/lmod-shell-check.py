@@ -6,6 +6,8 @@ A shell started without a login gets `module` from roles/login_shells' hook in t
 system file it reads then; a shell that reads none on this OS family (--user-rc-only:
 the RHEL family's bash) gets it from the user's own rc file, so its starts without a
 login are checked from a home made from the skeleton (/etc/skel), as useradd makes one.
+Run as root, it also checks that a root login has no `module` and says nothing about it
+(roles/lmod builds Lmod without root use: lmod_configure_args).
 
   lmod-shell-check.py --version 9.5.1 --shells bash,zsh --user-rc-only bash
 """
@@ -19,10 +21,11 @@ import subprocess
 import sys
 import tempfile
 
-# How each shell starts: (case, argv after the shell). A zsh exports no function, so an
-# sh script started from one has no `module` (Lmod's "Bash Shell Scripts"): not a case. "ssh" is a command run over ssh:
+# How each shell starts: (case, argv after the shell). "ssh" is a command run over ssh:
 # stdin a socket and SSH_CLIENT set, which is how bash recognizes it. The starts without
-# a login, which read the system file roles/login_shells hooks (or the user's own).
+# a login, which read the system file roles/login_shells hooks (or the user's own). A zsh
+# exports no function, so an sh script started from one has no `module` (Lmod's "Bash
+# Shell Scripts"): not a case.
 CASES = {
     "bash": [
         ("login", ["-l", "-c"]),
@@ -97,6 +100,30 @@ def run(
             theirs.close()
 
 
+def root_has_none(shells) -> list[str]:
+    """The cases where a root login of SHELL has `module`, or a startup file complains
+    about it (the standard set's file run without the command), with a clean
+    environment and an empty home."""
+    failed = []
+    for shell in shells:
+        if not os.path.exists(BINARIES[shell]):
+            continue
+        home = tempfile.mkdtemp(prefix="lmod-shell-check.root.")
+        try:
+            env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": home,
+                   "USER": "root", "LOGNAME": "root", "TERM": "dumb"}  # fmt: skip
+            out = subprocess.run(
+                [BINARIES[shell], "-l", "-c", "command -v module >/dev/null 2>&1 && echo MODULE_DEFINED; :"],
+                stdin=subprocess.DEVNULL, env=env, capture_output=True, text=True, errors="replace",
+                timeout=60, cwd="/",
+            )  # fmt: skip
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+        if "MODULE_DEFINED" in out.stdout or "module" in out.stderr:
+            failed.append(f"{shell} (root login): {(out.stdout + out.stderr).strip()[-300:]}")
+    return failed
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", required=True)
@@ -108,6 +135,8 @@ def main() -> int:
     user_rc_only = set(filter(None, opts.user_rc_only.split(",")))
     home = skeleton_home(user) if user_rc_only else None
     failed = []
+    if os.geteuid() == 0:
+        failed += root_has_none(filter(None, opts.shells.split(",")))
     try:
         for shell in filter(None, opts.shells.split(",")):
             if not os.path.exists(BINARIES[shell]):
@@ -126,7 +155,8 @@ def main() -> int:
             shutil.rmtree(home, ignore_errors=True)
     if failed:
         print(
-            f"Lmod {opts.version} is missing in (a shell without a login: is roles/login_shells deployed?):"
+            f"Lmod {opts.version} is missing in (a shell without a login: is roles/login_shells"
+            " deployed?), or root has it (root login):"
         )
         print("\n".join(f"  {f}" for f in failed))
         return 1
