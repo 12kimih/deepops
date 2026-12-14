@@ -381,10 +381,29 @@ check("M8 max_cpus dropped", t.max_cpus, NO_VAL)
 t = {tres_per_task = "cpu=8,gres/gpu=1", num_tasks = 4}
 check("M9 --tres-per-task=cpu=8,gres/gpu=1", submit(t), slurm.SUCCESS)
 check("M9 GPU token typed, cpu token gone", t.tres_per_task, "gres/gpu:a10:1")
+-- Fewer CPUs used a core take whole cores for the same CPUs (job_mgr_determine_cpus_per_core):
+-- --threads-per-core is reset, --ntasks-per-core (which Lua cannot reset) rejected;
+-- --hint=nomultithread sets both.
+t = {gres = "gpu:a10:1", threads_per_core = 1}
+check("M9b --threads-per-core", submit(t), slurm.SUCCESS)
+check("M9b dropped", t.threads_per_core, NO_VAL16)
+check("M9b user is told", logged("ignored %-%-threads%-per%-core%.$"), true)
+t = {gres = "gpu:a10:1", ntasks_per_core = 1}
+check("M9b --ntasks-per-core", submit(t), slurm.ERROR)
+check("M9b user is told why", logged("ntasks%-per%-core"), true)
+t = {gres = "gpu:a10:1", threads_per_core = 1, ntasks_per_core = 1}
+check("M9b --hint=nomultithread", submit(t), slurm.ERROR)
+t = {partition = "a10-1", cpus_per_task = 8, threads_per_core = 1, ntasks_per_core = 1}
+check("M9b a CPU job keeps its own layout", submit(t), slurm.SUCCESS)
+check("M9b its --threads-per-core kept", t.threads_per_core, 1)
+t = {threads_per_core = 1}
+check("M9b on update, reset", modify(t, {tres_per_node = "gres/gpu:a10:1", script = "#!/bin/sh"}), slurm.SUCCESS)
+check("M9b on update, dropped", t.threads_per_core, NO_VAL16)
 -- What sbatch sends for options left unset: the NO_VAL family, not nil.
 t = {gres = "gres/gpu:a10:4", cpus_per_task = NO_VAL16, pn_min_cpus = NO_VAL16,
      shared = NO_VAL16, num_tasks = NO_VAL, ntasks_per_node = NO_VAL16,
      ntasks_per_tres = NO_VAL16, ntasks_per_socket = NO_VAL16, max_cpus = NO_VAL,
+     threads_per_core = NO_VAL16, ntasks_per_core = NO_VAL16,
      min_nodes = NO_VAL, min_cpus = 1, bitflags = 0, cpus_per_tres = nil}
 check("M10 plain GPU job", submit(t), slurm.SUCCESS)
 check("M10 no notes beyond routing", #LOG, 0)

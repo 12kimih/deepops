@@ -485,6 +485,11 @@ end
 --             --mem=0, the whole node.
 --   tasks  -- each task takes at least one CPU, so -n above the GPU count would
 --             outgrow DefCpuPerGPU; capped at one task per GPU.
+--   cores  -- fewer CPUs used a core (--threads-per-core, --ntasks-per-core, both set
+--             by --hint=nomultithread) take more cores for the same CPUs, and a core is
+--             allocated whole (job_mgr_determine_cpus_per_core): up to twice the CPUs
+--             and their memory. --threads-per-core is reset; --ntasks-per-core, which
+--             Lua cannot reset, is rejected.
 -- CPU_JOBS_USE_DEFAULT_MEMORY holds CPU-only jobs to the memory half alone: rejected,
 -- for the same reason; their CPUs stay theirs to choose.
 
@@ -493,6 +498,13 @@ local JOB_CPUS_SET = 32768
 
 local function is_set(v, unset)
     return v ~= nil and v ~= unset
+end
+
+local function reject_cpus_per_core()
+    slurm.log_user("GPU jobs take their CPUs from the partition default (DefCpuPerGPU), " ..
+                   "whole cores of every thread: remove --ntasks-per-core and " ..
+                   "--hint=nomultithread and submit again.")
+    return slurm.ERROR
 end
 
 -- on_update: the request is an scontrol update, not a submission. cpu_only: the job
@@ -834,6 +846,10 @@ local function drop_cpu_sizing(job_desc, report_min_cpus)
         job_desc.cpus_per_task = slurm.NO_VAL16
         note("--cpus-per-task")
     end
+    if is_set(job_desc.threads_per_core, slurm.NO_VAL16) then
+        job_desc.threads_per_core = slurm.NO_VAL16
+        note("--threads-per-core")
+    end
     if drop_task_cpus(job_desc) then note("--cpus-per-task") end
     if job_desc.bitflags ~= nil and
        math.floor(job_desc.bitflags / JOB_CPUS_SET) % 2 == 1 then
@@ -1165,6 +1181,9 @@ local function job_submit(job_desc, part_list, submit_uid)
     if GPU_JOBS_USE_DEFAULTS then
         if wants_memory(job_desc) then
             return reject_memory()
+        end
+        if is_set(job_desc.ntasks_per_core, slurm.NO_VAL16) then
+            return reject_cpus_per_core()
         end
         local rc = check_tasks(job_desc, req)
         if rc ~= slurm.SUCCESS then return rc end
