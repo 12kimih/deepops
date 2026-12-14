@@ -50,9 +50,11 @@ def run_tool(module, *args, env=None, path=True, site=None):
     directories stay out (the controller has Slurm in /usr/bin): tests/lib/sandbox_path.py.
     So does the host's site file (site.PATH): where a deploy wrote one, its Prometheus
     stood in for the one a test leaves out, and a test passed there that failed elsewhere.
-    SITE is the site facts file a test gives instead."""
+    SITE is the site facts file a test gives instead. So does the host's shared Slurm read
+    (cluster_tools.slurm.SHARE_ENV): where it runs, its answer stood in for the fake."""
     e = {
         "PATH": FAKE_PATH if path else SYSTEM_PATH,
+        "CLUSTER_TOOLS_SLURM_SHARE": "",
         "FIXTURES": str(FIXTURES),
         "LANG": "C.UTF-8",
         "COLUMNS": "120",
