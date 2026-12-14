@@ -62,6 +62,16 @@ class TheFixture(unittest.TestCase):
                 readme.texts(root, {**sitekit.data(), "names": {}})
 
 
+class Interpreter(unittest.TestCase):
+    def test_the_hook_declares_the_python_it_needs(self):
+        """2026-12-14: a commit on a Rocky 9 host ran the docs-site hook with the host's
+        Python 3.9, which has no tomllib: a hook runs as git starts it, by its shebang."""
+        head = docs_site.__file__ and Path(docs_site.__file__).read_text().splitlines()[:5]
+        self.assertEqual(head[0], "#!/usr/bin/env -S uv run --script")
+        self.assertIn('# requires-python = ">=3.11"', head)
+        self.assertTrue(any(line.startswith("# dependencies = [") and "pyyaml" in line for line in head))
+
+
 class EachCheck(unittest.TestCase):
     """Each check on the fixture with one page changed: the problem it names."""
 

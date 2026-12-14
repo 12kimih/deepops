@@ -5,8 +5,8 @@ The docs-site hook (docs_site.py check) runs them all on the site's checkout, in
 commit; tests/docs-site holds each to the cases it was written for. Why each exists is
 in its docstring: every one stands for a page that once went wrong.
 
-Standard library, and deepops' own modules (PyYAML, which pre-commit installs, for
-retired_names).
+Standard library, deepops' own modules, and PyYAML (docs_site.py declares what it runs
+on).
 """
 
 import json
@@ -597,7 +597,7 @@ def site_settings(root, data):
     it and nothing else of the site does (sensitive_guard.py)."""
     import tomllib
 
-    import yaml
+    import yaml  # docs_site.py declares it (PEP 723)
 
     names = data.get("names") or {}
     root = urls.site_root(root)

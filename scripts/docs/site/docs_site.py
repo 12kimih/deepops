@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pyyaml>=6"]
+# ///
 """The docs site toolkit: what every cluster's user docs site runs, through deepops'
 pre-commit hooks, on its own checkout (the working directory, or --root).
 
@@ -19,7 +23,9 @@ zensical.toml and its data/site.json (scripts/docs/site_facts.py, from the clust
 config). Everything else, the scripts, their checks and its CI, is here, once for every
 site (docs/deepops/docs-site.md).
 
-Standard library only.
+It needs Python 3.11 (tomllib) and PyYAML, which the script declares (PEP 723) and uv
+provides: a hook runs it as git starts it, with whatever python3 comes first on PATH, and
+a host's own (Rocky 9's is 3.9) has neither.
 """
 
 import json
