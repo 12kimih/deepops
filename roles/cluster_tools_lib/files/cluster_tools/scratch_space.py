@@ -97,6 +97,11 @@ removal date, from this run's textfile metrics:
   scratch_space_purge_enforced                      1 on enforce, 0 on report
   scratch_space_purge_clock_known{clock}            0 when the filesystem does not record it
   scratch_space_purge_removed_files, scratch_space_purge_removed_bytes   this run
+  scratch_space_purge_user_removed_files{user}, scratch_space_purge_user_removed_bytes{user},
+  scratch_space_purge_user_removed_timestamp_seconds{user}
+                                                    what this run removed of each person,
+                                                    and when (the DM after it, sent by
+                                                    cluster_tools.usage_report --alerts)
   scratch_space_purge_would_remove_files, scratch_space_purge_would_remove_bytes
                                                     this run, on report
   scratch_space_purge_scanned_files, scratch_space_purge_truncated
@@ -802,7 +807,7 @@ def remove(host, cfg, due, now, check, say, fill=None):
     down_to_fill; the rest keep their dates. On report (cluster_tools.enforcement) each unit that would go is
     said and counted, and nothing is removed."""
     used_bytes, total_bytes = fill or (None, None)
-    out = {**NOTHING_DONE, "fill": used_bytes / total_bytes if fill else None}
+    out = {**NOTHING_DONE, "people": {}, "fill": used_bytes / total_bytes if fill else None}
     grace = cfg["grace_days"] * DAY
     parents, untold = set(), defaultdict(int)
     acts = enforcement.acts(cfg["mode"])
@@ -875,6 +880,9 @@ def remove(host, cfg, due, now, check, say, fill=None):
                 continue
         out["removed"] += entry.get("files", 1)
         out["bytes"] += entry.get("bytes", 0)
+        mine = out["people"].setdefault(entry["user"], {"files": 0, "bytes": 0})
+        mine["files"] += entry.get("files", 1)
+        mine["bytes"] += entry.get("bytes", 0)
         if used_bytes is not None:
             used_bytes -= entry.get("bytes", 0)  # its size: the next run measures again
         parents.add(os.path.dirname(path))
@@ -992,6 +1000,10 @@ def metrics(cfg, due, done, scanned, truncated, now, candidates=(), sized=((), {
         values[key("scratch_space_purge_fill_ratio")] = round(done["fill"], 4)
     values[key("scratch_space_purge_removed_files")] = done["removed"]
     values[key("scratch_space_purge_removed_bytes")] = done["bytes"]
+    for user, mine in sorted(done.get("people", {}).items()):
+        values[key("scratch_space_purge_user_removed_files", user=user)] = mine["files"]
+        values[key("scratch_space_purge_user_removed_bytes", user=user)] = mine["bytes"]
+        values[key("scratch_space_purge_user_removed_timestamp_seconds", user=user)] = int(now)
     values[key("scratch_space_purge_would_remove_files")] = done["would"]
     values[key("scratch_space_purge_would_remove_bytes")] = done["would_bytes"]
     values[key("scratch_space_purge_enforced")] = int(enforcement.acts(cfg.get("mode", enforcement.ENFORCE)))

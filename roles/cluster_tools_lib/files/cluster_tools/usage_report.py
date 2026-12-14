@@ -1192,7 +1192,7 @@ def write_disk_state(path, cache, state):
 
 def disk_due(cfg, now):
     """The disk hard limits due a DM this run, for the 5-minute run (alerts): (the
-    record's path, the record, {login: [(key, text)]}), or None when no disk usage is
+    record's path, the record, {login: [(rule, key, text)]}), or None when no disk usage is
     counted. Each person at an enforced limit, and each owner of a project at one
     (disk_report.told_of), is told when it starts and again only after it cleared
     (cluster_tools.notices STATE): the quota metrics come every 15 minutes, so a limit
@@ -1217,13 +1217,32 @@ def disk_due(cfg, now):
     for row in rows:
         if disk_report.row_key(row) in keys:
             by_user.setdefault(row[2], []).append(
-                (disk_report.row_key(row), disk_report.dm_text(row, cfg["holds_on"]))
+                ("disk", disk_report.row_key(row), disk_report.dm_text(row, cfg["holds_on"]))
             )
     for row in owned:
         if disk_report.project_key(row) in keys:
             by_user.setdefault(row[5], []).append(
-                (disk_report.project_key(row), disk_report.project_dm_text(row, data))
+                ("disk", disk_report.project_key(row), disk_report.project_dm_text(row, data))
             )
+    return path, told, by_user
+
+
+def purged_due(cfg, now):
+    """The scratch cleanup's removals due a DM this run, for the 5-minute run (alerts):
+    (the record's path, the record, {login: [(rule, key, text)]}). Each run of the cleanup
+    that removed someone's files is told to them once, how many, how much and the
+    largest (owner 2026-12-14: a DM of what was done), read from what the run exports
+    (disk_report.collect_removed). The record is purged.json; a key is forgotten
+    disk_report.PURGE_FORGET after it was told."""
+    done = disk_report.collect_removed(Prometheus(cfg["prometheus_url"]))
+    path, state = side_state(cfg, "purged.json")
+    told = state.get("told", {})
+    entries = {disk_report.removed_key(k, e): (k, e) for k, e in done.items()}
+    keys = notices.due(sorted(entries), told, now, clear=disk_report.PURGE_FORGET, seen=False)
+    by_user = {}
+    for key_ in keys:
+        k, entry = entries[key_]
+        by_user.setdefault(k[1], []).append(("scratch-purge", key_, disk_report.removed_dm_text(entry)))
     return path, told, by_user
 
 
@@ -1621,12 +1640,18 @@ def alerts(cfg, args):
     failures = []
     if not args.dry_run:
         items = cancel_over_counts(items, cfg, cancelled, now, failures)
-    disk = None
+    # What else the run tells, each with a record of its own: [(path, record, {login:
+    # [(rule, key, text)]})].
+    others = []
     if not args.dry_run and made(cfg) and slack.token:
-        try:
-            disk = disk_due(cfg, now)
-        except (RuntimeError, OSError, ValueError) as e:
-            failures.append(f"the disk limits: {e}")
+        for name, due_of in (("the disk limits", disk_due), ("the scratch removals", purged_due)):
+            try:
+                found = due_of(cfg, now)
+            except (RuntimeError, OSError, ValueError) as e:
+                failures.append(f"{name}: {e}")
+                continue
+            if found:
+                others.append(found)
     keys = [person_alerts.key(i) for i in items]
     # An alert fires on for keep_firing_for after its condition: once it is gone, its
     # thing cleared, and a new one is told (clear 0).
@@ -1647,9 +1672,11 @@ def alerts(cfg, args):
                 failures.append(f"recording {item['user']}: {e}")
             continue
         by_user.setdefault(item["user"], []).append((item["rule"], person_alerts.dm_text(item), told, k))
-    for login, got in (disk[2] if disk else {}).items():
-        by_user.setdefault(login, []).extend(("disk", text, disk[1], k) for k, text in got)
-    # One DM per person per run: what was done and a disk limit reached, together.
+    for _, record, people in others:
+        for login, got in people.items():
+            by_user.setdefault(login, []).extend((rule, text, record, k) for rule, k, text in got)
+    # One DM per person per run: what was done, a disk limit reached and the scratch
+    # files removed, together.
     for user, got in by_user.items():
         kinds = {rule for rule, *_ in got}
         try:
@@ -1662,8 +1689,8 @@ def alerts(cfg, args):
             pass  # not linked: counted for SlackDmUnlinked, not told
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {user}: {e}")
-    if disk:
-        write_atomic(disk[0], json.dumps({"told": disk[1]}), mode=0o600)
+    for record_path, record, _ in others:
+        write_atomic(record_path, json.dumps({"told": record}), mode=0o600)
     if not args.dry_run:
         write_atomic(path, json.dumps({"users": cache, "told": told, "cancelled": cancelled}), mode=0o600)
     if failures:

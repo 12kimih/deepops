@@ -358,6 +358,7 @@ class Recorded(StatusChannel):
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(report.disk_report, "collect", lambda *_: {"rows": True}), \
                 mock.patch.object(report.disk_report, "collect_purge", lambda *_: {"due": {}, "last": {}}), \
+                mock.patch.object(report.disk_report, "collect_removed", lambda *_: {}), \
                 mock.patch.object(report.disk_report, "over_warn", lambda _: [row]), \
                 mock.patch.object(report.disk_report, "projects_owned", lambda _: []), \
                 mock.patch.object(report.disk_report, "row_key", lambda _: "alice /home hard"), \
@@ -381,7 +382,8 @@ class Recorded(StatusChannel):
                 mock.patch.object(report.person_alerts, "collect", lambda *_: [item]), \
                 mock.patch.object(report.person_alerts, "key", lambda _: "tunnel n1 alice"), \
                 mock.patch.object(report.person_alerts, "dm_text", lambda _: "a tunnel"), \
-                mock.patch.object(report, "disk_due", lambda *_: None):  # fmt: skip
+                mock.patch.object(report, "disk_due", lambda *_: None), \
+                mock.patch.object(report, "purged_due", lambda *_: None):  # fmt: skip
             code, _, _, err = self.run_(d, "--alerts")
             self.assertEqual((code, self.made), (0, [("tunnel", "alice")]), err)
 

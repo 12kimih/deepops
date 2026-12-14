@@ -794,6 +794,10 @@ class AboveFill(Base):
         values = self.values()
         self.assertEqual(values[prom.key("scratch_space_purge_removed_files")], "2")
         self.assertEqual(values[prom.key("scratch_space_purge_fill_ratio")], "0.88")
+        self.assertEqual(values[prom.key("scratch_space_purge_user_removed_files", user="alice")], "2")
+        self.assertIn(prom.key("scratch_space_purge_user_removed_timestamp_seconds", user="alice"), values)
+        self.assertFalse([k for k in values if k[0].startswith("scratch_space_purge_user_removed") and "path" in dict(k[1])],
+                         "no path: a path under a person's directory is no label of it")  # fmt: skip
         removed = [s for s in self.said if s.startswith("remove ")]
         self.assertEqual(removed, [f"remove {self.path('alice/oldest')}/ (1 files)",
                                    f"remove {self.path('alice/older')}/ (1 files)"])  # fmt: skip

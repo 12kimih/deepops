@@ -109,6 +109,10 @@ what is listed and what goes.)
    is removed from its deepest entries up, each judged again. A file used in the
    seconds between the two reads stops it there and keeps the rest. A person's own
    directory and a collaboration folder itself always stay.
+   After the run, each person whose files it removed gets one DM (owner 2026-12-14):
+   how many files and how much (`scratch_space_purge_user_removed_*`; no metric names a file,
+   so the DM names none), read by the 5-minute run of the usage report
+   (`cluster_tools.usage_report --alerts`), once per run of the cleanup.
 4. Unless its owner has a job holding its allocation then (running, still starting,
    suspended or completing), or, in a collaboration folder, any member of its group
    does: the unit is deferred once, by `cluster_user_stale_days` more, and says so in
@@ -222,6 +226,7 @@ The cleanup follows no symbolic link and enters no other filesystem.
   go until a walk sees it again.
 - The daily disk report sends you one DM for each new removal date: how many files, how
   much, the date, and that `usage storage` lists them.
+- After a cleanup removed some of yours, one DM says how many files and how much.
 
 ### The rule
 

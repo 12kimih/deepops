@@ -680,6 +680,31 @@ def purge_told_metrics(told, missed=()):
     return render(values)
 
 
+def collect_removed(prom):
+    """{(host, user): {files, bytes, at}}: what the scratch cleanup's last run removed of
+    each person, and when (cluster_tools.scratch_space), as long as its textfile holds
+    it: until its next run. No path: a metric names none of a person's files."""
+    at = series(prom, "scratch_space_purge_user_removed_timestamp_seconds", ("user",))
+    nfiles = series(prom, "scratch_space_purge_user_removed_files", ("user",))
+    nbytes = series(prom, "scratch_space_purge_user_removed_bytes", ("user",))
+    return {
+        k: {"files": int(nfiles[k]), "bytes": nbytes.get(k, 0), "at": v}
+        for k, v in at.items()
+        if nfiles.get(k)
+    }
+
+
+def removed_key(k, entry):
+    """The DM after a cleanup run that removed someone's files: once per run."""
+    return f"purged {k[0]} {k[1]} {int(entry['at'])}"
+
+
+def removed_dm_text(entry):
+    """The DM after a cleanup run removed ENTRY's files (collect_removed): how many and how
+    much."""
+    return f"정리 완료: {files(entry['files'])} ({size(entry['bytes'])})"
+
+
 def purge_dm_text(k, entry):
     when = dates.day(entry["next"])
     unused = f"{entry['stale_days']}일 넘게 쓰지 않은 {files(entry['files'])} ({size(entry['bytes'])})"

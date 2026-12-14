@@ -588,6 +588,26 @@ class RunTests(unittest.TestCase):
                 [p[0] for p in posted if p[0] == "UALICE"], ["UALICE"], "at it again: a new start"
             )
 
+    def test_a_scratch_cleanup_run_is_told_after_it_once(self):
+        """Owner 2026-12-14: each person whose files a run of the scratch cleanup removed is
+        told after it in one DM, once: how many and how much."""
+        prom = site()
+        prom.now.update({
+            "scratch_space_purge_user_removed_timestamp_seconds": [row(NOW - 60, host="s1", user="alice")],
+            "scratch_space_purge_user_removed_files": [row(12, host="s1", user="alice")],
+            "scratch_space_purge_user_removed_bytes": [row(3 * G, host="s1", user="alice")],
+        })  # fmt: skip
+        with tempfile.TemporaryDirectory() as d:
+            posted, error, _ = self.run_limits(prom, state=d, now=NOW + 300)
+            self.assertNotIn("alice", error or "")
+            told = [t for c, t in posted if c == "UALICE"]
+            self.assertEqual(len(told), 1, posted)
+            self.assertIn("정리 완료", told[0])
+            self.assertEqual(json.loads(Path(d, "purged.json").read_text())["told"],
+                             {f"purged s1 alice {NOW - 60}": NOW + 300})  # fmt: skip
+            posted, _, _ = self.run_limits(prom, state=d, now=NOW + 600)
+            self.assertEqual([c for c, _ in posted if c == "UALICE"], [], "once")
+
     def test_a_projects_owner_is_told_at_its_hard_limit_only(self):
         """Owner 2026-12-14: an owner of a project past its warn level gets no DM, at its
         limit one, as a person at their own."""
