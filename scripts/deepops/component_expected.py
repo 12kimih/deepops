@@ -88,6 +88,69 @@ def _trusted(value):
     return value
 
 
+class Values(dict):
+    """A host's settings ({name: value}) as a template reads them: the variables handed to
+    Ansible's Templar are made once, and made again only after the settings change. Each
+    value() made them anew from every setting, most of a state's minute (2026-12-14)."""
+
+    _templar = None
+
+    @classmethod
+    def of(cls, config, host, owner_map, **extra):
+        """HOST's settings in CONFIG (settings.Config.resolve), with EXTRA over them."""
+        out = cls((name, v) for name, (v, _) in config.resolve(host, owner_map).items())
+        out.update(extra)
+        return out
+
+    def templar(self):
+        if self._templar is None:
+            from ansible.parsing.dataloader import DataLoader
+            from ansible.template import Templar
+
+            variables = {
+                k: _trusted(v)
+                for k, v in self.items()
+                if not isinstance(v, settings.Vault)
+                and v is not settings.MISSING
+                and v is not settings.AMBIGUOUS
+            }
+            self._templar = Templar(loader=DataLoader(), variables=variables)
+        return self._templar
+
+    # Each change of the settings drops the templar made from them.
+    def __setitem__(self, key, value):
+        self._templar = None
+        super().__setitem__(key, value)
+
+    def __delitem__(self, key):
+        self._templar = None
+        super().__delitem__(key)
+
+    def __ior__(self, other):
+        self._templar = None
+        return super().__ior__(other)
+
+    def update(self, *args, **kw):
+        self._templar = None
+        super().update(*args, **kw)
+
+    def setdefault(self, key, default=None):
+        self._templar = None
+        return super().setdefault(key, default)
+
+    def pop(self, *args):
+        self._templar = None
+        return super().pop(*args)
+
+    def popitem(self):
+        self._templar = None
+        return super().popitem()
+
+    def clear(self):
+        self._templar = None
+        super().clear()
+
+
 def render(expr, values):
     """EXPR rendered with VALUES ({name: value}); Unchecked with the reason when it needs
     something VALUES do not hold (a fact, a variable set at run time, a vaulted value)."""
@@ -99,16 +162,10 @@ def value(expr, values):
     """EXPR (any YAML value, its strings templates) rendered with VALUES as Ansible gives
     it (a list stays a list, a switch a bool), or Unchecked with the reason (render())."""
     from ansible.errors import AnsibleTemplateError, AnsibleUndefinedVariable
-    from ansible.parsing.dataloader import DataLoader
-    from ansible.template import Templar
 
-    variables = {
-        k: _trusted(v)
-        for k, v in values.items()
-        if not isinstance(v, settings.Vault) and v is not settings.MISSING and v is not settings.AMBIGUOUS
-    }
+    templar = (values if isinstance(values, Values) else Values(values)).templar()
     try:
-        return Templar(loader=DataLoader(), variables=variables).template(_trusted(expr))
+        return templar.template(_trusted(expr))
     except AnsibleUndefinedVariable as e:  # a fact or a set_fact; Ansible words the name
         message = str(e).splitlines()[0]
         return Unchecked(f"needs what only the host or the run knows ({message})")
@@ -123,7 +180,7 @@ def expected(config, owner_map, exprs, hosts=None):
     """{host: {component: version or Unchecked}} for HOSTS (default: the inventory's)."""
     out = {}
     for host in sorted(hosts if hosts is not None else config.hosts):
-        values = {name: value for name, (value, _) in config.resolve(host, owner_map).items()}
+        values = Values.of(config, host, owner_map)
         out[host] = {name: render(expr, values) for name, expr in exprs.items()}
     return out
 
@@ -157,8 +214,7 @@ def promised(tree, config, owner_map, config_dir):
         plays = component_source._load(tree.text(playbook)) or []
         out[name] = []
         for host in sorted(config.hosts):
-            values = {k: v for k, (v, _) in config.resolve(host, owner_map).items()}
-            values = with_config_files(values, config_dir)
+            values = with_config_files(Values.of(config, host, owner_map), config_dir)
             if not any(host in play_hosts(config, play["hosts"], values) for play in plays):
                 continue
             got = value(wanted, values)
@@ -176,7 +232,7 @@ CONFIG_FILE = re.compile(r"lookup\('ansible\.builtin\.file', inventory_dir ~ '/(
 def with_config_files(values, config_dir):
     """VALUES with each lookup of a file beside the inventory replaced by that file's text:
     no lookup plugin is loaded here, so none of the config's can run a command."""
-    out = dict(values)
+    out = Values(values)
     for name, setting in values.items():
         for file in CONFIG_FILE.findall(setting) if isinstance(setting, str) else ():
             path, text = Path(config_dir, file), "_config_file_" + re.sub(r"\W", "_", file)
@@ -224,9 +280,10 @@ def desired(tree, config, owner_map, hosts=None):
     groups = {**config.group_hosts, "all": sorted(config.hosts)}
     out = {}
     for host in sorted(hosts if hosts is not None else config.hosts):
-        values = {name: v for name, (v, _) in config.resolve(host, owner_map).items()}
-        values.update(derived)
-        values.update(groups=groups, inventory_hostname=host, group_names=config.hosts.get(host, []))
+        values = Values.of(
+            config, host, owner_map, **derived, groups=groups, inventory_hostname=host,
+            group_names=config.hosts.get(host, []),
+        )  # fmt: skip
         resolved, unknown = {}, set()
         for name, entry in registry.items():
             got = value(entry or {}, values)
@@ -255,8 +312,7 @@ def deployed(tree, config, owner_map, playbooks, registry):
         kinds = [group for group in reach if host in config.group_hosts.get(group, ())]
         if not kinds:
             continue
-        values = {name: value for name, (value, _) in config.resolve(host, owner_map).items()}
-        values.update(inventory_hostname=host)
+        values = Values.of(config, host, owner_map, inventory_hostname=host)
         for component, playbook in row.items():
             if component in registry or not any(playbook in reach[group] for group in kinds):
                 continue
@@ -311,7 +367,7 @@ def idle(config, owner_map, playbooks, parsed):
     pattern that cannot be read, or no play of its own, is never idle."""
     values = {}
     for host in sorted(config.hosts)[:1]:  # a play's hosts may read hostlist alone (task rule 4)
-        values = {name: value for name, (value, _) in config.resolve(host, owner_map).items()}
+        values = Values.of(config, host, owner_map)
     out = set()
     for playbook in playbooks:
         plays = parsed(playbook)
@@ -342,9 +398,7 @@ def host_playbooks(config, owner_map, playbooks, hosts=None, shared=None):
     takes as few of them as reach every host any of them does (cover()), its own first."""
     out, holds, values_of = {}, {}, {}
     for host in sorted(hosts if hosts is not None else config.hosts):
-        values = values_of[host] = {
-            name: value for name, (value, _) in config.resolve(host, owner_map).items()
-        }
+        values = values_of[host] = Values.of(config, host, owner_map)
         row = {}
         for component, playbook in playbooks.items():
             got = render(playbook, values) if "{{" in str(playbook) else playbook
@@ -471,9 +525,9 @@ def expected_path(config_dir):
     hosts = sorted(config.hosts)
     host = here if here in config.hosts else (hosts[0] if hosts else None)
     values = (
-        {name: value for name, (value, _) in config.resolve(host, owner_map).items()}
+        Values.of(config, host, owner_map)
         if host
-        else {name: owner.value for name, owner in owner_map.items()}
+        else Values((name, owner.value) for name, owner in owner_map.items())
     )
     out = render("{{ component_expected_dir }}/{{ component_expected_file }}", values)
     return None if isinstance(out, Unchecked) else Path(out)

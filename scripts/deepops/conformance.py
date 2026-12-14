@@ -682,7 +682,7 @@ def switched_on(root, comp, switches, dirs):
     for d in dirs:
         config = settings.Config(settings.site_tree(d))
         for host in sorted(config.hosts) or ["@all"]:
-            values = {n: v for n, (v, _) in config.resolve(host, owner_map).items()}
+            values = component_expected.Values.of(config, host, owner_map)
             for switch in switches:
                 got = component_expected.value(switch, values)
                 if isinstance(got, component_expected.Unchecked) or bools.to_bool(str(got).strip()):

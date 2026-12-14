@@ -17,6 +17,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+import component_expected  # noqa: E402
 import deploy  # noqa: E402
 import unrecorded  # noqa: E402
 
@@ -99,9 +100,11 @@ class Plan(unittest.TestCase):
 class Monitor(unittest.TestCase):
     """Where deploy.py asks what is behind: the config's own Prometheus, reached through
     Ansible. It read the URL of the machine it ran on, and so told another cluster's
-    backlog when run for the standalone servers (2026-12-14)."""
+    backlog when run for the standalone servers (2026-12-14). Each question goes to every
+    Prometheus in one Ansible run: one per server and question, one after another, took
+    seven minutes for five servers (2026-12-14)."""
 
-    def config(self, inventory, host_vars=None):
+    def config(self, inventory, host_vars=None, scope=None):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d)
         (d / "inventory").write_text(textwrap.dedent(inventory))
@@ -109,63 +112,113 @@ class Monitor(unittest.TestCase):
             (d / "host_vars").mkdir()
             for host, text in host_vars.items():
                 (d / "host_vars" / f"{host}.yml").write_text(text)
+        if scope:
+            (d / "group_vars").mkdir()
+            (d / "group_vars" / "all.yml").write_text(f"monitoring_scope: {scope}\n")
         return d
 
     SERVERS = "[server-cluster]\ns1\ns2\ns3\n[server-metric]\ns3\ns2\n"
+    STATES = {}
+
+    def servers(self, host_vars=None, scope=None):
+        """(the servers' config, its expected state): the state, seconds to compute, once
+        for each scope (a port does not change it)."""
+        config = self.config(self.SERVERS, host_vars, scope)
+        if scope not in self.STATES:
+            self.STATES[scope] = component_expected.state(config)
+        return config, self.STATES[scope]
+
+    def monitoring(self, answer, scope=None):
+        """A Monitoring of the servers (monitoring_scope SCOPE) whose ansible runs give
+        ANSWER(module, host, args) as each host's result (None: unreachable), and the
+        (hosts, module, {host: args}) of each run."""
+        runs = []
+
+        def run(a, **kw):
+            hosts, module = a[1].split(","), a[3]
+            args = json.loads(Path(a[7].removeprefix("@")).read_text())["deploy_args"]
+            template = json.loads(a[5])
+            self.assertEqual(set(template), {k for v in args.values() for k in v})
+            runs.append((hosts, module, args))
+            results = {h: answer(module, h, args[h]) for h in hosts}
+            out = {h: r for h, r in results.items() if r is not None}
+            return subprocess.CompletedProcess(
+                a, 0 if len(out) == len(hosts) else 4,
+                json.dumps({"plays": [{"tasks": [{"hosts": out}]}]}), "s2 | UNREACHABLE",
+            )  # fmt: skip
+
+        config, state = self.servers(scope=scope)
+        return deploy.Monitoring(config, run=run, sleep=lambda s: None, state=state), runs
 
     def test_the_first_host_prometheus_is_on_at_its_port(self):
-        found = deploy.Monitor(self.config(self.SERVERS))
-        self.assertEqual((found.host, found.port), ("s2", 9090))
-        self.assertEqual(found.expected, "/var/lib/deepops/expected/component-expected.prom")
-        moved = deploy.Monitor(self.config(self.SERVERS, {"s2": "prometheus_port: 9191\n"}))
-        self.assertEqual((moved.host, moved.port), ("s2", 9191))
+        config, state = self.servers()
+        found = deploy.Monitoring(config, state=state).prometheuses
+        self.assertEqual([(p.host, p.port) for p in found], [("s2", 9090)])
+        self.assertEqual(found[0].expected, "/var/lib/deepops/expected/component-expected.prom")
+        config, state = self.servers({"s2": "prometheus_port: 9191\n"})
+        moved = deploy.Monitoring(config, state=state).prometheuses
+        self.assertEqual([(p.host, p.port) for p in moved], [("s2", 9191)])
 
     def test_each_server_watching_itself_is_asked(self):
         """monitoring_scope host: every Prometheus watches its own host alone, so each says
         what of its host is behind; cluster: the first says it for all."""
-        one = deploy.monitors(self.config(self.SERVERS))
-        self.assertEqual([m.host for m in one], ["s2"])
-        each = self.config(self.SERVERS)
-        (each / "group_vars").mkdir()
-        (each / "group_vars" / "all.yml").write_text("monitoring_scope: host\n")
-        self.assertEqual([m.host for m in deploy.monitors(each)], ["s2", "s3"])
+        config, state = self.servers()
+        self.assertEqual([p.host for p in deploy.Monitoring(config, state=state).prometheuses], ["s2"])
+        config, state = self.servers(scope="host")
+        self.assertEqual([p.host for p in deploy.Monitoring(config, state=state).prometheuses], ["s2", "s3"])
 
     def test_a_config_without_prometheus_is_said(self):
         with self.assertRaises(SystemExit) as said:
-            deploy.Monitor(self.config("[server-cluster]\ns1\n"))
+            deploy.Monitoring(self.config("[server-cluster]\ns1\n"), state=mock.Mock(states={}))
         self.assertIn("runs Prometheus", str(said.exception))
 
-    def monitor(self, answer):
-        """A Monitor of s2 whose ansible runs give ANSWER(module, args) as s2's result
-        (None: no output), and the argv of each."""
-        argv = []
-
-        def run(a, **kw):
-            argv.append(a)
-            result = answer(a[3], a[5])
-            out = "" if result is None else json.dumps({"plays": [{"tasks": [{"hosts": {"s2": result}}]}]})
-            return subprocess.CompletedProcess(a, 2, out, "s2 | UNREACHABLE")
-
-        return deploy.Monitor(self.config(self.SERVERS), run=run, sleep=lambda s: None), argv
-
-    def test_the_answer_and_the_loopback_url_asked(self):
+    def test_each_question_is_one_run_for_every_prometheus(self):
         found = {"json": {"data": {"result": [{"metric": {"a": "x"}, "value": [1, "1"]}]}}}
-        prometheus, argv = self.monitor(lambda module, args: found)
-        self.assertEqual(prometheus.ask('count by (a) (b{c="d e"})'), [{"a": "x"}])
-        self.assertEqual(argv[0][1:4], ["s2", "-m", "ansible.builtin.uri"])
-        self.assertIn(
-            "url=http://127.0.0.1:9090/api/v1/query?query=count%20by%20%28a%29%20%28b%7Bc%3D%22d%20e%22%7D%29 ",
-            argv[0][5],
+        m, runs = self.monitoring(lambda module, host, args: found, scope="host")
+        self.assertEqual(m.ask(m.prometheuses, 'count by (a) (b{c="d e"})'), [{"a": "x"}, {"a": "x"}])
+        self.assertEqual(len(runs), 1)
+        hosts, module, args = runs[0]
+        self.assertEqual((hosts, module), (["s2", "s3"], "ansible.builtin.uri"))
+        self.assertEqual(
+            args["s2"]["url"],
+            "http://127.0.0.1:9090/api/v1/query?query=count%20by%20%28a%29%20%28b%7Bc%3D%22d%20e%22%7D%29",
         )
 
+    def test_what_every_prometheus_says_alike_is_said_once(self):
+        held = {"json": {"data": {"result": [{"metric": {"component": "people", "reason": "r"}}]}}}
+        config, state = self.servers(scope="host")
+
+        def run(a, **kw):
+            hosts = a[1].split(",")
+            if a[3] == "ansible.builtin.slurp":
+                text = base64.b64encode(
+                    json.dumps({"components": {"prometheus": {"state": "present"}}}).encode()
+                )
+                out = {h: {"content": text.decode()} for h in hosts}
+            elif a[3] == "ansible.builtin.copy":
+                out = {h: {"changed": False} for h in hosts}
+            else:
+                out = {h: held for h in hosts}
+            return subprocess.CompletedProcess(a, 0, json.dumps({"plays": [{"tasks": [{"hosts": out}]}]}), "")
+
+        with mock.patch.object(deploy.Monitoring, "textfile", lambda self: "state"):
+            behind, found = deploy.monitoring(config, run=run, sleep=lambda s: None, state=state)
+        self.assertEqual(found, [{"component": "people", "reason": "r"}])
+
+    def test_an_argument_holding_a_template_is_refused(self):
+        m, _ = self.monitoring(lambda module, host, args: {})
+        with self.assertRaises(ValueError):
+            m.tasks("ansible.builtin.stat", {"s2": {"path": "/x/{{ y }}"}})
+
     def test_a_failed_query_or_run_is_said(self):
-        prometheus, _ = self.monitor(lambda module, args: {"failed": True, "msg": "Status code was 400"})
+        m, _ = self.monitoring(lambda module, host, args: {"failed": True, "msg": "Status code was 400"})
         with self.assertRaises(SystemExit) as said:
-            prometheus.ask("up")
+            m.ask(m.prometheuses, "up")
         self.assertIn("Status code was 400", str(said.exception))
-        prometheus, _ = self.monitor(lambda module, args: None)
+        m, _ = self.monitoring(lambda module, host, args: None)
         with self.assertRaises(SystemExit) as said:
-            prometheus.ask("up")
+            m.ask(m.prometheuses, "up")
+        self.assertIn("could not reach s2", str(said.exception))
         self.assertIn("UNREACHABLE", str(said.exception))
 
     def test_prometheus_is_deployed_where_the_record_names_it(self):
@@ -174,44 +227,49 @@ class Monitor(unittest.TestCase):
 
         def record(components):
             text = json.dumps({"components": components}).encode()
-            return lambda module, args: {"content": base64.b64encode(text).decode()}
+            return lambda module, host, args: {"content": base64.b64encode(text).decode()}
 
-        prometheus, argv = self.monitor(record({"prometheus": {"state": "present"}}))
-        self.assertTrue(prometheus.deployed())
+        m, runs = self.monitoring(record({"prometheus": {"state": "present"}}))
+        self.assertEqual(m.deployed(), {"s2": True})
         self.assertEqual(
-            argv[0][3::2], ["ansible.builtin.slurp", "src=/etc/ansible/facts.d/deepops_components.fact"]
+            runs[0][1:],
+            ("ansible.builtin.slurp", {"s2": {"src": "/etc/ansible/facts.d/deepops_components.fact"}}),
         )
-        self.assertFalse(self.monitor(record({"docker": {"state": "present"}}))[0].deployed())
-        self.assertFalse(self.monitor(record({"prometheus": {"state": "absent"}}))[0].deployed())
+        self.assertEqual(
+            self.monitoring(record({"docker": {"state": "present"}}))[0].deployed(), {"s2": False}
+        )
+        self.assertEqual(
+            self.monitoring(record({"prometheus": {"state": "absent"}}))[0].deployed(), {"s2": False}
+        )
         gone = {"failed": True, "msg": "file not found: /etc/ansible/facts.d/deepops_components.fact"}
-        self.assertFalse(self.monitor(lambda module, args: gone)[0].deployed())
+        self.assertEqual(self.monitoring(lambda module, host, args: gone)[0].deployed(), {"s2": False})
         with self.assertRaises(SystemExit) as said:
-            self.monitor(lambda module, args: {"failed": True, "msg": "Permission denied"})[0].deployed()
+            self.monitoring(lambda module, host, args: {"failed": True, "msg": "Permission denied"})[
+                0
+            ].deployed()
         self.assertIn("Permission denied", str(said.exception))
 
     def test_where_no_prometheus_was_deployed_all_its_hosts_get_is_behind(self):
-        config = self.config(self.SERVERS)
-        (config / "group_vars").mkdir()
-        (config / "group_vars" / "all.yml").write_text("monitoring_scope: host\n")
+        config, state = self.servers(scope="host")
         asked = []
 
         def deployed(self):
-            return self.host == "s2"
+            return {p.host: p.host == "s2" for p in self.prometheuses}
 
-        def ask(self, expr):
-            asked.append((self.host, expr))
+        def ask(self, prometheuses, expr):
+            asked.append(([p.host for p in prometheuses], expr))
             return (
                 [{"host": "s2", "component": "nhc", "playbook": "playbooks/x.yml"}]
                 if expr == deploy.BEHIND
                 else []
             )
 
-        with mock.patch.object(deploy.Monitor, "deployed", deployed), \
-                mock.patch.object(deploy.Monitor, "refresh", lambda self: True), \
-                mock.patch.object(deploy.Monitor, "ask", ask):  # fmt: skip
+        with mock.patch.object(deploy.Monitoring, "deployed", deployed), \
+                mock.patch.object(deploy.Monitoring, "refresh", lambda self, p: {}), \
+                mock.patch.object(deploy.Monitoring, "ask", ask):  # fmt: skip
             said = []
-            behind, held = deploy.monitoring(config, say=said.append)
-        self.assertEqual([h for h, _ in asked], ["s2", "s2"])
+            behind, held = deploy.monitoring(config, say=said.append, state=state)
+        self.assertEqual([h for h, _ in asked], [["s2"], ["s2"]])
         self.assertIn("no Prometheus deployed on s3 yet: all of s3 counts as behind", said)
         self.assertIn({"host": "s2", "component": "nhc", "playbook": "playbooks/x.yml"}, behind)
         new = {s["component"]: s["playbook"] for s in behind if s["host"] == "s3"}
@@ -223,8 +281,8 @@ class Monitor(unittest.TestCase):
             [s for s in behind if s["host"] == "s1"], "s1 is watched by no Prometheus of its own"
         )
 
-    def refresh(self, changed=True, failed=False, scraped_at=50.0, evaluated=None, real=False):
-        """refresh() over a host whose Prometheus first scrapes the written file at
+    def refresh(self, changed=True, failed=False, scraped_at=50.0, evaluated=None, real=False, scope=None):
+        """refresh() over hosts whose Prometheus first scrapes the written file at
         SCRAPED_AT (None: never) and then every 15 s, its clock moved by the waits alone;
         it evaluates the rules 0.25 s before each scrape, as a live one did, or last at
         EVALUATED (Unix time): (its answer, what it wrote, the modules run)."""
@@ -239,45 +297,54 @@ class Monitor(unittest.TestCase):
                 + "123Z"
             )
 
-        def answer(module, args):
+        def answer(module, host, args):
             if module == "ansible.builtin.copy":
-                wrote.append(Path(args.split()[0].removeprefix("src=")).read_text())
+                wrote.append(Path(args["src"]).read_text())
                 return {"failed": True, "msg": "Permission denied"} if failed else {"changed": changed}
             if module == "ansible.builtin.stat":
                 return {"stat": {"mtime": 40.7}}
-            if "/api/v1/rules" in args:
+            if "/api/v1/rules" in args["url"]:
                 at = evaluated if evaluated is not None else last((scraped_at or 50.0) - 0.25) or 0.0
                 groups = [
                     {"rules": [{"name": "x"}]},
                     {"rules": [{"name": deploy.BEHIND}], "lastEvaluation": stamp(at)},
                 ]
                 return {"json": {"data": {"groups": groups}}}
-            assert "node_textfile_mtime_seconds" in urllib.parse.unquote(args) and "%3D%3D%2040" in args, args
+            url = urllib.parse.unquote(args["url"])
+            assert f'node_textfile_mtime_seconds{{host="{host}"' in url and " == 40)" in url, url
             seen = last(scraped_at)
             return {"json": {"data": {"result": [] if seen is None else [{"value": [now[0], str(seen)]}]}}}
 
-        prometheus, argv = self.monitor(answer)
-        prometheus.sleep = lambda s: now.__setitem__(0, now[0] + s)
-        if not real:  # component_expected.py takes seconds; one test runs it
-            prometheus.state = lambda: "state"
-        return prometheus.refresh(wait=60, every=10), wrote, [a[3] for a in argv]
+        m, runs = self.monitoring(answer, scope=scope)
+        m.sleep = lambda s: now.__setitem__(0, now[0] + s)
+        if not real:  # the textfile takes seconds; one test makes it
+            m.textfile = lambda: "state"
+        done = m.refresh(m.prometheuses, wait=60, every=10)
+        return done, wrote, [(r[0], r[1]) for r in runs]
 
     def test_the_expected_state_is_written_and_read_before_the_list(self):
         """A Prometheus on another machine kept its last prometheus.yml run's export, so
         the list missed every change since (2026-12-14)."""
-        done, wrote, modules = self.refresh(real=True)
-        self.assertTrue(done)
+        done, wrote, runs = self.refresh(real=True)
+        self.assertEqual(done, {"s2": True})
         self.assertIn("deepops_component_expected_state_info{", wrote[0])
-        self.assertEqual(modules[:2], ["ansible.builtin.copy", "ansible.builtin.stat"])
+        self.assertEqual([m for _, m in runs[:2]], ["ansible.builtin.copy", "ansible.builtin.stat"])
+
+    def test_every_prometheus_is_waited_for_together(self):
+        done, wrote, runs = self.refresh(scope="host")
+        self.assertEqual(done, {"s2": True, "s3": True})
+        self.assertEqual(len(wrote), 2)
+        self.assertTrue(all(hosts == ["s2", "s3"] for hosts, _ in runs), runs)
 
     def test_an_unchanged_state_is_not_waited_for(self):
-        self.assertEqual(self.refresh(changed=False)[::2], (True, ["ansible.builtin.copy"]))
+        done, _, runs = self.refresh(changed=False)
+        self.assertEqual((done, runs), ({"s2": True}, [(["s2"], "ansible.builtin.copy")]))
 
     def test_rules_not_yet_run_on_the_new_file_are_waited_for_and_said(self):
         with mock.patch("builtins.print") as said:
-            self.assertFalse(self.refresh(scraped_at=None)[0])
-            self.assertFalse(self.refresh(evaluated=49.0)[0])
-            self.assertFalse(self.refresh(failed=True)[0])
+            self.assertEqual(self.refresh(scraped_at=None)[0], {"s2": False})
+            self.assertEqual(self.refresh(evaluated=49.0)[0], {"s2": False})
+            self.assertEqual(self.refresh(failed=True)[0], {"s2": False})
         self.assertEqual(len(said.call_args_list), 3)
         self.assertIn("Permission denied", said.call_args_list[2].args[0])
 
