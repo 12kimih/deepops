@@ -222,6 +222,11 @@ upstreams:
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/troubleshooting/troubleshooting.rst
         code: [roles/warewulf/vars/main.yml#_warewulf_node_root, roles/warewulf/templates/nodes.conf.j2#_warewulf_node_root]
         verdict: conforms
+      - id: set-kernel-args
+        text: '"In case of scalar fields, the right-most profile in the node''s profile list takes precedence. However, things behave differently for field types, like lists, where it makes sense to combine their values ... the value from the node profile is appended to the value of the default profile" (Node Profiles); kernel arguments are such a list ("Some node fields, such as overlays and kernel arguments, accept a list of values", Node Configuration). A node set''s profile carries the kernel arguments the roles recorded in its image, without those the default profile has, so a node boots the default''s then its set''s, each once.'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/nodes/profiles.rst
+        code: ["roles/warewulf/tasks/nodes_conf.yml#Read the kernel arguments the roles recorded in each image", roles/warewulf/templates/nodes.conf.j2#kernel_args, plugins/filter/warewulf.py#warewulf_profile_fields]
+        verdict: conforms
       - id: selinux-root
         text: '"SELinux requires extended attributes, which aren''t supported on a default initramfs root. Nodes using SELinux should specify --root=tmpfs"; with SELinux on in the image and a rootfs root, wwinit warns the node "will probably not boot properly", and with selinux=0 on the command line it skips SELinux. The nodes run from a tmpfs root (node-root), which could hold labels, but the image is built in a chroot and never labelled, so they boot with selinux=0, and the roles in the image read SELinux as off.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/images/selinux.rst

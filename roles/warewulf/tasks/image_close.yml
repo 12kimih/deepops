@@ -11,3 +11,11 @@
     label: "{{ warewulf_set.key }}: {{ warewulf_set.value.image }}"
   vars:
     _warewulf_set_image_name: "{{ warewulf_set.value.image }}"
+
+# The kernel arguments the roles just recorded in the images reach the node sets'
+# profiles in the same run, and warewulfd takes the registry they changed.
+- name: Write the node registry with the images' kernel arguments
+  ansible.builtin.include_tasks: nodes_conf.yml
+
+- name: Configure the services with it
+  ansible.builtin.include_tasks: services.yml

@@ -140,7 +140,8 @@ def warewulf_profile_fields(settings):
     time zone, not the SSH host keys; runtime: the users, the secrets, the SSH host
     keys), the boot network's shared settings, then the site's own fields (settings["extra"]) over it. SETTINGS: image, system_overlay,
     runtime_overlay, netdev, netmask, gateway, dns_servers, network_devices,
-    ipxe_menu_entry (the IPXEMenuEntry tag), extra, and set (the node set it is the
+    ipxe_menu_entry (the IPXEMenuEntry tag), kernel_args (the image's own, which
+    Warewulf appends to the default profile's), extra, and set (the node set it is the
     profile of, for its comment)."""
     who = f"the node set {settings['set']}" if settings.get("set") else "every node of [warewulf-node]"
     profile = {
@@ -158,6 +159,8 @@ def warewulf_profile_fields(settings):
         tags["IPXEMenuEntry"] = str(settings["ipxe_menu_entry"])
     if tags:
         profile["tags"] = tags
+    if settings.get("kernel_args"):
+        profile["kernel"] = {"args": [str(arg) for arg in settings["kernel_args"]]}
     for key, value in (settings.get("extra") or {}).items():
         profile[str(key)] = value
     return profile

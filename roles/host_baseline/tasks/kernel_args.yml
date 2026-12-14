@@ -20,21 +20,48 @@
       quotes.
     quiet: true
 
-# A node image's nodes boot by Warewulf, with the server's kernel arguments
-# (warewulf_kernel_args): the image's boot loader is never used, so an argument asked
-# for here would silently not reach them.
-- name: Refuse kernel arguments and boot loader settings in a node image
+# A node image's nodes boot by Warewulf, with the kernel arguments of their node set's
+# profile: the image's boot loader is never used. The arguments are recorded in the
+# image instead, where roles/warewulf reads them into the set's profile (nodes.conf);
+# boot loader settings have no such place.
+- name: Refuse boot loader settings in a node image
   ansible.builtin.assert:
-    that:
-      - host_baseline_kernel_args | length == 0
-      - host_baseline_kernel_args_grub | length == 0
+    that: host_baseline_kernel_args_grub | length == 0
     fail_msg: >-
-      {{ host_baseline_kernel_args_owner }} asks for kernel arguments or boot loader
-      settings ({{ (host_baseline_kernel_args + host_baseline_kernel_args_grub.keys() | list) | join(' ') }})
-      in a node image, whose nodes boot with the Warewulf server's: add the arguments to
-      warewulf_kernel_args instead.
+      {{ host_baseline_kernel_args_owner }} asks for boot loader settings
+      ({{ host_baseline_kernel_args_grub.keys() | join(' ') }}) in a node image, whose nodes
+      Warewulf boots without a boot loader of theirs.
     quiet: true
   when: deepops_image_build | bool
+
+- name: Record the kernel arguments the image's nodes boot with
+  when: deepops_image_build | bool
+  vars:
+    _record: "{{ deepops_kernel_args_dir }}/{{ host_baseline_kernel_args_owner }}"
+  block:
+    - name: Create the directory of kernel argument records in the image
+      ansible.builtin.file:
+        path: "{{ deepops_kernel_args_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: host_baseline_kernel_args | length > 0
+
+    - name: Record the arguments in the image
+      ansible.builtin.copy:
+        dest: "{{ _record }}"
+        content: "{{ host_baseline_kernel_args | join('\n') }}\n"
+        owner: root
+        group: root
+        mode: "0644"
+      when: host_baseline_kernel_args | length > 0
+
+    - name: Remove the record of arguments no longer wanted from the image
+      ansible.builtin.file:
+        path: "{{ _record }}"
+        state: absent
+      when: host_baseline_kernel_args | length == 0
 
 # Resolved here: inside roles/maintenance the parent role is this one.
 - name: Note the role asking
@@ -116,7 +143,7 @@
 - name: Set the kernel arguments (RHEL family)
   when: ansible_facts.os_family == 'RedHat' and _host_baseline_boot_loader | bool
   vars:
-    _record: "{{ deepops_state_dir }}/kernel-args/{{ host_baseline_kernel_args_owner }}"
+    _record: "{{ deepops_kernel_args_dir }}/{{ host_baseline_kernel_args_owner }}"
     _recorded: "{{ (host_baseline_kernel_args_record.content | default('') | b64decode).split() }}"
     _kernels: >-
       {{ host_baseline_grubby.stdout_lines | select('match', '^args=')

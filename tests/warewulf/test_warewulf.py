@@ -208,6 +208,13 @@ class Profile(unittest.TestCase):
         )
         self.assertNotIn("tags", profile)  # slurmd's options are the image's (roles/slurm)
 
+    def test_the_images_kernel_arguments_are_the_sets_own(self):
+        profile = _ww.warewulf_profile_fields(
+            {**self.BASE, "kernel_args": ["console=tty0", "console=ttyS1,115200n8"]}
+        )
+        self.assertEqual(profile["kernel"], {"args": ["console=tty0", "console=ttyS1,115200n8"]})
+        self.assertNotIn("kernel", _ww.warewulf_profile_fields({**self.BASE, "kernel_args": []}))
+
     def test_further_devices_are_the_profiles_beside_the_boot_one(self):
         profile = _ww.warewulf_profile_fields({**self.BASE, "netdev": "eno1", "network_devices": Nodes.IB})
         self.assertEqual(profile["network devices"], {"default": {"device": "eno1"}, **Nodes.IB})

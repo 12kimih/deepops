@@ -150,14 +150,8 @@
         group: root
         mode: "0644"
 
-    # The package's own mode and group (0640 warewulf): its spec's %files.
     - name: Write the node registry
-      ansible.builtin.template:
-        src: nodes.conf.j2
-        dest: "{{ warewulf_nodes_file }}"
-        owner: root
-        group: warewulf
-        mode: "0640"
+      ansible.builtin.include_tasks: nodes_conf.yml
 
     # wwctl configure ssh makes the directory itself, 0755 (configure/ssh.go); the keys
     # it adopts come first.

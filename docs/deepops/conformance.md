@@ -338,7 +338,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | storage_scale_client | IBM Storage Scale | `5.2.3-6.5` | 21 requirements |  |
 | storage_scale_client | IBM Storage Scale GSKit (gpfs.gskit) | `8.0.55-19.1` | 1 requirements |  |
 | tigervnc | tigervnc | `1.16.2` | 3 requirements |  |
-| warewulf | Warewulf | `4.7.2` | 33 requirements |  |
+| warewulf | Warewulf | `4.7.2` | 34 requirements |  |
 | warewulf | Warewulf node images (warewulf-rockylinux) | `10.3` | 3 requirements |  |
 | warewulf | The distribution's DHCP, TFTP and iPXE packages under Warewulf | `rocky-9, rocky-10` | 2 requirements |  |
 | web_gateway | nginx | `1.30` | 8 requirements |  |

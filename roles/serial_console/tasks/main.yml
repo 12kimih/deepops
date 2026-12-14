@@ -13,6 +13,7 @@
 # The kernel's console on the serial line too, and GRUB's terminal, while it is enabled;
 # none of it when not (kernel_args removes it). From the next boot either way (no
 # reboot is asked for).
+# In a node image the arguments are recorded for the node set's profile; GRUB is not there.
 - name: Configure the serial console
   ansible.builtin.include_role:
     name: host_baseline
@@ -22,8 +23,8 @@
   vars:
     host_baseline_kernel_args_owner: serial-console
     host_baseline_kernel_args: "{{ serial_console_kernel_args }}"
-    host_baseline_kernel_args_grub: "{{ serial_console_grub_settings }}"
-  when: serial_console_boot_loader | bool
+    host_baseline_kernel_args_grub: "{{ serial_console_grub_settings if serial_console_boot_loader | bool else {} }}"
+  when: serial_console_boot_loader | bool or deepops_image_build | bool
   tags:
     - serial_console
 
@@ -36,6 +37,7 @@
   register: serial_console_cmdline
   when:
     - not serial_console_boot_loader | bool
+    - not deepops_image_build | bool
     - serial_console_kernel_args | length > 0
   tags:
     - serial_console
@@ -45,8 +47,8 @@
     msg: >-
       {{ inventory_hostname }}'s boot loader is not this role's (serial_console_boot_loader):
       the running kernel lacks {{ _missing | join(' ') }}. Give them where its kernel
-      arguments come from (a Warewulf node: warewulf_kernel_args, roles/warewulf) and
-      boot it again.
+      arguments come from (a Warewulf node: rebuild its image, which records them for
+      its node set, roles/warewulf) and boot it again.
   vars:
     _missing: "{{ serial_console_kernel_args | reject('in', (serial_console_cmdline.content | b64decode).split()) | list }}"
   when:

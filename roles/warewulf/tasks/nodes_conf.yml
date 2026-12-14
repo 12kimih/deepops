@@ -1,0 +1,33 @@
+---
+# The node registry (templates/nodes.conf.j2). A node boots the default profile's
+# kernel arguments, then its node set's: Warewulf appends a list field of each profile
+# to the one before ("the value from the node profile is appended to the value of the
+# default profile", Node Profiles). A set's are those the roles recorded in its image
+# (roles/host_baseline tasks_from: kernel_args, deepops_kernel_args_dir), one file a
+# role, so a role's switch reaches the nodes' boot from the image it built.
+- name: Read the kernel arguments the roles recorded in each image
+  ansible.builtin.command:
+    argv:
+      - sh
+      - -c
+      - 'for f in "$1"/*; do [ -f "$f" ] && cat "$f"; done; exit 0'
+      - sh
+      - "{{ warewulf_chroot_dir }}/{{ item }}/rootfs{{ deepops_kernel_args_dir }}"
+  loop: "{{ _warewulf_sets.values() | map(attribute='image') | unique | list }}"
+  register: warewulf_image_kernel_args_read
+  changed_when: false
+  check_mode: false  # read-only; the registry's diff needs it
+
+# The package's own mode and group (0640 warewulf): its spec's %files.
+- name: Write the node registry
+  ansible.builtin.template:
+    src: nodes.conf.j2
+    dest: "{{ warewulf_nodes_file }}"
+    owner: root
+    group: warewulf
+    mode: "0640"
+  vars:
+    _warewulf_image_kernel_args: >-
+      {{ dict(warewulf_image_kernel_args_read.results | map(attribute='item')
+              | zip(warewulf_image_kernel_args_read.results | map(attribute='stdout_lines')
+                    | map('select') | map('unique') | map('list'))) }}
