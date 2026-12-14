@@ -64,6 +64,14 @@ class Host:
         d.mkdir(parents=True, exist_ok=True)
         (d / "memory.stat").write_text(f"anon {anon}\nfile {file}\nkernel 5\nshmem {shmem}\n")
 
+    def card(self, place, uuid, minor):
+        """A GPU in the driver's own files, as the loaded driver lists each."""
+        card = self.d / "proc/driver/nvidia/gpus" / place
+        card.mkdir(parents=True)
+        (card / "information").write_text(
+            f"Model: \t\t NVIDIA X\nIRQ:   \t\t 90\nGPU UUID: \t {uuid}\nBus Location: \t {place}\nDevice Minor: \t {minor}\n"
+        )
+
     def command(self, name, script):
         path = self.d / name
         path.write_text("#!/bin/sh\n" + script)
@@ -97,11 +105,7 @@ class Gpu(unittest.TestCase):
     def test_the_processes_on_a_gpu_that_are_in_no_job(self):
         h = Host(self)
         for place, uuid, minor in (("0000:3d:00.0", "GPU-aaa", 0), ("0000:41:00.0", "GPU-bbb", 1)):
-            card = h.d / "proc/driver/nvidia/gpus" / place
-            card.mkdir(parents=True)
-            (card / "information").write_text(
-                f"Model: \t\t NVIDIA X\nIRQ:   \t\t 90\nGPU UUID: \t {uuid}\nBus Location: \t {place}\nDevice Minor: \t {minor}\n"
-            )
+            h.card(place, uuid, minor)
         h.process(100, UID, "python", LOGIN)  # a login's, on card 0
         h.process(101, UID, "python", LOGIN)  # the same command again: summed
         h.process(102, UID, "torchrun", JOB)  # a job's own: Slurm says whose
@@ -147,6 +151,7 @@ class Gpu(unittest.TestCase):
         """nvidia-smi refused one query every minute on every node: a line in the journal,
         and the run's own time stayed current."""
         h = Host(self)
+        h.card("0000:3d:00.0", "GPU-aaa", 0)
         (h.d / "prom").mkdir()
         key = prom.key("host_evidence_part_last_success_timestamp_seconds", part="nvidia-smi")
 
@@ -160,11 +165,11 @@ class Gpu(unittest.TestCase):
         self.assertEqual(at(700, "exit 2\n"), 100)
         self.assertEqual(at(800, "exit 0\n"), 800)
         self.assertEqual(at(900, "exit 2\n"), 800)
-        self.assertEqual(at(1000, "echo GPU-x, 1, 5\n"), 800, "processes on cards nothing names are not read")
         self.assertNotIn(key, he.collect(h.cfg(), now=5), "no nvidia-smi: no such part")
 
     def test_a_host_without_nvidia_smi_or_with_one_that_fails_reports_the_rest(self):
         h = Host(self)
+        h.card("0000:3d:00.0", "GPU-aaa", 0)
         h.memory(f"/user.slice/user-{UID}.slice", 100, 20)
         for nvidia_smi in (None, h.command("nvidia-smi", "echo 'NVIDIA-SMI has failed' >&2; exit 9\n")):
             values = he.collect(h.cfg(nvidia_smi=nvidia_smi), now=5)
@@ -173,6 +178,23 @@ class Gpu(unittest.TestCase):
                 values[prom.key("host_evidence_user_memory_bytes", user=ME, source="login")], 120
             )
             self.assertEqual(values[prom.key("host_evidence_last_success_timestamp_seconds")], 5)
+
+    def test_a_host_whose_driver_lists_no_card_asks_no_nvidia_smi(self):
+        """A CPU node booted from the GPU nodes' image holds nvidia-smi and the driver, with
+        no card to load it for: nvidia-smi exits 9 every minute. Nothing runs on a GPU there,
+        so it is not asked, and the part is not one the host has."""
+        h = Host(self)
+        (h.d / "prom").mkdir()
+        asked = h.d / "asked"
+        cfg = h.cfg(
+            nvidia_smi=h.command("nvidia-smi", f"touch {asked}; echo 'NVIDIA-SMI has failed' >&2; exit 9\n")
+        )
+        values = he.collect(cfg, now=5)
+        self.assertFalse(asked.exists())
+        self.assertNotIn(
+            prom.key("host_evidence_part_last_success_timestamp_seconds", part="nvidia-smi"), values
+        )
+        self.assertFalse([k for k in values if k[0] == "host_evidence_gpu_process_bytes"])
 
 
 class Memory(unittest.TestCase):

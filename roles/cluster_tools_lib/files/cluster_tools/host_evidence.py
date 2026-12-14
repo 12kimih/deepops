@@ -139,7 +139,8 @@ A waiting journal's stack and each holder's are also written to stderr (the jour
 this unit), so the frames are there to read after the stall.
 
 A source that is not there is left out and never fails the run: a host without NVIDIA
-GPUs has no nvidia-smi, cgroup v1 has no memory.stat of this layout. One that is there
+GPUs has no card in the driver's files (nvidia-smi, which an image shared with the GPU
+nodes still holds there, is not asked), cgroup v1 has no memory.stat of this layout. One that is there
 and does not answer is said on stderr (the journal) and left out the same way, so one
 hung nvidia-smi does not cost the other facts.
 
@@ -336,17 +337,17 @@ def in_no_job(base):
 
 def gpu_processes(nvidia_smi, proc_root):
     """[{device, pid, uid, process, bytes}] of the GPU processes in no Slurm job, one for
-    each card a process holds, or [] where NVIDIA_SMI is not installed or does not answer."""
+    each card a process holds, or [] where NVIDIA_SMI is not installed or does not answer,
+    or the driver lists no card: nothing runs on a GPU there, and nvidia-smi, asked, fails."""
     if not (os.path.isabs(nvidia_smi) and os.access(nvidia_smi, os.X_OK)) and not shutil.which(nvidia_smi):
         return []
     device = gpu_devices(proc_root)
+    if not device:
+        return []
     apps = answer(
         [nvidia_smi, "--query-compute-apps=gpu_uuid,pid,used_memory", "--format=csv,noheader,nounits"],
         "nvidia-smi",
     )
-    if lines(apps) and not device:  # processes on cards nothing names: the part is not read
-        print("host-evidence: nvidia-smi: no card in /proc/driver/nvidia/gpus", file=sys.stderr)
-        PARTS["nvidia-smi"] = False
     out = []
     for line in lines(apps):
         uuid, pid, used = (part.strip() for part in (line.split(",") + ["", ""])[:3])
