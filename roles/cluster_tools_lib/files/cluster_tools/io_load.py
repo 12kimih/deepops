@@ -1,9 +1,9 @@
 """usage io: how hard you load the shared storage: your share of the disk time behind each
-measured NFS export and where it comes from (the notice's measure, cluster_tools.rules:
+measured NFS export and where it comes from (the I/O rule's measure, cluster_tools.rules:
 io_report's own judgement), your jobs' and logins' I/O lately, and each node of yours.
 
 All from Prometheus (nothing is measured here):
-  disks   your share of each measured disk's time over the notice's window: each job
+  disks   your share of each measured disk's time over the rule's window: each job
           of yours on every node (its node's disk time split by its jobs' syscall I/O, calls and bytes,
           or, on the measured basis, your own time from that node as the NFS server
           counted it, split among your jobs there), each login on the NFS server, and
@@ -67,7 +67,7 @@ def io(who, direction, selector, window, function="increase"):
 
 COMMAND = Command(
     "usage io",
-    "your share of the shared storage's disk time, your jobs' and logins' I/O, whether a notice is due",
+    "your share of the shared storage's disk time, your jobs' and logins' I/O, whether the I/O rule counts you",
     [
         opt_user("someone else's figures instead of yours", metavar="NAME"),
         Opt(
@@ -84,7 +84,7 @@ COMMAND = Command(
     usage="usage io [OPTIONS]",
     machine="--json",
     notes=[__doc__.split("\n\n", 1)[1].rsplit("\n", 1)[0], JSON_NOTE],
-    summary_ko="공유 스토리지 I/O 점유율, 내 잡과 로그인 노드 세션의 I/O, 알림 여부",
+    summary_ko="공유 스토리지 I/O 점유율, 내 잡과 로그인 노드 세션의 I/O, 과다 점유 여부",
     judges=True,
 )
 
@@ -188,7 +188,7 @@ def render(data, theme, share):
                         (percent(g["share"]), "text"),
                     ]
                 )
-        tally = [(f"last {data['minutes']}m, a notice at {share:.0%}", "sub")] + (
+        tally = [(f"last {data['minutes']}m, the rule's level {share:.0%}", "sub")] + (
             [] if data["disks"] else [("none", "muted")]
         )
         out.append(grid.render("your share of the shared storage's disk time", tally))

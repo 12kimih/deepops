@@ -37,7 +37,7 @@ class IoTests(unittest.TestCase):
         self.assertRegex(text, r"I/O of logins\s+last 24h\s+none")
 
     def test_your_share_of_each_disk_and_where_it_comes_from(self):
-        """The notice's measure (owner 2026-12-01): disk time, jobs on every node and logins."""
+        """The I/O rule's measure (owner 2026-12-01): disk time, jobs on every node and logins."""
         report = {"minutes": 15, "mounts": {"/home": {"total": 2.0, "busy": 0.9}},
                   "people": [{"user": "kim", "mount": "/home", "seconds": 1.0, "share": 0.5,
                               "jobs": [("gpu1", "11", 0.6)], "logins": [("srv", 0.3)], "nodes": [("gpu2", 0.1)]}]}  # fmt: skip
@@ -48,7 +48,9 @@ class IoTests(unittest.TestCase):
                                           "logins": [{"host": "srv", "share": 0.15}],
                                           "outside": [{"host": "gpu2", "share": 0.05}]}])  # fmt: skip
         text = io_load.render(data, render.Theme(color=False, cols=100), 0.4)
-        self.assertRegex(text, r"your share of the shared storage's disk time\s+last 15m, a notice at 40%")
+        self.assertRegex(
+            text, r"your share of the shared storage's disk time\s+last 15m, the rule's level 40%"
+        )
         self.assertRegex(text, r"/home\s+all\s+50%")
         self.assertRegex(text, r"job 11\s+gpu1\s+30%")
         self.assertRegex(

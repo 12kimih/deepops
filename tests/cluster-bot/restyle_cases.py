@@ -420,8 +420,9 @@ def dm_log_entry(pkg):
 
 
 M = 2**20
-# The I/O notice's DM, of the byte measure until 2026-12-01: bob's job 101 the first of a
-# node writing to /home past the share; of the disk-time measure from then: bob's share.
+# The I/O rule's DM ahead of its cancel (until 2026-12-14), of the byte measure until
+# 2026-12-01: bob's job 101 the first of a node writing to /home past the share; of the
+# disk-time measure from then: bob's share.
 IO_BYTES = {"host": "n1", "mount": "/home", "direction": "write", "rate": 400 * M, "capacity": 800 * M,
             "minutes": 15, "jobs": [("101", "bob", 300 * M)]}  # fmt: skip
 IO_TIME = {
