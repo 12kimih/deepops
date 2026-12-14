@@ -388,11 +388,17 @@ if [[ -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ]]; then
         echo "push.sh: this tree passed the full check at $(cat "${passed}"); queueing" >&2
     else
         echo "push.sh: no full check has passed on this tree; checking it before it joins the queue" >&2
+        # With the config the queue's check reads (its origin's main and the checkout's
+        # own commits), never the checkout as it stands: that lags its origin until
+        # sync.py moves it, and a config change landed with its deepops half failed here
+        # on lines it had already deleted (2026-12-15).
+        make_config_tree || exit 2
         # A hook's slot, never the one kept for the push at the queue's head.
-        if ! check_commit HEAD env DEEPOPS_CHECK_PRIORITY="" DEEPOPS_CONFIG_DIR="${config:-none}" CHECK_FAIL_FAST=1 scripts/check.sh; then
+        if ! check_commit HEAD env DEEPOPS_CHECK_PRIORITY="" DEEPOPS_CONFIG_DIR="${config_tree_dir}" CHECK_FAIL_FAST=1 scripts/check.sh; then
             echo "push.sh: the check failed (above); not queued" >&2
             exit 1
         fi
+        drop_config_tree
     fi
 fi
 

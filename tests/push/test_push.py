@@ -525,6 +525,19 @@ class SiteConfig(Base):
         self.assertEqual((self.config / "setting").read_text(), "old\n")
         self.assertEqual(git(self.config, "worktree", "list").count("\n"), 0, "the throwaway tree is gone")
 
+    def test_the_check_before_the_queue_reads_the_config_at_its_origin(self):
+        self.check(self.wt, f'cat "$DEEPOPS_CONFIG_DIR/setting" >> {self.seen}')
+        git(self.wt, "commit", "-q", "-am", "each check notes the config it read")
+        self.land_in_config("new\n")
+        out = self.push(
+            self.wt, env={**ENV, "DEEPOPS_CONFIG_DIR": str(self.config), "DEEPOPS_PUSH_GATE": "1"}
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("checking it before it joins the queue", out.stderr)
+        self.assertEqual(self.seen.read_text(), "new\nnew\n", "both checks read the config's origin")
+        self.assertEqual((self.config / "setting").read_text(), "old\n", "the checkout did not move")
+        self.assertEqual(git(self.config, "worktree", "list").count("\n"), 0, "the throwaway tree is gone")
+
     def lands_once(self, push):
         """A check that notes its mode and the config it read, and runs PUSH the first time."""
         flag = self.tmp / "landed"
