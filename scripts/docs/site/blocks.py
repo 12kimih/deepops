@@ -52,7 +52,7 @@ Generators:
                   values the register's: gpu-idle (told from the idle hours, the cancel and
                   the notice after it, or that no cancel is active), scratch-purge, ssh-rate,
                   queued-jobs, io-heavy (the share while the storage is slow, the time
-                  added up, the DM and the cancel), outbound-ssh, and the forbidden ones
+                  added up and the cancel, told after), outbound-ssh, and the forbidden ones
                   (below); a rule the cluster does not run says so, or nothing. How a
                   person is told is the cluster's (services.notify: TOLD, "DM으로" or "메일로";
                   none: nobody is told, so no sentence promises a notice or a repeat, and
@@ -537,10 +537,11 @@ def io_figures(data):
     (how long the share and the slow nodes are looked at), slow (the response time over
     which a node counts as slow, when every measured filesystem has the same), mean (how
     long that response time is averaged) and spared (the share under which a job or a
-    process is never cancelled); notice, the time held that sends the DM where people
-    are told; with a cancel the window the time is added up over, the cancel's time and
-    what it cancels (targets: the jobs, the login node's processes, as each switch is on
-    enforce)."""
+    process is never cancelled); notice, the time held from which a person is named in
+    the status channel's hourly line and warned by `usage io` (io_minutes: its DM went
+    there until 2026-12-14, and the pages that said so keep the name); with a cancel the
+    window the time is added up over, the cancel's time and what it cancels (targets: the
+    jobs, the login node's processes, as each switch is on enforce)."""
     v = rule(data, "io-heavy")["values"]
     out = {
         "share": _percent(v["slurm_usage_report_io_share"]),
@@ -554,8 +555,7 @@ def io_figures(data):
         out["slow"] = _seconds(slow.pop())
     if v.get("io_cancel_spared_share"):
         out["spared"] = _percent(v["io_cancel_spared_share"])
-    if tells(data):  # nobody told: no DM, so no notice
-        out["notice"] = _hours(v["slurm_usage_report_io_minutes"] / 60)
+    out["notice"] = _hours(v["slurm_usage_report_io_minutes"] / 60)
     after = v.get("slurm_usage_report_io_cancel_after_hours", 0)
     if after:
         out.update(window=_hours(v["slurm_usage_report_io_cancel_window_hours"]), cancel=_hours(after))
@@ -571,8 +571,9 @@ def io_figures(data):
 def io_rule(data):
     """The rule on one person's share of a shared filesystem's I/O while its clients are
     slow, in the notice's terms: what 과다 점유 is (the share, the slow response), the
-    time added up, the DM, and with a cancel what is cancelled, in which order. The
-    cancel's guards only ever spare a job, so they are not listed (owner 2026-12-07)."""
+    time added up, and with a cancel what is cancelled, in which order, and the DM after
+    it, the rule's only one (owner 2026-12-14: no DM ahead of the cancel). The cancel's
+    guards only ever spare a job, so they are not listed (owner 2026-12-07)."""
     r = rule(data, "io-heavy")
     if not r["active"]:
         return "공유 스토리지의 I/O를 사용자별로 따로 알리거나 제한하지 않습니다.\n"
@@ -587,15 +588,11 @@ def io_rule(data):
         f"**I/O 점유율**은 {mounts} 디스크를 쓴 시간 가운데 내 잡과 로그인 노드 프로세스가 차지한 비율입니다. "
         f"{over}점유율이 **{f['share']} 이상**이고 {mounts} 응답이 {slow} 컴퓨팅 노드가 **{f['nodes']} 이상**이면 **과다 점유**입니다."
     )
-    if "targets" not in f and not tells(data):  # no cancel, and nobody told
-        return f"{head} 내 점유율과 과다 점유 시간은 {command(data, 'usage:io')}로 보실 수 있습니다.\n"
     if "targets" not in f:  # no cancel, or each of its switches on report
-        return f"{head} 과다 점유가 **{f['notice']}** 이어지면 {told(data)} 알려 드립니다.\n"
-    notice = f"- 누적 **{f['notice']}**: {told(data)} 알려 드립니다.\n" if tells(data) else ""
+        return f"{head} 내 점유율과 과다 점유 시간은 {command(data, 'usage:io')}로 보실 수 있습니다.\n"
     how = "자동으로 취소하고 알려 드립니다" if tells(data) else f"{UNTOLD} 자동으로 취소합니다"
     return (
         f"{head} 과다 점유 시간은 최근 **{f['window']}**을 합산합니다.\n\n"
-        + notice
         + f"- 누적 **{f['cancel']}**: {f['targets']} 가운데 점유율이 큰 것부터, 내 점유율이 {f['share']} 미만이 될 때까지 {how}."
         + (
             " 로그인 셸과 `tmux`처럼 접속을 유지하는 프로세스는 제외합니다."
@@ -1021,8 +1018,8 @@ def since(data, name):
 def quota_section(data):
     """The per-person disk limits as the cluster sets them (site.json quota): what happens
     at a limit and what lifts it, from when the schedule gives (limits_from: people are
-    told of the limits before they hold), the warning, a table, the files per TiB; or that
-    there are none."""
+    told of the limits before they hold), a table, the files per TiB; or that there are
+    none. No sentence promises a notice ahead of a limit (owner 2026-12-14: none goes)."""
     q, p = data["quota"], data["policy"]
     if not q:
         if notify(data) != "slack":  # the disk report is the status channel's
@@ -1037,13 +1034,7 @@ def quota_section(data):
     rows = [(_place(m), f"{size(v['block_hard_bytes'])} | {count(v['inode_hard'])}") for m, v in q.items()]
     return (
         f"사람마다 아래 스토리지 한도(용량과 파일 수)가 있습니다. {start}한도에 도달하면 그 공간에 {at}. "
-        "사용량이 한도 아래로 내려가면 바로 풀립니다."
-        + (
-            f" 한도의 {round(p['warn_fraction'] * 100)}%에 이르면 {told(data)} 미리 알려 드립니다."
-            if tells(data)
-            else ""
-        )
-        + "\n\n"
+        "사용량이 한도 아래로 내려가면 바로 풀립니다.\n\n"
         + "| 공간 | 용량 한도 | 파일 수 한도 |\n|---|---|---|\n"
         + "".join(f"| {a} | {b} |\n" for a, b in rows)
         + f"\n- 파일 수 한도는 용량에 비례합니다(1 TiB당 약 {_per_tib(data)}). "

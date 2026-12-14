@@ -228,17 +228,17 @@ Nothing is refused yet: only the hard limit stops writes (a limit announced for 
 
 Evidence: Used, Levels, Limit in force from, Files.
 
-Why: The person's own state: they are told by DM (cluster_tools.notices, the warning tier) and named on the daily disk card; the alert stays for the dashboards and never reaches Slack (class user, roles/alertmanager).
+Why: The person's own state: named on the daily disk card and in their `usage storage` (no DM at a warn level, owner 2026-12-14); the alert stays for the dashboards and never reaches Slack (class user, roles/alertmanager).
 
 ### DiskQuotaProjectOverWarnLevel
 
 {project} on {host} is past its warn level, and has no owner (severity `info`, after `1h`)
 
-Nothing is refused yet: only the hard limit stops writes. Its owners (disk_quota_projects owners) are told by DM and free space there; with none named, free space there, raise its block_hard in disk_quota_projects, or name its owners.
+Nothing is refused yet: only the hard limit stops writes. Its owners (disk_quota_projects owners) see it on the daily disk card and free space there; with none named, free space there, raise its block_hard in disk_quota_projects, or name its owners.
 
 Evidence: Used, Levels, Owners.
 
-Why: A project's owners (disk_quota_projects owners, disk_quota_project_owner) are told by DM as a person past their own level is, and the daily disk card names the project: the alert then stays on the dashboards (class user). With no owner nobody is told, so it is the administrators'.
+Why: A project's owners (disk_quota_projects owners, disk_quota_project_owner) see it on the daily disk card and in their `usage storage`, and get a DM at its hard limit as a person at their own does: the alert then stays on the dashboards (class user). With no owner nobody is told, so it is the administrators'.
 
 ### DiskQuotaAccountingDrift
 
@@ -884,7 +884,7 @@ Their share rests on the split of nodes they shared with other people, which the
 
 Evidence: Proven share, Their jobs not proven, the NFS bytes the split charges them, What those jobs fetched from storage, Other people's jobs on those nodes.
 
-Why: A person holds a measured disk by the estimate, but not on what is proven: a part of their share is their jobs' split of nodes they shared with other people, which their own fetches from storage do not bear out (job:io_split:proven). They are told as usual; no job of theirs is cancelled on that part (cluster_tools.io_report.targets), so the administrators look at whose the load is.
+Why: A person holds a measured disk by the estimate, but not on what is proven: a part of their share is their jobs' split of nodes they shared with other people, which their own fetches from storage do not bear out (job:io_split:proven). They are named as usual; no job of theirs is cancelled on that part (cluster_tools.io_report.targets), so the administrators look at whose the load is.
 
 ### NfsdUsageStale
 
@@ -916,7 +916,7 @@ Why: The server counts requests from an address no inventory host has: its load 
 
 I/O usage on {host} has not been counted for 10 minutes (severity `warning`)
 
-Which jobs and logins do I/O on the node is not known, so the I/O notices cannot name them: `journalctl -u io-usage` and `systemctl list-timers io-usage.timer` on the host.
+Which jobs and logins do I/O on the node is not known, so the I/O rule cannot name them: `journalctl -u io-usage` and `systemctl list-timers io-usage.timer` on the host.
 
 Evidence: Units, Host up for.
 
@@ -924,7 +924,7 @@ Evidence: Units, Host up for.
 
 I/O usage on {host} counts no job though jobs run there (severity `warning`, after `30m`)
 
-The node runs jobs but io-usage found none of their processes, so the I/O notices cannot name them: compare a job process's /proc/<pid>/cgroup on the host with what roles/io_usage recognizes as a job's cgroup.
+The node runs jobs but io-usage found none of their processes, so the I/O rule cannot name them: compare a job process's /proc/<pid>/cgroup on the host with what roles/io_usage recognizes as a job's cgroup.
 
 Evidence: Job cgroups with no job id, Jobs holding its GPUs, Units.
 

@@ -272,7 +272,8 @@ WORDING = (
     (r"(?m)^공유 스토리지 부하: (`[^`]+` (?:읽기|쓰기) 평균 )", r"\1"),
     # 2026-12-05 (owner): the I/O rule is named by what it counts, 과다 점유 (IO_OVER);
     # its DM leads with that, then the share and the slow nodes as bullets, then where
-    # it came from (cluster_tools.io_report.dm_text). An earlier DM counted no time.
+    # it came from (cluster_tools.io_report.dm_text, until the DM went on 2026-12-14). An
+    # earlier DM counted no time.
     (r"^공유 스토리지 부하$", rules.BY_ID["io-heavy"].title),
     (r"(?m)^(`[^`]+`) " + re.escape(IO_SHARE) + r": (\d+%) \(최근 \d+분, 알림 기준 (\d+%)\)"
      r"(?:\n같은 시각 `[^`]+` 응답 지연: 노드 (\d+)대)?$",

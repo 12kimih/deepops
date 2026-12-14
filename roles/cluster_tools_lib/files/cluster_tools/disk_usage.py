@@ -5,7 +5,7 @@ The exit status is the disk and scratch rules' for you (cluster_tools.rules).
 All from Prometheus (prometheus_url in the site file), the series the cluster already
 keeps; nothing is measured here:
   space    roles/disk_quota's metrics: the bytes and files each person holds on each
-           counted filesystem, the warn level (a notice) and the hard limit (the kernel
+           counted filesystem, the warn level (shown, no DM) and the hard limit (the kernel
            refuses the write that would pass it, which over NFS a program sees at a later
            write, fsync or close; an announced one from its moment)
   folders  the folders worth cleaning (cluster_tools.cleanup: unused past the stale

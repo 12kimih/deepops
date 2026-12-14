@@ -144,7 +144,9 @@ class Language(unittest.TestCase):
             r
             for p in (disk_fixture.site(), announced)
             for r in disk_report.over_warn(disk_report.collect(p, disk_fixture.NOW))
+            if disk_report.at_hard(disk_report.row_key(r))
         ]
+        self.assertEqual(len(rows), 2, "the DM's rows: at a hard limit, enforced and announced")
         for row in rows:
             for holds in (False, True):
                 self.assertKorean("disk DM", disk_report.dm_text(row, holds))
@@ -169,11 +171,6 @@ class Language(unittest.TestCase):
                           "jobs": [("n1", "10", 0.3), ("n2", "11", 0.1)], "logins": [("srv", 0.2)]}  # fmt: skip
         for item in (jobs_and_login, {**jobs_and_login, "jobs": []}):
             jobs = io_report.targets(item, 0.4)
-            said = io_report.dm_text(
-                item, 0.4, ["n1"], 10800, io_report.cancel_lines(jobs, 0, 3600, 0) if jobs else ()
-            )
-            self.assertKorean("I/O DM", said)
-            self.assertShown("I/O DM", said)
             gone = io_report.cancelled_text(item, jobs, 0.4, ["n1"], 10800, 3600)
             self.assertKorean("I/O cancel DM", gone)
             self.assertShown("I/O cancel DM", gone)

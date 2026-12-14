@@ -1,7 +1,7 @@
 # Shared storage load and I/O sharing
 
 The disk behind an NFS export is shared by every job and every login. This page covers
-how its load is measured and attributed (disk time, by person: the I/O notice, `usage
+how its load is measured and attributed (disk time, by person: the I/O rule, `usage
 io`, the dashboards), the disk's measured model that measure rests on, and iocost
 (`roles/io_fairness`), an optional kernel controller that is off by default.
 
@@ -80,7 +80,7 @@ without the disk, so the estimate overstates rather than misses. Prometheus work
 shares out once; the I/O rule, `usage io`, the dashboards and the alerts' evidence read
 that record.
 
-## The I/O rule: notice and cancel
+## The I/O rule: cancel
 
 A person holds a measured disk (`user_mount:disk_share:heavy`) while their share over
 the last 15 minutes is `slurm_usage_report_io_share` (0.4; the Prometheus host
@@ -99,17 +99,11 @@ which a job is never cancelled. The rule's steps count how long that held within
 `slurm_usage_report_io_cancel_window_hours` (3), added up, by
 `slurm-usage-report-io.timer` (every 5 minutes), for the people who hold the disk now:
 
-- One DM (`io_report.dm_text`): the time held, the two measures of the state (their
-  share against the level, the nodes slow), and their sources, each job and each node's
-  logins with its share, the largest first (`io_report.parts`); at once and then by the
-  resource tier of `slurm_usage_report_notice_repeat_hours` (1 hour) while it lasts. It
-  goes at `slurm_usage_report_io_minutes` (15) of it; with the cancel on it says the
-  cancel too: the time held it comes at, the clock time that is if they keep holding
-  the disk, and the jobs. The DM never holds a cancel back. It lists no condition: the
-  cancel's guards below only ever spare a job, and a list of them read as too many
-  conditions (owner 2026-12-05); the user docs' rule page states them. The day
-  message's hourly line names the people
-  told with their shares; a disk busy `slurm_usage_report_io_busy` (0.9) or more with
+- No DM comes before the cancel (owner 2026-12-14: no notice ahead of a measure; it
+  went at `slurm_usage_report_io_minutes` held until then). Held
+  `slurm_usage_report_io_minutes` (15) or more, a person is named with their share in
+  the day message's hourly line, and `usage io` warns them, with their sources
+  (`io_report.parts`); a disk busy `slurm_usage_report_io_busy` (0.9) or more with
   nobody holding it is said there without a name. Nothing goes to the administrators'
   channel (decision 12).
 - `slurm_usage_report_io_cancel_after_hours` (0, never) of it: their jobs on that mount
@@ -117,8 +111,11 @@ which a job is never cancelled. The rule's steps count how long that held within
   level, and only jobs that are a material part of it (`io_report.targets`,
   `MATERIAL`: a fifth of the level each), in the run that finds it, while they hold the
   disk: no notice comes before it and none is waited for (`cluster_tools.ladder`). They
-  are told once the jobs went (`io_report.cancelled_text`: what went and the share they
-  are left with), in place of the notice's repeat; each job is marked first like the idle cancel
+  are told once the jobs went (`io_report.cancelled_text`: the time held, the two
+  measures of the state, what went and the share they are left with), the rule's only
+  DM; it lists no condition: the cancel's guards below only ever spare a job, and a list
+  of them read as too many conditions (owner 2026-12-05), so the user docs' rule page
+  states them. Each job is marked first like the idle cancel
   (`vocab.RULE_CANCEL_MARK`, so no end mail of its own) and checked to be still the
   person's (an id Slurm reused names another job), and the hour's record names it with
   the other cancellations. The run cancels before it sends any DM, and each cancel is a
@@ -138,9 +135,9 @@ which a job is never cancelled. The rule's steps count how long that held within
   ran no other person's job, or where what the job itself fetched from storage and
   dirtied for it (`read_bytes`, `write_bytes` less `cancelled_write_bytes`, less what
   its cgroup moved on local disks) is at least half the NFS bytes the split charges it.
-  Otherwise the person is still told their share and sources, the cancel neither names
-  nor takes that job, and `IoCancelUnproven` tells the administrators with the
-  figures. Where job cgroups have no `io.stat` (Slurm enables the io controller for jobs
+  Otherwise the cancel neither names nor takes that job (`usage io` still shows the
+  person their share and sources), and `IoCancelUnproven` tells the administrators with
+  the figures. Where job cgroups have no `io.stat` (Slurm enables the io controller for jobs
   only with `EnableExtraControllers=io` in `cgroup.conf`) a cold read of a local disk
   counts as a fetch too: the guard then catches what the page cache served, not what a
   local disk read for the first time (`io_usage_job_local_unmeasured`).
@@ -159,9 +156,9 @@ which a job is never cancelled. The rule's steps count how long that held within
   that path) are never ended: ending one ends the person's session, and the bytes of the
   commands it ran are in its count. What the editor starts (a terminal's shell, its
   search) runs its own program and is judged as any other. A person who means to can put either on a
-  process; the rule then still tells them, and names none. What the report cannot name
-  stays a source that is told and never cancelled, and the login node's per-user
-  limits bound it (`cluster_tools_user_slice_limits`).
+  process; the rule then names none. What the report cannot name stays a source that
+  is shown and never cancelled, and the login node's per-user limits bound it
+  (`cluster_tools_user_slice_limits`).
 
   What a process's part is, is an estimate, and the texts leave how to the docs. The
   kernel counts a login's I/O per disk only for the whole user slice (`io.stat`); a
@@ -180,25 +177,23 @@ which a job is never cancelled. The rule's steps count how long that held within
   bytes move into its parent's, so a loop of short commands shows as the script
   running it, and as nothing where an interactive shell runs it. A login on another
   node than the report's is not named: run the report on the node whose logins are
-  measured, or that login is told only.
+  measured, or that login is never ended.
 
 - Each kind of source has its own mode: `slurm_usage_report_io_cancel_jobs` and
   `slurm_usage_report_io_end_processes`, `enforce` (the default) or `report`
   (`cluster_tools.enforcement`, the switch the scratch and shared data cleanups use
   too; the function that cancels refuses on anything but `enforce`). On
-  `report` the rule works everything out and acts on nothing of that kind: the
-  person's DM names what the cancel would take under a line that says it is not in
-  force (`io_report.report_lines`, no time of a cancel that will not come), nothing is
-  cancelled or ended, the hour's public record holds nothing of it, and the
-  administrators' channel gets the day's list at the first run of the next day (what
-  it would have cancelled, whose, when and its share). `usage io` and the docs' data
-  say which kind is on report. A way to watch a new cancel on the site's own load
+  `report` the rule works everything out and acts on nothing of that kind: nothing is
+  cancelled or ended, so the person gets no DM, the hour's public record holds nothing
+  of it, and the administrators' channel gets the day's list at the first run of the
+  next day (what it would have cancelled, whose, when and its share). `usage io` and
+  the docs' data say which kind is on report. A way to watch a new cancel on the site's own load
   before it acts: set a kind to `report`, read a week of lists, then enforce.
 
 Both cancels keep the same rule (`cluster_tools.ladder`): the idle cancel counts from
 when its condition began, this one the time its condition held, added up. `usage io`
 shows a person's share and time held on each disk against these levels; preview what
-the notice would say with
+the cancels due now would tell, cancelling nothing, with
 `sudo /usr/local/libexec/slurm-usage-report --io --to <your Slack member ID>`.
 
 Why by person and added up (2026-12-04): judged one job at a time, a person at 57 % of
@@ -230,8 +225,8 @@ Prometheus costs a person's reads, writes and commits from each node by the same
 model (`host_user_mount:nfsd_disk_seconds:rate5m`) and splits it only among that
 person's own jobs on the node (`job_mount:disk_seconds_measured:rate5m`): no estimate
 ever moves load from one person to another. Their time from a node where they run no
-job (a process outside Slurm) is their own source, `Slurm 잡 밖 프로세스`, told and never
-cancelled.
+job (a process outside Slurm) is their own source, `Slurm 잡 밖 프로세스`, counted and
+never cancelled.
 
 `slurm_usage_report_io_basis` (`estimate`, the default, or `measured`) says which the
 rule judges by. Both are recorded side by side whichever is in force
@@ -326,7 +321,7 @@ days, 66 of them while one login wrote 50 or more a second into its cap of 150; 
 the read caps alone, 1 in 250.
 
 Writers are slowed where nothing is held, in their own `write` call, by the dirty
-limits (above), and told and ended by the I/O rule. An I/O priority holds nothing
+limits (above), and ended by the I/O rule. An I/O priority holds nothing
 back either: mq-deadline reads only its class (the lowest best-effort level is
 everyone's, and the idle class waits for a disk nobody else wants), `none` reads
 nothing; so background units state none (`tests/background-priority`).
@@ -390,7 +385,7 @@ What it cannot do decides whether it is worth turning on:
   under ordinary load does at a few tens of milliseconds, is never throttled at all.
 
 So on a cluster where the NFS server's disks keep well within their targets it does
-almost nothing, and the disk-time measure and the notice above are what attribute and
+almost nothing, and the disk-time measure and the rule above are what attribute and
 bound the load. Turn it on where logins on the NFS server itself saturate its disk
 past the targets. Turned off (or never on), the component is absent: each disk gets the
 kernel's own model back and the slice weights go; `io_fairness_models` stays, as the

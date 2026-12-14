@@ -55,12 +55,12 @@ class NoticeTests(unittest.TestCase):
         self.assertEqual(told, {"e": 0}, "an event gone is kept unless FORGET says otherwise")
 
     def test_a_record_of_several_kinds_repeats_each_by_its_own(self):
-        """One record, one call: a disk record's hard limit daily, its warn level weekly."""
-        told = {"warn": 0, "hard": 0}
-        repeat = {"warn": 7 * 86400, "hard": 86400}.get
-        self.assertEqual(notices.due(["warn", "hard"], told, 86400, repeat), ["hard"])
-        self.assertEqual(notices.due(["hard"], told, 2 * 86400, repeat), ["hard"])
-        self.assertIn("warn", told, "the warn level gone, kept for its own week")
+        """One record, one call, two kinds: one repeats daily, the other weekly."""
+        told = {"week": 0, "day": 0}
+        repeat = {"week": 7 * 86400, "day": 86400}.get
+        self.assertEqual(notices.due(["week", "day"], told, 86400, repeat), ["day"])
+        self.assertEqual(notices.due(["day"], told, 2 * 86400, repeat), ["day"])
+        self.assertIn("week", told, "gone, kept for its own week")
 
 
 class AttemptTests(unittest.TestCase):
@@ -95,29 +95,39 @@ class AttemptTests(unittest.TestCase):
 
 
 class TierTests(unittest.TestCase):
-    """Owner 2026-12-03: every DM repeats by one of four tiers, each kind in one."""
+    """Owner 2026-12-03: every DM repeats by one of its tiers, each kind in one; owner
+    2026-12-14: no DM at a warning level, so its tier is retired."""
 
     def test_each_kind_is_in_a_tier_with_the_default_hours(self):
         self.assertEqual(set(notices.KINDS.values()), set(notices.TIERS))
         hours = {
             k: (s if s is None else s / 3600) for k in notices.KINDS for s in [notices.repeat_seconds(k)]
         }
-        self.assertEqual(hours, {"gpu-idle": 1, "io-heavy": 1, "ssh-warn": 1, "ssh-block": 1, "tunnel": 1,
+        self.assertEqual(hours, {"gpu-idle": 1, "ssh-warn": 1, "ssh-block": 1, "tunnel": 1,
                                  "gpu-outside-job": 1, "process-outside-job": 1, "outbound-ssh": 1, "gpu-per-node": None,
-                                 "container-outside-slurm": 1, "disk-hard": 24,
-                                 "disk-warn": 168, "scratch-purge": None,
+                                 "container-outside-slurm": 1, "disk-hard": 24, "scratch-purge": None,
                                  "maintenance-cancel": None, "maintenance-move": None})  # fmt: skip
 
     def test_the_sites_table_sets_a_tiers_hours(self):
-        self.assertEqual(notices.repeat_seconds("io-heavy", {"resource": 2}), 7200)
+        self.assertEqual(notices.repeat_seconds("gpu-idle", {"resource": 2}), 7200)
         self.assertEqual(
-            notices.repeat_seconds("disk-warn", {"resource": 2}), 168 * 3600, "the others default"
+            notices.repeat_seconds("disk-hard", {"resource": 2}), 24 * 3600, "the others default"
         )
 
     def test_a_table_names_only_known_tiers_each_with_hours(self):
         self.assertEqual(notices.check_table({"resource": 1, "limit": 24.0}), "")
         self.assertIn("unknown tiers ['event']", notices.check_table({"event": 1}))
         self.assertIn("['limit', 'resource']", notices.check_table({"resource": 0, "limit": True}))
+
+    def test_a_retired_tier_is_accepted_and_read_by_nothing(self):
+        """Every config the role wrote before 2026-12-14 holds the role's default table,
+        warning: 168 included: the tool takes it and drops the tier, as it does a
+        CONFIG_RETIRED key (cluster_tools.config)."""
+        table = {"resource": 1, "limit": 24, "warning": 168}
+        self.assertEqual(notices.check_table(table), "")
+        self.assertEqual(table, {"resource": 1, "limit": 24})
+        self.assertNotIn("warning", notices.TIERS)
+        self.assertNotIn("warning", notices.KINDS.values())
 
     def test_the_roles_default_is_the_tools_default(self):
         """The role's table (the site's setting) and the tool's own default for a config

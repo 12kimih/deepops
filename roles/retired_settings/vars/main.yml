@@ -16,10 +16,10 @@ retired_settings:
   has_gpus: nothing; the component map reads each host's GPUs from its own facts (hardware gpus on dcgm_exporter in roles/deploy_defaults/vars/main.yml, roles/facts gpus.fact), so the exporter runs, and Prometheus scrapes it, only where they are
   rsyslog_server_udp_port: nothing; the log server listens on TCP only (rsyslog_server_tcp_port), which every client forwards over, and rsyslog cannot tell a spoofed UDP sender
   raid_metrics_storcli: raid_storcli in roles/raid_defaults, the one storcli path roles/raid_metrics and roles/raid_policy share
-  slurm_usage_report_notify_repeat_hours: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day, warning 1 week
-  slurm_usage_report_disk_repeat_days: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day, warning 1 week
-  slurm_usage_report_io_repeat_hours: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day, warning 1 week
-  slurm_usage_report_ssh_repeat_hours: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day, warning 1 week
+  slurm_usage_report_notify_repeat_hours: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day
+  slurm_usage_report_disk_repeat_days: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day
+  slurm_usage_report_io_repeat_hours: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day
+  slurm_usage_report_ssh_repeat_hours: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day
   node_user_policy_people_uid_min: people_uid_min in roles/people_defaults, the one range of a person's UIDs (node_user_policy, egress_policy and move-home-dirs read it)
   node_user_policy_people_uid_max: people_uid_max in roles/people_defaults, the one range of a person's UIDs (node_user_policy, egress_policy and move-home-dirs read it)
   slurm_backup_database: slurm_accounting_database in roles/slurm_paths, the one name of the accounting database (StorageLoc, its grant, the backup)
@@ -35,12 +35,12 @@ retired_settings:
   scratch_space_purge_burst_files: nothing (owner 2026-11-29); the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)
   scratch_space_purge_burst_share: nothing (owner 2026-11-29); the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)
   scratch_space_purge_burst_window: nothing (owner 2026-11-29); the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)
-  slurm_usage_report_io_top_jobs: nothing (owner 2026-12-01); a person is told by their own share of the disk time (slurm_usage_report_io_share), their jobs on every node and their logins summed, not as one of a node's top jobs
-  slurm_usage_report_io_advice: nothing (owner 2026-11-29); the I/O notice states the node, its share of the disk and the job, facts only, with no advice line
+  slurm_usage_report_io_top_jobs: nothing (owner 2026-12-01); a person is judged by their own share of the disk time (slurm_usage_report_io_share), their jobs on every node and their logins summed, not as one of a node's top jobs
+  slurm_usage_report_io_advice: nothing (owner 2026-11-29); the I/O rule's DM states facts only, with no advice line
   slurm_usage_report_notify: nothing (owner decision 12, 2026-11-28); the owners of jobs leaving their GPUs idle always get a DM, and the status channel names them as text, never a mention
-  slurm_usage_report_disk_notify: nothing (owner decision 12, 2026-11-28); a person past a disk level always gets a DM, and the disk card names them as text, never a mention
-  slurm_usage_report_disk_fill_mentions: nothing (owner 2026-12-01); a fuller filesystem's largest people are told nothing, each person being told of their own levels (slurm_usage_report_notice_repeat_hours)
-  slurm_usage_report_disk_fill_top: nothing (owner 2026-12-01); a fuller filesystem's largest people are told nothing, each person being told of their own levels (slurm_usage_report_notice_repeat_hours)
+  slurm_usage_report_disk_notify: nothing (owner decision 12, 2026-11-28); a person at a disk hard limit always gets a DM, and the disk card names everyone past a level as text, never a mention
+  slurm_usage_report_disk_fill_mentions: nothing (owner 2026-12-01); a fuller filesystem's largest people are told nothing, each person's own levels being on the disk card and in their usage storage
+  slurm_usage_report_disk_fill_top: nothing (owner 2026-12-01); a fuller filesystem's largest people are told nothing, each person's own levels being on the disk card and in their usage storage
   slurm_usage_report_cancel_warn_hours: nothing; a rule acts when its condition holds and tells the person after (the idle GPU cancel in the run that finds a job idle slurm_usage_report_cancel_after_hours)
   slurm_usage_report_io_cancel_warn_hours: nothing; a rule acts when its condition holds and tells the person after (the I/O cancel in the run that finds the disk held slurm_usage_report_io_cancel_after_hours)
   cluster_disk_fill_fraction: nothing (owner 2026-12-01); how full a filesystem is shows on the disk card's gauge, and nobody is told of it

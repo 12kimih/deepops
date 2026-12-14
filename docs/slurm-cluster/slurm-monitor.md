@@ -497,9 +497,10 @@ many run, as each host counts them (`host_evidence_docker_unmanaged_stale`).
 A project past its warn level (`DiskQuotaProjectOverWarnLevel`) is its owners' to act
 on: `owners` in `disk_quota_projects` (active people of the roster; a deploy refuses
 anyone else), and for the shared data's budget the requesters who hold the larger half
-of it, by its ledger (shared-space.md: nobody is written down). They get the disk DM,
-with their own entries listed, and see the project in `usage storage`; without owners the
-alert is the administrators'. One person's failed `user@UID.service` is their own and alerts no one;
+of it, by its ledger (shared-space.md: nobody is written down). The daily disk card
+names it; they see the project in `usage storage` and get the disk DM, with their own
+entries listed, once it reaches its limit; without owners the alert is the
+administrators'. One person's failed `user@UID.service` is their own and alerts no one;
 `prometheus_user_managers_failed` (3) people's on one host is the host's
 (`HostUserManagersFailed`).
 
@@ -755,12 +756,12 @@ and everyone past a warn level or at a hard limit there, worst first, each named
 The thread lists each filesystem's people, every one, largest first (the roster's active
 logins, `slurm_usage_report_people`), with their day's growth and levels; everyone else
 there (root, the services, people who left) in a table of their own; and the projects.
-The thread takes as many replies as Slack's limits need: no list is cut. The people past
-a level get a DM when they first pass it or a higher one, then by its tier of
-`slurm_usage_report_notice_repeat_hours`: daily at a hard limit (their writes fail),
-weekly past a warn level. Nobody is told how full a filesystem is: its gauge shows it, and
-each person is told of their own levels alone (owner 2026-12-01). The card names
-everyone past a level every day. Who was told when is kept in `disk.json` beside the hourly state.
+The thread takes as many replies as Slack's limits need: no list is cut. The people at
+a hard limit, enforced (their writes fail) or announced, get a DM at once, then daily
+(the limit tier of `slurm_usage_report_notice_repeat_hours`); past a warn level nobody
+gets one (owner 2026-12-14: no notice ahead of a limit). Nobody is told how full a
+filesystem is: its gauge shows it (owner 2026-12-01). The card names everyone past a
+level every day. Who was told when is kept in `disk.json` beside the hourly state.
 A host whose usage was not reported in the last hour is named, since its figures are
 older. `--disk` with `--dry-run` or `--to` previews it. `--disk --at 'YYYY-MM-DD HH:MM'`
 draws that day's report again as of that local time from what Prometheus held then (its

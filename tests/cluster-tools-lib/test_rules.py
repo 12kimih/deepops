@@ -319,7 +319,8 @@ class Agreement(unittest.TestCase):
 
     def test_a_project_the_caller_answers_for_is_a_place_of_the_disk_row(self):
         """Owner 2026-12-04: a project past a level is its owners' to act on, so their
-        `usage storage` shows it, judged as their DM is (disk_report.projects_owned)."""
+        `usage storage` shows it, judged as disk_report.projects_owned judges it; past its
+        warn level it gets no DM (owner 2026-12-14)."""
         prom = FakeProm(
             'disk_quota_project_used_bytes{filesystem="/home",project="data",host="n1"} 950\n'
             'disk_quota_project_limit_bytes{filesystem="/home",project="data",host="n1",kind="warn"} 900\n'
@@ -332,7 +333,7 @@ class Agreement(unittest.TestCase):
         self.assertEqual(rules.disk("lee", cfg, prom, NOW).state, "ok", "not an owner: not theirs")
         rows = disk_report.projects_owned(disk_report.collect(prom, NOW))
         self.assertEqual([(r[2], r[5]) for r in rows], [("data", "kim")])
-        self.assertEqual(disk_report.row_kind(disk_report.project_key(rows[0])), "disk-warn")
+        self.assertFalse(disk_report.at_hard(disk_report.project_key(rows[0])), "past its warn level: no DM")
         text = disk_report.project_dm_text(rows[0])
         self.assertIn("프로젝트 `data`", text)
         self.assertNotIn("내 현황", text)
@@ -386,8 +387,8 @@ class Agreement(unittest.TestCase):
     def test_io_is_the_callers_share_and_time_held_of_each_measured_disk(self):
         """A part per measured mount: the caller's share of its disk time and how long
         they held it (the share or more while its clients were slow) within the rule's
-        window, due a notice from the notice's time of it, as the enforcer judges it
-        (owner 2026-12-03: a share alone tells no one)."""
+        window, warned from io_minutes of it, as the enforcer judges it (owner 2026-12-03:
+        a share alone tells no one; owner 2026-12-14: no DM comes before a cancel)."""
         cfg = {"io": {"share": 0.4, "minutes": 15, "mounts": ["/data", "/home"]}}
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1200)) as asked:
             kim = rules.io("kim", cfg, judging(cfg))
@@ -400,23 +401,24 @@ class Agreement(unittest.TestCase):
         )
         self.assertEqual(
             kim.parts[1].limit,
-            "I/O 점유율 40% 이상, 응답 시간 0.1초 초과 노드 1대 이상: 누적 15분 DM 알림",
+            "I/O 점유율 40% 이상, 응답 시간 0.1초 초과 노드 1대 이상",
             "how slow is slow, in figures (owner 2026-12-04)",
         )
         self.assertEqual(
             kim.parts[0].limit,
-            "I/O 점유율 40% 이상, 응답 지연 노드 1대 이상: 누적 15분 DM 알림",
+            "I/O 점유율 40% 이상, 응답 지연 노드 1대 이상",
             "no figure known",
         )
+        self.assertEqual(kim.parts[1].when, "", "no DM said")
         self.assertEqual(park.state, "ok")
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(600)):
-            self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "under the notice's time")
+            self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "under io_minutes")
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1200, now=False)):
             self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "nothing held now")
 
-    def test_io_says_a_cancel_ahead_from_the_notices_time(self):
-        """The I/O cancel (owner 2026-12-03, by person 2026-12-04): from the notice's
-        time the caller's jobs there are on their way to the cancel."""
+    def test_io_says_a_cancel_ahead_from_io_minutes(self):
+        """The I/O cancel (owner 2026-12-03, by person 2026-12-04): from io_minutes held
+        the caller's jobs there are on their way to the cancel."""
         cfg = {"io": {"share": 0.25, "minutes": 15, "mounts": ["/home"], "cancel_after_hours": 1,
                       "cancel_window_hours": 3}}  # fmt: skip
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1800, proven=False)):
@@ -428,18 +430,18 @@ class Agreement(unittest.TestCase):
         self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상"))
         self.assertEqual(
             kim.limit,
-            "I/O 점유율 25% 이상, 응답 시간 0.1초 초과 노드 1대 이상: 누적 15분 DM 알림, 1시간 자동 취소 (최근 3시간)",
+            "I/O 점유율 25% 이상, 응답 시간 0.1초 초과 노드 1대 이상: 누적 1시간 자동 취소 (최근 3시간)",
         )
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(600)):
-            self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "under the notice's time")
+            self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "under io_minutes")
 
     def test_the_io_row_says_which_cancel_is_on_report_only(self):
         """2026-12-06: a cancel the site only records for now is said as that wherever
         the rule's levels are, so nobody reads a cancel that is not in force."""
-        both = rules.io_limit(0.25, 1800, 1, 3, 0.1)
+        both = rules.io_limit(0.25, 1, 3, 0.1)
         self.assertNotIn("기록만", both)
         self.assertEqual(
-            rules.io_limit(0.25, 1800, 1, 3, 0.1, rules.io_report_only({"end_processes": "report"})),
+            rules.io_limit(0.25, 1, 3, 0.1, rules.io_report_only({"end_processes": "report"})),
             both + ", 로그인 노드 프로세스: 시행 전 (기록만)",
         )
         self.assertEqual(
@@ -457,7 +459,9 @@ class Agreement(unittest.TestCase):
         cfg = {"io": {"share": 0.25, "minutes": 15, "mounts": ["/home"], "cancel_after_hours": 1,
                       "cancel_window_hours": 3}}  # fmt: skip
         with mock.patch.object(io_report, "collect", return_value=data):
-            self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "warn", "no node named: told only")
+            self.assertEqual(
+                rules.io("kim", cfg, judging(cfg)).state, "warn", "no node named: no cancel ahead"
+            )
             cfg["io"]["login_hosts"] = ["srv"]
             kim = rules.io("kim", cfg, judging(cfg))
         self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상"))
@@ -639,10 +643,11 @@ class NobodyTold(unittest.TestCase):
             self.assertEqual((row.state, row.when), ("warn", when))
 
     def test_the_io_limit_names_no_dm(self):
-        self.assertIn("DM 알림", rules.io_limit(0.25, 1800, 1, 3, 0.1))
-        alone = rules.io_limit(0.25, 900, 0, 3, 0.1, told=False)
-        cancel = rules.io_limit(0.25, 900, 1, 3, 0.1, told=False)
+        """Owner 2026-12-14: no DM comes before the cancel, on any cluster."""
+        alone = rules.io_limit(0.25, 0, 3, 0.1)
+        cancel = rules.io_limit(0.25, 1, 3, 0.1)
         self.assertNotIn("알림", alone + cancel)
+        self.assertEqual(alone, "I/O 점유율 25% 이상, 응답 시간 0.1초 초과 노드 1대 이상")
         self.assertIn("누적 1시간 자동 취소 (최근 3시간)", cancel)
 
     def test_the_scratch_cleanup_goes_from_its_listing(self):

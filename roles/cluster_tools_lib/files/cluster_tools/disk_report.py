@@ -4,7 +4,7 @@
     (text, blocks), thread = render(data, people=...)
     over_warn(data)                        -> the people past a warn level, with figures
     row_key(row)                           -> the key of a person's notices (cluster_tools.notices)
-    row_kind(key)                          -> that key's notice kind (its tier)
+    at_hard(key)                           -> whether that key is of a hard limit, the one told
     purge = collect_purge(prometheus)      -> each person's files the scratch cleanup lists
     purge_key(user, entry), purge_dm_text(user, entry)
 
@@ -18,11 +18,11 @@ services, people who left) in a table of their own; the projects (directory tree
 one limit). Everyone past a warn level is named: the
 warn level only notifies, and the hard limit is the one the kernel enforces (over NFS the
 refusal reaches a program at a later write, fsync or close: docs/deepops/disk-quota.md).
-A person is told by DM when they first pass a level, every day at a hard limit, and
-again every repeat_days while past the same warn level; the card names everyone past a
+A person is told by DM at a hard limit, enforced or announced, at once and then every
+day, and never at a warn level (owner 2026-12-14); the card names everyone past a
 level every day, as text, never a mention. How full a filesystem is shows on its gauge
-alone: nobody is told of it, a person being told of their own levels (owner 2026-12-01:
-a second notice of the same people, retired). The thread lists each
+alone: nobody is told of it (owner 2026-12-01: a second notice of the same people,
+retired). The thread lists each
 filesystem's folders worth cleaning (cluster_tools.cleanup's metrics: unused past the
 stale period, the largest and longest unused first). It reads
 Prometheus and changes nothing;
@@ -53,8 +53,8 @@ OTHERS_TITLE = cards.TITLES["other_accounts"]
 PEOPLE_TITLE = cards.TITLES["per_user"]
 # When a host's usage is older than this, the report says so (the alert fires at an hour).
 STALE = 3600
-# A daily timer runs a little earlier or later each day: a notice due every N days may
-# go this much early (cluster_tools.notices), so a weekly one never slips to the eighth day.
+# A daily timer runs a little earlier or later each day: a notice due every day may go
+# this much early (cluster_tools.notices), so it never slips to the next day's run.
 LEEWAY = 3600
 # The command that shows a person their own use, on any host (cluster_tools.disk_usage):
 # every notice and refusal about disk use names it.
@@ -304,7 +304,7 @@ def projects_owned(data, owner=None):
 
 def project_key(row):
     """A row of projects_owned's key in the notices' record, as row_key's: " hard" at a
-    hard limit (row_kind reads it)."""
+    hard limit (at_hard reads it)."""
     host, filesystem, project, _, levels, owner = row
     return f"{host} {filesystem} project {project} {owner}" + (" hard" if levels[0][3] == "hard" else "")
 
@@ -328,8 +328,8 @@ def part_lines(found):
 
 
 def project_dm_text(row, data=None):
-    """The note to an owner of a project past a level, facts only: where, which
-    project, how much, the level passed, and the parts of it that are theirs (DATA's
+    """The note to an owner of a project at its hard limit (no other is told), facts
+    only: where, which project, how much, the limit, and the parts of it that are theirs (DATA's
     parts: the shared data's entries they asked for)."""
     place, amount, state, _ = describe(row[:5])
     mine = parts_of(data or {}, row[:3], row[5])
@@ -347,13 +347,14 @@ def state_of(kind):
 
 def row_key(row):
     """A row of over_warn's key in the notices' record: "host filesystem user" past a warn
-    level, with " hard" at a hard limit, so a level going up is told at once."""
+    level, with " hard" at a hard limit (at_hard reads it)."""
     return " ".join(row[:3]) + (" hard" if row[4][0][3] == "hard" else "")
 
 
-def row_kind(key):
-    """The notice kind (cluster_tools.notices.KINDS) of a row_key."""
-    return "disk-hard" if key.endswith(" hard") else "disk-warn"
+def at_hard(key):
+    """Whether a row_key or project_key is of a hard limit: the one level a person is
+    told of (notices kind disk-hard)."""
+    return key.endswith(" hard")
 
 
 # The NFS exports the clients mount, as their mounts name them ("server:/path",
@@ -484,8 +485,8 @@ def render(data, *, people=(), stale_days=0):
     """The summary card (text, blocks) and the thread [(text, blocks)]. The card has a
     part per filesystem: its gauge, its largest users (cards.ranked, among PEOPLE) and
     everyone past a level there, each a bullet named as text: the status channel is a
-    public record and never mentions anyone (decision 12, 2026-11-28; the people are told
-    by DM, and the DM alone says what a limit means for their jobs). Then the projects past a level. The thread holds each
+    public record and never mentions anyone (decision 12, 2026-11-28; the people at a hard
+    limit are told by DM, and the DM alone says what it means for their jobs). Then the projects past a level. The thread holds each
     filesystem's people, every one, everyone else, the projects and the folders worth
     cleaning. With no PEOPLE (no roster) every user is ranked."""
     stamp = dates.day(data["now"])
@@ -561,38 +562,32 @@ def render(data, *, people=(), stale_days=0):
     return (text, card), thread
 
 
-def margins(row):
-    """(over, left) of a row of over_warn, as texts ("" for none): how far past the level
-    it names the person is, and, past a warn level only, how much is left to the hard
-    limit. The figures a notice states beside the usage and the level (owner 2026-12-05)."""
-    _, what, used, level, kind, hard = amounts(row)
+def overage(row):
+    """How far past the level it names the person of a row of over_warn is, as text (""
+    for not past it): the figure a notice states beside the usage and the level (owner
+    2026-12-05)."""
+    _, what, used, level, _, _ = amounts(row)
     figure = size if what == "space" else files
-    over = figure(used - level) if used > level else ""
-    left = figure(hard - used) if kind == "warn" and hard > used else ""
-    return over, left
+    return figure(used - level) if used > level else ""
 
 
 def dm_text(row, holds=False):
-    """The note to someone past a level, facts only (owner 2026-11-29), in figures
-    (owner 2026-12-05): where, how much and the level passed; under it how far past it
-    (margins), the moment an announced limit starts (starts_at) and what the hard limit
-    does, with HOLDS the hold on new Slurm jobs too (consequences): from that moment
-    where the person is past a limit only announced, now where it is enforced, on
-    reaching it where they are past the warn level only."""
-    place, amount, state, hard = describe(row)
+    """The note to someone at a hard limit (a row of over_warn at_hard: no other is told),
+    facts only (owner 2026-11-29), in figures (owner 2026-12-05): where, how much and the
+    limit; under it how far past it (overage), the moment an announced limit starts
+    (starts_at) and what the limit does, with HOLDS the hold on new Slurm jobs too
+    (consequences): from that moment where it is only announced, else now."""
+    place, amount, state, _ = describe(row)
     entry, limit = row[3], amounts(row)[5]
-    over, left = margins(row)
+    over = overage(row)
     facts = [f"`{place}` 사용량 {amount}: {state}"]
     if over:
         facts.append(f"- 초과량: {over}")
-    if left:
-        facts.append(f"- 한도까지: {left}")
     announced = bool(limit) and not enforced(entry)
     if announced:
         facts.append(f"- 한도 적용 시작: {starts_at(entry)}")
     if limit:
-        when = "한도 도달 시" if not hard else "적용 시작 시점부터" if announced else "현재"
-        facts.append(f"- {when}: {consequences(holds)}")
+        facts.append(f"- {'적용 시작 시점부터' if announced else '현재'}: {consequences(holds)}")
     return "\n".join(facts)
 
 

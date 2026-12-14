@@ -340,7 +340,7 @@ def disk(user, cfg, prom, now):
         (k for k in users if k[2] == user and disk_report.limited(users[k])), key=disk_report.place_key
     )
     # The projects the caller answers for (disk_quota_project_owner), each a place of
-    # its own, as their DM judges them (disk_report.projects_owned).
+    # its own, as disk_report.projects_owned judges them.
     # and the ones they hold a part of (the shared data's entries they asked for).
     owned = sorted(
         (
@@ -370,7 +370,7 @@ def _disk_part(rule, key, entry):
     _, used, state, at_hard = disk_report.describe(found)
     _, what, _, _, _, hard = disk_report.amounts(found)
     figure = disk_report.size(hard) if what == "space" else render.files(hard)
-    over = disk_report.margins(found)[0]
+    over = disk_report.overage(found)
     stands = tr("{used} ({over} 초과)").format(used=used, over=over) if over else used
     held = bool(rule.get("holds_on"))
     if at_hard and not disk_report.enforced(entry):
@@ -479,30 +479,21 @@ def scratch(user, cfg, prom, now):
     )
 
 
-def io_limit(share, notice, cancel=0, window=0, slow_at=None, report=(), nodes=1, told=True):
+def io_limit(share, cancel=0, window=0, slow_at=None, report=(), nodes=1):
     """The I/O rule's levels, as the rule row says them, in figures: what holding a
     mount is (io_report.over_words: the share, the response time, SLOW_AT seconds,
-    past which a node is slow, and how many NODES are), the time of it, added up within WINDOW hours, the DM
-    goes at (NOTICE seconds; none where nobody is TOLD), and the cancel's (CANCEL hours,
-    0: none). REPORT: the kinds of source ("job", "process") whose cancel the site only
-    records for now."""
+    past which a node is slow, and how many NODES are) and the time of it, added up within
+    WINDOW hours, the cancel comes at (CANCEL hours, 0: none); no DM comes before it
+    (owner 2026-12-14). REPORT: the kinds of source ("job", "process") whose cancel the
+    site only records for now."""
     from . import io_report
     from .render import span
 
     over = io_report.over_words(share, slow_at, nodes)
-    if not told:
-        if not cancel:
-            return over
-        text = tr("{over}: 누적 {held} 자동 취소 (최근 {window})").format(
-            over=over, held=span(cancel * 3600), window=span(window * 3600)
-        )
-        kinds = [tr(IO_KINDS[k]) for k in ("job", "process") if k in report]
-        return f"{text}, {', '.join(kinds)}: {tr(io_report.REPORT_ONLY)}" if kinds else text
-    text = tr("{over}: 누적 {held} DM 알림").format(over=over, held=span(notice))
     if not cancel:
-        return text
-    text = tr("{text}, {held} 자동 취소 (최근 {window})").format(
-        text=text, held=span(cancel * 3600), window=span(window * 3600)
+        return over
+    text = tr("{over}: 누적 {held} 자동 취소 (최근 {window})").format(
+        over=over, held=span(cancel * 3600), window=span(window * 3600)
     )
     kinds = [tr(IO_KINDS[k]) for k in ("job", "process") if k in report]
     return f"{text}, {', '.join(kinds)}: {tr(io_report.REPORT_ONLY)}" if kinds else text
@@ -523,9 +514,10 @@ def io(user, cfg, prom):
     """Where the caller stands on each measured export against the I/O rule
     (cluster_tools.io_report), a part each: their share over the last minutes, and how
     long they held the mount (the share or more while its clients were slow) within the
-    rule's window, against the DM's and the cancel's time of it. Their logins on the
-    nodes the report names processes on (the rule's login_hosts) count toward a cancel
-    ahead like their jobs: which process it will be is the report's to say."""
+    rule's window, against the cancel's time of it; held the rule's minutes or more, the
+    row warns, as the status channel's hour line names them. Their logins on the nodes
+    the report names processes on (the rule's login_hosts) count toward a cancel ahead
+    like their jobs: which process it will be is the report's to say."""
     from . import io_report
     from .render import span
 
@@ -540,24 +532,23 @@ def io(user, cfg, prom):
         return unknown("io-heavy", "Prometheus의 I/O 규칙 없음")
     share, minutes = judged["share"], int(rule["minutes"])
     cancel, window = float(rule.get("cancel_after_hours") or 0), float(rule.get("cancel_window_hours") or 3)
-    told = tells(cfg)
-    notice = minutes * 60
+    held_minimum = minutes * 60
     report = io_report.collect(prom, rule["mounts"], minutes, window * 3600, user=user)
     mine = {p["mount"]: p for p in report["people"] if p["user"] == user}
 
     def part(mount):
-        limit = io_limit(share, notice, cancel, window, report["mounts"].get(mount, {}).get("slow_at"),
-                         io_report_only(rule), judged["slow_nodes"], told)  # fmt: skip
+        limit = io_limit(share, cancel, window, report["mounts"].get(mount, {}).get("slow_at"),
+                         io_report_only(rule), judged["slow_nodes"])  # fmt: skip
         p = mine.get(mount)
         if p is None:
             return Part(mount, f"{tr(IO_SHARE)} {io_report.percent(0.0)}", limit, "ok", "")
         figure = tr("{share}, 누적 {held}").format(
             share=f"{tr(IO_SHARE)} {io_report.percent(p['share'])}", held=span(p["held"])
         )
-        if p["now"] and p["held"] >= notice:
+        if p["now"] and p["held"] >= held_minimum:
             if cancel and io_report.targets(p, share, unnamed=rule.get("login_hosts") or ()):
                 return Part(mount, figure, limit, "act", tr("자동 취소 대상"))
-            return Part(mount, figure, limit, "warn", tr("알림") if told else "")
+            return Part(mount, figure, limit, "warn", "")
         return Part(mount, figure, limit, "ok", "")
 
     return places("io-heavy", [part(mount) for mount in sorted(rule["mounts"])])

@@ -74,8 +74,6 @@ EN = {
     "삭제 없음": "nothing removed",
     "{day}부터 정리": "removed from {day}",
     "{over}: 누적 {held} 자동 취소 (최근 {window})": "{over}: cancelled after {held} in total (last {window})",
-    "{over}: 누적 {held} DM 알림": "{over}: DM after {held} in total",
-    "{text}, {held} 자동 취소 (최근 {window})": "{text}, cancelled after {held} (last {window})",
     "잡": "job",
     "로그인 노드 프로세스": "login node process",
     "Prometheus의 I/O 규칙 없음": "no I/O rule in Prometheus",

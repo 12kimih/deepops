@@ -21,8 +21,9 @@ One command for the questions a stall asks, so the answer is not a hand analysis
             shows as a condition whose share is far above the rest's.
   episodes  each stall, with what the server and its logins did in it.
   replay    the I/O rule (cluster_tools.io_report) run over the period: who would have
-            been told and when a job or login would have been ended, under the rule's
-            sign of slow clients and under other signs, to judge the sign.
+            been named (the hourly line, at io_minutes held) and when a job or login
+            would have been ended, under the rule's sign of slow clients and under other
+            signs, to judge the sign.
   bases     with --bases: each person's time holding the disk on each basis of the
             share (the client-side estimate, its proven part, the NFS server's measure,
             roles/nfsd_usage) and the samples where the bases name different people:
@@ -238,11 +239,11 @@ def fetch_rule(prom, mount, start, end):
     }
 
 
-def replay(data, sign, share, slow, stall, notice, after, window, nodes=1):
+def replay(data, sign, share, slow, stall, named, after, window, nodes=1):
     """[(kind, user, time, cumulative seconds, share)] of the rule over DATA: a person
     holds while their share over 15 minutes is at SHARE or more and SIGN was true in
-    those minutes; told ("told") at NOTICE cumulative seconds within WINDOW while
-    holding, ended ("ended") at AFTER, whether told or not. One of each per window: what
+    those minutes; named ("named": the hourly line, no DM) at NAMED cumulative seconds
+    within WINDOW while holding, ended ("ended") at AFTER. One of each per window: what
     the rule does next depends on what it ended."""
     times = sorted(data["total"])
     seconds = defaultdict(dict)
@@ -292,14 +293,14 @@ def replay(data, sign, share, slow, stall, notice, after, window, nodes=1):
             parts = [part(x) for x in recent if x in seconds[user]]
             mean = sum(parts) / len(parts) if parts else 0.0
             held[t] = mean if mean >= share and any(slow_then(user, x) for x in recent) else 0.0
-        told = ended = None
+        first = ended = None
         for t in times:
             if not held[t]:
                 continue
             total = sum(RULE_STEP for x in range(t - window + RULE_STEP, t + 1, RULE_STEP) if held.get(x))
-            if total >= notice and (told is None or t - told >= window):
-                told = t
-                events.append(("told", user, t, total, held[t]))
+            if total >= named and (first is None or t - first >= window):
+                first = t
+                events.append(("named", user, t, total, held[t]))
             if total >= after and (ended is None or t - ended >= window):
                 ended = t
                 events.append(("ended", user, t, total, held[t]))
@@ -362,16 +363,16 @@ def report(rows, splits, out):
 def report_replay(data, figures, events, out):
     print("\n== replay of the I/O rule", file=out)
     print(
-        f"share {figures['share']:.0%}, slow {figures['slow']:g} s, told at {figures['notice'] / 60:g} min, "
+        f"share {figures['share']:.0%}, slow {figures['slow']:g} s, named at {figures['named'] / 60:g} min, "
         f"ended at {figures['after'] / 60:g} min, within {figures['window'] / 3600:g} h",
         file=out,
     )
     for sign, title in SIGNS.items():
         found = replay(data, sign, **figures)
-        told = [e for e in found if e[0] == "told"]
+        named = [e for e in found if e[0] == "named"]
         ended = [e for e in found if e[0] == "ended"]
         print(
-            f"{sign:7s} {title:55s} told {len(told):3d} ({len({e[1] for e in told})} people)  "
+            f"{sign:7s} {title:55s} named {len(named):3d} ({len({e[1] for e in named})} people)  "
             f"ended {len(ended):3d} ({len({e[1] for e in ended})} people)",
             file=out,
         )
@@ -489,7 +490,7 @@ def main(argv=None, out=sys.stdout):
         return 0
     figures = {
         "share": given["share"], "slow": slow, "stall": stall, "nodes": args.nodes or rule.get("slow_nodes") or 1,
-        "notice": given["minutes"] * 60, "after": round(given["after"] * 3600), "window": round(given["window"] * 3600),
+        "named": given["minutes"] * 60, "after": round(given["after"] * 3600), "window": round(given["window"] * 3600),
     }  # fmt: skip
     report_replay(fetch_rule(prom, args.mount, start, end), figures, args.events, out)
     return 0

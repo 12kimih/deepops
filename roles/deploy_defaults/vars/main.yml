@@ -183,7 +183,7 @@ deepops_component_registry:
       - {switch: "{{ server_enable_monitoring }}", group: server-cluster}
     needs: [docker, nvidia_container_toolkit]
   # Text files node_exporter publishes; the report reads Prometheus.
-  # Each job's and login's I/O on every node, for the I/O notices and dashboards.
+  # Each job's and login's I/O on every node, for the I/O rule and dashboards.
   io_usage:
     user: [tool_usage_io]
     rules:

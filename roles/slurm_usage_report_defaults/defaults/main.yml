@@ -25,7 +25,8 @@ slurm_usage_report_cancel_after_hours: "{{ slurm_usage_report_idle_hours }}"
 # (user_mount:disk_share:heavy, roles/prometheus rules io-usage.yml). The steps count
 # how long that held within the last io_cancel_window_hours, added up, so the load split
 # over many jobs and stalls that come and go count as what they are: io_minutes of it
-# and the person is told (roles/slurm_usage_report).
+# and the person is named in the day message's hourly line and warned in `usage io`;
+# no DM comes before the cancel (owner 2026-12-14).
 slurm_usage_report_io_share: 0.4
 # One node's few writes pass the slow mark now and then with the disk as it always is;
 # a person who holds the disk slows most nodes (scripts/deepops/nfs_stalls.py replays it).
@@ -51,23 +52,22 @@ slurm_usage_report_io_busy: 0.9
 slurm_usage_report_io_cancel_after_hours: 0
 slurm_usage_report_io_cancel_window_hours: 3
 # What the rule does with each kind of source once its cancel is due: enforce (it
-# cancels the job, ends the login process), or report (everything is worked out, the
-# person's DM names what the cancel would take and says it is not in force, nothing is
-# cancelled, and the administrators get the day's list). A way to watch a new cancel on
-# the site's own load before it acts.
+# cancels the job, ends the login process, then tells the person), or report
+# (everything is worked out, nothing is cancelled and nobody is told, and the
+# administrators get the day's list). A way to watch a new cancel on the site's own
+# load before it acts.
 slurm_usage_report_io_cancel_jobs: enforce
 slurm_usage_report_io_end_processes: enforce
 
 # How often each DM is told again while what it says lasts, in hours, by its tier
 # (owner 2026-12-03; cluster_tools.notices.KINDS puts each kind in one): a resource held
-# from others now (jobs leaving their GPUs idle, a heavy share of the shared disk while
-# its clients are slow, new SSH sessions at the warning level or refused, a tunnel
-# program or a port open to the outside), a limit reached or a state counted once a day
-# (a disk hard limit: writes fail; a container outside Slurm), a warning level (a disk
-# warn level). An
-# event (a removal date, a cancel ahead) is told once. A level going up is told at once.
+# from others now (jobs leaving their GPUs idle, new SSH sessions at the warning level or
+# refused, a tunnel program or a port open to the outside), a limit reached or a state
+# counted once a day (a disk hard limit, enforced or announced: writes fail; a container
+# outside Slurm). An event (a removal date, a cancel ahead) is told once. A disk warn
+# level gets no DM (owner 2026-12-14), and the tool ignores a warning tier a site still
+# sets (cluster_tools.notices RETIRED_TIERS).
 # Not read where nobody is told (cluster_person_notices false): nothing is told, or again.
 slurm_usage_report_notice_repeat_hours:
   resource: 1
   limit: 24
-  warning: 168

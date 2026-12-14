@@ -4,11 +4,12 @@
     keys = due(current, told, now, repeat, leeway=0, forget=None)
     ... tell each of keys; once a notice reached them:  told[key] = now
 
-Every DM repeats by one of four tiers (owner 2026-12-03), decided here for each kind
-(KINDS): a resource held from others now (an idle GPU, the shared disk's I/O, new SSH
-sessions) every hour; a limit reached (writes failing) every day; a warning level every
-week; an event (a removal date, a maintenance window's cancel) once. The hours of each are the site's
-(TABLE, DEFAULT_HOURS). A level going up is a key of its own, so it is told at once.
+Every DM repeats by one of three tiers (owner 2026-12-03), decided here for each kind
+(KINDS): a resource held from others now (an idle GPU, new SSH sessions) every hour; a
+limit reached (writes failing) every day; an event (a removal date, a maintenance
+window's cancel) once. The hours of each are the site's (TABLE, DEFAULT_HOURS). No DM
+comes at a warning level any more (owner 2026-12-14: a disk warn level, the I/O rule
+before its cancel); the warning tier is retired (RETIRED_TIERS).
 
 TOLD ({key: Unix time of the last notice}) is the caller's, kept in its state file; a
 key is a person, or a person and what they are told about. A key in CURRENT is due when
@@ -57,13 +58,16 @@ SLACK, NONE = "slack", "none"
 CHANNELS = (SLACK, NONE)
 
 # The tiers with a repeat, in hours by default (the site's notice_repeat_hours).
-DEFAULT_HOURS = {"resource": 1, "limit": 24, "warning": 168}
+DEFAULT_HOURS = {"resource": 1, "limit": 24}
+# Tiers a site's table may still name, accepted and read by nothing, with the day each was
+# retired, as a tool's CONFIG_RETIRED keys are (cluster_tools.config): every config the
+# role wrote before holds the role's default table, warning included.
+RETIRED_TIERS = {"warning": "2026-12-14"}
 EVENT = "event"  # told once
 TIERS = (*DEFAULT_HOURS, EVENT)
 # Each DM kind's tier: the one place it is decided.
 KINDS = {
     "gpu-idle": "resource",  # jobs leaving their GPUs idle (cluster_tools.usage_report)
-    "io-heavy": "resource",  # a share of the shared disk's time while its clients are slow
     "ssh-warn": "resource",  # new SSH sessions at the warning level (cluster_tools.ssh_rate)
     "ssh-block": "resource",  # new logins refused
     "tunnel": "resource",  # a tunnel program running (cluster_tools.person_alerts)
@@ -74,8 +78,7 @@ KINDS = {
     # and node, as long as the job holds them
     "gpu-per-node": EVENT,
     "container-outside-slurm": "resource",  # a person's container outside Slurm, counted every minute
-    "disk-hard": "limit",  # a disk hard limit reached: writes fail
-    "disk-warn": "warning",  # a disk warn level passed
+    "disk-hard": "limit",  # a disk hard limit reached (or announced): writes fail
     "scratch-purge": EVENT,  # files to be removed on a date (cluster_tools.scratch_space)
     # jobs a maintenance window will cancel at its start (cluster_tools.maintenance_window): once
     # when the window is first seen, once a day before
@@ -152,7 +155,9 @@ def repeat_seconds(kind, table=None):
 
 def check_table(table):
     """TABLE's problems as text ("" when none): only the tiers with a repeat, each a
-    number of hours above 0."""
+    number of hours above 0, and RETIRED_TIERS, which are taken out of TABLE unread."""
+    for tier in RETIRED_TIERS:
+        table.pop(tier, None)
     unknown = sorted(set(table) - set(DEFAULT_HOURS))
     if unknown:
         return f"unknown tiers {unknown} (known: {sorted(DEFAULT_HOURS)})"

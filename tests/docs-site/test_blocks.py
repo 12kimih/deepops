@@ -135,25 +135,28 @@ class Blocks(unittest.TestCase):
                 blocks.body(DATA, bad)
 
     def test_the_io_rule_counts_added_up_time_and_cancels_only_where_the_cluster_does(self):
-        """Owner 2026-12-14: the DM at io_minutes, the cancel at its time, told after; the
-        figures are the register's, so a notice and the rules page cannot state two rules. Owner 2026-12-05:
+        """Owner 2026-12-14: no DM ahead, the cancel at its time, told after; the figures
+        are the register's, so a notice and the rules page cannot state two rules. Owner 2026-12-05:
         the notice says the rule in few words (과다 점유, the time added up);
         owner 2026-12-07: so does the rules page, with no list of the cases nothing is
         cancelled."""
         on = blocks.body(DATA, "rule:io-heavy")
         for part in ("`/home` 디스크를 쓴 시간 가운데", "최근 15분 평균 점유율이 **25% 이상**",
                      "응답이 **0.1초**보다 느린 컴퓨팅 노드가 **1대 이상**이면 **과다 점유**", "최근 **3시간**을 합산",
-                     "누적 **15분**: DM으로", "누적 **1시간**: 내 잡과 로그인 노드 프로세스 가운데 점유율이 큰 것부터, 내 점유율이 25% 미만",
+                     "누적 **1시간**: 내 잡과 로그인 노드 프로세스 가운데 점유율이 큰 것부터, 내 점유율이 25% 미만",
                      "자동으로 취소하고 알려 드립니다.",
                      "로그인 셸과 `tmux`처럼"):  # fmt: skip
             self.assertIn(part, on)
+        self.assertNotIn("누적 **15분**", on, "no DM ahead of the cancel")
         figures = ("share", "nodes", "over", "slow", "mean", "spared", "window", "notice", "cancel")
         self.assertEqual([blocks.body(DATA, f"rule:io-heavy:{f}") for f in figures],
                          ["25%\n", "1대\n", "15분\n", "0.1초\n", "5분\n", "5%\n", "3시간\n", "15분\n", "1시간\n"])  # fmt: skip
         site = self.ruled("io-heavy", io_cancel_spared_share=0.066)
         self.assertEqual(blocks.body(site, "rule:io-heavy:spared"), "6.6%\n", "2026-12-09: never 7% for 6.6%")
-        off = self.ruled("io-heavy", slurm_usage_report_io_cancel_after_hours=0)
-        self.assertIn("과다 점유가 **15분** 이어지면 DM으로", blocks.body(off, "rule:io-heavy"))
+        with_usage = {"commands": {**DATA["commands"], **NobodyTold.USAGE}}
+        off = dict(self.ruled("io-heavy", slurm_usage_report_io_cancel_after_hours=0), **with_usage)
+        self.assertIn("`usage io`로 보실 수 있습니다", blocks.body(off, "rule:io-heavy"))
+        self.assertNotIn("DM", blocks.body(off, "rule:io-heavy"))
         self.assertNotIn("취소", blocks.body(off, "rule:io-heavy"))
         self.assertNotIn("누적", blocks.body(off, "rule:io-heavy"))
         # Owner 2026-12-09: the page said login processes were cancelled while their switch
@@ -162,8 +165,8 @@ class Blocks(unittest.TestCase):
         self.assertIn("**1시간**: 내 잡 가운데", blocks.body(jobs, "rule:io-heavy"))
         self.assertNotIn("tmux", blocks.body(jobs, "rule:io-heavy"))
         self.assertEqual(blocks.body(jobs, "rule:io-heavy:targets"), "내 잡\n")
-        neither = self.ruled("io-heavy", slurm_usage_report_io_end_processes="report",
-                             slurm_usage_report_io_cancel_jobs="report")  # fmt: skip
+        neither = dict(self.ruled("io-heavy", slurm_usage_report_io_end_processes="report",
+                                  slurm_usage_report_io_cancel_jobs="report"), **with_usage)  # fmt: skip
         self.assertNotIn("취소", blocks.body(neither, "rule:io-heavy"))
         with self.assertRaises(SystemExit):
             blocks.body(off, "rule:io-heavy:cancel")
@@ -787,7 +790,7 @@ class NobodyTold(unittest.TestCase):
     def test_no_figure_of_a_notice_step(self):
         d = self.data()
         self.assertEqual(blocks.body(d, "rule:gpu-idle:cancel"), "6시간\n")
-        for gone in ("rule:gpu-idle:warn", "rule:io-heavy:notice", "rule:io-heavy:lead"):
+        for gone in ("rule:gpu-idle:warn", "rule:io-heavy:lead"):
             with self.subTest(block=gone), self.assertRaises(SystemExit):
                 blocks.body(d, gone)
 

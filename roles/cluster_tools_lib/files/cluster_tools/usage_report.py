@@ -24,15 +24,16 @@ now and what to do.
 
 With --disk it posts the day's disk usage instead (cluster_tools.disk_report, from
 the disk quota metrics): every counted filesystem and everyone past a warn level, as
-text; the people past a level get a DM when due; and the folders worth cleaning (unused
-past stale_days, cluster_tools.cleanup).
+text; the people at a hard limit get a DM when due (none at a warn level: owner
+2026-12-14); and the folders worth cleaning (unused past stale_days, cluster_tools.cleanup).
 
-With --io it tells each person who held a measured export (their share of the disk
+With --io it records each person who held a measured export (their share of the disk
 time behind it, their jobs on every node and their logins summed, at the rule's share
-(Prometheus', io_report.judged_share) or more while that export's clients were slow: cluster_tools.io_report) long enough, in one DM,
-again at its tier's repeat while it lasts, records them for the hour's line, and, with
-the I/O cancel on, cancels their largest jobs there in the run that finds they held it
-io_cancel_after_hours, then tells them.
+(Prometheus', io_report.judged_share) or more while that export's clients were slow:
+cluster_tools.io_report) io_minutes or more for the hour's line, and, with the I/O
+cancel on, cancels their largest jobs there in the run that finds they held it
+io_cancel_after_hours, then tells them by DM. No DM comes before the cancel (owner
+2026-12-14).
 
 With --ssh it tells each person who opens new SSH sessions on a login node at the
 warning level (cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM, again at its
@@ -170,7 +171,7 @@ WEEK_TITLE = cards.status_title("weekly")  # the weekly summary's (cards.status_
 # The hour record's table of each person's running GPU jobs.
 PEOPLE_TITLE = cards.TITLES["running_jobs"]
 WEEKS_KEPT = 8  # weeks of each person's numbers the weekly summary remembers
-# How long the I/O notices keep a heavy disk for the hourly line (io.json "recent").
+# How long the I/O rule keeps a heavy disk for the hourly line (io.json "recent").
 RECENT_HOURS = 2
 
 
@@ -794,7 +795,7 @@ CONFIG_KEYS = {
 }  # fmt: skip
 # Keys added after configs were written: optional, with these defaults, so the package
 # (which every host gets first) never refuses a config its role has not rewritten yet.
-# No io_mounts, no I/O notices.
+# No io_mounts, no I/O rule.
 # No dm_log_channel: the notices are not logged for the administrators (cluster_tools.slack).
 # No dm_metrics: they are not counted.
 # No notice_repeat_hours: each tier's default (cluster_tools.notices.DEFAULT_HOURS).
@@ -822,7 +823,7 @@ CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (
 # never mentioned (decision 12). disk_fill_mentions, disk_fill, disk_fill_top: a fuller
 # filesystem's largest people are told nothing (owner 2026-12-01: a second notice of the
 # people their own levels already tell). io_advice: the
-# I/O DM states facts only (owner 2026-11-29). io_top_jobs: a person is told by their own
+# I/O DM states facts only (owner 2026-11-29). io_top_jobs: a person is judged by their own
 # share of the disk time, not as one of a hot node's top jobs (owner 2026-12-01).
 # notify_repeat_hours, disk_repeat_days, io_repeat_hours, ssh_repeat_hours: every DM
 # repeats by its kind's tier, notice_repeat_hours (owner 2026-12-03). dm_text,
@@ -1162,11 +1163,11 @@ def local_time(text):
 
 def disk(cfg, args):
     """The daily disk usage report: the card names everyone past a level, as text
-    (decision 12). The people past a level, and the owners of a project past one, who are due a notice (cluster_tools.notices: a
-    first crossing, a level going up, then each level's tier: a hard limit's daily, a warn
-    level's weekly)
-    are sent a DM, each recorded once it reached them; nobody is told how full a
-    filesystem is (owner 2026-12-01), and a cluster that tells no one records them alone.
+    (decision 12). The people at a hard limit, enforced or announced, and the owners of a
+    project at one, who are due a notice (cluster_tools.notices: at once, then daily) are
+    sent a DM, each recorded once it reached them; a warn level gets none (owner
+    2026-12-14: no notice ahead of a limit), nor how full a filesystem is (owner
+    2026-12-01), and a cluster that tells no one records them alone.
     A preview posts to --to and sends and records nothing;
     one failed DM does not stop the others, and the run fails at the end naming them.
     With --at (ARGS.at), the report of that time's day as Prometheus held it then: posted
@@ -1193,19 +1194,18 @@ def disk(cfg, args):
         if failures:
             raise RuntimeError("; ".join(failures))
         return
-    rows = disk_report.over_warn(data)
-    # A project past a level, once per owner (disk_quota_project_owner): told as a
-    # person past their own is, by the same tiers.
-    owned = disk_report.projects_owned(data)
+    # The people and the projects at a hard limit (a key ending " hard"), a project once
+    # per owner (disk_quota_project_owner); the card names those past a warn level too.
+    rows = [r for r in disk_report.over_warn(data) if disk_report.at_hard(disk_report.row_key(r))]
+    owned = [r for r in disk_report.projects_owned(data) if disk_report.at_hard(disk_report.project_key(r))]
     # One call over every key of this record: notices.due forgets the keys it is not
     # given once their repeat has passed, so a second call on the same record would
-    # erase the first's (and a key no notice has any more, a retired fill notice's,
-    # leaves it).
+    # erase the first's (and a key no notice has any more, a retired fill or warn
+    # notice's, leaves it).
     keys = set(
         notices.due(
             [disk_report.row_key(r) for r in rows] + [disk_report.project_key(r) for r in owned], told, now,
-            lambda key: notices.repeat_seconds(disk_report.row_kind(key), cfg["notice_repeat_hours"]),
-            leeway=disk_report.LEEWAY,
+            notices.repeat_seconds("disk-hard", cfg["notice_repeat_hours"]), leeway=disk_report.LEEWAY,
         )
     )  # fmt: skip
     card, thread = disk_report.render(data, people=set(cfg["people"]), stale_days=cfg["stale_days"])
@@ -1320,26 +1320,24 @@ def io_cancel(source, item, failures, mode):
 
 
 def io(cfg, args):
-    """The I/O rule: its DM and its cancel (owner 2026-12-03, by person and added-up time
-    and one DM 2026-12-04). Each person who holds a measured export now
-    (cluster_tools.io_report: their jobs on every node and their logins together at
-    the share Prometheus judges by or more of the disk while its clients are slow) and held it
-    io_minutes or more within the last io_cancel_window_hours is sent one DM when due
-    (cluster_tools.notices: at once, then at its tier's repeat while it lasts): their
-    share and where it came from, and, when they have jobs the cancel would take
-    (io_report.targets), those and the cancel's time. The run that finds they held the
-    mount io_cancel_after_hours cancels those jobs (cluster_tools.ladder: no notice
-    gates it) and tells them that after, instead of the notice again. Their login
-    processes on this node are sources like their jobs (name_logins: named by process
-    where io_login_host says which node this is) and are ended the same way (io_cancel;
-    owner 2026-12-05: a rule that only told people who load the disk from a login taught
-    them to). What of a login no process is named for is told and never cancelled. The people, with their
-    shares, and each disk busy past io_busy with nobody holding it, are recorded
-    (io.json "recent", RECENT_HOURS) for the hour's line in the status channel's day
-    message (record_day), the cancelled jobs for the hour's record (rule_cancelled):
-    public records by name, nothing in the administrators' channel (decision 12). A
-    preview posts the DMs to --to and records nothing; one failed DM does not stop the
-    others, and the run fails at the end naming them."""
+    """The I/O rule: its cancel and the DM after it (owner 2026-12-03, by person and
+    added-up time 2026-12-04; no DM before the cancel, owner 2026-12-14). Each person who
+    holds a measured export now (cluster_tools.io_report: their jobs on every node and
+    their logins together at the share Prometheus judges by or more of the disk while its
+    clients are slow) is tracked; the run that finds they held it io_cancel_after_hours
+    within the last io_cancel_window_hours, added up, cancels the jobs that take them under
+    the share (io_report.targets; cluster_tools.ladder) and tells them by DM after. Their
+    login processes on this node are sources like their jobs (name_logins: named by
+    process where io_login_host says which node this is) and are ended the same way
+    (io_cancel; owner 2026-12-05: a rule that only told people who load the disk from a
+    login taught them to). What of a login no process is named for is never cancelled.
+    The people who held it io_minutes or more, with their shares, and each disk busy past
+    io_busy with nobody holding it, are recorded (io.json "recent", RECENT_HOURS) for the
+    hour's line in the status channel's day message (record_day), the cancelled jobs for
+    the hour's record (rule_cancelled): public records by name, nothing in the
+    administrators' channel (decision 12). A preview posts to --to what the cancels due
+    now would tell, cancels and records nothing; one failed DM does not stop the others,
+    and the run fails at the end naming them."""
     now = time.time()
     if not cfg["io_mounts"]:
         return
@@ -1360,7 +1358,7 @@ def io(cfg, args):
     people = io_report.heavy(report, cfg["io_minutes"] * 60)
     slack = client(cfg, args)
     path, state = side_state(cfg, "io.json")
-    cache, told = state.get("users", {}), state.get("told", {})
+    cache = state.get("users", {})
     holders, cancelled = state.get("holders", {}), state.get("cancelled", {})
     procs = state.get("procs") if isinstance(state.get("procs"), dict) else {}
     preview = args.dry_run or bool(args.to)
@@ -1368,7 +1366,7 @@ def io(cfg, args):
         del cancelled[jid]
     now_held = {io_report.user_key(p): p for p in report["people"] if p["now"]}
     # Everyone who held a mount within the window, not only now: the state comes and
-    # goes, and a holder first sampled in the run of their DM would have no figure in it.
+    # goes, and a holder first sampled in the run of their cancel would have no figure in it.
     name_logins({io_report.user_key(p): p for p in report["people"] if p["now"] or p["held"] > 0},
                 cfg["io_login_host"], procs)  # fmt: skip
     records = ladder.track(now_held, holders, now, forget=window, stale=window,
@@ -1410,10 +1408,6 @@ def io(cfg, args):
             for p in passed:
                 failures.append(f"{now_held[key]['user']}'s process {p['pid']} ({p['comm']}) on {p['hosts'][0]} "
                                 "is not ended: its I/O was not measured (a /proc/<pid>/io or the user slice's io.stat unread)")  # fmt: skip
-    keys = set(notices.due([io_report.user_key(p) for p in people], told, now,
-                           notices.repeat_seconds("io-heavy", cfg["notice_repeat_hours"]), leeway=RUN_LEEWAY))  # fmt: skip
-    if not made(cfg):
-        keys = set()  # no notice is made: nothing to say, nothing to repeat
 
     def slow(item):
         return report["mounts"][item["mount"]]["slow"]
@@ -1425,25 +1419,16 @@ def io(cfg, args):
     def enforced(source):
         return enforcement.acts(mode_of(source))
 
-    def text(item):
-        key = io_report.user_key(item)
-        cancel = []
-        real = [j for j in jobs[key] if enforced(j)]
-        only_said = [j for j in jobs[key] if not enforced(j)]
-        if real:
-            cancel += io_report.cancel_lines(real, ladder.at(records[key], after), after, now)
-        if only_said:
-            cancel += io_report.report_lines(only_said, after)
-        return io_report.dm_text(item, share, slow(item), window, cancel)
-
+    due = {k for k, r in records.items() if jobs[k] and ladder.cancel_due(r, now, after)}
     if args.to:
-        for item in people:
-            to_channel(slack, args.to, "", text(item), cls="report")
+        # What each cancel due now would tell its person; nothing is cancelled.
+        for key in sorted(due):
+            item, real = now_held[key], [j for j in jobs[key] if enforced(j)]
+            if real:
+                said = io_report.cancelled_text(item, real, share, slow(item), window, after)
+                to_channel(slack, args.to, "", said, cls="report")
         return
-    # The cancels first: a person whose jobs go this run gets that DM, not the notice again.
-    going = (
-        set() if preview else {k for k, r in records.items() if jobs[k] and ladder.cancel_due(r, now, after)}
-    )
+    going = set() if preview else due
     would = state.get("would") if isinstance(state.get("would"), dict) else {}
     for key in sorted(going):
         item = now_held[key]
@@ -1477,20 +1462,6 @@ def io(cfg, args):
             pass  # not linked: counted for SlackDmUnlinked
         except (RuntimeError, OSError) as e:
             failures.append(f"telling {item['user']} of the cancel: {e}")
-    for item in people:
-        key = io_report.user_key(item)
-        if key not in keys or key in going or preview:
-            continue
-
-        def send(item=item):
-            slack.dm(slack_id(item["user"], cfg, slack, cache), *cards.notice("io-heavy", text(item)),
-                     kind="io", login=item["user"])  # fmt: skip
-
-        error = notices.attempt([], now, send, slack.token)
-        if error is None:
-            told[key] = int(now)
-        elif not isinstance(error, NotDelivered):  # that is SlackDmUnlinked's
-            failures.append(f"notifying {item['user']}: {error}")
     recent = {k: v for k, v in (state.get("recent") or {}).items()
               if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
     for item in people:
@@ -1516,7 +1487,7 @@ def io(cfg, args):
         if today != said_day:
             would = {k: v for k, v in would.items() if io_day(v) >= today}
     if not preview:
-        write_atomic(path, json.dumps({"users": cache, "told": told, "recent": recent, "holders": holders,
+        write_atomic(path, json.dumps({"users": cache, "recent": recent, "holders": holders,
                                        "cancelled": cancelled, "procs": procs, "would": would,
                                        "would_day": {"day": today}}), mode=0o600)  # fmt: skip
     if failures:
@@ -1813,7 +1784,7 @@ def record_day(slack, cfg, state, report, cancelled, hot, failures):
 
 
 def io_recent(cfg, since):
-    """The disks whose load was heavy since SINCE, as the I/O notices recorded them (io(),
+    """The disks whose load was heavy since SINCE, as the I/O rule recorded them (io(),
     io.json "recent"): [(mount, [what was said: "alice 52%", or the disk's use when nobody
     was past the share])], for the hour's line; each person once, at their latest share."""
     _, state = side_state(cfg, "io.json")

@@ -303,8 +303,7 @@ class StatusChannel(unittest.TestCase):
                 mock.patch.object(report.disk_report, "collect", lambda *_: data), \
                 mock.patch.object(report.disk_report, "over_warn", lambda _: [row]), \
                 mock.patch.object(report.disk_report, "projects_owned", lambda _: []), \
-                mock.patch.object(report.disk_report, "row_key", lambda _: "alice /home warn"), \
-                mock.patch.object(report.disk_report, "row_kind", lambda _: "disk-warn"), \
+                mock.patch.object(report.disk_report, "row_key", lambda _: "alice /home hard"), \
                 mock.patch.object(report.disk_report, "render", lambda *_, **__: (("t", []), [])):  # fmt: skip
             code, kept, posts, err = self.run_(d, "--disk")
             self.assertFalse(Path(f"{d}/disk.json").exists(), "nobody told, nothing recorded")
@@ -364,17 +363,16 @@ class Recorded(StatusChannel):
                 mock.patch.object(report.disk_report, "collect_purge", lambda *_: {"due": {}, "last": {}}), \
                 mock.patch.object(report.disk_report, "over_warn", lambda _: [row]), \
                 mock.patch.object(report.disk_report, "projects_owned", lambda _: []), \
-                mock.patch.object(report.disk_report, "row_key", lambda _: "alice /home warn"), \
-                mock.patch.object(report.disk_report, "row_kind", lambda _: "disk-warn"), \
+                mock.patch.object(report.disk_report, "row_key", lambda _: "alice /home hard"), \
                 mock.patch.object(report.disk_report, "dm_text", lambda *_: "past its level"), \
                 mock.patch.object(report.disk_report, "render", lambda *_, **__: (("t", []), [])):  # fmt: skip
             code, _, _, err = self.run_(d, "--disk")
             self.assertEqual((code, self.made), (0, [("disk", "alice")]), err)
             self.assertEqual(
-                json.loads(Path(f"{d}/disk.json").read_text())["told"], {"alice /home warn": NOW}
+                json.loads(Path(f"{d}/disk.json").read_text())["told"], {"alice /home hard": NOW}
             )
             self.run_(d, "--disk")
-            self.assertEqual(self.made, [], "a warning level is said once a week")
+            self.assertEqual(self.made, [], "a hard limit is said once a day")
 
     def test_what_only_tells_a_person_still_refuses(self):
         """It makes the notices the record keeps, so here it runs."""
@@ -405,7 +403,7 @@ class IoNone(unittest.TestCase):
             posted, calls, saved = self.run_io(self.held(60), d, NOW + 3600)
         self.assertEqual((posted, calls), ([], self.CANCELS), "cancelled, nobody told")
         self.assertEqual(sorted(saved["cancelled"]), ["101", "102", "103"])
-        self.assertEqual(saved["told"], {}, "no notice recorded")
+        self.assertNotIn("told", saved, "no notice recorded")
         self.assertIn("cancelled job 101 of alice (io-heavy)", err.getvalue())
         self.assertEqual(saved["holders"], {}, "her clock starts afresh")
 
@@ -417,22 +415,22 @@ class IoNone(unittest.TestCase):
 
 
 class IoRecorded(unittest.TestCase):
-    """The I/O rule where nobody is told and the administrators keep the record: holding the
-    disk is recorded, with the time the cancel comes at, then the cancel; it comes at the
-    same time as with no record."""
+    """The I/O rule where nobody is told and the administrators keep the record: the cancel
+    is recorded, nothing before it (owner 2026-12-14); it comes at the same time as with no
+    record."""
 
     CFG = dict(IoNone.CFG, dm_log_channel="#admins")
     CANCELS = test_io.IoCancel.CANCELS
     run_io = test_io.IoCancel.run_io
     held = test_io.IoCancel.held
 
-    def test_the_notice_then_the_cancel_at_its_own_time(self):
+    def test_the_cancel_at_its_own_time_and_no_notice_before(self):
         with tempfile.TemporaryDirectory() as d, mock.patch("sys.stderr", io.StringIO()):
             posted, calls, saved = self.run_io(self.held(55), d, NOW + 3300)
-            self.assertEqual((len(posted), calls), (1, []), posted)
-            self.assertIn("자동 취소: 누적 1시간", str(posted))
+            self.assertEqual((posted, calls), ([], []))
             posted, calls, _ = self.run_io(self.held(60), d, NOW + 3600)
         self.assertEqual((len(posted), calls), (1, self.CANCELS))
+        self.assertIn("자동 취소: `/home` I/O 과다 점유 누적 1시간", str(posted))
 
 
 if __name__ == "__main__":

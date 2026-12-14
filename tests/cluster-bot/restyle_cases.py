@@ -447,6 +447,15 @@ def io_dm(pkg):
     return messages(pkg.cards.notice("io-heavy", text))
 
 
+def todays_io_dm(pkg):
+    """The I/O DM's last look (io_report.dm_text, until the DM went on 2026-12-14): its
+    copies in the DM log keep it, drawn from the pieces the cancel's DM still uses."""
+    io = pkg.io_report
+    text = "\n".join([f"`{IO_TIME['mount']}` {pkg.vocab.IO_OVER}", *io.measures(IO_TIME, 0.4, ()), "출처:",
+                      *(io.source_line(s) for s in io.parts(IO_TIME))])  # fmt: skip
+    return messages(pkg.cards.notice("io-heavy", text))
+
+
 def delete_log(pkg):
     """The delete log's day message (cluster_bot.remove)."""
     return day_log(pkg, "delete-log", 1, lambda: bot(pkg, "remove").log_title("1970-01-08", 1))
@@ -528,7 +537,7 @@ FROM = {
                            "from then): another language, not another look"),
 }  # fmt: skip
 # Today's message for a case whose renderer the code no longer has: what took its place.
-TODAY = {"hour-line": todays_hour_line, "details": todays_details}
+TODAY = {"hour-line": todays_hour_line, "details": todays_details, "io-dm": todays_io_dm}
 
 
 def posted(case, pkg):

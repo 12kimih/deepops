@@ -5,7 +5,7 @@ _slurm_usage_report_name: slurm-usage-report
 _slurm_usage_report_command: "/usr/local/libexec/{{ _slurm_usage_report_name }}"
 _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_report_name }}.json"
 # The runs: the hourly report, the weekly summary, the daily disk usage report, the
-# I/O notices, the SSH rate notices and the notices of the alerts that name a person, each its own service and timer (one template pair), sharing the
+# I/O rule, the SSH rate notices and the notices of the alerts that name a person, each its own service and timer (one template pair), sharing the
 # configuration; all but the hourly keep their own state files beside its. args is a
 # list, so a run without any adds nothing to its command line. run: the name its last
 # success goes by (_slurm_usage_report_success, SlurmUsageReportRunStale). quiet: a run every few
@@ -23,7 +23,7 @@ _slurm_usage_report_all_runs:
   - {unit: "{{ _slurm_usage_report_name }}-disk", run: disk, args: [--disk],
      schedule: "{{ slurm_usage_report_disk_schedule }}", what: daily disk usage report, notices: true, posts: true}
   - {unit: "{{ _slurm_usage_report_name }}-io", run: io, args: [--io], schedule: "{{ slurm_usage_report_io_schedule }}",
-     what: I/O notices, quiet: true, acts: true}
+     what: I/O rule, quiet: true, acts: true}
   - {unit: "{{ _slurm_usage_report_name }}-ssh", run: ssh, args: [--ssh], schedule: "{{ slurm_usage_report_ssh_schedule }}",
      what: SSH rate notices, quiet: true, notices: true}
   - {unit: "{{ _slurm_usage_report_name }}-alerts", run: alerts, args: [--alerts],

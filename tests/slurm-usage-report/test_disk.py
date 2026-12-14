@@ -384,7 +384,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn(f"한도 적용 시작: {moment} (login:/)", text)
         self.assertNotIn("도달", text, "nothing is refused yet")
         # The DM states in figures how far past, the moment and what the limit does from
-        # then, each from its one source (margins, starts_at, consequences).
+        # then, each from its one source (overage, starts_at, consequences).
         self.assertEqual(disk_report.starts_at(bob[3]), moment)
         self.assertEqual(
             disk_report.dm_text(bob, True).split("\n"),
@@ -392,11 +392,8 @@ class RenderTests(unittest.TestCase):
              "- 적용 시작 시점부터: 쓰기 거부, 새 잡 제출 보류 (한도 아래로 내려가면 해제)"],
             "facts only: nothing refused or held before the moment, no advice",
         )  # fmt: skip
-        self.assertEqual(
-            disk_report.dm_text(alice).split("\n"),
-            ["`login:/` 사용량 18G: 경고 수준 15G 초과, 한도 20G", "- 초과량: 3G", "- 한도까지: 2G",
-             f"- 한도 적용 시작: {moment}", "- 한도 도달 시: 쓰기 거부"],
-        )  # fmt: skip
+        # Owner 2026-12-14: past the warn level of an announced limit alice gets no DM.
+        self.assertFalse(disk_report.at_hard(disk_report.row_key(alice)))
         # A site whose limits start at 10:00 of a day: the card, the DM and the row of
         # `usage` each say that hour.
         ten = datetime(2026, 12, 9, 10, 0).timestamp()
@@ -420,22 +417,21 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(disk_report.change(4 * G, 5 * G), "-1G")
 
     def test_dm(self):
+        """Owner 2026-12-14: a DM at a hard limit only; past a warn level, none."""
         data = disk_report.collect(site(), NOW)
         rows = disk_report.over_warn(data)
+        self.assertEqual([(r[2], disk_report.at_hard(disk_report.row_key(r))) for r in rows],
+                         [("bob", True), ("alice", False)])  # fmt: skip
         self.assertEqual(
-            disk_report.dm_text(rows[1]),
-            "`login:/` 사용량 18G: 경고 수준 15G 초과, 한도 20G\n- 초과량: 3G\n- 한도까지: 2G\n- 한도 도달 시: 쓰기 거부",
-        )
-        self.assertEqual(
-            disk_report.dm_text(rows[0]).split("\n")[0],
-            "`login:/` 사용량 21G: 한도 20G 도달",
+            disk_report.dm_text(rows[0]),
+            "`login:/` 사용량 21G: 한도 20G 도달\n- 초과량: 1G\n- 현재: 쓰기 거부",
         )
 
 
 class RunTests(unittest.TestCase):
     """usage_report --disk: posts the report naming everyone past a level as text, tells
-    each by DM when due (decision 12: never a mention), and posts nothing when no disk
-    usage is counted."""
+    each at a hard limit by DM when due (decision 12: never a mention; owner 2026-12-14:
+    nobody at a warn level), and posts nothing when no disk usage is counted."""
 
     CFG = dict(channel="#status", dm_log_channel="", prometheus_url="", slack_token="t", email_domain="",
                user_map={"alice": "UALICE", "bob": "UBOB"},
@@ -498,9 +494,11 @@ class RunTests(unittest.TestCase):
     def test_report_and_notes_one_failure_named_at_the_end(self):
         posted, error, saved = self.run_disk(site())
         self.assertEqual(posted[0][0], "#status")
-        self.assertEqual([p[0] for p in posted if p[0].startswith("U")], ["UALICE"])
+        self.assertEqual(
+            [p[0] for p in posted if p[0].startswith("U")], [], "alice past her warn level: no DM"
+        )
         self.assertIn("notifying bob", error)
-        self.assertEqual(saved["users"]["alice"]["id"], "UALICE")
+        self.assertEqual(saved["told"], {})
 
     def test_the_days_card_is_kept_drawn_again_in_place_and_pinned(self):
         """Owner 2026-11-30: the status channel's pins show today's disk report, and a second
@@ -519,38 +517,68 @@ class RunTests(unittest.TestCase):
         self.run_disk(site(), ("to", "UME"))
         self.assertEqual(self.pinned, [], "a preview pins nothing")
 
-    def test_told_by_dm_once_then_again_when_due_and_named_on_the_card_every_day(self):
+    def test_no_dm_at_a_warn_level_and_everyone_named_on_the_card_every_day(self):
+        """Owner 2026-12-14: no notice ahead of a limit. alice past her warn level gets no
+        DM, bob at his hard limit is tried every day; the card names both."""
         with tempfile.TemporaryDirectory() as d:
-            posted, _, saved = self.run_disk(site(), state=d)
-            self.assertEqual(set(saved["told"]), {"login / alice"}, "bob's DM failed: not told")
-            self.assertEqual([p[0] for p in posted if p[0].startswith("U")], ["UALICE"])
+            posted, error, saved = self.run_disk(site(), state=d)
+            self.assertEqual(saved["told"], {}, "bob's DM failed: not told; alice: no DM")
+            self.assertEqual([p[0] for p in posted if p[0].startswith("U")], [])
+            self.assertIn("notifying bob", error)
             self.assertNotIn("<@", posted[0][2])
-            # The next day: bob is still at his hard limit (tried again), alice past the
-            # same warn level (not again within its week); both named on the card.
             posted, error, _ = self.run_disk(site(), state=d, now=NOW + disk_report.DAY)
             self.assertIn("notifying bob", error)
             self.assertEqual([p[0] for p in posted if p[0].startswith("U")], [])
             self.assertIn("- :large_orange_circle: alice:", posted[0][2])
             self.assertIn("- :red_circle: bob:", posted[0][2])
 
-    def test_a_level_going_up_is_told_at_once_then_daily(self):
-        """alice, told of her warn level, reaches her hard limit the next day: told at once,
-        then every day; her warn level is not told again when she goes back under it."""
+    def test_a_hard_limit_is_told_at_once_then_daily(self):
+        """alice, past her warn level (no DM), reaches her hard limit the next day: told at
+        once, then every day; back under it she is not told."""
         with tempfile.TemporaryDirectory() as d:
             prom = site()
             _, _, saved = self.run_disk(prom, state=d)
-            self.assertEqual(set(saved["told"]), {"login / alice"})
+            self.assertEqual(saved["told"], {})
             prom.now["disk_quota_used_bytes"][0] = row(21 * G, host="login", filesystem="/", user="alice")
             posted, _, saved = self.run_disk(prom, state=d, now=NOW + disk_report.DAY)
             self.assertEqual(
                 [p[0] for p in posted if p[0] == "UALICE"], ["UALICE"], "the hard limit, at once"
             )
-            self.assertEqual(set(saved["told"]), {"login / alice", "login / alice hard"})
+            self.assertEqual(set(saved["told"]), {"login / alice hard"})
             posted, _, _ = self.run_disk(prom, state=d, now=NOW + 2 * disk_report.DAY)
             self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], ["UALICE"], "daily at the limit")
             prom.now["disk_quota_used_bytes"][0] = row(18 * G, host="login", filesystem="/", user="alice")
             posted, _, _ = self.run_disk(prom, state=d, now=NOW + 3 * disk_report.DAY)
-            self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [], "back under: told that week")
+            self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [], "back under: no DM")
+
+    def test_a_projects_owner_is_told_at_its_hard_limit_only(self):
+        """Owner 2026-12-14: an owner of a project past its warn level gets no DM, at its
+        limit one, as a person at their own."""
+        prom = site()
+        where = dict(host="nfs", filesystem="/home", project="/home/shared/datasets")
+        prom.now["disk_quota_project_limit_bytes"] = [
+            row(10 * G, kind="hard", **where),
+            row(9 * G, kind="warn", **where),
+        ]
+        prom.now["disk_quota_project_owner"] = [row(1, owner="alice", **where)]
+        with tempfile.TemporaryDirectory() as d:
+            prom.now["disk_quota_project_used_bytes"] = [row(9.5 * G, project_id="101", **where)]
+            posted, _, saved = self.run_disk(prom, state=d)
+            self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [], "past its warn level")
+            prom.now["disk_quota_project_used_bytes"] = [row(11 * G, project_id="101", **where)]
+            posted, _, saved = self.run_disk(prom, state=d, now=NOW + disk_report.DAY)
+            [dm] = [p for p in posted if p[0] == "UALICE"]
+            self.assertIn("프로젝트 `/home/shared/datasets`", dm[1])
+            self.assertEqual(list(saved["told"]), ["nfs /home project /home/shared/datasets alice hard"])
+
+    def test_an_earlier_record_of_a_warn_notice_leaves_it(self):
+        """A disk.json written before 2026-12-14 holds the warn levels' keys: they are not
+        current any more and go once their repeat has passed."""
+        with tempfile.TemporaryDirectory() as d:
+            Path(f"{d}/disk.json").write_text(json.dumps({"told": {"login / alice": NOW - disk_report.DAY}}))
+            posted, _, saved = self.run_disk(site(), state=d)
+            self.assertEqual(saved["told"], {})
+            self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [])
 
     def test_the_largest_people_of_a_fuller_filesystem_get_no_dm(self):
         with tempfile.TemporaryDirectory() as d:

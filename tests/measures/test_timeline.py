@@ -173,24 +173,24 @@ class IdleGpu(Timeline):
 
 
 class SharedDiskIo(Timeline):
-    """Docs: told at io_minutes held, cancelled in the run that finds io_cancel_after_hours
-    held, told after. Runs every 5 minutes (io_schedule)."""
+    """Docs: cancelled in the run that finds io_cancel_after_hours held, told after, no DM
+    before (owner 2026-12-14). Runs every 5 minutes (io_schedule)."""
 
     def test_jobs(self):
         self.assertEqual(REPORT["slurm_usage_report_io_schedule"], "*:0/5")
         rule = test_io.IoCancel("steps")
-        after, notice = rule.CFG["io_cancel_after_hours"] * 60, rule.CFG["io_minutes"]
+        after = rule.CFG["io_cancel_after_hours"] * 60
         told, acted = [], []
         for minute in range(0, 180, 5):
             posted, calls, _ = rule.run_io(rule.held(minute), self.d, test_io.NOW + minute * MIN)
             told += [(minute, c) for c, _ in posted]
             acted += [(minute, c[1]) for c in calls if c[0] == "scancel"]
         self.assertEqual(acted, [(after, j) for j in ("101", "102", "103")], "each once")
-        self.assertEqual([t for t in told if t[0] <= after], [(notice, "UALICE"), (after, "UALICE")])
+        self.assertEqual([t for t in told if t[0] <= after], [(after, "UALICE")])
 
     def test_login_processes(self):
         rule, ended, told = test_io.IoCancel("steps"), [], []
-        after, notice = rule.CFG["io_cancel_after_hours"] * 60, rule.CFG["io_minutes"]
+        after = rule.CFG["io_cancel_after_hours"] * 60
         for n, minute in enumerate(range(0, 180, 5)):
             gone = []
             sample = {"1:1": ("bash", 0, True), **({} if ended else {"7:1": ("tar", n * 5 * 2**30, False)})}
@@ -198,7 +198,7 @@ class SharedDiskIo(Timeline):
             told += [minute for _ in posted]
             ended += [(minute, key) for key, _ in gone]
         self.assertEqual(ended, [(after, "7:1")], "the process, once; the shell never")
-        self.assertEqual([t for t in told if t <= after], [notice, after])
+        self.assertEqual([t for t in told if t <= after], [after])
 
 
 class Scratch(Timeline):

@@ -57,7 +57,7 @@ the site's where the config declares it (DECLARED: what another role writes ther
 model cache), else nobody's: put there by hand. Each part is exported with its size, its
 owner and how it is held, and the people who answer for the budget are the active
 requesters whose entries are the larger half of what people hold (ANSWERING), the
-largest first: they are the ones a level passed is told to (cluster_tools.disk_report):
+largest first: they are the ones the budget reached is told to (cluster_tools.disk_report):
 
   disk_quota_project_part_bytes{filesystem, project, part, user, held}
                                   part "kind/name"; held person, left (its requester

@@ -13,7 +13,7 @@ lists its filesystems in `disk_quota_filesystems`, each with its own limits (def
 | Level | Settings | What happens past it |
 |---|---|---|
 | hard | `block_hard`, `inode_hard` | The kernel refuses the write that would pass it (EDQUOT, "Disk quota exceeded"). The only limit enforced. Over NFS, see below. |
-| warn | `cluster_user_warn_fraction` (0.9) of each hard limit | Nothing is refused. The level is exported with the usage; an alert names who is past it, and the people's notices (Slack) read it. |
+| warn | `cluster_user_warn_fraction` (0.9) of each hard limit | Nothing is refused and nobody gets a DM. The level is exported with the usage; the daily disk card, `usage storage` and an alert (dashboards only) name who is past it. |
 
 On the filesystem itself the write that passes the limit fails. An NFS client (every
 compute node, and every user of an export from the login node) caches writes and sends
@@ -100,8 +100,8 @@ Until that day the limit is announced: its levels are exported with the day
 (`disk_quota_limit_from_timestamp_seconds`), so the daily disk report and its mentions,
 the DMs, `usage storage`, the bot's Home tab and the alerts tell people at once where they
 stand, each saying when the limit starts; nothing is refused and no job is held. A
-person past a level is told in figures (`disk_report.dm_text`, and their `usage storage`
-row): the usage and the level, how far past it, the moment the limit starts (the day,
+person past the announced hard limit is told in figures (`disk_report.dm_text`, and
+their `usage storage` row): the usage and the limit, how far past it, the moment the limit starts (the day,
 and its time where the series holds one that is not the day's first minute:
 `disk_report.starts_at` is the one reading of it) and what the hard limit does from
 then, writes refused and, with the submit hold on disk, new jobs held
@@ -125,8 +125,8 @@ disk_quota_projects:
 
 `owners` (optional) are the people who answer for the tree: active logins of the roster
 (a deploy refuses anyone else, so a leaver's project is handed over), told by DM when it
-passes its warn level or reaches its limit, as a person past their own level is, and
-shown the project in their `usage storage`. A roster project's folder takes its owners
+reaches its limit, as a person at their own is, and shown the project in their
+`usage storage`. A roster project's folder takes its owners
 from the roster (`owners: "{{ shared_projects.vision.owners }}"`). Without owners nobody
 is told and `DiskQuotaProjectOverWarnLevel` goes to the administrators.
 A tree whose parts have owners of their own exports them
@@ -191,8 +191,9 @@ The usage report's daily disk report (`slurm_usage_report_disk_schedule`,
 [slurm-monitor.md](../slurm-cluster/slurm-monitor.md#slack-usage-report)) posts the same
 figures each morning: every filesystem with a level (one only counted is left out), its
 largest people and their day's growth,
-the projects, and everyone past a warn level, so the people concerned hear about it;
-the card never mentions anyone, and nobody is told how full a filesystem is (its gauge
+the projects, and everyone past a warn level; the people at a hard limit, enforced or
+announced, get a DM, daily while it lasts, and nobody gets one at a warn level (owner
+2026-12-14). The card never mentions anyone, and nobody is told how full a filesystem is (its gauge
 shows it). The thread lists each
 filesystem's folders worth cleaning: a folder (one level below a home or a collaboration
 folder) unused past `cluster_user_stale_days`, the largest and longest unused first,

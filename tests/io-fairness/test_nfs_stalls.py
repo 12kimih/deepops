@@ -113,7 +113,7 @@ class Samples(unittest.TestCase):
 
 
 class Replay(unittest.TestCase):
-    FIGURES = {"share": 0.25, "slow": 0.1, "stall": 1.0, "notice": 1800, "after": 3600, "window": 10800}
+    FIGURES = {"share": 0.25, "slow": 0.1, "stall": 1.0, "named": 1800, "after": 3600, "window": 10800}
 
     def rule(self, share, write, read=0.01, busy=0.5, n=20):
         step = nfs_stalls.RULE_STEP
@@ -128,20 +128,20 @@ class Replay(unittest.TestCase):
             },
         }
 
-    def test_told_at_the_notice_ended_at_the_last_while_clients_are_slow(self):
+    def test_named_at_io_minutes_ended_at_the_last_while_clients_are_slow(self):
         found = nfs_stalls.replay(self.rule(0.5, 0.4), "rule", **self.FIGURES)
         step = nfs_stalls.RULE_STEP
         # held from the first sample: 30 minutes are six samples, 60 are twelve
         self.assertEqual(
-            [(k, u, (t - T0) // step) for k, u, t, _, _ in found], [("told", "kim", 5), ("ended", "kim", 11)]
+            [(k, u, (t - T0) // step) for k, u, t, _, _ in found], [("named", "kim", 5), ("ended", "kim", 11)]
         )
         self.assertEqual(found[0][3], 1800)
-        late = nfs_stalls.replay(self.rule(0.5, 0.4), "rule", **dict(self.FIGURES, notice=7200))
+        late = nfs_stalls.replay(self.rule(0.5, 0.4), "rule", **dict(self.FIGURES, named=7200))
         self.assertEqual(
-            [(k, (t - T0) // step) for k, _, t, _, _ in late], [("ended", 11)], "no notice waited for"
+            [(k, (t - T0) // step) for k, _, t, _, _ in late], [("ended", 11)], "the cancel waits on nothing"
         )
 
-    def test_nobody_is_told_while_no_client_is_slow_or_under_the_share(self):
+    def test_nobody_is_named_while_no_client_is_slow_or_under_the_share(self):
         self.assertEqual(nfs_stalls.replay(self.rule(0.5, 0.05), "rule", **self.FIGURES), [])
         self.assertEqual(nfs_stalls.replay(self.rule(0.2, 0.4), "rule", **self.FIGURES), [])
 

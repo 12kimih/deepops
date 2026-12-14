@@ -1,4 +1,4 @@
-"""The I/O notices, cluster_tools.io_report, and their run in cluster_tools.usage_report
+"""The I/O rule, cluster_tools.io_report, and their run in cluster_tools.usage_report
 --io (no cluster needed). Owner 2026-12-01: a person is judged by their own share of the
 disk time, their jobs on every node and their logins summed; bytes per node missed one
 person on five nodes and a login scanning small files."""
@@ -6,7 +6,6 @@ person on five nodes and a login scanning small files."""
 import json
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -164,9 +163,9 @@ class Collect(unittest.TestCase):
         self.assertEqual(io_report.heavy(quiet, 900), [], "alice past the share, every client fast")
         self.assertAlmostEqual(share(quiet["people"], "alice", "/home"), 0.9 / 1.26, msg="still measured")
 
-    def test_time_held_earlier_is_not_told_while_nothing_is_held_now(self):
+    def test_time_held_earlier_is_not_named_while_nothing_is_held_now(self):
         rep = io_report.collect(Prom(now=()), MOUNTS, 15, WINDOW)
-        self.assertEqual(io_report.heavy(rep, 900), [], "held half an hour, an hour ago: nothing to tell now")
+        self.assertEqual(io_report.heavy(rep, 900), [], "held half an hour, an hour ago: nobody now")
 
     def test_a_login_scanning_small_files_is_a_person_like_any_other(self):
         """2026-12-01: a login's du and rm -rf on /home took most of the disk's I/Os at
@@ -174,7 +173,7 @@ class Collect(unittest.TestCase):
         heavy = io_report.heavy(io_report.collect(Prom(), MOUNTS, 15, WINDOW), 900)
         self.assertEqual([p["user"] for p in heavy], ["alice", "carol"])
         self.assertEqual(heavy[1]["logins"], [("srv", 0.3)])
-        self.assertEqual(io_report.targets(heavy[1], 0.2), [], "no job to cancel: told only")
+        self.assertEqual(io_report.targets(heavy[1], 0.2), [], "no job to cancel")
 
     def test_only_the_callers_rows_when_asked_for_one(self):
         rep = io_report.collect(Prom(), MOUNTS, 15, WINDOW, user="carol")
@@ -271,26 +270,9 @@ class Collect(unittest.TestCase):
         slow = rules.split(f"- record: {io_report.SLOW}", 1)[1].split("- alert:", 1)[0]
         self.assertIn(f"nfs_response_seconds:mean{io_report.SLOW_MINUTES}m", slow)
 
-    def test_the_dm_states_the_time_held_the_share_and_where_it_came_from(self):
-        """Owner 2026-12-05: the state has one name (과다 점유), the DM leads with the time
-        of it, then its two measures as bullets, then the sources; no line of conditions."""
-        rep = io_report.collect(Prom(), MOUNTS, 15, WINDOW)
-        alice = io_report.dm_text(io_report.heavy(rep, 900)[0], 0.4, ["n1", "n2"], WINDOW)
-        self.assertEqual(
-            alice.splitlines()[:5],
-            ["`/home` I/O 과다 점유 누적: 30분 (최근 3시간)", "- 내 I/O 점유율: 71% (기준 40%)",
-             "- 응답 시간 0.1초 초과 노드: 2대", "출처:", "- `n1` 잡 `101`: 14%"],
-        )  # fmt: skip
-        self.assertNotIn("추정", alice, "how a job's part is estimated is the docs'")
-        for gone in ("내 현황", "usage io", "문서", "조건", "제외", "가장 이른"):
-            self.assertNotIn(gone, alice, "no command, page or condition line (owner 2026-12-04, 12-05)")
-        carol = io_report.dm_text(io_report.heavy(rep, 900)[1], 0.2, (), WINDOW)
-        self.assertIn("- `srv` 로그인 노드 프로세스: 24%", carol)
-        self.assertNotIn("초과 노드", carol, "no slow node named: no line")
-
-    def test_the_sources_are_each_job_the_largest_first_and_the_rest_together(self):
-        """One list for the DM and the cancel (parts): a job on several nodes is one
-        source; past LISTED the rest are one line (an array of many jobs)."""
+    def test_the_sources_are_each_job_the_largest_first(self):
+        """One list for the cancel and its DM (parts): a job on several nodes is one
+        source."""
         person = {"mount": "/home", "share": 0.8, "seconds": 0.8, "held": 1800, "logins": [("srv", 0.1)],
                   "jobs": [("n1", "1", 0.2), ("n2", "1", 0.1), *[("n3", str(j), 0.05) for j in range(2, 10)]]}  # fmt: skip
         parts = io_report.parts(person)
@@ -300,35 +282,30 @@ class Collect(unittest.TestCase):
         self.assertEqual(
             parts[1], {"login": "srv", "named": False, "hosts": ["srv"], "share": 0.1, "proven": 0.1}
         )
-        lines = io_report.dm_text(person, 0.25, ["n1"], WINDOW).splitlines()
-        at = lines.index("출처:")
         self.assertEqual(
-            lines[at + 1 : at + 3], ["- `n1`, `n2` 잡 `1`: 30%", "- `srv` 로그인 노드 프로세스: 10%"]
+            [io_report.source_line(r) for r in parts[:2]],
+            ["- `n1`, `n2` 잡 `1`: 30%", "- `srv` 로그인 노드 프로세스: 10%"],
         )
-        self.assertEqual(lines[at + 6 :], ["- 그 외 5개: 25%"])
 
-    def test_every_dm_shows_in_slack_as_written(self):
+    def test_the_dm_shows_in_slack_as_written(self):
         """Owner 2026-12-05: a message renders in Slack with no raw marker. Each line of a
         list is a rich_text list item (cluster_tools.rich, the one renderer), a label a
-        paragraph; the card is the rule's title, then the text."""
+        paragraph; the card is the rule's title, then the text. The rule's one DM, after
+        its cancel (owner 2026-12-14), states facts and no condition (owner 2026-12-05)."""
         rep = io_report.collect(Prom(), MOUNTS, 15, WINDOW)
         alice = io_report.heavy(rep, 900)[0]
         jobs = io_report.targets(alice, 0.4)
-        warn = io_report.dm_text(
-            alice, 0.4, ["n1", "n2"], WINDOW, io_report.cancel_lines(jobs, NOW, 3600, NOW)
-        )
         gone = io_report.cancelled_text(alice, jobs, 0.4, ["n1", "n2"], WINDOW, 3600)
-        for said in (warn, gone):
-            text, blocks = cards.notice("io-heavy", said)
-            self.assertEqual(rich.problems({"text": text, "blocks": blocks}), [])
-            self.assertEqual(blocks[0]["type"], "header")
-            self.assertEqual(blocks[0]["text"]["text"], "공유 스토리지 I/O 과다 점유")
-            kinds = [e["type"] for b in blocks[1:] for e in b["elements"]]
-            self.assertEqual(set(kinds), {"rich_text_section", "rich_text_list"})
-            self.assertNotIn("- ", rich.read(blocks).replace("\n- ", "\n"), "no bullet left as typed text")
-        kinds = [e["type"] for b in cards.notice("io-heavy", warn)[1][1:] for e in b["elements"]]
+        text, blocks = cards.notice("io-heavy", gone)
+        self.assertEqual(rich.problems({"text": text, "blocks": blocks}), [])
+        self.assertEqual(blocks[0]["type"], "header")
+        self.assertEqual(blocks[0]["text"]["text"], "공유 스토리지 I/O 과다 점유")
+        kinds = [e["type"] for b in blocks[1:] for e in b["elements"]]
         self.assertEqual(kinds, ["rich_text_section", "rich_text_list", "rich_text_section", "rich_text_list",
-                                 "rich_text_section", "rich_text_list"])  # fmt: skip
+                                 "rich_text_section"])  # fmt: skip
+        self.assertNotIn("- ", rich.read(blocks).replace("\n- ", "\n"), "no bullet left as typed text")
+        for word in ("내 현황", "usage io", "문서", "조건", "제외", "가장 이른", "추정"):
+            self.assertNotIn(word, gone, "no command, page or condition line (owner 2026-12-04, 12-05)")
         self.assertEqual(
             gone.splitlines(),
             ["자동 취소: `/home` I/O 과다 점유 누적 1시간 (최근 3시간)", "- 내 I/O 점유율: 71% (기준 40%)",
@@ -386,24 +363,23 @@ class Run(unittest.TestCase):
         saved = Path(f"{state}/io.json")
         return posted, error, json.loads(saved.read_text()) if saved.exists() else None
 
-    def test_the_people_past_the_share_are_told_once_then_when_due_and_recorded(self):
-        """Decision 12 (2026-11-28): the people by DM; they and their shares go in the
-        status channel's hourly line (io.json "recent"), nothing in the admin channel."""
+    def test_the_people_past_the_share_are_recorded_and_sent_nothing(self):
+        """Decision 12 (2026-11-28): they and their shares go in the status channel's
+        hourly line (io.json "recent"), nothing in the admin channel; owner 2026-12-14: no
+        DM before a cancel, and none here, where the cancel is off."""
         with tempfile.TemporaryDirectory() as d:
             posted, error, saved = self.run_io(Prom(), d)
             self.assertIsNone(error)
-            self.assertEqual(sorted(p[0] for p in posted), ["UALICE", "UCAROL"], "bob below the share: no DM")
-            self.assertEqual(sorted(saved["told"]), ["io alice /home", "io carol /home"])
+            self.assertEqual(posted, [])
+            self.assertNotIn("told", saved)
             with mock.patch.dict(self.CFG, state_file=f"{d}/state.json"):
                 self.assertEqual(
                     report.io_recent(self.CFG, NOW - 3600),
                     [("/home", ["I/O 점유율 alice 71%", "I/O 점유율 carol 24%"])],
                 )
                 self.assertEqual(report.io_recent(self.CFG, NOW + 1), [], "only what was heavy since")
-            again, _, _ = self.run_io(Prom(), d, now=NOW + 1800)
-            self.assertEqual(again, [], "within the resource tier's hour")
             later, _, saved = self.run_io(Prom(), d, now=NOW + 3600)
-            self.assertEqual(len(later), 2)
+            self.assertEqual(later, [])
             self.assertEqual(len(saved["recent"]), 2, "one record per person and disk")
 
     def test_a_busy_disk_with_nobody_past_the_share_is_recorded_without_a_dm(self):
@@ -413,45 +389,19 @@ class Run(unittest.TestCase):
             with mock.patch.dict(self.CFG, state_file=f"{d}/state.json"):
                 self.assertEqual(report.io_recent(self.CFG, NOW - 3600), [("/home", ["디스크 사용률 95%"])])
 
-    def test_a_short_cool_spell_is_not_told_again_before_the_repeat(self):
-        """2026-12-03: a share hovering at the level dipped under for one run and the
-        person was told again 50 minutes later. A spell after a whole repeat is told."""
-        with tempfile.TemporaryDirectory() as d:
-            self.run_io(Prom(), d)
-            _, _, saved = self.run_io(Prom(quiet=True), d, now=NOW + 600)
-            self.assertEqual(set(saved["told"]), {"io alice /home", "io carol /home"})
-            posted, _, _ = self.run_io(Prom(), d, now=NOW + 1200)
-            self.assertEqual(posted, [])
-            _, _, saved = self.run_io(Prom(quiet=True), d, now=NOW + 3600)
-            self.assertEqual(saved["told"], {})
-            posted, _, _ = self.run_io(Prom(), d, now=NOW + 3600 + 600)
-            self.assertEqual(len(posted), 2)
-
-    def test_no_dm_and_no_record_while_every_client_is_fast(self):
+    def test_no_record_while_every_client_is_fast(self):
         """Owner 2026-12-03: today's 40 % share alone told a person every hour of a day the
-        disk was idle for everyone else; a share is told only while the clients wait."""
+        disk was idle for everyone else; a share counts only while the clients wait."""
         with tempfile.TemporaryDirectory() as d:
             posted, _, saved = self.run_io(Prom(slow=(), held={}), d)
             self.assertEqual(posted, [])
-            self.assertEqual(saved["told"], {})
             self.assertEqual(
                 [k for k in saved["recent"] if k.startswith("io ")], [], "not on the hourly line"
             )
-            posted, _, _ = self.run_io(Prom(), d, now=NOW + 300)
-            self.assertEqual(sorted(p[0] for p in posted), ["UALICE", "UCAROL"], "slow now: told at once")
-
-    def test_one_failed_dm_does_not_stop_the_others(self):
-        with tempfile.TemporaryDirectory() as d:
-            posted, error, saved = self.run_io(Prom(), d, fail={"UCAROL"})
-            self.assertIn("notifying carol", error)
-            self.assertEqual([p[0] for p in posted], ["UALICE"])
-            self.assertNotIn("io carol /home", saved["told"])
-
-    def test_a_preview_posts_each_dm_there_and_records_nothing(self):
-        with tempfile.TemporaryDirectory() as d:
-            posted, _, saved = self.run_io(Prom(), d, to="UME")
-            self.assertEqual([p[0] for p in posted], ["UME", "UME"], "each DM, previewed")
-            self.assertIsNone(saved)
+            posted, _, saved = self.run_io(Prom(), d, now=NOW + 300)
+            self.assertEqual(posted, [])
+            self.assertEqual(sorted(k for k in saved["recent"] if k.startswith("io ")),
+                             ["io alice /home", "io carol /home"], "slow now: on the hourly line")  # fmt: skip
 
     def test_no_measured_mount_does_nothing(self):
         with tempfile.TemporaryDirectory() as d:
@@ -473,7 +423,7 @@ class IoCancel(unittest.TestCase):
         ("scontrol", ("--all", "--json", "show", "jobs", job)), ("scontrol", ("update", f"JobId={job}", "AdminComment=cluster-rule-cancel io-heavy")),
         ("scancel", (job,)), ("scontrol", ("--all", "--json", "show", "jobs", job)))]  # fmt: skip
 
-    def run_io(self, prom, d, now, member=True, fail=False, **cfg):
+    def run_io(self, prom, d, now, member=True, fail=False, to=None, **cfg):
         posted, calls = [], []
 
         class Slack(FakeDM):
@@ -516,11 +466,12 @@ class IoCancel(unittest.TestCase):
             mock.patch.object(report, "run", slurm),
         ):
             try:
-                report.io(cfg, mock.Mock(dry_run=False, to=None))
+                report.io(cfg, mock.Mock(dry_run=False, to=to))
             except RuntimeError:
                 self.assertTrue(fail or prom.running is None or prom.judged is False or not prom.proven,
                                 "only a failed DM, a silent Slurm or Prometheus' rules older than the tool fail the run")  # fmt: skip
-        return posted, calls, json.loads(Path(f"{d}/io.json").read_text())
+        saved = Path(f"{d}/io.json")
+        return posted, calls, json.loads(saved.read_text()) if saved.exists() else None
 
     def held(self, minutes, **kw):
         return Prom(held={("alice", "/home"): minutes * 60}, **kw)
@@ -535,34 +486,15 @@ class IoCancel(unittest.TestCase):
             all_calls += c
         return all_posted, all_calls, saved
 
-    def test_a_person_holding_a_slow_disk_is_told_then_their_largest_jobs_cancelled(self):
-        """The DM goes at io_minutes held and says the cancel's time; the cancel comes in
-        the run that finds the hour held, and its DM follows it."""
+    def test_a_person_holding_a_slow_disk_has_their_largest_jobs_cancelled_then_is_told(self):
+        """Owner 2026-12-14: no DM before the cancel. The cancel comes in the run that
+        finds the hour held, and its DM, the rule's only one, follows it."""
         with tempfile.TemporaryDirectory() as d:
-            posted, calls, _ = self.steps(d, 10)
-            self.assertEqual((posted, calls), ([], []), "nothing before the notice's time")
-            posted, calls, _ = self.run_io(self.held(15), d, NOW + 900)
-            self.assertEqual([c for c, _ in posted], ["UALICE"], "one DM in the run")
-            lines = posted[0][1].splitlines()
-            self.assertEqual(
-                lines[:4],
-                ["`/home` I/O 과다 점유 누적: 15분 (최근 3시간)", "- 내 I/O 점유율: 71% (기준 40%)",
-                 "- 응답 시간 0.1초 초과 노드: 2대", "출처:"],
-            )  # fmt: skip
-            at = lines.index(
-                f"자동 취소: 누적 1시간 (지속 시 {time.strftime('%H:%M', time.localtime(NOW + 3600))})"
-            )
-            self.assertEqual(
-                lines[at + 1 :], ["- 잡 `101`", "- 잡 `102`", "- 잡 `103`"], "the cancel's jobs, last"
-            )
-            for gone in ("조건", "제외", "가장 이른", "내 현황"):
-                self.assertNotIn(gone, posted[0][1], "the guards are the docs' (owner 2026-12-05)")
-            self.assertEqual(calls, [], "told, not cancelled")
-            posted, calls, _ = self.steps(d, 55, start=20)
-            self.assertEqual((posted, calls), ([], []), "nothing more until the cancel")
+            posted, calls, _ = self.steps(d, 55)
+            self.assertEqual((posted, calls), ([], []), "nothing before the cancel")
             posted, calls, saved = self.run_io(self.held(60), d, NOW + 3600)
             self.assertEqual(calls, self.CANCELS)
-            self.assertEqual(len(posted), 1, "the cancel's DM alone, not the notice again at its repeat")
+            self.assertEqual(len(posted), 1, "the cancel's DM alone")
             self.assertTrue(
                 posted[0][1].startswith("자동 취소: `/home` I/O 과다 점유 누적 1시간 (최근 3시간)")
             )
@@ -575,7 +507,7 @@ class IoCancel(unittest.TestCase):
         """2026-12-03: the stalls came and went, and a clock that began again after a
         15-minute lull never reached two hours in a seven-hour afternoon."""
         with tempfile.TemporaryDirectory() as d:
-            self.run_io(self.held(30), d, NOW)  # told
+            self.run_io(self.held(30), d, NOW)
             for m in range(5, 60, 5):  # every client fast for an hour: nothing held now
                 posted, calls, _ = self.run_io(self.held(30, now=()), d, NOW + m * 60)
                 self.assertEqual((posted, calls), ([], []))
@@ -591,7 +523,7 @@ class IoCancel(unittest.TestCase):
         self.assertEqual(len(posted), 1, posted)
         self.assertTrue(posted[0][1].startswith("자동 취소: `/home` I/O 과다 점유 누적 1시간"))
 
-    def test_the_cancel_comes_at_its_time_whatever_became_of_the_notice(self):
+    def test_the_cancel_comes_at_its_time_whatever_slack_does(self):
         """Owner 2026-12-14: a cancel never waits on a notice: with Slack away
         throughout, or nobody linked, it comes at the same time as ever."""
         for how in ({"fail": True}, {"member": False}):
@@ -601,26 +533,20 @@ class IoCancel(unittest.TestCase):
                 _, calls, _ = self.run_io(self.held(60), d, NOW + 3600, **how)
                 self.assertEqual(calls, self.CANCELS)
 
-    def test_a_notice_nobody_got_goes_again_and_holds_no_cancel_back(self):
+    def test_with_the_cancel_off_nothing_is_sent(self):
         with tempfile.TemporaryDirectory() as d:
-            self.steps(d, 40, fail=True)
-            posted, calls, _ = self.run_io(self.held(45), d, NOW + 45 * 60)
-            self.assertEqual((len(posted), calls), (1, []), "the notice, once Slack takes it")
-            self.assertIn(time.strftime("%H:%M", time.localtime(NOW + 3600)), posted[0][1])
-            posted, calls, _ = self.run_io(self.held(50), d, NOW + 50 * 60)
-            self.assertEqual((posted, calls), ([], []), "once")
-            _, calls, _ = self.run_io(self.held(60), d, NOW + 3600)
-            self.assertEqual(calls, self.CANCELS)
+            posted, calls, _ = self.steps(d, 180, io_cancel_after_hours=0)
+            self.assertEqual((posted, calls), ([], []))
 
-    def test_with_the_cancel_off_the_dm_goes_at_the_notices_time(self):
+    def test_a_preview_posts_the_cancels_dm_there_and_cancels_and_records_nothing(self):
+        """--to: what each cancel due now would tell, nothing cancelled or recorded."""
         with tempfile.TemporaryDirectory() as d:
-            posted, _, _ = self.run_io(self.held(15), d, NOW, io_cancel_after_hours=0)
-            self.assertEqual([c for c, _ in posted], ["UALICE"])
-            self.assertNotIn("자동 취소", posted[0][1])
-        with tempfile.TemporaryDirectory() as d:
-            posted, _, _ = self.run_io(self.held(15), d, NOW)
-            self.assertEqual([c for c, _ in posted], ["UALICE"], "on: the same time")
-            self.assertIn("자동 취소: 누적 1시간", posted[0][1])
+            posted, calls, saved = self.run_io(self.held(30), d, NOW, to="UME")
+            self.assertEqual((posted, calls, saved), ([], [], None), "no cancel due: nothing")
+            posted, calls, saved = self.run_io(self.held(60), d, NOW, to="UME")
+            self.assertEqual([c for c, _ in posted], ["UME"])
+            self.assertTrue(posted[0][1].startswith("자동 취소: `/home` I/O 과다 점유 누적 1시간"))
+            self.assertEqual((calls, saved), ([], None))
 
     def test_a_job_cancelled_is_not_named_again_while_the_window_still_holds_its_io(self):
         with tempfile.TemporaryDirectory() as d:
@@ -643,19 +569,17 @@ class IoCancel(unittest.TestCase):
             self.assertEqual([c[-1] for c in calls if c[0] == "scancel"], ["102", "103"])
             self.assertNotIn("`101`", posted[0][1].split("취소:", 1)[1])
 
-    def test_a_cancel_on_report_only_is_worked_out_and_said_and_cancels_nothing(self):
+    def test_a_cancel_on_report_only_is_worked_out_and_cancels_nothing(self):
         """2026-12-06: a new cancel is watched on the site's own load before it acts.
-        With the jobs' cancel on report only the DM names the jobs it would take and
-        says it is not in force; at its time nothing is cancelled, the administrators
-        get the day's list once, and no job is in the public record of cancels."""
+        With the jobs' cancel on report only nothing is cancelled at its time, so the
+        person gets no DM (owner 2026-12-14: none comes before a cancel), the
+        administrators get the day's list once, and no job is in the public record of
+        cancels."""
         with tempfile.TemporaryDirectory() as d:
             posted, calls, _ = self.run_io(self.held(30), d, NOW, io_cancel_jobs="report")
-            said = posted[0][1]
-            self.assertIn("자동 취소 시행 전 (기록만): 누적 1시간\n- 잡 `101`", said)
-            self.assertNotIn("지속 시", said, "no time of a cancel that will not come")
-            self.assertEqual(rich.problems(rich.message(said)), [])
+            self.assertEqual(posted, [])
             posted, calls, saved = self.run_io(self.held(60), d, NOW + 1800, io_cancel_jobs="report")
-            self.assertEqual(calls, [], "nothing is cancelled")
+            self.assertEqual((posted, calls), ([], []), "nothing is cancelled, nobody is told")
             self.assertEqual(saved["cancelled"], {}, "and nothing is in the record of cancels")
             self.assertEqual(sorted(saved["would"]), ["101", "102", "103"])
             # the next day's first run tells the administrators, once
@@ -676,24 +600,22 @@ class IoCancel(unittest.TestCase):
             _, calls, _ = self.run_io(self.held(65), d, NOW + 2100)
             self.assertEqual(calls, self.CANCELS, "the next run that knows cancels")
 
-    def test_jobs_whose_part_is_only_an_estimate_are_told_of_and_never_cancelled(self):
+    def test_jobs_whose_part_is_only_an_estimate_are_never_cancelled(self):
         """Owner 2026-12-06: cancel stays on, on what is proven. alice's five jobs each
         share their node with another person and fetch nothing of the NFS traffic the
-        split charges them: she is told her share, and no job is named or cancelled."""
+        split charges them: she is on the hourly line, and no job is named or cancelled."""
         everyone = {str(100 + i) for i in range(1, 6)}
         with tempfile.TemporaryDirectory() as d:
-            posted, calls, _ = self.run_io(self.held(30, unproven=everyone), d, NOW)
-            self.assertEqual([c for c, _ in posted], ["UALICE"], "the DM still goes")
-            self.assertNotIn("자동 취소", posted[0][1], "no cancel said")
-            for m in range(35, 125, 5):
-                _, calls, saved = self.run_io(self.held(m, unproven=everyone), d, NOW + (m - 30) * 60)
-                self.assertEqual(calls, [], "nothing cancelled")
+            for m in range(30, 125, 5):
+                posted, calls, saved = self.run_io(self.held(m, unproven=everyone), d, NOW + (m - 30) * 60)
+                self.assertEqual((posted, calls), ([], []), "nothing cancelled, nothing said")
+            self.assertIn("io alice /home", saved["recent"])
             self.assertNotIn("cancelled", {k for k, v in saved.items() if v})
 
-    def test_what_the_server_measured_from_a_node_with_no_job_is_told_never_cancelled(self):
+    def test_what_the_server_measured_from_a_node_with_no_job_is_never_cancelled(self):
         """On the measured basis a person's NFS I/O from a node they run no job on (a
-        process outside Slurm) is their own source: in their share and their DM, never a
-        cancel's target."""
+        process outside Slurm) is their own source: in their share, never a cancel's
+        target."""
         person = {"mount": "/home", "share": 0.5, "seconds": 0.5, "logins": [], "held": 1800,
                   "jobs": [("n1", "7", 0.1)], "proven": [("n1", "7", 0.1)], "nodes": [("n2", 0.4)]}  # fmt: skip
         rows = io_report.parts(person)
@@ -703,7 +625,7 @@ class IoCancel(unittest.TestCase):
             [s["job"] for s in io_report.targets(person, 0.25)], ["7"], "the job, never the node's own"
         )
         self.assertEqual(io_report.targets(person, 0.6), [], "under the share")
-        self.assertIn("- `n2` Slurm 잡 밖 프로세스: 40%", io_report.dm_text(person, 0.25, ["n1"], WINDOW))
+        self.assertEqual(io_report.source_line(rows[0]), "- `n2` Slurm 잡 밖 프로세스: 40%")
 
     def test_rules_that_record_no_proven_part_cancel_nothing_and_fail_the_run(self):
         with tempfile.TemporaryDirectory() as d:
@@ -715,7 +637,7 @@ class IoCancel(unittest.TestCase):
         """2026-12-06: the tools package reached the server by another playbook while
         Prometheus kept its older rules, which record nobody as holding a disk: the rule
         was silently off. Without the share Prometheus judges by, the run fails saying so,
-        before anyone is told by half a rule."""
+        before anyone is cancelled by half a rule."""
         with tempfile.TemporaryDirectory() as d:
             Path(f"{d}/io.json").write_text("{}")
             posted, calls, _ = self.run_io(self.held(60, judged=False), d, NOW)
@@ -724,22 +646,21 @@ class IoCancel(unittest.TestCase):
     def test_the_share_is_the_one_prometheus_judges_by(self):
         """2026-12-09: a copy of the share in this tool's config, deployed minutes after
         Prometheus' (30 % there, 33 % here), failed every run between the two playbooks.
-        The tool reads the share Prometheus publishes: the DM says it, whatever the config
-        held."""
+        The tool reads the share Prometheus publishes: the cancel's DM says it, whatever
+        the config held."""
         with tempfile.TemporaryDirectory() as d:
             Path(f"{d}/io.json").write_text("{}")
             posted, _, _ = self.run_io(self.held(60, judged=0.3), d, NOW, io_share=0.2)
             self.assertTrue(posted and all("30%" in t for _, t in posted), posted)
 
-    def test_logins_no_process_is_named_for_are_told_never_cancelled(self):
+    def test_logins_no_process_is_named_for_are_never_cancelled(self):
         """Where this node is not the one the logins are on (no io_login_host), a login is
-        one source without a name: told, and nothing to end."""
+        one source without a name: nothing to end, so nothing is said to the person."""
         with tempfile.TemporaryDirectory() as d:
             prom = Prom(held={("carol", "/home"): 7200})
-            posted, calls, _ = self.run_io(prom, d, NOW, io_share=0.2)
-            self.assertEqual(([c for c, _ in posted], calls), (["UCAROL"], []))
-            self.assertNotIn("자동 취소", posted[0][1])
-            self.assertIn("- `srv` 로그인 노드 프로세스: 24%", posted[0][1])
+            posted, calls, saved = self.run_io(prom, d, NOW, io_share=0.2)
+            self.assertEqual((posted, calls, saved["cancelled"]), ([], [], {}))
+            self.assertIn("io carol /home", saved["recent"])
 
     def logins(self, d, minutes, now, samples, ended, slice_read=True, gone=True):
         """A run with carol holding /home from srv, this node: SAMPLES[0] is what her
@@ -769,8 +690,8 @@ class IoCancel(unittest.TestCase):
     def test_a_login_process_is_a_source_like_a_job_and_is_ended_the_same_way(self):
         """Owner 2026-12-05: a rule that only told people who load the disk from a login
         taught them to. carol's logins on srv take 24 % of /home: rsync moved nine tenths
-        of it between the runs, her shell (a session's leader) the rest. The DM names
-        rsync and says the cancel; an hour held, rsync is ended: the shell never."""
+        of it between the runs, her shell (a session's leader) the rest. An hour held,
+        rsync is ended and named in the DM after: the shell never."""
         G = 2**30
         samples = [{"51234:9": ("rsync", 1 * G, False), "400:1": ("bash", 0, True)},
                    {"51234:9": ("rsync", 10 * G, False), "400:1": ("bash", 1 * G, True)},
@@ -780,13 +701,8 @@ class IoCancel(unittest.TestCase):
             posted, calls, saved = self.logins(d, 10, NOW, samples, ended)
             self.assertEqual((posted, ended), ([], []), "the first sample: no figure yet, nothing said")
             self.assertEqual(sorted(saved["procs"]["carol /home"]["bytes"]), ["400:1", "51234:9"])
-            posted, calls, _ = self.logins(d, 15, NOW + 300, samples, ended)
-            lines = posted[0][1].splitlines()
-            at = lines.index("출처:")
-            self.assertEqual(lines[at + 1 : at + 3], ["- `srv` 프로세스 `rsync` (PID 51234): 21%",
-                                                      "- `srv` 그 외 로그인 노드 프로세스: 2%"])  # fmt: skip
-            self.assertEqual(lines[-1], "- 프로세스 `rsync` (PID 51234)", "the cancel names it")
-            self.assertEqual(ended, [], "told, not ended")
+            posted, calls, saved = self.logins(d, 15, NOW + 300, samples, ended)
+            self.assertEqual((posted, ended), ([], []), "not ended yet, nothing said")
             posted, calls, saved = self.logins(d, 60, NOW + 2100, samples, ended)
             self.assertEqual((ended, calls), ([("51234:9", 1003)], []), "ended here, nothing asked of Slurm")
             self.assertIn("취소:\n- `srv` 프로세스 `rsync` (PID 51234): 21%", posted[0][1])
@@ -829,8 +745,8 @@ class IoCancel(unittest.TestCase):
 
     def test_a_holder_whose_state_came_and_went_is_still_sampled(self):
         """The state comes and goes with the stalls: a person who held the mount within
-        the window keeps a fresh sample while it does not hold, so the DM of the run it
-        holds again names their processes."""
+        the window keeps a fresh sample while it does not hold, so the cancel of the run
+        it holds again names their processes."""
         G = 2**30
         samples = [{"7:1": ("tar", 0, False)}, {"7:1": ("tar", 5 * G, False)}]
         with tempfile.TemporaryDirectory() as d:
@@ -844,11 +760,12 @@ class IoCancel(unittest.TestCase):
                 lull = Prom(held={("carol", "/home"): 1500}, now=())
                 posted, _, saved = self.run_io(lull, d, NOW, io_share=0.2, io_login_host="srv")
             self.assertEqual(
-                (posted, sorted(saved["procs"])), ([], ["carol /home"]), "not holding now: sampled, not told"
+                (posted, sorted(saved["procs"])), ([], ["carol /home"]), "not holding now: sampled"
             )
-            posted, _, _ = self.logins(d, 30, NOW + 300, samples[1:], [])
-            self.assertIn("- `srv` 프로세스 `tar` (PID 7): 24%", posted[0][1])
-            self.assertEqual(posted[0][1].splitlines()[-1], "- 프로세스 `tar` (PID 7)")
+            ended = []
+            posted, _, _ = self.logins(d, 60, NOW + 300, samples[1:], ended)
+            self.assertEqual(ended, [("7:1", 1003)])
+            self.assertIn("취소:\n- `srv` 프로세스 `tar` (PID 7): 24%", posted[0][1])
 
     def test_a_process_that_cannot_be_ended_fails_the_run_and_is_not_said_gone(self):
         G = 2**30
@@ -883,8 +800,8 @@ class IoCancel(unittest.TestCase):
     def test_off_tracks_but_never_acts(self):
         with tempfile.TemporaryDirectory() as d:
             posted, calls, saved = self.steps(d, 180, io_cancel_after_hours=0)
-            self.assertEqual(calls, [])
-            self.assertFalse(any("자동 취소" in t for _, t in posted))
+            self.assertEqual((posted, calls), ([], []))
+            self.assertEqual(sorted(saved["holders"]), ["io alice /home"], "tracked")
 
 
 class CancelMode(unittest.TestCase):

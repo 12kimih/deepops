@@ -32,9 +32,9 @@ slurm_usage_report_repeat_weeks: 2
 # people (every one, in the thread) with their day's growth and levels, the projects,
 # and everyone past a warn level, named on the card as text.
 slurm_usage_report_disk_schedule: "*-*-* 09:00:00"
-# A person past a level gets a DM when they first pass it or a higher one, then by its
-# tier (slurm_usage_report_notice_repeat_hours: a hard limit's, a warn level's). The card
-# names everyone past a level every day.
+# A person at a hard limit, enforced or announced, gets a DM at once, then by the limit
+# tier (slurm_usage_report_notice_repeat_hours); past a warn level, none (owner
+# 2026-12-14). The card names everyone past a level every day.
 # The thread lists each filesystem's folders worth cleaning (cluster_cleanup_top of them,
 # from the scans of roles/disk_quota and roles/scratch_space).
 # The people the disk report ranks (the roster's active logins); everyone else on a disk
@@ -45,7 +45,7 @@ slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
 # grafana_root_url), read on the host through cluster_tools.site; empty drops the link.
 
 # The thresholds of the rule on jobs leaving their GPUs idle (idle_hours, idle_util_threshold,
-# cancel_after_hours) and the I/O notices' (io_share, io_minutes, io_busy):
+# cancel_after_hours) and the I/O rule's (io_share, io_minutes, io_busy):
 # roles/slurm_usage_report_defaults, which `usage` reads too (cluster_tools.rules).
 # The run that finds a job idle cancel_after_hours cancels it, then tells its owner by
 # DM. A job idle and not cancelled (the cancel off, or later than idle_hours) gets its
@@ -57,9 +57,9 @@ slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
 
 # The I/O rule's run (systemd OnCalendar, every 5 minutes): the people holding a
 # measured export (io_fairness_models, roles/io_defaults; the rule and its steps are in
-# roles/slurm_usage_report_defaults) are sent a DM, at once and then by the resource
-# tier while it lasts, named with their share in the day message's hourly line, and
-# their jobs cancelled where the rule's cancel is on. No models, no notices.
+# roles/slurm_usage_report_defaults) are named with their share in the day message's
+# hourly line, and their jobs cancelled where the rule's cancel is on, each told by DM
+# after its cancel. No models, no rule.
 slurm_usage_report_io_schedule: "*:0/5"
 
 # The SSH rate notices (systemd OnCalendar, every 5 minutes; roles/ssh_rate, while

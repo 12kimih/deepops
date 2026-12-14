@@ -5,13 +5,11 @@ long they held it while others waited, and the rule's steps over that.
     heavy(report, seconds) -> the people holding a mount now, for SECONDS or more within the window
     targets(item, share)   -> their jobs to cancel, the largest first, until they are under SHARE
     saturated(report, busy, people) -> the mounts whose disk was busy past BUSY with nobody holding it
-    user_key(item)         -> a person's notice key (cluster_tools.notices)
+    user_key(item)         -> a person's key on a mount (the cancel's record, the hour's line)
     judged_share(prom)     -> the share Prometheus' rule judges by, None without its rule
     parts(item)            -> their sources there, the largest first: jobs, login
                               processes and the rest of each node's logins
-    dm_text(item, share, slow, window, cancel)   cancel_lines(jobs, at, after, now)
-    report_lines(jobs, after)   the same of a cancel on report only
-    cancelled_text(item, jobs, share, slow, window, after)
+    cancelled_text(item, jobs, share, slow, window, after)   the DM after a cancel
     slow_words(at), over_words(share, at, nodes) -> the rule's terms, in figures
 
 Disk time is the one measure, and Prometheus does the sums (roles/prometheus rules
@@ -28,14 +26,14 @@ how long that held within the window, added up: a person's jobs together, howeve
 they split the load over, and stalls that come and go (owner 2026-12-04: one job at 37 %
 of a person's 57 %, and a clock a 15-minute lull reset, never reached the cancel).
 MOUNTS names the measured exports. It reads Prometheus and changes nothing;
-cluster_tools.usage_report --io tells the people, cancels and records them for the
-status channel's day message. Python 3.9 or newer, standard library only.
+cluster_tools.usage_report --io cancels, tells the people after (no DM comes before a
+cancel: owner 2026-12-14) and records them for the status channel's day message. Python 3.9 or newer, standard library only.
 """
 
 from collections import defaultdict
 
 from .i18n import tr
-from . import dates, enforcement
+from . import enforcement
 from .disk_report import host_of
 from .render import span
 from .slack import escape
@@ -48,8 +46,8 @@ JOB = "job_mount:disk_seconds:rate5m"
 PROVEN = "job_mount:disk_seconds_proven:rate5m"
 LOGIN = "host_user_mount:login_disk_seconds:rate5m"
 # A person's time the NFS server measured from a node they run no job on (a process
-# outside Slurm there), where the rule judges by the server's measure: told, never
-# cancelled (no job to cancel).
+# outside Slurm there), where the rule judges by the server's measure: in their share,
+# never cancelled (no job to cancel).
 NODE = "host_user_mount:unjobbed_disk_seconds:rate5m"
 SHARE = "user_mount:disk_share:ratio5m"
 HEAVY = "user_mount:disk_share:heavy"
@@ -247,7 +245,7 @@ def slow_words(at):
 def over_words(share, at, nodes=1):
     """What holding a mount (IO_OVER) is, in figures: a share of SHARE or more while
     NODES nodes' response there or more is past AT seconds. The rule's row says it (`usage io`,
-    rules.io_limit); the DMs state the two measures beside it (measures)."""
+    rules.io_limit); the DM after a cancel states the two measures beside it (measures)."""
     return tr("{share} {percent} 이상, {slow} 노드 {nodes}대 이상").format(
         share=tr(IO_SHARE), percent=percent(share), slow=slow_words(at), nodes=nodes
     )
@@ -293,25 +291,8 @@ def source_line(source):
     return f"- {hosts} {source_name(source)}: {percent(source['share'])}"
 
 
-def cancel_lines(jobs, at, after, now):
-    """What the DM adds for a person whose sources JOBS (targets) the rule will cancel,
-    as facts: the time held the cancel comes at (AFTER seconds), the clock time that is
-    if they keep holding the mount (AT, its day too when not NOW's), and the jobs and
-    processes. The cancel's guard (MATERIAL) only ever spares a job, so no text lists it
-    (owner 2026-12-05: the conditions read as too many)."""
-    return [f"자동 취소: 누적 {span(after)} (지속 시 {dates.moment(at, now)})",
-            *(f"- {source_name(j)}" for j in jobs)]  # fmt: skip
-
-
 # A cancel the site only records for now (the rule's mode for a kind of source: report).
 REPORT_ONLY = enforcement.REPORT_ONLY
-
-
-def report_lines(jobs, after):
-    """What the DM adds for the sources JOBS (targets) the rule would cancel at AFTER
-    seconds held, where the site has the cancel of their kind on report only: it is
-    worked out and said, and nothing is cancelled."""
-    return [f"자동 취소 {REPORT_ONLY}: 누적 {span(after)}", *(f"- {source_name(j)}" for j in jobs)]
 
 
 def cancelled_text(item, jobs, share, slow, window, after):
@@ -342,10 +323,6 @@ def user_key(item):
 
 def percent(fraction):
     return f"{100 * fraction:.0f}%"
-
-
-# The sources a DM lists by name; the rest are one line (a person's array of many jobs).
-LISTED = 5
 
 
 def parts(item, gone=()):
@@ -379,31 +356,3 @@ def parts(item, gone=()):
             for host, seconds in item.get("nodes", ())]  # fmt: skip
     out = [s for s in out if not ("job" in s or "proc" in s) or source_id(s) not in gone]
     return sorted(out, key=lambda s: (-s["share"], "job" not in s, str(s.get("job", s["hosts"][0]))))
-
-
-def sources(item):
-    """A person's sources on a mount, a bullet each (parts): the LISTED largest by name,
-    the rest together."""
-    rows = parts(item)
-    lines = [source_line(r) for r in rows[:LISTED]]
-    if rows[LISTED:]:
-        lines.append(f"- 그 외 {len(rows) - LISTED}개: {percent(sum(r['share'] for r in rows[LISTED:]))}")
-    return lines
-
-
-def dm_text(item, share, slow=(), window=0, cancel=()):
-    """The DM of the person of ITEM, as facts (owner 2026-11-29, worded 2026-12-05): how
-    long they held the mount within WINDOW seconds (what the rule's steps count), the two
-    measures of holding it (their share against the rule's SHARE, the nodes whose reads
-    or writes there were slow: SLOW), where it came from, and with CANCEL (cancel_lines)
-    the cancel ahead. The rule itself is the docs'
-    (its page, linked from its name in the Home tab: rules.lines). Without WINDOW
-    (an earlier DM, which counted no time: cluster_bot.restyle) the time is left out."""
-    held = f" 누적: {span(item['held'])} (최근 {span(window)})" if window else ""
-    return "\n".join([
-        f"`{item['mount']}` {IO_OVER}{held}",
-        *measures(item, share, slow),
-        "출처:",
-        *sources(item),
-        *cancel,
-    ])  # fmt: skip

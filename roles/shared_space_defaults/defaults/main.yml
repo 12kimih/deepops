@@ -18,8 +18,7 @@ shared_space_data_budget: 20T
 shared_space_data_quota: false
 # Whose the data is, is never written here: each entry is its requester's (the ledger,
 # cluster_tools.shared_data), and the requesters holding the larger half are told when
-# the data passes its warn level or reaches the budget, as a person past their own level
-# is. What another role of the site writes under a data directory ("kind/name") is
+# the data reaches the budget, as a person at their own hard limit is. What another role of the site writes under a data directory ("kind/name") is
 # declared here, so it is the site's and not a folder put there by hand
 # (SharedDataUnlisted); the model cache's hub is added where it lies there.
 shared_space_data_declared: []
