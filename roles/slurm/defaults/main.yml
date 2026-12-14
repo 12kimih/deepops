@@ -339,8 +339,10 @@ slurm_conf_defaults:
   MetricsType: metrics/openmetrics
   # Backfill looks as far ahead as the longest time limit a partition allows, in steps
   # grown with it (plugins/filter/slurm_conf.py slurm_backfill_parameters): its default
-  # day left a longer job never planned for, "to prevent job starvation".
-  SchedulerParameters: "{{ slurm_partitions | slurm_backfill_parameters(slurm_partition_conf_defaults | combine(slurm_partition_conf)) }}"
+  # day left a longer job never planned for, "to prevent job starvation". It goes on
+  # through its list after releasing its locks (bf_continue), so a busy queue is planned
+  # to its end, not only its head, between job and node changes.
+  SchedulerParameters: "{{ (slurm_partitions | slurm_backfill_parameters(slurm_partition_conf_defaults | combine(slurm_partition_conf)) or []) + ['bf_continue'] }}"
   # PMIx (the distribution's libpmix)
   MpiDefault: pmix
   PropagateResourceLimitsExcept: MEMLOCK

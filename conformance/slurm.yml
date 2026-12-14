@@ -114,6 +114,11 @@ upstreams:
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
         code: [plugins/filter/slurm_conf.py#slurm_backfill_parameters, roles/slurm/defaults/main.yml#slurm_conf_defaults]
         verdict: conforms
+      - id: backfill-continue
+        text: 'SchedulerParameters bf_continue: "The backfill scheduler periodically releases locks in order to permit other operations to proceed ... Setting this option will cause the backfill scheduler to continue processing pending jobs from its original job list after releasing locks even if job or node state changes." Without it a cycle interrupted by a submission or a job end starts again at the head of the queue, and the jobs further down are never planned on a busy cluster. The role sets it on every cluster.'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/defaults/main.yml#slurm_conf_defaults]
+        verdict: conforms
       - id: db-loopback
         text: 'MariaDB "listens for TCP/IP connections on all addresses" by default; bind_address names another, set at the start; "In some systems, such as Debian and Ubuntu, the bind_address is set to 127.0.0.1". The accounting database serves slurmdbd on its own host over the socket, so the role sets 127.0.0.1 on every platform.'
         source: https://mariadb.com/docs/server/server-management/variables-and-modes/server-system-variables
