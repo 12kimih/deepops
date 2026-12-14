@@ -418,6 +418,18 @@ class Role(unittest.TestCase):
         conf = lines(rendered("slurm.conf", variables(hosts=hosts)))
         self.assertIn("AccountingStorageTRES=gres/gpu,gres/gpu:x,gres/gpu:y", conf)
 
+    def test_tres_lists_each_license_slurm_conf_declares(self):
+        hosts = {"a": {"slurm_gres": [{"Name": "gpu", "Type": "x", "File": "/dev/nvidia0"}]}}
+        conf = lines(
+            rendered("slurm.conf", variables({"slurm_conf": {"Licenses": "high:64,db:2"}}, hosts=hosts))
+        )
+        self.assertIn("Licenses=high:64,db:2", conf)
+        self.assertIn("AccountingStorageTRES=gres/gpu,gres/gpu:x,license/high,license/db", conf)
+
+    def test_no_gpus_and_no_licenses_track_nothing_more(self):
+        conf = lines(rendered("slurm.conf", variables({"slurm_manage_gpus": False})))
+        self.assertFalse([x for x in conf if x.startswith("AccountingStorageTRES=")])
+
     def test_the_compare_task_renders_both_with_the_password_a_placeholder(self):
         task = next(
             t

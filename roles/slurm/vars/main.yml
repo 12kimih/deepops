@@ -188,11 +188,16 @@ _slurm_conf_computed:
   AccountingStorageHost: "{{ slurm_dbd_host }}"
   AccountingStoragePort: "{{ slurm_slurmdbd_port | slurm_unless_default('slurm.conf', 'AccountingStoragePort') }}"
   GresTypes: "{{ 'gpu' if slurm_manage_gpus else '' }}"
-  # GPUs in all, and each type the nodes' gres.conf lines name (slurm_gres).
+  # GPUs in all, and each type the nodes' gres.conf lines name (slurm_gres); and each
+  # license slurm.conf declares (Licenses=name:count,...), which a QoS or association can
+  # limit only while it is tracked (resource_limits: "license/<name>").
   AccountingStorageTRES: >-
-    {{ (['gres/gpu'] + (groups | machines('slurm-node') | map('extract', hostvars) | map(attribute='slurm_gres', default=[])
+    {{ ((['gres/gpu'] + (groups | machines('slurm-node') | map('extract', hostvars) | map(attribute='slurm_gres', default=[])
         | flatten | selectattr('Type', 'defined') | map(attribute='Type') | unique | sort | map('regex_replace', '^', 'gres/gpu:') | list))
-       if slurm_manage_gpus else '' }}
+       if slurm_manage_gpus else [])
+       + (((slurm_conf.Licenses | default('')) if (slurm_conf.Licenses | default('')) is string
+           else slurm_conf.Licenses | join(',')).split(',') | map('trim') | select
+          | map('regex_replace', '[:=].*$', '') | map('regex_replace', '^', 'license/') | list) or '' }}
 _slurm_cgroup_conf_computed: {}
 _slurm_gres_conf_computed: {}
 _slurm_mpi_conf_computed: {}

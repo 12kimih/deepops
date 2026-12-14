@@ -176,6 +176,20 @@ job. `gpu_nodes_gpu_only` refuses a CPU-only job in a GPU partition, for nodes w
 `RestrictedCoresPerGPU` keeps every core for its GPUs (`gpu_nodes_shared` lets one in
 where cores are left over). `partition_access` opens a partition to the people it lists only, each until the end
 of a day or until taken off: an approval that has ended needs no deploy and no timer.
+So that people need name neither an account nor a QoS, `accounts` charges each job to
+the `gpu` account when it holds GPUs and to the `cpu` one when it does not, on GPU nodes
+too (a `kept` account such as the administrators' stays); `time_qos` gives a job in a CPU
+partition that names no QoS the first tier whose `max` holds its `--time` (and moves it
+when an update changes the time), and `gpu_partition_qos` gives one in a GPU partition
+its QoS.
+`qos_licenses` puts one license of a name on every job of the QoS it lists, for a limit
+Slurm has no other way to say: a partition QoS the GPU partitions share
+(`QOS=` on each, `MaxTRESPerUser=license/<name>=1`) then lets each person run one job of
+those QoS at a time, across the partitions; declare the license in `slurm_conf.Licenses`
+(the role tracks every declared license in `AccountingStorageTRES`). Slurm counts a job's
+usage in its own QoS and in its partition's (`acct_policy.c`), so other QoS on those
+partitions are not limited by it. `gpus_per_node_by_qos` gives a QoS its own GPU counts
+per node, over its partition's.
 root's jobs (the weekly GPU diagnostics, an administrator's) skip the rules that share the
 cluster between users but are typed and routed like any. The logic is the same for every cluster; only the policy differs. `scripts/check.sh` renders it and runs `roles/slurm/tests/job_submit_test.lua`
 on the result. A site's own Lua file still works: point `slurm_job_submit_template` at

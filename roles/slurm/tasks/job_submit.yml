@@ -14,7 +14,9 @@
     # The policy names partitions slurm.conf must have (slurm_partitions): a misspelt one
     # routes jobs to a partition slurmctld does not know, and every such job is refused
     # at submission. A partition held by two GPU types maps back to only one of them
-    # (PARTITION_TO_GPU_TYPE), and a default type with no partitions routes nowhere.
+    # (PARTITION_TO_GPU_TYPE), and a default type with no partitions routes nowhere. A
+    # license a QoS carries must be one slurm.conf declares (Licenses), or slurmctld
+    # refuses every job of it; the time tiers rise, and only the last has no end.
     - name: Check the submit policy against the partitions
       vars:
         _policy: "{{ slurm_job_submit_policy }}"
@@ -46,18 +48,33 @@
           {%- endfor -%}
           {{ twice | unique | list }}
         _default: "{{ _policy.default_gpu_type | default('') }}"
+        _declared_licenses: >-
+          {{ (((slurm_conf.Licenses | default('')) if (slurm_conf.Licenses | default('')) is string
+               else slurm_conf.Licenses | join(',')).split(',')) | map('trim') | select
+             | map('regex_replace', '[:=].*$', '') | list }}
+        _undeclared: "{{ (_policy.qos_licenses | default({})).values() | reject('in', _declared_licenses) | unique | list }}"
+        _tiers: "{{ _policy.time_qos | default([]) }}"
+        _bad_tiers: >-
+          {{ _tiers | length > 0 and (
+               (_tiers | rejectattr('qos', 'defined') | list | length > 0)
+               or (_tiers[:-1] | rejectattr('max', 'defined') | list | length > 0)
+               or (_tiers[-1].max is defined)) }}
       ansible.builtin.assert:
         that:
           - _unknown | length == 0
           - _default | length == 0 or _default in (_policy.gpu_partitions | default({}))
           - _twice | length == 0
           - _bad_ends | length == 0
+          - _undeclared | length == 0
+          - not _bad_tiers
         fail_msg: >-
           slurm_job_submit_policy does not match the partitions:
           {{ ('it names partitions slurm.conf does not have (slurm_partitions: ' ~ _defined | join(', ') ~ '): ' ~ _unknown | join(', ') ~ '. ') if _unknown else '' }}
           {{- ('default_gpu_type ' ~ _default ~ ' is no key of gpu_partitions. ') if _default and _default not in (_policy.gpu_partitions | default({})) else '' }}
           {{- ('a partition is listed under two GPU types: ' ~ _twice | join(', ') ~ '. ') if _twice else '' }}
-          {{- ('partition_access ends must be a day, YYYY-MM-DD: ' ~ _bad_ends | join(', ') ~ '.') if _bad_ends else '' }}
+          {{- ('partition_access ends must be a day, YYYY-MM-DD: ' ~ _bad_ends | join(', ') ~ '. ') if _bad_ends else '' }}
+          {{- ('qos_licenses names licenses slurm_conf.Licenses does not declare: ' ~ _undeclared | join(', ') ~ '. ') if _undeclared else '' }}
+          {{- 'time_qos: each tier needs a qos, each but the last a max, and the last none.' if _bad_tiers else '' }}
         quiet: true
       when: slurm_job_submit_template is match('.*[.]j2$')
 

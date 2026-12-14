@@ -156,7 +156,14 @@ slurm_accounting_file: ""
 # [{user: login, ends: YYYY-MM-DD}], who alone may submit there, until the end of that day
 # or without one until taken off), and
 # interactive_gpu_qos (Lua patterns, one of which an srun/salloc GPU job's QoS must match,
-# [] = no rule). The default routes nothing and refuses nothing.
+# [] = no rule), accounts ({cpu: account, gpu: account, kept: [accounts]}: the account a
+# job is charged to, gpu for one with GPUs, cpu for one without, unless it names a kept
+# one), time_qos ([{qos, max}] shortest first, the last without max: the QoS a job in
+# cpu_partitions naming none runs on, by its --time), gpu_partition_qos (the QoS a job in
+# a GPU partition naming none runs on, "" = its account's default), qos_licenses (QoS -> license: one
+# of it on each job of that QoS, for a per-person limit that counts several QoS
+# together), and gpus_per_node_by_qos (a QoS's own counts per node, over its
+# partition's). The default routes nothing and refuses nothing.
 slurm_job_submit_policy:
   cpu_partitions: ""
   gpu_partitions: {}
@@ -174,3 +181,8 @@ slurm_job_submit_policy:
   named_partitions: []
   partition_access: {}
   interactive_gpu_qos: []
+  accounts: {}
+  time_qos: []
+  gpu_partition_qos: ""
+  qos_licenses: {}
+  gpus_per_node_by_qos: {}

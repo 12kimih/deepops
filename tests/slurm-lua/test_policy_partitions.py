@@ -21,7 +21,7 @@ POLICY = {
 }
 
 
-def check(**policy):
+def check(slurm_conf=None, **policy):
     return role_tasks.run(
         "roles/slurm/tasks/job_submit.yml",
         ["Check the submit policy against the partitions"],
@@ -29,6 +29,7 @@ def check(**policy):
             "slurm_job_submit_policy": {**POLICY, **policy},
             "slurm_partitions": PARTITIONS,
             "slurm_job_submit_template": "etc/slurm/job_submit.lua.j2",
+            "slurm_conf": slurm_conf or {},
         },
     )
 
@@ -78,6 +79,26 @@ class PolicyPartitions(unittest.TestCase):
         for ends, good in (("2027-01-31", True), (datetime.date(2027, 1, 31), True), ("next week", False)):
             code, out = check(partition_access={"a100": [{"user": "alice", "ends": ends}]})
             self.assertEqual(code == 0, good, out)
+
+    def test_a_qos_license_must_be_declared(self):
+        code, out = check({"Licenses": "high:64"}, qos_licenses={"high": "high", "lab": "high"})
+        self.assertEqual(code, 0, out)
+        code, out = check(qos_licenses={"high": "high"})
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("slurm_conf.Licenses does not declare: high", out)
+
+    def test_time_tiers_end_open(self):
+        good = [{"qos": "short", "max": "1-00:00:00"}, {"qos": "long"}]
+        code, out = check(time_qos=good)
+        self.assertEqual(code, 0, out)
+        for bad in (
+            [{"qos": "short", "max": "1-00:00:00"}],
+            [{"qos": "short"}, {"qos": "long"}],
+            [{"max": "1"}, {"qos": "long"}],
+        ):
+            code, out = check(time_qos=bad)
+            self.assertNotEqual(code, 0, out)
+            self.assertIn("time_qos", out)
 
 
 if __name__ == "__main__":

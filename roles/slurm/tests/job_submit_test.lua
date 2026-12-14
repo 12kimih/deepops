@@ -1037,5 +1037,115 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     PLUGIN = saved
 end
 
+print("== X. accounts, QoS by time, licenses and a QoS's own GPU counts ==")
+do
+    local saved = PLUGIN
+    local function swap(pattern, line)
+        local n
+        PLUGIN, n = PLUGIN:gsub(pattern, function() return line end, 1)
+        assert(n == 1, "no match for " .. pattern .. " in " .. plugin_path)
+    end
+    -- One CPU partition with three time tiers; whole-node and half-node H100 partitions
+    -- and an H200 one, where a lab's QoS takes any count; the high QoS and the lab's carry
+    -- one license, which a shared partition QoS counts per person.
+    swap("local GPUS_PER_NODE%s*=%s*[^\n]*", "local GPUS_PER_NODE = { }")
+    swap("local GPUS_PER_NODE_BY_PARTITION%s*=%s*{.-\n}",
+         'local GPUS_PER_NODE_BY_PARTITION = { ["x8"] = { 8 }, ["x4"] = { 4 }, ["big"] = { 4, 8 } }')
+    swap("local ACCOUNTS%s*=%s*{.-\n}", 'local ACCOUNTS = { ["cpu"] = "cpu", ["gpu"] = "gpu" }')
+    swap("local ACCOUNTS_KEPT%s*=%s*[^\n]*", 'local ACCOUNTS_KEPT = { "admin" }')
+    swap("local TIME_QOS%s*=%s*{.-\n}",
+         'local TIME_QOS = { { "short", "1-00:00:00" }, { "medium", "7-00:00:00" }, { "long", "" } }')
+    swap("local QOS_LICENSES%s*=%s*{.-\n}", 'local QOS_LICENSES = { ["high"] = "high", ["lab"] = "high" }')
+    swap("local GPU_PARTITION_QOS%s*=%s*[^\n]*", 'local GPU_PARTITION_QOS = "low"')
+    swap("local GPUS_PER_NODE_BY_QOS%s*=%s*{.-\n}", 'local GPUS_PER_NODE_BY_QOS = { ["lab"] = { 1, 2, 4, 8 } }')
+    with_site([[
+local CPU_PARTITIONS        = "cpu"
+local DEFAULT_GPU_TYPE      = "h100"
+local GPU_TYPE_TO_PARTITION = { ["h100"] = { "x8", "x4" }, ["h200"] = { "big" } }
+local STRICT_GPU_TYPE = true
+local FORCE_GPU_PARTITION = false
+local GPU_JOBS_USE_DEFAULTS = false]])
+
+    t = {num_tasks = 4}
+    check("X1 a CPU job without --time", submit(t), slurm.SUCCESS)
+    check("X1 the CPU partition", t.partition, "cpu")
+    check("X1 the first tier", t.qos, "short")
+    check("X1 the CPU account", t.account, "cpu")
+    t = {num_tasks = 4, time_limit = 1440}
+    check("X2 one day is still the first tier", submit(t), slurm.SUCCESS)
+    check("X2 short", t.qos, "short")
+    t = {num_tasks = 4, time_limit = 1441}
+    check("X3 a minute more", submit(t), slurm.SUCCESS)
+    check("X3 medium", t.qos, "medium")
+    t = {num_tasks = 4, time_limit = 30 * 1440}
+    check("X4 thirty days", submit(t), slurm.SUCCESS)
+    check("X4 long", t.qos, "long")
+    t = {num_tasks = 4, time_limit = 60, qos = "long"}
+    check("X5 a QoS named", submit(t), slurm.SUCCESS)
+    check("X5 kept", t.qos, "long")
+    t = {num_tasks = 4, account = "gpu"}
+    check("X6 a CPU job naming the GPU account", submit(t), slurm.SUCCESS)
+    check("X6 charged to the CPU account", t.account, "cpu")
+    t = {num_tasks = 4, account = "admin"}
+    check("X7 a kept account", submit(t), slurm.SUCCESS)
+    check("X7 kept", t.account, "admin")
+    t = {gres = "gpu:4"}
+    check("X8 4 H100 GPUs", submit(t), slurm.SUCCESS)
+    check("X8 the half-node partition", t.partition, "x4")
+    check("X8 the GPU account", t.account, "gpu")
+    check("X8 the GPU partitions' QoS", t.qos, "low")
+    check("X8 no license", t.licenses, nil)
+    t = {gres = "gpu:8", qos = "high"}
+    check("X9 8 GPUs on high", submit(t), slurm.SUCCESS)
+    check("X9 the whole-node partition", t.partition, "x8")
+    check("X9 one license", t.licenses, "high:1")
+    t = {gres = "gpu:8", qos = "high", licenses = "matlab:2,high:5"}
+    check("X10 the user's own high licenses", submit(t), slurm.SUCCESS)
+    check("X10 only the policy's one, others kept", t.licenses, "matlab:2,high:1")
+    t = {partition = "x4", num_tasks = 8}
+    check("X11 a CPU job on GPU nodes", submit(t), slurm.SUCCESS)
+    check("X11 charged for its cores", t.account, "cpu")
+    check("X11 the GPU partitions' QoS, no time tier", t.qos, "low")
+    t = {gres = "gpu:h200:2", qos = "lab"}
+    check("X12 the lab's QoS takes 2 GPUs", submit(t), slurm.SUCCESS)
+    check("X12 on the H200 partition", t.partition, "big")
+    check("X12 with the license", t.licenses, "high:1")
+    check("X13 2 GPUs on another QoS", submit({gres = "gpu:h200:2"}), slurm.ERROR)
+    check("X13 told the partition's counts", logged("big takes 4 or 8"), true)
+    check("X14 the lab's QoS still keeps whole counts", submit({gres = "gpu:h200:3", qos = "lab"}), slurm.ERROR)
+    check("X14 told its own counts", logged("QoS lab takes 1 or 2 or 4 or 8"), true)
+    t = {num_tasks = 4}
+    check("X15 root's CPU job", submit_as_root(t), slurm.SUCCESS)
+    check("X15 keeps root's account", t.account, nil)
+    check("X15 takes its tier like any", t.qos, "short")
+    t = {gres = "gpu:h100:3"}
+    check("X15 root's GPU job of any count", submit_as_root(t), slurm.SUCCESS)
+    check("X15 takes the GPU partitions' QoS", t.qos, "low")
+    check("X15 still no account set", t.account, nil)
+
+    local rec = {partition = "cpu", qos = "short", time_limit = 60}
+    t = {time_limit = 3 * 1440}
+    check("X16 more time on a tiered job", modify(t, rec), slurm.SUCCESS)
+    check("X16 moved to the tier that holds it", t.qos, "medium")
+    rec = {partition = "cpu", qos = "long", time_limit = 20 * 1440}
+    t = {time_limit = 60}
+    check("X17 less time", modify(t, rec), slurm.SUCCESS)
+    check("X17 the shortest tier", t.qos, "short")
+    rec = {partition = "x8", qos = "low", tres_per_node = "gres/gpu:h100:8"}
+    t = {qos = "high"}
+    check("X18 moved to high", modify(t, rec), slurm.SUCCESS)
+    check("X18 takes the license", t.licenses, "high:1")
+    rec = {partition = "x8", qos = "high", licenses = "high:1", tres_per_node = "gres/gpu:h100:8"}
+    t = {licenses = ""}
+    check("X19 its license taken off", modify(t, rec), slurm.SUCCESS)
+    check("X19 put back", t.licenses, "high:1")
+    t = {qos = "low"}
+    check("X20 back to low", modify(t, rec), slurm.SUCCESS)
+    check("X20 the license goes", t.licenses, "")
+    rec = {partition = "big", qos = "lab", tres_per_node = "gres/gpu:h200:2"}
+    check("X21 a 2-GPU lab job cannot move off its QoS's counts", modify({partition = "big", qos = "low"}, rec), slurm.ERROR)
+    PLUGIN = saved
+end
+
 print(string.format("\n%s: %d passed, %d failed", plugin_path, pass, fail))
 os.exit(fail == 0 and 0 or 1)

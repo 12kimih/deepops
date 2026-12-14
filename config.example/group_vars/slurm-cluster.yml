@@ -224,6 +224,11 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  named_partitions: []  # GPU partitions a job reaches only by naming them
 #  partition_access:  # partitions for approved people only, some until a day
 #    urgent: [{user: alice}, {user: bob, ends: 2027-01-31}]
+#  accounts: {cpu: cpu, gpu: gpu, kept: [admin]}  # gpu for jobs with GPUs, cpu for jobs without
+#  time_qos: [{qos: short, max: 1-00:00:00}, {qos: medium, max: 7-00:00:00}, {qos: long}]  # CPU jobs naming no QoS
+#  gpu_partition_qos: low  # GPU-partition jobs naming no QoS
+#  qos_licenses: {high: high}  # with MaxTRESPerUser=license/high=1 on a partition QoS the GPU partitions share
+#  gpus_per_node_by_qos: {}  # a QoS's own counts: {lab: [1, 2, 4, 8]}
 
 # --- Backups of the controller (roles/slurm_backup) --------------------------
 # Daily: accounting database dump, StateSaveLocation and (where munge_key) the MUNGE
