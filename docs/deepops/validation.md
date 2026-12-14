@@ -39,6 +39,7 @@ Run on any Slurm cluster node after `playbooks/slurm-cluster.yml`:
 python3 scripts/validation/validate_slurm.py
 python3 scripts/validation/validate_slurm.py --json
 python3 scripts/validation/validate_slurm.py --skip-gpu-job   # read-only
+python3 scripts/validation/validate_slurm.py --json --qos <QoS>  # interactive GPU jobs need a QoS
 ```
 
 Checks controller reachability, node availability, configured `gres/gpu`
@@ -49,7 +50,9 @@ count it schedulable (not down, not responding, drained, draining or in
 maintenance; a powered-down node is available, Slurm powers it up).
 `node_states` counts each full state (`idle`, `mixed+drain`). The job is
 named `deepops-validate-<pid>` and asks for one GPU of the type with the most
-configured GPUs (`--gpu-type` picks another);
+configured GPUs (`--gpu-type` picks another), on the QoS `--qos` names: a site whose
+interactive GPU jobs need one (`interactive_gpu_qos` of `slurm_job_submit_policy`) refuses
+it without, and the failure says so;
 when it does not finish within `--gpu-job-timeout` seconds it is cancelled, so
 it does not wait in the queue to take a GPU later. The job also reports
 whether its `/tmp` was its own (`private_tmp_in_job`): with a `NamespaceType`

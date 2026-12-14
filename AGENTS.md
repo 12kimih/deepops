@@ -50,7 +50,7 @@ reachability to every inventory host.
 ```bash
 # inventory groups: slurm-master, slurm-node (see config.example/inventory)
 ansible-playbook -l slurm-cluster playbooks/slurm-cluster.yml
-python3 scripts/validation/validate_slurm.py --json    # run on a cluster node
+python3 scripts/validation/validate_slurm.py --json    # run on a cluster node (--qos <QoS> where interactive GPU jobs need one)
 python3 scripts/validation/validate_user_paths.py --json   # as an ordinary user, login node
 ```
 

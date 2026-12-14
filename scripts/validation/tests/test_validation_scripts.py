@@ -254,6 +254,21 @@ class TestSlurmGpuJob(unittest.TestCase):
         self.assertIn("--gpus=h100:1", cmd)
         self.assertEqual(cmd[cmd.index("--partition") + 1], "batch")
         self.assertIn("--gpus=1", validate_slurm.gpu_job_command("x", "", ""))
+        self.assertNotIn("--qos", " ".join(cmd))
+        self.assertIn("--qos=team_a", validate_slurm.gpu_job_command("x", "", "", "team_a"))
+
+    def test_the_site_s_interactive_qos_rule_is_named_with_the_way_on(self):
+        """2026-12-15: a site whose interactive GPU jobs need a team QoS refused the test
+        job, and the failure did not say that --qos was the way on."""
+        lua = Path(SCRIPTS_DIR).parents[1] / "roles/slurm/templates/etc/slurm/job_submit.lua.j2"
+        self.assertIn(validate_slurm.INTERACTIVE_QOS_REFUSED, lua.read_text())  # the words it reads
+        refused = "srun: error: Interactive GPU jobs (srun, salloc) do not run on the default QoS: add --qos"
+        rc, result, _ = self.main([], srun_rc=1, srun_err=refused)
+        self.assertEqual(rc, 1)
+        self.assertIn("rerun with --qos <QoS>", " ".join(result["failures"]))
+        rc, result, calls = self.main(["--qos", "team_a"], srun_rc=0)
+        self.assertEqual(rc, 0)
+        self.assertIn("--qos=team_a", next(c for c in calls if c[0] == "srun"))
 
     def main(
         self,
@@ -262,12 +277,15 @@ class TestSlurmGpuJob(unittest.TestCase):
         job_out="NVIDIA H100, 580.95\nprivate_tmp=1\nvulkan=1\negl=1",
         config="",
         login=(False, None),
+        srun_err="",
     ):
         calls = []
 
         def fake_run(cmd, timeout=60):
             calls.append(cmd)
             if cmd[0] == "srun":
+                if srun_err:
+                    return srun_rc, "", srun_err
                 return (srun_rc, job_out, "") if srun_rc == 0 else (124, "", "timeout after 1s")
             if cmd[:3] == ["scontrol", "show", "config"]:
                 return 0, config, ""

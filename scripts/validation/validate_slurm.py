@@ -96,11 +96,18 @@ PROBES = {
 }
 
 
-def gpu_job_command(job_name, gpu_type, partition):
+# What job_submit.lua says when an interactive GPU job names no QoS the site allows
+# (roles/slurm templates/etc/slurm/job_submit.lua.j2, INTERACTIVE_GPU_QOS).
+INTERACTIVE_QOS_REFUSED = "do not run on the default QoS"
+
+
+def gpu_job_command(job_name, gpu_type, partition, qos=""):
     """The single-GPU test job: named, so a timed-out one can be found and cancelled."""
     cmd = ["srun", "--job-name=" + job_name, "--gpus=%s1" % (gpu_type + ":" if gpu_type else ""), "--time=5"]
     if partition:
         cmd += ["--partition", partition]
+    if qos:
+        cmd += ["--qos=" + qos]
     reports = "; ".join('printf "%s=%%s\\n" "$(%s)"' % (key, probe) for key, probe in PROBES.items())
     return cmd + [
         "bash",
@@ -180,6 +187,12 @@ def main():
         help="GPU type for the GPU test job (default: the type with the most configured GPUs)",
     )
     parser.add_argument(
+        "--qos",
+        default="",
+        help="QoS for the GPU test job: a site whose interactive GPU jobs need one"
+        " (slurm_job_submit_policy interactive_gpu_qos) refuses the job without it",
+    )
+    parser.add_argument(
         "--headless",
         action="store_true",
         help="the driver is the compute-only set (nvidia_driver_headless): do not require GPU graphics",
@@ -245,7 +258,7 @@ def main():
     if not args.skip_gpu_job and result["controller_reachable"] and result["gpus_configured"] > 0:
         result["gpu_job_ran"] = True
         job_name = slurm_job.job_name("deepops-validate")
-        cmd = gpu_job_command(job_name, args.gpu_type or pick_gpu_type(nodes), args.partition)
+        cmd = gpu_job_command(job_name, args.gpu_type or pick_gpu_type(nodes), args.partition, args.qos)
         # A timed-out or interrupted srun leaves its job queued: slurm_job cancels it.
         rc, out, err = slurm_job.run_job(run, cmd, job_name, args.gpu_job_timeout)
         gpus, seen = job_output(out)
@@ -268,7 +281,11 @@ def main():
                     " (unless slurm_job_private_dirs leaves /tmp out)"
                 )
         else:
-            result["failures"].append("srun GPU job failed: %s" % (err or out or "rc=%s" % rc))
+            why = err or out or "rc=%s" % rc
+            if not args.qos and INTERACTIVE_QOS_REFUSED in why:
+                # The site's own rule refused it (roles/slurm job_submit.lua): not a fault.
+                why += " (the site's interactive GPU jobs need a QoS: rerun with --qos <QoS>)"
+            result["failures"].append("srun GPU job failed: %s" % why)
 
     login = result["private_tmp_login_expected"], result["private_tmp_in_login"] = login_private_tmp(
         pwd.getpwuid(os.getuid()).pw_name
