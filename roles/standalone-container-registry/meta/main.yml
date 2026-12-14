@@ -4,7 +4,7 @@ dependencies:
     vars: {platforms_role: standalone-container-registry}
   - role: deepops_paths  # deepops_dir, sm_* module paths
   - role: proxy_defaults  # proxy_env
-  - role: standalone_container_registry_defaults  # standalone_container_registry_port
+  - role: standalone_container_registry_defaults  # its port, cache_enable
 
 galaxy_info:
   namespace: deepops

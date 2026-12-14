@@ -1,6 +1,19 @@
 ---
 # What the cluster's own registry (roles/standalone-container-registry) and its readers
-# (roles/service_ports_defaults) share, named once.
+# (roles/service_ports_defaults; every host's Docker, roles/docker) share, named once.
 
-# The port the registry listens on.
+# The port the registry listens on, plain HTTP.
 standalone_container_registry_port: "5000"
+# true runs it as a pull-through cache of the upstream (proxy.remoteurl): it serves
+# pulls and refuses pushes ("Pushing to a registry configured as a pull-through cache is
+# unsupported", distribution's configuration.md; uploads answer 405 UNSUPPORTED), which
+# the role checks after every start, and every host's Docker pulls Docker Hub's images
+# through it (registry-mirrors). false: a registry that takes pushes, refused unless
+# standalone_container_registry_allow_unauthenticated_push is true. A username and
+# password reach private images or a paid account's higher rate limits; whatever that
+# account can pull, anyone who reaches the cache can.
+standalone_container_registry_cache_enable: false
+# Where it runs: the hosts its component is installed on (deepops_components), in
+# inventory order; read where deploy_defaults is (roles/docker has it).
+standalone_container_registry_hosts: >-
+  {{ deepops_component_registry | component_hosts(groups, 'standalone_container_registry', deepops_component_removals) }}

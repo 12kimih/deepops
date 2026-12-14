@@ -841,11 +841,11 @@ standalone_container_registry_cache_enable: true
 #standalone_container_registry_cache_ttl: 168h
 
 # Registries Docker pulls from over plain HTTP, and mirrors it tries before Docker Hub
-# (daemon.json, roles/docker). group_vars/slurm-cluster.yml and k8s_cluster.yml point
-# them at the controller's registry cache. Since Docker 29, once any registry is
-# listed, a loopback one (localhost:5000) needs listing too.
-#docker_insecure_registries: []
-#docker_registry_mirrors: []
+# (daemon.json, roles/docker): by default the cluster's own registry above, and it as
+# Docker Hub's mirror when it is a cache. Since Docker 29, once any registry is listed,
+# a loopback one (localhost:5000) needs listing too.
+#docker_insecure_registries: "{{ standalone_container_registry_hosts | product([':' ~ standalone_container_registry_port]) | map('join') | list }}"
+#docker_registry_mirrors: "{{ (['http://'] | product(docker_insecure_registries) | map('join') | list) if standalone_container_registry_cache_enable | bool else [] }}"
 
 ################################################################################
 # Configuration for NGC-Ready playbook                                         #

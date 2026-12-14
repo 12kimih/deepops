@@ -1,5 +1,6 @@
 ---
-dependencies: []
+dependencies:
+  - role: deploy_defaults  # deepops_component_registry, deepops_component_removals (its hosts)
 
 galaxy_info:
   namespace: deepops

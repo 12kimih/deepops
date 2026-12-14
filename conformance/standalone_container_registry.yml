@@ -76,7 +76,7 @@ upstreams:
         kind: other
         text: With proxy.remoteurl set the registry is a read-only mirror of that upstream.
         source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/recipes/mirror.md
-        code: [roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_cache_enable]
+        code: [roles/standalone_container_registry_defaults/defaults/main.yml#standalone_container_registry_cache_enable]
       - id: token-origin
         kind: other
         text: 'A Bearer upstream needs an HTTPS remoteurl, and its token service "must use the same hostname and effective port as the upstream" unless listed in proxy.trustedrealms; Docker Hub''s registry-1.docker.io also trusts auth.docker.io.'

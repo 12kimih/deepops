@@ -29,7 +29,8 @@ def guard_task():
 class PushGuard(unittest.TestCase):
     def run_guard(self, **over):
         defaults = role_defaults(ROLE.name)  # its port is roles/standalone_container_registry_defaults'
-        variables = {k: v for k, v in defaults.items() if k.startswith("standalone_container_registry_")}
+        variables = {k: v for k, v in defaults.items()
+                     if k.startswith("standalone_container_registry_") and k != "standalone_container_registry_hosts"}  # fmt: skip
         variables.update(over)
         play = [{"hosts": "localhost", "connection": "local", "gather_facts": False,
                  "vars": variables, "tasks": [guard_task()]}]  # fmt: skip
@@ -64,9 +65,10 @@ class PushGuard(unittest.TestCase):
                 self.assertIn("skipped=1", out)
 
     def test_the_switch_is_off_by_default(self):
-        defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text())
-        self.assertIs(defaults["standalone_container_registry_allow_unauthenticated_push"], False)
-        self.assertIs(defaults["standalone_container_registry_cache_enable"], False)
+        self.assertIs(
+            role_defaults(ROLE.name)["standalone_container_registry_allow_unauthenticated_push"], False
+        )
+        self.assertIs(role_defaults(ROLE.name)["standalone_container_registry_cache_enable"], False)
 
 
 if __name__ == "__main__":

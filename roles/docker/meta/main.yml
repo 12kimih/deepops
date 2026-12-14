@@ -7,6 +7,7 @@ dependencies:
   - role: retired_settings  # docker_image_prune_until, docker_image_prune_schedule, docker_apt_lock_timeout
   - role: deploy_defaults  # cluster_user_cache_days (docker_prune_after)
   - role: docker_restart  # docker_daemon_restart, docker_api_socket, the restart handlers
+  - role: standalone_container_registry_defaults  # the cluster's registry: its hosts, port, cache_enable
 
 galaxy_info:
   namespace: deepops

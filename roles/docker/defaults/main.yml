@@ -105,11 +105,17 @@ docker_log_driver: local
 # Hub (URLs); daemon.json insecure-registries and registry-mirrors, each written only
 # when not empty. Since Docker 29, a listed insecure registry ends the implicit trust
 # of loopback ones: list a local registry (localhost:5000) too. Empty, the key is left
-# out and loopback registries stay insecure by default.
+# out and loopback registries stay insecure by default. By default the cluster's own
+# registry (roles/standalone-container-registry, plain HTTP), and when it is a
+# pull-through cache, it as the mirror of Docker Hub, as its docs set a client up
+# (https://distribution.github.io/distribution/recipes/mirror/).
 # https://docs.docker.com/reference/cli/dockerd/#insecure-registries
 # https://docs.docker.com/engine/release-notes/29/
-docker_insecure_registries: []
-docker_registry_mirrors: []
+docker_insecure_registries: >-
+  {{ standalone_container_registry_hosts | product([':' ~ standalone_container_registry_port]) | map('join') | list }}
+docker_registry_mirrors: >-
+  {{ (['http://'] | product(docker_insecure_registries) | map('join') | list)
+     if standalone_container_registry_cache_enable | bool else [] }}
 # Options of the logging driver (daemon.json log-opts), e.g. {max-size: 50m, max-file:
 # "5"}; empty keeps the driver's own (local: 20m, 5 files).
 docker_log_opts: {}

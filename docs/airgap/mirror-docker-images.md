@@ -381,6 +381,9 @@ docker_insecure_registries:
 - "registry-host:5000"
 ```
 
+The list replaces DeepOps' default, the cluster's own registry
+(`standalone_container_registry_hosts`): name that one too when it runs.
+
 ## Loading images into the container registry
 
 Once your registry is running and you've configured your hosts to access it,

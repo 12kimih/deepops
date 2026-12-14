@@ -1,7 +1,7 @@
 ---
 
 standalone_container_registry_image: "registry:3.1.4@sha256:638d463b27fba27db23aede408d3460dbf887a5062d5035d05cfeea5505df1e7"
-# standalone_container_registry_port: roles/standalone_container_registry_defaults.
+# standalone_container_registry_port and _cache_enable: roles/standalone_container_registry_defaults.
 # Run as a systemd unit (roles/container_service), its container named after it.
 standalone_container_registry_svc_name: docker.registry.service
 # The container's CPUs and memory (Docker's --cpus and --memory, roles/container_service);
@@ -22,14 +22,6 @@ standalone_container_registry_config_dir: "{{ deepops_dir }}/registry"
 # in the image's anonymous volume it was orphaned whenever the container was recreated.
 standalone_container_registry_data_dir: "{{ standalone_container_registry_config_dir }}/data"
 
-# true runs it as a pull-through cache of the upstream (proxy.remoteurl): it serves
-# pulls and refuses pushes ("Pushing to a registry configured as a pull-through cache is
-# unsupported", distribution's configuration.md; uploads answer 405 UNSUPPORTED), which
-# the role checks after every start. false: a registry that takes pushes, refused unless
-# standalone_container_registry_allow_unauthenticated_push is true. A username and
-# password reach private images or a paid account's higher rate limits; whatever that
-# account can pull, anyone who reaches the cache can.
-standalone_container_registry_cache_enable: false
 # The role writes no auth section ("The auth option is optional", configuration.md), so
 # a registry that takes pushes lets anyone who reaches the port push and overwrite the
 # tags others pull ("Except for registries running on secure local networks, registries
