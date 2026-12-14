@@ -82,7 +82,23 @@ class BannerTests(unittest.TestCase):
                 with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(given))), \
                         mock.patch.object(sys, "stdout", io.StringIO()) as out:  # fmt: skip
                     self.assertEqual(banner.main(), 0)
-                self.assertEqual(out.getvalue(), want(**settings))
+                self.assertEqual(json.loads(out.getvalue()), want(**settings))
+
+    def test_every_line_fits_a_terminal_as_it_opens(self):
+        """2026-12-14: the sq row made the banner 84 columns wide; a long text continues
+        under its own column, and the rule spans what is drawn."""
+        long = [
+            {
+                "name": "AI agents",
+                "text": "the Slurm queue, who holds what, and what each partition pool has left",
+            }
+        ]
+        out = banner.text("t", COMMANDS + long, LINKS, color=False).splitlines()
+        self.assertLessEqual(max(map(len, out)), banner.COLUMNS, out)
+        at = next(i for i, line in enumerate(out) if line.startswith("   AI agents"))
+        self.assertTrue(out[at + 1].startswith(" " * (3 + len("AI agents") + 2)), out[at + 1])
+        self.assertIn("left", out[at + 1])
+        self.assertEqual(len(out[2].strip()), max(len(line) for line in out) - 2)
 
     def test_a_row_named_like_the_terminator_cannot_end_the_text(self):
         rows = [{"name": "BANNER", "text": "x"}, {"name": "y", "text": "BANNER"}]

@@ -226,7 +226,9 @@
 
     - name: Publish the login banner
       ansible.builtin.copy:
-        content: "{{ cluster_tools_banner.stdout }}\n"
+        # A JSON string: Ansible strips a command's trailing newlines, and the banner
+        # ends on the blank line that sets "Last login" apart (cluster_tools.banner).
+        content: "{{ cluster_tools_banner.stdout | from_json }}"
         dest: "{{ cluster_tools_motd_dir }}/{{ cluster_tools_motd_file }}"
         owner: root
         group: root

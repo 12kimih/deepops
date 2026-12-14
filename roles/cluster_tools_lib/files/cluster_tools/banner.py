@@ -8,9 +8,14 @@ prints text; the colours come from cluster_tools.render, the one palette every c
 uses. In the fragment the text sits in a quoted here-document: a title or description
 holding $ or a backquote is printed as written, never run by the login shell.
 
+Every line fits COLUMNS (80, the width a terminal opens at): a row's text that would
+run past it continues on the next line, under the text column.
+
 main() reads the banner settings as JSON on stdin (and "form": "script", the default, or
-"text") and writes the banner in that form to stdout, for the cluster_tools role. Python
-3.9 or newer, standard library only.
+"text") and writes the banner in that form to stdout as a JSON string, for the
+cluster_tools role: Ansible strips the trailing newlines of a command's output, and the
+banner's last line is the blank one that sets "Last login" apart. Python 3.9 or newer,
+standard library only.
 """
 
 import importlib
@@ -19,6 +24,7 @@ import sys
 
 from . import render
 
+COLUMNS = 80  # the width a terminal opens at; no login may assume more
 # Banner parts -> semantic roles of the shared palette.
 _ROLES = {"title": "acc", "name": "part", "link": "info", "text": "sub", "rule": "rule"}
 
@@ -57,16 +63,23 @@ def text(title, commands=(), links=(), flavour=render.DEFAULT_FLAVOUR, color=Tru
 
     rows = [*commands, *links]
     w = max((render.width(r["name"]) for r in rows), default=0)
-    # The rule spans exactly the widest row: 3 spaces, the name, 2 spaces, the text,
-    # less the rule's own 2-space indent.
-    width = 3 + w + max((render.width(r["text"]) for r in rows), default=0)
+    # A row is 3 spaces, the name, 2 spaces, the text; the text wraps at COLUMNS.
+    room = max(COLUMNS - 5 - w, 20)
+    texts = {id(r): render.wrap(r["text"], room) for r in rows}
+    # The rule spans exactly the widest row, less its own 2-space indent.
+    width = 3 + w + max((render.width(line) for r in rows for line in texts[id(r)]), default=0)
     rule = "  " + paint("rule", t.g["rule"] * width)
 
+    def row(part, r):
+        first, *rest = texts[id(r)]
+        out = [f"   {paint(part, render.pad(r['name'], w))}  {paint('text', first)}"]
+        return out + [f"   {' ' * w}  {paint('text', line)}" for line in rest]
+
     lines = ["", f"  {paint('title', t.g['sec'] + title)}", rule]
-    lines += [f"   {paint('name', render.pad(c['name'], w))}  {paint('text', c['text'])}" for c in commands]
+    lines += [line for c in commands for line in row("name", c)]
     if links:
         lines.append(rule)
-        lines += [f"   {paint('link', render.pad(c['name'], w))}  {paint('text', c['text'])}" for c in links]
+        lines += [line for c in links for line in row("link", c)]
     # A blank line above and below: what the login prints next ("Last login", the prompt)
     # stands apart, whichever form prints the banner.
     return "\n".join(lines) + "\n\n"
@@ -88,7 +101,7 @@ FORMS = {"script": script, "text": text}
 
 def main():
     settings = json.load(sys.stdin)
-    sys.stdout.write(FORMS[settings.pop("form", "script")](**settings))
+    json.dump(FORMS[settings.pop("form", "script")](**settings), sys.stdout)
     return 0
 
 
