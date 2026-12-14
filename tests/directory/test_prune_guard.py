@@ -76,8 +76,12 @@ class Module(unittest.TestCase):
         self.assertFalse(self.run_tree(build())["changed"], "converged")
         self.before = json.loads(self.state.read_text())
 
-    def run_tree(self, tree):
-        args = {k: tree[k] for k in ("entries", "secrets", "passwords", "prune", "report", "refuse_prune")}
+    def run_tree(self, tree, check=False):
+        args = {
+            k: tree[k]
+            for k in ("entries", "secrets", "passwords", "prune", "report", "refuse_prune", "remove")
+        }
+        args["_ansible_check_mode"] = check
         path = self.dir / "args.json"
         path.write_text(json.dumps({"ANSIBLE_MODULE_ARGS": args}))
         env = {
@@ -131,6 +135,25 @@ class Module(unittest.TestCase):
         got = self.run_tree(build(groups=[{"name": "other", "gid": 4001, "members": []}]))
         self.assertFalse(got["failed"], got)
         self.assertEqual(got["deleted"], [f"cn=dockerusers,ou=groups,{SUFFIX}"])
+
+    # A purged person (status: purged) leaves no entry: theirs and their own group go,
+    # and the check that the directory holds no one the roster does not know passes.
+    def test_a_purged_persons_entry_and_own_group_go_and_nothing_is_undeclared(self):
+        tree = build(people={**PEOPLE, "bob": {"uid": 1002, "status": "purged", "ends": "2026-11-01"}})
+        self.assertEqual(tree["remove"], [f"uid=bob,ou=people,{SUFFIX}"])
+        gone = [f"cn=bob,ou=groups,{SUFFIX}", f"uid=bob,ou=people,{SUFFIX}"]
+        preview = self.run_tree(tree, check=True)
+        self.assertEqual((sorted(preview["deleted"]), preview["undeclared"]), (gone, []), preview)
+        self.assertEqual(self.tree(), self.before, "a preview changes nothing")
+        got = self.run_tree(tree)
+        self.assertEqual((sorted(got["deleted"]), got["undeclared"]), (gone, []), got)
+        self.assertFalse(set(gone) & set(self.tree()))
+        self.assertFalse(self.run_tree(tree)["changed"], "converged")
+
+    def test_a_purged_persons_gid_stays_no_one_elses(self):
+        with self.assertRaisesRegex(Exception, "gid 1002 is bob's own group's"):
+            build(people={**PEOPLE, "bob": {"uid": 1002, "status": "purged", "ends": "2026-11-01"}},
+                  groups=[*GROUPS, {"name": "lab", "gid": 1002, "members": []}])  # fmt: skip
 
 
 if __name__ == "__main__":

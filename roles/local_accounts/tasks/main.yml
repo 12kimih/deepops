@@ -95,3 +95,32 @@
   vars:
     _homes_present: "{{ local_accounts_homes.results | default([]) | selectattr('stat.exists', 'defined')
                         | selectattr('stat.exists') | map(attribute='item.key') | list }}"
+
+# The accounts that go (local_accounts_absent): each only where it has the declared UID,
+# and its own group only where that has the declared GID, so a name taken by another
+# account since is never removed. Their files stay.
+- name: Read the local accounts and groups before the removals
+  ansible.builtin.getent:
+    database: "{{ item }}"
+    service: files
+  loop: [passwd, group]
+  when: local_accounts_absent | length > 0
+
+- name: Remove the accounts that go
+  ansible.builtin.user:
+    name: "{{ item.key }}"
+    state: absent
+    remove: false
+  loop: "{{ local_accounts_absent | dict2items }}"
+  loop_control:
+    label: "{{ item.key }} ({{ item.value.uid }})"
+  when: (ansible_facts.getent_passwd[item.key] | default(['', '']))[1] | string == item.value.uid | string
+
+- name: Remove the own groups of the accounts that go
+  ansible.builtin.group:
+    name: "{{ item.key }}"
+    state: absent
+  loop: "{{ local_accounts_absent | dict2items }}"
+  loop_control:
+    label: "{{ item.key }} ({{ item.value.gid }})"
+  when: (ansible_facts.getent_group[item.key] | default(['', '']))[1] | string == item.value.gid | string

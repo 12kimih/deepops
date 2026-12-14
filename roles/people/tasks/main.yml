@@ -64,6 +64,33 @@
   tags:
     - people
 
+# A purged person's account goes with their own group (the group named like the login
+# on their GID): what is left of them is their numbers in the roster. Their processes end
+# first, as userdel refuses an account still in use. Their files, mail spool, crontab
+# and lingering are data, removed by playbooks/utilities/people-purge.yml on every host
+# once named there.
+- name: End the processes of people purged
+  ansible.builtin.include_tasks:
+    file: purge_processes.yml
+    apply:
+      tags: [people]
+  when: people | people_purged | select('in', ansible_facts.getent_passwd) | list | length > 0
+  tags:
+    - people
+
+- name: Remove the accounts of people purged
+  ansible.builtin.include_role:
+    name: local_accounts
+    apply:
+      tags:
+        - people
+  vars:
+    local_accounts: {}
+    local_accounts_absent: "{{ people | people_purged_accounts }}"
+  when: people | people_purged | length > 0
+  tags:
+    - people
+
 # Expiry blocks every login PAM checks, SSH keys included; a locked password alone
 # would not. Only accounts that exist are locked; a left person is never created. Their
 # day (people_login_ends) is 1, 1970-01-02, which no one sets by hand: the lock's marker.
@@ -74,7 +101,7 @@
     password_lock: true
     expires: "{{ people_login_ends[item] * 86400 }}"
     shell: "{{ _people_nologin }}"
-  loop: "{{ people | people_left | select('in', ansible_facts.getent_passwd) | list }}"
+  loop: "{{ people | people_left | reject('in', people | people_purged) | select('in', ansible_facts.getent_passwd) | list }}"
   tags:
     - people
 

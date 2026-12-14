@@ -43,7 +43,7 @@ A roster file declares the roles a site uses and the people:
         roles: [admin]
         disk_quota:               # optional, per filesystem, over the site's limits
           /home: {block_hard: 20T}  # there (roles/disk_quota)
-        status: active            # active (default) or left
+        status: active            # active (default), left or purged
         ends: 2027-02-28          # optional: the last day of membership (graduation)
         ssh_keys:                 # optional: their OpenSSH public keys, one line each,
           - ssh-ed25519 AAAA... alice@laptop  # no options; for a door roles/sshd opens
@@ -53,11 +53,14 @@ chat IDs, subordinate IDs) is computed from `people` with the filters below, so 
 and revoked in one place. Only `active` people get anything; someone who has left
 keeps an entry so the UID stays reserved and the account can be locked.
 
-Leaving has two steps. Past `ends`, a person keeps their account and their files (to
+Leaving has three steps. Past `ends`, a person keeps their account and their files (to
 take them away) but no Slurm association and no role; login stops at
 people_login_expires (ends + people_leave_grace_days), applied by the directory and
-the local accounts from that one date. `status: left` is the final state (the files
-are kept for people_leave_keep_days, then an administrator decides).
+the local accounts from that one date. `status: left` locks the account (the files are
+kept for people_leave_keep_days, then an administrator decides). `status: purged`, once
+their login has stopped, takes everything away: the account, its directory entry and
+own group, their files and the traces on each host (playbooks/utilities/people-purge.yml).
+The entry keeps their uid (and gid) and `ends` alone, so neither number is used again.
 
 Each person has a group of their own, named like the login, whose GID is people_gid:
 their `gid`, or their UID when they set none. Every consumer (the local accounts, the
@@ -66,9 +69,12 @@ on a site migrated from an older system the two differ, and one person's UID is 
 another's group (docs/deepops/accounts.md, "A person's own group").
 
 check() is the single validation, used at deploy time through people_check and at
-commit time by scripts/deepops/people.py. roster_add() and roster_leave() are the one
-way a roster file is edited (scripts/deepops/people.py, the cluster bot's requests);
-draft_people() drafts a roster from a host's passwd and group (people.py import).
+commit time by scripts/deepops/people.py. The roster_* functions (roster_add,
+roster_leave, roster_purge, roster_accounts, roster_roles, roster_qos,
+roster_quota_exception and the project ones) are the one way a roster file is edited
+(scripts/deepops/people.py, the cluster bot's requests); person_view() is the one
+reading of a person for people.py show and list; draft_people() drafts a roster from a
+host's passwd and group (people.py import).
 """
 
 import importlib.util
@@ -107,7 +113,10 @@ def _accounting_spec():
     return _sibling("slurm_accounting_spec", "module_utils")
 
 
-STATUSES = ("active", "left")
+STATUSES = ("active", "left", "purged")
+# What a purged person's entry holds: the numbers no one else may take and the day they
+# left, which the purge's due day is (people_purge_dates).
+PURGED_KEYS = ("uid", "gid", "status", "ends")
 KEYS = {
     "uid",
     "gid",
@@ -242,8 +251,14 @@ def people_active(people):
 
 
 def people_left(people):
-    """Login names of people who have left, sorted."""
+    """Login names of people who have left, sorted: `status: left` or purged."""
     return sorted(set(people or {}) - set(_active(people)))
+
+
+def people_purged(people):
+    """Login names of people purged (`status: purged`), sorted: whose account, directory
+    entry, files and traces on each host go."""
+    return sorted(n for n, p in (people or {}).items() if (p or {}).get("status") == "purged")
 
 
 def people_former(people, today=None):
@@ -252,25 +267,56 @@ def people_former(people, today=None):
     return sorted(set(people or {}) - set(_member(people, today)))
 
 
+def people_purged_accounts(people):
+    """{login: {uid, gid}} of the people purged: the local accounts and own groups that go
+    (roles/local_accounts local_accounts_absent), each only where it has these numbers."""
+    return {n: {"uid": people[n]["uid"], "gid": people_gid(people[n])} for n in people_purged(people)}
+
+
+# Where a person leaves a file of their own on a host beside their directories, {login}
+# filled in: the mail spool (/var/mail on both families, /var/spool/mail its other
+# name), cron's spool (Debian's crontabs/, the RHEL family's own directory) and
+# systemd-logind's lingering flag.
+PURGE_TRACES = ("/var/mail/{login}", "/var/spool/cron/crontabs/{login}", "/var/spool/cron/{login}",
+                "/var/lib/systemd/linger/{login}")  # fmt: skip
+
+
+def people_purge_trace_paths(people):
+    """[{login, path}] of PURGE_TRACES for each person purged: what
+    playbooks/utilities/people-purge.yml removes of them beside their directories."""
+    out = []
+    for n in people_purged(people):
+        if not logins.valid(n):  # an odd name must never make {login} mean its directory
+            raise ValueError(f"people_purge_trace_paths: {n!r} is not a login: {logins.problem(n)}")
+        out += [{"login": n, "path": t.replace("{login}", n)} for t in PURGE_TRACES]
+    return out
+
+
 def people_purge_dates(people, keep_days):
     """{login: {uid, ends, due}} of everyone with an `ends`: their files fall due KEEP_DAYS
-    after it (dates YYYY-MM-DD). Someone without `ends` never falls due
-    (people_purge_undated)."""
+    after it, a purged person's on it (dates YYYY-MM-DD). Someone without `ends` never
+    falls due (people_purge_undated)."""
     import datetime
 
     out = {}
     for n, p in sorted((people or {}).items()):
         ends = _date((p or {}).get("ends"))
         if ends is not None:
-            due = ends + datetime.timedelta(days=int(keep_days))
+            keep = 0 if (p or {}).get("status") == "purged" else int(keep_days)
+            due = ends + datetime.timedelta(days=keep)
             out[n] = {"uid": p["uid"], "ends": ends.isoformat(), "due": due.isoformat()}
     return out
 
 
 def people_purge_due(people, keep_days, today=None):
     """people_purge_dates of everyone whose files are due now (playbooks/utilities/
-    people-purge.yml): past their due day."""
-    return {n: d for n, d in people_purge_dates(people, keep_days).items() if _today(today) > _date(d["due"])}
+    people-purge.yml): past their due day, or purged."""
+    purged = set(people_purged(people))
+    return {
+        n: d
+        for n, d in people_purge_dates(people, keep_days).items()
+        if n in purged or _today(today) > _date(d["due"])
+    }
 
 
 def people_purge_undated(people):
@@ -583,6 +629,11 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=()):
             for key in ("roles", "accounts"):
                 if p.get(key):
                     problems.append(f"{where}.{key}: must be empty for someone who has left")
+        elif status == "purged":
+            for key in _sorted_keys(set(p) - set(PURGED_KEYS)):
+                problems.append(f"{where}.{key}: a purged entry holds {', '.join(PURGED_KEYS)} alone")
+            if not _day_ok(p.get("ends")) or p.get("ends") is None:
+                problems.append(f"{where}.ends: a purged entry keeps the day they left (YYYY-MM-DD)")
         elif held_accounts:
             for key in member_keys:
                 if p.get(key) in (None, ""):
@@ -641,7 +692,7 @@ def project_problems(roster, uid_min=UID_MIN):
         return ["projects: must be a mapping of name -> {gid, read_gid, owners, members, viewers, purpose}"]
     people = {n: p or {} for n, p in (roster.get("people") or {}).items()}
     people = {n: p for n, p in people.items() if isinstance(p, dict)}  # the others: check()'s
-    active = {n for n, p in people.items() if p.get("status", "active") != "left"}
+    active = {n for n, p in people.items() if p.get("status", "active") == "active"}
     # A group's name is compared without case where a login's is (the directory's cn):
     # project vision and the own group of a login Vision would be one group there.
     reserved = roster.get("reserved_logins")
@@ -1090,16 +1141,18 @@ def roster_leave(text, login, ends=None, uid_min=UID_MIN):
     entry = doc["people"].get(login)
     if entry is None:
         raise EditError(f"{login} is not in the roster")
+    if entry.get("status") == "purged":
+        raise EditError(f"{login} has been purged")
     if ends is not None:
         try:
-            entry["ends"] = _date(ends).isoformat()
+            entry["ends"] = _date(ends)  # written as a day, unquoted
         except (TypeError, ValueError):
             raise EditError(f"ends: {ends} is not a date, YYYY-MM-DD") from None
         return _dump_checked(rt, doc, uid_min)
     for name, proj in (doc.get("projects") or {}).items():
         if project_people(proj).get(login):
             _set_role(proj, name, login, None)
-    for key in ("roles", "accounts", "default_account", "disk_quota"):
+    for key in ("roles", "accounts", "default_account", "disk_quota", QUOTA_EXCEPTIONS):
         entry.pop(key, None)
     entry["status"] = "left"
     return _dump_checked(rt, doc, uid_min)
@@ -1202,6 +1255,388 @@ def roster_project_close(text, name, uid_min=UID_MIN):
     _project(doc, name)
     del doc["projects"][name]
     return _dump_checked(rt, doc, uid_min)
+
+
+# --- Editing one person ------------------------------------------------------------
+# Each editor takes the roster's text and returns its new text, unchanged where the
+# person already is as asked (so a repeated edit changes nothing), and refuses with an
+# EditError unless the result passes check().
+
+# The order of a person's keys, as config.example/people.yml writes them: a key an editor
+# adds goes before the first present key that comes after it here. A site's attributes
+# (slack) sit where ATTRIBUTES is.
+ATTRIBUTES = "<attributes>"
+PERSON_ORDER = ("uid", "gid", "name", "shell", ATTRIBUTES, "accounts", "default_account", "roles",
+                "disk_quota", "disk_quota_exceptions", "status", "ends", "ssh_keys")  # fmt: skip
+# The per-person key of the temporary disk quota exceptions, {filesystem: {factor, from,
+# until, reason}} (quota_exception_item); their caps are check()'s.
+QUOTA_EXCEPTIONS = "disk_quota_exceptions"
+
+
+def _entry(doc, login):
+    entry = (doc.get("people") or {}).get(login)
+    if entry is None:
+        raise EditError(f"{login} is not in the roster")
+    return entry
+
+
+def _member_entry(doc, login, what):
+    """LOGIN's entry, refused unless they are active: WHAT is for members alone."""
+    entry = _entry(doc, login)
+    status = entry.get("status", "active")
+    if status != "active":
+        raise EditError(f"{login} has {'left' if status == 'left' else 'been purged'}: {what} is for members")
+    return entry
+
+
+def _rank(key):
+    return PERSON_ORDER.index(key if key in PERSON_ORDER else ATTRIBUTES)
+
+
+def _put(entry, key, value):
+    """ENTRY[KEY] = VALUE: in place where KEY is, else before the first key after it in
+    PERSON_ORDER."""
+    if key in entry:
+        entry[key] = value
+        return
+    later = [i for i, k in enumerate(entry) if _rank(k) > _rank(key)]
+    entry.insert(later[0] if later else len(entry), key, value)
+
+
+def _new_map():
+    """An empty mapping as ruamel writes it in block style."""
+    from ruamel.yaml.comments import CommentedMap
+
+    return CommentedMap()
+
+
+def _flow(value):
+    """VALUE (a list or a mapping) as ruamel writes it on one line: [a, b], {k: v}."""
+    from ruamel.yaml.comments import CommentedMap, CommentedSeq
+
+    out = CommentedSeq(value) if isinstance(value, list) else CommentedMap(value)
+    out.fa.set_flow_style()
+    return out
+
+
+def _edited(rt, doc, uid_min, before):
+    """The roster's text after an edit: BEFORE unchanged when DOC dumps as it was (no
+    change), else the checked dump."""
+    out = _dump_checked(rt, doc, uid_min)
+    return before if _dump_plain(rt, rt.load(before)) == _dump_plain(rt, doc) else out
+
+
+def _dump_plain(rt, doc):
+    import io
+
+    out = io.StringIO()
+    rt.dump(doc, out)
+    return out.getvalue()
+
+
+def roster_stay(text, login, uid_min=UID_MIN):
+    """TEXT with LOGIN's last day (`ends`) taken away: they stay a member."""
+    rt, doc = _round_trip(text)
+    entry = _member_entry(doc, login, "staying")
+    entry.pop("ends", None)
+    return _edited(rt, doc, uid_min, text)
+
+
+def roster_purge(text, login, grace_days, today=None, uid_min=UID_MIN):
+    """TEXT with LOGIN purged: their entry keeps its uid (and gid) and the day they left
+    alone (PURGED_KEYS), so the deploy takes the rest away (the account, its directory
+    entry and own group, their Slurm user) and people-purge.yml their files and traces.
+    Only once their login has stopped: `status: left`, or past `ends` plus GRACE_DAYS."""
+    rt, doc = _round_trip(text)
+    entry = _entry(doc, login)
+    status = entry.get("status", "active")
+    if status == "purged":
+        return text
+    ends = _date(entry.get("ends"))
+    if status == "active":
+        if ends is None:
+            raise EditError(
+                f"{login} is a member: set their last day first (leave {login} --on DAY), or leave now"
+            )
+        stops = _date(people_login_expires(entry, grace_days))
+        if _today(today) < stops:
+            raise EditError(
+                f"{login}'s login lasts until {stops.isoformat()} (ends {ends.isoformat()} and"
+                f" people_leave_grace_days {grace_days}): purge from that day, or leave now first"
+            )
+    for name, proj in (doc.get("projects") or {}).items():
+        if project_people(proj).get(login):
+            _set_role(proj, name, login, None)
+    for key in [k for k in entry if k not in ("uid", "gid")]:
+        del entry[key]
+    entry["status"] = "purged"
+    entry["ends"] = ends or _today(today)
+    return _dump_checked(rt, doc, uid_min)
+
+
+def roster_accounts(text, login, add=(), remove=(), default=None, declared=None, uid_min=UID_MIN):
+    """TEXT with LOGIN's own Slurm accounts changed: ADD joined, REMOVE left, DEFAULT their
+    default account. An account of member_accounts is everyone's: added it is no change,
+    removed it is refused. DECLARED, when given, the accounting file's accounts."""
+    rt, doc = _round_trip(text)
+    entry = _member_entry(doc, login, "a Slurm account")
+    shared = doc.get("member_accounts") or {}
+    named = [*add, *remove, *([default] if default else [])]
+    for account in named:
+        if declared is not None and account not in declared:
+            raise EditError(f"account {account} is not declared in the Slurm accounting file")
+    own = entry.get("accounts")
+    for account in add:
+        if account in shared or (own and account in own):
+            continue
+        if own is None:
+            own = _new_map()
+            _put(entry, "accounts", own)
+        own[account] = _flow({})
+    for account in remove:
+        if account in shared:
+            raise EditError(f"{account} is every member's account (member_accounts): no one leaves it alone")
+        if own and account in own:
+            del own[account]
+        if entry.get("default_account") == account:
+            del entry["default_account"]
+    if own is not None and not own:
+        del entry["accounts"]
+    if default:
+        if default not in set(shared) | set(entry.get("accounts") or {}):
+            raise EditError(f"{default} is not one of {login}'s accounts")
+        _put(entry, "default_account", default)
+    return _edited(rt, doc, uid_min, text)
+
+
+def roster_roles(text, login, grant=(), revoke=(), uid_min=UID_MIN):
+    """TEXT with LOGIN holding the roles of GRANT and not those of REVOKE. A role another
+    one requires is granted by name, never implied (check names what is missing)."""
+    rt, doc = _round_trip(text)
+    entry = _member_entry(doc, login, "a role") if grant else _entry(doc, login)
+    declared = doc.get("roles") or {}
+    for role in grant:
+        if role not in declared:
+            raise EditError(f"role {role} is not one of the roster's roles: {', '.join(map(str, declared))}")
+    held = entry.get("roles")
+    if held is None:
+        held = _flow([])
+    for role in grant:
+        if role not in held:
+            held.append(role)
+    for role in revoke:
+        while role in held:
+            held.remove(role)
+    if held:
+        _put(entry, "roles", held)
+    else:
+        entry.pop("roles", None)
+    return _edited(rt, doc, uid_min, text)
+
+
+def account_qos(spec):
+    """{account: its QoS list} of an accounting SPEC (the file slurm_accounting_file
+    names), each inherited from the nearest parent that sets one, as Slurm resolves it."""
+    accounts = (spec or {}).get("accounts") or {}
+
+    def qos(name, seen=()):
+        a = accounts.get(name) or {}
+        if a.get("qos") is not None or name in seen:
+            return list(a.get("qos") or [])
+        parent = a.get("parent")
+        return (
+            qos(parent, (*seen, name))
+            if parent in accounts
+            else list((accounts.get("root") or {}).get("qos") or [])
+        )
+
+    return {name: qos(name) for name in accounts}
+
+
+def _base_qos(doc, account, qos_of):
+    """The QoS list a member of ACCOUNT has without their own: member_accounts' option for
+    it, else the account's (QOS_OF, account_qos), else None (not known)."""
+    shared = (doc.get("member_accounts") or {}).get(account) or {}
+    if shared.get("qos") is not None:
+        return list(shared["qos"])
+    return None if qos_of is None or account not in qos_of else list(qos_of[account])
+
+
+def qos_account(text, login, qos, grant, qos_of=None):
+    """The account a QoS grant or revocation for LOGIN is about, when not named: for a
+    revocation the one account whose own list holds QOS; for a grant the one account
+    others in the roster are given QOS in beyond its own (QOS_OF, account_qos), else
+    LOGIN's one account. EditError naming the choices otherwise."""
+    doc = _round_trip(text)[1]
+    entry = _entry(doc, login)
+    shared = doc.get("member_accounts") or {}
+    held = sorted({*shared, *(entry.get("accounts") or {})}, key=str)
+    if not grant:
+        found = [a for a, o in (entry.get("accounts") or {}).items() if qos in ((o or {}).get("qos") or [])]
+    else:
+        found = sorted({a for n, p in (doc.get("people") or {}).items() if n != login
+                        for a, o in ((p or {}).get("accounts") or {}).items()
+                        if qos in ((o or {}).get("qos") or []) and a in held
+                        and qos not in (_base_qos(doc, a, qos_of) or [])}, key=str)  # fmt: skip
+        if not found and len(held) == 1:
+            found = held
+    if len(found) == 1:
+        return found[0]
+    what = f"{login}'s accounts: {', '.join(map(str, held)) or 'none'}"
+    raise EditError(f"name the account of QoS {qos} (--account), one of {what}")
+
+
+def roster_qos(text, login, qos, account, grant=True, qos_of=None, declared_qos=None, uid_min=UID_MIN):
+    """TEXT with QOS granted to LOGIN in ACCOUNT (GRANT) or taken from them: their own
+    association's QoS list, the account's (_base_qos) with QOS added or removed. A list
+    that comes back to the account's is written no more. QOS_OF: account_qos of the
+    accounting file; DECLARED_QOS: its QoS."""
+    rt, doc = _round_trip(text)
+    entry = _member_entry(doc, login, "a QoS")
+    shared = doc.get("member_accounts") or {}
+    own = entry.get("accounts")
+    if account not in set(shared) | set(own or {}):
+        raise EditError(
+            f"{login} does not hold account {account}: add it first (people.py account {login} --add {account})"
+        )
+    if grant and declared_qos is not None and qos not in declared_qos:
+        raise EditError(f"QoS {qos} is not declared in the Slurm accounting file")
+    base = _base_qos(doc, account, qos_of)
+    options = (own or {}).get(account)
+    current = (options or {}).get("qos")
+    current = list(current) if current is not None else base
+    if current is None:
+        raise EditError(
+            f"the QoS of account {account} are not known: no Slurm accounting file (slurm_accounting_file)"
+        )
+    if (qos in current) == grant:
+        return text
+    if not grant and qos == (options or {}).get("default_qos"):
+        raise EditError(f"{qos} is {login}'s default QoS in {account}: change that first")
+    new = current + [qos] if grant else [q for q in current if q != qos]
+    if options is None:
+        options = _flow({})
+        if own is None:
+            own = _new_map()
+            _put(entry, "accounts", own)
+        own[account] = options
+    if base is not None and sorted(new) == sorted(base):
+        options.pop("qos", None)
+    else:
+        options["qos"] = _flow(new)
+    if not options and account in shared:
+        del own[account]
+    if own is not None and not own:
+        del entry["accounts"]
+    return _edited(rt, doc, uid_min, text)
+
+
+def quota_exceptions(person):
+    """PERSON's temporary disk quota exceptions, [{path, factor, from, until, reason}]: the
+    one reading of their shape, {filesystem: {factor, from, until, reason}}."""
+    items = (person or {}).get(QUOTA_EXCEPTIONS) or {}
+    if not isinstance(items, dict):
+        return []
+    return [{"path": path, **e} for path, e in items.items() if isinstance(e, dict)]
+
+
+def quota_exception_item(factor, start, until, reason):
+    """One exception as the roster writes it, under its filesystem: FACTOR times the
+    person's limit from START to UNTIL (days), for REASON."""
+    return _flow({"factor": factor, "from": start, "until": until, "reason": reason})
+
+
+def roster_quota_exception(text, login, path=None, factor=None, until=None, reason=None, revoke=False,
+                           today=None, uid_min=UID_MIN):  # fmt: skip
+    """TEXT with LOGIN's disk quota exception on PATH (a filesystem) granted, FACTOR times
+    their limit from today until UNTIL (a day) for REASON, one there before replaced; or,
+    with REVOKE, taken away (all of theirs without PATH). The caps (how large, how long,
+    how many at once) are check()'s."""
+    rt, doc = _round_trip(text)
+    entry = _member_entry(doc, login, "a quota exception") if not revoke else _entry(doc, login)
+    items = entry.get(QUOTA_EXCEPTIONS)
+    if revoke:
+        if items:
+            for key in [k for k in items if path is None or k == path]:
+                del items[key]
+            if not items:
+                del entry[QUOTA_EXCEPTIONS]
+        return _edited(rt, doc, uid_min, text)
+    if not (isinstance(path, str) and path.startswith("/")):
+        raise EditError(f"path: an absolute path, the filesystem the exception is on, not {path!r}")
+    try:
+        day = _date(until)
+    except (TypeError, ValueError):
+        day = None
+    if day is None or day < _today(today):
+        raise EditError(f"until: a day from today on (YYYY-MM-DD), not {until!r}")
+    if not reason:
+        raise EditError("reason: why the exception is given, for whoever reads the roster next")
+    if items is None:
+        items = _new_map()
+        _put(entry, QUOTA_EXCEPTIONS, items)
+    items[path] = quota_exception_item(factor, _today(today), day, reason)
+    return _edited(rt, doc, uid_min, text)
+
+
+def people_quota_exceptions(people, today=None):
+    """[{login, path, factor, from, until, reason, days_left}] of every exception the roster's
+    active people hold, the soonest to end first; days_left below 0 once past."""
+    out = []
+    for login, p in sorted(_active(people).items()):
+        for e in quota_exceptions(p):
+            day = _date(e.get("until")) if _day_ok(e.get("until")) else None
+            left = (day - _today(today)).days if day else None
+            out.append(
+                {"login": login, **e, "until": day.isoformat() if day else e.get("until"), "days_left": left}
+            )
+    return sorted(out, key=lambda e: (e["days_left"] is None, e["days_left"] or 0, e["login"]))
+
+
+def person_view(roster, login, today=None, grace_days=14, qos_of=None):
+    """What LOGIN holds in ROSTER, for people.py show and list: their status (active,
+    leaving: an `ends` to come, ended: past it with login left, stopped: login over,
+    left, purged), the days, roles, Slurm accounts with each one's QoS (and those beyond
+    the account's, `extra_qos`) and default, projects, disk quota and its exceptions."""
+    people = (roster or {}).get("people") or {}
+    if login not in people:
+        raise EditError(f"{login} is not in the roster")
+    p = people[login] or {}
+    status = p.get("status", "active")
+    ends = _date(p.get("ends")) if _day_ok(p.get("ends")) else None
+    stops = people_login_expires(p, grace_days) if status == "active" else ""
+    if status == "active" and ends:
+        now = _today(today)
+        status = "leaving" if now <= ends else ("ended" if now < _date(stops) else "stopped")
+    accounts = {}
+    if status in ("active", "leaving"):  # past the end no association is held
+        for name, options in _accounts(roster, p).items():
+            base = _base_qos(roster, name, qos_of)
+            qos = options.get("qos") if options.get("qos") is not None else base
+            accounts[name] = {
+                "qos": list(qos) if qos is not None else None,
+                "extra_qos": [q for q in (qos or []) if base is not None and q not in base],
+                "options": {k: v for k, v in options.items() if k != "qos"},
+            }
+    held = set(accounts)
+    default = _default_account(roster, p) if len(held) > 1 else next(iter(held), None)
+    projects = {n: r for n, proj in ((roster or {}).get("projects") or {}).items()
+                if (r := project_people(proj or {}).get(login))}  # fmt: skip
+    return {
+        "login": login,
+        "uid": p.get("uid"),
+        "gid": people_gid(p),
+        "name": p.get("name"),
+        "status": status,
+        "ends": ends.isoformat() if ends else None,
+        "login_expires": stops or None,
+        "roles": list(p.get("roles") or []),
+        "accounts": accounts,
+        "default_account": default,
+        "projects": projects,
+        "disk_quota": dict(p.get("disk_quota") or {}),
+        "quota_exceptions": people_quota_exceptions({login: p}, today),  # an active person's alone
+    }
 
 
 def people_disk_quotas(people, filesystems):
@@ -1370,6 +1805,9 @@ class FilterModule:
         return {
             "people_active": people_active,
             "people_left": people_left,
+            "people_purged": people_purged,
+            "people_purged_accounts": people_purged_accounts,
+            "people_purge_trace_paths": people_purge_trace_paths,
             "people_former": people_former,
             "people_purge_dates": people_purge_dates,
             "people_purge_due": people_purge_due,

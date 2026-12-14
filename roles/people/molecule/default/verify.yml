@@ -1,6 +1,7 @@
 ---
 # alice has the roster's account and a home of people_home_mode from the first run; dave's
-# account and home are as they were; carol's account is locked and expired, not removed.
+# account and home are as they were; carol's account is locked and expired, not removed;
+# erin's account and own group are gone, her home kept (people-purge.yml's to remove).
 - name: Verify
   hosts: all
   become: true
@@ -21,7 +22,7 @@
     - name: Read the homes
       ansible.builtin.stat:
         path: "/home/{{ item }}"
-      loop: [alice, dave, carol]
+      loop: [alice, dave, carol, erin]
       register: people_homes
 
     - name: Read useradd's mode for new homes
@@ -47,6 +48,8 @@
           - _pw.carol[5] == '/usr/sbin/nologin'
           - _shadow.carol[1:] == ['!', '1']
           - _home.carol.exists
+          - "'erin' not in _pw and 'erin' not in ansible_facts.getent_group"
+          - _home.erin.exists
           - _shadow.alice[2] == '-' and _shadow.dave[2] == '-'
           - people_home_mode_line.stdout == '0750'
         fail_msg: "{{ _pw | dict2items | selectattr('key', 'in', ['alice', 'dave', 'carol']) | list }} {{ _shadow }} {{ _home | dict2items | map(attribute='value.mode') | list }}"

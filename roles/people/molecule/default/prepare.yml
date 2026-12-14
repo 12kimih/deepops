@@ -1,6 +1,7 @@
 ---
 # The accounts the host has before deepops: dave's, made with the distribution's own
-# tools, and carol's, with a password, before she left.
+# tools, carol's, with a password, before she left, and erin's, with a process still
+# running, before she was purged.
 - name: Prepare
   hosts: all
   become: true
@@ -12,6 +13,7 @@
       loop:
         - {name: dave, gid: 1500}
         - {name: carol, gid: 1003}
+        - {name: erin, gid: 1005}
 
     - name: Make dave's and carol's accounts
       ansible.builtin.command:
@@ -20,6 +22,12 @@
       loop:
         - {name: dave, uid: 1004, shell: /bin/sh}
         - {name: carol, uid: 1003, shell: /bin/bash}
+        - {name: erin, uid: 1005, shell: /bin/bash}
+
+    - name: Leave a process of erin's running
+      ansible.builtin.shell:
+        cmd: setsid runuser -u erin -- sleep 3600 >/dev/null 2>&1 < /dev/null &
+      changed_when: true
 
     - name: Give carol a password
       ansible.builtin.user:

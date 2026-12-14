@@ -7,12 +7,16 @@
 # nodes, the Docker socket group, Slurm associations and chat IDs. Change access here,
 # never in those lists.
 #
+# Edit it with uv run scripts/deepops/people.py (add, leave, purge, account, role, qos,
+# quota-exception; show and list read it), which checks each change and prints the
+# command that applies it (docs/deepops/accounts.md, "Everyday account tasks").
 # Check before committing:  uv run scripts/deepops/people.py check
 #
 # Person keys: uid (required, unique, >= 1000), gid, name, shell, accounts (Slurm
 # account -> association options: qos, max_jobs, grp_tres and the rest of
 # docs/slurm-cluster/accounting.md), default_account (needed with several accounts),
-# roles, status (active, the default, or left), plus the attributes declared below.
+# roles, status (active, the default, left or purged), ends (the last day),
+# disk_quota, ssh_keys, plus the attributes declared below.
 #
 # Each person has a group of their own, named like the login, whose GID is their UID
 # unless `gid` says otherwise. A site moving onto deepops gives each person the gid
@@ -21,6 +25,8 @@
 #
 # Someone who leaves becomes `status: left` with no roles or accounts. The entry
 # stays: it keeps the UID reserved and the deploy locks the account (files are kept).
+# Purged (`status: purged`, once their login has stopped), the entry keeps uid, gid and
+# ends alone, and the deploy and people-purge.yml take everything else away.
 #
 # A login is any name useradd makes: letters of either case, digits, '.', '_' and '-',
 # such as a.b, Ab or 1ab. Logins are kept, never renamed. Refused: '-' or '.' first, a

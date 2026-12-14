@@ -24,6 +24,8 @@ description:
     storage carry). Setting one the entry lacks is no change of it.
   - Under each DN in I(prune), children no entry declares are deleted; under each DN in
     I(report) they are only returned (C(undeclared)).
+  - Each DN in I(remove) is deleted where it exists (a person purged from the roster),
+    never reported as undeclared.
   - I(refuse_prune) maps a DN of I(prune) to a reason: a prune that would delete any child
     there fails the run before any change, naming the reason and the children.
   - I(secrets) maps a DN to attributes whose values are secret (password hashes): they
@@ -49,6 +51,10 @@ options:
     elements: str
     default: []
   report:
+    type: list
+    elements: str
+    default: []
+  remove:
     type: list
     elements: str
     default: []
@@ -186,6 +192,7 @@ def main():
             "secrets": {"type": "dict", "default": {}, "no_log": True},
             "prune": {"type": "list", "elements": "str", "default": []},
             "report": {"type": "list", "elements": "str", "default": []},
+            "remove": {"type": "list", "elements": "str", "default": []},
             "refuse_prune": {"type": "dict", "default": {}},
             "passwords": {"type": "dict", "default": {}, "no_log": True},
         },
@@ -209,13 +216,15 @@ def main():
             return {k.lower(): [v.decode() for v in vs] for k, vs in attrs.items()}
 
         declared = {norm(e["dn"]) for e in p["entries"]}
+        removed = {norm(dn) for dn in p["remove"]} - declared
 
         def undeclared(base):
             try:
                 children = conn.search_s(base, ldap.SCOPE_ONELEVEL, EVERY, ["1.1"])
             except ldap.NO_SUCH_OBJECT:
                 return []
-            return [dn for dn, _ in sorted(children, key=lambda c: -depth(c[0])) if norm(dn) not in declared]
+            return [dn for dn, _ in sorted(children, key=lambda c: -depth(c[0]))
+                    if norm(dn) not in declared | removed]  # fmt: skip
 
         refused = [
             f"{base}: {reason}, so the prune would delete {', '.join(dns)}"
@@ -269,6 +278,11 @@ def main():
             if not check:
                 conn.passwd_s(dn, None, secret)
 
+        for dn in sorted(p["remove"]):
+            if norm(dn) in removed and read(dn, []) is not None:
+                result["deleted"].append(dn)
+                if not check:
+                    conn.delete_s(dn)
         for base, remove in [(b, True) for b in p["prune"]] + [(b, False) for b in p["report"]]:
             for dn in undeclared(base):
                 if not remove:

@@ -16,6 +16,7 @@
     passwords: "{{ ldap_server_tree.passwords }}"
     prune: "{{ ldap_server_tree.prune }}"
     report: "{{ ldap_server_tree.report }}"
+    remove: "{{ ldap_server_tree.remove }}"
     refuse_prune: "{{ ldap_server_tree.refuse_prune }}"
   vars:
     ldap_server_tree: >-
@@ -30,8 +31,9 @@
            server=ldap_server_kind) }}
   register: ldap_server_sync
 
-# A person is never deleted from the directory: one the roster does not know stays until
-# the roster gains it (status: left), so the UID stays reserved and the account locked.
+# A person is deleted from the directory only once purged (remove above): one the roster
+# does not know stays until the roster gains it (status: left), so the UID stays
+# reserved and the account locked.
 - name: Check the directory holds no one the roster does not know
   ansible.builtin.assert:
     that: ldap_server_sync.undeclared | length == 0

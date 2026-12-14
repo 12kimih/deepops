@@ -33,6 +33,65 @@ Settings (AUTH in `config.example/group_vars/all.yml`):
   nobody types or chooses them. If a file is lost, a new one is made, and the directory
   and the clients take the new password on the next run.
 
+## Everyday account tasks
+
+Each routine change is one command of `scripts/deepops/people.py`, which edits the roster
+(`config/people.yml`, or `--file`) and nothing else. Each edit keeps the file's comments
+and order, writes nothing unless the result passes `people.py check` (the deploy's own
+rules), changes nothing when the person already is as asked, and prints the command that
+applies it, a `--check --diff` preview first. It never deploys. Review the change, commit
+it to the site's config, then run what it printed.
+
+| Task | Command | Applied by |
+|---|---|---|
+| What a person holds | `people.py show <login>` | |
+| Everyone, or who holds something | `people.py list [--role R] [--account A] [--qos Q] [--status S]` | |
+| A new person | `people.py add <login> [--account A] [--name N] [--slack ID]` | `--tags people` |
+| A last day | `people.py leave <login> --on YYYY-MM-DD` (`--cancel` takes it back) | `--tags people` |
+| Leaving now | `people.py leave <login>` | `--tags people` |
+| Nothing left of them | `people.py purge <login>` | `--tags people`, then `people-purge.yml` |
+| Slurm accounts | `people.py account <login> --add A --remove B --default C` | `slurm.yml --tags accounting` |
+| A role (`admin`, `docker`, `deployer`, `break_glass`, ...) | `people.py role <login> --grant R` or `--revoke R` | `--tags people` |
+| A QoS beyond their account's (a PI's priority QoS) | `people.py qos <login> --grant Q [--account A]` or `--revoke Q` | `slurm.yml --tags accounting` |
+| A temporary disk quota exception | `people.py quota-exception grant <login> --path /home --factor 1.5 --days 30 --reason TEXT`; `revoke`, `list` | `--tags people` |
+
+`--tags people` is `uv run ansible-playbook playbooks/slurm-cluster.yml --tags people`
+(`server-cluster.yml` on standalone servers); `slurm.yml --tags accounting` is
+`playbooks/slurm-cluster/slurm.yml`, which converges the accounting database alone.
+
+- **A QoS beyond the account's** is the person's own association's QoS list: the
+  account's QoS with that one added (`accounts: {gpu: {qos: [high, low, pi]}}`, with
+  `pi` the PI's QoS, declared in the accounting file). Without `--account` it goes in the
+  account the roster already grants it in. `--revoke` takes it back, and a list that is
+  the account's again is no longer written.
+- **Accounts** that `member_accounts` gives every member are everyone's: adding one
+  changes nothing, removing one is refused. A person's other accounts are theirs; the
+  deploy removes an association the roster no longer gives
+  ([accounting.md](../slurm-cluster/accounting.md#what-the-deploy-removes)).
+- **A role** another one requires (`docker` requires `admin`) is granted by name, never
+  implied: the check names the missing one.
+- **A quota exception** is `disk_quota_exceptions` in the person's entry: under each
+  filesystem its factor, first and last day and reason
+  (`/home: {factor: 1.5, from: 2026-12-15, until: 2027-01-14, reason: ...}`); the roster
+  check holds the limits on how large, how long and how many at once. `list` shows the
+  days each has left.
+
+A person's way out has three steps:
+
+1. **Last day** (`leave --on`): from the next day no jobs and no role; login lasts
+   `people_leave_grace_days` (14) more days, to take the files away.
+2. **Left** (`leave` without a day, or past the grace): `status: left`, the account
+   locked, nothing held. The files stay `people_leave_keep_days` after the last day.
+3. **Purged** (`purge`, only once the login has stopped): nothing of the person stays on
+   the cluster. The entry keeps their `uid` (and `gid`) and the day they left alone,
+   so neither number is ever given to someone else. The next `--tags people` deploy
+   removes the local account and its own group (where the roster's accounts are local),
+   the directory entry and its group, and the Slurm user with every association
+   (`slurm_accounting_revoke`). `playbooks/utilities/people-purge.yml`, named the logins
+   it lists as due, removes their directories (`people_purge_paths`), and on every host
+   ends their processes and removes their mail spool, their crontab and their lingering
+   flag.
+
 ## Login names
 
 A cluster that moves onto deepops keeps its people's logins. Renaming an account would
@@ -157,8 +216,8 @@ Under groups, netgroups, services and policies, anything the roster does not dec
 An empty roster, group list, netgroup list or reader list would remove every entry of its kind:
 the run stops before any change instead, unless `directory_groups_allow_empty` or
 `directory_netgroups_allow_empty` says the empty list is meant (the roster and the readers never are).
-People are never removed. An account the roster does not list stops the run, so the
-roster gains it as `status: left`. A person's `uidNumber` or `gidNumber`, or their
+A person is removed only once purged (`status: purged`). An account the roster does not
+list stops the run, so the roster gains it as `status: left`. A person's `uidNumber` or `gidNumber`, or their
 group's, is never changed: the run stops before any change instead
 ([A person's own group](#a-persons-own-group)).
 Someone leaving has `ends:` (their last day) and keeps logging in for

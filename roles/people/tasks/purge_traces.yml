@@ -1,0 +1,20 @@
+---
+# What a purged person (people_purged) leaves on this host beside their directories
+# (purge_local.yml): their mail spool, their crontab in cron's spool (either family's) and
+# their lingering flag. Each a file named by the login, so theirs alone; removed where it
+# is a regular file, never through a link. Sets people_purge_traces: [{login, path}].
+- name: Look for the purged people's traces here
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+    follow: false
+    get_checksum: false
+  loop: "{{ people | people_purge_trace_paths }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: people_purge_trace_stat
+
+- name: Keep the traces that are files
+  ansible.builtin.set_fact:
+    people_purge_traces: >-
+      {{ people_purge_trace_stat.results | selectattr('stat.isreg', 'defined') | selectattr('stat.isreg')
+         | map(attribute='item') | list }}

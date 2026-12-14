@@ -1,26 +1,50 @@
 #!/usr/bin/env python3
-"""Check and edit people roster files with the same rules the deploy uses.
+"""Read and edit the people roster with the rules the deploy uses.
 
-Usage (from the deepops directory):
-  uv run scripts/deepops/people.py check                 # config.example and config rosters
-  uv run scripts/deepops/people.py check FILE [FILE ...]
-  uv run scripts/deepops/people.py add FILE LOGIN [--account TEAM] [--name NAME] [--slack ID]
-  uv run scripts/deepops/people.py leave FILE LOGIN [--ends YYYY-MM-DD]
+The roster (people.yml beside the inventory) is the one record of who has an account
+and what they hold; the deploy applies it. Each routine account task is one command
+here: it changes the roster, keeping its comments and order, writes nothing unless the
+result passes check, changes nothing when the person already is as asked, and prints
+the command that applies it. Nothing here deploys.
+
+Usage (from the deepops directory; every command takes --file ROSTER, by default
+config/people.yml, or people.yml in DEEPOPS_CONFIG_DIR):
+  uv run scripts/deepops/people.py check [FILE ...]      # config.example and config rosters
+  uv run scripts/deepops/people.py show LOGIN
+  uv run scripts/deepops/people.py list [--role R] [--account A] [--qos Q] [--status S]
+  uv run scripts/deepops/people.py add LOGIN [--account TEAM] [--name NAME] [--slack ID]
+  uv run scripts/deepops/people.py leave LOGIN [--on YYYY-MM-DD | --cancel]
+  uv run scripts/deepops/people.py purge LOGIN
+  uv run scripts/deepops/people.py account LOGIN [--add A] [--remove A] [--default A]
+  uv run scripts/deepops/people.py role LOGIN [--grant ROLE] [--revoke ROLE]
+  uv run scripts/deepops/people.py qos LOGIN (--grant Q | --revoke Q) [--account A]
+  uv run scripts/deepops/people.py quota-exception grant LOGIN --path P --factor F
+      (--days N | --until YYYY-MM-DD) --reason TEXT
+  uv run scripts/deepops/people.py quota-exception revoke LOGIN [--path P]
+  uv run scripts/deepops/people.py quota-exception list
   uv run scripts/deepops/people.py import --passwd FILE --group FILE --groups OUT
       [--uid-min N] [--uid-max N] [--home-root DIR] [--shell PATH] > people-draft.yml
 
-The rules live in plugins/filter/people.py (check), which the playbooks apply through
-the people_check filter, so a roster that passes here is one the deploy accepts.
+A person's life in the roster:
+  add      gives the next free UID (after the roster's, never a system account's) and an
+           account declared in the Slurm accounting file (slurm_accounting_file; none
+           needed where the roster's member_accounts give every member theirs).
+  leave    --on DAY sets their last day: from the next day no jobs and no roles; login
+           lasts people_leave_grace_days (14) more, to take their files away. Without
+           --on they leave now (`status: left`: the account locked, nothing held).
+           --cancel takes a last day back.
+  purge    once their login has stopped, leaves nothing of them: the deploy removes the
+           account, its directory entry and own group and their Slurm user;
+           playbooks/utilities/people-purge.yml their files, mail spool, crontab and
+           lingering on every host. The entry keeps uid, gid and the day they left, so
+           neither number is given again.
+  account, role, qos and quota-exception change what a member holds. qos grants a
+           QoS beyond their account's (a PI's priority QoS) as their own association's
+           QoS list; without --account it is the account others hold that QoS in.
 
-add and leave are the one way the roster is edited, by a person or by the cluster bot
-(an account request becomes a pull request of their change): add gives the next free
-UID (after the roster's, never a system account's), an account declared in the
-Slurm accounting file (slurm_accounting_file in the config; none needed where the roster's
-member_accounts give every member theirs), keeps the people in order and the
-file's comments; leave --ends sets someone's last day (they keep their account for the
-grace period, people_leave_grace_days), and leave alone makes them `status: left` at
-once with no roles or accounts, keeping the entry so the UID stays reserved. Either writes nothing unless the result passes
-check. The deploy (slurm-cluster.yml --tags people) applies the change.
+The rules live in plugins/filter/people.py (check, and the roster_* editors the cluster
+bot uses too), which the playbooks apply through the people_check filter, so a roster
+that passes here is one the deploy accepts.
 
 import drafts a roster from a host's live accounts, for a site moving onto deepops:
 `getent passwd` and `getent group` saved to files (either may be -, standard input),
@@ -33,11 +57,12 @@ What neither can say (a shared primary group, the OS's groups, a home outside
 writes no hash. The draft is a start to review, never a config.
 """
 
+import datetime
 import importlib.util
 import os
+import re
 import sys
 from pathlib import Path
-
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
@@ -50,6 +75,15 @@ spec = importlib.util.spec_from_file_location("people_filter", ROOT / "plugins" 
 people = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(people)
 
+# The command that applies each kind of edit, {playbook}: the site's deploy playbook.
+# A roster change reaches every host through the deploy's people tag; a Slurm account or
+# QoS reaches the accounting database alone.
+APPLY = {
+    "people": ["uv run ansible-playbook {playbook} --tags people"],
+    "accounting": ["uv run ansible-playbook playbooks/slurm-cluster/slurm.yml --tags accounting"],
+}
+PURGE = "uv run ansible-playbook -K playbooks/utilities/people-purge.yml"
+
 
 def site_settings(config, name, default=None):
     """Setting NAME as CONFIG's group_vars give it (all, then slurm-cluster), or
@@ -61,6 +95,25 @@ def site_settings(config, name, default=None):
     return value
 
 
+def role_defaults(role):
+    return yaml_load.load((ROOT / "roles" / role / "defaults" / "main.yml").read_text()) or {}
+
+
+def setting_days(config, name, seen=()):
+    """Setting NAME (a number of days) as the site has it: its group_vars, else the
+    defaults of roles/people_defaults and roles/deploy_defaults, a value that only names
+    another setting ("{{ cluster_user_stale_days }}") read as that one."""
+    default = {**role_defaults("deploy_defaults"), **role_defaults("people_defaults")}.get(name)
+    value = site_settings(config, name, default)
+    named = re.fullmatch(r"\{\{\s*(\w+)\s*\}\}", str(value).strip())
+    if named and named.group(1) not in seen:
+        return setting_days(config, named.group(1), (*seen, name))
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise SystemExit(f"{name}: {value!r} is no number of days this tool can read") from None
+
+
 def merged(declared, ids):
     """DECLARED with each entry's numbers from IDS (the role's combine, recursive)."""
     return {name: {**(declared.get(name) or {}), **(ids.get(name) or {})} for name in {*declared, *ids}}
@@ -70,7 +123,7 @@ def system_ids(config=CONFIG):
     """The UIDs and GIDs of the service accounts and their groups (roles/system_accounts,
     people_reserved_ids), with the numbers CONFIG gives them (system_account_ids,
     system_group_ids)."""
-    data = yaml_load.load((ROOT / "roles" / "system_accounts" / "defaults" / "main.yml").read_text())
+    data = role_defaults("system_accounts")
     accounts = merged(data["system_accounts_declared"], site_settings(config, "system_account_ids", {}) or {})
     groups = merged(data["system_groups_declared"], site_settings(config, "system_group_ids", {}) or {})
     return set(people.people_reserved_ids(accounts, groups))
@@ -78,12 +131,297 @@ def system_ids(config=CONFIG):
 
 def people_defaults():
     """roles/people_defaults' settings: the person range and the home root and shell."""
-    return yaml_load.load((ROOT / "roles" / "people_defaults" / "defaults" / "main.yml").read_text())
+    return role_defaults("people_defaults")
 
 
 def read_input(name):
     """The text of file NAME, or of standard input for -."""
     return sys.stdin.read() if name == "-" else Path(name).read_text(errors="replace")
+
+
+def accounting_file(config):
+    """The site's accounting file (slurm_accounting_file in CONFIG's group_vars, rendered
+    as Ansible does with CONFIG as inventory_dir), or None when the site manages none."""
+    import jinja2
+
+    value = site_settings(config, "slurm_accounting_file", "")
+    if not value:
+        return None
+    rendered = jinja2.Environment(undefined=jinja2.StrictUndefined).from_string(value)  # noqa: S701
+    return Path(rendered.render(inventory_dir=str(config)))
+
+
+def accounting(config):
+    """The site's accounting file as read (its qos and accounts), or None without one."""
+    path = accounting_file(config)
+    if path is None or not path.is_file():
+        return None
+    return yaml_load.load(path.read_text()) or {}
+
+
+def site_playbook(config):
+    """The site's deploy playbook: server-cluster.yml for standalone servers (an inventory
+    with server-cluster and no Slurm controller), else slurm-cluster.yml."""
+    path = config / "inventory"
+    text = path.read_text(errors="replace") if path.is_file() else ""
+    if "server-cluster" in text and "slurm-master" not in text:
+        return "playbooks/server-cluster.yml"
+    return "playbooks/slurm-cluster.yml"
+
+
+def say_apply(config, kinds):
+    """Print the commands that apply an edit of KINDS (APPLY's keys), a preview first."""
+    lines = [c.format(playbook=site_playbook(config)) for k in kinds for c in APPLY[k]]
+    print("Apply it (preview first, then run):")
+    for line in lines:
+        print(f"  {line} --check --diff")
+        print(f"  {line}")
+
+
+def edit(path, change):
+    """Write CHANGE(text) to PATH, the roster's new text or a result holding it as its
+    text (people.Added); a refusal is printed and nothing is written. The result, None
+    when refused; False when it changes nothing."""
+    try:
+        before = path.read_text()
+        result = change(before)
+    except people.EditError as e:
+        for line in str(e).splitlines():
+            print(f"{path}: {line}", file=sys.stderr)
+        return None
+    text = result if isinstance(result, str) else result.text
+    if text == before:
+        return False
+    path.write_text(text)
+    return result
+
+
+def edited(path, result, done, kinds):
+    """The exit status of an edit (edit's RESULT), saying DONE and how to apply it."""
+    if result is None:
+        return 1
+    if result is False:
+        print(f"no change: {done}")
+        return 0
+    print(done)
+    say_apply(path.parent, kinds)
+    return 0
+
+
+def roster(path):
+    return yaml_load.load(path.read_text()) or {}
+
+
+# --- subcommands -------------------------------------------------------------------
+
+
+def cmd_check(args):
+    files = args.files or default_files()
+    if not files:
+        print("no roster to check: pass FILE, or create config.example/people.yml", file=sys.stderr)
+        return 1
+    failed, d = False, people_defaults()
+    for path in files:
+        # The numbers of the configuration the roster is in.
+        problems = people.check(yaml_load.load(path.read_text()), int(d["people_uid_min"]),
+                                int(d["people_uid_max"]), system_ids(path.parent))  # fmt: skip
+        for problem in problems:
+            print(f"{path}: {problem}", file=sys.stderr)
+        failed |= bool(problems)
+    return 1 if failed else 0
+
+
+def cmd_add(args):
+    path = args.file
+    spec = accounting(path.parent)
+    declared = None if spec is None else (spec.get("accounts") or {})
+    done = edit(path, lambda t: people.roster_add(t, args.login, args.account, args.name, args.slack,
+                                                   system_ids(path.parent), declared))  # fmt: skip
+    if done is None:
+        return 1
+    what = f"account {args.account}" if args.account else "the members' accounts"
+    return edited(path, done, f"added {args.login} (uid {done.uid}, {what})", ["people"])
+
+
+def cmd_leave(args):
+    path = args.file
+    if args.cancel:
+        result = edit(path, lambda t: people.roster_stay(t, args.login))
+        return edited(path, result, f"{args.login} stays: no last day", ["people"])
+    result = edit(path, lambda t: people.roster_leave(t, args.login, args.on))
+    if args.on:
+        grace = setting_days(path.parent, "people_leave_grace_days")
+        stops = datetime.date.fromisoformat(args.on) + datetime.timedelta(days=grace) if result else None
+        done = f"{args.login} ends on {args.on}: no jobs from the next day, login until {stops}"
+    else:
+        done = f"{args.login} has left: account locked, nothing held (the UID stays reserved)"
+    return edited(path, result, done, ["people"])
+
+
+def cmd_purge(args):
+    path = args.file
+    grace = setting_days(path.parent, "people_leave_grace_days")
+    result = edit(path, lambda t: people.roster_purge(t, args.login, grace))
+    status = edited(
+        path, result, f"{args.login} is purged: the entry keeps uid, gid and the day alone", ["people"]
+    )
+    if result:
+        due = people.people_purge_due(
+            roster(path)["people"], setting_days(path.parent, "people_leave_keep_days")
+        )
+        print("Then their files and traces on each host (the preview lists what goes; the run")
+        print("needs every login due named):")
+        print(f"  {PURGE} --check")
+        print(f"  {PURGE} -e people_purge_confirm={','.join(sorted(due))}")
+    return status
+
+
+def cmd_account(args):
+    path = args.file
+    if not (args.add or args.remove or args.default):
+        print("account: name what changes: --add, --remove or --default", file=sys.stderr)
+        return 2
+    spec = accounting(path.parent)
+    declared = None if spec is None else (spec.get("accounts") or {})
+    result = edit(
+        path, lambda t: people.roster_accounts(t, args.login, args.add, args.remove, args.default, declared)
+    )
+    parts = [f"+{a}" for a in args.add] + [f"-{a}" for a in args.remove]
+    parts += [f"default {args.default}"] if args.default else []
+    return edited(path, result, f"{args.login}'s accounts: {', '.join(parts)}", ["accounting"])
+
+
+def cmd_role(args):
+    path = args.file
+    if not (args.grant or args.revoke):
+        print("role: name what changes: --grant or --revoke", file=sys.stderr)
+        return 2
+    result = edit(path, lambda t: people.roster_roles(t, args.login, args.grant, args.revoke))
+    parts = [f"+{r}" for r in args.grant] + [f"-{r}" for r in args.revoke]
+    return edited(path, result, f"{args.login}'s roles: {', '.join(parts)}", ["people"])
+
+
+def cmd_qos(args):
+    path = args.file
+    spec = accounting(path.parent)
+    qos_of = None if spec is None else people.account_qos(spec)
+    declared = None if spec is None else set(spec.get("qos") or {})
+    qos, grant = args.grant or args.revoke, bool(args.grant)
+
+    def change(text):
+        account = args.account or people.qos_account(text, args.login, qos, grant, qos_of)
+        change.account = account
+        return people.roster_qos(text, args.login, qos, account, grant, qos_of, declared)
+
+    result = edit(path, change)
+    where = getattr(change, "account", args.account)
+    done = f"{args.login} {'holds' if grant else 'no longer holds'} QoS {qos} in account {where}"
+    return edited(path, result, done, ["accounting"])
+
+
+def cmd_quota_grant(args):
+    path = args.file
+    if (args.days is None) == (args.until is None):
+        print("quota-exception grant: give one of --days and --until", file=sys.stderr)
+        return 2
+    until = args.until or (datetime.date.today() + datetime.timedelta(days=args.days)).isoformat()
+    result = edit(path, lambda t: people.roster_quota_exception(t, args.login, args.path, args.factor, until,
+                                                                 args.reason))  # fmt: skip
+    done = f"{args.login} may hold {args.factor} times their quota on {args.path} until {until}"
+    return edited(path, result, done, ["people"])
+
+
+def cmd_quota_revoke(args):
+    path = args.file
+    result = edit(path, lambda t: people.roster_quota_exception(t, args.login, args.path, revoke=True))
+    done = f"{args.login}'s quota exception{' on ' + args.path if args.path else 's'} taken away"
+    return edited(path, result, done, ["people"])
+
+
+def cmd_quota_list(args):
+    rows = people.people_quota_exceptions(roster(args.file).get("people"))
+    if not rows:
+        print("no quota exceptions")
+        return 0
+    for e in rows:
+        left = (
+            "?" if e["days_left"] is None else ("ended" if e["days_left"] < 0 else f"{e['days_left']}d left")
+        )
+        print(f"{e['login']:<16} {e.get('path')!s:<16} x{e.get('factor')!s:<5} until {e['until']} ({left})"
+              f"  {e.get('reason') or ''}")  # fmt: skip
+    return 0
+
+
+def view(path, login):
+    doc = roster(path)
+    spec = accounting(path.parent)
+    grace = setting_days(path.parent, "people_leave_grace_days")
+    return people.person_view(
+        doc, login, grace_days=grace, qos_of=None if spec is None else people.account_qos(spec)
+    )
+
+
+def describe(v):
+    """A person_view as the lines show prints."""
+    status = v["status"]
+    if v["ends"]:
+        status += f" (last day {v['ends']}" + (
+            f", login until {v['login_expires']})" if v["login_expires"] else ")"
+        )
+    lines = [f"{v['login']}  uid {v['uid']}" + (f", gid {v['gid']}" if v["gid"] != v["uid"] else "")
+             + (f"  {v['name']}" if v["name"] else ""), f"  status:   {status}",
+             f"  roles:    {', '.join(v['roles']) or '-'}"]  # fmt: skip
+    if v["accounts"]:
+        lines.append("  accounts:")
+        for name, a in sorted(v["accounts"].items()):
+            qos = "?" if a["qos"] is None else ", ".join(a["qos"]) or "-"
+            extra = f"  (beyond the account's: {', '.join(a['extra_qos'])})" if a["extra_qos"] else ""
+            mark = " (default)" if name == v["default_account"] and len(v["accounts"]) > 1 else ""
+            options = "".join(f", {k} {val}" for k, val in sorted(a["options"].items()))
+            lines.append(f"    {name}{mark}: QoS {qos}{options}{extra}")
+    else:
+        lines.append("  accounts: -")
+    if v["projects"]:
+        lines.append(f"  projects: {', '.join(f'{n} ({r})' for n, r in sorted(v['projects'].items()))}")
+    for mount, lim in sorted(v["disk_quota"].items()):
+        lines.append(f"  disk quota {mount}: {', '.join(f'{k} {val}' for k, val in lim.items())}")
+    for e in v["quota_exceptions"]:
+        left = "" if e["days_left"] is None else f", {e['days_left']}d left"
+        lines.append(f"  quota exception {e.get('path')}: x{e.get('factor')} until {e['until']}{left}"
+                     f" ({e.get('reason') or 'no reason'})")  # fmt: skip
+    return lines
+
+
+def cmd_show(args):
+    try:
+        v = view(args.file, args.login)
+    except people.EditError as e:
+        print(f"{args.file}: {e}", file=sys.stderr)
+        return 1
+    print("\n".join(describe(v)))
+    return 0
+
+
+def cmd_list(args):
+    doc = roster(args.file)
+    spec = accounting(args.file.parent)
+    qos_of = None if spec is None else people.account_qos(spec)
+    grace = setting_days(args.file.parent, "people_leave_grace_days")
+    shown = 0
+    for login in sorted(doc.get("people") or {}, key=str):
+        v = people.person_view(doc, login, grace_days=grace, qos_of=qos_of)
+        qos = {q for a in v["accounts"].values() for q in (a["qos"] or [])}
+        if ((args.role and args.role not in v["roles"]) or (args.account and args.account not in v["accounts"])
+                or (args.qos and args.qos not in qos) or (args.status and args.status != v["status"])):  # fmt: skip
+            continue
+        extra = sorted({q for a in v["accounts"].values() for q in a["extra_qos"]})
+        print(f"{login:<16} {v['status']:<8} roles {','.join(v['roles']) or '-':<20} "
+              f"accounts {','.join(sorted(v['accounts'])) or '-':<14} "
+              f"{'qos +' + ','.join(extra) + ' ' if extra else ''}"
+              f"{'ends ' + v['ends'] if v['ends'] else ''}".rstrip())  # fmt: skip
+        shown += 1
+    print(f"{shown} of {len(doc.get('people') or {})}", file=sys.stderr)
+    return 0
 
 
 def draft(args):
@@ -101,107 +439,115 @@ def draft(args):
     return 0
 
 
-def edit(path, change):
-    """Write CHANGE(text) to PATH, the roster's new text or a result holding it as its
-    text (people.Added); a refusal is printed and nothing is written."""
-    try:
-        result = change(path.read_text())
-    except people.EditError as e:
-        for line in str(e).splitlines():
-            print(f"{path}: {line}", file=sys.stderr)
-        return None
-    text = result if isinstance(result, str) else result.text
-    path.write_text(text)
-    return result
-
-
-def accounting_file(config):
-    """The site's accounting file (slurm_accounting_file in CONFIG's group_vars, rendered
-    as Ansible does with CONFIG as inventory_dir), or None when the site manages none."""
-    import jinja2
-
-    value = site_settings(config, "slurm_accounting_file", "")
-    if not value:
-        return None
-    rendered = jinja2.Environment(undefined=jinja2.StrictUndefined).from_string(value)  # noqa: S701
-    return Path(rendered.render(inventory_dir=str(config)))
-
-
-def add(path, login, account, name=None, slack=None):
-    accounting = accounting_file(path.parent)
-    declared = None
-    if accounting is not None and accounting.is_file():
-        declared = (yaml_load.load(accounting.read_text()) or {}).get("accounts") or {}
-    done = edit(
-        path, lambda t: people.roster_add(t, login, account, name, slack, system_ids(path.parent), declared)
-    )
-    if done is None:
-        return 1
-    print(
-        f"added {login} (uid {done.uid}, " + (f"account {account})" if account else "the members' accounts)")
-    )
-    return 0
-
-
-def leave(path, login, ends=None):
-    if edit(path, lambda t: people.roster_leave(t, login, ends)) is None:
-        return 1
-    print(f"{login} ends on {ends}" if ends else f"{login} has left (the UID stays reserved)")
-    return 0
-
-
 def default_files():
     return [p for p in (ROOT / "config.example" / "people.yml", CONFIG / "people.yml") if p.is_file()]
 
 
-def main(argv):
-    if argv[:1] == ["import"]:
-        d = people_defaults()
-        parser = cli.parser(__doc__)
-        parser.add_argument("command")
-        parser.add_argument("--passwd", required=True, help="getent passwd's output, or -")
-        parser.add_argument("--group", required=True, help="getent group's output, or -")
-        parser.add_argument(
-            "--groups", required=True, help="where to write the shared groups' directory_groups"
-        )
-        parser.add_argument("--uid-min", type=int, default=int(d["people_uid_min"]))
-        parser.add_argument("--uid-max", type=int, default=int(d["people_uid_max"]))
-        parser.add_argument("--home-root", default=d["people_home_root"])
-        parser.add_argument("--shell", default=d["people_default_shell"])
-        return draft(parser.parse_args(argv))
-    if argv[:1] in (["add"], ["leave"]):
-        parser = cli.parser(__doc__)
-        parser.add_argument("command")
-        parser.add_argument("file", type=Path)
-        parser.add_argument("login")
-        if argv[0] == "add":
-            parser.add_argument(
-                "--account", help="needed unless the roster's member_accounts give every member theirs"
-            )
-            parser.add_argument("--name")
-            parser.add_argument("--slack")
-            args = parser.parse_args(argv)
-            return add(args.file, args.login, args.account, args.name, args.slack)
-        parser.add_argument("--ends")
-        args = parser.parse_args(argv)
-        return leave(args.file, args.login, args.ends)
+def day(value):
+    """An argument that is a day, YYYY-MM-DD."""
+    try:
+        return datetime.date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise ValueError(f"{value!r} is not a day, YYYY-MM-DD") from None
+
+
+def build_parser():
     parser = cli.parser(__doc__)
-    parser.add_argument("command", choices=["check"])
-    parser.add_argument("files", nargs="*", type=Path)
-    args = parser.parse_args(argv)
-    files = args.files or default_files()
-    if not files:
-        print("no roster to check: pass FILE, or create config.example/people.yml", file=sys.stderr)
-        return 1
-    failed, d = False, people_defaults()
-    for path in files:
-        # The numbers of the configuration the roster is in.
-        problems = people.check(yaml_load.load(path.read_text()), int(d["people_uid_min"]),
-                                int(d["people_uid_max"]), system_ids(path.parent))  # fmt: skip
-        for problem in problems:
-            print(f"{path}: {problem}", file=sys.stderr)
-        failed |= bool(problems)
-    return 1 if failed else 0
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    roster_file = CONFIG / "people.yml"
+
+    def command(name, summary, func, login=True):
+        p = sub.add_parser(name, help=summary, description=summary)
+        p.set_defaults(func=func)
+        p.add_argument("--file", type=Path, default=roster_file, help=f"the roster (default: {roster_file})")
+        if login:
+            p.add_argument("login")
+        return p
+
+    p = sub.add_parser("check", help="check rosters (default: config.example's and config's)",
+                       description="Check each roster with the deploy's rules; exit 1 on any problem.")  # fmt: skip
+    p.add_argument("files", nargs="*", type=Path)
+    p.set_defaults(func=cmd_check)
+
+    command("show", "what a person holds: status, days, roles, accounts and QoS, quota", cmd_show)
+    p = command("list", "one line a person; filters combine", cmd_list, login=False)
+    p.add_argument("--role")
+    p.add_argument("--account")
+    p.add_argument("--qos", help="who holds this QoS in any account")
+    p.add_argument("--status", choices=["active", "leaving", "ended", "stopped", "left", "purged"])
+
+    p = command("add", "add a person with the next free UID", cmd_add)
+    p.add_argument(
+        "--account", help="their Slurm account; needed unless member_accounts give every member theirs"
+    )
+    p.add_argument("--name", help="their full name (the account's comment)")
+    p.add_argument("--slack", help="their Slack member ID, where the roster's member_keys ask for it")
+
+    p = command("leave", "set a last day (--on), take it back (--cancel), or leave now", cmd_leave)
+    how = p.add_mutually_exclusive_group()
+    how.add_argument(
+        "--on", type=day, metavar="YYYY-MM-DD", help="their last day; login lasts the grace period more"
+    )
+    how.add_argument("--cancel", action="store_true", help="take their last day back")
+
+    command(
+        "purge", "leave nothing of someone whose login has stopped (the entry keeps their numbers)", cmd_purge
+    )
+
+    p = command("account", "change a member's Slurm accounts", cmd_account)
+    p.add_argument("--add", action="append", default=[], metavar="ACCOUNT")
+    p.add_argument("--remove", action="append", default=[], metavar="ACCOUNT")
+    p.add_argument("--default", metavar="ACCOUNT", help="their default account (needed with several)")
+
+    p = command("role", "grant or revoke a role (admin, docker, deployer, break_glass, ...)", cmd_role)
+    p.add_argument("--grant", action="append", default=[], metavar="ROLE")
+    p.add_argument("--revoke", action="append", default=[], metavar="ROLE")
+
+    p = command("qos", "grant or revoke a QoS beyond the account's, such as a PI's priority QoS", cmd_qos)
+    which = p.add_mutually_exclusive_group(required=True)
+    which.add_argument("--grant", metavar="QOS")
+    which.add_argument("--revoke", metavar="QOS")
+    p.add_argument("--account", help="the account it is in (default: the one others hold it in)")
+
+    p = sub.add_parser("quota-exception", help="temporary disk quota exceptions: grant, revoke, list",
+                       description="Temporary disk quota exceptions, each with its reason and last day.")  # fmt: skip
+    qsub = p.add_subparsers(dest="action", required=True, metavar="ACTION")
+
+    def quota(name, summary, func, login=True):
+        q = qsub.add_parser(name, help=summary, description=summary)
+        q.set_defaults(func=func)
+        q.add_argument("--file", type=Path, default=roster_file, help=f"the roster (default: {roster_file})")
+        if login:
+            q.add_argument("login")
+        return q
+
+    q = quota("grant", "let a person hold more on a filesystem for a while", cmd_quota_grant)
+    q.add_argument("--path", required=True, help="the filesystem, as disk_quota names it (/home)")
+    q.add_argument("--factor", required=True, type=float, help="times their limit there (1.5)")
+    q.add_argument("--days", type=int, help="from today")
+    q.add_argument("--until", type=day, metavar="YYYY-MM-DD", help="the last day")
+    q.add_argument("--reason", required=True)
+    q = quota("revoke", "take an exception away (every one of theirs without --path)", cmd_quota_revoke)
+    q.add_argument("--path")
+    quota("list", "every exception, the soonest to end first", cmd_quota_list, login=False)
+
+    d = people_defaults()
+    p = sub.add_parser("import", help="draft a roster from a host's getent passwd and group",
+                       description="Draft a roster from a host's accounts (see the top of --help).")  # fmt: skip
+    p.add_argument("--passwd", required=True, help="getent passwd's output, or -")
+    p.add_argument("--group", required=True, help="getent group's output, or -")
+    p.add_argument("--groups", required=True, help="where to write the shared groups' directory_groups")
+    p.add_argument("--uid-min", type=int, default=int(d["people_uid_min"]))
+    p.add_argument("--uid-max", type=int, default=int(d["people_uid_max"]))
+    p.add_argument("--home-root", default=d["people_home_root"])
+    p.add_argument("--shell", default=d["people_default_shell"])
+    p.set_defaults(func=draft)
+    return parser
+
+
+def main(argv):
+    args = build_parser().parse_args(argv)
+    return args.func(args)
 
 
 if __name__ == "__main__":

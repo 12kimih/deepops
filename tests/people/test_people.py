@@ -743,11 +743,13 @@ class Edit(unittest.TestCase):
         (self.dir / "group_vars" / "slurm-cluster.yml").write_text(f'slurm_accounting_file: "{value}"\n')
 
     def run_people(self, *args):
+        """people.py ARGS on this roster."""
         script = ROOT / "scripts" / "deepops" / "people.py"
-        return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(script), *args, "--file", str(self.roster)],
+                              capture_output=True, text=True)  # fmt: skip
 
     def test_add_gives_the_next_uid_in_order_and_only_adds_lines(self):
-        done = self.run_people("add", str(self.roster), "carl", "--account", "team-a", "--slack", "U0CARL001")
+        done = self.run_people("add", "carl", "--account", "team-a", "--slack", "U0CARL001")
         self.assertEqual(done.returncode, 0, done.stderr)
         after = yaml.safe_load(self.roster.read_text())["people"]
         uids = [p["uid"] for n, p in after.items() if n != "carl"]
@@ -765,7 +767,7 @@ class Edit(unittest.TestCase):
     def test_add_refuses_a_duplicate_an_undeclared_account_and_a_failing_check(self):
         for args in (["bob", "--account", "team-a", "--slack", "U0X"], ["eve", "--account", "nosuch", "--slack", "U0X"],
                      ["eve", "--account", "team-a"]):  # fmt: skip
-            self.assertEqual(self.run_people("add", str(self.roster), *args).returncode, 1, args)
+            self.assertEqual(self.run_people("add", *args).returncode, 1, args)
         self.assertEqual(self.roster.read_text(), self.before)
 
     def test_the_accounting_file_is_where_the_site_points(self):
@@ -774,12 +776,10 @@ class Edit(unittest.TestCase):
         (self.dir / "files" / "slurm" / "accounting.yml").rename(self.dir / "slurm" / "teams.yml")
         self.point("{{ inventory_dir }}/slurm/teams.yml")
         self.assertEqual(
-            self.run_people(
-                "add", str(self.roster), "eve", "--account", "nosuch", "--slack", "U0X"
-            ).returncode,
+            self.run_people("add", "eve", "--account", "nosuch", "--slack", "U0X").returncode,
             1,
         )
-        done = self.run_people("add", str(self.roster), "eve", "--account", "team-a", "--slack", "U0X")
+        done = self.run_people("add", "eve", "--account", "team-a", "--slack", "U0X")
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_a_vaulted_setting_beside_the_accounting_file_is_read_over(self):
@@ -787,7 +787,7 @@ class Edit(unittest.TestCase):
         (self.dir / "group_vars" / "all.yml").write_text(
             "secret: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  6162\n"
         )
-        done = self.run_people("add", str(self.roster), "eve", "--account", "team-a", "--slack", "U0X")
+        done = self.run_people("add", "eve", "--account", "team-a", "--slack", "U0X")
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_an_edit_leaves_a_long_line_elsewhere_as_it_was(self):
@@ -797,7 +797,7 @@ class Edit(unittest.TestCase):
         )
         self.assertNotEqual(text, self.before)
         self.roster.write_text(text)
-        self.assertEqual(self.run_people("leave", str(self.roster), "alice").returncode, 0)
+        self.assertEqual(self.run_people("leave", "alice").returncode, 0)
         self.assertIn("    " + long + "\n", self.roster.read_text())
 
     def test_add_writes_a_login_yaml_would_misread_quoted(self):
@@ -834,7 +834,7 @@ class Edit(unittest.TestCase):
             people.roster_add(self.before, "Alice", "team-a", slack="U0X")
 
     def test_leave_keeps_the_uid_and_drops_access(self):
-        self.assertEqual(self.run_people("leave", str(self.roster), "alice").returncode, 0)
+        self.assertEqual(self.run_people("leave", "alice").returncode, 0)
         alice = yaml.safe_load(self.roster.read_text())["people"]["alice"]
         self.assertEqual(alice["status"], "left")
         self.assertFalse({"roles", "accounts", "default_account", "disk_quota"} & set(alice))

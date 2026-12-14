@@ -1,7 +1,7 @@
 ---
 # A site moved onto deepops: dave's account was there before, with his own group's GID
 # other than his UID, his shell and a home whose mode he chose; alice is new; carol has
-# left. The roster records what dave has, and the homes there keep their modes
+# left; erin is purged. The roster records what dave has, and the homes there keep their modes
 # (people_home_mode_hold false) while a new one gets people_home_mode.
 provisioner:
   inventory:
@@ -11,4 +11,5 @@ provisioner:
           alice: {uid: 1001, name: Alice Example}
           dave: {uid: 1004, gid: 1500, name: Dave Example, shell: /bin/sh}
           carol: {uid: 1003, status: left}
+          erin: {uid: 1005, status: purged, ends: 2026-11-01}
         people_home_mode_hold: false

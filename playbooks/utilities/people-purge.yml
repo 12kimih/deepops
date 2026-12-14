@@ -1,10 +1,13 @@
 ---
-# Remove the files of the people whose end lies people_leave_keep_days (60) behind:
-# each of people_purge_paths ({login} filled in) on the hosts where it is a local
-# directory, never through an NFS mount. Only a directory the person owns goes. A
-# preview lists each with its size; the run removes nothing unless people_purge_confirm
-# names exactly the logins due, so a wrong `ends` cannot delete anything by itself (and
-# their login stopped 60 days before). The roster entry stays: its UID is never reused.
+# Remove the files of the people whose end lies people_leave_keep_days (60) behind, and
+# of the people purged (status: purged, scripts/deepops/people.py purge): each of
+# people_purge_paths ({login} filled in) on the hosts where it is a local directory,
+# never through an NFS mount. Only a directory the person owns goes. Of the people
+# purged, on every host, their processes end and their mail spool, crontab and
+# lingering flag go too. A preview lists each with its size; the run removes nothing
+# unless people_purge_confirm names exactly the logins due, so a wrong `ends` cannot
+# delete anything by itself (and their login stopped long before). The roster entry
+# stays: its UID is never reused.
 #
 #   ansible-playbook -K playbooks/utilities/people-purge.yml --check
 #   ansible-playbook -K playbooks/utilities/people-purge.yml -e people_purge_confirm=<login>,<login>
@@ -64,6 +67,27 @@
         path: "{{ item.path }}"
         state: absent
       loop: "{{ people_purge_local }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: End what the people purged still run here
+      ansible.builtin.include_role:
+        name: people
+        tasks_from: purge_processes
+        public: true
+      when: people | people_purged | length > 0
+
+    - name: Find what else the people purged left here
+      ansible.builtin.include_role:
+        name: people
+        tasks_from: purge_traces
+        public: true
+
+    - name: Remove their mail spool, crontab and lingering flag
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ people_purge_traces }}"
       loop_control:
         label: "{{ item.path }}"
 

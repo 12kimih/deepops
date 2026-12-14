@@ -6,7 +6,7 @@
                                   policy=ldap_server_password_policy,
                                   checker=ldap_server_password_checker) }}
 
-gives {entries, secrets, passwords, prune, report} for library/ldap_tree.py (secrets
+gives {entries, secrets, passwords, prune, report, remove} for library/ldap_tree.py (secrets
 and passwords are the values never to log). The tree is RFC 2307,
 what NIS served, one to one:
 
@@ -19,7 +19,8 @@ what NIS served, one to one:
                   (slapo-ppolicy(5)), so a client that checks nothing (Grafana)
                   is covered too. Someone who has left keeps the entry (the UID stays
                   reserved), expired (shadowExpire 1, pwdEndTime 1970-01-02), nologin, no
-                  password.
+                  password. A purged person's entry and own group go (remove, and the
+                  groups' prune); their numbers stay taken in the roster.
     ou=groups     cn=<login>: the person's own group (people_gid); cn=<name>: each
                   cluster group with its pinned GID and memberUid.
     ou=netgroups  cn=<name>: nisNetgroup with (,user,) triples.
@@ -32,8 +33,8 @@ what NIS served, one to one:
                   against a reader's name never lock out every host's lookups.
 
 Groups, netgroups, readers and policies are the whole declaration: anything else under
-their branch is removed. People are never removed: an entry the roster does not know is
-reported, so the roster gains it (status: left) instead.
+their branch is removed. People are removed only once purged (status: purged): an entry
+the roster does not know is reported, so the roster gains it (status: left) instead.
 
 An empty declaration would remove every entry of its kind: an empty roster every
 per-user group, no cluster groups (GROUPS) every cluster group, no NETGROUPS every
@@ -333,12 +334,16 @@ def directory_entries(
     gid_of = _people().people_gid
     group_classes = ["groupOfNames", "posixGroup"] if dirsrv else ["posixGroup"]
     own = {}  # a person's own group's GID -> its login
+    remove = []  # the entries of the people purged
     for login, p in sorted(people.items()):
         p = p or {}
         gid = str(gid_of(p))
         if gid in own:
             problems.append(f"{login}: own group GID {gid} is also {own[gid]}'s")
-        own.setdefault(gid, login)
+        own.setdefault(gid, login)  # a purged person's too: their GID is no one else's
+        if p.get("status") == "purged":
+            remove.append(_dn(f"uid={login}", "ou=people", suffix))
+            continue
         name = p.get("name") or login
         attrs = {
             "objectClass": ["inetOrgPerson", "posixAccount", "shadowAccount"],
@@ -462,6 +467,7 @@ def directory_entries(
         "passwords": passwords,
         "prune": [f"ou={ou},{suffix}" for ou in OUS if ou != "people"],
         "report": [f"ou=people,{suffix}"],
+        "remove": remove,
         "refuse_prune": _refuse_prune(suffix, people, groups, netgroups, passwords, set(allow_empty or ())),
     }
 
