@@ -165,8 +165,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_usage_report_user_map: "{{ slack_members }}"
 # The daily disk usage report, from the disk quota metrics (slurm_enable_disk_quota):
 # each counted filesystem, its people (every one, in the thread), the projects, and
-# everyone past a warn level; a person at an enforced hard limit is told by DM at once,
-# and again only after it cleared, and past a warn level or an announced limit not at all.
+# everyone past a warn level. A person at an enforced hard limit is told by DM within
+# minutes (the 5-minute alerts run), again only after it cleared; past a warn level or
+# an announced limit, not at all.
 #slurm_usage_report_disk_schedule: "*-*-* 09:00:00"
 # The I/O rule: a person holds a measured export (io_fairness_models) while their share
 # of the disk time behind it, their jobs on every node and their logins together, is

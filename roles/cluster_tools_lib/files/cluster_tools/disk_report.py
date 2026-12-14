@@ -18,8 +18,9 @@ services, people who left) in a table of their own; the projects (directory tree
 one limit). Everyone past a warn level is named: the
 warn level only notifies, and the hard limit is the one the kernel enforces (over NFS the
 refusal reaches a program at a later write, fsync or close: docs/deepops/disk-quota.md).
-A person is told by DM at a hard limit the kernel enforces, at once and then every
-day, and never at a warn level or a limit only announced (owner 2026-12-14); the card names everyone past a
+A person is told by DM at a hard limit the kernel enforces, when it starts and again
+only after it cleared (usage_report disk_due, every 5 minutes), and never at a warn
+level or a limit only announced (owner 2026-12-14); the card names everyone past a
 level every day, as text, never a mention. How full a filesystem is shows on its gauge
 alone: nobody is told of it (owner 2026-12-01: a second notice of the same people,
 retired). The thread lists each

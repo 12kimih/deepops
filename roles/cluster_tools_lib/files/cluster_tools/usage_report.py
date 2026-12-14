@@ -23,8 +23,7 @@ now and what to do.
 
 With --disk it posts the day's disk usage instead (cluster_tools.disk_report, from
 the disk quota metrics): every counted filesystem and everyone past a warn level, as
-text; the people at a hard limit get a DM when due (none at a warn level: owner
-2026-12-14); and the folders worth cleaning (unused past stale_days, cluster_tools.cleanup).
+text; and the folders worth cleaning (unused past stale_days, cluster_tools.cleanup).
 
 With --io it records each person who held a measured export (their share of the disk
 time behind it, their jobs on every node and their logins summed, at the rule's share
@@ -1131,12 +1130,9 @@ def local_time(text):
 
 def disk(cfg, args):
     """The daily disk usage report: the card names everyone past a level, as text
-    (decision 12). The people at an enforced hard limit, and the owners of a project at
-    one, who are due a notice (cluster_tools.notices STATE: when it starts, and again
-    only after it cleared) are sent one DM per person, each recorded once it reached them; a warn level gets none (owner
-    2026-12-14: no notice ahead of a limit), nor an announced limit not yet enforced,
-    nor how full a filesystem is (owner
-    2026-12-01), and a cluster that tells no one records them alone.
+    (decision 12), and nobody is sent a DM of it: a hard limit is told within minutes
+    by the 5-minute run (disk_notices), how full a filesystem is never (owner
+    2026-12-01). The scratch cleanup's notices go from here (purge_notices).
     A preview posts to --to and sends and records nothing;
     one failed DM does not stop the others, and the run fails at the end naming them.
     With --at (ARGS.at), the report of that time's day as Prometheus held it then: posted
@@ -1148,7 +1144,7 @@ def disk(cfg, args):
     data = disk_report.collect(Prometheus(cfg["prometheus_url"]), now)
     slack = client(cfg, args)
     path, state = side_state(cfg, "disk.json")
-    cache, told = state.get("users", {}), state.get("told", {})
+    cache = state.get("users", {})
     preview = args.dry_run or bool(args.to)
     quiet = preview or again or not made(cfg)  # nothing told or recorded
     failures = []
@@ -1159,25 +1155,10 @@ def disk(cfg, args):
     if data is None:
         print("slurm-usage-report: no disk usage is counted anywhere (roles/disk_quota); nothing to post")
         if not quiet:
-            write_disk_state(path, cache, told, state)
+            write_disk_state(path, cache, state)
         if failures:
             raise RuntimeError("; ".join(failures))
         return
-    # The people and the projects at an enforced hard limit (disk_report.told_of), a
-    # project once per owner (disk_quota_project_owner); the card names those past a
-    # warn level too.
-    rows = [r for r in disk_report.over_warn(data) if disk_report.told_of(r, disk_report.row_key(r))]
-    owned = [
-        r for r in disk_report.projects_owned(data) if disk_report.told_of(r, disk_report.project_key(r))
-    ]
-    # One call over every key of this record: notices.due forgets the keys it is not
-    # given once they cleared, so a second call on the same record would erase the
-    # first's (and a key no notice has any more, a retired fill or warn notice's, leaves it).
-    keys = set(
-        notices.due(
-            [disk_report.row_key(r) for r in rows] + [disk_report.project_key(r) for r in owned], told, now
-        )
-    )
     card, thread = disk_report.render(data, people=set(cfg["people"]), stale_days=cfg["stale_days"])
     stamp = dates.day(now)
     if preview:
@@ -1196,41 +1177,54 @@ def disk(cfg, args):
         except (RuntimeError, OSError) as e:
             failures.append(f"posting the disk report: {e}")
     if not quiet:
-        by_user = {}  # one DM per person: their places and their projects together
-        for row in rows:
-            if disk_report.row_key(row) in keys:
-                by_user.setdefault(row[2], []).append(
-                    (disk_report.row_key(row), disk_report.dm_text(row, cfg["holds_on"]))
-                )
-        for row in owned:
-            if disk_report.project_key(row) in keys:
-                by_user.setdefault(row[5], []).append(
-                    (disk_report.project_key(row), disk_report.project_dm_text(row, data))
-                )
-        for login, got in by_user.items():
-            try:
-                member = slack_id(login, cfg, slack, cache)
-                slack.dm(
-                    member, *cards.notice("disk", "\n".join(t for _, t in got)), kind="disk", login=login
-                )
-                for k, _ in got:
-                    told[k] = int(now)
-            except NotDelivered:
-                pass  # not linked: counted for SlackDmUnlinked, not told, due again
-            except (RuntimeError, OSError) as e:
-                failures.append(f"notifying {login}: {e}")
-    if not quiet:
-        write_disk_state(path, cache, told, state)
+        write_disk_state(path, cache, state)
     if failures:
         raise RuntimeError("; ".join(failures))
 
 
-def write_disk_state(path, cache, told, state):
-    """The disk run's state: the member IDs looked up, the disk notices told and the
-    scratch cleanup's notice record (purge_notices)."""
-    record = {"users": cache, "told": told, "purge_told": state.get("purge_told", {}),
+def write_disk_state(path, cache, state):
+    """The daily disk run's state: the member IDs looked up and the scratch cleanup's
+    notice record (purge_notices)."""
+    record = {"users": cache, "purge_told": state.get("purge_told", {}),
               "purge_missed": state.get("purge_missed", {})}  # fmt: skip
     write_atomic(path, json.dumps(record), mode=0o600)
+
+
+def disk_due(cfg, now):
+    """The disk hard limits due a DM this run, for the 5-minute run (alerts): (the
+    record's path, the record, {login: [(key, text)]}), or None when no disk usage is
+    counted. Each person at an enforced limit, and each owner of a project at one
+    (disk_report.told_of), is told when it starts and again only after it cleared
+    (cluster_tools.notices STATE): the quota metrics come every 15 minutes, so a limit
+    is told within minutes of its first refused write, not at the next morning's card. A
+    warn level and a limit only announced get none (owner 2026-12-14). The record is a
+    file of its own (disk-notices.json); with none yet, the daily run's record of before
+    (disk.json told) is taken over, so nobody is told again for the move."""
+    data = disk_report.collect(Prometheus(cfg["prometheus_url"]), now)
+    if data is None:
+        return None
+    path, state = side_state(cfg, "disk-notices.json")
+    told = state.get("told")
+    if told is None:
+        told = side_state(cfg, "disk.json")[1].get("told", {})
+    rows = [r for r in disk_report.over_warn(data) if disk_report.told_of(r, disk_report.row_key(r))]
+    owned = [
+        r for r in disk_report.projects_owned(data) if disk_report.told_of(r, disk_report.project_key(r))
+    ]
+    keys = set(notices.due([disk_report.row_key(r) for r in rows] + [disk_report.project_key(r) for r in owned],
+                           told, now))  # fmt: skip
+    by_user = {}
+    for row in rows:
+        if disk_report.row_key(row) in keys:
+            by_user.setdefault(row[2], []).append(
+                (disk_report.row_key(row), disk_report.dm_text(row, cfg["holds_on"]))
+            )
+    for row in owned:
+        if disk_report.project_key(row) in keys:
+            by_user.setdefault(row[5], []).append(
+                (disk_report.project_key(row), disk_report.project_dm_text(row, data))
+            )
+    return path, told, by_user
 
 
 def name_logins(people, host, kept):
@@ -1604,8 +1598,8 @@ def alerts(cfg, args):
     """The alerts that name a person (cluster_tools.person_alerts: the alerts Prometheus
     holds firing with a user_rule label): a job outside the GPU counts per node is
     cancelled first (cancel_over_counts; what else a rule forbids was ended on its host),
-    then each of what was done (person_alerts.told) is a DM under its rule's title, again at
-    its kind's tier while it fires. One that still runs (on report, or an end that failed)
+    then each of what was done (person_alerts.told) is told once under its rule's title,
+    with the disk hard limits reached (disk_due), in one DM per person per run. One that still runs (on report, or an end that failed)
     is written to the administrators' record of notices alone (Slack.record), once while
     it fires. Nothing goes to a channel from here: whether the administrators see the alert
     is its class (roles/alertmanager), and each notice is in their log. A preview prints
@@ -1627,6 +1621,12 @@ def alerts(cfg, args):
     failures = []
     if not args.dry_run:
         items = cancel_over_counts(items, cfg, cancelled, now, failures)
+    disk = None
+    if not args.dry_run and made(cfg) and slack.token:
+        try:
+            disk = disk_due(cfg, now)
+        except (RuntimeError, OSError, ValueError) as e:
+            failures.append(f"the disk limits: {e}")
     keys = [person_alerts.key(i) for i in items]
     # An alert fires on for keep_firing_for after its condition: once it is gone, its
     # thing cleared, and a new one is told (clear 0).
@@ -1646,19 +1646,24 @@ def alerts(cfg, args):
             except (RuntimeError, OSError) as e:
                 failures.append(f"recording {item['user']}: {e}")
             continue
-        by_user.setdefault(item["user"], []).append((item, k))
-    for user, got in by_user.items():  # one DM per person per run, the run's actions together
-        kinds = {item["rule"] for item, _ in got}
+        by_user.setdefault(item["user"], []).append((item["rule"], person_alerts.dm_text(item), told, k))
+    for login, got in (disk[2] if disk else {}).items():
+        by_user.setdefault(login, []).extend(("disk", text, disk[1], k) for k, text in got)
+    # One DM per person per run: what was done and a disk limit reached, together.
+    for user, got in by_user.items():
+        kinds = {rule for rule, *_ in got}
         try:
             member = slack_id(user, cfg, slack, cache)
-            slack.dm(member, *cards.notices([(item["rule"], person_alerts.dm_text(item)) for item, _ in got]),
+            slack.dm(member, *cards.notices([(rule, text) for rule, text, *_ in got]),
                      kind=kinds.pop() if len(kinds) == 1 else "alerts", login=user)  # fmt: skip
-            for _, k in got:
-                told[k] = int(now)
+            for _, _, record, k in got:
+                record[k] = int(now)
         except NotDelivered:
             pass  # not linked: counted for SlackDmUnlinked, not told
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {user}: {e}")
+    if disk:
+        write_atomic(disk[0], json.dumps({"told": disk[1]}), mode=0o600)
     if not args.dry_run:
         write_atomic(path, json.dumps({"users": cache, "told": told, "cancelled": cancelled}), mode=0o600)
     if failures:

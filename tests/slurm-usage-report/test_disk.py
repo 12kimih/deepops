@@ -479,12 +479,50 @@ class RunTests(unittest.TestCase):
             saved = Path(f"{d}/disk.json")
             return posted, error, json.loads(saved.read_text()) if saved.exists() else None
 
+    def run_limits(self, prom, state=None, now=NOW):
+        """(DMs [(member, text)], the failure, disk-notices.json): the 5-minute run
+        (usage_report --alerts) at NOW with no alert firing, which tells the disk hard
+        limits (disk_due)."""
+        posted = []
+
+        class Slack(FakeDM):
+            token = "t"
+
+            def __init__(self, *_, **__):
+                pass
+
+            def post(self, channel, text, blocks=None, **kw):
+                if channel == "UBOB":
+                    raise RuntimeError("Slack chat.postMessage failed: channel_not_found")
+                posted.append((channel, text))
+                return "ts"
+
+        with tempfile.TemporaryDirectory() as fresh:
+            d = state or fresh
+            cfg = dict(self.CFG, state_file=f"{d}/state.json")
+            with (
+                mock.patch.object(report, "Prometheus", lambda url: prom),
+                mock.patch.object(report, "Slack", Slack),
+                mock.patch.object(report.person_alerts, "collect", lambda prom: []),
+                mock.patch.object(report, "cancel_over_counts", lambda items, *a: items),
+                mock.patch.object(report.time, "time", lambda: now),
+            ):
+                try:
+                    report.alerts(cfg, mock.Mock(dry_run=False, to=None))
+                    error = None
+                except RuntimeError as e:
+                    error = str(e)
+            saved = Path(f"{d}/disk-notices.json")
+            return posted, error, json.loads(saved.read_text()) if saved.exists() else None
+
     def test_report_and_notes_one_failure_named_at_the_end(self):
         posted, error, saved = self.run_disk(site())
         self.assertEqual(posted[0][0], "#status")
-        self.assertEqual(
-            [p[0] for p in posted if p[0].startswith("U")], [], "alice past her warn level: no DM"
-        )
+        self.assertEqual([p[0] for p in posted if p[0].startswith("U")], [], "the card's run sends no DM")
+        self.assertIsNone(error)
+        self.assertNotIn("told", saved)
+        posted, error, saved = self.run_limits(site())
+        self.assertEqual(posted, [], "alice past her warn level: no DM")
         self.assertIn("notifying bob", error)
         self.assertEqual(saved["told"], {})
 
@@ -507,15 +545,18 @@ class RunTests(unittest.TestCase):
 
     def test_no_dm_at_a_warn_level_and_everyone_named_on_the_card_every_day(self):
         """Owner 2026-12-14: no notice ahead of a limit. alice past her warn level gets no
-        DM, bob at his hard limit is tried every day; the card names both."""
+        DM, bob at his hard limit is tried every run until it reached him; the card names
+        both."""
         with tempfile.TemporaryDirectory() as d:
-            posted, error, saved = self.run_disk(site(), state=d)
+            dms, error, saved = self.run_limits(site(), state=d)
             self.assertEqual(saved["told"], {}, "bob's DM failed: not told; alice: no DM")
-            self.assertEqual([p[0] for p in posted if p[0].startswith("U")], [])
+            self.assertEqual(dms, [])
             self.assertIn("notifying bob", error)
+            _, error, _ = self.run_limits(site(), state=d, now=NOW + 300)
+            self.assertIn("notifying bob", error, "tried again the next run")
+            posted, error, _ = self.run_disk(site(), state=d)
             self.assertNotIn("<@", posted[0][2])
             posted, error, _ = self.run_disk(site(), state=d, now=NOW + disk_report.DAY)
-            self.assertIn("notifying bob", error)
             self.assertEqual([p[0] for p in posted if p[0].startswith("U")], [])
             self.assertIn("- :large_orange_circle: alice:", posted[0][2])
             self.assertIn("- :red_circle: bob:", posted[0][2])
@@ -526,21 +567,23 @@ class RunTests(unittest.TestCase):
         and at it again after that she is."""
         with tempfile.TemporaryDirectory() as d:
             prom = site()
-            _, _, saved = self.run_disk(prom, state=d)
+            _, _, saved = self.run_limits(prom, state=d)
             self.assertEqual(saved["told"], {})
             prom.now["disk_quota_used_bytes"][0] = row(21 * G, host="login", filesystem="/", user="alice")
-            posted, _, saved = self.run_disk(prom, state=d, now=NOW + disk_report.DAY)
+            posted, _, saved = self.run_limits(prom, state=d, now=NOW + 300)
             self.assertEqual(
-                [p[0] for p in posted if p[0] == "UALICE"], ["UALICE"], "the hard limit, at once"
+                [p[0] for p in posted if p[0] == "UALICE"], ["UALICE"], "the hard limit, within the run"
             )
             self.assertEqual(set(saved["told"]), {"login / alice hard"})
-            posted, _, _ = self.run_disk(prom, state=d, now=NOW + 2 * disk_report.DAY)
+            posted, _, _ = self.run_limits(prom, state=d, now=NOW + disk_report.DAY)
             self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [], "not again while it lasts")
+            posted, _, _ = self.run_disk(prom, state=d, now=NOW + disk_report.DAY)
+            self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [], "nor at the day's card")
             prom.now["disk_quota_used_bytes"][0] = row(18 * G, host="login", filesystem="/", user="alice")
-            posted, _, _ = self.run_disk(prom, state=d, now=NOW + 3 * disk_report.DAY)
+            posted, _, _ = self.run_limits(prom, state=d, now=NOW + 2 * disk_report.DAY)
             self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [], "back under: no DM")
             prom.now["disk_quota_used_bytes"][0] = row(21 * G, host="login", filesystem="/", user="alice")
-            posted, _, _ = self.run_disk(prom, state=d, now=NOW + 4 * disk_report.DAY)
+            posted, _, _ = self.run_limits(prom, state=d, now=NOW + 3 * disk_report.DAY)
             self.assertEqual(
                 [p[0] for p in posted if p[0] == "UALICE"], ["UALICE"], "at it again: a new start"
             )
@@ -557,27 +600,36 @@ class RunTests(unittest.TestCase):
         prom.now["disk_quota_project_owner"] = [row(1, owner="alice", **where)]
         with tempfile.TemporaryDirectory() as d:
             prom.now["disk_quota_project_used_bytes"] = [row(9.5 * G, project_id="101", **where)]
-            posted, _, saved = self.run_disk(prom, state=d)
+            posted, _, saved = self.run_limits(prom, state=d)
             self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [], "past its warn level")
             prom.now["disk_quota_project_used_bytes"] = [row(11 * G, project_id="101", **where)]
-            posted, _, saved = self.run_disk(prom, state=d, now=NOW + disk_report.DAY)
+            posted, _, saved = self.run_limits(prom, state=d, now=NOW + disk_report.DAY)
             [dm] = [p for p in posted if p[0] == "UALICE"]
             self.assertIn("프로젝트 `/home/shared/datasets`", dm[1])
             self.assertEqual(list(saved["told"]), ["nfs /home project /home/shared/datasets alice hard"])
 
     def test_an_earlier_record_of_a_warn_notice_leaves_it(self):
-        """A disk.json written before 2026-12-14 holds the warn levels' keys: they are not
-        current any more and go once their repeat has passed."""
+        """A disk.json written before 2026-12-14 holds the warn levels' keys: the first
+        5-minute run takes its record over, and they are not current any more, so they go."""
         with tempfile.TemporaryDirectory() as d:
             Path(f"{d}/disk.json").write_text(json.dumps({"told": {"login / alice": NOW - disk_report.DAY}}))
-            posted, _, saved = self.run_disk(site(), state=d)
+            posted, _, saved = self.run_limits(site(), state=d)
             self.assertEqual(saved["told"], {})
             self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [])
+        with tempfile.TemporaryDirectory() as d:  # one told at the limit by the daily run before
+            prom = site()
+            prom.now["disk_quota_used_bytes"][0] = row(21 * G, host="login", filesystem="/", user="alice")
+            Path(f"{d}/disk.json").write_text(
+                json.dumps({"told": {"login / alice hard": NOW - disk_report.DAY}})
+            )
+            posted, _, saved = self.run_limits(prom, state=d)
+            self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [], "not told again for the move")
+            self.assertIn("login / alice hard", saved["told"])
 
     def test_the_largest_people_of_a_fuller_filesystem_get_no_dm(self):
         with tempfile.TemporaryDirectory() as d:
             self.CFG = dict(RunTests.CFG, user_map={"alice": "UALICE", "carol": "UCAROL"})
-            posted, _, saved = self.run_disk(site(), state=d)
+            posted, _, saved = self.run_limits(site(), state=d)
             self.assertFalse([k for k in saved["told"] if k.startswith("fill ")])
             self.assertEqual([p[0] for p in posted if p[0] == "UCAROL"], [], "carol is past no level")
             self.CFG = RunTests.CFG

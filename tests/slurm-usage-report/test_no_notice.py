@@ -317,7 +317,7 @@ class StatusChannel(unittest.TestCase):
 
 class Recorded(StatusChannel):
     """The same cluster with the administrators' record (dm_log_channel): every notice a
-    person would get is made once, at its tier, through the one dm() (which sends none
+    person would get is made once, as it would be told, through the one dm() (which sends none
     there: tests/cluster-tools-lib/test_slack.py), and so is each cancel's. The inherited
     tests hold too: the reports are the same, and no cancel waits."""
 
@@ -362,14 +362,17 @@ class Recorded(StatusChannel):
                 mock.patch.object(report.disk_report, "projects_owned", lambda _: []), \
                 mock.patch.object(report.disk_report, "row_key", lambda _: "alice /home hard"), \
                 mock.patch.object(report.disk_report, "dm_text", lambda *_: "past its level"), \
-                mock.patch.object(report.disk_report, "render", lambda *_, **__: (("t", []), [])):  # fmt: skip
+                mock.patch.object(report.disk_report, "render", lambda *_, **__: (("t", []), [])), \
+                mock.patch.object(report.person_alerts, "collect", lambda *_: []):  # fmt: skip
             code, _, _, err = self.run_(d, "--disk")
+            self.assertEqual((code, self.made), (0, []), "the card's run makes no DM")
+            code, _, _, err = self.run_(d, "--alerts")
             self.assertEqual((code, self.made), (0, [("disk", "alice")]), err)
             self.assertEqual(
-                json.loads(Path(f"{d}/disk.json").read_text())["told"], {"alice /home hard": NOW}
+                json.loads(Path(f"{d}/disk-notices.json").read_text())["told"], {"alice /home hard": NOW}
             )
-            self.run_(d, "--disk")
-            self.assertEqual(self.made, [], "a hard limit is said once a day")
+            self.run_(d, "--alerts")
+            self.assertEqual(self.made, [], "a hard limit is said when it starts")
 
     def test_what_only_tells_a_person_still_refuses(self):
         """It makes the notices the record keeps, so here it runs."""
@@ -377,7 +380,8 @@ class Recorded(StatusChannel):
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(report.person_alerts, "collect", lambda *_: [item]), \
                 mock.patch.object(report.person_alerts, "key", lambda _: "tunnel n1 alice"), \
-                mock.patch.object(report.person_alerts, "dm_text", lambda _: "a tunnel"):  # fmt: skip
+                mock.patch.object(report.person_alerts, "dm_text", lambda _: "a tunnel"), \
+                mock.patch.object(report, "disk_due", lambda *_: None):  # fmt: skip
             code, _, _, err = self.run_(d, "--alerts")
             self.assertEqual((code, self.made), (0, [("tunnel", "alice")]), err)
 

@@ -443,7 +443,7 @@ An alert reaches only whoever can act on it, by its `class` label:
 |---|---|---|
 | (none): a fault | `HostDown`, `RaidCacheUnprotected` | Slack, reminded daily until fixed (a known fault awaiting a part: acknowledge it with an expiry, below) |
 | `backlog`: work waiting for a run | `ComponentNotDeployed`, `ComponentNeverDeployed`, `ComponentVersionNotPinned`, `HostHandChanges` | Slack when it begins, then at most twice a day with whatever joined or left since (its route's `group_interval` is half the reminder's interval), reminded daily like a fault: its members change as commits land and playbooks run, and each change said at once was a notice a commit. One alert a playbook (a component, a kind of hand change), the hosts in its command or its evidence |
-| `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused`, and `DiskQuotaProjectOverWarnLevel` with an owner | nowhere where people are told: the person is told by DM and on the status cards (`cluster_tools.notices`); dashboards keep the alert. Where nobody is told, the same notice is in the administrators' daily record (`slack_dm_log_channel`, below); with neither (`cluster_notices_made` false) the alert takes the administrators' routes |
+| `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused`, and `DiskQuotaProjectOverWarnLevel` with an owner | nowhere where people are told: the person sees it on the status cards and in `usage`, and gets a DM at a refusal or an enforced hard limit (`cluster_tools.notices`); dashboards keep the alert. Where nobody is told, the same notice is in the administrators' daily record (`slack_dm_log_channel`, below); with neither (`cluster_notices_made` false) the alert takes the administrators' routes |
 | `deadline`: a date coming | `TlsCertificateExpiring`, `PeopleFilesDueSoon` | once per stage, 30d info, 14d warning, 7d and 1d critical (`rules/deadlines.yml`, the one place the stages are set); past it, an outage reminded daily. A deadline that is a task, not an outage (a leaver's files), is one notice a week ahead at its alert's own severity |
 
 An alert about what one person runs carries `user_rule`, the rule of
@@ -756,12 +756,14 @@ and everyone past a warn level or at a hard limit there, worst first, each named
 The thread lists each filesystem's people, every one, largest first (the roster's active
 logins, `slurm_usage_report_people`), with their day's growth and levels; everyone else
 there (root, the services, people who left) in a table of their own; and the projects.
-The thread takes as many replies as Slack's limits need: no list is cut. The people at
-an enforced hard limit (their writes fail) get a DM when it starts, and again only after
-it cleared (`cluster_tools.notices`); past a warn level or a limit only announced
-nobody gets one (owner 2026-12-14: no notice ahead of a limit). Nobody is told how full a
-filesystem is: its gauge shows it (owner 2026-12-01). The card names everyone past a
-level every day. Who was told when is kept in `disk.json` beside the hourly state.
+The thread takes as many replies as Slack's limits need: no list is cut. The card
+sends no DM: the people at an enforced hard limit (their writes fail) get one from the
+5-minute run (`--alerts`, with the other notices of that run) when it starts, and again
+only after it cleared (`cluster_tools.notices`); past a warn level or a limit only
+announced nobody gets one (owner 2026-12-14: no notice ahead of a limit). Nobody is told
+how full a filesystem is: its gauge shows it (owner 2026-12-01). The card names everyone
+past a level every day. Who was told when is kept in `disk-notices.json` beside the
+hourly state.
 A host whose usage was not reported in the last hour is named, since its figures are
 older. `--disk` with `--dry-run` or `--to` previews it. `--disk --at 'YYYY-MM-DD HH:MM'`
 draws that day's report again as of that local time from what Prometheus held then (its

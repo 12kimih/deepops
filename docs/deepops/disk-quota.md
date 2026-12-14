@@ -191,9 +191,10 @@ The usage report's daily disk report (`slurm_usage_report_disk_schedule`,
 [slurm-monitor.md](../slurm-cluster/slurm-monitor.md#slack-usage-report)) posts the same
 figures each morning: every filesystem with a level (one only counted is left out), its
 largest people and their day's growth,
-the projects, and everyone past a warn level; the people at an enforced hard limit get a
-DM when it starts, and again only after it cleared, and nobody gets one at a warn level or at a limit only
-announced (owner 2026-12-14). The card never mentions anyone, and nobody is told how full a filesystem is (its gauge
+the projects, and everyone past a warn level. The people at an enforced hard limit get a
+DM within minutes of reaching it (the report's 5-minute run, `--alerts`), and again only
+after it cleared; nobody gets one at a warn level or at a limit only announced (owner
+2026-12-14). The card never mentions anyone, and nobody is told how full a filesystem is (its gauge
 shows it). The thread lists each
 filesystem's folders worth cleaning: a folder (one level below a home or a collaboration
 folder) unused past `cluster_user_stale_days`, the largest and longest unused first,
