@@ -25,6 +25,15 @@ in_tree.register_module_utils()
 ha = sys.modules["ansible.module_utils.host_audit"]
 
 
+def dpkg_here(present):
+    """Fake whether dpkg's database is on this host, and nothing else: every other
+    directory is the host's own (faking every isdir made a host without /etc/apt fail)."""
+    real = os.path.isdir
+    return mock.patch.object(
+        ha.os.path, "isdir", lambda p: present if p == ha.package_files.DPKG_INFO else real(p)
+    )
+
+
 class Audit(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -209,7 +218,7 @@ class Audit(unittest.TestCase):
         with mock.patch.object(
             ha, "run_lines", side_effect=lambda argv, **kw: verify if argv[0] == "dpkg" else status
         ):
-            with mock.patch.object(ha.os.path, "isdir", return_value=True):
+            with dpkg_here(True):
                 self.assertEqual(ha.changed_conffiles(), ["/etc/bash.bashrc"])
                 self.assertEqual(
                     ha.removed_packages(), ["linux-image-6.8.0-1-generic", "mariadb-server-10.6"]
@@ -221,7 +230,7 @@ class Audit(unittest.TestCase):
         # unclaimed() now.
         verify = ["??5?????? c /etc/bash.bashrc", "??5?????? c /etc/gdm3/custom.conf"]
         with mock.patch.object(ha, "run_lines", return_value=verify):
-            with mock.patch.object(ha.os.path, "isdir", return_value=True):
+            with dpkg_here(True):
                 found = ha.audit([], set(), (), {"/etc/bash.bashrc"})
         self.assertEqual(found["changed_conffiles"], ["/etc/gdm3/custom.conf"])
 
@@ -233,7 +242,7 @@ class Audit(unittest.TestCase):
                 self.subTest(raised=raised),
                 mock.patch.object(ha.package_files.subprocess, "run", side_effect=raised),
             ):
-                with mock.patch.object(ha.os.path, "isdir", return_value=True):
+                with dpkg_here(True):
                     with self.assertRaisesRegex(OSError, "dpkg"):
                         ha.changed_conffiles()
         # One that answers it could not check: dpkg exits 2; rpm says error: whatever it
@@ -247,7 +256,7 @@ class Audit(unittest.TestCase):
             with (
                 self.subTest(answer=answer),
                 mock.patch.object(ha.package_files.subprocess, "run", return_value=answer),
-                mock.patch.object(ha.os.path, "isdir", return_value=dpkg),
+                dpkg_here(dpkg),
             ):
                 with self.assertRaisesRegex(OSError, "exited"):
                     ha.changed_conffiles()
@@ -261,10 +270,10 @@ class Audit(unittest.TestCase):
         ):
             with (
                 mock.patch.object(ha.package_files.subprocess, "run", return_value=answer),
-                mock.patch.object(ha.os.path, "isdir", return_value=dpkg),
+                dpkg_here(dpkg),
             ):
                 self.assertEqual(ha.changed_conffiles(), ["/etc/a"])
-        with mock.patch.object(ha.os.path, "isdir", return_value=False):
+        with dpkg_here(False):
             self.assertEqual(ha.removed_packages(), [], "no dpkg: nothing removed but not purged")
 
     def test_orphan_module_trees_keep_installed_and_running_kernels(self):
@@ -305,7 +314,7 @@ class StillChanged(unittest.TestCase):
                 Path(path).write_text("x\n")
             shipped = {edited: "0" * 32, back: ha._md5(back), gone: "0" * 32}
             with (
-                mock.patch.object(ha.os.path, "isdir", lambda p: True),
+                dpkg_here(True),
                 mock.patch.object(ha.package_files, "shipped_checksums", lambda: shipped),
             ):
                 self.assertEqual(ha.still_changed([edited, back, gone, unknown]), [edited, unknown])
@@ -314,7 +323,7 @@ class StillChanged(unittest.TestCase):
     def test_rpm_is_asked_about_those_files(self):
         said = ["S.5....T.  c /etc/a", ".......T.  c /etc/b", "S.5....T.    /usr/bin/other"]
         with (
-            mock.patch.object(ha.os.path, "isdir", lambda p: False),
+            dpkg_here(False),
             mock.patch.object(
                 ha,
                 "run_lines",
