@@ -163,9 +163,10 @@
 #host_baseline_mount_options: {}
 #host_baseline_mount_options: {"/": "defaults,noatime,errors=remount-ro"}  # example
 # The access-time policy: only that option of each entry is set, the rest kept, so one
-# line fits every host (a mount point above keeps its full options there).
-#host_baseline_mount_atime: {}
-#host_baseline_mount_atime: {"/": relatime}  # example
+# line fits every host (a mount point above keeps its full options there); by default
+# the system disk relatime. A data disk a cleanup reads by access time takes its own.
+#host_baseline_mount_atime: "{{ {} if deepops_containerized | bool else {'/': 'relatime'} }}"
+#host_baseline_mount_atime: {"/": relatime, "/home": relatime}  # example
 
 # Every host's locale (LANG) and time zone (roles/locale, playbooks/generic/locale.yml).
 #locale_lang: "en_US.UTF-8"
@@ -252,14 +253,20 @@
 # Packages that must not be on a host (roles/host_baseline, playbooks/generic/
 # host-baseline.yml). What no server uses goes from every Debian-family host by default,
 # by set (host_baseline_server_sets: desktop, oom_killer, printing, mobile, remote_desktop,
-# discovery, reporters); a host keeps a set by naming it, and the packages of a kept set are never
-# taken along by another removal (a host serving a person's VNC desktop keeps desktop).
+# vnc, discovery, reporters, cloud, networking, monitors, firmware, mail, schedulers,
+# tools), and the units of what no server runs are masked (host_baseline_server_units:
+# san, virtual_machine, pollinate, statistics, lxd, desktop); a host keeps a set by naming
+# it, and the packages of a kept set are never taken along by another removal (a host
+# serving a person's VNC desktop keeps desktop). vnc is kept where roles/tigervnc runs,
+# cloud where roles/netplan does not write the network, virtual_machine on one.
 #host_baseline_server_sets_kept: [desktop]  # example
 # The site's own beside them: services once installed by hand and no longer used, which
 # nothing else would ever remove. A --check run lists what apt would remove with them.
 # The controller keeps its database (slurmdbd).
-#host_baseline_site_absent_packages: "{{ ['iperf3', 'samba', 'apache2*']  # example
+#host_baseline_site_absent_packages: "{{ ['samba', 'apache2*']  # example
 #  + ([] if inventory_hostname in groups['slurm-master'] | default([]) else ['mysql-server*']) }}"
+# The site's own units to keep off beside them (stopped, disabled, masked).
+#host_baseline_site_masked_units: []
 # A removal never takes along a package a component records or one of these (it stops
 # instead, before anything goes): extend the list for the site's own essentials.
 #host_baseline_protected_packages: [apt, dpkg, sudo, systemd, ..., slurm-smd*, munge]  # example

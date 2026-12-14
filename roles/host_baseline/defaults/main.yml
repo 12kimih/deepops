@@ -17,7 +17,7 @@
 # Debian family's names) and the site's own (host_baseline_site_absent_packages).
 host_baseline_absent_packages: >-
   {{ ((host_baseline_server_sets if ansible_facts.os_family == 'Debian' else {})
-      | dict2items | rejectattr('key', 'in', host_baseline_server_sets_kept)
+      | dict2items | rejectattr('key', 'in', _host_baseline_server_sets_kept)
       | map(attribute='value') | flatten) + host_baseline_site_absent_packages }}
 
 # What a removal may never take along (tasks_from: absent): a package named for removal
@@ -134,12 +134,15 @@ host_baseline_root_only_dirs: [/usr/local]
 # protected-package refusal), a listed one added. Cluster hosts run 64-bit programs only.
 host_baseline_foreign_architectures: []
 
-# Units a site keeps off (tasks_from: masked, owner "site"): stopped, disabled and
-# masked, so neither a dependency nor a socket starts them; for a service a metapackage
-# brings and nothing here uses (multipathd without a SAN). Units not installed are left
-# for the run after their package arrives. A unit dropped from the list is unmasked and
-# set back to the distribution's preset. Empty = nothing masked by the site.
-host_baseline_masked_units: []
+# Units kept off (tasks_from: masked, owner "site"): stopped, disabled and masked, so
+# neither a dependency nor a socket starts them; for a service a metapackage brings and
+# nothing here uses (multipathd without a SAN). Units not installed are left for the run
+# after their package arrives. A unit dropped from the list is unmasked and set back to
+# the distribution's preset. By default what no server runs (host_baseline_server_units,
+# below) and the site's own (host_baseline_site_masked_units).
+host_baseline_masked_units: >-
+  {{ (host_baseline_server_units | dict2items | rejectattr('key', 'in', _host_baseline_server_sets_kept)
+      | map(attribute='value') | flatten) + host_baseline_site_masked_units }}
 # The one way roles mask units (tasks_from: masked): the including role passes an owner
 # (names its record under deepops_state_dir) and its units; each owner unmasks only what
 # it masked.
@@ -154,10 +157,10 @@ host_baseline_mount_options: {}
 # A site's access-time policy, mount point: noatime, relatime or strictatime: only that
 # option of the entry's own options is set (errors=, quotas and a filesystem's own options
 # stay), so one policy line fits every host whatever its filesystems were installed
-# with, e.g. {"/": relatime} for every system disk. A mount point in
-# host_baseline_mount_options keeps its full options there. Applied as those are
-# (remounted now). Empty = left as they are.
-host_baseline_mount_atime: {}
+# with. A mount point in host_baseline_mount_options keeps its full options there.
+# Applied as those are (remounted now). Empty = left as they are. By default the system
+# disk relatime (owner 2026-11-23); a container's root is its host's.
+host_baseline_mount_atime: "{{ {} if deepops_containerized | bool else {'/': 'relatime'} }}"
 
 # Kernel settings (tasks_from: sysctl): the including role passes both.
 host_baseline_sysctls: {}
@@ -186,13 +189,23 @@ host_baseline_set_aside_paths: []
 host_baseline_set_aside_dir: ""
 
 # What a server has no use for, by what it is for, removed from every Debian-family host
-# of every kind (the RHEL family names its packages otherwise: a site lists its own):
-# the desktop a workstation image brings (its session, display manager, applications and
-# the daemons GNOME needs: upower, udisks2, BlueZ), systemd-oomd (it kills by memory
-# pressure what the host's own limits should judge), printing and scanning (cups-browsed
-# took printers from the network: CVE-2024-47176), a laptop's radios, remote desktops
-# installed by hand, mDNS discovery, and the crash and usage reporters of a desktop. The
-# NVIDIA driver's X pieces stay (host_baseline_protected_packages).
+# of every kind (the RHEL family names its packages otherwise: a site lists its own;
+# owner 2026-11-22, every node a server, and 2026-12-13, every cluster alike): the
+# desktop a workstation image brings (its session, display manager, applications, the
+# daemons GNOME needs: upower, udisks2, BlueZ, and snapd: Ubuntu's Firefox and
+# Thunderbird are snaps, and a server's only snap was LXD), systemd-oomd (it kills by
+# memory pressure what the host's own limits should judge), printing and scanning
+# (cups-browsed took printers from the network: CVE-2024-47176), a laptop's radios,
+# remote desktops installed by hand, mDNS discovery, and the crash and usage reporters of
+# a desktop. The NVIDIA driver's X pieces stay (host_baseline_protected_packages).
+# Beside them what hosts had installed by hand and nothing here uses: a VNC server
+# outside roles/tigervnc, cloud-init, whose network part roles/netplan replaces, VPN and
+# virtual switches, traffic and sensor monitors whose figures node_exporter records, at,
+# iperf3 and speedtest (2026-11-23); fwupd: firmware goes through the vendor's tools
+# (2026-12-03); a hand-set mail relay and client (nothing here sends mail), sshpass, and
+# openipmi, whose init script only loaded the IPMI modules roles/bmc loads (2026-12-04);
+# networkd-dispatcher (hook scripts on a link's state; it wrote thousands of warnings a
+# day), nmap, dpkg-repack, tasksel and anacron (2026-12-08).
 host_baseline_server_sets:
   desktop: ['ubuntu-desktop*', 'ubuntu-session', 'gdm3', 'gnome-*', 'xfce4*', 'xubuntu-*', 'lightdm*',
     'xorg', 'xserver-xorg', 'xserver-xorg-input-*', 'xserver-xorg-video-all', 'xserver-xorg-video-amdgpu',
@@ -204,20 +217,48 @@ host_baseline_server_sets:
     'yelp*', 'nautilus-sendto', 'im-config', 'brltty', 'orca', 'speech-dispatcher*', 'espeak-ng',
     'gamemode', 'pipewire*', 'wireplumber', 'pulseaudio', 'xdg-desktop-portal*', 'flatpak',
     'snapd-desktop-integration', 'gstreamer1.0-packagekit', 'ubuntu-advantage-desktop-daemon',
-    'accountsservice', 'policykit-desktop-privileges', 'spice-vdagent', 'upower', 'udisks2', 'bluez*']
+    'accountsservice', 'policykit-desktop-privileges', 'spice-vdagent', 'upower', 'udisks2', 'bluez*',
+    'snapd']
   oom_killer: [systemd-oomd]
   printing: ['cups*', 'bluez-cups', 'printer-driver-*', 'foomatic-*', 'system-config-printer*', 'sane-utils',
     'sane-airscan', 'simple-scan', 'hplip*']
   mobile: ['modemmanager', 'wpasupplicant', 'wireless-tools', 'rfkill', 'pcmciautils', 'laptop-detect',
     'inputattach', 'ppp', 'pptp-linux', 'mobile-broadband-provider-info']
   remote_desktop: [xrdp, x11vnc, websockify, python3-websockify]
+  vnc: ['tigervnc*']
   discovery: [avahi-daemon, avahi-autoipd]
-  reporters: [whoopsie, kerneloops, ubuntu-report, apport-gtk, update-notifier]
+  reporters: [whoopsie, kerneloops, ubuntu-report, apport-gtk, update-notifier, popularity-contest]
+  cloud: [cloud-init]
+  networking: [openvpn, 'openvswitch-*', networkd-dispatcher]
+  monitors: [vnstat, lm-sensors, openipmi]
+  firmware: [fwupd, fwupd-signed]
+  mail: [ssmtp, s-nail]
+  schedulers: [at, anacron]
+  tools: [iperf3, speedtest, nmap, sshpass, dpkg-repack, tasksel]
+# The units of what no server runs, by what they are for, masked on every host
+# (host_baseline_masked_units): ubuntu-server brings them, or purging their package would
+# take one that stays (sysstat: enroot needs parallel, which needs it). Multipath without
+# a SAN, a VMware guest's tools on bare metal and pollinate's seeding from Ubuntu's
+# servers at boot (owner 2026-11-22), sysstat's collection, which node_exporter records
+# (2026-11-23), iSCSI, the socket that installs LXD on first use and the boot-time chooser
+# of a desktop's graphics card (2026-12-08). A set named as a kept one is kept with it.
+host_baseline_server_units:
+  san: [multipathd.service, multipathd.socket, iscsid.socket, iscsid.service, open-iscsi.service]
+  virtual_machine: [open-vm-tools.service, vgauth.service]
+  pollinate: [pollinate.service]
+  statistics: [sysstat.service, sysstat-collect.timer, sysstat-summary.timer]
+  lxd: [lxd-installer.socket]
+  desktop: [gpu-manager.service]
 # The sets a host keeps (a host serving a person's VNC desktop keeps desktop), protected
 # like host_baseline_protected_packages: a removal that would take one along is refused.
+# Kept beside them without a word here: vnc where roles/tigervnc serves desktops,
+# cloud where roles/netplan does not write the network (netplan_config), and
+# virtual_machine on a virtual machine.
 host_baseline_server_sets_kept: []
 host_baseline_server_kept_packages: >-
-  {{ host_baseline_server_sets | dict2items | selectattr('key', 'in', host_baseline_server_sets_kept)
+  {{ host_baseline_server_sets | dict2items | selectattr('key', 'in', _host_baseline_server_sets_kept)
      | map(attribute='value') | flatten }}
 # The site's own beside them: what a person installed by hand and nobody uses.
 host_baseline_site_absent_packages: []
+# The site's own units beside host_baseline_server_units.
+host_baseline_site_masked_units: []

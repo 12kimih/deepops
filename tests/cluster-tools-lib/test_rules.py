@@ -538,6 +538,22 @@ class Overview(unittest.TestCase):
         self.assertEqual(rules.exit_status([rules.row("disk", "", "", "ok")]), OK)
         self.assertEqual([r.rule for r in rows], [r.id for r in rules.RULES], "every rule, in order")
 
+    def test_a_cluster_without_slurm_asks_it_nothing(self):
+        """A standalone server's rules file has the Slurm rules' parts empty (gpu_idle,
+        queued): they say off, Slurm is never asked, and usage submit says the same."""
+        from cluster_tools import submit_usage
+
+        def load(kind):
+            raise AssertionError(f"Slurm asked for {kind}")
+
+        cfg = {"prometheus_url": "", "gpu_idle": {}, "queued": {}}
+        rows = rules.overview("kim", cfg, uid=1000, prom=None, load=load, now=NOW, here=False)
+        by = {r.rule: r.state for r in rows}
+        self.assertEqual((by["gpu-idle"], by["queued-jobs"]), ("off", "off"))
+        got = submit_usage.rows("kim", cfg, None, NOW, load=load)
+        self.assertEqual(got[0].state, "off")
+        self.assertTrue(rules.queued_on({}), "a file written before the part: on, as it was")
+
     def test_the_io_rules_figures_come_from_the_settings_and_the_code(self):
         """Owner 2026-12-04: "응답이 느린 동안" and "거의 쓰지 않는 잡" are figures (0.1 s,
         5 %); the docs state them from the registry, not typed by hand."""

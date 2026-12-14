@@ -32,10 +32,13 @@ COMMAND = Command(
 def rows(user, cfg, prom, now, load=slurm.load):
     """The queue, the disk hold and the membership end, in that order."""
     out = []
-    try:
-        out.append(rules.queued(user, load("jobs_detail"), load("associations"), qos_data=load("qos")))
-    except slurm.Error as e:
-        out.append(rules.unknown("queued-jobs", str(e)))
+    if not rules.queued_on(cfg):  # no Slurm here: no cap to measure
+        out.append(rules.row("queued-jobs", "", "", "off"))
+    else:
+        try:
+            out.append(rules.queued(user, load("jobs_detail"), load("associations"), qos_data=load("qos")))
+        except slurm.Error as e:
+            out.append(rules.unknown("queued-jobs", str(e)))
     disk = rules.disk(user, cfg, prom, now) if prom else rules.unknown("disk", rules.NO_PROMETHEUS)
     if disk.state == "warn":  # past a warning level only: no hold, at any place
         disk = replace(disk, state="ok", parts=[replace(p, state="ok") for p in disk.parts])

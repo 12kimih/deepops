@@ -660,8 +660,10 @@ hpcsdk_install_in_path: false
 #cluster_tools_scripts: []
 
 # The cluster commands to publish (Python, on the shared cluster_tools library): every
-# command the role ships is cluster_tools_builtin, each described by its own --help.
-#cluster_tools_commands: "{{ cluster_tools_builtin }}"  # example
+# command the role ships is cluster_tools_builtin, each described by its own --help; by
+# default all of them (those reading Slurm only on a Slurm cluster's hosts).
+#cluster_tools_commands: "{{ cluster_tools_builtin }}"
+#cluster_tools_commands: [usage]  # example
 # This cluster's own defaults for the commands' options, {command: {option: value}}; the
 # command line still has the last word, -a shows what they hide.
 #cluster_tools_command_defaults:  # example
@@ -676,20 +678,16 @@ hpcsdk_install_in_path: false
 #cluster_tools_retired: []
 #cluster_tools_retired_libs: []
 
-# The users' environment beyond the defaults (roles/user_environment_defaults: the uv
-# and pip caches in the job's /tmp inside a job, and SHARED_HF_HUB_CACHE where a shared
-# model cache is set; a cache variable stays per user, never on shared storage), by name;
-# null drops a default. Set only what the cluster knows and a tool's default gets wrong
-# here: a tool's own default stays, a terminal's colour is the client's to send (sshd
-# accepts COLORTERM), and a standard command's output format stays the standard one
-# (scripts read it).
+# The users' environment beyond the defaults (roles/user_environment_defaults: 24-bit
+# colour (COLORTERM, a client's own winning), the uv and pip caches in the job's /tmp
+# inside a job, and SHARED_HF_HUB_CACHE where a shared model cache is set; a cache
+# variable stays per user, never on shared storage), by name; null drops a default. Set
+# only what the cluster knows and a tool's default gets wrong here: a tool's own default
+# stays, and a standard command's output format stays the standard one (scripts read it).
 #user_environment:  # example
 #  # sq's default options for everyone, as if typed first; a user's own SQ_OPTIONS or
 #  # command line overrides them (see `sq --help`).
 #  #SQ_OPTIONS: "--no-users"
-#  # 24-bit colour for every login, so no client must forward it; a client that sends
-#  # its own COLORTERM (ssh SendEnv; sshd accepts it) wins.
-#  #COLORTERM: truecolor
 
 # Site facts Slurm cannot know (roles/cluster_info_defaults), set once here and read by the
 # cluster's commands, login banner and alerts; refer to them below rather than restating

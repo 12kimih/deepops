@@ -12,9 +12,11 @@
 # Only what differs from the tool's own default, and only what the cluster knows: a value
 # equal to the tool's default does nothing but hide the user's own XDG_CACHE_HOME (owner
 # 2026-12-02: HF_HOME and the logins' uv and pip caches went), and a value about the
-# user's terminal or a command's output format is the user's (TERM, SINFO_FORMAT). A
-# site may default COLORTERM (24-bit colour); a client that sends its own wins.
+# user's terminal or a command's output format is the user's (TERM, SINFO_FORMAT).
 user_environment_defaults:
+  # 24-bit colour for every login, so no client must forward it (owner 2026-12-02: the
+  # server decides); a client that sends its own COLORTERM wins (sshd accepts it).
+  COLORTERM: truecolor
   # The shared model cache, a pointer users read snapshots from (cache_dir= with
   # local_files_only, or a snapshot path): empty, not set, without one.
   SHARED_HF_HUB_CACHE: "{{ model_cache_hub }}"

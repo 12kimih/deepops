@@ -21,7 +21,7 @@ _cluster_tools_reserve_service: login-reserve.service
 # tools ask (cluster_tools.slurm.SHARE_SOCKET).
 _cluster_tools_share_on: >-
   {{ cluster_tools_slurm_share_max_age | float > 0 and 'slurm-cluster' in group_names
-     and cluster_tools_commands | length > 0 }}
+     and cluster_tools_commands_here | length > 0 }}
 _cluster_tools_share_socket: /run/slurm-share/slurm-share.sock
 _cluster_tools_share_command: /usr/local/libexec/slurm-share
 _cluster_tools_share_unit: slurm-share
@@ -154,6 +154,8 @@ _cluster_tools_usage_cfg:
     {{ own if _cluster_tools_usage_active['login-limits'] else {} }}
   # Its thresholds come with its counts (cluster_tools.ssh_rate's metrics): on is all.
   ssh: "{{ {'on': true} if _cluster_tools_usage_active['ssh-rate'] else {} }}"
+  # Slurm's caps on queued jobs, read from Slurm itself: on is all.
+  queued: "{{ {'on': true} if _cluster_tools_usage_active['queued-jobs'] else {} }}"
   # The rules an alert enforces, each by its id while the cluster runs it.
   person_alerts: >-
     {{ ['container-outside-slurm', 'tunnel', 'gpu-outside-job', 'process-outside-job', 'outbound-connections', 'gpu-per-node'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))

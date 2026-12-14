@@ -53,13 +53,14 @@ cluster_tools_scripts: []
 #
 # Both lists take rows of {name, text}, or the name of a cluster command alone (sq),
 # which the banner describes from the command's own definition (cluster_tools.banner).
-# By default the banner lists every published command (cluster_tools_commands) that way,
-# so a command added or dropped shows or goes without a second edit, then, on a Slurm
-# cluster's hosts, Slurm's own sinfo. Keep each text to one short line: this is read at
-# every login, and the detail belongs behind one of the commands it lists.
+# By default the banner lists every command the host publishes
+# (cluster_tools_commands_here) that way, so a command added or dropped shows or goes
+# without a second edit, then, on a Slurm cluster's hosts, Slurm's own sinfo. Keep each
+# text to one short line: this is read at every login, and the detail belongs behind one
+# of the commands it lists.
 cluster_tools_motd_title: "{{ cluster_info.title | default('') }}"
 cluster_tools_motd_commands: >-
-  {{ cluster_tools_commands
+  {{ cluster_tools_commands_here
      + ([{'name': 'sinfo', 'text': 'partition and node state'}]
         if inventory_hostname in groups['slurm-cluster'] | default([]) else []) }}
 # The user docs (cluster_info.docs_url) and their page for AI coding agents, which every

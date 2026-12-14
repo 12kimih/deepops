@@ -18,7 +18,7 @@ every enforcer to an entry here and each measure to its enforcer on the same fix
 
 The thresholds are the settings the enforcers read, as the cluster_tools role renders
 them for every node (CONFIG, /etc/cluster-tools/usage.json): gpu_idle, disk, scratch,
-io, login, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
+io, login, ssh, queued, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
 How the cluster tells a person (notify_medium, cluster_tools.notices CHANNELS) decides
 what a row promises: where nobody is told (none) no row says a DM or a notice comes,
 only what the enforcer does and when (owner: the published policy is the notice there).
@@ -59,6 +59,7 @@ CONFIG_OPTIONAL = {
     "login": dict,
     "login_people": dict,
     "ssh": dict,
+    "queued": dict,
     "person_alerts": list,
     "ends_dir": str,
     "warn_fraction": (int, float),
@@ -70,6 +71,12 @@ RISKY = ("warn", "act")
 # sessions): the rules file's warn_fraction, cluster_user_warn_fraction, the level every
 # rule warns at; this only for a file written before it carried one.
 NEAR = 0.9
+
+
+def queued_on(cfg):
+    """Whether CFG's cluster has Slurm caps on queued jobs to measure (its queued part); a
+    file written before it carried one: yes."""
+    return bool(cfg.get("queued", {"on": True}))
 
 
 def near(cfg):
@@ -828,11 +835,14 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
     the membership ends to read instead of the person's own file (the bot's)."""
     now = time.time() if now is None else now
     out = []
-    try:
-        jobs = load("jobs_detail")
-    except Exception as e:  # noqa: BLE001 - Slurm down: its rules unknown, the others go on
-        jobs = None
-        slurm_error = reason(e)
+    # The rules that read Slurm, each while its part is on: a cluster without Slurm asks none.
+    on = {"gpu-idle": bool(cfg.get("gpu_idle")), "queued-jobs": queued_on(cfg)}
+    jobs, slurm_error = None, ""
+    if any(on.values()):
+        try:
+            jobs = load("jobs_detail")
+        except Exception as e:  # noqa: BLE001 - Slurm down: its rules unknown, the others go on
+            slurm_error = reason(e)
     # The login limits first: their CPU sample must not count this run's own work.
     # Measured on the login node itself (its user slice): elsewhere its limit, and the
     # row's check (usage login-node) says where to look.
@@ -856,8 +866,10 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg), load("qos"))),
         ("membership-end", lambda: membership(user, cfg, now, ends)),
     ):  # fmt: skip
-        needs_slurm = rule_id in ("gpu-idle", "queued-jobs")
-        if needs_slurm and jobs is None:
+        if rule_id in on and not on[rule_id]:
+            out.append(row(rule_id, "", "", "off"))
+            continue
+        if rule_id in on and jobs is None:
             out.append(unknown(rule_id, slurm_error))
             continue
         try:

@@ -134,12 +134,13 @@ class NotTheClusters(unittest.TestCase):
     """Owner 2026-12-02: the profile set HF_HOME and the logins' uv and pip caches to the
     libraries' own defaults (hiding each user's XDG_CACHE_HOME) and SINFO_FORMAT over
     sinfo's documented output. None is the cluster's to set: each is refused where the
-    list is made, as is what only the terminal knows. COLORTERM stays a site's default
+    list is made, as is what only the terminal knows. COLORTERM is the cluster's default
     (owner 2026-12-02), the client's own winning through sshd."""
 
     def test_the_defaults_set_none_of_them(self):
         self.assertEqual(
-            {e["name"]: e["login"] for e in user_environment(RENDERED_DEFAULTS) if e["login"]}, {}
+            {e["name"]: e["login"] for e in user_environment(RENDERED_DEFAULTS) if e["login"]},
+            {"COLORTERM": "truecolor"},
         )
 
     def test_each_kind_is_refused(self):
@@ -170,7 +171,7 @@ class NotTheClusters(unittest.TestCase):
 
 
 class Rendered(unittest.TestCase):
-    # The defaults set no login value of their own now: a site's two stand in for them.
+    # The defaults set one login value of their own (COLORTERM): a site's two beside it.
     entries = user_environment(RENDERED_DEFAULTS, {"SQ_OPTIONS": "--no-users", "MY_TOOL_HOME": "~/tool"})
 
     def login_env(self, shell, script, **preset):
@@ -192,7 +193,7 @@ class Rendered(unittest.TestCase):
 
     def test_a_terminal_default_in_every_shell_and_the_clients_wins(self):
         # Owner 2026-12-02: the server sets COLORTERM for every login, a client's own wins.
-        entries = user_environment(RENDERED_DEFAULTS, {"COLORTERM": "truecolor"})
+        entries = user_environment(RENDERED_DEFAULTS)
         script = render(PROFILE_SH, entries) + 'printf "%s" "$COLORTERM"\n'
         env = {"PATH": os.environ["PATH"], "HOME": "/h"}
         self.assertEqual(run("sh", script, env), "truecolor")

@@ -20,7 +20,7 @@ a login value equal to the library's own default (TOOL_DEFAULTS: it changes noth
 hides the user's XDG_CACHE_HOME), what only the user's terminal can know (TERMINAL: its
 type, size and whether the user wants colour at all), and a standard command's output
 format (STANDARD_FORMATS: scripts and agents read that output as the command's
-documentation shows it). COLORTERM may be a site's default (owner 2026-12-02: 24-bit
+documentation shows it). COLORTERM is the cluster's default (owner 2026-12-02: 24-bit
 colour without setting each client): sshd accepts the client's own, which wins.
 """
 

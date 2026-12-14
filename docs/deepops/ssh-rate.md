@@ -6,7 +6,8 @@ One SSH connection per command (a script or an agent running each command over i
 directory do a whole login each time, for everyone on the node. A ControlMaster
 connection carries any number of commands and is counted once.
 
-Switch: `slurm_enable_ssh_rate` (component `ssh_rate`, on `slurm-login`). Playbook:
+Switches: `slurm_enable_ssh_rate` (on `slurm-login`) and `server_enable_ssh_rate` (on
+`server-cluster`), component `ssh_rate`, both on by default. Playbook:
 `playbooks/generic/ssh-rate.yml`. Keep a root session open on the host while it runs,
 and log in again from a new connection before closing it.
 
