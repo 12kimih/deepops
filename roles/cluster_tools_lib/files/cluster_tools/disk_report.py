@@ -701,8 +701,11 @@ def removed_key(k, entry):
 
 def removed_dm_text(entry):
     """The DM after a cleanup run removed ENTRY's files (collect_removed): how many and how
-    much."""
-    return f"정리 완료: {files(entry['files'])} ({size(entry['bytes'])})"
+    much, then, when the cleanup host's record of the run was read (ENTRY's parts,
+    cluster_tools.scratch_space removed_units), the units it removed, largest first, as a
+    project's parts are listed (part_lines)."""
+    lines = [f"정리 완료: {files(entry['files'])} ({size(entry['bytes'])})"]
+    return "\n".join(lines + part_lines(entry.get("parts") or []))
 
 
 def purge_dm_text(k, entry):

@@ -109,6 +109,15 @@
         state: "{{ 'restarted' if scratch_space_units_written is changed else 'started' }}"
         daemon_reload: true
 
+    # The record of each run's removals, for the usage report's DM on another host
+    # (roles/cluster_bot_access: its key reaches this service alone).
+    - name: Offer the record of the removals to the usage report
+      ansible.builtin.include_role:
+        name: cluster_bot_access
+      vars:
+        cluster_bot_access_service: "{{ _scratch_space_bot_service }}"
+      when: _scratch_space_offered | bool
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

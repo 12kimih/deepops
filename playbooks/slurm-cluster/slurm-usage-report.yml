@@ -13,3 +13,14 @@
       ansible.builtin.include_role:
         name: component_record
         tasks_from: sources
+
+# The hosts that offer a service the report uses (roles/cluster_bot_access: the scratch
+# cleanup's record) authorize the key it may just have made.
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  tasks:
+    - name: Authorize the report's key where a service it uses is offered
+      ansible.builtin.include_role:
+        name: cluster_bot_access
+        tasks_from: authorize
+  tags: ['slurm-usage-report', 'monitoring', 'people']

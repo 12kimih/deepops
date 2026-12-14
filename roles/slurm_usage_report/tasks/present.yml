@@ -50,6 +50,45 @@
       dest: "{{ _slurm_usage_report_command }}"
       module: cluster_tools.usage_report
 
+# The key the report reads the scratch cleanup's record with on another host, authorized
+# there for that alone (roles/cluster_bot_access), and those hosts' keys read from each:
+# never trusted on first use.
+- name: Set up the report's way to the scratch hosts
+  when: _slurm_usage_report_scratch_away | length > 0
+  block:
+    - name: Make the directory of the report's SSH key
+      ansible.builtin.file:
+        path: "{{ _slurm_usage_report_client.key | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Create the report's SSH key
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, "", -C, "{{ _slurm_usage_report_client.name }}@{{ inventory_hostname }}",
+               -f, "{{ _slurm_usage_report_client.key }}"]
+        creates: "{{ _slurm_usage_report_client.key }}"
+
+    - name: Read the host keys of the scratch hosts
+      ansible.builtin.slurp:
+        src: /etc/ssh/ssh_host_ed25519_key.pub
+      delegate_to: "{{ item }}"
+      loop: "{{ _slurm_usage_report_scratch_away }}"
+      register: slurm_usage_report_hostkeys
+
+    - name: Pin the host keys of the scratch hosts
+      ansible.builtin.copy:
+        dest: "{{ _slurm_usage_report_known_hosts }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # roles/slurm_usage_report: the scratch hosts the report reads the cleanup's record on.
+          {% for key in slurm_usage_report_hostkeys.results | default([]) if key.content is defined %}
+          {{ _slurm_usage_report_scratch_where[key.item] }} {{ (key.content | b64decode).split()[:2] | join(' ') }}
+          {% endfor %}
+
 # Holds the bot token.
 - name: Install the report config
   diff: false  # the file holds a secret; --diff would print it

@@ -110,9 +110,19 @@ what is listed and what goes.)
    seconds between the two reads stops it there and keeps the rest. A person's own
    directory and a collaboration folder itself always stay.
    After the run, each person whose files it removed gets one DM (owner 2026-12-14):
-   how many files and how much (`scratch_space_purge_user_removed_*`; no metric names a file,
-   so the DM names none), read by the 5-minute run of the usage report
-   (`cluster_tools.usage_report --alerts`), once per run of the cleanup.
+   how many files and how much (`scratch_space_purge_user_removed_*`), then the top-level
+   units it removed (the first name below their own directory or a collaboration folder,
+   a folder's ending in `/`), the 10 largest and how many more, sent by the 5-minute run
+   of the usage report (`cluster_tools.usage_report --alerts`), once per run of the
+   cleanup. No metric names a file: the units come from a record of root's alone that
+   each run writes beside its state (`/var/lib/scratch-space/removed.json`, 0600: each
+   person's units with their size and file count, and the run's time as its metrics give
+   it). The usage report reads it there when it runs on the scratch server; from another
+   host it asks the scratch server's one service for it, `scratch-cleanup removed`, over a
+   key of its own authorized there for that service alone (`roles/cluster_bot_access`,
+   docs/slurm-cluster/cluster-bot.md). A record that cannot be read or is of another run
+   leaves the DM as it is without the units, never later, and the run's journal says why
+   (`journalctl -u slurm-usage-report-alerts`).
 4. Unless its owner has a job holding its allocation then (running, still starting,
    suspended or completing), or, in a collaboration folder, any member of its group
    does: the unit is deferred once, by `cluster_user_stale_days` more, and says so in
@@ -226,7 +236,8 @@ The cleanup follows no symbolic link and enters no other filesystem.
   go until a walk sees it again.
 - The daily disk report sends you one DM for each new removal date: how many files, how
   much, the date, and that `usage storage` lists them.
-- After a cleanup removed some of yours, one DM says how many files and how much.
+- After a cleanup removed some of yours, one DM says how many files and how much, and
+  which of your top-level folders and files they were in, the 10 largest first.
 
 ### The rule
 

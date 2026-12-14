@@ -93,6 +93,7 @@ from . import (
     person_alerts,
     rich,
     rules,
+    scratch_space,
     ssh_rate,
 )
 from .config import ConfigError
@@ -791,17 +792,19 @@ CONFIG_KEYS = {
 # No gpu_per_node: a job outside the GPU counts per node is told and not cancelled.
 # No idle_cancel: no job is cancelled for idle GPUs (report).
 # No success_textfile: no run says it came through (succeeded).
+# No scratch_removed: the DM after a scratch cleanup run names no unit (purged_due).
 CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_mounts": [], "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_window_hours": 3,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False, "purge_told_textfile": "",
                    "io_login_host": "",
                    "io_cancel_jobs": "enforce", "io_end_processes": "enforce", "gpu_per_node": "report",
-                   "idle_cancel": "report"}  # fmt: skip
+                   "idle_cancel": "report", "scratch_removed": {}}  # fmt: skip
 CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (list, dict), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
                    "io_login_host": str,
-                   "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "idle_cancel": str}  # fmt: skip
+                   "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "idle_cancel": str,
+                   "scratch_removed": dict}  # fmt: skip
 # What the I/O rule does with a kind of source once its cancel is due: it cancels
 # (enforce), or works everything out, tells the person and cancels nothing (report: the
 # administrators get the day's list of what it would have); cluster_tools.enforcement.
@@ -857,6 +860,15 @@ def load_config(path):
     cfg["io_mounts"] = sorted(cfg["io_mounts"])
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
         raise ConfigError(f"{path}: io_mounts are the measured mounts' paths")
+    removed = cfg["scratch_removed"]
+    if removed and not (
+        all(isinstance(removed.get(k), str) for k in ("record", "key", "user", "known_hosts"))
+        and isinstance(removed.get("hosts"), dict)
+        and all(isinstance(a, str) for a in removed["hosts"].values())
+    ):
+        raise ConfigError(
+            f"{path}: scratch_removed holds record, key, user, known_hosts and hosts {{name: address}}"
+        )
     return cfg
 
 
@@ -1232,18 +1244,47 @@ def purged_due(cfg, now):
     (the record's path, the record, {login: [(rule, key, text)]}). Each run of the cleanup
     that removed someone's files is told to them once, how many, how much and the
     largest (owner 2026-12-14: a DM of what was done), read from what the run exports
-    (disk_report.collect_removed). The record is purged.json; a key is forgotten
+    (disk_report.collect_removed), with the units it removed from the cleanup host's
+    own record of that run (removed_parts). The record is purged.json; a key is forgotten
     disk_report.PURGE_FORGET after it was told."""
     done = disk_report.collect_removed(Prometheus(cfg["prometheus_url"]))
     path, state = side_state(cfg, "purged.json")
     told = state.get("told", {})
     entries = {disk_report.removed_key(k, e): (k, e) for k, e in done.items()}
     keys = notices.due(sorted(entries), told, now, clear=disk_report.PURGE_FORGET, seen=False)
-    by_user = {}
+    by_user, records = {}, {}
     for key_ in keys:
         k, entry = entries[key_]
-        by_user.setdefault(k[1], []).append(("scratch-purge", key_, disk_report.removed_dm_text(entry)))
+        parts = removed_parts(cfg, records, k, entry)
+        by_user.setdefault(k[1], []).append(
+            ("scratch-purge", key_, disk_report.removed_dm_text({**entry, "parts": parts}))
+        )
     return path, told, by_user
+
+
+def removed_parts(cfg, records, k, entry):
+    """The units the cleanup run of ENTRY (collect_removed, K its (host, user)) removed of
+    its person, from the host's record (scratch_space.removed_record, read once a run
+    into RECORDS), or None: no record configured, or one that cannot be read or is of
+    another run, said in the journal for the administrators. The DM goes either way,
+    without the units then."""
+    where = cfg.get("scratch_removed") or {}
+    if not where:
+        return None
+    host, user = k
+    if host not in records:
+        try:
+            records[host] = scratch_space.removed_record(where, host)
+        except (OSError, ValueError) as e:
+            records[host] = None
+            journal(f"the scratch cleanup's record on {host} could not be read ({e}): its DMs name no unit")
+    if records[host] is None:
+        return None
+    parts = scratch_space.removed_units(records[host], user, entry["at"])
+    if parts is None:
+        journal(f"the scratch cleanup's record on {host} is not of its run at {int(entry['at'])}"
+                f" (it holds {records[host].get('at')}): the DM to {user} names no unit")  # fmt: skip
+    return parts
 
 
 def name_logins(people, host, kept):

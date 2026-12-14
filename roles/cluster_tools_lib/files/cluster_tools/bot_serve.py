@@ -1,7 +1,8 @@
 """bot_serve: the one forced command of the cluster bot's SSH key on a host. The
 request's first word names a service, the rest is that service's own request.
 
-    cluster-bot-serve DIR     (as root, through one sudo rule; from SSH_ORIGINAL_COMMAND)
+    cluster-bot-serve DIR [SERVICE ...]
+                    (as root, through its sudo rule; the request in SSH_ORIGINAL_COMMAND)
 
 DIR holds a file per service a role offers the bot on this host, <service>.json:
 {"argv": [command, ...]}. The command runs with SSH_ORIGINAL_COMMAND set to the rest of
@@ -13,9 +14,14 @@ The one request that names no service, `offers`, answers the names of the servic
 host offers ({"offers": [name, ...]}) and runs nothing: the deploy's proof that the bot
 reaches each host it uses for what it uses it for (roles/cluster_bot, reach.yml).
 
+With SERVICEs named, the forced command of a key that may use those alone (another
+client of the bot's way in, roles/cluster_bot_access cluster_bot_access_clients), a
+request for any other is refused and `offers` names only those.
+
 A service reads its request with request(), the one way to split it: as a shell
 would split words (a quoted reason stays one), never run by one, and only operations
-with the number of arguments the service allows.
+with the number of arguments the service allows. A client builds its ssh command with
+client_argv(), the bot's (cluster_bot.remote) and every other's alike.
 
 Roles offer and withdraw services through roles/cluster_bot_access, which owns this
 command, its sudo rule and the bot's authorized key. Python 3.9 or newer, standard
@@ -73,6 +79,20 @@ def resolve(directory, original, owner=0):
     return argv, shlex.join(words[1:])
 
 
+def client_argv(host, key, user, known_hosts, request):
+    """The whole ssh command of a client asking HOST's dispatcher REQUEST: no config file,
+    only KEY, only public-key authentication, only the host keys the deploy pinned."""
+    options = {
+        "BatchMode": "yes", "ConnectTimeout": "10", "IdentitiesOnly": "yes",
+        "PreferredAuthentications": "publickey", "StrictHostKeyChecking": "yes",
+        "UserKnownHostsFile": known_hosts, "GlobalKnownHostsFile": "none",
+        "ControlMaster": "no", "ControlPath": "none", "LogLevel": "ERROR",
+    }  # fmt: skip
+    return ["ssh", "-F", "none", "-T", "-i", key,
+            *(w for k, v in options.items() for w in ("-o", f"{k}={v}")),
+            f"{user}@{host}", request]  # fmt: skip
+
+
 def offers(directory, owner=0):
     """The services DIRECTORY offers: each file resolve() would run, by name."""
     try:
@@ -91,14 +111,21 @@ def offers(directory, owner=0):
 
 def main(argv=None):
     args = (sys.argv if argv is None else argv)[1:]
-    if len(args) != 1:
-        print("usage: cluster-bot-serve DIR  (the request in SSH_ORIGINAL_COMMAND)", file=sys.stderr)
+    if not args or not all(NAME.fullmatch(a) and a != OFFERS for a in args[1:]):
+        print(
+            "usage: cluster-bot-serve DIR [SERVICE ...]  (the request in SSH_ORIGINAL_COMMAND)",
+            file=sys.stderr,
+        )
         return 2
-    if (os.environ.get("SSH_ORIGINAL_COMMAND") or "").strip() == OFFERS:
-        print(json.dumps({OFFERS: offers(args[0])}))
+    only = set(args[1:])
+    original = os.environ.get("SSH_ORIGINAL_COMMAND") or ""
+    if original.strip() == OFFERS:
+        print(json.dumps({OFFERS: [n for n in offers(args[0]) if not only or n in only]}))
         return 0
     try:
-        command, request = resolve(args[0], os.environ.get("SSH_ORIGINAL_COMMAND"))
+        if only and (shlex.split(original) or [""])[0] not in only:
+            raise Error(f"not a request this key may make: {original!r}")
+        command, request = resolve(args[0], original)
     except (Error, OSError, ValueError) as e:
         print(f"cluster-bot-serve: {e}", file=sys.stderr)
         return 2

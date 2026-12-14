@@ -54,6 +54,8 @@
     mode: "0644"
     content: "{{ {'argv': cluster_bot_access_service.argv} | to_nice_json }}\n"
 
+# The dispatcher, and limited to each other client's services (their forced commands,
+# authorize.yml): a limit only narrows what it serves.
 - name: Let the bot run the dispatcher as root, only that
   ansible.builtin.copy:
     dest: "{{ cluster_bot_serve_sudoers }}"
@@ -62,11 +64,15 @@
     mode: "0440"
     validate: visudo -cf %s
     content: |
-      # roles/cluster_bot_access: the cluster bot's requests, nothing else.
+      # roles/cluster_bot_access: the cluster bot's requests and its other clients', nothing else.
       Defaults:{{ cluster_bot_user }} env_keep += "SSH_ORIGINAL_COMMAND"
-      {{ cluster_bot_user }} ALL=(root) NOPASSWD: {{ cluster_bot_serve }}
+      {{ cluster_bot_user }} ALL=(root) NOPASSWD: {{ _commands | join(', ') }}
+  vars:
+    _commands: >-
+      {{ [cluster_bot_serve] + cluster_bot_access_clients | map(attribute='services') | map('join', ' ')
+         | map('regex_replace', '^', cluster_bot_serve ~ ' ') | unique | list }}
 
-- name: Authorize the bot's key
+- name: Authorize the keys of the bot and its other clients
   ansible.builtin.include_tasks: authorize.yml
   vars:
     _cluster_bot_access_offering: true

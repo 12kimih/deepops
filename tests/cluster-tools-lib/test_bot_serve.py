@@ -98,6 +98,48 @@ class Dispatch(unittest.TestCase):
         become.assert_not_called()
         self.assertEqual(json.loads(out.getvalue()), {"offers": ["bans"]})
 
+    def test_a_key_limited_to_its_services_reaches_those_alone(self):
+        """Another client of the bot's way in (roles/cluster_bot_access
+        cluster_bot_access_clients) is forced to the dispatcher with its services named:
+        any other request is refused before a file is read, and offers names only those."""
+        self.offer("scratch-cleanup", ["/usr/local/libexec/scratch-space-purge", "/etc/c.json", "serve"])
+        real = bot_serve.resolve
+        limited = ["cluster-bot-serve", self.dir, "scratch-cleanup"]
+        with mock.patch("cluster_tools.proc.become") as become, \
+                mock.patch.object(bot_serve, "resolve", lambda d, o: real(d, o, owner=ME)):  # fmt: skip
+            for request in ("bans list", "bans unban 192.0.2.1", "", "'scratch-cleanup", "shared-data x"):
+                with self.subTest(request=request), mock.patch.dict(os.environ, {"SSH_ORIGINAL_COMMAND": request}), \
+                        contextlib.redirect_stderr(io.StringIO()):  # fmt: skip
+                    self.assertEqual(bot_serve.main(limited), 2)
+            become.assert_not_called()
+            with mock.patch.dict(os.environ, {"SSH_ORIGINAL_COMMAND": "scratch-cleanup removed"}):
+                bot_serve.main(limited)
+        argv, environment = become.call_args.args
+        self.assertEqual(argv, ["/usr/local/libexec/scratch-space-purge", "/etc/c.json", "serve"])
+        self.assertEqual(environment["SSH_ORIGINAL_COMMAND"], "removed")
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"SSH_ORIGINAL_COMMAND": "offers"}), contextlib.redirect_stdout(out), \
+                mock.patch.object(bot_serve, "offers", lambda d: ["bans", "scratch-cleanup"]):  # fmt: skip
+            self.assertEqual(bot_serve.main(limited), 0)
+        self.assertEqual(json.loads(out.getvalue()), {"offers": ["scratch-cleanup"]})
+
+    def test_the_services_named_are_names(self):
+        with mock.patch("cluster_tools.proc.become") as become, contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch.dict(os.environ, {"SSH_ORIGINAL_COMMAND": "bans list"}):  # fmt: skip
+            for argv in (["cluster-bot-serve"], ["cluster-bot-serve", self.dir, "../bans"],
+                         ["cluster-bot-serve", self.dir, "offers"], ["cluster-bot-serve", self.dir, "Bans"]):  # fmt: skip
+                with self.subTest(argv=argv):
+                    self.assertEqual(bot_serve.main(argv), 2)
+        become.assert_not_called()
+
+    def test_every_client_asks_with_the_same_ssh_command(self):
+        argv = bot_serve.client_argv("192.0.2.9", "/k", "cluster-bot", "/kh", "scratch-cleanup removed")
+        self.assertEqual(argv[:6], ["ssh", "-F", "none", "-T", "-i", "/k"])
+        self.assertEqual(argv[-2:], ["cluster-bot@192.0.2.9", "scratch-cleanup removed"])
+        for option in ("BatchMode=yes", "StrictHostKeyChecking=yes", "UserKnownHostsFile=/kh",
+                       "GlobalKnownHostsFile=none", "IdentitiesOnly=yes"):  # fmt: skip
+            self.assertIn(option, argv)
+
 
 if __name__ == "__main__":
     unittest.main()

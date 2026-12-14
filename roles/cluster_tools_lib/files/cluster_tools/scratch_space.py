@@ -2,6 +2,10 @@
 
     python3 -m cluster_tools.scratch_space CONFIG.json purge [--check]
                     (root, a daily timer) find, list, remove
+    python3 -m cluster_tools.scratch_space CONFIG.json serve
+                    (root, the service scratch-cleanup of roles/cluster_bot_access) the
+                    record of the last run's removals, as JSON: SSH_ORIGINAL_COMMAND
+                    `removed`, nothing else
     show(...)       what of a person's is due to go, and when (usage storage)
 
 The scratch space is for data in use. What nobody has used for stale_days (by the
@@ -112,6 +116,15 @@ removal date, from this run's textfile metrics:
   disk_folder_bytes, disk_folder_files, disk_folder_rest_* (each person's folders by
   size, cluster_tools.cleanup Folders.sized, from the same walk)
 
+Each run also writes what it removed of each person, by top-level unit, to a record
+of root's alone (removed, 0600; never a metric: every user reads those):
+{"at": the run's time as the metrics give it, "people": {login: [[unit, bytes, files],
+...]}}, largest first, a unit the first name below the person's own directory or a
+collaboration folder (a folder's path ends in /). The DM after the run lists them
+(cluster_tools.usage_report --alerts): on another host it reads the record through the
+service above, over the key roles/cluster_bot_access authorizes for it alone
+(removed_record), and matches it to the metrics by "at" (removed_units).
+
 Memory: the walk holds the directories on its way down and, per directory, its stale
 units until the directory is read whole (a wholly stale tree collapses into one unit);
 max_entries bounds the entries one run looks at.
@@ -128,7 +141,7 @@ import sys
 import time
 from collections import defaultdict
 
-from . import cleanup, config, enforcement, slurm, vocab
+from . import bot_serve, cleanup, config, enforcement, proc, slurm, vocab
 from .cleanup import dir_use, last_use
 from .cli import run_main
 from .exits import CANNOT_RUN
@@ -165,9 +178,11 @@ CONFIG_KEYS = {
 # name people may put in a directory to keep it whole ("": none). above_fill: removal
 # dates are given, and kept, only while the filesystem is fuller than this fraction (null:
 # off); down_to_fill: to as many units as bring it down to this one (null: above_fill).
+# removed: the record of each run's removals by person ("": none kept).
 CONFIG_OPTIONAL = {"notice_required": bool, "prometheus_url": str, "notice_host": str, "mode": str,
                    "clock": str, "markers": (list, type(None)), "mixed": str, "keep_marker": str,
-                   "above_fill": (int, float, type(None)), "down_to_fill": (int, float, type(None))}  # fmt: skip
+                   "above_fill": (int, float, type(None)), "down_to_fill": (int, float, type(None)),
+                   "removed": str}  # fmt: skip
 # A directory that holds one of these is one thing, never taken apart while any of it is
 # in use: version control (.git is a file in a worktree or submodule), Python
 # environments (venv's pyvenv.cfg, conda's conda-meta), JavaScript and Rust and
@@ -181,7 +196,7 @@ MARKERS = [".git", ".hg", ".svn", "pyvenv.cfg", "conda-meta", "node_modules", "p
 MIXED_SPLIT, MIXED_KEEP = "split", "keep"
 CONFIG_DEFAULTS = {"notice_required": True, "prometheus_url": "", "notice_host": "", "mode": enforcement.ENFORCE,
                    "clock": cleanup.ACCESS, "markers": MARKERS, "mixed": MIXED_SPLIT, "keep_marker": "",
-                   "above_fill": None, "down_to_fill": None}  # fmt: skip
+                   "above_fill": None, "down_to_fill": None, "removed": ""}  # fmt: skip
 # The state file's layout: 2 since the cleanup removes by unit (2026-12-06), 3 since a unit
 # is listed before it has a date (2026-12-08).
 STATE_VERSION = 3
@@ -201,6 +216,8 @@ def load_config(path):
         raise config.ConfigError(f"{path}: stale_days and grace_days are 1 or more")
     if not (cfg["root"].startswith("/") and cfg["projects"].startswith("/")):
         raise config.ConfigError(f"{path}: root and projects are absolute paths")
+    if cfg["removed"] and not cfg["removed"].startswith("/"):
+        raise config.ConfigError(f"{path}: removed is an absolute path or empty")
     cfg["mode"] = enforcement.mode(cfg["mode"], "mode", path)
     cfg["markers"] = MARKERS if cfg["markers"] is None else cfg["markers"]
     if cfg["clock"] not in cleanup.CLOCKS or cfg["mixed"] not in (MIXED_SPLIT, MIXED_KEEP):
@@ -807,7 +824,7 @@ def remove(host, cfg, due, now, check, say, fill=None):
     down_to_fill; the rest keep their dates. On report (cluster_tools.enforcement) each unit that would go is
     said and counted, and nothing is removed."""
     used_bytes, total_bytes = fill or (None, None)
-    out = {**NOTHING_DONE, "people": {}, "fill": used_bytes / total_bytes if fill else None}
+    out = {**NOTHING_DONE, "people": {}, "units": {}, "fill": used_bytes / total_bytes if fill else None}
     grace = cfg["grace_days"] * DAY
     parents, untold = set(), defaultdict(int)
     acts = enforcement.acts(cfg["mode"])
@@ -883,6 +900,9 @@ def remove(host, cfg, due, now, check, say, fill=None):
         mine = out["people"].setdefault(entry["user"], {"files": 0, "bytes": 0})
         mine["files"] += entry.get("files", 1)
         mine["bytes"] += entry.get("bytes", 0)
+        unit = out["units"].setdefault(entry["user"], {}).setdefault(top_unit(cfg, path, entry), [0, 0])
+        unit[0] += entry.get("bytes", 0)
+        unit[1] += entry.get("files", 1)
         if used_bytes is not None:
             used_bytes -= entry.get("bytes", 0)  # its size: the next run measures again
         parents.add(os.path.dirname(path))
@@ -906,6 +926,94 @@ def remove(host, cfg, due, now, check, say, fill=None):
             f" {cfg['grace_days']} days ago or more")  # fmt: skip
     out["untold"] = dict(untold)
     return out
+
+
+def top_unit(cfg, path, entry):
+    """The unit a DM names for a removal of PATH (ENTRY): the first name below the person's
+    own directory or the collaboration folder it is in, a folder's ending in /, shown on
+    one line (escape) and with any byte that is no UTF-8 as \\xNN."""
+    top = entry_path_top(cfg, {"path": path})
+    rel = os.path.relpath(path, top).split(os.sep)
+    shown = escape(os.path.join(top, rel[0])) + (os.sep if len(rel) > 1 or entry.get("dir") else "")
+    return os.fsencode(shown).decode("utf-8", "backslashreplace")
+
+
+def removed_text(done, now):
+    """The record of a run's removals (DONE, remove): {"at", "people": {login: [[unit,
+    bytes, files], ...]}}, each person's units largest first."""
+    people = {
+        login: sorted(([u, b, n] for u, (b, n) in units.items()), key=lambda r: (-r[1], r[0]))
+        for login, units in sorted(done.get("units", {}).items())
+    }
+    return json.dumps({"at": int(now), "people": people}, sort_keys=True)
+
+
+def removed_units(record, user, at):
+    """USER's units in RECORD (removed_text) as [{"part", "bytes", "files"}], largest
+    first, when RECORD is of the run at AT (the metrics' time of it); None when it is of
+    another run or no record."""
+    if not isinstance(record, dict) or record.get("at") != int(at):
+        return None
+    rows = (record.get("people") or {}).get(user) or []
+    try:
+        found = [{"part": str(u), "bytes": int(b), "files": int(n)} for u, b, n in rows]
+    except (TypeError, ValueError):
+        return None
+    return sorted(found, key=lambda p: (-p["bytes"], p["part"]))
+
+
+# How long the DM side waits for a cleanup host's answer (removed_record).
+REMOVED_TIMEOUT = 30
+# The service the cleanup host offers (roles/scratch_space, roles/cluster_bot_access) and
+# its one request.
+SERVICE, REMOVED = "scratch-cleanup", "removed"
+
+
+def removed_record(where, host, timeout=REMOVED_TIMEOUT):
+    """The record of the last run on HOST, as WHERE (the usage report's scratch_removed:
+    {"record", "hosts": {host: address}, "key", "user", "known_hosts"}) reaches it: read
+    here when HOST's address is "" (this host), else asked of its dispatcher over the
+    key. Raises OSError or ValueError with why it could not."""
+    if host not in where.get("hosts", {}):
+        raise ValueError(f"{host} is no scratch host the report knows")
+    address = where["hosts"][host]
+    if not address:
+        try:
+            with open(where["record"], encoding="utf-8") as f:
+                record = json.load(f)
+        except FileNotFoundError:
+            return {}
+        if not isinstance(record, dict):
+            raise ValueError(f"{where['record']} holds no record")
+        return record
+    argv = bot_serve.client_argv(address, where["key"], where["user"], where["known_hosts"],
+                                 f"{SERVICE} {REMOVED}")  # fmt: skip
+    try:
+        done = proc.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+    except proc.TimeoutExpired:
+        raise OSError(f"{host} did not answer within {timeout} s") from None
+    if done.returncode != 0:
+        last = ([line for line in done.stderr.splitlines() if line.strip()] or [f"exit {done.returncode}"])[
+            -1
+        ]
+        raise OSError(f"{host}: {last.strip()[:200]}")
+    record = json.loads(done.stdout)
+    if not isinstance(record, dict):
+        raise ValueError(f"{host} answered no record: {done.stdout.strip()[:80]!r}")
+    return record
+
+
+def serve(cfg, original):
+    """The answer to the service's request ORIGINAL (`removed`, nothing else): the record
+    as JSON, {} before the first run."""
+    bot_serve.request(original, {REMOVED: (0,)})
+    if not cfg["removed"]:
+        raise bot_serve.Error("this host keeps no record of the cleanup's removals")
+    try:
+        with open(cfg["removed"], encoding="utf-8") as f:
+            return json.dumps(json.load(f), sort_keys=True)
+    except FileNotFoundError:
+        return "{}"
 
 
 def label(path, entry):
@@ -1054,6 +1162,8 @@ def purge(host, cfg, now, check=False, say=print, clock_known=cleanup.clock_know
     write_atomic(
         cfg["state"], json.dumps({"version": STATE_VERSION, "mode": cfg["mode"], "due": due}), mode=0o600
     )
+    if cfg.get("removed"):
+        write_atomic(cfg["removed"], removed_text(done, now), mode=0o600)
     write_lists(host, cfg, due, now, say)
     write_textfile(
         cfg["textfile"],
@@ -1183,18 +1293,21 @@ def show(host, root, login, now, list_name=LIST_NAME, top=None):
     return "\n".join([head, "", f"{'STATUS':<26} {'SIZE':>8} {'FILES':>9}  PATH", *out]) + "\n", 0
 
 
-USAGE = "python3 -m cluster_tools.scratch_space CONFIG.json purge [--check]"
+USAGE = "python3 -m cluster_tools.scratch_space CONFIG.json purge [--check] | serve"
 
 
 def main(argv=None):
     """The cleanup, as root from its timer (scratch-space-purge.service): what each person
     sees of it is usage storage (cluster_tools.disk_usage, through show above)."""
     argv = list(sys.argv[1:] if argv is None else argv)
-    if len(argv) not in (2, 3) or argv[1] != "purge" or argv[2:] not in ([], ["--check"]):
+    if argv[1:] not in (["purge"], ["purge", "--check"], ["serve"]):
         print(f"usage: {USAGE}", file=sys.stderr)
         return CANNOT_RUN
 
     def run():
+        if argv[1] == "serve":
+            print(serve(load_config(argv[0]), os.environ.get("SSH_ORIGINAL_COMMAND")))
+            return 0
         purge(Host(), load_config(argv[0]), time.time(), check=argv[2:] == ["--check"])
         return 0
 

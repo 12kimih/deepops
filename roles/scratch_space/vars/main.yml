@@ -17,6 +17,8 @@ _scratch_space_cfg:
   max_entries: "{{ scratch_space_purge_max_entries | int }}"
   cleanup_top: "{{ cluster_cleanup_top | int }}"
   state: /var/lib/scratch-space/state.json
+  # What each run removed of each person, for the DM after it (roles/slurm_usage_report).
+  removed: "{{ scratch_space_removed_record }}"
   textfile: "{{ _scratch_space_textfile }}"
   textfile_kept: "{{ _scratch_space_kept }}"
   # A file goes only once its owner's notice is recorded as tried: the record is
@@ -33,12 +35,27 @@ _scratch_space_cfg:
   above_fill: "{{ scratch_space_purge_above_fill }}"  # null: off
   down_to_fill: "{{ scratch_space_purge_down_to_fill }}"
 
+# The record of the removals, read by its one request (cluster_tools.scratch_space serve)
+# through the bot's way in (roles/cluster_bot_access) by the clients that use it from
+# another host (slack_defaults cluster_bot_access_clients: the usage report's DM after a
+# run); on the client's own host it reads the file.
+_scratch_space_bot_service:
+  name: scratch-cleanup
+  argv: ["{{ _scratch_space_command }}", "{{ _scratch_space_config }}", serve]
+_scratch_space_offered: >-
+  {{ _scratch_space_mode != 'off'
+     and cluster_bot_access_clients | selectattr('services', 'contains', _scratch_space_bot_service.name)
+         | map(attribute='hosts') | flatten | reject('eq', inventory_hostname) | list | length > 0 }}
+
 # What this component installs, for its record (roles/component_record): the cleanup's
-# timer, its service and files. Never the directories: they hold people's data.
+# timer, its service and files, and the service offered for its record. Never the
+# directories: they hold people's data; nor the record, beside the cleanup's state.
 scratch_space_items: >-
-  {{ (['unit:scratch-space-purge.timer', 'unit:scratch-space-purge.service']
+  {{ ((['unit:scratch-space-purge.timer', 'unit:scratch-space-purge.service']
       + _scratch_space_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
       + ['file:' ~ _scratch_space_command, 'file:' ~ _scratch_space_config, 'file:' ~ _scratch_space_textfile,
          'file:' ~ _scratch_space_kept, 'file:/etc/tmpfiles.d/deepops-textfile-scratch-space.conf',
          'file:' ~ cluster_tools_lib_config_records ~ '/scratch_space.json'])
-     if _scratch_space_mode != 'off' else [] }}
+     if _scratch_space_mode != 'off' else [])
+     + ((cluster_bot_access_items + ['file:' ~ cluster_bot_serve_dir ~ '/' ~ _scratch_space_bot_service.name ~ '.json'])
+        if _scratch_space_offered | bool else []) }}

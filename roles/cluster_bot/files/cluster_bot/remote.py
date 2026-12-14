@@ -21,6 +21,8 @@ import shlex
 import subprocess
 import sys
 
+from cluster_tools.bot_serve import client_argv  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+
 from .requests import Failed
 
 TIMEOUT = 120
@@ -65,17 +67,8 @@ class Remote:
         self.host, self.key, self.user, self.known_hosts, self.service = host, key, user, known_hosts, service
 
     def argv(self, request):
-        """The whole ssh command for REQUEST: no config file, only the bot's key, only
-        public-key authentication, only the host keys the deploy pinned."""
-        options = {
-            "BatchMode": "yes", "ConnectTimeout": "10", "IdentitiesOnly": "yes",
-            "PreferredAuthentications": "publickey", "StrictHostKeyChecking": "yes",
-            "UserKnownHostsFile": self.known_hosts, "GlobalKnownHostsFile": "none",
-            "ControlMaster": "no", "ControlPath": "none", "LogLevel": "ERROR",
-        }  # fmt: skip
-        return ["ssh", "-F", "none", "-T", "-i", self.key,
-                *(w for k, v in options.items() for w in ("-o", f"{k}={v}")),
-                f"{self.user}@{self.host}", request]  # fmt: skip
+        """The whole ssh command for REQUEST (cluster_tools.bot_serve.client_argv)."""
+        return client_argv(self.host, self.key, self.user, self.known_hosts, request)
 
     def _ask(self, request):
         try:

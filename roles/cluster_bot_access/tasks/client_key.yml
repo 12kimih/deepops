@@ -1,0 +1,20 @@
+---
+# One other client's public key on each host it runs on (authorize.yml), into
+# _cluster_bot_access_client_keys: [{host, name, key}]. A host without it yet (its role
+# has not made it) reads as nothing.
+- name: Read on its hosts the public key of {{ cluster_bot_access_client.name }}
+  ansible.builtin.include_role:
+    name: peer_read
+  vars:
+    peer_read_hosts: "{{ cluster_bot_access_client.hosts }}"
+    peer_read_argv: [sh, -c, '[ ! -f "$1" ] || cat -- "$1"', key, "{{ cluster_bot_access_client.key }}.pub"]
+    peer_read_what: the public key of {{ cluster_bot_access_client.name }}
+
+- name: Note the public keys of {{ cluster_bot_access_client.name }}
+  ansible.builtin.set_fact:
+    _cluster_bot_access_client_keys: >-
+      {%- set out = _cluster_bot_access_client_keys | list -%}
+      {%- for host, key in peer_read_output.items() if key | trim -%}
+      {%- set _ = out.append({'host': host, 'name': cluster_bot_access_client.name, 'key': key | trim}) -%}
+      {%- endfor -%}
+      {{ out }}

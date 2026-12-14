@@ -350,6 +350,20 @@ write, never through a shell.
 |---|---|---|---|
 | `bans` | `roles/fail2ban` (while there is a bot) | `cluster-bans serve` | list, unban IP, ban IP... |
 | `shared-data` | `roles/shared_space` (while there is a bot) | `shared-data <config> serve` | the shared data requests' downloads and cleanup |
+| `scratch-cleanup` | `roles/scratch_space` (while the usage report runs on another host) | `scratch-space-purge <config> serve` | `removed`: the record of the cleanup's last run, for the DM after it |
+
+The same way in serves the cluster's other programs that use a service there
+(`cluster_bot_access_clients` in `roles/slack_defaults/vars`): each makes its own key on
+its hosts, and a host that offers one of its services authorizes that key beside the
+bot's, forced to `sudo -n /usr/local/sbin/cluster-bot-serve /etc/cluster-bot-access
+<service>...`, from that host's cluster address. The dispatcher, given services, refuses
+any request for another (and `offers` names only those); the sudo rule allows exactly
+these forced commands. The one client today is the usage report (`usage-report`,
+`roles/slurm_usage_report`): its key `/var/lib/slurm-usage-report/ssh/id_ed25519` on its
+host, made by its role with the scratch server's host key pinned beside it
+(`known_hosts`), reads the scratch cleanup's record of each run with `scratch-cleanup
+removed` (docs/slurm-cluster/scratch.md, When it goes). Its playbook authorizes the key
+on the hosts that offer the service right after making it, as the bot's does.
 
 The shared pieces (dispatcher, sudo rule, authorized key) are items of every role that
 offers a service, so `roles/component_record` removes them with the last of those roles.
@@ -495,4 +509,4 @@ Who the bot knows comes from the people roster: `cluster_bot_members` (each pers
 | `/var/lib/cluster-bot/` | Its SSH key and state: held requests, reminders sent, bans seen, shared data notices, docs notices posted and pinned, the channel guides' canvases and bookmarks (kept on removal) |
 | `/etc/systemd/system/cluster-bot-bans.*`, `cluster-bot-shared-data.*` | The rounds that act on other hosts, each a oneshot and its timer (`cluster_bot.rounds`) |
 | `/etc/cluster-bot-access/<service>.json` | On a host it acts on: a service offered to it |
-| `/var/lib/cluster-bot/.ssh/authorized_keys` | On a host it acts on: its key, for the dispatcher only |
+| `/var/lib/cluster-bot/.ssh/authorized_keys` | On a host it acts on: its key, for the dispatcher only, and each other client's (`cluster_bot_access_clients`) for its services alone |

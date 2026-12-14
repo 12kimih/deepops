@@ -1,6 +1,8 @@
 """The daily disk usage report, cluster_tools.disk_report, and its run in
 cluster_tools.usage_report --disk (no cluster needed)."""
 
+import contextlib
+import io
 import json
 import os
 import sys
@@ -607,6 +609,98 @@ class RunTests(unittest.TestCase):
                              {f"purged s1 alice {NOW - 60}": NOW + 300})  # fmt: skip
             posted, _, _ = self.run_limits(prom, state=d, now=NOW + 600)
             self.assertEqual([c for c, _ in posted if c == "UALICE"], [], "once")
+
+    def removed_site(self):
+        prom = site()
+        prom.now.update({
+            "scratch_space_purge_user_removed_timestamp_seconds": [row(NOW - 60, host="s1", user="alice")],
+            "scratch_space_purge_user_removed_files": [row(12, host="s1", user="alice")],
+            "scratch_space_purge_user_removed_bytes": [row(3 * G, host="s1", user="alice")],
+        })  # fmt: skip
+        return prom
+
+    def test_the_dm_after_a_cleanup_run_names_its_units_from_the_hosts_record(self):
+        """Owner 2026-12-14: the DM after a run lists the top-level units it removed, the
+        largest first, from the cleanup host's record of that run (read here when the
+        report runs on it), matched by the run's time; a record of another run names none."""
+        with tempfile.TemporaryDirectory() as d:
+            record = Path(d, "removed.json")
+            units = [[f"/scratch/alice/run{i}/", i * G // 4, 1] for i in range(1, 4)]
+            record.write_text(json.dumps({"at": NOW - 60, "people": {"alice": units}}))
+            self.CFG = dict(
+                RunTests.CFG,
+                scratch_removed={
+                    "record": str(record),
+                    "key": "/k",
+                    "user": "cluster-bot",
+                    "known_hosts": "/kh",
+                    "hosts": {"s1": ""},
+                },
+            )
+            try:
+                with mock.patch.object(report.scratch_space.proc, "run") as ssh:
+                    posted, error, _ = self.run_limits(self.removed_site(), state=d, now=NOW + 300)
+                ssh.assert_not_called()
+                [told] = [t for c, t in posted if c == "UALICE"]
+                self.assertIn("정리 완료", told)
+                self.assertLess(
+                    told.index("/scratch/alice/run3/"), told.index("/scratch/alice/run1/"), "largest first"
+                )
+                record.write_text(json.dumps({"at": NOW - 86400, "people": {"alice": units}}))
+                err, fresh = io.StringIO(), os.path.join(d, "fresh")
+                os.mkdir(fresh)
+                with contextlib.redirect_stderr(err):
+                    posted, _, _ = self.run_limits(self.removed_site(), state=fresh, now=NOW + 300)
+                [told] = [t for c, t in posted if c == "UALICE"]
+                self.assertIn("정리 완료", told, "the DM goes all the same")
+                self.assertNotIn("/scratch/alice/", told, "a record of another run names nothing")
+                self.assertIn("not of its run", err.getvalue())
+            finally:
+                self.CFG = RunTests.CFG
+
+    def test_an_unreachable_cleanup_host_leaves_the_dm_without_its_units(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.CFG = dict(RunTests.CFG, scratch_removed={
+                "record": "/nonexistent", "key": "/k", "user": "cluster-bot", "known_hosts": "/kh",
+                "hosts": {"s1": "192.0.2.9"}})  # fmt: skip
+            failed = mock.Mock(
+                returncode=255, stdout="", stderr="ssh: connect to host: Connection timed out\n"
+            )
+            err = io.StringIO()
+            try:
+                with mock.patch.object(report.scratch_space.proc, "run", return_value=failed) as ssh, \
+                        contextlib.redirect_stderr(err):  # fmt: skip
+                    posted, error, _ = self.run_limits(self.removed_site(), state=d, now=NOW + 300)
+            finally:
+                self.CFG = RunTests.CFG
+            self.assertEqual(ssh.call_count, 1)
+            self.assertIn("cluster-bot@192.0.2.9", ssh.call_args.args[0])
+            self.assertNotIn("alice", error or "", "not a failure of the run")
+            [told] = [t for c, t in posted if c == "UALICE"]
+            self.assertIn("정리 완료", told)
+            self.assertIn(
+                "record on s1 could not be read", err.getvalue(), "the administrators' journal says why"
+            )
+
+    def test_the_removed_dm_lists_ten_units_at_most_and_counts_the_rest(self):
+        entry = {"files": 1234, "bytes": 5 * G}
+        head = f"정리 완료: {disk_report.files(1234)} ({disk_report.size(5 * G)})"
+        self.assertEqual(disk_report.removed_dm_text(entry), head, "no record: as before")
+        self.assertEqual(
+            disk_report.removed_dm_text({**entry, "parts": None}), disk_report.removed_dm_text(entry)
+        )
+        three = [{"part": f"/scratch/alice/d{i}/", "bytes": (4 - i) * G, "files": 1} for i in range(1, 4)]
+        self.assertEqual(
+            disk_report.removed_dm_text({**entry, "parts": three}).splitlines(),
+            [head, f"- `/scratch/alice/d1/`: {disk_report.size(3 * G)}",
+             f"- `/scratch/alice/d2/`: {disk_report.size(2 * G)}", f"- `/scratch/alice/d3/`: {disk_report.size(G)}"],
+        )  # fmt: skip
+        many = [{"part": f"/scratch/alice/d{i:02}/", "bytes": (20 - i) * G, "files": 1} for i in range(13)]
+        lines = disk_report.removed_dm_text({**entry, "parts": many}).splitlines()
+        self.assertEqual(len(lines), 1 + disk_report.PARTS_SHOWN + 1)
+        self.assertEqual(lines[1], f"- `/scratch/alice/d00/`: {disk_report.size(20 * G)}")
+        self.assertEqual(lines[10], f"- `/scratch/alice/d09/`: {disk_report.size(11 * G)}", "the ten largest")
+        self.assertEqual(lines[-1], "- 외 3개")
 
     def test_a_projects_owner_is_told_at_its_hard_limit_only(self):
         """Owner 2026-12-14: an owner of a project past its warn level gets no DM, at its

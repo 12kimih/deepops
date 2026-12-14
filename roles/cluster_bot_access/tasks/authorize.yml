@@ -1,20 +1,34 @@
 ---
-# The bot's key, for the dispatcher only, on a host that offers it a service. Included by
-# main.yml, and run alone by playbooks/generic/cluster-bot.yml right after the bot made
-# its key, so a host that offered a service earlier in a first deploy (fail2ban runs
-# before the bot) needs no second run. From main.yml the service just offered counts
-# even before it exists (a preview).
+# The bot's key, for the dispatcher only, on a host that offers it a service, and each
+# other client's (cluster_bot_access_clients) on a host that offers one of its services,
+# for those alone. Included by main.yml, and run alone by playbooks/generic/cluster-bot.yml
+# right after the bot made its key, and by playbooks/slurm-cluster/slurm-usage-report.yml
+# after the usage report made its, so a host that offered a service earlier in a first
+# deploy (fail2ban runs before the bot) needs no second run. From main.yml the service
+# just offered counts even before it exists (a preview).
 - name: Look for the services offered to the bot
   find_present:
     paths: "{{ cluster_bot_serve_dir }}"
     patterns: "*.json"
   register: cluster_bot_access_offered
 
-- name: Note whether this host offers the bot anything
+- name: Note what this host offers and to whom
   ansible.builtin.set_fact:
-    _cluster_bot_access_on: >-
-      {{ cluster_bot_host | length > 0
-         and (_cluster_bot_access_offering | default(false) or cluster_bot_access_offered.matched > 0) }}
+    _cluster_bot_access_clients_here: "{{ _here }}"
+    _cluster_bot_access_on: "{{ _names | length > 0 and (cluster_bot_host | length > 0 or _here | length > 0) }}"
+  vars:
+    _names: >-
+      {{ (cluster_bot_access_offered.files | map(attribute='path') | map('basename')
+          | map('regex_replace', '\.json$', '') | list
+          + ([cluster_bot_access_service.name] if _cluster_bot_access_offering | default(false) else []))
+         | unique | sort }}
+    # The clients that run somewhere and use a service offered here.
+    _here: >-
+      {%- set out = [] -%}
+      {%- for c in cluster_bot_access_clients if c.hosts and c.services | intersect(_names) -%}
+      {%- set _ = out.append(c) -%}
+      {%- endfor -%}
+      {{ out }}
 
 - name: Read the bot's public key on its host
   ansible.builtin.slurp:
@@ -25,6 +39,19 @@
   run_once: true  # the same key for every host: no condition of one host's here
   when: cluster_bot_host | length > 0
 
+# Each other client's key on each host it runs on (peer_read: a host that cannot be
+# reached is named and the rest goes on); none until its own role made it.
+- name: Start the list of the other clients' keys
+  ansible.builtin.set_fact:
+    _cluster_bot_access_client_keys: []
+
+- name: Read the other clients' public keys on their hosts
+  ansible.builtin.include_tasks: client_key.yml
+  loop: "{{ cluster_bot_access_clients | selectattr('hosts') | list }}"
+  loop_control:
+    loop_var: cluster_bot_access_client
+    label: "{{ cluster_bot_access_client.name }}"
+
 - name: Create the bot's SSH directory
   ansible.builtin.file:
     path: "{{ cluster_bot_authorized_keys | dirname }}"
@@ -34,18 +61,29 @@
     mode: "0700"
   when: _cluster_bot_access_on
 
-# from= the bot host's cluster address: the key is useless anywhere else.
-- name: Allow the bot's key, for the dispatcher only
+# from= each key's host's cluster address: a key is useless anywhere else. Another
+# client's forced command names its services: the dispatcher serves it those alone.
+- name: Allow the bot's key, for the dispatcher only, and each other client's, for its services
   ansible.builtin.copy:
     dest: "{{ cluster_bot_authorized_keys }}"
     owner: "{{ cluster_bot_user }}"
     group: "{{ cluster_bot_user }}"
     mode: "0600"
     content: |
-      # roles/cluster_bot_access: the cluster bot on {{ cluster_bot_host }}, the services in {{ cluster_bot_serve_dir }} only.
-      {% if cluster_bot_access_key.content is defined %}
-      command="sudo -n {{ cluster_bot_serve }}",restrict,from="{{ _from }}" {{ cluster_bot_access_key.content | b64decode | trim }}
+      # roles/cluster_bot_access: the keys that reach the services in {{ cluster_bot_serve_dir }}, each what it may use.
+      {% if cluster_bot_host and cluster_bot_access_key.content is defined %}
+      # The cluster bot on {{ cluster_bot_host }}: every service here.
+      command="sudo -n {{ cluster_bot_serve }}",restrict,from="{{ _from[cluster_bot_host] }}" {{ cluster_bot_access_key.content | b64decode | trim }}
       {% endif %}
+      {% for read in _cluster_bot_access_client_keys if read.name in _clients %}
+      {% set client = _clients[read.name] %}
+      # {{ client.name }} on {{ read.host }}: {{ client.services | join(', ') }} alone.
+      command="sudo -n {{ cluster_bot_serve }} {{ client.services | join(' ') }}",restrict,from="{{ _from[read.host] }}" {{ read.key }}
+      {% endfor %}
   vars:
-    _from: "{{ (hostvars | cluster_addresses([cluster_bot_host], cluster_networks))[cluster_bot_host] }}"
+    _clients: "{{ dict(_cluster_bot_access_clients_here | map(attribute='name') | zip(_cluster_bot_access_clients_here)) }}"
+    _hosts: >-
+      {{ ([cluster_bot_host] if cluster_bot_host else [])
+         + _cluster_bot_access_client_keys | map(attribute='host') | list }}
+    _from: "{{ hostvars | cluster_addresses(_hosts | unique, cluster_networks) }}"
   when: _cluster_bot_access_on

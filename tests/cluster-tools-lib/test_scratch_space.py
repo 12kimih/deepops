@@ -4,6 +4,8 @@ environment in use), and removed grace_days after it was first listed, unless us
 before, only on enforce; nothing is followed through a link or across a filesystem;
 each person sees their list, what was used since shown as spared."""
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -876,6 +878,148 @@ class AboveFill(Base):
     def write_cfg(self, **extra):
         path = os.path.join(self.tmp.name, "c.json")
         Path(path).write_text(json.dumps({**self.cfg, **extra}))
+        return path
+
+
+class Removed(Base):
+    """What a run removed of each person, by top-level unit, in a record of root's alone
+    (never a metric), for the DM after the run; read here or through the cleanup host's
+    one service, and matched to the metrics by the run's time."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg["removed"] = os.path.join(self.tmp.name, "removed.json")
+
+    def record(self):
+        return json.loads(Path(self.cfg["removed"]).read_text())
+
+    def test_each_persons_top_level_units_largest_first_at_the_metrics_time(self):
+        self.file("alice/run1/out.bin", 70, b"x" * 5)
+        self.file("alice/run2/a/b.bin", 70, b"x" * 30)  # in a folder with something in use
+        self.file("alice/run2/a/c.bin", 70, b"x" * 10)
+        self.file("alice/run2/live.txt", 1)
+        self.file("alice/loose.bin", 70, b"x" * 7)
+        self.file("projects/team/data/d.bin", 70, b"x" * 2)
+        self.run_at(NOW)
+        self.assertEqual(self.record(), {"at": NOW, "people": {}}, "a run that removed nothing says so")
+        self.run_at(NOW + 15 * DAY)
+        record = self.record()
+        self.assertEqual(record["at"], NOW + 15 * DAY)
+        self.assertEqual(record["people"], {"alice": [
+            [self.path("alice/run2") + "/", 40, 2],
+            [self.path("alice/loose.bin"), 7, 1],
+            [self.path("alice/run1") + "/", 5, 1],
+            [self.path("projects/team/data") + "/", 2, 1],
+        ]})  # fmt: skip
+        values = prom.parse(Path(self.cfg["textfile"]).read_text())
+        at = values[prom.key("scratch_space_purge_user_removed_timestamp_seconds", user="alice")]
+        self.assertEqual(int(at), record["at"], "the record and the metric name the same run")
+        self.assertFalse([k for k in values if any(name in ("path", "unit", "part") for name, _ in k[1])
+                          and k[0].startswith("scratch_space_purge")], "no unit in a metric")  # fmt: skip
+
+    def test_the_record_is_roots_alone_and_replaced_whole(self):
+        self.file("alice/run1/out.bin", 70)
+        self.run_at(NOW)
+        self.run_at(NOW + 15 * DAY)
+        self.assertEqual(os.stat(self.cfg["removed"]).st_mode & 0o777, 0o600)
+        self.assertEqual(sorted(n for n in os.listdir(self.tmp.name) if n.startswith(".removed.json")), [],
+                         "written aside and renamed: no partial file left")  # fmt: skip
+        with mock.patch.object(ss, "write_atomic", wraps=ss.write_atomic) as written:
+            self.run_at(NOW + 16 * DAY)
+        self.assertIn(self.cfg["removed"], [c.args[0] for c in written.call_args_list])
+        self.assertEqual(written.call_args_list[-1].kwargs.get("mode"), 0o600)
+
+    def test_a_check_run_writes_no_record_and_a_name_of_any_bytes_is_one_line(self):
+        self.file(os.fsdecode(b"alice/odd\tname\xff/f"), 70)
+        self.run_at(NOW)
+        self.run_at(NOW + 15 * DAY, check=True)
+        self.assertEqual(self.record()["at"], NOW, "a check changes nothing")
+        self.run_at(NOW + 15 * DAY)
+        [[unit, _, _]] = self.record()["people"]["alice"]
+        self.assertEqual(unit, self.path("alice/odd\\tname\\xff") + "/")
+
+    def test_no_record_without_its_path(self):
+        del self.cfg["removed"]
+        self.file("alice/run1/out.bin", 70)
+        self.run_at(NOW)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "removed.json")))
+
+    def test_the_units_of_the_metrics_run_or_none(self):
+        record = {"at": NOW, "people": {"alice": [["/s/alice/b/", 5, 1], ["/s/alice/a/", 9, 2]]}}
+        self.assertEqual(ss.removed_units(record, "alice", NOW + 0.0),
+                         [{"part": "/s/alice/a/", "bytes": 9, "files": 2},
+                          {"part": "/s/alice/b/", "bytes": 5, "files": 1}])  # fmt: skip
+        self.assertEqual(ss.removed_units(record, "bob", NOW), [], "the run removed nothing of bob's")
+        self.assertIsNone(ss.removed_units(record, "alice", NOW + DAY), "a record of another run")
+        self.assertIsNone(ss.removed_units({}, "alice", NOW), "no run recorded yet")
+        self.assertIsNone(ss.removed_units(None, "alice", NOW))
+        self.assertIsNone(ss.removed_units({"at": NOW, "people": {"alice": [["x"]]}}, "alice", NOW))
+
+    def test_the_service_answers_the_record_and_nothing_else(self):
+        self.file("alice/run1/out.bin", 70)
+        self.run_at(NOW)
+        cfg = ss.load_config(self.write_cfg())
+        self.assertEqual(json.loads(ss.serve(cfg, "removed")), self.record())
+        for bad in (None, "", "removed x", "show", "removed;id", "cat /etc/shadow", "removed removed"):
+            with self.subTest(request=bad), self.assertRaises(ss.bot_serve.Error):
+                ss.serve(cfg, bad)
+        os.unlink(self.cfg["removed"])
+        self.assertEqual(ss.serve(cfg, "removed"), "{}", "before the first run")
+        with self.assertRaises(ss.bot_serve.Error):
+            ss.serve(dict(cfg, removed=""), "removed")
+
+    def test_the_command_serves_only_from_its_forced_request(self):
+        self.file("alice/run1/out.bin", 70)
+        self.run_at(NOW)
+        path = self.write_cfg()
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"SSH_ORIGINAL_COMMAND": "removed"}), \
+                contextlib.redirect_stdout(out):  # fmt: skip
+            self.assertEqual(ss.main([path, "serve"]), 0)
+        self.assertEqual(json.loads(out.getvalue()), self.record())
+        with mock.patch.dict(os.environ, {"SSH_ORIGINAL_COMMAND": "removed now"}), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):  # fmt: skip
+            self.assertEqual(ss.main([path, "serve"]), 2)
+        self.assertIn("not a request this key may make", err.getvalue())
+        with contextlib.redirect_stderr(io.StringIO()):
+            for argv in ([path, "serve", "removed"], [path, "removed"], [path], [path, "purge", "serve"]):
+                with self.subTest(argv=argv):
+                    self.assertEqual(ss.main(argv), 2)
+
+    def test_the_report_reads_the_record_here_or_over_the_key(self):
+        self.file("alice/run1/out.bin", 70)
+        self.run_at(NOW)
+        where = {"record": self.cfg["removed"], "key": "/k", "user": "cluster-bot", "known_hosts": "/kh",
+                 "hosts": {"here": "", "there": "192.0.2.9"}}  # fmt: skip
+        self.assertEqual(ss.removed_record(where, "here"), self.record(), "this host: the file itself")
+        with mock.patch.object(ss.proc, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout=json.dumps(self.record()), stderr="")
+            self.assertEqual(ss.removed_record(where, "there"), self.record())
+        argv = run.call_args.args[0]
+        self.assertEqual(
+            argv, ss.bot_serve.client_argv("192.0.2.9", "/k", "cluster-bot", "/kh", "scratch-cleanup removed")
+        )
+        for answer, error in (
+            (mock.Mock(returncode=255, stdout="", stderr="ssh: connect to host: Connection refused\n"), OSError),
+            (mock.Mock(returncode=2, stdout="", stderr="cluster-bot-serve: this host offers no 'scratch-cleanup'\n"),
+             OSError),
+            (mock.Mock(returncode=0, stdout="[1]", stderr=""), ValueError),
+            (mock.Mock(returncode=0, stdout="not json", stderr=""), ValueError),
+        ):  # fmt: skip
+            with self.subTest(answer=answer.stderr or answer.stdout), \
+                    mock.patch.object(ss.proc, "run", return_value=answer), self.assertRaises(error):  # fmt: skip
+                ss.removed_record(where, "there")
+        with mock.patch.object(ss.proc, "run", side_effect=ss.proc.TimeoutExpired("ssh", 30)), \
+                self.assertRaises(OSError):  # fmt: skip
+            ss.removed_record(where, "there")
+        with self.assertRaises(ValueError):
+            ss.removed_record(where, "elsewhere")
+        os.unlink(self.cfg["removed"])
+        self.assertEqual(ss.removed_record(where, "here"), {}, "before the first run")
+
+    def write_cfg(self):
+        path = os.path.join(self.tmp.name, "c.json")
+        Path(path).write_text(json.dumps(self.cfg))
         return path
 
 

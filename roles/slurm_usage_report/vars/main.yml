@@ -45,6 +45,25 @@ slurm_usage_report_runs: >-
           if _slurm_usage_report_notices | bool else [])
        + (_slurm_usage_report_all_runs | selectattr('posts', 'defined') | map(attribute='run') | list
           if _slurm_usage_report_posts | bool else [])) | list }}
+# The scratch cleanup's hosts, whose record of each run's removals the DM after the run
+# lists (cluster_tools.scratch_space removed_record), where the report tells people: on
+# this host it reads the file (address ""), from another it asks that host's service over
+# a key of its own, authorized there for that service alone (roles/cluster_bot_access,
+# slack_defaults cluster_bot_access_clients: usage-report), its host key pinned here.
+_slurm_usage_report_client: "{{ cluster_bot_access_clients | selectattr('name', 'eq', 'usage-report') | first }}"
+_slurm_usage_report_known_hosts: "{{ _slurm_usage_report_client.key | dirname }}/known_hosts"
+_slurm_usage_report_scratch_hosts: >-
+  {{ deepops_component_registry | component_hosts(groups, 'scratch_space', deepops_component_removals)
+     if _slurm_usage_report_tells | bool else [] }}
+_slurm_usage_report_scratch_away: "{{ _slurm_usage_report_scratch_hosts | reject('eq', inventory_hostname) | list }}"
+_slurm_usage_report_scratch_where: >-
+  {{ dict(_slurm_usage_report_scratch_hosts | zip(_slurm_usage_report_scratch_hosts | map('extract',
+       {inventory_hostname: ''} | combine(hostvars | cluster_addresses(_slurm_usage_report_scratch_away, cluster_networks))))) }}
+_slurm_usage_report_scratch_removed: >-
+  {{ {'record': scratch_space_removed_record, 'hosts': _slurm_usage_report_scratch_where,
+      'key': _slurm_usage_report_client.key, 'user': cluster_bot_user, 'known_hosts': _slurm_usage_report_known_hosts}
+     if _slurm_usage_report_scratch_hosts | length > 0 else {} }}
+
 # What this component installs, for its record (roles/component_record). Its state files
 # (when each job turned idle, whom it notified, each person's weeks) are data and stay.
 _slurm_usage_report_units: "{{ slurm_usage_report_runs | map(attribute='unit') | product(['.timer', '.service']) | map('join') | list }}"
@@ -58,7 +77,9 @@ slurm_usage_report_items: >-
        | map('regex_replace', '$', _slurm_usage_report_success.split('{run}')[1]) | list
      + (['file:' ~ _slurm_usage_report_dm_metrics, 'file:' ~ _slurm_usage_report_dm_metrics ~ '.lock']
         if slurm_usage_report_token | length > 0 else [])
-     + (['file:' ~ _slurm_usage_report_purge_told] if _slurm_usage_report_tells | bool else []) }}
+     + (['file:' ~ _slurm_usage_report_purge_told] if _slurm_usage_report_tells | bool else [])
+     + (['file:' ~ _slurm_usage_report_client.key, 'file:' ~ _slurm_usage_report_client.key ~ '.pub',
+         'file:' ~ _slurm_usage_report_known_hosts] if _slurm_usage_report_scratch_away | length > 0 else []) }}
 # Each run's last success, {run} its name (cluster_tools.usage_report succeeded): root's
 # textfile directory, the runs being root's.
 _slurm_usage_report_success: "{{ node_exporter_prom_dir }}/slurm-usage-report-{run}.prom"

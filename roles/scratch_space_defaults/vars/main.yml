@@ -1,0 +1,5 @@
+---
+# What each run of the cleanup removed of each person, by top-level unit (root's alone,
+# beside its state; cluster_tools.scratch_space): the usage report's DM after the run
+# lists it (roles/slurm_usage_report). Role vars: a path, never a setting.
+scratch_space_removed_record: /var/lib/scratch-space/removed.json

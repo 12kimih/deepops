@@ -14,5 +14,7 @@
 # offering role lists cluster_bot_access_items and its service's file
 # (<cluster_bot_serve_dir>/<name>.json) among its items, so roles/component_record
 # removes the service with the role and the shared way in with the last such role.
-# Until the bot's key exists on its host (roles/cluster_bot) nothing gets in.
+# Until the bot's key exists on its host (roles/cluster_bot) nothing gets in. The same
+# way in serves the cluster's other clients (slack_defaults cluster_bot_access_clients),
+# each key forced to the services it names and authorized only where one is offered.
 cluster_bot_access_service: {}
