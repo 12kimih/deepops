@@ -429,6 +429,39 @@ class JobEnvironment(unittest.TestCase):
         self.assertEqual(auth.parent, work, "on the shared work directory the node sees")
 
 
+class CudaDefault(unittest.TestCase):
+    """The default CUDA module is what `module load cuda` loads (2026-12-15: a .modulerc
+    named 13.0, `module -t avail` marked nothing, and the step judged 13.5)."""
+
+    AVAIL = "/sw/modules/all:\ncuda/12.9\ncuda/13.0.3(@cuda/13.0)\ncuda/13.0\ncuda/13.5\n"
+
+    def check(self, loads, branch=580):
+        ctx = vup.Context(args(), Path(tempfile.gettempdir()))
+
+        def run(argv, timeout=60, env=None, input=None):
+            script = argv[-1]
+            if "module -t avail" in script:
+                return 0, self.AVAIL, ""
+            if "module load cuda" in script:
+                return (0, f"{loads}\n", "") if loads else (1, "", "")
+            return 1, "", ""
+
+        prom = mock.Mock()
+        with (
+            mock.patch.object(ctx, "run", run),
+            mock.patch.object(vup, "prometheus", return_value=prom),
+            mock.patch.object(vup, "driver_branches", return_value={"node1": branch}),
+        ):
+            return vup.STEPS["cuda_default_vs_driver"].func(ctx)  # as the run calls it
+
+    def test_the_loaded_default_is_judged_not_the_highest(self):
+        self.assertIn("cuda/13.0", self.check("cuda/13.0"))
+        with self.assertRaises(vup.Fail):
+            self.check("cuda/13.5")
+        with self.assertRaises(vup.Fail):
+            self.check("")
+
+
 class NodesInService(unittest.TestCase):
     """A tier fails when a node its jobs ran on no longer takes jobs once their epilogs
     are done, and judges only after them."""

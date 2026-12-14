@@ -317,7 +317,7 @@ def lmod(ctx, script, timeout=120):
 
 
 def modules(ctx):
-    """The modules `module -t avail` lists: (all, defaults)."""
+    """The modules `module -t avail` lists: (all, the ones it marks default)."""
     rc, out, err = lmod(ctx, "module -t avail 2>&1")
     if rc != 0 or "command not found" in out:
         raise Fail("module avail failed in a login shell: " + last_line(out))
@@ -433,18 +433,28 @@ def prometheus(ctx):
     return Prometheus(url)
 
 
+def loaded_default(ctx, name):
+    """The module `module load NAME` loads, as Lmod chooses it (a default a .modulerc names,
+    which `module -t avail` does not mark, else the highest version), or None."""
+    rc, out, _ = lmod(ctx, f"module load {name} >/dev/null 2>&1 && module -t list 2>&1")
+    loaded = [ln.strip() for ln in out.splitlines() if ln.strip().split("/")[0] == name]
+    return loaded[0] if rc == 0 and loaded else None
+
+
 @step("cuda_default_vs_driver", "local", covers=[r"module load cuda"], needs=("module_avail",))
 def cuda_default_vs_driver(ctx):
     """The default CUDA module is not newer than what the nodes' driver serves: code
     built with it as PTX for a GPU the toolkit has no SASS for needs a driver at least as
-    new (CUDA minor version compatibility)."""
-    names, defaults = modules(ctx)
-    cuda = [n for n in defaults if n.split("/")[0] == "cuda"]
-    if not cuda:
-        cuda_names = sorted((n for n in names if n.split("/")[0] == "cuda"), key=module_version)
-        if not cuda_names:
-            raise Skip("no cuda module")
-        cuda = cuda_names[-1:]  # Lmod loads the highest version when none is marked
+    new (CUDA minor version compatibility). The default is what `module load cuda` loads:
+    guessed from `module -t avail` as the highest, it was cuda/13.5 where the site's
+    .modulerc named 13.0 (2026-12-15)."""
+    names, _ = modules(ctx)
+    if not any(n.split("/")[0] == "cuda" for n in names):
+        raise Skip("no cuda module")
+    default = loaded_default(ctx, "cuda")
+    if default is None:
+        raise Fail("`module load cuda` loads no cuda module")
+    cuda = [default]
     from cluster_tools.prometheus import Error as PromError
 
     try:
