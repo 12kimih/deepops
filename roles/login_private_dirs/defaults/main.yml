@@ -27,10 +27,10 @@ login_private_dirs_state: present
 # roles/slurm sets on a login node, since Rocky Linux's default keeps it).
 login_private_dirs_paths: [/tmp, /var/tmp]
 
-# The people who administer the host, deploys included. In a login with its own
-# directories a mount, an unmount or a remount, sudo's too, stays in that login and never
-# reaches the host, and the services' /tmp is out of sight.
-login_private_dirs_admins: []
+# The people who administer the host, deploys included: the roster's administrators. In
+# a login with its own directories a mount, an unmount or a remount, sudo's too, stays in
+# that login and never reaches the host, and the services' /tmp is out of sight.
+login_private_dirs_admins: "{{ people_admins }}"
 # Accounts whose logins keep the shared directories, the ones the host has: root (sudo -i
 # keeps the caller's), the service accounts, whose logins are keys with forced commands,
 # and the administrators. Who joins them gets back what is in their instance.

@@ -57,6 +57,12 @@ mapping-keys
 cluster-names
            cluster_info's name and title follow the one scheme of names
            (cluster_tools.site.names: <org>-cluster, '<Org> cluster').
+reach      every role default a config's value reads (through other config values too)
+           is loaded wherever the setting is read: each role reading the setting has the
+           role defining it among its dependencies, all the way down, or deploy_defaults
+           (every deploy play's first role) has it. Else the deploy stops
+           there on an undefined variable (2026-12-14: login_private_dirs_admins read
+           people_admins, which no role of that play defined).
 duplicates no variable file sets a key twice in one mapping: Ansible keeps the last and
            only warns, so the first value is lost without a failure.
 broadcast  no config value mentions a whole channel (<!channel>, <!here>, <!everyone>):
@@ -94,6 +100,8 @@ import tokenize
 from pathlib import Path
 
 from ansible.plugins.inventory import detect_range, expand_hostname_range
+import jinja2
+import jinja2.meta
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
@@ -990,6 +998,8 @@ def check_cluster_names():
 # deploy time (a login banner that named a key moved elsewhere failed every node).
 REFERENCE = re.compile(r"\b([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\b(?!\s*\()")
 JINJA = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
+# Only parsed, never rendered: Ansible's filters and tests need not be known.
+JINJA_ENV = jinja2.Environment()
 QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")  # a path or a word in a template, not a reference
 
 
@@ -1029,6 +1039,148 @@ def check_mapping_keys():
                                     private,
                                 )
                             )
+    return problems
+
+
+def role_closures():
+    """{role: itself and every role its meta dependencies load, all the way down}."""
+    deps = {}
+    for path in tracked("roles/*/meta/main.yml"):
+        parts = Path(path).parts
+        role = parts[parts.index("roles") + 1]
+        data = settings.load(Path(path).read_text()) or {}
+        listed = data.get("dependencies") or [] if isinstance(data, dict) else []
+        deps[role] = [d.get("role") if isinstance(d, dict) else d for d in listed]
+
+    def walk(role, seen):
+        for dep in deps.get(role, []):
+            if isinstance(dep, str) and dep not in seen:
+                seen.add(dep)
+                walk(dep, seen)
+        return seen
+
+    return {role: walk(role, {role}) for role in deps}
+
+
+# Where a role's own files read a setting: everything Ansible renders (a library's Python
+# is handed values, never templates), and in them only what is evaluated: the templates'
+# expressions and the conditions Ansible reads as bare expressions, never a message that
+# names a setting.
+ROLE_READ_DIRS = ("defaults", "vars", "tasks", "handlers", "templates", "meta")
+BARE = ("when", "that", "failed_when", "changed_when", "until")
+WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def evaluated_words(node, bare=False):
+    """The identifiers NODE (parsed YAML) evaluates."""
+    if isinstance(node, str):
+        return set(WORD.findall(node if bare else " ".join(JINJA.findall(node))))
+    if isinstance(node, dict):
+        return set().union(set(), *(evaluated_words(v, bare or k in BARE) for k, v in node.items()))
+    if isinstance(node, list):
+        return set().union(set(), *(evaluated_words(v, bare) for v in node))
+    return set()
+
+
+def role_words():
+    """{role: every identifier its rendered files evaluate}."""
+    words = {}
+    for path in tracked("roles"):
+        parts = Path(path).parts
+        at = parts.index("roles")
+        if len(parts) < at + 4 or parts[at + 2] not in ROLE_READ_DIRS:
+            continue
+        try:
+            text = Path(path).read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        if path.suffix in (".yml", ".yaml") and parts[at + 2] != "templates":
+            try:
+                found_words = evaluated_words(settings.load(text))
+            except Exception:  # a file YAML cannot read is read as a template
+                found_words = set(WORD.findall(" ".join(JINJA.findall(text))))
+        else:
+            found_words = set(WORD.findall(" ".join(JINJA.findall(text))))
+        words.setdefault(parts[at + 1], set()).update(found_words)
+    return words
+
+
+def names_read(value):
+    """The variables VALUE's templates read (a mapping's and a list's values too)."""
+    if isinstance(value, str):
+        if "{{" not in value and "{%" not in value:
+            return set()
+        try:
+            return set(jinja2.meta.find_undeclared_variables(JINJA_ENV.parse(value)))
+        except jinja2.TemplateSyntaxError:
+            return set()
+    if isinstance(value, dict):
+        return set().union(set(), *(names_read(v) for v in value.values()))
+    if isinstance(value, list):
+        return set().union(set(), *(names_read(v) for v in value))
+    return set()
+
+
+def check_reach():
+    owner_map = settings.owners()
+    closures = role_closures()
+    words = role_words()
+    # Every deploy play's first role (tests/platforms): what it loads is everywhere.
+    always = closures.get("deploy_defaults", set())
+    problems = []
+    for label, tree, private in configs():
+        sets = {}
+        for rel in settings.var_files(tree.files()):
+            data = settings.load(tree.text(rel) or "") or {}
+            if isinstance(data, dict):
+                for name, value in data.items():
+                    sets.setdefault(name, []).append((rel, value))
+
+        def needs(name, seen):
+            """The role defaults NAME's values read, through the config's own settings."""
+            out = set()
+            for _rel, value in sets.get(name, []):
+                for ref in names_read(value) - seen:
+                    seen.add(ref)
+                    if ref in sets:
+                        out |= needs(ref, seen)
+                    elif ref in owner_map:
+                        out.add(ref)
+            return out
+
+        for name, defs in sorted(sets.items()):
+            if name not in owner_map:
+                continue
+            wanted = needs(name, {name})
+            if not wanted:
+                continue
+            # The roles that read it (its owner when only playbooks do).
+            readers = {r for r, held in words.items() if name in held} or owner_map[name].roles
+            for role in sorted(readers):
+                loaded = closures.get(role, {role}) | always
+                for ref in sorted(wanted):
+                    if owner_map[ref].roles & loaded:
+                        continue
+                    for rel, _value in defs:
+                        line = next(
+                            (
+                                n
+                                for n, text in enumerate((tree.text(rel) or "").splitlines(), 1)
+                                if text.startswith(name + ":")
+                            ),
+                            1,
+                        )
+                        problems.append(
+                            found(
+                                "reach",
+                                f"{label}/{rel}",
+                                line,
+                                f"{name} reads {ref} ({', '.join(sorted(owner_map[ref].roles))}), "
+                                f"which roles/{role}, which reads it, does not load: depend on it there, "
+                                f"or set the value without it",
+                                private,
+                            )
+                        )
     return problems
 
 
@@ -1072,6 +1224,7 @@ CHECKS = {
     "proxy-credentials": check_proxy_credentials,
     "broadcast": check_broadcast,
     "mapping-keys": check_mapping_keys,
+    "reach": check_reach,
     "shadow": check_shadow,
     "copies": check_copies,
     "channel-ids": check_channel_ids,

@@ -509,6 +509,46 @@ class Shadow(unittest.TestCase):
         self.assertTrue(any("config.example/group_vars: k8s.yaml, k8s.yml" in f for f in found), found)
 
 
+class Reach(Configs):
+    """2026-12-14: a site set login_private_dirs_admins to people_admins, which only
+    people_defaults defines and no role of the login-private-dirs play loaded: the deploy
+    stopped there on an undefined variable."""
+
+    OWNERS = {
+        "admins": cl.settings.Owner(["roles/reader/defaults/main.yml"], []),
+        "people_admins": cl.settings.Owner(["roles/people_defaults/defaults/main.yml"], []),
+        "plain": cl.settings.Owner(["roles/other/defaults/main.yml"], 1),
+    }
+
+    def check(self, closures, site):
+        self.write(None, site)
+        words = {"reader": {"admins"}, "other": {"plain"}}
+        with (
+            mock.patch.object(cl, "role_closures", return_value=closures),
+            mock.patch.object(cl, "role_words", return_value=words),
+        ):
+            return cl.check_reach()
+
+    def test_a_default_the_reading_role_does_not_load_is_reported(self):
+        site = 'mine: "{{ people_admins }}"\nadmins: "{{ mine + [\'x\'] }}"\n'
+        found = self.check({"reader": {"reader"}, "deploy_defaults": {"deploy_defaults"}}, site)
+        # Through the site's own setting too; a private config is named by place only.
+        self.assertEqual(found, ["reach: config/group_vars/all.yml:2"])
+
+    def test_one_its_dependencies_or_every_play_loads_passes(self):
+        site = 'admins: "{{ people_admins }}"\nplain: "{{ 2 }}"\n'
+        for closures in (
+            {"reader": {"reader", "people_defaults"}},
+            {"reader": {"reader"}, "deploy_defaults": {"deploy_defaults", "people_defaults"}},
+        ):
+            with self.subTest(closures=closures):
+                self.assertEqual(self.check(closures, site), [])
+
+    def test_only_what_is_evaluated_counts_as_a_read(self):
+        node = {"fail_msg": "set admins", "when": "admins | length > 0", "msg": "{{ plain }}"}
+        self.assertEqual(cl.evaluated_words(node), {"admins", "length", "plain"})
+
+
 class Usage(unittest.TestCase):
     def test_every_check_is_described_in_the_usage(self):
         """2026-12-14: the usage listed 14 of 21 checks; each is described by its name at

@@ -13,8 +13,10 @@
     - role: deploy_defaults
     - role: login_private_dirs
       login_private_dirs_state: "{{ deepops_components.login_private_dirs | component_phase(deepops_phase) }}"
+  # people: the administrators who keep the shared directories come from the roster.
   tags:
     - login-private-dirs
+    - people
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:
