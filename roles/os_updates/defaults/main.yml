@@ -40,6 +40,7 @@ os_updates_held_back:
   "rpcbind": NFS's port mapper
   "mariadb-*": a stateful database (slurmdbd's accounting store)
   "slapd*": a stateful database (the directory roles/ldap_server runs)
+  "389-ds-base*": a stateful database (the directory roles/ldap_server runs on the RHEL family)
   "docker-ce*": the container engine; its postinst restarts it under the containers
   "containerd*": the container runtime under Docker; its postinst restarts it
   "enroot*": the container tool jobs run, with its capabilities

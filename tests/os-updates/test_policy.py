@@ -52,12 +52,13 @@ SAMPLES = [
     "libssl3t64",
     "mariadb-server",
     "slapd",
+    "389-ds-base",
 ]
 # The distribution packages of stateful data stores (databases, directories, key-value
 # stores): their maintainer scripts stop and start them and may migrate their data on an
 # upgrade, so each one a role installs is held back.
 STATEFUL = re.compile(
-    r"\b(mariadb-server|mysql-server|postgresql(?:-\d+)?|redis-server|valkey-server|slapd|etcd(?:-server)?"
+    r"\b(mariadb-server|mysql-server|postgresql(?:-\d+)?|redis-server|valkey-server|slapd|389-ds-base|etcd(?:-server)?"
     r"|mongodb(?:-org)?(?:-server)?|influxdb2?|memcached|clickhouse-server)\b"
 )
 
