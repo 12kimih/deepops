@@ -44,12 +44,14 @@ import cli  # noqa: E402
 import component_playbooks  # noqa: E402
 import repo_files  # noqa: E402
 import settings  # noqa: E402
+import yaml_load  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config"
 BEHIND = "deepops:component_behind:info"
 HELD = "count by (component, reason) (deepops_component_held_info)"
 UNREPORTED = "deepops:component_record_unreported:info"
+RULES = ROOT / "roles/prometheus/files/rules"
 # The component whose deploy exports every component record to the monitoring
 # (roles/os_updates, os-updates-metrics): until it runs on a host, nothing there can be
 # compared, and a host none of whose components were judged was read as converged.
@@ -373,13 +375,26 @@ def undeployed(state, hosts):
     return behind, held
 
 
+def rule(record, rules=RULES):
+    """The expression of the recording rule RECORD in this checkout's rules, to ask as it
+    is: a Prometheus whose rules are older than the checkout's answers it too."""
+    for path in sorted(Path(rules).glob("*.yml")):
+        for group in (yaml_load.load(path.read_text()) or {}).get("groups") or []:
+            for r in group.get("rules") or []:
+                if r.get("record") == record:
+                    return r["expr"]
+    raise KeyError(f"no recording rule {record} in {rules}")
+
+
 def monitoring(config_dir=CONFIG, say=print, **kw):
     """The metrics' label sets, with this checkout's expected state: what is behind, what
     the site holds back, from every Prometheus that watches some host; and the hosts that
     export no component record, said. Where Prometheus was never deployed there is nothing
     to ask: each host it would watch is new, and everything the deploy gives it is behind
     (undeployed()). A host that answers and exports no record is judged so by the rules
-    themselves (deepops:component_record_unreported:info)."""
+    themselves (deepops:component_record_unreported:info), asked as this checkout's rules
+    have it (rule()) and judged here as a new one is: a Prometheus whose rules predate it
+    would say nothing of them."""
     behind, held, unreported = [], [], []
     m = Monitoring(config_dir, **kw)
     deployed = m.deployed()
@@ -394,12 +409,13 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
     if live:
         m.refresh(live)
         found.append([m.ask(live, BEHIND), m.ask(live, HELD)])
-        silent = sorted({s["host"] for s in m.ask(live, UNREPORTED)} - set(unreported))
+        silent = sorted({s["host"] for s in m.ask(live, rule(UNREPORTED))} - set(unreported))
         if silent:
             say(
                 f"{', '.join(silent)} export no component record ({RECORDER} not deployed there): nothing "
                 f"there can be compared, so all it should have counts as behind, {RECORDER} first"
             )
+            found.append(undeployed(m.state, silent))
             unreported += silent
     for pair in found:
         for into, got in zip((behind, held), pair):

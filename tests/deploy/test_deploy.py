@@ -197,7 +197,9 @@ class Monitor(unittest.TestCase):
                 out = {h: {"content": text.decode()} for h in hosts}
             elif a[3] == "ansible.builtin.copy":
                 out = {h: {"changed": False} for h in hosts}
-            elif urllib.parse.quote(deploy.UNREPORTED) in Path(a[7].removeprefix("@")).read_text():
+            elif "os_updates_component_source_info" in urllib.parse.unquote(
+                Path(a[7].removeprefix("@")).read_text()
+            ):
                 out = {h: {"json": {"data": {"result": []}}} for h in hosts}
             else:
                 out = {h: held for h in hosts}
@@ -291,7 +293,7 @@ class Monitor(unittest.TestCase):
         config, state = self.servers()
 
         def ask(self, prometheuses, expr):
-            if expr == deploy.UNREPORTED:
+            if expr == deploy.rule(deploy.UNREPORTED):
                 return [{"host": "s1"}, {"host": "s3"}]
             if expr == deploy.BEHIND:
                 return [{"host": "s1", "component": "os_updates", "reason": "never",
@@ -304,6 +306,14 @@ class Monitor(unittest.TestCase):
             said = []
             behind, held, unreported = deploy.monitoring(config, say=said.append, state=state)
         self.assertEqual(unreported, ["s1", "s3"])
+        # judged here as a new host is: a Prometheus whose rules predate the record says
+        # nothing of them
+        new = {(s["host"], s["component"]): s["playbook"] for s in behind}
+        self.assertEqual(new[("s3", "os_updates")], "playbooks/generic/os-updates.yml")
+        self.assertIn(("s1", "sshd"), new)
+        self.assertIn("os_updates_component_source_info", deploy.rule(deploy.UNREPORTED))
+        with self.assertRaises(KeyError):
+            deploy.rule("deepops:no_such:info")
         self.assertEqual(
             said,
             ["s1, s3 export no component record (os_updates not deployed there): nothing there can be "
