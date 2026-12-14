@@ -82,8 +82,10 @@ def names(text):
 
 
 def same_text(want, have):
-    """Slurm stores QoS and account descriptions lowercased, so compare without case."""
-    return (want or "").casefold() == (have or "").casefold()
+    """Slurm stores QoS and account descriptions lowercased, and with each single quote
+    made a backtick (26.05.6: "every member's gpu jobs" read back as "every member`s gpu
+    jobs"), so compare them as stored."""
+    return (want or "").casefold().replace("'", "`") == (have or "").casefold()
 
 
 # --- the kinds of value ------------------------------------------------------------------

@@ -213,6 +213,11 @@ class Plan(unittest.TestCase):
         )
         self.assertIn(["modify", "qos", "where", "name=high_a", "set", "preempt="], cmds)
 
+    def test_a_description_is_compared_as_slurm_stores_it(self):
+        # Lowercased, each single quote a backtick: the same description, read back.
+        self.assertTrue(spec_utils.same_text("Every member's GPU jobs", "every member`s gpu jobs"))
+        self.assertFalse(spec_utils.same_text("Every member's GPU jobs", "every member`s cpu jobs"))
+
     def test_new_member_gets_an_association(self):
         s = copy(SPEC)
         s["accounts"]["a"]["members"].append("carol")
