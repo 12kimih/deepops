@@ -62,10 +62,10 @@ slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
 slurm_usage_report_io_schedule: "*:0/5"
 
 # The SSH rate notices (systemd OnCalendar, every 5 minutes; roles/ssh_rate, while
-# slurm_enable_ssh_rate is on): a person whose new SSH sessions on a login node reach the
-# warning level is sent a DM, again by the resource tier while it lasts; one whose new
-# logins are refused, a DM at once, again at most by the resource tier however often the blocks
-# recur. The administrators read them in the notices' log, no channel line.
+# slurm_enable_ssh_rate is on): a person whose new logins are refused gets a DM at once,
+# again at most by the resource tier however often the blocks recur; the warning level
+# gets none (owner 2026-12-14). The administrators read them in the notices' log, no
+# channel line.
 slurm_usage_report_ssh_schedule: "*:0/5"
 
 # The alerts that name a person (systemd OnCalendar, every 5 minutes): one about what one

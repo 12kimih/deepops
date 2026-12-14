@@ -75,13 +75,13 @@ class Run(unittest.TestCase):
             report.ssh(cfg, mock.Mock(dry_run=False, to=None))
         return posted
 
-    def test_a_warning_hourly_and_a_refusal_hourly_and_no_channel_line(self):
+    def test_a_refusal_hourly_no_warning_and_no_channel_line(self):
+        """Owner 2026-12-14: no notice at the warning level; a refusal is told."""
         text = counts({"kim": 95, "lee": 120, "park": 12}, blocked=("lee",))
         with tempfile.TemporaryDirectory() as d:
             posted = self.run_ssh(text, d)
-            to = sorted(p[0] for p in posted)
-            self.assertEqual(to, ["UKIM", "ULEE"], "park is below the warning; the DM log has them, no line")
-            lee = next(t for m, t in posted if m == "ULEE")
+            self.assertEqual([p[0] for p in posted], ["ULEE"], "kim at the warning level: nothing sent")
+            lee = posted[0][1]
             self.assertIn("새 SSH 접속 차단", lee)
             self.assertIn(
                 "까지\n이유: 최근 10분 새 접속 120번 (차단 기준 100번)", lee, "the real count, not the level"
@@ -92,27 +92,19 @@ class Run(unittest.TestCase):
             self.assertEqual(
                 self.run_ssh(later, d, NOW + 1200), [], "a new block within the hour is not told again"
             )
-            calm = counts({"kim": 12, "lee": 12})
-            self.assertEqual(self.run_ssh(calm, d, NOW + 1500), [], "the block over, nobody at the level")
-            self.assertEqual(
-                self.run_ssh(later, d, NOW + 1800), [], "blocked again after a calm run: not told again"
-            )
             again = self.run_ssh(later, d, NOW + 3600)
-            self.assertEqual(sorted(p[0] for p in again), ["UKIM", "ULEE"], "both again an hour on")
+            self.assertEqual([p[0] for p in again], ["ULEE"], "again an hour on")
 
-    def test_a_refusal_after_a_warning_is_told_at_once(self):
-        """A level going up is told at once (owner 2026-12-03), whatever the warning's tier."""
+    def test_a_record_of_a_warning_is_forgotten(self):
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual([p[0] for p in self.run_ssh(counts({"kim": 95}), d)], ["UKIM"])
-            blocked = counts({"kim": 120}, blocked=("kim",), start=NOW + 300)
-            posted = self.run_ssh(blocked, d, NOW + 300)
-            self.assertEqual([p[0] for p in posted], ["UKIM"])
-            self.assertIn("새 SSH 접속 차단", posted[0][1])
+            Path(d, "ssh.json").write_text(json.dumps({"told": {"ssh warn login kim": NOW - 60}}))
+            self.assertEqual(self.run_ssh(counts({"kim": 95}), d), [])
+            self.assertEqual(json.loads(Path(d, "ssh.json").read_text())["told"], {})
 
     def test_a_person_not_linked_to_slack_is_not_recorded_as_told(self):
         """Owner 2026-12-06: told is a DM Slack confirmed. One for a person with no Slack
         member reached no one: it is no notice, and the next run tries again."""
-        text = counts({"zed": 95, "kim": 95})
+        text = counts({"zed": 120, "kim": 120}, blocked=("zed", "kim"))
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual([p[0] for p in self.run_ssh(text, d)], ["UKIM"])
             told = json.loads(Path(d, "ssh.json").read_text())["told"]

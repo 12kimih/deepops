@@ -462,26 +462,21 @@ def scratch_figures(data):
 
 def ssh_rate_rule(data):
     """The rule on how often one person opens new SSH sessions (ssh_rate_mode: refuse,
-    or warn, which only counts and tells)."""
+    or warn, which only counts and shows). No notice comes at the warning level (owner
+    2026-12-14): the page says none."""
     r = rule(data, "ssh-rate")
     if not r["active"]:
         return "새 SSH 접속의 빈도에 따로 한도는 없습니다.\n"
     v = r["values"]
-    warn = count(v["ssh_rate_warn_sessions"], "번")  # the gate's own (deepops cluster_tools.ssh_rate)
     text = (
         f"한 사람이 **{v['ssh_rate_window_minutes']}분 동안 새 SSH 접속을 {count(v['ssh_rate_refuse_sessions'], '번')}** "
         "넘게 열면"
     )
     if v["ssh_rate_mode"] != "refuse":
-        if not tells(data):
-            return text + f" {command(data, 'usage:login-node')}에 표시됩니다. 접속은 막지 않습니다.\n"
-        return text + f" {told(data)} 알려 드립니다.\n"
-    # Nobody told (none): the refusal is said to the client at its login, nothing ahead.
-    ahead = f" {warn}이 되면 {told(data)} 미리 알려 드립니다." if tells(data) else ""
+        return text + f" {command(data, 'usage:login-node')}에 표시됩니다. 접속은 막지 않습니다.\n"
     return (
         text + f" 새 접속이 **{v['ssh_rate_block_minutes']}분 동안 차단**됩니다. 차단 중에 계속 시도하면 "
-        f"최대 {v['ssh_rate_block_max_minutes']}분까지 늘어납니다. 열려 있는 접속은 유지됩니다."
-        f"{ahead}\n"
+        f"최대 {v['ssh_rate_block_max_minutes']}분까지 늘어납니다. 열려 있는 접속은 유지됩니다.\n"
     )
 
 

@@ -115,9 +115,12 @@ class Blocks(unittest.TestCase):
         self.assertIn("**10분 동안 새 SSH 접속을 100번**", ssh)
         self.assertIn("**10분 동안 차단**", ssh)
         self.assertIn("최대 60분", ssh)
-        self.assertIn("90번이 되면 DM으로 미리", ssh)
-        warn = blocks.body(self.ruled("ssh-rate", ssh_rate_mode="warn"), "rule:ssh-rate")
+        self.assertNotIn("미리", ssh, "no notice at the warning level (owner 2026-12-14)")
+        warn = blocks.body(dict(self.ruled("ssh-rate", ssh_rate_mode="warn"),
+                                commands={**DATA["commands"], **NobodyTold.USAGE}), "rule:ssh-rate")  # fmt: skip
         self.assertNotIn("차단", warn, "a rule that only counts refuses nothing")
+        self.assertIn("`usage login-node`에 표시됩니다", warn)
+        self.assertNotIn("알려", warn)
         self.assertIn("한도는 없습니다", blocks.body(self.ruled("ssh-rate", active=False), "rule:ssh-rate"))
         capped = dict(DATA, policy=dict(DATA["policy"], max_submit_jobs=500))
         self.assertIn("**500개**", blocks.body(capped, "rule:queued-jobs"))

@@ -56,8 +56,8 @@ CONFIG_OPTIONAL = {"warn_fraction": (int, float)}
 # (2026-12-09); every config since gives warn_fraction.
 CONFIG_RETIRED = {"warn_sessions": "2026-12-10"}
 REFUSE = 77  # the gate's one refusal; any other exit allows
-# refuse: past the level a new login is refused; warn: counted, shown and told, never
-# refused (a first deploy that measures before it acts).
+# refuse: past the level a new login is refused; warn: counted and shown, never refused
+# nor told (a first deploy that measures before it acts).
 MODES = ("refuse", "warn")
 MINUTE = 60
 # The first words of the refusal, quoted by the user docs (site.json messages.ssh_rate).

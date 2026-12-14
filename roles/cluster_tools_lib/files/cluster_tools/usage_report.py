@@ -34,9 +34,9 @@ cancel on, cancels their largest jobs there in the run that finds they held it
 io_cancel_after_hours, then tells them by DM. No DM comes before the cancel (owner
 2026-12-14).
 
-With --ssh it tells each person who opens new SSH sessions on a login node at the
-warning level (cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM, again at its
-tier's repeat while it lasts, and each whose new logins are refused the same way.
+With --ssh it tells each person whose new logins on a login node are refused
+(cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM, again at its tier's repeat
+while it lasts. The warning level is shown (`usage`), never sent (owner 2026-12-14).
 
 With --alerts it cancels each job holding a number of GPUs on a node outside the site's
 counts (gpu_per_node, cancel_over_counts) and tells each person an alert names (a
@@ -1503,24 +1503,20 @@ def rule_cancelled(cfg, recorded):
     return out
 
 
-def ssh_text(login, host, n, warn, refuse, window, until=None):
-    """The DM of a person at the warning level, or (UNTIL) whose new logins are refused:
-    the login node first, then the facts (ssh_rate.refused_text for a refusal)."""
-    head = (
-        f"`{host}` {ssh_rate.refused_text(window, max(n, refuse), refuse, until)}"
-        if until
-        else f"`{host}` 새 SSH 접속: 최근 {window}분 {n}번 (차단 기준 {refuse}번)"
-    )
-    return head
+def ssh_text(host, n, refuse, window, until):
+    """The DM of a person whose new logins are refused until UNTIL: the login node
+    first, then the facts (ssh_rate.refused_text)."""
+    return f"`{host}` {ssh_rate.refused_text(window, max(n, refuse), refuse, until)}"
 
 
 def ssh(cfg, args):
-    """The SSH rate notices (cluster_tools.ssh_rate's metrics, from every login node): at
-    the warning level a DM, again at its tier's repeat while it lasts; a refusal, a DM at
-    once (a level up), again at most at its tier's repeat however often the blocks come
-    back (someone cycling through blocks all day was told each one). Nothing goes to the administrators'
-    channel: each notice is in their log. A preview prints to --to and records nothing; one
-    failed DM does not stop the others, and the run fails naming them."""
+    """The SSH rate notices (cluster_tools.ssh_rate's metrics, from every login node): a
+    refusal, a DM at once, again at most at its tier's repeat however often the blocks
+    come back (someone cycling through blocks all day was told each one). The warning
+    level gets none (owner 2026-12-14: no notice ahead). Nothing goes to the
+    administrators' channel: each notice is in their log. A preview prints to --to and
+    records nothing; one failed DM does not stop the others, and the run fails naming
+    them."""
     if not cfg["ssh_rate"]:
         return
     from .disk_report import series
@@ -1528,39 +1524,33 @@ def ssh(cfg, args):
     prom = Prometheus(cfg["prometheus_url"])
     now = time.time()
     counts = series(prom, "ssh_rate_new_sessions", ("user",))
-    warn = {k[0]: v for k, v in series(prom, "ssh_rate_warn_sessions", ()).items()}
     refuse = {k[0]: v for k, v in series(prom, "ssh_rate_refuse_sessions", ()).items()}
     window = {k[0]: v for k, v in series(prom, "ssh_rate_window_seconds", ()).items()}
     starts = series(prom, "ssh_rate_block_start_seconds", ("user",))
     untils = series(prom, "ssh_rate_blocked_until_seconds", ("user",))
-    over = [(host, user, n) for (host, user), n in sorted(counts.items())
-            if host in warn and n >= warn[host] and (host, user) not in starts]  # fmt: skip
     blocked = [(host, user, int(start)) for (host, user), start in sorted(starts.items())]
     slack = client(cfg, args)
     path, state = side_state(cfg, "ssh.json")
     cache, told = state.get("users", {}), state.get("told", {})
-    warn_keys = [f"ssh warn {h} {u}" for h, u, _ in over]
+    # A record of a warning (before 2026-12-14) has no notice any more: forgotten.
+    told = {k: v for k, v in told.items() if not k.startswith("ssh warn ")}
     block_keys = [f"ssh block {h} {u}" for h, u, _ in blocked]
     due = set(
         notices.due(
-            warn_keys + block_keys,
+            block_keys,
             told,
             now,
-            lambda key: notices.repeat_seconds(
-                "ssh-block" if key.startswith("ssh block") else "ssh-warn", cfg["notice_repeat_hours"]
-            ),
+            notices.repeat_seconds("ssh-block", cfg["notice_repeat_hours"]),
             leeway=RUN_LEEWAY,
         )  # fmt: skip
     )
     texts = []
-    for (host, user, n), k in zip(over, warn_keys):
-        texts.append((k, user, ssh_text(user, host, int(n), int(warn[host]), int(refuse.get(host, 0)),
-                                        int(window.get(host, 0) // 60))))  # fmt: skip
     for (host, user, start), k in zip(blocked, block_keys):
         until = dates.moment(untils.get((host, user), start), now)
         n = int(counts.get((host, user), 0))
-        texts.append((k, user, ssh_text(user, host, n, int(warn.get(host, 0)), int(refuse.get(host, 0)),
-                                        int(window.get(host, 0) // 60), until=until)))  # fmt: skip
+        texts.append(
+            (k, user, ssh_text(host, n, int(refuse.get(host, 0)), int(window.get(host, 0) // 60), until))
+        )
     if args.to:
         for _, _, text in texts:
             to_channel(slack, args.to, "", text, cls="report")

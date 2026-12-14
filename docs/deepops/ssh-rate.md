@@ -14,15 +14,16 @@ and log in again from a new connection before closing it.
 
 | Setting | Default | |
 |---|---|---|
-| `ssh_rate_mode` | `refuse` | `warn` counts, shows and tells, never refuses |
+| `ssh_rate_mode` | `refuse` | `warn` counts and shows, never refuses nor tells |
 | `ssh_rate_refuse_sessions` | 100 | new sessions within the window that refuse a new login |
 | `ssh_rate_window_minutes` | 10 | |
 | `ssh_rate_block_minutes` | 10 | how long a refusal lasts |
 | `ssh_rate_block_max_minutes` | 60 | the longest a retrying client is kept out |
 | `ssh_rate_exempt_users` | the roster's administrators | never counted |
 
-The warning comes at `cluster_user_warn_fraction` of the refuse level, the level every
-rule warns at. Past the refuse level a new login is refused for `ssh_rate_block_minutes`.
+The warning level is `cluster_user_warn_fraction` of the refuse level, the level every
+rule warns at; it is shown (`usage login-node`, the bot, `SshSessionRateHigh` for the
+administrators) and sent to no one (owner 2026-12-14: no notice ahead). Past the refuse level a new login is refused for `ssh_rate_block_minutes`.
 A client that keeps trying while refused (as many attempts as the refuse level within
 the window) is kept out for another block, up to `ssh_rate_block_max_minutes` from its
 start, so a person who stops is free when the block ends and only a loop stays out:
@@ -55,8 +56,8 @@ PAM's account messages as a banner before "Access denied ... by PAM account
 configuration"); a client that hides banners (`-q`, `LogLevel ERROR`)
 shows only "Connection closed". So a refusal is never silent:
 
-- the person gets a DM when it starts, and one at the warning level, again hourly while
-  it lasts (`slurm-usage-report --ssh`, every 5 minutes on the report's host);
+- the person gets a DM when it starts, again hourly while it lasts
+  (`slurm-usage-report --ssh`, every 5 minutes on the report's host);
 - the administrators get one line per refusal in their channel and the alert
   `SshLoginRefused` (`SshSessionRateHigh` at the warning level, info);
 - `usage login-node`, `/<cluster> usage` and the bot's Home tab show the row

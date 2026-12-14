@@ -8,12 +8,13 @@
 ssh_rate_state: present
 
 # refuse: past ssh_rate_refuse_sessions within ssh_rate_window_minutes, a new login is
-# refused for ssh_rate_block_minutes; warn: counted, shown (usage login-node, the bot),
-# told (a DM, an alert), never refused, to measure before it acts.
+# refused for ssh_rate_block_minutes, and the person told by DM; warn: counted and shown
+# (usage login-node, the bot, an alert for the administrators), never refused nor told,
+# to measure before it acts.
 ssh_rate_mode: refuse
 
 # New SSH sessions per person within the window that refuse a new login. The warning
-# comes at cluster_user_warn_fraction of it, the level every rule warns at.
+# level (shown in usage, never sent: owner 2026-12-14) is cluster_user_warn_fraction of it.
 ssh_rate_refuse_sessions: 100
 ssh_rate_window_minutes: 10
 

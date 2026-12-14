@@ -67,8 +67,7 @@ EVENT = "event"  # told once
 TIERS = (*DEFAULT_HOURS, EVENT)
 # Each DM kind's tier: the one place it is decided.
 KINDS = {
-    "ssh-warn": "resource",  # new SSH sessions at the warning level (cluster_tools.ssh_rate)
-    "ssh-block": "resource",  # new logins refused
+    "ssh-block": "resource",  # new logins refused (cluster_tools.ssh_rate)
     "tunnel": "resource",  # a tunnel program running (cluster_tools.person_alerts)
     "gpu-outside-job": "resource",  # a process holding a GPU in no Slurm job
     "process-outside-job": "resource",  # any process of a person in no job on a jobs-only node
