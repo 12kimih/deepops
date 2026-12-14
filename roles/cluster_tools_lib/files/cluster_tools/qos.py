@@ -30,6 +30,9 @@ NOTES = [
     "  A limit of 0 is not a full quota: that QoS may not use that GPU type at all.\n"
     "  No MAX WALL means no QoS limit; the partition's own MaxTime still applies (sq -P).\n"
     "  A job pending on QOSGrpGRES is waiting for its own QoS's quota, not for the cluster.",
+    "Under the table, each account you submit as that caps your jobs: running/user is\n"
+    "MaxJobs (a job past it waits on AssocMaxJobsLimit), submitted/user MaxSubmitJobs (a\n"
+    "job past it is refused), your own association's or else the account's above it.",
 ]
 
 COMMAND = Command(
@@ -119,6 +122,39 @@ def _dig(d, *path):
     return d
 
 
+def account_limits(assoc_data, jobs_data, who):
+    """[{account, running_limit, submit_limit, running}] for each account WHO submits as
+    that holds a job cap: MaxJobs (max.jobs.active) and MaxSubmitJobs (max.jobs.total),
+    WHO's own association's where set, else the nearest account's above it, as Slurm
+    applies them (sacctmgr(1): a limit unset is inherited from the parent); RUNNING the
+    jobs WHO runs as that account now, None where jobs were not read."""
+    records = assoc_data.get("associations", [])
+    accounts = {a.get("account"): a for a in records if not a.get("user")}
+
+    def limit(a, key):
+        value = slurm.num(_dig(a, "max", "jobs", key))
+        parent, seen = a.get("account") if a.get("user") else a.get("parent_account"), set()
+        while value is None and parent in accounts and parent not in seen:
+            seen.add(parent)
+            value = slurm.num(_dig(accounts[parent], "max", "jobs", key))
+            parent = accounts[parent].get("parent_account")
+        return value
+
+    running = {}
+    for j in (jobs_data or {}).get("jobs", []):
+        if j.get("user_name") == who and "RUNNING" in (j.get("job_state") or []):
+            running[j.get("account")] = running.get(j.get("account"), 0) + 1
+    out = []
+    for a in records:
+        if a.get("user") != who or a.get("partition"):
+            continue
+        caps = {"running_limit": limit(a, "active"), "submit_limit": limit(a, "total")}
+        if any(v is not None for v in caps.values()):
+            out.append({"account": a["account"], **caps,
+                        "running": running.get(a["account"], 0) if jobs_data is not None else None})  # fmt: skip
+    return sorted(out, key=lambda x: x["account"])
+
+
 def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, show_all=False):
     """The model: one entry per QoS shown, with what WHO may use and live usage."""
     mine, granted, default = set(), set(), ""
@@ -176,6 +212,7 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
         )
     return {
         "user": who,
+        "accounts": account_limits(assoc_data, jobs_data if usage else None, who),
         "default_qos": default,
         "gpu_types": types,
         "usage": usage,
@@ -253,6 +290,14 @@ def show(t, model, only_mine=False):
                 ]
             )  # fmt: skip
         )
+    for a in model.get("accounts", []):
+        parts = []
+        if a["running_limit"] is not None:
+            now = "" if a["running"] is None else f" ({a['running']} running)"
+            parts.append(f"max {a['running_limit']} running/user{now}")
+        if a["submit_limit"] is not None:
+            parts.append(f"max {a['submit_limit']} submitted/user")
+        out.append(t.note([(f"account {a['account']} ", "part"), (", ".join(parts), "sub")], hang=4))
     for r in rows:
         pu, parts = r["per_user"], []
         if pu["tres"]:

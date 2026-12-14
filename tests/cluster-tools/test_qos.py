@@ -47,6 +47,35 @@ class BuildTests(unittest.TestCase):
         self.assertEqual((gpu["a10"]["used"], gpu["a30"]["used"]), (4, 1))
         self.assertEqual(gpu["a10"]["limit"], 14)
 
+    def test_each_accounts_job_caps_inherited_as_slurm_applies_them(self):
+        """2026-12-14: an account allowed one running job a person, and nothing showed it
+        but a pending reason. MaxJobs and MaxSubmitJobs are the user's association's, else
+        the nearest account's above it."""
+
+        def cap(n):
+            return {"set": True, "infinite": False, "number": n}
+
+        assoc = {"associations": [
+            {"account": "root", "user": "", "parent_account": "", "max": {"jobs": {"total": cap(50)}}},
+            {"account": "gpu", "user": "", "parent_account": "root", "max": {"jobs": {"active": cap(1)}}},
+            {"account": "gpu", "user": "alice", "parent_account": "", "qos": ["normal"]},
+            {"account": "cpu", "user": "alice", "parent_account": "", "qos": ["normal"],
+             "max": {"jobs": {"active": cap(3), "total": cap(9)}}},
+            {"account": "free", "user": "bob", "parent_account": "", "qos": ["normal"]},
+        ]}  # fmt: skip
+        jobs = {"jobs": [dict(running(7, "normal", "cpu=1", user="alice"), account="gpu")]}
+        got = qos.account_limits(assoc, jobs, "alice")
+        self.assertEqual(
+            got,
+            [{"account": "cpu", "running_limit": 3, "submit_limit": 9, "running": 0},
+             {"account": "gpu", "running_limit": 1, "submit_limit": 50, "running": 1}],
+        )  # fmt: skip
+        self.assertEqual(qos.account_limits(assoc, None, "alice")[1]["running"], None, "jobs not read")
+        self.assertEqual(qos.account_limits(assoc, jobs, "bob"), [], "no cap: nothing to show")
+        m = dict(model(), accounts=got)
+        text = ANSI.sub("", qos.show(render.Theme(color=True, cols=120), m))
+        self.assertIn("account gpu max 1 running/user (1 running), max 50 submitted/user", text)
+
     def test_no_usage(self):
         m = model(usage=False)
         self.assertTrue(all(q["used"] is None for r in m["qos"] for q in r["gpu"].values()))
