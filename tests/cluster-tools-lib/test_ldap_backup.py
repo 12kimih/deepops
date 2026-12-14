@@ -1,6 +1,7 @@
 """cluster_tools.ldap_backup: its checks, and a restore with OpenLDAP's own slapadd and
 slapcat where they are installed (a configuration made from Ubuntu's initial cn=config,
-a tree of two people), kept off any live database."""
+a tree of two people), kept off any live database; on 389 Directory Server, a set read
+back without loading it."""
 
 import contextlib
 import gzip
@@ -62,6 +63,47 @@ class Config(unittest.TestCase):
                     cfg(destinations=[{"path": "/b", "daily": 0}]), cfg(suffix="")):  # fmt: skip
             with self.assertRaises(config.ConfigError):
                 self.load(bad)
+
+
+class DirsrvConfig(Config):
+    def test_a_389_config_names_its_instance(self):
+        got = self.load(cfg(server="389ds", instance="deepops"))
+        self.assertEqual(
+            (got["server"], got["instance"], lb.dumps(got)), ("389ds", "deepops", lb.DIRSRV_DUMPS)
+        )
+        self.assertEqual((self.load(cfg())["server"], lb.dumps(self.load(cfg()))), ("openldap", lb.DUMPS))
+        for bad in (cfg(server="389ds"), cfg(server="389ds", instance="a/b"), cfg(server="ad")):
+            with self.assertRaises(config.ConfigError):
+                self.load(bad)
+
+
+class DirsrvReadBack(unittest.TestCase):
+    CONF = f"dn: cn=userroot,cn=ldbm database,cn=plugins,cn=config\nnsslapd-suffix: {SUFFIX}\n".encode()
+
+    def problems(self, conf, data):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            for name, body in zip(lb.DIRSRV_DUMPS, (conf, data)):
+                (d / name).write_bytes(gzip.compress(body))
+            scratch = d / "server"
+            scratch.mkdir()
+            got = lb.restore(cfg(server="389ds", instance="deepops"), d, scratch, 60)
+            self.assertEqual(list(scratch.iterdir()), [], "nothing is loaded")
+            return got
+
+    def test_a_good_set(self):
+        self.assertEqual(self.problems(self.CONF, TREE.encode()), [])
+
+    def test_what_a_set_must_hold(self):
+        self.assertEqual(
+            self.problems(b"dn: cn=config\n", TREE.split("\ndn: uid=alice")[0].encode()),
+            [
+                f"{lb.DIRSRV_DUMPS[0]}: no backend serves {SUFFIX}",
+                f"{lb.DIRSRV_DUMPS[1]}: no one under ou=people",
+            ],
+        )
+        self.assertIn(f"{lb.DIRSRV_DUMPS[1]}: no top entry {SUFFIX}",
+                      self.problems(self.CONF, TREE.split("\n\n", 1)[1].encode()))  # fmt: skip
 
 
 class Entries(unittest.TestCase):

@@ -21,6 +21,13 @@ a scratch directory (the configuration's olcDbDirectory pointed there first, so 
 database is never written), then reads the restored tree back with slapcat: it passes
 when every entry of the dump is there and the people branch is not empty. Runs as root
 on the directory server. Python 3.9 or newer, standard library only.
+
+On 389 Directory Server (server "389ds", the RHEL family's) the set is the instance's
+dse.ldif and an online export of its tree (dsconf backend export, which the server
+writes into its own LDIF directory), DIRSRV_DUMPS. 389 imports only into an instance
+(dsctl ldif2db, offline, over the instance's own database), so the restore test loads
+nothing: it reads the set back and passes when the tree's dump holds the top entry and
+someone under ou=people, and the configuration's names the suffix.
 """
 
 import datetime as dt
@@ -34,20 +41,33 @@ from . import config, proc
 from . import slurm_backup as sets
 
 DUMPS = ("slapd-0.ldif.gz", "slapd-1.ldif.gz")
+DIRSRV_DUMPS = ("dirsrv-config.ldif.gz", "dirsrv-data.ldif.gz")
+# 389 Directory Server's paths for an instance (its defaults.inf: config_dir, ldif_dir)
+# and the backend the role makes (roles/ldap_server, ldap_server_dirsrv_backend).
+DIRSRV_CONFIG = "/etc/dirsrv/slapd-{instance}/dse.ldif"
+DIRSRV_EXPORT = "/var/lib/dirsrv/slapd-{instance}/ldif/deepops-offhost.ldif"
+DIRSRV_BACKEND = "userroot"
+SERVERS = ("openldap", "389ds")
 PREFIX = "ldap_backup_"
 # Its folder in a destination, beside the Slurm controller's (cluster_tools.slurm_backup
 # PRODUCER): one path may take both, neither replacing nor pruning the other's sets.
 PRODUCER = "ldap"
 CONFIG_KEYS = {"weekly_day": int, "textfile_dir": str, "textfile": str, "work_dir": str, "metrics_file": str,
                "step_timeout": int, "destinations": list, "suffix": str}  # fmt: skip
+# The directory server (openldap when absent) and its 389 instance.
+CONFIG_OPTIONAL = {"server": str, "instance": str}
 DB_DIRECTORY = re.compile(rb"^olcDbDirectory: .*$", re.M)
 
 
 def load_config(path):
     """The config roles/ldap_server writes, and one the commands can run."""
-    cfg = config.require(path, CONFIG_KEYS)
+    cfg = {"server": "openldap", "instance": "", **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)}
     problems = [f"{name} is not set" for name in ("textfile_dir", "textfile", "work_dir", "metrics_file", "suffix")
                 if not cfg[name]]  # fmt: skip
+    if cfg["server"] not in SERVERS:
+        problems.append(f"server must be one of {', '.join(SERVERS)}")
+    elif cfg["server"] == "389ds" and not re.fullmatch(r"[A-Za-z0-9_-]+", cfg["instance"]):
+        problems.append("instance must name the 389 Directory Server instance")
     if cfg["weekly_day"] not in range(1, 8):
         problems.append("weekly_day must be 1 (Monday) to 7 (Sunday)")
     if cfg["step_timeout"] <= 0:
@@ -62,8 +82,37 @@ def series(name, /, **labels):
     return sets.series(name, PREFIX, **labels)
 
 
-def build(staging, timeout):
+def dumps(cfg):
+    """The file names of a set of CFG's server."""
+    return DIRSRV_DUMPS if cfg.get("server") == "389ds" else DUMPS
+
+
+def build_dirsrv(cfg, staging, timeout):
+    """389: its dse.ldif and an online export of the tree, compressed, and their
+    checksums; the file names."""
+    export = Path(DIRSRV_EXPORT.format(instance=cfg["instance"]))
+    conf, data = (staging / name for name in DIRSRV_DUMPS)
+    conf.write_bytes(gzip.compress(Path(DIRSRV_CONFIG.format(instance=cfg["instance"])).read_bytes()))
+    export.unlink(missing_ok=True)
+    try:
+        try:
+            proc.run(["dsconf", cfg["instance"], "backend", "export", "-l", str(export), DIRSRV_BACKEND],
+                     timeout=timeout, capture_output=True)  # fmt: skip
+        except proc.CalledProcessError as e:
+            raise RuntimeError(f"dsconf backend export failed ({e.returncode})") from None
+        with open(export, "rb") as src, gzip.open(data, "wb") as out:
+            while chunk := src.read(1 << 20):
+                out.write(chunk)
+    finally:
+        export.unlink(missing_ok=True)
+    (staging / sets.SUMS_FILE).write_text("".join(f"{sets.sha256(staging / f)}  {f}\n" for f in DIRSRV_DUMPS))
+    return list(DIRSRV_DUMPS)
+
+
+def build(staging, timeout, cfg=None):
     """slapcat of both databases, compressed, and their checksums; the file names."""
+    if cfg and cfg.get("server") == "389ds":
+        return build_dirsrv(cfg, staging, timeout)
     for db, name in enumerate(DUMPS):
         with open(staging / name, "wb") as out:
             try:
@@ -86,7 +135,7 @@ def backup(cfg):
     with sets.locked(cfg) as work, tempfile.TemporaryDirectory(prefix="backup-", dir=work) as tmp:
         staging = Path(tmp)
         try:
-            files = build(staging, timeout)
+            files = build(staging, timeout, cfg)
         except sets.FAILURES as exc:
             print(f"building the backup: {exc}", file=sys.stderr)
             files = None
@@ -95,7 +144,7 @@ def backup(cfg):
             try:
                 if files is None:
                     raise RuntimeError("nothing to copy: building the backup failed")
-                size = sets.deliver(dest, staging, files, day, since, timeout, PRODUCER, DUMPS)
+                size = sets.deliver(dest, staging, files, day, since, timeout, PRODUCER, dumps(cfg))
                 values[series("last_success_timestamp_seconds", **where)] = stamp
                 values[series("last_size_bytes", **where)] = size
                 values[series("last_status", **where)] = 1
@@ -113,8 +162,29 @@ def entries(ldif):
     return len(re.findall(rb"^dn::? ", ldif, re.M))
 
 
+def has_people(ldif, suffix):
+    """Whether LDIF text (bytes) holds an entry under ou=people of SUFFIX."""
+    return bool(re.search(rb"^dn: uid=[^,\n]+,ou=people," + re.escape(suffix.encode()) + rb"$", ldif, re.M))
+
+
+def read_back(cfg, files):
+    """389: what is wrong with the set in FILES, read without loading it."""
+    conf, data = (gzip.decompress((files / name).read_bytes()) for name in DIRSRV_DUMPS)
+    suffix = re.escape(cfg["suffix"].encode())
+    problems = []
+    if not re.search(rb"^nsslapd-suffix: " + suffix + rb"$", conf, re.M | re.I):
+        problems.append(f"{DIRSRV_DUMPS[0]}: no backend serves {cfg['suffix']}")
+    if not re.search(rb"^dn: " + suffix + rb"$", data, re.M | re.I):
+        problems.append(f"{DIRSRV_DUMPS[1]}: no top entry {cfg['suffix']}")
+    if not has_people(data, cfg["suffix"]):
+        problems.append(f"{DIRSRV_DUMPS[1]}: no one under ou=people")
+    return problems
+
+
 def restore(cfg, files, scratch, timeout):
     """Load the set in FILES into a server directory under SCRATCH; the problems."""
+    if cfg.get("server") == "389ds":
+        return read_back(cfg, files)
     conf, data = (gzip.decompress((files / name).read_bytes()) for name in DUMPS)
     if len(DB_DIRECTORY.findall(conf)) != 1:
         return [f"{DUMPS[0]}: not one olcDbDirectory, so the restore cannot be kept off the live database"]
@@ -133,7 +203,7 @@ def restore(cfg, files, scratch, timeout):
     problems = []
     if entries(back) != entries(data):
         problems.append(f"{entries(back)} entries restored of {entries(data)} in the dump")
-    if not re.search(rb"^dn: uid=[^,\n]+,ou=people," + re.escape(cfg["suffix"].encode()) + rb"$", back, re.M):
+    if not has_people(back, cfg["suffix"]):
         problems.append("no one under ou=people in the restored tree")
     return problems
 
@@ -148,7 +218,7 @@ def restore_test(cfg):
         scratch.mkdir()
         try:
             newest, problems = sets.fetch_newest(
-                cfg["destinations"][0], fetched, timeout, PRODUCER, DUMPS, DUMPS
+                cfg["destinations"][0], fetched, timeout, PRODUCER, dumps(cfg), dumps(cfg)
             )
             if not problems:
                 problems = restore(cfg, fetched, scratch, timeout)
