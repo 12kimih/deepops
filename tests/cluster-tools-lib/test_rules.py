@@ -537,23 +537,17 @@ class Overview(unittest.TestCase):
     def test_the_io_rules_figures_come_from_the_settings_and_the_code(self):
         """Owner 2026-12-04: "응답이 느린 동안" and "거의 쓰지 않는 잡" are figures (0.1 s,
         5 %); the docs state them from the registry, not typed by hand."""
-        from cluster_tools import io_report, login_procs
+        from cluster_tools import io_report
 
-        kept = sorted(login_procs.NEVER)
-        dirs = [f"~/{d}" for d in login_procs.EDITOR_DIRS]
         got = rules.figures("io-heavy", {
             "io_fairness_models": {"/home": {}, "/data": {}}, "prometheus_nfs_client_slow_ms": {"/home": 100},
             "slurm_usage_report_io_share": 0.25,
         })  # fmt: skip
         self.assertEqual(got, {"io_mounts": ["/data", "/home"], "io_slow_seconds": {"/home": 0.1},
                                "io_over_minutes": io_report.OVER_MINUTES, "io_slow_minutes": io_report.SLOW_MINUTES,
-                               "io_cancel_spared_share": io_report.MATERIAL * 0.25,
-                               "io_kept_processes": kept, "io_kept_editor_dirs": dirs})  # fmt: skip
-        self.assertIn("sshd", kept, "the programs a login stands on are never ended")
-        self.assertIn("~/.vscode-server", dirs, "the editor server's folder, judged by path")
+                               "io_cancel_spared_share": io_report.MATERIAL * 0.25})  # fmt: skip
         self.assertEqual(rules.figures("io-heavy", {}), {
             "io_mounts": [], "io_slow_seconds": {}, "io_over_minutes": 15, "io_slow_minutes": 5,
-            "io_kept_processes": kept, "io_kept_editor_dirs": dirs,
         })  # fmt: skip
         self.assertEqual(rules.figures("disk", {"io_fairness_models": {"/home": {}}}), {})
 

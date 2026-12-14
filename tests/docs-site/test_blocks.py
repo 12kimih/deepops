@@ -35,7 +35,7 @@ DATA = {
          "anchor": "policy/rules/#io",
          "values": {"slurm_usage_report_io_share": 0.25, "slurm_usage_report_io_minutes": 15,
                     "slurm_usage_report_io_cancel_after_hours": 1,
-                    "slurm_usage_report_io_cancel_window_hours": 3, "io_mounts": ["/home"], "io_over_minutes": 15, "io_slow_minutes": 5, "io_kept_processes": ["sshd", "tmux: server"],
+                    "slurm_usage_report_io_cancel_window_hours": 3, "io_mounts": ["/home"], "io_over_minutes": 15, "io_slow_minutes": 5,
                     "io_slow_seconds": {"/home": 0.1}, "io_cancel_spared_share": 0.05}},
         *({"id": i, "title": i, "action": "notice", "check": "tool", "active": True, "anchor": f"policy/rules/#{i}", "values": {}}
           for i in ("tunnel", "gpu-outside-job", "process-outside-job", "container-outside-slurm")),

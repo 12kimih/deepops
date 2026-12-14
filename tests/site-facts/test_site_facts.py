@@ -800,6 +800,11 @@ class RulesActive(unittest.TestCase):
         )
         self.assertIn("cloudflared", got["tunnel_programs"])
         self.assertNotIn("tailscaled", got["tunnel_programs"])
+        from cluster_tools import rules as cluster_rules
+
+        self.assertLessEqual(
+            set(got["tunnel_programs"]), set(cluster_rules.TUNNEL_EXAMPLES), "never the list"
+        )
         self.assertIs(facts["policy"]["ports_closed"], True)
 
     def test_the_io_rule_carries_its_figures_to_the_public_data(self):
@@ -817,10 +822,8 @@ class RulesActive(unittest.TestCase):
                 (got["io_mounts"], got["io_slow_seconds"], got["io_cancel_spared_share"]),
                 (["/home"], {"/home": 0.25}, 0.1),
             )
-            from cluster_tools import login_procs
-
-            self.assertEqual(got["io_kept_processes"], sorted(login_procs.NEVER))
-            self.assertIn("tmux: server", got["io_kept_processes"])
+            # 2026-12-14 audit: the names the I/O rule spares told how to slip past it.
+            self.assertFalse({"io_kept_processes", "io_kept_editor_dirs"} & set(got))
             self.assertEqual(
                 (
                     values["outbound-ssh"]["egress_policy_ssh_rate"],

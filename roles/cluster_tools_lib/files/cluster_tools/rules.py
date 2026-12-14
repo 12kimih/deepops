@@ -183,6 +183,11 @@ def action(rule, medium):
     return ", ".join(steps)
 
 
+# The tunnel programs a page may name as examples: the best known, which naming tells no one
+# anything (the full list the egress policy goes by stays private).
+TUNNEL_EXAMPLES = ("cloudflared", "ngrok", "code tunnel")
+
+
 def figures(rule_id, settings):
     """The figures RULE_ID's texts state that no one setting holds as a plain value, from
     SETTINGS (the site's, by name): what the docs' data adds to the rule's values
@@ -191,12 +196,14 @@ def figures(rule_id, settings):
     seconds (io_slow_seconds, io_report.slow_words) and the minutes its mean is taken over
     (io_slow_minutes), the minutes holding a mount is judged over (io_over_minutes), and
     the share under which a job is never cancelled (io_cancel_spared_share,
-    io_report.MATERIAL), and the login node's programs it never ends, by name
-    (io_kept_processes, login_procs.NEVER), and the folders in a person's home whose
-    editor server it never ends (io_kept_editor_dirs, login_procs.EDITOR_DIRS). The
-    tunnel rule's: the programs it forbids (tunnel_programs) and those of the list the
-    site lets people run (tunnel_programs_allowed). The SSH rule's: the sessions at which
-    a person is warned (ssh_rate_warn_sessions, ssh_rate.warn_sessions)."""
+    io_report.MATERIAL). The tunnel rule's: the best known of the programs it forbids
+    (tunnel_programs, of TUNNEL_EXAMPLES) and those of its list the site lets people run
+    (tunnel_programs_allowed). The SSH rule's: the sessions at which a person is warned
+    (ssh_rate_warn_sessions, ssh_rate.warn_sessions).
+
+    What an enforcer spares or matches by name (login_procs.NEVER and EDITOR_DIRS, the
+    whole tunnel list) is never a figure: the data is public, and a list of the names a
+    rule goes by tells how to slip past it (a program renamed). A page says it in words."""
     if rule_id == "ssh-rate":
         from .ssh_rate import warn_sessions
 
@@ -209,17 +216,16 @@ def figures(rule_id, settings):
     if rule_id == "tunnel":
         programs = settings.get("egress_policy_tunnel_programs") or []
         allowed = settings.get("egress_policy_tunnel_programs_allowed") or []
-        return {"tunnel_programs": [p for p in programs if p not in allowed],
+        return {"tunnel_programs": [p for p in programs if p in TUNNEL_EXAMPLES and p not in allowed],
                 "tunnel_programs_allowed": [p for p in programs if p in allowed]}  # fmt: skip
     if rule_id != "io-heavy":
         return {}
-    from . import io_report, login_procs
+    from . import io_report
 
     mounts = sorted(settings.get("io_fairness_models") or {})
     slow = settings.get("prometheus_nfs_client_slow_ms") or {}
     out = {"io_mounts": mounts, "io_over_minutes": io_report.OVER_MINUTES,
-           "io_slow_minutes": io_report.SLOW_MINUTES, "io_kept_processes": sorted(login_procs.NEVER),
-           "io_kept_editor_dirs": [f"~/{d}" for d in login_procs.EDITOR_DIRS],
+           "io_slow_minutes": io_report.SLOW_MINUTES,
            "io_slow_seconds": {m: slow[m] / 1000 for m in mounts if isinstance(slow.get(m), (int, float))}}  # fmt: skip
     share = settings.get("slurm_usage_report_io_share")
     if isinstance(share, (int, float)) and not isinstance(share, bool):
