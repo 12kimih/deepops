@@ -244,9 +244,6 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
                     f"parent={want['parent']}",
                 ]
             )
-        sets = assoc_sets(want, have, account_level=True)
-        if sets:
-            cmds.append(["modify", "account", "where", f"name={name}", *where_cluster, "set", *sets])
 
     for name in sorted(want_users):
         want, have = want_users[name], cur_users.get(name, {})
@@ -288,6 +285,17 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
         if prune or user in revoke:
             cmds.append(["delete", "user", "where", f"name={user}", f"account={account}", *where_cluster])
     unmanaged["associations"] = [i for i in unmanaged["associations"] if i.split("@")[0] not in revoke]
+
+    # Account settings last, children before parents, once every member below has its
+    # own and the departing ones are gone: Slurm checks an association's default QoS
+    # against every one below it that inherits it ("These associations don't have access
+    # to their default qos"), so an account's new default waits for the members that set
+    # their own QoS, and for the removal of those leaving it. A member that inherits gets
+    # the account's list and default in the account's one command.
+    for name in reversed(ordered_accounts(want_accounts)):
+        sets = assoc_sets(want_accounts[name], cur_accounts.get(name), account_level=True)
+        if sets:
+            cmds.append(["modify", "account", "where", f"name={name}", *where_cluster, "set", *sets])
     if prune:
         # Children before parents: Slurm refuses to delete an account that still has some.
         doomed = set(unmanaged["accounts"])

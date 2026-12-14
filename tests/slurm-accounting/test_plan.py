@@ -288,6 +288,17 @@ class Plan(unittest.TestCase):
         cmds, _ = plan(s, prune=True)
         self.assertIn(["delete", "qos", "where", "name=normal"], cmds)
 
+    def test_a_departing_member_goes_before_the_account_takes_its_default(self):
+        # Live, 2026-12-14: a member leaving the account still held its own QoS list
+        # without the account's new default when the account took it, and Slurm refused.
+        s = copy(SPEC)
+        s["accounts"]["a"]["members"] = ["alice"]
+        s["accounts"]["a"]["description"] = "changed"
+        cmds, _ = plan(s, prune=True)
+        gone = cmds.index(["delete", "user", "where", "name=bob", "account=a", f"cluster={CLUSTER}"])
+        account = next(i for i, c in enumerate(cmds) if c[:2] == ["modify", "account"] and "name=a" in c)
+        self.assertLess(gone, account, cmds)
+
     def test_a_revoked_user_loses_their_associations_without_prune(self):
         # Someone who left: their access ends at the deploy, whatever prune says, and
         # nothing else unmanaged goes with them.
@@ -539,12 +550,30 @@ class EveryField(unittest.TestCase):
                 spec = {"qos": {"low": {}, "q": {}}, "accounts": {"a": {f.key: value, "members": [member]}}}
                 self.assertEqual(self.plan(spec, assoc=assoc_text(**{f.name: printed})), [])
                 changed = self.plan(spec)
-                self.assertEqual([c[1] for c in changed], ["account", "user"], changed)
+                # Members first: an account's default QoS is checked against them.
+                self.assertEqual([c[1] for c in changed], ["user", "account"], changed)
                 self.assertTrue(all(c[-1].startswith(f"{f.name.lower()}=") for c in changed), changed)
                 if cleared(f) is not None and not f.keep:
                     bare = {"qos": {"low": {}, "q": {}}, "accounts": {"a": {"members": ["alice"]}}}
                     gone = self.plan(bare, assoc=assoc_text(**{f.name: printed}))
                     self.assertEqual([c[-1] for c in gone], [f"{f.name.lower()}={cleared(f)}"] * 2)
+
+    def test_members_take_their_qos_before_the_account_takes_its_default(self):
+        # Live, 2026-12-14: the account's new default QoS (low) set before its members,
+        # who listed their own QoS without it, had it: Slurm refused ("These associations
+        # don't have access to their default qos").
+        spec = {"qos": {"low": {}, "q": {}},
+                "accounts": {"a": {"qos": ["low", "q"], "default_qos": "low",
+                                   "members": [{"user": "alice", "qos": ["low", "q"]}]}}}  # fmt: skip
+        changed = self.plan(spec, assoc=assoc_text(QOS="q"))
+        order = [(c[1], next(x for x in c if x.startswith("name="))) for c in changed if c[0] == "modify"]
+        self.assertLess(order.index(("user", "name=alice")), order.index(("account", "name=a")), changed)
+
+    def test_accounts_take_their_settings_children_before_parents(self):
+        spec = {"qos": {"low": {}},
+                "accounts": {"lab": {"max_jobs": 3}, "a": {"parent": "lab", "max_jobs": 3}}}  # fmt: skip
+        names = [c[3] for c in self.plan(spec) if c[:2] == ["modify", "account"]]
+        self.assertLess(names.index("name=a"), names.index("name=lab"), names)
 
     def test_a_member_limit_from_the_defaults_or_its_own(self):
         spec = {"qos": {"low": {}}, "defaults": {"member": {"max_jobs": 2}},
