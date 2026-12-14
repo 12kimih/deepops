@@ -366,6 +366,21 @@ class GuardTest(unittest.TestCase):
         self.commit("repos", {"r.txt": "the lab-cluster-configs and lab-cluster-config2 differ\n"})
         self.assertEqual(self.guard("--site-public", "tree")[0], 0, "only the whole name")
 
+    def test_a_hooks_git_environment_names_no_other_repository(self):
+        """2026-12-14: under a hook git sets GIT_DIR to the repository being committed, so
+        the site file's own repository was read as that one, and its name refused."""
+        self.git("remote", "add", "origin", "git@example.com:org/tools.git")
+        site = self.repo / "config"
+        subprocess.run(["git", "init", "-q"], cwd=site, check=True, env=ENV)
+        subprocess.run(["git", "remote", "add", "origin", "git@example.com:org/lab-cluster-config.git"],
+                       cwd=site, check=True, env=ENV)  # fmt: skip
+        message = self.repo / "MSG"
+        message.write_text("feat: the tools of lab-cluster-config\n")
+        hook = {"GIT_DIR": str(self.repo / ".git")}
+        self.assertEqual(self.guard("message", str(message), env=hook)[0], 1)
+        message.write_text("feat: the tools, as tools does\n")
+        self.assertEqual(self.guard("message", str(message), env=hook), (0, ""))
+
     def test_replace_text(self):
         code, out = self.guard("replace-text")
         self.assertEqual(code, 0)

@@ -161,12 +161,14 @@ def block_text(path: Path, variable: str) -> str:
 
 def own_repository(path: Path) -> str:
     """The name of the repository holding PATH, from its origin remote (owner/NAME.git,
-    or a path); "" where it has none."""
+    or a path); "" where it has none. Git's own environment is left out: a hook runs with
+    GIT_DIR set to the repository being committed, which would name that one instead."""
     url = subprocess.run(
         ["git", "-C", str(path.parent), "remote", "get-url", "origin"],
         capture_output=True,
         text=True,
         errors="surrogateescape",
+        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
     ).stdout.strip()
     return re.sub(r"\.git$", "", url.rstrip("/").rpartition("/")[2].rpartition(":")[2])
 
