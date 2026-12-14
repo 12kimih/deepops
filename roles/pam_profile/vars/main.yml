@@ -20,5 +20,11 @@ _pam_profile_authselect_composed: [system-auth, password-auth]
 _pam_profile_authselect_takes:
   - session pam_systemd.so
   - account pam_localuser.so
+# The distribution profiles that are, on the RHEL family, a base profile of authselect
+# rather than lines of one: Debian's sss (libpam-sss) is authselect's sssd profile, which
+# writes the PAM stacks and nsswitch.conf for SSSD ("authselect select sssd",
+# authselect(8)). On, custom/deepops is composed from that base; off, from the profile
+# for local users again (local, or minimal where authselect is older).
+_pam_profile_authselect_bases: {sss: sssd}
 # This call's line of the base, when it names one.
 _pam_profile_take: "{{ pam_profile_stack ~ ' ' ~ pam_profile_module }}"

@@ -14,6 +14,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import unrecorded  # noqa: E402
@@ -123,6 +125,42 @@ class Authselect(unittest.TestCase):
             pam.authselect_profile(
                 SSSD, {"p": "Password-Type: Additional\nPassword:\n\trequired\tpam_x.so\n"}
             )
+
+
+# authselect's minimal profile (1.2.6), the base of a node that reads no directory: no
+# pam_localuser account line.
+MINIMAL = {
+    "password-auth": (
+        "auth        required                                     pam_env.so\n"
+        "auth        sufficient                                   pam_unix.so nullok\n"
+        "account     required                                     pam_unix.so\n"
+        "-session    optional                                     pam_systemd.so\n"
+        "session     required                                     pam_unix.so\n"
+    ),
+}
+
+
+class BaseSwitch(unittest.TestCase):
+    """roles/sssd_client turns Debian's sss profile on through roles/pam_profile; on the
+    RHEL family that is authselect's sssd profile as custom/deepops's base. A node whose
+    pam_slurm_adopt wants pam_localuser's account line out had it out already on the
+    minimal base (no such line); the sssd base has the line, and it must stay out, or
+    every local user's SSH login would skip pam_slurm_adopt until the Slurm play ran."""
+
+    def takes(self, base):
+        return pam.authselect_deepops_features(pam.authselect_profile(base, {}, TAKES), [], TAKES)
+
+    def test_a_line_the_old_base_lacked_stays_out_on_the_new(self):
+        carried = [f for f in self.takes(SSSD) if f not in self.takes(MINIMAL)]
+        self.assertEqual(carried, ["without-account-pam_localuser"])
+        self.assertEqual(self.takes(MINIMAL), ["without-session-pam_systemd"])
+
+    def test_no_base_before_carries_nothing(self):
+        self.assertEqual(self.takes({}), [])
+
+    def test_sss_is_the_sssd_base(self):
+        variables = yaml.safe_load((ROOT / "roles/pam_profile/vars/main.yml").read_text())
+        self.assertEqual(variables["_pam_profile_authselect_bases"], {"sss": "sssd"})
 
 
 class Role(unittest.TestCase):

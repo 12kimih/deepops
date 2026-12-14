@@ -4,8 +4,8 @@
 # RHEL family (custom/deepops). A deepops role's profile is a file in pam-auth-update's
 # format in deepops_pam_configs_dir (roles/deepops_paths), which it writes after
 # `tasks_from: prepare`; a profile of the distribution (Debian's systemd, sss) is one of
-# its lines, which on the RHEL family is a line of the base profile deepops may take out
-# (vars/main.yml). See tasks/main.yml.
+# its lines, which on the RHEL family is a line of the base profile deepops may take out,
+# or the base itself (sss: authselect's sssd profile; vars/main.yml). See tasks/main.yml.
 pam_profile_name: ""
 pam_profile_enabled: true
 # How the outcome is checked: the module the profile adds, in the stack it lands in

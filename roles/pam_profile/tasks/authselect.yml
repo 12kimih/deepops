@@ -10,7 +10,9 @@
 # features on a directory client); a host that selected none gets the distribution's
 # profile for local users (local, or minimal where authselect is older). A profile on or
 # off is then `authselect enable-feature` or `disable-feature`, the counterpart of
-# pam-auth-update --enable and --disable.
+# pam-auth-update --enable and --disable; Debian's sss profile is the base itself
+# (_pam_profile_authselect_bases): on, the base becomes authselect's sssd profile, off,
+# the one for local users again, every feature the new base knows kept.
 - name: Install authselect
   ansible.builtin.include_tasks: prepare.yml
 
@@ -35,14 +37,25 @@
 - name: Choose the base
   vars:
     _selected: "{{ pam_profile_current.stdout.split() if pam_profile_current.rc == 0 else [] }}"
-  ansible.builtin.set_fact:
-    pam_profile_selected: "{{ _selected[0] | default('') }}"
-    pam_profile_selected_features: "{{ _selected[1:] }}"
-    pam_profile_base: >-
+    _local: "{{ 'local' if pam_profile_local.stat.exists else 'minimal' }}"
+    _base_now: >-
       {{ (pam_profile_link.stat.lnk_source | default('') | dirname | basename)
            if (_selected[0] | default('')) == _pam_profile_authselect
          else (_selected[0] | default('')) if (_selected | length > 0)
-         else 'local' if pam_profile_local.stat.exists else 'minimal' }}
+         else _local }}
+    _base_call: "{{ _pam_profile_authselect_bases[pam_profile_name] | default('') }}"
+  ansible.builtin.set_fact:
+    pam_profile_selected: "{{ _selected[0] | default('') }}"
+    pam_profile_selected_features: "{{ _selected[1:] }}"
+    pam_profile_local_base: "{{ _local }}"
+    pam_profile_base_before: "{{ _base_now }}"
+    # A base call: this profile is a base of its own, not a feature of one.
+    pam_profile_base_call: "{{ _base_call | length > 0 }}"
+    pam_profile_base: >-
+      {{ _base_now if _base_call | length == 0
+         else _base_call if pam_profile_enabled | bool
+         else _local if _base_now == _base_call
+         else _base_now }}
 
 - name: Refuse a base deepops does not compose
   ansible.builtin.assert:
@@ -55,6 +68,19 @@
       not onto another custom one{{ ' whose base it cannot read' if pam_profile_base | length == 0 else '' }}.
       Select the distribution profile it was made from (authselect select <profile> --force),
       then run this again.
+    quiet: true
+
+# The profile for local users gives way to the base a profile is; another directory
+# client's (winbind) would stop answering for its own users.
+- name: Refuse to replace another directory client's base
+  ansible.builtin.assert:
+    that: >-
+      not (pam_profile_base_call and pam_profile_enabled | bool)
+      or pam_profile_base_before in [pam_profile_base, pam_profile_local_base, 'minimal']
+    fail_msg: >-
+      {{ inventory_hostname }}'s PAM and nsswitch.conf are composed from authselect's
+      {{ pam_profile_base_before }} profile; {{ pam_profile_name }} would make them
+      {{ pam_profile_base }}'s. Take that client off first.
     quiet: true
 
 - name: Make custom/deepops
@@ -121,6 +147,16 @@
     label: "{{ item.path | basename }}"
   register: pam_profile_files
 
+# A line deepops may take out that the base before lacked was out already; on a new base
+# that has it (pam_localuser's account line, in sssd's) it stays out, its feature on,
+# so the host's stacks keep what they did until a role asks for the line.
+- name: Read the stacks of the base before
+  ansible.builtin.slurp:
+    src: "{{ _pam_profile_authselect_base_dir }}/{{ pam_profile_base_before }}/{{ item }}"
+  loop: "{{ _pam_profile_authselect_composed }}"
+  register: pam_profile_before_files
+  when: pam_profile_base != pam_profile_base_before
+
 - name: Compose the stacks
   vars:
     _base: >-
@@ -160,18 +196,29 @@
               _pam_profile_authselect_takes))
          | unique }}
     _take: "{{ _pam_profile_take in _pam_profile_authselect_takes }}"
+    _before: >-
+      {{ dict(pam_profile_before_files.results | map(attribute='item')
+              | zip(pam_profile_before_files.results | map(attribute='content') | map('b64decode')))
+         if pam_profile_base != pam_profile_base_before else {} }}
+    _takes_before: >-
+      {{ _before | authselect_profile({}, _pam_profile_authselect_takes)
+         | authselect_deepops_features([], _pam_profile_authselect_takes) }}
+    _takes_now: "{{ pam_profile_composed | authselect_deepops_features([], _pam_profile_authselect_takes) }}"
   ansible.builtin.set_fact:
     pam_profile_known: "{{ _known }}"
-    pam_profile_feature: "{{ pam_profile_name | authselect_feature(_pam_profile_take if _take else '') }}"
+    pam_profile_feature: >-
+      {{ '' if pam_profile_base_call else pam_profile_name | authselect_feature(_pam_profile_take if _take else '') }}
     # A line of the base taken out is the feature on.
-    pam_profile_feature_on: "{{ (pam_profile_enabled | bool) != _take }}"
+    pam_profile_feature_on: "{{ not pam_profile_base_call and (pam_profile_enabled | bool) != _take }}"
     pam_profile_take: "{{ _take }}"
+    pam_profile_carried: >-
+      {{ _takes_now | difference(_takes_before) if pam_profile_base != pam_profile_base_before else [] }}
 
 # A deepops profile is a file the caller wrote; a line of the base the base may lack (no
 # pam_localuser account line in minimal): then it is out already.
 - name: Refuse a deepops profile that is not there
   ansible.builtin.assert:
-    that: pam_profile_take or pam_profile_feature in pam_profile_known
+    that: pam_profile_take or pam_profile_base_call or pam_profile_feature in pam_profile_known
     fail_msg: >-
       {{ pam_profile_name }} is not a profile in {{ deepops_pam_configs_dir }}, nor
       {{ _pam_profile_take }} a line of the base deepops may take out
@@ -181,14 +228,15 @@
 # One command selects the profile and its features, the files written anew from it:
 # where another profile is selected (the host's features kept), where the files changed,
 # and where the feature is not as wanted. A feature its files no longer name (a profile
-# taken away) is dropped: authselect refuses an unknown one.
+# taken away, a base that lacks it) is dropped: authselect refuses an unknown one.
 - name: Select custom/deepops with its features
   vars:
     _now: "{{ pam_profile_selected_features }}"
     _want: >-
       {{ (_now | reject('equalto', pam_profile_feature) | list
-          + ([pam_profile_feature] if pam_profile_feature_on and pam_profile_feature in pam_profile_known else []))
-         | select('in', pam_profile_known) | list }}
+          + ([pam_profile_feature] if pam_profile_feature_on and pam_profile_feature in pam_profile_known else [])
+          + pam_profile_carried)
+         | select('in', pam_profile_known) | unique | list }}
   change_command:
     argv: "{{ ['authselect', 'select', _pam_profile_authselect] + _want + ['--force'] }}"
   when: >-
@@ -204,6 +252,12 @@
   register: pam_profile_after
   changed_when: false
   check_mode: false
+  when: not ansible_check_mode
+
+- name: Read the base after
+  ansible.builtin.stat:
+    path: "{{ _pam_profile_authselect_dir }}/nsswitch.conf"
+  register: pam_profile_link_after
   when: not ansible_check_mode
 
 - name: Check authselect's files are its own
@@ -222,11 +276,14 @@
     that:
       - _after[0] | default('') == _pam_profile_authselect
       - (pam_profile_feature in _after[1:]) == (pam_profile_feature_on and pam_profile_feature in pam_profile_known)
+      - (pam_profile_link_after.stat.lnk_source | default('') | dirname | basename) == pam_profile_base
       - pam_profile_check.rc == 0
     fail_msg: >-
-      authselect on {{ inventory_hostname }}: {{ pam_profile_after.stdout | trim }},
-      wanted {{ _pam_profile_authselect }} with {{ pam_profile_feature }}
-      {{ 'on' if pam_profile_feature_on else 'off' }}; authselect check:
+      authselect on {{ inventory_hostname }}: {{ pam_profile_after.stdout | trim }}
+      from {{ pam_profile_link_after.stat.lnk_source | default('') | dirname | basename }},
+      wanted {{ _pam_profile_authselect }} from {{ pam_profile_base }}
+      {{ ('with ' ~ pam_profile_feature ~ (' on' if pam_profile_feature_on else ' off')) if pam_profile_feature else '' }};
+      authselect check:
       {{ (pam_profile_check.stdout ~ ' ' ~ pam_profile_check.stderr) | trim }}
     quiet: true
   when: not ansible_check_mode
