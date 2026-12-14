@@ -98,6 +98,7 @@ class BannerTests(unittest.TestCase):
         at = next(i for i, line in enumerate(out) if line.startswith("   AI agents"))
         self.assertTrue(out[at + 1].startswith(" " * (3 + len("AI agents") + 2)), out[at + 1])
         self.assertIn("left", out[at + 1])
+        self.assertGreater(len(out[at + 1].split()), 1, "balanced: no word alone on the last line")
         self.assertEqual(len(out[2].strip()), max(len(line) for line in out) - 2)
 
     def test_a_row_named_like_the_terminator_cannot_end_the_text(self):

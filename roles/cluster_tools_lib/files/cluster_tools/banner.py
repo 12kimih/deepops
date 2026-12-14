@@ -9,7 +9,7 @@ uses. In the fragment the text sits in a quoted here-document: a title or descri
 holding $ or a backquote is printed as written, never run by the login shell.
 
 Every line fits COLUMNS (80, the width a terminal opens at): a row's text that would
-run past it continues on the next line, under the text column.
+run past it continues on the next line, under the text column, its lines balanced.
 
 main() reads the banner settings as JSON on stdin (and "form": "script", the default, or
 "text") and writes the banner in that form to stdout as a JSON string, for the
@@ -65,7 +65,7 @@ def text(title, commands=(), links=(), flavour=render.DEFAULT_FLAVOUR, color=Tru
     w = max((render.width(r["name"]) for r in rows), default=0)
     # A row is 3 spaces, the name, 2 spaces, the text; the text wraps at COLUMNS.
     room = max(COLUMNS - 5 - w, 20)
-    texts = {id(r): render.wrap(r["text"], room) for r in rows}
+    texts = {id(r): render.balanced(r["text"], room) for r in rows}
     # The rule spans exactly the widest row, less its own 2-space indent.
     width = 3 + w + max((render.width(line) for r in rows for line in texts[id(r)]), default=0)
     rule = "  " + paint("rule", t.g["rule"] * width)

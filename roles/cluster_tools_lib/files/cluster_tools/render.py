@@ -272,6 +272,15 @@ def wrap(text, cols):
     return lines
 
 
+def balanced(text, cols):
+    """TEXT wrapped at COLS (wrap) and then at the narrowest width that takes no more
+    lines, so no word is left alone on the last."""
+    lines = wrap(text, cols)
+    while cols > 1 and len(wrap(text, cols - 1)) == len(lines):
+        cols -= 1
+    return wrap(text, cols)
+
+
 def duration(seconds, short=True):
     """A duration as Slurm writes one. SHORT is squeue's (M:SS, H:MM:SS, D-HH:MM:SS),
     for elapsed times; otherwise always [D-]HH:MM:SS, as limits are written."""
@@ -653,12 +662,7 @@ class Grid:
         needs, any other cell on one."""
         if c in self.wrap and len(pieces) == 1 and width(pieces[0][0]) > room:
             text, style = pieces[0]
-            lines = wrap(text, room)
-            # Balanced: the narrowest width that takes no more lines, so no word is left
-            # alone on the last.
-            while room > 1 and len(wrap(text, room - 1)) == len(lines):
-                room -= 1
-            return [[(line, style)] for line in wrap(text, room)]
+            return [[(line, style)] for line in balanced(text, room)]
         return [pieces]
 
     def _lines(self, c, cols):
