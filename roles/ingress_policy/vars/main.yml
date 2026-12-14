@@ -21,6 +21,11 @@ _ingress_policy_on_link: >-
   {{ (peer_read_output | default({}))[inventory_hostname] | default(ansible_facts | default({})) | host_networks }}
 # The address-MAC pairs this host binds (ingress_policy_mac_binding).
 _ingress_policy_bound: "{{ hostvars | inventory_cluster_macs(cluster_hosts, cluster_networks, _ingress_policy_on_link) }}"
+# The addresses a person's socket is reached from (ingress_policy_people_sockets_cluster_only):
+# every inventory host's, with the facts read in this run (tasks/present.yml).
+_ingress_policy_host_addresses: "{{ hostvars | inventory_host_addresses(cluster_hosts, cluster_networks, peer_read_output | default({})) }}"
+# The cgroup of people's processes (systemd.special(7) user.slice), first below the root.
+_ingress_policy_people_slice: user.slice
 
 # ingress_policy_arp_strict, as the kernel's ip-sysctl document states each key:
 # arp_ignore and arp_announce take the larger of conf/all and the interface's, so all

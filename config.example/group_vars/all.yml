@@ -113,6 +113,8 @@
 #ingress_policy_udp_ports: []
 #ingress_policy_trusted_interfaces: [tailscale0]  # example
 #ingress_policy_lockout_check: true
+# A person's own listening sockets (user.slice) reached from the inventory's hosts alone.
+#ingress_policy_people_sockets_cluster_only: true
 # Seconds after which a host puts its previous table back unless the run reaches it again.
 #ingress_policy_way_back_seconds: 300
 # A shared segment (docs/slurm-cluster/egress-policy.md): each trusted address bound to

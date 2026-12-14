@@ -19,6 +19,12 @@ hostvars | cluster_addresses(hosts, networks[, facts])
                                            of the gathered ones
 hostvars | inventory_cluster_addresses(hosts, networks)
                                         -> {host: its inventory address inside networks, or ""}
+hostvars | inventory_host_addresses(hosts, networks[, facts])
+                                        -> every address of HOSTS, sorted: each one's
+                                           inventory address and ansible_host, and the
+                                           addresses its facts list (FACTS[host], read in
+                                           this run, else its own); no loopback or
+                                           link-local one
 hostvars | inventory_cluster_macs(hosts, networks[, on_link])
                                         -> {address: the MAC declared for it, or ""};
                                            with ON_LINK (host_networks) only the
@@ -41,7 +47,8 @@ What a host trusts is decided from the inventory alone, never from facts (a peer
 facts are missing would otherwise drop out of the trusted set and be cut off): a host's
 inventory cluster_address, else its ansible_host when that is an address inside the
 networks. Its cluster_mac is the MAC of the interface holding that address, declared in
-the inventory, never learned.
+the inventory, never learned. inventory_host_addresses only adds a host's other
+addresses to that: a peer without facts keeps its inventory ones.
 
 A MAC is seen only from a host on the same link: a packet from a host behind a router
 carries the router's MAC. So a host binds only the addresses on its own links (ON_LINK,
@@ -133,6 +140,26 @@ def inventory_cluster_addresses(hostvars, hosts, networks):
         host: (_inventory_address(hostvars[host], networks) if host in hostvars else "")
         for host in hosts or []
     }
+
+
+def inventory_host_addresses(hostvars, hosts, networks, facts=None):
+    found = set()
+    for host, address in inventory_cluster_addresses(hostvars, hosts, networks).items():
+        host_vars = hostvars[host] if host in hostvars else {}
+        host_vars = host_vars if hasattr(host_vars, "get") else {}
+        own = (facts or {}).get(host)
+        own = own if hasattr(own, "get") else host_vars.get("ansible_facts")
+        own = own if hasattr(own, "get") else {}
+        candidates = [address, host_vars.get("ansible_host")]
+        candidates += [*(own.get("all_ipv4_addresses") or []), *(own.get("all_ipv6_addresses") or [])]
+        for candidate in candidates:
+            try:
+                ip = ipaddress.ip_address(str(candidate).strip())
+            except ValueError:
+                continue
+            if not (ip.is_loopback or ip.is_link_local or ip.is_unspecified):
+                found.add(ip)
+    return [str(ip) for ip in sorted(found, key=lambda ip: (ip.version, ip))]
 
 
 def inventory_cluster_macs(hostvars, hosts, networks, on_link=None):
@@ -258,6 +285,7 @@ class FilterModule:
             "networks_netmask": networks_netmask,
             "cluster_addresses": cluster_addresses,
             "inventory_cluster_addresses": inventory_cluster_addresses,
+            "inventory_host_addresses": inventory_host_addresses,
             "inventory_cluster_macs": inventory_cluster_macs,
             "host_networks": host_networks,
             "cluster_mac_problems": cluster_mac_problems,

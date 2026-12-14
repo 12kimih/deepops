@@ -70,6 +70,11 @@ upstreams:
         source: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
         code: ["roles/ingress_policy/templates/ingress-policy.nft.j2#ct state established,related accept"]
         verdict: conforms
+      - id: socket-cgroupv2
+        text: 'socket cgroupv2 level NUM matches the cgroup v2 of the socket a packet belongs to (an established one or a listener) at an ancestor level, its path from /sys/fs/cgroup; nft(8) gives `socket cgroupv2 level 1 "user.slice"` on the input hook as its example. ingress_policy_people_sockets_cluster_only uses it for people''s sockets. nft resolves the path when it loads the rule and refuses a cgroup that does not exist then (1.0.9: "cgroupv2 path fails: No such file or directory"), so the role refuses a host without the cgroup and a table unit starts after the slices its rules name. The kernel side (NFT_SOCKET_CGROUPV2) is Linux 5.13 or newer.'
+        source: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
+        code: [roles/ingress_policy/templates/ingress-policy.nft.j2#socket cgroupv2 level 1, "roles/ingress_policy/tasks/present.yml#Refuse people's sockets without cgroup v2", "roles/nft_table/templates/nft-table.service.j2#Wants={{ slices"]
+        verdict: conforms
       - id: dynamic-sets
         text: The ingress SSH limit uses meter, which nft(8) 1.0.9 does not document; it documents dynamic sets with add and update (as the egress table uses).
         source: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
@@ -103,4 +108,5 @@ upstreams:
       egress_policy_dns_local_only: deepops' own policy, users send DNS only to the host's resolver (roles/dns_resolver); no nftables capability.
       egress_policy_allow_ping: deepops' own policy, users may ping outside hosts; no nftables capability.
       egress_policy_metrics: deepops' own listener and tunnel metrics (node_exporter textfile); no nftables capability.
+      ingress_policy_people_sockets_cluster_only: "deepops' own policy (people's sockets reached from the inventory's hosts alone, owner 2026-12-14); its match is nft's socket cgroupv2 (socket-cgroupv2)"
       ingress_policy_lockout_check: deepops' own refusal to cut the SSH session the run came in on; no nftables capability.

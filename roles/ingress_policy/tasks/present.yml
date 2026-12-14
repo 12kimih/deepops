@@ -30,6 +30,10 @@
       interface names.
     quiet: true
 
+- name: Read every host's network facts
+  ansible.builtin.include_tasks: read_hosts.yml
+  when: ingress_policy_mac_binding | bool or ingress_policy_people_sockets_cluster_only | bool
+
 - name: Check every host's declared MAC against its own
   ansible.builtin.include_tasks: mac_check.yml
   when: ingress_policy_mac_binding | bool
@@ -124,6 +128,24 @@
       vars:
         _others: "{{ _cut | reject('in', _own) | list }}"
       when: _others | length > 0
+
+# nft resolves the cgroup's path under /sys/fs/cgroup when it loads the rule: only the
+# unified hierarchy (cgroup v2) holds it there. A node image is checked on the build server.
+- name: Look for the cgroup of people's processes
+  ansible.builtin.stat:
+    path: "/sys/fs/cgroup/{{ _ingress_policy_people_slice }}"
+  register: ingress_policy_people_cgroup
+  when: ingress_policy_people_sockets_cluster_only | bool and not deepops_image_build | bool
+
+- name: Refuse people's sockets without cgroup v2
+  ansible.builtin.assert:
+    that: ingress_policy_people_cgroup.stat.isdir | default(false)
+    fail_msg: >-
+      ingress_policy_people_sockets_cluster_only matches the cgroup
+      /sys/fs/cgroup/{{ _ingress_policy_people_slice }}, which {{ inventory_hostname }} does
+      not have: it needs the unified cgroup hierarchy (cgroup v2) and Linux 5.13 or newer.
+    quiet: true
+  when: ingress_policy_people_sockets_cluster_only | bool and not deepops_image_build | bool
 
 - name: Render the ruleset
   ansible.builtin.set_fact:

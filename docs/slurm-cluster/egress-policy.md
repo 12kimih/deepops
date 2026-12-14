@@ -144,6 +144,21 @@ turning it on turns ufw off and removes it, so one tool owns the host's inbound 
 dropped). The Docker bridge is not let in: the monitoring containers and the registry
 use host networking.
 
+**People's sockets.** A socket a person listens on (a process in `user.slice`: their
+logins and systemd user units) is reached from the host itself and the inventory's
+hosts alone (`ingress_policy_people_sockets_cluster_only`, on by default), by every
+address the inventory and the hosts' network facts give (each host is read in the run).
+A new TCP or UDP connection to it from anywhere else is dropped and counted
+(`dropped_people_sockets`) before the cluster's networks, the trusted interfaces and the
+open ports are let in; only a port given its sources by name
+(`ingress_policy_tcp_ports_from`, a VNC desktop) passes first. The compute nodes reach
+srun's I/O and PMI ports on a login node as inventory hosts; jobs run under slurmstepd in
+`system.slice`, outside the rule. A person reaches their own server through SSH port
+forwarding (`ssh -L 8888:localhost:8888 <login host>`). The match is nft's `socket
+cgroupv2 level 1 "user.slice"`: it needs cgroup v2 and Linux 5.13 or newer (the role
+refuses a host without `/sys/fs/cgroup/user.slice`), and nft resolves the path as it
+loads, so each table unit starts after the slices its rules name.
+
 Before turning it on, the role checks every SSH session into the host: the one the run
 came in on, and each established connection to a port sshd listens on, with the users
 logged in from its address (systemd-logind). It refuses when the operator (the account
@@ -300,7 +315,7 @@ its user; then set `egress_policy_mode: reject`.
 | `EgressTunnelRunning` | a tunnel program (`egress_policy_tunnel_programs`, but those in `egress_policy_tunnel_programs_allowed`) still runs as a user 5 minutes after it was found: it was not ended (`cluster_end_tunnels: report`, or the end failed) |
 | `EgressTunnelEnded` | a host ended a tunnel program (`cluster_end_tunnels: enforce`, the default): the person is told what was done |
 | `EgressTunnelTried` | a user's program connects to a blocked tunnel service; it names who, however short the try |
-| `EgressListenerExposed` | a user's socket listens on a non-loopback address, on a port no inbound filter closes, for 30 minutes |
+| `EgressListenerExposed` | a user's socket listens on a non-loopback address that no inbound filter keeps from outside the cluster, for 30 minutes |
 | `EgressConnectionsRejected` | new outbound connections hit the per-user or node-wide limit in the last 10 minutes; its evidence names who is refused now and how many addresses each connects to |
 | `EgressConnectionsUserRejected` | a person's own connections pass the per-user limit: they are told by DM while refused (`user_rule: outbound-connections`); the alert stays on the dashboards (`class: user`) |
 | `EgressPolicyMetricsStale` | the metrics are over 15 minutes old |
@@ -324,8 +339,9 @@ the mention that critical alerts carry, so they never page; `EgressConnectionsUs
 docs/slurm-cluster/slurm-monitor.md), with what was done: tunnel programs are forbidden, and
 `cluster_tools.egress_metrics` ends each it finds within the minute (`cluster_end_tunnels`;
 nobody is exempt), SIGTERM first and SIGKILL 10 seconds later.
-`EgressListenerExposed` is the administrators' alone: the ingress policy closes every
-port a person opens, so it fires only where that policy is missing. A program in `egress_policy_tunnel_programs_allowed`
+`EgressListenerExposed` is the administrators' alone: the ingress policy keeps every
+socket a person opens to the cluster's hosts, so it fires only where that policy is
+missing or turned off, or for a user's process outside `user.slice` on an open port. A program in `egress_policy_tunnel_programs_allowed`
 is in the metrics with `allowed="true"`, and nobody is told of it.
 
 ## Turning it on
@@ -403,6 +419,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `ingress_policy_udp_ports` | `[]` |  |
 | `ingress_policy_trusted_interfaces` | `[]` | Interfaces whose traffic is let in like the cluster's networks (a VPN such as tailscale0). |
 | `ingress_policy_internal_sources` | `'{{ cluster_trusted_sources }}'` | The sources let in on every port: the cluster's trusted sources (roles/network_defaults cluster_trusted_sources: cluster_networks, or only the inventory's host addresses). |
+| `ingress_policy_people_sockets_cluster_only` | `true` | A socket a person listens on (a process in user.slice: their logins and systemd user units) is reached from this host and the inventory's hosts alone, by every address the inventory and their facts give (the compute nodes connect back to srun's ports); a new connection from anywhere else is dropped, whatever source, interface or open port the rules after it let in. Only a port given its sources by name (ingress_policy_tcp_ports_from) passes before it. Jobs run in system.slice. |
 | `ingress_policy_mac_binding` | `false` | Bind each trusted host address to its declared MAC (cluster_mac per host, roles/network_defaults): a packet from that address with another source MAC is dropped, and so is an ARP message claiming that address for another MAC (a table in the arp family), so a machine on the same segment cannot take a cluster host's address while that host's MAC is not its own. Only the hosts on this host's own links are bound (inside a prefix of its interfaces): one behind a router arrives with the router's MAC and is trusted by address alone. Refused unless every trusted host declares its MAC and the declared MACs match the hosts' own (facts); a replaced network card needs its new MAC in the inventory and this role run on every host first. |
 | `ingress_policy_arp_strict` | `false` | Answer ARP only for an address of the interface asked on, announce from the address of the target's interface, and send no ICMP redirects (net.ipv4.conf arp_ignore=1, arp_announce=2, send_redirects=0, the kernel's ip-sysctl document): a host stops answering on one network for the addresses of another (a management leg's address on the public port) and never offers itself as a router. No host on its own network is affected: each asks for an address on the interface that holds it. |
 | `ingress_policy_forward_protected_interfaces` | `[]` | Interfaces into which nothing may be forwarded from another interface, unless it is a reply or comes from a trusted interface (a management or BMC network on a host that forwards, as Docker makes every host do): a forward chain of this table drops it whatever any other table accepts. A host's own traffic to them (the output path) and containers' traffic elsewhere are untouched. |

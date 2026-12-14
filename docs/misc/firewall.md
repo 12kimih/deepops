@@ -111,7 +111,8 @@ If you are using a single network for both MPI and management traffic, you shoul
 
 Two nftables tables, one per direction, each its own component: `roles/ingress_policy`
 (`slurm_enable_ingress_policy`) lets only the cluster's networks (`cluster_networks`),
-trusted interfaces and each host's open ports reach it; `roles/egress_policy`
+trusted interfaces and each host's open ports reach it, and a person's own sockets
+(srun's among them) only the inventory's hosts; `roles/egress_policy`
 (`slurm_enable_egress_policy`) limits what users may reach outside the cluster. The
 ingress policy replaced the former `ufw-enable.yml` and removes ufw when it takes
 over. See [Egress policy](../slurm-cluster/egress-policy.md).

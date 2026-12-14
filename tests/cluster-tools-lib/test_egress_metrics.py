@@ -3,7 +3,9 @@
 A user's listener on a non-loopback address is reported, with whether the inbound
 filter keeps it from the outside; system accounts, loopback and UDP client sockets are
 not. Tunnel programs are found by executable, script or subcommand name. The counters
-come from the egress table, exposure from the ingress table (roles/ingress_policy). A
+come from the egress table, exposure from the ingress table (roles/ingress_policy), its
+rule keeping people's sockets to the cluster's hosts as `nft -j` printed it (1.0.9, in a
+container, 2026-12-14) and each socket's process cgroup. A
 tailscaled's Funnel is read from a fake LocalAPI on its socket under the fake /proc. In
 audit mode the audit sets' elements (as `nft -j` printed them in a container,
 2026-12-01) are counted per rule, user, protocol and port.
@@ -103,6 +105,15 @@ INBOUND = {
         {"chain": {"family": "inet", "table": "ingress_policy", "name": "input", "type": "filter", "hook": "input"}},
     ]
 }  # fmt: skip
+# The rule of ingress_policy_people_sockets_cluster_only, IPv4 and IPv6, as nft -j prints it.
+PEOPLE = [
+    {"rule": {"family": "inet", "table": "ingress_policy", "chain": "input", "expr": [
+        {"match": {"op": "==", "left": {"meta": {"key": "l4proto"}}, "right": {"set": ["tcp", "udp"]}}},
+        {"match": {"op": "==", "left": {"socket": {"key": "cgroupv2"}}, "right": "user.slice"}},
+        {"match": {"op": "!=", "left": {"payload": {"protocol": family, "field": "saddr"}}, "right": f"@hosts{v}"}},
+        {"counter": "dropped_people_sockets"}, {"drop": None}]}}
+    for family, v in (("ip", 4), ("ip6", 6))
+]  # fmt: skip
 
 
 def sock(n, local, state, uid, inode, remote="00000000:0000"):
@@ -140,7 +151,13 @@ class EgressMetricsTests(unittest.TestCase):
             100, 2000, "python3", ["python3", "-m", "http.server"], "/usr/bin/python3.12", ["111", "115"]
         )
         self.process(
-            101, 2001, "torchrun", ["torchrun", "train.py"], "/usr/bin/python3.12", ["114", "118", "119"]
+            101,
+            2001,
+            "torchrun",
+            ["torchrun", "train.py"],
+            "/usr/bin/python3.12",
+            ["114", "118", "119"],
+            "/system.slice/slurmstepd.scope/job_7/step_0/user/task_0",  # a job's
         )
         self.process(
             200, 2000, "cloudflared", ["/home/bob/cloudflared", "tunnel", "run"], "/home/bob/cloudflared"
@@ -181,9 +198,12 @@ class EgressMetricsTests(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.servers = [*getattr(self, "servers", ()), server]
 
-    def process(self, pid, uid, comm, argv, exe, inodes=()):
+    def process(
+        self, pid, uid, comm, argv, exe, inodes=(), cgroup="/user.slice/user-1.slice/session-1.scope"
+    ):
         d = self.proc / str(pid)
         (d / "fd").mkdir(parents=True)
+        (d / "cgroup").write_text(f"0::{cgroup}\n")
         (d / "status").write_text(f"Name:\t{comm}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
         (d / "comm").write_text(comm + "\n")
         (d / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
@@ -264,6 +284,24 @@ class EgressMetricsTests(unittest.TestCase):
         self.assertIn(
             ("tcp", "0.0.0.0", "8888", "bob", "python3", "true"), self.listeners(self.metrics(TABLE, OPEN))
         )
+
+    def test_a_persons_socket_kept_to_the_cluster_is_not_exposed(self):
+        """With the rule of ingress_policy_people_sockets_cluster_only a socket of a process
+        in user.slice is reached from the cluster's hosts alone, on an open port too; a
+        job's (system.slice) is judged by the ports as before, and without the rule so is
+        everyone's."""
+        nft = INBOUND["nftables"]
+        ports = {"set": {"name": "inbound_tcp", "elem": [{"range": [8000, 8888]}, 60020]}}
+        opened = {"nftables": [*nft[:-2], ports, nft[-1]]}
+        kept = {"nftables": [*nft[:-2], ports, nft[-1], *PEOPLE]}
+        self.assertEqual(em.policy(kept)["cluster_only"], {"user.slice"})
+        self.assertEqual(em.policy(opened)["cluster_only"], set())
+        rows = {(e[2], e[4]): e[5] for e in self.listeners(self.metrics(TABLE, kept)) if e[0] == "tcp"}
+        self.assertEqual((rows[("8888", "python3")], rows[("60020", "torchrun")]), ("false", "true"))
+        rows = {(e[2], e[4]): e[5] for e in self.listeners(self.metrics(TABLE, opened)) if e[0] == "tcp"}
+        self.assertEqual((rows[("8888", "python3")], rows[("60020", "torchrun")]), ("true", "true"))
+        self.assertEqual(em.top_cgroup(self.proc, 101), "system.slice")
+        self.assertEqual(em.top_cgroup(self.proc, 999), "", "gone")
 
     def test_an_internal_address_range_is_internal(self):
         """auto-merge prints adjacent networks as one address range: still internal."""

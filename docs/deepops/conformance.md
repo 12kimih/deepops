@@ -251,7 +251,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | docker | Docker Engine | `29.10.0` | 14 requirements | `conflicting-packages` (containers D2, 2027-01-05 other)<br>`firewall-nft` (containers D3, 2027-01-05 other)<br>`login-credential-store` (containers D5, 2027-01-05 other)<br>`prune-until` (containers D4, 2027-01-05 other) |
 | easybuild | EasyBuild | `5.4.2` | 11 requirements | `sdist-claim` (user-env E1 unverified claim (sdists use setup.py), parked other)<br>`completed-claim` (user-env E1 unverified claim (eb COMPLETED line), parked other) |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
-| egress_policy | nftables | `ubuntu-24.04, rocky-9` | 11 requirements | `dynamic-sets` (os-base F6, 2027-01-05 other) |
+| egress_policy | nftables | `ubuntu-24.04, rocky-9` | 12 requirements | `dynamic-sets` (os-base F6, 2027-01-05 other) |
 | enroot | enroot | `4.2.1` | 21 requirements | `check-tool` (containers E5, 2027-01-05 other)<br>`credentials` (containers E2, 2026-12-31 user) |
 | fail2ban | fail2ban | `1.1.1` | 11 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |

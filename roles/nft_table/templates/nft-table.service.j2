@@ -1,5 +1,7 @@
 {{ ansible_managed | comment }}
 {% set paths = nft_table_name | nft_table_paths %}
+{# The slices a rule matches by cgroup (socket cgroupv2): nft resolves each path as it loads. #}
+{% set slices = nft_table_ruleset | regex_findall('socket cgroupv2 level [0-9]+ "(?:[^"]*/)?([^"/]+[.]slice)"') | unique | sort %}
 # roles/nft_table: loads the {{ nft_table_name }} nftables table before the network comes
 # up. `systemctl stop` removes the table (it is off until the next start); `systemctl
 # reload` replaces it in one transaction. After each load the file's checksum goes to
@@ -12,6 +14,11 @@ Documentation=man:nft(8)
 Wants=network-pre.target
 Before=network-pre.target shutdown.target
 After=nftables.service
+{% if slices %}
+# The cgroups its rules match must exist when it loads (`socket cgroupv2`, nft(8)).
+Wants={{ slices | join(' ') }}
+After={{ slices | join(' ') }}
+{% endif %}
 PartOf=nftables.service
 Conflicts=shutdown.target
 DefaultDependencies=no

@@ -158,6 +158,24 @@ class Filters(unittest.TestCase):
         self.assertEqual(networks.inventory_cluster_macs(hostvars, ["a", "b", "c"], nets),
                          {"10.0.0.1": "aa:bb:cc:dd:ee:01", "10.0.0.2": ""})  # fmt: skip
 
+    def test_every_address_of_the_inventorys_hosts(self):
+        """The inventory's addresses always, the facts' added (those read in this run over
+        the host's own); never loopback or link-local, never a name."""
+        nets = ["10.0.0.0/16"]
+        hostvars = {
+            "a": {"ansible_host": "10.0.0.1", "ansible_facts": {
+                "all_ipv4_addresses": ["10.0.0.1", "203.0.113.1", "127.0.0.1", "169.254.0.1"],
+                "all_ipv6_addresses": ["fe80::1", "2001:db8::1", "::1"]}},
+            "b": {"ansible_host": "b.example", "cluster_address": "10.0.0.2",
+                  "ansible_facts": {"all_ipv4_addresses": ["198.51.100.2"]}},
+            "c": {"ansible_host": "203.0.113.3"},
+        }  # fmt: skip
+        self.assertEqual(networks.inventory_host_addresses(hostvars, ["a", "b", "c", "gone"], nets),
+                         ["10.0.0.1", "10.0.0.2", "198.51.100.2", "203.0.113.1", "203.0.113.3", "2001:db8::1"])  # fmt: skip
+        read = {"b": {"all_ipv4_addresses": ["198.51.100.9"]}, "a": "a command's output"}
+        self.assertEqual(networks.inventory_host_addresses(hostvars, ["a", "b"], nets, read),
+                         ["10.0.0.1", "10.0.0.2", "198.51.100.9", "203.0.113.1", "2001:db8::1"])  # fmt: skip
+
     def test_mac_binding_is_refused_where_it_would_cut_a_host_off(self):
         nets = ["10.0.0.0/16"]
 
@@ -486,6 +504,45 @@ class Ingress(unittest.TestCase):
         self.assertIn("set bound_addresses4 { type ipv4_addr; elements = { 192.0.2.1 }; }", text)
         self.assertNotIn("198.51.100.7 . ", text)
         self.assertNotIn(". 198.51.100.7", text)
+
+    def test_a_persons_socket_is_reached_from_the_inventorys_hosts_alone(self):
+        """Every address of the inventory's hosts; before every accept by source, interface
+        or open port, after the ports given their sources by name."""
+        hostvars = {"a": {"ansible_host": "192.0.2.1", "ansible_facts": {"all_ipv6_addresses": ["2001:db8::1"]}},
+                    "b": {"ansible_host": "b.example", "cluster_address": "192.0.2.2"}}  # fmt: skip
+        text = self.nft(hostvars=hostvars, cluster_hosts=["a", "b"], ingress_policy_tcp_ports=[22],
+                        ingress_policy_trusted_interfaces=["wg0"], ingress_policy_tcp_ports_from={5901: ["203.0.113.7"]},
+                        peer_read_output={"b": {"all_ipv4_addresses": ["192.0.2.2", "198.51.100.2"]}})  # fmt: skip
+        self.assertIn("counter dropped_people_sockets {}", text)
+        self.assertIn("set hosts4 { type ipv4_addr; flags interval; auto-merge; "
+                      "elements = { 192.0.2.1/32, 192.0.2.2/32, 198.51.100.2/32 }; }", text)  # fmt: skip
+        self.assertIn(
+            "set hosts6 { type ipv6_addr; flags interval; auto-merge; elements = { 2001:db8::1/128 }; }", text
+        )
+        rules = [
+            'meta l4proto { tcp, udp } socket cgroupv2 level 1 "user.slice" ip saddr != @hosts4 '
+            'counter name "dropped_people_sockets" drop',
+            'meta l4proto { tcp, udp } socket cgroupv2 level 1 "user.slice" ip6 saddr != @hosts6 '
+            'counter name "dropped_people_sockets" drop',
+        ]
+        at = [text.index(rule) for rule in rules]
+        self.assertLess(text.index("ct state invalid drop"), at[0])
+        self.assertLess(text.index("ip saddr { 203.0.113.7/32 } tcp dport 5901 accept"), at[0])
+        for later in ("ip saddr @internal4 accept", 'iifname { "wg0" } accept', "tcp dport @inbound_tcp accept",
+                      "udp dport @inbound_udp accept"):  # fmt: skip
+            self.assertLess(at[1], text.index(later), later)
+        off = self.nft(ingress_policy_people_sockets_cluster_only=False)
+        for absent in ("cgroupv2", "hosts4", "dropped_people_sockets"):
+            self.assertNotIn(absent, off)
+
+    def test_a_table_unit_starts_after_the_slices_its_rules_match(self):
+        """nft resolves a socket cgroupv2 path as it loads: the cgroup must exist."""
+        unit = render(ROOT / "roles" / "nft_table", "nft-table.service.j2", nft_table_name="ingress_policy",
+                      nft_table_description="d", nft_table_ruleset=self.nft())  # fmt: skip
+        self.assertIn("Wants=user.slice\nAfter=user.slice\n", unit)
+        unit = render(ROOT / "roles" / "nft_table", "nft-table.service.j2", nft_table_name="ingress_policy",
+                      nft_table_description="d", nft_table_ruleset=self.nft(ingress_policy_people_sockets_cluster_only=False))  # fmt: skip
+        self.assertNotIn("slice", unit)
 
     def test_nothing_new_is_forwarded_into_a_protected_interface(self):
         text = self.nft(

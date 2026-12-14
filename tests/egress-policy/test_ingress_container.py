@@ -6,7 +6,9 @@ claiming it, while the host itself still gets in; nothing new is forwarded into 
 protected interface while the way out still works; roles/nat_gateway's table carries the
 inner network out and nobody in; arp_ignore=1 stops the host answering
 ARP for another interface's address; roles/nft_table's port owner table lets only the
-owner's socket answer from its port. Opt in with DEEPOPS_CONTAINER_TESTS=1 (needs Docker
+owner's socket answer from its port; a socket in the people's cgroup is reached from the
+inventory's hosts alone. h sees the host's cgroup tree (--cgroupns host, read-only), where
+nft resolves the cgroup a rule names. Opt in with DEEPOPS_CONTAINER_TESTS=1 (needs Docker
 and downloads Ubuntu's nftables, iproute2, iputils-arping and python3); the rendering
 itself is test_egress_policy.py. Documentation-style private ranges only."""
 
@@ -69,8 +71,9 @@ class Kernel(unittest.TestCase):
         docker("network", "create", "--subnet", LAN, f"{NAME}-lan")
         docker("network", "create", "--subnet", INNER, f"{NAME}-inner")
         for name, ip in (("h", H), ("peer", PEER), ("stranger", STRANGER)):
+            cgroupns = ["--cgroupns", "host"] if name == "h" else []
             docker("run", "-d", "--rm", "--name", f"{NAME}-{name}", "--cap-add", "NET_ADMIN", "--network", f"{NAME}-lan",
-                   "--ip", ip, "--mac-address", MAC[name], "--sysctl", "net.ipv4.ip_forward=1", NAME)  # fmt: skip
+                   "--ip", ip, "--mac-address", MAC[name], "--sysctl", "net.ipv4.ip_forward=1", *cgroupns, NAME)  # fmt: skip
         docker("network", "connect", "--ip", H_INNER, f"{NAME}-inner", f"{NAME}-h")
         # A second host with arp_ignore=1 on both networks (/proc/sys is read-only inside).
         docker("run", "-d", "--rm", "--name", f"{NAME}-strict", "--cap-add", "NET_ADMIN", "--network", f"{NAME}-lan",
@@ -220,6 +223,22 @@ class Kernel(unittest.TestCase):
             )
         finally:
             self.at("peer", "ip", "route", "add", INNER, "via", H)
+
+    def test_7_a_persons_socket_is_reached_from_the_inventorys_hosts_alone(self):
+        """h's listener runs in its container's scope under system.slice; rendered as the
+        people's slice it stands for a person's socket. The peer (srun's compute node)
+        reaches it; the stranger does not, though the trusted sources hold it and the port
+        is open to everyone, unless the port is given the stranger by name."""
+        person = {"_ingress_policy_people_slice": "system.slice", "ingress_policy_internal_sources": [LAN]}
+        self.load(ingress_policy_tcp_ports=[7], **person)
+        self.assertEqual((self.connect("peer"), self.connect("stranger")), ("ok", "TimeoutError"))
+        self.assertRegex(
+            self.at("h", "nft", "list", "counters"), r"counter dropped_people_sockets \{\s*packets [1-9]"
+        )
+        self.load(ingress_policy_tcp_ports_from={7: [STRANGER]}, **person)
+        self.assertEqual(self.connect("stranger"), "ok")
+        self.load(ingress_policy_people_sockets_cluster_only=False, **person)
+        self.assertEqual(self.connect("stranger"), "ok")
 
 
 if __name__ == "__main__":

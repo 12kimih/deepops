@@ -304,11 +304,11 @@ Why: A try the policy stopped: the resolver sends a tunnel service's name to an 
 
 {user}'s {process} on {host} listens on {address} port {port}/{proto}, open from outside the cluster (severity `warning`, after `30m`)
 
-No inbound filter keeps this port from the internet. The ingress policy (slurm_enable_ingress_policy) closes every such port on the host: `systemctl status ingress-policy` there.
+No inbound filter keeps this socket from outside the cluster. The ingress policy (slurm_enable_ingress_policy, ingress_policy_people_sockets_cluster_only) keeps every socket of a person's logins and user units to the cluster's hosts: `systemctl status ingress-policy` there.
 
 Evidence: Exposed listeners of the user.
 
-Why: The ingress policy closes every port from outside, so this fires only where it is off or not loaded: a fault for the administrators, no rule for the person (owner 2026-12-07).
+Why: The ingress policy keeps a person's sockets (user.slice) to the cluster's hosts and every other socket to its open ports, so this fires only where it is off or not loaded, or for a user's process outside user.slice (a job) on an open port: a fault for the administrators, no rule for the person (owner 2026-12-07).
 
 ### EgressConnectionsRejected
 

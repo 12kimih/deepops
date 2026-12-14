@@ -1,0 +1,11 @@
+---
+# Every inventory host's network facts, read in this run (roles/peer_read), those of the
+# hosts the run leaves out (-l) as well: their MACs for MAC binding (mac_check.yml), their
+# addresses for people's sockets (vars/main.yml).
+- name: Read every host's network facts
+  ansible.builtin.include_role:
+    name: peer_read
+  vars:
+    peer_read_hosts: "{{ cluster_hosts }}"
+    peer_read_facts: [network]
+    peer_read_what: the hosts' addresses and network cards, for the ingress policy

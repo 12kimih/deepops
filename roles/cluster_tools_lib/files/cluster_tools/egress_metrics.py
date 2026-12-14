@@ -42,11 +42,13 @@ tailscaled:
 
 A user is a uid in user_uids (the policy's restricted ranges: system accounts and
 root are not). exposed is "false" when the inbound filter (roles/ingress_policy's
-table) keeps the port from outside the cluster (it is not an open port, or the socket
-is bound to an internal address), else "true". A UDP socket on an ephemeral port is a
-client's, not a server's, and is left out. CONFIG holds table (the egress policy's),
-inbound_table (the ingress policy's), user_uids ("A-B" or "N") and tunnel_programs (a
-name, or "program subcommand" such as "code tunnel"). The file is written atomically.
+table) keeps the port from outside the cluster (it is not an open port, the socket is
+bound to an internal address, or the table keeps the cgroup of the socket's process,
+user.slice, to the cluster's hosts: ingress_policy_people_sockets_cluster_only), else
+"true". A UDP socket on an ephemeral port is a client's, not a server's, and is left
+out. CONFIG holds table (the egress policy's), inbound_table (the ingress policy's),
+user_uids ("A-B" or "N") and tunnel_programs (a name, or "program subcommand" such as
+"code tunnel"). The file is written atomically.
 Python 3.9 or newer, standard library only.
 """
 
@@ -174,8 +176,21 @@ def processes(proc_root, ranges):
     return {pid: p for pid, p in found.items() if p}
 
 
+def top_cgroup(proc_root, pid):
+    """The first cgroup below the root of process PID (user.slice), "" if unknown."""
+    try:
+        text = Path(proc_root, str(pid), "cgroup").read_text()
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        if line.startswith("0::/"):  # the unified hierarchy, cgroups(7)
+            return line[4:].split("/")[0]
+    return ""
+
+
 def socket_owners(proc_root, pids, inodes):
-    """{inode: program name} for the sockets in INODES, from the processes in PIDS."""
+    """{inode: (program name, top cgroup)} for the sockets in INODES, from the processes
+    in PIDS."""
     owners = {}
     for pid in sorted(pids):
         fd_dir = Path(proc_root, str(pid), "fd")
@@ -184,13 +199,14 @@ def socket_owners(proc_root, pids, inodes):
             comm = Path(proc_root, str(pid), "comm").read_text().strip()
         except OSError:
             continue
+        cgroup = top_cgroup(proc_root, pid)
         for fd in fds:
             try:
                 target = os.readlink(fd)
             except OSError:
                 continue
             if target.startswith("socket:[") and target[8:-1] in inodes:
-                owners.setdefault(target[8:-1], comm)
+                owners.setdefault(target[8:-1], (comm, cgroup))
     return owners
 
 
@@ -422,9 +438,11 @@ def policy(table_json):
     """What the loaded table says: {counters, inbound, sets, audit}: SETS holds each
     set of single addresses or ports, as ranges (set_elements)."""
     state = {"counters": {}, "inbound": False, "sets": {}, "audit": {},
-             "rejected": {}, "ssh_destinations": Counter()}  # fmt: skip
+             "rejected": {}, "ssh_destinations": Counter(), "cluster_only": set()}  # fmt: skip
     for item in (table_json or {}).get("nftables", []):
-        if "counter" in item:
+        if "rule" in item:
+            state["cluster_only"] |= cluster_only_cgroups(item["rule"])
+        elif "counter" in item:
             state["counters"][item["counter"]["name"]] = item["counter"].get("packets", 0)
         elif "chain" in item and item["chain"].get("hook") == "input":
             state["inbound"] = True
@@ -444,9 +462,30 @@ def policy(table_json):
     return state
 
 
-def exposed(state, proto, addr, port):
+def cluster_only_cgroups(rule):
+    """The cgroups whose sockets RULE keeps to the cluster's hosts: those a socket cgroupv2
+    match names in a rule that drops the rest (roles/ingress_policy,
+    ingress_policy_people_sockets_cluster_only). The path is the cgroup's from
+    /sys/fs/cgroup, one name at level 1; nft -j (1.0.9) prints no level."""
+    exprs = [e for e in rule.get("expr") or [] if isinstance(e, dict)]
+    if not any("drop" in e for e in exprs):
+        return set()
+    found = set()
+    for e in exprs:
+        match = e.get("match") or {}
+        left = match.get("left") if isinstance(match.get("left"), dict) else {}
+        path = match.get("right")
+        if (left.get("socket") or {}).get("key") == "cgroupv2" and match.get("op") == "==":
+            if isinstance(path, str) and "/" not in path.strip("/"):
+                found.add(path.strip("/"))
+    return found
+
+
+def exposed(state, proto, addr, port, cgroup=""):
     if not state["inbound"]:
         return True
+    if cgroup and cgroup in state["cluster_only"]:
+        return False
     if not addr.is_unspecified and in_set(state, f"internal{addr.version}", addr):
         return False
     return in_set(state, f"inbound_{proto}", port)
@@ -538,7 +577,8 @@ def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None, en
     for proto, addr, port, uid, inode in sorted(listening, key=lambda s: (s[0], str(s[1]), s[2], s[3])):
         labels = {
             "proto": proto, "address": str(addr), "port": port, "user": user_name(uid),
-            "process": owners.get(inode, ""), "exposed": str(exposed(inbound, proto, addr, port)).lower(),
+            "process": owners.get(inode, ("", ""))[0],
+            "exposed": str(exposed(inbound, proto, addr, port, owners.get(inode, ("", ""))[1])).lower(),
         }  # fmt: skip
         key = tuple(labels.items())
         if key not in seen:

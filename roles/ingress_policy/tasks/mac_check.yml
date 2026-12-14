@@ -1,24 +1,14 @@
 ---
 # Each trusted host's address is bound to its declared MAC (cluster_mac), checked against
-# the MAC the host itself shows NOW: every inventory host's network facts are read in this
-# run (roles/peer_read), those of the hosts the run leaves out (-l) as well, never from the
-# fact cache, which keeps a replaced card's MAC for a day.
+# the MAC the host itself shows NOW: every inventory host's network facts, read in this
+# run (read_hosts.yml), never from the fact cache, which keeps a replaced card's MAC
+# for a day.
 #
 # A host that cannot be read (down, being reinstalled) does not stop the run: it keeps its
 # declared binding, as every host holds it already, and the run says it was not checked.
 # Unbinding it instead would let any machine take its address, trusting it more than
 # before; a wrong declared MAC for it shows when it is back (IngressNeighbourMacChanged)
 # and is refused at the next run that reads it.
-- name: Read every host's network facts
-  ansible.builtin.include_role:
-    name: peer_read
-  vars:
-    peer_read_hosts: >-
-      {{ (hostvars | inventory_cluster_addresses(cluster_hosts, cluster_networks)) | dict2items
-         | selectattr('value') | map(attribute='key') | list }}
-    peer_read_facts: [network]
-    peer_read_what: the hosts' network cards, for MAC binding
-
 - name: Refuse MAC binding the hosts cannot pass
   ansible.builtin.assert:
     that: _problems | length == 0
