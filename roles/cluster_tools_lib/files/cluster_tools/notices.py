@@ -87,6 +87,7 @@ KINDS = {
     # jobs a maintenance window will cancel at its start (cluster_tools.maintenance_window): once
     # when the window is first seen, once a day before
     "maintenance-cancel": EVENT,
+    "maintenance-cancelled": ACTION,  # the jobs its start cancelled, after the cancel
     "maintenance-move": EVENT,  # jobs working under a directory a window moves, with the new path
 }
 

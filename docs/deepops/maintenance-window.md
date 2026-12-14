@@ -107,7 +107,9 @@ by DM, the people whose jobs the window will cancel: once when the window is fir
 and once a day before. At the start the run:
 
 1. says the start in the status channel (`maintenance_window_channel`);
-2. cancels the jobs the works need gone;
+2. cancels the jobs the works need gone, each marked first as the cluster's cancel (its
+   `AdminComment`, as `cluster_tools.ladder` marks one, so Slurm's end mail stays out of
+   it), and tells each person by DM which of theirs it cancelled, once (owner 2026-12-14);
 3. carries each work in order, each only once what it needs stopped is seen stopped.
    Before a work, Slurm is read again: a work is skipped when Slurm does not answer or
    still lists one of its jobs running (the cancel refused, or a job still there after

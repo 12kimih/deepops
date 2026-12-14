@@ -659,6 +659,27 @@ class TheRun(Base):
             "maintenance_window_last_success_timestamp_seconds", Path(run.cfg["textfile"]).read_text()
         )
 
+    def test_the_starts_cancel_is_marked_and_told_after_once(self):
+        """Owner 2026-12-14: each job the start cancels is marked as the cluster's cancel
+        (its AdminComment, as cluster_tools.ladder marks one), so the MailProg sends no end
+        notice of its own, and its person gets one DM of them after the cancel, once."""
+        self.w.queue = [job(2, "user2", "2026-12-12T00:00"), job(3, "user2", "2026-12-12T00:00")]
+        self.w.reserved = False
+        run, chat = self.started([{"kind": "stop"}])
+        run.tick_now()
+        marks = [c for c in self.words() if "AdminComment=" in c]
+        self.assertEqual(len(marks), 2, self.words())
+        self.assertTrue(
+            all(c.endswith(f"AdminComment={mw.rule_cancel_comment(mw.CANCEL_RULE)}") for c in marks)
+        )
+        first = [c for c in self.words() if c.startswith("scancel") or "AdminComment=" in c]
+        self.assertTrue(first[-1].startswith("scancel"), "marked before the cancel")
+        told = [d for d in chat.dms if d[0] == mw.CANCELLED_KIND]
+        self.assertEqual([d[1] for d in told], ["user2"])
+        self.assertTrue([t for _, _, t in chat.posts if t == mw.cancelled_text(mw.when(START), ["2", "3"])])
+        run.tick_now()
+        self.assertEqual(len([d for d in chat.dms if d[0] == mw.CANCELLED_KIND]), 1, "once")
+
     def test_a_scancel_that_fails_is_said(self):
         self.w.queue = [job(2, "user2", "2026-12-12T00:00", cwd=f"{self.w.dir}/data/alice/exp")]
         self.w.reserved = False

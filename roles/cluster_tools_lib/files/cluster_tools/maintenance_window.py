@@ -78,6 +78,7 @@ from . import (
     slurm,
 )
 from .cli import run_main
+from .vocab import rule_cancel_comment
 from .exits import CANNOT_RUN, OK, CannotRun
 from .files import held, write_atomic, write_textfile
 from .prom import key, render
@@ -145,6 +146,12 @@ NOTIFY_EVERY = 1800  # seconds between two looks for jobs whose owners are told
 ALL = "all"  # a work's need: every job stops
 NOTICE_KIND = "maintenance-cancel"
 NOTICE_TITLE = "점검으로 취소될 잡"
+# The DM after the start's cancel (owner 2026-12-14), and the rule its AdminComment mark
+# names (cluster_tools.ladder, vocab.rule_cancel_comment): the MailProg then sends no end
+# notice of its own.
+CANCELLED_KIND = "maintenance-cancelled"
+CANCELLED_TITLE = "점검으로 취소된 잡"
+CANCEL_RULE = "maintenance-window"
 MOVE_KIND = "maintenance-move"
 MOVE_TITLE = "점검으로 경로가 바뀔 잡"
 # The Slack post class of the window's own lines (cluster_tools.slack.CLASSES).
@@ -210,6 +217,12 @@ def notice_text(start, end, jobs):
     """The DM to a person whose JOBS (ids) will still run at the window's start."""
     listed = ", ".join(f"`{j}`" for j in jobs)
     return f"점검: {span(start, end)}\n취소 시각: {day(start)}\n잡: {listed}"
+
+
+def cancelled_text(start, jobs):
+    """The DM to a person whose JOBS (ids) the window's start cancelled."""
+    listed = ", ".join(f"`{j}`" for j in jobs)
+    return f"점검 시작: {day(start)}\n취소한 잡: {listed}"
 
 
 def move_text(start, end, moves, fates):
@@ -951,8 +964,21 @@ class Run:
             return
         self.step(f"cancel {len(ids)} jobs{where}")
         enforcement.require(self.mode, f"cancel {len(ids)} jobs{where}")
+        targets = [j for j in jobs if str(j["job_id"]) in ids]
+        # Each marked first, as every cancel of the cluster's (cluster_tools.ladder): the
+        # person's DM after is the one notice of it. A mark that fails is said; the cancel
+        # goes on.
+        for job in targets:
+            try:
+                rc, _, err = slurm.comment(job, rule_cancel_comment(CANCEL_RULE), self.host.slurm)
+            except slurm.Error as e:
+                rc, err = 1, str(e)
+            if rc != 0:
+                self.note(
+                    f"marking job {job['job_id']} before its cancel failed: {err.strip() or f'exit {rc}'}"
+                )
         # A component 0 of a heterogeneous job takes the whole job: it cannot go alone.
-        rc, _, err = slurm.cancel([j for j in jobs if str(j["job_id"]) in ids], self.host.slurm)
+        rc, _, err = slurm.cancel(targets, self.host.slurm)
         if rc != 0:
             self.note(
                 f"scancel failed ({(err.strip().splitlines() or [f'exit {rc}'])[-1]}): the jobs still running are waited for"
@@ -963,9 +989,42 @@ class Run:
             if left is not None and not affected(
                 [j for j in left if str(j["job_id"]) in ids], ALL, float("-inf")
             ):
-                return
+                break
             self.host.sleep(POLL)
-        self.note("jobs were still ending when the works began")
+        else:
+            self.note("jobs were still ending when the works began")
+        self.tell_cancelled(affected(targets, ALL, float("-inf")))
+
+    def tell_cancelled(self, by_user):
+        """After the start's cancel: each person whose jobs it cancelled (BY_USER: {user:
+        [job id]}), one DM of them, once per window (owner 2026-12-14: a DM of what was
+        done); where the cluster tells no one, the administrators' record alone, as
+        notify()."""
+        if not by_user or not self.slack():
+            return
+        if not notices.made(self.cfg.get("notify_medium", notices.SLACK), self.cfg.get("dm_log_channel")):
+            return
+        told, cache = self.state["told"], self.state.setdefault("members", {})
+        for user, ids in sorted(by_user.items()):
+            told_key = f"{self.cfg['start']}|cancelled|{user}"
+            if told_key in told:
+                continue
+            text = cancelled_text(self.start, sorted(ids, key=int))
+            try:
+                slack_id = member(
+                    self.slack(), user, self.cfg.get("members", {}), self.cfg.get("email_domain", ""), cache
+                )
+                self.slack().dm(
+                    slack_id,
+                    text,
+                    [cards.title(CANCELLED_TITLE), *rich.blocks(text)],
+                    kind=CANCELLED_KIND,
+                    login=user,
+                )
+                told[told_key] = self.host.now()
+            except (SlackError, OSError) as e:
+                self.host.log(f"slack: {user}: {e}")
+        self.save()
 
     def unstopped(self, need):
         """Why the jobs NEED covers (ALL, or paths) are not known to be gone, "" when they
