@@ -31,11 +31,13 @@ import re
 import subprocess
 import sys
 import tempfile
+import warnings
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 import jinja2
 import jinja2.meta
+import jinja2.nodes
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -252,8 +254,26 @@ OVERRIDDEN = type("Overridden", (), {"__repr__": lambda self: "<overridden>"})()
 JINJA = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
 BARE = ("when", "that", "failed_when", "changed_when", "until")
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+class _Known(dict):
+    """Every name a known filter or test: a template is only parsed here, never rendered,
+    and Jinja refuses to parse one naming a filter it lacks (every Ansible filter)."""
+
+    def __contains__(self, name):
+        return True
+
+    def get(self, name, default=None):
+        return super().get(name) or _unknown
+
+
+def _unknown(*args, **kwargs):
+    """A filter or test only named, never run."""
+
+
 # Only parsed, never rendered: Ansible's filters and tests need not be known.
 JINJA_ENV = jinja2.Environment()
+JINJA_ENV.filters, JINJA_ENV.tests = _Known(JINJA_ENV.filters), _Known(JINJA_ENV.tests)
 
 
 def evaluated(node, bare=False):
@@ -299,12 +319,20 @@ def config_files(texts):
 
 def names_read(value):
     """The variables VALUE's templates read (a mapping's and a list's values too): those
-    Jinja finds undeclared, never a filter, an attribute or a quoted word; every
-    identifier of the expressions where Jinja cannot parse one."""
+    Jinja finds undeclared, and a quoted word that is a name (hostvars[h]['x'],
+    lookup('vars', 'x')), never a filter or an attribute; every identifier of the
+    expressions where Jinja cannot parse one."""
     found = set()
     for text in templates(value):
         try:
-            found |= jinja2.meta.find_undeclared_variables(JINJA_ENV.parse(text))
+            # A regex's backslash in a string literal ("\\S") is Jinja's deprecation to warn
+            # of, not ours: every component digest of a play's end printed it.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", DeprecationWarning)
+                tree = JINJA_ENV.parse(text)
+            found |= jinja2.meta.find_undeclared_variables(tree)
+            found |= {c.value for c in tree.find_all(jinja2.nodes.Const)
+                      if isinstance(c.value, str) and IDENTIFIER.fullmatch(c.value)}  # fmt: skip
         except jinja2.TemplateSyntaxError:
             found |= set(IDENTIFIER.findall(" ".join(JINJA.findall(text))))
     return found

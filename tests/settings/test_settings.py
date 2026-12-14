@@ -289,6 +289,20 @@ class Owners(unittest.TestCase):
         self.assertGreater(len(found), 1500)
 
 
+class NamesRead(unittest.TestCase):
+    def test_what_a_template_reads(self):
+        # Ansible's filters and tests are unknown to plain Jinja: the template still parses,
+        # and neither they nor an attribute count as a read.
+        self.assertEqual(S.names_read("{{ a.b | regex_search('\\S+') | default(c) is truthy }}"), {"a", "c"})
+        # A setting read by its quoted name counts.
+        self.assertEqual(S.names_read("{{ hostvars[h]['x_y'] + lookup('vars', 'z') }}"),
+                         {"hostvars", "h", "x_y", "lookup", "vars", "z"})  # fmt: skip
+        # A mapping's and a list's values are read, a plain string is no template.
+        self.assertEqual(S.names_read({"k": ["{{ p }}", "q"]}), {"p"})
+        # Unparsable: every identifier of its expressions.
+        self.assertEqual(S.names_read("{{ m ( }}"), {"m"})
+
+
 class DuplicateKeys(unittest.TestCase):
     """A key set twice in one mapping: Ansible keeps the last and only warns, so a
     duplicate added at the top of a host's file silently loses the first value."""
