@@ -23,6 +23,35 @@
   loop: "{{ storage_scale_client_binds }}"
   loop_control: {label: "{{ item.path | default(item) }}"}
 
+# A bind over a path this host serves over NFS hides the tree the export's file handles
+# name: every client of it waits on them for ever, its processes stuck in D state
+# (2026-12-14: a hub's /opt trees, bound from the file system while its exports stayed,
+# hung both login nodes). The exports the kernel holds (/var/lib/nfs/etab, whoever wrote
+# them) must be retired first, after the clients bind the trees themselves.
+- name: Read the paths this host exports over NFS
+  ansible.builtin.command: cat /var/lib/nfs/etab
+  register: storage_scale_client_etab
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: not deepops_image_build | bool
+
+- name: Refuse a bind over an exported path
+  ansible.builtin.assert:
+    that: _covered | length == 0
+    fail_msg: >-
+      storage_scale_client_binds: {{ item.path }} would cover what this host exports over
+      NFS ({{ _covered | join(', ') }}): its clients would hang on the hidden tree. Move
+      the clients to their own bind first, then remove the export (exportfs -u and the
+      exports file), then bind here.
+    quiet: true
+  vars:
+    _exported: "{{ (storage_scale_client_etab.stdout | default('')).splitlines() | select | map('split') | map('first') | list }}"
+    _covered: "{{ _exported | select('equalto', item.path) | list + _exported | select('match', (item.path ~ '/') | regex_escape) | list }}"
+  loop: "{{ storage_scale_client_binds }}"
+  loop_control: {label: "{{ item.path }}"}
+  when: not deepops_image_build | bool
+
 - name: Install the bind units
   ansible.builtin.template:
     src: storage-scale-bind.mount.j2

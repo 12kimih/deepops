@@ -188,6 +188,14 @@ directory it owns only while it is one; programs also record the path they ran f
 Moving a tree there is a copy while nothing writes it (`rsync -aHAX` into the fileset),
 then the binds, then the old copy removed once every host mounts the new one.
 
+Where a server shares the tree over NFS, its clients go first. A bind on the server over
+a path it exports hides the tree the export's file handles name, and every client still
+mounting it waits on them for ever, its processes stuck in D state and its logins with
+them. So: the clients bind the tree themselves (a host deploy, or a node image and a
+reboot), the server's export goes (`exportfs -u`, its exports file), and only then the
+server binds. The role refuses a bind over a path the host exports (the kernel's
+`/var/lib/nfs/etab`, whatever wrote it).
+
 ## Removing it
 
 `storage_scale_client_state: absent` (or `deepops_component_removals:
