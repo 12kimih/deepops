@@ -1,27 +1,62 @@
 ---
-# The cluster bot's Python libraries (roles/cluster_bot). The upstream conformance audit
-# of 2026-12-06 (user environment group, section 7) read Slack's Web API pages for the
-# calls the cluster tools' own client makes (standard library urllib, no pinned package)
-# and no document of these three libraries, so their records stay pending.
+# The cluster bot's Python libraries (roles/cluster_bot), installed into its own venv by
+# roles/python_venv. Slack's Web API pages for the cluster tools' own client (standard
+# library urllib, no pinned package) are judged in the Slack records of those roles.
 upstreams:
   - name: "slack-bolt"
     pin: "roles/cluster_bot/defaults/main.yml#cluster_bot_slack_bolt_version"
     scheme: semver
     version: "1.31.1"
+    roles: [cluster_bot]
     release_notes: https://github.com/slackapi/bolt-python/releases
-    audit: pending
-    reason: "The audit read no slack-bolt document: Bolt for Python, Socket Mode and the release notes were not fetched (the Socket Mode token row rests on the role's own text)."
+    documents:
+      - {url: https://docs.slack.dev/tools/bolt-python/concepts/socket-mode/, title: "Bolt for Python: Using Socket Mode", read: 2026-12-15}
+      - {url: https://docs.slack.dev/tools/bolt-python/concepts/acknowledge/, title: "Bolt for Python: Acknowledging requests", read: 2026-12-15}
+      - {url: https://docs.slack.dev/apis/events-api/using-socket-mode/, title: Using Socket Mode, read: 2026-12-15}
+      - {url: https://github.com/slackapi/bolt-python/releases/tag/v1.31.1, title: "slack-bolt 1.31.1 release notes (token rotation with OAuth settings: not used here)", read: 2026-12-15}
+    requirements:
+      - id: socket-mode-builtin
+        text: '"While we recommend using the built-in Socket Mode adapter", whose PyPI project is slack_sdk itself (slack_bolt.adapter.socket_mode); the app is App(token=<the xoxb- bot token>) and SocketModeHandler(app, <the xapp- app token>).start(). The bot connects so, from inside, with no public Request URL ("Socket Mode allows your app to use the Events API and interactive features without exposing a public HTTP Request URL").'
+        source: https://docs.slack.dev/tools/bolt-python/concepts/socket-mode/
+        code: ['roles/cluster_bot/files/cluster_bot/app.py#app = App(token=cfg["bot_token"])', 'roles/cluster_bot/files/cluster_bot/app.py#SocketModeHandler(app, cfg["app_token"]).start()', 'roles/cluster_bot/files/cluster_bot/commands.py#"socket_mode_enabled": True']
+        verdict: conforms
+      - id: ack-first
+        text: '"Actions, commands, shortcuts, options requests, and view submissions must always be acknowledged using the ack() function"; "We recommend calling ack() right away before initiating any time-consuming processes", "you only have 3 seconds"; a view submission may "supply a response_action as part of your acknowledgement". Every listener acks first; a view submission first checks its fields in memory, so a refusal can be its response_action errors, then acks before any call.'
+        source: https://docs.slack.dev/tools/bolt-python/concepts/acknowledge/
+        code: ['roles/cluster_bot/files/cluster_bot/app.py#ack(response_action="errors"']
+        verdict: conforms
   - name: "slack-sdk"
     pin: "roles/cluster_bot/defaults/main.yml#cluster_bot_slack_sdk_version"
     scheme: semver
-    version: "3.50.0"
+    version: "3.51.0"
+    roles: [cluster_bot]
     release_notes: https://github.com/slackapi/python-slack-sdk/releases
-    audit: pending
-    reason: "The audit read no slack-sdk document; its Slack Web API pages judged the cluster tools' own client, and the release notes were not read."
+    documents:
+      - {url: https://docs.slack.dev/tools/python-slack-sdk/socket-mode/, title: "Python Slack SDK: Socket Mode client", read: 2026-12-15}
+      - {url: https://pip.pypa.io/en/stable/topics/secure-installs/, title: "pip: Secure installs (hash-checking mode)", read: 2026-12-15}
+      - {url: https://github.com/slackapi/python-slack-sdk/releases/tag/v3.51.0, title: "slack-sdk 3.51.0 release notes (new methods and Block Kit classes, OAuth request fixes: none used here)", read: 2026-12-15}
+    requirements:
+      - id: app-level-token
+        text: 'Socket Mode needs "a new App-Level Token with the connections:write scope", "the app-level token that starts with xapp-", used "only for establishing a connection"; the Web API calls take the bot token. The bot reads the two from two vaulted settings and the role says which scope the app token needs.'
+        source: https://docs.slack.dev/tools/python-slack-sdk/socket-mode/
+        code: [roles/slack_defaults/defaults/main.yml#slack_app_token, docs/slurm-cluster/cluster-bot.md#connections:write]
+        verdict: conforms
+      - id: hashes-wheels-only
+        text: 'Hash-checking mode ("--require-hashes", "when at least one requirement has hashes, hashes become required for all requirements"), sha256 the recommended algorithm; pip "fetches only the preferred archive for each package". With --only-binary :all: that archive is the one wheel of each version, whose PyPI sha256 the role pins; the three libraries need no other package (their required dependencies are each other or none, the rest are optional extras).'
+        source: https://pip.pypa.io/en/stable/topics/secure-installs/
+        code: [roles/cluster_bot/vars/main.yml#_cluster_bot_venv_steps, roles/cluster_bot/defaults/main.yml#cluster_bot_sha256, "roles/cluster_bot/tasks/present.yml#Require the pinned Slack libraries' hashes"]
+        verdict: conforms
   - name: "ruamel.yaml"
     pin: "roles/cluster_bot/defaults/main.yml#cluster_bot_ruamel_yaml_version"
     scheme: semver
     version: "0.19.1"
+    roles: [cluster_bot]
     release_notes: https://sourceforge.net/p/ruamel-yaml/code/ci/default/tree/CHANGES
-    audit: pending
-    reason: "The audit read no ruamel.yaml document (only the installed and latest versions were compared)."
+    documents:
+      - {url: https://sourceforge.net/p/ruamel-yaml/code/ci/default/tree/CHANGES, title: "ruamel.yaml CHANGES through 0.19.1 (the C loader an extra since 0.19; max_depth for unchecked input)", read: 2026-12-15}
+    requirements:
+      - id: pure-python-trusted-input
+        text: 'Since 0.19 the C loader is an optional extra (ruamel.yaml.clibz, "libyaml"), so the wheel installs alone, pure Python; max_depth was added for "processing unchecked input". The bot round-trips only the site roster from its own configuration repository, reviewed before it merges, never input a requester typed as YAML, so it sets no depth limit.'
+        source: https://sourceforge.net/p/ruamel-yaml/code/ci/default/tree/CHANGES
+        code: [roles/cluster_bot/vars/main.yml#_cluster_bot_venv_steps, roles/cluster_bot/defaults/main.yml#cluster_bot_ruamel_yaml_version]
+        verdict: conforms

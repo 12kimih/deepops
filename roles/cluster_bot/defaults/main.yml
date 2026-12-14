@@ -40,7 +40,7 @@ cluster_bot_known_integrations: {}
 # upstream: pypi slack-bolt 3.9
 cluster_bot_slack_bolt_version: "1.31.1"
 # upstream: pypi slack-sdk 3.9
-cluster_bot_slack_sdk_version: "3.50.0"
+cluster_bot_slack_sdk_version: "3.51.0"
 # The roster editors' YAML library (round trip, pure Python), for account requests.
 # upstream: pypi ruamel.yaml 3.9
 cluster_bot_ruamel_yaml_version: "0.19.1"
@@ -50,7 +50,7 @@ cluster_bot_sha256:
   slack_bolt:
     "1.31.1": 7baea96815c356a0b0d0d2515e1b9a47ef581af2d5405601700ac68ccc4b0a3e
   slack_sdk:
-    "3.50.0": 03c3e11729f323599e488b079d0e43c2791a38f30b6b4f40ecc77a63bc1a622b
+    "3.51.0": f40ce872d64d13dfa260b12f9cd0f762ad90504f358ed4acab6f61683f9ab5b5
 
 # Who the bot knows: cluster user -> Slack member ID, and the administrators (cluster
 # users) who approve the requests that wait for them.

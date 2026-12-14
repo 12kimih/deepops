@@ -26,7 +26,7 @@ distribution only by the policy in [conformance.md](conformance.md).
 |---|---|---|---|
 | alertmanager | `alertmanager_container` | `prom/alertmanager:v0.35.1@sha256:4e3d029e69c7` |  |
 | cluster_bot | `cluster_bot_slack_bolt_version` | `1.31.1` |  |
-| cluster_bot | `cluster_bot_slack_sdk_version` | `3.50.0` |  |
+| cluster_bot | `cluster_bot_slack_sdk_version` | `3.51.0` |  |
 | cluster_bot | `cluster_bot_ruamel_yaml_version` | `0.19.1` |  |
 | deploy_defaults | `ngc_ready_cuda_container` | `nvcr.io/nvidia/cuda:13.5.1-base-ubuntu24.04@sha256:57861610a87f` |  |
 | deploy_defaults | `ngc_ready_pytorch_container` | `nvcr.io/nvidia/pytorch:26.11-py3@sha256:0d31ce7e80cd` |  |
