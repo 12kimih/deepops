@@ -235,6 +235,32 @@ class Suite(unittest.TestCase):
         self.assertEqual(vup.PROFILE, Path("/etc/profile.d") / FILES["cluster_tools"])
         self.assertIn("env_ssh_command", vup.STEPS)
 
+    def test_the_os_family_comes_from_os_release(self):
+        import validate_user_paths as vup
+
+        cases = {
+            'ID="rocky"\nID_LIKE="rhel centos fedora"\n': "RedHat",
+            "ID=ubuntu\nID_LIKE=debian\n": "Debian",
+            "ID=debian\n": "Debian",
+            "ID=alpine\n": None,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for text, family in cases.items():
+                path = Path(tmp) / "os-release"
+                path.write_text(text)
+                with self.subTest(text=text):
+                    self.assertEqual(vup.os_family(path), family)
+
+    def test_only_a_shell_without_a_system_file_starts_from_the_skeleton(self):
+        import validate_user_paths as vup
+
+        for shell, rc in ENV_VARS["user_environment_system_rc"].items():
+            for family in ("Debian", "RedHat"):
+                with self.subTest(shell=shell, family=family):
+                    self.assertEqual(vup.user_rc_only(shell, family), family not in rc)
+        self.assertTrue(vup.user_rc_only("bash", "RedHat"))
+        self.assertFalse(vup.user_rc_only("bash", "Debian"))
+
 
 if __name__ == "__main__":
     unittest.main()

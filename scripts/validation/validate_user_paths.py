@@ -163,6 +163,14 @@ class Context:
         env.update(extra)
         return env
 
+    def skeleton_home(self):
+        """A home as useradd makes one, the skeleton's files (SKELETON) and no others: what
+        a shell that reads only the user's own rc file without a login starts from."""
+        home = self.tmp / "skeleton-home"
+        if not home.exists():
+            shutil.copytree(SKELETON, home, symlinks=True)
+        return home
+
 
 def last_line(text):
     lines = [ln for ln in (text or "").splitlines() if ln.strip()]
@@ -484,6 +492,11 @@ def cuda_default_vs_driver(ctx):
 # roles declare them (roles/user_environment_defaults): a step for each shell.
 SHELLS = tuple(role_list("user_environment_defaults", "user_environment_shells", "vars"))
 ENV_FILES = role_mapping("user_environment_defaults", "user_environment_files", "vars")
+# The system file each shell reads without a login, by OS family; a shell with none on this
+# family (the RHEL family's bash) has the cluster's environment from the user's own rc
+# file, the skeleton's reading the system's (conformance/login_shells.yml, bash-ssh-command).
+SYSTEM_RC = role_mapping("user_environment_defaults", "user_environment_system_rc", "vars")
+SKELETON = Path("/etc/skel")
 PROFILE = Path("/etc/profile.d") / ENV_FILES["cluster_tools"]
 LMOD_INIT = Path("/etc/profile.d") / ENV_FILES["lmod"]
 
@@ -505,11 +518,35 @@ def promised_names(path=None):
 SSH_CLIENT = "192.0.2.1 50000 22"
 
 
-def shell_env(ctx, shell, flags):
+def os_family(path=Path("/etc/os-release")):
+    """This host's OS family as Ansible names the ones the roles know (Debian, RedHat),
+    from os-release's ID and ID_LIKE (os-release(5)); None for another."""
+    fields = {}
+    for line in path.read_text().splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            fields[key.strip()] = value.strip().strip("\"'")
+    ids = {fields.get("ID", "")} | set(fields.get("ID_LIKE", "").split())
+    if "debian" in ids:
+        return "Debian"
+    if ids & {"rhel", "centos", "fedora"}:
+        return "RedHat"
+    return None
+
+
+def user_rc_only(shell, family):
+    """Whether SHELL started without a login on FAMILY reads no system file
+    (SYSTEM_RC), only the user's own rc file."""
+    return family not in SYSTEM_RC.get(shell, {})
+
+
+def shell_env(ctx, shell, flags, env=None):
     """{name: value} and whether `module` is defined, in SHELL started with FLAGS (as
-    `ssh host cmd` starts the login shell non-interactively), clean of dotfiles."""
+    `ssh host cmd` starts the login shell non-interactively), in ENV (by default clean of
+    dotfiles)."""
     script = "env; type module >/dev/null 2>&1 && echo MODULE_DEFINED=1"
-    rc, out, err = ctx.run([shell, *flags, script], timeout=60, env=ctx.clean_env(SSH_CLIENT=SSH_CLIENT))
+    env = env or ctx.clean_env(SSH_CLIENT=SSH_CLIENT)
+    rc, out, err = ctx.run([shell, *flags, script], timeout=60, env=env)
     if rc != 0:
         raise Fail(f"{shell} exited {rc}: {last_line(err or out)}")
     env = dict(ln.split("=", 1) for ln in out.splitlines() if "=" in ln)
@@ -523,7 +560,11 @@ def _environment(shell, flags):
             raise Skip(f"{shell} is not installed")
         if not PROFILE.exists():
             raise Skip(f"{PROFILE} is absent (roles/cluster_tools not deployed here)")
-        env, has_module = shell_env(ctx, path, flags)
+        clean = ctx.clean_env(SSH_CLIENT=SSH_CLIENT)
+        own = "-l" not in flags and user_rc_only(shell, os_family())
+        if own:
+            clean["HOME"] = str(ctx.skeleton_home())
+        env, has_module = shell_env(ctx, path, flags, clean)
         missing = [n for n in promised_names() if not env.get(n)]
         problems = []
         if missing:
@@ -532,15 +573,18 @@ def _environment(shell, flags):
             problems.append("`module` is not defined")
         if "-l" not in flags:
             # Nothing but the command's own output: a byte more breaks scp, rsync and git.
-            rc, out, err = ctx.run([path, *flags, ":"], timeout=60, env=ctx.clean_env(SSH_CLIENT=SSH_CLIENT))
+            rc, out, err = ctx.run([path, *flags, ":"], timeout=60, env=clean)
             if out or err:
                 problems.append(
                     f"`{shell} -c :` printed {len(out) + len(err)} characters: {last_line(err or out)}"
                 )
+        where = " (a home from the skeleton)" if own else ""
         if problems:
-            raise Fail("; ".join(problems))
-        return f"{len(promised_names())} variables and module" + (
-            "" if "-l" in flags else ", nothing printed"
+            raise Fail("; ".join(problems) + where)
+        return (
+            f"{len(promised_names())} variables and module"
+            + ("" if "-l" in flags else ", nothing printed")
+            + where
         )
 
     return check
