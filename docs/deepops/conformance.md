@@ -335,7 +335,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | sssd_client | SSSD | `ubuntu-24.04` | 13 requirements | `server-side-access` (identity LDAP-3, 2027-01-05 other)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05 other)<br>`nss-databases` (identity section 5 (nsswitch) unverified claim, 2027-01-05 other) |
 | stale_files | rpm (configuration file copies) | `rocky-9, rocky-10` | 4 requirements |  |
 | standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 8 requirements |  |
-| storage_scale_client | IBM Storage Scale | `5.2.3-6.5` | 15 requirements |  |
+| storage_scale_client | IBM Storage Scale | `5.2.3-6.5` | 21 requirements |  |
 | storage_scale_client | IBM Storage Scale GSKit (gpfs.gskit) | `8.0.55-19.1` | 1 requirements |  |
 | tigervnc | tigervnc | `1.16.2` | 3 requirements |  |
 | warewulf | Warewulf | `4.7.2` | 33 requirements |  |

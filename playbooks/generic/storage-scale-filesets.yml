@@ -1,0 +1,19 @@
+---
+# IBM Storage Scale filesets as config declares them (roles/storage_scale_filesets):
+# made, linked, their inode limits raised and their quotas kept, from the one node of
+# storage_scale_filesets_host; never unlinked or deleted. What the hosts mount from them
+# is the client's (storage_scale_client_binds); docs/slurm-cluster/storage-scale-client.md.
+#
+#   ansible-playbook -K playbooks/generic/storage-scale-filesets.yml --check --diff
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: storage_scale_filesets
+  tags:
+    - storage_scale_filesets
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

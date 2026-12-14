@@ -33,6 +33,32 @@ def services_installed(services):
     return sorted(name for name, unit in services.items() if unit.get("status") != "not-found")
 
 
+def systemd_mount_unit(path):
+    """The name of the mount unit for absolute PATH, as `systemd-escape --path --suffix=mount`
+    writes it (systemd.unit(5), String Escaping for Inclusion in Unit Names): the path
+    normalized (repeated and trailing slashes dropped), "/" alone as "-", each "/"
+    between components as "-", every byte other than an ASCII letter, digit, ":", "_" or
+    "." (and a leading ".") as \\xNN. systemd loads a mount unit only under this name."""
+    text = str(path)
+    if not text.startswith("/"):
+        raise AnsibleFilterError(f"systemd_mount_unit: an absolute path, not {text!r}")
+    parts = [p for p in text.split("/") if p]
+    if any(p in (".", "..") for p in parts):
+        raise AnsibleFilterError(f"systemd_mount_unit: a normalized path, not {text!r}")
+    if not parts:
+        return "-.mount"
+    out = []
+    for i, byte in enumerate("/".join(parts).encode()):
+        char = chr(byte)
+        if char == "/":
+            out.append("-")
+        elif (char.isascii() and (char.isalnum() or char in ":_.")) and not (i == 0 and char == "."):
+            out.append(char)
+        else:
+            out.append(f"\\x{byte:02x}")
+    return "".join(out) + ".mount"
+
+
 # The resource-control settings that cap a cgroup's writes in the block layer
 # (systemd.resource-control(5); the BlockIO names are the cgroup v1 ones).
 WRITE_THROTTLES = ("IOWriteBandwidthMax", "IOWriteIOPSMax", "BlockIOWriteBandwidth")
@@ -57,5 +83,6 @@ class FilterModule:
             "services_installed": services_installed,
             "systemd_exec_arg": systemd_exec_arg,
             "systemd_exec_line": systemd_exec_line,
+            "systemd_mount_unit": systemd_mount_unit,
             "systemd_write_throttles": systemd_write_throttles,
         }

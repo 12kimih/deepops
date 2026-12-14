@@ -348,6 +348,9 @@ groups:
         labels: {component: storage_scale_client, playbook: playbooks/generic/storage-scale-client.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: storage_scale_filesets, playbook: playbooks/generic/storage-scale-filesets.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: submit_holds, playbook: playbooks/slurm-cluster/submit-holds.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

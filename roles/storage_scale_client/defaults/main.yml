@@ -96,3 +96,13 @@ storage_scale_client_join_mounts: []
 # until then; root always may): no one logs in, no lingering user manager and no cron job
 # starts, before the homes are there.
 storage_scale_client_join_before: [slurmd.service, systemd-user-sessions.service]
+# Paths every client mounts from inside the file systems, each {path, source}: a tree
+# kept in a fileset (storage_scale_filesets) at the paths software expects, such as the
+# shared software prefix (sm_prefix) or OpenHPC's /opt/ohpc/pub. A bind mount, not a
+# symbolic link: a package that owns the directory (ohpc-filesystem owns /opt/ohpc/pub)
+# finds a directory there, which rpm needs to update it, and the path stays the one
+# programs record. Each is a mount unit of its own (systemd.mount), in the image as on
+# a host, ordered after the join unit, whose mounts it needs (storage_scale_client_join_mounts
+# must hold the file system of each source; a host without the join waits for IBM's
+# gpfs-wait-mount.service instead), and before storage_scale_client_join_before.
+storage_scale_client_binds: []

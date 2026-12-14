@@ -1,0 +1,6 @@
+---
+- name: Keep the declared filesets
+  ansible.builtin.include_tasks: present.yml
+  when:
+    - storage_scale_filesets | length > 0
+    - inventory_hostname == storage_scale_filesets_host

@@ -720,6 +720,7 @@ deepops_managed_roles:
     playbook: playbooks/generic/sshd.yml
     user: [job_ssh_adopt, job_ssh_refused]
   stale_files: {kind: permanent, playbook: playbooks/utilities/stale-files.yml, user: false}
+  storage_scale_filesets: {kind: permanent, playbook: playbooks/generic/storage-scale-filesets.yml, user: false}
 
 # This host's desired state of each component: present or absent. Its own facts say what
 # hardware it has (a component's hardware:, roles/facts), and its platform which roles

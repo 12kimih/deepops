@@ -1,0 +1,16 @@
+# Managed by roles/storage_scale_client (storage_scale_client_binds): {{ item.path }} shows
+# {{ item.source }}, a tree in the IBM Storage Scale file systems, once they are mounted.
+[Unit]
+Description=Storage Scale tree {{ item.source }} at {{ item.path }}
+Requires={{ _storage_scale_client_bind_after }}
+After={{ _storage_scale_client_bind_after }}
+Before={{ storage_scale_client_join_before | join(' ') }}
+
+[Mount]
+What={{ item.source }}
+Where={{ item.path }}
+Type=none
+Options=bind
+
+[Install]
+WantedBy=multi-user.target

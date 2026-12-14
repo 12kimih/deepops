@@ -93,7 +93,11 @@ storage_scale_client_items: >-
      | map('regex_replace', '^', 'package:') | list
      + (['unit:' ~ storage_scale_client_join_unit,
          'file:/etc/systemd/system/' ~ storage_scale_client_join_unit,
-         'file:' ~ storage_scale_client_join_program] if storage_scale_client_join | bool else []) }}
+         'file:' ~ storage_scale_client_join_program] if storage_scale_client_join | bool else [])
+     + storage_scale_client_binds | map(attribute='path') | map('systemd_mount_unit') | map('regex_replace', '^', 'unit:') | list
+     + storage_scale_client_binds | map(attribute='path') | map('systemd_mount_unit') | map('regex_replace', '^', 'file:/etc/systemd/system/') | list }}
+# What a bind waits for: the join unit, or IBM's own unit that waits for the mounts.
+_storage_scale_client_bind_after: "{{ storage_scale_client_join_unit if storage_scale_client_join | bool else 'gpfs-wait-mount.service' }}"
 # In a node image (deepops_image_nodes, roles/warewulf), "host=pattern" for each node whose
 # own storage_scale_client_join_node_name differs from the image's: the join program
 # takes its own host's.

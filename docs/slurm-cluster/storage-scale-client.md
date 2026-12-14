@@ -145,6 +145,47 @@ The configuration comes from one of two places:
 The key files and `mmsdrfs` are the cluster's secrets: never put them in an image or in
 the repository.
 
+## Filesets
+
+A tree the site keeps on the file systems for every host, such as the shared software
+(`sm_prefix`, `/sw`) or OpenHPC's `/opt/ohpc/pub`, belongs in an independent fileset of
+its own: an inode space with its own limit, a fileset quota, and snapshots of that tree
+alone, taken before a change to it and restored in minutes. `storage_scale_filesets`
+declares them and `playbooks/generic/storage-scale-filesets.yml` keeps them, from the one
+node of `storage_scale_filesets_host` that may run IBM's administration commands (root,
+and remote shell to every other node of the storage cluster):
+
+```yaml
+storage_scale_filesets_host: head-node
+storage_scale_filesets:
+  - {name: sw, filesystem: fs1, path: /gpfs/fs1/sw, inode_limit: 10000000, block_quota: "1T:1T",
+     comment: shared software}
+```
+
+A missing fileset is created (`mmcrfileset --inode-space new --inode-limit`), linked at its
+junction (`mmlinkfileset -J`, refused while anything is at the path), its inode limit
+raised (`mmchfileset`, never lowered) and its quota set (`mmsetquota`) where it differs.
+A fileset is never moved, unlinked or deleted by a run: that, and its files, stay the
+storage administrator's. IBM enforces no quota on root by default
+(`enforceFilesetQuotaOnRoot`): a tree only root writes is counted against its quota and
+reported, not stopped.
+
+Each host then mounts the trees where software expects them, from
+`storage_scale_client_binds`: a bind mount per path, as a mount unit of its own in the
+image as on a host, after the join unit (whose `storage_scale_client_join_mounts` must hold
+each source) and before Slurm and user logins:
+
+```yaml
+storage_scale_client_binds:
+  - {path: "{{ sm_prefix }}", source: /gpfs/fs1/sw}
+  - {path: /opt/ohpc/pub, source: /gpfs/fs1/sw/ohpc/pub}
+```
+
+A bind, not a symbolic link: `ohpc-filesystem` owns `/opt/ohpc/pub`, and rpm updates a
+directory it owns only while it is one; programs also record the path they ran from.
+Moving a tree there is a copy while nothing writes it (`rsync -aHAX` into the fileset),
+then the binds, then the old copy removed once every host mounts the new one.
+
 ## Removing it
 
 `storage_scale_client_state: absent` (or `deepops_component_removals:

@@ -1,0 +1,137 @@
+---
+- name: Check the declared filesets
+  ansible.builtin.assert:
+    that:
+      - item.name is defined and item.name is match('^[A-Za-z0-9][A-Za-z0-9_.-]*$')
+      - item.filesystem is defined and item.filesystem is match('^[A-Za-z0-9_.-]+$')
+      - item.path is defined and item.path is match('^/[^\\s:]+$') and item.path is not search('/\\.{1,2}(/|$)|//|/$')
+      - item.inode_limit is defined and (item.inode_limit | int) > 0
+      - item.block_quota | default('') == '' or item.block_quota is match('^\\d+[KMGT]?:\\d+[KMGT]?$')
+      - (storage_scale_filesets | map(attribute='name') | select('equalto', item.name) | list | length) == 1
+    fail_msg: >-
+      storage_scale_filesets: each entry needs a unique name, a filesystem, an absolute
+      junction path, an inode_limit above 0 and a block_quota of "soft:hard" or "";
+      this one does not: {{ item }}
+    quiet: true
+  loop: "{{ storage_scale_filesets }}"
+  loop_control: {label: "{{ item.name | default(item) }}"}
+
+- name: Read the filesets of each file system
+  ansible.builtin.command:
+    argv: ["{{ storage_scale_filesets_bin }}/mmlsfileset", "{{ item }}", -L, -Y]
+  loop: "{{ storage_scale_filesets | map(attribute='filesystem') | unique | list }}"
+  register: storage_scale_filesets_read
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Note the filesets found
+  ansible.builtin.set_fact:
+    storage_scale_filesets_found: >-
+      {{ dict(storage_scale_filesets_read.results | map(attribute='item')
+              | zip(storage_scale_filesets_read.results | map(attribute='stdout') | map('storage_scale_filesets'))) }}
+
+# An existing fileset is taken only as what the list says: one sharing the root's inode
+# space (a dependent fileset) cannot become independent, nor is one moved.
+- name: Refuse a fileset that differs from its declaration in what no run changes
+  ansible.builtin.assert:
+    that:
+      - _found.inode_space_owner
+      - _found.status != 'Linked' or _found.path == item.path
+    fail_msg: >-
+      Fileset {{ item.name }} of {{ item.filesystem }} exists as
+      {{ 'an independent' if _found.inode_space_owner else 'a dependent' }} fileset
+      {{ ('linked at ' ~ _found.path) if _found.status == 'Linked' else 'unlinked' }};
+      the list declares an independent one at {{ item.path }}. An administrator moves
+      or replaces it (mmunlinkfileset, mmlinkfileset -J), or the list follows it.
+    quiet: true
+  vars:
+    _found: "{{ storage_scale_filesets_found[item.filesystem][item.name] }}"
+  loop: "{{ storage_scale_filesets }}"
+  loop_control: {label: "{{ item.name }}"}
+  when: item.name in storage_scale_filesets_found[item.filesystem]
+
+- name: Create each missing fileset with an inode space of its own
+  change_command:
+    argv: >-
+      {{ [storage_scale_filesets_bin ~ '/mmcrfileset', item.filesystem, item.name,
+          '--inode-space', 'new', '--inode-limit', item.inode_limit | int | string]
+         + (['-t', item.comment] if item.comment | default('') | length > 0 else []) }}
+  loop: "{{ storage_scale_filesets }}"
+  loop_control: {label: "{{ item.name }}"}
+  when: item.name not in storage_scale_filesets_found[item.filesystem]
+  register: storage_scale_filesets_created
+
+# mmlinkfileset makes the junction: whatever is at the path first is refused, so no
+# directory of files is hidden under it.
+- name: Look at each junction path
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+    get_checksum: false
+  loop: "{{ storage_scale_filesets }}"
+  loop_control: {label: "{{ item.name }}"}
+  register: storage_scale_filesets_paths
+
+- name: Refuse a junction path something already holds
+  ansible.builtin.assert:
+    that: not item.stat.exists
+    fail_msg: >-
+      {{ item.item.path }} exists, so fileset {{ item.item.name }} cannot be linked there
+      (mmlinkfileset makes the junction). Move what is there aside, or declare another path.
+    quiet: true
+  loop: "{{ storage_scale_filesets_paths.results }}"
+  loop_control: {label: "{{ item.item.name }}"}
+  when: >-
+    (storage_scale_filesets_found[item.item.filesystem][item.item.name] | default({'status': 'Unlinked'})).status
+    != 'Linked'
+
+- name: Link each unlinked fileset at its junction
+  change_command:
+    argv: ["{{ storage_scale_filesets_bin }}/mmlinkfileset", "{{ item.filesystem }}", "{{ item.name }}", -J, "{{ item.path }}"]
+  loop: "{{ storage_scale_filesets }}"
+  loop_control: {label: "{{ item.name }}"}
+  when: >-
+    (storage_scale_filesets_found[item.filesystem][item.name] | default({'status': 'Unlinked'})).status
+    != 'Linked'
+
+- name: Raise each inode limit below the declared one
+  change_command:
+    argv: ["{{ storage_scale_filesets_bin }}/mmchfileset", "{{ item.filesystem }}", "{{ item.name }}", --inode-limit, "{{ item.inode_limit | int | string }}"]
+  loop: "{{ storage_scale_filesets }}"
+  loop_control: {label: "{{ item.name }}"}
+  when:
+    - item.name in storage_scale_filesets_found[item.filesystem]
+    - storage_scale_filesets_found[item.filesystem][item.name].max_inodes < item.inode_limit | int
+
+- name: Read each fileset's quota
+  ansible.builtin.command:
+    argv: ["{{ storage_scale_filesets_bin }}/mmlsquota", -j, "{{ item.name }}", -Y, "{{ item.filesystem }}"]
+  loop: "{{ storage_scale_filesets }}"
+  loop_control: {label: "{{ item.name }}"}
+  register: storage_scale_filesets_quota
+  changed_when: false
+  failed_when: false  # a fileset made by this run under --check has none yet
+  check_mode: false  # read-only; --check needs the result
+
+- name: Set each fileset quota that differs from the declared one
+  change_command:
+    argv: >-
+      {{ [storage_scale_filesets_bin ~ '/mmsetquota', item.item.filesystem ~ ':' ~ item.item.name,
+          '--block', _want | join(':')] }}
+  vars:
+    _want: "{{ (item.item.block_quota | default('', true) or '0:0').split(':') }}"
+    _have: "{{ item.stdout | storage_scale_fileset_quota if item.rc == 0 else {'block_soft': -1, 'block_hard': -1} }}"
+  loop: "{{ storage_scale_filesets_quota.results }}"
+  loop_control: {label: "{{ item.item.name }}"}
+  when: >-
+    [_have.block_soft, _have.block_hard]
+    != [_want[0] | human_to_bytes, _want[1] | human_to_bytes]
+
+- name: Set each fileset root's owner and mode
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.group | default('root') }}"
+    mode: "{{ item.mode | default('0755') }}"
+  loop: "{{ storage_scale_filesets }}"
+  loop_control: {label: "{{ item.name }}"}

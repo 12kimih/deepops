@@ -10,7 +10,7 @@ upstreams:
     pin: roles/storage_scale_client/defaults/main.yml#storage_scale_client_version
     scheme: semver
     version: "5.2.3-6.5"
-    roles: [storage_scale_client]
+    roles: [storage_scale_client, storage_scale_filesets]
     release_notes: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=summary-changes"
     documents:
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=summary-changes", title: "Summary of changes for IBM Storage Scale 5.2.3 (RHEL 9.6 from 5.2.3.1; nothing on 9.7 or 10)", read: 2026-12-11}
@@ -25,6 +25,11 @@ upstreams:
       - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_uninstall.html, title: "Uninstalling IBM Storage Scale", read: 2026-12-11}
       - {url: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html, title: "IBM Storage Scale FAQ (Q2.2 clone distributions; the tested software versions and latest tested kernels for Linux of each 5.2.3 PTF)", read: 2026-12-11}
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmpmon-command", title: "mmpmon command (its requests and -p)", read: 2026-12-13}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmcrfileset-command", title: "mmcrfileset command (--inode-space new, --inode-limit, preallocation, -t; root and remote shell)", read: 2026-12-14}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlinkfileset-command", title: "mmlinkfileset command (-J: the junction must not exist)", read: 2026-12-14}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmchfileset-command", title: "mmchfileset command (--inode-limit of an independent fileset)", read: 2026-12-14}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlsfileset-command", title: "mmlsfileset command (-L, -Y)", read: 2026-12-14}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsetquota-command", title: "mmsetquota command (Device:FilesetName --block; K, M, G, T; rounding to the block size; root not enforced by default)", read: 2026-12-14}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/pkg/kernel/kernel.go, title: "Warewulf v4.7.2: the kernel an image's nodes boot (the newest, unless the node names one)", read: 2026-12-11}
     requirements:
       - id: site-source
@@ -108,7 +113,42 @@ upstreams:
         code: ["roles/storage_scale_client/tasks/absent.yml#Remove IBM's packages from the image", "roles/storage_scale_client/tasks/absent.yml#Remove what this component installed"]
         verdict: deviates
         reason: /var/mmfs is the node's cluster configuration, data the component rule never removes (taking a node out of the cluster is the storage administrator's mmdelnode); /usr/lpp/mmfs is a package's directory, never a tree item of a record.
+      - id: fileset-independent
+        text: 'mmcrfileset makes a fileset, empty but for its root directory, which "does not appear in the directory namespace until the mmlinkfileset command is issued"; with --inode-space new it is an independent fileset with an inode space of its own and --inode-limit MaxNumInodes, whose preallocation IBM advises against ("GPFS dynamically allocates inodes as needed"). The role creates each declared fileset so, with no preallocation, and its comment with -t.'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmcrfileset-command"
+        code: ["roles/storage_scale_filesets/tasks/present.yml#Create each missing fileset with an inode space of its own", roles/storage_scale_filesets/defaults/main.yml#storage_scale_filesets]
+        verdict: conforms
+      - id: fileset-admin-node
+        text: 'mmcrfileset needs root authority, and "The node on which the command is issued must be able to execute remote shell commands on any other node in the cluster without the use of a password". The role runs every command on one node the site names (storage_scale_filesets_host), and on none while it names none.'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmcrfileset-command"
+        code: [roles/storage_scale_filesets/defaults/main.yml#storage_scale_filesets_host, "roles/storage_scale_filesets/tasks/main.yml#Keep the declared filesets"]
+        verdict: conforms
+      - id: fileset-link
+        text: 'mmlinkfileset "creates a junction at JunctionPath that references the root directory of FilesetName"; the junction "must not refer to an existing file system object". The role refuses a path that exists and links an unlinked fileset at its declared junction; one linked elsewhere, or a dependent fileset of the declared name, is refused, never moved.'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlinkfileset-command"
+        code: ["roles/storage_scale_filesets/tasks/present.yml#Refuse a junction path something already holds", "roles/storage_scale_filesets/tasks/present.yml#Link each unlinked fileset at its junction", "roles/storage_scale_filesets/tasks/present.yml#Refuse a fileset that differs from its declaration in what no run changes"]
+        verdict: conforms
+      - id: fileset-inode-limit
+        text: 'mmchfileset --inode-limit "Specifies the new inode limit for the inode space that is owned by the specified fileset", which must be an independent fileset. The role raises a limit below the declared one, and never lowers one.'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmchfileset-command"
+        code: ["roles/storage_scale_filesets/tasks/present.yml#Raise each inode limit below the declared one"]
+        verdict: conforms
+      - id: fileset-quota
+        text: 'mmsetquota Device:FilesetName --block SoftLimit:HardLimit sets a fileset''s limits, with the suffix K, M, G or T; "Data block limits will be rounded up to the next multiple of the file system block size"; "Quota limits are not enforced for root users (by default)". mmlsquota -j reports them in KiB. The role reads them, sets them where they differ from the declared ones, and says in its defaults that a tree only root writes is counted, not stopped, by default.'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmsetquota-command"
+        code: ["roles/storage_scale_filesets/tasks/present.yml#Read each fileset's quota", "roles/storage_scale_filesets/tasks/present.yml#Set each fileset quota that differs from the declared one", plugins/module_utils/storage_scale.py#fileset_quota]
+        verdict: conforms
+      - id: listing-format
+        text: 'The listing commands take -Y: "Displays the command output in a parseable format with a colon (:) as a field delimiter. Each column is described by a header." The role reads mmlsfileset -L -Y and mmlsquota -Y by their headers, the values percent-decoded.'
+        source: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlsfileset-command"
+        code: [plugins/module_utils/storage_scale.py#records, plugins/module_utils/storage_scale.py#filesets]
+        verdict: conforms
     assumptions:
+      - id: bind-after-mounts
+        kind: other
+        text: 'gpfs.base ships gpfs-wait-mount.service, a oneshot that requires gpfs.service and waits until mmhealth reports the file systems mounted (mmsysmonc ... is-active --fs-mount --loop), RemainAfterExit. A bind of a tree in the file systems is ordered after the join unit, which waits for its mount points, or after that unit where there is no join; a mount unit named by systemd-escape --path, Type=none, Options=bind.'
+        source: "observed: systemctl cat gpfs-wait-mount.service of gpfs.base-5.2.3-6.5 on Rocky Linux 9 (2026-12-14); systemd.mount(5)"
+        code: [roles/storage_scale_client/templates/storage-scale-bind.mount.j2, roles/storage_scale_client/vars/main.yml#_storage_scale_client_bind_after, roles/storage_scale_client/defaults/main.yml#storage_scale_client_binds]
       - id: node-defined
         kind: other
         text: 'The storage administrator has added every node to the cluster (mmaddnode) and designated its license (mmchlicense); the role runs no cluster command.'

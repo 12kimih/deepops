@@ -1,0 +1,28 @@
+---
+# storage_scale_filesets: the filesets the site keeps in its IBM Storage Scale file
+# systems, made and kept as declared from one node with the cluster's administration
+# rights (storage_scale_filesets_host). Each is an independent fileset: an inode space of
+# its own, which its inode limit and its snapshots need, linked at its junction, with a
+# fileset quota (docs/slurm-cluster/storage-scale-client.md, Filesets). A fileset that
+# leaves the list stays as it is: unlinking or deleting one, and its files with it, is an
+# administrator's (mmunlinkfileset, mmdelfileset), never a run's.
+#   name         the fileset's name (letters, digits, - _ .)
+#   filesystem   the file system's device name (`mmlsfs all -T`)
+#   path         its junction, inside that file system's mount point; mmlinkfileset makes
+#                it, so nothing may be there before (an existing directory is refused)
+#   inode_limit  the most files and directories it holds (mmcrfileset --inode-limit);
+#                raised in place by mmchfileset, never lowered here
+#   block_quota  "soft:hard" (mmsetquota --block: 900G:1T, K M G or T, each a multiple of
+#                the block size, which IBM rounds a limit up to), or "" for none. IBM enforces
+#                no quota on root by default (enforceFilesetQuotaOnRoot no), so a tree only
+#                root writes is counted against it, and stopped only where the storage
+#                cluster enforces it on root too
+#   owner, group, mode  of its root directory (root, root, "0755" when left out)
+#   comment      kept with it (mmcrfileset -t)
+storage_scale_filesets: []
+# The node that runs the administration commands: a node of the storage cluster that may
+# run them (IBM: root, and remote shell to every other node without a password). One
+# host, since each command acts on the whole cluster. "": none, the role does nothing.
+storage_scale_filesets_host: ""
+# Where IBM's commands are (gpfs.base).
+storage_scale_filesets_bin: /usr/lpp/mmfs/bin

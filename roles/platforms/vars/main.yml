@@ -23,6 +23,7 @@ deepops_platforms:
     image: "geerlingguy/docker-ubuntu2404-ansible:latest@sha256:01adc699145ab47eb196b5aa7b056af80548502f8bc99e230afcffb6700cac3d"
     pending:
       - storage_scale_client
+      - storage_scale_filesets
   ubuntu-26.04:
     name: Ubuntu 26.04
     facts: {distribution: Ubuntu, distribution_version: "26.04"}
@@ -146,6 +147,7 @@ deepops_platforms:
       - stale_files
       - standalone-container-registry
       - storage_scale_client
+      - storage_scale_filesets
       - submit_holds
       - tigervnc
       - warewulf

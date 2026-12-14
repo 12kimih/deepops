@@ -130,6 +130,10 @@
 - name: Set up joining the cluster at boot
   ansible.builtin.include_tasks: join.yml
 
+- name: Mount the trees of the file systems where software expects them
+  ansible.builtin.include_tasks: binds.yml
+  when: storage_scale_client_binds | length > 0
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

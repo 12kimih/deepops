@@ -38,7 +38,9 @@
       {{ storage_scale_client_installed_packages | map('regex_replace', '^', 'package:') | list
          + ['unit:' ~ storage_scale_client_join_unit,
             'file:/etc/systemd/system/' ~ storage_scale_client_join_unit,
-            'file:' ~ storage_scale_client_join_program] }}
+            'file:' ~ storage_scale_client_join_program]
+         + storage_scale_client_binds | map(attribute='path') | map('systemd_mount_unit') | map('regex_replace', '^', 'unit:') | list
+         + storage_scale_client_binds | map(attribute='path') | map('systemd_mount_unit') | map('regex_replace', '^', 'file:/etc/systemd/system/') | list }}
     component_record_exclusive_packages: "{{ storage_scale_client_installed_packages }}"
 
 # What the join program set at boot (files/storage-scale-join).

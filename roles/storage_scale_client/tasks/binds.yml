@@ -1,0 +1,46 @@
+---
+# The trees of the file systems at the paths software expects (storage_scale_client_binds).
+# Started too on a host (in an image systemd_unit only enables), which needs its source there.
+- name: Check the binds
+  ansible.builtin.assert:
+    that:
+      - item.path is defined and item.path is match('^/') and item.path != '/'
+      - item.source is defined and item.source is match('^/')
+      - (storage_scale_client_binds | map(attribute='path') | select('equalto', item.path) | list | length) == 1
+      - storage_scale_client_join | bool is false
+        or storage_scale_client_join_mounts | select('in', _sources_above) | list | length > 0
+    fail_msg: >-
+      storage_scale_client_binds: each entry needs a unique absolute path and an absolute
+      source inside one of storage_scale_client_join_mounts ({{ storage_scale_client_join_mounts | join(', ') }}),
+      which the join unit waits for: {{ item }}
+    quiet: true
+  vars:
+    _sources_above: >-
+      {%- set parts = item.source | default('') | split('/') | reject('equalto', '') | list -%}
+      {%- set out = [] -%}
+      {%- for i in range(1, parts | length + 1) -%}{%- set _ = out.append('/' ~ parts[:i] | join('/')) -%}{%- endfor -%}
+      {{ out }}
+  loop: "{{ storage_scale_client_binds }}"
+  loop_control: {label: "{{ item.path | default(item) }}"}
+
+- name: Install the bind units
+  ansible.builtin.template:
+    src: storage-scale-bind.mount.j2
+    dest: "/etc/systemd/system/{{ item.path | systemd_mount_unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ storage_scale_client_binds }}"
+  loop_control: {label: "{{ item.path }}"}
+  register: storage_scale_client_bind_files
+
+# A live mount whose unit changed is left mounted under its users: the change takes at
+# the next boot (a host) or the next image (a node).
+- name: Enable the bind units
+  systemd_unit:
+    name: "{{ item.path | systemd_mount_unit }}"
+    enabled: true
+    state: started
+    daemon_reload: "{{ storage_scale_client_bind_files is changed and not deepops_image_build | bool }}"
+  loop: "{{ storage_scale_client_binds }}"
+  loop_control: {label: "{{ item.path }}"}
