@@ -1,0 +1,174 @@
+"""A docs site's README.md and README.ko.md, written by the toolkit, the same layout in
+every site: what the repository holds, what it is built from, how to preview, write
+and publish it. Written from what the site already says of itself, so no README is
+typed by hand and none drifts from its siblings or names the private configuration:
+
+  the cluster's names   data/site.json names (cluster_tools.site.names); the repository
+                        is <name>-docs, as every cluster's (docs/deepops/multi-cluster.md)
+  the docs/ row         the navigation's sections, in order (zensical.toml nav)
+  the other rows        snippets/ and slack/ where the site has them
+
+docs_site.py check fails while a README differs, and --fix (the docs-site hook) writes
+them, as it writes the workflow. Standard library only.
+"""
+
+import urls
+
+FILES = ("README.md", "README.ko.md")
+DEEPOPS = "https://github.com/12kimih/deepops"
+# Each navigation section's title, as the English README names it; a section with none
+# (the front page) is left out of the docs/ row.
+SECTIONS_EN = {
+    "홈": None,
+    "시작하기": "getting started",
+    "규정": "rules",
+    "가이드": "guides",
+    "레퍼런스": "reference",
+    "공지": "notices",
+    "도움 받기": "help",
+}
+SECTIONS_KO = {"홈": None, "도움 받기": "도움말"}
+
+EN = """# {repo}
+
+**English** | [한국어](README.ko.md)
+
+The user guide of `{name}`, the {title}. Its pages are in Korean.
+
+## What is here
+
+| Path | Contents |
+|---|---|
+| `docs/` | The pages: {sections_en} |
+{rows_en}| `data/site.json` | The cluster's numbers and limits, made from its configuration |
+| `zensical.toml` | The site's menu and settings |
+
+## Repositories
+
+| Repository | Contents |
+|---|---|
+| [deepops]({deepops}) | What sets up the cluster, and the tools that check and build this site |
+| {repo} | This repository |
+
+## Preview
+
+In a clone of this repository:
+
+```bash
+uv sync
+uv run zensical serve
+```
+
+## Writing
+
+Every page follows the [writing rules]({deepops}/blob/main/docs/deepops/docs-site-writing.md) all cluster guides share. Install the checks once; they run on every commit:
+
+```bash
+uv run pre-commit install
+git config --add deepops.sensitivePatterns <sensitive-patterns>  # administrators only
+uv run pre-commit run --all-files
+```
+
+Never write a number or a limit by hand. Change the setting in the cluster's configuration, then write the facts again from a DeepOps checkout of it:
+
+```bash
+uv run scripts/docs/site_facts.py --public <path to {repo}>/data/site.json
+```
+
+## Publishing
+
+A push to `main` runs every check and then publishes the site with GitHub Pages. [A cluster's user docs site]({deepops}/blob/main/docs/deepops/docs-site.md) explains how the site is put together. This README is written by the docs-site hook from the site's own settings.
+"""
+
+KO = """# {repo}
+
+[English](README.md) | **한국어**
+
+{title_ko} `{name}`의 사용 가이드입니다. 모든 페이지는 한국어로 씁니다.
+
+## 저장소 내용
+
+| 경로 | 내용 |
+|---|---|
+| `docs/` | 페이지: {sections_ko} |
+{rows_ko}| `data/site.json` | 클러스터의 숫자와 한도. 클러스터 설정에서 만듦 |
+| `zensical.toml` | 사이트의 메뉴와 설정 |
+
+## 관련 저장소
+
+| 저장소 | 내용 |
+|---|---|
+| [deepops]({deepops}) | 클러스터를 설정하고 이 사이트를 검사, 빌드하는 도구 |
+| {repo} | 이 저장소 |
+
+## 미리 보기
+
+이 저장소를 받은 곳에서:
+
+```bash
+uv sync
+uv run zensical serve
+```
+
+## 글쓰기
+
+모든 페이지는 클러스터 사용 가이드들이 함께 지키는 [작성 규칙]({deepops}/blob/main/docs/deepops/docs-site-writing.md)을 따릅니다. 검사는 한 번 설치하면 커밋할 때마다 실행됩니다.
+
+```bash
+uv run pre-commit install
+git config --add deepops.sensitivePatterns <sensitive-patterns>  # 관리자만
+uv run pre-commit run --all-files
+```
+
+숫자와 한도는 직접 쓰지 않습니다. 클러스터 설정의 값을 바꾼 뒤, 그 설정을 둔 DeepOps 체크아웃에서 다시 만듭니다.
+
+```bash
+uv run scripts/docs/site_facts.py --public <path to {repo}>/data/site.json
+```
+
+## 게시
+
+`main`에 push하면 모든 검사를 거쳐 GitHub Pages로 게시됩니다. 사이트의 구성은 [사용자 문서 사이트]({deepops}/blob/main/docs/deepops/docs-site.md)에 설명되어 있습니다. 이 README는 docs-site 훅이 사이트의 설정에서 만듭니다.
+"""
+
+# The rows a site has only where it holds the directory: (path, English, Korean).
+OPTIONAL_ROWS = (
+    ("snippets", "Text several pages share", "여러 페이지가 함께 쓰는 글"),
+    ("slack", "The Slack channels' guides the cluster bot posts", "클러스터 봇이 올리는 Slack 채널 안내"),
+)
+
+
+def sections(root):
+    """The navigation's entry titles, in order: its sections and its top pages."""
+    return [title for entry in urls.project(root).get("nav") or [] for title in entry]
+
+
+def texts(root, data):
+    """{file: text} of the README pair for the site at ROOT. Refused (ValueError) where
+    the site gives no names to write it from."""
+    names = data.get("names") or {}
+    if not all(names.get(k) for k in ("name", "title", "title_ko")):
+        raise ValueError("data/site.json names is empty: cluster_info names the cluster (name, title)")
+    root = urls.site_root(root)
+    repo = f"{names['name']}-docs"
+    titles = sections(root)
+    en = [SECTIONS_EN.get(t, t.lower()) for t in titles]
+    ko = [SECTIONS_KO.get(t, t) for t in titles]
+    have = [row for row in OPTIONAL_ROWS if (root / row[0]).is_dir()]
+    values = {
+        "repo": repo,
+        "deepops": DEEPOPS,
+        "name": names["name"],
+        "title": names["title"],
+        "title_ko": names["title_ko"],
+        "sections_en": _series([t for t in en if t], "and"),
+        "sections_ko": ", ".join(t for t in ko if t),
+        "rows_en": "".join(f"| `{path}/` | {text} |\n" for path, text, _ in have),
+        "rows_ko": "".join(f"| `{path}/` | {text} |\n" for path, _, text in have),
+    }
+    return {"README.md": EN.format(**values), "README.ko.md": KO.format(**values)}
+
+
+def _series(words, conj):
+    """WORDS as English lists them: a, b and c."""
+    return words[0] if len(words) < 2 else f"{', '.join(words[:-1])} {conj} {words[-1]}"

@@ -22,7 +22,10 @@ sys.path[:0] = [str(TOOLKIT), str(ROOT / "scripts/docs")]
 def _data_text():
     import site_facts
 
-    return site_facts.render(site_facts.public(site_facts.facts(str(ROOT / "config.example"))))
+    facts = site_facts.facts(str(ROOT / "config.example"))
+    # config.example names no cluster; the fixture site is the Lab cluster's.
+    facts["names"] = facts["names"] or site_facts.cluster_site.names("lab-cluster", "Lab cluster")
+    return site_facts.render(site_facts.public(facts))
 
 
 def data():

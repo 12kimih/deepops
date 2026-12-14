@@ -586,6 +586,43 @@ def tracked_texts(root):
     return out
 
 
+GUARD_HOOKS = ("sensitive-guard", "sensitive-guard-message", "sensitive-guard-push", "sensitive-guard-tree")
+
+
+def site_settings(root, data):
+    """What every site states alike, from the cluster's names: pyproject.toml's
+    description ("User guide of <name>"), zensical.toml's site_description ("<Org>
+    클러스터 사용법과 규정", and 공지 where the site keeps notices), and the sensitive
+    guard's hooks run with --site-public, so the site's own name and partitions pass in
+    it and nothing else of the site does (sensitive_guard.py)."""
+    import tomllib
+
+    import yaml
+
+    names = data.get("names") or {}
+    root = urls.site_root(root)
+    out = []
+    if names.get("name") and (root / "pyproject.toml").is_file():
+        want = f"User guide of {names['name']}"
+        got = tomllib.loads((root / "pyproject.toml").read_text()).get("project", {}).get("description")
+        out += [f"pyproject.toml: description {got!r} is not {want!r}"] if got != want else []
+    if names.get("title_ko"):
+        ko = names["title_ko"]
+        want = f"{ko} 사용법, 규정, 공지" if notices.keeps_notices(root) else f"{ko} 사용법과 규정"
+        got = urls.project(root).get("site_description")
+        out += [f"zensical.toml: site_description {got!r} is not {want!r}"] if got != want else []
+    hooks_file = root / ".pre-commit-config.yaml"
+    if hooks_file.is_file():
+        hooks = [
+            h
+            for r in (yaml.safe_load(hooks_file.read_text()) or {}).get("repos", [])
+            for h in r.get("hooks", [])
+        ]
+        out += [f".pre-commit-config.yaml: hook {h['id']} runs without --site-public"
+                for h in hooks if h.get("id") in GUARD_HOOKS and "--site-public" not in (h.get("args") or [])]  # fmt: skip
+    return out
+
+
 def site_title(root, data):
     """The site is called by the cluster's names (data names.guide, cluster_tools.site.names):
     its site_name, which the tab, the header, llms.txt and the agent rules show, and its
@@ -659,7 +696,7 @@ def particles(root, data):
 CHECKS = (
     dates_outside_news, stale_blocks, notice_format, channel_guides, rule_anchors, rules_not_run, retired_commands, direct_rules,
     typed_values, environment_by_hand, stand_ins, time_bound, privilege, dates_used, shared_paths, terms, layout,
-    navigation, exports, particles, site_title, typography, private_repository,
+    navigation, exports, particles, site_title, site_settings, typography, private_repository,
 )  # fmt: skip
 
 

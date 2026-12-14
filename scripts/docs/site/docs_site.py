@@ -3,10 +3,11 @@
 pre-commit hooks, on its own checkout (the working directory, or --root).
 
     docs_site.py check [--fix]
-                    every check of checks.py, and the site's CI is this toolkit's
-                    workflow; exit 1 with each problem on a line. --fix first writes
-                    every generated block from data/site.json and the workflow, and a
-                    file it changed fails the run, as a formatter's (the docs-site hook)
+                    every check of checks.py, and the files the toolkit keeps (kept():
+                    the site's CI workflow, its README pair) are its own; exit 1 with
+                    each problem on a line. --fix first writes every generated block
+                    from data/site.json and every kept file, and a file it changed fails
+                    the run, as a formatter's (the docs-site hook)
     docs_site.py build    after `zensical build`: check every link and anchor of the built
                     site, then write its exports into it: agents/AGENTS.md, llms.txt,
                     llms-full.txt, notices.json where the chat has an announce channel, and
@@ -34,6 +35,7 @@ import checks  # noqa: E402
 import links  # noqa: E402
 import llms  # noqa: E402
 import notices  # noqa: E402
+import readme  # noqa: E402
 import urls  # noqa: E402
 
 sys.path.insert(0, str(HERE.parents[1] / "deepops"))
@@ -44,25 +46,43 @@ WORKFLOW = HERE / "workflow.yml"
 WORKFLOW_AT = Path(".github") / "workflows" / "docs.yml"
 
 
-def workflow(root):
-    """A problem when the site's CI is not this toolkit's workflow, else none."""
-    path = urls.site_root(root) / WORKFLOW_AT
-    if not path.is_file() or path.read_text() != WORKFLOW.read_text():
-        return [
-            f"{WORKFLOW_AT}: not deepops' docs site workflow (scripts/docs/site/workflow.yml); "
-            "the docs-site hook writes it"
-        ]
-    return []
+def kept(root):
+    """{path: text} of the files the toolkit keeps in every site, the same layout in
+    each: the CI workflow (a copy of WORKFLOW) and the README pair (readme.py, written
+    from the site's own data and settings)."""
+    root = urls.site_root(root)
+    data = json.loads(urls.data_file(root).read_text())
+    return {WORKFLOW_AT: WORKFLOW.read_text(), **{Path(f): t for f, t in readme.texts(root, data).items()}}
+
+
+def stale(root):
+    """The kept files that differ from the toolkit's, as problems."""
+    root = urls.site_root(root)
+    try:
+        files = kept(root)
+    except ValueError as err:
+        return [f"README.md: {err}"]
+    return [
+        f"{path}: not what deepops' toolkit keeps (scripts/docs/site/docs_site.py kept()); "
+        "the docs-site hook writes it"
+        for path, text in files.items()
+        if not (root / path).is_file() or (root / path).read_text() != text
+    ]
 
 
 def fill(root):
-    """Write every stale generated block and the workflow; the files written."""
+    """Write every stale generated block and kept file; the files written."""
     root = urls.site_root(root)
     data = json.loads(urls.data_file(root).read_text())
     written = blocks.stale_pages(data, root, write=True)
-    if workflow(root):
-        write(root / WORKFLOW_AT, WORKFLOW.read_text())
-        written.append(WORKFLOW_AT)
+    try:
+        files = kept(root)
+    except ValueError:
+        files = {WORKFLOW_AT: WORKFLOW.read_text()}  # stale() says why the READMEs are not
+    for path, text in files.items():
+        if not (root / path).is_file() or (root / path).read_text() != text:
+            write(root / path, text)
+            written.append(path)
     return written
 
 
@@ -70,7 +90,7 @@ def check(root, fix=False):
     written = fill(root) if fix else []
     for path in written:
         print(f"{path}: written from data/site.json and deepops' toolkit")
-    problems = checks.run(root) + workflow(root)
+    problems = checks.run(root) + stale(root)
     for problem in problems:
         print(problem, file=sys.stderr)
     return 1 if problems or written else 0

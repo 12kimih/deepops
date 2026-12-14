@@ -35,10 +35,31 @@ class TheFixture(unittest.TestCase):
             self.assertEqual((root / docs_site.WORKFLOW_AT).read_text(), docs_site.WORKFLOW.read_text())
             self.assertEqual(quiet(docs_site.check, root, fix=True)[0], 0, "nothing left to write")
 
-    def test_a_workflow_of_its_own_fails(self):
+    def test_a_workflow_or_readme_of_its_own_fails(self):
         with sitekit.site() as root:
             (root / docs_site.WORKFLOW_AT).write_text("name: mine\n")
-            self.assertIn("not deepops' docs site workflow", quiet(docs_site.check, root)[1])
+            (root / "README.md").write_text("# mine\n")
+            err = quiet(docs_site.check, root)[1]
+            for path in (str(docs_site.WORKFLOW_AT), "README.md"):
+                self.assertIn(f"{path}: not what deepops' toolkit keeps", err)
+            self.assertNotIn("README.ko.md", err)
+
+    def test_the_readmes_are_one_layout_written_from_the_sites_names(self):
+        """2026-12-14: each site's README was typed by hand; one named the private
+        configuration, another was missing. The toolkit writes the pair from the names."""
+        import readme
+        import readmes
+
+        with sitekit.site() as root:
+            for name in readme.FILES:
+                text = (root / name).read_text()
+                self.assertTrue(text.startswith("# lab-cluster-docs\n"), text[:40])
+                self.assertNotIn("lab-cluster-config", text)
+            self.assertIn("the Lab cluster", (root / "README.md").read_text())
+            self.assertIn("`slack/`", (root / "README.md").read_text(), "the fixture has slack/")
+            self.assertEqual(readmes.check(root), [], "the two languages agree")
+            with self.assertRaises(ValueError):
+                readme.texts(root, {**sitekit.data(), "names": {}})
 
 
 class EachCheck(unittest.TestCase):
@@ -79,6 +100,21 @@ class EachCheck(unittest.TestCase):
             self.assertIn(
                 "README.md: names the private repository", " ".join(checks.private_repository(root, data))
             )
+
+    def test_what_every_site_states_alike(self):
+        with sitekit.site() as root:
+            self.assertEqual(checks.site_settings(root, sitekit.data()), [], "the fixture's own")
+            (root / "pyproject.toml").write_text('[project]\nname = "x"\ndescription = "Docs"\n')
+            (root / ".pre-commit-config.yaml").write_text(
+                "repos:\n- repo: x\n  hooks:\n  - id: sensitive-guard\n  - id: docs-site\n"
+            )
+            found = " ".join(checks.site_settings(root, sitekit.data()))
+            self.assertIn("description 'Docs' is not 'User guide of lab-cluster'", found)
+            self.assertIn("hook sensitive-guard runs without --site-public", found)
+            self.assertNotIn("docs-site runs", found)
+            project = root / "zensical.toml"
+            project.write_text(project.read_text().replace("사용법, 규정, 공지", "모든 것"))
+            self.assertIn("site_description", " ".join(checks.site_settings(root, sitekit.data())))
 
     def test_the_clusters_name_is_never_typed(self):
         page = "docs/guide/index.md"
