@@ -356,11 +356,11 @@ class RenderTests(unittest.TestCase):
                           "- 현재: 쓰기 거부, 새 잡 제출 보류 (한도 아래로 내려가면 해제)"])  # fmt: skip
         self.assertEqual(disk_report.dm_text(bob).split("\n")[-1], "- 현재: 쓰기 거부", "no holds: none said")
 
-    def test_an_announced_limit_is_told_now_its_day_said_once(self):
-        """Owner 2026-11-28: people are told against the announced limits at once; writes
-        are refused and jobs held only from the limit's day (disk_quota "from"). The card
-        says the day once, for its filesystems, never on each person's row (owner
-        2026-11-29); the DM says it and what it will mean."""
+    def test_an_announced_limit_is_shown_now_its_day_said_once(self):
+        """Owner 2026-11-28: people see where they stand against the announced limits at
+        once; writes are refused and jobs held only from the limit's day (disk_quota
+        "from"). The card says the day once, for its filesystems, never on each person's
+        row (owner 2026-11-29). Owner 2026-12-14: no DM before the limit is enforced."""
         prom = site()
         day = NOW + 2 * disk_report.DAY
         prom.now["disk_quota_limit_from_timestamp_seconds"] = [
@@ -369,8 +369,9 @@ class RenderTests(unittest.TestCase):
         data = disk_report.collect(prom, NOW)
         start = f"{datetime.fromtimestamp(day):%Y-%m-%d}"
         bob, alice = disk_report.over_warn(data)
-        self.assertEqual(bob[4][0][3], "hard", "past the announced hard: told daily, as at a hard limit")
+        self.assertEqual(bob[4][0][3], "hard", "past the announced hard")
         self.assertFalse(disk_report.enforced(bob[3]))
+        self.assertFalse(disk_report.told_of(bob, disk_report.row_key(bob)), "announced: no DM")
         (_, card), _ = disk_report.render(data)
         text = text_of(card)
         self.assertIn("bob: 21G (한도 20G 초과)\n", rich.plain(text))
@@ -383,19 +384,10 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(text.count(start), 1, "the moment once, in the note")
         self.assertIn(f"한도 적용 시작: {moment} (login:/)", text)
         self.assertNotIn("도달", text, "nothing is refused yet")
-        # The DM states in figures how far past, the moment and what the limit does from
-        # then, each from its one source (overage, starts_at, consequences).
         self.assertEqual(disk_report.starts_at(bob[3]), moment)
-        self.assertEqual(
-            disk_report.dm_text(bob, True).split("\n"),
-            ["`login:/` 사용량 21G: 한도 20G 초과", "- 초과량: 1G", f"- 한도 적용 시작: {moment}",
-             "- 적용 시작 시점부터: 쓰기 거부, 새 잡 제출 보류 (한도 아래로 내려가면 해제)"],
-            "facts only: nothing refused or held before the moment, no advice",
-        )  # fmt: skip
-        # Owner 2026-12-14: past the warn level of an announced limit alice gets no DM.
-        self.assertFalse(disk_report.at_hard(disk_report.row_key(alice)))
-        # A site whose limits start at 10:00 of a day: the card, the DM and the row of
-        # `usage` each say that hour.
+        self.assertFalse(disk_report.told_of(alice, disk_report.row_key(alice)))
+        # A site whose limits start at 10:00 of a day: the card and the row of `usage`
+        # each say that hour.
         ten = datetime(2026, 12, 9, 10, 0).timestamp()
         prom.now["disk_quota_limit_from_timestamp_seconds"] = [
             row(ten, host="login", filesystem="/", user=u) for u in ("alice", "bob", "carol")
@@ -403,13 +395,9 @@ class RenderTests(unittest.TestCase):
         at_ten = disk_report.collect(prom, NOW)
         (_, card), _ = disk_report.render(at_ten)
         self.assertIn("한도 적용 시작: 2026-12-09 10:00 (login:/)", text_of(card))
-        self.assertIn(
-            "- 한도 적용 시작: 2026-12-09 10:00", disk_report.dm_text(disk_report.over_warn(at_ten)[0], True)
-        )
         self.assertEqual(disk_report.starts_text(disk_report.over_warn(at_ten)[0][3]), "2026-12-09 10:00부터")
         midnight = datetime.fromtimestamp(day).replace(hour=0, minute=0, second=0).timestamp()
         self.assertEqual(disk_report.starts_at({"from": midnight}), start, "a day's first minute: the day")
-        self.assertEqual(rich.problems(rich.blocks(disk_report.dm_text(bob, True))), [])
 
     def test_change(self):
         self.assertEqual(disk_report.change(5 * G, None), "신규")

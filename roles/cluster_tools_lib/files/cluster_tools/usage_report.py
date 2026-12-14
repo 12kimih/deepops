@@ -1134,10 +1134,11 @@ def local_time(text):
 
 def disk(cfg, args):
     """The daily disk usage report: the card names everyone past a level, as text
-    (decision 12). The people at a hard limit, enforced or announced, and the owners of a
-    project at one, who are due a notice (cluster_tools.notices: at once, then daily) are
+    (decision 12). The people at an enforced hard limit, and the owners of a project at
+    one, who are due a notice (cluster_tools.notices: at once, then daily) are
     sent a DM, each recorded once it reached them; a warn level gets none (owner
-    2026-12-14: no notice ahead of a limit), nor how full a filesystem is (owner
+    2026-12-14: no notice ahead of a limit), nor an announced limit not yet enforced,
+    nor how full a filesystem is (owner
     2026-12-01), and a cluster that tells no one records them alone.
     A preview posts to --to and sends and records nothing;
     one failed DM does not stop the others, and the run fails at the end naming them.
@@ -1165,10 +1166,13 @@ def disk(cfg, args):
         if failures:
             raise RuntimeError("; ".join(failures))
         return
-    # The people and the projects at a hard limit (a key ending " hard"), a project once
-    # per owner (disk_quota_project_owner); the card names those past a warn level too.
-    rows = [r for r in disk_report.over_warn(data) if disk_report.at_hard(disk_report.row_key(r))]
-    owned = [r for r in disk_report.projects_owned(data) if disk_report.at_hard(disk_report.project_key(r))]
+    # The people and the projects at an enforced hard limit (disk_report.told_of), a
+    # project once per owner (disk_quota_project_owner); the card names those past a
+    # warn level too.
+    rows = [r for r in disk_report.over_warn(data) if disk_report.told_of(r, disk_report.row_key(r))]
+    owned = [
+        r for r in disk_report.projects_owned(data) if disk_report.told_of(r, disk_report.project_key(r))
+    ]
     # One call over every key of this record: notices.due forgets the keys it is not
     # given once their repeat has passed, so a second call on the same record would
     # erase the first's (and a key no notice has any more, a retired fill or warn

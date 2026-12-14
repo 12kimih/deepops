@@ -32,9 +32,9 @@ slurm_usage_report_repeat_weeks: 2
 # people (every one, in the thread) with their day's growth and levels, the projects,
 # and everyone past a warn level, named on the card as text.
 slurm_usage_report_disk_schedule: "*-*-* 09:00:00"
-# A person at a hard limit, enforced or announced, gets a DM at once, then by the limit
-# tier (slurm_usage_report_notice_repeat_hours); past a warn level, none (owner
-# 2026-12-14). The card names everyone past a level every day.
+# A person at an enforced hard limit gets a DM at once, then by the limit tier
+# (slurm_usage_report_notice_repeat_hours); past a warn level or an announced limit,
+# none (owner 2026-12-14). The card names everyone past a level every day.
 # The thread lists each filesystem's folders worth cleaning (cluster_cleanup_top of them,
 # from the scans of roles/disk_quota and roles/scratch_space).
 # The people the disk report ranks (the roster's active logins); everyone else on a disk

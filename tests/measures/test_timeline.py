@@ -346,7 +346,8 @@ class DiskHold(Timeline):
                 seen.append((now, held))
         self.assertEqual(disk_quota_interval(), 15 * MIN)
         self.assertEqual(seen, [(starts, True), (freed, False)], "held once, freed once")
-        self.assertEqual(told, [(MIDNIGHT + tell, True)], "by the day's report, with the moment it starts")
+        # Owner 2026-12-14: no DM ahead of a limit; at the day's report it is only announced.
+        self.assertEqual(told, [], "the day's report sends no DM of a limit not yet enforced")
 
 
 def disk_quota_interval():

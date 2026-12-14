@@ -97,11 +97,11 @@ disk_quota_filesystems:
 ```
 
 Until that day the limit is announced: its levels are exported with the day
-(`disk_quota_limit_from_timestamp_seconds`), so the daily disk report and its mentions,
-the DMs, `usage storage`, the bot's Home tab and the alerts tell people at once where they
-stand, each saying when the limit starts; nothing is refused and no job is held. A
-person past the announced hard limit is told in figures (`disk_report.dm_text`, and
-their `usage storage` row): the usage and the limit, how far past it, the moment the limit starts (the day,
+(`disk_quota_limit_from_timestamp_seconds`), so the daily disk report, `usage storage`,
+the bot's Home tab and the alerts show people at once where they stand, each saying when
+the limit starts; nothing is refused, no job is held and no DM goes (owner 2026-12-14: a
+DM only at an enforced hard limit). A person past the announced hard limit sees it in
+figures (their `usage storage` row): the usage and the limit, how far past it, the moment the limit starts (the day,
 and its time where the series holds one that is not the day's first minute:
 `disk_report.starts_at` is the one reading of it) and what the hard limit does from
 then, writes refused and, with the submit hold on disk, new jobs held
@@ -191,9 +191,9 @@ The usage report's daily disk report (`slurm_usage_report_disk_schedule`,
 [slurm-monitor.md](../slurm-cluster/slurm-monitor.md#slack-usage-report)) posts the same
 figures each morning: every filesystem with a level (one only counted is left out), its
 largest people and their day's growth,
-the projects, and everyone past a warn level; the people at a hard limit, enforced or
-announced, get a DM, daily while it lasts, and nobody gets one at a warn level (owner
-2026-12-14). The card never mentions anyone, and nobody is told how full a filesystem is (its gauge
+the projects, and everyone past a warn level; the people at an enforced hard limit get a
+DM, daily while it lasts, and nobody gets one at a warn level or at a limit only
+announced (owner 2026-12-14). The card never mentions anyone, and nobody is told how full a filesystem is (its gauge
 shows it). The thread lists each
 filesystem's folders worth cleaning: a folder (one level below a home or a collaboration
 folder) unused past `cluster_user_stale_days`, the largest and longest unused first,

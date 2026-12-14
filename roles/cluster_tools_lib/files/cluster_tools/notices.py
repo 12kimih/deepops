@@ -76,7 +76,7 @@ KINDS = {
     # and node, as long as the job holds them
     "gpu-per-node": EVENT,
     "container-outside-slurm": "resource",  # a person's container outside Slurm, counted every minute
-    "disk-hard": "limit",  # a disk hard limit reached (or announced): writes fail
+    "disk-hard": "limit",  # an enforced disk hard limit reached: writes fail
     "scratch-purge": EVENT,  # files to be removed on a date (cluster_tools.scratch_space)
     # jobs a maintenance window will cancel at its start (cluster_tools.maintenance_window): once
     # when the window is first seen, once a day before

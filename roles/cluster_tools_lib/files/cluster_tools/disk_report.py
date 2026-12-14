@@ -18,8 +18,8 @@ services, people who left) in a table of their own; the projects (directory tree
 one limit). Everyone past a warn level is named: the
 warn level only notifies, and the hard limit is the one the kernel enforces (over NFS the
 refusal reaches a program at a later write, fsync or close: docs/deepops/disk-quota.md).
-A person is told by DM at a hard limit, enforced or announced, at once and then every
-day, and never at a warn level (owner 2026-12-14); the card names everyone past a
+A person is told by DM at a hard limit the kernel enforces, at once and then every
+day, and never at a warn level or a limit only announced (owner 2026-12-14); the card names everyone past a
 level every day, as text, never a mention. How full a filesystem is shows on its gauge
 alone: nobody is told of it (owner 2026-12-01: a second notice of the same people,
 retired). The thread lists each
@@ -352,9 +352,16 @@ def row_key(row):
 
 
 def at_hard(key):
-    """Whether a row_key or project_key is of a hard limit: the one level a person is
-    told of (notices kind disk-hard)."""
+    """Whether a row_key or project_key is of a hard limit."""
     return key.endswith(" hard")
+
+
+def told_of(row, key):
+    """Whether the person of ROW (over_warn's or projects_owned's) is told of it by DM,
+    KEY its key: at a hard limit the kernel enforces, the one level a DM is of (notices
+    kind disk-hard). A warn level and an announced limit are shown, never sent (owner
+    2026-12-14: no notice ahead of a limit)."""
+    return at_hard(key) and enforced(row[3])
 
 
 # The NFS exports the clients mount, as their mounts name them ("server:/path",
@@ -572,22 +579,17 @@ def overage(row):
 
 
 def dm_text(row, holds=False):
-    """The note to someone at a hard limit (a row of over_warn at_hard: no other is told),
-    facts only (owner 2026-11-29), in figures (owner 2026-12-05): where, how much and the
-    limit; under it how far past it (overage), the moment an announced limit starts
-    (starts_at) and what the limit does, with HOLDS the hold on new Slurm jobs too
-    (consequences): from that moment where it is only announced, else now."""
+    """The note to someone at an enforced hard limit (a row of over_warn told_of: no
+    other is told), facts only (owner 2026-11-29), in figures (owner 2026-12-05): where,
+    how much and the limit; under it how far past it (overage) and what the limit does
+    now, with HOLDS the hold on new Slurm jobs too (consequences)."""
     place, amount, state, _ = describe(row)
-    entry, limit = row[3], amounts(row)[5]
     over = overage(row)
     facts = [f"`{place}` 사용량 {amount}: {state}"]
     if over:
         facts.append(f"- 초과량: {over}")
-    announced = bool(limit) and not enforced(entry)
-    if announced:
-        facts.append(f"- 한도 적용 시작: {starts_at(entry)}")
-    if limit:
-        facts.append(f"- {'적용 시작 시점부터' if announced else '현재'}: {consequences(holds)}")
+    if amounts(row)[5]:
+        facts.append(f"- 현재: {consequences(holds)}")
     return "\n".join(facts)
 
 

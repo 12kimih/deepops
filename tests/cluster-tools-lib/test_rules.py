@@ -163,8 +163,8 @@ class Agreement(unittest.TestCase):
             self.assertEqual(rules.disk("kim", {"disk": {"holds_on": True}}, object(), NOW).state, "ok")
             entry.update(used=5, **{"from": NOW + 86400})  # announced: its day to come
             row = rules.disk("kim", {"disk": {"holds_on": True}}, object(), NOW)
-            self.assertEqual(row.state, "warn", "past an announced hard limit: told, nothing refused")
-            # Owner 2026-12-05: the amount over, the moment and what happens then, as the DM says them.
+            self.assertEqual(row.state, "warn", "past an announced hard limit: shown, nothing refused")
+            # Owner 2026-12-05: the amount over, the moment and what happens then.
             self.assertEqual(row.when, f"{disk_report.starts_text(entry)} {disk_report.consequences(True)}")
             entry["used"] = 7
             row = rules.disk("kim", {"disk": {"holds_on": False}}, object(), NOW)

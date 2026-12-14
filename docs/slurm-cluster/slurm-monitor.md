@@ -754,9 +754,9 @@ The thread lists each filesystem's people, every one, largest first (the roster'
 logins, `slurm_usage_report_people`), with their day's growth and levels; everyone else
 there (root, the services, people who left) in a table of their own; and the projects.
 The thread takes as many replies as Slack's limits need: no list is cut. The people at
-a hard limit, enforced (their writes fail) or announced, get a DM at once, then daily
-(the limit tier of `slurm_usage_report_notice_repeat_hours`); past a warn level nobody
-gets one (owner 2026-12-14: no notice ahead of a limit). Nobody is told how full a
+an enforced hard limit (their writes fail) get a DM at once, then daily (the limit tier
+of `slurm_usage_report_notice_repeat_hours`); past a warn level or a limit only announced
+nobody gets one (owner 2026-12-14: no notice ahead of a limit). Nobody is told how full a
 filesystem is: its gauge shows it (owner 2026-12-01). The card names everyone past a
 level every day. Who was told when is kept in `disk.json` beside the hourly state.
 A host whose usage was not reported in the last hour is named, since its figures are

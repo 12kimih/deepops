@@ -142,9 +142,9 @@ class Language(unittest.TestCase):
             r
             for p in (disk_fixture.site(), announced)
             for r in disk_report.over_warn(disk_report.collect(p, disk_fixture.NOW))
-            if disk_report.at_hard(disk_report.row_key(r))
+            if disk_report.told_of(r, disk_report.row_key(r))
         ]
-        self.assertEqual(len(rows), 2, "the DM's rows: at a hard limit, enforced and announced")
+        self.assertEqual(len(rows), 1, "the DM's rows: at an enforced hard limit, none announced")
         for row in rows:
             for holds in (False, True):
                 self.assertKorean("disk DM", disk_report.dm_text(row, holds))
