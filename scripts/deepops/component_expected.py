@@ -202,7 +202,7 @@ PROMISED = {
         "A host whose last-resort logins are reported (roles/break_glass; value always 1).",
         "playbooks/generic/break-glass.yml",
         {},
-        "{{ 1 if break_glass_users | length > 0 else 0 }}",
+        "{{ 1 if break_glass_users | length > 0 and break_glass_report_sessions | bool else 0 }}",
     ),
 }
 

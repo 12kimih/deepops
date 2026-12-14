@@ -8,6 +8,11 @@
 # authselect's custom/deepops on the RHEL family). Without such an account the hook is
 # turned off and its files go.
 break_glass_users: "{{ people_break_glass }}"
+# Whether each session of a last-resort account is reported (the PAM hook and alert
+# BreakGlassLogin above). false keeps the accounts, their password and their way in,
+# unreported, and takes the hook away: where the last-resort account is another party's
+# own (a vendor's maintenance account) whose every visit is expected.
+break_glass_report_sessions: true
 
 # Where each last-resort account that is local to the host (in its /etc/passwd) has its
 # home, so its SSH login works while the head node is down: sshd changes into the home,

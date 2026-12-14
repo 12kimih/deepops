@@ -125,6 +125,24 @@ class Role(unittest.TestCase):
         defaults = load("roles/break_glass/defaults/main.yml")
         self.assertEqual(defaults["break_glass_users"], "{{ people_break_glass }}")
 
+    def test_the_report_goes_with_its_switch_and_the_account_stays(self):
+        """break_glass_report_sessions false keeps the accounts (their check stays) and
+        takes the session hook away."""
+        import jinja2
+
+        defaults = load("roles/break_glass/defaults/main.yml")
+        self.assertIs(defaults["break_glass_report_sessions"], True)
+        expr = load("roles/break_glass/vars/main.yml")["_break_glass_reporting"]
+        env = jinja2.Environment()
+        for users, report, want in (([], True, "False"), (["v"], True, "True"), (["v"], False, "False")):
+            got = env.from_string(expr.replace("| bool", "")).render(
+                break_glass_users=users, break_glass_report_sessions=report
+            )
+            self.assertEqual(got, want, (users, report))
+        tasks = (ROOT / "roles/break_glass/tasks/main.yml").read_text()
+        self.assertIn("when: _break_glass_reporting | bool", tasks)
+        self.assertIn("when: not _break_glass_reporting | bool", tasks)
+
     def test_the_last_resort_accounts_are_written_once(self):
         """roles/break_glass, roles/sshd, roles/root_access and roles/ldap_server each wrote
         the roster's role break_glass: one of them changed alone would let one role act on

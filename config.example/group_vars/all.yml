@@ -636,6 +636,9 @@ docker_iptables_enabled: true
 # The recovery password of the last-resort accounts and root (roles/people_defaults):
 # 8 or more characters, vaulted. "": each host keeps the passwords it has.
 #break_glass_password: ""
+# Whether each session of a last-resort account is reported (BreakGlassLogin); false
+# where that account is another party's own, used on its expected visits.
+#break_glass_report_sessions: true
 # Docker daemon logins (root's; keep the passwords in Ansible Vault), each
 # {registry, username, password}, e.g. registry nvcr.io, username $oauthtoken. A
 # registry dropped from the list is logged out on the next run.

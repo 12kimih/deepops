@@ -6,5 +6,7 @@ _break_glass_profile_file: "{{ deepops_pam_configs_dir }}/{{ _break_glass_profil
 # What this role writes while it reports, for its claim (roles/component_record
 # tasks_from: claim).
 break_glass_items: >-
-  {{ ['file:' ~ _break_glass_command, 'file:' ~ _break_glass_profile_file, 'file:' ~ _break_glass_check]
-     if break_glass_users | length > 0 else [] }}
+  {{ (['file:' ~ _break_glass_command, 'file:' ~ _break_glass_profile_file] if _break_glass_reporting | bool else [])
+     + (['file:' ~ _break_glass_check] if break_glass_users | length > 0 else []) }}
+# Whether the session report is on: a last-resort account, and its sessions reported.
+_break_glass_reporting: "{{ break_glass_users | length > 0 and break_glass_report_sessions | bool }}"

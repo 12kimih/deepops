@@ -262,7 +262,7 @@ come back from a reboot needs nobody at the rack:
   come from an address that was never banned; `fail2ban-client unban <address>` lifts one
   on the host it is run on. A site may give every compute node the door (a group's
   `sshd_door_port`), so each is reached by itself when the head node is down. The
-  ingress policy's per-address meter of new SSH connections counts the door too. Every session through it raises `BreakGlassLogin`, which names the key. `break-glass-check`
+  ingress policy's per-address meter of new SSH connections counts the door too. Every session through it raises `BreakGlassLogin`, which names the key, unless the site reports no last-resort session (`break_glass_report_sessions: false`, for a last-resort account another party owns and uses on its own visits). `break-glass-check`
   proves the door on the host (listening, key only, keys root's, port opened); whether
   the site's own firewall passes the port to the host it cannot show.
 

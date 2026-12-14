@@ -1,6 +1,6 @@
 ---
 - name: Report each session of a last-resort account
-  when: break_glass_users | length > 0
+  when: _break_glass_reporting | bool
   block:
     # pam_exec, the PAM writer and its profiles directory: the distribution's own.
     - name: Install the PAM writer and its modules
@@ -125,9 +125,10 @@
             msg: "{{ _said }}"
           when: break_glass_home_root | length > 0 or sshd_door_port | int > 0
 
-# No last-resort account: the hook off first, then its files.
+# No last-resort account, or its sessions not reported: the hook off first, then its
+# files (the login check too where no account is left).
 - name: Take the session report away
-  when: break_glass_users | length == 0
+  when: not _break_glass_reporting | bool
   block:
     - name: Read whether the PAM profile is there
       ansible.builtin.stat:
@@ -148,7 +149,7 @@
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
-      loop: ["{{ _break_glass_profile_file }}", "{{ _break_glass_command }}", "{{ _break_glass_check }}"]
+      loop: "{{ [_break_glass_profile_file, _break_glass_command] + ([_break_glass_check] if break_glass_users | length == 0 else []) }}"
 
 - name: Record what this role writes
   ansible.builtin.include_role:
