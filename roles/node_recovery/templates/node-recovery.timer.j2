@@ -1,0 +1,11 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Look for Slurm nodes whose operating system is gone every {{ node_recovery_interval }}
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec={{ node_recovery_interval }}
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

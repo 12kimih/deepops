@@ -4280,3 +4280,99 @@ tests:
               dashboard: "d/storage-io?"
               summary: "The shared data's open watch on n has never reported"
               description: "`systemctl status shared-data-watch` and `journalctl -u shared-data-watch` on the host."
+
+  # node-recovery (roles/node_recovery): a cycle is told for an hour; a capped node and
+  # a held run are critical; report's would-cycle and a failed BMC warn; the runs stopping.
+  - name: node-recovery tells every cycle, cap, hold and failure
+    interval: 1m
+    input_series:
+      - series: 'node_recovery_last_cycle_timestamp_seconds{host="m", instance="m:9100", node="n1"}'
+        values: '0x90'
+      - series: 'node_recovery_window_cycles{host="m", instance="m:9100", node="n1"}'
+        values: '1x90'
+      - series: 'node_recovery_status{host="m", instance="m:9100", node="n2", status="capped"}'
+        values: '1x10'
+      - series: 'node_recovery_window_cycles{host="m", instance="m:9100", node="n2"}'
+        values: '3x10'
+      - series: 'node_recovery_status{host="m", instance="m:9100", node="n3", status="held"}'
+        values: '1x10'
+      - series: 'node_recovery_status{host="m", instance="m:9100", node="n4", status="held"}'
+        values: '1x10'
+      - series: 'node_recovery_status{host="m", instance="m:9100", node="n5", status="would_cycle"}'
+        values: '1x10'
+      - series: 'node_recovery_status{host="m", instance="m:9100", node="n6", status="bmc_error"}'
+        values: '1x10'
+      - series: 'node_recovery_status{host="m", instance="m:9100", node="n7", status="answers"}'
+        values: '1x10'
+      - series: 'node_recovery_last_success_timestamp_seconds{host="m", instance="m:9100"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: NodePowerCycled
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", node: n1}
+            exp_annotations:
+              evidence: "Cycled 30m 0s ago. Cycles within the window: 1. Slurm state: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 was power-cycled through its BMC: Slurm had it not responding and its operating system did not answer"
+              description: "Slurm returns it to service once slurmd registers (ReturnToService 2); else `scontrol update nodename=n1 state=resume`. Why it hung: `journalctl -b -1` on it (a persistent journal), `ipmitool sel elist` through its BMC, and `journalctl -u node-recovery` on m."
+      - eval_time: 80m
+        alertname: NodePowerCycled
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: NodeRecoveryCapped
+        exp_alerts:
+          - exp_labels: {severity: critical, host: m, instance: "m:9100", node: n2, status: capped}
+            exp_annotations:
+              evidence: "Cycles within the window: 3. Not responding since: no data. Slurm state: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
+              summary: "n2 is left DOWN for a person: it was power-cycled as often as node-recovery may and still does not answer"
+              description: "Look at it through its BMC console (SOL) and event log (`ipmitool sel elist`); once it is right, `scontrol update nodename=n2 state=resume` lifts the node-recovery reason and the cap with it."
+      - eval_time: 5m
+        alertname: NodeRecoveryHeld
+        exp_alerts:
+          - exp_labels: {severity: critical, host: m, instance: "m:9100", node: n3, status: held}
+            exp_annotations:
+              evidence: "Gone at once: n3, n4. Hosts down now: none."
+              dashboard: "d/node-exporter-hosts?var-nodename=n3&"
+              summary: "n3 is one of more nodes gone at once than node-recovery cycles: none is cycled"
+              description: "So many nodes at once is rarely their operating systems: look at the switches, the power feeds and m's own network first. Cycle a node by hand with playbooks/utilities/power.yml once its cause is known."
+          - exp_labels: {severity: critical, host: m, instance: "m:9100", node: n4, status: held}
+            exp_annotations:
+              evidence: "Gone at once: n3, n4. Hosts down now: none."
+              dashboard: "d/node-exporter-hosts?var-nodename=n4&"
+              summary: "n4 is one of more nodes gone at once than node-recovery cycles: none is cycled"
+              description: "So many nodes at once is rarely their operating systems: look at the switches, the power feeds and m's own network first. Cycle a node by hand with playbooks/utilities/power.yml once its cause is known."
+      - eval_time: 5m
+        alertname: NodeRecoveryWouldCycle
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", node: n5, status: would_cycle}
+            exp_annotations:
+              evidence: "Not responding since: no data. Slurm state: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n5&"
+              summary: "node-recovery would power-cycle n5: Slurm has it not responding and its operating system does not answer"
+              description: "node-recovery runs on report (node_recovery_mode): nothing was cycled. Cycle it by hand with playbooks/utilities/power.yml, or set node_recovery_mode to enforce."
+      - eval_time: 4m
+        alertname: NodeRecoveryBmcFailed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: NodeRecoveryBmcFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", node: n6, status: bmc_error}
+            exp_annotations:
+              evidence: "Not responding since: no data. Slurm state: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n6&"
+              summary: "node-recovery cannot power-cycle n6: its BMC did not answer or refused"
+              description: "`journalctl -u node-recovery` on m has ipmitool's words. Check the BMC's address and password (bmc_ipaddr, bmc_password) and BmcLanUnreachable; `ipmitool mc reset cold` on a hung BMC."
+      - eval_time: 14m
+        alertname: NodeRecoveryStale
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: NodeRecoveryStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100"}
+            exp_annotations:
+              evidence: "Last success 16m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
+              summary: "node-recovery on m has not run for 15 minutes"
+              description: "No hung node is cycled meanwhile: `journalctl -u node-recovery` and `systemctl list-timers node-recovery.timer` on the host."

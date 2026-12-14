@@ -35,6 +35,9 @@ NOT_SHOWN = {
     ("cluster_tools_lib/files/cluster_tools/ldap_backup.py", "<any>"): "a backup file's name",
     ("cluster_tools_lib/files/cluster_tools/disk_usage.py", "<any>"): "a command's output",
     ("cluster_tools_lib/files/cluster_tools/rolling_updates.py", "<any>"): "a month's key in the state",
+    ("cluster_tools_lib/files/cluster_tools/usage_bill.py", "key"): "a bill's file names and state key",
+    ("cluster_tools_lib/files/cluster_tools/usage_bill.py", "read_day"): "sacct's --starttime and --endtime",
+    ("cluster_tools_lib/files/cluster_tools/usage_bill.py", "run"): "when a bill was sent, in its state file",
 }  # fmt: skip
 
 

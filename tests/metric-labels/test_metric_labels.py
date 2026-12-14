@@ -94,6 +94,7 @@ PLAIN = {
     "slice": "a top-level systemd slice (system.slice, user.slice)",
     "slot": "a drive slot number",
     "state": "a fixed state word",
+    "status": "a fixed status word",
     "store": "a container store name of the configuration",
     "tests": "a DCGM diagnostic level",
     "tty": "a terminal name (pts/N)",

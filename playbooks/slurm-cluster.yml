@@ -215,6 +215,13 @@
   tags:
     - gpu-diag-idle
 
+- name: Power-cycle the nodes whose operating system is gone
+  import_playbook: slurm-cluster/node-recovery.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - node-recovery
+
 - name: Share the NFS server's disks by cgroup weight (iocost)
   import_playbook: slurm-cluster/io-fairness.yml
   vars:
@@ -621,6 +628,13 @@
     deepops_phase: remove
   tags:
     - slurm-backup
+
+- name: Remove the node recovery where it is no longer wanted
+  import_playbook: slurm-cluster/node-recovery.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - node-recovery
 
 - name: Remove the weekly GPU diagnostics where they are no longer wanted
   import_playbook: slurm-cluster/gpu-diag-idle.yml

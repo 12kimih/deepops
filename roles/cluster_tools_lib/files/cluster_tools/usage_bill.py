@@ -1,0 +1,464 @@
+"""usage_bill: each period's CPU and GPU hours of every person and group, mailed as a bill.
+
+    slurm-usage-report --bill [--dry-run] [--force]      (cluster_tools.usage_report)
+
+A period runs from start_day of one month to the day before start_day of the next (1:
+the calendar month); a run bills the last one that has ended, once: a period already
+sent is not sent again without --force. What each job held comes from Slurm's
+accounting database (sacct, every run of every job: one requeued is billed for each run
+it held its resources), read a day at a time:
+
+    CPU-hours  its allocated CPUs times its elapsed time
+    GPU-hours  its allocated GPUs (gres/gpu, the untyped total) times its elapsed time
+
+A run that crosses a period's edge counts the part within it: its elapsed time (which
+leaves out time suspended) in the share of its wall time inside the period. A run still
+going counts up to now.
+
+Each person's hours go to their group: groups maps a login to one (a roster attribute,
+roles/slurm_usage_report), and without a map a job's own Slurm account is its group. A
+person in no group is under UNASSIGNED; a login in exclude is left out of every figure.
+The rates weigh the two into one figure per group, cpu * CPU-hours + gpu * GPU-hours,
+and its share of the whole: an amount in currency where currency is set, a weighted use
+where it is not.
+
+The bill is in Korean: the mail's body is the HTML report, and the same report and a
+workbook (cluster_tools.xlsx: summary, groups, combined figure, people) are attached,
+and kept in dir with the record of what was sent (state.json). Each group's shares are
+compared with the period before, read from the database the same way.
+
+The mail goes through smtp: host, port, security (starttls, ssl or none: none only
+without a login), user and password; sender is the From line (the SMTP user without
+one). A period with no job at all in the database is refused, nothing sent: slurmdbd not
+ready (the timer fires at boot when a run was missed), never an empty bill. Python 3.9 or
+newer, standard library only.
+"""
+
+import datetime
+import html
+import json
+import os
+import smtplib
+import ssl
+import time
+from email.message import EmailMessage
+
+from . import dates, site, slurm, xlsx
+from .config import ConfigError
+from .files import write_atomic
+
+NUMBER = (int, float)
+KEYS = {"recipients": list, "start_day": int, "rates": dict, "currency": str, "groups": dict,
+        "group_title": str, "exclude": list, "smtp": dict, "sender": str, "dir": str}  # fmt: skip
+SMTP_KEYS = {"host": str, "port": int, "security": str, "user": str, "password": str}
+SECURITY = ("starttls", "ssl", "none")
+UNASSIGNED = "(미지정)"
+# Slurm's word for a time it does not know (a job that never started): NO_VAL.
+UNSET_TIMES = (0, 0xFFFFFFFE, 0xFFFFFFFF)
+# How often, and how far apart, a read is tried again while slurmdbd does not answer.
+ATTEMPTS = 10
+WAIT_SECONDS = 30
+DAY = datetime.timedelta(days=1)
+
+
+def check(bill, where):
+    """BILL, the config's bill, checked; {} is no bill."""
+    if not bill:
+        return {}
+    for key, kind in KEYS.items():
+        if not isinstance(bill.get(key), kind):
+            raise ConfigError(f"{where}: bill.{key} is missing or not a {kind.__name__}")
+    for key, kind in SMTP_KEYS.items():
+        if not isinstance(bill["smtp"].get(key), kind):
+            raise ConfigError(f"{where}: bill.smtp.{key} is missing or not a {kind.__name__}")
+    if not bill["recipients"] or not all(isinstance(r, str) and "@" in r for r in bill["recipients"]):
+        raise ConfigError(f"{where}: bill.recipients are mail addresses, at least one")
+    if not 1 <= bill["start_day"] <= 28:
+        raise ConfigError(f"{where}: bill.start_day is a day of the month, 1 to 28")
+    if set(bill["rates"]) != {"cpu", "gpu"} or not all(
+        isinstance(v, NUMBER) and not isinstance(v, bool) and v >= 0 for v in bill["rates"].values()
+    ):
+        raise ConfigError(f"{where}: bill.rates are cpu and gpu, numbers 0 or more")
+    smtp = bill["smtp"]
+    if smtp["security"] not in SECURITY:
+        raise ConfigError(f"{where}: bill.smtp.security is one of {', '.join(SECURITY)}")
+    if not smtp["host"] or (smtp["user"] and not smtp["password"]):
+        raise ConfigError(f"{where}: bill.smtp needs a host, and a password with a user")
+    if smtp["security"] == "none" and smtp["user"]:
+        raise ConfigError(f"{where}: bill.smtp sends no login without TLS (security none)")
+    if not (bill["sender"] or smtp["user"]):
+        raise ConfigError(f"{where}: bill.sender, or bill.smtp.user, says whom the bill is from")
+    return bill
+
+
+# --- Periods ---------------------------------------------------------------------------
+
+
+def _month_before(day):
+    """The same day of the month before (DAY's day is 28 at most)."""
+    first = day.replace(day=1) - DAY
+    return first.replace(day=day.day)
+
+
+def period(today, start_day):
+    """(first day, last day) of the last period that ended by TODAY."""
+    current = (
+        today.replace(day=start_day)
+        if today.day >= start_day
+        else _month_before(today.replace(day=start_day))
+    )
+    return _month_before(current), current - DAY
+
+
+def before(span):
+    """The period before SPAN."""
+    return _month_before(span[0]), span[0] - DAY
+
+
+def key(span):
+    return f"{span[0]:%Y%m%d}_{span[1]:%Y%m%d}"
+
+
+def _epoch(day):
+    return time.mktime(day.timetuple())
+
+
+# --- Reading Slurm ---------------------------------------------------------------------
+
+
+def read_day(day, run=slurm.run):
+    """Every job run Slurm's accounting database has within DAY (local time)."""
+    start, end = day.isoformat() + "T00:00:00", (day + DAY).isoformat() + "T00:00:00"
+    return slurm.parse("usage", run(*slurm.QUERIES["usage"][0], f"--starttime={start}", f"--endtime={end}"))[
+        "jobs"
+    ]
+
+
+def tres(record, kind, name=""):
+    """The allocated count of the TRES KIND (cpu; gres with NAME gpu) of a job record."""
+    for item in (record.get("tres") or {}).get("allocated") or []:
+        if item.get("type") == kind and (item.get("name") or "") == name:
+            return max(0, int(item.get("count") or 0))
+    return 0
+
+
+def runs(span, now, read=read_day, attempts=ATTEMPTS, wait=WAIT_SECONDS, sleep=time.sleep):
+    """{(cluster, job id, start): (user, account, cpus, gpus, start, end, elapsed)} of every
+    job run within SPAN; a run still going ends NOW. A read Slurm does not answer is tried
+    again ATTEMPTS times, WAIT seconds apart."""
+    found = {}
+    day = span[0]
+    while day <= span[1]:
+        for attempt in range(attempts):
+            try:
+                records = read(day)
+                break
+            except slurm.Error:
+                if attempt == attempts - 1:
+                    raise
+                sleep(wait)
+        for r in records:
+            t = r.get("time") or {}
+            start, end = t.get("start") or 0, t.get("end") or 0
+            if start in UNSET_TIMES:
+                continue
+            end = now if end in UNSET_TIMES or end > now else end
+            found[(r.get("cluster"), r.get("job_id"), start)] = (
+                r.get("user") or "", r.get("account") or "", tres(r, "cpu"), tres(r, "gres", "gpu"), start, end,
+                max(0, t.get("elapsed") or 0),
+            )  # fmt: skip
+        day += DAY
+    return found
+
+
+def hours(found, span):
+    """{(user, account): [CPU-hours, GPU-hours]} of FOUND (runs()) within SPAN."""
+    lo, hi = _epoch(span[0]), _epoch(span[1] + DAY)
+    out = {}
+    for user, account, cpus, gpus, start, end, elapsed in found.values():
+        wall = end - start
+        inside = max(0, min(end, hi) - max(start, lo))
+        if wall <= 0 or inside <= 0:
+            continue
+        h = elapsed * inside / wall / 3600
+        rec = out.setdefault((user, account), [0.0, 0.0])
+        rec[0] += h * cpus
+        rec[1] += h * gpus
+    return out
+
+
+def tally(used, bill):
+    """(people, groups) of USED (hours()): {user: {group, cpu, gpu}} with each person's
+    group the one most of their GPU, then CPU, hours went to; {group: {cpu, gpu}}."""
+    groups, people, split = {}, {}, {}
+    for (user, account), (cpu, gpu) in used.items():
+        if not user or user in bill["exclude"] or (cpu <= 0 and gpu <= 0):
+            continue
+        group = (bill["groups"].get(user) or UNASSIGNED) if bill["groups"] else (account or UNASSIGNED)
+        g = groups.setdefault(group, {"cpu": 0.0, "gpu": 0.0})
+        g["cpu"], g["gpu"] = g["cpu"] + cpu, g["gpu"] + gpu
+        s = split.setdefault(user, {}).setdefault(group, [0.0, 0.0])
+        s[0], s[1] = s[0] + gpu, s[1] + cpu
+    for user, by_group in split.items():
+        main = max(sorted(by_group), key=lambda g: by_group[g])
+        people[user] = {"group": main, "gpu": sum(v[0] for v in by_group.values()),
+                        "cpu": sum(v[1] for v in by_group.values())}  # fmt: skip
+    return people, groups
+
+
+def combined(figures, rates):
+    return figures["cpu"] * rates["cpu"] + figures["gpu"] * rates["gpu"]
+
+
+# --- The bill ---------------------------------------------------------------------------
+
+
+def titles():
+    """(the cluster's name in Korean, its organisation) from the site facts."""
+    info = site.info()
+    try:
+        names = site.names(info.get("name", ""), info.get("title", ""))
+    except ValueError:
+        names = {}
+    org = names.get("title", "")[: -len(site.TITLE_SUFFIX)] if names else ""
+    return names.get("title_ko", "클러스터"), org
+
+
+def _share(value, total):
+    return value / total * 100 if total > 0 else 0.0
+
+
+def _pct(p):
+    return f"{p:.4f}%" if 0 < p < 0.01 else f"{p:.2f}%"
+
+
+def _trend(share, before_share):
+    if before_share is None:
+        return "-"
+    diff = share - before_share
+    return f"▲ {diff:+.2f}%p" if diff > 0.01 else f"▼ {diff:+.2f}%p" if diff < -0.01 else "─"
+
+
+def report(bill, span, people, groups, earlier):
+    """The bill's model: what the HTML, the workbook and the mail's text all show.
+    EARLIER: the period before's groups."""
+    rates, gt = bill["rates"], bill["group_title"]
+    total = {k: sum(g[k] for g in groups.values()) for k in ("cpu", "gpu")}
+    total["combined"] = sum(combined(g, rates) for g in groups.values())
+    before_total = {k: sum(g[k] for g in earlier.values()) for k in ("cpu", "gpu")}
+    before_total["combined"] = sum(combined(g, rates) for g in earlier.values())
+
+    def before_share(group, kind):
+        if group not in earlier or before_total[kind] <= 0:
+            return None
+        value = combined(earlier[group], rates) if kind == "combined" else earlier[group][kind]
+        return _share(value, before_total[kind])
+
+    def ranked(rows, kind, value=lambda v, k: v[k]):
+        return sorted(
+            ((n, value(v, kind)) for n, v in rows.items() if value(v, kind) > 0), key=lambda x: (-x[1], x[0])
+        )
+
+    sections = []
+    for kind, word in (("cpu", "CPU"), ("gpu", "GPU")):
+        sections.append({
+            "title": f"사용자별 {word}", "kind": kind, "name": "사용자", "unit": "사용량(h)",
+            "rows": [(u, people[u]["group"], h, _share(h, total[kind]), None) for u, h in ranked(people, kind)],
+        })  # fmt: skip
+    for kind, word in (("cpu", "CPU"), ("gpu", "GPU")):
+        sections.append({
+            "title": f"{gt}별 {word}", "kind": kind, "name": gt, "unit": "사용량(h)",
+            "rows": [(g, "", h, _share(h, total[kind]), before_share(g, kind)) for g, h in ranked(groups, kind)],
+        })  # fmt: skip
+    money = bool(bill["currency"])
+    sections.append({
+        "title": f"{gt}별 {'청구 금액' if money else '통합 사용 비율'}", "kind": "combined", "name": gt,
+        "unit": f"금액({bill['currency']})" if money else "가중 사용량",
+        "rows": [(g, "", v, _share(v, total["combined"]), before_share(g, "combined"))
+                 for g, v in ranked(groups, "combined", lambda v, _: combined(v, rates))],
+    })  # fmt: skip
+    rate_text = f"CPU core-hour x {rates['cpu']:g} + GPU-hour x {rates['gpu']:g}"
+    note = (f"{rate_text} ({bill['currency']})" if money
+            else f"{rate_text} 기준 가중 사용량(금액 아님), 전체 합계 대비 {gt}별 상대 비율")  # fmt: skip
+    title_ko, org = titles()
+    return {
+        "title": f"{title_ko} 자원 사용 리포트", "org": org, "span": span, "group_title": gt,
+        "cpu": total["cpu"], "gpu": total["gpu"], "combined": total["combined"], "money": money,
+        "people": len(people), "groups": len(groups), "note": note, "sections": sections,
+        "has_before": bool(earlier), "rates": rates, "currency": bill["currency"],
+    }  # fmt: skip
+
+
+def _fmt_span(span):
+    return f"{dates.day(span[0])} ~ {dates.day(span[1])}"
+
+
+STYLE = (
+    "body{font-family:'Segoe UI',Arial,sans-serif;background:#f4f6fb;color:#333;padding:20px}"
+    ".c{max-width:980px;margin:0 auto;background:#fff;padding:32px;border-radius:12px}"
+    "h1{color:#003b6f;text-align:center;border-bottom:2px solid #eee;padding-bottom:15px;font-size:1.5em}"
+    "h2{color:#0056b3;margin-top:36px;border-left:5px solid #28a745;padding-left:10px}"
+    "h2.gpu{border-color:#ff5722;color:#ff5722}h2.combined{border-color:#00897b;color:#00897b}"
+    ".s{background:#eef7ff;padding:16px;border-radius:10px;margin:20px 0;border-left:5px solid #0056b3}"
+    ".s td{border:none;font-size:1.1em}.s b{color:#0056b3}"
+    "table{width:100%;border-collapse:collapse;margin-bottom:20px}"
+    "th{background:#0056b3;color:#fff;padding:8px;text-align:left}td{padding:6px 8px;border-bottom:1px solid #eee}"
+    ".v{text-align:right;font-family:monospace}.p{text-align:right;font-weight:bold}.m{font-size:.82em;color:#888}"
+    ".bg{background:#e0e0e0;border-radius:4px;height:10px;width:120px}.f{height:10px;border-radius:4px;background:#28a745}"
+    ".f.gpu{background:#ff5722}.f.combined{background:#00897b}.n{background:#f0f8f7;border-left:4px solid #00897b;"
+    "padding:10px 14px;color:#355}.up{color:#e53935;font-weight:bold}.dn{color:#1e88e5;font-weight:bold}"
+)
+
+
+def render_html(model, host=""):
+    e = html.escape
+    out = [f"<html><head><meta charset='utf-8'><style>{STYLE}</style></head><body><div class='c'>",
+           f"<h1>{e(model['title'])}</h1><p style='text-align:center'>기간: {_fmt_span(model['span'])}</p>",
+           "<table class='s'><tr>",
+           f"<td>CPU: <b>{model['cpu']:,.2f} h</b></td><td>GPU: <b>{model['gpu']:,.2f} h</b></td>",
+           f"<td>활성 사용자: <b>{model['people']}</b></td><td>활성 {e(model['group_title'])}: <b>{model['groups']}</b></td>",
+           "</tr></table>"]  # fmt: skip
+    for sec in model["sections"]:
+        trend = sec["name"] != "사용자" and model["has_before"]
+        out.append(f"<h2 class='{sec['kind']}'>{e(sec['title'])}</h2>")
+        if sec["kind"] == "combined":
+            out.append(f"<div class='n'>{e(model['note'])}</div>")
+        out.append(f"<table><tr><th>순위</th><th>{e(sec['name'])}</th><th class='v'>{e(sec['unit'])}</th>"
+                   f"<th class='p'>비율</th><th>점유율</th>{'<th>전기 대비</th>' if trend else ''}</tr>")  # fmt: skip
+        if not sec["rows"]:
+            out.append(
+                f"<tr><td colspan='{6 if trend else 5}' style='text-align:center'>데이터 없음</td></tr>"
+            )
+        for i, (name, group, value, share, before_share) in enumerate(sec["rows"], 1):
+            label = e(name) + (f" <span class='m'>({e(group)})</span>" if group else "")
+            t = _trend(share, before_share)
+            cls = "up" if t.startswith("▲") else "dn" if t.startswith("▼") else "m"
+            out.append(
+                f"<tr><td style='text-align:center'>{i}</td><td>{label}</td><td class='v'>{value:,.2f}</td>"
+                f"<td class='p'>{_pct(share)}</td><td><div class='bg'><div class='f {sec['kind']}' "
+                f"style='width:{min(share, 100):.2f}%'></div></div></td>"
+                + (f"<td class='{cls}'>{e(t)}</td>" if trend else "")
+                + "</tr>"
+            )
+        out.append("</table>")
+    out.append(f"<p style='text-align:center;color:#999;margin-top:40px'>deepops slurm-usage-report"
+               f"{(' on ' + e(host)) if host else ''}</p></div></body></html>")  # fmt: skip
+    return "".join(out)
+
+
+def workbook_sheets(model):
+    gt = model["group_title"]
+    summary = [["항목", "값"], ["기간", _fmt_span(model["span"])], ["CPU 사용량(h)", round(model["cpu"], 2)],
+               ["GPU 사용량(h)", round(model["gpu"], 2)], ["활성 사용자 수", model["people"]],
+               [f"활성 {gt} 수", model["groups"]], ["계산 기준", model["note"]]]  # fmt: skip
+    by = {s["title"]: s for s in model["sections"]}
+    cpu, gpu = by[f"{gt}별 CPU"], by[f"{gt}별 GPU"]
+    group_rows = {}
+    for name, _, h, share, _ in cpu["rows"]:
+        group_rows.setdefault(name, [0.0, 0.0, 0.0, 0.0])[0:2] = [h, share]
+    for name, _, h, share, _ in gpu["rows"]:
+        group_rows.setdefault(name, [0.0, 0.0, 0.0, 0.0])[2:4] = [h, share]
+    groups = [["순위", gt, "CPU(h)", "CPU 비율(%)", "GPU(h)", "GPU 비율(%)"]]
+    for i, (name, v) in enumerate(sorted(group_rows.items(), key=lambda x: (-x[1][2], -x[1][0], x[0])), 1):
+        groups.append([i, name, round(v[0], 2), round(v[1], 4), round(v[2], 2), round(v[3], 4)])
+    comb = model["sections"][-1]
+    combined_rows = [["순위", gt, comb["unit"], "비율(%)"]]
+    combined_rows += [[i, n, round(v, 2), round(s, 4)] for i, (n, _, v, s, _) in enumerate(comb["rows"], 1)]
+    users_cpu = {u: (g, h, s) for u, g, h, s, _ in by["사용자별 CPU"]["rows"]}
+    users_gpu = {u: (g, h, s) for u, g, h, s, _ in by["사용자별 GPU"]["rows"]}
+    people = [["순위", "사용자", gt, "CPU(h)", "CPU 비율(%)", "GPU(h)", "GPU 비율(%)"]]
+    names = sorted(set(users_cpu) | set(users_gpu),
+                   key=lambda u: (-users_gpu.get(u, ("", 0, 0))[1], -users_cpu.get(u, ("", 0, 0))[1], u))  # fmt: skip
+    for i, u in enumerate(names, 1):
+        c, g = users_cpu.get(u, ("", 0.0, 0.0)), users_gpu.get(u, ("", 0.0, 0.0))
+        people.append([i, u, c[0] or g[0], round(c[1], 2), round(c[2], 4), round(g[1], 2), round(g[2], 4)])
+    return [("요약", summary, [22, 60]), (f"{gt}별 사용량", groups, [8, 22, 14, 14, 14, 14]),
+            (comb["title"], combined_rows, [8, 22, 18, 14]), ("사용자별 사용량", people, [8, 18, 22, 14, 14, 14, 14])]  # fmt: skip
+
+
+def text_body(model):
+    lines = [model["title"], f"기간: {_fmt_span(model['span'])}", "",
+             f"CPU {model['cpu']:,.2f} h, GPU {model['gpu']:,.2f} h, 활성 사용자 {model['people']}, "
+             f"활성 {model['group_title']} {model['groups']}", "", model["sections"][-1]["title"]]  # fmt: skip
+    lines += [
+        f"{i}. {n}: {v:,.2f} ({_pct(s)})"
+        for i, (n, _, v, s, _) in enumerate(model["sections"][-1]["rows"], 1)
+    ]
+    lines += ["", model["note"], "", "자세한 내용: 첨부한 HTML 리포트와 엑셀 파일"]
+    return "\n".join(lines) + "\n"
+
+
+def message(bill, model, page, book_path):
+    msg = EmailMessage()
+    msg["Subject"] = f"[{model['org'] or 'cluster'}] 클러스터 사용량 리포트 ({_fmt_span(model['span'])})"
+    msg["From"] = bill["sender"] or bill["smtp"]["user"]
+    msg["To"] = ", ".join(bill["recipients"])
+    msg.set_content(text_body(model))
+    msg.add_alternative(page, subtype="html")
+    name = f"cluster_report_{key(model['span'])}"
+    msg.add_attachment(page.encode(), maintype="text", subtype="html", filename=f"{name}.html")
+    with open(book_path, "rb") as f:
+        msg.add_attachment(f.read(), maintype="application",
+                           subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename=f"{name}.xlsx")  # fmt: skip
+    return msg
+
+
+def send(bill, msg, smtp_class=None):
+    smtp = bill["smtp"]
+    context = ssl.create_default_context()
+    if smtp["security"] == "ssl":
+        server = (smtp_class or smtplib.SMTP_SSL)(smtp["host"], smtp["port"], timeout=60, context=context)
+    else:
+        server = (smtp_class or smtplib.SMTP)(smtp["host"], smtp["port"], timeout=60)
+    with server:
+        if smtp["security"] == "starttls":
+            server.starttls(context=context)
+        if smtp["user"]:
+            server.login(smtp["user"], smtp["password"])
+        server.send_message(msg)
+
+
+def read_state(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    sent = data.get("sent") if isinstance(data, dict) else None
+    return {"sent": sent if isinstance(sent, dict) else {}}
+
+
+def run(
+    bill, dry_run=False, force=False, today=None, now=None, read=read_day, sender=send, log=print, host=""
+):
+    """Bill the last period that ended; 0, or RuntimeError when the database holds no job of it."""
+    now = time.time() if now is None else now
+    span = period(today or datetime.date.today(), bill["start_day"])
+    state_path = os.path.join(bill["dir"], "state.json")
+    state = read_state(state_path)
+    if key(span) in state["sent"] and not force and not dry_run:
+        log(f"usage bill: {_fmt_span(span)} was sent at {state['sent'][key(span)]}; --force sends it again")
+        return 0
+    found = runs(span, now, read)
+    if not found:
+        raise RuntimeError(f"no job ran within {_fmt_span(span)} by Slurm's accounting database: "
+                       "slurmdbd not ready, or nothing ran; nothing sent")  # fmt: skip
+    people, groups = tally(hours(found, span), bill)
+    _, earlier = tally(hours(runs(before(span), now, read), before(span)), bill)
+    model = report(bill, span, people, groups, earlier)
+    page = render_html(model, host)
+    os.makedirs(bill["dir"], mode=0o700, exist_ok=True)
+    base = os.path.join(bill["dir"], f"cluster_report_{key(span)}")
+    write_atomic(base + ".html", page, mode=0o600)
+    xlsx.write(base + ".xlsx.tmp", workbook_sheets(model))
+    os.chmod(base + ".xlsx.tmp", 0o600)
+    os.replace(base + ".xlsx.tmp", base + ".xlsx")
+    if dry_run:
+        log(f"usage bill: {_fmt_span(span)} written to {base}.html and .xlsx; not sent (--dry-run)")
+        return 0
+    sender(bill, message(bill, model, page, base + ".xlsx"))
+    state["sent"][key(span)] = datetime.datetime.fromtimestamp(now).isoformat(timespec="seconds")
+    write_atomic(state_path, json.dumps(state, indent=1, sort_keys=True), mode=0o600)
+    log(f"usage bill: {_fmt_span(span)} sent to {len(bill['recipients'])} recipient(s): "
+        f"{model['people']} people, {model['groups']} groups")  # fmt: skip
+    return 0

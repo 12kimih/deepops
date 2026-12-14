@@ -216,6 +216,12 @@ deepops_component_registry:
     user: false
     rules:
       - {switch: "{{ slurm_enable_gpu_diag_idle and install_dcgm }}", group: slurm-master, first: true}
+  # A node whose operating system is gone, power-cycled through its BMC from the first
+  # controller. Each node's record of its cycles stays.
+  node_recovery:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_node_recovery }}", group: slurm-master, first: true}
   # What each NFS server's nfsd does for each person, by export.
   nfsd_usage:
     user: false

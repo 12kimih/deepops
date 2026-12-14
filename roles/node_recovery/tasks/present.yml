@@ -1,0 +1,95 @@
+---
+# A node without a BMC password could never be cycled: the deploy says so, not the night
+# the node hangs.
+- name: Require the BMC credentials of every watched node
+  ansible.builtin.assert:
+    that: _node_recovery_targets.values() | selectattr('password', 'eq', '') | list | length == 0
+    fail_msg: >-
+      bmc_password is empty for {{ _node_recovery_targets | dict2items
+      | selectattr('value.password', 'eq', '') | map(attribute='key') | join(', ') }}: vault
+      it in config/ (docs/deepops/bmc.md), or set slurm_enable_node_recovery false.
+    quiet: true
+
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: node_recovery
+    component_record_action: begin
+    component_record_items: "{{ node_recovery_items }}"
+
+# The distribution's ipmitool, of one name on both families (conformance/node_recovery.yml).
+- name: Install ipmitool
+  repo_package:
+    name: ipmitool
+    state: present
+    update_cache: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+    cache_valid_time: "{{ 3600 if ansible_facts.os_family == 'Debian' else omit }}"
+
+# The program is cluster_tools.node_recovery, shipped with the library it imports.
+- name: Install the node recovery command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ node_recovery_command }}"
+      module: cluster_tools.node_recovery
+
+- name: Create the state directory
+  ansible.builtin.file:
+    path: "{{ node_recovery_state_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# Holds the BMC passwords: root's alone, never shown in a diff. The program's own check
+# refuses a mistake, so the deploy fails, not the night a node hangs.
+- name: Write the node recovery configuration
+  diff: false
+  no_log: true
+  ansible.builtin.copy:
+    dest: "{{ node_recovery_config }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: "{{ node_recovery_settings | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.node_recovery %s"
+
+- name: Record the node recovery configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: node_recovery, module: cluster_tools.node_recovery, file: "{{ node_recovery_config }}", playbook: playbooks/slurm-cluster/node-recovery.yml}
+
+- name: Install the service and its timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [node-recovery.service, node-recovery.timer]
+  register: node_recovery_unit_files
+
+- name: Publish the metrics of the kept state
+  change_command:
+    argv: ["{{ node_recovery_command }}", publish, "{{ node_recovery_config }}"]
+    creates: "{{ node_recovery_textfile }}"
+
+- name: Enable the timer
+  systemd_unit:
+    name: node-recovery.timer
+    enabled: true
+    state: "{{ 'restarted' if node_recovery_unit_files is changed else 'started' }}"
+    daemon_reload: true
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: node_recovery
+    component_record_action: present
+    component_record_items: "{{ node_recovery_items }}"

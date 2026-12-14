@@ -153,6 +153,18 @@
   loop_control:
     label: "{{ item.unit }}"
 
+# Only once the bill's own timer runs (the run above): a hand-made bill it replaces
+# stops and goes, never before.
+- name: Take the usage bill over from what the site made by hand
+  when: _slurm_usage_report_bills | bool and slurm_usage_report_bill_replaces | length > 0
+  ansible.builtin.include_role:
+    name: stale_files
+  vars:
+    stale_files_rules:
+      - {name: the usage bill made by hand, type: glob, globs: "{{ slurm_usage_report_bill_replaces }}", owned: refuse}
+    stale_files_state: absent
+    stale_files_report: []
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

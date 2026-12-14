@@ -1,0 +1,382 @@
+"""node_recovery: power-cycle a Slurm node whose operating system is gone, through its BMC.
+
+    node-recovery run CONFIG [--dry-run]   one look at every node with a BMC
+    node-recovery publish CONFIG           the metrics from the kept state, as they are
+
+A node is power-cycled only when all of these hold, checked in this order, each the
+cheaper first:
+
+  1. Slurm has had it NOT_RESPONDING (sinfo's `*`) for after_seconds, counted from the
+     first run that saw it so (the state file), never from a guess of Slurm's;
+  2. it is not one a plan or a person holds: no maintenance reservation, no reboot Slurm
+     issued or was asked for, no power saving state, and no reason but Slurm's own (set
+     by SlurmUser: "Not responding", "reboot timed out") or this tool's: a person or a
+     health check that drained or downed a node may be at its console or in its BIOS;
+  3. its last cycle is cooldown_seconds ago or more (a node booting is left to boot);
+  4. its operating system answers neither a ping nor a TCP connection to its SSH port,
+     at the address Slurm reaches it by: a node that answers either is never cycled
+     (slurmd stopped there is a person's to look at, SlurmNodeOutOfService says so);
+  5. its BMC says the chassis power is on (one powered off was switched off on purpose,
+     or has lost its power: a cycle would not help);
+  6. it was cycled fewer than max_cycles times within window_seconds: one cycled that
+     often is left DOWN, with a reason that says so (CAPPED), for a person (capped); it
+     stays so until a person resumes it or sets another reason, whatever the window;
+  7. no more than max_nodes nodes are due at once: more is a network, a switch, a power
+     feed or this controller itself, never as many operating systems at the same time,
+     and none is cycled (held).
+
+On enforce the node is first set DOWN with a reason ("node-recovery: ..."), so Slurm
+gives it no job and requeues or ends what it held, then its BMC power-cycles it. When the
+node boots and slurmd registers, Slurm returns it to service by itself where
+ReturnToService is 2; with 1 or 0 it stays DOWN for a person, as the site set. On report
+every check runs and nothing is set or cycled: what would have been cycled is in the
+metrics and the journal.
+
+Every outcome of a node past after_seconds is a metric (node_recovery_status{node,status}),
+and every cycle is counted and timestamped: the alerts in roles/prometheus
+(rules/node-recovery.yml) tell the administrators of each cycle, each node left for them
+(capped), each held run, each node report would have cycled and each BMC that failed.
+
+CONFIG (roles/node_recovery): mode (enforce or report), after_seconds,
+cooldown_seconds, max_cycles, window_seconds, max_nodes, ssh_port, cipher_suite,
+slurm_user (SlurmUser, whose reasons are Slurm's own),
+targets ({node: {address, user, password}}, the BMC of each node), textfile, state_file.
+The BMC password reaches ipmitool in its environment (-E), never on its command line.
+Python 3.9 or newer, standard library only.
+"""
+
+import json
+import os
+import socket
+import sys
+import time
+
+from . import config, enforcement, proc, slurm, vocab
+from .cli import run_main
+from .exits import CANNOT_RUN
+from .files import write_atomic
+from .prom import series
+
+NUMBER = (int, float)
+CONFIG_KEYS = {
+    "mode": str,
+    "after_seconds": NUMBER,
+    "cooldown_seconds": NUMBER,
+    "max_cycles": int,
+    "window_seconds": NUMBER,
+    "max_nodes": int,
+    "ssh_port": int,
+    "cipher_suite": int,
+    "slurm_user": str,
+    "targets": dict,
+    "textfile": str,
+    "state_file": str,
+}
+# The reasons this tool sets: before a cycle, and on a node it leaves for a person.
+REASON = "node-recovery: "
+CAPPED = REASON + "left for a person: "
+# Slurm's flags of a node a plan holds (vocab: Slurm's JSON words): a maintenance
+# reservation, a reboot issued or asked for, and the power saving states.
+PLANNED = frozenset(
+    ("MAINTENANCE", "REBOOT_ISSUED", "REBOOT_REQUESTED", "POWER_DOWN", "POWERED_DOWN", "POWERING_DOWN",
+     "POWERING_UP")
+)  # fmt: skip
+# What a run found for a node past after_seconds (node_recovery_status's status label).
+STATUSES = ("planned", "person", "cooldown", "answers", "off", "bmc_error", "capped", "held", "would_cycle",
+            "cycled")  # fmt: skip
+# How long a probe or a BMC call may take, in seconds.
+PING_SECONDS = 2
+SSH_SECONDS = 3
+BMC_SECONDS = 30
+
+
+def load_config(path):
+    cfg = config.require(path, CONFIG_KEYS)
+    cfg["mode"] = enforcement.mode(cfg["mode"], "mode", path)
+    if min(cfg["after_seconds"], cfg["cooldown_seconds"], cfg["window_seconds"]) <= 0:
+        raise config.ConfigError(
+            f"{path}: after_seconds, cooldown_seconds and window_seconds must be above 0"
+        )
+    if cfg["max_cycles"] < 1 or cfg["max_nodes"] < 1:
+        raise config.ConfigError(f"{path}: max_cycles and max_nodes must be 1 or more")
+    for node, bmc in cfg["targets"].items():
+        if not isinstance(bmc, dict) or not all(
+            isinstance(bmc.get(k), str) and bmc[k] for k in ("address", "user", "password")
+        ):
+            raise config.ConfigError(f"{path}: targets: {node} needs address, user and password")
+    return cfg
+
+
+# --- State -----------------------------------------------------------------------------
+
+
+def read_state(path):
+    """{"nodes": {node: {since, cycles: [times], total, last}}}: a missing or damaged file
+    is a fresh start (since counts again from this run, which only delays)."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    nodes = data.get("nodes") if isinstance(data, dict) else None
+    out = {}
+    for name, rec in (nodes or {}).items():
+        if not isinstance(rec, dict):
+            continue
+        cycles = [t for t in rec.get("cycles") or [] if isinstance(t, NUMBER)]
+        out[name] = {
+            "since": rec.get("since") if isinstance(rec.get("since"), NUMBER) else None,
+            "cycles": cycles,
+            "total": rec.get("total") if isinstance(rec.get("total"), int) else len(cycles),
+            "last": max(cycles, default=rec.get("last") if isinstance(rec.get("last"), NUMBER) else 0),
+            "status": rec.get("status") if rec.get("status") in STATUSES else "",
+        }
+    return {"nodes": out}
+
+
+# --- Checks ----------------------------------------------------------------------------
+
+
+def not_responding(node):
+    return "NOT_RESPONDING" in vocab.node_flags(node.get("state"))
+
+
+def held(node, slurm_user):
+    """What holds NODE from a cycle: "planned" (a reservation, a reboot, power saving),
+    "person" (a reason someone other than Slurm and this tool set), "capped" (this tool
+    left it for a person), or ""."""
+    reason = node.get("reason") or ""
+    if vocab.node_flags(node.get("state")) & PLANNED:
+        return "planned"
+    if reason.startswith(CAPPED):
+        return "capped"
+    if reason and not reason.startswith(REASON) and node.get("reason_set_by_user") != slurm_user:
+        return "person"
+    return ""
+
+
+def answers(address, port, run=proc.outcome, connect=socket.create_connection):
+    """Whether the host at ADDRESS answers a ping or a TCP connection to PORT."""
+    if run(["ping", "-c", "1", "-W", str(PING_SECONDS), address], timeout=PING_SECONDS + 3)[0] == 0:
+        return True
+    try:
+        with connect((address, port), timeout=SSH_SECONDS):
+            return True
+    except OSError:
+        return False
+
+
+def bmc(target, cfg, action, run=proc.outcome):
+    """(ok, ipmitool's output) of `chassis power ACTION` through TARGET's BMC. The
+    password goes in the environment (-E reads IPMI_PASSWORD; IPMITOOL_PASSWORD would win,
+    so it is dropped)."""
+    env = {k: v for k, v in os.environ.items() if k not in ("IPMI_PASSWORD", "IPMITOOL_PASSWORD")}
+    env["IPMI_PASSWORD"] = target["password"]
+    argv = ["ipmitool", "-I", "lanplus", "-C", str(cfg["cipher_suite"]), "-H", target["address"],
+            "-U", target["user"], "-E", "chassis", "power", action]  # fmt: skip
+    code, out, err = run(argv, timeout=BMC_SECONDS, env=env)
+    return code == 0, (out or err).strip()
+
+
+def power_on(text):
+    """True, False or None (unreadable) from `chassis power status`: "Chassis Power is on"."""
+    words = text.lower().split()
+    if words[-1:] == ["on"]:
+        return True
+    if words[-1:] == ["off"]:
+        return False
+    return None
+
+
+def recent(cycles, now, window):
+    return [t for t in cycles if now - t < window]
+
+
+# --- The run ---------------------------------------------------------------------------
+
+
+def look(nodes, kept, cfg, now, probe, log=print):
+    """{node: status} of every node past after_seconds, from NODES (Slurm's) and KEPT
+    (read_state's nodes, updated: since). PROBE(name, node) -> (answers, power: True, False
+    or None, its text): the checks that ask the node and its BMC, run only where every
+    cheaper one passed."""
+    found = {}
+    for node in nodes:
+        name = node["name"]
+        if name not in cfg["targets"]:
+            continue
+        rec = kept.setdefault(name, {"since": None, "cycles": [], "total": 0, "last": 0, "status": ""})
+        if not not_responding(node):
+            rec["since"], rec["status"] = None, ""
+            continue
+        rec["since"] = rec["since"] or now
+        if now - rec["since"] < cfg["after_seconds"]:
+            rec["status"] = ""
+            continue
+        status = held(node, cfg["slurm_user"])
+        if not status and rec["last"] and now - rec["last"] < cfg["cooldown_seconds"]:
+            status = "cooldown"
+        if not status:
+            alive, power, text = probe(name, node)
+            if alive:
+                status = "answers"
+            elif power is None:
+                status = "bmc_error"
+                log(f"node-recovery: {name}: its BMC did not say the power state: {text}")
+            elif not power:
+                status = "off"
+            elif len(recent(rec["cycles"], now, cfg["window_seconds"])) >= cfg["max_cycles"]:
+                status = "capped"
+            else:
+                status = "due"
+        found[name] = status
+    due = sorted(n for n, s in found.items() if s == "due")
+    if len(due) > cfg["max_nodes"]:
+        log(f"node-recovery: {len(due)} nodes gone at once ({', '.join(due)}), more than {cfg['max_nodes']}: "
+            "none is cycled")  # fmt: skip
+        for name in due:
+            found[name] = "held"
+    return found
+
+
+def set_down(name, reason, run=slurm.run):
+    run("scontrol", "update", f"nodename={name}", "state=down", f"reason={reason}")
+
+
+def act(found, nodes, kept, cfg, now, dry_run=False, log=print, bmc_call=bmc, down=set_down):
+    """Cycle each due node (enforce), say what report would, and leave each capped node
+    DOWN with its reason; FOUND is updated with what was done."""
+    by_name = {n["name"]: n for n in nodes}
+    acting = enforcement.acts(cfg["mode"]) and not dry_run
+    for name, status in sorted(found.items()):
+        rec, node = kept[name], by_name[name]
+        held_for = int(now - rec["since"])
+        if status == "due" and not acting:
+            found[name] = "would_cycle"
+            log(f"node-recovery: {name}: would power-cycle it (not responding {held_for // 60} min, no answer, "
+                f"power on; mode {cfg['mode']})")  # fmt: skip
+        elif status == "due":
+            try:
+                down(name, f"{REASON}power cycle: not responding {held_for // 60} min, no answer")
+            except slurm.Error as e:
+                found[name] = "bmc_error"
+                log(f"node-recovery: {name}: not set DOWN, so not cycled: {e}")
+                continue
+            ok, text = bmc_call(cfg["targets"][name], cfg, "cycle")
+            if not ok:
+                found[name] = "bmc_error"
+                log(f"node-recovery: {name}: set DOWN, but its BMC refused the power cycle: {text}")
+                continue
+            rec["cycles"].append(int(now))
+            rec["total"] += 1
+            rec["last"] = int(now)
+            found[name] = "cycled"
+            log(f"node-recovery: {name}: power-cycled through its BMC (not responding {held_for // 60} min, "
+                f"cycle {len(recent(rec['cycles'], now, cfg['window_seconds']))} of {cfg['max_cycles']} "
+                "within the window)")  # fmt: skip
+        elif status == "capped":
+            reason = f"{CAPPED}{cfg['max_cycles']} power cycles within {cfg['window_seconds'] / 3600:g} h"
+            if rec["status"] != "capped":
+                log(f"node-recovery: {name}: cycled {cfg['max_cycles']} times within the window: left DOWN")
+            if acting and not (node.get("reason") or "").startswith(CAPPED):
+                try:
+                    down(name, reason)
+                except slurm.Error as e:
+                    log(f"node-recovery: {name}: its reason not set: {e}")
+    for name, status in found.items():
+        kept[name]["status"] = status
+
+
+def textfile(kept, cfg, now):
+    lines = [
+        "# HELP node_recovery_last_success_timestamp_seconds When node-recovery last looked at every node.",
+        "# TYPE node_recovery_last_success_timestamp_seconds gauge",
+        series("node_recovery_last_success_timestamp_seconds", {}, int(now)),
+        "# HELP node_recovery_enforced 1 when node-recovery power-cycles (enforce), 0 when it only reports.",
+        "# TYPE node_recovery_enforced gauge",
+        series("node_recovery_enforced", {}, int(enforcement.acts(cfg["mode"]))),
+        "# HELP node_recovery_not_responding_since_seconds Since when Slurm has had the node NOT_RESPONDING.",
+        "# TYPE node_recovery_not_responding_since_seconds gauge",
+    ]
+    lines += [series("node_recovery_not_responding_since_seconds", {"node": n}, int(r["since"]))
+              for n, r in sorted(kept.items()) if r["since"]]  # fmt: skip
+    lines += [
+        "# HELP node_recovery_status 1 for what the last run found for a node NOT_RESPONDING past the threshold.",
+        "# TYPE node_recovery_status gauge",
+    ]
+    lines += [series("node_recovery_status", {"node": n, "status": r["status"]}, 1)
+              for n, r in sorted(kept.items()) if r["status"]]  # fmt: skip
+    lines += [
+        "# HELP node_recovery_cycles_total Power cycles node-recovery has done on the node.",
+        "# TYPE node_recovery_cycles_total counter",
+    ]
+    lines += [series("node_recovery_cycles_total", {"node": n}, r["total"]) for n, r in sorted(kept.items())]
+    lines += [
+        "# HELP node_recovery_window_cycles Power cycles of the node within the window the cap counts.",
+        "# TYPE node_recovery_window_cycles gauge",
+    ]
+    lines += [series("node_recovery_window_cycles", {"node": n}, len(recent(r["cycles"], now, cfg["window_seconds"])))
+              for n, r in sorted(kept.items())]  # fmt: skip
+    lines += [
+        "# HELP node_recovery_last_cycle_timestamp_seconds When node-recovery last power-cycled the node.",
+        "# TYPE node_recovery_last_cycle_timestamp_seconds gauge",
+    ]
+    lines += [series("node_recovery_last_cycle_timestamp_seconds", {"node": n}, int(r["last"]))
+              for n, r in sorted(kept.items()) if r["last"]]  # fmt: skip
+    return "\n".join(lines) + "\n"
+
+
+def keep(cfg, kept, now):
+    """KEPT written as the state (each node's cycles within the window alone, the total
+    kept) and its metrics published."""
+    for rec in kept.values():
+        rec["cycles"] = recent(rec["cycles"], now, cfg["window_seconds"])
+    os.makedirs(os.path.dirname(cfg["state_file"]), exist_ok=True)
+    write_atomic(cfg["state_file"], json.dumps({"nodes": kept}, indent=1, sort_keys=True), mode=0o600)
+    write_atomic(cfg["textfile"], textfile(kept, cfg, now))
+
+
+def probe_with(cfg, log=print):
+    def probe(name, node):
+        if answers(node.get("address") or name, cfg["ssh_port"]):
+            return True, None, ""
+        ok, text = bmc(cfg["targets"][name], cfg, "status")
+        return False, power_on(text) if ok else None, text
+
+    return probe
+
+
+def run(cfg, dry_run=False, now=None, log=print):
+    now = time.time() if now is None else now
+    kept = read_state(cfg["state_file"])["nodes"]
+    nodes = slurm.load("nodes")["nodes"]
+    # A node gone from Slurm (renamed, removed) or from the targets is forgotten.
+    present = {n["name"] for n in nodes} & set(cfg["targets"])
+    kept = {n: r for n, r in kept.items() if n in present}
+    found = look(nodes, kept, cfg, now, probe_with(cfg, log), log)
+    act(found, nodes, kept, cfg, now, dry_run, log)
+    if not dry_run:
+        keep(cfg, kept, now)
+    return 0
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    args = [a for a in argv if a != "--dry-run"]
+    if len(args) != 2 or args[0] not in ("run", "publish"):
+        print("usage: node-recovery run|publish CONFIG [--dry-run]", file=sys.stderr)
+        return CANNOT_RUN
+
+    def body():
+        cfg = load_config(args[1])
+        if args[0] == "publish":
+            now = time.time()
+            write_atomic(cfg["textfile"], textfile(read_state(cfg["state_file"])["nodes"], cfg, now))
+            return 0
+        return run(cfg, dry_run="--dry-run" in argv)
+
+    return run_main("node-recovery", body)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

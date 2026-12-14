@@ -1,0 +1,42 @@
+---
+# node_recovery -- a Slurm node whose operating system is gone, power-cycled through its
+# BMC, from the first controller (cluster_tools.node_recovery, which says each check).
+# Only a node Slurm has had NOT_RESPONDING for after_minutes, that answers neither a
+# ping nor its SSH port, whose BMC says its power is on, and that no plan or person holds
+# (a maintenance reservation, a reboot, a reason not Slurm's own). It is set DOWN with a
+# reason ("node-recovery: ...") first, then cycled; ReturnToService
+# (slurm_return_to_service) decides whether Slurm takes it back by itself once it
+# registers. Every cycle, every node left for a person and every held run is an alert to
+# the administrators (roles/prometheus rules/node-recovery.yml).
+#
+# On with slurm_enable_node_recovery (roles/deploy_defaults).
+# The BMCs are reached as roles/bmc_power reaches them: each node's bmc_ipaddr,
+# bmc_user_name and bmc_password (roles/bmc_defaults; its host_vars or group_vars),
+# over IPMI 2.0 with bmc_cipher_suite.
+
+# present or absent (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components.
+node_recovery_state: present
+
+# enforce (it cycles), report (every check runs and the alerts say what it would cycle)
+# or off (it watches and says nothing), as cluster_tools.enforcement reads it.
+node_recovery_mode: enforce
+
+# How long Slurm must have had a node NOT_RESPONDING before it is looked at (Slurm itself
+# marks a node so after SlurmdTimeout, and DOWN after it).
+node_recovery_after_minutes: 10
+# After a cycle, how long the node is left to boot before another.
+node_recovery_cooldown_minutes: 30
+# A node cycled max_cycles times within window_hours is left DOWN for a person, with
+# a reason that says so, until a person resumes it or sets another reason.
+node_recovery_max_cycles: 3
+node_recovery_window_hours: 24
+# More nodes due at once than this is no node's fault (a switch, a power feed, the
+# controller's own network): none is cycled and the alert says so.
+node_recovery_max_nodes: 3
+# How often it looks (systemd time span).
+node_recovery_interval: 1min
+# The nodes it watches: those of them with a BMC address (bmc_ipaddr).
+node_recovery_nodes: "{{ groups | machines('slurm-node') }}"
+# The port a node's SSH answers on, the second sign of its operating system after a ping.
+node_recovery_ssh_port: 22

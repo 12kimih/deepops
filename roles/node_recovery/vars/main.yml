@@ -1,0 +1,32 @@
+---
+node_recovery_command: /usr/local/sbin/node-recovery
+node_recovery_config: "{{ cluster_tools_lib_config_dir }}/node-recovery.json"
+node_recovery_state_dir: /var/lib/node-recovery
+node_recovery_textfile: "{{ node_exporter_prom_dir }}/node-recovery.prom"
+# The BMC of each watched node: its own bmc_ipaddr, and its own bmc_user_name and
+# bmc_password where its host_vars or group_vars set them, else this play's.
+_node_recovery_targets: "{{ hostvars | bmc_targets(node_recovery_nodes, bmc_user_name, bmc_password) }}"
+# The program's configuration, as cluster_tools.node_recovery reads it.
+node_recovery_settings:
+  mode: "{{ node_recovery_mode | enforcement_mode('node_recovery_mode') }}"
+  after_seconds: "{{ (node_recovery_after_minutes | float * 60) | int }}"
+  cooldown_seconds: "{{ (node_recovery_cooldown_minutes | float * 60) | int }}"
+  max_cycles: "{{ node_recovery_max_cycles | int }}"
+  window_seconds: "{{ (node_recovery_window_hours | float * 3600) | int }}"
+  max_nodes: "{{ node_recovery_max_nodes | int }}"
+  ssh_port: "{{ node_recovery_ssh_port | int }}"
+  cipher_suite: "{{ bmc_cipher_suite | int }}"
+  slurm_user: "{{ slurm_username }}"
+  targets: "{{ _node_recovery_targets }}"
+  textfile: "{{ node_recovery_textfile }}"
+  state_file: "{{ node_recovery_state_dir }}/state.json"
+# What this component installs, for its record (roles/component_record): the timer
+# before its files. Its state (each node's cycles) stays (data).
+node_recovery_items:
+  - unit:node-recovery.timer
+  - file:/etc/systemd/system/node-recovery.timer
+  - file:/etc/systemd/system/node-recovery.service
+  - "file:{{ node_recovery_command }}"
+  - "file:{{ node_recovery_config }}"
+  - "file:{{ node_recovery_textfile }}"
+  - "file:{{ cluster_tools_lib_config_records }}/node_recovery.json"

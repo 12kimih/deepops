@@ -14,7 +14,7 @@ _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_
 # which every cluster keeps.
 # notices: it makes people's notices, so it runs wherever those are made
 # (cluster_notices_made). posts: it reports to the status channel, so it runs wherever the
-# site has one.
+# site has one. bills: it mails the usage bill, so it runs wherever the bill has recipients.
 _slurm_usage_report_all_runs:
   - {unit: "{{ _slurm_usage_report_name }}", run: hourly, args: [], schedule: "{{ slurm_usage_report_schedule }}",
      what: GPU usage report, acts: true, posts: true}
@@ -29,6 +29,8 @@ _slurm_usage_report_all_runs:
   - {unit: "{{ _slurm_usage_report_name }}-alerts", run: alerts, args: [--alerts],
      schedule: "{{ slurm_usage_report_alerts_schedule }}", what: rules and notices of the alerts that name a person,
      quiet: true, acts: true}
+  - {unit: "{{ _slurm_usage_report_name }}-bill", run: bill, args: [--bill], schedule: "{{ slurm_usage_report_bill_schedule }}",
+     what: usage bill, bills: true}
 # Whether this cluster tells a person anything (cluster_person_notices, roles/
 # deploy_defaults: slack with a bot token): where it tells nobody, the report runs on the
 # medium none (cluster_tools.notices) and its notices go to the administrators' record
@@ -38,13 +40,32 @@ _slurm_usage_report_all_runs:
 _slurm_usage_report_tells: "{{ cluster_person_notices }}"
 _slurm_usage_report_notices: "{{ cluster_notices_made }}"
 _slurm_usage_report_posts: "{{ slurm_usage_report_token | length > 0 and slurm_usage_report_channel | length > 0 }}"
+_slurm_usage_report_bills: "{{ slurm_usage_report_bill_recipients | length > 0 }}"
+# The bill's settings, as cluster_tools.usage_bill reads them; {} without recipients.
+_slurm_usage_report_bill: >-
+  {{ {} if not _slurm_usage_report_bills | bool else {
+       'recipients': slurm_usage_report_bill_recipients,
+       'start_day': slurm_usage_report_bill_start_day | int,
+       'rates': {'cpu': slurm_usage_report_bill_rates.cpu | float, 'gpu': slurm_usage_report_bill_rates.gpu | float},
+       'currency': slurm_usage_report_bill_currency,
+       'groups': people | people_attr(slurm_usage_report_bill_group_attribute)
+                 if slurm_usage_report_bill_group_attribute | length > 0 else {},
+       'group_title': slurm_usage_report_bill_group_title,
+       'exclude': slurm_usage_report_bill_exclude,
+       'smtp': {'host': slurm_usage_report_bill_smtp_host, 'port': slurm_usage_report_bill_smtp_port | int,
+                'security': slurm_usage_report_bill_smtp_security, 'user': slurm_usage_report_bill_smtp_user,
+                'password': slurm_usage_report_bill_smtp_password},
+       'sender': slurm_usage_report_bill_sender,
+       'dir': '/var/lib/' ~ _slurm_usage_report_name ~ '/bills'} }}
 slurm_usage_report_runs: >-
   {{ _slurm_usage_report_all_runs | selectattr('run', 'in',
        _slurm_usage_report_all_runs | selectattr('acts', 'defined') | map(attribute='run') | list
        + (_slurm_usage_report_all_runs | selectattr('notices', 'defined') | map(attribute='run') | list
           if _slurm_usage_report_notices | bool else [])
        + (_slurm_usage_report_all_runs | selectattr('posts', 'defined') | map(attribute='run') | list
-          if _slurm_usage_report_posts | bool else [])) | list }}
+          if _slurm_usage_report_posts | bool else [])
+       + (_slurm_usage_report_all_runs | selectattr('bills', 'defined') | map(attribute='run') | list
+          if _slurm_usage_report_bills | bool else [])) | list }}
 # The scratch cleanup's hosts, whose record of each run's removals the DM after the run
 # lists (cluster_tools.scratch_space removed_record), where the report tells people: on
 # this host it reads the file (address ""), from another it asks that host's service over

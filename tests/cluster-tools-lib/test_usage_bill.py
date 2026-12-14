@@ -1,0 +1,274 @@
+"""cluster_tools.usage_bill and cluster_tools.xlsx: the period billed, the hours each run
+counts within it, the groups, the report, the workbook and the mail. Slurm and the mail
+server are stand-ins; nothing is sent."""
+
+import datetime
+import email
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+from cluster_tools import config  # noqa: E402
+from cluster_tools import usage_bill as ub  # noqa: E402
+from cluster_tools import xlsx  # noqa: E402
+
+D = datetime.date
+SPAN = (D(2026, 11, 10), D(2026, 12, 9))
+
+
+def at(day, hour=0):
+    return int(time.mktime(datetime.datetime(day.year, day.month, day.day, hour).timetuple()))
+
+
+def job(job_id, user, start, end, cpus=4, gpus=0, account="acct", elapsed=None):
+    alloc = [{"type": "cpu", "name": "", "count": cpus}, {"type": "billing", "name": "", "count": 9}]
+    if gpus:
+        alloc += [{"type": "gres", "name": "gpu", "count": gpus}, {"type": "gres", "name": "gpu:h100", "count": gpus},
+                  {"type": "gres", "name": "gpumem", "count": 80000}]  # fmt: skip
+    return {"cluster": "c", "job_id": job_id, "user": user, "account": account,
+            "time": {"start": start, "end": end, "elapsed": (end - start) if elapsed is None else elapsed},
+            "tres": {"allocated": alloc}}  # fmt: skip
+
+
+def bill(**kw):
+    return {"recipients": ["admin@example.org"], "start_day": 10, "rates": {"cpu": 1, "gpu": 170}, "currency": "",
+            "groups": {"alice": "lab-a", "bob": "lab-b", "carol": "lab-a"}, "group_title": "연구실",
+            "exclude": ["svc"], "smtp": {"host": "smtp.example.org", "port": 587, "security": "starttls",
+                                          "user": "bills@example.org", "password": "pw"},
+            "sender": "", "dir": "", **kw}  # fmt: skip
+
+
+class Periods(unittest.TestCase):
+    def test_the_last_period_that_ended(self):
+        self.assertEqual(ub.period(D(2026, 12, 10), 10), SPAN)
+        self.assertEqual(ub.period(D(2026, 12, 15), 10), SPAN)
+        self.assertEqual(ub.period(D(2027, 1, 9), 10), SPAN)
+        self.assertEqual(ub.period(D(2027, 1, 1), 1), (D(2026, 12, 1), D(2026, 12, 31)))
+        self.assertEqual(ub.period(D(2026, 3, 1), 1), (D(2026, 2, 1), D(2026, 2, 28)))
+        self.assertEqual(ub.before(SPAN), (D(2026, 10, 10), D(2026, 11, 9)))
+        self.assertEqual(ub.key(SPAN), "20261110_20261209")
+
+
+class Hours(unittest.TestCase):
+    def runs(self, records, now=None):
+        # sacct gives a run on every day it touched: each day's read holds it again.
+        return ub.runs(SPAN, now or at(D(2026, 12, 15)), lambda day: records)
+
+    def test_a_run_counts_its_part_within_the_period(self):
+        inside = job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 10), cpus=4, gpus=2)
+        crossing = job(2, "bob", at(D(2026, 11, 9), 12), at(D(2026, 11, 10), 12), cpus=2)
+        found = self.runs([inside, crossing])
+        used = ub.hours(found, SPAN)
+        self.assertEqual(used[("alice", "acct")], [40.0, 20.0])
+        self.assertAlmostEqual(used[("bob", "acct")][0], 24.0)
+
+    def test_suspended_time_is_left_out_in_proportion(self):
+        r = job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 10), cpus=1, elapsed=5 * 3600)
+        self.assertEqual(ub.hours(self.runs([r]), SPAN)[("alice", "acct")], [5.0, 0.0])
+
+    def test_never_started_and_requeued_runs(self):
+        never = job(1, "alice", 0xFFFFFFFE, 0, cpus=8)
+        first = job(2, "bob", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1), cpus=1)
+        again = job(2, "bob", at(D(2026, 11, 20), 2), at(D(2026, 11, 20), 4), cpus=1)
+        found = self.runs([never, first, again, first])
+        self.assertEqual(len(found), 2)
+        self.assertEqual(ub.hours(found, SPAN)[("bob", "acct")], [3.0, 0.0])
+
+    def test_a_run_still_going_counts_up_to_now(self):
+        r = job(1, "alice", at(D(2026, 12, 9), 20), 0, cpus=1, elapsed=2 * 3600)
+        used = ub.hours(self.runs([r], now=at(D(2026, 12, 9), 22)), SPAN)
+        self.assertEqual(used[("alice", "acct")], [2.0, 0.0])
+
+    def test_a_read_slurm_does_not_answer_is_tried_again(self):
+        from cluster_tools import slurm
+
+        calls, waits = [], []
+
+        def read(day):
+            calls.append(day)
+            if len(calls) < 3:
+                raise slurm.Failed("sacct: slurmdbd not answering")
+            return []
+
+        ub.runs((SPAN[0], SPAN[0]), 0, read, attempts=3, wait=7, sleep=waits.append)
+        self.assertEqual(waits, [7, 7])
+        with self.assertRaises(slurm.Failed):
+            ub.runs(
+                (SPAN[0], SPAN[0]),
+                0,
+                lambda d: (_ for _ in ()).throw(slurm.Failed("x")),
+                2,
+                0,
+                lambda s: None,
+            )
+
+
+class CountedOnce(unittest.TestCase):
+    """Each allocation's CPUs and untyped GPUs, times its elapsed time within the period,
+    once: what Slurm reports beside them, and every record of the same run, adds nothing."""
+
+    def hours(self, records):
+        # sacct returns a run on each day it touched: every day's read holds all of them.
+        return ub.hours(ub.runs(SPAN, at(D(2026, 12, 15)), lambda day: records), SPAN)
+
+    def test_only_the_untyped_gpu_count_is_gpus(self):
+        r = job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1), cpus=48, gpus=2)
+        r["tres"]["allocated"] += [{"type": "gres", "name": "gpuutil", "count": 100},
+                                   {"type": "mem", "name": "", "count": 512000}]  # fmt: skip
+        self.assertEqual(self.hours([r])[("alice", "acct")], [48.0, 2.0])
+
+    def test_steps_are_not_counted_beside_their_allocation(self):
+        r = job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1), cpus=8, gpus=1)
+        r["steps"] = [
+            {"step": {"name": n}, "tres": {"allocated": r["tres"]["allocated"]}} for n in ("batch", "0")
+        ]
+        self.assertEqual(self.hours([r])[("alice", "acct")], [8.0, 1.0])
+
+    def test_each_array_task_is_its_own_allocation(self):
+        tasks = [job(101 + i, "alice", at(D(2026, 11, 20), i), at(D(2026, 11, 20), i + 1), cpus=2, gpus=1)
+                 for i in range(3)]  # fmt: skip
+        for i, r in enumerate(tasks):
+            r["array"] = {"job_id": 100, "task_id": {"set": True, "number": i}}
+        self.assertEqual(self.hours(tasks)[("alice", "acct")], [6.0, 3.0])
+
+    def test_each_heterogeneous_component_is_its_own_allocation(self):
+        parts = [job(200 + i, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 2), cpus=c, gpus=g)
+                 for i, (c, g) in enumerate([(4, 0), (16, 2)])]  # fmt: skip
+        for i, r in enumerate(parts):
+            r["het"] = {"job_id": 200, "job_offset": {"set": True, "number": i}}
+        self.assertEqual(self.hours(parts)[("alice", "acct")], [40.0, 4.0])
+
+    def test_a_requeued_or_preempted_job_counts_each_run_once(self):
+        first = job(7, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 3), cpus=4, gpus=1)
+        second = job(7, "alice", at(D(2026, 11, 21)), at(D(2026, 11, 21), 2), cpus=4, gpus=1)
+        self.assertEqual(self.hours([first, second, first, second])[("alice", "acct")], [20.0, 5.0])
+
+    def test_a_job_across_either_end_counts_its_part_inside_once(self):
+        before = job(1, "alice", at(D(2026, 11, 9), 22), at(D(2026, 11, 10), 2), cpus=1, gpus=1)
+        after = job(2, "alice", at(D(2026, 12, 9), 23), at(D(2026, 12, 10), 5), cpus=1, gpus=1)
+        whole = job(3, "alice", at(D(2026, 11, 1)), at(D(2026, 12, 12)), cpus=1)
+        used = self.hours([before, after, whole])[("alice", "acct")]
+        self.assertAlmostEqual(used[0], 2 + 1 + 30 * 24)
+        self.assertAlmostEqual(used[1], 3.0)
+
+
+class Groups(unittest.TestCase):
+    used = {("alice", "gpu"): [10.0, 5.0], ("alice", "cpu"): [20.0, 0.0], ("bob", "gpu"): [1.0, 1.0],
+            ("dave", "cpu"): [3.0, 0.0], ("svc", "cpu"): [100.0, 0.0]}  # fmt: skip
+
+    def test_by_the_roster_map(self):
+        people, groups = ub.tally(self.used, bill())
+        self.assertEqual(groups, {"lab-a": {"cpu": 30.0, "gpu": 5.0}, "lab-b": {"cpu": 1.0, "gpu": 1.0},
+                                  ub.UNASSIGNED: {"cpu": 3.0, "gpu": 0.0}})  # fmt: skip
+        self.assertEqual(people["alice"], {"group": "lab-a", "cpu": 30.0, "gpu": 5.0})
+        self.assertNotIn("svc", people)
+
+    def test_by_the_slurm_account_without_a_map(self):
+        people, groups = ub.tally(self.used, bill(groups={}))
+        self.assertEqual(set(groups), {"gpu", "cpu"})
+        self.assertEqual(people["alice"]["group"], "gpu")
+
+
+class Report(unittest.TestCase):
+    def model(self, **kw):
+        people, groups = ub.tally(Groups.used, bill(**kw))
+        earlier = {"lab-a": {"cpu": 10.0, "gpu": 0.0}, "lab-b": {"cpu": 10.0, "gpu": 0.0}}
+        return ub.report(bill(**kw), SPAN, people, groups, earlier)
+
+    def test_sections_shares_and_the_change_since_before(self):
+        m = self.model()
+        self.assertEqual([s["title"] for s in m["sections"]],
+                         ["사용자별 CPU", "사용자별 GPU", "연구실별 CPU", "연구실별 GPU", "연구실별 통합 사용 비율"])  # fmt: skip
+        combined = m["sections"][-1]["rows"]
+        self.assertEqual([r[0] for r in combined], ["lab-a", "lab-b", ub.UNASSIGNED])
+        self.assertEqual(combined[0][2], 30 + 5 * 170)
+        self.assertIn("금액 아님", m["note"])
+        lab_cpu = m["sections"][2]["rows"]
+        self.assertEqual(lab_cpu[0][0], "lab-a")
+        self.assertAlmostEqual(lab_cpu[0][4], 50.0)  # lab-a held half of the CPU-hours before
+        self.assertEqual(ub._trend(lab_cpu[0][3], lab_cpu[0][4]), "▲ +38.24%p")
+        self.assertEqual(ub._trend(1.0, None), "-")
+
+    def test_a_currency_makes_an_amount(self):
+        m = self.model(currency="KRW", rates={"cpu": 10, "gpu": 1000})
+        self.assertEqual(m["sections"][-1]["title"], "연구실별 청구 금액")
+        self.assertEqual(m["sections"][-1]["unit"], "금액(KRW)")
+
+    def test_html_escapes_names_and_holds_every_section(self):
+        people, groups = ub.tally({("<b>x</b>", "a"): [1.0, 0.0]}, bill(groups={}))
+        page = ub.render_html(ub.report(bill(groups={}), SPAN, people, groups, {}), "hub")
+        self.assertIn("&lt;b&gt;x&lt;/b&gt;", page)
+        self.assertNotIn("<b>x</b>", page)
+        self.assertIn("2026-11-10 ~ 2026-12-09", page)
+        self.assertNotIn("전기 대비", page)  # nothing before to compare with
+
+    def test_the_mail_holds_the_report_and_the_workbook(self):
+        m = self.model()
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "b.xlsx")
+            xlsx.write(path, ub.workbook_sheets(m))
+            msg = email.message_from_bytes(ub.message(bill(), m, ub.render_html(m), path).as_bytes())
+        self.assertEqual(msg["To"], "admin@example.org")
+        self.assertEqual(msg["From"], "bills@example.org")
+        self.assertIn(
+            "2026-11-10 ~ 2026-12-09",
+            str(email.header.make_header(email.header.decode_header(msg["Subject"]))),
+        )
+        names = [p.get_filename() for p in msg.walk() if p.get_filename()]
+        self.assertEqual(
+            names, ["cluster_report_20261110_20261209.html", "cluster_report_20261110_20261209.xlsx"]
+        )
+
+
+class Running(unittest.TestCase):
+    def test_sent_once_per_period_and_refused_without_jobs(self):
+        sent = []
+        r = job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1))
+        with tempfile.TemporaryDirectory() as d:
+            b = bill(dir=d)
+            kw = dict(today=D(2026, 12, 10), now=at(D(2026, 12, 10), 9), sender=lambda b, m: sent.append(m),
+                      log=lambda *_: None)  # fmt: skip
+            ub.run(b, read=lambda day: [r], **kw)
+            ub.run(b, read=lambda day: [r], **kw)
+            self.assertEqual(len(sent), 1)
+            ub.run(b, read=lambda day: [r], force=True, **kw)
+            self.assertEqual(len(sent), 2)
+            self.assertIn("20261110_20261209", json.loads(Path(d, "state.json").read_text())["sent"])
+            self.assertEqual(os.stat(Path(d, "cluster_report_20261110_20261209.xlsx")).st_mode & 0o777, 0o600)
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(RuntimeError):
+            ub.run(bill(dir=d), read=lambda day: [], **kw)
+
+    def test_the_config_is_checked(self):
+        self.assertEqual(ub.check({}, "c"), {})
+        ub.check(bill(), "c")
+        for bad in (dict(recipients=[]), dict(start_day=29), dict(rates={"cpu": 1}),
+                    dict(smtp={**bill()["smtp"], "security": "none"}), dict(smtp={**bill()["smtp"], "password": ""})):  # fmt: skip
+            with self.subTest(bad=bad), self.assertRaises(config.ConfigError):
+                ub.check(bill(**bad), "c")
+
+
+class Workbook(unittest.TestCase):
+    def test_a_workbook_of_tables(self):
+        self.assertEqual([xlsx.column(i) for i in (0, 25, 26, 701, 702)], ["A", "Z", "AA", "ZZ", "AAA"])
+        self.assertEqual(xlsx.sheet_name("a/b:c", []), "a_b_c")
+        self.assertEqual(xlsx.sheet_name("Sheet", ["sheet"]), "Sheet (2)")
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "w.xlsx")
+            xlsx.write(path, [("요약", [["항목", "값"], ["a & <b>", 1.5], [None, 3]], [10, 20])])
+            with zipfile.ZipFile(path) as z:
+                self.assertIn("xl/worksheets/sheet1.xml", z.namelist())
+                sheet = z.read("xl/worksheets/sheet1.xml").decode()
+                self.assertIn("a &amp; &lt;b&gt;", sheet)
+                self.assertIn('<c r="B2"><v>1.5</v></c>', sheet)
+                self.assertIn('name="요약"', z.read("xl/workbook.xml").decode())
+
+
+if __name__ == "__main__":
+    unittest.main()

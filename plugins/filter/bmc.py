@@ -19,6 +19,10 @@ lan | bmc_cipher_readings({3: true, 2: false})   -> {entry: bool, number: bool}:
                                                     sessions that opened agree with
 [0, 2, 3] | bmc_cipher_unencrypted               -> [0, 2]: the suites without encryption
 hostvars | bmc_addresses(hosts)                  -> {host: bmc_ipaddr} of the hosts that have one
+hostvars | bmc_targets(hosts, user, password)    -> {host: {address, user, password}} of the
+                                                    hosts with a bmc_ipaddr: each its own
+                                                    bmc_user_name and bmc_password where its
+                                                    vars set them, else USER and PASSWORD
 hostvars | bmc_has_leg(host)                     -> whether HOST has a leg on the BMC network:
                                                     it declares bmc_mgmt_interface and
                                                     bmc_mgmt_address (roles/bmc mgmt_network)
@@ -187,6 +191,18 @@ def bmc_addresses(hostvars, hosts):
     return out
 
 
+def bmc_targets(hostvars, hosts, user, password):
+    out = {}
+    for host, address in bmc_addresses(hostvars, hosts).items():
+        host_vars = hostvars[host] if host in hostvars else {}
+        out[host] = {
+            "address": address,
+            "user": str(host_vars.get("bmc_user_name") or user),
+            "password": str(host_vars.get("bmc_password") or password),
+        }
+    return out
+
+
 def bmc_has_leg(hostvars, host):
     host_vars = hostvars[host] if host in hostvars else {}
     return bool(str(host_vars.get("bmc_mgmt_interface") or "").strip()) and bool(
@@ -220,6 +236,7 @@ class FilterModule:
             "bmc_cipher_readings": bmc_cipher_readings,
             "bmc_cipher_unencrypted": bmc_cipher_unencrypted,
             "bmc_addresses": bmc_addresses,
+            "bmc_targets": bmc_targets,
             "bmc_has_leg": bmc_has_leg,
             "bmc_networks": bmc_networks,
         }

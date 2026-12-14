@@ -184,6 +184,8 @@ FIXTURE_FILE = {
     "config": "config",
     "associations": "assoc",
     "accounting": "accounting",
+    # The same sacct reply over a time window instead of job ids: one capture holds both.
+    "usage": "accounting",
 }
 
 

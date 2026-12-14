@@ -35,6 +35,7 @@ PROGRAMS = {
     "io_fairness",
     "io_usage",
     "power_policy",
+    "node_recovery",
 }
 
 

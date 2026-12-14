@@ -1,0 +1,19 @@
+---
+# The nodes whose operating system is gone, power-cycled through their BMCs
+# (roles/node_recovery), from the first controller, on node_recovery_mode. See
+# what a run would do now with
+#   sudo /usr/local/sbin/node-recovery run /etc/cluster-tools/node-recovery.json --dry-run
+# Every host it runs on converges: present where deepops_components says so (the
+# switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: node_recovery
+      node_recovery_state: "{{ deepops_components.node_recovery | component_phase(deepops_phase) }}"
+  tags: ['node-recovery']
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

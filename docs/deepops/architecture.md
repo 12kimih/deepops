@@ -197,6 +197,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── nhc
 │   ├── nis_client
 │   ├── nis_server
+│   ├── node_recovery
 │   ├── node_user_policy
 │   ├── nsswitch
 │   ├── nvidia-dcgm-exporter

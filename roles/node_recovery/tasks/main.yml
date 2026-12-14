@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: node_recovery_state in ['present', 'absent', 'kept']
+    fail_msg: "node_recovery_state must be present, absent or kept, not {{ node_recovery_state }}."
+    quiet: true
+
+- name: "Make node_recovery {{ node_recovery_state }}"
+  ansible.builtin.include_tasks: "{{ node_recovery_state }}.yml"
+  when: node_recovery_state != 'kept'

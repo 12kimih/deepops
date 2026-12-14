@@ -1100,6 +1100,56 @@ The metrics database stops shrinking and may fill its disk: `journalctl -u docke
 
 Evidence: Failed in 3h, Disks under 10% free on the monitoring host.
 
+## node-recovery.yml
+
+### NodePowerCycled
+
+{node} was power-cycled through its BMC: Slurm had it not responding and its operating system did not answer (severity `warning`)
+
+Slurm returns it to service once slurmd registers (ReturnToService 2); else `scontrol update nodename={node} state=resume`. Why it hung: `journalctl -b -1` on it (a persistent journal), `ipmitool sel elist` through its BMC, and `journalctl -u node-recovery` on {host}.
+
+Evidence: Cycles within the window, Slurm state.
+
+### NodeRecoveryCapped
+
+{node} is left DOWN for a person: it was power-cycled as often as node-recovery may and still does not answer (severity `critical`)
+
+Look at it through its BMC console (SOL) and event log (`ipmitool sel elist`); once it is right, `scontrol update nodename={node} state=resume` lifts the node-recovery reason and the cap with it.
+
+Evidence: Cycles within the window, Not responding since, Slurm state.
+
+### NodeRecoveryHeld
+
+{node} is one of more nodes gone at once than node-recovery cycles: none is cycled (severity `critical`)
+
+So many nodes at once is rarely their operating systems: look at the switches, the power feeds and {host}'s own network first. Cycle a node by hand with playbooks/utilities/power.yml once its cause is known.
+
+Evidence: Gone at once, Hosts down now.
+
+### NodeRecoveryWouldCycle
+
+node-recovery would power-cycle {node}: Slurm has it not responding and its operating system does not answer (severity `warning`)
+
+node-recovery runs on report (node_recovery_mode): nothing was cycled. Cycle it by hand with playbooks/utilities/power.yml, or set node_recovery_mode to enforce.
+
+Evidence: Not responding since, Slurm state.
+
+### NodeRecoveryBmcFailed
+
+node-recovery cannot power-cycle {node}: its BMC did not answer or refused (severity `warning`, after `5m`)
+
+`journalctl -u node-recovery` on {host} has ipmitool's words. Check the BMC's address and password (bmc_ipaddr, bmc_password) and BmcLanUnreachable; `ipmitool mc reset cold` on a hung BMC.
+
+Evidence: Not responding since, Slurm state.
+
+### NodeRecoveryStale
+
+node-recovery on {host} has not run for 15 minutes (severity `warning`)
+
+No hung node is cycled meanwhile: `journalctl -u node-recovery` and `systemctl list-timers node-recovery.timer` on the host.
+
+Evidence: Units, Host up for.
+
 ## node-user-policy.yml
 
 ### UserManagerNotAllowed

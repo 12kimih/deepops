@@ -118,6 +118,10 @@ QUERIES = {
     # a renamed cluster's history stays under its old name (slurm-cluster-rename.yml).
     # The job ids follow -j; each record names its cluster.
     "accounting": (("sacct", "--json", "--clusters=all", "-j"), "jobs"),
+    # Every run of every job that ran within a time window (-S/-E follow): --allocations
+    # for the jobs alone, without their steps, and --duplicates for each run of a job
+    # requeued, which held its resources for its own time (cluster_tools.usage_bill).
+    "usage": (("sacct", "--json", "--clusters=all", "--allusers", "--allocations", "--duplicates"), "jobs"),
 }
 # Kinds whose records name a cluster and mean the one the reply comes from (its meta).
 LOCAL_CLUSTER = {"associations"}
@@ -192,6 +196,7 @@ FIELDS = {
         "steps",
         "tres",
     ),
+    "usage": ("cluster", "job_id", "user", "account", "time", "tres"),
 }
 
 

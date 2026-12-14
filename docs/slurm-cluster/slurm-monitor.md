@@ -632,6 +632,60 @@ pass with `sudo gpu-diag-idle run /etc/gpu-diag-idle.json --dry-run`; run one wi
 `sudo systemctl start gpu-diag-idle.service`. Each node's last raw output is kept in
 `/var/lib/gpu-diag-idle/raw/`.
 
+## Node recovery
+
+`roles/node_recovery` (on with `slurm_enable_node_recovery`, off by default;
+`node_recovery_mode`: enforce, report or off)
+power-cycles a node whose operating system is gone, through its BMC, from the first
+controller, every minute. A node is cycled only when every check holds, the cheaper first
+(`cluster_tools.node_recovery`):
+
+1. Slurm has had it `NOT_RESPONDING` (sinfo's `*`) for `node_recovery_after_minutes` (10).
+2. No plan or person holds it: no maintenance reservation, no reboot Slurm issued or was
+   asked for, no power saving state, and no reason but Slurm's own (set by SlurmUser) or
+   the tool's. A node a person or a health check drained or downed is never touched.
+3. Its last cycle was `node_recovery_cooldown_minutes` (30) ago or more.
+4. It answers neither a ping nor a TCP connection to its SSH port: a node that answers is
+   never cycled (slurmd down there is a person's, `SlurmNodeOutOfService`).
+5. Its BMC says the chassis power is on (`ipmitool chassis power status`).
+6. It was cycled fewer than `node_recovery_max_cycles` (3) times within
+   `node_recovery_window_hours` (24); else it is left DOWN with the reason
+   `node-recovery: left for a person: ...` until a person resumes it.
+7. No more than `node_recovery_max_nodes` (3) nodes are due at once: more is a switch, a
+   power feed or the controller's own network, and none is cycled.
+
+On enforce the node is set DOWN with the reason `node-recovery: power cycle: ...`, then
+cycled (`ipmitool -E chassis power cycle`, the password in the environment). Slurm takes it
+back when slurmd registers where `slurm_return_to_service` is 2 (deepops' default); with 1
+it stays DOWN for a person. The BMCs are each node's `bmc_ipaddr`, `bmc_user_name` and
+`bmc_password` (docs/deepops/bmc.md), the same as `playbooks/utilities/power.yml` uses.
+
+The alerts (`rules/node-recovery.yml`): `NodePowerCycled` (each cycle, for an hour),
+`NodeRecoveryCapped` and `NodeRecoveryHeld` (critical: a person must look),
+`NodeRecoveryWouldCycle` (report's), `NodeRecoveryBmcFailed` and `NodeRecoveryStale`.
+Preview a run with
+`sudo node-recovery run /etc/cluster-tools/node-recovery.json --dry-run`; the journal
+(`journalctl -u node-recovery`) says each action and why.
+
+## Usage bill
+
+With `slurm_usage_report_bill_recipients` set, the usage report mails a bill once per
+period (`--bill`, `cluster_tools.usage_bill`), on `slurm_usage_report_bill_start_day` at
+09:00: the period from that day of the month before to the day before. From Slurm's
+accounting (every run of every job, a requeued one for each run) it counts each job's
+allocated CPUs and GPUs (gres/gpu) times its elapsed time within the period, by person and
+by group: a roster attribute (`slurm_usage_report_bill_group_attribute`, a lab for one) or
+each job's Slurm account. The rates weigh CPU-hours and GPU-hours into one figure per group:
+an amount where `slurm_usage_report_bill_currency` is set, a weighted share where it is not.
+The mail's body is the HTML report (in Korean: per person and per group, CPU and GPU, the
+combined figure, each group's change since the period before); the same report and a
+workbook are attached and kept in `/var/lib/slurm-usage-report/bills/`, with the record of
+each period sent, which is never sent twice (`--force` sends it again). A period with no job
+in the database is refused, nothing sent, and the unit fails (`HostSystemdUnitFailed`).
+`sudo /usr/local/libexec/slurm-usage-report --bill --dry-run` writes the files without
+mailing. A bill a site made by hand is taken over with `slurm_usage_report_bill_replaces`:
+its units and script go once the bill's own timer runs.
+
 ## Slack usage report
 
 `playbooks/slurm-cluster/slurm-usage-report.yml` installs a systemd timer on the

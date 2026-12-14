@@ -95,6 +95,7 @@ deepops_platforms:
       - nhc
       - nis_client
       - nis_server
+      - node_recovery
       - node_user_policy
       - nvidia-dcgm-exporter
       - nvidia-dgx
@@ -229,6 +230,7 @@ deepops_platforms:
       - nginx-docker-registry-cache-client
       - nis_client
       - nis_server
+      - node_recovery
       - nvidia-dgx
       - nvidia-dgx-firmware
       - nvidia-gpu-operator

@@ -1,0 +1,13 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: node_recovery}
+  - role: deploy_defaults  # slurm_enable_node_recovery
+  - role: bmc_defaults  # bmc_user_name, bmc_password, bmc_cipher_suite
+  - role: cluster_tools_lib
+  - role: prometheus_paths  # node_exporter_prom_dir
+  - role: slurm_paths  # slurm_username
+
+galaxy_info:
+  namespace: deepops
+  role_name: node_recovery

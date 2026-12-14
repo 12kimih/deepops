@@ -228,6 +228,9 @@ groups:
         labels: {component: node_exporter, playbook: playbooks/slurm-cluster/prometheus-node-exporter.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: node_recovery, playbook: playbooks/slurm-cluster/node-recovery.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: node_user_policy, playbook: playbooks/generic/node-user-policy.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

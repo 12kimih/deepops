@@ -1,0 +1,99 @@
+---
+# The power cycles of nodes whose operating system is gone (roles/node_recovery textfile
+# metrics, cluster_tools.node_recovery, run every minute on the first controller): each
+# cycle, each node left for a person, each run that held back because too many nodes were
+# gone at once, what report would have cycled, a BMC that failed, and the runs stopping.
+# The series carry the controller's host label and the node in node: a node's own
+# HostDown never hides them.
+groups:
+  - name: node-recovery
+    rules:
+      - alert: NodePowerCycled
+        expr: time() - node_recovery_last_cycle_timestamp_seconds < 3600
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.node }} was power-cycled through its BMC: Slurm had it not responding and its operating system did not answer"
+          description: >-
+            Slurm returns it to service once slurmd registers (ReturnToService 2); else
+            `scontrol update nodename={{ $labels.node }} state=resume`. Why it hung: `journalctl
+            -b -1` on it (a persistent journal), `ipmitool sel elist` through its BMC, and
+            `journalctl -u node-recovery` on {{ $labels.host }}.
+          # dashboard: hosts('node')
+          # evidence: fact("Cycled {value:duration} ago");
+          #   rows('Cycles within the window', 'node_recovery_window_cycles{node=%q}', '{value}', by='node');
+          #   slurm_node('node')
+          evidence: "Cycled {{ $value | humanizeDuration }} ago. Cycles within the window: {{ with printf `node_recovery_window_cycles{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: NodeRecoveryCapped
+        expr: node_recovery_status{status="capped"} == 1
+        keep_firing_for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.node }} is left DOWN for a person: it was power-cycled as often as node-recovery may and still does not answer"
+          description: >-
+            Look at it through its BMC console (SOL) and event log (`ipmitool sel elist`);
+            once it is right, `scontrol update nodename={{ $labels.node }} state=resume`
+            lifts the node-recovery reason and the cap with it.
+          # dashboard: hosts('node')
+          # evidence: rows('Cycles within the window', 'node_recovery_window_cycles{node=%q}', '{value}', by='node');
+          #   rows('Not responding since', 'node_recovery_not_responding_since_seconds{node=%q}', '{value:time}', by='node');
+          #   slurm_node('node')
+          evidence: "Cycles within the window: {{ with printf `node_recovery_window_cycles{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: NodeRecoveryHeld
+        expr: node_recovery_status{status="held"} == 1
+        keep_firing_for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.node }} is one of more nodes gone at once than node-recovery cycles: none is cycled"
+          description: >-
+            So many nodes at once is rarely their operating systems: look at the switches,
+            the power feeds and {{ $labels.host }}'s own network first. Cycle a node by hand
+            with playbooks/utilities/power.yml once its cause is known.
+          # dashboard: hosts('node')
+          # evidence: rows('Gone at once', 'node_recovery_status{host=%q, status="held"} == 1', '{node}', by='host');
+          #   rows('Hosts down now', 'max by (host) (up) == 0', '{host}', none='none')
+          evidence: "Gone at once: {{ with printf `node_recovery_status{host=%q, status=\"held\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"node\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.node }}{{ end }}{{ else }}no data{{ end }}. Hosts down now: {{ with query `max by (host) (up) == 0` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}none{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: NodeRecoveryWouldCycle
+        expr: node_recovery_status{status="would_cycle"} == 1
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "node-recovery would power-cycle {{ $labels.node }}: Slurm has it not responding and its operating system does not answer"
+          description: >-
+            node-recovery runs on report (node_recovery_mode): nothing was cycled.
+            Cycle it by hand with playbooks/utilities/power.yml, or set
+            node_recovery_mode to enforce.
+          # dashboard: hosts('node')
+          # evidence: rows('Not responding since', 'node_recovery_not_responding_since_seconds{node=%q}', '{value:time}', by='node');
+          #   slurm_node('node')
+          evidence: "Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: NodeRecoveryBmcFailed
+        expr: node_recovery_status{status="bmc_error"} == 1
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "node-recovery cannot power-cycle {{ $labels.node }}: its BMC did not answer or refused"
+          description: >-
+            `journalctl -u node-recovery` on {{ $labels.host }} has ipmitool's words.
+            Check the BMC's address and password (bmc_ipaddr, bmc_password) and
+            BmcLanUnreachable; `ipmitool mc reset cold` on a hung BMC.
+          # dashboard: hosts('node')
+          # evidence: rows('Not responding since', 'node_recovery_not_responding_since_seconds{node=%q}', '{value:time}', by='node');
+          #   slurm_node('node')
+          evidence: "Not responding since: {{ with printf `node_recovery_not_responding_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: NodeRecoveryStale
+        expr: time() - node_recovery_last_success_timestamp_seconds > 15 * 60
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "node-recovery on {{ $labels.host }} has not run for 15 minutes"
+          description: "No hung node is cycled meanwhile: `journalctl -u node-recovery` and `systemctl list-timers node-recovery.timer` on the host."
+          # evidence: stale('node-recovery')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(node-recovery)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

@@ -84,6 +84,12 @@ def node_base(state):
     return _flags(state)[0].lower()
 
 
+def node_flags(state):
+    """Every flag of the state, upper case, as Slurm's JSON writes them: NOT_RESPONDING,
+    MAINTENANCE, REBOOT_ISSUED."""
+    return frozenset(_flags(state))
+
+
 def node_drain(state):
     """Is the drain flag set? Slurm keeps it beside the base state (mixed+drain)."""
     return bool({"DRAIN", "DRAINING", "DRAINED"} & set(_flags(state)))

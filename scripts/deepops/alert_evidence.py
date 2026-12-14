@@ -73,6 +73,7 @@ DASHBOARDS = {
     "io-usage.yml": "storage()",
     "maintenance-window.yml": None,
     "monitoring.yml": None,
+    "node-recovery.yml": "hosts()",
     "node-user-policy.yml": "hosts()",
     "os-updates.yml": None,
     "people.yml": "person('login')",

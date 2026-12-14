@@ -29,6 +29,8 @@ NOT_SERVED = {
     "serial_console_port": "a serial line (ttyS1), no network port",
     "container_registry_node_port": "a Kubernetes NodePort, kube-proxy's",
     "sshd_door_port": "in sshd_listen_ports",
+    "node_recovery_ssh_port": "the nodes' SSH port node recovery connects to",
+    "slurm_usage_report_bill_smtp_port": "the mail server the usage bill is sent through",
 }
 
 

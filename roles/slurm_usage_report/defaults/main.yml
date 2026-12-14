@@ -82,3 +82,38 @@ slurm_usage_report_alerts_schedule: "*:0/5"
 # shown without a mention.
 slurm_usage_report_user_map: "{{ slack_members }}"
 slurm_usage_report_email_domain: "{{ slack_email_domain }}"
+
+# The usage bill (cluster_tools.usage_bill), mailed once per period to recipients ([]:
+# no bill): each person's and each group's CPU-hours and GPU-hours from Slurm's
+# accounting, their shares, the change since the period before, and one figure per group
+# weighed by the rates, as an HTML report (the mail's body and an attachment) and a
+# workbook. A period runs from start_day of one month to the day before start_day of the
+# next; the run on start_day bills the period that ended the day before.
+slurm_usage_report_bill_recipients: []
+slurm_usage_report_bill_start_day: 1
+slurm_usage_report_bill_schedule: "*-*-{{ '%02d' | format(slurm_usage_report_bill_start_day | int) }} 09:00:00"
+# The weights of a CPU core-hour and a GPU-hour in the one figure per group: a price
+# each in currency, or, with currency "", relative weights whose figure is a share and no
+# amount (the power each draws, for one).
+slurm_usage_report_bill_rates: {cpu: 1, gpu: 1}
+slurm_usage_report_bill_currency: ""
+# What a person's hours are grouped by: a roster attribute (people.yml attributes, a lab
+# for one), or "" for each job's own Slurm account. group_title names the groups in the
+# bill. A person without the attribute is billed under (미지정).
+slurm_usage_report_bill_group_attribute: ""
+slurm_usage_report_bill_group_title: "{{ '계정' if slurm_usage_report_bill_group_attribute | length == 0 else '그룹' }}"
+# Logins left out of every figure (the administrators' test and service accounts).
+slurm_usage_report_bill_exclude: []
+# The mail server (smtp_security: starttls, ssl or none) and its login; vault the
+# password (scripts/deepops/vault_set.py). sender is the From line ("" the SMTP user).
+slurm_usage_report_bill_smtp_host: ""
+slurm_usage_report_bill_smtp_port: 587
+slurm_usage_report_bill_smtp_security: starttls
+slurm_usage_report_bill_smtp_user: ""
+slurm_usage_report_bill_smtp_password: ""
+slurm_usage_report_bill_sender: ""
+# What a site made by hand for the same job (its units and its script, shell patterns),
+# which the bill takes over once its own timer is enabled: removed by roles/stale_files,
+# each unit among them stopped and disabled first; a path a package or a role holds stops
+# the run instead. A hand bill's data (its past reports) stays unless listed.
+slurm_usage_report_bill_replaces: []

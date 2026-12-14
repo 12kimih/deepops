@@ -1,0 +1,51 @@
+---
+# The power cycle of a node whose operating system is gone (roles/node_recovery,
+# cluster_tools.node_recovery): the distribution's ipmitool on the first controller,
+# driving each node's BMC out-of-band as roles/bmc_power does, and the Slurm behaviour
+# the cycle relies on. Ubuntu 24.04's ipmitool is 1.8.19 (conformance/bmc.yml read its
+# documents); Rocky Linux 9's is 1.8.18 (rpm -q ipmitool: ipmitool-1.8.18-27.el9), whose
+# installed ipmitool(1) was read here.
+upstreams:
+  - name: ipmitool
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, ubuntu-24.04]
+    roles: [node_recovery]
+    packages: {rocky-9: ipmitool, ubuntu-24.04: ipmitool}
+    upstream: 'git https://codeberg.org/IPMITool/ipmitool.git IPMITOOL_(\d+)_(\d+)_(\d+)'
+    release_notes: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html, title: ipmitool(1) (1.8.19, Ubuntu 24.04), read: 2026-12-06}
+      - {url: "observed: man ipmitool, ipmitool-1.8.18-27.el9 (Rocky Linux 9)", title: ipmitool(1) (1.8.18, Rocky Linux 9), read: 2026-12-15}
+    requirements:
+      - id: env-password
+        text: '-E reads the password from IPMI_PASSWORD or IPMITOOL_PASSWORD, "The IPMITOOL_PASSWORD takes precedence": the program sets IPMI_PASSWORD in ipmitool''s environment and drops IPMITOOL_PASSWORD, so no password is on a command line.'
+        source: "observed: man ipmitool, ipmitool-1.8.18-27.el9 (Rocky Linux 9)"
+        code: ["roles/cluster_tools_lib/files/cluster_tools/node_recovery.py#def bmc"]
+        verdict: conforms
+      - id: cipher-suite
+        text: '-C <ciphersuite> names the lanplus suite; the program passes bmc_cipher_suite, the one every out-of-band call of the repository uses (conformance/bmc.yml cipher-suite).'
+        source: "observed: man ipmitool, ipmitool-1.8.18-27.el9 (Rocky Linux 9)"
+        code: ["roles/cluster_tools_lib/files/cluster_tools/node_recovery.py#cipher_suite", roles/node_recovery/vars/main.yml#cipher_suite]
+        verdict: conforms
+      - id: cycle-when-on
+        text: 'chassis power cycle "Provides a power off interval of at least 1 second. No action should occur if chassis power is in S4/S5 state, but it is recommended to check power state first and only issue a power cycle command if the system power is on": the program reads chassis power status first and cycles only a chassis whose power is on.'
+        source: "observed: man ipmitool, ipmitool-1.8.18-27.el9 (Rocky Linux 9)"
+        code: ["roles/cluster_tools_lib/files/cluster_tools/node_recovery.py#def power_on", "roles/cluster_tools_lib/files/cluster_tools/node_recovery.py#elif not power"]
+        verdict: conforms
+      - id: package
+        text: The distribution's package is named ipmitool on both families.
+        source: "observed: rpm -q ipmitool (Rocky Linux 9); conformance/bmc.yml (Ubuntu 24.04)"
+        code: ["roles/node_recovery/tasks/present.yml#Install ipmitool"]
+        verdict: conforms
+    assumptions:
+      - id: status-words
+        kind: other
+        text: chassis power status prints "Chassis Power is on" or "Chassis Power is off"; anything else is read as unknown and nothing is cycled.
+        source: "observed: man ipmitool, ipmitool-1.8.18-27.el9 (Rocky Linux 9)"
+        code: ["roles/cluster_tools_lib/files/cluster_tools/node_recovery.py#def power_on"]
+      - id: return-to-service
+        kind: other
+        text: 'ReturnToService 2: "A DOWN node will become available for use upon registration with a valid configuration. The node could have been set DOWN for any reason"; with 1 only a node Slurm set DOWN for being non-responsive returns, so a node this program set DOWN stays so for a person.'
+        source: "observed: man slurm.conf, Slurm 26.05.6"
+        code: [roles/node_recovery/defaults/main.yml#node_recovery_state]

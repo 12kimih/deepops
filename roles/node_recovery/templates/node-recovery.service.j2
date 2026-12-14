@@ -1,0 +1,17 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Power-cycle the Slurm nodes whose operating system is gone ({{ node_recovery_mode | enforcement_mode }})
+After=slurmctld.service
+
+[Service]
+Type=oneshot
+# A few probes and BMC calls of seconds each; this bounds a hang the program cannot see.
+TimeoutStartSec=10min
+# The directory may sit on /run, which is empty after a boot.
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ node_recovery_command }} run {{ node_recovery_config }}
+ProtectSystem=full
+PrivateTmp=true
+NoNewPrivileges=true
+SyslogLevel=notice
+LogLevelMax=notice

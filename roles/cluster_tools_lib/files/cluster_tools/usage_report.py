@@ -36,6 +36,10 @@ With --ssh it tells each person whose new logins on a login node are refused
 only after it cleared (cluster_tools.notices STATE). The warning level is shown
 (`usage`), never sent.
 
+With --bill it mails the usage bill of the last period that ended instead
+(cluster_tools.usage_bill: bill, each person's and group's CPU and GPU hours from Slurm's
+accounting, weighed by the site's rates), once per period.
+
 With --alerts it cancels each job holding a number of GPUs on a node outside the site's
 counts (gpu_per_node, cancel_over_counts) and tells each person an alert names (a
 container outside Slurm, a tunnel program: cluster_tools.person_alerts, the alerts
@@ -93,6 +97,7 @@ from . import (
     rules,
     scratch_space,
     ssh_rate,
+    usage_bill,
 )
 from .config import ConfigError
 from .files import write_atomic, write_textfile
@@ -787,18 +792,19 @@ CONFIG_KEYS = {
 # No idle_cancel: no job is cancelled for idle GPUs (report).
 # No success_textfile: no run says it came through (succeeded).
 # No scratch_removed: the DM after a scratch cleanup run names no unit (purged_due).
+# No bill: no usage bill is mailed (--bill refuses).
 CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_mounts": [], "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_window_hours": 3,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False, "purge_told_textfile": "",
                    "io_login_host": "",
                    "io_cancel_jobs": "enforce", "io_end_processes": "enforce", "gpu_per_node": "report",
-                   "idle_cancel": "report", "scratch_removed": {}}  # fmt: skip
+                   "idle_cancel": "report", "scratch_removed": {}, "bill": {}}  # fmt: skip
 CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (list, dict), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
                    "io_login_host": str,
                    "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "idle_cancel": str,
-                   "scratch_removed": dict}  # fmt: skip
+                   "scratch_removed": dict, "bill": dict}  # fmt: skip
 # What the I/O rule does with a kind of source once its cancel is due: it cancels
 # (enforce), or works everything out, tells the person and cancels nothing (report: the
 # administrators get the day's list of what it would have); cluster_tools.enforcement.
@@ -853,6 +859,7 @@ def load_config(path):
     cfg["io_mounts"] = sorted(cfg["io_mounts"])
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
         raise ConfigError(f"{path}: io_mounts are the measured mounts' paths")
+    cfg["bill"] = usage_bill.check(cfg["bill"], path)
     removed = cfg["scratch_removed"]
     if removed and not (
         all(isinstance(removed.get(k), str) for k in ("record", "key", "user", "known_hosts"))
@@ -915,6 +922,10 @@ def report_once():
     other.add_argument("--io", action="store_true", help="tell who drives an NFS export's load instead")
     other.add_argument("--ssh", action="store_true", help="tell who opens too many new SSH sessions instead")
     other.add_argument(
+        "--bill", action="store_true", help="mail the usage bill of the last period that ended instead"
+    )
+    ap.add_argument("--force", action="store_true", help="with --bill: mail it even if that period was sent")
+    other.add_argument(
         "--alerts",
         action="store_true",
         help="tell the people the firing alerts name as the ones to act instead",
@@ -930,6 +941,12 @@ def report_once():
     if args.at is not None and not args.disk:
         ap.error("--at goes with --disk")
     cfg = load_config(args.config)
+    if args.force and not args.bill:
+        ap.error("--force goes with --bill")
+    if args.bill and (args.to or args.at is not None):
+        ap.error("--bill takes --dry-run and --force alone")
+    if args.bill and not cfg["bill"]:
+        ap.error("this cluster mails no usage bill (bill in the config, slurm_usage_report_bill_recipients)")
     posts = bool(cfg["channel"])
     if not made(cfg) and (args.ssh or ((args.io or args.alerts) and args.to)):
         ap.error("this cluster tells no one (notify_medium none) and keeps no record of it "
@@ -937,7 +954,14 @@ def report_once():
     if not made(cfg) and not posts and (args.weekly or args.disk or args.to):
         ap.error("this cluster makes no person's notice (notify_medium none, no dm_log_channel) and has no "
                  "status channel (channel): --weekly, --disk and --to only report")  # fmt: skip
-    for name, run_ in (("weekly", weekly), ("disk", disk), ("io", io), ("ssh", ssh), ("alerts", alerts)):
+    for name, run_ in (
+        ("weekly", weekly),
+        ("disk", disk),
+        ("io", io),
+        ("ssh", ssh),
+        ("alerts", alerts),
+        ("bill", bill),
+    ):
         if getattr(args, name):
             run_(cfg, args)
             succeeded(cfg, args, name)
@@ -991,6 +1015,11 @@ def report_once():
     if slack.counts is not None:  # the hourly run came through: SlackDmSenderStale reads it
         slack.counts.ran(now)
     succeeded(cfg, args, "hourly")
+
+
+def bill(cfg, args):
+    """The usage bill (cluster_tools.usage_bill), mailed once per period."""
+    usage_bill.run(cfg["bill"], dry_run=args.dry_run, force=args.force, host=os.uname().nodename)
 
 
 def succeeded(cfg, args, run_name):

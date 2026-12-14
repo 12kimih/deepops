@@ -56,11 +56,13 @@ component is placed:
 <!-- BEGIN GENERATED: ports -->
 | Port | Setting | Role |
 |---|---|---|
+| 22/tcp | `node_recovery_ssh_port` | `node_recovery` |
 | 389/tcp | `grafana_ldap_port` | `grafana` |
 | 443/tcp | `web_gateway_port` | `web_gateway_defaults` |
 | 511/tcp | `warewulf_wwclient_port` | `warewulf` |
 | 514/tcp | `rsyslog_client_tcp_port` | `rsyslog_client` |
 | 514/tcp | `rsyslog_server_tcp_port` | `rsyslog_defaults` |
+| 587/tcp | `slurm_usage_report_bill_smtp_port` | `slurm_usage_report` |
 | 3000/tcp | `grafana_port` | `prometheus_paths` |
 | 3128/tcp | `nginx_docker_cache_port` | `nginx_docker_cache_defaults` |
 | 5000/tcp | `standalone_container_registry_port` | `standalone_container_registry_defaults` |

@@ -39,5 +39,6 @@
   "dm_log_channel": slack_dm_log_channel if slack else "",
   "dm_metrics": _slurm_usage_report_dm_metrics if slack else "",
   "purge_told_textfile": _slurm_usage_report_purge_told if tells else "",
-  "scratch_removed": _slurm_usage_report_scratch_removed
+  "scratch_removed": _slurm_usage_report_scratch_removed,
+  "bill": _slurm_usage_report_bill
 } | to_nice_json }}

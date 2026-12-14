@@ -101,7 +101,7 @@ SINCE_METRICS = re.compile(r"\w+_since_seconds")
 # booted, when a run last began.
 AGE_NOT_FRESHNESS = {
     "node_boot_time_seconds", "slurm_backup_last_run_timestamp_seconds",
-    "slurm_backup_restore_test_last_run_timestamp_seconds",
+    "slurm_backup_restore_test_last_run_timestamp_seconds", "node_recovery_last_cycle_timestamp_seconds",
 }  # fmt: skip
 
 # Service accounts whose home is neither /var/lib/<name> nor /home/<name>: name -> home.
