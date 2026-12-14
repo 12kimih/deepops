@@ -13,6 +13,7 @@
 | 호스트 이름, 도메인, IP, 포트 번호 | `<로그인 주소>`, `<SSH 포트>` (계정 발급 때 관리자가 알려 줌) |
 | 노드 이름(`gpu1` 같은 것), GPU 모델명 | "컴퓨팅 노드", `<GPU 타입>` (확인: `sq` 또는 `sinfo -o "%G"`) |
 | 파티션의 이름, 최대 실행 시간, 노드 수, 노드당 GPU 수, 받는 QoS | `partitions:table` 생성 블록 (slurm.conf에서 옴. 사이트의 `sensitive-patterns`가 파티션 이름을 막으면 데이터에 표가 없으므로 쓰지 않음) |
+| 파티션마다 노드 한 대의 CPU 수, 메모리, GPU 종류와 수 | `partitions:hardware` 생성 블록 (slurm.conf가 선언한 값. `partitions:table`과 같은 조건으로 데이터에 있음) |
 | QoS의 단계, 선점, 최대 실행 시간, 한 사람의 한도, 받는 잡 | `qos:table` 생성 블록 (accounting 파일과 잡 제출 정책에서 옴. `sensitive-patterns`가 QoS 이름을 막으면 데이터에 표가 없으므로 쓰지 않음). 그때 팀별 QoS 이름과 팀 이름은 `<팀 QoS>` (확인: `qos`) |
 | 클러스터의 이름 | `name:title_ko` 등 생성 블록 (`cluster_info`에서 옴). 첫 페이지 제목은 사이트 이름 그대로 |
 | `data/site.json`에 없는 수치 한도 (QoS의 GPU 몫, 최대 실행 시간, 차단 기준 횟수) | "한도가 있습니다" + 확인 방법 (`qos`). 차단 기준은 공개하지 않습니다 |

@@ -37,6 +37,10 @@ Generators:
                   gpus_by_partition), the QoS it takes where a partition names them, and
                   where they differ its priority tier and, where partitions preempt by
                   tier, whether its jobs may be preempted
+  partitions:hardware
+                  what a node of each partition has (site.json partitions): its nodes,
+                  CPUs (hardware threads, as Slurm counts them), memory and GPUs, the
+                  most one of its nodes declares
   qos:table       the QoS people's jobs run on (site.json qos) as a table: each one's
                   partitions, priority tier, the QoS it preempts, time limit, the CPUs a
                   person may hold, how a job gets it (by its time limit, as the GPU
@@ -269,6 +273,29 @@ def partitions_table(data):
             cells.append(str(r["tier"]))
         if preempt:
             cells.append("예" if r["preemptible"] else "아니요")
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def partitions_hardware(data):
+    """The partitions:hardware block: a row a partition, what one of its nodes has as
+    slurm.conf declares it. Refused where the site gives no partition or no hardware."""
+    rows = data.get("partitions") or []
+    if not rows or not any(r.get("cpus") for r in rows):
+        raise ValueError("partitions give no hardware: the site's slurm.conf declares no node's CPUs")
+    gpus = any(r["gpus"] for r in rows)
+    heads = ["파티션", "노드", "노드마다 CPU", "노드마다 메모리"] + ["노드마다 GPU"] * gpus
+    lines = ["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
+    for r in rows:
+        cells = [
+            f"`{r['name']}`",
+            f"{r['nodes']}대",
+            count(r["cpus"]),
+            f"{round(r['memory_mb'] / 1024):,} GiB",
+        ]
+        if gpus:
+            kinds = ", ".join(t.upper() for t in r.get("gpu_types") or [])
+            cells.append(f"{kinds} {r['gpus']}장".strip() if r["gpus"] else "-")
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
@@ -1241,6 +1268,8 @@ def body(data, name):
         return submit_refusals(data)
     if name == "partitions:table":
         return partitions_table(data)
+    if name == "partitions:hardware":
+        return partitions_hardware(data)
     if name == "qos:table":
         return qos_table(data)
     if kind == "name":

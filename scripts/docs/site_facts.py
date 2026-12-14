@@ -84,7 +84,8 @@ Facts:
   partitions
             the partitions people see (hidden ones left out), each {name, default,
             max_time_seconds, tier, nodes (a count), gpus (the most a node has),
-            preemptible, qos (AllowQos; [] any)}, from the site's slurm.conf (public;
+            gpu_types, cpus and memory_mb (the most a node declares, as slurm.conf
+            counts them: CPUs are hardware threads), preemptible, qos (AllowQos; [] any)}, from the site's slurm.conf (public;
             blocks.py partitions:table)
   qos       the QoS people's jobs run on (the accounting file's, each a partition's
             AllowQos or an account's names; a partition's own QOS= left out), each {name,
@@ -241,6 +242,9 @@ PUBLIC = {
         "tier",
         "nodes",
         "gpus",
+        "gpu_types",
+        "cpus",
+        "memory_mb",
         "preemptible",
         "qos",
     },  # each
@@ -900,6 +904,7 @@ def partition_times(config, path):
 # What the user pages tell of each partition (blocks partitions:table), as slurm.conf sets it.
 PARTITION_KEYS = ("Default", "Hidden", "MaxTime", "PriorityTier", "Nodes", "PreemptMode", "AllowQos")
 GPU_GRES = re.compile(r"(?:^|,)gpu(?::[^:,(]+)?:(\d+)")
+GPU_TYPE = re.compile(r"(?:^|,)gpu:([^:,(]+):\d+")
 
 
 def partitions(config):
@@ -928,6 +933,14 @@ def partitions(config):
     def gpus(name):
         return sum(int(n) for n in GPU_GRES.findall(str((nodes.get(name) or {}).get("gres") or "")))
 
+    def gpu_types(hosts):
+        return sorted(
+            {t for h in hosts for t in GPU_TYPE.findall(str((nodes.get(h) or {}).get("gres") or ""))}
+        )
+
+    def most(hosts, key):
+        return max((int((nodes.get(h) or {}).get(key) or 0) for h in hosts), default=0)
+
     every = []
     for i, name in enumerate(names):
         value = {key: found[key][i] for key in PARTITION_KEYS}
@@ -943,13 +956,30 @@ def partitions(config):
             "tier": int(tier) if tier.isdigit() else 1,
             "nodes": len(hosts),
             "gpus": max((gpus(h) for h in hosts), default=0),
+            "gpu_types": gpu_types(hosts),
+            "cpus": most(hosts, "cpus"),
+            "memory_mb": most(hosts, "memory_mb"),
             "off": never or str(value["PreemptMode"] or "").upper().startswith("OFF"),
             "qos": [q for q in _names_of(value["AllowQos"]) if q.upper() != "ALL"],
             "hosts": hosts,
         })  # fmt: skip
     return [
         {
-            **{k: p[k] for k in ("name", "default", "max_time_seconds", "tier", "nodes", "gpus", "qos")},
+            **{
+                k: p[k]
+                for k in (
+                    "name",
+                    "default",
+                    "max_time_seconds",
+                    "tier",
+                    "nodes",
+                    "gpus",
+                    "gpu_types",
+                    "cpus",
+                    "memory_mb",
+                    "qos",
+                )
+            },
             "preemptible": (
                 not p["off"] and any(q["tier"] > p["tier"] and q["hosts"] & p["hosts"] for q in every)
                 if by_tier

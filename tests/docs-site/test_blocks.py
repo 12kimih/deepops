@@ -727,6 +727,26 @@ class FromTheData(unittest.TestCase):
         with self.assertRaises(ValueError):
             blocks.body(dict(self.data(), partitions=[]), "partitions:table")
 
+    def test_the_hardware_table_says_what_a_node_of_each_partition_has(self):
+        rows = [
+            {"name": "cpu", "nodes": 20, "gpus": 0, "gpu_types": [], "cpus": 112, "memory_mb": 515072},
+            {"name": "big", "nodes": 2, "gpus": 8, "gpu_types": ["a100"], "cpus": 256, "memory_mb": 2063360},
+        ]
+        got = blocks.body(dict(self.data(), partitions=rows), "partitions:hardware").splitlines()
+        self.assertEqual(
+            got,
+            [
+                "| 파티션 | 노드 | 노드마다 CPU | 노드마다 메모리 | 노드마다 GPU |",
+                "|---|---|---|---|---|",
+                "| `cpu` | 20대 | 112개 | 503 GiB | - |",
+                "| `big` | 2대 | 256개 | 2,015 GiB | A100 8장 |",
+            ],
+        )
+        cpu_only = blocks.body(dict(self.data(), partitions=rows[:1]), "partitions:hardware").splitlines()[0]
+        self.assertEqual(cpu_only, "| 파티션 | 노드 | 노드마다 CPU | 노드마다 메모리 |")
+        with self.assertRaises(ValueError):
+            blocks.body(dict(self.data(), partitions=[dict(rows[0], cpus=0)]), "partitions:hardware")
+
     def test_the_qos_table_tells_how_a_job_gets_each(self):
         """2026-12-14: a page typed its QoS by hand; the table comes from the accounting
         file, how a job gets each from the submit policy."""
