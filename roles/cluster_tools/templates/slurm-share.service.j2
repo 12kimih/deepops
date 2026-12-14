@@ -1,0 +1,19 @@
+{{ ansible_managed | comment }}
+# roles/cluster_tools: the host's shared Slurm read (cluster_tools.slurm_share), started
+# by its socket; it leaves after a minute without a request.
+[Unit]
+Description=Slurm reads shared by everyone on this host (deepops)
+Requires={{ _cluster_tools_share_unit }}.socket
+# It runs cluster_tools: a new release of the package restarts it (roles/cluster_tools_lib).
+X-Imports-Cluster-Tools=yes
+
+[Service]
+ExecStart={{ _cluster_tools_share_command }} --max-age {{ cluster_tools_slurm_share_max_age }}
+# An account of its own for as long as it runs, so no person writes what the others read;
+# Slurm's client needs no more than any user's: its config and munged's socket.
+DynamicUser=yes
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=

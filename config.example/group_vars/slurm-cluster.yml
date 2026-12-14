@@ -666,6 +666,10 @@ hpcsdk_install_in_path: false
 # command line still has the last word, -a shows what they hide.
 #cluster_tools_command_defaults:  # example
 #  sq: {queue: all, users: false, teams: false, cpu_nodes: false}
+# One read of Slurm's nodes, partitions and jobs for everyone on a host, reused for this
+# many seconds (a socket-started service, cluster_tools.slurm_share), so people watching
+# `sq` together cost slurmctld what one does; 0 none.
+#cluster_tools_slurm_share_max_age: 2
 
 # Commands and libraries published before the role recorded what it publishes, to remove
 # from every host (for example a command a site has retired).

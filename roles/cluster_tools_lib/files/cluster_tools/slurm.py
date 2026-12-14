@@ -13,6 +13,7 @@ Python 3.9 or newer, standard library only.
 import json
 import os
 import re
+import socket
 import sys
 
 from . import proc
@@ -209,8 +210,50 @@ def check(kind, data):
 
 def load(kind, *names):
     """Read QUERIES[KIND] from Slurm (only the records NAMES, when given), checked
-    against FIELDS[KIND]."""
-    return parse(kind, run(*QUERIES[kind][0], *names))
+    against FIELDS[KIND]: through the host's share when it has one for KIND."""
+    text = None if names else shared(kind)
+    return parse(kind, run(*QUERIES[kind][0], *names) if text is None else text)
+
+
+# --- The host's share -------------------------------------------------------------
+# The reads that are the same whoever asks (every node, partition and job, --all), made
+# once for everyone on the host by cluster_tools.slurm_share at the unix socket
+# SHARE_SOCKET (roles/cluster_tools), so people watching `sq` together cost slurmctld
+# what one does. Its reply: "ok" and Slurm's JSON, "private" (Slurm shows each person
+# their own: each reads Slurm), or "error" and why. $CLUSTER_TOOLS_SLURM_SHARE names
+# another socket, empty none (a check keeps its tools off the host's: tests/lib/host_guard).
+SHARE_SOCKET = "/run/slurm-share/slurm-share.sock"  # roles/cluster_tools _cluster_tools_share_socket
+SHARE_ENV = "CLUSTER_TOOLS_SLURM_SHARE"
+SHARED = ("nodes", "partitions", "jobs")
+
+
+def shared(kind):
+    """Slurm's reply to QUERIES[KIND] from the host's share; None where the caller reads
+    Slurm itself: KIND is not shared, the host has no share or it cannot be reached (a
+    service sandboxed away from it, one systemd stopped starting), or Slurm shows each
+    person their own. Failed when the share's read failed or it did not answer in time."""
+    path = os.environ.get(SHARE_ENV, SHARE_SOCKET)
+    if kind not in SHARED or not path or not os.path.exists(path):
+        return None
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        try:
+            sock.settimeout(TIMEOUT)
+            sock.connect(path)
+        except OSError:
+            return None
+        # The share reads Slurm within its own TIMEOUT before it answers.
+        sock.settimeout(TIMEOUT + 5)
+        try:
+            sock.sendall(kind.encode() + b"\n")
+            reply = b"".join(iter(lambda: sock.recv(1 << 16), b""))
+        except OSError as e:
+            raise Failed(f"the host's shared Slurm read ({path}): {e}") from None
+    head, _, body = reply.partition(b"\n")
+    if head == b"ok":
+        return body.decode()
+    if head == b"private":
+        return None
+    raise Failed(head.decode(errors="replace").partition(" ")[2] or f"{path}: no answer")
 
 
 def parse(kind, text):

@@ -81,3 +81,10 @@ per-person limit is this role's.
 slurmctld already limits how fast each user may send it requests (`SlurmctldParameters`
 `rl_enable`): `watch -n 0.5 squeue` gets slower answers, never more of them. People
 watch the queue with `sq -i <seconds>` instead.
+
+The cluster commands (`sq`, `qos`, `usage`) read Slurm's nodes, partitions and jobs
+through one read per host, made by a service its socket starts as an account of its own
+and reused for `cluster_tools_slurm_share_max_age` seconds (2, the shortest interval
+`sq -i` takes; 0 none; `cluster_tools.slurm_share`, `roles/cluster_tools`): people
+running `sq` together, `watch sq` included, cost slurmctld one read every 2 seconds.
+Where `PrivateData` hides nodes, partitions or jobs, each command reads Slurm itself.

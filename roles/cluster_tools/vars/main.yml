@@ -17,6 +17,14 @@ _cluster_tools_reserve_memory: "{{ _cluster_tools_reserve.memory | default(0, tr
 _cluster_tools_reserve_on: "{{ _cluster_tools_reserve_cpus | int > 0 or _cluster_tools_reserve_memory not in ['', '0'] }}"
 _cluster_tools_reserve_command: /usr/local/libexec/login-reserve
 _cluster_tools_reserve_service: login-reserve.service
+# The host's shared Slurm read (cluster_tools.slurm_share): its socket is the one the
+# tools ask (cluster_tools.slurm.SHARE_SOCKET).
+_cluster_tools_share_on: >-
+  {{ cluster_tools_slurm_share_max_age | float > 0 and 'slurm-cluster' in group_names
+     and cluster_tools_commands | length > 0 }}
+_cluster_tools_share_socket: /run/slurm-share/slurm-share.sock
+_cluster_tools_share_command: /usr/local/libexec/slurm-share
+_cluster_tools_share_unit: slurm-share
 # {login: {uid, limits}}: the people whose role gives them login limits of their own.
 _cluster_tools_slice_people: >-
   {{ people | default({}) | people_slice_limits(cluster_tools_user_slice_role_limits)
@@ -43,6 +51,9 @@ _cluster_tools_fixed_items:
   - "dir:{{ cluster_tools_user_slice_dir }}"
   - "file:{{ _cluster_tools_reserve_command }}"
   - "file:/etc/systemd/system/{{ _cluster_tools_reserve_service }}"
+  - "file:{{ _cluster_tools_share_command }}"
+  - "file:/etc/systemd/system/{{ _cluster_tools_share_unit }}.socket"
+  - "file:/etc/systemd/system/{{ _cluster_tools_share_unit }}.service"
   - "file:{{ cluster_tools_manifest }}"
   - "file:{{ cluster_tools_lib_manifest }}"
   - "file:{{ user_environment_cpus_command }}"

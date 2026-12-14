@@ -12,7 +12,8 @@ checks ran, and nothing recorded by whom (2026-12).
                     command of COMMANDS the host has is tests/lib/host_guard.sh, which
                     refuses and records the call, and DOCKER_HOST/CONTAINER_HOST naming
                     a socket that does not exist, for a command run by its full path
-                    and for the API clients
+                    and for the API clients; and no shared Slurm read for the cluster
+                    tools (CLUSTER_TOOLS_SLURM_SHARE empty)
     real(NAME)      the host's command itself, for the few tests that aim it at something of
                     their own
     path(REST)      for a test that builds a PATH of its own from the host's directories:
@@ -70,6 +71,8 @@ def environment(where=None):
         REAL_HOST: os.environ.get("DOCKER_HOST", ""),
         "DOCKER_HOST": NOWHERE,
         "CONTAINER_HOST": NOWHERE,
+        # The cluster tools' shared Slurm read (cluster_tools.slurm.SHARE_ENV).
+        "CLUSTER_TOOLS_SLURM_SHARE": "",
     }
 
 

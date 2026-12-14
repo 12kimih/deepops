@@ -1,0 +1,78 @@
+---
+# The host's one shared Slurm read (cluster_tools.slurm_share): a socket systemd keeps,
+# and the service the first request starts. Off (cluster_tools_slurm_share_max_age 0, no
+# command published, or no Slurm here) takes both away; the tools then read Slurm
+# themselves.
+- name: Install the shared Slurm read's command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _cluster_tools_share_command }}"
+      module: cluster_tools.slurm_share
+  when: _cluster_tools_share_on | bool
+
+- name: Install the shared Slurm read's units
+  ansible.builtin.template:
+    src: "slurm-share.{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ _cluster_tools_share_unit }}.{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [socket, service]
+  register: cluster_tools_share_units
+  when: _cluster_tools_share_on | bool
+
+# A running service keeps its old settings: stopped, the next request starts it anew.
+- name: Stop the shared Slurm read on its old settings
+  systemd_unit:
+    name: "{{ _cluster_tools_share_unit }}.service"
+    state: stopped
+    daemon_reload: true
+  when:
+    - _cluster_tools_share_on | bool
+    - cluster_tools_share_units is changed
+
+- name: Listen for the shared Slurm reads
+  systemd_unit:
+    name: "{{ _cluster_tools_share_unit }}.socket"
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: _cluster_tools_share_on | bool
+
+- name: Look for a shared Slurm read an earlier run installed
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ _cluster_tools_share_unit }}.socket"
+  register: cluster_tools_share_was
+  when: not _cluster_tools_share_on | bool
+
+- name: Withdraw the shared Slurm read
+  when:
+    - not _cluster_tools_share_on | bool
+    - cluster_tools_share_was.stat.exists
+  block:
+    - name: Stop listening for the shared Slurm reads
+      systemd_unit:
+        name: "{{ _cluster_tools_share_unit }}.socket"
+        enabled: false
+        state: stopped
+
+    - name: Stop the shared Slurm read
+      systemd_unit:
+        name: "{{ _cluster_tools_share_unit }}.service"
+        state: stopped
+
+    - name: Remove the shared Slurm read's units and command
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "/etc/systemd/system/{{ _cluster_tools_share_unit }}.socket"
+        - "/etc/systemd/system/{{ _cluster_tools_share_unit }}.service"
+        - "{{ _cluster_tools_share_command }}"
+
+    - name: Reload systemd after the shared Slurm read's units went
+      systemd_unit:
+        daemon_reload: true

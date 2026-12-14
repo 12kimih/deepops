@@ -350,6 +350,9 @@
     state: absent
   when: _cluster_tools_slice_limits | length == 0
 
+- name: Share one Slurm read among everyone on the host
+  ansible.builtin.include_tasks: slurm_share.yml
+
 # A login node's own CPUs and memory for its system: sized on the host at every boot (an
 # image is built elsewhere), so the command runs from a unit, not from here.
 - name: Install the command that keeps a login node's CPUs and memory for its system

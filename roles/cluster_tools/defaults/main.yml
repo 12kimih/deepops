@@ -144,3 +144,9 @@ cluster_tools_user_slice_role_limits: {}
 # cluster_tools_system_reserve goes over these key by key; 0 keeps none of that kind.
 cluster_tools_system_reserve_defaults: {cpus: 8, memory: 32G}
 cluster_tools_system_reserve: {}
+
+# One read of Slurm's nodes, partitions and jobs for everyone on a host, reused for this
+# many seconds (cluster_tools.slurm_share, started by its socket when a command asks), so
+# people watching `sq` together cost slurmctld what one does: on each Slurm host that
+# publishes a command. The shortest interval `sq -i` takes (owner 2026-12-13); 0 none.
+cluster_tools_slurm_share_max_age: 2
