@@ -24,6 +24,7 @@
   become_method: ansible.builtin.sudo
   tags:
     - cluster-sudoers
+    - people
   roles:
     - role: proxy_defaults
     - role: cluster_sudoers

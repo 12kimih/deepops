@@ -262,7 +262,7 @@ slurm_contain_ssh: true
 # name at least one operator: pam_slurm_adopt also refuses on its own failures
 # (action_adopt_failure and action_generic_failure deny, tasks/node-access.yml), and only
 # this list, evaluated before it, lets an operator in then.
-slurm_allow_ssh_user: "{{ people | people_with_role('admin') }}"
+slurm_allow_ssh_user: "{{ people_admins }}"
 slurm_db_username: slurm
 # The accounting database's server settings (MariaDB), which accounting.html asks to
 # review before slurmdbd first runs and upgrades.html before each upgrade (the database

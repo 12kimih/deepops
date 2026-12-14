@@ -52,7 +52,7 @@ directory gives every node the same answer by every path.
    The directory server publishes it (`nis_server` renders `/etc/netgroup` and rebuilds
    the maps; `ldap_server` writes a `nisNetgroup` entry). Membership is **declarative**
    -- deleting a name here revokes that person's sudo on the next run. In practice the
-   users are `cluster_admins`, from the people roster.
+   users are `people_admins`, the roster's role admin.
 
 2. Name it once in `config/group_vars/all.yml`:
 
@@ -91,8 +91,9 @@ ansible-playbook -l <one-node> playbooks/generic/cluster-sudoers.yml
 untouched, so a **local** account that is in the local `sudo` group *and* has a local
 password entry keeps sudo even if the directory is unreachable. Set
 `cluster_sudoers_local_groups: ["{{ deepops_admin_group }}", adm]` (sudo, wheel on the RHEL family; adm reads every
-log), `cluster_sudoers_local_members` (normally the netgroup's member list) and
-`cluster_sudoers_local_people` (every login the roster names, `{{ people | list }}`), and
+log); `cluster_sudoers_local_members` (by default the roster's administrators,
+`people_admins`) and `cluster_sudoers_local_people` (by default every login the roster
+names) need nothing more, and
 the role puts the listed administrators who have a local account on each node in those
 groups and takes everyone else the roster names out; someone taken off the list loses it
 on the next run. A member the roster does not name (a system account such as syslog in

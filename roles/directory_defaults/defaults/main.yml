@@ -78,7 +78,7 @@ directory_netgroups_allow_empty: false
 #
 #   directory_netgroups:
 #     - name: "{{ cluster_sudoers_netgroup }}"
-#       users: "{{ cluster_admins }}"
+#       users: "{{ people_admins }}"
 directory_netgroups: []
 
 # Name-service caches no node runs: nscd keeps answers up to an hour, so a revoked

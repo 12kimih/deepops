@@ -88,7 +88,11 @@ class Role(unittest.TestCase):
         self.assertNotIn("_cluster_sudoers_local_groups", text)
         self.assertIn("cluster_sudoers_local_groups", text)
         defaults = (ROOT / "roles/cluster_sudoers/defaults/main.yml").read_text()
-        for name in ("cluster_sudoers_local_groups: []", "cluster_sudoers_local_people: []"):
+        for name in (
+            "cluster_sudoers_local_groups: []",
+            'cluster_sudoers_local_members: "{{ people_admins }}"',
+            'cluster_sudoers_local_people: "{{ people | list }}"',
+        ):
             self.assertIn(name, defaults)
 
     def test_the_plan_runs_in_ansible(self):
@@ -107,6 +111,7 @@ class Role(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "play.yml").write_text(play)
             env = unrecorded.env(ANSIBLE_FILTER_PLUGINS=str(ROOT / "plugins/filter"), ANSIBLE_STDOUT_CALLBACK="default",
+                                 ANSIBLE_CALLBACK_RESULT_FORMAT="json",  # ansible.cfg's yaml wraps lines
                                  ANSIBLE_LOCALHOST_WARNING="false", ANSIBLE_INVENTORY_UNPARSED_WARNING="false")  # fmt: skip
             done = subprocess.run([str(Path(sys.executable).parent / "ansible-playbook"), "-i", "localhost,", "-c",
                                    "local", str(Path(d) / "play.yml")], env=env, capture_output=True, text=True,

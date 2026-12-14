@@ -23,6 +23,7 @@ people_uid_max: 60000
 # from a forbidden thing (cluster_end_tunnels and the like); the deployers alone may
 # leave work running outside a job on a jobs-only host (roles/node_user_policy) and
 # reach outside the cluster unlimited (egress_policy_exempt_uids).
+people_admins: "{{ people | people_with_role('admin') }}"
 people_deployers: "{{ people | people_with_role('deployer') }}"
 
 # Where home directories live; a new account's home is created from /etc/skel.

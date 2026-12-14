@@ -50,8 +50,8 @@
 # stay everyone's on the login node, where they end at logout inside the user's limits;
 # node_user_policy_user_manager_users (a list) would restrict them to those users.
 #node_user_policy_manage_linger: true  # example
-#node_user_policy_linger_users: "{{ node_user_policy_jobs_only_keepers if node_user_policy_jobs_only | bool else people | people_with_role('admin') }}"
-#node_user_policy_cron_users: "{{ none if inventory_hostname in groups['slurm-login'] | default([]) else cluster_admins }}"  # example
+#node_user_policy_linger_users: "{{ node_user_policy_jobs_only_keepers if node_user_policy_jobs_only | bool else people_admins }}"
+#node_user_policy_cron_users: "{{ none if inventory_hostname in groups['slurm-login'] | default([]) else people_admins }}"  # example
 # A jobs-only host (the compute nodes that are no login node, by default): processes
 # outside a job only for node_user_policy_jobs_only_users (the roster's administrators),
 # crontabs, at jobs, user managers and lingering only for node_user_policy_jobs_only_keepers
@@ -59,7 +59,7 @@
 # installed before set aside (kept), and every other person's process outside a Slurm
 # job ended by roles/host_evidence (cluster_end_processes_outside_jobs).
 #node_user_policy_jobs_only: "{{ inventory_hostname in groups['slurm-node'] | default([]) and inventory_hostname not in groups['slurm-login'] | default([]) }}"
-#node_user_policy_jobs_only_users: "{{ people | people_with_role('admin') }}"
+#node_user_policy_jobs_only_users: "{{ people_admins }}"
 #node_user_policy_jobs_only_keepers: "{{ people_deployers }}"
 
 ################################################################################
@@ -420,8 +420,6 @@
 #model_cache_group: ""
 #model_cache_root: ""
 #model_cache_mode: "2750"
-# Administrators: sudo on every node and SSH to compute nodes without a job.
-#cluster_admins: "{{ people | people_with_role('admin') }}"  # example
 # Service accounts (Slurm, its package builder, EasyBuild, ...) and the groups they share,
 # with UIDs and GIDs fixed on every host, none of them a person's (roles/system_accounts
 # declares each). Name here only the numbers this site's hosts already use, as
@@ -574,7 +572,7 @@ docker_iptables_enabled: true
 # `sudo` group membership gives two different answers depending on how you arrived --
 # and `sudo` is gid 27, in the OS's own range, which no directory publishes. A netgroup
 # is matched by NAME through innetgr(3), so neither problem applies. The members are
-# cluster_admins (PEOPLE above), published by directory_netgroups in AUTH below.
+# people_admins (the roster's role admin, roles/people_defaults), published by directory_netgroups in AUTH below.
 #
 # BEFORE ENABLING: confirm a LOCAL account exists that is in the local sudo group and
 # has a local password, on every node. That is the break-glass path if the directory
@@ -591,11 +589,13 @@ docker_iptables_enabled: true
 #cluster_sudoers_nopasswd_logins: []
 #cluster_sudoers_nopasswd_logins: [deploy]  # example
 # The administrators' local groups (deepops_admin_group, the stock rule's: sudo, wheel
-# on the RHEL family; adm to read every log), their members, and the roster's logins the
-# role may take out (a system account in them, syslog in adm, stays).
+# on the RHEL family; adm to read every log), their members (the roster's
+# administrators), and the roster's logins the role takes out (a system account in them,
+# syslog in adm, stays).
+#cluster_sudoers_local_groups: []
 #cluster_sudoers_local_groups: ["{{ deepops_admin_group }}", adm]  # example
-#cluster_sudoers_local_members: "{{ cluster_admins }}"  # example
-#cluster_sudoers_local_people: "{{ people | list }}"  # example
+#cluster_sudoers_local_members: "{{ people_admins }}"
+#cluster_sudoers_local_people: "{{ people | list }}"
 # Local groups the administrators alone may hold, roster or none: every other account
 # with a person's UID is taken out (docker: its socket is root on the host).
 #cluster_sudoers_local_exclusive_groups: []
@@ -718,7 +718,7 @@ docker_iptables_enabled: true
 # GID range applies. Administrator sudo is the main case (cluster_sudoers_netgroup).
 #directory_netgroups:  # example
 #  - name: "{{ cluster_sudoers_netgroup }}"
-#    users: "{{ cluster_admins }}"
+#    users: "{{ people_admins }}"
 
 # Kerberos configuration
 # Playbook: authentication

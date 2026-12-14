@@ -30,14 +30,14 @@ cluster_sudoers_netgroup: ""
 # directory is down and nothing is cached (a directory-only account may not log in then), and adm,
 # which reads every log (auth.log, the journal; owner 2026-12-02). Each run puts in
 # every administrator with a LOCAL account on this node (cluster_sudoers_local_members,
-# usually the netgroup's members) and takes out everyone else the roster names
+# the roster's administrators) and takes out everyone else the roster names
 # (cluster_sudoers_local_people, every login it lists, those who left too): someone
-# taken off the members loses it on the next run. A member the roster does not name
-# stays: a system account (syslog in adm) or one a package added. Empty = no group is
-# touched.
+# taken off the members, or added to a group by hand, loses it on the next run. A
+# member the roster does not name stays: a system account (syslog in adm) or one a
+# package added. Empty = no group is touched.
 cluster_sudoers_local_groups: []
-cluster_sudoers_local_members: []
-cluster_sudoers_local_people: []
+cluster_sudoers_local_members: "{{ people_admins }}"
+cluster_sudoers_local_people: "{{ people | list }}"
 # Local groups whose membership is root's own and so the administrators' alone: docker,
 # whose socket starts containers as root ("only trusted users should be allowed to
 # control your Docker daemon", Docker's security guide). Each run puts in the

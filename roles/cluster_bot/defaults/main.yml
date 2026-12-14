@@ -55,7 +55,7 @@ cluster_bot_sha256:
 # Who the bot knows: cluster user -> Slack member ID, and the administrators (cluster
 # users) who approve the requests that wait for them.
 cluster_bot_members: "{{ slack_members }}"
-cluster_bot_admins: "{{ people | default({}) | people_with_role('admin') }}"
+cluster_bot_admins: "{{ people_admins }}"
 
 # Days before a deadline the person it concerns gets a DM, once each: a person's last day
 # (`ends` in the roster: what stops when, and to move their files away while they can
