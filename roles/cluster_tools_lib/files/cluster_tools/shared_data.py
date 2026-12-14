@@ -36,18 +36,22 @@ everyone), its sha256 checked when one was given, and it may not grow past MAX_B
 
 The ledger records each entry: who asked, from where, its size and checksum, and when it
 came. Every change of it is one locked step. The listing adds when each entry was last
-used, read from its files the way every cleanup on the cluster reads it
-(cluster_tools.cleanup last_use: the latest of access, modification and change time), which
-cluster_bot.data's cleanup goes by, and the cleanup's mode ("cleanup", enforce, report
-or off: cluster_tools.enforcement; remove refuses but on enforce) with whether the
-filesystem records reads at all ("clock_known", "clock": cluster_tools.cleanup
-clock_known reads the mount table: never on noatime). Even where it does, a read an NFS
-client serves from its own cache never reaches the server: nfs(5), "File timestamp
-maintenance": "application reads, which normally update atime, are not reflected to
-the server where a file's atime is actually maintained". Only the first read on a node
-without the file cached does, and relatime records it once the access time is a day old.
-A model or dataset read daily from the same nodes' caches can therefore look unused
-(docs/slurm-cluster/shared-space.md).
+used ("used", which cluster_bot.data's cleanup goes by), the cleanup's mode ("cleanup",
+enforce, report or off: cluster_tools.enforcement; remove refuses but on enforce) and its
+clock ("clock") with whether it is known ("clock_known", "clock_how").
+
+A read an NFS client serves from its own cache never reaches the server: nfs(5), "File
+timestamp maintenance": "application reads, which normally update atime, are not
+reflected to the server where a file's atime is actually maintained", so a model read
+daily from the same nodes' caches looks unused by its access time. Where the hosts' open
+watch runs (roles/shared_data_watch: every host that mounts the data records each open
+its processes make), the clock is "watch": the newest open over all of them, from
+Prometheus, known only while every one of them reports (watched). Elsewhere it is the
+files' own times the way every cleanup on the cluster reads them (cluster_tools.cleanup
+last_use: the latest of access, modification and change time), known where the
+filesystem records reads at all (cluster_tools.cleanup clock_known reads the mount table:
+never on noatime). Either way "used" is never before the files' own times nor the
+entry's arrival. docs/slurm-cluster/shared-space.md.
 
 Whose each part of the data is, is the ledger's fact: an entry is its requester's, as
 long as they are one of PEOPLE (the roster's active people; none: everyone who asked).
@@ -98,7 +102,7 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 
-from . import bot_serve, cleanup, config, enforcement, logins, proc, shared_data_adopt
+from . import bot_serve, cleanup, config, enforcement, logins, proc, prometheus, shared_data_adopt
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun, NoAnswer
 from .files import write_atomic, write_textfile
@@ -116,6 +120,10 @@ STARTED_BY = 2 * START_TIMEOUT
 # The bot gives up on a listing after 120 s, and the command it started would go on
 # reading a disk that is already behind: it ends itself before that.
 LIST_LIMIT = 100
+# The clock of the hosts' open watch (roles/shared_data_watch), and how long a host may go
+# unheard: ten of its saves, past a restart and a missed scrape.
+WATCH = "watch"
+WATCH_FRESH = 600
 # A download is refused on sizes older than this: the hourly metrics run stopped.
 MEASURED_WITHIN = 86400
 # The files looked at per entry when reading its last use: an entry is a download kept as
@@ -140,7 +148,9 @@ CONFIG_KEYS = {
 # people: the roster's active logins (absent or [], no roster: whoever asked is taken as
 # active). declared: the "kind/name" another role of the site writes.
 # cleanup: the cleanup's mode (cluster_tools.enforcement SETTINGS), enforce when absent.
-CONFIG_OPTIONAL = {"people": list, "declared": list, "cleanup": str}
+# watch: each host's open watch (roles/shared_data_watch), {"prometheus": URL, "hosts":
+# [the hosts it runs on]}; absent or no hosts, the files' access clock.
+CONFIG_OPTIONAL = {"people": list, "declared": list, "cleanup": str, "watch": dict}
 # owners: a list written by hand; the ledger says whose each entry is (2026-12-04).
 # bot_service: whether the listing's stamp was exported; the bot's round records its own
 # success now (2026-12-10).
@@ -170,6 +180,17 @@ def load_config(path):
         raise config.ConfigError(f"{path}: root is an absolute path and kinds are plain names")
     if cfg["budget"] < 1 or not 0 < cfg["warn_fraction"] <= 1:
         raise config.ConfigError(f"{path}: budget is 1 or more and warn_fraction in (0, 1]")
+    watch = cfg.get("watch")
+    if watch and not (
+        isinstance(watch.get("prometheus"), str)
+        and isinstance(watch.get("hosts"), list)
+        and all(isinstance(h, str) and h for h in watch["hosts"])
+        and set(watch) == {"prometheus", "hosts"}
+        and (watch["prometheus"] or not watch["hosts"])
+    ):
+        raise config.ConfigError(
+            f"{path}: watch is {{prometheus: URL, hosts: [names]}}, a URL when hosts are named"
+        )
     return cfg
 
 
@@ -381,19 +402,53 @@ def last_used(cfg, entry):
     return int(newest)
 
 
-def listing(cfg, clock_known=cleanup.clock_known):
+def watched(watch, now, api=None):
+    """({"kind/name": when last opened}, known, how): the newest open of each entry over
+    the hosts' open watches, as Prometheus has them. Known only while every host of
+    WATCH["hosts"] reported within WATCH_FRESH: a host not heard from may be opening
+    anything."""
+    api = api or prometheus.Prometheus(watch["prometheus"])
+    try:
+        beats = api.query("shared_data_watch_last_success_timestamp_seconds")
+        opens = api.query("max by (entry) (shared_data_watch_last_open_timestamp_seconds)")
+    except prometheus.Error as e:
+        return {}, False, f"Prometheus: {e}"
+    heard = {}
+    for r in beats:
+        host = r["metric"].get("host", "")
+        heard[host] = max(heard.get(host, 0.0), float(r["value"][1]))
+    times = {r["metric"]["entry"]: int(float(r["value"][1])) for r in opens if r["metric"].get("entry")}
+    late = [h for h in watch["hosts"] if now - heard.get(h, 0.0) > WATCH_FRESH]
+    if late:
+        return times, False, "no open watch heard from " + ", ".join(late)
+    return times, True, f"the open watch on {len(watch['hosts'])} hosts"
+
+
+def use_clock(cfg, now, clock_known=None, api=None):
+    """(opens, clock, known, how): the hosts' open watch where it runs (watched), else the
+    access clock where the filesystem records it (cleanup.clock_known)."""
+    watch = cfg.get("watch") or {}
+    if watch.get("hosts"):
+        opens, known, how = watched(watch, now, api)
+        return opens, WATCH, known, how
+    known, how = (clock_known or cleanup.clock_known)(cfg["root"], cleanup.ACCESS)
+    return {}, cleanup.ACCESS, known, how
+
+
+def listing(cfg, clock_known=None, now=None, api=None):
     """The ledger, each finished entry with when it was last used ("used"), the usage
-    against the budget, the cleanup's mode and whether the access clock is recorded on
-    the data's filesystem (CLOCK_KNOWN, cleanup.clock_known)."""
+    against the budget, the cleanup's mode and whether its clock is known: the hosts'
+    open watch where it runs (watched), else the access clock where the data's
+    filesystem records it (CLOCK_KNOWN, cleanup.clock_known)."""
+    opens, clock, known, how = use_clock(cfg, time.time() if now is None else now, clock_known, api)
     entries = read_ledger(cfg)
-    for entry in entries.values():
+    for name, entry in entries.items():
         entry.pop("uses", None)  # recorded by a button before the access times counted
         if entry.get("state") == "done":
-            entry["used"] = last_used(cfg, entry)
+            entry["used"] = max(last_used(cfg, entry), opens.get(name, 0))
     kinds = measured(cfg, entries)
-    known, how = clock_known(cfg["root"], cleanup.ACCESS)
     return {"entries": entries, "kinds": kinds, "used": sum(kinds.values()), "budget": cfg["budget"],
-            "cleanup": cfg.get("cleanup", enforcement.ENFORCE), "clock": cleanup.ACCESS, "clock_known": known, "clock_how": how}  # fmt: skip
+            "cleanup": cfg.get("cleanup", enforcement.ENFORCE), "clock": clock, "clock_known": known, "clock_how": how}  # fmt: skip
 
 
 def unit_name(kind, name):
@@ -639,10 +694,10 @@ def mount_of(path):
     return path
 
 
-def metrics(cfg, now, clock_known=cleanup.clock_known):
+def metrics(cfg, now, clock_known=None, api=None):
     values = {
         key("shared_data_entries"): len(read_ledger(cfg)),
-        key("shared_data_clock_known"): int(clock_known(cfg["root"], cleanup.ACCESS)[0]),
+        key("shared_data_clock_known"): int(use_clock(cfg, now, clock_known, api)[2]),
         key("shared_data_last_success_timestamp_seconds"): int(now),
     }
     labels = {"filesystem": mount_of(cfg["root"]), "project": cfg["project"]}

@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: shared_data_watch_state in ['present', 'absent', 'kept']
+    fail_msg: "shared_data_watch_state must be present, absent or kept, not {{ shared_data_watch_state }}."
+    quiet: true
+
+- name: "Make shared_data_watch {{ shared_data_watch_state }}"
+  ansible.builtin.include_tasks: "{{ shared_data_watch_state }}.yml"
+  when: shared_data_watch_state != 'kept'

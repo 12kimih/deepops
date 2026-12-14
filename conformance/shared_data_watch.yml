@@ -1,0 +1,49 @@
+---
+# The shared data's open watch (roles/shared_data_watch): deepops' program on the
+# kernel's fanotify API, Linux 6.8 of Ubuntu 24.04. The requirements come from the
+# Linux man-pages of the calls and from runs on a host of this kernel (an NFS directory
+# and a local ext4 one, root, a probe script), read and run for this record.
+upstreams:
+  - name: Linux fanotify
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04]
+    roles: [shared_data_watch]
+    release_notes: https://documentation.ubuntu.com/release-notes/
+    documents:
+      - {url: https://man7.org/linux/man-pages/man2/fanotify_init.2.html, title: "fanotify_init(2)", read: 2026-12-15}
+      - {url: https://man7.org/linux/man-pages/man2/fanotify_mark.2.html, title: "fanotify_mark(2)", read: 2026-12-15}
+      - {url: https://man7.org/linux/man-pages/man7/fanotify.7.html, title: "fanotify(7)", read: 2026-12-15}
+      - {url: https://man7.org/linux/man-pages/man2/name_to_handle_at.2.html, title: "name_to_handle_at(2)", read: 2026-12-15}
+      - {url: https://man7.org/linux/man-pages/man5/nfs.5.html, title: "nfs(5), File timestamp maintenance", read: 2026-12-15}
+    requirements:
+      - id: every-client
+        text: 'nfs(5): "application reads, which normally update atime, are not reflected to the server where a file''s atime is actually maintained"; fanotify(7): it "does not catch remote events that occur on network filesystems". So the watch runs on every host that mounts the data, the server too, and the cleanup takes the newest open over all of them.'
+        source: https://man7.org/linux/man-pages/man7/fanotify.7.html
+        code: [roles/deploy_defaults/vars/main.yml#shared_data_watch, roles/cluster_tools_lib/files/cluster_tools/shared_data.py#def watched]
+        verdict: conforms
+      - id: handles-no-fd
+        text: 'FAN_REPORT_FID: "The file descriptor that is used to represent the object correlated to an event is instead substituted with a file handle"; FAN_REPORT_DFID_NAME is "a synonym for (FAN_REPORT_DIR_FID|FAN_REPORT_NAME)". No file is opened per event, so the watch makes no NFS request of its own.'
+        source: https://man7.org/linux/man-pages/man2/fanotify_init.2.html
+        code: [roles/shared_data_watch/files/shared-data-watch.py#INIT_FLAGS]
+        verdict: conforms
+      - id: inode-marks-zero-fsid
+        text: 'ENODEV: a filesystem "that reports zero fsid"; "Since Linux 6.8, this error can be returned when trying to add a mount or filesystem mark". NFS reports a zero fsid (statfs on an nfs4 mount: 0, 0), so only inode marks report handles there, from Linux 6.8: an inode mark on an NFS directory with FAN_REPORT_DFID_NAME took and reported an open on Linux 6.8.'
+        source: https://man7.org/linux/man-pages/man2/fanotify_mark.2.html
+        code: ["roles/shared_data_watch/tasks/present.yml#Refuse a kernel older than 6.8", roles/shared_data_watch/files/shared-data-watch.py#MARK_MASK]
+        verdict: conforms
+      - id: not-recursive
+        text: 'FAN_EVENT_ON_CHILD: "Events for the immediate children of marked directories shall be created"; "events are not generated for children of the subdirectories of marked directories". Every directory of the data is marked, and the tree is read again every rescan for directories made since (one made on another host is a remote event).'
+        source: https://man7.org/linux/man-pages/man2/fanotify_mark.2.html
+        code: ["roles/shared_data_watch/files/shared-data-watch.py#def scan", roles/shared_data_watch/defaults/main.yml#shared_data_watch_rescan_seconds]
+        verdict: conforms
+      - id: handle-match
+        text: 'AT_HANDLE_FID: "the returned file_handle is needed to identify the filesystem object, and not for opening the file later". The handle name_to_handle_at gives a marked directory equals the one its events carry: checked on an NFS and an ext4 directory on Linux 6.8.'
+        source: https://man7.org/linux/man-pages/man2/name_to_handle_at.2.html
+        code: ["roles/shared_data_watch/files/shared-data-watch.py#AT_HANDLE_FID"]
+        verdict: conforms
+      - id: overflow
+        text: 'FAN_Q_OVERFLOW: "The event queue exceeded the limit on number of events"; the events past it are lost, so every entry counts as opened at that moment.'
+        source: https://man7.org/linux/man-pages/man7/fanotify.7.html
+        code: ["roles/shared_data_watch/files/shared-data-watch.py#FAN_Q_OVERFLOW"]
+        verdict: conforms

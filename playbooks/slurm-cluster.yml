@@ -278,6 +278,12 @@
   vars:
     deepops_phase: install
 
+# After the node exporter, whose textfile directory it writes.
+- name: Watch when the shared data is opened, on every host that mounts it
+  import_playbook: slurm-cluster/shared-data-watch.yml
+  vars:
+    deepops_phase: install
+
 - name: Install monitoring exporters | Install prometheus IPMI exporter
   import_playbook: slurm-cluster/prometheus-ipmi-exporter.yml
   vars:
@@ -733,6 +739,11 @@
 
 - name: Remove the SSH session limit where it is no longer wanted
   import_playbook: generic/ssh-rate.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the shared data's open watch where it is no longer wanted
+  import_playbook: slurm-cluster/shared-data-watch.yml
   vars:
     deepops_phase: remove
 

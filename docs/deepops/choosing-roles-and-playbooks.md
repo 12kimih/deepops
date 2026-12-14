@@ -173,6 +173,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `login_private_dirs` | `login_private_dirs` | `server_enable_login_private_dirs`, `slurm_enable_login_private_dirs` | `slurm-login`, `server-cluster` | - | with its switch |
 | `ssh_rate` | `ssh_rate` | `server_enable_ssh_rate`, `slurm_enable_ssh_rate` | `slurm-login`, `server-cluster` | - | with its switch |
 | `shared_space` | `shared_space` | `slurm_enable_shared_space` | the first `slurm-nfs` | - | with its switch |
+| `shared_data_watch` | `shared_data_watch` | `slurm_enable_shared_space` | the first `slurm-nfs`, `slurm-nfs-client` | `node_exporter` | with its switch |
 | `scratch_space` | `scratch_space` | `slurm_enable_scratch_space` | `scratch-server` | - | with its switch |
 | `storage_scale_client` | `storage_scale_client` | `slurm_enable_storage_scale_client` | `storage-scale-client`, `warewulf-image` | - | explicit |
 | `warewulf` | `warewulf` | `slurm_enable_warewulf` | the first `warewulf-server` | - | explicit |

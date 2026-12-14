@@ -755,10 +755,10 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: k, instance: "k:9100"}
             exp_annotations:
-              evidence: "Entries: 3."
+              evidence: "Entries: 3. Open watch last heard: no data."
               dashboard: "d/storage-io?"
-              summary: "The shared data's filesystem on k records no reads"
-              description: "It is mounted noatime, so the cleanup cannot tell what is used and sends no notice and removes nothing: mount it relatime (host_baseline_mount_options)."
+              summary: "The shared data cleanup on k cannot tell what is used"
+              description: "It sends no notice and removes nothing. Where the open watch runs, a host of it is not heard from (SharedDataWatchSilent names it); elsewhere the data's filesystem is mounted noatime: mount it relatime (host_baseline_mount_options)."
       - eval_time: 2h
         alertname: SharedDataUsageStale
         exp_alerts: []
@@ -780,6 +780,25 @@ tests:
               dashboard: "d/storage-io?"
               summary: "The shared data's usage on g has never been exported"
               description: "`journalctl -u shared-data-metrics` and `systemctl list-timers shared-data-metrics.timer` on the host."
+
+  - name: an entry with a directory the open watch cannot mark is said after a day
+    interval: 1h
+    input_series:
+      - series: 'shared_data_watch_unmarked_entries{host="u", instance="u:9100"}'
+        values: '2x30'
+    alert_rule_test:
+      - eval_time: 23h
+        alertname: SharedDataWatchUnmarked
+        exp_alerts: []
+      - eval_time: 25h
+        alertname: SharedDataWatchUnmarked
+        exp_alerts:
+          - exp_labels: {severity: info, host: u, instance: "u:9100"}
+            exp_annotations:
+              evidence: "2 entries."
+              dashboard: "d/storage-io?"
+              summary: "2 shared data entries on u have a directory the open watch cannot mark"
+              description: "Those entries count as used at every rescan and are never cleaned up: make their directories readable by everyone (the shared data is public), or see `journalctl -u shared-data-watch` on the host."
 
   - name: a periodic job installed on a host that never reports warns after its window
     interval: 1h

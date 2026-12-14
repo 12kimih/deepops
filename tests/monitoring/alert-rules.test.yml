@@ -4138,3 +4138,36 @@ tests:
               evidence: "Works: private_dirs done 0. Closed until: 1970-01-02 01:00:00 +0000 UTC."
               summary: "The maintenance window maintenance is held: the cluster stays closed"
               description: "`journalctl -u maintenance-window` on m3 says why, as does the administrators' channel. After seeing to it, `maintenance-window <config> works` finishes and opens."
+
+  - name: the shared data's open watch, silent or never heard, is said per host
+    interval: 1m
+    input_series:
+      - series: 'shared_data_watch_last_success_timestamp_seconds{host="s", instance="s:9100"}'
+        values: '0x40'
+      - series: 'node_systemd_unit_state{host="n", instance="n:9100", name="shared-data-watch.service", state="active"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: SharedDataWatchSilent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SharedDataWatchSilent
+        exp_alerts:
+          - exp_labels: {severity: warning, host: s, instance: "s:9100"}
+            exp_annotations:
+              evidence: "Last success 20m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/storage-io?"
+              summary: "The shared data's open watch on s has not reported for 10 minutes"
+              description: "The shared data cleanup pauses until it does: `systemctl status shared-data-watch` and `journalctl -u shared-data-watch` on the host."
+      - eval_time: 10m
+        alertname: SharedDataWatchNeverReported
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: SharedDataWatchNeverReported
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n, instance: "n:9100"}
+            exp_annotations:
+              evidence: "Units: shared-data-watch.service active. Host up for: no data."
+              dashboard: "d/storage-io?"
+              summary: "The shared data's open watch on n has never reported"
+              description: "`systemctl status shared-data-watch` and `journalctl -u shared-data-watch` on the host."

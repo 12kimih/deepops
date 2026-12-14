@@ -1666,13 +1666,39 @@ Evidence: Units, Host up for.
 
 ### SharedDataCleanupClockUnknown
 
-The shared data's filesystem on {host} records no reads (severity `warning`)
+The shared data cleanup on {host} cannot tell what is used (severity `warning`)
 
-It is mounted noatime, so the cleanup cannot tell what is used and sends no notice and removes nothing: mount it relatime (host_baseline_mount_options).
+It sends no notice and removes nothing. Where the open watch runs, a host of it is not heard from (SharedDataWatchSilent names it); elsewhere the data's filesystem is mounted noatime: mount it relatime (host_baseline_mount_options).
 
-Evidence: Entries.
+Evidence: Entries, Open watch last heard.
 
-Why: The data's filesystem records no reads (noatime): the cleanup judges nothing (cluster_tools.cleanup clock_known; the bot sends no notice, removes nothing).
+Why: The cleanup's clock is unknown: a host's open watch not heard from (the clock "watch", roles/shared_data_watch), or, where none runs, a filesystem that records no reads (noatime). The cleanup judges nothing: the bot sends no notice, removes nothing (cluster_tools.shared_data use_clock).
+
+### SharedDataWatchSilent
+
+The shared data's open watch on {host} has not reported for 10 minutes (severity `warning`)
+
+The shared data cleanup pauses until it does: `systemctl status shared-data-watch` and `journalctl -u shared-data-watch` on the host.
+
+Evidence: Units, Host up for.
+
+Why: A host's open watch (roles/shared_data_watch) silent: what its processes open goes unrecorded, so the cleanup's clock is unknown until it reports again.
+
+### SharedDataWatchNeverReported
+
+The shared data's open watch on {host} has never reported (severity `warning`, after `15m`)
+
+`systemctl status shared-data-watch` and `journalctl -u shared-data-watch` on the host.
+
+Evidence: Units, Host up for.
+
+### SharedDataWatchUnmarked
+
+{value} shared data entries on {host} have a directory the open watch cannot mark (severity `info`, after `1d`)
+
+Those entries count as used at every rescan and are never cleaned up: make their directories readable by everyone (the shared data is public), or see `journalctl -u shared-data-watch` on the host.
+
+Why: A directory the watch could not mark (root cannot read it there: its mode): the entry counts as opened at every rescan, so the cleanup never reaches it.
 
 ### SharedDataUsageNeverReported
 

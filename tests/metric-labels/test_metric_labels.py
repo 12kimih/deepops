@@ -111,6 +111,9 @@ PLAIN = {
 
 # (writer, label): why the value is no command line and no path under a home directory.
 REVIEWED = {
+    ("roles/shared_data_watch/files/shared-data-watch.py", "entry"): (
+        "a shared data entry, kind/name: a directory under the shared root, escaped as the format asks"
+    ),
     (CT + "host_evidence.py", "family"): "an nftables table's family in a ruleset deepops wrote (inet, arp)",
     (CT + "host_evidence.py", "server"): "a name server's address, as /etc/resolv.conf names it",
     (CT + "host_evidence.py", "table"): "an nftables table's name in a ruleset deepops wrote",

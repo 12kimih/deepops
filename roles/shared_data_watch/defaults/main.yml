@@ -1,0 +1,15 @@
+---
+# shared_data_watch -- when each entry of the shared data (<shared_space_root>/<kind>/
+# <name>) was last opened, on every host that mounts it: files/shared-data-watch.py marks
+# each of its directories with fanotify and exports node_exporter textfile metrics. A read
+# an NFS client serves from its cache never reaches the server's access time (nfs(5)), so
+# the shared data cleanup goes by the newest open over all hosts (cluster_tools.
+# shared_data). docs/slurm-cluster/shared-space.md.
+
+# present or absent (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components.
+shared_data_watch_state: present
+# How often the tree is read again for directories made since (one made on another host
+# makes no event here), and how often the times are saved and exported.
+shared_data_watch_rescan_seconds: 900
+shared_data_watch_save_seconds: 60

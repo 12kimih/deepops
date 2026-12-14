@@ -309,6 +309,9 @@ groups:
         labels: {component: serial_console, playbook: playbooks/generic/serial-console.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: shared_data_watch, playbook: playbooks/slurm-cluster/shared-data-watch.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: shared_space, playbook: playbooks/slurm-cluster/shared-space.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

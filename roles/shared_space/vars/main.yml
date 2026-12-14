@@ -41,6 +41,13 @@ _shared_space_data_cfg:
   cleanup: "{{ shared_space_data_cleanup | enforcement_mode('shared_space_data_cleanup') }}"
   textfile: "{{ _shared_space_data_textfile }}"
   textfile_kept: "{{ _shared_space_data_kept }}"
+  # The cleanup's clock: the open watch on every host that mounts the data
+  # (roles/shared_data_watch), the newest open over them; where it runs nowhere, or no
+  # Prometheus is named, the files' access clock.
+  watch:
+    prometheus: "{{ prometheus_url }}"
+    hosts: "{{ _shared_space_watch_hosts if prometheus_url | length > 0 else [] }}"
+_shared_space_watch_hosts: "{{ deepops_component_registry | component_hosts(groups, 'shared_data_watch', deepops_component_removals) }}"
 
 # What this component installs, for its record (roles/component_record): the shared
 # data's tool, its timer and the bot's service. Never the directories, the ledger or the

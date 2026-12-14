@@ -1,0 +1,20 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Record when each entry of the shared data is opened on this host
+RequiresMountsFor={{ shared_space_root }}
+# Before anyone can open a file at boot: a start after a person's process counts every
+# entry as opened now.
+Before=systemd-user-sessions.service slurmd.service
+
+[Service]
+Type=simple
+StateDirectory={{ _shared_data_watch_state_dir | basename }}
+# The directory may sit on /run, which is empty after a boot.
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _shared_data_watch_command }} {{ _shared_data_watch_config }}
+Restart=on-failure
+RestartSec=10
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

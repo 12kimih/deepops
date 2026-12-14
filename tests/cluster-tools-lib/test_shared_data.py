@@ -400,5 +400,82 @@ class Cleanup(SharedData):
             shared_data.load_config(path)
 
 
+class FakePrometheus:
+    def __init__(self, beats=None, opens=None, error=None):
+        self.beats, self.opens, self.error = beats or {}, opens or {}, error
+
+    def query(self, expr):
+        if self.error:
+            raise shared_data.prometheus.Error(self.error)
+        if expr.startswith("shared_data_watch_last_success"):
+            return [{"metric": {"host": h}, "value": [0, str(t)]} for h, t in self.beats.items()]
+        return [{"metric": {"entry": e}, "value": [0, str(t)]} for e, t in self.opens.items()]
+
+
+class WatchClock(unittest.TestCase):
+    """The hosts' open watch as the cleanup's clock (roles/shared_data_watch)."""
+
+    NOW = 1_800_000_000
+
+    def setUp(self):
+        SharedData.setUp(self)
+        self.cfg["watch"] = {"prometheus": "http://metrics:9090", "hosts": ["head", "node1"]}
+        where = os.path.join(self.root, "datasets", "set")
+        os.makedirs(where)
+        Path(where, "a.tar").write_text("x")
+        os.utime(Path(where, "a.tar"), (1000, 1000))
+        os.utime(where, (1000, 1000))
+        with shared_data.ledger(self.cfg) as doc:
+            doc["datasets/set"] = {
+                "kind": "datasets",
+                "name": "set",
+                "state": "done",
+                "requester": "alice",
+                "ended": 500,
+            }
+
+    def test_every_host_heard_the_newest_open_is_the_use(self):
+        api = FakePrometheus(
+            {"head": self.NOW - 30, "node1": self.NOW - 50}, {"datasets/set": self.NOW - DAY}
+        )
+        seen = shared_data.listing(self.cfg, now=self.NOW, api=api)
+        self.assertEqual((seen["clock"], seen["clock_known"]), ("watch", True))
+        self.assertEqual(seen["entries"]["datasets/set"]["used"], self.NOW - DAY)
+
+    def test_a_host_not_heard_or_no_prometheus_makes_the_clock_unknown(self):
+        for why, api, said in (
+            ("node1 silent", FakePrometheus({"head": self.NOW, "node1": self.NOW - 3600}), "node1"),
+            ("node1 never", FakePrometheus({"head": self.NOW}), "node1"),
+            ("no answer", FakePrometheus(error="connection refused"), "Prometheus"),
+        ):
+            with self.subTest(why):
+                seen = shared_data.listing(self.cfg, now=self.NOW, api=api)
+                self.assertFalse(seen["clock_known"])
+                self.assertIn(said, seen["clock_how"])
+
+    def test_the_use_is_never_before_the_files_own_times(self):
+        api = FakePrometheus({"head": self.NOW, "node1": self.NOW}, {"datasets/set": 10})
+        changed = int(os.stat(os.path.join(self.root, "datasets", "set", "a.tar")).st_ctime)
+        used = shared_data.listing(self.cfg, now=self.NOW, api=api)["entries"]["datasets/set"]["used"]
+        self.assertGreaterEqual(used, changed)
+
+    def test_no_hosts_is_the_access_clock(self):
+        self.cfg["watch"] = {"prometheus": "", "hosts": []}
+        seen = shared_data.listing(self.cfg, clock_known=lambda root, clock: (True, "relatime"))
+        self.assertEqual(seen["clock"], "access")
+
+    def test_the_metric_says_the_watch_clock(self):
+        api = FakePrometheus({"head": self.NOW})
+        shared_data.metrics(self.cfg, self.NOW, api=api)
+        self.assertIn("shared_data_clock_known{} 0", Path(self.cfg["textfile"]).read_text())
+
+    def test_the_watch_setting_is_checked_at_load(self):
+        path = os.path.join(os.path.dirname(self.cfg["ledger"]), "c.json")
+        for bad in ({"hosts": ["a"]}, {"prometheus": "", "hosts": ["a"]}, {"prometheus": "u", "hosts": [""]}):
+            Path(path).write_text(json.dumps({**self.cfg, "watch": bad}))
+            with self.assertRaises(shared_data.config.ConfigError):
+                shared_data.load_config(path)
+
+
 if __name__ == "__main__":
     unittest.main()

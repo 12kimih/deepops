@@ -18,19 +18,66 @@ groups:
           # evidence: stale('shared-data-metrics')
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
-      # The data's filesystem records no reads (noatime): the cleanup judges nothing
-      # (cluster_tools.cleanup clock_known; the bot sends no notice, removes nothing).
+      # The cleanup's clock is unknown: a host's open watch not heard from (the clock
+      # "watch", roles/shared_data_watch), or, where none runs, a filesystem that records
+      # no reads (noatime). The cleanup judges nothing: the bot sends no notice, removes
+      # nothing (cluster_tools.shared_data use_clock).
       - alert: SharedDataCleanupClockUnknown
         expr: shared_data_clock_known == 0
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The shared data's filesystem on {{ $labels.host }} records no reads"
+          summary: "The shared data cleanup on {{ $labels.host }} cannot tell what is used"
           description: >-
-            It is mounted noatime, so the cleanup cannot tell what is used and sends no
-            notice and removes nothing: mount it relatime (host_baseline_mount_options).
-          # evidence: rows('Entries', 'shared_data_entries{host=%q}', '{value}', by='host')
-          evidence: "Entries: {{ with printf `shared_data_entries{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+            It sends no notice and removes nothing. Where the open watch runs, a host of it
+            is not heard from (SharedDataWatchSilent names it); elsewhere the data's
+            filesystem is mounted noatime: mount it relatime (host_baseline_mount_options).
+          # evidence: rows('Entries', 'shared_data_entries{host=%q}', '{value}', by='host');
+          #   rows('Open watch last heard', 'time() - shared_data_watch_last_success_timestamp_seconds', '{host} {value:duration} ago')
+          evidence: "Entries: {{ with printf `shared_data_entries{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Open watch last heard: {{ with query `time() - shared_data_watch_last_success_timestamp_seconds` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
+      # A host's open watch (roles/shared_data_watch) silent: what its processes open goes
+      # unrecorded, so the cleanup's clock is unknown until it reports again.
+      - alert: SharedDataWatchSilent
+        expr: time() - shared_data_watch_last_success_timestamp_seconds > 600
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The shared data's open watch on {{ $labels.host }} has not reported for 10 minutes"
+          description: >-
+            The shared data cleanup pauses until it does: `systemctl status
+            shared-data-watch` and `journalctl -u shared-data-watch` on the host.
+          # evidence: stale('shared-data-watch')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-watch)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
+      - alert: SharedDataWatchNeverReported
+        expr: |
+          count by (instance, host) (node_systemd_unit_state{name="shared-data-watch.service"})
+          unless on (instance) shared_data_watch_last_success_timestamp_seconds
+        for: 15m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The shared data's open watch on {{ $labels.host }} has never reported"
+          description: "`systemctl status shared-data-watch` and `journalctl -u shared-data-watch` on the host."
+          # evidence: never('shared-data-watch')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-watch)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
+      # A directory the watch could not mark (root cannot read it there: its mode): the
+      # entry counts as opened at every rescan, so the cleanup never reaches it.
+      - alert: SharedDataWatchUnmarked
+        expr: shared_data_watch_unmarked_entries > 0
+        for: 1d
+        keep_firing_for: 15m
+        labels: {severity: info}
+        annotations:
+          summary: "{{ $value }} shared data entries on {{ $labels.host }} have a directory the open watch cannot mark"
+          description: >-
+            Those entries count as used at every rescan and are never cleaned up: make
+            their directories readable by everyone (the shared data is public), or see
+            `journalctl -u shared-data-watch` on the host.
+          # evidence: fact("{value:count} entries")
+          evidence: "{{ printf \"%.0f\" $value }} entries."
           dashboard: "d/storage-io?"
       # No timestamp at all on a host with the unit installed: the alert above has
       # nothing to compare, so the unit's presence stands in.

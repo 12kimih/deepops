@@ -282,7 +282,7 @@ class SharedData(Timeline):
         known = lambda *a: (True, "")  # noqa: E731
         with (
             mock.patch.object(rounds, "DailyLog"),
-            mock.patch.object(shared_data.listing, "__defaults__", (known,)),
+            mock.patch.object(shared_data.cleanup, "clock_known", known),
         ):
             for after in moments:
                 with self.at(MIDNIGHT + after):

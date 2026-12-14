@@ -100,22 +100,37 @@ person, `DiskQuotaProjectOverWarnLevel` is the administrators'.
 used for `shared_space_data_stale_days` (`cluster_user_stale_days`, 60) gets a notice,
 a DM to its requester; used again within `shared_space_data_grace_days`
 (`cluster_user_grace_days`, 3) the notice is over, otherwise the bot removes the entry
-and tells the requester and the administrators. Use is read from the entry's files, the
-latest of their access, modification and change time (`cluster_tools.cleanup`), so
-nobody records anything. That needs the filesystem to record reads: `/home` mounted `relatime` (with
-`lazytime`, so the access times cost the disks next to nothing), never `noatime`
-(`host_baseline_mount_options`). The service reads the mount table each time it lists
-(`cluster_tools.cleanup` `clock_known`); where reads are not recorded the listing says so
-(`clock_known` false, `shared_data_clock_known` 0) and the bot sends no notice and
-removes nothing. Even where they are, a read over NFS reaches the server only when the
-node does not have the file in its page cache: nfs(5), "File timestamp maintenance":
-"application reads, which normally update atime, are not reflected to the server where
-a file's atime is actually maintained". A model or dataset that jobs read every day can
-therefore look unused for the whole stale period when every read came from nodes that
-kept it cached all that time (pages stay cached until memory pressure or a change of
-the file evicts them; nothing expires them by age), and the first read on another node
-moves it again (`relatime` records it when the access time is a day old or more,
-`docs/slurm-cluster/scratch.md`, "Last used"). The notice and the grace period cover
+and tells the requester and the administrators.
+
+What counts as use is an open of any of the entry's files, on any host that mounts the
+data. A read over NFS reaches the server only when the node does not have the file in its
+page cache: nfs(5), "File timestamp maintenance": "application reads, which normally
+update atime, are not reflected to the server where a file's atime is actually
+maintained". By the files' access times alone a model that jobs read every day from nodes
+that keep it cached would look unused. So every host that mounts the data runs the open
+watch (`roles/shared_data_watch`, component `shared_data_watch`, on the switch
+`slurm_enable_shared_space`): it marks each directory of the data with fanotify and
+records when a process on that host last opened a file of each entry, without opening
+anything itself (the events carry file handles, no NFS request of its own). It exports
+`shared_data_watch_last_open_timestamp_seconds{entry}`, and the cleanup takes the newest
+over all hosts from Prometheus (the listing's `clock` is `watch`), never earlier than the
+files' own times or the entry's arrival. Whatever the watch cannot vouch for counts as
+opened now, so nothing is judged unused early: every entry at its first start, after a
+stop it did not record or one in the same boot, or while a person's process already ran
+when it started; every entry when its event queue overflowed; an entry with a directory
+it could not mark (`SharedDataWatchUnmarked`), at every rescan. The clock is known only
+while every host of the watch reported within ten minutes; one not heard from
+(`SharedDataWatchSilent`, `SharedDataWatchNeverReported`) makes it unknown
+(`clock_known` false, `shared_data_clock_known` 0, `SharedDataCleanupClockUnknown`), and
+the bot sends no notice and removes nothing until it reports again. A host taken out of
+service for long goes out of the inventory's NFS client group, or the cleanup waits for it.
+
+Where the watch runs nowhere (no Prometheus named, or the switch off), use is read from
+the entry's files, the latest of their access, modification and change time
+(`cluster_tools.cleanup`). That needs the filesystem to record reads: `/home` mounted
+`relatime` (with `lazytime`), never `noatime` (`host_baseline_mount_options`); the
+service reads the mount table each time it lists (`cluster_tools.cleanup`
+`clock_known`), and the cached reads above go unseen there. The notice and the grace period cover
 it, and nothing is lost for good: the ledger keeps the source and the checksum, so a new
 request brings the same file back. A removal that fails is told to the administrators
 once per reason; the rounds keep retrying.

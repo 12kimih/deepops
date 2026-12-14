@@ -1,0 +1,72 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: shared_data_watch
+    component_record_action: begin
+    component_record_items: "{{ shared_data_watch_items }}"
+
+# Inode marks reporting handles take a filesystem without an ID (NFS) from Linux 6.8.
+- name: Refuse a kernel older than 6.8
+  ansible.builtin.assert:
+    that: ansible_facts.kernel is version('6.8', '>=')
+    fail_msg: >-
+      {{ inventory_hostname }} runs Linux {{ ansible_facts.kernel }}: fanotify inode marks
+      reporting file handles on NFS need 6.8 or newer.
+    quiet: true
+
+- name: Install the watch
+  ansible.builtin.copy:
+    src: shared-data-watch.py
+    dest: "{{ _shared_data_watch_command }}"
+    owner: root
+    group: root
+    mode: "0755"
+  register: _shared_data_watch_program
+
+- name: Create the configuration directory
+  ansible.builtin.file:
+    path: "{{ _shared_data_watch_config | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the watch's configuration
+  ansible.builtin.copy:
+    dest: "{{ _shared_data_watch_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ _shared_data_watch_cfg | to_nice_json }}\n"
+    validate: "{{ _shared_data_watch_command }} %s check"
+  register: _shared_data_watch_config_file
+
+- name: Install the watch's unit
+  ansible.builtin.template:
+    src: shared-data-watch.service.j2
+    dest: "/etc/systemd/system/{{ _shared_data_watch_unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: _shared_data_watch_unit_file
+
+# A restart counts every entry as opened now (the watch cannot vouch for the stop):
+# only a change of its own.
+- name: Watch the shared data's opens
+  systemd_unit:
+    name: "{{ _shared_data_watch_unit }}"
+    enabled: true
+    state: >-
+      {{ 'restarted' if (_shared_data_watch_program is changed or _shared_data_watch_config_file is changed
+                         or _shared_data_watch_unit_file is changed) else 'started' }}
+    daemon_reload: true
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: shared_data_watch
+    component_record_action: present
+    component_record_items: "{{ shared_data_watch_items }}"
