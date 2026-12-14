@@ -8,15 +8,20 @@ delete table inet node_user_policy
 table inet node_user_policy {
 	counter dropped_reserved {}
 	set reserved_tcp { type inet_service;{% if service_ports_reserved | length > 0 %} elements = { {{ service_ports_reserved | join(', ') }} };{% endif %} }
+	set service_uids { typeof meta skuid;{% if system_account_uids | length > 0 %} elements = { {{ system_account_uids | join(', ') }} };{% endif %} }
 
 	# A packet from a reserved port whose socket is a person's (uid {{ people_uid_min }} to
 	# {{ people_uid_max }}: a login's, a user unit's, a Slurm job's alike): their listener on
 	# the port, there while the service is down or before it started, answers no one, so
 	# nothing reaches it in the service's place.
 	# meta skuid is the socket's owner (nft(8): "UID associated with originating socket";
-	# a SYN-ACK's is the listener's); a packet with no socket never matches.
+	# a SYN-ACK's is the listener's); a packet with no socket never matches. deepops'
+	# service accounts (system_account_uids, roles/system_accounts) may hold numbers in
+	# that range and run the services these ports are for: theirs always go out
+	# (2026-12-15: slurmctld, as slurm 22078, answered no client on 6817).
 	chain output {
 		type filter hook output priority filter; policy accept;
+		meta skuid @service_uids accept
 		tcp sport @reserved_tcp meta skuid {{ people_uid_min }}-{{ people_uid_max }} counter name "dropped_reserved" drop
 	}
 }

@@ -70,3 +70,7 @@ system_group_ids: {}
 # The accounts and groups with the site's numbers: what every role reads.
 system_accounts: "{{ system_accounts_declared | combine(system_account_ids, recursive=true) }}"
 system_groups: "{{ system_groups_declared | combine(system_group_ids, recursive=true) }}"
+# Their UIDs. They may lie in a person's range (people_uid_min to people_uid_max,
+# roles/people_defaults: slurm's 22078 does), so a rule about people's processes
+# leaves these out by number, never by the range alone.
+system_account_uids: "{{ system_accounts.values() | map(attribute='uid') | map('int') | unique | sort }}"

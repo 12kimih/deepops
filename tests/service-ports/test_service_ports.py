@@ -103,6 +103,23 @@ class Reserved(unittest.TestCase):
                        {**v, "service_ports_reserved": []})  # fmt: skip
         self.assertIn("set reserved_tcp { type inet_service; }", empty)
 
+    def test_a_service_account_in_a_person_s_range_answers_from_its_port(self):
+        """2026-12-15: slurm (22078) is in a person's range; the table dropped what
+        slurmctld sent from 6817, and no client reached the controller."""
+        _, v = self.reserved({}, "node1", {"all": ["node1"], "slurm-cluster": ["node1"]})
+        table = render((ROOT / "roles/node_user_policy/templates/reserved-ports.nft.j2").read_text(), v)
+        uids = [int(a["uid"]) for a in render("{{ system_accounts }}", v).values()]
+        inside = [u for u in uids if int(v["people_uid_min"]) <= u <= int(v["people_uid_max"])]
+        self.assertTrue(inside)  # the case this guards: slurm's own number
+        listed = re.search(r"set service_uids \{[^}]*elements = \{ ([^}]*) \}", table)
+        self.assertEqual(sorted(int(u) for u in listed.group(1).split(",")), sorted(set(uids)))
+        rules = [
+            line.strip()
+            for line in table.splitlines()
+            if "skuid" in line and not line.strip().startswith(("#", "set"))
+        ]
+        self.assertEqual(rules[0], "meta skuid @service_uids accept")  # before the drop
+
 
 class PortList(unittest.TestCase):
     def test_as_the_kernel_prints_it(self):
