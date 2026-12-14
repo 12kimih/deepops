@@ -104,9 +104,10 @@
 - name: Name the nodes whose hardware the play could not read
   warn:
     msg: >-
-      The image is built without the hardware of {{ _unread | join(', ') }} (not reached, or
-      not in the limit): run this again once they are up, so a component only they need
-      and their own health check lines are in it.
+      The image is built without the hardware of {{ _unread | join(', ') }} (not reached, not
+      in the limit, or cached facts older than a hardware fact): run this again with them
+      up and in the limit, so a component only they need and their own health check lines
+      are in it.
   vars:
     _unread: "{{ _warewulf_image_nodes | difference(_warewulf_node_facts.keys() | list) }}"
   when: _unread | length > 0

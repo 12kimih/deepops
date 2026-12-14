@@ -72,13 +72,30 @@ HARDWARE = {
 }
 
 
+def hardware_known(local):
+    """Whether a host's ansible_local LOCAL holds every hardware fact HARDWARE reads. Facts
+    gathered before one of them existed lack it, and a lacking fact is unknown, never
+    "none": 2026-12-14, a node image built on such cached facts read no InfiniBand on
+    nodes that all had it, and left out the RDMA userspace that gives them IPoIB."""
+    return isinstance(local, dict) and all(name in local for name in HARDWARE)
+
+
 def nodes_hardware(nodes):
     """The hardware facts (HARDWARE's) of an image that NODES boot ({node: its
     ansible_local}): what any of them has, so a component one of them needs is in the
     image (roles/facts). GPUs: the most any node has, and every PCI device ID among
     them (the driver's generation check reads them), the most NVSwitches any node has
-    (Fabric Manager); a BMC, and an InfiniBand adapter, where any node has one."""
-    locals_ = [n if isinstance(n, dict) else {} for n in (nodes or {}).values()]
+    (Fabric Manager); a BMC, and an InfiniBand adapter, where any node has one. A node
+    whose facts lack one (hardware_known) is refused: what it has is not known."""
+    unknown = sorted(str(name) for name, n in (nodes or {}).items() if not hardware_known(n))
+    if unknown:
+        from ansible.errors import AnsibleFilterError
+
+        raise AnsibleFilterError(
+            f"nodes_hardware: the facts of {', '.join(unknown)} lack some of {', '.join(HARDWARE)}: "
+            "gather them again (include the nodes in the run)"
+        )
+    locals_ = list((nodes or {}).values())
     gpus = [n.get("gpus") or {} for n in locals_]
     ids = []
     for g in gpus:
@@ -306,5 +323,6 @@ class FilterModule:
             "component_phase": component_phase,
             "component_role_acts": component_role_acts,
             "nodes_hardware": nodes_hardware,
+            "hardware_known": hardware_known,
             "component_hosts": component_hosts,
         }

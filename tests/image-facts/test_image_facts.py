@@ -70,10 +70,11 @@ class LocalFacts(unittest.TestCase):
 class NodesHardware(unittest.TestCase):
     def test_the_image_has_what_any_node_has(self):
         hardware = components.nodes_hardware({
-            "n1": {"gpus": {"count": 8, "device_ids": ["0x2330"], "nvswitches": 4}, "bmc": {"present": True}},
+            "n1": {"gpus": {"count": 8, "device_ids": ["0x2330"], "nvswitches": 4}, "bmc": {"present": True},
+                   "infiniband": {"present": False}},
             "n2": {"gpus": {"count": 4, "device_ids": ["0x2330", "0x1db6"]}, "bmc": {"present": False},
                    "infiniband": {"present": True}},
-            "n3": {"gpus": {"count": 0, "device_ids": []}},
+            "n3": {"gpus": {"count": 0, "device_ids": []}, "bmc": {}, "infiniband": {}},
         })  # fmt: skip
         self.assertEqual(
             hardware,
@@ -93,7 +94,19 @@ class NodesHardware(unittest.TestCase):
                 "infiniband": {"present": False},
             },
         )
-        self.assertFalse(components.has_hardware(components.nodes_hardware({"n": {}}), "gpus"))
+        none = {"gpus": {"count": 0}, "bmc": {"present": False}, "infiniband": {"present": False}}
+        self.assertFalse(components.has_hardware(components.nodes_hardware({"n": none}), "gpus"))
+
+    def test_a_fact_a_node_lacks_is_unknown_not_none(self):
+        """2026-12-14: an image built on facts cached before infiniband.fact existed read
+        no InfiniBand on nodes that all had it and left out the RDMA userspace."""
+        from ansible.errors import AnsibleFilterError
+
+        stale = {"gpus": {"count": 8}, "bmc": {"present": True}}
+        self.assertFalse(components.hardware_known(stale))
+        with self.assertRaises(AnsibleFilterError) as e:
+            components.nodes_hardware({"n1": stale})
+        self.assertIn("n1", str(e.exception))
 
     def test_it_names_every_kind_of_hardware_a_component_can_need(self):
         self.assertEqual(set(components.nodes_hardware({})), set(components.HARDWARE))
@@ -113,8 +126,11 @@ class WarewulfNodeFacts(unittest.TestCase):
     def test_each_node_read_is_passed_and_one_not_read_left_out(self):
         facts = self.node_facts({
             "n1": {"ansible_facts": {"hostname": "n1", "memtotal_mb": 1000,
-                                     "ansible_local": {"gpus": {"count": 8}, "topology": TOPOLOGY}}},
+                                     "ansible_local": {"gpus": {"count": 8}, "bmc": {}, "infiniband": {},
+                                                       "topology": TOPOLOGY}}},
             "n2": {},
+            # Cached from before infiniband.fact: not read, so the play warns and stops.
+            "n3": {"ansible_facts": {"hostname": "n3", "ansible_local": {"gpus": {"count": 8}, "bmc": {}}}},
         })  # fmt: skip
         self.assertEqual(list(facts), ["n1"])
         self.assertEqual(facts["n1"]["local"]["gpus"], {"count": 8})

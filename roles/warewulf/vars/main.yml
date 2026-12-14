@@ -90,12 +90,14 @@ _warewulf_node_own_fstab: >-
   {{ out }}
 # What the image play read of each node the image boots (the play on warewulf-node,
 # playbooks/provisioning/warewulf-image.yml): its name, memory and local facts (roles/facts),
-# for every node it reached. A node it did not reach is not in it (warned there).
+# for every node it reached with every hardware fact (hardware_known: facts cached from
+# before one existed are not read as "none"). A node it did not read is not in it (warned
+# there).
 _warewulf_node_facts: >-
   {%- set out = {} -%}
   {%- for node in _warewulf_image_nodes -%}
   {%-   set facts = hostvars[node].ansible_facts | default({}) -%}
-  {%-   if (facts.ansible_local | default({})).gpus is defined -%}
+  {%-   if facts.ansible_local | default({}) | hardware_known -%}
   {%-     set _ = out.update({node: {'hostname': facts.hostname | default(node),
                                     'memtotal_mb': facts.memtotal_mb | default(0),
                                     'local': facts.ansible_local}}) -%}
