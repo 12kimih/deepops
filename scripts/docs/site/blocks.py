@@ -31,6 +31,11 @@ Generators:
   storage:M:seq, storage:M:random
                   how fast the filesystem at M reads and writes (site.json storage, its
                   measured model): sequential in GB/s, random in operations a second
+  partitions:table
+                  the partitions people see (site.json partitions) as a table: each one's
+                  time limit, nodes, GPUs a node (the counts it alone takes, policy
+                  gpus_by_partition), and where they differ its priority tier and, where
+                  partitions preempt by tier, whether its jobs may be preempted
   submit:refusals the refusals of a submission the cluster's own limits give (the cap on
                   queued jobs, the submit holds), each a section with what to do
   date:NAME       one announced date (the site's schedule); in notices only (docs/news/)
@@ -208,6 +213,40 @@ def gpus_by_partition(data):
     return "".join(
         f"- `{name}`: {', '.join(str(n) for n in counts)}\n" for name, counts in sorted(own.items())
     )
+
+
+def partitions_table(data):
+    """The partitions:table block: a row a partition, a column only where it tells
+    something (GPUs where a partition has them, the tier where tiers differ, preemption
+    where partitions preempt by tier). Refused where the site gives none."""
+    rows = data.get("partitions") or []
+    if not rows:
+        raise ValueError("partitions is empty: the site's slurm.conf gives no partition people see")
+    own = data["policy"].get("gpus_by_partition") or {}
+    gpus = any(r["gpus"] for r in rows)
+    tiers = len({r["tier"] for r in rows}) > 1
+    preempt = any(r["preemptible"] is not None for r in rows)
+    heads = ["파티션", "최대 실행 시간", "노드"] + ["노드당 GPU"] * gpus + ["우선순위 단계"] * tiers
+    heads += ["밀려날 수 있음"] * preempt
+    lines = ["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
+    for r in rows:
+        cells = [
+            f"`{r['name']}`" + (" (기본)" if r["default"] else ""),
+            _span(r["max_time_seconds"]) if r["max_time_seconds"] else "제한 없음",
+            f"{r['nodes']}대",
+        ]
+        if gpus:
+            counts = own.get(r["name"])
+            n = r["gpus"]
+            cells.append(
+                f"{', '.join(str(c) for c in counts)}개만" if counts else (f"최대 {n}개" if n else "-")
+            )
+        if tiers:
+            cells.append(str(r["tier"]))
+        if preempt:
+            cells.append("예" if r["preemptible"] else "아니요")
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
 
 
 def command(data, name):
@@ -1139,6 +1178,8 @@ def body(data, name):
         return storage(data, mount, which) + "\n"
     if name == "submit:refusals":
         return submit_refusals(data)
+    if name == "partitions:table":
+        return partitions_table(data)
     if name == "policy:ports":
         return ports(data)
     if kind == "policy":

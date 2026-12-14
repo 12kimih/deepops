@@ -662,6 +662,40 @@ class FromTheData(unittest.TestCase):
         with self.assertRaises(ValueError):
             blocks.body(self.data(gpus_by_partition={}), "policy:gpus_by_partition")
 
+    def test_the_partitions_table_tells_what_differs(self):
+        """2026-12-14: a page typed its partitions' limits by hand; the table comes from
+        slurm.conf, a column only where it tells something."""
+        rows = [
+            {"name": "short", "default": False, "max_time_seconds": 86400, "tier": 3, "nodes": 4, "gpus": 0,
+             "preemptible": False},
+            {"name": "long", "default": True, "max_time_seconds": 2592000, "tier": 1, "nodes": 4, "gpus": 0,
+             "preemptible": True},
+            {"name": "big", "default": False, "max_time_seconds": None, "tier": 3, "nodes": 2, "gpus": 8,
+             "preemptible": False},
+            {"name": "any", "default": False, "max_time_seconds": 7200, "tier": 3, "nodes": 1, "gpus": 4,
+             "preemptible": False},
+        ]  # fmt: skip
+        got = blocks.body(
+            dict(self.data(gpus_by_partition={"big": [8]}), partitions=rows), "partitions:table"
+        )
+        self.assertEqual(
+            got.splitlines(),
+            [
+                "| 파티션 | 최대 실행 시간 | 노드 | 노드당 GPU | 우선순위 단계 | 밀려날 수 있음 |",
+                "|---|---|---|---|---|---|",
+                "| `short` | 하루 | 4대 | - | 3 | 아니요 |",
+                "| `long` (기본) | 30일 | 4대 | - | 1 | 예 |",
+                "| `big` | 제한 없음 | 2대 | 8개만 | 3 | 아니요 |",
+                "| `any` | 2시간 | 1대 | 최대 4개 | 3 | 아니요 |",
+            ],
+        )
+        # One tier, preemption by QoS, no GPUs: those columns say nothing and are left out.
+        flat = [dict(r, tier=1, preemptible=None, gpus=0) for r in rows]
+        head = blocks.body(dict(self.data(), partitions=flat), "partitions:table").splitlines()[0]
+        self.assertEqual(head, "| 파티션 | 최대 실행 시간 | 노드 |")
+        with self.assertRaises(ValueError):
+            blocks.body(dict(self.data(), partitions=[]), "partitions:table")
+
     def test_a_command_is_named_only_when_the_cluster_has_it(self):
         self.assertEqual(blocks.body(self.data(), "command:usage:storage"), "`usage storage`\n")
         self.assertEqual(blocks.body(self.data(), "command:usage:storage:what"), "내 사용량\n")

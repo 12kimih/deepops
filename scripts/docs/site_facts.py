@@ -131,7 +131,8 @@ sys.path.insert(0, str(ROOT / "plugins/module_utils"))
 import cli  # noqa: E402
 from deepops_bool import to_bool  # noqa: E402
 import terms  # noqa: E402
-from cluster_tools import cards, disk_quota, site as cluster_site, ssh_rate, submit_holds  # noqa: E402
+from cluster_tools import cards, disk_quota, ssh_rate, submit_holds  # noqa: E402
+from cluster_tools import site as cluster_site, slurm as cluster_slurm  # noqa: E402
 from repo_files import tracked  # noqa: E402
 import settings as config_dir  # noqa: E402  (the config's files as Ansible reads them)
 import yaml_load  # noqa: E402
@@ -220,6 +221,7 @@ PUBLIC = {
     "environment": {"name", "login", "job"},  # only entries whose values are paths or URLs
     "threads": {"variables"},
     "names": {"name", "title", "title_ko", "guide"},
+    "partitions": {"name", "default", "max_time_seconds", "tier", "nodes", "gpus", "preemptible"},  # each
     "chat": {"channels", "admin_group"},
     "bot": {"command", "subcommands"},
     "reports": {"usage", "weekly", "disk"},
@@ -791,18 +793,21 @@ SLURM_SECONDS = {
 }
 
 
+def _conf_values(config, path):
+    """slurm.conf's {key (lower-case): value}. A site's own template says it all (a key it
+    leaves out is Slurm's default, not the role's), read as the plays read it; the role's
+    template is Jinja, read through the settings it renders."""
+    if path == ROLE_SLURM_CONF:
+        return slurm_conf_settings(config)
+    return _slurm_conf.slurm_conf_values(path.read_text())
+
+
 def slurm_values(config):
     """KillWait as slurm.conf says it, the preemption times that follow from it, and
     SLURM_SECONDS: from the site's own slurm.conf template while it has one
     (config/files/slurm/slurm.conf), else the settings roles/slurm renders."""
     path = _slurm_conf_path(config)
-    # A site's own template says it all (a key it leaves out is Slurm's default, not the
-    # role's), read as the plays read it; the role's template is Jinja, read through the
-    # settings it renders.
-    if path == ROLE_SLURM_CONF:
-        values = slurm_conf_settings(config)
-    else:
-        values = _slurm_conf.slurm_conf_values(path.read_text())
+    values = _conf_values(config, path)
 
     def seconds(key):
         found = values.get(key.lower())
@@ -866,6 +871,68 @@ def partition_times(config, path):
         if len(seconds) == 1 and None not in seconds:
             out[field] = seconds.pop()
     return out
+
+
+# What the user pages tell of each partition (blocks partitions:table), as slurm.conf sets it.
+PARTITION_KEYS = ("Default", "Hidden", "MaxTime", "PriorityTier", "Nodes", "PreemptMode")
+GPU_GRES = re.compile(r"(?:^|,)gpu(?::[^:,(]+)?:(\d+)")
+
+
+def partitions(config):
+    """The partitions people see, in slurm.conf's order, Hidden ones left out: name,
+    whether it is the default, MaxTime in seconds (None: UNLIMITED, or none set), its
+    PriorityTier (Slurm's 1 where unset), its node count, the most GPUs one of its nodes
+    has, and whether its jobs may be preempted where partitions preempt by tier
+    (PreemptType=preempt/partition_prio): a partition of a higher tier, hidden or not,
+    shares a node with it, and neither it nor slurm.conf sets PreemptMode=OFF. None under
+    any other PreemptType, where the QoS decide (slurm.conf(5) PriorityTier, PreemptMode)."""
+    if not config:
+        return []
+    path = _slurm_conf_path(config)
+    if path == ROLE_SLURM_CONF:
+        names = [str(n) for n in partition_values(config, path, "PartitionName")]
+    else:
+        names = _partition_names(path.read_text())
+    found = {key: partition_values(config, path, key) for key in PARTITION_KEYS}
+    conf = _conf_values(config, path)
+    by_tier = "partition_prio" in str(conf.get("preempttype") or "")
+    never = str(conf.get("preemptmode") or "").upper().startswith("OFF")
+    # A NodeName line may name a host list (n[1-4]): each of its hosts.
+    nodes = {h: n for n in cluster(config)["nodes"] for h in cluster_slurm.hostnames(n["name"])}
+
+    def gpus(name):
+        return sum(int(n) for n in GPU_GRES.findall(str((nodes.get(name) or {}).get("gres") or "")))
+
+    every = []
+    for i, name in enumerate(names):
+        value = {key: found[key][i] for key in PARTITION_KEYS}
+        listed = str(value["Nodes"] or "")
+        hosts = set(nodes) if listed.upper() == "ALL" else set(cluster_slurm.hostnames(listed))
+        tier = str(value["PriorityTier"] if value["PriorityTier"] is not None else 1)
+        limit = str(value["MaxTime"] or "")
+        every.append({
+            "name": name,
+            "default": to_bool(value["Default"] or False),
+            "hidden": to_bool(value["Hidden"] or False),
+            "max_time_seconds": None if "{{" in limit else _slurm_conf.slurm_time_seconds(limit),
+            "tier": int(tier) if tier.isdigit() else 1,
+            "nodes": len(hosts),
+            "gpus": max((gpus(h) for h in hosts), default=0),
+            "off": never or str(value["PreemptMode"] or "").upper().startswith("OFF"),
+            "hosts": hosts,
+        })  # fmt: skip
+    return [
+        {
+            **{k: p[k] for k in ("name", "default", "max_time_seconds", "tier", "nodes", "gpus")},
+            "preemptible": (
+                not p["off"] and any(q["tier"] > p["tier"] and q["hosts"] & p["hosts"] for q in every)
+                if by_tier
+                else None
+            ),
+        }
+        for p in every
+        if not p["hidden"]
+    ]
 
 
 def _partition_names(text):
@@ -1170,6 +1237,7 @@ def facts(config):
         "environment": environment(config),
         "threads": {"variables": threads(s.get("user_environment_cpu_knobs") or [])},
         "cluster": cluster(config),
+        "partitions": partitions(config),
         "names": names(s),
         "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")},
         "bot": bot(s),
@@ -1197,7 +1265,7 @@ def public(every):
                 for e in value or []
                 if _path_or_url(e["login"]) and _path_or_url(e["job"])
             ]
-        elif key in ("terms", "rules"):
+        elif key in ("terms", "rules", "partitions"):
             out[key] = [{f: v for f, v in e.items() if f in fields} for e in value or []]
         elif key == "storage":
             out[key] = {

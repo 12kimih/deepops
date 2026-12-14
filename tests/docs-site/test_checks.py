@@ -3,6 +3,7 @@ facts, passes every check; and each check fails the page it was written for (eac
 docstring says what went wrong on a site once)."""
 
 import io
+import shutil
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -170,6 +171,8 @@ class EachCheck(unittest.TestCase):
         data = dict(sitekit.data(), dates={"limits_from": "2026-12-09"})
         with sitekit.site() as root:
             self.assertIn("limits_from", " ".join(checks.dates_used(root, data)))
+            shutil.rmtree(root / "docs/news")  # a site that keeps no notices announces none
+            self.assertEqual(checks.dates_used(root, data), [])
 
     def test_a_refused_word_and_a_title_ending_a_sentence(self):
         self.assertNames(checks.terms, "docs/guide/index.md", "\n유휴 GPU를 정리합니다.\n", "GPU 유휴 잡")

@@ -283,8 +283,12 @@ def privilege(root, data):
 
 
 def dates_used(root, data):
-    """The site config's schedule.yml holds the dates the pages announce, and only those
-    (nothing else reads it): a date no page uses is left over."""
+    """The site config's schedule.yml holds the dates the pages announce: on a site that
+    keeps notices (notices.keeps_notices), a date no page uses is left over. A site that
+    keeps none announces none: its schedule serves the deploy alone (a maintenance
+    window's times, maintenance_window_start)."""
+    if not notices.keeps_notices(root):
+        return []
     used = {
         m
         for p in pages(root)

@@ -189,6 +189,40 @@ class Slurm(unittest.TestCase):
             got = sf.slurm_values(config)
             self.assertEqual((got["preempt_grace_seconds"], got["sigkill_after_seconds"]), (60, 180))
 
+    def test_each_partition_people_see_and_whether_it_may_be_preempted(self):
+        """2026-12-14: the pages typed their partitions by hand. Under partition_prio a
+        partition's jobs may be preempted where a higher tier shares a node, a hidden one
+        too, unless its PreemptMode is OFF; a hidden partition is never listed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            (config / "files/slurm").mkdir(parents=True)
+            conf = config / "files/slurm/slurm.conf"
+            conf.write_text(
+                "ClusterName=c\nPreemptType=preempt/partition_prio\n"
+                "NodeName=n[1-2] CPUs=4 Gres=gpu:a:2,gpu:b:2\nNodeName=n3 CPUs=4\n"
+                "PartitionName=top Nodes=n1 PriorityTier=3 MaxTime=1-00:00:00\n"
+                "PartitionName=low Nodes=n[1-2] PriorityTier=1 Default=YES MaxTime=UNLIMITED\n"
+                "PartitionName=calm Nodes=n2 PriorityTier=0 PreemptMode=OFF\n"
+                "PartitionName=cpu Nodes=n3\n"
+                "PartitionName=urgent Nodes=n3 PriorityTier=9 Hidden=YES\n"
+            )
+            got = {p["name"]: p for p in sf.partitions(config)}
+            self.assertEqual(list(got), ["top", "low", "calm", "cpu"])
+            self.assertEqual(
+                {n: (p["preemptible"], p["tier"], p["nodes"], p["gpus"]) for n, p in got.items()},
+                {
+                    "top": (False, 3, 1, 4),
+                    "low": (True, 1, 2, 4),
+                    "calm": (False, 0, 1, 4),
+                    "cpu": (True, 1, 1, 0),
+                },
+            )
+            self.assertEqual((got["top"]["max_time_seconds"], got["low"]["max_time_seconds"]), (86400, None))
+            self.assertTrue(got["low"]["default"])
+            conf.write_text(conf.read_text().replace("preempt/partition_prio", "preempt/qos"))
+            self.assertEqual({p["preemptible"] for p in sf.partitions(config)}, {None}, "the QoS decide")
+        self.assertEqual(sf.PUBLIC["partitions"], set(got["top"]))
+
     def test_the_partitions_time_limits_where_every_one_agrees(self):
         """Owner 2026-12-10: a job without --time gets one day. The pages said "the QoS's
         longest" by hand; the limits are read where Slurm reads them, and stated only where
