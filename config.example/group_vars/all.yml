@@ -198,6 +198,7 @@
 #sshd_door_port: 0
 # password beside it only with the recovery password (break_glass_password).
 #sshd_door_methods: [publickey]
+#sshd_per_source_max_startups: 10
 #sshd_settings: {}  # e.g. {LoginGraceTime: 20}
 # Host-based authentication among the hosts of one group: users reach the others as
 # themselves without keys of their own (never root); retires the login scripts that made

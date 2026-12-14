@@ -712,7 +712,7 @@ hpcsdk_install_in_path: false
 # Ubuntu's motd-news fetches advertising from motd.ubuntu.com into the login banner. On
 # hosts without internet access each run fails and stays a failed systemd unit, so
 # switch it off there.
-#cluster_tools_motd_news: false  # example
+#cluster_tools_motd_news: false
 
 # Directories copied onto a shared filesystem for users to read and copy from. Set
 # them on the one host that exports the share -- see config/host_vars/<head node>.

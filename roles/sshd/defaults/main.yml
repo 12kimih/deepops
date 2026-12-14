@@ -39,6 +39,13 @@ sshd_hostbased_group: ""
 # get around).
 sshd_hostbased_exclude_users: "{{ system_accounts | list }}"
 
+# How many unauthenticated connections one address may hold at a time
+# (PerSourceMaxStartups, sshd_config(5), since OpenSSH 8.5); OpenSSH's own default is no
+# limit, only the global MaxStartups (10:30:100), so one address could take every
+# login slot. Every member of a NAT shares one address and finishes authenticating
+# within LoginGraceTime. A PerSourceMaxStartups in sshd_settings wins; 0: no limit.
+sshd_per_source_max_startups: 10
+
 # Further sshd_config(5) settings, written as given: {LoginGraceTime: 20}. true and false
 # are written yes and no; a list value repeats the keyword once per item.
 sshd_settings: {}

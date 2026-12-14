@@ -55,6 +55,20 @@ class Roster(unittest.TestCase):
         self.assertEqual(people.check(roster), [])
 
 
+class Defaults(unittest.TestCase):
+    def lines(self, **site):
+        return [line for line in dropin(**site).splitlines() if line.startswith("PerSourceMaxStartups")]
+
+    def test_one_address_holds_ten_unauthenticated_connections_at_most(self):
+        self.assertEqual(self.lines(), ["PerSourceMaxStartups 10"])
+
+    def test_the_sites_value_wins_and_zero_writes_none(self):
+        self.assertEqual(
+            self.lines(sshd_settings={"PerSourceMaxStartups": "none"}), ["PerSourceMaxStartups none"]
+        )
+        self.assertEqual(self.lines(sshd_per_source_max_startups=0), [])
+
+
 @unittest.skipUnless(
     os.access(SSHD, os.X_OK) and PACKAGE.is_file(), "needs OpenSSH's sshd and its package config"
 )

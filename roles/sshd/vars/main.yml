@@ -1,4 +1,8 @@
 ---
+# What the drop-in writes: the role's own defaults under the site's sshd_settings.
+_sshd_settings: >-
+  {{ ({'PerSourceMaxStartups': sshd_per_source_max_startups | int} if sshd_per_source_max_startups | int > 0 else {})
+     | combine(sshd_settings) }}
 # sshd -T for an ordinary connection: with a Match block sshd refuses to
 # print anything unless every criterion it names is given.
 sshd_effective_argv: >-
