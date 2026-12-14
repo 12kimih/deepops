@@ -197,12 +197,14 @@ class Monitor(unittest.TestCase):
                 out = {h: {"content": text.decode()} for h in hosts}
             elif a[3] == "ansible.builtin.copy":
                 out = {h: {"changed": False} for h in hosts}
+            elif urllib.parse.quote(deploy.UNREPORTED) in Path(a[7].removeprefix("@")).read_text():
+                out = {h: {"json": {"data": {"result": []}}} for h in hosts}
             else:
                 out = {h: held for h in hosts}
             return subprocess.CompletedProcess(a, 0, json.dumps({"plays": [{"tasks": [{"hosts": out}]}]}), "")
 
         with mock.patch.object(deploy.Monitoring, "textfile", lambda self: "state"):
-            behind, found = deploy.monitoring(config, run=run, sleep=lambda s: None, state=state)
+            behind, found, _ = deploy.monitoring(config, run=run, sleep=lambda s: None, state=state)
         self.assertEqual(found, [{"component": "people", "reason": "r"}])
 
     def test_an_argument_holding_a_template_is_refused(self):
@@ -268,8 +270,9 @@ class Monitor(unittest.TestCase):
                 mock.patch.object(deploy.Monitoring, "refresh", lambda self, p: {}), \
                 mock.patch.object(deploy.Monitoring, "ask", ask):  # fmt: skip
             said = []
-            behind, held = deploy.monitoring(config, say=said.append, state=state)
-        self.assertEqual([h for h, _ in asked], [["s2"], ["s2"]])
+            behind, held, unreported = deploy.monitoring(config, say=said.append, state=state)
+        self.assertEqual([h for h, _ in asked], [["s2"], ["s2"], ["s2"]])
+        self.assertEqual(unreported, ["s3"], "a new host exports no record yet")
         self.assertIn("no Prometheus deployed on s3 yet: all of s3 counts as behind", said)
         self.assertIn({"host": "s2", "component": "nhc", "playbook": "playbooks/x.yml"}, behind)
         new = {s["component"]: s["playbook"] for s in behind if s["host"] == "s3"}
@@ -280,6 +283,38 @@ class Monitor(unittest.TestCase):
         self.assertFalse(
             [s for s in behind if s["host"] == "s1"], "s1 is watched by no Prometheus of its own"
         )
+
+    def test_a_host_that_exports_no_record_is_said_and_its_records_start_first(self):
+        """No host of a cluster had roles/os_updates, which exports the component
+        records: the rules judged none of them, and deploy.py said "nothing is behind"
+        while the roster's and cluster.json's changes waited (2026-12-15)."""
+        config, state = self.servers()
+
+        def ask(self, prometheuses, expr):
+            if expr == deploy.UNREPORTED:
+                return [{"host": "s1"}, {"host": "s3"}]
+            if expr == deploy.BEHIND:
+                return [{"host": "s1", "component": "os_updates", "reason": "never",
+                         "playbook": "playbooks/generic/os-updates.yml"}]  # fmt: skip
+            return []
+
+        with mock.patch.object(deploy.Monitoring, "deployed", lambda self: {p.host: True for p in self.prometheuses}), \
+                mock.patch.object(deploy.Monitoring, "refresh", lambda self, p: {}), \
+                mock.patch.object(deploy.Monitoring, "ask", ask):  # fmt: skip
+            said = []
+            behind, held, unreported = deploy.monitoring(config, say=said.append, state=state)
+        self.assertEqual(unreported, ["s1", "s3"])
+        self.assertEqual(
+            said,
+            ["s1, s3 export no component record (os_updates not deployed there): nothing there can be "
+             "compared, so all it should have counts as behind, os_updates first"],
+        )  # fmt: skip
+        ranks = deploy.order(behind=[s["playbook"] for s in behind], records_first=True)
+        self.assertEqual(
+            ranks[:2], ["playbooks/slurm-cluster/cluster-tools.yml", "playbooks/generic/os-updates.yml"]
+        )
+        self.assertEqual(len(ranks), len(set(ranks)))
+        self.assertGreater(deploy.order().index("playbooks/generic/os-updates.yml"), 1, "only then")
 
     def refresh(self, changed=True, failed=False, scraped_at=50.0, evaluated=None, real=False, scope=None):
         """refresh() over hosts whose Prometheus first scrapes the written file at

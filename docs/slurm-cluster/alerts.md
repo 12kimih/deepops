@@ -1278,7 +1278,7 @@ Why: One alert a playbook to run, not one a host and component: a change across 
 
 {value} host(s) should have what {playbook}{role} deploys but no whole deploy of it is recorded there (severity `warning`, class `backlog`, after `1d`)
 
-What runs there, if anything, is from before the component records or put there by hand. `ansible-playbook -K {playbook} -l {host}` deploys it. The playbook that applies the role deploys it. `uv run scripts/deepops/deploy.py` runs every playbook that is behind.
+What runs there, if anything, is from before the component records or put there by hand, or the host exports no component record at all (deepops:component_record_unreported:info; roles/os_updates exports it). `ansible-playbook -K {playbook} -l {host}` deploys it. The playbook that applies the role deploys it. `uv run scripts/deepops/deploy.py` runs every playbook that is behind.
 
 Evidence: Components.
 

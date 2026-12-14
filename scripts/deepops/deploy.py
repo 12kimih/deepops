@@ -10,8 +10,11 @@ writing there what this checkout deploys (the expected component state), orders 
 as the site's deploy does, and runs each playbook by
 itself on the hosts that lack it: one that fails is said at the end and stops no other.
 Where Prometheus is not deployed yet (a new cluster), every component the deploy wants
-present on the hosts it would watch is behind: the first run is the whole deploy. What the site holds back (deepops_deploy_holds) is never run, and always said with its
-reason. The sudo password is asked once and handed to each run on its standard input,
+present on the hosts it would watch is behind: the first run is the whole deploy. So is
+everything on a host that answers but exports no component record (roles/os_updates not
+deployed there: deepops:component_record_unreported:info), which is said, and the
+playbook that starts the records (RECORDER's) then runs first. What the site holds back
+(deepops_deploy_holds) is never run, and always said with its reason. The sudo password is asked once and handed to each run on its standard input,
 never in a file or an argument; left empty, the runs give sudo none (hosts whose sudo
 asks for none).
 
@@ -46,18 +49,28 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config"
 BEHIND = "deepops:component_behind:info"
 HELD = "count by (component, reason) (deepops_component_held_info)"
+UNREPORTED = "deepops:component_record_unreported:info"
+# The component whose deploy exports every component record to the monitoring
+# (roles/os_updates, os-updates-metrics): until it runs on a host, nothing there can be
+# compared, and a host none of whose components were judged was read as converged.
+RECORDER = "os_updates"
 # ansible-playbook's exit code for an unreachable host, and plugins/callback/become_check's
 # for a refused sudo password.
 UNREACHABLE = 4
 
 
-def order(root=ROOT, behind=()):
+def order(root=ROOT, behind=(), records_first=False):
     """The playbooks in the order to run them: those the rest refuse to run without, then
     the site deploy's imports, each at its first place. The site's deploy is its kind's
-    (repo_files.KINDS): the one that imports the most of the playbooks BEHIND."""
+    (repo_files.KINDS): the one that imports the most of the playbooks BEHIND. With
+    RECORDS_FIRST (a host exports no component record yet) RECORDER's playbook comes
+    right after the first: a later failure leaves the records started."""
     imports = {d: repo_files.imports(lambda rel: (root / rel).read_text(), d) for d in repo_files.DEPLOYS}
     site = max(imports, key=lambda d: len(set(imports[d]) & set(behind)))  # ties: the first, Slurm's
-    return list(dict.fromkeys(component_playbooks.movers(root)[:1] + imports[site]))
+    first = component_playbooks.movers(root)[:1]
+    if records_first:
+        first += [component_playbooks.playbooks(root)[RECORDER]]
+    return list(dict.fromkeys(first + imports[site]))
 
 
 def plan(samples, ranks, limit=(), only=(), skip=()):
@@ -362,10 +375,12 @@ def undeployed(state, hosts):
 
 def monitoring(config_dir=CONFIG, say=print, **kw):
     """The metrics' label sets, with this checkout's expected state: what is behind, what
-    the site holds back, from every Prometheus that watches some host. Where Prometheus
-    was never deployed there is nothing to ask: each host it would watch is new, and
-    everything the deploy gives it is behind (undeployed())."""
-    behind, held = [], []
+    the site holds back, from every Prometheus that watches some host; and the hosts that
+    export no component record, said. Where Prometheus was never deployed there is nothing
+    to ask: each host it would watch is new, and everything the deploy gives it is behind
+    (undeployed()). A host that answers and exports no record is judged so by the rules
+    themselves (deepops:component_record_unreported:info)."""
+    behind, held, unreported = [], [], []
     m = Monitoring(config_dir, **kw)
     deployed = m.deployed()
     live = [p for p in m.prometheuses if deployed[p.host]]
@@ -375,15 +390,23 @@ def monitoring(config_dir=CONFIG, say=print, **kw):
             new = p.watched(m.hosts)
             say(f"no Prometheus deployed on {p.host} yet: all of {', '.join(new)} counts as behind")
             found.append(undeployed(m.state, new))
+            unreported += [h for h in new if h not in unreported]
     if live:
         m.refresh(live)
         found.append([m.ask(live, BEHIND), m.ask(live, HELD)])
+        silent = sorted({s["host"] for s in m.ask(live, UNREPORTED)} - set(unreported))
+        if silent:
+            say(
+                f"{', '.join(silent)} export no component record ({RECORDER} not deployed there): nothing "
+                f"there can be compared, so all it should have counts as behind, {RECORDER} first"
+            )
+            unreported += silent
     for pair in found:
         for into, got in zip((behind, held), pair):
             for x in got:  # each Prometheus says the site's holds alike
                 if x not in into:
                     into.append(x)
-    return [behind, held]
+    return [behind, held, sorted(unreported)]
 
 
 def names(text):
@@ -397,8 +420,8 @@ def main(argv):
     parser.add_argument("--only", default="", help="these playbooks alone, by name (nhc,coredump)")
     parser.add_argument("--skip", default="", help="not these playbooks")
     args = parser.parse_args(argv)
-    behind, held = monitoring()
-    ranks = order(behind=[s.get("playbook") for s in behind])
+    behind, held, unreported = monitoring()
+    ranks = order(behind=[s.get("playbook") for s in behind], records_first=bool(unreported))
     runs, rest = plan(behind, ranks, names(args.limit), names(args.only), names(args.skip))
     for playbook, hosts, components in runs:
         print(f"{playbook}: {', '.join(components)} ({', '.join(hosts)})")

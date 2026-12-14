@@ -154,7 +154,10 @@ or a run from another operator's machine.
   switch decides is present on each host a play of its playbook names, where the whole
   deploy of the host's kind imports it, as the boot target or the locale), and a component
   wanted present with no digest there, on a host that reports its record, warns after
-  a day with the playbook (2026-12-02: master's rsyslog config dated from June,
+  a day with the playbook. A host that answers but exports no record at all
+  (`roles/os_updates`, which exports it, never deployed there:
+  `deepops:component_record_unreported:info`) has nothing to compare, so everything wanted
+  present there counts as never deployed (2026-12-02: master's rsyslog config dated from June,
   imjournal holding 27G of deleted journals, and nothing said so). A component the site
   holds back (`deepops_deploy_holds`, `deepops_component_held_info`) never warns. A shared plugin is code of
   every component that uses it, so a change there flags them all at once (one
@@ -162,7 +165,8 @@ or a run from another operator's machine.
   `scripts/deepops/deploy.py` brings every host level in one command: it reads what is
   behind here, orders the playbooks as the site's deploy does and runs each by itself on
   the hosts that lack it, so a failure stops no other (`--list`, `-l`, `--only`, `--skip`).
-  It says what the site holds back, with the reason, every time.
+  It says what the site holds back, with the reason, every time, and the hosts that export
+  no record; with any such host the playbook that starts the records runs first.
   `scripts/deepops/sync.py` prints which hosts' expected versions and sources a move
   changed and the playbooks to run; `component_expected.py changes --from REV` says the
   same for any revision.

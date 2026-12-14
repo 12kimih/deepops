@@ -266,17 +266,31 @@ groups:
           and on (host, component) deepops:component_source:info
           unless on (component) deepops_component_held_info
         labels: {reason: older}
+      # A host that answers, should have components, and exports no component record at
+      # all (roles/os_updates' os-updates-metrics never deployed there): nothing on it can
+      # be compared, so everything the deploy wants present there counts as never
+      # deployed (below). Without it such a host was never behind, and deploy.py said
+      # "nothing is behind" for a cluster none of whose hosts exported a record.
+      - record: deepops:component_record_unreported:info
+        expr: |
+          group by (host) (deepops:component_state:info{state="present"})
+          unless on (host) group by (host) (os_updates_component_source_info)
+          and on (host) (max by (host) (up) == 1)
       # What reason older cannot compare: a component the deploy wants present on a host
       # (deepops:component_state:info, the registry's own map) with no digest there, so
       # never deployed whole since records began (2026-12-02: master's rsyslog config was
       # June's, imjournal holding 27G of deleted journals, and nothing said so). Only on a
-      # host that reports its record at all (one down is HostDown's).
+      # host that reports its record, or that answers and reports none (above); one down
+      # is HostDown's.
       - record: deepops:component_pending:info
         expr: |
           max by (host, component) (deepops:component_state:info{state="present"})
           unless on (host, component) os_updates_component_source_info
           unless on (component) deepops_component_held_info
-          and on (host) group by (host) (os_updates_component_source_info)
+          and on (host) (
+            group by (host) (os_updates_component_source_info)
+            or deepops:component_record_unreported:info
+          )
         labels: {reason: never}
       # Each pair with the playbook that deploys it (the checkouts' own word for it); one
       # they name no playbook for (the recorder itself, which any whole run renews) is
@@ -322,7 +336,8 @@ groups:
             deploy of it is recorded there
           description: >-
             What runs there, if anything, is from before the component records or put there
-            by hand.
+            by hand, or the host exports no component record at all
+            (deepops:component_record_unreported:info; roles/os_updates exports it).
             {{ if $labels.playbook -}}
             `ansible-playbook -K {{ $labels.playbook }} -l
             {{ range $i, $s := sortByLabel "host" (printf "count by (host) (deepops:component_behind:info{reason=\"never\", playbook=%q, role=%q})" $labels.playbook $labels.role | query) }}{{ if $i }},{{ end }}{{ $s.Labels.host }}{{ end }}`
