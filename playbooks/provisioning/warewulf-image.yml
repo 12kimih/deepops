@@ -21,8 +21,15 @@
 # unreachable try, ignored, then the play ends for it: a play that ignored it throughout
 # ran every later task on a node it never reached); a component only it needs, or its
 # own health check lines, wait for a run after it is up.
+#
+# The plays that read the nodes, open the image and build it run whatever the tags
+# (always): --tags names the components to deploy into the image again, the rest of it
+# kept as the last full run left it (the image's root holds it between runs):
+#
+#   sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image --tags rdma-core
 - name: Read the hardware of the nodes the image boots
   hosts: warewulf-node
+  tags: [always]
   vars:
     # The play runs as root, so it logs in to a node as root unless the inventory names
     # another user: only that one needs sudo (a node built before deepops may have none),
@@ -55,6 +62,7 @@
 # On the server itself: the chroot connection the image is reached by is local.
 - name: Open the node image
   hosts: warewulf-server
+  tags: [always]
   connection: local
   become: true
   gather_facts: false
@@ -81,6 +89,7 @@
 
 - name: Note the deploy ran in the image
   hosts: warewulf-image
+  tags: [always]
   gather_facts: false
   tasks:
     - name: Note the deploy ran in the image
@@ -89,6 +98,7 @@
 
 - name: Close and build the node image
   hosts: warewulf-server
+  tags: [always]
   connection: local
   become: true
   gather_facts: false

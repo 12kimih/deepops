@@ -223,9 +223,19 @@ sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewu
 An image's hardware is its nodes': in the chroot `/sys` is the server's. So the first
 play reads each node's own over SSH (`roles/facts`, which changes nothing on a node but
 the fact scripts every deployed host has), and the image gets what any of them has (GPUs,
-a BMC), so a component one of them needs is in it, while a role that writes each host's
-own values writes one set per node (the health checks, `roles/nhc`). A node the play
-cannot reach is left out and named: run the playbook again once it is up.
+a BMC, an InfiniBand adapter), so a component one of them needs is in it, while a role
+that writes each host's own values writes one set per node (the health checks,
+`roles/nhc`). A node the play cannot reach is left out and named: run the playbook again
+once it is up. So is a node whose facts lack one of those (facts cached from before it
+existed): what it has is unknown, never none, and with no node read the build stops.
+
+`--tags` deploys only the components it names into the image again; the plays that read
+the nodes, open the image and build it run whatever the tags, and the rest of the image
+stays as the last full run left it (its root holds it between runs):
+
+```bash
+sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image --tags rdma-core
+```
 
 The deploy gives the image what it gives its nodes, component by component (the
 component map, [Component state](../deepops/component-state.md)); a component only an image
