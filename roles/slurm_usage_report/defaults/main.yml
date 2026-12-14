@@ -32,9 +32,9 @@ slurm_usage_report_repeat_weeks: 2
 # people (every one, in the thread) with their day's growth and levels, the projects,
 # and everyone past a warn level, named on the card as text.
 slurm_usage_report_disk_schedule: "*-*-* 09:00:00"
-# A person at an enforced hard limit gets a DM at once, then by the limit tier
-# (slurm_usage_report_notice_repeat_hours); past a warn level or an announced limit,
-# none (owner 2026-12-14). The card names everyone past a level every day.
+# A person at an enforced hard limit gets a DM when it starts, and again only after it
+# cleared (cluster_tools.notices); past a warn level or an announced limit, none (owner
+# 2026-12-14). The card names everyone past a level every day.
 # The thread lists each filesystem's folders worth cleaning (cluster_cleanup_top of them,
 # from the scans of roles/disk_quota and roles/scratch_space).
 # The people the disk report ranks (the roster's active logins); everyone else on a disk
@@ -62,16 +62,16 @@ slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
 slurm_usage_report_io_schedule: "*:0/5"
 
 # The SSH rate notices (systemd OnCalendar, every 5 minutes; roles/ssh_rate, while
-# slurm_enable_ssh_rate is on): a person whose new logins are refused gets a DM at once,
-# again at most by the resource tier however often the blocks recur; the warning level
-# gets none (owner 2026-12-14). The administrators read them in the notices' log, no
+# slurm_enable_ssh_rate is on): a person whose new logins are refused gets a DM when it
+# starts, and again only after no block of theirs was seen for 15 minutes; the warning
+# level gets none (owner 2026-12-14). The administrators read them in the notices' log, no
 # channel line.
 slurm_usage_report_ssh_schedule: "*:0/5"
 
 # The alerts that name a person (systemd OnCalendar, every 5 minutes): one about what one
 # person runs (a container outside Slurm, a tunnel program; the rules with a user_rule
-# label, roles/prometheus) is told to that person by DM while it fires, again by its
-# kind's tier (cluster_tools.person_alerts), and a job outside the GPU counts per node is
+# label, roles/prometheus) is told to that person by DM once, what one run did in one DM
+# (cluster_tools.person_alerts, cluster_tools.notices), and a job outside the GPU counts per node is
 # cancelled (cluster_cancel_gpu_per_node). The administrators read them in the notices'
 # log, no channel line.
 slurm_usage_report_alerts_schedule: "*:0/5"

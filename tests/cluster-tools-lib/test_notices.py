@@ -1,6 +1,7 @@
-"""cluster_tools.notices: who is told this run. Never told, told REPEAT ago (a little
-early with LEEWAY), or urgent; someone no longer current is forgotten once REPEAT (or
-FORGET) has passed, so a state flapping at its level is not told again sooner."""
+"""cluster_tools.notices: who is told this run. A key not in the record is told; one
+still current is marked seen, and one gone for CLEAR seconds is forgotten, so a state
+is told again only after it cleared (owner 2026-12-14: nothing is told again while it
+lasts)."""
 
 import sys
 import unittest
@@ -9,58 +10,64 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 from cluster_tools import notices  # noqa: E402
 
+CLEARED = notices.CLEARED
+
 
 class NoticeTests(unittest.TestCase):
-    def test_first_then_every_repeat_and_forgotten_when_gone(self):
+    def test_told_once_while_it_lasts_and_again_after_it_cleared(self):
         told = {}
-        self.assertEqual(notices.due(["a", "b"], told, 0, 100), ["a", "b"])
+        self.assertEqual(notices.due(["a", "b"], told, 0), ["a", "b"])
         told.update(a=0, b=0)
-        self.assertEqual(notices.due(["a", "b"], told, 50, 100), [])
-        self.assertEqual(notices.due(["a", "b"], told, 95, 100, leeway=10), ["a", "b"], "a little early")
-        self.assertEqual(notices.due(["b"], told, 96, 100), [])
-        self.assertEqual(told, {"a": 0, "b": 0}, "a dipped out within its repeat: kept")
-        self.assertEqual(notices.due(["b"], told, 100, 100), ["b"])
-        self.assertEqual(told, {"b": 0}, "a gone a whole repeat: forgotten")
-        self.assertEqual(notices.due(["a", "b"], told, 101, 100), ["a", "b"])
+        for minute in range(5, 300, 5):
+            self.assertEqual(notices.due(["a", "b"], told, minute * 60), [], "never again while it lasts")
+        at = 295 * 60
+        self.assertEqual(notices.due(["b"], told, at + CLEARED - 1), [])
+        self.assertIn("a", told, "a gone less than CLEARED: kept")
+        self.assertEqual(notices.due(["a", "b"], told, at + CLEARED), [], "back within it: not told again")
+        self.assertEqual(notices.due(["b"], told, at + 2 * CLEARED), [])
+        self.assertNotIn("a", told, "gone CLEARED since it was last seen: cleared")
+        self.assertEqual(notices.due(["a", "b"], told, at + 2 * CLEARED + 300), ["a"], "a new start")
 
-    def test_a_flapping_state_is_told_once_per_repeat(self):
+    def test_a_flapping_state_is_told_once(self):
         """2026-12-03: an I/O share hovering at the level went under for one run, and the
-        person was told again 50 minutes later; every 5-minute run now keeps the notice."""
+        person was told again 50 minutes later; a state under for less than CLEARED has
+        not cleared."""
         told, sent = {}, []
         for minute in range(0, 360, 5):
             current = ["io user1 /home"] if minute % 15 else []  # every third run under
-            for key in notices.due(current, told, minute * 60, 6 * 3600, leeway=300):
+            for key in notices.due(current, told, minute * 60):
                 told[key] = minute * 60
                 sent.append(minute)
         self.assertEqual(sent, [5])
 
-    def test_forget_overrides_how_long_an_absent_key_is_kept(self):
-        told = {"once": 0}
-        self.assertEqual(notices.due([], told, 50, 10**9, forget=100), [])
-        self.assertEqual(told, {"once": 0})
-        notices.due([], told, 100, 10**9, forget=100)
+    def test_clear_zero_forgets_a_key_as_soon_as_it_is_gone(self):
+        """A key read from an alert: the alert fires keep_firing_for (CLEARED) past its
+        condition, so its absence is the clearing."""
+        told = {"x": 0}
+        notices.due([], told, 1, clear=0)
         self.assertEqual(told, {})
 
-    def test_a_damaged_entry_is_never_told(self):
+    def test_without_seen_a_record_keeps_the_notices_time(self):
+        told = {"once": 0}
+        self.assertEqual(notices.due(["once"], told, 50, clear=100, seen=False), [])
+        self.assertEqual(told, {"once": 0})
+        self.assertEqual(notices.due([], told, 99, clear=100, seen=False), [])
+        self.assertEqual(told, {"once": 0})
+        notices.due([], told, 100, clear=100, seen=False)
+        self.assertEqual(told, {})
+
+    def test_a_damaged_entry_is_told(self):
         told = {"a": "yesterday", "b": True, "c": 5}
-        self.assertEqual(notices.due(["a", "b", "c"], told, 6, 100), ["a", "b"])
+        self.assertEqual(notices.due(["a", "b", "c"], told, 6), ["a", "b"])
         self.assertIsNone(notices.told_at(told, "a"))
 
-    def test_an_event_is_told_once(self):
+    def test_an_event_is_told_once_and_kept(self):
         told = {}
-        self.assertEqual(notices.due(["e"], told, 0, None), ["e"])
+        self.assertEqual(notices.due(["e"], told, 0, clear=None, seen=False), ["e"])
         told["e"] = 0
-        self.assertEqual(notices.due(["e"], told, 10**9, None), [])
-        notices.due([], told, 10**9, None)
-        self.assertEqual(told, {"e": 0}, "an event gone is kept unless FORGET says otherwise")
-
-    def test_a_record_of_several_kinds_repeats_each_by_its_own(self):
-        """One record, one call, two kinds: one repeats daily, the other weekly."""
-        told = {"week": 0, "day": 0}
-        repeat = {"week": 7 * 86400, "day": 86400}.get
-        self.assertEqual(notices.due(["week", "day"], told, 86400, repeat), ["day"])
-        self.assertEqual(notices.due(["day"], told, 2 * 86400, repeat), ["day"])
-        self.assertIn("week", told, "gone, kept for its own week")
+        self.assertEqual(notices.due(["e"], told, 10**9, clear=None, seen=False), [])
+        notices.due([], told, 10**9, clear=None, seen=False)
+        self.assertEqual(told, {"e": 0}, "an event gone is kept for ever")
 
 
 class AttemptTests(unittest.TestCase):
@@ -94,49 +101,21 @@ class AttemptTests(unittest.TestCase):
         self.assertEqual((told, missed), ({}, {}))
 
 
-class TierTests(unittest.TestCase):
-    """Owner 2026-12-03: every DM repeats by one of its tiers, each kind in one; owner
-    2026-12-14: no DM at a warning level, so its tier is retired."""
+class KindTests(unittest.TestCase):
+    """Owner 2026-12-14: one DM per action, one per a state's start; no repeat while it
+    lasts, so the site's repeat table is retired."""
 
-    def test_each_kind_is_in_a_tier_with_the_default_hours(self):
-        self.assertEqual(set(notices.KINDS.values()), set(notices.TIERS))
-        hours = {
-            k: (s if s is None else s / 3600) for k in notices.KINDS for s in [notices.repeat_seconds(k)]
-        }
-        self.assertEqual(hours, {"ssh-block": 1, "tunnel": 1,
-                                 "gpu-outside-job": 1, "process-outside-job": 1, "outbound-ssh": 1, "gpu-per-node": None,
-                                 "container-outside-slurm": 1, "disk-hard": 24, "scratch-purge": None,
-                                 "maintenance-cancel": None, "maintenance-move": None})  # fmt: skip
-
-    def test_the_sites_table_sets_a_tiers_hours(self):
-        self.assertEqual(notices.repeat_seconds("tunnel", {"resource": 2}), 7200)
+    def test_each_kind_is_an_action_a_state_or_an_event(self):
         self.assertEqual(
-            notices.repeat_seconds("disk-hard", {"resource": 2}), 24 * 3600, "the others default"
-        )
+            {k: v for k, v in notices.KINDS.items()},
+            {"ssh-block": "state", "outbound-ssh": "state", "disk-hard": "state", "tunnel": "action",
+             "gpu-outside-job": "action", "process-outside-job": "action", "container-outside-slurm": "action",
+             "gpu-per-node": "action", "scratch-purge": "event", "maintenance-cancel": "event",
+             "maintenance-move": "event"},
+        )  # fmt: skip
 
-    def test_a_table_names_only_known_tiers_each_with_hours(self):
-        self.assertEqual(notices.check_table({"resource": 1, "limit": 24.0}), "")
-        self.assertIn("unknown tiers ['event']", notices.check_table({"event": 1}))
-        self.assertIn("['limit', 'resource']", notices.check_table({"resource": 0, "limit": True}))
-
-    def test_a_retired_tier_is_accepted_and_read_by_nothing(self):
-        """Every config the role wrote before 2026-12-14 holds the role's default table,
-        warning: 168 included: the tool takes it and drops the tier, as it does a
-        CONFIG_RETIRED key (cluster_tools.config)."""
-        table = {"resource": 1, "limit": 24, "warning": 168}
-        self.assertEqual(notices.check_table(table), "")
-        self.assertEqual(table, {"resource": 1, "limit": 24})
-        self.assertNotIn("warning", notices.TIERS)
-        self.assertNotIn("warning", notices.KINDS.values())
-
-    def test_the_roles_default_is_the_tools_default(self):
-        """The role's table (the site's setting) and the tool's own default for a config
-        written before it are the same hours."""
-        import yaml
-
-        path = Path(__file__).resolve().parents[2] / "roles/slurm_usage_report_defaults/defaults/main.yml"
-        self.assertEqual(yaml.safe_load(path.read_text())["slurm_usage_report_notice_repeat_hours"],
-                         notices.DEFAULT_HOURS)  # fmt: skip
+    def test_cleared_is_every_alerts_keep_firing_for(self):
+        self.assertEqual(CLEARED, 15 * 60)
 
 
 if __name__ == "__main__":

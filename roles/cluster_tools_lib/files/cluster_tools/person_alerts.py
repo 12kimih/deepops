@@ -303,7 +303,7 @@ def limit(rule_id, prom=None):
 def key(item):
     """ITEM's notice key: its rule first (rule_of), then the host, the person and what
     it is about and what came of it, so each tunnel program and each process on a GPU is
-    told once and again by its tier."""
+    told once (cluster_tools.notices)."""
     m = item["labels"]
     about = " ".join(str(m[k]) for k in ("process", "device", "job_id", OUTCOME) if m.get(k))
     return " ".join(x for x in (item["rule"], item["host"], item["user"], about) if x)

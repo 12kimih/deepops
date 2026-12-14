@@ -1,15 +1,26 @@
-"""notices: when a person is told again, for every tool that tells people something.
+"""notices: when a person is told, for every tool that tells people something.
 
-    repeat = repeat_seconds(kind, table)   # KIND's tier in TABLE (notice_repeat_hours)
-    keys = due(current, told, now, repeat, leeway=0, forget=None)
+    keys = due(current, told, now, clear=CLEARED, seen=True)
     ... tell each of keys; once a notice reached them:  told[key] = now
 
-Every DM repeats by one of three tiers (owner 2026-12-03), decided here for each kind
-(KINDS): a resource held from others now (an idle GPU, new SSH sessions) every hour; a
-limit reached (writes failing) every day; an event (a removal date, a maintenance
-window's cancel) once. The hours of each are the site's (TABLE, DEFAULT_HOURS). No DM
-comes at a warning level any more (owner 2026-12-14: a disk warn level, the I/O rule
-before its cancel); the warning tier is retired (RETIRED_TIERS).
+A person is told once of each thing (owner 2026-12-14), by its kind (KINDS):
+- an action (a program ended, a job cancelled): once, in one DM per person per run of the
+  unit that did it, the run's actions together;
+- a state (new logins refused, outbound connections refused, an enforced disk hard
+  limit reached): once at its start, and again only after it cleared, its condition
+  absent for CLEARED seconds, the time every alert keeps firing after its condition
+  last held (keep_firing_for; tests/monitoring/test_alert_rules.py reads it here);
+- an event with a date (a removal date, a maintenance window's cancel): once.
+Nothing is told again while it lasts, and no DM comes at a warning level.
+
+TOLD ({key: Unix time}) is the caller's, kept in its state file; a key is a person, or a
+person and what they are told about. A key in CURRENT is due when it is not in TOLD.
+With SEEN, each key of TOLD still current is marked seen at NOW, so a key gone from
+CURRENT for CLEAR seconds is forgotten and is due again once it is back (a state that
+cleared and came back). Without SEEN TOLD keeps the time of the notice, and a key gone
+is forgotten CLEAR seconds after it (an event's record); CLEAR None keeps it for ever.
+An alert stops firing only after keep_firing_for without its condition, so a key read
+from the alerts is forgotten as soon as its alert is gone (clear 0).
 
 A person is sent a DM only of what a rule did, or will do on a date, where it acts
 (owner 2026-12-14). A rule on report, or a thing an end failed to end, reaches the
@@ -17,16 +28,6 @@ administrators alone: their alert, their list of what would have been done, or t
 record of notices (RECORD below; Slack.record), never the person, who sees it in
 `usage`. Each tool keeps to it where it acts (cluster_tools.enforcement.acts;
 cluster_tools.person_alerts.told for the alerts).
-
-TOLD ({key: Unix time of the last notice}) is the caller's, kept in its state file; a
-key is a person, or a person and what they are told about. A key in CURRENT is due when
-it was never told, or when REPEAT seconds have passed since its last notice (None: told
-once). LEEWAY lets a notice go that much early, for a timer that runs a little earlier
-some days, so a daily run's weekly notice never slips a day. A key no longer current
-stays in TOLD until FORGET seconds (by default REPEAT, less LEEWAY) have passed since its
-notice: a state that dips under its level for one run and comes back is not told again
-sooner than REPEAT (2026-12-03: forgetting at once re-told a person whose share hovered
-at the level every few runs).
 
     error = attempt(marks, now, send, token)   a notice tried, its first time recorded
 
@@ -64,26 +65,21 @@ from .slack import NotDelivered
 SLACK, NONE = "slack", "none"
 CHANNELS = (SLACK, NONE)
 
-# The tiers with a repeat, in hours by default (the site's notice_repeat_hours).
-DEFAULT_HOURS = {"resource": 1, "limit": 24}
-# Tiers a site's table may still name, accepted and read by nothing, with the day each was
-# retired, as a tool's CONFIG_RETIRED keys are (cluster_tools.config): every config the
-# role wrote before holds the role's default table, warning included.
-RETIRED_TIERS = {"warning": "2026-12-14"}
-EVENT = "event"  # told once
-TIERS = (*DEFAULT_HOURS, EVENT)
-# Each DM kind's tier: the one place it is decided.
+# What each DM kind is (the module): the one place it is decided.
+ACTION, STATE, EVENT = "action", "state", "event"
+# How long a state's condition stays absent before it has cleared: every alert's
+# keep_firing_for (tests/monitoring/test_alert_rules.py holds the rule files to it).
+CLEARED = 15 * 60
 KINDS = {
-    "ssh-block": "resource",  # new logins refused (cluster_tools.ssh_rate)
-    "tunnel": "resource",  # a tunnel program running (cluster_tools.person_alerts)
-    "gpu-outside-job": "resource",  # a process holding a GPU in no Slurm job
-    "process-outside-job": "resource",  # any process of a person in no job on a jobs-only node
-    "outbound-ssh": "resource",  # outbound SSH connections refused past the per-user limit
-    # a job holding a number of GPUs on a node outside the site's counts: once per job
-    # and node, as long as the job holds them
-    "gpu-per-node": EVENT,
-    "container-outside-slurm": "resource",  # a person's container outside Slurm, counted every minute
-    "disk-hard": "limit",  # an enforced disk hard limit reached: writes fail
+    "ssh-block": STATE,  # new logins refused (cluster_tools.ssh_rate)
+    "outbound-ssh": STATE,  # outbound SSH connections refused past the per-user limit
+    "disk-hard": STATE,  # an enforced disk hard limit reached: writes fail
+    # what a rule ended or cancelled (cluster_tools.person_alerts outcome)
+    "tunnel": ACTION,
+    "gpu-outside-job": ACTION,
+    "process-outside-job": ACTION,
+    "container-outside-slurm": ACTION,
+    "gpu-per-node": ACTION,
     "scratch-purge": EVENT,  # files to be removed on a date (cluster_tools.scratch_space)
     # jobs a maintenance window will cancel at its start (cluster_tools.maintenance_window): once
     # when the window is first seen, once a day before
@@ -149,49 +145,16 @@ def told_at(told, key):
     return at if isinstance(at, (int, float)) and not isinstance(at, bool) else None
 
 
-def repeat_seconds(kind, table=None):
-    """How often a notice of KIND is told again, in seconds, by its tier's hours in TABLE
-    ({tier: hours}, the site's; DEFAULT_HOURS for any missing); None for an event."""
-    tier = KINDS[kind]
-    if tier == EVENT:
-        return None
-    return float({**DEFAULT_HOURS, **(table or {})}[tier]) * 3600
-
-
-def check_table(table):
-    """TABLE's problems as text ("" when none): only the tiers with a repeat, each a
-    number of hours above 0, and RETIRED_TIERS, which are taken out of TABLE unread."""
-    for tier in RETIRED_TIERS:
-        table.pop(tier, None)
-    unknown = sorted(set(table) - set(DEFAULT_HOURS))
-    if unknown:
-        return f"unknown tiers {unknown} (known: {sorted(DEFAULT_HOURS)})"
-    bad = sorted(
-        k for k, v in table.items() if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0
-    )
-    return f"tiers {bad} need a number of hours above 0" if bad else ""
-
-
-def due(current, told, now, repeat, leeway=0, forget=None):
-    """The keys of CURRENT (in its order) to tell this run, by TOLD; see the module. REPEAT
-    is seconds, None (told once), or a function of a key to either, for a record whose keys
-    are of several kinds (repeat_seconds)."""
+def due(current, told, now, clear=CLEARED, seen=True):
+    """The keys of CURRENT (in its order) to tell this run, by TOLD; see the module."""
     current = list(current)
-    every = repeat if callable(repeat) else (lambda key: repeat)
-
-    def kept(key):
-        if forget is not None:
-            return forget
-        seconds = every(key)
-        return float("inf") if seconds is None else seconds - leeway
-
     for key in set(told) - set(current):
         at = told_at(told, key)
-        if at is None or now - at >= kept(key):
+        if at is None or (clear is not None and now - at >= clear):
             del told[key]
-    out = []
-    for key in current:
-        at, seconds = told_at(told, key), every(key)
-        if at is None or (seconds is not None and now - at >= seconds - leeway):
-            out.append(key)
+    out = [key for key in current if told_at(told, key) is None]
+    if seen:
+        for key in current:
+            if told_at(told, key) is not None:
+                told[key] = now
     return out

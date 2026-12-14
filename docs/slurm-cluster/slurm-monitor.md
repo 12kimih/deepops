@@ -448,8 +448,9 @@ An alert reaches only whoever can act on it, by its `class` label:
 
 An alert about what one person runs carries `user_rule`, the rule of
 `cluster_tools.rules` it enforces, beside its `user` label: that person is told by DM
-while it fires (`slurm-usage-report --alerts`, every 5 minutes, repeated by the rule's
-notice tier), under the rule's title, and sees it in `usage`. The DM and the alert are
+once of what was done (`slurm-usage-report --alerts`, every 5 minutes; one DM per person
+per run, under each rule's title; a refusal that lasts, when it starts and again only
+after it cleared: `cluster_tools.notices`), and sees it in `usage`. The DM and the alert are
 one judgement: the expression and its `for` are written once, in the rule file
 (`cluster_tools.person_alerts` reads the firing `ALERTS`). The class still says whether
 the administrators see it:
@@ -460,12 +461,12 @@ the administrators see it:
 | `ContainerOutsideSlurm` (computing nodes) | `container-outside-slurm` | forbidden, not stopped (report, or the stop failed) | `usage` only | Slack, and the notices' record |
 | `EgressTunnelEnded` | `tunnel` | forbidden: ended within the minute (`cluster_end_tunnels`) | DM, once | Slack, at the same time |
 | `EgressTunnelRunning` | `tunnel` | forbidden, not ended (report, or the end failed) | `usage` only | Slack, and the notices' record |
-| `EgressTunnelTried` | `tunnel` | forbidden | DM, hourly | Slack, at the same time |
+| `EgressTunnelTried` | `tunnel` | forbidden | DM, once | Slack, at the same time |
 | `GpuProcessEnded` | `gpu-outside-job` | forbidden: ended after a minute (`cluster_end_gpu_processes`) | DM, once | Slack, at the same time |
 | `GpuProcessOutsideJob` | `gpu-outside-job` | forbidden, not ended (report, or the end failed) | `usage` only | the notices' record; `GpuBusyWithoutJob`, once the card is busy with no job holding it |
 | `ProcessOutsideJobEnded` (jobs-only nodes) | `process-outside-job` | forbidden: ended after a minute (`cluster_end_processes_outside_jobs`) | DM, once | Slack, at the same time |
 | `ProcessOutsideJob` (jobs-only nodes) | `process-outside-job` | forbidden, not ended (report, or the end failed) | `usage` only | the notices' record |
-| `EgressSshUserRejected` | `outbound-ssh` | a limit | DM, hourly | `EgressSshRejected` |
+| `EgressSshUserRejected` | `outbound-ssh` | a limit | DM, when it starts and again after it cleared | `EgressSshRejected` |
 | `GpuJobPerNodeCount` | `gpu-per-node` | a limit: the job is cancelled (`cluster_cancel_gpu_per_node`) | DM, once per job cancelled; `usage` only on report | the notices' record (class user) |
 
 A rule forbids a thing or limits an amount; none only tells (owner 2026-12-07). What a
@@ -715,7 +716,7 @@ The administrators keep one record of what people are told, the same on every cl
 "Notices to people", that says whom the day's notices were about, how many each and of
 which rule, the most first, with every notice whole in its thread. Where people are
 told, it is the DM they got; where nobody is, every run makes the same notices at the
-same tiers (idle GPUs, the shared disk's I/O, a disk past its level, SSH, the alerts
+same moments (idle GPUs, the shared disk's I/O, a disk past its level, SSH, the alerts
 that name a person) and each cancel's, and writes them there marked `not sent`. The
 record is never a notice to the person: no cancel waits for it.
 
@@ -756,8 +757,8 @@ The thread lists each filesystem's people, every one, largest first (the roster'
 logins, `slurm_usage_report_people`), with their day's growth and levels; everyone else
 there (root, the services, people who left) in a table of their own; and the projects.
 The thread takes as many replies as Slack's limits need: no list is cut. The people at
-an enforced hard limit (their writes fail) get a DM at once, then daily (the limit tier
-of `slurm_usage_report_notice_repeat_hours`); past a warn level or a limit only announced
+an enforced hard limit (their writes fail) get a DM when it starts, and again only after
+it cleared (`cluster_tools.notices`); past a warn level or a limit only announced
 nobody gets one (owner 2026-12-14: no notice ahead of a limit). Nobody is told how full a
 filesystem is: its gauge shows it (owner 2026-12-01). The card names everyone past a
 level every day. Who was told when is kept in `disk.json` beside the hourly state.

@@ -1326,7 +1326,7 @@ class Run:
             for kind, user, title, text in messages
         }
         told, cache = self.state["told"], self.state.setdefault("members", {})
-        for told_key in notices.due(list(by_key), told, self.host.now(), None):
+        for told_key in notices.due(list(by_key), told, self.host.now(), clear=None, seen=False):
             kind, user, title, text = by_key[told_key]
             assert notices.KINDS[kind] == notices.EVENT, kind  # each is told once per point
             try:

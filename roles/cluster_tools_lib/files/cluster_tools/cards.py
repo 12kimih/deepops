@@ -269,3 +269,18 @@ def notice(rule_id, text):
     stands). A header takes plain text only (Slack), so the title is no link. TEXT stays
     the notification's fallback and the notices' log's line."""
     return text, [title(rules.BY_ID[rule_id].title), *rich.blocks(text)]
+
+
+def notices(parts):
+    """(text, blocks) of one DM of several notices PARTS [(rule_id, text)], in order (owner
+    2026-12-14: one DM per person per run): each rule's title once, then its texts; one
+    part is notice()'s."""
+    if len(parts) == 1:
+        return notice(*parts[0])
+    by_rule = {}
+    for rule_id, text in parts:
+        by_rule.setdefault(rule_id, []).append(text)
+    blocks = []
+    for rule_id, texts in by_rule.items():
+        blocks += [title(rules.BY_ID[rule_id].title), *rich.blocks("\n".join(texts))]
+    return "\n".join(text for _, text in parts), blocks

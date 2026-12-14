@@ -423,7 +423,7 @@ class RunTests(unittest.TestCase):
 
     CFG = dict(channel="#status", dm_log_channel="", prometheus_url="", slack_token="t", email_domain="",
                user_map={"alice": "UALICE", "bob": "UBOB"},
-               notice_repeat_hours={}, people=["alice", "bob", "carol"], holds_on=False,
+               people=["alice", "bob", "carol"], holds_on=False,
                stale_days=60,
                admin_channel="#admins", admin_mention="<!subteam^SADMINS>")  # fmt: skip
 
@@ -520,9 +520,10 @@ class RunTests(unittest.TestCase):
             self.assertIn("- :large_orange_circle: alice:", posted[0][2])
             self.assertIn("- :red_circle: bob:", posted[0][2])
 
-    def test_a_hard_limit_is_told_at_once_then_daily(self):
+    def test_a_hard_limit_is_told_when_it_starts_and_after_it_cleared(self):
         """alice, past her warn level (no DM), reaches her hard limit the next day: told at
-        once, then every day; back under it she is not told."""
+        once, not again while it lasts (owner 2026-12-14); back under it she is not told,
+        and at it again after that she is."""
         with tempfile.TemporaryDirectory() as d:
             prom = site()
             _, _, saved = self.run_disk(prom, state=d)
@@ -534,10 +535,15 @@ class RunTests(unittest.TestCase):
             )
             self.assertEqual(set(saved["told"]), {"login / alice hard"})
             posted, _, _ = self.run_disk(prom, state=d, now=NOW + 2 * disk_report.DAY)
-            self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], ["UALICE"], "daily at the limit")
+            self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [], "not again while it lasts")
             prom.now["disk_quota_used_bytes"][0] = row(18 * G, host="login", filesystem="/", user="alice")
             posted, _, _ = self.run_disk(prom, state=d, now=NOW + 3 * disk_report.DAY)
             self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [], "back under: no DM")
+            prom.now["disk_quota_used_bytes"][0] = row(21 * G, host="login", filesystem="/", user="alice")
+            posted, _, _ = self.run_disk(prom, state=d, now=NOW + 4 * disk_report.DAY)
+            self.assertEqual(
+                [p[0] for p in posted if p[0] == "UALICE"], ["UALICE"], "at it again: a new start"
+            )
 
     def test_a_projects_owner_is_told_at_its_hard_limit_only(self):
         """Owner 2026-12-14: an owner of a project past its warn level gets no DM, at its

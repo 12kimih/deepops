@@ -1820,7 +1820,7 @@ New SSH logins of {user} on {host} are refused for now (severity `warning`, clas
 
 Evidence: New sessions in the window, Warned at, Refused at, Window.
 
-Why: A refusal is never silent: sshd shows a key login only "Connection closed", so the person is told by DM (usage_report --ssh, the resource tier) and the notices' log keeps it for the administrators. Both alerts here are people's own states: dashboards only, never Slack (class user, roles/alertmanager).
+Why: A refusal is never silent: sshd shows a key login only "Connection closed", so the person is told by DM (usage_report --ssh, when it starts) and the notices' log keeps it for the administrators. Both alerts here are people's own states: dashboards only, never Slack (class user, roles/alertmanager).
 
 ### SshSessionRateHigh
 

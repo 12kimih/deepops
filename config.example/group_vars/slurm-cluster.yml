@@ -166,7 +166,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 # The daily disk usage report, from the disk quota metrics (slurm_enable_disk_quota):
 # each counted filesystem, its people (every one, in the thread), the projects, and
 # everyone past a warn level; a person at an enforced hard limit is told by DM at once,
-# then by the limit tier below, and past a warn level or an announced limit not at all.
+# and again only after it cleared, and past a warn level or an announced limit not at all.
 #slurm_usage_report_disk_schedule: "*-*-* 09:00:00"
 # The I/O rule: a person holds a measured export (io_fairness_models) while their share
 # of the disk time behind it, their jobs on every node and their logins together, is
@@ -187,9 +187,6 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_usage_report_io_cancel_window_hours: 3
 #slurm_usage_report_io_cancel_jobs: enforce
 #slurm_usage_report_io_end_processes: enforce
-# How often each DM is told again, in hours, by its tier: a resource held from others
-# now (idle GPUs, SSH sessions), a limit reached (disk hard). An event is told once.
-#slurm_usage_report_notice_repeat_hours: {resource: 1, limit: 24}
 
 # AI coding agents (roles/ai_agent_rules): the site's agent rules file (Markdown
 # starting with <!-- cluster-agent-rules -->), installed for Claude Code

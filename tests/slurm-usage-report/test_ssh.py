@@ -50,8 +50,7 @@ def counts(sessions, blocked=(), start=NOW - 5):
 
 class Run(unittest.TestCase):
     CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", admin_channel="#admins",
-               admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE", "park": "UPARK"}, ssh_rate=True,
-               notice_repeat_hours={})  # fmt: skip
+               admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE", "park": "UPARK"}, ssh_rate=True)  # fmt: skip
 
     def run_ssh(self, text, state, now=NOW, cfg=None):
         posted = []
@@ -75,8 +74,9 @@ class Run(unittest.TestCase):
             report.ssh(cfg, mock.Mock(dry_run=False, to=None))
         return posted
 
-    def test_a_refusal_hourly_no_warning_and_no_channel_line(self):
-        """Owner 2026-12-14: no notice at the warning level; a refusal is told."""
+    def test_a_refusal_once_until_it_cleared_no_warning_and_no_channel_line(self):
+        """Owner 2026-12-14: no notice at the warning level; a refusal is told when it
+        starts, and again only after it cleared (cluster_tools.notices CLEARED)."""
         text = counts({"kim": 95, "lee": 120, "park": 12}, blocked=("lee",))
         with tempfile.TemporaryDirectory() as d:
             posted = self.run_ssh(text, d)
@@ -89,11 +89,13 @@ class Run(unittest.TestCase):
             self.assertNotIn("내 현황", lee, "facts only: no line naming a command (owner 2026-12-04)")
             self.assertEqual(self.run_ssh(text, d, NOW + 300), [], "told already: nothing again")
             later = counts({"kim": 95, "lee": 120, "park": 12}, blocked=("lee",), start=NOW + 1200)
-            self.assertEqual(
-                self.run_ssh(later, d, NOW + 1200), [], "a new block within the hour is not told again"
-            )
-            again = self.run_ssh(later, d, NOW + 3600)
-            self.assertEqual([p[0] for p in again], ["ULEE"], "again an hour on")
+            self.assertEqual(self.run_ssh(later, d, NOW + 1200), [], "blocked again before it cleared")
+            self.assertEqual(self.run_ssh(later, d, NOW + 3600), [], "nothing again while it lasts")
+            gone = counts({"lee": 12})
+            cleared = NOW + 3600 + report.notices.CLEARED
+            self.assertEqual(self.run_ssh(gone, d, cleared), [])
+            again = self.run_ssh(later, d, cleared + 300)
+            self.assertEqual([p[0] for p in again], ["ULEE"], "a new block after it cleared")
 
     def test_a_record_of_a_warning_is_forgotten(self):
         with tempfile.TemporaryDirectory() as d:

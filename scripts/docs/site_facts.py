@@ -243,7 +243,6 @@ PUBLIC = {
         "anchor",
         "active",
         "values",
-        "repeat_hours",
         "alert",
         "after_seconds",
         "admins_after_seconds",
@@ -659,14 +658,13 @@ def rules_table(settings_, config=None):
     (rules_active, CONFIG's). values: each of the rule's
     settings this site resolves to a plain number, word or switch (a mapping, a site's
     own limits per filesystem, stays out), and the figures its texts state that no one
-    setting holds (registry.figures). A rule whose notice repeats says how often
-    (repeat_hours, its kind's tier in cluster_tools.notices over the site's table; none
-    for one told once), and one an alert enforces its alert, the time after which the
+    setting holds (registry.figures). Nothing is told again while it lasts
+    (cluster_tools.notices), so no rule has a repeat. One an alert enforces says its alert, the time after which the
     person is told, the time after which the administrators are told of it and the
     administrators' own alerts of the same matter (person_alerts), each with what it is
     about and what reaches the person alone (cluster_tools.person_alerts ADMINS). Where
     nobody is told (cluster_person_notices false: cluster_notify_medium none, or no bot
-    token) no action is a notice and nothing repeats (registry.action): the published
+    token) no action is a notice (registry.action): the published
     page is the notice."""
     import cluster_tools.i18n as i18n
     import cluster_tools.notices as notices
@@ -677,24 +675,16 @@ def rules_table(settings_, config=None):
     alerts = person_alerts()
     for found in alerts.values():
         found["admins_alerts"] = [{**a, **told.admins_words(a["alert"])} for a in found["admins_alerts"]]
-    table = settings_.get("slurm_usage_report_notice_repeat_hours")
-    table = table if isinstance(table, dict) else {}
     medium = (
         (settings_.get("cluster_notify_medium") or notices.SLACK)
         if settings_.get("cluster_person_notices")
         else notices.NONE
     )
 
-    def repeats(rule_id):
-        if rule_id not in notices.KINDS or not notices.tells(medium):
-            return {}
-        seconds = notices.repeat_seconds(rule_id, table)
-        return {"repeat_hours": None if seconds is None else seconds / 3600}
-
     return [
         {"id": r.id, "title": r.title, "title_en": i18n.EN.get(r.title, r.title), "action": registry.action(r, medium),
          "check": r.check, "anchor": r.anchor,
-         "active": active[r.id], **repeats(r.id), **alerts.get(r.id, {}),
+         "active": active[r.id], **alerts.get(r.id, {}),
          "values": {**{n: settings_[n] for n in r.settings
                        if isinstance(settings_.get(n), (int, float, str, bool)) and settings_.get(n) != ""},
                     **registry.figures(r.id, settings_)}}

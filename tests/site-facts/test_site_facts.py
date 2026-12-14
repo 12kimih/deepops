@@ -474,8 +474,7 @@ class WhoIsTold(unittest.TestCase):
     def test_slack_with_a_token_tells(self):
         services, rules = self.facts()
         self.assertEqual((services["notify"], services["job_notices"]), ("slack", True))
-        self.assertEqual(rules["tunnel"]["repeat_hours"], 1)
-        self.assertNotIn("repeat_hours", rules["gpu-idle"], "no notice before the idle cancel")
+        self.assertNotIn("repeat_hours", rules["tunnel"], "nothing told again (owner 2026-12-14)")
 
     def test_no_token_or_none_tells_nobody(self):
         for all_yml, token in (("", False), ("cluster_notify_medium: none\n", True),
@@ -483,7 +482,6 @@ class WhoIsTold(unittest.TestCase):
             with self.subTest(all_yml=all_yml, token=token):
                 services, rules = self.facts(all_yml, token)
                 self.assertEqual((services["notify"], services["job_notices"]), ("none", False))
-                self.assertNotIn("repeat_hours", rules["gpu-idle"])
                 self.assertNotIn("알림", rules["gpu-idle"]["action"])
 
     def test_a_rule_whose_enforcer_is_not_installed_is_off(self):
@@ -732,20 +730,19 @@ class RulesActive(unittest.TestCase):
         self.assertEqual({i: slurm[i] for i in jobs}, dict.fromkeys(jobs, True))
         self.assertEqual((servers["ssh-rate"], slurm["ssh-rate"]), (True, False))
 
-    def test_a_rule_says_when_and_how_often_it_tells(self):
-        """The docs state the alert's time and the notice's repeat from the same sources
-        as the tools; whether a rule forbids is no field (owner 2026-12-07: none only tells)."""
+    def test_a_rule_says_when_it_tells(self):
+        """The docs state the alert's time from the same sources as the tools; whether a
+        rule forbids is no field (owner 2026-12-07: none only tells)."""
         with tempfile.TemporaryDirectory() as tmp:
             rows = {r["id"]: r for r in sf.public(sf.facts(site(tmp)))["rules"]}
         self.assertNotIn("forbids", rows["tunnel"])
         self.assertEqual(
-            {i: (rows[i]["alert"], rows[i]["after_seconds"], rows[i]["repeat_hours"])
+            {i: (rows[i]["alert"], rows[i]["after_seconds"])
              for i in ("gpu-outside-job", "tunnel", "container-outside-slurm")},
-            {"gpu-outside-job": ("GpuProcessOutsideJob", 900, 1), "tunnel": ("EgressTunnelRunning", 300, 1),
-             "container-outside-slurm": ("ContainerOutsideSlurm", 0, 1)},
+            {"gpu-outside-job": ("GpuProcessOutsideJob", 900), "tunnel": ("EgressTunnelRunning", 300),
+             "container-outside-slurm": ("ContainerOutsideSlurm", 0)},
         )  # fmt: skip
         self.assertNotIn("alert", rows["disk"])
-        self.assertNotIn("repeat_hours", rows["gpu-idle"], "no notice before the idle cancel")
 
     def test_when_the_administrators_hear_of_a_persons_alert_is_read_from_the_rule_files(self):
         """Owner 2026-12-05: asked who is told, the answer said the administrators hear

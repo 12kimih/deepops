@@ -426,7 +426,7 @@ class RenderTests(unittest.TestCase):
 
 
 CONFIG = {"channel": "#gpu", "idle_hours": 2, "idle_util_threshold": 1,
-          "notice_repeat_hours": {"resource": 24}, "prometheus_url": "",
+          "prometheus_url": "",
           "slack_token": "t", "user_map": {"alice": "UALICE", "bob": "UBOB"}, "email_domain": "",
           "admin_channel": "#admin", "admin_mention": "",
           "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2,
@@ -620,25 +620,21 @@ class ConfigTests(unittest.TestCase):
         old = self.load(cancel_after_hours=24)  # written before 2026-12-14: accepted, unread
         self.assertNotIn("cancel_after_hours", old)
 
-    def test_the_tier_table_replaces_each_tools_repeat(self):
-        """Owner 2026-12-03: one table of tiers; a config still carrying the four repeats
-        (written before its role was rerun) loads, and they are never read."""
-        self.assertEqual(self.load()["notice_repeat_hours"], {}, "every tier's default")
-        old = self.load(notify_repeat_hours=0, disk_repeat_days=7, io_repeat_hours=6, ssh_repeat_hours=24)
+    def test_no_repeat_is_read(self):
+        """Owner 2026-12-14: nothing is told again while it lasts. A config still carrying
+        a repeat (written before its role was rerun) loads, and it is never read."""
+        old = self.load(notify_repeat_hours=0, disk_repeat_days=7, io_repeat_hours=6, ssh_repeat_hours=24,
+                        notice_repeat_hours={"resource": 1, "limit": 24, "warning": 168})  # fmt: skip
         self.assertFalse(
-            {"notify_repeat_hours", "disk_repeat_days", "io_repeat_hours", "ssh_repeat_hours"} & set(old)
-        )
-        self.assertEqual(
-            self.load(notice_repeat_hours={"resource": 2})["notice_repeat_hours"], {"resource": 2}
-        )
+            {"notify_repeat_hours", "disk_repeat_days", "io_repeat_hours", "ssh_repeat_hours",
+             "notice_repeat_hours"} & set(old)
+        )  # fmt: skip
 
     def test_each_mistake_is_named_before_anything_runs(self):
         for change, word in (({"idle_hours": "2"}, "idle_hours"),
                              ({"idle_cancel": "on"}, "idle_cancel"),
                              ({"channel": None}, "channel"),
-                             ({"notice_repeat_hours": {"resource": 0}}, "notice_repeat_hours"),
-                             ({"notice_repeat_hours": {"daily": 1}}, "unknown tiers"),
-                             ({"notice_repeat_hours": 1}, "notice_repeat_hours"), ({"people": "alice"}, "people"),
+                             ({"people": "alice"}, "people"),
                              ({"io_minutes": 2}, "io_minutes"),
                              ({"io_busy": 0}, "io_busy"), ({"io_mounts": ["home"]}, "io_mounts")):  # fmt: skip
             with self.subTest(change=change), self.assertRaisesRegex(report.ConfigError, word):

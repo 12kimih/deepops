@@ -49,7 +49,6 @@ def defaults(role):
 CLUSTER = defaults("deploy_defaults")
 STALE, GRACE = CLUSTER["cluster_user_stale_days"], CLUSTER["cluster_user_grace_days"]
 REPORT = defaults("slurm_usage_report")
-REPEAT = defaults("slurm_usage_report_defaults")["slurm_usage_report_notice_repeat_hours"]
 # test_disk's Prometheus answers a query at or after its NOW with the present figures.
 test_disk.NOW = 0
 MIDNIGHT = time.mktime(time.strptime("2027-01-15", "%Y-%m-%d"))
@@ -115,7 +114,7 @@ class IdleGpu(Timeline):
         job = record(7, "RUNNING", nodes="gpu1", gres_detail=["gpu:a10:1(IDX:0)"], start_time=value(int(MIDNIGHT)),
                      user_name="alice")  # fmt: skip
         ctld, cancelled = Controller(job), []
-        cfg = {**test_report.CONFIG, "notice_repeat_hours": REPEAT, "idle_hours": self.IDLE, "idle_util_threshold": 0, "idle_cancel": "enforce",
+        cfg = {**test_report.CONFIG, "idle_hours": self.IDLE, "idle_util_threshold": 0, "idle_cancel": "enforce",
                "state_file": f"{self.d}/state.json", "user_map": {"alice": "UALICE"}}  # fmt: skip
         Path(f"{self.d}/c.json").write_text(json.dumps(cfg))
 

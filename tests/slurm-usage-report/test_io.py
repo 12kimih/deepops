@@ -326,7 +326,7 @@ class Run(unittest.TestCase):
                user_map={"alice": "UALICE", "bob": "UBOB", "carol": "UCAROL"},
                admin_channel="#admins", admin_mention="", io_mounts=MOUNTS, io_share=0.2, io_minutes=15,
                io_busy=0.9, io_cancel_after_hours=0, io_cancel_window_hours=3,
-               notice_repeat_hours={}, io_login_host="", io_cancel_jobs="enforce",
+               io_login_host="", io_cancel_jobs="enforce",
                io_end_processes="enforce")  # fmt: skip
 
     def run_io(self, prom, state, now=NOW, to=None, fail=(), **cfg):

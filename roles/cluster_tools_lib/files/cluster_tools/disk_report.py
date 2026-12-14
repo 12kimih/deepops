@@ -52,9 +52,6 @@ OTHERS_TITLE = cards.TITLES["other_accounts"]
 PEOPLE_TITLE = cards.TITLES["per_user"]
 # When a host's usage is older than this, the report says so (the alert fires at an hour).
 STALE = 3600
-# A daily timer runs a little earlier or later each day: a notice due every day may go
-# this much early (cluster_tools.notices), so it never slips to the next day's run.
-LEEWAY = 3600
 # The command that shows a person their own use, on any host (cluster_tools.disk_usage):
 # every notice and refusal about disk use names it.
 USAGE = rules.BY_ID["disk"].check

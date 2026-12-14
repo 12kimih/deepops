@@ -35,18 +35,20 @@ io_cancel_after_hours, then tells them by DM. No DM comes before the cancel (own
 2026-12-14).
 
 With --ssh it tells each person whose new logins on a login node are refused
-(cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM, again at its tier's repeat
-while it lasts. The warning level is shown (`usage`), never sent (owner 2026-12-14).
+(cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM when it starts, and again
+only after it cleared (cluster_tools.notices STATE). The warning level is shown
+(`usage`), never sent (owner 2026-12-14).
 
 With --alerts it cancels each job holding a number of GPUs on a node outside the site's
 counts (gpu_per_node, cancel_over_counts) and tells each person an alert names (a
 container outside Slurm, a tunnel program: cluster_tools.person_alerts, the alerts
-Prometheus holds firing) in a DM what was done about it, again at its tier's repeat; one
+Prometheus holds firing) what was done about it, a run's together in one DM; one
 that still runs (on report, or an end that failed) goes to the administrators' record of
 notices alone, once (owner 2026-12-14: a DM only of what was done).
 
-Every DM repeats by its kind's tier (cluster_tools.notices.KINDS), the hours of each in
-notice_repeat_hours (owner 2026-12-03).
+A person is told once of each thing, by its kind (cluster_tools.notices.KINDS): an
+action once, in one DM per person per run; a state at its start, and again only after it
+cleared (owner 2026-12-14).
 
 Whom it tells is the cluster's one switch (notify_medium: cluster_notify_medium, cluster_tools.
 notices CHANNELS). On none, nobody is told: no person gets a DM. Each cancel comes in the
@@ -155,9 +157,6 @@ DAY_KEY = "gpu-day"
 DISK_KEY = "disk-day"
 # How far back the reports look for an earlier pin of theirs to take off (pin_only).
 PIN_LOOKBACK = 31 * 86400
-# An hourly run starts a few seconds later some hours: a notice due every N hours may
-# go this much early, so it never slips to the next run.
-RUN_LEEWAY = 300
 # The most a run spends on Slack, in seconds (cluster_tools.slack budget): half its unit's
 # TimeoutStartSec (roles/slurm_usage_report, 20 minutes), so a Slack that hangs leaves the
 # run time to write its state, which a unit stopped at its timeout never writes.
@@ -786,7 +785,6 @@ CONFIG_KEYS = {
 # No io_mounts, no I/O rule.
 # No dm_log_channel: the notices are not logged for the administrators (cluster_tools.slack).
 # No dm_metrics: they are not counted.
-# No notice_repeat_hours: each tier's default (cluster_tools.notices.DEFAULT_HOURS).
 # No io_cancel_after_hours: no job is cancelled for its I/O.
 # No io_login_host: this node's logins are not named by process, and none is ended.
 # No notify_medium: people are told by Slack DM, as before the channel was a setting
@@ -797,13 +795,13 @@ CONFIG_KEYS = {
 CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_mounts": [], "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_window_hours": 3,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False, "purge_told_textfile": "",
-                   "notice_repeat_hours": {}, "io_login_host": "",
+                   "io_login_host": "",
                    "io_cancel_jobs": "enforce", "io_end_processes": "enforce", "gpu_per_node": "report",
                    "idle_cancel": "report"}  # fmt: skip
 CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (list, dict), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
-                   "notice_repeat_hours": dict, "io_login_host": str,
+                   "io_login_host": str,
                    "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "idle_cancel": str}  # fmt: skip
 # What the I/O rule does with a kind of source once its cancel is due: it cancels
 # (enforce), or works everything out, tells the person and cancels nothing (report: the
@@ -816,7 +814,7 @@ CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (
 # I/O DM states facts only (owner 2026-11-29). io_top_jobs: a person is judged by their own
 # share of the disk time, not as one of a hot node's top jobs (owner 2026-12-01).
 # notify_repeat_hours, disk_repeat_days, io_repeat_hours, ssh_repeat_hours: every DM
-# repeats by its kind's tier, notice_repeat_hours (owner 2026-12-03). dm_text,
+# repeated by its kind's tier (owner 2026-12-03, notice_repeat_hours below). dm_text,
 # cancel_warn_text: the DMs about jobs leaving their GPUs idle are written by idle_text, as every other rule's
 # are by its module (owner 2026-12-05: each states its criterion and what was measured,
 # which a template of three fields could not). io_share: the share is the one Prometheus
@@ -824,7 +822,8 @@ CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (
 # cancel_warn_hours, io_cancel_warn_hours: no warning comes before a cancel; a rule
 # cancels in the run its condition holds and tells the person after (cluster_tools.ladder).
 # cancel_after_hours: the idle cancel comes at idle_hours, on idle_cancel's mode (owner
-# 2026-12-14: no notice before it, so no time between the two).
+# 2026-12-14: no notice before it, so no time between the two). notice_repeat_hours:
+# nothing is told again while it lasts (owner 2026-12-14, cluster_tools.notices).
 CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify": "2026-11-28",
                   "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28", "io_advice": "2026-11-29",
                   "disk_fill": "2026-12-01", "disk_fill_top": "2026-12-01",
@@ -833,7 +832,7 @@ CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify"
                   "ssh_repeat_hours": "2026-12-03", "dm_text": "2026-12-05",
                   "cancel_warn_text": "2026-12-05", "io_share": "2026-12-09",
                   "cancel_warn_hours": "2026-12-14", "io_cancel_warn_hours": "2026-12-14",
-                  "cancel_after_hours": "2026-12-14"}  # fmt: skip
+                  "cancel_after_hours": "2026-12-14", "notice_repeat_hours": "2026-12-14"}  # fmt: skip
 
 
 def load_config(path):
@@ -841,9 +840,6 @@ def load_config(path):
     it, at deploy time (the role validates the file, cluster_tools.config) and never a
     traceback part-way through notifying owners."""
     cfg = {**CONFIG_DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)}
-    problem = notices.check_table(cfg["notice_repeat_hours"])
-    if problem:
-        raise ConfigError(f"{path}: notice_repeat_hours: {problem}")
     if cfg["idle_hours"] <= 0:
         raise ConfigError(f"{path}: idle_hours must be above 0")
     if cfg["io_minutes"] < 5 or not 0 < cfg["io_busy"] <= 1:
@@ -1136,8 +1132,8 @@ def local_time(text):
 def disk(cfg, args):
     """The daily disk usage report: the card names everyone past a level, as text
     (decision 12). The people at an enforced hard limit, and the owners of a project at
-    one, who are due a notice (cluster_tools.notices: at once, then daily) are
-    sent a DM, each recorded once it reached them; a warn level gets none (owner
+    one, who are due a notice (cluster_tools.notices STATE: when it starts, and again
+    only after it cleared) are sent one DM per person, each recorded once it reached them; a warn level gets none (owner
     2026-12-14: no notice ahead of a limit), nor an announced limit not yet enforced,
     nor how full a filesystem is (owner
     2026-12-01), and a cluster that tells no one records them alone.
@@ -1175,15 +1171,13 @@ def disk(cfg, args):
         r for r in disk_report.projects_owned(data) if disk_report.told_of(r, disk_report.project_key(r))
     ]
     # One call over every key of this record: notices.due forgets the keys it is not
-    # given once their repeat has passed, so a second call on the same record would
-    # erase the first's (and a key no notice has any more, a retired fill or warn
-    # notice's, leaves it).
+    # given once they cleared, so a second call on the same record would erase the
+    # first's (and a key no notice has any more, a retired fill or warn notice's, leaves it).
     keys = set(
         notices.due(
-            [disk_report.row_key(r) for r in rows] + [disk_report.project_key(r) for r in owned], told, now,
-            notices.repeat_seconds("disk-hard", cfg["notice_repeat_hours"]), leeway=disk_report.LEEWAY,
+            [disk_report.row_key(r) for r in rows] + [disk_report.project_key(r) for r in owned], told, now
         )
-    )  # fmt: skip
+    )
     card, thread = disk_report.render(data, people=set(cfg["people"]), stale_days=cfg["stale_days"])
     stamp = dates.day(now)
     if preview:
@@ -1202,30 +1196,29 @@ def disk(cfg, args):
         except (RuntimeError, OSError) as e:
             failures.append(f"posting the disk report: {e}")
     if not quiet:
+        by_user = {}  # one DM per person: their places and their projects together
         for row in rows:
-            if disk_report.row_key(row) not in keys:
-                continue
-            try:
-                member = slack_id(row[2], cfg, slack, cache)
-                text = disk_report.dm_text(row, cfg["holds_on"])
-                slack.dm(member, *cards.notice("disk", text), kind="disk", login=row[2])
-                told[disk_report.row_key(row)] = int(now)
-            except NotDelivered:
-                pass  # not linked: counted for SlackDmUnlinked, not told, due again
-            except (RuntimeError, OSError) as e:
-                failures.append(f"notifying {row[2]}: {e}")
+            if disk_report.row_key(row) in keys:
+                by_user.setdefault(row[2], []).append(
+                    (disk_report.row_key(row), disk_report.dm_text(row, cfg["holds_on"]))
+                )
         for row in owned:
-            if disk_report.project_key(row) not in keys:
-                continue
+            if disk_report.project_key(row) in keys:
+                by_user.setdefault(row[5], []).append(
+                    (disk_report.project_key(row), disk_report.project_dm_text(row, data))
+                )
+        for login, got in by_user.items():
             try:
-                member = slack_id(row[5], cfg, slack, cache)
-                slack.dm(member, *cards.notice("disk", disk_report.project_dm_text(row, data)),
-                         kind="disk-project", login=row[5])  # fmt: skip
-                told[disk_report.project_key(row)] = int(now)
+                member = slack_id(login, cfg, slack, cache)
+                slack.dm(
+                    member, *cards.notice("disk", "\n".join(t for _, t in got)), kind="disk", login=login
+                )
+                for k, _ in got:
+                    told[k] = int(now)
             except NotDelivered:
                 pass  # not linked: counted for SlackDmUnlinked, not told, due again
             except (RuntimeError, OSError) as e:
-                failures.append(f"notifying {row[5]} of {row[2]}: {e}")
+                failures.append(f"notifying {login}: {e}")
     if not quiet:
         write_disk_state(path, cache, told, state)
     if failures:
@@ -1406,10 +1399,11 @@ def io(cfg, args):
         return
     going = set() if preview else due
     would = state.get("would") if isinstance(state.get("would"), dict) else {}
+    cancels = {}  # {user: [the cancelled_text of each export]}
     for key in sorted(going):
         item = now_held[key]
         # On report only: worked out, recorded once for the administrators' day list,
-        # and nothing done; the person's DM said so with the sources.
+        # and nothing done; nobody is sent a DM of it.
         for j in jobs[key]:
             if not enforced(j) and io_report.source_id(j) not in would:
                 would[io_report.source_id(j)] = {
@@ -1428,16 +1422,17 @@ def io(cfg, args):
             what = f"job {j['job']}" if "job" in j else f"process {j['comm']} (PID {j['pid']})"
             journal(f"cancelled {what} of {item['user']} (io-heavy): {io_report.percent(j['share'])} of "
                     f"{item['mount']}, held {span(item['held'])}")  # fmt: skip
-        if not made(cfg) or not slack.token:
-            continue  # no notice is made: the journal and the job's mark are the record
-        try:
-            member = slack_id(item["user"], cfg, slack, cache)
+        if made(cfg) and slack.token:  # else the journal and the job's mark are the record
             said = io_report.cancelled_text(item, gone, share, slow(item), window, after)
-            slack.dm(member, *cards.notice("io-heavy", said), kind="io-cancelled", login=item["user"])
+            cancels.setdefault(item["user"], []).append(said)
+    for user, said in cancels.items():  # one DM per person per run: every export's cancels
+        try:
+            member = slack_id(user, cfg, slack, cache)
+            slack.dm(member, *cards.notice("io-heavy", "\n".join(said)), kind="io-cancelled", login=user)
         except NotDelivered:
             pass  # not linked: counted for SlackDmUnlinked
         except (RuntimeError, OSError) as e:
-            failures.append(f"telling {item['user']} of the cancel: {e}")
+            failures.append(f"telling {user} of the cancel: {e}")
     recent = {k: v for k, v in (state.get("recent") or {}).items()
               if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
     for item in people:
@@ -1516,9 +1511,9 @@ def ssh_text(host, n, refuse, window, until):
 
 def ssh(cfg, args):
     """The SSH rate notices (cluster_tools.ssh_rate's metrics, from every login node): a
-    refusal, a DM at once, again at most at its tier's repeat however often the blocks
-    come back (someone cycling through blocks all day was told each one). The warning
-    level gets none (owner 2026-12-14: no notice ahead). Nothing goes to the
+    refusal, a DM when it starts, one per person for every login node at once, and again
+    only once no block of theirs was seen for notices.CLEARED (someone cycling through
+    blocks all day was told each one). The warning level gets none (owner 2026-12-14: no notice ahead). Nothing goes to the
     administrators' channel: each notice is in their log. A preview prints to --to and
     records nothing; one failed DM does not stop the others, and the run fails naming
     them."""
@@ -1540,15 +1535,7 @@ def ssh(cfg, args):
     # A record of a warning (before 2026-12-14) has no notice any more: forgotten.
     told = {k: v for k, v in told.items() if not k.startswith("ssh warn ")}
     block_keys = [f"ssh block {h} {u}" for h, u, _ in blocked]
-    due = set(
-        notices.due(
-            block_keys,
-            told,
-            now,
-            notices.repeat_seconds("ssh-block", cfg["notice_repeat_hours"]),
-            leeway=RUN_LEEWAY,
-        )  # fmt: skip
-    )
+    due = set(notices.due(block_keys, told, now))
     texts = []
     for (host, user, start), k in zip(blocked, block_keys):
         until = dates.moment(untils.get((host, user), start), now)
@@ -1562,13 +1549,16 @@ def ssh(cfg, args):
         return
     failures = []
     preview = args.dry_run
+    by_user = {}
     for k, user, text in texts:
-        if k not in due or preview:
-            continue
+        if k in due and not preview:
+            by_user.setdefault(user, []).append((k, text))
+    for user, got in by_user.items():  # one DM per person per run
         try:
             member = slack_id(user, cfg, slack, cache)
-            slack.dm(member, *cards.notice("ssh-rate", text), kind="ssh", login=user)
-            told[k] = int(now)
+            slack.dm(member, *cards.notice("ssh-rate", "\n".join(t for _, t in got)), kind="ssh", login=user)
+            for k, _ in got:
+                told[k] = int(now)
         except NotDelivered:
             pass  # not linked: counted for SlackDmUnlinked, not told
         except (RuntimeError, OSError) as e:
@@ -1629,7 +1619,7 @@ def alerts(cfg, args):
             to_channel(slack, args.to, "", person_alerts.dm_text(item), cls="report")
         return
     path, state = side_state(cfg, "alerts.json")
-    # A kind no rule has any more has no tier to forget its notices by: dropped here.
+    # A kind no rule has any more: its notices are dropped here.
     cache = state.get("users", {})
     told = {k: at for k, at in state.get("told", {}).items() if person_alerts.rule_of(k) in notices.KINDS}
     cancelled = {k: v for k, v in state.get("cancelled", {}).items()
@@ -1638,19 +1628,14 @@ def alerts(cfg, args):
     if not args.dry_run:
         items = cancel_over_counts(items, cfg, cancelled, now, failures)
     keys = [person_alerts.key(i) for i in items]
-    due = set(
-        notices.due(
-            keys, told, now,
-            lambda key: notices.repeat_seconds(person_alerts.rule_of(key), cfg["notice_repeat_hours"]),
-            leeway=RUN_LEEWAY,
-        )
-    )  # fmt: skip
+    # An alert fires on for keep_firing_for after its condition: once it is gone, its
+    # thing cleared, and a new one is told (clear 0).
+    due = set(notices.due(keys, told, now, clear=0))
+    by_user = {}
     for item, k in zip(items, keys):
         if k not in due or args.dry_run or not made(cfg) or not slack.token:
             continue
         if not person_alerts.told(item):
-            if k in told:
-                continue  # recorded once while it fires
             try:
                 slack.record(
                     item["rule"], item["user"], *cards.notice(item["rule"], person_alerts.dm_text(item))
@@ -1661,15 +1646,19 @@ def alerts(cfg, args):
             except (RuntimeError, OSError) as e:
                 failures.append(f"recording {item['user']}: {e}")
             continue
+        by_user.setdefault(item["user"], []).append((item, k))
+    for user, got in by_user.items():  # one DM per person per run, the run's actions together
+        kinds = {item["rule"] for item, _ in got}
         try:
-            member = slack_id(item["user"], cfg, slack, cache)
-            slack.dm(member, *cards.notice(item["rule"], person_alerts.dm_text(item)),
-                     kind=item["rule"], login=item["user"])  # fmt: skip
-            told[k] = int(now)
+            member = slack_id(user, cfg, slack, cache)
+            slack.dm(member, *cards.notices([(item["rule"], person_alerts.dm_text(item)) for item, _ in got]),
+                     kind=kinds.pop() if len(kinds) == 1 else "alerts", login=user)  # fmt: skip
+            for _, k in got:
+                told[k] = int(now)
         except NotDelivered:
             pass  # not linked: counted for SlackDmUnlinked, not told
         except (RuntimeError, OSError) as e:
-            failures.append(f"notifying {item['user']}: {e}")
+            failures.append(f"notifying {user}: {e}")
     if not args.dry_run:
         write_atomic(path, json.dumps({"users": cache, "told": told, "cancelled": cancelled}), mode=0o600)
     if failures:
@@ -1692,7 +1681,7 @@ def purge_notices(cfg, slack, cache, state, now, preview):
         disk_report.purge_key(k, e): (k, e) for k, e in purge["due"].items() if e.get("enforced", True)
     }
     keys = set(notices.due(
-        list(entries), told, now, notices.repeat_seconds("scratch-purge"), forget=disk_report.PURGE_FORGET
+        list(entries), told, now, clear=disk_report.PURGE_FORGET, seen=False
     ))  # fmt: skip
     last = disk_report.purge_told_at(told)
     again = {key for key, (k, e) in entries.items() if disk_report.purge_again(e, last.get(k), now)}

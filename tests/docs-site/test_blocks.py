@@ -199,7 +199,7 @@ class Blocks(unittest.TestCase):
             {"alert": "A", "after_seconds": 900}
         ]  # the administrators' own alert, by its time against the person's
         # On report the person is told nothing (owner 2026-12-14: a DM only of what was done).
-        self.assertEqual(said("gpu-outside-job", repeat_hours=1.0, admins_after_seconds=None, admins_alerts=own),
+        self.assertEqual(said("gpu-outside-job", admins_after_seconds=None, admins_alerts=own),
                          "Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**입니다. 관리자에게 알립니다.\n")  # fmt: skip
         self.assertNotIn("관리자", said("gpu-outside-job"), "unsaid while the register does not say")
         self.assertEqual(said("container-outside-slurm", admins_after_seconds=0),
@@ -214,13 +214,13 @@ class Blocks(unittest.TestCase):
         self.assertNotIn("Tailscale", said("tunnel", listed))
         self.assertNotIn("차단", said("tunnel", {**listed, "egress_policy_mode": "audit"}))
         # Where the cluster ends what it forbids (owner 2026-12-13), the page says so.
-        self.assertEqual(said("gpu-outside-job", {"cluster_end_gpu_processes": "enforce"}, repeat_hours=1.0),
+        self.assertEqual(said("gpu-outside-job", {"cluster_end_gpu_processes": "enforce"}),
                          "Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**이며, 발견하면 바로 자동 종료합니다. 본인에게 DM으로 알립니다.\n")  # fmt: skip
         self.assertEqual(said("container-outside-slurm", {"cluster_stop_containers": "enforce"}),
                          "컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**이며, 발견하면 바로 자동으로 "
                          "멈춥니다(컨테이너와 데이터는 남습니다). 본인에게 DM으로 알립니다.\n")  # fmt: skip
         self.assertIn("**금지**이며, 접속을 차단하고 실행하면 바로 자동 종료합니다.", said("tunnel", {**listed, "cluster_end_tunnels": "enforce"}))  # fmt: skip
-        self.assertEqual(said("process-outside-job", {"cluster_end_processes_outside_jobs": "enforce"}, repeat_hours=1.0),
+        self.assertEqual(said("process-outside-job", {"cluster_end_processes_outside_jobs": "enforce"}),
                          "컴퓨팅 노드에서는 Slurm 잡 안에서만 실행하세요. 컴퓨팅 노드에서 Slurm 잡 밖에서 실행하는 "
                          "프로세스는(컨테이너 포함) **금지**이며, 발견하면 바로 자동 종료합니다. 본인에게 DM으로 알립니다.\n")  # fmt: skip
         for rule_id in blocks.FORBIDDEN:

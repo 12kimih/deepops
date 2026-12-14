@@ -192,7 +192,7 @@ The usage report's daily disk report (`slurm_usage_report_disk_schedule`,
 figures each morning: every filesystem with a level (one only counted is left out), its
 largest people and their day's growth,
 the projects, and everyone past a warn level; the people at an enforced hard limit get a
-DM, daily while it lasts, and nobody gets one at a warn level or at a limit only
+DM when it starts, and again only after it cleared, and nobody gets one at a warn level or at a limit only
 announced (owner 2026-12-14). The card never mentions anyone, and nobody is told how full a filesystem is (its gauge
 shows it). The thread lists each
 filesystem's folders worth cleaning: a folder (one level below a home or a collaboration

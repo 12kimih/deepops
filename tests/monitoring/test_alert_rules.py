@@ -30,8 +30,13 @@ MAX_STEPS = 1500
 # stalled, 2026-12-02 14:45-15:00) made the alerts on that host's series resolve and
 # fire again, each time a new Slack message. Rule files are installed as written and
 # read as written by promtool, the smoke test and the dashboards' checks, so the value
-# is in each alert; this is the one it must be. Watchdog is the heartbeat.
-KEEP_FIRING_FOR = "15m"
+# is in each alert; this is the one it must be. Watchdog is the heartbeat. It is the
+# time a person's state must be gone before it counts as cleared (cluster_tools.notices
+# CLEARED, owner 2026-12-14), read from there: one figure in one place.
+sys.path.insert(0, str(promtool_runner.ROOT / "roles/cluster_tools_lib/files"))
+from cluster_tools import notices  # noqa: E402
+
+KEEP_FIRING_FOR = f"{notices.CLEARED // 60}m"
 KEEP_FIRING_EXEMPT = {
     "Watchdog": "the heartbeat, its absence is the alert: held, it would hide a Slack failure"
 }

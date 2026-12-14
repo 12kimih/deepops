@@ -154,7 +154,7 @@ class Texts(unittest.TestCase):
         self.assertEqual(person_alerts.limit("gpu-per-node", Prom([])), "노드당 GPU 수 제한")
         self.assertEqual(person_alerts.limit("gpu-per-node"), "노드당 GPU 수 제한")
         self.assertEqual(person_alerts.key(item), "gpu-per-node n4 kim 77")
-        self.assertIsNone(notices.repeat_seconds("gpu-per-node"))
+        self.assertEqual(notices.KINDS["gpu-per-node"], notices.ACTION)
         self.assertEqual(person_alerts.fact(person_alerts.collect(Prom([off]))[0]), "잡 `77` GPU 할당")
 
     def test_only_a_firing_alert_with_a_known_rule_and_a_person_is_told(self):
@@ -221,7 +221,7 @@ class Texts(unittest.TestCase):
         self.assertEqual(person_alerts.limit("outbound-ssh"), "같은 주소로의 새 접속 빈도 제한")
         self.assertEqual(person_alerts.limit("tunnel", Same()), "금지")
 
-    def test_every_rule_here_is_a_rule_with_a_notice_tier_and_this_enforcer(self):
+    def test_every_rule_here_is_a_rule_with_a_notice_kind_and_this_enforcer(self):
         for rule_id in person_alerts.TEXTS:
             with self.subTest(rule=rule_id):
                 self.assertEqual(rules.BY_ID[rule_id].enforcer, "person_alerts")
@@ -300,7 +300,7 @@ class Texts(unittest.TestCase):
 
 class Run(unittest.TestCase):
     CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", admin_channel="#admins",
-               admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE"}, notice_repeat_hours={},
+               admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE"},
                gpu_per_node="report")  # fmt: skip
 
     def run_alerts(self, series, state, now=NOW, fail=(), figures=None, records=None, **settings):
@@ -336,9 +336,9 @@ class Run(unittest.TestCase):
             report.alerts(cfg, mock.Mock(dry_run=False, to=None))
         return sent
 
-    def test_each_person_is_told_at_once_and_again_by_the_kinds_tier(self):
-        """What was ended is told at once, again by its tier while its alert stands, never
-        within it."""
+    def test_what_was_done_is_told_once_in_one_dm_per_person(self):
+        """Owner 2026-12-14: what was ended is told once while its alert stands, a run's
+        together in one DM per person; an alert gone and back is a new action."""
         with tempfile.TemporaryDirectory() as d:
             first = self.run_alerts([ENDED, STOPPED], d)
             self.assertEqual(
@@ -347,8 +347,18 @@ class Run(unittest.TestCase):
                  ("UKIM", "tunnel", "`n1` 터널 프로그램 `ngrok` 자동 종료")],
             )  # fmt: skip
             self.assertEqual(self.run_alerts([ENDED, STOPPED], d, NOW + 300), [], "five minutes on")
-            hour = self.run_alerts([ENDED, STOPPED], d, NOW + HOUR)
-            self.assertEqual([k for _, k, _ in hour], ["container-outside-slurm", "tunnel"])
+            self.assertEqual(
+                self.run_alerts([ENDED, STOPPED], d, NOW + HOUR), [], "never again while it stands"
+            )
+            self.run_alerts([], d, NOW + HOUR + 300)
+            again = self.run_alerts([ENDED], d, NOW + HOUR + 600)
+            self.assertEqual([k for _, k, _ in again], ["tunnel"], "ended again: a new action")
+            other = alert("tunnel", "kim", alertname="EgressTunnelEnded", process="frpc", outcome="ended")
+            gpu = alert(
+                "gpu-outside-job", "kim", host="n3", process="python", device="nvidia2", outcome="ended"
+            )
+            both = self.run_alerts([other, gpu], d, NOW + HOUR + 900)
+            self.assertEqual([(m, k) for m, k, _ in both], [("UKIM", "alerts")], "one DM, two rules")
 
     def test_what_still_runs_is_the_administrators_record_alone(self):
         """Owner 2026-12-14: a DM only of what was done. A thing that still runs (on
