@@ -13,11 +13,17 @@ Site file, one rule per line, '#' starts a comment line:
   regex:PATTERN==>REPLACEMENT        Python re; use (?i) for case-insensitive
   keys:VARS_FILE:VARIABLE==>REPL     every key of a YAML mapping VARIABLE in
                                      VARS_FILE (relative to the site file), as words
+  addresses:VARS_FILE:VARIABLE==>REPL  every IPv4 address written under the top-level
+                                     VARIABLE in VARS_FILE (a list of servers): the
+                                     file the hosts are kept in is the rule, so an
+                                     address added there is refused here at once
   allow:WORD                         drop WORD from keys rules (a key that is also
                                      an ordinary word, e.g. a shared account)
   public:RULE                        RULE names what the site publishes itself (its
                                      name): refused here, passed in the site's own
                                      public repositories (its docs), --site-public
+A site rule's word boundaries (\\b, \\w) are ASCII: Python counts Hangul as word letters,
+so a name with a Korean particle written onto it (NAME의) would never match otherwise.
 Every site file adds one rule of its own: the name of the private repository that holds
 it (its origin remote's last part, as lab-cluster-config), refused everywhere, the
 site's public repositories too, where public: names the site and its name would pass:
@@ -132,6 +138,27 @@ def mapping_keys(path: Path, variable: str) -> list[str]:
     return keys
 
 
+IPV4 = re.compile(r"(?<![0-9.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9])")
+
+
+def block_text(path: Path, variable: str) -> str:
+    """The lines of the top-level block `variable:` (its value, nested lines and all); an
+    error where the file has none, so a misspelt name never guards nothing in silence."""
+    out, inside = [], False
+    for line in path.read_text().splitlines():
+        if not inside:
+            inside = re.match(rf"{re.escape(variable)}:(?:\s|$)", line) is not None
+            if inside:
+                out.append(line.partition(":")[2])
+            continue
+        if line[:1].strip() and not line.startswith("#"):
+            break
+        out.append(line)
+    if not inside:
+        raise ValueError(f"{path}: no {variable}")
+    return "\n".join(out)
+
+
 def own_repository(path: Path) -> str:
     """The name of the repository holding PATH, from its origin remote (owner/NAME.git,
     or a path); "" where it has none."""
@@ -157,7 +184,7 @@ def load_site_rules(path: Path, site_public: bool = False) -> list[Rule]:
     allowed = {line[len("allow:") :] for _, line in lines if line.startswith("allow:")}
     rules = []
     if name := own_repository(path):
-        pattern = re.compile(rf"(?i)(?<![\w.-]){re.escape(name)}(?![\w-])")
+        pattern = re.compile(rf"(?i)(?<![\w.-]){re.escape(name)}(?![\w-])", re.ASCII)
         rules.append(Rule(f"site rule: its private repository's name ({path})", pattern, "<cluster>-config"))
     for number, line in lines:
         if line.startswith("allow:"):
@@ -170,7 +197,16 @@ def load_site_rules(path: Path, site_public: bool = False) -> list[Rule]:
         if kind == "literal":
             rules.append(Rule(name, re.compile(re.escape(body)), replacement, literal=body))
         elif kind == "regex":
-            rules.append(Rule(name, re.compile(body), replacement))
+            rules.append(Rule(name, re.compile(body, re.ASCII), replacement))
+        elif kind == "addresses":
+            vars_file, _, variable = body.rpartition(":")
+            found = sorted(
+                set(IPV4.findall(block_text(path.parent / vars_file, variable))), key=len, reverse=True
+            )
+            if not found:
+                raise ValueError(f"{path}:{number}: no address under {variable}")
+            alternation = "|".join(re.escape(address) for address in found)
+            rules.append(Rule(name, re.compile(rf"(?<![0-9.])(?:{alternation})(?![0-9])"), replacement))
         elif kind == "keys":
             vars_file, _, variable = body.rpartition(":")
             words = sorted(
@@ -179,7 +215,9 @@ def load_site_rules(path: Path, site_public: bool = False) -> list[Rule]:
             if not words:  # every key allowed: an empty alternation would match everywhere
                 continue
             alternation = "|".join(re.escape(word) for word in words)
-            rules.append(Rule(name, re.compile(rf"(?<![\w.-])(?:{alternation})(?![\w-])"), replacement))
+            rules.append(
+                Rule(name, re.compile(rf"(?<![\w.-])(?:{alternation})(?![\w-])", re.ASCII), replacement)
+            )
         else:
             raise ValueError(f"{path}:{number}: unknown rule type {kind!r}")
     return rules

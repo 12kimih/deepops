@@ -37,6 +37,11 @@ class GuardTest(unittest.TestCase):
               carol9:
                 team: blue
             after: 2
+            servers:
+              lab:
+                head: 203.0.113.17  # a comment
+                node1: "203.0.113.200"
+            end: 3
             """)
         )
         (site / "sensitive-patterns").write_text(
@@ -46,6 +51,8 @@ class GuardTest(unittest.TestCase):
             regex:(?<![0-9A-Za-z])48123(?![0-9A-Za-z])==>3001
             keys:vars.yml:user_map==>user
             allow:shared
+            regex:(?i)\\blabsite\\b==>site
+            addresses:vars.yml:servers==>A.B.C.D
             """)
         )
         (self.repo / ".gitignore").write_text("config/\n")
@@ -104,6 +111,26 @@ class GuardTest(unittest.TestCase):
         (self.repo / "e.txt").write_text("job of alice01 and bob-x\n")
         self.git("add", "e.txt")
         self.assertEqual(self.guard("staged")[0], 1)
+
+    def test_a_korean_particle_hides_no_word(self):
+        """2026-12-14: Python's \\w counts Hangul, so 'alice01님' and 'LabSite의' passed."""
+        (self.repo / "k.txt").write_text("alice01님이 LabSite의 노드\n")
+        self.git("add", "k.txt")
+        code, out = self.guard("staged")
+        self.assertEqual(code, 1, out)
+        self.assertIn("site rule 4", out)
+        self.assertIn("site rule 6", out)
+
+    def test_every_listed_server_address_is_refused(self):
+        (self.repo / "m.txt").write_text("203.0.113.1 and 203.0.113.170 and 1203.0.113.17\n")
+        self.git("add", "m.txt")
+        self.assertEqual(self.guard("staged")[0], 0, "only the listed addresses, whole")
+        (self.repo / "n.txt").write_text("ping 203.0.113.200; ssh 203.0.113.17\n")
+        self.git("add", "n.txt")
+        code, out = self.guard("staged")
+        self.assertEqual(code, 1)
+        self.assertIn("site rule 7", out)
+        self.assertNotIn("203.0.113", out)
 
     def test_only_direct_keys_are_accounts(self):
         (self.repo / "g.txt").write_text("the team is blue\n")
@@ -351,15 +378,25 @@ class GuardTest(unittest.TestCase):
             and lines[2].endswith("==>user")
             and "shared" not in lines[2]
         )
-        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[3], "regex:(?i)\\blabsite\\b==>site")
+        self.assertEqual(
+            lines[4], r"regex:(?<![0-9.])(?:203\.0\.113\.200|203\.0\.113\.17)(?![0-9])==>A.B.C.D"
+        )
+        self.assertEqual(len(lines), 5)
 
     def test_an_empty_roster_guards_no_names_and_is_no_error(self):
         """A cluster before its first person (people: {}) commits like any other."""
-        (self.repo / "config" / "vars.yml").write_text("user_map: {}  # none yet\n")
+        (self.repo / "config" / "vars.yml").write_text("user_map: {}  # none yet\nservers:\n  a: 192.0.2.1\n")
         self.assertEqual(self.guard("tree")[0], 0)
 
     def test_bad_rule(self):
-        for bad in ("nonsense\n", "regex:([==>x\n", "keys:vars.yml:missing==>x\n", "glob:*==>x\n"):
+        for bad in (
+            "nonsense\n",
+            "regex:([==>x\n",
+            "keys:vars.yml:missing==>x\n",
+            "addresses:vars.yml:missing==>x\n",
+            "glob:*==>x\n",
+        ):
             (self.repo / "config" / "sensitive-patterns").write_text(bad)
             self.assertEqual(self.guard("tree")[0], 2, bad)
 
