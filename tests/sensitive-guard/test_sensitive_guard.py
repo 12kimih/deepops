@@ -271,6 +271,21 @@ class GuardTest(unittest.TestCase):
         self.commit("fine", {"k.txt": "fine\n"})
         self.assertEqual(self.push("HEAD:main")[0], 0)
 
+    def test_the_guards_of_the_tree_that_pushes(self):
+        """The hook runs where setup.sh linked it, the main worktree, which can be far
+        behind the worktree pushing: its old guard refused a word a fixed one allows
+        (2026-12-14). It runs the pushing tree's own guards where it has them."""
+        self.remote()
+        own = self.repo / "scripts" / "deepops"
+        own.mkdir(parents=True)
+        for name in ("sensitive_guard.py", "no_silent_revert.py", "commit_message.py"):
+            (own / name).write_text(f"#!/bin/sh\ncat >/dev/null\necho 'own {name}' >&2\n")
+            (own / name).chmod(0o755)
+        self.commit("own guards", {"k.txt": "port 48123\n"})
+        code, out = self.push("HEAD:main")
+        self.assertEqual(code, 0, out)
+        self.assertIn("own sensitive_guard.py", out)
+
     def test_a_peers_unpushed_branch_does_not_block_a_push(self):
         self.remote()
         self.git("checkout", "-q", "-b", "peer-wip")
