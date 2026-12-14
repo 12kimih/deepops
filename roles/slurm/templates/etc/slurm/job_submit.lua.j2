@@ -50,7 +50,9 @@
 --   GPU_JOBS_USE_DEFAULTS  true  -- GPU jobs are sized by the partition defaults
 --                          (DefCpuPerGPU, DefMemPerCPU/DefMemPerGPU) only: CPU options
 --                          are dropped, memory options rejected, and tasks may not
---                          outnumber GPUs. CPU-only jobs keep every option.
+--                          outnumber GPUs. A job naming its tasks gets each task its
+--                          share of them as its --cpus-per-task (DEF_CPUS_PER_GPU).
+--                          CPU-only jobs keep every option.
 --                          false -- GPU jobs size themselves.
 --   CPU_JOBS_USE_DEFAULT_MEMORY
 --                          true  -- CPU-only jobs take memory from the partition
@@ -90,12 +92,27 @@
 --                          size themselves (GPU_JOBS_USE_DEFAULTS false): more would
 --                          leave the node's other GPUs without CPUs. 0 = no rule.
 --                          CPUs as the job sees them (nproc): a --cpus-per-gpu count is
---                          GPU_CPU_THREADS of them each.
---   GPU_CPU_THREADS        the CPUs one CPU of --cpus-per-gpu gives: where every task
---                          takes a whole core (SelectTypeParameters CR_ONE_TASK_PER_CORE)
---                          Slurm counts a GPU's CPUs in cores, each the node's threads,
---                          while --cpus-per-task counts threads (roles/slurm,
---                          _slurm_gpu_cpu_threads). 1 elsewhere.
+--                          CORE_CPUS of them each.
+--   CORE_CPUS              the CPUs a task gets for each core it takes: where every task
+--                          takes whole cores (SelectTypeParameters CR_ONE_TASK_PER_CORE)
+--                          the nodes' threads per core, 1 elsewhere. Each task's CPUs
+--                          are asked for in whole cores, so a job asks for the CPUs it is
+--                          allocated and a QoS limit judges those at submission. Slurm
+--                          counts --cpus-per-gpu in cores of that many CPUs, while
+--                          --cpus-per-task counts CPUs. Set by the role
+--                          (_slurm_core_cpus), not here.
+--   DEF_CPUS_PER_GPU       each partition's DefCpuPerGPU (slurm.conf). Slurm counts it in
+--                          whole cores only for a job that names no task count; one that
+--                          does gets it in CPUs, half as many at two threads a core, and
+--                          with --ntasks-per-gpu none at all. Set by the role
+--                          (_slurm_def_cpus_per_gpu), not here.
+--   PARTITION_CORES        each partition's cores (slurm.conf): cpu_job_cpus, the most
+--                          CPUs a CPU-only job gets on one of its nodes, its cores but
+--                          those kept for the system (CoreSpecCount) and for its GPUs
+--                          (RestrictedCoresPerGPU); restricted, whether its nodes keep
+--                          cores for their GPUs. A request slurmctld would refuse without
+--                          a reason ("Requested node configuration is not available") is
+--                          refused with one. Set by the role (_slurm_partition_cores).
 --   NAMED_PARTITIONS       partitions of GPU_TYPE_TO_PARTITION a job reaches only by
 --                          naming them (a preemptible queue): they tell a request's
 --                          type like the others, but no job is routed to them.
@@ -156,7 +173,17 @@ local GPU_NODES_GPU_ONLY    = {{ lua_bool(p.gpu_nodes_gpu_only | default(false))
 local INTERACTIVE_GPU_QOS   = { {% for pattern in ([p.interactive_gpu_qos] if p.interactive_gpu_qos is string else p.interactive_gpu_qos) | select %}{{ lua_str(pattern) }}{{ ", " if not loop.last }}{% endfor %} }
 local INTERACTIVE_JOBS      = {{ lua_bool(p.interactive_jobs | default(true)) }}
 local MAX_CPUS_PER_GPU      = {{ p.max_cpus_per_gpu | default(0) | int }}
-local GPU_CPU_THREADS       = {{ _slurm_gpu_cpu_threads | default(1) | int }}
+local CORE_CPUS             = {{ _slurm_core_cpus | default(1) | int }}
+local DEF_CPUS_PER_GPU      = {
+{% for part, cpus in _slurm_def_cpus_per_gpu | default({}) | dictsort %}
+    [{{ lua_str(part) }}] = {{ cpus | int }},
+{% endfor %}
+}
+local PARTITION_CORES       = {
+{% for part, cores in _slurm_partition_cores | default({}) | dictsort %}
+    [{{ lua_str(part) }}] = { cpu_job_cpus = {{ cores.cpu_job_cpus | int }}, restricted = {{ lua_bool(cores.restricted) }} },
+{% endfor %}
+}
 local NAMED_PARTITIONS      = { {% for part in p.named_partitions | default([]) %}{{ lua_str(part) }}{{ ", " if not loop.last }}{% endfor %} }
 local PARTITION_ACCESS      = {
 {% for part, approved in p.partition_access | default({}) | dictsort %}
@@ -246,6 +273,18 @@ local function reject_interactive()
     slurm.log_user("Interactive GPU jobs (srun, salloc) do not run on the default QoS: " ..
                    "add --qos=<team QoS> (the qos command lists yours).")
     return slurm.ERROR
+end
+
+-- Notes for the user about what the policy changed in a job it accepts. sbatch shows
+-- what this script tells the user (slurm.log_user) as its own error whenever the
+-- submission fails, whatever failed: slurmctld returns it as the refusal's message
+-- (proc_req.c _slurm_rpc_submit_batch_job), and prints it as info only for a job it
+-- took (sbatch.c). So a note is held until the hook accepts the job (guarded), and a
+-- refusal by the policy shows only its reason; and it says it is no refusal, for
+-- slurmctld may still refuse the job after the policy took it.
+local NOTES = {}
+local function note(fmt, ...)
+    NOTES[#NOTES + 1] = string.format(fmt, ...)
 end
 
 local function sorted_keys(t)
@@ -414,6 +453,17 @@ end
 -- The GPU type implied by an explicitly requested partition. nil when the request
 -- names no GPU partition, or names several holding different types -- there is no
 -- single right answer then, and guessing would defeat the typed limits.
+-- The GPU types of the partitions of a list, sorted, each once.
+local function gpu_types_of_partition(partition)
+    local seen, out = {}, {}
+    for name in string.gmatch(partition or "", "[^,]+") do
+        local t = PARTITION_TO_GPU_TYPE[name]
+        if t ~= nil and not seen[t] then seen[t], out[#out + 1] = true, t end
+    end
+    table.sort(out)
+    return out
+end
+
 local function gpu_type_of_partition(partition)
     local found = nil
     for name in string.gmatch(partition, "[^,]+") do
@@ -433,7 +483,7 @@ local function handle_untypeable(partition, count)
         and string.format("partition '%s' does not pin one", partition)
         or "no partition was named and no default type is set"
     if not STRICT_GPU_TYPE then
-        slurm.log_user("Note: GPU type unspecified and %s; leaving the request untyped.", why)
+        note("GPU type unspecified and %s; leaving the request untyped.", why)
         return slurm.SUCCESS
     end
     slurm.log_user("GPU type unspecified and %s. Name it explicitly " ..
@@ -484,7 +534,14 @@ end
 --             cannot hold: it rounds to 2^64 and reaches slurmctld as 0, i.e.
 --             --mem=0, the whole node.
 --   tasks  -- each task takes at least one CPU, so -n above the GPU count would
---             outgrow DefCpuPerGPU; capped at one task per GPU.
+--             outgrow DefCpuPerGPU; capped at one task per GPU. A job that names its
+--             tasks in any form (-n, --ntasks-per-node, --ntasks-per-gpu,
+--             --gpus-per-task) gets DefCpuPerGPU from Slurm in CPUs rather than whole
+--             cores, or with --ntasks-per-gpu not at all (cons_tres gres_select_filter.c
+--             reads ntasks_per_gres x cpus_per_task first): so its --cpus-per-task is
+--             set to each task's share of DEF_CPUS_PER_GPU x CORE_CPUS a GPU
+--             (size_gpu_tasks), and a batch job's SLURM_CPUS_PER_TASK with it, which
+--             srun reads as -c: each rank its own CPUs.
 --   cores  -- fewer CPUs used a core (--threads-per-core, --ntasks-per-core, both set
 --             by --hint=nomultithread) take more cores for the same CPUs, and a core is
 --             allocated whole (job_mgr_determine_cpus_per_core): up to twice the CPUs
@@ -498,6 +555,11 @@ local JOB_CPUS_SET = 32768
 
 local function is_set(v, unset)
     return v ~= nil and v ~= unset
+end
+
+-- N CPUs rounded up to whole cores of CORE_CPUS ([2g]).
+local function whole_cores(n)
+    return math.ceil(n / CORE_CPUS) * CORE_CPUS
 end
 
 local function reject_cpus_per_core()
@@ -789,18 +851,21 @@ local function check_cpus_per_gpu(job_desc, req)
     end
     local per_task = is_set(job_desc.cpus_per_task, slurm.NO_VAL16) and job_desc.cpus_per_task or 1
     per_task = math.max(per_task, tonumber(string.match("," .. (job_desc.tres_per_task or ""), ",cpu[:=](%d+)")) or 1)
+    if not is_set(job_desc.ntasks_per_core, slurm.NO_VAL16) and not is_set(job_desc.threads_per_core, slurm.NO_VAL16) then
+        per_task = whole_cores(per_task)
+    end
     local cpus = tasks * per_task
     local per_gpu = tonumber(string.match(job_desc.cpus_per_tres or "", "gpu[^,]*[:=](%d+)"))
-    if per_gpu ~= nil then cpus = math.max(cpus, per_gpu * GPU_CPU_THREADS * gpus) end
+    if per_gpu ~= nil then cpus = math.max(cpus, per_gpu * CORE_CPUS * gpus) end
     if is_set(job_desc.min_cpus, slurm.NO_VAL) then cpus = math.max(cpus, job_desc.min_cpus) end
     if is_set(job_desc.pn_min_cpus, slurm.NO_VAL16) then cpus = math.max(cpus, job_desc.pn_min_cpus * nodes) end
     if cpus > MAX_CPUS_PER_GPU * gpus then
         slurm.log_user("%d CPUs for %d GPU%s: a GPU job takes at most %d CPUs per GPU here, so " ..
                        "the node's other GPUs keep theirs. Lower --cpus-per-task, --ntasks or " ..
                        "--cpus-per-gpu, or ask for more GPUs.%s", cpus, gpus, gpus == 1 and "" or "s",
-                       MAX_CPUS_PER_GPU, GPU_CPU_THREADS > 1 and string.format(
+                       MAX_CPUS_PER_GPU, CORE_CPUS > 1 and string.format(
                            " Here --cpus-per-gpu counts whole cores: each gives %d CPUs.",
-                           GPU_CPU_THREADS) or "")
+                           CORE_CPUS) or "")
         return slurm.ERROR
     end
     return slurm.SUCCESS
@@ -837,31 +902,31 @@ end
 -- from what is left, so it is only reported when the user set it on its own (modify).
 local function drop_cpu_sizing(job_desc, report_min_cpus)
     local dropped = {}
-    local function note(opt)
+    local function ignored(opt)
         for _, o in ipairs(dropped) do if o == opt then return end end
         dropped[#dropped + 1] = opt
     end
     local cpus_per_task = job_desc.cpus_per_task
     if is_set(cpus_per_task, slurm.NO_VAL16) then
         job_desc.cpus_per_task = slurm.NO_VAL16
-        note("--cpus-per-task")
+        ignored("--cpus-per-task")
     end
     if is_set(job_desc.threads_per_core, slurm.NO_VAL16) then
         job_desc.threads_per_core = slurm.NO_VAL16
-        note("--threads-per-core")
+        ignored("--threads-per-core")
     end
-    if drop_task_cpus(job_desc) then note("--cpus-per-task") end
+    if drop_task_cpus(job_desc) then ignored("--cpus-per-task") end
     if job_desc.bitflags ~= nil and
        math.floor(job_desc.bitflags / JOB_CPUS_SET) % 2 == 1 then
         job_desc.bitflags = job_desc.bitflags - JOB_CPUS_SET
     end
     if is_nonempty(job_desc.cpus_per_tres) then
         job_desc.cpus_per_tres = ""
-        note("--cpus-per-gpu")
+        ignored("--cpus-per-gpu")
     end
     -- sbatch/srun/salloc copy -c into --mincpus, so only a differing value was asked for.
     if is_set(job_desc.pn_min_cpus, slurm.NO_VAL16) then
-        if job_desc.pn_min_cpus ~= cpus_per_task then note("--mincpus") end
+        if job_desc.pn_min_cpus ~= cpus_per_task then ignored("--mincpus") end
         job_desc.pn_min_cpus = slurm.NO_VAL16
     end
     if is_set(job_desc.max_cpus, slurm.NO_VAL) then
@@ -869,16 +934,118 @@ local function drop_cpu_sizing(job_desc, report_min_cpus)
     end
     if is_set(job_desc.min_cpus, slurm.NO_VAL) then
         job_desc.min_cpus = slurm.NO_VAL
-        if report_min_cpus then note("NumCPUs") end
+        if report_min_cpus then ignored("NumCPUs") end
     end
     -- --exclusive (shared=0, or =user/mcs/topo) allocates the whole node.
     if is_set(job_desc.shared, slurm.NO_VAL16) then
         job_desc.shared = slurm.NO_VAL16
-        note("--exclusive/--oversubscribe")
+        ignored("--exclusive/--oversubscribe")
     end
     if #dropped > 0 then
-        slurm.log_user("Note: GPU jobs take CPUs from the partition default " ..
-                       "(DefCpuPerGPU); ignored %s.", table.concat(dropped, ", "))
+        note("GPU jobs take CPUs from the partition default (DefCpuPerGPU); ignored %s.",
+             table.concat(dropped, ", "))
+    end
+end
+
+-- [2g] Whole cores. Where every task takes whole cores (CORE_CPUS > 1: slurm.conf
+-- CR_ONE_TASK_PER_CORE gives each task --ntasks-per-core=1, job_mgr.c
+-- _set_multi_core_data), a task asking for fewer CPUs than a core holds is allocated the
+-- whole core: -n 256 of one CPU each is allocated 512 CPUs, and their memory per CPU
+-- twice. Slurm judges a QoS or association limit (DenyOnLimit) on the request at
+-- submission and on the allocation when it starts the job, so a request between half the
+-- limit and the limit is accepted and then waits for ever. So each task's CPUs are asked
+-- for in whole cores: the request is then the allocation. A job choosing how many tasks
+-- share a core (--ntasks-per-core, --threads-per-core, --hint) keeps its own count.
+
+-- Set each task's CPUs from OLD to N: --cpus-per-task, and its copy in --tres-per-task
+-- (sbatch -c writes both). The job's CPUs (min_cpus) where the command filled them in as
+-- its tasks x OLD (slurm_opt.c slurm_opt_create_job_desc: -n, else --ntasks-per-node x
+-- -N, else 1) are its tasks x N; any other count (--overcommit's, one a node) stays.
+-- slurmctld computes them itself where none are set (job_mgr.c validate_job_create_req).
+local function set_task_cpus(job_desc, n, old)
+    job_desc.cpus_per_task = n
+    local s = job_desc.tres_per_task
+    if is_nonempty(s) and string.find("," .. s, ",cpu[:=]") then
+        local tokens = string.gsub("," .. s, ",cpu([:=])%d+", ",cpu%1" .. string.format("%d", n))
+        job_desc.tres_per_task = string.sub(tokens, 2)
+    end
+    local tasks = 1
+    if is_set(job_desc.num_tasks, slurm.NO_VAL) and job_desc.num_tasks > 0 then
+        tasks = job_desc.num_tasks
+    elseif is_set(job_desc.ntasks_per_node, slurm.NO_VAL16) and job_desc.ntasks_per_node > 0
+           and is_set(job_desc.min_nodes, slurm.NO_VAL) and job_desc.min_nodes > 0 then
+        tasks = job_desc.ntasks_per_node * job_desc.min_nodes
+    end
+    if is_set(job_desc.min_cpus, slurm.NO_VAL) and job_desc.min_cpus == tasks * old then
+        job_desc.min_cpus = tasks * n
+    end
+end
+
+-- A job's CPUs per task in whole cores. FILL: a job that names none (one CPU a task) is
+-- asked for one core a task too; else only a count it gives is rounded (an update).
+local function round_task_cpus(job_desc, fill)
+    if CORE_CPUS <= 1 then return end
+    if is_set(job_desc.ntasks_per_core, slurm.NO_VAL16) or is_set(job_desc.threads_per_core, slurm.NO_VAL16) then
+        return
+    end
+    local given = is_set(job_desc.cpus_per_task, slurm.NO_VAL16) and job_desc.cpus_per_task or nil
+    local token = tonumber(string.match("," .. (job_desc.tres_per_task or ""), ",cpu[:=](%d+)"))
+    given = token or given
+    if given == nil and not fill then return end
+    local cpus = whole_cores(math.max(given or 1, 1))
+    if cpus == given then return end
+    set_task_cpus(job_desc, cpus, given or 1)
+    if given ~= nil or (is_set(job_desc.num_tasks, slurm.NO_VAL) and job_desc.num_tasks > 1) then
+        note("each task here takes whole cores of %d CPUs: %d CPUs per task.", CORE_CPUS, cpus)
+    end
+end
+
+-- The smallest DefCpuPerGPU of the partitions of a comma-separated list, nil for none:
+-- the job may start in any of them, and takes no more anywhere than its default there.
+local function def_cpus_per_gpu(partition)
+    local least = nil
+    for name in string.gmatch(partition or "", "[^,]+") do
+        local n = DEF_CPUS_PER_GPU[name]
+        if n ~= nil and n > 0 and (least == nil or n < least) then least = n end
+    end
+    return least
+end
+
+-- A GPU job naming its tasks (see [2c]): each task's CPUs, its GPUs' share of
+-- DEF_CPUS_PER_GPU x CORE_CPUS each, in whole cores, as --cpus-per-task; and a batch
+-- job's SLURM_CPUS_PER_TASK, which slurmd keeps for the batch step with the job's count
+-- (env.c env_array_for_batch_job) and srun reads as -c. A job naming no tasks is left to
+-- Slurm, which then gives it DefCpuPerGPU in whole cores itself, and a srun inside it
+-- may lay out any tasks. Called after check_tasks, so the tasks do not outnumber the GPUs.
+local function size_gpu_tasks(job_desc, req, partition)
+    local per_gpu = def_cpus_per_gpu(partition)
+    if per_gpu == nil then return end
+    local nodes = gpu_nodes(job_desc)
+    local per = req.per
+    local gpus_per_task
+    if per.tres_per_task ~= nil then
+        gpus_per_task = per.tres_per_task
+    elseif is_set(job_desc.ntasks_per_tres, slurm.NO_VAL16) and job_desc.ntasks_per_tres > 0 then
+        gpus_per_task = 1 / job_desc.ntasks_per_tres
+    else
+        local sockets = is_set(job_desc.sockets_per_node, slurm.NO_VAL16) and job_desc.sockets_per_node or nil
+        local tasks
+        if is_set(job_desc.num_tasks, slurm.NO_VAL) and job_desc.num_tasks > 0 then
+            tasks = job_desc.num_tasks
+        elseif is_set(job_desc.ntasks_per_node, slurm.NO_VAL16) and job_desc.ntasks_per_node > 0 then
+            tasks = job_desc.ntasks_per_node * nodes
+        elseif is_set(job_desc.ntasks_per_socket, slurm.NO_VAL16) and sockets ~= nil then
+            tasks = job_desc.ntasks_per_socket * sockets * nodes
+        end
+        local gpus = per.tres_per_job or (per.tres_per_node and per.tres_per_node * nodes)
+            or (per.tres_per_socket and sockets and per.tres_per_socket * sockets * nodes)
+        if tasks == nil or gpus == nil or tasks == 0 then return end
+        gpus_per_task = gpus / tasks
+    end
+    local cpus = math.max(math.floor(per_gpu * CORE_CPUS * gpus_per_task / CORE_CPUS) * CORE_CPUS, CORE_CPUS)
+    set_task_cpus(job_desc, cpus, 1)
+    if job_desc.script ~= nil and job_desc.environment ~= nil then
+        job_desc.environment["SLURM_CPUS_PER_TASK"] = string.format("%d", cpus)
     end
 end
 
@@ -910,8 +1077,8 @@ local function gpu_route(job_desc, req, gpu_type)
         if #fits > 0 then partition = table.concat(fits, ",") end
     end
     if forced then
-        return partition, string.format("Note: GPU jobs are routed by GPU type; ignored " ..
-                                        "partition '%s', using %s.", named, partition)
+        return partition, string.format("GPU jobs are routed by GPU type; ignored partition " ..
+                                        "'%s', using %s.", named, partition)
     end
     return partition
 end
@@ -1036,6 +1203,113 @@ local function with_qos_license(licenses, qos)
     return table.concat(out, ",")
 end
 
+-- [2h] Requests slurmctld refuses with a message that hides why ("Invalid qos
+-- specification", "Requested node configuration is not available"), refused here with
+-- the reason.
+
+-- The QoS a job of KIND bound for PARTITION may name, where the policy hands it its
+-- account (ACCOUNTS, not one of ACCOUNTS_KEPT) and so knows the QoS that account holds:
+-- a CPU-only job the time tiers in a CPU partition and GPU_PARTITION_QOS on GPU nodes; a
+-- GPU job any but a time tier, which is for CPU-only jobs. Root's jobs are left to Slurm.
+local function check_qos(job_desc, partition, kind, admin)
+    local qos = job_desc.qos
+    if admin or not is_nonempty(qos) or ACCOUNTS[kind] == nil
+       or KEPT_ACCOUNT[job_desc.account or ""] then
+        return slurm.SUCCESS
+    end
+    local nodes = partition_kind(partition)
+    if kind == "cpu" and nodes == "cpu" and #TIME_TIERS > 0 and not TIME_TIER_OF[qos] then
+        local tiers = {}
+        for _, tier in ipairs(TIME_QOS) do
+            tiers[#tiers + 1] = tier[2] ~= "" and string.format("%s up to %s", tier[1], tier[2]) or tier[1]
+        end
+        slurm.log_user("QoS '%s' is not for CPU-only jobs: they run on the QoS their --time " ..
+                       "gives (%s). Remove --qos and submit again.", qos, table.concat(tiers, ", "))
+        return slurm.ERROR
+    end
+    if kind == "cpu" and nodes == "gpu" and GPU_PARTITION_QOS ~= "" and qos ~= GPU_PARTITION_QOS then
+        slurm.log_user("QoS '%s' is not for CPU-only jobs on GPU nodes: they run on QoS '%s'. " ..
+                       "Remove --qos and submit again.", qos, GPU_PARTITION_QOS)
+        return slurm.ERROR
+    end
+    if kind == "gpu" and TIME_TIER_OF[qos] and qos ~= GPU_PARTITION_QOS then
+        slurm.log_user("QoS '%s' is for CPU-only jobs; a GPU job runs on %s. Remove --qos " ..
+                       "and submit again.", qos, GPU_PARTITION_QOS ~= "" and
+                       string.format("QoS '%s' or its team's", GPU_PARTITION_QOS) or "its team's QoS")
+        return slurm.ERROR
+    end
+    return slurm.SUCCESS
+end
+
+-- A GPU job naming partitions none of which holds GPUs (all of CPU_PARTITIONS).
+local function check_gpu_partition(partition)
+    if partition_kind(partition) ~= "cpu" then return slurm.SUCCESS end
+    slurm.log_user("Partition '%s' has no GPUs. Name a GPU partition (%s), or none for the " ..
+                   "job to go where its GPU type is.", partition, sorted_keys(PARTITION_TO_GPU_TYPE))
+    return slurm.ERROR
+end
+
+-- The CPUs a CPU-only job asks for on one node: each task's (in whole cores) times its
+-- tasks on a node (--ntasks-per-node, or -n on one node, -N 1), or --mincpus.
+local function cpus_per_node(job_desc)
+    local cpt = is_set(job_desc.cpus_per_task, slurm.NO_VAL16) and job_desc.cpus_per_task or 1
+    cpt = whole_cores(cpt)
+    local tasks = 1
+    if is_set(job_desc.ntasks_per_node, slurm.NO_VAL16) and job_desc.ntasks_per_node > 0 then
+        tasks = job_desc.ntasks_per_node
+    elseif is_set(job_desc.max_nodes, slurm.NO_VAL) and job_desc.max_nodes == 1
+           and is_set(job_desc.num_tasks, slurm.NO_VAL) and job_desc.num_tasks > 0 then
+        tasks = job_desc.num_tasks
+    end
+    local need = cpt * tasks
+    if is_set(job_desc.pn_min_cpus, slurm.NO_VAL16) and job_desc.pn_min_cpus > need then
+        need = job_desc.pn_min_cpus
+    end
+    return need
+end
+
+-- A CPU-only job asking for more CPUs on one node than a node of its partitions gives a
+-- job without GPUs (PARTITION_CORES cpu_job_cpus): it would never start.
+local function check_cpu_job_fits(job_desc, partition)
+    local most, names = nil, {}
+    for name in string.gmatch(partition or "", "[^,]+") do
+        local cores = PARTITION_CORES[name]
+        if cores == nil then return slurm.SUCCESS end
+        if most == nil or cores.cpu_job_cpus > most then most = cores.cpu_job_cpus end
+        names[#names + 1] = name
+    end
+    if most == nil then return slurm.SUCCESS end
+    local need = cpus_per_node(job_desc)
+    if need <= most then return slurm.SUCCESS end
+    slurm.log_user("A CPU-only job gets at most %d CPUs on one node of partition '%s' (the " ..
+                   "other cores are kept for the system or for GPU jobs); this one asks for " ..
+                   "%d on a node. Ask for at most %d CPUs a task and a node, or spread the " ..
+                   "tasks over nodes.", most, table.concat(names, ","), need, most)
+    return slurm.ERROR
+end
+
+-- --gpus-per-socket on nodes keeping cores for their GPUs (RestrictedCoresPerGPU): Slurm
+-- 26.05 takes the GPUs the job's restricted cores stand for off the per-socket count
+-- before it picks them, and a job holding more of those cores than its count runs the
+-- count below zero (gres_select_filter.c _set_sock_bits: "Insufficient gres/gpu
+-- allocated ... gres still needed 18446744073709551612"); it is refused as "Requested
+-- node configuration is not available". Asked per node instead, the job gets the cores
+-- beside its GPUs all the same.
+local function check_gpus_per_socket(req, partition)
+    if req.per.tres_per_socket == nil then return slurm.SUCCESS end
+    for name in string.gmatch(partition or "", "[^,]+") do
+        local cores = PARTITION_CORES[name]
+        if cores ~= nil and cores.restricted then
+            slurm.log_user("--gpus-per-socket is not taken on partition '%s', whose nodes keep " ..
+                           "cores for their GPUs: ask per node with --gres=gpu:<type>:N (N the " ..
+                           "GPUs a socket times the sockets); the job gets the cores beside its " ..
+                           "GPUs all the same.", name)
+            return slurm.ERROR
+        end
+    end
+    return slurm.SUCCESS
+end
+
 -- What a job of KIND in PARTITION leaves with: its account (not root's, ADMIN: root is
 -- in no account of ACCOUNTS), its QoS (by time in a CPU partition, GPU_PARTITION_QOS in
 -- a GPU one) and the license of its QoS. After every check, so a refused job is shown as
@@ -1103,10 +1377,19 @@ local function job_submit(job_desc, part_list, submit_uid)
         if CPU_JOBS_USE_DEFAULT_MEMORY and wants_memory(job_desc) then
             return reject_memory(false, true)
         end
+        round_task_cpus(job_desc, true)
+        rc = check_cpu_job_fits(job_desc, job_desc.partition)
+        if rc ~= slurm.SUCCESS then return rc end
+        rc = check_qos(job_desc, job_desc.partition, "cpu", admin)
+        if rc ~= slurm.SUCCESS then return rc end
         settle_job(job_desc, job_desc.partition, "cpu", admin)
         return slurm.SUCCESS
     end
     local gpu_type = req.gtype
+    if has_partition and not FORCE_GPU_PARTITION then
+        local rc = check_gpu_partition(job_desc.partition)
+        if rc ~= slurm.SUCCESS then return rc end
+    end
 
     -- An interactive session (srun, salloc: no batch script) holds its GPUs while
     -- someone sits at a shell, so it runs only on a QoS matching INTERACTIVE_GPU_QOS,
@@ -1136,12 +1419,19 @@ local function job_submit(job_desc, part_list, submit_uid)
     if gpu_type == nil then
         if has_partition then
             gpu_type = gpu_type_of_partition(job_desc.partition)
+            local types = gpu_types_of_partition(job_desc.partition)
+            if gpu_type == nil and #types > 1 then
+                slurm.log_user("Partitions '%s' hold different GPU types (%s): name the type " ..
+                               "with --gres=gpu:<type>:%d, or one partition.", job_desc.partition,
+                               table.concat(types, ", "), math.max(largest_count(req), 1))
+                return slurm.ERROR
+            end
         end
         if gpu_type == nil and DEFAULT_GPU_TYPE ~= "" and
            (not has_partition or FORCE_GPU_PARTITION) then
             gpu_type = DEFAULT_GPU_TYPE
-            slurm.log_user("Note: GPU type unspecified; defaulting to %s. " ..
-                           "Use --gres=gpu:<type>:N to be explicit.", gpu_type)
+            note("GPU type unspecified; defaulting to %s. Use --gres=gpu:<type>:N to be explicit.",
+                 gpu_type)
         end
         if gpu_type == nil then
             local rc = handle_untypeable(job_desc.partition, largest_count(req))
@@ -1172,12 +1462,16 @@ local function job_submit(job_desc, part_list, submit_uid)
     -- Validate before rewriting anything, so a rejected job is reported as submitted,
     -- against where it will go. An untyped request (allowed only without
     -- STRICT_GPU_TYPE) is held to the same.
-    local target, note = job_desc.partition, nil
-    if gpu_type ~= nil then target, note = gpu_route(job_desc, req, gpu_type) end
+    local target, routed = job_desc.partition, nil
+    if gpu_type ~= nil then target, routed = gpu_route(job_desc, req, gpu_type) end
     if not admin then
         local shape_rc = check_gpu_shape(job_desc, req, target)
         if shape_rc ~= slurm.SUCCESS then return shape_rc end
     end
+    local socket_rc = check_gpus_per_socket(req, target)
+    if socket_rc ~= slurm.SUCCESS then return socket_rc end
+    local qos_rc = check_qos(job_desc, target, "gpu", admin)
+    if qos_rc ~= slurm.SUCCESS then return qos_rc end
     if GPU_JOBS_USE_DEFAULTS then
         if wants_memory(job_desc) then
             return reject_memory()
@@ -1188,11 +1482,15 @@ local function job_submit(job_desc, part_list, submit_uid)
         local rc = check_tasks(job_desc, req)
         if rc ~= slurm.SUCCESS then return rc end
         drop_cpu_sizing(job_desc, false)
-    elseif not admin then
-        local rc = check_cpus_per_gpu(job_desc, req)
-        if rc ~= slurm.SUCCESS then return rc end
+        size_gpu_tasks(job_desc, req, target)
+    else
+        if not admin then
+            local rc = check_cpus_per_gpu(job_desc, req)
+            if rc ~= slurm.SUCCESS then return rc end
+        end
+        round_task_cpus(job_desc, false)
     end
-    if note ~= nil then slurm.log_user("%s", note) end
+    if routed ~= nil then note("%s", routed) end
     job_desc.partition = target
     if not admin then pin_gpu_shape(job_desc, req, target) end
     settle_job(job_desc, target, "gpu", admin)
@@ -1273,6 +1571,13 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
         if CPU_JOBS_USE_DEFAULT_MEMORY and wants_memory(job_desc) then
             return reject_memory(true, true)
         end
+        round_task_cpus(job_desc, false)
+        if is_nonempty(job_desc.qos) and job_rec ~= nil then
+            local rc = check_qos({qos = job_desc.qos, account = job_rec.account},
+                                 is_nonempty(job_desc.partition) and job_desc.partition or job_rec.partition,
+                                 "cpu", false)
+            if rc ~= slurm.SUCCESS then return rc end
+        end
         local partition = job_desc.partition
         if not is_nonempty(partition) then
             partition = job_rec ~= nil and job_rec.partition or nil
@@ -1344,13 +1649,15 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
         slurm.log_user("The CPUs or the task layout of a GPU job cannot be changed; submit it " ..
                        "again instead.")
         return slurm.ERROR
+    else
+        round_task_cpus(job_desc, false)
     end
     if is_nonempty(job_desc.partition) then
         local t = gpu_type or rec_type or gpu_type_of_partition(job_desc.partition)
         if t ~= nil and GPU_TYPE_PARTITION[t] ~= nil then
-            local note
-            job_desc.partition, note = gpu_route(job_desc, rec, t)
-            if note ~= nil then slurm.log_user("%s", note) end
+            local routed
+            job_desc.partition, routed = gpu_route(job_desc, rec, t)
+            if routed ~= nil then note("%s", routed) end
         end
         -- A GPU job moves only where its GPUs per node are taken; its record holds them
         -- per node once pinned at submit (pin_gpu_shape).
@@ -1375,8 +1682,18 @@ end
 -- load leaves slurmctld on the one it had ("using previous script", slurm_lua.c
 -- slurm_lua_loadscript), or with none every request is refused.
 local function guarded(hook, ...)
+    NOTES = {}
     local ok, rc = pcall(hook, ...)
-    if ok and type(rc) == "number" then return rc end
+    if ok and type(rc) == "number" then
+        if rc == slurm.SUCCESS then
+            for _, text in ipairs(NOTES) do
+                slurm.log_user("Note, no refusal: %s", text)
+            end
+        end
+        NOTES = {}
+        return rc
+    end
+    NOTES = {}
     slurm.log_error("job_submit.lua: %s", ok and ("returned " .. tostring(rc)) or tostring(rc))
     slurm.log_user("The submit policy failed internally; please report this " ..
                    "to the cluster administrators.")

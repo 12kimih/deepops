@@ -72,7 +72,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
-from cluster_tools.slurm import hostnames  # noqa: E402
+from cluster_tools.slurm import expand_ranges, hostnames  # noqa: E402
 
 try:
     from ansible.errors import AnsibleFilterError as Error
@@ -297,6 +297,59 @@ def slurm_node_settings(host, name, manage_gpus=True, tmp_disk=None, complete=Tr
             f"slurm.conf: node {name} has no {' or '.join(missing)}: its facts (roles/facts: topology, "
             "memory) were not read and its slurm_node_conf declares none"
         )
+    return out
+
+
+def _gpu_count(gres):
+    """The GPUs a node's Gres value (a list or a comma-separated string) holds."""
+    tokens = gres if isinstance(gres, list) else str(gres or "").split(",")
+    total = 0
+    for token in tokens:
+        parts = str(token).split("(")[0].split(":")
+        if parts[0] == "gpu" and len(parts) > 1 and parts[-1].isdigit():
+            total += int(parts[-1])
+    return total
+
+
+def slurm_partition_cores(hostvars, nodes, partitions, partition_defaults=None, manage_gpus=True):
+    """{partition: {cpu_job_cpus, restricted}} of each partition whose nodes' shape is
+    known: cpu_job_cpus, the most CPUs a job without GPUs may hold on one of its nodes, its
+    largest node's: its cores but those kept for the system (CoreSpecCount, or
+    CPUSpecList in whole cores) and those kept for its GPUs (RestrictedCoresPerGPU each,
+    slurm.conf(5)), times its threads per core; slurmctld refuses a larger request
+    ("Requested node configuration is not available"). restricted: whether any of its
+    nodes keeps cores for its GPUs. NODES the slurm-node hosts, PARTITIONS
+    (slurm_partitions) over PARTITION_DEFAULTS."""
+    usable, restricted = {}, {}
+    for name in nodes:
+        record = {
+            k.lower(): v
+            for k, v in slurm_node_settings(hostvars[name], name, manage_gpus, complete=False).items()
+        }
+        shape = _node_shape(record)
+        if shape is None:
+            continue
+        cores = shape["boards"] * shape["sockets"] * shape["cores"]
+        if record.get("corespeccount") not in (None, ""):
+            spec = int(record["corespeccount"])
+        elif record.get("cpuspeclist") not in (None, ""):
+            spec = math.ceil(len(expand_ranges(str(_value(record["cpuspeclist"])))) / shape["threads"])
+        else:
+            spec = 0
+        kept = int(record.get("restrictedcorespergpu") or 0) * _gpu_count(record.get("gres"))
+        usable[name] = max(cores - spec - kept, 0) * shape["threads"]
+        restricted[name] = kept > 0
+    out = {}
+    for partition in partitions or []:
+        record = slurm_settings([partition_defaults or {}, partition], "slurm.conf", "partition")
+        listed = str(_value(record.get("Nodes", "")))
+        members = list(nodes) if listed.upper() == "ALL" else hostnames(listed)
+        known = [n for n in members if n in usable]
+        if known and len(known) == len(members):
+            out[str(record["PartitionName"])] = {
+                "cpu_job_cpus": max(usable[n] for n in known),
+                "restricted": any(restricted[n] for n in known),
+            }
     return out
 
 
@@ -900,6 +953,7 @@ class FilterModule:
             "slurm_kill_wait": slurm_kill_wait,
             "slurm_unless_default": slurm_unless_default,
             "slurm_threads_per_core": slurm_threads_per_core,
+            "slurm_partition_cores": slurm_partition_cores,
             "slurm_dbd_retention": slurm_dbd_retention,
             "slurm_time_seconds": slurm_time_seconds,
             "slurm_backfill_parameters": slurm_backfill_parameters,

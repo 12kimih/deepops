@@ -257,7 +257,7 @@ local GPU_JOBS_USE_DEFAULTS = false]])
 t = {partition = "mixed-gpu", gres = "gpu:2"}
 check("I1 unresolvable partition allowed", submit(t), slurm.SUCCESS)
 check("I1 left untyped by design", t.gres, "gres/gpu:2")
-check("I1 user is told", logged("^Note:"), true)
+check("I1 user is told", logged("^Note, no refusal: GPU type unspecified"), true)
 check("I1 partition untouched", t.partition, "mixed-gpu")
 -- Without strictness an untyped request is still held to the per-node counts.
 t = {partition = "mixed-gpu", gres = "gpu:3"}
@@ -960,15 +960,15 @@ local GPU_JOBS_USE_DEFAULTS = false]]
     check("V4 a CPU job has no cap", submit(job({num_tasks = 200})), slurm.SUCCESS)
     check("V4 changed by update", modify({cpus_per_task = 64}, {partition = "day", tres_per_node = "gres/gpu:a100:1"}), slurm.ERROR)
     check("V4 a time limit still changes", modify({time_limit = 60}, {partition = "day", tres_per_node = "gres/gpu:a100:1"}), slurm.SUCCESS)
-    -- Where Slurm counts --cpus-per-gpu in whole cores of two threads (GPU_CPU_THREADS),
+    -- Where Slurm counts --cpus-per-gpu in whole cores of two threads (CORE_CPUS),
     -- the cap is still the job's CPUs: 14 cores a GPU are 28 CPUs; -c stays threads.
-    rule("GPU_CPU_THREADS", "2")
+    rule("CORE_CPUS", "2")
     with_site(ROUTES)
     check("V4 cores per gpu at the cap", cpus({cpus_per_tres = "gres/gpu:14"}), slurm.SUCCESS)
     check("V4 cores per gpu past it", cpus({cpus_per_tres = "gres/gpu:15"}), slurm.ERROR)
     check("V4 told they are cores", logged("counts whole cores: each gives 2 CPUs"), true)
     check("V4 cpus per task are threads", cpus({num_tasks = 2, cpus_per_task = 28}), slurm.SUCCESS)
-    rule("GPU_CPU_THREADS", "1")
+    rule("CORE_CPUS", "1")
     with_site(ROUTES)
 
     -- CPU_JOBS_USE_DEFAULT_MEMORY: a CPU-only job's memory is DefMemPerCPU per CPU.
@@ -1163,6 +1163,263 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     check("X20 the license goes", t.licenses, "")
     rec = {partition = "big", qos = "lab", tres_per_node = "gres/gpu:h200:2"}
     check("X21 a 2-GPU lab job cannot move off its QoS's counts", modify({partition = "big", qos = "low"}, rec), slurm.ERROR)
+    PLUGIN = saved
+end
+
+print("== Y. each task's CPUs in whole cores; a GPU job's tasks their GPUs' CPUs ==")
+-- Nodes of two threads a core where every task takes whole cores (CR_ONE_TASK_PER_CORE:
+-- CORE_CPUS 2), GPU partitions with DefCpuPerGPU 12 (16 for the H200 one) and
+-- DefMemPerCPU 9280 MiB. What Slurm 26.05 allocated there, measured: a 4-GPU job naming
+-- no tasks 96 CPUs (DefCpuPerGPU in whole cores) and 870G; the same job with
+-- --ntasks-per-node=4, -n 1, -n 2 or --gpus-per-task=1 -n 4 48 CPUs and 435G (in CPUs);
+-- with --ntasks-per-gpu=1 4 CPUs; with --cpus-per-task=24 and 4 tasks 96 CPUs, 870G. A
+-- CPU job of -n 1 2 CPUs and twice its memory per CPU, -c 3 4 CPUs.
+do
+    local saved = PLUGIN
+    local function swap(pattern, line)
+        local n
+        PLUGIN, n = PLUGIN:gsub(pattern, function() return line end, 1)
+        assert(n == 1, "no match for " .. pattern .. " in " .. plugin_path)
+    end
+    swap("local CORE_CPUS%s*=%s*[^\n]*", "local CORE_CPUS = 2")
+    swap("local DEF_CPUS_PER_GPU%s*=%s*{.-\n}", 'local DEF_CPUS_PER_GPU = { ["x8"] = 12, ["x4"] = 12, ["big"] = 16 }')
+    swap("local GPUS_PER_NODE%s*=%s*[^\n]*", "local GPUS_PER_NODE = { }")
+    swap("local GPUS_PER_NODE_BY_PARTITION%s*=%s*{.-\n}",
+         'local GPUS_PER_NODE_BY_PARTITION = { ["x8"] = { 8 }, ["x4"] = { 4 }, ["big"] = { 4, 8 } }')
+    local SITE = [[
+local CPU_PARTITIONS        = "cpu"
+local DEFAULT_GPU_TYPE      = "h100"
+local GPU_TYPE_TO_PARTITION = { ["h100"] = { "x8", "x4" }, ["h200"] = { "big" }, ["a10"] = { "plain" } }
+local STRICT_GPU_TYPE = true
+local FORCE_GPU_PARTITION = false
+local GPU_JOBS_USE_DEFAULTS = true]]
+    with_site(SITE)
+    local batch = "#!/bin/sh\n"
+    local DEF_MEM_PER_CPU = 9280
+    -- What cons_tres allocates the job as it leaves the plugin: each task whole cores of
+    -- its --cpus-per-task (one CPU unset), DefMemPerCPU for each CPU; and what the job asks
+    -- for, the CPUs a QoS limit judges at submission (slurmctld computes min_cpus as tasks
+    -- x --cpus-per-task when the plugin leaves it unset).
+    local function allocation(d, tasks)
+        local cpt = (d.cpus_per_task ~= nil and d.cpus_per_task ~= NO_VAL16) and d.cpus_per_task or 1
+        local cpus = tasks * math.ceil(cpt / 2) * 2
+        return cpus, cpus * DEF_MEM_PER_CPU
+    end
+    local function request(d, tasks)
+        if d.min_cpus ~= nil and d.min_cpus ~= NO_VAL then return d.min_cpus end
+        local cpt = (d.cpus_per_task ~= nil and d.cpus_per_task ~= NO_VAL16) and d.cpus_per_task or 1
+        return tasks * cpt
+    end
+    local function gpu_job(name, d, tasks, cpus_per_gpu, gpus, cpt)
+        d.script, d.environment = d.script or batch, d.environment or {}
+        check(name .. ": accepted", submit(d), slurm.SUCCESS)
+        check(name .. ": CPUs per task", d.cpus_per_task, cpt)
+        local cpus, mem = allocation(d, tasks)
+        check(name .. ": allocated CPUs", cpus, cpus_per_gpu * gpus)
+        check(name .. ": allocated memory", mem, cpus_per_gpu * gpus * DEF_MEM_PER_CPU)
+        check(name .. ": asked for what it is allocated", request(d, tasks), cpus)
+        check(name .. ": srun reads each rank's CPUs", d.environment.SLURM_CPUS_PER_TASK, string.format("%d", cpt))
+    end
+    -- 24 CPUs a GPU: 12 cores of two threads.
+    gpu_job("Y1 --ntasks-per-node=4", {gres = "gpu:h100:4", ntasks_per_node = 4}, 4, 24, 4, 24)
+    gpu_job("Y2 two nodes of 8 tasks", {gres = "gpu:h100:8", ntasks_per_node = 8, min_nodes = 2}, 16, 24, 16, 24)
+    gpu_job("Y3 -n 1", {gres = "gpu:h100:4", num_tasks = 1}, 1, 24, 4, 96)
+    gpu_job("Y4 -n 2", {gres = "gpu:h100:4", num_tasks = 2}, 2, 24, 4, 48)
+    gpu_job("Y5 --gpus-per-task=1 -n 4", {tres_per_task = "gres/gpu:h100=1", num_tasks = 4}, 4, 24, 4, 24)
+    gpu_job("Y6 --ntasks-per-gpu=1", {gres = "gpu:h100:4", ntasks_per_tres = 1}, 4, 24, 4, 24)
+    gpu_job("Y7 its own -c dropped", {gres = "gpu:h100:4", num_tasks = 4, cpus_per_task = 8, tres_per_task = "cpu=8",
+                                      min_cpus = 32, pn_min_cpus = 8, bitflags = 32768}, 4, 24, 4, 24)
+    gpu_job("Y8 the H200 partition's 16 a GPU", {gres = "gpu:h200:4", num_tasks = 4}, 4, 32, 4, 32)
+    gpu_job("Y9 a --gpus total over two nodes", {tres_per_job = "gres/gpu:h100:16", min_nodes = 2, ntasks_per_node = 8},
+            16, 24, 16, 24)
+    -- Tasks that do not divide the GPUs: each its share, in whole cores, never more.
+    t = {gres = "gpu:h100:4", num_tasks = 3, script = batch, environment = {}}
+    check("Y10 3 tasks on 4 GPUs", submit(t), slurm.SUCCESS)
+    check("Y10 32 CPUs each, 96 in all", t.cpus_per_task, 32)
+    t = {gres = "gpu:h100:8", num_tasks = 5, script = batch, environment = {}}
+    check("Y10 5 tasks on 8 GPUs", submit(t), slurm.SUCCESS)
+    check("Y10 38 each: 190 of the 192", t.cpus_per_task, 38)
+    -- A job naming no tasks: Slurm gives DefCpuPerGPU in whole cores itself, and a srun in
+    -- it may lay out any tasks.
+    t = {gres = "gpu:h100:4", script = batch, environment = {}, num_tasks = NO_VAL, ntasks_per_node = NO_VAL16}
+    check("Y11 no tasks named", submit(t), slurm.SUCCESS)
+    check("Y11 its CPUs left to the default", t.cpus_per_task, nil)
+    check("Y11 nor srun's", t.environment.SLURM_CPUS_PER_TASK, nil)
+    -- No batch script (srun, salloc): no environment to set.
+    t = {gres = "gpu:h100:4", num_tasks = 4}
+    check("Y12 an interactive job", submit(t), slurm.SUCCESS)
+    check("Y12 sized the same", t.cpus_per_task, 24)
+    check("Y12 no environment touched", t.environment, nil)
+    -- A partition without DefCpuPerGPU: Slurm's own, as before.
+    t = {gres = "gpu:a10:2", num_tasks = 2, script = batch, environment = {}}
+    check("Y13 no DefCpuPerGPU", submit(t), slurm.SUCCESS)
+    check("Y13 left alone", t.cpus_per_task, nil)
+    -- Routed to several partitions: the smallest default of them.
+    -- (each now one line, as swapped above)
+    swap("local DEF_CPUS_PER_GPU%s*=%s*[^\n]*", 'local DEF_CPUS_PER_GPU = { ["x8"] = 10, ["x4"] = 12, ["big"] = 16 }')
+    swap("local GPUS_PER_NODE_BY_PARTITION%s*=%s*[^\n]*", "local GPUS_PER_NODE_BY_PARTITION = { }")
+    with_site(SITE)
+    t = {gres = "gpu:h100:4", num_tasks = 4, script = batch, environment = {}}
+    check("Y14 offered both H100 partitions", submit(t), slurm.SUCCESS)
+    check("Y14 both", t.partition, "x8,x4")
+    check("Y14 the smaller default, 10 cores", t.cpus_per_task, 20)
+
+    -- CPU jobs: each task's CPUs in whole cores, the request the allocation.
+    local function cpu_job(name, d, tasks, cpt)
+        check(name .. ": accepted", submit(d), slurm.SUCCESS)
+        check(name .. ": CPUs per task", d.cpus_per_task, cpt)
+        local alloc = allocation(d, tasks)
+        check(name .. ": asked for what it is allocated", request(d, tasks), alloc)
+    end
+    t = {num_tasks = 256, min_cpus = 256}
+    cpu_job("Y15 -n 256", t, 256, 2)
+    check("Y15 512 CPUs: refused by a limit of 256 at submission", request(t, 256), 512)
+    check("Y15 told why", logged("whole cores of 2 CPUs: 2 CPUs per task"), true)
+    t = {}
+    cpu_job("Y16 a plain job", t, 1, 2)
+    check("Y16 no note", #LOG, 0)
+    t = {num_tasks = 1, cpus_per_task = 3, tres_per_task = "cpu=3", pn_min_cpus = 3, min_cpus = 3}
+    cpu_job("Y17 -c 3", t, 1, 4)
+    check("Y17 its --tres-per-task too", t.tres_per_task, "cpu=4")
+    check("Y17 its CPUs with it", t.min_cpus, 4)
+    t = {num_tasks = 3, min_nodes = 1, overcommit = 1, min_cpus = 1}
+    check("Y17 --overcommit", submit(t), slurm.SUCCESS)
+    check("Y17 keeps its one CPU a node", t.min_cpus, 1)
+    t = {ntasks_per_node = 4, min_nodes = 2, min_cpus = 8}
+    check("Y17 --ntasks-per-node=4 -N 2", submit(t), slurm.SUCCESS)
+    check("Y17 16 CPUs", t.min_cpus, 16)
+    t = {num_tasks = 2, cpus_per_task = 4, min_cpus = 8}
+    cpu_job("Y18 -c 4: whole cores already", t, 2, 4)
+    check("Y18 its min_cpus kept", t.min_cpus, 8)
+    check("Y18 no note", #LOG, 0)
+    t = {num_tasks = 4, threads_per_core = 1, ntasks_per_core = 1, cpus_per_task = 3}
+    check("Y19 --hint=nomultithread keeps its layout", submit(t), slurm.SUCCESS)
+    check("Y19 its -c kept", t.cpus_per_task, 3)
+    t = {num_tasks = 4, ntasks_per_core = 2}
+    check("Y19 two tasks a core", submit(t), slurm.SUCCESS)
+    check("Y19 left alone", t.cpus_per_task, nil)
+    t = {num_tasks = 8}
+    check("Y20 root's job too", submit_as_root(t), slurm.SUCCESS)
+    check("Y20 whole cores", t.cpus_per_task, 2)
+    t = {cpus_per_task = 5}
+    check("Y21 an update of a CPU job's -c", modify(t, {partition = "cpu"}), slurm.SUCCESS)
+    check("Y21 whole cores", t.cpus_per_task, 6)
+    t = {time_limit = 60}
+    check("Y21 an update without -c", modify(t, {partition = "cpu"}), slurm.SUCCESS)
+    check("Y21 sets none", t.cpus_per_task, nil)
+    -- GPU jobs that size themselves: a -c they give in whole cores, none set for them.
+    with_site((SITE:gsub("GPU_JOBS_USE_DEFAULTS = true", "GPU_JOBS_USE_DEFAULTS = false")))
+    t = {gres = "gpu:h100:4", num_tasks = 4, cpus_per_task = 3}
+    check("Y22 a self-sized GPU job", submit(t), slurm.SUCCESS)
+    check("Y22 its -c in whole cores", t.cpus_per_task, 4)
+    t = {gres = "gpu:h100:4"}
+    check("Y22 one naming none", submit(t), slurm.SUCCESS)
+    check("Y22 keeps DefCpuPerGPU", t.cpus_per_task, nil)
+    PLUGIN = saved
+end
+
+print("== Z. refused with the reason where Slurm would refuse without one ==")
+-- Live dry runs on a cluster of this shape (Slurm 26.05.6): a CPU partition, half- and
+-- whole-node H100 partitions and an H200 one on nodes of 2 x 56 cores, two threads each,
+-- 8 kept for the system (CoreSpecCount) and 12 for each of their 8 GPUs
+-- (RestrictedCoresPerGPU): a CPU-only job there gets at most 8 cores, 16 CPUs.
+do
+    local saved = PLUGIN
+    local function swap(pattern, line)
+        local n
+        PLUGIN, n = PLUGIN:gsub(pattern, function() return line end, 1)
+        assert(n == 1, "no match for " .. pattern .. " in " .. plugin_path)
+    end
+    swap("local CORE_CPUS%s*=%s*[^\n]*", "local CORE_CPUS = 2")
+    swap("local GPUS_PER_NODE%s*=%s*[^\n]*", "local GPUS_PER_NODE = { }")
+    swap("local GPUS_PER_NODE_BY_PARTITION%s*=%s*{.-\n}",
+         'local GPUS_PER_NODE_BY_PARTITION = { ["x8"] = { 8 }, ["x4"] = { 4 }, ["big"] = { 4, 8 } }')
+    swap("local PARTITION_CORES%s*=%s*{.-\n}", "local PARTITION_CORES = { " ..
+         '["cpu"] = { cpu_job_cpus = 120, restricted = false }, ' ..
+         '["x8"] = { cpu_job_cpus = 16, restricted = true }, ["x4"] = { cpu_job_cpus = 16, restricted = true }, ' ..
+         '["big"] = { cpu_job_cpus = 16, restricted = true } }')
+    swap("local ACCOUNTS%s*=%s*{.-\n}", 'local ACCOUNTS = { ["cpu"] = "cpu", ["gpu"] = "gpu" }')
+    swap("local ACCOUNTS_KEPT%s*=%s*[^\n]*", 'local ACCOUNTS_KEPT = { "admin" }')
+    swap("local TIME_QOS%s*=%s*{.-\n}",
+         'local TIME_QOS = { { "short", "1-00:00:00" }, { "medium", "7-00:00:00" }, { "long", "" } }')
+    swap("local GPU_PARTITION_QOS%s*=%s*[^\n]*", 'local GPU_PARTITION_QOS = "low"')
+    local SITE = [[
+local CPU_PARTITIONS        = "cpu"
+local DEFAULT_GPU_TYPE      = "h100"
+local GPU_TYPE_TO_PARTITION = { ["h100"] = { "x8", "x4" }, ["h200"] = { "big" } }
+local STRICT_GPU_TYPE = false
+local FORCE_GPU_PARTITION = false
+local GPU_JOBS_USE_DEFAULTS = true]]
+    with_site(SITE)
+
+    -- 1. GPUs on a partition without any: Slurm said only "Invalid qos specification".
+    t = {partition = "cpu", gres = "gpu:4"}
+    check("Z1 GPUs on the CPU partition", submit(t), slurm.ERROR)
+    check("Z1 told it has no GPUs", logged("^Partition 'cpu' has no GPUs"), true)
+    check("Z1 and where they are", logged("big, x4, x8"), true)
+    check("Z1 typed too", submit({partition = "cpu", gres = "gpu:h100:4"}), slurm.ERROR)
+    check("Z1 a GPU partition beside it is no refusal", submit({partition = "cpu,x4", gres = "gpu:h100:4"}), slurm.SUCCESS)
+
+    -- 2. A CPU-only job naming a QoS its account (the policy's) does not hold.
+    t = {num_tasks = 2, qos = "high"}
+    check("Z2 a CPU job on a GPU team's QoS", submit(t), slurm.ERROR)
+    check("Z2 told the QoS by time", logged("^QoS 'high' is not for CPU%-only jobs.*short up to 1%-00:00:00, medium up to 7%-00:00:00, long"), true)
+    check("Z2 a time tier named is fine", submit({num_tasks = 2, qos = "medium"}), slurm.SUCCESS)
+    check("Z2 on GPU nodes", submit({partition = "x4", num_tasks = 2, qos = "short"}), slurm.ERROR)
+    check("Z2 told their QoS", logged("on GPU nodes: they run on QoS 'low'"), true)
+    check("Z2 their own QoS named", submit({partition = "x4", num_tasks = 2, qos = "low"}), slurm.SUCCESS)
+    check("Z2 a kept account keeps its QoS", submit({num_tasks = 2, qos = "high", account = "admin"}), slurm.SUCCESS)
+    check("Z2 root's job is Slurm's to judge", submit_as_root({num_tasks = 2, qos = "high"}), slurm.SUCCESS)
+    check("Z2 a GPU job on a time tier", submit({gres = "gpu:h100:4", qos = "short"}), slurm.ERROR)
+    check("Z2 told it is for CPU-only jobs", logged("^QoS 'short' is for CPU%-only jobs"), true)
+    check("Z2 a GPU job on a team QoS", submit({gres = "gpu:h100:4", qos = "high"}), slurm.SUCCESS)
+    check("Z2 an update to a QoS the account lacks",
+          modify({qos = "high"}, {partition = "cpu", account = "cpu", qos = "short"}), slurm.ERROR)
+    check("Z2 an update to another tier", modify({qos = "long"}, {partition = "cpu", account = "cpu", qos = "short"}),
+          slurm.SUCCESS)
+
+    -- 3. More CPUs on a node than its cores give a job without GPUs.
+    check("Z3 -c 16 on GPU nodes", submit({partition = "x4", cpus_per_task = 16}), slurm.SUCCESS)
+    check("Z3 -c 17 is 18 in whole cores", submit({partition = "x4", cpus_per_task = 17}), slurm.ERROR)
+    check("Z3 told the limit", logged("^A CPU%-only job gets at most 16 CPUs on one node of partition 'x4'.*asks for 18"), true)
+    check("Z3 per node", submit({partition = "x4", ntasks_per_node = 9}), slurm.ERROR)
+    check("Z3 -n on one node", submit({partition = "x4", num_tasks = 9, max_nodes = 1}), slurm.ERROR)
+    check("Z3 -n over nodes may spread", submit({partition = "x4", num_tasks = 9}), slurm.SUCCESS)
+    check("Z3 --mincpus", submit({partition = "x4", pn_min_cpus = 20}), slurm.ERROR)
+    check("Z3 the CPU partition's own", submit({cpus_per_task = 120}), slurm.SUCCESS)
+    check("Z3 beyond it", submit({cpus_per_task = 122}), slurm.ERROR)
+    check("Z3 the largest of several", submit({partition = "cpu,x4", cpus_per_task = 64}), slurm.SUCCESS)
+    check("Z3 a partition of unknown shape", submit({partition = "other", cpus_per_task = 500}), slurm.SUCCESS)
+
+    -- 4. Notes reach the user only with a job the policy accepts, and say so.
+    t = {gres = "gpu:4", partition = "x8"}
+    check("Z4 an untyped job refused later in the policy", submit({gres = "gpu:3", cpus_per_task = 4}), slurm.ERROR)
+    check("Z4 shows only its refusal", logged("defaulting to"), false)
+    check("Z4 one line", #LOG, 1)
+    t = {gres = "gpu:4", cpus_per_task = 8}
+    check("Z4 an accepted one", submit(t), slurm.SUCCESS)
+    check("Z4 its notes", logged("^Note, no refusal: GPU type unspecified; defaulting to h100"), true)
+    check("Z4 and what it ignored", logged("^Note, no refusal: GPU jobs take CPUs"), true)
+
+    -- 5. Partitions of different types, untyped, without STRICT_GPU_TYPE.
+    t = {partition = "x4,big", gres = "gpu:4"}
+    check("Z5 two types, no type named", submit(t), slurm.ERROR)
+    check("Z5 told to name one", logged("^Partitions 'x4,big' hold different GPU types %(h100, h200%): name the type with %-%-gres=gpu:<type>:4"), true)
+    t = {partition = "x4,big", gres = "gpu:h200:4"}
+    check("Z5 the type named", submit(t), slurm.SUCCESS)
+    t = {partition = "x4,x8", gres = "gpu:4"}
+    check("Z5 one type over two partitions: judged by their counts alone", submit(t), slurm.ERROR)
+    check("Z5 not by types", logged("different GPU types"), false)
+    check("Z5 typed", t.tres_per_node, "gres/gpu:h100:4")
+
+    -- 6. --gpus-per-socket on nodes keeping cores for their GPUs.
+    t = {partition = "x4", tres_per_socket = "gres/gpu:h100:2", sockets_per_node = 2}
+    check("Z6 two a socket on two sockets", submit(t), slurm.ERROR)
+    check("Z6 told to ask per node", logged("^%-%-gpus%-per%-socket is not taken on partition 'x4'.*%-%-gres=gpu:<type>:N"), true)
+    swap("local PARTITION_CORES%s*=%s*[^\n]*", "local PARTITION_CORES = { }")
+    with_site(SITE)
+    t = {partition = "x4", tres_per_socket = "gres/gpu:h100:2", sockets_per_node = 2}
+    check("Z6 elsewhere left to Slurm", submit(t), slurm.SUCCESS)
     PLUGIN = saved
 end
 

@@ -330,6 +330,34 @@ class Cluster(unittest.TestCase):
         )
         self.assertEqual(sc.slurm_node_settings(hosts["n1"], "n1")["CPUs"], 8)
 
+    def test_a_cpu_job_gets_the_cores_neither_the_system_nor_the_gpus_keep(self):
+        """2026-12-15: a CPU job of 17 CPUs on a GPU node with 16 left over got only
+        "Requested node configuration is not available"; job_submit.lua is rendered the
+        limit to refuse it by."""
+        shape = {"CPUs": 208, "RealMemory": 1024, "Sockets": 2, "CoresPerSocket": 56, "ThreadsPerCore": 2}
+        hosts = {
+            "g1": {"slurm_node_conf": {**shape, "CoreSpecCount": 8, "RestrictedCoresPerGPU": 12, "Gres": "gpu:x:8"}},
+            "g2": {"slurm_node_conf": {**shape, "CPUSpecList": "0-3", "RestrictedCoresPerGPU": 12, "Gres": "gpu:x:4"}},
+            "c1": {"slurm_node_conf": {"CPUs": 104, "RealMemory": 1024, "Sockets": 2, "CoresPerSocket": 26,
+                                       "ThreadsPerCore": 2, "CoreSpecCount": 0}},
+            "u1": {"slurm_node_conf": {"CPUs": 8, "RealMemory": 1024}},
+        }  # fmt: skip
+        partitions = [
+            {"PartitionName": "gpu8", "Nodes": "g1"},
+            {"PartitionName": "gpu", "Nodes": "g[1-2]"},
+            {"PartitionName": "cpu", "Nodes": "c1"},
+            {"PartitionName": "any", "Nodes": "c1,u1"},
+            {"PartitionName": "all", "Nodes": "ALL"},
+        ]
+        got = sc.slurm_partition_cores(hosts, list(hosts), partitions)
+        self.assertEqual(got["gpu8"], {"cpu_job_cpus": (112 - 8 - 96) * 2, "restricted": True})
+        self.assertEqual(
+            got["gpu"]["cpu_job_cpus"], (112 - 2 - 48) * 2, "the largest node's; 4 CPUs are 2 cores"
+        )
+        self.assertEqual(got["cpu"], {"cpu_job_cpus": 104, "restricted": False})
+        self.assertNotIn("any", got, "a node of unknown shape: no limit")
+        self.assertNotIn("all", got)
+
     def test_a_record_for_slurmctld_needs_cpus_and_memory(self):
         with self.assertRaisesRegex(sc.Error, "node n1 has no CPUs or RealMemory"):
             sc.slurm_node_settings({}, "n1")

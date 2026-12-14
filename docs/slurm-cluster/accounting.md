@@ -52,6 +52,12 @@ drafts and reports by it too, so a setting it lacks shows there as not expressed
   `grace_time` is seconds. A TRES map is TRES to count (`{gres/gpu: 8, cpu: 64}`);
   memory (`mem`, `gres/gpumem`, a burst buffer) is MiB or carries a unit, `256G`,
   compared in MiB. The `*_mins` maps count TRES-minutes.
+- `cpu` counts CPUs as Slurm does, threads where a core has several, not cores: on nodes
+  of two threads a core, `{cpu: 256}` is 128 cores. Where every task takes whole cores
+  (`SelectTypeParameters=CR_ONE_TASK_PER_CORE`) a task asking for one CPU is allocated
+  the core's two; the submit policy asks for each task's CPUs in whole cores
+  (`job_submit.lua` `CORE_CPUS`), so a limit judges at submission the CPUs a job is
+  allocated, and with `DenyOnLimit` refuses there one that could never start.
 - Each TRES a limit names must be tracked (`AccountingStorageTRES`): slurmctld counts
   no other, so such a limit holds nothing and fails the run. With
   `require_gres_totals: true`, a maximum on a typed GPU (`gres/gpu:a100`) needs one on

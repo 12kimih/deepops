@@ -299,6 +299,26 @@ upstreams:
         source: https://slurm.schedmd.com/job_submit_plugins.html
         code: [roles/slurm/tasks/job_submit.yml#Render job_submit.lua, roles/slurm/templates/etc/slurm/job_submit.lua.j2]
         verdict: conforms
+      - id: whole-core-tasks
+        text: 'SelectTypeParameters CR_ONE_TASK_PER_CORE: "Allocate one task per core by default", so a task asking for fewer CPUs than a core holds is allocated the whole core; the submit policy asks for each task''s CPUs in whole cores, so a QoS limit judges at submission the CPUs the job is allocated.'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#round_task_cpus, roles/slurm/vars/main.yml#_slurm_core_cpus]
+        verdict: conforms
+      - id: def-cpu-per-gpu
+        text: 'DefCpuPerGPU "is used only if the job didn''t specify --cpus-per-task and --cpus-per-gpu"; the submit policy sets --cpus-per-task of a GPU job that names its tasks from each partition''s DefCpuPerGPU, and SLURM_CPUS_PER_TASK of its batch step, which srun reads as -c ("Same as -c, --cpus-per-task", srun.1 INPUT ENVIRONMENT VARIABLES).'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#size_gpu_tasks, roles/slurm/vars/main.yml#_slurm_def_cpus_per_gpu]
+        verdict: conforms
+      - id: job-submit-environment
+        text: A job_submit.lua plugin may read and set job_desc.environment of a batch job (job_submit_plugins.html; job_submit_lua.c _set_job_env_field); an srun or salloc request has none.
+        source: https://slurm.schedmd.com/job_submit_plugins.html
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#size_gpu_tasks]
+        verdict: conforms
+      - id: cpu-job-node-cores
+        text: 'A node''s CoreSpecCount (or CPUSpecList) cores are kept for the system and RestrictedCoresPerGPU cores per GPU for GPU jobs (slurm.conf.5); a job without GPUs asking for more CPUs on one node than the rest is refused, "Requested node configuration is not available", which the submit policy says with the limit instead.'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [plugins/filter/slurm_conf.py#slurm_partition_cores, roles/slurm/templates/etc/slurm/job_submit.lua.j2#check_cpu_job_fits, roles/slurm/vars/main.yml#_slurm_partition_cores]
+        verdict: conforms
       - id: node-list-and-shape
         text: 'A NodeName may be a host list, its values the same for each node; Sockets and SocketsPerBoard are mutually exclusive and Sockets is read as SocketsPerBoard where Boards is used; CPUs left out is the product of Boards, Sockets, CoresPerSocket and ThreadsPerCore; Boards, Sockets, CoresPerSocket and ThreadsPerCore default to 1 and a node''s State to UNKNOWN.'
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
@@ -405,6 +425,21 @@ upstreams:
         text: dnf (4, Rocky Linux 9 and 10) reads a repository's includepkgs as NEVRA globs, so "*-26.05.6-1.deepops1.el9" offers this build alone; repo_gpgcheck checks repomd.xml.asc of a file:// repository against the gpgkey.
         source: "observed: dnf repoquery --repo deepops-slurm and dnf install, rockylinux/rockylinux:9 and :10, 2026-12-10"
         code: [roles/slurm/vars/main.yml#_slurm_repo, roles/package_repos/tasks/repo.yml]
+      - id: def-cpu-per-gpu-units
+        kind: other
+        text: 'With CR_ONE_TASK_PER_CORE on nodes of two threads a core, a 4-GPU job naming no tasks was allocated DefCpuPerGPU (12) x 4 GPUs x 2 = 96 CPUs and that much memory; the same job naming tasks (-n 1, -n 2, --ntasks-per-node=4, --gpus-per-task=1 -n 4) 48, half; with --ntasks-per-gpu=1 4 (cons_tres gres_select_filter.c reads ntasks_per_gres x cpus_per_task before the default); with --cpus-per-task=24 and 4 tasks 96, and srun given SLURM_CPUS_PER_TASK=24 bound each rank to its own 24 CPUs. A CPU-only task of -n 1 asked 1 CPU and was allocated 2.'
+        source: "observed: sbatch in a maintenance reservation, sacct AllocTRES, Slurm 26.05.6, 2026-12-15"
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#size_gpu_tasks, roles/slurm/templates/etc/slurm/job_submit.lua.j2#round_task_cpus]
+      - id: gpus-per-socket-restricted-cores
+        kind: other
+        text: 'On nodes with RestrictedCoresPerGPU, cons_tres _set_sock_bits takes the GPUs the job''s restricted cores stand for (total_res_gres) off used sockets x --gpus-per-socket in an unsigned count; a job holding more such cores than that count runs it below zero and is refused "Requested node configuration is not available" (slurmctld.log "Insufficient gres/gpu allocated ... gres still needed 18446744073709551612", --gpus-per-socket=2 --sockets-per-node=2, 2026-12-15).'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/plugins/select/cons_tres/gres_select_filter.c
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#check_gpus_per_socket]
+      - id: user-message-on-refusal
+        kind: other
+        text: slurmctld returns what a job_submit plugin told the user (slurm.log_user) as the refusal's message when the submission fails after the plugin, and sbatch prints it as an error; for a job it took sbatch prints it as info (src/slurmctld/proc_req.c _slurm_rpc_submit_batch_job, src/sbatch/sbatch.c).
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/slurmctld/proc_req.c
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2#local NOTES]
       - id: slurmd-unit
         kind: service
         text: The packaged slurmd.service has Delegate=yes and KillMode=process.

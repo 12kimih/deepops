@@ -168,7 +168,9 @@ by setting `slurm_job_submit_plugins: "lua"` and the site's `slurm_job_submit_po
 sends CPU-only jobs to a CPU partition; optionally it also pins GPU jobs to every
 partition of their type (`force_gpu_partition`), sizes them by the partition defaults
 alone (`gpu_jobs_use_defaults`: CPU options dropped, memory options rejected, at most
-one task per GPU), gives CPU-only jobs the partition's memory per CPU alone
+one task per GPU, and a job naming its tasks given each task its GPUs' share of the
+partition's `DefCpuPerGPU` as `--cpus-per-task`, which Slurm would otherwise count in CPUs
+rather than whole cores, and `srun` in its batch script with it), gives CPU-only jobs the partition's memory per CPU alone
 (`cpu_jobs_use_default_memory`: they choose their CPUs, memory options are rejected) and keeps interactive GPU sessions on a QoS matching
 one of `interactive_gpu_qos`. Where GPU jobs size themselves, `max_cpus_per_gpu` caps
 their CPUs; `interactive_jobs: false` refuses every `srun` and `salloc` outside a batch
@@ -193,6 +195,14 @@ per node, over its partition's. People read the policy from `qos`: the cluster_t
 copies these settings (not `partition_access`, which names people) into its rules file,
 and `qos` says under its table which QoS and account a job that names neither gets, which
 QoS a license holds to one job a person, and the GPUs a job takes on a node.
+Every job's tasks ask for their CPUs in whole cores where a task takes whole cores
+(`CR_ONE_TASK_PER_CORE`), so a QoS limit on `cpu` (CPUs, threads) judges at submission
+what the job is allocated. Requests slurmctld would refuse with a message that hides why
+are refused with the reason: GPUs on a CPU partition, a QoS the policy's account does not
+hold, more CPUs on a node than its cores leave a CPU-only job (after `CoreSpecCount` and
+`RestrictedCoresPerGPU`), `--gpus-per-socket` on nodes with `RestrictedCoresPerGPU`, and
+partitions of different GPU types without a type. What the policy notes about a job it
+changed reaches the user only when it accepts the job.
 root's jobs (the weekly GPU diagnostics, an administrator's) skip the rules that share the
 cluster between users but are typed and routed like any. The logic is the same for every cluster; only the policy differs. `scripts/check.sh` renders it and runs `roles/slurm/tests/job_submit_test.lua`
 on the result. A site's own Lua file still works: point `slurm_job_submit_template` at
