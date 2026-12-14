@@ -149,7 +149,7 @@ class Importers(unittest.TestCase):
     def move(self, *args, **extra):
         variables = {"cluster_tools_lib_dir": str(self.lib), "cluster_tools_lib_config_dir": str(self.dir / "etc"),
                      "cluster_tools_lib_python": sys.executable, "deepops_dir": str(self.dir / "deepops"),
-                     "_cluster_tools_lib_up_seconds": 3, "cluster_tools_lib_move": True, "ansible_become": False, **extra}  # fmt: skip
+                     "_cluster_tools_lib_up_seconds": 3, "cluster_tools_lib_move": True, "ansible_become": False, "deepops_component_record": str(self.dir / "components.fact"), "component_record_become": False, **extra}  # fmt: skip
         run = subprocess.run(
             [str(BIN / "ansible-playbook"), "-i", "localhost,", "-e", json.dumps(variables), *args, str(self.dir / "play.yml")],
             env=self.env, capture_output=True, text=True, cwd=ROOT, timeout=unrecorded.TIMEOUT,

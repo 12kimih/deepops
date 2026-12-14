@@ -215,6 +215,16 @@ class Audit(unittest.TestCase):
                     ha.removed_packages(), ["linux-image-6.8.0-1-generic", "mariadb-server-10.6"]
                 )
 
+    def test_an_edit_a_record_claims_is_no_changed_conffile_in_either_reader(self):
+        # 2026-12-14: the stale_files report listed bash.bashrc and motd-news, which the
+        # record claims as edit: items, while the drift check left them out; both read
+        # unclaimed() now.
+        verify = ["??5?????? c /etc/bash.bashrc", "??5?????? c /etc/gdm3/custom.conf"]
+        with mock.patch.object(ha, "run_lines", return_value=verify):
+            with mock.patch.object(ha.os.path, "isdir", return_value=True):
+                found = ha.audit([], set(), (), {"/etc/bash.bashrc"})
+        self.assertEqual(found["changed_conffiles"], ["/etc/gdm3/custom.conf"])
+
     def test_a_query_that_does_not_answer_is_never_none_found(self):
         # A timeout read as [] reported "no changed conffiles" when dpkg had not answered.
         timeout = subprocess.TimeoutExpired(["dpkg"], 1)

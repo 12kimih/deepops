@@ -113,6 +113,7 @@ from ansible.module_utils.host_audit import (
     settings_lines,
     superseded_copy,
     text_matches,
+    unclaimed,
 )
 
 DOCUMENTATION = r"""
@@ -609,10 +610,12 @@ def main():
                 continue
             top = "/".join(path.split("/")[:5])
             unowned[top] = unowned.get(top, 0) + 1
-    found = audit(module.params["config_dirs"], owned | ignored, claimed) if module.params["audit"] else {}
-    changed = []
-    if module.params["conffiles"]:
-        changed = [p for p in changed_conffiles() if canonical(p) not in claimed_files]
+    found = (
+        audit(module.params["config_dirs"], owned | ignored, claimed, claimed_files)
+        if module.params["audit"]
+        else {}
+    )
+    changed = unclaimed(changed_conffiles(), claimed_files) if module.params["conffiles"] else []
     module.exit_json(
         changed=bool(removing),
         diff=deepops_diff.actions([f"stop and disable {u}" for u in stopped] + [f"remove {p}" for p in every])

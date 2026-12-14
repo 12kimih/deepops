@@ -10,13 +10,14 @@ removes or changes anything.
     copy_diffs(paths)                            what each copy holds against that file
     shadowed(path)                               the file a hand copy was made of, by its name
     changed_conffiles()                          a package's conffiles changed (dpkg --verify)
+    unclaimed(paths, claimed)                    those of paths no record claims (its edits)
     still_changed(paths)                         of those found earlier, the ones changed now
     settings_lines(paths)                        what those files set, for a person to read
     removed_packages()                           removed, not purged (dpkg rc)
     orphan_modules(owned)                        /lib/modules trees no package owns
     apt_insecure()                               apt settings that accept unsigned sources
     dnf_insecure()                               dnf repositories that accept unsigned packages
-    audit(config_dirs, owned, claimed)           the eight above, by kind
+    audit(config_dirs, owned, claimed, files)    the eight above, by kind
     pam_drift(...)                               PAM stacks pam-auth-update would rewrite
     authselect_drift(...)                        PAM files authselect would rewrite
     hand_apt(paths, since, tools)                apt runs a person typed, not a tool's
@@ -379,6 +380,12 @@ def changed_conffiles():
     return sorted({ln.split()[-1] for ln in lines if ln[2:3] == "5"})
 
 
+def unclaimed(paths, claimed):
+    """Those of PATHS (changed conffiles) not in CLAIMED, the canonical files a component
+    record claims: a package's file a role edits in place (edit:) is deepops' own."""
+    return [p for p in paths if package_files.canonical(p) not in claimed]
+
+
 def still_changed(paths):
     """Those of PATHS (an earlier changed_conffiles) changed now, read file by file: on
     dpkg against the checksum its database holds (one it holds none for stays while the
@@ -483,12 +490,14 @@ def apt_insecure(apt_dir="/etc/apt", config_lines=None):
     return sorted(found)
 
 
-def audit(config_dirs, owned, claimed):
+def audit(config_dirs, owned, claimed, files=frozenset()):
+    """Every kind above; CLAIMED the directory prefixes and FILES the files a component
+    record claims (record_claims), none of them an item."""
     return {
         "unowned_config": unowned_config(config_dirs, owned, claimed),
         "unit_overrides": unit_overrides(owned),
         "prompt_copies": prompt_copies(),
-        "changed_conffiles": changed_conffiles(),
+        "changed_conffiles": unclaimed(changed_conffiles(), files),
         "removed_packages": removed_packages(),
         "orphan_modules": orphan_modules(owned),
         "apt_insecure": apt_insecure(),

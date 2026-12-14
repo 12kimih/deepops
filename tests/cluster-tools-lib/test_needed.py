@@ -98,7 +98,7 @@ class Package(unittest.TestCase):
         wrote = self.dir / "wrote"
         wrote.unlink(missing_ok=True)
         variables = {"cluster_tools_lib_dir": str(self.dir / "lib"), "cluster_tools_lib_config_dir": str(self.dir / "etc"),
-                     "cluster_tools_lib_python": sys.executable, "wrote": str(wrote), "ansible_become": False, "deepops_dir": str(self.dir / "deepops"), "deepops_components": {"fail2ban": "present"}, **extra}  # fmt: skip
+                     "cluster_tools_lib_python": sys.executable, "wrote": str(wrote), "ansible_become": False, "deepops_dir": str(self.dir / "deepops"), "deepops_components": {"fail2ban": "present"}, "deepops_component_record": str(self.dir / "components.fact"), "component_record_become": False, **extra}  # fmt: skip
         run = subprocess.run(
             [str(BIN / "ansible-playbook"), "-i", "localhost,", "-e", json.dumps(variables), *args, str(self.dir / "play.yml")],
             env=unrecorded.env(ANSIBLE_ROLES_PATH=f"{self.dir}/roles:{ROOT}/roles", HOME=str(self.dir)),

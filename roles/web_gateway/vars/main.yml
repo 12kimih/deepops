@@ -48,7 +48,7 @@ web_gateway_cert_files: >-
 # What this component installs, for its record (roles/component_record).
 web_gateway_items: >-
   {{ (web_gateway_packages | map('regex_replace', '^', 'package:') | list)
-     + ['file:' ~ web_gateway_conf, 'dir:' ~ web_gateway_tls_dir, 'dir:' ~ web_gateway_acme_state,
+     + ['file:' ~ web_gateway_conf, 'edit:' ~ web_gateway_main_conf, 'dir:' ~ web_gateway_tls_dir, 'dir:' ~ web_gateway_acme_state,
         'file:' ~ tls_expiry_dir ~ '/web_gateway.json']
      + (['file:' ~ web_gateway_tls_dir ~ '/fullchain.pem', 'file:' ~ web_gateway_tls_dir ~ '/privkey.pem']
         if web_gateway_tls == 'files' else []) }}

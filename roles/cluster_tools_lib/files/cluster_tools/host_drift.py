@@ -178,10 +178,8 @@ def collect(cfg, now, before):
         "unit_overrides": host_audit.unit_overrides(owned),
         "prompt_copies": host_audit.prompt_copies(),
         "changed_conffiles": [
-            host_audit.labelled(p)
-            for p in raw["changed_conffiles"]
-            if package_files.canonical(p) not in files | data
-        ],  # fmt: skip
+            host_audit.labelled(p) for p in host_audit.unclaimed(raw["changed_conffiles"], files | data)
+        ],
         "removed_packages": host_audit.removed_packages(),
         "orphan_modules": host_audit.orphan_modules(owned),
     }

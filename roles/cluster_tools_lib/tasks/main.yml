@@ -7,3 +7,16 @@
 
 - name: Publish the package, or keep the live one
   ansible.builtin.include_tasks: live.yml
+
+# The library is deepops' own whichever role published it, so the hand-change report and
+# stale_files never count its files.
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: cluster_tools_lib
+    component_record_items: "{{ cluster_tools_lib_items }}"
+  tags: [always]
