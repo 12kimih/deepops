@@ -8,17 +8,23 @@ here=${0%/*}
 reads=false
 case $name in
 systemctl)
+    # The verb is the first word that is no option; with none, systemctl lists the units
+    # (its default command, systemctl(1)), as ansible's systemd_service runs it bare to
+    # learn whether systemctl works once `show` failed.
+    verb=
     for arg in "$@"; do
         case $arg in
-        show | cat | status | is-active | is-enabled | is-failed | is-system-running | list-* | get-default | \
-            help | --version | --help) reads=true ;;
-        -H* | -M* | --host* | --machine*) reads=false; break ;;
+        -H* | -M* | --host* | --machine*) verb=another-host; break ;;
         -*) ;;
-        *) [ "$reads" = true ] || break ;;  # the verb comes first; any other verb acts
+        *) [ -n "$verb" ] || verb=$arg ;;
         esac
     done
+    case ${verb:-list-units} in
+    show | cat | status | is-active | is-enabled | is-failed | is-system-running | list-* | get-default | \
+        help) reads=true ;;
+    esac
     ;;
-loginctl) case ${1:-} in list-* | show-* | *-status) reads=true ;; esac ;;
+loginctl) case ${1:-list-sessions} in list-* | show-* | *-status) reads=true ;; esac ;;  # bare: list-sessions
 *) case "$*" in --version | -V | version | --help) reads=true ;; esac ;;
 esac
 if [ "$reads" = true ]; then

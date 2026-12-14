@@ -87,18 +87,21 @@ class Guard(Host):
     def test_what_acts_is_refused_and_recorded_what_reads_is_not(self):
         env = self.guarded()
         for command in ("docker ps -q", "systemctl stop x.service", "systemctl -H other show x",
-                        "systemctl --now enable show", "systemctl daemon-reload"):  # fmt: skip
+                        "systemctl --now enable show", "systemctl daemon-reload", "systemctl -H other"):  # fmt: skip
             with self.subTest(command=command):
                 self.assertEqual(self.sh(command, env).returncode, 126)
                 self.assertIn(f"{command}: refused", self.refused.read_text())
         self.assertEqual(self.calls(), [])
-        for command in ("systemctl show -p Id x", "systemctl --no-pager show x", "systemctl list-units"):
+        # Bare, systemctl lists the units: ansible's systemd_service runs it so once a
+        # `show` failed (a busy systemd), and a refusal failed a check now and then.
+        for command in ("systemctl show -p Id x", "systemctl --no-pager show x", "systemctl list-units", "systemctl",
+                        "systemctl --no-pager"):  # fmt: skip
             self.assertEqual(self.sh(command, env).returncode, 0, command)
-        self.assertEqual(len(self.calls()), 3)
+        self.assertEqual(len(self.calls()), 5)
         # A stand-in that passes its reads on to the guard is not called back by it.
         script(self.d / "fakes/systemctl", f'#!/bin/sh\nexec {self.d}/guard/systemctl "$@"\n')
         self.sh("systemctl show x", {**env, "PATH": f"{self.d / 'fakes'}:{self.d / 'guard'}:{env['PATH']}"})
-        self.assertEqual(len(self.calls()), 4)
+        self.assertEqual(len(self.calls()), 6)
 
     def test_a_full_path_and_an_api_client_find_no_engine(self):
         env = self.guarded()
