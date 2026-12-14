@@ -52,9 +52,9 @@ No site keeps a copy of a script.
 - `docs-site-build` (manual; CI runs it after `zensical build --strict`): checks every
   link and anchor of the built site, then writes `agents/AGENTS.md`, `llms.txt`,
   `llms-full.txt`, and with Slack channels `notices.json` and `channels.json` into it.
-- `deepops-hooks-current` (manual; CI runs it): fails while the files the pinned hooks run
-  differ from deepops main's; `uv run pre-commit autoupdate --bleeding-edge --repo <url>`
-  moves the pin.
+- `deepops-hooks-current` (manual; CI runs it, on every push and daily): fails while the
+  files the pinned hooks run differ from deepops main's; `uv run pre-commit autoupdate
+  --bleeding-edge --repo <url>` moves the pin.
 
 The hooks run under the site's own Python (`uv run pre-commit ...`), 3.12 or newer; the
 toolkit needs only the standard library and PyYAML, which pre-commit itself installs.

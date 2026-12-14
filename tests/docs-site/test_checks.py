@@ -81,6 +81,14 @@ class Interpreter(unittest.TestCase):
         got = re.search(r'version: "([^"]+)"', docs_site.WORKFLOW.read_text())
         self.assertEqual(f"=={got.group(1)}" if got else None, want)
 
+    def test_the_sites_ci_runs_daily_as_well(self):
+        """2026-12-15: a site's pin stayed behind deepops main for a day, because its CI ran
+        only on its own pushes; a daily run fails on a stale pin without a page edit."""
+        import yaml
+
+        on = yaml.safe_load(docs_site.WORKFLOW.read_text())[True]
+        self.assertEqual(len(on.get("schedule", [])), 1, on)
+
 
 class EachCheck(unittest.TestCase):
     """Each check on the fixture with one page changed: the problem it names."""

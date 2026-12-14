@@ -12,6 +12,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Daily too: deepops moves without a push here, and a site pinned to code main has
+  # replaced must fail where someone sees it (deepops-hooks-current), not wait for the next
+  # page edit. GitHub mails the run's failure; it pauses a schedule after 60 days without a
+  # commit to the site.
+  schedule:
+    - cron: "40 21 * * *"
 
 permissions:
   contents: read
