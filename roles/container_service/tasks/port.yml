@@ -1,13 +1,25 @@
 ---
 # The service's port is its container's alone. Held by another (a member's own server on
 # the same loopback port), the container cannot bind it and its health check is answered
-# by the other: refused before the service starts and again after its check passed.
-- name: Find who listens on the port of {{ _container_service.unit }}
+# by the other. A person's holder (a UID from people_uid_min to people_uid_max: a login, a
+# user unit, a Slurm job alike) is stopped: deepops' service ports are never a person's
+# (roles/service_ports_defaults; roles/node_user_policy keeps their sockets from answering
+# there). Any other holder, a system service, is a conflict for an administrator: refused,
+# before the service starts and around its check.
+- name: Free from people's processes the port of {{ _container_service.unit }}
   port_holders:
     port: "{{ _container_service_port | int }}"
     container: "{{ _container_service.unit }}"
-  check_mode: false  # read-only
+    people: ["{{ people_uid_min | int }}", "{{ people_uid_max | int }}"]
   register: container_service_port_holders
+
+- name: Report the people's processes stopped on the port of {{ _container_service.unit }}
+  warn:
+    msg: >-
+      {{ _container_service.unit }}: {{ 'would stop' if ansible_check_mode else 'stopped' }}
+      on port {{ _container_service_port }}:
+      {{ container_service_port_holders.stopped | map(attribute='how') | join('; ') }}.
+  when: container_service_port_holders.stopped | length > 0
 
 - name: Refuse a port another holds, {{ _container_service.unit }}
   ansible.builtin.assert:

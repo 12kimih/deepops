@@ -13,7 +13,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import unrecorded  # noqa: E402
+from ansible_yaml import role_defaults  # noqa: E402
 
 ROLE = ROOT / "roles/standalone-container-registry"
 GUARD = "Refuse a registry anyone can push to"
@@ -26,7 +28,7 @@ def guard_task():
 
 class PushGuard(unittest.TestCase):
     def run_guard(self, **over):
-        defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text())
+        defaults = role_defaults(ROLE.name)  # its port is roles/standalone_container_registry_defaults'
         variables = {k: v for k, v in defaults.items() if k.startswith("standalone_container_registry_")}
         variables.update(over)
         play = [{"hosts": "localhost", "connection": "local", "gather_facts": False,

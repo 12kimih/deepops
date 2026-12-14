@@ -2,10 +2,7 @@
 # present, absent, or kept (do nothing) (docs/deepops/component-state.md); a deploy
 # sets it from deepops_components.
 rsyslog_server_state: present
-# The TCP listener the clients forward to (roles/rsyslog_client); 0 turns it off. No UDP
-# listener: no client sends UDP, and rsyslog cannot tell a spoofed UDP sender
-# ($AllowedSender: "by UDP design, rsyslogd can not identify a spoofed sender address").
-rsyslog_server_tcp_port: 514
+# rsyslog_server_tcp_port, the listener the clients forward to: roles/rsyslog_defaults.
 # Senders the listener accepts (addresses or CIDRs): the sources the cluster trusts
 # (cluster_trusted_sources, roles/network_defaults), the ingress policy's own list, so
 # the second fence is never wider than the first. Empty accepts any, which on a

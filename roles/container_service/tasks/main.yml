@@ -70,7 +70,7 @@
   ansible.builtin.include_tasks: backup.yml
   when: _container_service.backup.paths | default([]) | length > 0
 
-- name: Refuse a port another holds
+- name: Free the port, or refuse one another holds
   ansible.builtin.include_tasks: port.yml
   when: _container_service.state == 'started' and _container_service_port | int > 0
 

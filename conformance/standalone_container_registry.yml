@@ -71,7 +71,7 @@ upstreams:
         kind: port
         text: The registry listens on http.addr (5000 by convention); the debug server on its own address.
         source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
-        code: [roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_port, roles/standalone-container-registry/templates/config.yml#debug]
+        code: [roles/standalone_container_registry_defaults/defaults/main.yml#standalone_container_registry_port, roles/standalone-container-registry/templates/config.yml#debug]
       - id: cache-mode
         kind: other
         text: With proxy.remoteurl set the registry is a read-only mirror of that upstream.

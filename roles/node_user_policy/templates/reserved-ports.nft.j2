@@ -1,0 +1,22 @@
+#!/usr/sbin/nft -f
+# roles/node_user_policy (Ansible managed): the ports of deepops' services on this host
+# (service_ports_reserved, roles/service_ports_defaults), which a person's socket never
+# answers from. Only this table is replaced.
+table inet node_user_policy {}
+delete table inet node_user_policy
+
+table inet node_user_policy {
+	counter dropped_reserved {}
+	set reserved_tcp { type inet_service;{% if service_ports_reserved | length > 0 %} elements = { {{ service_ports_reserved | join(', ') }} };{% endif %} }
+
+	# A packet from a reserved port whose socket is a person's (uid {{ people_uid_min }} to
+	# {{ people_uid_max }}: a login's, a user unit's, a Slurm job's alike): their listener on
+	# the port, there while the service is down or before it started, answers no one, so
+	# nothing reaches it in the service's place.
+	# meta skuid is the socket's owner (nft(8): "UID associated with originating socket";
+	# a SYN-ACK's is the listener's); a packet with no socket never matches.
+	chain output {
+		type filter hook output priority filter; policy accept;
+		tcp sport @reserved_tcp meta skuid {{ people_uid_min }}-{{ people_uid_max }} counter name "dropped_reserved" drop
+	}
+}

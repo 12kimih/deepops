@@ -22,6 +22,9 @@ upstreams:
       - {url: "man:polkit(8)", title: "polkit(8), polkit-0.117-16.el9 and polkit-125-6.el10 (AUTHORIZATION RULES)", read: 2026-12-11}
       - {url: https://www.freedesktop.org/software/systemd/man/252/systemd.service.html, title: "systemd.service(5), systemd 252 (ExecCondition=; 257 the same)", read: 2026-12-11}
       - {url: "file:/usr/lib/systemd/system/user@.service", title: "user@.service of systemd-252-79.el9_9.1 and systemd-257-33.el10 (TimeoutStopSec=120s)", read: 2026-12-11}
+      - {url: https://docs.kernel.org/networking/ip-sysctl.html, title: "IP Sysctl (ip_local_reserved_ports)", read: 2026-12-14}
+      - {url: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html, title: "nft(8) (nftables 1.0.9; META EXPRESSIONS, skuid)", read: 2026-12-14}
+      - {url: https://www.freedesktop.org/software/systemd/man/255/systemd.resource-control.html, title: "systemd.resource-control(5), systemd 255 (SocketBindDeny=)", read: 2026-12-14}
     requirements:
       - id: cron-allow
         text: >-
@@ -71,6 +74,32 @@ upstreams:
           whether or not they are installed, so one installed later is closed too.
         source: "observed: the role's scenario on Rocky Linux 9.9 and 10.3 (cronie and polkit installed by its prepare, 2026-12-11)"
         code: [roles/node_user_policy/tasks/main.yml#Look for polkitd's rules directory]
+      - id: reserved-ports-skuid
+        kind: port
+        text: >-
+          meta skuid is the "UID associated with originating socket", a SYN-ACK's the
+          listener's: the reserved ports table drops what a person's socket (uid
+          people_uid_min to people_uid_max, a login's, a user unit's, a Slurm job's) sends
+          from a deepops service port, so their listener there answers no one. A service's
+          own account is a system one, below people_uid_min.
+        source: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
+        code: [roles/node_user_policy/templates/reserved-ports.nft.j2, roles/node_user_policy/tasks/main.yml#Install the reserved ports table]
+      - id: reserved-ports-sysctl
+        kind: port
+        text: >-
+          ip_local_reserved_ports: ports "reserved for known third-party applications", which
+          automatic port assignment (connect, or bind to port 0) never takes, whether or not
+          they are in ip_local_port_range; read back with runs as ranges (sysctl_port_list).
+        source: https://docs.kernel.org/networking/ip-sysctl.html
+        code: [roles/node_user_policy/tasks/main.yml#Keep the reserved ports out of the automatic port assignments, plugins/filter/sysctl.py#sysctl_port_list]
+      - id: socket-bind-deny-unsupported
+        kind: other
+        text: >-
+          SocketBindDeny= ("implemented with cgroup/bind4 and cgroup/bind6 cgroup-bpf hooks",
+          added in 249) needs systemd built with its BPF framework; Ubuntu 24.04's is not,
+          and ignores it, so the role keeps people off the ports with nftables instead.
+        source: "observed: systemctl --version of systemd 255.4-1ubuntu8 on Ubuntu 24.04 prints -BPF_FRAMEWORK (2026-12-14)"
+        code: [roles/node_user_policy/tasks/main.yml#Keep people's processes off deepops' service ports]
     commands: []
     own_settings:
       node_user_policy_manage_linger: deepops' switch whether lingering is restricted (a polkit rule and disable-linger), no capability of a package

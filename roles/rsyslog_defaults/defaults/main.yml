@@ -20,3 +20,8 @@ rsyslog_validate: >-
 # Where the log server files each host's lines (roles/rsyslog_server's per-host tree),
 # which a client reads too, to see its own line arrive (roles/rsyslog_client).
 rsyslog_log_file_path: "/var/log/deepops-hosts"
+
+# The TCP listener the clients forward to (roles/rsyslog_client); 0 turns it off. No UDP
+# listener: no client sends UDP, and rsyslog cannot tell a spoofed UDP sender
+# ($AllowedSender: "by UDP design, rsyslogd can not identify a spoofed sender address").
+rsyslog_server_tcp_port: 514

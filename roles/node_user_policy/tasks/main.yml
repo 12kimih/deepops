@@ -297,6 +297,41 @@
       vars:
         marked_files_absent: ["{{ _node_user_policy_manager_check }}", "{{ _node_user_policy_manager_allow }}"]
 
+# deepops' service ports here (service_ports_reserved): a person's process on one answers
+# in the service's place (2026-12-14: a member's own server on the loopback port of the
+# monitoring's Grafana, which the web gateway then published). Packets a person's socket
+# sends from those ports are dropped, by its owner's uid, so a login, a user unit and a
+# Slurm job alike; the kernel never hands one out as an ephemeral port; a container
+# service's deploy stops such a process (roles/container_service tasks/port.yml). Not
+# systemd's SocketBindDeny=: Ubuntu 24.04's systemd is built without its BPF framework
+# (systemctl --version: -BPF_FRAMEWORK), which ignores it. Not in a container: its
+# kernel is the host's.
+- name: Keep people's processes off deepops' service ports
+  when: not deepops_containerized | bool
+  block:
+    - name: Render the reserved ports table
+      ansible.builtin.set_fact:
+        node_user_policy_reserved_ruleset: "{{ lookup('ansible.builtin.template', 'reserved-ports.nft.j2') }}"
+
+    - name: Install the reserved ports table
+      ansible.builtin.include_role:
+        name: nft_table
+      vars:
+        nft_table_name: node_user_policy
+        nft_table_ruleset: "{{ node_user_policy_reserved_ruleset }}"
+        nft_table_description: Ports a person's socket never answers from
+
+    # ip-sysctl: ports "not used by automatic port assignments (e.g. when calling
+    # connect() or bind() with port number 0)", in or out of ip_local_port_range.
+    - name: Keep the reserved ports out of the automatic port assignments
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: sysctl
+      vars:
+        host_baseline_sysctls:
+          net.ipv4.ip_local_reserved_ports: "{{ service_ports_reserved | sysctl_port_list or none }}"
+        host_baseline_sysctl_file: "{{ _node_user_policy_sysctl_file }}"
+
 # What the alert UserManagerNotAllowed compares the running managers with
 # (roles/prometheus/files/rules/node-user-policy.yml), on the hosts it watches: each
 # lingering user's manager, by its unit name, kept over reboots. A user created later

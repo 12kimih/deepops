@@ -1,0 +1,6 @@
+---
+# What the cluster's own registry (roles/standalone-container-registry) and its readers
+# (roles/service_ports_defaults) share, named once.
+
+# The port the registry listens on.
+standalone_container_registry_port: "5000"

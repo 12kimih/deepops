@@ -22,6 +22,12 @@
       retries: "{{ (_container_service.health_timeout | int / 5) | round(0, 'ceil') | int }}"
       delay: 5
 
+    # A person's process that took the port since (the container restarting) goes first,
+    # so the check below reaches the container.
+    - name: Free the port before the check
+      ansible.builtin.include_tasks: port.yml
+      when: _container_service_port | int > 0
+
     - name: Wait for {{ _container_service.health_url }}
       ansible.builtin.uri:
         url: "{{ _container_service.health_url }}"

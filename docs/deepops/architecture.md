@@ -257,6 +257,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── scratch_space
 │   ├── scratch_space_defaults
 │   ├── serial_console
+│   ├── service_ports_defaults
 │   ├── shared_space
 │   ├── shared_space_defaults
 │   ├── site_secrets
@@ -273,6 +274,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── sssd_client
 │   ├── stale_files
 │   ├── standalone-container-registry
+│   ├── standalone_container_registry_defaults
 │   ├── storage_scale_client
 │   ├── submit_holds
 │   ├── system_accounts

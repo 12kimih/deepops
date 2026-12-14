@@ -73,7 +73,7 @@ upstreams:
       - id: rhel-selinux-port
         text: 'SELinux enforcing (Rocky''s default): rsyslogd runs as syslogd_t, and 514/tcp is rsh_port_t, which syslogd_t may name_bind (allow syslogd_t rsh_port_t:tcp_socket { name_bind name_connect }), so the default port needs no semanage. Another rsyslog_server_tcp_port must be syslogd_port_t (601 and 20514 for tcp as shipped), or added to it with semanage port; otherwise the bind is refused and the listener check fails the run.'
         source: "observed: semanage port -l and sesearch on Rocky Linux 9.9 (selinux-policy-targeted 38.1.86) and 10.3 (42.1.27)"
-        code: [roles/rsyslog_server/defaults/main.yml#rsyslog_server_tcp_port, roles/rsyslog_server/tasks/present.yml#Check the listener accepts connections, docs/misc/syslog.md]
+        code: [roles/rsyslog_defaults/defaults/main.yml#rsyslog_server_tcp_port, roles/rsyslog_server/tasks/present.yml#Check the listener accepts connections, docs/misc/syslog.md]
         verdict: conforms
       - id: rhel-log-tree
         text: 'The clients'' tree is owned by the account rsyslogd writes as: Ubuntu''s rsyslog.conf drops to syslog ($PrivDropToUser syslog, $PrivDropToGroup syslog), Rocky Linux''s drops no privileges and has no syslog account (root). Under SELinux the tree is var_log_t, as everything under /var/log (matchpathcon), a logfile type syslogd_t may create directories and files in.'

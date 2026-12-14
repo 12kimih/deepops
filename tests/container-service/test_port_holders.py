@@ -1,17 +1,20 @@
-"""roles/container_service refuses a port another holds: a member's own Grafana on the
-loopback port a service runs on took the port, so the container restarted in a loop
-while its health check, answered by the member's, passed. The module reads the holders
-from /proc (a fake one here); the role refuses before the service starts, run for real
-on localhost against a socket this test holds."""
+"""roles/container_service frees a service's port of people's processes and refuses one
+any other holds: a member's own Grafana on the loopback port a service runs on took the
+port, so the container restarted in a loop while its health check, answered by the
+member's, passed. The module reads the holders from /proc (a fake one here) and stops a
+person's; the role runs for real on localhost against a process this test starts."""
 
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
@@ -19,11 +22,20 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import local_scratch  # noqa: E402
 import in_tree  # noqa: E402
 import unrecorded  # noqa: E402
+from ansible_yaml import role_defaults  # noqa: E402
 
 mod = in_tree.load("roles/container_service/library/port_holders.py")
+PEOPLE = [int(role_defaults("people_defaults")[k]) for k in ("people_uid_min", "people_uid_max")]
 
 CID = "c0ffee" * 10 + "abcd"
 HEADER = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+
+
+def end(child):
+    """Stop a throwaway child of a test and reap it."""
+    if child.poll() is None:
+        child.kill()
+    child.wait(timeout=30)
 
 
 def row(port, state, inode):
@@ -49,6 +61,12 @@ class Proc(unittest.TestCase):
         (d / "cgroup").write_text(f"0::{cgroup}\n")
         (d / "status").write_text(f"Name:\tx\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
         (d / "comm").write_text("grafana\n")
+        (d / "stat").write_text(
+            f"{pid} (grafana server) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {pid}77 0 0\n"
+        )
+
+    def holder(self, pid):
+        return mod.describe(str(self.proc), str(pid), mod.cgroup(str(self.proc), str(pid)), CID)
 
     def test_listening_sockets_of_the_port_alone(self):
         self.assertEqual(mod.listening_inodes(str(self.proc), 3000), {"111", "444"})
@@ -78,6 +96,94 @@ class Proc(unittest.TestCase):
         self.assertTrue(mod.SCOPE.search(mod.cgroup(str(self.proc), "4000")))
         self.assertFalse(mod.SCOPE.search(mod.cgroup(str(self.proc), "3551")))
 
+    def test_a_person_is_an_account_of_the_people_range_wherever_it_runs(self):
+        self.process(
+            3551,
+            ["111"],
+            "/user.slice/user-1001.slice/user@1001.service/app.slice/gpumon-grafana.service",
+            1001,
+        )
+        self.process(3600, ["111"], "/user.slice/user-1001.slice/session-7.scope", 1001)
+        self.process(
+            3700, ["111"], "/user.slice/user-1001.slice/user@1001.service/app.slice/app-tmux-1.scope", 1001
+        )
+        self.process(3800, ["111"], "/system.slice/slurmstepd.scope/job_10/step_0/user/task_0", 1001)
+        self.process(3900, ["111"], "/system.slice/slurmstepd.scope/job_10/step_0/slurm", 0)
+        self.process(4100, ["111"], "/system.slice/grafana-server.service", 472)
+        unit, login, tmux, job, stepd, system = (self.holder(p) for p in (3551, 3600, 3700, 3800, 3900, 4100))
+        people = mod.people_of([unit, login, tmux, job, stepd, system], [1000, 60000])
+        self.assertEqual(
+            [h["pid"] for h in people], [3551, 3600, 3700, 3800], "a system account is no person"
+        )
+        self.assertEqual(mod.people_of([unit, login], []), [], "no range given: nobody is stopped")
+        self.assertEqual(unit["user_unit"], {"uid": 1001, "name": "gpumon-grafana.service"})
+        self.assertIsNone(login["user_unit"], "a login's scope has no unit to disable")
+        self.assertIsNone(tmux["user_unit"], "nor a scope under the user manager")
+        self.assertIsNone(job["user_unit"], "nor a Slurm job's process: terminated")
+        self.assertEqual(unit["started"], "355177")
+        with mock.patch.object(mod, "user_name", lambda uid: f"u{uid}"):
+            self.assertEqual(mod.how(unit), "disable --now user unit gpumon-grafana.service of u1001")
+            self.assertEqual(mod.how(login), "terminate pid 3600 (grafana) of u1001")
+
+    def test_a_user_unit_is_disabled_through_its_manager(self):
+        self.process(
+            3551, ["111"], "/user.slice/user-1001.slice/user@1001.service/app.slice/x.slice/own.service", 1001
+        )
+        holder = self.holder(3551)
+        ran = []
+
+        def run(_module, argv, timeout):
+            ran.append(argv)
+            if argv[-2] == "stop":  # the manager stops it: the process is gone
+                (self.proc / "3551" / "stat").unlink()
+            return (1, "", "transient") if argv[-3:-1] == ["disable", "--now"] else (0, "", "")
+
+        with mock.patch.object(mod.deepops_command, "run", run), mock.patch.object(mod, "user_name", lambda uid: "member"), \
+                mock.patch.object(mod.os, "kill", side_effect=AssertionError("never a signal to a fake pid")):  # fmt: skip
+            mod.stop(None, str(self.proc), holder, 1)
+        manager = ["systemctl", "--user", "-M", "member@"]
+        # A transient unit has no file to disable: stopped only.
+        self.assertEqual(
+            ran, [manager + ["disable", "--now", "own.service"], manager + ["stop", "own.service"]]
+        )
+
+    def test_a_reused_pid_is_never_signalled(self):
+        self.process(3600, ["111"], "/user.slice/user-1001.slice/session-7.scope", 1001)
+        holder = self.holder(3600)
+        (self.proc / "3600" / "stat").write_text(
+            "3600 (other) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 99 0 0\n"
+        )
+        with mock.patch.object(mod.os, "kill", side_effect=AssertionError("signalled another process")):
+            mod.stop(None, str(self.proc), holder, 0.2)
+
+
+class Terminate(unittest.TestCase):
+    """A holder outside a user unit is signalled, SIGKILL after the grace."""
+
+    def child(self, ignore_term):
+        code = "import signal, time\n" + (
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" if ignore_term else ""
+        )
+        code += "print('ready', flush=True)\ntime.sleep(60)\n"
+        child = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(end, child)
+        self.assertEqual(child.stdout.readline().strip(), "ready")
+        holder = {"pid": child.pid, "started": mod.started("/proc", child.pid), "user_unit": None}
+        return child, holder
+
+    def test_sigterm_first(self):
+        child, holder = self.child(ignore_term=False)
+        mod.stop(None, "/proc", holder, 5)
+        self.assertEqual(child.wait(timeout=5), -signal.SIGTERM)
+
+    def test_sigkill_after_the_grace(self):
+        child, holder = self.child(ignore_term=True)
+        began = time.monotonic()
+        mod.stop(None, "/proc", holder, 0.5)
+        self.assertEqual(child.wait(timeout=5), -signal.SIGKILL)
+        self.assertGreaterEqual(time.monotonic() - began, 0.5)
+
 
 class Role(unittest.TestCase):
     PLAY = """
@@ -87,31 +193,62 @@ class Role(unittest.TestCase):
   tasks:
     - ansible.builtin.include_role:
         name: container_service
+        tasks_from: {tasks}
 """
 
-    def run_play(self, port):
+    def run_play(self, port, check=True, tasks="main"):
         base = local_scratch.directory("container-port")
         self.addCleanup(local_scratch.remove, base)
-        (base / "play.yml").write_text(self.PLAY)
+        (base / "play.yml").write_text(self.PLAY.format(tasks=tasks))
         service = {"unit": "docker.x.service", "image": "x:2@sha256:" + "2" * 64, "state": "started",
                    "enabled": False, "health_url": f"http://127.0.0.1:{port}/api/health"}  # fmt: skip
         return subprocess.run(
-            ["ansible-playbook", "-i", "localhost,", str(base / "play.yml"), "--check",
+            ["ansible-playbook", "-i", "localhost,", str(base / "play.yml"), *(["--check"] if check else []),
              "-e", json.dumps({"container_service": service})],
             cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(), timeout=unrecorded.TIMEOUT,
         )  # fmt: skip
 
-    def test_a_port_another_holds_is_refused_before_the_service_starts(self):
-        held = socket.socket()
-        self.addCleanup(held.close)
-        held.bind(("127.0.0.1", 0))
-        held.listen()
-        port = held.getsockname()[1]
+    def holder(self):
+        """A throwaway process of this test listening on a free loopback port, and where it
+        runs: a person's user unit, another process of a person (a UID of the people range,
+        roles/people_defaults), or a system account's."""
+        code = ("import socket, time\ns = socket.socket()\ns.bind(('127.0.0.1', 0))\ns.listen()\n"
+                "print(s.getsockname()[1], flush=True)\ntime.sleep(300)\n")  # fmt: skip
+        child = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(end, child)
+        port = int(child.stdout.readline())
+        path = mod.cgroup("/proc", str(child.pid))
+        person = mod.people_of([mod.describe("/proc", str(child.pid), path, "")], PEOPLE)
+        where = "unit" if mod.USER_UNIT.search(path) else "person" if person else "system"
+        return child, port, where
+
+    def test_a_person_s_port_is_freed_and_any_other_refused_in_a_preview(self):
+        child, port, where = self.holder()
         done = self.run_play(port)
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn(f"docker.x.service: port {port} is held by python", done.stdout, done.stdout[-3000:])
-        self.assertIn(f"pid {os.getpid()}", done.stdout)
-        self.assertNotIn("Install the unit docker.x.service", done.stdout)
+        self.assertIsNone(child.poll(), "a preview stops nothing")
+        if where == "system":  # run by a system account (root in CI): its port is refused
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn(
+                f"docker.x.service: port {port} is held by python", done.stdout, done.stdout[-3000:]
+            )
+            self.assertIn(f"pid {child.pid}", done.stdout)
+            self.assertNotIn("Install the unit docker.x.service", done.stdout)
+            return
+        self.assertIn(f"docker.x.service: would stop on port {port}:", done.stderr, done.stdout[-3000:])
+        self.assertNotIn("is held by", done.stdout)
+        self.assertIn("Install the unit docker.x.service", done.stdout)
+
+    def test_a_person_s_process_on_the_port_is_stopped(self):
+        child, port, where = self.holder()
+        if where != "person":  # never stop the user unit, or the service, this test runs in
+            self.skipTest(f"this test runs in a {where}, not a login")
+        done = self.run_play(port, check=False, tasks="port")
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:])
+        self.assertIn(
+            f"docker.x.service: stopped on port {port}: terminate pid {child.pid} (python", done.stderr
+        )
+        self.assertEqual(child.wait(timeout=30), -signal.SIGTERM)
 
     def test_a_free_port_passes(self):
         free = socket.socket()
@@ -119,8 +256,11 @@ class Role(unittest.TestCase):
         port = free.getsockname()[1]
         free.close()
         done = self.run_play(port)
-        self.assertIn("Find who listens on the port of docker.x.service", done.stdout, done.stdout[-3000:])
+        self.assertIn(
+            "Free from people's processes the port of docker.x.service", done.stdout, done.stdout[-3000:]
+        )
         self.assertNotIn("is held by", done.stdout)
+        self.assertNotIn("would stop", done.stderr)
         self.assertIn("Install the unit docker.x.service", done.stdout)
 
 

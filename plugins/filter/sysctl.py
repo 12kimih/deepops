@@ -17,6 +17,9 @@ file | sysctl_hand_settings(shipped, boot, prefix)
                                                 file has that its package's version
                                                 (SHIPPED) lacks; covered: a file under
                                                 PREFIX (deepops' own) sets the key too
+ports | sysctl_port_list                     -> "22,6817-6819": a port list setting
+                                                (ip_local_reserved_ports) as the kernel
+                                                reads it back, so a rerun changes nothing
 """
 
 import re
@@ -94,6 +97,18 @@ def sysctl_boot_mismatches(text, wanted):
     return wrong
 
 
+def sysctl_port_list(ports):
+    """PORTS (numbers) in the form /proc/sys prints a port bitmap: sorted, a run of
+    consecutive ports as FIRST-LAST, joined by commas ("" for none)."""
+    runs = []
+    for port in sorted({int(p) for p in ports or []}):
+        if runs and port == runs[-1][1] + 1:
+            runs[-1][1] = port
+        else:
+            runs.append([port, port])
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -102,4 +117,5 @@ class FilterModule:
             "sysctl_file_settings": sysctl_file_settings,
             "sysctl_hand_settings": sysctl_hand_settings,
             "sysctl_superseded": sysctl_superseded,
+            "sysctl_port_list": sysctl_port_list,
         }

@@ -4,3 +4,4 @@ galaxy_info:
   role_name: container_service
 dependencies:
   - role: deepops_paths  # deepops_container_label, deepops_image_build
+  - role: people_defaults  # people_uid_min, people_uid_max (tasks/port.yml)
