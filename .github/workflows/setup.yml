@@ -12,7 +12,7 @@ jobs:
       platforms: ${{ steps.list.outputs.platforms }}
     steps:
       - name: check out repo
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - id: list
         run: echo "platforms=$(python3 scripts/deepops/platforms.py list)" >> "$GITHUB_OUTPUT"
   # setup.sh on each platform as a provisioning machine: in the platform's image, run by
@@ -37,7 +37,7 @@ jobs:
           useradd -m ci
           echo 'ci ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ci
       - name: check out repo
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: run setup.sh
         run: |
           chown -R ci: "$GITHUB_WORKSPACE"
