@@ -46,8 +46,9 @@ defaults are not in hostvars, so a role reads its peers' addresses through this 
 What a host trusts is decided from the inventory alone, never from facts (a peer whose
 facts are missing would otherwise drop out of the trusted set and be cut off): a host's
 inventory cluster_address, else its ansible_host when that is an address inside the
-networks. Its cluster_mac is the MAC of the interface holding that address, declared in
-the inventory, never learned: the host's cluster_mac, else, on a Warewulf node whose boot
+networks, else the address Warewulf boots it with (warewulf_node_ipaddr). Its
+cluster_mac is the MAC of the interface holding that address, declared in the
+inventory, never learned: the host's cluster_mac, else, on a Warewulf node whose boot
 interface holds that address, the MAC Warewulf boots it by (warewulf_hwaddr).
 inventory_host_addresses only adds a host's other addresses to that: a peer without
 facts keeps its inventory ones.
@@ -131,7 +132,8 @@ def cluster_addresses(hostvars, hosts, networks, facts=None):
 
 def _inventory_address(host_vars, networks):
     host_vars = host_vars if hasattr(host_vars, "get") else {}
-    for candidate in (host_vars.get("cluster_address"), host_vars.get("ansible_host")):
+    declared = ("cluster_address", "ansible_host", "warewulf_node_ipaddr")
+    for candidate in (host_vars.get(name) for name in declared):
         if candidate and ip_in_networks(candidate, networks):
             return str(ipaddress.ip_address(str(candidate).strip()))
     return ""

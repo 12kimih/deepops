@@ -182,7 +182,8 @@ default, the other two off); none changes what a host of the inventory can reach
   the ingress table, the NFS export clients (`nfs_export_clients`), fail2ban, the log
   server (`rsyslog_allowed_senders`), a serving chrony and the NIS server trust the
   inventory's host addresses (each host's `cluster_address`, else its `ansible_host`
-  inside `cluster_networks`; never facts) instead of the whole range. A machine that
+  inside `cluster_networks`, else the address Warewulf boots it with,
+  `warewulf_node_ipaddr`; never facts) instead of the whole range. A machine that
   gives itself a free address of the range is then not let in; the next server is not
   trusted until it is in the inventory.
 - `ingress_policy_mac_binding: true` with `cluster_mac` declared for every host (the MAC

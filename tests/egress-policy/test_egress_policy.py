@@ -161,9 +161,11 @@ class Filters(unittest.TestCase):
                   "ansible_facts": {"all_ipv4_addresses": ["10.0.9.9"]}},
             # A public ansible_host and only facts inside the networks: no address.
             "c": {"ansible_host": "203.0.113.3", "ansible_facts": {"all_ipv4_addresses": ["10.0.0.3"]}},
+            # A Warewulf node known by its name: the address Warewulf boots it with.
+            "w": {"ansible_host": "w.example", "warewulf_node_ipaddr": "10.0.0.4"},
         }  # fmt: skip
-        self.assertEqual(networks.inventory_cluster_addresses(hostvars, ["a", "b", "c", "gone"], nets),
-                         {"a": "10.0.0.1", "b": "10.0.0.2", "c": "", "gone": ""})  # fmt: skip
+        self.assertEqual(networks.inventory_cluster_addresses(hostvars, ["a", "b", "c", "w", "gone"], nets),
+                         {"a": "10.0.0.1", "b": "10.0.0.2", "c": "", "w": "10.0.0.4", "gone": ""})  # fmt: skip
         self.assertEqual(networks.inventory_cluster_macs(hostvars, ["a", "b", "c"], nets),
                          {"10.0.0.1": "aa:bb:cc:dd:ee:01", "10.0.0.2": ""})  # fmt: skip
 
