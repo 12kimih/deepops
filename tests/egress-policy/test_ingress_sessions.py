@@ -43,6 +43,8 @@ class Guards(unittest.TestCase):
                  "vars_files": [str(ROOT / "roles/ingress_policy/defaults/main.yml")],
                  "vars": {"_ingress_policy_tcp_open": "{{ ingress_policy_tcp_ports }}",
                           "_ingress_policy_lockout_check": "{{ ingress_policy_lockout_check }}",
+                          # The role's binding (vars/main.yml, from facts): none on this host's links.
+                          "_ingress_policy_bound": {},
                           "cluster_networks": ["10.0.0.0/16"]},
                  "tasks": run + [{"ansible.builtin.debug": {"msg": "PASSED"}}]}]  # fmt: skip
         with tempfile.TemporaryDirectory() as tmp:

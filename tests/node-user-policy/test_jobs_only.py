@@ -114,7 +114,7 @@ class Doors(unittest.TestCase):
         self.assertEqual(got, {"node_user_policy_cron_users": None, "node_user_policy_at_users": None,
                                "node_user_policy_user_manager_users": None,
                                "node_user_policy_cron_remove_unlisted": False,
-                               "node_user_policy_manage_linger": False, "node_user_policy_linger_users": ["adm"]})  # fmt: skip
+                               "node_user_policy_manage_linger": True, "node_user_policy_linger_users": ["adm"]})  # fmt: skip
 
 
 if __name__ == "__main__":

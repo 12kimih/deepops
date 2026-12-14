@@ -60,7 +60,9 @@ ingress_policy_people_sockets_cluster_only: true
 # router's MAC and is trusted by address alone. Refused unless every trusted host
 # declares its MAC and the declared MACs match the hosts' own (facts); a replaced
 # network card needs its new MAC in the inventory and this role run on every host first.
-ingress_policy_mac_binding: false
+# On by default: a Warewulf node declares its boot MAC already (warewulf_hwaddr,
+# plugins/filter/networks.py); every other host needs its cluster_mac.
+ingress_policy_mac_binding: true
 
 # Answer ARP only for an address of the interface asked on, announce from the address of
 # the target's interface, and send no ICMP redirects (net.ipv4.conf arp_ignore=1,
@@ -68,7 +70,7 @@ ingress_policy_mac_binding: false
 # answering on one network for the addresses of another (a management leg's address on
 # the public port) and never offers itself as a router. No host on its own network is
 # affected: each asks for an address on the interface that holds it.
-ingress_policy_arp_strict: false
+ingress_policy_arp_strict: true
 
 # Interfaces into which nothing may be forwarded from another interface, unless it is a
 # reply or comes from a trusted interface (a management or BMC network on a host that

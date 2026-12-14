@@ -223,10 +223,11 @@ reports as already active. `sol deactivate` clears it.
 
 Serial-over-LAN only shows something if the node's kernel writes to the serial console,
 and the GRUB menu only appears there if GRUB is told to use it too. `roles/serial_console`
-does both: set `serial_console_enabled: true` (both cluster deploys run
-`playbooks/generic/serial-console.yml`) and reboot, or SOL will be blank
-at exactly the wrong moment. Which port SOL is wired to is a BIOS setting the OS cannot
-read, so confirm it by attaching during a boot.
+does both, on by default (`serial_console_enabled`; every cluster deploy runs
+`playbooks/generic/serial-console.yml`), from the next boot: a Warewulf node from the
+image it was built into, whose node set's kernel arguments carry the console
+(`roles/warewulf`). Which port SOL is wired to is a BIOS setting the OS cannot read
+(`serial_console_port`, ttyS1 by default), so confirm it by attaching during a boot.
 
 ## When the head node does not come back
 

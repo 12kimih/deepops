@@ -185,6 +185,25 @@ class Filters(unittest.TestCase):
         self.assertEqual(networks.inventory_host_addresses(hostvars, ["a", "b"], nets, read),
                          ["10.0.0.1", "10.0.0.2", "198.51.100.9", "203.0.113.1", "2001:db8::1"])  # fmt: skip
 
+    def test_a_warewulf_nodes_boot_mac_is_its_declared_one_where_it_holds_the_address(self):
+        nets = ["10.0.0.0/16"]
+        hostvars = {
+            # Booted by the interface holding its cluster address: Warewulf's MAC.
+            "n1": {"ansible_host": "n1.example", "warewulf_node_ipaddr": "10.0.0.11",
+                   "cluster_address": "10.0.0.11", "warewulf_hwaddr": "AA-BB-CC-DD-EE-11"},
+            # Its own cluster_mac wins.
+            "n2": {"ansible_host": "10.0.0.12", "warewulf_hwaddr": "aa:bb:cc:dd:ee:12",
+                   "cluster_mac": "aa:bb:cc:dd:ee:99"},
+            # Booted by another interface than the one holding the address: none declared.
+            "n3": {"ansible_host": "10.0.0.13", "warewulf_node_ipaddr": "10.1.0.13",
+                   "warewulf_hwaddr": "aa:bb:cc:dd:ee:13"},
+        }  # fmt: skip
+        self.assertEqual(networks.inventory_cluster_macs(hostvars, ["n1", "n2", "n3"], nets),
+                         {"10.0.0.11": "aa:bb:cc:dd:ee:11", "10.0.0.12": "aa:bb:cc:dd:ee:99",
+                          "10.0.0.13": ""})  # fmt: skip
+        problems = networks.cluster_mac_problems(hostvars, ["n1", "n2", "n3"], nets, {})
+        self.assertEqual([p.split(":")[0] for p in problems], ["n3"])
+
     def test_mac_binding_is_refused_where_it_would_cut_a_host_off(self):
         nets = ["10.0.0.0/16"]
 
@@ -485,8 +504,8 @@ class Ingress(unittest.TestCase):
         )
         self.assertIn("set internal6 { type ipv6_addr; flags interval; auto-merge; }", text)
 
-    def test_defaults_bind_no_mac_and_guard_no_interface(self):
-        text = self.nft()
+    def test_without_mac_binding_none_is_bound_and_no_interface_guarded(self):
+        text = self.nft(ingress_policy_mac_binding=False)
         for absent in ("bound4", "hook forward", "dropped_mac", "table arp ingress_policy {\n"):
             self.assertNotIn(absent, text)
 
@@ -629,7 +648,8 @@ class OneTablePerRole(unittest.TestCase):
             (NAT, "nat-gateway.nft.j2", "nat_gateway"),
         ):
             with self.subTest(table=table):
-                text = render(role, template)
+                # Without MAC binding (on by default) the ingress table has no arp twin of its own.
+                text = render(role, template, ingress_policy_mac_binding=False)
                 self.assertNotRegex(text, r"(?m)^\s*flush ruleset")
                 # The ingress table's arp twin is always created and deleted, so a load
                 # without MAC binding removes an earlier one.

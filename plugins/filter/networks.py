@@ -47,8 +47,10 @@ What a host trusts is decided from the inventory alone, never from facts (a peer
 facts are missing would otherwise drop out of the trusted set and be cut off): a host's
 inventory cluster_address, else its ansible_host when that is an address inside the
 networks. Its cluster_mac is the MAC of the interface holding that address, declared in
-the inventory, never learned. inventory_host_addresses only adds a host's other
-addresses to that: a peer without facts keeps its inventory ones.
+the inventory, never learned: the host's cluster_mac, else, on a Warewulf node whose boot
+interface holds that address, the MAC Warewulf boots it by (warewulf_hwaddr).
+inventory_host_addresses only adds a host's other addresses to that: a peer without
+facts keeps its inventory ones.
 
 A MAC is seen only from a host on the same link: a packet from a host behind a router
 carries the router's MAC. So a host binds only the addresses on its own links (ON_LINK,
@@ -162,12 +164,22 @@ def inventory_host_addresses(hostvars, hosts, networks, facts=None):
     return [str(ip) for ip in sorted(found, key=lambda ip: (ip.version, ip))]
 
 
+def _declared_mac(host_vars, address):
+    """The MAC HOST_VARS declare for ADDRESS (see the module's notes), lower case, or ""."""
+    mac = str(host_vars.get("cluster_mac") or "").strip().lower()
+    if mac:
+        return mac
+    boot = str(host_vars.get("warewulf_node_ipaddr") or host_vars.get("ansible_host") or "").strip()
+    if host_vars.get("warewulf_hwaddr") and boot == address:
+        return str(host_vars["warewulf_hwaddr"]).strip().lower().replace("-", ":")
+    return ""
+
+
 def inventory_cluster_macs(hostvars, hosts, networks, on_link=None):
     macs = {}
     for host, address in inventory_cluster_addresses(hostvars, hosts, networks).items():
         if address and (on_link is None or ip_in_networks(address, on_link)):
-            mac = str(hostvars[host].get("cluster_mac") or "").strip().lower()
-            macs[address] = mac
+            macs[address] = _declared_mac(hostvars[host], address)
     return macs
 
 
@@ -217,7 +229,7 @@ def cluster_mac_problems(hostvars, hosts, networks, facts):
     facts = facts or {}
     for host, address in inventory_cluster_addresses(hostvars, hosts, networks).items():
         host_vars = hostvars[host] if host in hostvars else {}
-        mac = str(host_vars.get("cluster_mac") or "").strip().lower()
+        mac = _declared_mac(host_vars, address)
         if not address:
             problems.append(f"{host}: no inventory address inside the cluster's networks")
         elif not MAC.fullmatch(mac):

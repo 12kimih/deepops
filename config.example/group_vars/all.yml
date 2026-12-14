@@ -49,7 +49,7 @@
 # compute node (pam_systemd is off there; alert UserManagerNotAllowed reports one) and
 # stay everyone's on the login node, where they end at logout inside the user's limits;
 # node_user_policy_user_manager_users (a list) would restrict them to those users.
-#node_user_policy_manage_linger: true  # example
+#node_user_policy_manage_linger: true
 #node_user_policy_linger_users: "{{ node_user_policy_jobs_only_keepers if node_user_policy_jobs_only | bool else people_admins }}"
 #node_user_policy_cron_users: "{{ none if inventory_hostname in groups['slurm-login'] | default([]) else people_admins }}"  # example
 # A jobs-only host (the compute nodes that are no login node, by default): processes
@@ -120,8 +120,8 @@
 # A shared segment (docs/slurm-cluster/egress-policy.md): each trusted address bound to
 # its host's cluster_mac, ARP answered only on the interface asked, nothing new forwarded
 # into the BMC network, strangers in the range reported.
-#ingress_policy_mac_binding: false
-#ingress_policy_arp_strict: false
+#ingress_policy_mac_binding: true
+#ingress_policy_arp_strict: true
 #ingress_policy_forward_protected_interfaces: []
 #ingress_policy_forward_protected_interfaces: "{{ [bmc_mgmt_interface] if bmc_mgmt_interface | default('') | length > 0 else [] }}"  # example
 #ingress_policy_neighbour_metrics: false
@@ -797,8 +797,8 @@ maas_region_controller_url: 'http://{{ maas_region_controller }}:5240/MAAS'
 # Puts the console on the BMC's serial-over-LAN so a node that stops before the
 # network is up can still be driven remotely. Which port SOL is wired to is a
 # BIOS setting: confirm by attaching during a boot. Takes effect at the next one;
-# false (the default) leaves the console alone, and removes it when it was on.
-#serial_console_enabled: false
+# false leaves the console alone, and removes it when it was on.
+#serial_console_enabled: true
 #serial_console_port: ttyS1
 #serial_console_speed: 115200
 #serial_console_grub_timeout: 5
