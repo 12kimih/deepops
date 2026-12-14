@@ -1170,6 +1170,16 @@ Evidence: Pending packages, Slurm state.
 
 Why: Every update, the held-back stacks included, pending past a monthly rolling round (roles/rolling_updates) with room to spare: a host outside the round (the controller, the NFS server) waits for a maintenance window, or the round stopped.
 
+### OsUpdatesPiledUp
+
+{value} updates are pending on {host}: time for a maintenance window (severity `warning`)
+
+They wait for a maintenance window: `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={host}`.
+
+Evidence: Pending packages, Pending since, Threshold, Slurm state.
+
+Why: Many updates pending, however long: the age clocks above start when the metrics first ran, so a pile from before then waited weeks unsaid (2026-12-14: 196, 44 of them security, on hosts outside the rolling round). The threshold is prometheus_os_updates_piled_up (deepops_os_updates_piled_up_threshold).
+
 ### OsRebootPending
 
 {host} has waited over 14 days for a reboot an update asked for (severity `warning`)

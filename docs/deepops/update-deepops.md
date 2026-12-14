@@ -419,9 +419,10 @@ one at a time, through Slurm itself:
 
 The controller and the NFS server are never in the round: their held-back stacks wait for
 a maintenance window, and `OsUpdatesOverdue` says when any update has waited over 40
-days. `OsUnattendedUpgradesBehind` says when the daily unattended run left security
-fixes it installs itself (a failed or partial run); `sudo unattended-upgrade --dry-run -d`
-says why each waits.
+days, `OsUpdatesPiledUp` when `prometheus_os_updates_piled_up` (100) are pending however
+long they have waited. `OsUnattendedUpgradesBehind` says when the daily unattended run
+left security fixes it installs itself (a failed or partial run);
+`sudo unattended-upgrade --dry-run -d` says why each waits.
 
 apt plans an upgrade from the package lists it last fetched, and plans with success from
 lists of any age: a host that cannot refresh them reads nothing pending for ever. Each

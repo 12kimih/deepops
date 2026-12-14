@@ -60,6 +60,27 @@ groups:
           #   pending_updates();
           #   slurm_node()
           evidence: "Pending since {{ $value | humanizeTimestamp }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+      # Many updates pending, however long: the age clocks above start when the metrics
+      # first ran, so a pile from before then waited weeks unsaid (2026-12-14: 196, 44 of
+      # them security, on hosts outside the rolling round). The threshold is
+      # prometheus_os_updates_piled_up (deepops_os_updates_piled_up_threshold).
+      - alert: OsUpdatesPiledUp
+        expr: |
+          os_updates_pending_packages{kind="all"}
+          >= on () group_left () max(deepops_os_updates_piled_up_threshold)
+          and on (instance) os_updates_apt_ok == 1
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} updates are pending on {{ $labels.host }}: time for a maintenance window"
+          description: >-
+            They wait for a maintenance window:
+            `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={{ $labels.host }}`.
+          # evidence: pending_updates();
+          #   rows('Pending since', 'os_updates_pending_since_seconds{host=%q} > 0', '{value:time}', by='host');
+          #   rows('Threshold', 'max(deepops_os_updates_piled_up_threshold)', '{value}');
+          #   slurm_node()
+          evidence: "Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Pending since: {{ with printf `os_updates_pending_since_seconds{host=%q} > 0` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Threshold: {{ with query `max(deepops_os_updates_piled_up_threshold)` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       - alert: OsRebootPending
         expr: |
           time() - os_updates_reboot_required_since_seconds > 14 * 86400

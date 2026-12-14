@@ -69,6 +69,13 @@ prometheus_nfs_client_stall_hosts: 2
 # host as deepops_user_managers_failed_threshold.
 prometheus_user_managers_failed: 3
 
+# How many pending packages (every kind, the held-back stacks included) on one host call
+# for a maintenance window (OsUpdatesPiledUp). The age alerts start their clock when the
+# metrics first ran, so a pile from before then waits weeks unsaid; at 100 the upgrade
+# is large enough to plan for. Exported on the Prometheus host as
+# deepops_os_updates_piled_up_threshold.
+prometheus_os_updates_piled_up: 100
+
 # Extra rule files from the site config, e.g.
 # ["{{ inventory_dir }}/files/prometheus/rules/site.yml"]
 prometheus_extra_rule_files: []

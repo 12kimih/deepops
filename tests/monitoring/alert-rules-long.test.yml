@@ -998,6 +998,40 @@ tests:
               summary: "Updates have waited on m for over 40 days"
               description: "The held-back stacks land with the monthly rolling update on compute nodes (RollingUpdateStopped says a round stopped) and in a maintenance window elsewhere: `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=m`."
 
+  - name: updates piled up past the threshold warn whatever their age, while apt plans
+    interval: 1h
+    input_series:
+      - series: 'deepops_os_updates_piled_up_threshold{host="prom", instance="prom:9100"}'
+        values: '100x6'
+      - series: 'os_updates_pending_packages{kind="all", host="m", instance="m:9100"}'
+        values: '150x2 90x4'
+      - series: 'os_updates_pending_packages{kind="security", host="m", instance="m:9100"}'
+        values: '44x6'
+      - series: 'os_updates_pending_since_seconds{host="m", instance="m:9100"}'
+        values: '86400x6'
+      - series: 'os_updates_apt_ok{host="m", instance="m:9100"}'
+        values: '1x6'
+      - series: 'os_updates_pending_packages{kind="all", host="n", instance="n:9100"}'
+        values: '99x6'
+      - series: 'os_updates_apt_ok{host="n", instance="n:9100"}'
+        values: '1x6'
+      - series: 'os_updates_pending_packages{kind="all", host="b", instance="b:9100"}'
+        values: '300x6'
+      - series: 'os_updates_apt_ok{host="b", instance="b:9100"}'
+        values: '0x6'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: OsUpdatesPiledUp
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", kind: all}
+            exp_annotations:
+              evidence: "Pending packages: all 150, security 44. Pending since: 1970-01-02 00:00:00 +0000 UTC. Threshold: 100. Slurm state: no data."
+              summary: "150 updates are pending on m: time for a maintenance window"
+              description: "They wait for a maintenance window: `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=m`."
+      - eval_time: 4h
+        alertname: OsUpdatesPiledUp
+        exp_alerts: []
+
   - name: a rolling update whose timer stopped warns after a day
     interval: 1h
     input_series:
