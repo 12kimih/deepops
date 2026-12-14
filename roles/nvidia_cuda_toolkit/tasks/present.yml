@@ -131,12 +131,13 @@
 # nsight .desktop files) and records them as owned in /var/log/nvidia/.uninstallManifests.
 # Toolkits side by side overwrite each other's, the host linker resolves CUDA libraries
 # outside any module, and the 13.5+ installer aborts when a file another toolkit's
-# manifest owns has changed ("installed shared generated output changed"). Every
-# --installpath/--toolkitpath combination writes them, so they are removed before and
-# after the installs: a toolkit here is reached only through its module.
+# manifest owns has changed ("installed shared generated output changed") or names a
+# tree the role has since renamed ("Trusted manifests disagree about install output").
+# Every --installpath/--toolkitpath combination writes them, so they are removed here
+# and after each install (install_one.yml): a toolkit here is reached only through its
+# module.
 - name: Remove the host-wide files earlier installs left
   ansible.builtin.include_tasks: system_files.yml
-  when: cuda_to_install | length > 0
 
 # A /usr/local/cuda the site made (a link into another tree) is not this role's: the
 # runfile replaces it with a link into the tree it installs, so it is put back after.
@@ -169,9 +170,6 @@
       when:
         - cuda_site_link.stat.islnk | default(false)
         - not cuda_site_link.stat.lnk_target.startswith(cuda_install_root ~ '/')
-
-- name: Remove the host-wide files the installs wrote
-  ansible.builtin.include_tasks: system_files.yml
 
 - name: Put the forward compatibility libraries in the trees that need them
   ansible.builtin.include_tasks: compat.yml

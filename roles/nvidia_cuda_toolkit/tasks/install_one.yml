@@ -59,6 +59,11 @@
       - "{{ cuda_install_root }}/.{{ cuda_toolkit.version }}.partial"
       - "{{ cuda_install_root }}/{{ cuda_toolkit.version }}"
 
+# Its ownership records name the .partial tree just renamed; the next toolkit's
+# installer would abort on them (present.yml).
+- name: Remove the host-wide files written by the install of {{ cuda_toolkit.version }}
+  ansible.builtin.include_tasks: system_files.yml
+
 - name: Remove the runfile of {{ cuda_toolkit.version }}
   ansible.builtin.file:
     path: "{{ cuda_cache_dir }}/{{ cuda_toolkit.runfile }}"

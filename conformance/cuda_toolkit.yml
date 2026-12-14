@@ -59,6 +59,11 @@ upstreams:
         code: [roles/nvidia_cuda_toolkit/tasks/system_files.yml#Find the host-wide files that point into the software tree]
         verdict: deviates
         reason: Side-by-side root installs overwrite each other's host-wide files and the host linker would find CUDA outside the modules, so the role removes them (tasks/present.yml, system_files.yml).
+      - id: ownership-records
+        text: The 13.5 runfile aborts before writing anything when an earlier install's ownership record in /var/log/nvidia/.uninstallManifests names an output that is no longer as recorded ("Trusted manifests disagree about install output").
+        source: "observed: cuda_13.5.1_linux.run --silent --toolkit after 11.8 to 13.4 installed in one run with their .partial trees renamed, Ubuntu 24.04, 2026-12-14 (/var/log/cuda-installer.log)"
+        code: ["roles/nvidia_cuda_toolkit/tasks/install_one.yml#Remove the host-wide files written by the install of {{ cuda_toolkit.version }}"]
+        verdict: conforms
       - id: checksum
         text: NVIDIA publishes an md5 sum per runfile.
         source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
