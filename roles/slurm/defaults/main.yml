@@ -32,7 +32,7 @@ slurm_deb_version: "{{ slurm_version }}-1+deepops{{ slurm_deb_packaging }}"
 # extraver naming deepops' build, raised as slurm_deb_packaging is. The dist tag is the
 # one Rocky Linux's rpm macros give every package built there (rpm --eval %{?dist}:
 # .el9, .el10), which the build checks its packages carry.
-slurm_rpm_packaging: 2  # 2: the YAML serializer
+slurm_rpm_packaging: 3  # 2: the YAML serializer; 3: the HTTP parser
 slurm_rpm_release: "1.deepops{{ slurm_rpm_packaging }}"
 slurm_rpm_dist: ".el{{ ansible_facts.distribution_major_version }}"
 # Rebuild the packages even when the repository already holds this version.
@@ -81,6 +81,21 @@ slurm_rpm_build_with: [cgroupv2, hwloc, lua, numa, pmix, yaml]
 # and json-c, which serializer/json builds against (the spec asks for it with slurmrestd
 # alone; the Debian packaging always): the role reads slurmctld through scontrol --json.
 slurm_rpm_build_extra_deps: [rdma-core-devel, pkgconfig(json-c)]
+# The HTTP parser library of each build platform, and the plugin built with it.
+# slurmctld and slurmd read the requests of their HTTP listeners, the metrics endpoints
+# (MetricsType) among them, through an http_parser plugin, loaded whenever slurm.conf has
+# no CommunicationParameters=disable_http, libhttp_parser's first, then llhttp's
+# (slurm.conf.5 HttpParserType). configure builds each only where its library is
+# (related_software.html: libhttp_parser >= 2.6.0, llhttp >= 9.0.0), and slurm.spec asks
+# for one with slurmrestd alone: without it slurmctld ran, its metrics endpoints refused
+# ("cannot create http_parser context", 2026-12-15). Rocky Linux 9 holds http-parser in
+# CRB and llhttp only in EPEL, 10 llhttp in CRB and http-parser no more; Debian's control
+# asks for libhttp-parser-dev itself. since: the first release with the plugin
+# (CHANGELOG/slurm-25.11.md, slurm-26.05.md).
+slurm_http_parser_builds:
+  deb: {package: libhttp-parser-dev, plugin: http_parser_libhttp_parser.so, since: "25.11"}
+  el9: {package: http-parser-devel, plugin: http_parser_libhttp_parser.so, since: "25.11"}
+  el10: {package: llhttp-devel, plugin: http_parser_llhttp_parser.so, since: "26.05"}
 # NVML (AutoDetect=nvml) builds against NVIDIA's cuda-nvml-dev package (header and
 # link stub, no driver; cuda-nvml-devel on the RHEL family) from the CUDA repository,
 # of the CUDA release the driver branch ships with (roles/nvidia_versions): a newer
@@ -131,7 +146,8 @@ slurm_contribs:
   manpages: [man1/sgather.1]
 
 # Plugins the packages must contain: a missing build dependency drops its plugin
-# without failing the build, so the build checks for these.
+# without failing the build, so the build checks for these, and for the HTTP parser's
+# (slurm_http_parser_builds).
 slurm_required_plugins:
   - acct_gather_interconnect_ofed.so
   - auth_munge.so

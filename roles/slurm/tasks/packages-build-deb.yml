@@ -34,7 +34,7 @@
         # paragraph, and dpkg reads the rest as one without a field.
         replace: "Build-Depends:{% for dep in _deps %}\n {{ dep }},{% endfor %}"
       vars:
-        _deps: "{{ [_slurm_pkg.nvml_package] + slurm_deb_build_extra_deps }}"
+        _deps: "{{ [_slurm_pkg.nvml_package, _slurm_http_parser.package] + slurm_deb_build_extra_deps }}"
       register: slurm_deb_patch_deps
 
     - name: Configure with NVML from its package

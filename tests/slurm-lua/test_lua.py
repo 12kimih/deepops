@@ -186,6 +186,35 @@ class PackageBuild(unittest.TestCase):
         for plugin in ("job_submit_lua.so", "gpu_nvml.so", "metrics_openmetrics.so", "mpi_pmix.so"):
             self.assertIn(plugin, DEFAULTS["slurm_required_plugins"])
 
+    def test_every_build_holds_an_http_parser_its_platform_has(self):
+        """slurmctld's metrics endpoints need an http_parser plugin, which configure
+        builds only where its library is (2026-12-15: an RPM build without one)."""
+        cases = {
+            ("Debian", "24"): ("libhttp-parser-dev", "http_parser_libhttp_parser.so", "25.11"),
+            ("RedHat", "9"): ("http-parser-devel", "http_parser_libhttp_parser.so", "25.11"),
+            ("RedHat", "10"): ("llhttp-devel", "http_parser_llhttp_parser.so", "26.05"),
+        }
+        rpm_install = find(RPM, "Install the build dependencies in the container")
+        deb_deps = find(BUILD, "Add the build dependencies debian/control lacks")
+        for (family, major), (package, plugin, since) in cases.items():
+            with self.subTest(family=family, major=major):
+                facts = {**(UBUNTU if family == "Debian" else ROCKY), "distribution_major_version": major}
+                values = variables(ansible_facts=facts)
+                values["_slurm_pkg"] = render("{{ _slurm_pkg }}", values)
+                required = render("{{ _slurm_required_plugins }}", values)
+                self.assertIn(plugin, required)
+                self.assertEqual(render("{{ _slurm_required_plugins_since }}", values)[plugin], since)
+                if family == "Debian":
+                    deps = render(deb_deps["vars"]["_deps"], values)
+                else:
+                    values.update(_with_requires=[], _srpm="slurm.src.rpm")
+                    deps = render(rpm_install["docker_container_exec"]["argv"][2], values)
+                self.assertIn(package, deps)
+        # Each check reads the list with the parser's plugin, never the defaults' alone.
+        for task in ("Refuse a build in the repository that lacks a required plugin",
+                     "Check the packages hold every required plugin"):  # fmt: skip
+            self.assertIn("_slurm_required_plugins |", str(find(SHARED, task)["vars"]))
+
 
 class VersionCheck(unittest.TestCase):
     SUPPORTED = find(VERSION, "Refuse a Slurm version change Slurm does not support")
@@ -509,16 +538,16 @@ class RpmBuild(unittest.TestCase):
             self.assertIn(f"--with={name}", options)
         self.assertIn(f"--define=_with_nvml --with-nvml=/usr/local/cuda-{CUDA}/targets/x86_64-linux", options)
         # slurm.spec: Release: %{rel}%{?extraver}%{?dist}, rel 1.
-        self.assertIn("--define=extraver .deepops2", options)
+        self.assertIn("--define=extraver .deepops3", options)
 
     def test_the_packages_are_named_as_the_hosts_ask(self):
         pkg = render(DEFAULTS["_slurm_pkg"], self.values())
-        self.assertEqual(pkg["version"], "-26.05.6-1.deepops2.el9")
-        self.assertEqual(pkg["main_file"], "slurm-26.05.6-1.deepops2.el9.x86_64.rpm")
+        self.assertEqual(pkg["version"], "-26.05.6-1.deepops3.el9")
+        self.assertEqual(pkg["main_file"], "slurm-26.05.6-1.deepops3.el9.x86_64.rpm")
         self.assertEqual(
-            pkg["pyxis_file"], "nvslurm-plugin-pyxis-0.24.0-1.slurm26.05.6.1.deepops2.el9.x86_64.rpm"
+            pkg["pyxis_file"], "nvslurm-plugin-pyxis-0.24.0-1.slurm26.05.6.1.deepops3.el9.x86_64.rpm"
         )
-        self.assertRegex("slurm(x86-64) = 26.05.6-1.deepops2.el9", pkg["pyxis_requires"])
+        self.assertRegex("slurm(x86-64) = 26.05.6-1.deepops3.el9", pkg["pyxis_requires"])
         self.assertNotRegex("slurm(x86-64) = 26.05.6-1.deepops1.el9", pkg["pyxis_requires"])
 
     def test_dnf_sees_only_this_build_in_the_repository(self):
@@ -530,7 +559,7 @@ class RpmBuild(unittest.TestCase):
         self.assertEqual(repo["signed"], ["packages", "metadata"])
         self.assertEqual(
             repo["includepkgs"],
-            ["*-26.05.6-1.deepops2.el9", "nvslurm-plugin-pyxis-0.24.0-1.slurm26.05.6.1.deepops2.el9"],
+            ["*-26.05.6-1.deepops3.el9", "nvslurm-plugin-pyxis-0.24.0-1.slurm26.05.6.1.deepops3.el9"],
         )
         apt = render(
             DEFAULTS["_slurm_repo"],
@@ -544,8 +573,8 @@ class RpmBuild(unittest.TestCase):
         for name in ("Version pyxis for this Slurm", "Make pyxis depend on this Slurm"):
             task = find(RPM, name)["replace"]
             out = re.sub(render(task["regexp"], values), render(task["replace"], values), out, flags=re.M)
-        self.assertIn("Release:        1.slurm26.05.6.1.deepops2%{?dist}\n", out)
-        self.assertEqual(out.count("Requires:       slurm%{?_isa} = 26.05.6-1.deepops2%{?dist}\n"), 2)
+        self.assertIn("Release:        1.slurm26.05.6.1.deepops3%{?dist}\n", out)
+        self.assertEqual(out.count("Requires:       slurm%{?_isa} = 26.05.6-1.deepops3%{?dist}\n"), 2)
         self.assertNotIn("enroot", out)
         self.assertIn("BuildRequires:  make gcc slurm-devel\n", out)
 

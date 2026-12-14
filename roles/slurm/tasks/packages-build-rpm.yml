@@ -125,7 +125,7 @@
           - -ec
           - |
             dnf -y -q builddep {{ _srpm | quote }}
-            dnf -y -q install {{ ([_slurm_pkg.nvml_package] + slurm_rpm_build_extra_deps + _with_requires) | map('quote') | join(' ') }}
+            dnf -y -q install {{ ([_slurm_pkg.nvml_package, _slurm_http_parser.package] + slurm_rpm_build_extra_deps + _with_requires) | map('quote') | join(' ') }}
       changed_when: true
       vars:
         _with_requires: "{{ slurm_rpm_build_with | map('extract', _slurm_rpm_build_with_requires) | flatten | unique }}"

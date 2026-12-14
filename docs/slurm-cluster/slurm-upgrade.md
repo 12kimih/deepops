@@ -43,7 +43,10 @@ On Rocky Linux the same host builds SchedMD's RPMs instead, as the guide's "Buil
 RPMs" says: `rpmbuild -ta` of the tarball as `slurmbuild`, with the options listed at
 the top of the shipped `slurm.spec` (`slurm_rpm_build_with`: cgroup v2, hwloc, Lua, NUMA,
 PMIx; NVML from `cuda-nvml-devel-<version>`), the build dependencies installed by root
-with `dnf builddep` of the source package (CodeReady Builder enabled in the container).
+with `dnf builddep` of the source package (CodeReady Builder enabled in the container),
+and the HTTP parser library the spec asks for with slurmrestd alone (`slurm_http_parser_builds`:
+http-parser on Rocky Linux 9, llhttp on 10), without whose plugin slurmctld's metrics
+endpoints refuse every request; the build checks its packages hold that plugin.
 They are the RPMs of the guide's "Installing Packages" table (`slurm`, `slurm-perlapi`,
 `slurm-slurmctld`, `slurm-slurmd`, ...), released `1.deepops<slurm_rpm_packaging>.el<N>`;
 `slurm-contribs` (with `seff`) is installed on every host. rpm restarts a daemon that

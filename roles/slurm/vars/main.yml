@@ -78,6 +78,12 @@ _slurm_rpm_file_tail: "-{{ slurm_version }}-{{ slurm_rpm_release }}{{ slurm_rpm_
 _slurm_pyxis_rpm_file: >-
   {{ slurm_pyxis_package }}-{{ slurm_pyxis_version }}-{{ slurm_pyxis_rpm_release }}{{ slurm_rpm_dist }}.{{ ansible_facts.architecture | rpm_architecture }}.rpm
 _slurm_pkg: "{{ _slurm_pkg_formats[ansible_facts.os_family] }}"
+# The build platform's HTTP parser (slurm_http_parser_builds), and the plugins the
+# packages must contain with its own.
+_slurm_http_parser: >-
+  {{ slurm_http_parser_builds['deb' if _slurm_pkg.format == 'deb' else 'el' ~ ansible_facts.distribution_major_version] }}
+_slurm_required_plugins: "{{ slurm_required_plugins + [_slurm_http_parser.plugin] }}"
+_slurm_required_plugins_since: "{{ slurm_required_plugins_since | combine({_slurm_http_parser.plugin: _slurm_http_parser.since}) }}"
 
 # What each rpmbuild --with option builds against, as the pinned release's slurm.spec
 # declares it (26.05.6: BuildRequires inside %if %{with NAME}), by capability. dnf

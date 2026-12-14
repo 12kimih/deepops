@@ -115,8 +115,8 @@
       on Debian), so the hosts install a new release.
     quiet: true
   vars:
-    _later: "{{ slurm_required_plugins_since | dict2items | rejectattr('value', 'version', slurm_version, '<=') | map(attribute='key') }}"
-    _repo_lacks: "{{ slurm_required_plugins | reject('in', _later) | reject('in', slurm_repo_contents.stdout) | list }}"
+    _later: "{{ _slurm_required_plugins_since | dict2items | rejectattr('value', 'version', slurm_version, '<=') | map(attribute='key') }}"
+    _repo_lacks: "{{ _slurm_required_plugins | reject('in', _later) | reject('in', slurm_repo_contents.stdout) | list }}"
   when:
     - slurm_repo_has_version.stat.exists
     - not slurm_force_rebuild | bool
@@ -329,8 +329,8 @@
       vars:
         _paths: "{{ slurm_built_contents.results[0].stdout }}"
         _requires: "{{ slurm_built_requires.results | map(attribute='stdout') | join('\n') }}"
-        _later: "{{ slurm_required_plugins_since | dict2items | rejectattr('value', 'version', slurm_version, '<=') | map(attribute='key') }}"
-        _missing: "{{ slurm_required_plugins | reject('in', _paths) | reject('in', _later) | list }}"
+        _later: "{{ _slurm_required_plugins_since | dict2items | rejectattr('value', 'version', slurm_version, '<=') | map(attribute='key') }}"
+        _missing: "{{ _slurm_required_plugins | reject('in', _paths) | reject('in', _later) | list }}"
       when: slurm_build_slurm
 
     - name: Check the packages hold every contributed command
