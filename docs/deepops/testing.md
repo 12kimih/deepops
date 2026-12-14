@@ -189,8 +189,10 @@ remote and redo the change otherwise. Both push guards run from git's own pre-pu
 the commits each pushed ref sends, a detached HEAD's too
 ([`scripts/deepops/push_range.py`](../../scripts/deepops/push_range.py)); pre-commit
 would hand them only the first ref. `scripts/setup.sh` installs the hooks from the
-main worktree only: they are shared by every worktree of the clone, and the site rules
-(`config/sensitive-patterns`) are read from the main worktree too.
+main worktree only (`scripts/deepops/install-hooks.sh`): they are shared by every
+worktree of the clone, and the site rules (`config/sensitive-patterns`) are read from
+the main worktree too. It installs the configuration's hooks in `config/`; any other
+clone of the configuration gets them with `scripts/deepops/install-hooks.sh --config DIR`.
 
 ```bash
 scripts/deepops/no_silent_revert.py range origin/main..HEAD   # before pushing by hand
