@@ -101,6 +101,23 @@ class Add(Base):
             self.git(tree, "status", "--porcelain"), "", "the links are ignored: push.sh takes a clean tree"
         )
 
+    def test_head_and_the_links_are_the_checkouts_it_runs_from(self):
+        # push.sh runs `add --from HEAD` in a worktree: the worktree's HEAD and site config,
+        # not the clone's checkout's (2026-12-14: an old commit was checked).
+        first = self.add("wt-a")
+        (first / "new").write_text("x\n")
+        self.git(first, "add", "new")
+        self.git(first, "commit", "-q", "-m", "ahead")
+        (first / "config").unlink()
+        (self.tmp / "other-config").mkdir()
+        (first / "config").symlink_to(self.tmp / "other-config")
+        tree = self.tmp / "wt-b"
+        self.tool("add", str(tree), "--from", "HEAD", cwd=first)
+        self.assertEqual(self.git(tree, "rev-parse", "HEAD"), self.git(first, "rev-parse", "HEAD"))
+        self.assertNotEqual(self.git(tree, "rev-parse", "HEAD"), self.git(self.clone, "rev-parse", "HEAD"))
+        self.assertEqual((tree / "config").resolve(), (self.tmp / "other-config").resolve())
+        self.assertEqual((tree / "collections").resolve(), (self.clone / "collections").resolve())
+
     def test_worktrees_at_one_lock_share_one_environment(self):
         first, second = self.add("wt-a"), self.add("wt-b")
         self.assertEqual(os.readlink(first / ".venv"), os.readlink(second / ".venv"))

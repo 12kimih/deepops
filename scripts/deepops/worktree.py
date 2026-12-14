@@ -13,8 +13,12 @@ the worktrees share.
     worktree.py envs                             the environments and who uses each
     worktree.py prune                            remove the environments nobody uses
 
-What the checks read but no commit holds is linked from the clone's own checkout: the
-site config, the Galaxy roles and collections. The Kubespray submodule is checked out.
+What the checks read but no commit holds is linked from the checkout it is run from
+(else the clone's own): the site config, the Galaxy roles and collections. REF is read
+there too: HEAD is that checkout's, not the clone's (scripts/push.sh checks HEAD; read in
+the clone's own checkout it was another commit, an old one, and a worktree's pushes
+failed on what the clone's checkout lacked, 2026-12-14). The Kubespray submodule is
+checked out.
 
 Every worktree used to carry its own .venv: about 12,800 files each, so ten worktrees
 were a hundred thousand files of one and the same environment (2026-12-06, a per-person
@@ -149,9 +153,11 @@ def add(args):
     if ref is None:
         git(clone, "fetch", "--quiet", "origin", "main")
         ref = "origin/main"
-    git(clone, "worktree", "add", "--quiet", "-b", branch, os.fspath(path), ref)
+    # A name means what it means here (HEAD, a branch checked out here), as a commit.
+    commit = git(here, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+    git(clone, "worktree", "add", "--quiet", "-b", branch, os.fspath(path), commit)
     for name in LINKS:
-        source = clone / name
+        source = here / name if (here / name).exists() else clone / name
         if source.exists() and not (path / name).exists():
             (path / name).parent.mkdir(parents=True, exist_ok=True)
             (path / name).symlink_to(source.resolve() if source.is_symlink() else source)
