@@ -61,9 +61,10 @@ and is told after (`cluster_tools.ladder`). A cleanup (the scratch or shared dat
 waits for delivery (owner 2026-12-14): its lead time counts from the notice that
 reached the person (`cluster_tools.notices`, `attempt` with `delivered`), one nobody got
 is tried again each run and removes nothing, and the administrators see what is kept
-for it (`ScratchSpaceCleanupKeptUntold`, the data removal log). Where the cluster tells
-nobody, no notice is waited for (`scratch_space_purge_requires_notice` false, its
-default there).
+for it (`ScratchSpaceCleanupKeptUntold`, the data removal log). The one switch of both
+cleanups is `cluster_removal_requires_notice` (roles/deploy_defaults, true): a cluster
+that tells nobody refuses it with a cleanup on `enforce`, and false, for a site that
+tells its people another way, waits on no notice.
 
 Every channel post goes through `cluster_tools.slack` too, and a top-level one says what
 it is (`CLASSES`: a message kept up to date, a day log's message, a scheduled report, an

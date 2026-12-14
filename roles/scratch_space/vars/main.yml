@@ -24,7 +24,7 @@ _scratch_space_cfg:
   # A file goes only once its owner's notice is recorded as tried: the record is
   # the usage report's (roles/slurm_usage_report), read from Prometheus under this
   # host's name.
-  notice_required: "{{ scratch_space_purge_requires_notice | bool }}"
+  notice_required: "{{ cluster_removal_requires_notice | bool }}"
   prometheus_url: "{{ prometheus_url }}"
   notice_host: "{{ inventory_hostname }}"
   mode: "{{ _scratch_space_mode }}"

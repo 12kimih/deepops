@@ -166,6 +166,8 @@ _cluster_bot_cfg:
     root: "{{ shared_space_root }}"
     stale_days: "{{ shared_space_data_stale_days | int }}"
     grace_days: "{{ shared_space_data_grace_days | int }}"
+    # Whether a removal waits for a notice that reached its requester.
+    requires_notice: "{{ cluster_removal_requires_notice | bool }}"
     seen: "{{ _cluster_bot_home }}/data-seen.json"
 
 # What this component installs, for its record (roles/component_record). The bot's state

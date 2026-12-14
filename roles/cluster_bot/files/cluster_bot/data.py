@@ -134,7 +134,7 @@ def _telling(say, event, key, entry, **more):
         raise RuntimeError(f"{type(e).__name__}: {e}") from e
 
 
-def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True):
+def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True, requires_notice=True):
     """One round: SAY(event, key, entry, **more) for each download that ended since the
     last round ("done", "failed"), each entry newly due for a notice ("notice", with
     removal: when it goes; on enforce alone), each removed after its notice
@@ -145,17 +145,20 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True)
     it) is updated; the first round only learns what ended already. Failed when the
     service cannot be read: nothing changes. A SAY that raises is said (LOG) and its mark
     taken back, so the next round tells that one again; it never stops the round nor
-    repeats what was told. A removal waits for a notice that reached its requester, its
-    grace counted from the delivery (cluster_tools.notices.attempt delivered; owner
-    2026-12-14): one nobody got is tried again each round, and the entry stays. A removal
+    repeats what was told. With REQUIRES_NOTICE (cluster_removal_requires_notice, owner
+    2026-12-14) a removal waits for a notice that reached its requester, its grace counted
+    from the delivery (cluster_tools.notices.attempt delivered): one nobody got is tried
+    again each round, the entry stays, and past its grace the administrators hear so once;
+    where the cluster tells nobody (TELLS false) none is sent, so nothing goes. Without it
+    a notice is tried once, when its entry is first due (none where TELLS is false: OFF),
+    and the removal comes grace_days later whatever it came to, said to the
+    administrators as untold when it reached no one. A removal
     is done whatever its telling comes to (the next round cannot remove it again). A
     notice of a removal stands only while every round since judged on enforce: a round
     on report, off or with the clock unknown ends it, so a removal always follows a
     notice that said it (the date an entry on report was first due likewise only while
-    the rounds judge on report). Where the cluster tells nobody (TELLS false: cluster_person_notices) no
-    notice is sent and none is waited for: each counts as tried and missed (OFF) when its
-    entry is first due, and the removal comes grace_days later, said to the
-    administrators as untold. The round's failures: a line for each removal due that failed."""
+    the rounds judge on report). The round's failures: a line for each removal due that
+    failed."""
     log = log or (lambda line: print(f"cluster-bot: shared data: {line}", file=sys.stderr))
 
     def told_ok(event, key, entry, **more):
@@ -220,17 +223,18 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True)
             reported.setdefault(key, now)  # nobody is told on report
             if now - reported[key] >= grace_days * DAY and key not in would:
                 mark(would, key, now, "would_remove", entry)
-        elif key not in notices or (key in missed and missed[key] != OFF):
+        elif key not in notices or (requires_notice and key not in delivered):
             removal = now + grace_days * DAY  # from its delivery: this round's, if it is
             error = attempt([(notices, key, missed)], now,
                             lambda: _telling(say, "notice", key, entry, removal=removal),
                             token=tells)  # fmt: skip
             if error is None:
                 delivered[key] = now
-            elif getattr(error, "code", None) != OFF:
+                continue
+            if getattr(error, "code", None) != OFF:
                 log(f"notice {key} not delivered: {error}")
-                if now - notices[key] >= grace_days * DAY and key not in untold:
-                    mark(untold, key, now, "kept_untold", entry)
+            if requires_notice and now - notices[key] >= grace_days * DAY and key not in untold:
+                mark(untold, key, now, "kept_untold", entry)
         elif now - delivered.get(key, notices[key]) >= grace_days * DAY:
             try:
                 feature.run("remove", entry["kind"], entry["name"])

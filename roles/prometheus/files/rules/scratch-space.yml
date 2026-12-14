@@ -67,7 +67,7 @@ groups:
           evidence: "Clock not recorded: {{ with printf `scratch_space_purge_clock_known{host=%q} == 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"clock\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.clock }}{{ end }}{{ else }}no data{{ end }}. Units listed: {{ with printf `sum(scratch_space_purge_due_files{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       # The cleanup removes a file only once its owner's notice reached them (notice_required,
-      # cluster_person_notices: where people are told); it could not read that record
+      # cluster_removal_requires_notice); it could not read that record
       # (Prometheus away, no prometheus_url), so nothing goes until it can.
       - alert: ScratchSpaceCleanupNoticeRecordUnknown
         expr: scratch_space_purge_notice_known == 0
@@ -98,8 +98,7 @@ groups:
             to Slack (SlackDmUnlinked, slurm_usage_report_purge_undelivered) keeps their
             files until one is linked; otherwise the usage report's disk run tries each, so
             `systemctl list-timers 'slurm-usage-report-disk*'` and `journalctl -u
-            slurm-usage-report-disk` on its host. Where nobody is told,
-            scratch_space_purge_requires_notice is false and nothing waits.
+            slurm-usage-report-disk` on its host.
           # evidence: rows('Kept', 'scratch_space_purge_untold_files{host=%q} > 0', '{user} {value:count}', by='host')
           evidence: "Kept: {{ with printf `scratch_space_purge_untold_files{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"

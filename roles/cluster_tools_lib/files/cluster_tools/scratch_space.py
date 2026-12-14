@@ -51,8 +51,8 @@ keeps in the state file the first notice the record showed since it got its date
 ("told", first_told): its grace period runs from that one, never restarted by a later
 notice of what was listed since. Files with no such notice yet stay and are counted
 (scratch_space_purge_untold_files), and when the record cannot be read nothing is
-removed that run (notice_required false is for a site that tells no one: its default,
-cluster_person_notices, is false there).
+removed that run (notice_required, cluster_removal_requires_notice: false only where the
+site tells its people another way; a unit then goes on its removal date).
 A run that finds the filesystem at above_fill or under takes every date back (people
 made the room themselves): a unit dated again later gets a new date and a new notice.
 Fuller than that on the date, the dated units go unused longest first, each counted off

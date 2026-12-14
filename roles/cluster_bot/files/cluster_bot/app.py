@@ -13,7 +13,7 @@ it acts on), bans
 {hosts {name: address}, seen} (no hosts leaves unban requests off),
 leave {remind_days, leaving (people_leaving), grace_days, keep_days}, command (the one slash command, its
 subcommands cluster_bot.commands'), data {host, kinds, root, stale_days, grace_days,
-seen} (shared data requests, cluster_bot.data; no host leaves them off), connect
+requires_notice, seen} (shared data requests, cluster_bot.data; no host leaves them off), connect
 {login_host, ssh_port, portal_url, dashboard_url, docs_url} and welcomed (cluster_bot.onboarding: how to
 log in, the account notice), dm_log {channel, metrics} (where the notices the bot sends a
 person by DM are logged for the administrators, cluster_tools.slack.DmLog; no channel

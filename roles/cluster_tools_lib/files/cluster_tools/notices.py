@@ -34,9 +34,10 @@ cluster_tools.person_alerts.told for the alerts).
 
 A removal waits for a notice that reached its person, its grace period counted from the
 delivery (owner 2026-12-14: delivered=True): someone not linked to Slack or Slack away
-keeps their files, counted for the administrators, and where the cluster tells no one
-the removal waits on no notice (scratch_space_purge_requires_notice false, its default
-there). Any other measure waits on no notice (a cancel: cluster_tools.ladder).
+keeps their files, counted for the administrators. A cluster that tells no one refuses
+this wait with a cleanup on enforce; only cluster_removal_requires_notice false (the site
+tells its people another way) lets a removal wait on no notice. Any other measure waits
+on no notice (a cancel: cluster_tools.ladder).
 Each mark is (times, key, missed), dictionaries of the caller's state: the first
 attempt's time (with delivered, the first delivery's) is times[key], which a retry
 never moves, and missed[key] says why nobody got it, until a retry does. The caller saves both before a later run may act, so a run

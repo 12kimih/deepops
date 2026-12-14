@@ -169,7 +169,8 @@ def data_rounds(dms, data, cfg, slack_of):
 
     def round_():
         with state.locked(settings["seen"], {}, partial=True) as seen:
-            return data_watch(data, seen, time.time(), stale, grace, say, tells=told)
+            return data_watch(data, seen, time.time(), stale, grace, say, tells=told,
+                              requires_notice=settings.get("requires_notice", True))  # fmt: skip
 
     return round_
 

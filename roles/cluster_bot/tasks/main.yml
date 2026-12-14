@@ -5,6 +5,24 @@
     fail_msg: "cluster_bot_state must be present, absent or kept, not {{ cluster_bot_state }}."
     quiet: true
 
+# The shared data's cleanup is the bot's round: where the cluster tells nobody it sends no
+# notice, so a removal that waited for one would never come.
+- name: Check a removal can get the notice it waits for
+  ansible.builtin.assert:
+    that: >-
+      cluster_person_notices | bool or not cluster_removal_requires_notice | bool
+      or shared_space_data_cleanup | enforcement_mode('shared_space_data_cleanup') != 'enforce'
+    fail_msg: >-
+      The cluster tells nobody (cluster_person_notices: cluster_notify_medium is
+      {{ cluster_notify_medium }}), an entry is removed only after a notice of it reached
+      its requester (cluster_removal_requires_notice), and shared_space_data_cleanup is
+      enforce: the cleanup would wait for a notice no one sends and remove nothing. Set
+      cluster_removal_requires_notice false where the site tells its people another way
+      (an entry then goes shared_space_data_grace_days after it is due), or
+      shared_space_data_cleanup report or off.
+    quiet: true
+  when: cluster_bot_state == 'present' and _cluster_bot_data_hosts | length > 0
+
 - name: "Make the cluster bot {{ cluster_bot_state }}"
   ansible.builtin.include_tasks: "{{ cluster_bot_state }}.yml"
   when: cluster_bot_state != 'kept'

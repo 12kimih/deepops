@@ -360,8 +360,8 @@ GROUPS = ("all", "slurm-cluster")
 
 
 # The settings derived for every role (roles/deploy_defaults/vars/main.yml) that the
-# docs read: cluster_person_notices, whom the cluster tells (slurm_enable_job_notices,
-# scratch_space_purge_requires_notice and the notify fact follow it).
+# docs read: cluster_person_notices, whom the cluster tells (slurm_enable_job_notices and
+# the notify fact follow it).
 DERIVED = ("cluster_person_notices",)
 # A vaulted secret's stand-in: set, its value never read.
 VAULTED = "(vaulted)"

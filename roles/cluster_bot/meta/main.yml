@@ -4,12 +4,12 @@ dependencies:
     vars: {platforms_role: cluster_bot}
   - role: deepops_paths  # deepops_dir, deepops_state_dir (the scopes check's record)
   - role: cluster_tools_lib  # cluster_tools.slack: every DM, and its log for the administrators
-  - role: deploy_defaults  # deepops_component_registry (cluster_bot_host)
+  - role: deploy_defaults  # deepops_component_registry (cluster_bot_host), cluster_removal_requires_notice
   - role: slack_defaults  # tokens, channels, cluster_bot_user, cluster_bot_key
   - role: system_accounts  # the bot's account
   - role: network_defaults  # cluster addresses
   - role: people_defaults  # people (members, admins)
-  - role: shared_space_defaults  # shared_projects, the shared space's root
+  - role: shared_space_defaults  # shared_projects, the shared space's root, shared_space_data_cleanup
   - role: slurm_paths  # slurm_accounting_file (the teams a new person picks)
   - role: scratch_space_defaults  # the scratch space's root and stale period (project places)
   - role: directory_defaults  # directory_groups (GIDs a new project avoids)

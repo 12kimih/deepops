@@ -11,15 +11,20 @@
 
 # The notice the cleanup waits for is the usage report's DM: a cluster that tells nobody
 # sends none, so a cleanup that waited for one would never remove anything.
-- name: Check the cleanup waits for no notice where nobody is told
+- name: Check a removal can get the notice it waits for
   ansible.builtin.assert:
-    that: cluster_person_notices | bool or not scratch_space_purge_requires_notice | bool
+    that: >-
+      cluster_person_notices | bool or not cluster_removal_requires_notice | bool
+      or _scratch_space_mode != 'enforce'
     fail_msg: >-
       The cluster tells nobody (cluster_person_notices: cluster_notify_medium is
-      {{ cluster_notify_medium }}, a bot token {{ 'set' if slack_bot_token | default('', true) else 'unset' }})
-      and scratch_space_purge_requires_notice is true: the cleanup would wait for a notice
-      no one sends and remove nothing. Leave scratch_space_purge_requires_notice unset
-      (its default follows cluster_person_notices) or false.
+      {{ cluster_notify_medium }}, a bot token {{ 'set' if slack_bot_token | default('', true) else 'unset' }}),
+      a file is removed only after a notice of it reached its owner
+      (cluster_removal_requires_notice), and scratch_space_purge is enforce: the cleanup
+      would wait for a notice no one sends and remove nothing. Set
+      cluster_removal_requires_notice false where the site tells its people another way
+      (a file then goes cluster_user_grace_days after it is listed), or
+      scratch_space_purge report or off.
     quiet: true
   when: scratch_space_state == 'present'
 

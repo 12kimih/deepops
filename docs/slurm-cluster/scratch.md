@@ -129,10 +129,11 @@ what is listed and what goes.)
    the list and the notice (a folder whose group cannot be read counts as busy). On that
    date it goes even if jobs still run. When Slurm cannot be read, nothing is removed
    that day.
-5. And only after a notice (`scratch_space_purge_requires_notice`, on by default
-   where the cluster tells people, `cluster_person_notices`; off, and refused on, where
-   it tells nobody: there a unit goes `cluster_user_grace_days` after its listing, with
-   no DM): the notice is the usage report's DM (`roles/slurm_usage_report`), which
+5. And only after a notice (`cluster_removal_requires_notice`, on by default on every
+   cluster; a cluster that tells nobody, `cluster_person_notices` false, refuses it with
+   the cleanup on `enforce`, and sets it false only where the site tells its people
+   another way: a unit then goes `cluster_user_grace_days` after its listing): the
+   notice is the usage report's DM (`roles/slurm_usage_report`), which
    records when each first reached its person and exports it
    (`slurm_usage_report_purge_told_timestamp_seconds{scratch_host, user}`); the cleanup
    reads that record from Prometheus. A unit goes when a notice first reached its owner

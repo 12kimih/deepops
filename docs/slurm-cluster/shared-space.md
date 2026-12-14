@@ -131,9 +131,10 @@ removal on anything but `enforce`); `off` sends no notice and removes nothing. O
 the notice reached its requester (owner 2026-12-14). A notice that fails, in Slack or
 before it (a requester not linked to Slack), is tried again each round and the entry
 stays; once its grace would have passed, the data removal log says once that it is kept
-for want of a delivered notice. Where the cluster tells nobody
-(`cluster_person_notices` false) no notice is sent or waited for: the entry goes its
-grace after it was first due. The same holds after a pause: a notice of
+for want of a delivered notice. The wait is `cluster_removal_requires_notice`
+(true), refused with the cleanup on `enforce` where the cluster tells nobody
+(`cluster_person_notices` false); false, for a site that tells its people another way,
+waits on no notice: the entry goes its grace after it was first due. The same holds after a pause: a notice of
 a removal stands only while every round since judged on `enforce`, so once the cleanup
 was `off` or `report`, or the clock unknown, for a round, the entry gets a fresh notice
 before it goes.

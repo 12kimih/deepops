@@ -709,7 +709,7 @@ tests:
               evidence: "Kept: alice 3."
               dashboard: "d/storage-io?"
               summary: "The scratch space cleanup on s has kept files for want of a notice for a day"
-              description: "Their date has come and no notice reached their owners: an owner not linked to Slack (SlackDmUnlinked, slurm_usage_report_purge_undelivered) keeps their files until one is linked; otherwise the usage report's disk run tries each, so `systemctl list-timers 'slurm-usage-report-disk*'` and `journalctl -u slurm-usage-report-disk` on its host. Where nobody is told, scratch_space_purge_requires_notice is false and nothing waits."
+              description: "Their date has come and no notice reached their owners: an owner not linked to Slack (SlackDmUnlinked, slurm_usage_report_purge_undelivered) keeps their files until one is linked; otherwise the usage report's disk run tries each, so `systemctl list-timers 'slurm-usage-report-disk*'` and `journalctl -u slurm-usage-report-disk` on its host."
 
   - name: shared data nobody asked for is the administrators' after a day, named with what leavers hold
     # Owner 2026-12-04: each entry is its requester's (the ledger); a name no entry

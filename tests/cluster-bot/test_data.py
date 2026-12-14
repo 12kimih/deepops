@@ -102,15 +102,16 @@ class Watch(unittest.TestCase):
         out, self.said = self.said, []
         return out
 
-    def test_where_nobody_is_told_the_entry_goes_its_grace_after_with_no_notice(self):
-        """cluster_person_notices false: no notice is sent, none retried, and the removal
-        comes grace_days after the entry was first due, said as untold."""
+    def test_with_the_switch_false_where_nobody_is_told_the_entry_goes_its_grace_after(self):
+        """cluster_removal_requires_notice false on a cluster that tells nobody: no notice
+        is sent, none retried, and the removal comes grace_days after the entry was first
+        due, said as untold."""
         said, logged = [], []
 
         def run(now):
             data.watch(self.feature, self.seen, now, 60, 14,
                        lambda event, key, entry, **more: said.append((event, key, more)),
-                       log=logged.append, tells=False)  # fmt: skip
+                       log=logged.append, tells=False, requires_notice=False)  # fmt: skip
 
         run(0)
         self.service.entries["datasets/coco"].update(state="done", ended=DAY, used=DAY)
@@ -122,6 +123,58 @@ class Watch(unittest.TestCase):
                          ({"datasets/coco": 61 * DAY}, {"datasets/coco": "off"}))  # fmt: skip
         run(62 * DAY)
         self.assertEqual((said, logged), ([], []), "nothing tried again, nothing logged")
+        run(75 * DAY)
+        self.assertEqual(said, [("removed", "datasets/coco", {"untold": True})])
+        self.assertNotIn("datasets/coco", self.service.entries)
+
+    def test_where_nobody_is_told_a_removal_that_waits_never_comes(self):
+        """The switch true on a cluster that tells nobody (the deploy refuses it on enforce):
+        no notice can reach the requester, so the entry stays, and past its grace the
+        administrators hear once that it is kept."""
+        said = []
+
+        def run(now):
+            data.watch(self.feature, self.seen, now, 60, 14,
+                       lambda event, key, entry, **more: said.append((event, key)),
+                       log=lambda line: None, tells=False)  # fmt: skip
+
+        run(0)
+        self.service.entries["datasets/coco"].update(state="done", ended=DAY, used=DAY)
+        run(DAY)
+        said.clear()
+        run(61 * DAY)
+        self.assertEqual(said, [], "no notice")
+        run(75 * DAY)
+        self.assertEqual(said, [("kept_untold", "datasets/coco")])
+        run(200 * DAY)
+        self.assertEqual(said, [("kept_untold", "datasets/coco")], "said once")
+        self.assertIn("datasets/coco", self.service.entries)
+
+    def test_with_the_switch_false_a_notice_is_tried_once_and_the_removal_comes_anyway(self):
+        """cluster_removal_requires_notice false where people are told: the notice is
+        tried once, when the entry is first due, and the entry goes grace_days later
+        whatever it came to, said as untold when it reached no one."""
+        said, tried = [], []
+
+        def say(event, key, entry, **more):
+            if event == "notice":
+                tried.append(key)
+                raise RuntimeError("not linked")
+            said.append((event, key, more))
+
+        def run(now):
+            data.watch(self.feature, self.seen, now, 60, 14, say, log=lambda line: None,
+                       requires_notice=False)  # fmt: skip
+
+        run(0)
+        self.service.entries["datasets/coco"].update(state="done", ended=DAY, used=DAY)
+        run(DAY)
+        said.clear()
+        run(61 * DAY)
+        run(62 * DAY)
+        self.assertEqual(tried, ["datasets/coco"], "tried once")
+        run(74 * DAY)
+        self.assertIn("datasets/coco", self.service.entries)
         run(75 * DAY)
         self.assertEqual(said, [("removed", "datasets/coco", {"untold": True})])
         self.assertNotIn("datasets/coco", self.service.entries)

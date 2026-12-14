@@ -55,13 +55,9 @@ scratch_space_purge_mixed: split
 scratch_space_purge_keep_marker: ""
 # A listed file is removed only once a notice of it reached its owner (a DM, recorded
 # by roles/slurm_usage_report and read from Prometheus), scratch_space_grace_days ago or
-# more (owner 2026-12-14); one never delivered keeps the files, counted
-# (ScratchSpaceCleanupKeptUntold); while the record cannot be read nothing is removed. False only
-# where the site sends no such notice and says so to its people another way: so by default
-# where the cluster tells nobody (cluster_person_notices false, roles/deploy_defaults vars:
-# cluster_notify_medium none, or no bot token), whose files go grace days after they are
-# listed; true there is refused (no notice would ever be delivered, and nothing would go).
-scratch_space_purge_requires_notice: "{{ cluster_person_notices }}"
+# more; one never delivered keeps the files, counted (ScratchSpaceCleanupKeptUntold);
+# while the record cannot be read nothing is removed. The one switch of every cleanup,
+# cluster_removal_requires_notice (roles/deploy_defaults), says whether it waits.
 # The collaboration folders' directory: each folder's files count to their owners.
 scratch_space_projects: "{{ scratch_space_root }}/projects"
 # When the timer runs (systemd OnCalendar), spread over the hour that follows.

@@ -202,8 +202,8 @@ slurm_enable_job_notices: "{{ cluster_person_notices }}"
 #          is then written with nobody sent it
 #   email  no role sends it yet: the usage report refuses it until one does
 #          (docs/deepops/multi-cluster.md)
-# Only a removal waits on a notice, one that reached its person (scratch, shared data);
-# any other measure acts whatever its notice came to. The
+# Only a removal waits on a notice, one that reached its person (scratch, shared data;
+# cluster_removal_requires_notice); any other measure acts whatever its notice came to. The
 # user docs say it (site.json services.notify, scripts/docs/site_facts.py).
 cluster_notify_medium: slack
 
@@ -243,6 +243,13 @@ cluster_cancel_gpu_per_node: enforce
 # value. Quotas have none: their warn level only shows (the disk card, `usage storage`),
 # and only the hard limit refuses a write.
 cluster_user_grace_days: 3
+# A person's files are removed only after a notice of it reached them (owner 2026-12-14):
+# the /scratch cleanup and the shared data's go cluster_user_grace_days after a delivered
+# notice, and one never delivered keeps the files. A cluster that tells nobody
+# (cluster_person_notices false) refuses true with a cleanup on enforce. False, for a
+# site that tells its people another way: a unit goes the grace period after it is
+# listed, whatever its notice came to.
+cluster_removal_requires_notice: true
 # When what can be made or pulled again counts as unused and goes, without a notice: the
 # container stores on each node (roles/container_storage_gc) and what Docker kept.
 cluster_user_cache_days: 14
