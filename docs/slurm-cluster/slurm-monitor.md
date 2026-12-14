@@ -685,19 +685,16 @@ A job leaves its GPUs idle (named in Slack by `IDLE_JOB` in `cluster_tools.usage
 when it has run for `slurm_usage_report_idle_hours` and every GPU it holds stayed at or
 under `slurm_usage_report_idle_util_threshold` percent the whole time
 (DCGM `DCGM_FI_DEV_GPU_UTIL_RATIO`, shown in percent).
-`slurm_usage_report_cancel_after_hours` cancels any job, batch or interactive, whose GPUs
-sat idle that long (0 = never, else `slurm_usage_report_idle_hours` or more; by default
-`slurm_usage_report_idle_hours`, so the run that first finds a job idle cancels it, idle
-meaning every GPU at or under 5%), in the run that finds it: no notice comes before it
-and none is waited for (`cluster_tools.ladder`, the one rule of every cancel). The owner
-is told after, by DM, and the hour's line names it;
+`cluster_cancel_idle_gpus` (enforce, report or off) cancels any job, batch or
+interactive, whose GPUs sat idle `slurm_usage_report_idle_hours`, in the run that finds
+it: no notice comes before it (owner 2026-12-14) and none is waited for
+(`cluster_tools.ladder`, the one rule of every cancel). The owner is told after, one DM
+for the run's jobs, and the hour's line names it;
 it marks the job's AdminComment first (`vocab.RULE_CANCEL_MARK`, set as root, a Slurm
 administrator), so the job's own end notice (`job-notice`) is not sent as well, and
-checks the job is still its owner's (an id Slurm reused names another job). A job idle
-and not cancelled (the cancel off, or set above `slurm_usage_report_idle_hours`) gets its
-owner one DM for all such jobs, then by the resource tier of
-`slurm_usage_report_notice_repeat_hours` (1 hour) while any stays idle; that DM never
-holds a cancel back. The day message names them either way. A run makes its cancels
+checks the job is still its owner's (an id Slurm reused names another job). On report
+nothing is cancelled and nobody told: the unit's journal says once per job what would
+have been. The day message names them either way. A run makes its cancels
 first and then its DMs, its Slack calls bounded (`SLACK_BUDGET`, half the unit's 20
 minutes), so a Slack that hangs cannot stop a cancel; each cancel is a line in the
 unit's journal on every cluster. Each run writes its last success

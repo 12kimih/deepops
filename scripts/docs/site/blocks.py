@@ -49,8 +49,8 @@ Generators:
                   terms_ko.yml): term:idle_job, a job whose allocated GPUs all sat idle
   rule:ID         the rule ID of the cluster's rule register (site.json rules, deepops'
                   cluster_tools.rules: what `usage` and the DMs act on) as a sentence, its
-                  values the register's: gpu-idle (told from the idle hours, the cancel and
-                  the notice after it, or that no cancel is active), scratch-purge, ssh-rate,
+                  values the register's: gpu-idle (the idle hours, the cancel and the notice
+                  after it, or where it shows when no cancel is in force), scratch-purge, ssh-rate,
                   queued-jobs, io-heavy (the share while the storage is slow, the time
                   added up and the cancel, told after), outbound-ssh, and the forbidden ones
                   (below); a rule the cluster does not run says so, or nothing. How a
@@ -62,7 +62,7 @@ Generators:
                   one figure of the I/O rule as a notice lists it: 25%, 3대, 15분, 0.1초, 5분, 5%,
                   3시간, 15분, 1시간
   rule:gpu-idle:told, :cancel, :level
-                  one figure of the rule on jobs leaving their GPUs idle: 2시간, 6시간, 5% 이하
+                  one figure of the rule on jobs leaving their GPUs idle: 2시간, 2시간, 5% 이하
   rule:scratch-purge:fill
                   how full /scratch is before its purge removes anything: 80%
   rule:gpu-idle:criterion
@@ -409,31 +409,24 @@ def json_commands(data):
 
 
 def idle_rule(data):
-    """The rule on jobs leaving their GPUs idle: told from the idle hours and how often
-    again (the register's action names a notice), the cancel, and what restarts the count."""
+    """The rule on jobs leaving their GPUs idle: the idle hours, and whether a job is then
+    cancelled (cluster_cancel_idle_gpus on enforce) and its owner told after; no notice
+    comes before (owner 2026-12-14). On report or off, where the person sees it."""
     r = rule(data, "gpu-idle")
     v = r["values"]
     if not r["active"]:
         return f"{term(data, 'idle_job')}을 따로 알리거나 취소하지 않습니다.\n"
-    told, cancel = _hours(v["slurm_usage_report_idle_hours"]), v.get("slurm_usage_report_cancel_after_hours")
-    if not tells(data):  # nobody told: the cancel alone, or `usage` alone
-        then = (
-            f"**{_hours(cancel)}째에 {UNTOLD} 자동으로 취소**합니다"
-            if cancel
-            else f"**{told}**부터 {command(data, 'usage:gpu')}에 표시됩니다"
+    told = _hours(v["slurm_usage_report_idle_hours"])
+    again = "한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n"
+    if v.get("cluster_cancel_idle_gpus", "enforce") != "enforce":
+        return f"잡이 할당받은 GPU를 **모두 쓰지 않으면** **{told}**부터 {command(data, 'usage:gpu')}에 표시됩니다. {again}"
+    if not tells(data):
+        return (
+            f"잡이 할당받은 GPU를 **모두 쓰지 않으면** **{told}째에 {UNTOLD} 자동으로 취소**합니다. {again}"
         )
-        return f"잡이 할당받은 GPU를 **모두 쓰지 않으면** {then}. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n"
-    if cancel and cancel == v["slurm_usage_report_idle_hours"]:  # cancelled when found: one DM, of the cancel
-        return (f"잡이 할당받은 GPU를 **{told} 동안 모두 쓰지 않으면** **자동으로 취소**하고 알려 드립니다. "
-                "한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
-    if "notice" in r["action"]:
-        again = f"{_hours(r['repeat_hours'])}마다 " if r.get("repeat_hours") else ""
-        then = f"**{told}**부터 {again}{'알려 드리고' if cancel else '알려 드립니다'}"
-    else:
-        then = f"**{told}**부터 사용 현황 리포트에 {'표시되고' if cancel else '표시됩니다'}"
-    if cancel:
-        then += f", **{_hours(cancel)}째에 자동으로 취소**하고 알려 드립니다"
-    return f"잡이 할당받은 GPU를 **모두 쓰지 않으면** {then}. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n"
+    return (
+        f"잡이 할당받은 GPU를 **{told} 동안 모두 쓰지 않으면** **자동으로 취소**하고 알려 드립니다. {again}"
+    )
 
 
 def scratch_rule(data):
@@ -513,16 +506,16 @@ def _percent(fraction):
 
 def idle_figures(data):
     """The figures of the rule on jobs leaving their GPUs idle, as a notice's noun phrases
-    say them (the register's values): told, the idle hours that tell; level; with a
-    cancel, cancel."""
+    say them (the register's values): told, the idle hours (the name kept for the pages
+    that use it); level; with the cancel on enforce, cancel, the same hours."""
     v = rule(data, "gpu-idle")["values"]
     level = v.get("slurm_usage_report_idle_util_threshold", 0)
     out = {
         "told": _hours(v["slurm_usage_report_idle_hours"]),
         "level": f"{level:g}%{'' if level == 0 else ' 이하'}",
     }
-    if v.get("slurm_usage_report_cancel_after_hours"):
-        out["cancel"] = _hours(v["slurm_usage_report_cancel_after_hours"])
+    if v.get("cluster_cancel_idle_gpus", "enforce") == "enforce":
+        out["cancel"] = out["told"]
     return out
 
 

@@ -66,8 +66,8 @@ class Facts(unittest.TestCase):
             every = sf.facts(config)
         self.assertEqual(every["policy"]["stale_days"], 30)
         self.assertEqual(every["policy"]["grace_days"], 3, "the role default where the site sets none")
-        self.assertEqual(
-            every["policy"]["cancel_after_hours"], 2, "the role's default: cancelled once idle (idle_hours)"
+        self.assertNotIn(
+            "cancel_after_hours", every["policy"], "retired 2026-12-14: the cancel comes at idle_hours"
         )
         self.assertNotIn(
             "idle_notify", every["policy"], "retired: the owner of a job leaving its GPUs idle is told by DM"
@@ -474,7 +474,8 @@ class WhoIsTold(unittest.TestCase):
     def test_slack_with_a_token_tells(self):
         services, rules = self.facts()
         self.assertEqual((services["notify"], services["job_notices"]), ("slack", True))
-        self.assertEqual(rules["gpu-idle"]["repeat_hours"], 1)
+        self.assertEqual(rules["tunnel"]["repeat_hours"], 1)
+        self.assertNotIn("repeat_hours", rules["gpu-idle"], "no notice before the idle cancel")
 
     def test_no_token_or_none_tells_nobody(self):
         for all_yml, token in (("", False), ("cluster_notify_medium: none\n", True),
@@ -744,7 +745,7 @@ class RulesActive(unittest.TestCase):
              "container-outside-slurm": ("ContainerOutsideSlurm", 0, 1)},
         )  # fmt: skip
         self.assertNotIn("alert", rows["disk"])
-        self.assertEqual(rows["gpu-idle"]["repeat_hours"], 1)
+        self.assertNotIn("repeat_hours", rows["gpu-idle"], "no notice before the idle cancel")
 
     def test_when_the_administrators_hear_of_a_persons_alert_is_read_from_the_rule_files(self):
         """Owner 2026-12-05: asked who is told, the answer said the administrators hear
@@ -949,7 +950,6 @@ class PublicAllowList(unittest.TestCase):
                 "warn_fraction": 0.9,
                 "idle_hours": 2,
                 "cancel_after_hours": 6,
-                "cancel_warn_hours": 1,
                 "leave_grace_days": 60,
                 "shared_stale_days": 60,
                 "interactive_team_qos": True,
@@ -974,7 +974,6 @@ class PublicAllowList(unittest.TestCase):
                 "grace_days",
                 "warn_fraction",
                 "idle_hours",
-                "cancel_after_hours",
                 "leave_grace_days",
                 "shared_stale_days",
                 "interactive_team_qos",

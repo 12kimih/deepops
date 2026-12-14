@@ -8,13 +8,12 @@ node state from Slurm's JSON output, per-GPU utilisation from Prometheus
 state now, kept by cluster_tools.slack.keep) and adds the hour's line to its thread: the
 GPUs allocated and used, the waiting jobs, and by name the owners of jobs leaving their
 GPUs idle, the jobs cancelled for it and the users of the nodes whose I/O was heavy. The
-first run after midnight edits the last day's message into the day's summary. Each
-person whose jobs' GPUs all stayed idle for the whole window gets a DM, once for all
-such jobs, again at its tier's repeat while any stays idle (cluster_tools.notices).
-Each DM of the rule states its criterion, what was measured and what follows when
-(idle_text: owner 2026-12-05, a message that judges a job says by which figures).
-Can cancel such jobs in the run that finds them idle cancel_after_hours
-(cluster_tools.ladder), and tells the owner by DM after.
+first run after midnight edits the last day's message into the day's summary. A job
+whose GPUs all stayed idle for idle_hours is cancelled in the run that finds it, with
+idle_cancel on enforce (cluster_tools.ladder, cluster_tools.enforcement), and its
+owner told by DM after, once for all of the run's (idle_text: owner 2026-12-05, a
+message that judges a job says by which figures). No DM comes before the cancel (owner
+2026-12-14); on report the journal says once what it would have cancelled.
 
 With --weekly it posts the week instead: the GPU-hours jobs held and how many sat idle,
 the top people by each as text. Seeing it is the point: no job is touched. Someone who
@@ -51,7 +50,7 @@ notice_repeat_hours (owner 2026-12-03).
 Whom it tells is the cluster's one switch (notify_medium: cluster_notify_medium, cluster_tools.
 notices CHANNELS). On none, nobody is told: no person gets a DM. Each cancel comes in the
 run that finds its condition held its time, whoever is told (cluster_tools.ladder:
-cancel_after_hours of idle GPUs, io_cancel_after_hours of the disk held), and is said
+idle_hours of idle GPUs, io_cancel_after_hours of the disk held), and is said
 in the run's journal and marked in the job's AdminComment, as on every cluster.
 
 The administrators' record of those notices (dm_log_channel, cluster_tools.slack.DmLog) is
@@ -429,8 +428,8 @@ def analyze(jobs, gpu, window, threshold):
 def track_idle(idle, state, now, window, held=None):
     """Remember when each job turned idle, on the cancel's clock (ladder.track): each
     job leaving its GPUs idle gets its record as j["state"]: since (HELD's seconds back,
-    idle_for; without it a window, which it was judged over), notified (its owner told
-    of it), and seen (the last run that found it idle). A job not idle in a run keeps
+    idle_for; without it a window, which it was judged over), seen (the last run that
+    found it idle) and, on report, reported (when the journal said its cancel). A job not idle in a run keeps
     its record a window after it was last seen, so one missed scrape does not reset its
     clock; it cannot be idle again sooner than a window after a busy moment anyway
     (analyze). A record no run has seen for a whole window is started afresh: runs that
@@ -440,7 +439,6 @@ def track_idle(idle, state, now, window, held=None):
                            back=window if held is None else held)  # fmt: skip
     for j in idle:
         j["state"] = records[j["id"]]
-        j["state"].setdefault("notified", None)
 
 
 def by_owner(jobs):
@@ -463,47 +461,37 @@ def job_lines(jobs, cancelled=False):
     return "\n".join(job_line(j, cancelled) for j in jobs)
 
 
-# What each DM about jobs leaving their GPUs idle leads with, by its kind (KIND of
-# idle_text): the count of the jobs it is about follows. The notice's does not say the
-# rule again: its title is the DM's header (cards.notice).
-IDLE_LEADS = {"notice": "해당 잡", "cancelled": "자동 취소된 잡"}
+# What the DM after an idle cancel leads with: the count of the jobs follows. It does
+# not say the rule again: its title is the DM's header (cards.notice).
+IDLE_LEAD = "자동 취소된 잡"
 
 
-def idle_measured(j, cfg, now, cancelled=False):
-    """What was measured of J, a job leaving its GPUs idle, a level under its line: how long its GPUs have
-    been idle by the rule's own clock (its record's since, ladder), the highest any of
-    them reached in the rule's window, and, while the cancel is on and it still runs,
-    when it goes if that lasts."""
-    idle = span(max(now - j["state"]["since"], 0))
-    out = [f"  - GPU 유휴: {idle}" + ("" if cancelled else "째")]
+def idle_measured(j, cfg, now):
+    """What was measured of J, a job cancelled for leaving its GPUs idle, a level under
+    its line: how long its GPUs were idle by the rule's own clock (its record's since,
+    ladder) and the highest any of them reached in the rule's window."""
+    out = [f"  - GPU 유휴: {span(max(now - j['state']['since'], 0))}"]
     if j.get("util_peak") is not None:
         out.append(f"  - 최근 {cfg['idle_hours']:g}시간 최대 사용률: {j['util_peak']:g}%")
-    if cfg["cancel_after_hours"] > 0 and not cancelled:
-        at = ladder.at(j["state"], cfg["cancel_after_hours"] * 3600)
-        out.append(f"  - 자동 취소 예정: {dates.moment(at, now)} (유휴 지속 시)")
     return out
 
 
 def idle_criteria(cfg):
-    """The criteria every DM about jobs leaving their GPUs idle ends with: what makes
-    a job one (idle_rule) and, while the cancel is on, the idle time that cancels it."""
-    lines = [f"- GPU 유휴: {idle_rule(cfg)}"]
-    if cfg["cancel_after_hours"] > 0:
-        lines.append(f"- 자동 취소: GPU 유휴 {cfg['cancel_after_hours']:g}시간")
+    """The criteria the DM ends with: what makes a job one (idle_rule) and the idle time
+    that cancels it."""
+    lines = [f"- GPU 유휴: {idle_rule(cfg)}", f"- 자동 취소: GPU 유휴 {cfg['idle_hours']:g}시간"]
     return cards.sub("기준", "\n".join(lines))
 
 
-def idle_text(kind, jobs, cfg, now):
-    """The DM about jobs leaving their GPUs idle of KIND (IDLE_LEADS: the notice, the
-    cancel done) about a person's JOBS: how many, each with what was measured of it
-    (idle_measured), then the rule's criteria (idle_criteria). One frame for both (owner
-    2026-12-05: the criterion in figures, the measured value, what follows when),
-    written here as every other rule's DM is by its module: a site changes the rule's
-    settings, never its words."""
-    cancelled = kind == "cancelled"
-    lines = [f"{IDLE_LEADS[kind]}: {len(jobs)}개"]
+def idle_text(jobs, cfg, now):
+    """The DM after an idle cancel about a person's JOBS: how many, each with what was
+    measured of it (idle_measured), then the rule's criteria (idle_criteria). Owner
+    2026-12-05: the criterion in figures and the measured value, written here as every
+    other rule's DM is by its module: a site changes the rule's settings, never its
+    words. The rule's only DM (owner 2026-12-14: none before the cancel)."""
+    lines = [f"{IDLE_LEAD}: {len(jobs)}개"]
     for j in jobs:
-        lines += [job_line(j, cancelled), *idle_measured(j, cfg, now, cancelled)]
+        lines += [job_line(j, True), *idle_measured(j, cfg, now)]
     return "\n".join(lines) + "\n\n" + idle_criteria(cfg)
 
 
@@ -785,8 +773,7 @@ SENDER = "slurm-usage-report"
 
 CONFIG_KEYS = {
     "slack_token": str, "channel": str, "prometheus_url": str, "idle_hours": (int, float),
-    "idle_util_threshold": (int, float),
-    "cancel_after_hours": (int, float), "user_map": dict, "email_domain": str,
+    "idle_util_threshold": (int, float), "user_map": dict, "email_domain": str,
     "state_file": str, "admin_channel": str, "admin_mention": str, "repeat_idle_gpu_hours": (int, float),
     "repeat_idle_share": (int, float), "repeat_weeks": int,
     "people": list,
@@ -804,17 +791,19 @@ CONFIG_KEYS = {
 # No notify_medium: people are told by Slack DM, as before the channel was a setting
 # (cluster_tools.notices CHANNELS: slack, none).
 # No gpu_per_node: a job outside the GPU counts per node is told and not cancelled.
+# No idle_cancel: no job is cancelled for idle GPUs (report).
 # No success_textfile: no run says it came through (succeeded).
 CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_mounts": [], "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_window_hours": 3,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False, "purge_told_textfile": "",
                    "notice_repeat_hours": {}, "io_login_host": "",
-                   "io_cancel_jobs": "enforce", "io_end_processes": "enforce", "gpu_per_node": "report"}  # fmt: skip
+                   "io_cancel_jobs": "enforce", "io_end_processes": "enforce", "gpu_per_node": "report",
+                   "idle_cancel": "report"}  # fmt: skip
 CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (list, dict), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
                    "notice_repeat_hours": dict, "io_login_host": str,
-                   "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str}  # fmt: skip
+                   "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "idle_cancel": str}  # fmt: skip
 # What the I/O rule does with a kind of source once its cancel is due: it cancels
 # (enforce), or works everything out, tells the person and cancels nothing (report: the
 # administrators get the day's list of what it would have); cluster_tools.enforcement.
@@ -833,6 +822,8 @@ CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (
 # judges by (io_report.judged_share), never a second copy here (2026-12-09).
 # cancel_warn_hours, io_cancel_warn_hours: no warning comes before a cancel; a rule
 # cancels in the run its condition holds and tells the person after (cluster_tools.ladder).
+# cancel_after_hours: the idle cancel comes at idle_hours, on idle_cancel's mode (owner
+# 2026-12-14: no notice before it, so no time between the two).
 CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify": "2026-11-28",
                   "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28", "io_advice": "2026-11-29",
                   "disk_fill": "2026-12-01", "disk_fill_top": "2026-12-01",
@@ -840,7 +831,8 @@ CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify"
                   "disk_repeat_days": "2026-12-03", "io_repeat_hours": "2026-12-03",
                   "ssh_repeat_hours": "2026-12-03", "dm_text": "2026-12-05",
                   "cancel_warn_text": "2026-12-05", "io_share": "2026-12-09",
-                  "cancel_warn_hours": "2026-12-14", "io_cancel_warn_hours": "2026-12-14"}  # fmt: skip
+                  "cancel_warn_hours": "2026-12-14", "io_cancel_warn_hours": "2026-12-14",
+                  "cancel_after_hours": "2026-12-14"}  # fmt: skip
 
 
 def load_config(path):
@@ -865,29 +857,27 @@ def load_config(path):
     # The measured mounts; a config written before 2026-12-01 maps each to its throughput.
     for name in ("io_cancel_jobs", "io_end_processes", "gpu_per_node"):
         cfg[name] = enforcement.mode(cfg[name], name, path)
+    cfg["idle_cancel"] = enforcement.mode(cfg["idle_cancel"], "idle_cancel", path, enforcement.SETTINGS)
     cfg["io_mounts"] = sorted(cfg["io_mounts"])
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
         raise ConfigError(f"{path}: io_mounts are the measured mounts' paths")
-    # A job is judged idle after idle_hours: a cancel comes then or later.
-    if 0 < cfg["cancel_after_hours"] < cfg["idle_hours"]:
-        raise ConfigError(f"{path}: cancel_after_hours must be idle_hours or more")
     return cfg
 
 
 def load_state(path):
-    """What earlier runs recorded, {"idle": {job: {since, notified}}, "told": {user: when
-    they were last told}, "users": {...}, "day": the day message's (record_day: date,
-    samples, kept)}. A missing or damaged file, or a damaged entry, is a fresh
-    start for what it held."""
+    """What earlier runs recorded, {"idle": {job: {since, seen}}, "users": {...}, "day":
+    the day message's (record_day: date, samples, kept)}. A missing or damaged file, or
+    a damaged entry, is a fresh start for what it held; a file written before 2026-12-14
+    also holds "told" (whom the idle notice reached) and each record's notified, read by
+    nothing now."""
     try:
         with open(path) as f:
             state = json.load(f)
     except (OSError, ValueError):
         state = {}
     state = state if isinstance(state, dict) else {}
-    idle, users, told = state.get("idle"), state.get("users"), state.get("told")
+    idle, users = state.get("idle"), state.get("users")
     number = (int, float)
-    told = told if isinstance(told, dict) else {}
     recorded = state.get("io_recorded")
     recorded = recorded if isinstance(recorded, dict) else {}
     day = state.get("day")
@@ -895,19 +885,11 @@ def load_state(path):
              and isinstance(day.get("samples"), list) and isinstance(day.get("kept"), (dict, type(None))))  # fmt: skip
     return {
         "day": {k: day[k] for k in ("date", "samples", "kept")} if whole else {},
-        "told": {k: v for k, v in told.items() if notices.told_at(told, k) is not None},
         "io_recorded": {k: v for k, v in recorded.items() if notices.told_at(recorded, k) is not None},
         "idle": {
             k: v
             for k, v in (idle.items() if isinstance(idle, dict) else ())
-            if isinstance(v, dict)
-            and {"since", "notified"} <= set(v)
-            and isinstance(v["since"], number)
-            and not isinstance(v["since"], bool)
-            and (
-                v["notified"] is None
-                or (isinstance(v["notified"], number) and not isinstance(v["notified"], bool))
-            )
+            if isinstance(v, dict) and isinstance(v.get("since"), number) and not isinstance(v["since"], bool)
         },
         "users": {
             k: v
@@ -981,17 +963,6 @@ def report_once():
     reach = idle_reach(cfg) if new else window
     held = idle_for(report["idle"], prom, window, cfg["idle_util_threshold"], reach)
     track_idle(report["idle"], state["idle"], now, window, held)
-    # Whom this run makes a notice about: a preview tells no one, and records nothing; nor
-    # does a cluster that neither tells anyone nor keeps the record of it.
-    report["due"] = (
-        []
-        if preview or not made(cfg)
-        else notices.due(
-            sorted(by_owner(report["idle"])), state["told"], now,
-            notices.repeat_seconds("gpu-idle", cfg["notice_repeat_hours"]), leeway=RUN_LEEWAY,
-        )
-    )  # fmt: skip
-    report["told"] = state["told"]
     hot = io_recent(cfg, now - 3600)
     if preview:  # a preview notifies, cancels and records nothing
         channel = preview_channel(slack, args.to) or cfg["channel"]
@@ -1004,8 +975,8 @@ def report_once():
                 if idle_cancel_due(j, cfg, now):
                     print(f"would cancel {j['label']} of {j['user']} (gpu-idle)")
         return
-    # From here the state is saved whatever fails: when each job turned idle and whom
-    # this run notified, so a failure is not followed by notifying everyone again.
+    # From here the state is saved whatever fails: when each job turned idle, so a
+    # failure does not restart its clock.
     failures = []
     try:
         cancelled = act(report, cfg, slack, state["users"], now, failures)
@@ -1800,10 +1771,12 @@ def io_recent(cfg, since):
 
 
 def idle_cancel_due(j, cfg, now):
-    """J, a job leaving its GPUs idle, is cancelled this run (cluster_tools.ladder): it
-    has been idle cancel_after_hours. The reminders repeat by their own tier
-    (notice_repeat_hours) and never hold a cancel back."""
-    return ladder.cancel_due(j["state"], now, cfg["cancel_after_hours"] * 3600)
+    """J, a job leaving its GPUs idle, is due its cancel this run (cluster_tools.ladder):
+    it has been idle idle_hours, and the rule is not off. Whether it is cancelled is
+    idle_cancel's (enforce; report only says it)."""
+    return cfg["idle_cancel"] != enforcement.OFF and ladder.cancel_due(
+        j["state"], now, cfg["idle_hours"] * 3600
+    )
 
 
 def notify_of(cfg):
@@ -1819,21 +1792,23 @@ def journal(line):
 
 
 def act(report, cfg, slack, cache, now, failures):
-    """Cancel the jobs idle too long, then tell their owners by DM that they went, and the
-    people due a notice (report["due"]) about all their jobs still leaving their GPUs
-    idle at once, by DM. The cancels come first: no notice holds one back, and a Slack
-    that hangs (bounded by the client's budget, SLACK_BUDGET) cannot keep a run that
-    ends at its unit's time from them. A job cancelled this run is not in the same run's
-    reminder: its cancel's DM tells it (owner 2026-12-01: no notice twice through two
-    paths). One failed notice or cancellation does not stop the rest (FAILURES collects
-    them). The jobs cancelled."""
-    owners = by_owner(report["idle"])
-    ends = {id(j) for j in report["idle"] if idle_cancel_due(j, cfg, now)}
+    """Cancel the jobs idle idle_hours (idle_cancel on enforce), then tell each owner by
+    one DM what went. No DM comes before (owner 2026-12-14). The cancels come first: a
+    Slack that hangs (bounded by the client's budget, SLACK_BUDGET) cannot keep a run
+    that ends at its unit's time from them. On report the journal says once per job what
+    it would have cancelled, and nobody is told. One failed DM or cancellation does not
+    stop the rest (FAILURES collects them). The jobs cancelled."""
+    ends = [j for j in report["idle"] if idle_cancel_due(j, cfg, now)]
     cancelled = []
-    for j in report["idle"]:
-        if id(j) in ends and ladder.cancel(
-            j["id"], "gpu-idle", failures, run, label=j["label"], user=j["user"]
-        ):
+    if not enforcement.acts(cfg["idle_cancel"]):
+        for j in ends:
+            if not j["state"].get("reported"):
+                j["state"]["reported"] = int(now)
+                journal(f"would have cancelled {j['label']} of {j['user']} (gpu-idle, report): its GPUs idle "
+                        f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
+        return cancelled
+    for j in ends:
+        if ladder.cancel(j["id"], "gpu-idle", failures, run, label=j["label"], user=j["user"]):
             cancelled.append(j)
             journal(f"cancelled {j['label']} of {j['user']} (gpu-idle): its GPUs idle "
                     f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
@@ -1842,29 +1817,12 @@ def act(report, cfg, slack, cache, now, failures):
         for user, jobs in by_owner(cancelled).items():
             try:
                 member = slack_id(user, cfg, slack, cache)
-                text = idle_text("cancelled", jobs, cfg, now)
+                text = idle_text(jobs, cfg, now)
                 slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancelled", login=user)
             except NotDelivered:
                 pass  # not linked: counted for SlackDmUnlinked
             except Exception as e:  # noqa: BLE001 - a notice that failed is said, never a stopped run
                 failures.append(f"telling {user} of the cancel: {e}")
-
-    for user in report["due"]:
-        jobs = [j for j in owners[user] if id(j) not in ends]
-        if not jobs:
-            continue  # the cancel's own DM tells them
-
-        def send(user=user, jobs=jobs):
-            text = idle_text("notice", jobs, cfg, now)
-            slack.dm(
-                slack_id(user, cfg, slack, cache), *cards.notice("gpu-idle", text), kind="idle", login=user
-            )
-
-        error = notices.attempt([ladder.mark(j["state"], "notified") for j in jobs], now, send, slack.token)
-        if error is None:
-            report["told"][user] = now  # else due again at the next run
-        elif not isinstance(error, NotDelivered):  # that is SlackDmUnlinked's
-            failures.append(f"notifying {user}: {error}")
     return cancelled
 
 

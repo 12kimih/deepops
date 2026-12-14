@@ -122,7 +122,7 @@ class Agreement(unittest.TestCase):
     """Each measure against its enforcer's own decision on the same figures."""
 
     def test_gpu_idle_is_the_usage_reports_idle(self):
-        cfg = {"gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0, "cancel_after_hours": 0}}
+        cfg = {"gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0, "cancel": "off"}}
         job = {
             "id": "7",
             "label": "7",
@@ -139,7 +139,7 @@ class Agreement(unittest.TestCase):
                 state = rules.gpu_idle("kim", cfg, {"jobs": []}, object(), NOW).state
                 self.assertEqual(bool(found), idle)
                 self.assertEqual(state, "warn" if idle else "ok")
-        cfg["gpu_idle"]["cancel_after_hours"] = 4
+        cfg["gpu_idle"]["cancel"] = "enforce"
         gpu = {"util_max": {("g1", 0): 0.0}, "util": {}, "mem_gib": {}}
         with mock.patch.object(usage_report, "parse_jobs", return_value=([dict(job)], {})), \
                 mock.patch.object(usage_report, "collect_gpus", return_value=gpu):  # fmt: skip
@@ -619,12 +619,14 @@ class NobodyTold(unittest.TestCase):
     does, and promises no DM and no notice."""
 
     def test_the_actions_lose_their_notice(self):
-        self.assertEqual(rules.action(rules.BY_ID["gpu-idle"], "none"), "cancel")
-        self.assertEqual(rules.action(rules.BY_ID["gpu-idle"], "slack"), "notice, cancel")
+        self.assertEqual(rules.action(rules.BY_ID["gpu-idle"], "slack"), "cancel", "no notice before it")
+        self.assertEqual(rules.action(rules.BY_ID["tunnel"], "slack"), "notice, end, refuse")
         self.assertEqual(rules.action(rules.BY_ID["tunnel"], "none"), "end, refuse")
         self.assertEqual(rules.action(rules.BY_ID["ssh-rate"], "none"), "refuse")
 
-    def test_an_idle_job_is_shown_without_a_notice_promised(self):
+    def test_an_idle_job_is_shown_as_its_cancel_takes_it_and_never_with_a_notice(self):
+        """Owner 2026-12-14: no notice before the idle cancel, so none is promised; the row
+        says the cancel on enforce, that it is not in force on report, the jobs alone off."""
         job = {
             "id": "7",
             "label": "7",
@@ -634,13 +636,17 @@ class NobodyTold(unittest.TestCase):
             "gpus": [("g1", 0)],
         }
         gpu = {"util_max": {("g1", 0): 0.0}, "util": {}, "mem_gib": {}}
-        for medium, when in (("slack", "알림 (7)"), ("none", "7")):
-            cfg = {"notify_medium": medium, "gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0}}
-            with self.subTest(medium=medium), \
+        for mode, state, when in (("enforce", "act", "GPU 유휴 2시간에 자동 취소 (7)"),
+                                  ("report", "warn", "시행 전 (기록만) (7)"), ("off", "warn", "7")):  # fmt: skip
+            cfg = {
+                "notify_medium": "slack",
+                "gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0, "cancel": mode},
+            }
+            with self.subTest(mode=mode), \
                     mock.patch.object(usage_report, "parse_jobs", return_value=([dict(job)], {})), \
                     mock.patch.object(usage_report, "collect_gpus", return_value=gpu):  # fmt: skip
                 row = rules.gpu_idle("kim", cfg, {"jobs": []}, object(), NOW)
-            self.assertEqual((row.state, row.when), ("warn", when))
+            self.assertEqual((row.state, row.when), (state, when))
 
     def test_the_io_limit_names_no_dm(self):
         """Owner 2026-12-14: no DM comes before the cancel, on any cluster."""

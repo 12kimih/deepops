@@ -846,7 +846,8 @@ etcd_deployment_type: kubeadm
 # What the rules forbid is ended as it is found (owner 2026-12-13): a tunnel program, a
 # person's process on a GPU in no job, any process of a person in no job on a jobs-only
 # computing node, a container outside Slurm past its days on a computing node, a job
-# holding a GPU count per node the site does not allow. Each
+# holding a GPU count per node the site does not allow, a job whose GPUs stayed idle
+# slurm_usage_report_idle_hours (owner 2026-12-14: cancelled with no notice before). Each
 # "enforce" (the default) or "report" (only told and counted). Nothing of the people in
 # cluster_exempt_uids is ended: the administrators of the people roster by default.
 #cluster_end_tunnels: enforce
@@ -854,4 +855,5 @@ etcd_deployment_type: kubeadm
 #cluster_end_processes_outside_jobs: enforce
 #cluster_stop_containers: enforce
 #cluster_cancel_gpu_per_node: enforce
+#cluster_cancel_idle_gpus: enforce
 #cluster_exempt_uids: "{{ people | people_uids('admin') }}"

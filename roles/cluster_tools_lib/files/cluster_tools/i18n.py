@@ -57,7 +57,6 @@ EN = {
     "GPU 잡 없음": "no GPU job",
     "GPU 잡 {jobs}개 중 유휴 {idle}개": "{idle} of {jobs} GPU jobs idle",
     "GPU 유휴 {hours:g}시간에 자동 취소 ({ids})": "cancelled after {hours:g} h idle ({ids})",
-    "알림 ({ids})": "notice ({ids})",
     "할당 GPU 모두 사용률 {util}로 {hours:g}시간 넘게": "every allocated GPU at {util} for over {hours:g} h",
     "{percent} 이하": "{percent} or less",
     "한도 적용 파일시스템 없음": "no limited filesystem",

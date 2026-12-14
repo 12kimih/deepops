@@ -117,7 +117,7 @@ _cluster_tools_usage_cfg:
   gpu_idle: >-
     {{ {'idle_hours': slurm_usage_report_idle_hours | float,
         'idle_util_threshold': slurm_usage_report_idle_util_threshold | float,
-        'cancel_after_hours': slurm_usage_report_cancel_after_hours | float} if _cluster_tools_usage_active['gpu-idle'] else {} }}
+        'cancel': cluster_cancel_idle_gpus | enforcement_mode('cluster_cancel_idle_gpus')} if _cluster_tools_usage_active['gpu-idle'] else {} }}
   io: >-
     {{ {'minutes': slurm_usage_report_io_minutes | int,
         'cancel_after_hours': slurm_usage_report_io_cancel_after_hours | float,

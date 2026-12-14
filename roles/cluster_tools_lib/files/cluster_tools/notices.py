@@ -67,7 +67,6 @@ EVENT = "event"  # told once
 TIERS = (*DEFAULT_HOURS, EVENT)
 # Each DM kind's tier: the one place it is decided.
 KINDS = {
-    "gpu-idle": "resource",  # jobs leaving their GPUs idle (cluster_tools.usage_report)
     "ssh-warn": "resource",  # new SSH sessions at the warning level (cluster_tools.ssh_rate)
     "ssh-block": "resource",  # new logins refused
     "tunnel": "resource",  # a tunnel program running (cluster_tools.person_alerts)

@@ -2217,7 +2217,7 @@ tests:
               evidence: "GPUs allocated: 2. Watched: 1. Jobs holding its GPUs: none. Units: no data."
               dashboard: "d/slurm-gpu-allocation?"
               summary: "2 GPUs allocated on n1, fewer watched for idleness"
-              description: "Jobs there hold GPUs that have no job utilisation (job_device:dcgm_gpu_util_ratio:max), so their idleness is neither noticed nor cancelled: check the Slurm GPU metrics and host_gpu:dcgm_slurm_device:info for the host."
+              description: "Jobs there hold GPUs that have no job utilisation (job_device:dcgm_gpu_util_ratio:max), so their idleness is never cancelled: check the Slurm GPU metrics and host_gpu:dcgm_slurm_device:info for the host."
 
   - name: a node with jobs whose I/O count finds none of them warns
     interval: 1m

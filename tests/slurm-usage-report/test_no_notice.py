@@ -70,14 +70,14 @@ class Config(unittest.TestCase):
 
     BASE = dict(test_report.ConfigTests.BASE, **NONE)
 
-    def test_the_cancel_may_come_at_the_idle_hours(self):
-        cfg = self.load(cancel_after_hours=2)
-        self.assertEqual((cfg["notify_medium"], cfg["cancel_after_hours"]), ("none", 2))
+    def test_the_cancel_is_on_where_nobody_is_told(self):
+        cfg = self.load(idle_cancel="enforce")
+        self.assertEqual((cfg["notify_medium"], cfg["idle_cancel"]), ("none", "enforce"))
         cfg = self.load(io_cancel_after_hours=1)
         self.assertEqual(cfg["io_cancel_after_hours"], 1)
 
     def test_what_cannot_hold_is_still_refused(self):
-        for change, word in (({"cancel_after_hours": 1}, "idle_hours or more"),
+        for change, word in (({"idle_cancel": "yes"}, "idle_cancel"),
                              ({"io_cancel_after_hours": 4}, "at most io_cancel_window_hours"),
                              ({"notify_medium": "email"}, "notify_medium is one of")):  # fmt: skip
             with self.subTest(change=change), self.assertRaisesRegex(report.ConfigError, word):
@@ -86,11 +86,8 @@ class Config(unittest.TestCase):
     def test_slack_is_the_default_and_cancels_at_the_same_hours(self):
         base = test_report.ConfigTests.BASE
         with tempfile.TemporaryDirectory() as d:
-            Path(f"{d}/c.json").write_text(json.dumps(dict(base, cancel_after_hours=2)))
-            self.assertEqual(report.load_config(f"{d}/c.json")["cancel_after_hours"], 2)
-            Path(f"{d}/c.json").write_text(json.dumps(dict(base, cancel_after_hours=1)))
-            with self.assertRaisesRegex(report.ConfigError, "idle_hours or more"):
-                report.load_config(f"{d}/c.json")
+            Path(f"{d}/c.json").write_text(json.dumps(dict(base, idle_cancel="enforce")))
+            self.assertEqual(report.load_config(f"{d}/c.json")["idle_cancel"], "enforce")
             Path(f"{d}/c.json").write_text(json.dumps(base))
             self.assertEqual(report.load_config(f"{d}/c.json")["notify_medium"], "slack")
 
@@ -137,10 +134,10 @@ class Installed(unittest.TestCase):
 
 class Hourly(unittest.TestCase):
     """The hourly run: a job leaving its GPUs idle cancelled the run that first finds it
-    idle for its cancel_after_hours (here the idle hours themselves), no status message,
-    no DM."""
+    idle idle_hours (idle_cancel on enforce), no status message, no DM."""
 
-    def run_hourly(self, d, idle, argv=(), now=NOW, **cfg):
+    def run_hourly(self, d, idle, argv=(), now=NOW, held=None, **cfg):
+        """HELD: the seconds each job's GPUs were idle (the window when None)."""
         config = dict(test_report.CONFIG, **NONE, state_file=f"{d}/state.json", **cfg)
         Path(f"{d}/config.json").write_text(json.dumps(config))
         gone, err = set(), io.StringIO()
@@ -160,7 +157,7 @@ class Hourly(unittest.TestCase):
         with mock.patch.object(sys, "argv", ["r", "--config", f"{d}/config.json", *argv]), \
                 mock.patch.object(report, "collect_slurm", lambda now: dict(data)), \
                 mock.patch.object(report, "collect_gpus", lambda *_: {}), \
-                mock.patch.object(report, "idle_for", lambda jobs, prom, window, *_: {j["id"]: window for j in jobs}), \
+                mock.patch.object(report, "idle_for", lambda jobs, prom, window, *_: {j["id"]: held or window for j in jobs}), \
                 mock.patch.object(report, "analyze", lambda jobs, *_: jobs), \
                 mock.patch.object(report, "site_info", lambda: {}), \
                 mock.patch.object(report, "keep", refused), mock.patch.object(report, "append", refused), \
@@ -175,20 +172,21 @@ class Hourly(unittest.TestCase):
     def test_an_idle_job_is_cancelled_at_the_threshold_with_no_notice(self):
         with tempfile.TemporaryDirectory() as d:
             code, gone, journal, _ = self.run_hourly(
-                d, [test_report.idle_job("7", "alice")], cancel_after_hours=2
+                d, [test_report.idle_job("7", "alice")], idle_cancel="enforce"
             )
             self.assertEqual((code, gone), (0, ["7"]), journal)
             self.assertIn("cancelled 7 of alice (gpu-idle): its GPUs idle 2시간", journal)
-            state = json.loads(Path(f"{d}/state.json").read_text())
-            self.assertEqual((state["idle"]["7"]["notified"], state["told"]), (None, {}), "nobody told")
+            self.assertNotIn("told", json.loads(Path(f"{d}/state.json").read_text()), "nobody told")
 
     def test_before_its_time_nothing_happens(self):
         with tempfile.TemporaryDirectory() as d:
-            code, gone, _, _ = self.run_hourly(d, [test_report.idle_job("7", "alice")], cancel_after_hours=3)
-            self.assertEqual((code, gone), (0, []))
-            code, gone, _, _ = self.run_hourly(d, [test_report.idle_job("7", "alice")], now=NOW + 3600,
-                                               cancel_after_hours=3)  # fmt: skip
-            self.assertEqual((code, gone), (0, ["7"]), "an hour later: idle three hours")
+            code, gone, _, _ = self.run_hourly(d, [test_report.idle_job("7", "alice")], idle_cancel="enforce",
+                                               idle_hours=3)  # fmt: skip
+            self.assertEqual((code, gone), (0, ["7"]), "first found idle its whole window: at once")
+        with tempfile.TemporaryDirectory() as d:
+            code, gone, _, _ = self.run_hourly(d, [test_report.idle_job("7", "alice")], held=3600,
+                                               idle_cancel="enforce")  # fmt: skip
+            self.assertEqual((code, gone), (0, []), "idle an hour of two")
 
     def test_with_the_cancel_off_the_run_does_nothing_at_all(self):
         with tempfile.TemporaryDirectory() as d:
@@ -197,7 +195,7 @@ class Hourly(unittest.TestCase):
     def test_a_dry_run_says_what_would_go_and_cancels_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             code, gone, _, out = self.run_hourly(d, [test_report.idle_job("7", "alice")], argv=["--dry-run"],
-                                                 cancel_after_hours=2)  # fmt: skip
+                                                 idle_cancel="enforce")  # fmt: skip
             self.assertEqual((code, gone, out), (0, [], "would cancel 7 of alice (gpu-idle)\n"))
 
     def test_a_run_that_came_through_says_so_in_its_own_textfile(self):
@@ -246,7 +244,7 @@ class StatusChannel(unittest.TestCase):
         def __getattr__(self, name):
             raise AssertionError(f"Slack.{name} called: nobody is told")
 
-    SETTINGS = {"cancel_after_hours": 2}
+    SETTINGS = {"idle_cancel": "enforce"}
 
     def run_(self, d, *argv, **patches):
         cfg = dict(test_report.CONFIG, **dict(NONE, slack_token="xoxb", channel="C0STATUS"),
@@ -323,7 +321,7 @@ class Recorded(StatusChannel):
     there: tests/cluster-tools-lib/test_slack.py), and so is each cancel's. The inherited
     tests hold too: the reports are the same, and no cancel waits."""
 
-    SETTINGS = {"cancel_after_hours": 2, "dm_log_channel": "#admins"}
+    SETTINGS = {"idle_cancel": "enforce", "dm_log_channel": "#admins"}
 
     class Client(StatusChannel.Client):
         def __init__(self, *_, **__):
@@ -349,12 +347,11 @@ class Recorded(StatusChannel):
             code, _, _, err = self.run_(d, "--weekly", collect_week=lambda *_: [])
         self.assertEqual((code, self.made), (0, []), err)
 
-    def test_an_idle_job_before_its_cancel_is_recorded_once_an_hour(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(self.SETTINGS, cancel_after_hours=0):
+    def test_an_idle_job_not_cancelled_makes_no_notice(self):
+        """Owner 2026-12-14: no notice before a cancel, so none where the cancel is on report."""
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(self.SETTINGS, idle_cancel="report"):
             self.run_(d)
-            self.assertEqual(self.made, [("idle", "alice")])
-            self.run_(d)
-            self.assertEqual(self.made, [], "within its repeat: not again")
+            self.assertEqual(self.made, [])
 
     def test_the_disk_report_names_people_past_a_level_and_tells_none(self):
         row = ("h", "/home", "alice", {})

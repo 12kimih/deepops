@@ -87,12 +87,12 @@ class Language(unittest.TestCase):
 
     def test_the_hourly_report_and_its_thread(self):
         jobs = [a_job("1", "alice", True), a_job("2", "bob", False)]
-        data = {"jobs": jobs, "idle": jobs[:1], "total_gpus": 16, "now": 0, "due": ["alice"],
+        data = {"jobs": jobs, "idle": jobs[:1], "total_gpus": 16, "now": 0,
                 "reasons": [("n2", "drain", "2026-01-01T00:00:00", "root", "maintenance")],
                 "pending": {"carol": {"jobs": 1, "gpus": 2, "reasons": Counter({"Priority": 1}), "wait": 60}},
                 "dashboard_url": "https://grafana.example/"}  # fmt: skip
-        cfg = {"idle_util_threshold": 5, "idle_hours": 2, "cancel_after_hours": 6}
-        idle = [dict(jobs[0], util_peak=0.0, state={"since": -9000, "notified": None})]
+        cfg = {"idle_util_threshold": 5, "idle_hours": 2, "idle_cancel": "enforce"}
+        idle = [dict(jobs[0], util_peak=0.0, state={"since": -9000})]
         text, summary = report.status_card(data, cfg)
         thread = report.hour_record(data, cfg, jobs[:1], [("n1", ["carol"]), ("n2", [])])
         sample = report.day_sample(data, jobs[:1])
@@ -101,15 +101,13 @@ class Language(unittest.TestCase):
         self.assertShown("day summary", day)
         for _, blocks in thread:
             self.assertShown("thread", blocks)
-        for kind in report.IDLE_LEADS:
-            self.assertShown(kind, report.idle_text(kind, idle, cfg, 0))
+        self.assertShown("idle cancel", report.idle_text(idle, cfg, 0))
         self.assertKorean("text", text)
         self.assertKorean("card", strings(summary))
         self.assertKorean("day summary", strings(day))
         for _, blocks in thread:
             self.assertKorean("thread", strings(blocks))
-        for kind in report.IDLE_LEADS:
-            self.assertKorean(kind, report.idle_text(kind, idle, cfg, 0))
+        self.assertKorean("idle cancel", report.idle_text(idle, cfg, 0))
 
     def test_the_weekly_summary(self):
         rows = [{"user": "alice", "held": 120, "idle": 90}, {"user": "bob", "held": 10, "idle": 0}]

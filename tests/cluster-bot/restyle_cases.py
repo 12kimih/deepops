@@ -355,6 +355,16 @@ def idle_late(pkg):
     return [{**m, "ts": f"{LATE}.000000"} for m in line(pkg, "\n".join(lines))]
 
 
+def todays_idle_late(pkg):
+    """idle_late's last look (the notice before the idle cancel, until 2026-12-14: its
+    copies in the DM log keep it), from the pieces it was made of."""
+    since = LATE - 6 * HOUR
+    at = pkg.dates.moment(since + CFG["cancel_after_hours"] * HOUR, LATE)
+    lines = ["  - GPU 유휴: 6시간째", f"  - 최근 {CFG['idle_hours']:g}시간 최대 사용률: 1%",
+             f"  - 자동 취소 예정: {at} (유휴 지속 시)"]  # fmt: skip
+    return [{**m, "ts": f"{LATE}.000000"} for m in line(pkg, "\n".join(lines))]
+
+
 # The bot's (cluster_bot) records and requests in the administrators' channel.
 BANS = [{"ip": "192.0.2.7", "host": "login1", "jail": "sshd", "since": "1970-01-08 12:00"},
         {"ip": "198.51.100.9", "host": "login1", "jail": "sshd", "since": "1970-01-08 13:00"}]  # fmt: skip
@@ -538,7 +548,12 @@ FROM = {
                            "from then): another language, not another look"),
 }  # fmt: skip
 # Today's message for a case whose renderer the code no longer has: what took its place.
-TODAY = {"hour-line": todays_hour_line, "details": todays_details, "io-dm": todays_io_dm}
+TODAY = {
+    "hour-line": todays_hour_line,
+    "details": todays_details,
+    "io-dm": todays_io_dm,
+    "idle-late": todays_idle_late,
+}
 
 
 def posted(case, pkg):

@@ -116,9 +116,9 @@ class Part:
 
 
 RULES = (
-    Rule("gpu-idle", IDLE_JOB, "notice, cancel", "usage_report",
+    Rule("gpu-idle", IDLE_JOB, "cancel", "usage_report",
          ("slurm_usage_report_idle_hours", "slurm_usage_report_idle_util_threshold",
-          "slurm_usage_report_cancel_after_hours"),
+          "cluster_cancel_idle_gpus"),
          "usage gpu", "policy/rules/#gpu-idle"),
     Rule("disk", "스토리지 한도", "notice, hold", "disk_report",
          ("cluster_user_warn_fraction", "disk_quota_filesystems", "submit_holds_disk"),
@@ -293,7 +293,8 @@ def reason(error):
 
 def gpu_idle(user, cfg, jobs_data, prom, now):
     """The caller's running GPU jobs that usage_report would call idle (analyze), and
-    whether a cancel follows (cancel_after_hours)."""
+    whether the cancel takes them (cancel: the rule's enforcement mode; a config written
+    before 2026-12-14 has cancel_after_hours instead, above 0 for a cancel)."""
     from . import usage_report
 
     rule = cfg.get("gpu_idle")
@@ -303,7 +304,7 @@ def gpu_idle(user, cfg, jobs_data, prom, now):
         return unknown("gpu-idle", NO_PROMETHEUS)
     window = float(rule["idle_hours"]) * 3600
     threshold = float(rule["idle_util_threshold"])
-    cancel = float(rule.get("cancel_after_hours") or 0)
+    cancel = rule.get("cancel") or ("enforce" if rule.get("cancel_after_hours") else "off")
     running, _ = usage_report.parse_jobs(jobs_data, now)
     mine = [j for j in running if j["user"] == user and j["gpus"]]
     limit = usage_report.idle_rule(rule)
@@ -314,11 +315,13 @@ def gpu_idle(user, cfg, jobs_data, prom, now):
     if not idle:
         return row("gpu-idle", text, limit, "ok")
     ids = ", ".join(j["label"] for j in idle)
-    if cancel:
-        when = tr("GPU 유휴 {hours:g}시간에 자동 취소 ({ids})").format(hours=cancel, ids=ids)
+    if cancel == "enforce":
+        when = tr("GPU 유휴 {hours:g}시간에 자동 취소 ({ids})").format(hours=window / 3600, ids=ids)
         return row("gpu-idle", text, limit, "act", when, jobs=[j["id"] for j in idle])
-    # Nobody told (none): the jobs, and no notice promised.
-    when = tr("알림 ({ids})").format(ids=ids) if tells(cfg) else ids
+    from .enforcement import REPORT_ONLY
+
+    # On report a cancel not in force is said as that; off, the jobs alone.
+    when = f"{tr(REPORT_ONLY)} ({ids})" if cancel == "report" else ids
     return row("gpu-idle", text, limit, "warn", when, jobs=[j["id"] for j in idle])
 
 

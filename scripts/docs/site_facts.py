@@ -182,7 +182,6 @@ PUBLIC = {
         "warn_fraction",
         "inodes_per_tib",
         "idle_hours",
-        "cancel_after_hours",
         "leave_grace_days",
         "shared_stale_days",
         "shared_grace_days",
@@ -277,10 +276,9 @@ POLICY = {
     "grace_days": "cluster_user_grace_days",
     "warn_fraction": "cluster_user_warn_fraction",
     "inodes_per_tib": "disk_quota_inodes_per_tib",  # the files a TiB of a limit allows
-    # The rules on jobs leaving their GPUs idle (roles/slurm_usage_report): after idle_hours, a job cancelled
-    # after cancel_after_hours (0: never, the docs say not active).
+    # The rule on jobs leaving their GPUs idle (roles/slurm_usage_report): idle after
+    # idle_hours, cancelled then where cluster_cancel_idle_gpus is enforce (the register).
     "idle_hours": "slurm_usage_report_idle_hours",
-    "cancel_after_hours": "slurm_usage_report_cancel_after_hours",
     "leave_grace_days": "people_leave_grace_days",
     # The shared data's cleanup (roles/shared_space): an entry no one read for
     # shared_stale_days is announced, and removed shared_grace_days after.

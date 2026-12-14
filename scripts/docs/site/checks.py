@@ -185,8 +185,6 @@ def typed_forms(data):
     forms |= {names[k] for k in ("title", "title_ko") if names.get(k)}
     forms |= {f"{p['stale_days']}일", f"{p['grace_days']}일", f"{round(p['warn_fraction'] * 100)}%"}
     forms |= {f"{p['idle_hours']}시간"}
-    if p.get("cancel_after_hours"):
-        forms |= {f"{p['cancel_after_hours']}시간"}
     forms |= set(blocks.login_parts(data))
     forms |= {v for v in ((data.get("chat") or {}).get("channels") or {}).values() if v}
     if (data.get("bot") or {}).get("command"):

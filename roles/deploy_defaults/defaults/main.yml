@@ -222,6 +222,10 @@ cluster_end_processes_outside_jobs: enforce
 # A person's Docker container outside Slurm on a computing node, once it has run a minute
 # (roles/host_evidence): stopped, never removed.
 cluster_stop_containers: enforce
+# A job whose GPUs all stayed idle slurm_usage_report_idle_hours (batch or interactive
+# alike, roles/slurm_usage_report_defaults): cancelled in the run that finds it, its
+# owner told after (roles/slurm_usage_report). Announce the policy.
+cluster_cancel_idle_gpus: enforce
 # A job holding a number of GPUs on a node outside gpus_per_node
 # (slurm_job_submit_policy), which a job no filter saw can: cancelled
 # (roles/slurm_usage_report).

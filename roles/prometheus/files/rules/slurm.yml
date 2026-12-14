@@ -317,7 +317,7 @@ groups:
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # The fields are there, but the host's GPU numbering does not show which GPU each of
       # Slurm's indexes is (host_gpu:dcgm_slurm_device:info above): its GPUs are left out
-      # of every join with Slurm, so the idle notices and cancel never judge its jobs and
+      # of every join with Slurm, so the idle cancel never judges its jobs and
       # the alerts on GPUs outside Slurm do not watch it.
       - alert: GpuSlurmIndexUnproven
         expr: |
@@ -340,7 +340,7 @@ groups:
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # The same in part: a node whose jobs hold more GPUs than have a job's utilisation
       # (job_device:*), whatever breaks the join (the mapping, the job metrics). Those GPUs'
-      # idleness is not watched, so no notice or cancel reaches their jobs, silently.
+      # idleness is not watched, so no cancel reaches their jobs, silently.
       # A job starting or ending leaves a gap for a minute or two; none held 30 minutes.
       - alert: JobGpusNotWatched
         expr: |
@@ -356,7 +356,7 @@ groups:
           summary: "{{ $value }} GPUs allocated on {{ $labels.host }}, fewer watched for idleness"
           description: >-
             Jobs there hold GPUs that have no job utilisation (job_device:dcgm_gpu_util_ratio:max),
-            so their idleness is neither noticed nor cancelled: check the Slurm GPU metrics and
+            so their idleness is never cancelled: check the Slurm GPU metrics and
             host_gpu:dcgm_slurm_device:info for the host.
           # evidence: fact('GPUs allocated: {value}');
           #   rows('Watched', 'count(job_device:dcgm_gpu_util_ratio:max{host=%q})', '{value}', by='host', none='none');

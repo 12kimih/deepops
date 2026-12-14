@@ -104,18 +104,18 @@ class Timeline(unittest.TestCase):
 
 
 class IdleGpu(Timeline):
-    """Docs: cancelled in the run that finds the GPUs idle cancel_after_hours, told after;
-    while the cancel is later than idle_hours, told from idle_hours by the hourly tier."""
+    """Docs: cancelled in the run that finds the GPUs idle idle_hours, told after, nothing
+    before (owner 2026-12-14)."""
 
-    IDLE, AFTER = 2, 6
+    IDLE = 2
 
-    def run_from(self, idle_from, after=None):
-        """Hourly runs of a job busy until IDLE_FROM, cancelled at AFTER hours idle
-        (default AFTER): when it was cancelled."""
+    def run_from(self, idle_from):
+        """Hourly runs of a job busy until IDLE_FROM, cancelled at IDLE hours idle: when it
+        was cancelled."""
         job = record(7, "RUNNING", nodes="gpu1", gres_detail=["gpu:a10:1(IDX:0)"], start_time=value(int(MIDNIGHT)),
                      user_name="alice")  # fmt: skip
         ctld, cancelled = Controller(job), []
-        cfg = {**test_report.CONFIG, "notice_repeat_hours": REPEAT, "idle_hours": self.IDLE, "idle_util_threshold": 0, "cancel_after_hours": after or self.AFTER,
+        cfg = {**test_report.CONFIG, "notice_repeat_hours": REPEAT, "idle_hours": self.IDLE, "idle_util_threshold": 0, "idle_cancel": "enforce",
                "state_file": f"{self.d}/state.json", "user_map": {"alice": "UALICE"}}  # fmt: skip
         Path(f"{self.d}/c.json").write_text(json.dumps(cfg))
 
@@ -151,17 +151,9 @@ class IdleGpu(Timeline):
                     self.assertEqual(report.main(), 0)
         return cancelled
 
-    def test_told_hourly_then_cancelled_at_the_settings_time_once(self):
+    def test_the_run_that_first_finds_it_idle_cancels_it_and_tells_after(self):
         start = MIDNIGHT + 3 * HOUR
-        self.assertEqual(self.run_from(start), [start + self.AFTER * HOUR])
-        hours = [((t - start) / HOUR, kind) for t, _, kind in Chat.sent]
-        self.assertEqual(hours[:-1], [(h, "idle") for h in range(self.IDLE, self.AFTER)], "hourly")
-        self.assertEqual(hours[-1], (self.AFTER, "idle-cancelled"), "nothing after it")
-
-    def test_by_default_the_run_that_first_finds_it_idle_cancels_it(self):
-        """The roles' default: cancel_after_hours is idle_hours. No DM before the cancel."""
-        start = MIDNIGHT + 3 * HOUR
-        self.assertEqual(self.run_from(start, after=self.IDLE), [start + self.IDLE * HOUR])
+        self.assertEqual(self.run_from(start), [start + self.IDLE * HOUR])
         self.assertEqual(
             [((t - start) / HOUR, kind) for t, _, kind in Chat.sent], [(self.IDLE, "idle-cancelled")]
         )
@@ -169,7 +161,7 @@ class IdleGpu(Timeline):
     def test_never_sooner_than_the_setting_between_two_runs(self):
         start = MIDNIGHT + 3 * HOUR + 20 * MIN
         [when] = self.run_from(start)
-        self.assertTrue(self.AFTER * HOUR <= when - start < (self.AFTER + 1) * HOUR)
+        self.assertTrue(self.IDLE * HOUR <= when - start < (self.IDLE + 1) * HOUR)
 
 
 class SharedDiskIo(Timeline):

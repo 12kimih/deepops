@@ -10,13 +10,8 @@ slurm_usage_report_idle_hours: 2
 # Above zero, so a job that touches its GPUs now and then to look busy still counts idle.
 slurm_usage_report_idle_util_threshold: 5
 
-# Cancel any job (batch or interactive alike) whose GPUs sat idle this long (0 = never,
-# else idle_hours or more), in the run that finds it (cluster_tools.ladder: no notice
-# comes before it). The owner is told after by DM where the cluster tells people
-# (cluster_person_notices, roles/deploy_defaults), else the administrators' record of
-# notices has it. By default the run that first finds a job idle cancels it; idle_hours
-# is the grace. Announce the policy.
-slurm_usage_report_cancel_after_hours: "{{ slurm_usage_report_idle_hours }}"
+# Whether such a job is cancelled is cluster_cancel_idle_gpus (roles/deploy_defaults):
+# the run that finds it idle idle_hours cancels it, no notice before (owner 2026-12-14).
 
 # The I/O rule. A person holds a measured export (io_fairness_models, roles/io_defaults)
 # while their share of the disk time behind it, their jobs on every node and their

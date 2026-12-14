@@ -19,9 +19,9 @@ DATA = {
                "inodes_per_tib": 3000000},
     "terms": [{"id": "idle_job", "use": "GPU 유휴 잡", "not": []}],
     "rules": [
-        {"id": "gpu-idle", "title": "GPU 유휴 잡", "action": "notice, cancel", "check": "tool part",
+        {"id": "gpu-idle", "title": "GPU 유휴 잡", "action": "cancel", "check": "tool part",
          "anchor": "policy/rules/#gpu-idle", "active": True,
-         "values": {"slurm_usage_report_idle_hours": 2, "slurm_usage_report_cancel_after_hours": 6}},
+         "values": {"slurm_usage_report_idle_hours": 2, "cluster_cancel_idle_gpus": "enforce"}},
         {"id": "scratch-purge", "title": "/scratch 정리", "action": "purge", "check": "tool", "active": True,
          "anchor": "policy/rules/#scratch", "values": {"scratch_space_stale_days": 60, "scratch_space_grace_days": 14}},
         {"id": "ssh-rate", "title": "SSH 접속 빈도", "action": "notice, refuse", "check": "tool", "active": True,
@@ -77,30 +77,26 @@ class Blocks(unittest.TestCase):
             if r["id"] == rule_id else r for r in DATA["rules"]])  # fmt: skip
 
     def test_the_idle_rule_says_whether_a_cancel_is_active(self):
-        on = self.ruled("gpu-idle")
-        off = self.ruled("gpu-idle", slurm_usage_report_cancel_after_hours=0)
-        self.assertEqual(blocks.idle_rule(on), "잡이 할당받은 GPU를 **모두 쓰지 않으면** **2시간**부터 알려 드리고, "
-                         "**6시간째에 자동으로 취소**하고 알려 드립니다. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
-        self.assertIn("**2시간**부터 알려 드립니다.", blocks.idle_rule(off))
-        self.assertNotIn("취소", blocks.idle_rule(off))
-        hourly = dict(on, rules=[dict(r, repeat_hours=1.0) for r in on["rules"]])
-        self.assertIn("**2시간**부터 1시간마다 알려 드리고", blocks.idle_rule(hourly))
+        """Owner 2026-12-14: no notice before the cancel; it comes at the idle hours and is
+        told after. On report or off the rule says where the person sees the jobs."""
+        self.assertEqual(blocks.idle_rule(self.ruled("gpu-idle")), "잡이 할당받은 GPU를 **2시간 동안 모두 쓰지 않으면** "
+                         "**자동으로 취소**하고 알려 드립니다. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
+        self.assertEqual(blocks.idle_figures(self.ruled("gpu-idle"))["cancel"], "2시간")
+        for mode in ("report", "off"):
+            said = blocks.idle_rule(dict(self.ruled("gpu-idle", cluster_cancel_idle_gpus=mode),
+                                         commands={**DATA["commands"], **NobodyTold.USAGE}))  # fmt: skip
+            self.assertIn("**2시간**부터 `usage gpu`에 표시됩니다", said)
+            self.assertNotIn("취소", said)
+            self.assertNotIn(
+                "cancel", blocks.idle_figures(self.ruled("gpu-idle", cluster_cancel_idle_gpus=mode))
+            )
 
-    def test_a_cancel_when_found_idle_is_one_sentence_and_one_notice(self):
-        found = self.ruled("gpu-idle", slurm_usage_report_cancel_after_hours=2)
-        self.assertEqual(blocks.idle_rule(found), "잡이 할당받은 GPU를 **2시간 동안 모두 쓰지 않으면** **자동으로 취소**하고 "
-                         "알려 드립니다. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
-        self.assertEqual(blocks.idle_figures(found)["cancel"], "2시간")
-
-    def test_the_idle_rule_claims_no_channel_and_follows_the_register(self):
-        """How the owner of a job leaving its GPUs idle is told is the cluster's (a DM); the
-        rule never names one. A register whose action holds no notice says the report only
-        lists the job, and a rule the cluster does not run says so."""
+    def test_the_idle_rule_claims_no_channel(self):
+        """How the owner of a job is told is the cluster's (a DM); the rule never names one,
+        and a rule the cluster does not run says so."""
         told = blocks.idle_rule(self.ruled("gpu-idle"))
-        self.assertIn("알려 드리고", told)
         self.assertNotIn("DM", told)
         self.assertNotIn("멘션", told)
-        self.assertIn("리포트에 표시되고", blocks.idle_rule(self.ruled("gpu-idle", action="cancel")))
         self.assertIn("알리거나 취소하지 않습니다", blocks.idle_rule(self.ruled("gpu-idle", active=False)))
 
     def test_a_rule_is_stated_from_the_registers_values(self):
@@ -297,7 +293,7 @@ class Blocks(unittest.TestCase):
         not the rules page's sentence."""
         self.assertEqual(
             [blocks.body(DATA, f"rule:gpu-idle:{f}") for f in ("told", "cancel", "level")],
-            ["2시간\n", "6시간\n", "0%\n"],
+            ["2시간\n", "2시간\n", "0%\n"],
         )
         limited = dict(DATA, login={"cpus": 8, "memory_gib": 64, "tasks": 4096})
         self.assertEqual(
@@ -777,7 +773,7 @@ class NobodyTold(unittest.TestCase):
                     self.assertNotIn(promise, text)
         self.assertEqual(
             blocks.body(d, "rule:gpu-idle"),
-            "잡이 할당받은 GPU를 **모두 쓰지 않으면** **6시간째에 알림 없이 자동으로 취소**합니다. "
+            "잡이 할당받은 GPU를 **모두 쓰지 않으면** **2시간째에 알림 없이 자동으로 취소**합니다. "
             "한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n",
         )
         self.assertIn("**14일 뒤**에 알림 없이 정리합니다", blocks.body(d, "rule:scratch-purge"))
@@ -789,7 +785,7 @@ class NobodyTold(unittest.TestCase):
 
     def test_no_figure_of_a_notice_step(self):
         d = self.data()
-        self.assertEqual(blocks.body(d, "rule:gpu-idle:cancel"), "6시간\n")
+        self.assertEqual(blocks.body(d, "rule:gpu-idle:cancel"), "2시간\n")
         for gone in ("rule:gpu-idle:warn", "rule:io-heavy:lead"):
             with self.subTest(block=gone), self.assertRaises(SystemExit):
                 blocks.body(d, gone)
@@ -807,7 +803,7 @@ class NobodyTold(unittest.TestCase):
             blocks.told(self.data())
 
     def test_without_a_cancel_the_rule_is_shown_where_one_looks(self):
-        d = self.data(**{"gpu-idle": {"slurm_usage_report_cancel_after_hours": 0}})
+        d = self.data(**{"gpu-idle": {"cluster_cancel_idle_gpus": "report"}})
         self.assertIn("`usage gpu`에 표시됩니다", blocks.body(d, "rule:gpu-idle"))
 
 

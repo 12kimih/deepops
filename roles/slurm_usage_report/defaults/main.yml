@@ -44,14 +44,13 @@ slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
 # The report links the site facts' dashboard_url (cluster_tools_lib, from
 # grafana_root_url), read on the host through cluster_tools.site; empty drops the link.
 
-# The thresholds of the rule on jobs leaving their GPUs idle (idle_hours, idle_util_threshold,
-# cancel_after_hours) and the I/O rule's (io_share, io_minutes, io_busy):
+# The thresholds of the rule on jobs leaving their GPUs idle (idle_hours,
+# idle_util_threshold) and the I/O rule's (io_share, io_minutes, io_busy):
 # roles/slurm_usage_report_defaults, which `usage` reads too (cluster_tools.rules).
-# The run that finds a job idle cancel_after_hours cancels it, then tells its owner by
-# DM. A job idle and not cancelled (the cancel off, or later than idle_hours) gets its
-# owner a DM, once per person for all of them, then by the resource tier while any
-# stays idle (slurm_usage_report_notice_repeat_hours). The day message's hourly line
-# names them as text. Each DM of the rule states its criterion and what was measured of
+# The run that finds a job idle idle_hours cancels it (cluster_cancel_idle_gpus on
+# enforce), then tells its owner by DM, one for the run's jobs; nothing comes before
+# (owner 2026-12-14), and on report the journal says it once. The day message's hourly
+# line names them as text. Each DM of the rule states its criterion and what was measured of
 # each job (cluster_tools.usage_report.idle_text): the words are the tool's, as every
 # other rule's; a site sets the thresholds.
 

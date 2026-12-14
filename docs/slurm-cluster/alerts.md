@@ -1760,17 +1760,17 @@ A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports
 
 Evidence: NVML index and minor number, GPUs Slurm configures.
 
-Why: The fields are there, but the host's GPU numbering does not show which GPU each of Slurm's indexes is (host_gpu:dcgm_slurm_device:info above): its GPUs are left out of every join with Slurm, so the idle notices and cancel never judge its jobs and the alerts on GPUs outside Slurm do not watch it.
+Why: The fields are there, but the host's GPU numbering does not show which GPU each of Slurm's indexes is (host_gpu:dcgm_slurm_device:info above): its GPUs are left out of every join with Slurm, so the idle cancel never judges its jobs and the alerts on GPUs outside Slurm do not watch it.
 
 ### JobGpusNotWatched
 
 {value} GPUs allocated on {host}, fewer watched for idleness (severity `warning`, after `30m`)
 
-Jobs there hold GPUs that have no job utilisation (job_device:dcgm_gpu_util_ratio:max), so their idleness is neither noticed nor cancelled: check the Slurm GPU metrics and host_gpu:dcgm_slurm_device:info for the host.
+Jobs there hold GPUs that have no job utilisation (job_device:dcgm_gpu_util_ratio:max), so their idleness is never cancelled: check the Slurm GPU metrics and host_gpu:dcgm_slurm_device:info for the host.
 
 Evidence: GPUs allocated, Watched, Jobs holding its GPUs, Units.
 
-Why: The same in part: a node whose jobs hold more GPUs than have a job's utilisation (job_device:*), whatever breaks the join (the mapping, the job metrics). Those GPUs' idleness is not watched, so no notice or cancel reaches their jobs, silently. A job starting or ending leaves a gap for a minute or two; none held 30 minutes.
+Why: The same in part: a node whose jobs hold more GPUs than have a job's utilisation (job_device:*), whatever breaks the join (the mapping, the job metrics). Those GPUs' idleness is not watched, so no cancel reaches their jobs, silently. A job starting or ending leaves a gap for a minute or two; none held 30 minutes.
 
 ### SlurmNodeOutOfService
 
