@@ -35,7 +35,9 @@ them, as the [Lmod docs](https://lmod.readthedocs.io/en/latest/030_installing.ht
   shell started without a login reads the listed files and no other, through the role's
   hook at the top of `/etc/bash.bashrc` (which Ubuntu's bash reads in an interactive
   shell without a login and for a command sshd runs, bash(1) INVOCATION) and of
-  `/etc/zsh/zshenv` (every zsh): another package's file in `/etc/profile.d` may print,
+  `/etc/zsh/zshenv` (every zsh; the RHEL family's bash reads no system file then, and
+  the skeleton's `~/.bashrc` reads `/etc/bashrc`, which reads all of `/etc/profile.d`
+  with its output dropped): another package's file in `/etc/profile.d` may print,
   and a byte before a command's output breaks scp, rsync and git over ssh. A login skips
   the hook (it read the files already), and so does `zsh -f`. The last listed file,
   `zz-cluster-environment.sh` (`roles/login_shells`), exports `CLUSTER_ENVIRONMENT`
@@ -53,9 +55,21 @@ them, as the [Lmod docs](https://lmod.readthedocs.io/en/latest/030_installing.ht
   user-path suite (`scripts/validation/validate_user_paths.py`) checks every variable,
   `module` and that nothing else is printed, per shell (`env_<shell>_login`,
   `env_<shell>_command`) and for a real command over ssh (`env_ssh_command`).
-
-A script must start with `#!/bin/bash` (bash reads `BASH_ENV`; `#!/bin/sh` does not).
-A cron job has no session: begin it with `. /etc/profile.d/z00_lmod.sh`.
+- A script reads no startup file: a bash script and `bash -c` read the file `BASH_ENV`
+  names, which Lmod's init exports in every session, and bash as `sh` reads none but
+  takes the `module` function Lmod's bash init exports. So a `#!/bin/bash` script has
+  `module` wherever it starts from a session, and a `#!/bin/sh` script only when started
+  from bash: a zsh exports no function (Lmod's "Bash Shell Scripts").
+- A job takes the submitting shell's environment, `BASH_ENV` with it. A task whose
+  environment names no Lmod the node has (submitted from cron or a cleared environment,
+  `--export=NIL`, or from a host whose Lmod is installed elsewhere) gets the node's
+  init as its `BASH_ENV` from the task prolog (`task-prolog.d/55-lmod`, `roles/slurm`),
+  so its bash batch script and srun steps define `module` and read the node's module
+  path. `validate_user_paths.py` proves the job's shells (`job_module_shells`) and an
+  `sh` started from a bash login (`env_sh_from_bash`); `lmod-shell-check.py` the latter
+  on every deploy.
+- A cron job has no session and no prolog: begin it with `. /etc/profile.d/z00_lmod.sh`,
+  or run its script as `bash -l script`.
 
 DeepOps also provides tooling for managing Environment Modules with a general build
 framework, EasyBuild, plus a dedicated `nvidia_cuda_toolkit` role for CUDA. EasyBuild

@@ -30,6 +30,18 @@ upstreams:
         source: "man:bash(1)"
         code: [roles/user_environment_defaults/vars/main.yml#user_environment_system_rc, roles/login_shells/molecule/default/verify.yml, roles/lmod/files/lmod-shell-check.py]
         verdict: conforms
+      - id: bash-env
+        text: >-
+          bash(1), INVOCATION: "When bash is started non-interactively, to run a shell
+          script, for example, it looks for the variable BASH_ENV in the environment [...]
+          and uses the expanded value as the name of a file to read and execute"; "A
+          non-interactive shell invoked with the name sh does not attempt to read any other
+          startup files". A job's bash reads no system file, so the task prolog gives a task
+          without a usable BASH_ENV the node's Lmod init there; an sh script has `module`
+          only from the function a bash session exported.
+        source: "man:bash(1)"
+        code: [roles/slurm/templates/etc/slurm/task-prolog.d/55-lmod, roles/lmod/files/lmod-shell-check.py]
+        verdict: conforms
       - id: zsh-zshenv
         text: >-
           zsh(1): "Commands are first read from /etc/zshenv; this cannot be overridden", and
@@ -67,3 +79,4 @@ upstreams:
         code: [roles/login_shells/vars/main.yml#login_shells_startup]
     commands:
       - {command: "ssh NODE module avail (a command without a login, bash or zsh)", needs: [bash-ssh-command, zsh-zshenv]}
+      - {command: "sbatch job.sh (#!/bin/bash, module load ...)", needs: [bash-env]}

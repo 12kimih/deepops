@@ -19,7 +19,8 @@ import subprocess
 import sys
 import tempfile
 
-# How each shell starts: (case, argv after the shell). "ssh" is a command run over ssh:
+# How each shell starts: (case, argv after the shell). A zsh exports no function, so an
+# sh script started from one has no `module` (Lmod's "Bash Shell Scripts"): not a case. "ssh" is a command run over ssh:
 # stdin a socket and SSH_CLIENT set, which is how bash recognizes it. The starts without
 # a login, which read the system file roles/login_shells hooks (or the user's own).
 CASES = {
@@ -28,6 +29,8 @@ CASES = {
         ("interactive", ["-i", "-c"]),
         ("ssh command", ["-c"]),
         ("script started from a login", ["-l", "-c", "bash -c {cmd}"]),
+        # bash as sh reads no BASH_ENV: the function Lmod's bash init exports defines it.
+        ("sh script started from a login", ["-l", "-c", "sh -c {cmd}"]),
     ],
     "zsh": [
         ("login", ["-l", "-c"]),

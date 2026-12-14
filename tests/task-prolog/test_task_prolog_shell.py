@@ -12,6 +12,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATES = ROOT / "roles/slurm/templates/etc/slurm"
 SHEBANG = "#!{{ slurm_task_shell }} sh\n"
@@ -84,6 +86,62 @@ class ImageRdma(unittest.TestCase):
 
     def test_the_prolog_lets_a_parts_message_through(self):
         self.assertIn("print ", (TEMPLATES / "task-prolog.sh").read_text().split("grep -E", 1)[1])
+
+
+class Lmod(unittest.TestCase):
+    """task-prolog.d/55-lmod: a task whose environment names no Lmod this node has (a job
+    submitted from cron or a cleared environment, or from a host whose Lmod is elsewhere:
+    2026-12-15, a head node's OpenHPC Lmod, which the nodes lack) reads this node's, so its
+    bash batch script and srun steps define `module`."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        files = yaml.safe_load((ROOT / "roles/user_environment_defaults/vars/main.yml").read_text())
+        name = files["user_environment_files"]["lmod"]
+        self.init = self.root / name
+        # Lmod's init, as far as a script sees it: it defines module.
+        self.init.write_text('module() { echo module "$@"; }\n')
+        text = (TEMPLATES / "task-prolog.d/55-lmod").read_text().removeprefix(SHEBANG)
+        text = text.replace("{{ user_environment_files.lmod }}", name)
+        self.assertIn(f"'/etc/profile.d/{name}'", text)
+        self.part = self.root / "part"
+        self.part.write_text(text.replace("/etc/profile.d/", f"{self.root}/"))
+
+    def run_part(self, **env):
+        shell = [busybox, "sh"] if (busybox := shutil.which("busybox")) else ["sh"]
+        done = subprocess.run([*shell, str(self.part)], env={"PATH": os.environ["PATH"], **env},
+                              capture_output=True, text=True, check=True)  # fmt: skip
+        self.assertEqual(done.stderr, "")
+        return done.stdout
+
+    def test_a_task_without_lmod_or_with_one_this_node_lacks_reads_the_nodes(self):
+        want = f"export BASH_ENV={self.init}\n"
+        self.assertEqual(self.run_part(), want)
+        self.assertEqual(self.run_part(BASH_ENV=""), want)
+        self.assertEqual(self.run_part(BASH_ENV="/opt/elsewhere/lmod/lmod/init/bash"), want)
+
+    def test_a_bash_env_this_node_has_is_left_alone(self):
+        own = self.root / "my-bash-env"
+        own.write_text("")
+        self.assertEqual(self.run_part(BASH_ENV=str(own)), "")
+        self.assertEqual(self.run_part(BASH_ENV=str(self.init)), "")
+
+    def test_a_node_or_container_without_the_init_sets_nothing(self):
+        self.init.unlink()
+        self.assertEqual(self.run_part(), "")
+
+    @unittest.skipUnless(shutil.which("bash"), "bash not installed")
+    def test_a_bash_script_and_bash_c_then_define_module(self):
+        line = self.run_part().strip()
+        name, value = line.removeprefix("export ").split("=", 1)
+        script = self.root / "job.sh"
+        script.write_text("#!/bin/bash\nmodule load x\n")
+        env = {"PATH": os.environ["PATH"], name: value}
+        for argv in (["bash", str(script)], ["bash", "-c", "module load x"]):
+            with self.subTest(argv=argv[1]):
+                done = subprocess.run(argv, env=env, capture_output=True, text=True, check=True)
+                self.assertEqual(done.stdout, "module load x\n")
 
 
 if __name__ == "__main__":

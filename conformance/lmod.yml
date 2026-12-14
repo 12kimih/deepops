@@ -12,7 +12,7 @@ upstreams:
     roles: [lmod]
     release_notes: https://github.com/TACC/Lmod/releases
     documents:
-      - {url: https://lmod.readthedocs.io/en/latest/030_installing.html, title: Installing Lmod (9.5.1 docs/source/030_installing.rst), read: 2026-12-10}
+      - {url: https://lmod.readthedocs.io/en/latest/030_installing.html, title: Installing Lmod (9.5.1 docs/source/030_installing.rst), read: 2026-12-15}
       - {url: https://lmod.readthedocs.io/en/latest/070_standard_modules.html, title: Providing a standard set of modules for all users (9.5.1 docs/source/070_standard_modules.rst), read: 2026-12-12}
       - {url: https://lmod.readthedocs.io/en/latest/130_spider_cache.html, title: System spider cache (9.5.1 docs/source/130_spider_cache.rst), read: 2026-12-10}
       - {url: https://github.com/TACC/Lmod/blob/9.5.1/README.new, title: "README.new (9.0 to 9.5.1; the release notes, the GitHub releases of 9.5 and 9.5.1 have none)", read: 2026-12-10}
@@ -72,6 +72,16 @@ upstreams:
         text: '"The module command should be available for login shells, interactive shells, and non-interactive shells. The command `ssh YOUR_HOST module list` should work."'
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
         code: [roles/login_shells/tasks/hooks.yml#Read the cluster's environment in each shell started without a login, roles/login_shells/vars/main.yml#login_shells_startup, roles/lmod/tasks/present.yml#Check every shell finds this Lmod]
+        verdict: conforms
+      - id: bash-scripts
+        text: '"Bash shell scripts, unlike Csh or Zsh scripts, do not source any system or user files. Instead, if the environment variable, BASH_ENV is set and points to a file then this file is sourced before the start of bash script. So by default Lmod sets BASH_ENV to point to the bash script which defines the module command." A job takes the submitting shell''s BASH_ENV; one whose BASH_ENV is unset or names a file the node lacks (submitted without Lmod, or from a host whose Lmod is elsewhere) is given the node''s init by the task prolog.'
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/slurm/templates/etc/slurm/task-prolog.d/55-lmod, scripts/validation/validate_user_paths.py]
+        verdict: conforms
+      - id: sh-scripts
+        text: '"even if /bin/sh points to /bin/bash bash runs in a compatibility mode and doesn''t honor BASH_ENV. To combat this Lmod exports the definition of the module command. This means that even /bin/sh scripts will have the module command defined when run by a Bash User. However, a Csh or Zsh user [...] won''t have the module command defined if they run a sh script."'
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/files/lmod-shell-check.py, scripts/validation/validate_user_paths.py]
         verdict: conforms
       - id: profile-d-for-non-login
         text: '"Bash under Ubuntu": bash.bashrc should source all /etc/profile.d/*.sh for non-login shells, and zshenv all of /etc/profile.d/*.sh; the role''s hooks source only z00_lmod.sh.'

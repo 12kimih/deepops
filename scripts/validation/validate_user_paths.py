@@ -602,6 +602,23 @@ for _shell in SHELLS:
     )
 
 
+@step("env_sh_from_bash", "local")
+def env_sh_from_bash(ctx):
+    """A `#!/bin/sh` script started from a bash login has `module`: bash as sh reads no
+    BASH_ENV, but takes the function Lmod's bash init exports (Lmod's "Bash Shell
+    Scripts"; a zsh session exports none)."""
+    if not LMOD_INIT.exists():
+        raise Skip(f"{LMOD_INIT} is absent (roles/lmod not deployed here)")
+    bash = shutil.which("bash", path="/usr/bin:/bin")
+    if not bash:
+        raise Skip("bash is not installed")
+    script = 'sh -c "module --version" 2>&1'
+    rc, out, err = ctx.run([bash, "-l", "-c", script], timeout=60, env=ctx.clean_env())
+    if "Modules based on Lua" not in out + err:
+        raise Fail(f"`sh -c module` from a bash login: {last_line(err or out) or f'exit {rc}'}")
+    return "module in sh started from a bash login"
+
+
 @step("env_ssh_command", "local")
 def env_ssh_command(ctx):
     """A command over ssh to this host, as sshd runs it (the caller's own login shell,
@@ -1274,6 +1291,7 @@ JOB_DOCS = {
     "job_mpi_pmix": "srun --mpi=pmix starts two ranks",
     "job_ssh_adopt": "SSH into the job's node lands in the job's cgroup",
     "job_modules": "module load cuda and nvcc work inside a job",
+    "job_module_shells": "module in the batch script's bash and sh, an srun step, and a step without Lmod",
     "job_uv_tmp": "the packed uv environment unpacks into the job's /tmp and runs",
     "job_enroot": "enroot import, create, start and remove inside a job",
     "job_apptainer": "apptainer pull of the small image into a SIF file, and exec from it",
@@ -1366,6 +1384,42 @@ job_step(
     ' && echo "compiled=1"',
     judge_keys(compiled="1"),
     covers=[r"module load cuda(/\S+)?"],
+)
+# `module` in the job's own shells, not a login's (Lmod's "Bash Shell Scripts"): a bash
+# batch script and `bash -c` read BASH_ENV, which the submitting session exported; a
+# `#!/bin/sh` script has the function a bash session exported (none from a zsh one); a
+# step whose environment brings no Lmod reads the node's (the task prolog's 55-lmod).
+MODULE_SHELLS_PROBE = (
+    f"[ -r {LMOD_INIT} ] || {{ echo lmod=absent; exit 0; }};"
+    """ t='module --version 2>&1 | grep -q "Modules based on Lua" && echo 1 || echo 0';"""
+    ' echo "batch_bash=$(bash -c "$t")"; echo "batch_sh=$(sh -c "$t")";'
+    ' echo "step_bash=$(srun --overlap -n1 bash -c "$t")";'
+    ' echo "step_no_lmod=$(srun --overlap -n1 --export=HOME,PATH,USER bash -c "$t")"'
+)
+
+
+def judge_module_shells(ctx, text, rc):
+    said = dict(ln.split("=", 1) for ln in text.splitlines() if re.match(r"\w+=", ln))
+    if said.get("lmod") == "absent":
+        raise Skip(f"{LMOD_INIT} is absent on the node (roles/lmod not deployed there)")
+    want = ["batch_bash", "step_bash", "step_no_lmod"]
+    # Lmod exports the function from bash alone: a zsh session's sh script has none.
+    if any(k.startswith("BASH_FUNC_module") for k in os.environ):
+        want.insert(1, "batch_sh")
+    missing = [k for k in want if said.get(k) != "1"]
+    if missing or rc != 0:
+        raise Fail(
+            ("exit %d; " % rc if rc else "") + "no `module` in: " + ", ".join(missing or [last_line(text)])
+        )
+    return "module in " + ", ".join(want)
+
+
+job_step(
+    "job_module_shells",
+    "job-cpu",
+    MODULE_SHELLS_PROBE,
+    judge_module_shells,
+    covers=[r"srun( --?\S+)* (bash|sh) -c .*"],
 )
 job_step(
     "job_uv_tmp",

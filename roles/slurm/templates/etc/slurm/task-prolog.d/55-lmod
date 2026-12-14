@@ -1,0 +1,17 @@
+#!{{ slurm_task_shell }} sh
+# Lmod in a task whose environment brings none this node has. A bash script or `bash -c`
+# reads no system file, only the file BASH_ENV names (bash(1), INVOCATION), which Lmod's
+# init exports in every session so its bash scripts define `module` (Lmod's "Bash Shell
+# Scripts"); a job takes it from the shell it was submitted from. A job submitted from
+# one without Lmod (cron, a cleared environment, --export=NIL) has none, and one from a
+# host whose Lmod is installed elsewhere names a file this node lacks: its batch script
+# and srun steps would find no `module`. Such a task reads this node's init
+# (roles/lmod, its link in /etc/profile.d), which reads the node's module path when the
+# task has none and defines `module`. A BASH_ENV this node has, Lmod's or the user's own,
+# is left alone, and a node or container without the init sets nothing.
+init='/etc/profile.d/{{ user_environment_files.lmod }}'
+[ -r "$init" ] || exit 0
+if [ -n "${BASH_ENV:-}" ] && [ -r "$BASH_ENV" ]; then
+    exit 0
+fi
+echo "export BASH_ENV=$init"

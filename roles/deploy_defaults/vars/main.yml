@@ -259,7 +259,9 @@ deepops_component_registry:
       - env_zsh_login
       - env_zsh_command
       - env_ssh_command
+      - env_sh_from_bash
       - job_modules
+      - job_module_shells
     rules:
       - {switch: "{{ slurm_install_lmod }}", group: slurm-cluster}
       - {switch: "{{ server_enable_lmod }}", group: server-cluster}
