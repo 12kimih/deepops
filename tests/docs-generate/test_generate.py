@@ -202,8 +202,9 @@ class SiteTests(unittest.TestCase):
         )
 
     def test_a_setting_resolves_through_defaults_and_templates(self):
-        # people_leave_grace_days defaults to "{{ cluster_user_stale_days }}".
-        self.assertEqual(self.value("setting:people_leave_grace_days"), "30")
+        # people_leave_keep_days defaults to "{{ cluster_user_stale_days }}".
+        self.assertEqual(self.value("setting:people_leave_keep_days"), "30")
+        self.assertEqual(self.value("setting:people_leave_grace_days"), "14")
         self.assertEqual(self.value("setting:fail2ban_settings.findtime:span"), "2일")
         self.assertEqual(self.value("setting:fail2ban_settings.bantime:span", "en"), "forever")
 

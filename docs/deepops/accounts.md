@@ -162,7 +162,7 @@ roster gains it as `status: left`. A person's `uidNumber` or `gidNumber`, or the
 group's, is never changed: the run stops before any change instead
 ([A person's own group](#a-persons-own-group)).
 Someone leaving has `ends:` (their last day) and keeps logging in for
-`people_leave_grace_days` (60, `cluster_user_stale_days`) more days: the entry's `shadowExpire` and the local
+`people_leave_grace_days` (14) more days: the entry's `shadowExpire` and the local
 account's expiry are that day, both from `people_login_ends` (one derivation,
 `people_login_expires` in plugins/filter/people.py), so login stops then without a deploy.
 The entry's `pwdEndTime` is 00:00 UTC of the same day: from then the server itself

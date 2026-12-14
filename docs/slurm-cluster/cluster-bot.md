@@ -94,7 +94,7 @@ in `accounts-welcomed.json`). Slack only: these facts never go to the public doc
 Before a person's last day (`ends` in the roster) the bot DMs them
 `cluster_bot_leave_remind_days` before (14, 7 and 1 days by default, the same
 `cluster_bot_remind_days`): new jobs stop after that day, login stops
-`people_leave_grace_days` later, so files are to be moved before then. The dates come from
+`people_leave_grace_days` (14 days) later, so files are to be moved before then. The dates come from
 the roster as deployed (`people_leaving` in `plugins/filter/people.py`, the same
 derivation the accounts apply), so a changed `ends` reaches the bot with the next `--tags
 people` run and its countdown starts over. A stage the deadline was already inside when

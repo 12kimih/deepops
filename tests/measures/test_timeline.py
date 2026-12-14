@@ -358,10 +358,8 @@ class MembershipEnd(Timeline):
     people_leave_grace_days after the end. The bot reminds before."""
 
     def test_reminded_then_held_from_the_day_after(self):
-        self.assertEqual(
-            defaults("people_defaults")["people_leave_grace_days"], "{{ cluster_user_stale_days }}"
-        )
-        grace = STALE
+        grace = defaults("people_defaults")["people_leave_grace_days"]
+        self.assertEqual(grace, 14)
         end = MIDNIGHT + 30 * DAY
         person = {"ends": time.strftime("%Y-%m-%d", time.localtime(end))}
         leaving = people.people_leaving({"alice": {**person, "state": "active"}}, grace)

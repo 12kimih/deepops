@@ -77,7 +77,7 @@ class Facts(unittest.TestCase):
             (30, 3),
             "the shared data's cleanup, from the site's stale_days and the default grace",
         )
-        self.assertEqual(every["policy"]["leave_grace_days"], 30, "a template over the site's stale_days")
+        self.assertEqual(every["policy"]["leave_grace_days"], 14, "a number of its own, not the stale days")
         self.assertIsNone(every["chat"]["admin_group"], "a template is Ansible's to resolve")
         self.assertEqual(
             every["quotas"]["hosts"], {"node1": {"filesystems": {"/data": {"block_hard": "1T"}}}}
