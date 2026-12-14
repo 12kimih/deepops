@@ -278,7 +278,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 # Who is in which account, with a member's own limits, comes from the people roster
 # (slurm_accounting_users below, merged into the file's users).
 #slurm_accounting_file: "{{ inventory_dir }}/files/slurm/accounting.yml"  # example
-#slurm_accounting_users: "{{ people | people_accounting }}"  # example
+#slurm_accounting_users: "{{ people_roster | people_accounting }}"  # example
 
 # --- Keeping server-specific settings out of git -----------------------------
 # The outer deepops repo ignores config/ (.gitignore: /config*/), so site data and

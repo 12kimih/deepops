@@ -107,7 +107,7 @@ class Derive(unittest.TestCase):
 
     def test_accounting_users(self):
         self.assertEqual(
-            people.people_accounting(self.p),
+            people.people_accounting({"people": self.p}),
             {
                 "alice": {
                     "accounts": {"admin": {"qos": ["high_a", "low", "urgent"]}, "team-a": {}},
@@ -139,7 +139,47 @@ class Derive(unittest.TestCase):
         p = copy.deepcopy(self.p)
         p["carol"].update(roles=["admin"], accounts={"team-a": {}})
         self.assertNotIn("carol", people.people_with_role(p, "admin"))
-        self.assertNotIn("carol", people.people_accounting(p))
+        self.assertNotIn("carol", people.people_accounting({"people": p}))
+
+    def test_member_accounts_are_every_members_under_their_own(self):
+        roster = {
+            "member_accounts": {"cpu": {}, "gpu": {"qos": ["low"]}},
+            "member_default_account": "cpu",
+            "people": {
+                "erin": {"uid": 1010},
+                "finn": {"uid": 1011, "accounts": {"gpu": {"qos": ["low", "lab"]}, "admin": {}}},
+                "gail": {"uid": 1012, "status": "left"},
+            },
+        }
+        self.assertEqual(
+            people.people_accounting(roster),
+            {
+                "erin": {"accounts": {"cpu": {}, "gpu": {"qos": ["low"]}}, "default_account": "cpu"},
+                "finn": {
+                    "accounts": {"cpu": {}, "gpu": {"qos": ["low", "lab"]}, "admin": {}},
+                    "default_account": "cpu",
+                },
+            },
+        )
+
+    def test_member_accounts_are_checked(self):
+        base = {"roles": {"admin": {}}, "several_accounts": ["admin"], "people": {"erin": {"uid": 1010}}}
+        ok = {**base, "member_accounts": {"cpu": {}, "gpu": {}}, "member_default_account": "cpu"}
+        self.assertEqual(people.check(ok), [])
+        self.assertIn(
+            "member_default_account: required with several member_accounts",
+            people.check({**base, "member_accounts": {"cpu": {}, "gpu": {}}}),
+        )
+        self.assertIn(
+            "member_default_account: lab is not one of member_accounts",
+            people.check({**ok, "member_default_account": "lab"}),
+        )
+        # An account of their own beyond everyone's is a second share, for admins alone.
+        extra = copy.deepcopy(ok)
+        extra["people"]["erin"]["accounts"] = {"team": {}}
+        self.assertTrue([x for x in people.check(extra) if "several accounts are for admin" in x])
+        extra["people"]["erin"]["roles"] = ["admin"]
+        self.assertEqual(people.check(extra), [])
 
     def test_disk_quotas_are_the_default_under_each_persons_own(self):
         default = {"block_hard": "20G"}
@@ -517,6 +557,17 @@ class OwnGroup(unittest.TestCase):
         made = people.roster_project_new(added.text, "vision", ["alice"], gid_min=2002)
         self.assertEqual((made.gid, made.read_gid), (2006, 2007))
 
+    def test_a_new_member_needs_no_account_where_every_member_has_theirs(self):
+        roster = ("member_accounts: {cpu: {}, gpu: {}}\nmember_default_account: cpu\n"
+                  "people:\n  alice: {uid: 2001}\n")  # fmt: skip
+        for account in (None, "gpu"):
+            added = yaml.safe_load(people.roster_add(roster, "bob", account).text)["people"]["bob"]
+            self.assertNotIn("accounts", added, "everyone's accounts are not written again")
+        added = yaml.safe_load(people.roster_add(roster, "bob", "admin").text)["people"]["bob"]
+        self.assertEqual(added["accounts"], {"admin": {}})
+        with self.assertRaises(people.EditError):
+            people.roster_add("people:\n  alice: {uid: 2001}\n", "bob")
+
     def test_the_accounts_carry_the_own_group(self):
         accounts = people.people_local_accounts(self.MIGRATED)
         self.assertEqual({n: (a["uid"], a["gid"]) for n, a in accounts.items()},
@@ -652,7 +703,7 @@ class ExampleConfig(unittest.TestCase):
     def test_roster_fills_the_accounting_spec(self):
         acct = in_tree.load("roles/slurm/library/slurm_accounting.py")
         spec = yaml.safe_load((ROOT / "config.example" / "files" / "slurm" / "accounting.yml").read_text())
-        spec["users"] = {**(spec.get("users") or {}), **people.people_accounting(EXAMPLE["people"])}
+        spec["users"] = {**(spec.get("users") or {}), **people.people_accounting(EXAMPLE)}
         users = acct.desired_users(spec, acct.desired_accounts(spec), {})
         self.assertEqual(sorted(users), ["alice", "bob", "dave"])
         self.assertEqual(users["alice"]["default_account"], "team-a")
@@ -661,8 +712,8 @@ class ExampleConfig(unittest.TestCase):
     def test_a_members_limit_flows_from_the_roster(self):
         acct = in_tree.load("roles/slurm/library/slurm_accounting.py")
         spec = yaml.safe_load((ROOT / "config.example" / "files" / "slurm" / "accounting.yml").read_text())
-        roster = copy.deepcopy(EXAMPLE["people"])
-        roster["bob"]["accounts"] = {"team-a": {"max_jobs": 4}}
+        roster = copy.deepcopy(EXAMPLE)
+        roster["people"]["bob"]["accounts"] = {"team-a": {"max_jobs": 4}}
         spec["users"] = people.people_accounting(roster)
         users = acct.desired_users(spec, acct.desired_accounts(spec), {})
         self.assertEqual(users["bob"]["associations"]["team-a"]["max_jobs"], 4)
@@ -817,7 +868,7 @@ class Leaving(unittest.TestCase):
 
     def test_a_person_past_their_end_has_no_association_and_no_role(self):
         today = "2026-11-22"
-        self.assertEqual(sorted(people.people_accounting(self.ROSTER, today)), ["now", "soon"])
+        self.assertEqual(sorted(people.people_accounting({"people": self.ROSTER}, today)), ["now", "soon"])
         self.assertEqual(people.people_with_role(self.ROSTER, "admin", today), ["now", "soon"])
         self.assertEqual(people.people_uids(self.ROSTER, "admin", today), [1001, 1002])
         self.assertIn("past", people.people_active(self.ROSTER), "the account itself stays")

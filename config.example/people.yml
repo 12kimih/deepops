@@ -50,6 +50,12 @@ member_keys: [slack]
 # Only these roles may be in several Slurm accounts: each association has its own fair
 # share, so a second account would double a person's.
 several_accounts: [admin]
+# Accounts every member holds, under their own (their options for one win): where the
+# submit policy charges each job by the kind of node it runs on
+# (slurm_job_submit_policy.accounts), so no one chooses. Then a member's own accounts
+# beyond these are the several_accounts roles' alone.
+#member_accounts: {cpu: {}, gpu: {}}
+#member_default_account: cpu
 
 # Names no person may have: the directories under the home root that are no one's home
 # (the shared space, roles/shared_space).

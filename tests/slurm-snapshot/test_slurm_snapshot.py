@@ -597,7 +597,7 @@ class Config(unittest.TestCase):
         acct = snap.accounting_module()
         full = {
             **self.spec,
-            "users": snap._load("plugins/filter/people.py", "p").people_accounting(self.roster["people"]),
+            "users": snap._load("plugins/filter/people.py", "p").people_accounting(self.roster),
         }
         self.assertEqual(acct.check_tres_limits(full, ["gres/gpu"], False), [])
         acct.desired_users(full, acct.desired_accounts(full), {})
@@ -637,7 +637,7 @@ class Config(unittest.TestCase):
         gpu = next(p for p in g["slurm_partitions"] if p["PartitionName"] == "gpu")
         self.assertEqual(gpu["Nodes"], "node[01-02]")
         self.assertEqual(gpu["AllowQos"], "low,high")
-        self.assertEqual(g["slurm_accounting_users"], "{{ people | people_accounting }}")
+        self.assertEqual(g["slurm_accounting_users"], "{{ people_roster | people_accounting }}")
         node = yaml.safe_load((self.out / "host_vars" / "node01.yml").read_text())
         self.assertEqual(node["slurm_node_conf"]["SocketsPerBoard"], 2)
         self.assertNotIn("Sockets", node["slurm_node_conf"])

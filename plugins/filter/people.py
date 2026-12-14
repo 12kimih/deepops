@@ -10,6 +10,11 @@ A roster file declares the roles a site uses and the people:
     several_accounts: [admin]     # optional: only these roles may be in several Slurm
                                   # accounts (each association has its own fair share,
                                   # so a second one doubles a person's); absent: anyone
+    member_accounts: {cpu: {}, gpu: {}}  # optional: the Slurm accounts every member
+                                  # holds, under their own (a person's options for one
+                                  # win); for accounts jobs do not choose between, such
+                                  # as one per kind of node the submit policy charges
+    member_default_account: cpu   # with several member_accounts: their default
     reserved_logins: [shared]     # optional: names no person may have, such as a
                                   # directory under the home root that is no one's home
     projects:                     # optional: collaboration folders (roles/shared_space)
@@ -135,7 +140,17 @@ SITE_KEYS = ("roles", "report")
 # tests/accounts holds these to).
 UID_MIN = 1000
 UID_MAX = 60000
-TOP_KEYS = {"roles", "attributes", "member_keys", "several_accounts", "reserved_logins", "projects", "people"}
+TOP_KEYS = {
+    "roles",
+    "attributes",
+    "member_keys",
+    "several_accounts",
+    "member_accounts",
+    "member_default_account",
+    "reserved_logins",
+    "projects",
+    "people",
+}
 # A project's roles, most rights first: owners manage it (people, roles, purpose) and
 # read and write, members read and write, viewers read.
 PROJECT_ROLES = ("owners", "members", "viewers")
@@ -349,18 +364,35 @@ def people_shells(people, default="/bin/bash"):
     return sorted({p.get("shell") or default for p in _active(people).values()} | {default})
 
 
-def people_accounting(people, today=None):
-    """{login: {accounts, default_account}} for members with Slurm accounts (nobody past
+def _accounts(roster, person):
+    """PERSON's Slurm accounts, {account: options}: the roster's member_accounts, then
+    their own, whose options for an account win key by key."""
+    out = {a: dict(o or {}) for a, o in ((roster or {}).get("member_accounts") or {}).items()}
+    for a, o in ((person or {}).get("accounts") or {}).items():
+        out[a] = {**out.get(a, {}), **(o or {})}
+    return out
+
+
+def _default_account(roster, person):
+    """PERSON's default account: their own, else the roster's member_default_account."""
+    return (person or {}).get("default_account") or (roster or {}).get("member_default_account")
+
+
+def people_accounting(roster, today=None):
+    """{login: {accounts, default_account}} for the members of ROSTER (people_check's
+    result) with Slurm accounts: their own and the roster's member_accounts (nobody past
     their end: no new jobs while they take their files away).
 
     This is the `users` part of a slurm_accounting spec.
     """
     out = {}
-    for n, p in sorted(_member(people, today).items()):
-        if p.get("accounts"):
-            u = {"accounts": {a: o or {} for a, o in p["accounts"].items()}}
-            if p.get("default_account"):
-                u["default_account"] = p["default_account"]
+    for n, p in sorted(_member((roster or {}).get("people"), today).items()):
+        accounts = _accounts(roster, p)
+        if accounts:
+            u = {"accounts": accounts}
+            default = _default_account(roster, p)
+            if default and len(accounts) > 1:
+                u["default_account"] = default
             out[n] = u
     return out
 
@@ -447,6 +479,17 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=()):
     for role in several or []:
         if role not in roles:
             problems.append(f"several_accounts: unknown role {role}")
+    shared = roster.get("member_accounts") or {}
+    if not isinstance(shared, dict):
+        problems.append("member_accounts: must be a mapping of account -> options")
+        shared = {}
+    for account, options in shared.items():
+        problems += _accounting_spec().member_problems(options, f"member_accounts.{account}")
+    shared_default = roster.get("member_default_account")
+    if shared_default is not None and shared_default not in shared:
+        problems.append(f"member_default_account: {shared_default} is not one of member_accounts")
+    if shared_default is None and len(shared) > 1:
+        problems.append("member_default_account: required with several member_accounts")
     reserved = _names(roster, "reserved_logins", "names", problems, absent=[])
     uids = {}
     reserved_folded = {logins.fold(r): r for r in reserved}
@@ -522,12 +565,16 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=()):
             accounts = {}
         for account, options in accounts.items():
             problems += _accounting_spec().member_problems(options, f"{where}.accounts.{account}")
+        held_accounts = set(shared) | set(accounts) if status == "active" else set(accounts)
         default = p.get("default_account")
-        if default is not None and (not isinstance(default, str) or default not in accounts):
+        if default is not None and (not isinstance(default, str) or default not in held_accounts):
             problems.append(f"{where}.default_account: {default} is not one of its accounts")
-        if default is None and len(accounts) > 1:
+        if default is None and shared_default is None and len(held_accounts) > 1:
             problems.append(f"{where}.default_account: required with several accounts")
-        if several is not None and len(accounts) > 1 and not set(held) & set(several):
+        # member_accounts are everyone's alike, so they double no one's share against
+        # another's: what counts is a person's own beyond them.
+        own = len(set(accounts) - set(shared)) + (1 if shared else 0)
+        if several is not None and own > 1 and not set(held) & set(several):
             problems.append(
                 f"{where}.accounts: several accounts are for {', '.join(several) or 'nobody'} "
                 "(several_accounts): each association is its own fair share"
@@ -536,7 +583,7 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=()):
             for key in ("roles", "accounts"):
                 if p.get(key):
                     problems.append(f"{where}.{key}: must be empty for someone who has left")
-        elif accounts:
+        elif held_accounts:
             for key in member_keys:
                 if p.get(key) in (None, ""):
                     problems.append(f"{where}.{key}: required for an active Slurm user")
@@ -999,18 +1046,22 @@ class NewProject(NamedTuple):
     read_gid: int
 
 
-def roster_add(text, login, account, name=None, slack=None, reserved=(), accounts=None, uid_min=UID_MIN):
+def roster_add(text, login, account=None, name=None, slack=None, reserved=(), accounts=None, uid_min=UID_MIN):
     """TEXT (a roster file) with LOGIN added in ACCOUNT, and the UID given: the next after
     the roster's, never one taken_ids holds (a UID, a person's or a project's GID, one in
     RESERVED: system account IDs), so it is free as a UID and as a GID: the new person's
-    group has their UID (no gid written). ACCOUNTS, when given, the declared Slurm
-    accounts. The person goes beside their neighbours and every other line and comment
-    stays. An Added; EditError unless the result passes check()."""
+    group has their UID (no gid written). ACCOUNT may be left out, or be one of them, where
+    the roster's member_accounts give every member theirs. ACCOUNTS, when given, the
+    declared Slurm accounts. The person goes beside their neighbours and every other line
+    and comment stays. An Added; EditError unless the result passes check()."""
     from ruamel.yaml.comments import CommentedMap
 
-    if accounts is not None and account not in accounts:
+    if account is not None and accounts is not None and account not in accounts:
         raise EditError(f"account {account} is not declared in the Slurm accounting file")
     rt, doc = _round_trip(text)
+    shared = doc.get("member_accounts") or {}
+    if account is None and not shared:
+        raise EditError("an account is needed: the roster gives members none (member_accounts)")
     roster = doc["people"]
     if login in roster:
         raise EditError(f"{login} is already in the roster")
@@ -1024,8 +1075,9 @@ def roster_add(text, login, account, name=None, slack=None, reserved=(), account
         entry["name"] = name
     if slack:
         entry["slack"] = slack
-    entry["accounts"] = CommentedMap({account: CommentedMap()})
-    entry["accounts"][account].fa.set_flow_style()
+    if account is not None and account not in shared:
+        entry["accounts"] = CommentedMap({account: CommentedMap()})
+        entry["accounts"][account].fa.set_flow_style()
     roster.insert(sum(1 for other in roster if str(other) < login), _text(login), entry)
     return Added(_dump_checked(rt, doc, uid_min), uid)
 

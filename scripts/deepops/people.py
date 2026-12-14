@@ -4,7 +4,7 @@
 Usage (from the deepops directory):
   uv run scripts/deepops/people.py check                 # config.example and config rosters
   uv run scripts/deepops/people.py check FILE [FILE ...]
-  uv run scripts/deepops/people.py add FILE LOGIN --account TEAM [--name NAME] [--slack ID]
+  uv run scripts/deepops/people.py add FILE LOGIN [--account TEAM] [--name NAME] [--slack ID]
   uv run scripts/deepops/people.py leave FILE LOGIN [--ends YYYY-MM-DD]
   uv run scripts/deepops/people.py import --passwd FILE --group FILE --groups OUT
       [--uid-min N] [--uid-max N] [--home-root DIR] [--shell PATH] > people-draft.yml
@@ -15,7 +15,8 @@ the people_check filter, so a roster that passes here is one the deploy accepts.
 add and leave are the one way the roster is edited, by a person or by the cluster bot
 (an account request becomes a pull request of their change): add gives the next free
 UID (after the roster's, never a system account's), an account declared in the
-Slurm accounting file (slurm_accounting_file in the config), keeps the people in order and the
+Slurm accounting file (slurm_accounting_file in the config; none needed where the roster's
+member_accounts give every member theirs), keeps the people in order and the
 file's comments; leave --ends sets someone's last day (they keep their account for the
 grace period, people_leave_grace_days), and leave alone makes them `status: left` at
 once with no roles or accounts, keeping the entry so the UID stays reserved. Either writes nothing unless the result passes
@@ -136,7 +137,9 @@ def add(path, login, account, name=None, slack=None):
     )
     if done is None:
         return 1
-    print(f"added {login} (uid {done.uid}, account {account})")
+    print(
+        f"added {login} (uid {done.uid}, " + (f"account {account})" if account else "the members' accounts)")
+    )
     return 0
 
 
@@ -172,7 +175,9 @@ def main(argv):
         parser.add_argument("file", type=Path)
         parser.add_argument("login")
         if argv[0] == "add":
-            parser.add_argument("--account", required=True)
+            parser.add_argument(
+                "--account", help="needed unless the roster's member_accounts give every member theirs"
+            )
             parser.add_argument("--name")
             parser.add_argument("--slack")
             args = parser.parse_args(argv)

@@ -1091,7 +1091,7 @@ class Draft:
 
     def verify(self, spec, roster, db):
         problems = self.people.check(roster)
-        full = {**spec, "users": self.people.people_accounting(roster["people"])}
+        full = {**spec, "users": self.people.people_accounting(roster)}
         tracked = [t for t in self.config.get("accountingstoragetres", "").split(",") if t]
         errors = self.acct.check_tres_limits(full, tracked or None, False)
         cluster = self.cluster or "cluster"  # one name for every command, as the module's
@@ -1507,7 +1507,7 @@ def config(snapshot, passwd_text, out, homes_exist=None, group_text=None):
         group_text += (
             "# The accounting drafted beside this file, members from the roster.\n"
             'slurm_accounting_file: "{{ inventory_dir }}/files/slurm/accounting.yml"\n'
-            'slurm_accounting_users: "{{ people | people_accounting }}"\n'
+            'slurm_accounting_users: "{{ people_roster | people_accounting }}"\n'
         )
         write(
             "group_vars/slurm-cluster.yml",

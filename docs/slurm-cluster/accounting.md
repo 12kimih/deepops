@@ -2,7 +2,7 @@
 
 QoS, the account tree and every association's limits are declared in one file,
 `slurm_accounting_file` (`config.example/files/slurm/accounting.yml`), and the people
-in them come from the roster (`slurm_accounting_users: "{{ people | people_accounting }}"`,
+in them come from the roster (`slurm_accounting_users: "{{ people_roster | people_accounting }}"`,
 [accounts.md](../deepops/accounts.md)). `playbooks/slurm-cluster/slurm.yml --tags
 accounting` makes the accounting database match it with `sacctmgr`
 (`roles/slurm/library/slurm_accounting.py`); with `--check --diff` it shows the
@@ -28,6 +28,10 @@ accounts:
 
 A person's own association settings are those of their roster entry,
 `accounts: {team-a: {max_jobs: 2}}`, checked by `people.py check` with the same table.
+Accounts every member holds alike, such as one per kind of node that the submit policy
+charges (`slurm_job_submit_policy.accounts`), are the roster's `member_accounts`
+(with `member_default_account`): a person added to the roster gets them, one who leaves
+loses them, and a person's own options for one of them win.
 
 ## What each key means
 
