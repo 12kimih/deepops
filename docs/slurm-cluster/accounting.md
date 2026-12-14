@@ -147,6 +147,28 @@ Besides `parent` (root by default) and `members`:
 | `organization` | `Organization` | text | left as it is |
 <!-- END GENERATED: accounting-fields:account -->
 
+## What the deploy removes
+
+What the file and the roster do not list is reported (`unmanaged`) and left alone, and
+`slurm_accounting_prune: true` deletes all of it. Without prune, three kinds go anyway,
+so a person or a team taken out leaves nothing:
+
+- **A listed user's other associations.** The roster states each person's accounts in
+  full: an account taken from them (`people.py account <login> --remove A`) ends at the
+  deploy, after their default account has moved to one they keep.
+- **The associations of the people who left or are past their end**
+  (`slurm_accounting_revoke`, by default `people | people_former`). Leaving every account
+  here, the user goes as a whole on this cluster, and sacctmgr removes the user's record
+  too once no cluster holds an association of theirs.
+- **An unlisted account left empty**: no member, and no sub-account that stays. It goes
+  with its record (`delete account where name=A`), or on this cluster alone where another
+  cluster in the database still has it. A user or account record that holds no
+  association on any cluster goes as well: what removing an account with its members, or
+  an account on one cluster, leaves behind.
+
+A user's jobs keep running: an association they still run under is kept, with a warning,
+and goes at the next deploy.
+
 ## From a cluster deepops did not build
 
 `scripts/deepops/slurm_snapshot.py config` drafts this file and the roster's accounts

@@ -9,7 +9,11 @@ description:
     and runs only the sacctmgr commands that close the difference. Supports check
     mode and diff mode.
   - Entities missing from I(spec) are reported in C(unmanaged) and left alone unless
-    I(prune) is true.
+    I(prune) is true, but for three kinds that go whatever I(prune) says, so a person
+    or a team taken out leaves nothing: an association of a user the spec states (in
+    I(spec) or I(revoke)) that the spec does not list, an account the spec does not
+    list that is left with no association below it, and a user or account record
+    that holds no association on any cluster.
 options:
   spec:
     description:
@@ -68,6 +72,13 @@ options:
         C(require_qos_tiers: true) in I(spec), the module fails when association
         priority, fairshare and age could lift a job past the next QoS tier."
     type: dict
+  revoke:
+    description:
+      - Users whose associations here all go, those I(spec) does not list: people who
+        left or are past their end (the people_former filter).
+    type: list
+    elements: str
+    default: []
   preempted_grace_time:
     description:
       - Seconds a preempted job gets to stop cleanly (SIGTERM, then SIGKILL), for each
@@ -194,12 +205,16 @@ class DefaultAccount(NamedTuple):
     account: str
 
 
-def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=(), preempted_grace_time=None):
+def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=(), preempted_grace_time=None,
+         elsewhere=None, orphans=None):  # fmt: skip
     """The sacctmgr argument lists that make the database match spec, and what is unmanaged.
     The associations of the users in REVOKE that spec does not want are deleted even
-    without PRUNE: people who left (people_former), whose access ends on the day. A
-    default account is a DefaultAccount, resolved by commands() once the users' current
-    defaults are read."""
+    without PRUNE: people who left (people_former), whose access ends on the day; so are
+    those spec does not list of a user it lists, an unlisted account left with nothing
+    below it, and the records of ORPHANS (assoc_scope: none of their own anywhere). An
+    account goes with its record unless ELSEWHERE (assoc_scope) says it has associations
+    on another cluster; without ELSEWHERE, on this cluster alone. A default account is a
+    DefaultAccount, resolved by commands() once the users' current defaults are read."""
     where_cluster = [f"cluster={cluster}"]
     cmds = []
     want_qos = desired_qos(spec, preempted_grace_time)
@@ -279,22 +294,27 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
             if (u, a) != (ROOT, ROOT) and a not in want_users.get(u, {}).get("associations", {})
         ),
     }
-    revoke = set(revoke)
+    # The users whose every association the spec states: those it lists and those it
+    # revokes. An association of theirs it does not list goes whatever prune says: an
+    # account taken from a person in the roster ends at the deploy.
+    managed = set(want_users) | set(revoke)
     going = {}
     for item in unmanaged["associations"]:
         user, account = item.split("@")
-        if prune or user in revoke:
+        if prune or user in managed:
             going.setdefault(user, []).append(account)
     for user, accounts in sorted(going.items()):
         # Slurm will not remove a user's default account while the user stays ("You can
         # not remove the default account of a user"): one who leaves every account here
-        # goes as a whole, on this cluster.
+        # goes as a whole, on this cluster. sacctmgr then removes the user's record too
+        # where no association is left on any cluster (user_functions.c, "Remove user if
+        # no associations left").
         if user not in want_users and set(accounts) == set(cur_users.get(user, {})):
             cmds.append(["delete", "user", "where", f"name={user}", *where_cluster])
             continue
         for account in accounts:
             cmds.append(["delete", "user", "where", f"name={user}", f"account={account}", *where_cluster])
-    unmanaged["associations"] = [i for i in unmanaged["associations"] if i.split("@")[0] not in revoke]
+    unmanaged["associations"] = [i for i in unmanaged["associations"] if i.split("@")[0] not in managed]
 
     # Account settings last, children before parents, once every member below has its
     # own and the departing ones are gone: Slurm checks an association's default QoS
@@ -306,14 +326,66 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
         sets = assoc_sets(want_accounts[name], cur_accounts.get(name), account_level=True)
         if sets:
             cmds.append(["modify", "account", "where", f"name={name}", *where_cluster, "set", *sets])
+    # Children before parents: Slurm refuses to delete an account that still has some.
+    doomed = emptied_accounts(unmanaged["accounts"], cur_accounts, cur_users, going, prune)
+    for name in [a for a in reversed(ordered_accounts(cur_accounts)) if a in doomed]:
+        cmds.append(delete_account(name, cluster, elsewhere is None or name in elsewhere["accounts"]))
+    unmanaged["accounts"] = [a for a in unmanaged["accounts"] if a not in doomed]
+    # Records that hold no association on any cluster: what an account's removal with
+    # its members leaves of a user, and a removal on one cluster of an account.
+    orphans = orphans or {}
+    for name in sorted(set(orphans.get("accounts", ())) - set(want_accounts) - {ROOT}):
+        cmds.append(["delete", "account", "where", f"name={name}"])
+    for name in sorted(set(orphans.get("users", ())) - set(want_users) - {ROOT}):
+        cmds.append(["delete", "user", "where", f"name={name}"])
     if prune:
-        # Children before parents: Slurm refuses to delete an account that still has some.
-        doomed = set(unmanaged["accounts"])
-        for name in [a for a in reversed(ordered_accounts(cur_accounts)) if a in doomed]:
-            cmds.append(["delete", "account", "where", f"name={name}", *where_cluster])
         for name in unmanaged["qos"]:
             cmds.append(["delete", "qos", "where", f"name={name}"])
     return cmds, unmanaged
+
+
+def emptied_accounts(unlisted, cur_accounts, cur_users, going, prune):
+    """The accounts of UNLISTED (those here the spec does not list) to delete: all of them
+    with PRUNE, else each left with no member once the associations of GOING ({user:
+    [account]}) are deleted, and no sub-account that stays."""
+    if prune:
+        return set(unlisted)
+    gone = {(u, a) for u, accounts in going.items() for a in accounts}
+    held = {a for u, assocs in cur_users.items() for a in assocs if (u, a) not in gone}
+    doomed = set(unlisted) - held
+    while True:
+        kept = {
+            a for a in doomed if any(v["parent"] == a and c not in doomed for c, v in cur_accounts.items())
+        }
+        if not kept:
+            return doomed
+        doomed -= kept
+
+
+def delete_account(name, cluster, elsewhere):
+    """The command that deletes account NAME here: in CLUSTER alone where it has
+    associations ELSEWHERE, else its record too. With a cluster sacctmgr deletes the
+    associations alone and keeps the account's record (account_functions.c: a cluster is
+    an association condition, so slurmdb_associations_remove)."""
+    if elsewhere:
+        return ["delete", "account", "where", f"name={name}", f"cluster={cluster}"]
+    return ["delete", "account", "where", f"name={name}"]
+
+
+def assoc_scope(everywhere_text, account_text, user_text, cluster):
+    """(elsewhere, orphans) from the associations of every cluster (EVERYWHERE_TEXT,
+    format=cluster,account,user), the account records and the user records: the accounts
+    and users with associations on another cluster than CLUSTER, and the records that
+    hold no association anywhere. {"accounts": set, "users": set} each."""
+    every = rows(everywhere_text, "cluster,account,user")
+    other = [r for r in every if r["cluster"].lower() != cluster.lower()]
+    elsewhere = {"accounts": {r["account"] for r in other}, "users": {r["user"] for r in other if r["user"]}}
+    orphans = {
+        "accounts": {r["account"] for r in rows(account_text, ACCOUNT_FIELDS)}
+        - {r["account"] for r in every},
+        "users": {r["user"] for r in rows(user_text, "user")} - {r["user"] for r in every if r["user"]},
+    }
+    return elsewhere, orphans
 
 
 def priority_layout(spec, weights, flags):
@@ -505,12 +577,18 @@ def converge(module):
 
     where = [f"cluster={cluster}"]
     cur_qos = current_qos(read("show", "qos", f"format={QOS_FIELDS}"))
+    account_text = read("show", "account", f"format={ACCOUNT_FIELDS}")
     cur_accounts, cur_users = current_assocs(
         # wopl: limits only where they are set, not propagated from parents; otherwise an
         # inherited max_submit_jobs or priority reads as the child's own and gets cleared.
         read("show", "assoc", *where, "wopl", f"format={ASSOC_FIELDS}"),
-        read("show", "account", f"format={ACCOUNT_FIELDS}"),
+        account_text,
     )
+    # Every cluster's associations (no cluster= reads them all) and every user's record.
+    elsewhere, orphans = assoc_scope(
+        read("show", "assoc", "format=cluster,account,user"), account_text, read("show", "user", "format=user"),
+        cluster,
+    )  # fmt: skip
     default_accounts = {
         r["user"]: r["defaultaccount"]
         for r in rows(
@@ -528,6 +606,8 @@ def converge(module):
             module.params["prune"],
             module.params["revoke"],
             module.params["preempted_grace_time"],
+            elsewhere,
+            orphans,
         )
     except ValueError as exc:
         module.fail_json(msg=str(exc))

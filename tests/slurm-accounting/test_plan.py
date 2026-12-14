@@ -327,6 +327,65 @@ class Plan(unittest.TestCase):
         self.assertNotIn("bob@a", unmanaged["associations"])
         self.assertIn("alice@a", unmanaged["associations"])
 
+    def test_an_account_taken_from_a_listed_user_goes_without_prune(self):
+        # The roster is where a person's accounts are changed: the one taken away ends at
+        # the deploy, after the user's default has moved to one that stays.
+        s = copy(SPEC)
+        s["accounts"]["a"]["members"] = ["alice"]
+        s["accounts"]["lab"]["members"] = ["bob"]
+        cmds, unmanaged = acct.plan(s, *current(), CLUSTER)
+        gone = ["delete", "user", "where", "name=bob", "account=a", f"cluster={CLUSTER}"]
+        self.assertIn(gone, cmds)
+        self.assertLess(cmds.index(acct.DefaultAccount("bob", "lab")), cmds.index(gone))
+        self.assertEqual(unmanaged["associations"], [])
+
+    def test_an_unlisted_account_left_empty_goes_with_its_record(self):
+        # A team taken out of the file whose people all left: nothing of it stays.
+        s = copy(SPEC)
+        del s["accounts"]["a"]
+        cmds, unmanaged = acct.plan(s, *current(), CLUSTER, revoke=["alice", "bob"],
+                                    elsewhere={"accounts": set(), "users": set()})  # fmt: skip
+        self.assertEqual(cmds[-1], ["delete", "account", "where", "name=a"])
+        self.assertEqual(unmanaged["accounts"], [])
+        # On a database that holds the account on another cluster too, it goes here alone.
+        cmds, _ = acct.plan(s, *current(), CLUSTER, revoke=["alice", "bob"],
+                            elsewhere={"accounts": {"a"}, "users": set()})  # fmt: skip
+        self.assertEqual(cmds[-1], ["delete", "account", "where", "name=a", f"cluster={CLUSTER}"])
+
+    def test_an_unlisted_account_someone_still_holds_stays_reported(self):
+        s = copy(SPEC)
+        del s["accounts"]["a"]
+        cmds, unmanaged = plan(s, revoke=["bob"])
+        self.assertFalse(any(c[:2] == ["delete", "account"] for c in cmds), cmds)
+        self.assertEqual((unmanaged["accounts"], unmanaged["associations"]), (["a"], ["alice@a"]))
+
+    def test_an_unlisted_account_with_a_sub_account_that_stays_stays(self):
+        self.assertEqual(
+            acct.emptied_accounts(["lab", "a"], {"lab": {"parent": "root"}, "a": {"parent": "lab"}},
+                                  {"bob": {"a": {}}}, {}, prune=False),
+            set(),
+        )  # fmt: skip
+        self.assertEqual(
+            acct.emptied_accounts(["lab", "a"], {"lab": {"parent": "root"}, "a": {"parent": "lab"}},
+                                  {"bob": {"a": {}}}, {"bob": ["a"]}, prune=False),
+            {"lab", "a"},
+        )  # fmt: skip
+
+    def test_records_with_no_association_anywhere_go(self):
+        everywhere = "c1|root|\nc1|root|root\nc1|a|alice\nold|b|bob\nold|b|"
+        accounts = "\n".join(["root|r|r", "a|a|a", "b|b|b", "stale|s|s"])
+        users = "root\nalice\nbob\ncarol"
+        elsewhere, orphans = acct.assoc_scope(everywhere, accounts, users, "C1")
+        self.assertEqual(elsewhere, {"accounts": {"b"}, "users": {"bob"}})
+        self.assertEqual(orphans, {"accounts": {"stale"}, "users": {"carol"}})
+        cmds, _ = acct.plan(SPEC, *current(), CLUSTER, elsewhere=elsewhere,
+                            orphans={"accounts": {"stale", "lab"}, "users": {"carol", "alice"}})  # fmt: skip
+        self.assertEqual(
+            [c for c in cmds if not isinstance(c, acct.DefaultAccount)],
+            [["delete", "account", "where", "name=stale"], ["delete", "user", "where", "name=carol"]],
+            "a record the spec lists is given its association instead",
+        )
+
     def test_a_delete_refused_for_running_jobs_is_kept_for_the_next_run(self):
         refusal = " Error with request: Job(s) active, cancel job(s) before remove\n"
         self.assertTrue(acct.still_running(["delete", "user", "where", "name=bob"], refusal))
