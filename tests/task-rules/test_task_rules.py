@@ -224,6 +224,15 @@
    when it asks the others with peer_read (it reads peer_read_output), or a line may take
    a variable such a file sets (PEER_READ_RESULTS). An exception stays with its reason in
    OTHER_HOST_FACTS_OK.
+48. No task sets how a host is reached as a fact (ansible_connection, ansible_host,
+   ansible_user, ansible_port), nor its connection or address in its vars or a block's
+   (a task may log in as another user, as move-home-dirs does): a fact lasts the run,
+   and Ansible keeps a local delegation's connection for the later items of a delegated
+   loop.
+   A node image's run once set its server local as a fact, and peer_read's loop over
+   every host then read the server for each (2026-12-15). A host is reached as the
+   inventory says, or as add_host makes a new one (the image's chroot); a play's vars
+   may set it for the play's own hosts.
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -273,6 +282,7 @@ TEMPLATES = {"template"}
 # checked against its publisher's signing key right after instead.
 SIGNATURE_CHECKED = {"roles/package_repos/tasks/release_package.yml"}
 URL = re.compile(r"^\s*(https?|ftp)://|^\s*git\+|^\s*\{\{[^}]*(url|_src)\b")
+CONNECTION_VARS = {"ansible_connection", "ansible_host", "ansible_user", "ansible_port"}
 REBOOT_STEP = "roles/maintenance/tasks/reboot.yml"
 REBOOT_COMMAND = re.compile(
     r"(?:^|[;&|(]\s*|\s)(?:/\S*/)?(?:reboot|shutdown\s+(?:-r|--reboot)|systemctl\s+(?:--\S+\s+)*(?:reboot|kexec))(?=\s|$|[;&|)])",
@@ -1133,6 +1143,19 @@ class TaskRules(unittest.TestCase):
         self.assertEqual(
             offenders, [], "end the role for the host (meta: end_role): end_host skips the play's record"
         )
+        scan.check(self)
+
+    def test_no_task_sets_how_a_host_is_reached(self):
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, ansible_files()):
+            for task in tasks(path):
+                name, args = module(task)
+                found = set(task.get("vars") or {}) & {"ansible_connection", "ansible_host"}
+                if name == "set_fact" and isinstance(args, dict):
+                    found |= set(args) & CONNECTION_VARS
+                if found:
+                    offenders.append(f"{rel(path)}: {task.get('name')}: {sorted(found)}")
+        self.assertEqual(offenders, [], "reach a host as the inventory says, or as add_host makes a new one")
         scan.check(self)
 
     def test_only_the_maintenance_role_reboots(self):
