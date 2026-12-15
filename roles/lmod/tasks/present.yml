@@ -110,6 +110,18 @@
     state: selected
   when: lmod_profile_alternative | length > 0
 
+- name: Give a login without a module path the distribution's
+  ansible.builtin.copy:
+    content: |
+      # Managed by roles/lmod: the distribution's module path where a login has none
+      # (root's: Lmod defines none for root), as EPEL's Lmod writes it.
+      [ -z "${MODULEPATH:-}" ] && export MODULEPATH={{ lmod_distro_module_path.path | quote }} || :
+    dest: "{{ lmod_distro_module_path.file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: lmod_distro_module_path | length > 0
+
 # "Providing A Standard Set Of Modules for all Users" (070_standard_modules), as its
 # z01_StdEnv.sh, with --no_redirect so nothing reaches stdout (scp), in a shell that has
 # `module`: root's has none (lmod_configure_args), and its login stays quiet. Off, the

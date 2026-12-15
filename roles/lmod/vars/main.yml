@@ -23,6 +23,17 @@ lmod_init_links:
 lmod_profile_alternative: >-
   {{ {'name': 'modules.sh', 'link': '/etc/profile.d/modules.sh', 'priority': 100}
      if ansible_facts.os_family == 'RedHat' else {} }}
+# The distribution's module path where a login has none: EPEL's Lmod writes it
+# ("Fedora defaults", its 00-modulepath.sh) for the shells where Lmod is the module
+# system, and this Lmod's init, built without root use, defines none for root. The
+# distribution's own scripts read MODULEPATH: scl-utils' scl-init.sh (gcc-toolset)
+# falls back to environment-modules' old path file, which version 5 moved, and a root
+# login printed sed's error (Red Hat closed that as won't fix). Read before the
+# alternative's init (00), as EPEL's is; it sets nothing where MODULEPATH is set. None
+# on Debian, with no alternative.
+lmod_distro_module_path: >-
+  {{ {'file': '/etc/profile.d/00-lmod-module-path.sh', 'path': '/etc/modulefiles:/usr/share/modulefiles'}
+     if ansible_facts.os_family == 'RedHat' else {} }}
 # What earlier versions wrote for shells the cluster no longer supports (tcsh, fish), and
 # the hooks they put in the shells' rc files before roles/login_shells read the
 # cluster's environment files: removed by present and absent (tasks/retired.yml).
@@ -42,6 +53,7 @@ lmod_items: >-
   {{ lmod_init_links | map('regex_replace', '^', 'file:') | list
      + ['file:/etc/lmod/.modulespath', 'file:' ~ lmod_properties_file, 'dir:/etc/lmod']
      + (['file:' ~ lmod_default_modules_file] if lmod_default_modules | length > 0 else [])
+     + (['file:' ~ lmod_distro_module_path.file] if lmod_distro_module_path | length > 0 else [])
      + (['mount:' ~ sm_prefix] if sm_storage | length > 0 else [])
      + (['file:' ~ lmod_rpm_macros_file] if _lmod_kept | default([]) | length > 0 else []) }}
 # The rpm macros file that keeps a packaged Lmod's own files off disk where a package

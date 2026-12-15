@@ -18,6 +18,7 @@ upstreams:
       - {url: https://github.com/TACC/Lmod/blob/9.5.1/README.new, title: "README.new (9.0 to 9.5.1; the release notes, the GitHub releases of 9.5 and 9.5.1 have none)", read: 2026-12-10}
       - {url: https://github.com/TACC/Lmod/archive/refs/tags/9.5.1.tar.gz, title: "Release archive 9.5.1 (init/profile.in, cshrc.in, profile.fish.in, configure.ac, INSTALL, README.old, docs/source/025_new.rst)", read: 2026-12-10}
       - {url: https://src.fedoraproject.org/rpms/Lmod/raw/epel9/f/Lmod.spec, title: "EPEL 9 Lmod.spec (9.4.2: Provides environment(modules), the modules.sh alternative at priority 20)", read: 2026-12-12}
+      - {url: "https://bugzilla.redhat.com/show_bug.cgi?id=2123487", title: "Red Hat bug 2123487 (scl-init.sh reads ${MODULESHOME}/init/.modulespath where MODULEPATH is unset), closed as RHEL-6300 won't do", read: 2026-12-15}
       - {url: https://gitlab.com/redhat/centos-stream/rpms/environment-modules/-/raw/c9s/environment-modules.spec, title: "CentOS Stream 9 environment-modules.spec (5.3.0: Provides environment(modules), the modules.sh alternative)", read: 2026-12-12}
       - {url: https://gitlab.com/redhat/centos-stream/rpms/openmpi/-/raw/c9s/openmpi.spec, title: "CentOS Stream 9 openmpi.spec (Requires environment(modules))", read: 2026-12-12}
       - {url: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.1.3/macros.in, title: "rpm 4.16.1.3 macros.in (%_netsharedpath), the rpm of Rocky Linux 9", read: 2026-12-15}
@@ -32,6 +33,11 @@ upstreams:
         text: 'rpm installs no file under a path of %_netsharedpath ("A colon separated list of paths where files should *not* be installed. Usually, these are network file system mount points.", macros.in): skipInstallFiles and skipEraseFiles mark such a file FA_SKIPNETSHARED, so an install records it as net shared without writing it and an erase leaves it, and rpm -V passes over a net shared file. A packaged Lmod an installed package requires stays installed with its own files under that path, installed again once so its record says so, and the copies an earlier install wrote are removed.'
         source: https://github.com/rpm-software-management/rpm/blob/rpm-4.16.1.3/lib/transaction.c
         code: [roles/lmod/vars/redhat.yml#lmod_packaged_kept_paths, "roles/lmod/tasks/packaged.yml#Keep the files of the packaged Lmod that stays off disk", "roles/lmod/tasks/packaged.yml#Install it again under the macros", "roles/lmod/tasks/absent.yml#Give the packaged Lmod its files back"]
+        verdict: conforms
+      - id: distro-module-path
+        text: 'EPEL''s Lmod writes /etc/profile.d/00-modulepath.sh ("Fedora defaults"): where MODULEPATH is empty and Lmod is the module system, it exports MODULEPATH=/etc/modulefiles:/usr/share/modulefiles, read before the modules.sh alternative. Without it a login with no MODULEPATH (root''s, as this Lmod defines none for root) has scl-utils'' scl-init.sh read environment-modules'' old path file, which version 5 moved to /etc/environment-modules/modulespath, and print sed''s error (Red Hat bug 2123487, won''t do).'
+        source: https://src.fedoraproject.org/rpms/Lmod/raw/epel9/f/Lmod.spec
+        code: [roles/lmod/vars/main.yml#lmod_distro_module_path, "roles/lmod/tasks/present.yml#Give a login without a module path the distribution's"]
         verdict: conforms
       - id: standard-modules
         text: 'A standard set of modules for all users: a z01_StdEnv.sh in /etc/profile.d that, the first time a shell sources it, exports __Init_Default_Modules, sets LMOD_SYSTEM_DEFAULT_MODULES (unless predefined) and runs "module --initial_load --no_redirect restore" (the user''s default collection, else that list), and otherwise runs "module refresh"; --no_redirect keeps messages off stdout, which would break scp.'
