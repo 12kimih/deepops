@@ -13,7 +13,7 @@ from cluster_tools import accounting as acc  # noqa: E402
 
 def partition(name, flags=(), groups=""):
     return {"name": name, "flags": list(flags), "groups": {"allowed": groups}, "partition": {"state": ["UP"]},
-            "nodes": {"configured": "n[1-2]"}}  # fmt: skip
+            "nodes": {"configured": "n[1-2]"}, "qos": {"allowed": ""}, "maximums": {}}  # fmt: skip
 
 
 def job(partition="batch", reservation=""):
