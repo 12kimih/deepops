@@ -215,6 +215,15 @@
    deployed and every deploy ran the playbook again (root_access on the break-glass host,
    2026-12-14). end_role ends the role for that host alone; a run_once after it runs on
    another host.
+47. What a role decides from another host's facts (its hardware, its interfaces) it reads
+   from that host in the run, through roles/peer_read, never from hostvars: hostvars
+   hold another host's facts only when the run contacted it or the fact cache kept them
+   (a day, plugins/cache/inventory_facts.py). A run limited with -l saw no GPUs and no
+   BMC on the nodes it left out, and Prometheus stopped scraping their DCGM and IPMI
+   exporters (2026-12-14). A file may read hostvars for the hosts the run has facts of
+   when it asks the others with peer_read (it reads peer_read_output), or a line may take
+   a variable such a file sets (PEER_READ_RESULTS). An exception stays with its reason in
+   OTHER_HOST_FACTS_OK.
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -503,6 +512,24 @@ INJECTED_INDIRECT = re.compile(
 )
 
 
+# Rule 47: another host's facts read from hostvars, directly, through a filter given a
+# host's hostvars (or all of them) that reads its facts, or by selecting hosts on them.
+OTHER_HOST_FACTS = re.compile(
+    r"""hostvars\s*\[\s*(?!inventory_hostname\s*\]|['"]localhost['"]\s*\])[^\]]+\]\s*(?:\.\s*|\[\s*['"])ansible_facts\b"""
+    r"""|selectattr\(\s*['"]value\.ansible_facts"""
+    r"""|component_hosts\([^)]*\bhostvars\b"""
+    r"""|hostvars\s*\[[^\]]+\]\s*\|\s*slurm_node_settings\b|hostvars\s*\|\s*slurm_threads_per_core\b"""
+)
+# What a peer read gave, merged with this run's facts of the others: name -> where it is set.
+PEER_READ_RESULTS = {
+    "slurm_nodes_local": "roles/slurm/tasks/tmp-disk.yml",
+    "_prometheus_hardware": "roles/prometheus/vars/main.yml",
+}
+# file -> why it reads another host's facts from hostvars (rule 47)
+OTHER_HOST_FACTS_OK = {
+    "roles/warewulf/vars/main.yml": "the image play's own hosts, read in this run (its nodes and the image's chroot)",
+}
+
 # Rule 44: a name looked up in the service facts as they are.
 LISTED_SERVICE = re.compile(r"\bin ansible_facts\.services(?!\w|\.|\s*\||\[)")
 
@@ -682,6 +709,42 @@ class TaskRules(unittest.TestCase):
             ]
         self.assertEqual(offenders, [], "read these through ansible_facts")
         scan.check(self)
+
+    def test_other_hosts_facts_come_from_peer_read(self):
+        """Rule 47."""
+        scan, offenders = Scan(OTHER_HOST_FACTS_OK, MINIMUM_FILES), []
+        for path in map(scan.seen, fact_files()):
+            hits = [
+                n
+                for n, line in lines_of(path)
+                if OTHER_HOST_FACTS.search(line) and not any(name in line for name in PEER_READ_RESULTS)
+            ]
+            asks = "peer_read_output" in path.read_text(errors="ignore")
+            if hits and not asks and not scan.excuse(rel(path)):
+                offenders += [f"{rel(path)}:{n}" for n in hits]
+        self.assertEqual(offenders, [], "read other hosts' facts with include_role: peer_read")
+        scan.check(self)
+        for name, where in PEER_READ_RESULTS.items():
+            text = (ROOT / where).read_text()
+            self.assertIn("peer_read_output", text, where)
+            self.assertRegex(text, rf"(?m)^\s*{name}:", where)
+        for bad in (
+            "{%- set mb = hostvars[node]['ansible_facts']['ansible_local']['job_scratch'] -%}",
+            "{% set facts = hostvars[node].ansible_facts | default({}) %}",
+            "hostvars | dict2items | selectattr('value.ansible_facts.interfaces', 'defined')",
+            "registry | component_hosts(groups, exporter.component, removals, hostvars)",
+            "{{ hostvars[node] | slurm_node_settings(node) }}",
+            "hostvars | slurm_threads_per_core(nodes)",
+        ):
+            self.assertTrue(OTHER_HOST_FACTS.search(bad), bad)
+        for good in (
+            "hostvars[inventory_hostname].ansible_facts",
+            "hostvars['localhost'].ansible_facts.distribution",
+            "hostvars[host]['ansible_host']",
+            "registry | component_hosts(groups, 'x', removals, _prometheus_hardware)",
+            "peer_read_output[host]['interfaces']",
+        ):
+            self.assertFalse(OTHER_HOST_FACTS.search(good), good)
 
     def test_mounts_come_from_the_kernel(self):
         """Rule 38."""

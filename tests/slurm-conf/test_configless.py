@@ -51,7 +51,12 @@ def variables(**overrides):
         "hostvars": {"node01": FACTS},
         **overrides,
     }
-    # Each node's TmpDisk, as the controller works it out before rendering (controller.yml).
+    # Each node's local facts and TmpDisk, as the controller works them out before
+    # rendering (controller.yml); here the run has every node's facts, none was read.
+    values.setdefault("peer_read_output", {})
+    if "slurm_nodes_local" not in overrides:
+        noted = task("roles/slurm/tasks/tmp-disk.yml", "Note each node's local facts")
+        values["slurm_nodes_local"] = render(noted["set_fact"]["slurm_nodes_local"], values)
     if "slurm_tmp_disk" not in overrides:
         work = task("roles/slurm/tasks/tmp-disk.yml", "Work out each node's TmpDisk")
         values["slurm_tmp_disk"] = render(work["set_fact"]["slurm_tmp_disk"], values)
@@ -150,6 +155,16 @@ class JobFilesystem(unittest.TestCase):
 
     def test_a_node_offers_its_job_filesystem_in_whole_gib(self):
         self.assertEqual(node_line(self.conf(1300000))["TmpDisk"], str(1300000 // 1024 * 1024))
+
+    def test_a_node_the_run_has_no_facts_of_is_measured_from_what_it_read(self):
+        """A run on the controller alone (-l) after the fact cache's day knows no node's
+        facts; the node's own, read in the run (peer_read), give its line."""
+        local = {**FACTS["ansible_facts"]["ansible_local"], "job_scratch": {"size_mb": 1300000}}
+        bare = {k: v for k, v in FACTS.items() if k != "ansible_facts"}
+        line = node_line(rendered("slurm_conf_template", hostvars={"node01": bare},
+                                  peer_read_output={"node01": {"ansible_local": local}}))  # fmt: skip
+        self.assertEqual(line["TmpDisk"], str(1300000 // 1024 * 1024))
+        self.assertEqual(line["CPUs"], node_line(self.conf(1300000))["CPUs"])
 
     def test_no_filesystem_of_its_own_offers_none(self):
         for size in (None, 0, 1000):

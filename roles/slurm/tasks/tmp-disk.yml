@@ -4,24 +4,44 @@
 # GiB like RealMemory (never above what slurmd measures, which drains the node), only
 # with per-job private directories on it; nodes without one are not listed.
 #
-# A node this run did not gather (left out by -l, its cached facts expired or never
-# kept) is asked for its local facts now: an unknown size read as none would drop its
-# TmpDisk from slurm.conf. One that does not answer keeps the TmpDisk the installed
-# slurm.conf gives it, as Slurm runs it now.
+# What slurm.conf says of each node is measured on it (the local facts topology, memory,
+# gpus and job_scratch, plugins/filter/slurm_conf.py slurm_node_settings). A node this
+# run did not gather (left out by -l, its cached facts expired or never kept) is asked
+# for its local facts now: an unknown size read as none would drop its TmpDisk from
+# slurm.conf, and unknown threads per core CR_ONE_TASK_PER_CORE. One that does not
+# answer keeps the TmpDisk the installed slurm.conf gives it, as Slurm runs it now.
 - name: Read the local facts of the nodes this run has none of
   ansible.builtin.include_role:
     name: peer_read
   vars:
     peer_read_hosts: >-
       {%- set ns = namespace(out=[]) -%}
-      {%- for node in groups | machines('slurm-node') if slurm_job_private_dirs | length > 0 -%}
-      {%- if hostvars[node].ansible_facts.ansible_local.job_scratch is not defined -%}
+      {%- for node in groups | machines('slurm-node') -%}
+      {%- set local = hostvars[node].ansible_facts.ansible_local | default({}) -%}
+      {%- if local.topology is not defined or local.memory is not defined
+             or (slurm_job_private_dirs | length > 0 and local.job_scratch is not defined) -%}
       {%- set ns.out = ns.out + [node] -%}
       {%- endif -%}
       {%- endfor -%}
       {{ ns.out }}
     peer_read_facts: ["!all", "!min", local]
-    peer_read_what: the job filesystems of the nodes this run has no facts of
+    peer_read_what: the measured hardware of the nodes this run has no facts of
+
+# {node: its local facts}: this run's (or the fact cache's), else what was read above;
+# {} for a node that could not be read. slurm.conf's node lines and the threads per
+# core read this alone.
+- name: Note each node's local facts
+  ansible.builtin.set_fact:
+    slurm_nodes_local: >-
+      {%- set out = {} -%}
+      {%- for node in groups | machines('slurm-node') -%}
+      {%-   if node in peer_read_output -%}
+      {%-     set _ = out.update({node: peer_read_output[node].ansible_local | default({})}) -%}
+      {%-   else -%}
+      {%-     set _ = out.update({node: hostvars[node].ansible_facts.ansible_local | default({})}) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ out }}
 
 - name: Read the installed slurm.conf, for a node that could not answer
   ansible.builtin.slurp:
@@ -37,9 +57,7 @@
                           if _slurm_tmp_disk_installed.content is defined else {} -%}
       {%- set ns = namespace(out={}) -%}
       {%- for node in groups | machines('slurm-node') if slurm_job_private_dirs | length > 0 -%}
-      {%- set local = hostvars[node].ansible_facts.ansible_local
-                      if hostvars[node].ansible_facts.ansible_local.job_scratch is defined
-                      else (peer_read_output | default({}))[node].ansible_local | default({}) -%}
+      {%- set local = slurm_nodes_local[node] -%}
       {%- if local.job_scratch is defined -%}
       {%- set mb = local.job_scratch.size_mb | default(0) | int // 1024 * 1024 -%}
       {%- else -%}

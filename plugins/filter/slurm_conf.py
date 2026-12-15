@@ -219,7 +219,7 @@ def _gres_counts(host):
     return [f"{kind}:{n}" for kind, n in sorted(counts.items())]
 
 
-def slurm_node_hardware(host, manage_gpus=True, tmp_disk=None):
+def slurm_node_hardware(host, manage_gpus=True, tmp_disk=None, local=None):
     """A node's measured slurm.conf fields, as `slurmd -C` prints them, from HOST (its
     hostvars): the role's local facts (topology, memory, gpus), its gres.conf lines
     (slurm_gres) and TMP_DISK (its job filesystem in MiB, slurm_tmp_disk). RealMemory is
@@ -227,8 +227,9 @@ def slurm_node_hardware(host, manage_gpus=True, tmp_disk=None):
     kernel or firmware update, and every change rewrites slurm.conf and restarts every
     daemon (a site fixes it with slurm_node_policy or slurm_node_conf). Without gres.conf
     lines of its own, a node's Gres is the NVIDIA GPUs on its PCI buses (the gpus fact),
-    which slurmd then finds itself (AutoDetect)."""
-    local = host["ansible_facts"]["ansible_local"]
+    which slurmd then finds itself (AutoDetect). LOCAL, the node's local facts as the run
+    read them (slurm_nodes_local, roles/slurm tmp-disk.yml), stands for its hostvars'."""
+    local = _local(host, local)
     memory = local["memory"]
     if isinstance(memory, str):  # a fact that failed to parse as JSON: fail on it here
         memory = json.loads(memory)
@@ -253,31 +254,40 @@ def slurm_node_hardware(host, manage_gpus=True, tmp_disk=None):
     return out
 
 
-def _measured(host):
-    local = (host.get("ansible_facts") or {}).get("ansible_local") or {}
+def _local(host, local=None):
+    """The node's local facts: LOCAL where the caller read them, else its hostvars'."""
+    if isinstance(local, dict):
+        return local
+    return (host.get("ansible_facts") or {}).get("ansible_local") or {}
+
+
+def _measured(host, local=None):
+    local = _local(host, local)
     return bool((local.get("topology") or {}).get("cpu_topology")) and bool(local.get("memory"))
 
 
-def slurm_threads_per_core(hostvars, nodes):
+def slurm_threads_per_core(hostvars, nodes, local=None):
     """The most threads per core any of NODES has (their records as slurm_node_settings
-    gives them: measured, under slurm_node_policy and slurm_node_conf), 1 where none says."""
+    gives them: measured, under slurm_node_policy and slurm_node_conf), 1 where none says.
+    LOCAL, {node: its local facts} as the run read them (slurm_nodes_local), stands for
+    their hostvars'."""
     most = 1
     for name in nodes:
         host = hostvars[name]
-        record = slurm_node_settings(host, name, complete=False)
+        record = slurm_node_settings(host, name, complete=False, local=(local or {}).get(name))
         most = max(most, int(record.get("ThreadsPerCore", 1)))
     return most
 
 
-def slurm_node_settings(host, name, manage_gpus=True, tmp_disk=None, complete=True):
+def slurm_node_settings(host, name, manage_gpus=True, tmp_disk=None, local=None, complete=True):
     """NAME's slurm.conf record as settings, the one place its layers meet: what the
     role measures on it (slurm_node_hardware; where the role's facts were not read, only
     its Gres from its own gres.conf lines and TMP_DISK), under slurm_node_policy, under
     the host's slurm_node_conf. COMPLETE (a record slurmctld is to read) refuses one
     with neither measured nor declared CPUs and RealMemory: Slurm would take the node
     for one CPU and one MiB."""
-    if _measured(host):
-        hardware = slurm_node_hardware(host, manage_gpus, tmp_disk)
+    if _measured(host, local):
+        hardware = slurm_node_hardware(host, manage_gpus, tmp_disk, local)
     else:
         counted = _gres_counts(host) if manage_gpus else []
         hardware = {

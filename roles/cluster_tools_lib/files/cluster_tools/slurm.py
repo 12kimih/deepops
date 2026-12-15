@@ -587,7 +587,7 @@ def job_gpus(job):
 # holds every thread of each core it has; where every task takes a core of its own
 # (CR_ONE_TASK_PER_CORE), each task does, and --cpus-per-gpu (DefCpuPerGPU) counts cores:
 # on Slurm 26.05, two threads a core, --cpus-per-gpu=12 gave 24 CPUs a GPU, -c 16 gave 16
-# and -c 1 gave 2 (roles/slurm _slurm_gpu_cpu_threads).
+# and -c 1 gave 2 (roles/slurm _slurm_core_cpus).
 
 
 def select_flags(config):

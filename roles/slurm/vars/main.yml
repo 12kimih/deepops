@@ -158,7 +158,7 @@ _slurm_controllers: >-
 # CORE_CPUS): it asks for each task's CPUs in whole cores, so the request is the
 # allocation.
 _slurm_core_cpus: >-
-  {{ (hostvars | slurm_threads_per_core(groups | machines('slurm-node')))
+  {{ (hostvars | slurm_threads_per_core(groups | machines('slurm-node'), slurm_nodes_local | default({})))
      if (([slurm_conf_defaults, slurm_conf] | slurm_settings('slurm.conf')).SelectTypeParameters | default('') | string)
         is search('CR_ONE_TASK_PER_CORE', ignorecase=true) else 1 }}
 # Each partition's cores as slurm.conf gives its nodes (plugins/filter/slurm_conf.py

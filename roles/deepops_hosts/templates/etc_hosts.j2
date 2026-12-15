@@ -29,21 +29,22 @@ ff02::2  ip6-allrouters
 #
 {% for group in hosts_add_ansible_managed_hosts_groups %}
 {% for host in groups | machines(group) | sort %}
-{% if 'interfaces' in hostvars[host]['ansible_facts'] | default({}) -%}
+{% set host_facts = peer_read_output[host] | default({}) -%}
+{% if 'interfaces' in host_facts -%}
 # {{ host }}
-{% set my_interfaces = hostvars[host]['ansible_facts']['interfaces']|select('match', '(?!^(' + hosts_exclude_interfaces|join('|') + ')).*')|default(None) -%}
+{% set my_interfaces = host_facts['interfaces']|select('match', '(?!^(' + hosts_exclude_interfaces|join('|') + ')).*')|default(None) -%}
   {% if hosts_network_interface[host] is defined -%}
       {% set di = hosts_network_interface[host] -%}
   {% elif ((hosts_network_interface is not mapping) and hosts_network_interface) -%}
       {% set di = hosts_network_interface -%}
   {% else -%}
-    {% set di = hostvars[host]['ansible_facts'].get('default_' + hosts_ip_protocol, {}).get('interface') -%}
+    {% set di = host_facts.get('default_' + hosts_ip_protocol, {}).get('interface') -%}
   {% endif -%}
   {% for interface in my_interfaces|sort -%}
     {#- look facts up by raw interface name via ansible_facts: injected ansible_* vars
        sanitize '-'/'.' to '_' (e.g. a docker bridge br-<hash> or VLAN eno1.100),
        so 'ansible_' + interface would be undefined. Default guards any gap. -#}
-    {% set interface_facts = hostvars[host]['ansible_facts'].get(interface, {}) -%}
+    {% set interface_facts = host_facts.get(interface, {}) -%}
     {% set primary_addr = interface_facts.get(hosts_ip_protocol, {}).get('address', None) -%}
     {% set secondaries_list = interface_facts.get(hosts_ip_protocol + '_secondaries', []) -%}
     {#- On an interface with several addresses, the one in cluster_networks. -#}
@@ -62,7 +63,7 @@ ff02::2  ip6-allrouters
 {% elif hosts_default_domain -%}
 {{ addr }}    {{ host }}.{{ hosts_default_domain }} {{ host }}-{{ interface }}  {{ host }}
 {% else -%}
-{{ addr }}    {{ hostvars[host]['ansible_facts']['fqdn'] }} {{ host }}-{{ interface }}  {{ host }}
+{{ addr }}    {{ host_facts['fqdn'] }} {{ host }}-{{ interface }}  {{ host }}
 {% endif -%}
 {% else -%}
 {% if hosts_interface_domain[host][interface] is defined -%}
@@ -76,7 +77,7 @@ ff02::2  ip6-allrouters
     {% endif -%}
   {% endfor -%}
 {% else -%}
-# {{ host }} (skipped: facts not gathered, host unreachable?)
+# {{ host }} (skipped: its facts could not be read)
 {% endif -%}
 {% endfor -%}
 {% endfor -%}
