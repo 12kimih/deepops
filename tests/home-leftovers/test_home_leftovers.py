@@ -239,6 +239,22 @@ class Apply(unittest.TestCase):
         # A second run finds nothing.
         self.assertFalse(self.run_module(apply=True)["changed"])
 
+    def test_a_key_an_included_config_names_stays(self):
+        # ssh_config(5): a relative Include is under ~/.ssh, globs expand, nesting follows.
+        ssh = self.home / ".ssh"
+        (ssh / "config").write_text("Include config.d/*.conf\n" + BLOCK)
+        (ssh / "config.d").mkdir()
+        (ssh / "config.d" / "a.conf").write_text("Include ~/.ssh/deeper\n")
+        (ssh / "deeper").write_text("Host hub\n  IdentityFile ~/.ssh/cluster\n")
+        result = self.run_module(apply=True)
+        self.assertTrue((ssh / "cluster").exists(), result)
+        self.assertTrue((ssh / "cluster.pub").exists())
+        self.assertNotIn("Added by Warewulf", (ssh / "config").read_text())
+
+    def test_an_include_outside_the_home_is_not_followed(self):
+        self.assertEqual(mod.ssh_includes("Include /etc/ssh/x ../../y\n", str(self.home)), [])
+        self.assertEqual(mod.ssh_includes("include=extra\n", str(self.home)), [".ssh/extra"])
+
     def test_a_person_without_an_account_or_home_is_unread(self):
         result = mod.run(
             ww3(),

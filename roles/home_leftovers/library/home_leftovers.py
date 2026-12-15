@@ -17,7 +17,9 @@ A rule names, under each person's home (paths relative to it):
 `with` (files and lines) keeps an entry while the named file of the rule stays: a key's
 public half and the line that authorizes it go with the key. `unless_named_in` (files)
 keeps a file while one of these files still names it after the edits (a person who
-pointed another host at the key keeps it). `remove_empty` (lines and blocks) removes a
+pointed another host at the key keeps it); each is an SSH client config read with the
+files its Include lines name, as ssh_config(5) does (relative to ~/.ssh, globs, ~/),
+since a key is as often named in an included file as in the config itself. `remove_empty` (lines and blocks) removes a
 file nothing but blank lines is left of: the generator created it.
 
 Whatever differs from the generator's form stays as it is and is reported (a person who
@@ -34,6 +36,7 @@ is a secret). Check mode reads only.
 """
 
 import difflib
+import glob
 import hashlib
 import json
 import os
@@ -97,6 +100,52 @@ def check_rules(rules):
                 done[kind].append(e)
         out.append(done)
     return out
+
+
+INCLUDE = re.compile(r"^\s*include(?:\s*=\s*|\s+)(.+?)\s*$", re.I | re.M)
+DEPTH = 16  # ssh_config(5) stops at this many nested Includes
+
+
+def ssh_includes(text, home):
+    """Paths under HOME (relative to it) that the Include lines of TEXT, an SSH client
+    config of the person whose home it is, name: a relative one under ~/.ssh, ~/ the
+    home, globs expanded. Paths outside the home are not followed."""
+    out = []
+    for args in INCLUDE.findall(text or ""):
+        for arg in args.split():
+            arg = arg.strip("\"'")
+            if arg.startswith("~/"):
+                arg = os.path.join(home, arg[2:])
+            elif not os.path.isabs(arg):
+                arg = os.path.join(home, ".ssh", arg)
+            for full in sorted(glob.glob(arg)) or [arg]:
+                rel = os.path.relpath(os.path.normpath(full), home)
+                if not rel.startswith(".."):
+                    out.append(rel)
+    return out
+
+
+def with_includes(rule, home, read):
+    """RULE with each entry's unless_named_in extended by the files those configs
+    Include (nested, as ssh does); READ(path) gives a path's bytes or None."""
+    entries = []
+    for e in rule["files"]:
+        if not e.get("unless_named_in"):
+            entries.append(e)
+            continue
+        seen, todo = list(e["unless_named_in"]), list(e["unless_named_in"])
+        for _ in range(DEPTH):
+            nxt = []
+            for path in todo:
+                data = read(path)
+                text = _text(data) if isinstance(data, bytes) else None
+                nxt += [p for p in ssh_includes(text, home) if p not in seen]
+            seen += list(dict.fromkeys(nxt))
+            todo = nxt
+            if not todo:
+                break
+        entries.append({**e, "unless_named_in": seen})
+    return {**rule, "files": entries}
 
 
 def rule_paths(rule):
@@ -328,8 +377,15 @@ def person(rules, home, uid, apply):
     out = {}
     for rule in rules:
         stats, found = {}, {}
+
+        def read(path):
+            if path not in found:
+                stats[path], found[path] = look(home, path, uid)
+            return found[path]
+
+        rule = with_includes(rule, home, read)
         for path in rule_paths(rule):
-            stats[path], found[path] = look(home, path, uid)
+            read(path)
         verdict = judge(rule, found)
         done = {"removed": {}, "edited": {}, "kept": dict(verdict["kept"]), "diff": "", "record": {}}
         diff = []
