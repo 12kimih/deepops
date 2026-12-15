@@ -2,8 +2,8 @@
 # Every repository check, in one place: pre-commit, CI and people all run this.
 #   scripts/check.sh          everything
 #   scripts/check.sh --fast   the quick subset pre-commit runs on each commit (style,
-#                             generated docs, linters, sensitive data, the unit suites
-#                             not marked .slow, ansible-lint of the changed Ansible
+#                             generated docs, linters, sensitive data, the unit tests
+#                             the change reaches, ansible-lint of the changed Ansible
 #                             files); CI runs everything
 #   scripts/check.sh --config the steps that judge the site config (config_step below):
 #                             scripts/push.sh, for a tree that passed the full check with
@@ -122,7 +122,8 @@ step "ruff format (run: uv run ruff format)" ruff format --check --force-exclude
 config_step "no secrets or site data in tracked files" "${python}" scripts/deepops/sensitive_guard.py tree
 
 # Unit suites: the quick ones also run in --fast (the commit hook); a suite marks
-# itself slow with a .slow file and then runs only in the full check. They run without
+# itself slow with a .slow file and then runs in --fast only where the change reaches
+# what a test of it read in a full check here (test_scope.py, below). They run without
 # the GIT_* variables a git hook exports, so a test that drives git in a temporary
 # repository cannot reach this repository's index.
 # Every GIT_* variable, not a list of names: GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT and
@@ -142,12 +143,6 @@ times="${git_dir:+${git_dir}/deepops-check-times}"
 strict="$(pwd)/tests/lib/strict_unittest.py"
 mapfile -d '' -t test_files < <(git ls-files -z -- 'tests/*/test_*.py')
 if "${config_only}"; then test_files=(); fi
-# --fast (the commit hook) runs those its change can reach (below).
-run_tests=()
-for test_file in "${test_files[@]}"; do
-    if "${fast}" && [ -e "${test_file%/*}/.slow" ]; then continue; fi
-    run_tests+=("${test_file}")
-done
 # A slow suite, or a file that took SPLIT_SECONDS or more last time, runs each test
 # method as its own check, side by side (scripts/deepops/test_units.py); a file it cannot
 # split runs whole. One call answers for every file (check_times.py units).
@@ -159,7 +154,7 @@ while IFS=$'\t' read -r test_file unit; do
     else
         step "unit tests (${suite}/${module})" "${isolated[@]}" bash -c "cd '${suite}' && ${python} '${strict}' -q '${module}'"
     fi
-done < <(if [ "${#run_tests[@]}" -gt 0 ]; then printf '%s\n' "${run_tests[@]}"; fi | "${python}" scripts/deepops/check_times.py units "${times}")
+done < <(if [ "${#test_files[@]}" -gt 0 ]; then printf '%s\n' "${test_files[@]}"; fi | "${python}" scripts/deepops/check_times.py units "${times}")
 
 # ansible-lint is the run's longest step and parallel only in parts: given more than the
 # one CPU every other step gets (PYTHON_CPU_COUNT below), it runs in about half the
@@ -401,19 +396,20 @@ run_one() {
 }
 # --fast (the commit hook) runs the unit tests this branch's change can reach (against
 # main, staged and untracked files too): by what each read when it last ran traced here
-# (scripts/deepops/test_scope.py), all of them when the change touches what every test
-# stands on or CHECK_ALL_TESTS is set. The full check at push runs every one.
-if "${fast}" && [ -z "${CHECK_ALL_TESTS:-}" ]; then
+# (scripts/deepops/test_scope.py), every quick one when the change touches what every
+# test stands on or CHECK_ALL_TESTS is set. The full check at push runs every one.
+if "${fast}"; then
     scope_base="$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)"
     { git diff --name-only "${scope_base}"; git diff --cached --name-only
       git ls-files --others --exclude-standard; } | sort -u >"${logs}/changed"
     mapfile -t reached < <(printf '%s\n' "${names[@]}" |
-        "${python}" scripts/deepops/test_scope.py --base "${scope_base}" --changed "${logs}/changed")
+        "${python}" scripts/deepops/test_scope.py --base "${scope_base}" --changed "${logs}/changed" \
+            ${CHECK_ALL_TESTS:+--all})
     kept_names=() kept_commands=()
     for i in "${!names[@]}"; do
         if [ "${reached[$i]:-run}" = run ]; then kept_names+=("${names[$i]}") kept_commands+=("${commands[$i]}"); fi
     done
-    echo "Steps this change reaches: ${#kept_names[@]} of ${#names[@]} (CHECK_ALL_TESTS=1: all)"
+    echo "Steps this change reaches: ${#kept_names[@]} of ${#names[@]} (CHECK_ALL_TESTS=1: every quick test)"
     names=("${kept_names[@]}") commands=("${kept_commands[@]}")
 fi
 # CHECK_SHARD=K/N (CI's parallel jobs): this run takes the steps whose place in the

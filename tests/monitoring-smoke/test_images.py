@@ -43,7 +43,7 @@ import local_scratch  # noqa: E402
 import throwaway_slapd  # noqa: E402
 from ansible_yaml import role_variables  # noqa: E402
 
-ANSIBLE = ROOT / ".venv" / "bin" / "ansible-playbook"
+ANSIBLE = Path(sys.executable).with_name("ansible-playbook")
 TEST_PASSWORD = "smoke-test-only"
 # What a site sets for the optional parts, so those parts render (and are checked) too.
 SITE = {

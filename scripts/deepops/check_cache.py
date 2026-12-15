@@ -1273,7 +1273,7 @@ def _write_reads(cache, name, items):
     _write(_reads_path(cache, name), json.dumps({"name": name, "reads": reads}).encode())
 
 
-def reach(names, changed, base, tree="."):
+def reach(names, changed, base, tree=".", unknown=True):
     """For each step of NAMES, whether a change of the tree from commit BASE, whose paths
     are CHANGED, can change what it reads: when it never ran here traced, when what it
     read of the tree then is not what the tree holds now (it may read other files now),
@@ -1281,7 +1281,8 @@ def reach(names, changed, base, tree="."):
     listed a directory (or read git's index, the list of every tracked name) the change
     adds a name to or takes one from. Otherwise it reads the same in the tree as in
     BASE, and passes as it does there. Not seen: a test that takes a file's blob id from
-    the index (git ls-files -s) without reading the file."""
+    the index (git ls-files -s) without reading the file. UNKNOWN=False: a step never
+    traced here, or traced on another tree, is reached only by what it read then."""
     places = Places.of(tree, tempfile.gettempdir())
     cache = cache_dir()
     changed = sorted(set(c.rstrip("/") for c in changed if c))
@@ -1306,14 +1307,14 @@ def reach(names, changed, base, tree="."):
         try:
             reads = json.loads(_reads_path(cache, name).read_text())["reads"]
         except (OSError, ValueError, KeyError):
-            out.append(True)  # never traced here
+            out.append(unknown)  # never traced here
             continue
         hit = False
         for rest, kind, state in reads:
             if rest == INDEX:
                 # A name git lists, added or gone; or any change, for every entry read.
                 hit = bool(changed) if kind == "s" else any(differs(c) for c in changed)
-            elif places.state("T", rest, kind) != state:
+            elif unknown and places.state("T", rest, kind) != state:
                 hit = True  # read another tree: what it reads now is unknown
             elif kind == "l":
                 hit = any(differs(entry) for entry in under(rest))

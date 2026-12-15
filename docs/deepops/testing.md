@@ -51,10 +51,13 @@ What keeps the queue short:
   path the change adds or removes, listed a directory (or read git's list of tracked
   files) the change adds a name to or takes one from, or never ran traced here. A test
   that scans the tree read every file it scanned, so it is reached by a change to any of
-  them, and no test declares what it reads. Every test runs when the change touches what
-  all tests stand on (`tests/lib`, `scripts/check.sh`, `uv.lock`, `ansible.cfg`, ...) or
-  with `CHECK_ALL_TESTS=1`. The full check at push runs them all. It lints the changed
-  Ansible files one role at a time, each group cached by what it read.
+  them, and no test declares what it reads. Every quick test runs when the change
+  touches what all tests stand on (`tests/lib`, `scripts/check.sh`, `uv.lock`,
+  `ansible.cfg`, ...) or with `CHECK_ALL_TESTS=1`. A test of a slow suite (a `.slow`
+  file in it) runs only when the change reaches what it read in a full check on the
+  host; never traced there, it is left to the full check. The full check at push runs
+  them all. It lints the changed Ansible files one role at a time, each group cached by
+  what it read.
 - CI runs the check as parallel jobs, `CHECK_SHARD=K/N` each (every step in exactly one).
 
 The check reads the site config (`DEEPOPS_CONFIG_DIR`; by default the checkout's

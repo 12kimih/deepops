@@ -134,6 +134,23 @@ class Scope(Tree):
             self.assertEqual(set(self.scope("docs/x.md", path).values()), {"run"}, path)
         self.assertEqual(self.scope("docs/x.md", names=("ruff",)), {"ruff": "run"})
 
+    def test_a_slow_test_runs_only_where_what_it_read_is_reached(self):
+        # tests/<suite>/.slow: the full check's; a scanner of one fails at commit once a
+        # full check here traced it.
+        (self.tree / "tests" / "rules").mkdir(parents=True)
+        (self.tree / "tests" / "rules" / ".slow").write_text("")
+        self.assertEqual(self.scope(self.change("roles/a/files/ledger.py")), {SCANNER: "skip", READER: "run"})
+        self.scan_roles()
+        git(self.tree, "checkout", "-q", "HEAD", "--", ".")
+        self.assertEqual(self.scope(self.change("roles/a/files/ledger.py")), {SCANNER: "run", READER: "skip"})
+        git(self.tree, "checkout", "-q", "HEAD", "--", ".")
+        # What every test stands on, or every quick test asked for, runs no slow one.
+        self.assertEqual(self.scope("docs/page.md", "uv.lock"), {SCANNER: "skip", READER: "run"})
+        names = [SCANNER, READER]
+        self.assertEqual(
+            test_scope.scope(names, ["docs/x.md"], self.base, str(self.tree), run_all=True), ["skip", "run"]
+        )
+
     def test_the_command_prints_a_word_a_step(self):
         changed = self.tmp / "changed"
         changed.write_text("uv.lock\n")
