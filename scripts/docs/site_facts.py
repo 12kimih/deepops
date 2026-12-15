@@ -435,12 +435,14 @@ def settings(config, group=None):
     # whether a person is told of anything, which the switches' defaults follow.
     derived = _yaml(ROOT / "roles/deploy_defaults/vars/main.yml")
     pending.update({k: derived[k] for k in DERIVED})
-    while pending:
-        done = {k: r for k, r in ((k, _render(v, known)) for k, v in pending.items()) if r is not None}
-        if not done:
-            break
+    # Each round renders again only what reads a name the last round resolved: the rest
+    # would render as it did, over the same values of the names it reads.
+    tried = pending
+    while tried:
+        done = {k: r for k, r in ((k, _render(v, known)) for k, v in tried.items()) if r is not None}
         known.update(done)
         pending = {k: v for k, v in pending.items() if k not in done}
+        tried = {k: v for k, v in pending.items() if not _reads(v).isdisjoint(done)}
     return known
 
 
@@ -462,14 +464,31 @@ _JINJA.filters["web_url"] = _filter("web_gateway").web_url
 
 @functools.cache
 def _template(text):
-    """TEXT compiled once: settings() renders the same defaults on every call."""
-    return _JINJA.from_string(text)
+    """TEXT compiled once, or None when Jinja cannot compile it (a filter or test only
+    Ansible has): settings() renders the same defaults on every call, and a template
+    that failed was compiled again at each, most of the docs tests' time."""
+    try:
+        return _JINJA.from_string(text)
+    except jinja2.TemplateError:
+        return None
+
+
+@functools.cache
+def _reads(text):
+    """The names TEXT reads (none when Jinja cannot parse it: it never renders)."""
+    try:
+        return frozenset(jinja2.meta.find_undeclared_variables(_JINJA.parse(text)))
+    except jinja2.TemplateError:
+        return frozenset()
 
 
 def _render(text, values):
     """TEXT rendered over VALUES, or None when it needs anything they lack."""
+    template = _template(text)
+    if template is None:
+        return None
     try:
-        out = _template(text).render(values)
+        out = template.render(values)
         # A lone undefined name renders as itself natively instead of raising.
         return None if isinstance(out, jinja2.Undefined) else out
     except (jinja2.TemplateError, TypeError, ValueError, AttributeError):
