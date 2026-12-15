@@ -82,6 +82,9 @@ Generators:
                   to one outside address
   rule:gpu-outside-job, rule:process-outside-job, rule:container-outside-slurm, rule:tunnel
                   that the thing is forbidden, and who is told
+  rule:login-leftovers
+                  what a login node keeps of what people leave running, then each kind
+                  of leftover it cleans (or only records, on report) with its span
   rule:ID:forbids 금지 for one of those, as a notice lists it
   rule:ID:title, rule:ID:title_en, rule:ID:check
                   the rule's title, the title `usage` shows in the terminal (English), and
@@ -795,6 +798,53 @@ def container_rule(data):
     return f"컨테이너는 Slurm 잡 안에서 실행하세요. {said}\n"
 
 
+# The kinds of the login leftover rule a page lists, in the register's order of the
+# settings (login_leftovers_<kind>_mode), each what it is, from the rule's values.
+def _leftover_kinds(v):
+    hours = lambda name: _hours(float(v[name]))  # noqa: E731
+    return {
+        "idle": f"로그인 세션이 하나도 없고 tmux나 screen, 에디터 서버 밖에서 CPU를 쓰지 않은 채 **{hours('login_leftovers_idle_hours')}** 지난 프로세스",
+        "ide": f"에디터나 노트북 서버(VS Code, Cursor, JetBrains, Jupyter 등)로, 로그인 세션 없이 CPU를 쓰지 않은 채 **{hours('login_leftovers_ide_hours')}** 지난 것과 그 하위 프로세스",
+        "multiplexer": f"tmux나 screen 세션으로, **{_span(int(float(v['login_leftovers_multiplexer_days']) * 86400))}** 동안 한 번도 접속(attach)하지 않았고 그 안에서 CPU도 쓰지 않은 것",
+        "stopped": f"tmux나 screen, 에디터 서버 밖에서 Ctrl-Z로 멈춘 채 **{_span(int(float(v['login_leftovers_stopped_hours']) * 3600))}** 지난 프로세스",
+        "zombie": f"부모 프로세스가 **{_hours(float(v['login_leftovers_zombie_minutes']) / 60)}** 넘게 회수하지 않은 좀비 프로세스(부모에게 SIGCHLD 신호를 보냅니다)",
+        "former": "로그인 기간이 끝난 계정의 모든 프로세스",
+    }  # fmt: skip
+
+
+def leftovers_rule(data):
+    """What people leave on a login node: what is kept (a multiplexer while it is used,
+    a job's srun, an editor's server while its owner is logged in, whatever uses CPU),
+    then each kind the cluster runs, what it is and whether it is ended (enforce) or only
+    recorded (report); who hears of an end."""
+    r = rule(data, "login-leftovers")
+    if not r["active"]:
+        return "\n"
+    v = r["values"]
+    cpu = f"{float(v.get('login_leftovers_cpu_percent', 1)):g}"
+    kept = (
+        "로그인 노드에 남겨 둔 프로세스 가운데 쓰지 않는 것만 정리합니다. 이런 작업은 그대로 둡니다: "
+        "접속해서 쓰는 tmux나 screen 세션과 그 안의 모든 프로세스, 잡을 기다리는 `srun`이나 `salloc`, "
+        "로그인해 있는 동안의 에디터 서버, CPU를 쓰는 프로세스. "
+        f"CPU를 쓰지 않는다는 것은 그 프로세스와 하위 프로세스가 함께 코어 하나의 {cpu}% 미만을 계속 썼다는 뜻입니다.\n"
+    )
+    lines = []
+    for kind, what in _leftover_kinds(v).items():
+        mode = v.get(f"login_leftovers_{kind}_mode", "report")
+        if mode == "off":
+            continue
+        done = "자동 종료" if kind != "zombie" else "자동 정리"
+        lines.append(f"- {what}: {done if mode == 'enforce' else '기록만 하고 아직 종료하지 않음'}")
+    ends = any(v.get(f"login_leftovers_{k}_mode") == "enforce" for k in _leftover_kinds(v))
+    after = ""
+    if ends:
+        after = (
+            f"종료하면 본인에게 {told(data)} 알립니다." if tells(data) else f"종료는 {UNTOLD} 이루어집니다."
+        )
+        after = f"\n{after} 무엇이 해당하는지는 {command(data, 'usage')}로 확인할 수 있습니다.\n"
+    return kept + "\n" + "\n".join(lines) + "\n" + after
+
+
 # The tunnel programs a page names, by the program the register lists, and each the site
 # may allow, with its particle.
 TUNNELS = {"cloudflared": "cloudflared", "ngrok": "ngrok", "code tunnel": "VS Code Tunnel"}
@@ -841,7 +891,7 @@ RULE_SENTENCES = {
     "gpu-idle": idle_rule, "scratch-purge": scratch_rule, "ssh-rate": ssh_rate_rule, "queued-jobs": queued_rule,
     "io-heavy": io_rule, "outbound-connections": outbound_connections_rule,
     "gpu-outside-job": gpu_outside_rule, "process-outside-job": outside_rule, "container-outside-slurm": container_rule,
-    "tunnel": tunnel_rule,
+    "tunnel": tunnel_rule, "login-leftovers": leftovers_rule,
 }  # fmt: skip
 # The rules that forbid a thing; every other is a limit (none only tells).
 FORBIDDEN = ("gpu-outside-job", "process-outside-job", "container-outside-slurm", "tunnel")

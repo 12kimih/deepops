@@ -228,6 +228,30 @@ class Blocks(unittest.TestCase):
         with self.assertRaises(SystemExit):
             blocks.body(DATA, "rule:ssh-rate:forbids")
 
+    def test_login_leftovers_say_what_is_kept_and_each_kind_by_its_mode(self):
+        values = {"login_leftovers_cpu_percent": 1, "login_leftovers_idle_hours": 24, "login_leftovers_ide_hours": 12,
+                  "login_leftovers_multiplexer_days": 30, "login_leftovers_stopped_hours": 72,
+                  "login_leftovers_zombie_minutes": 60, **{f"login_leftovers_{k}_mode": "report" for k in
+                  ("former", "stopped", "ide", "multiplexer", "idle", "zombie")}}  # fmt: skip
+
+        def said(services="slack", **modes):
+            entry = {"id": "login-leftovers", "title": "t", "action": "notice, end", "check": "usage", "active": True,
+                     "anchor": "policy/rules/#login-leftovers", "values": {**values, **modes}}  # fmt: skip
+            data = dict(DATA, rules=[entry], services={"notify": services},
+                        commands={**DATA["commands"], "usage": {"options": []}})  # fmt: skip
+            return blocks.body(data, "rule:login-leftovers")
+
+        report = said()
+        self.assertIn("접속해서 쓰는 tmux나 screen 세션과 그 안의 모든 프로세스", report)
+        self.assertIn("**24시간** 지난 프로세스: 기록만 하고 아직 종료하지 않음", report)
+        self.assertIn("**30일** 동안 한 번도 접속(attach)하지 않았고", report)
+        self.assertNotIn("알립니다", report)
+        enforced = said(login_leftovers_idle_mode="enforce", login_leftovers_zombie_mode="off")
+        self.assertIn("**24시간** 지난 프로세스: 자동 종료", enforced)
+        self.assertNotIn("좀비", enforced)
+        self.assertIn("종료하면 본인에게 DM으로 알립니다.", enforced)
+        self.assertIn("종료는 알림 없이 이루어집니다.", said("none", login_leftovers_idle_mode="enforce"))
+
     def test_the_ports_are_closed_only_where_the_cluster_closes_them(self):
         closed = dict(DATA, policy=dict(DATA["policy"], ports_closed=True))
         self.assertTrue(

@@ -65,6 +65,13 @@
 
 확인: <!-- BEGIN GENERATED: rule:process-outside-job:check --><!-- END GENERATED: rule:process-outside-job:check -->
 
+## <!-- BEGIN GENERATED: rule:login-leftovers:title --><!-- END GENERATED: rule:login-leftovers:title --> { #login-leftovers }
+
+<!-- BEGIN GENERATED: rule:login-leftovers -->
+<!-- END GENERATED: rule:login-leftovers -->
+
+확인: <!-- BEGIN GENERATED: rule:login-leftovers:check --><!-- END GENERATED: rule:login-leftovers:check -->
+
 ## <!-- BEGIN GENERATED: rule:gpu-per-node:title --><!-- END GENERATED: rule:gpu-per-node:title --> { #gpu-per-node }
 
 

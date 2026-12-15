@@ -250,6 +250,45 @@ cluster_cancel_idle_gpus: enforce
 # own), which a job no filter saw, or one changed since, can: cancelled
 # (roles/slurm_usage_report).
 cluster_cancel_gpu_per_node: enforce
+# What people leave on a login node over time (roles/host_evidence,
+# cluster_tools.login_leftovers, docs/slurm-cluster/login-leftovers.md), told apart from
+# what they keep running on purpose: a tmux or screen session while it is used, an
+# srun waiting for its job, an editor's server while its owner is logged in.
+# Each kind's mode (cluster_tools.enforcement): report finds, publishes and records what
+# it would end and ends nothing (the default: watch a week or two, then enforce kind by
+# kind), enforce ends it, off does not look. Every threshold below is a span of no CPU
+# use too: the tree (a process and all it started) used less than
+# login_leftovers_cpu_percent of one CPU throughout.
+# Every process of someone whose login has ended (the roster: left, or past `ends` and
+# people_leave_grace_days), at once.
+login_leftovers_former_mode: report
+# A process stopped (Ctrl-Z, state T) this long.
+login_leftovers_stopped_mode: report
+login_leftovers_stopped_hours: 72
+# An editor's or notebook's server (VS Code, Cursor, Windsurf, VSCodium, JetBrains'
+# remote IDE, Jupyter) whose owner has had no login this long: longer than an editor's
+# server waits by itself for its client to come back (VS Code's server takes
+# --reconnection-grace-time, 3 hours when not given).
+login_leftovers_ide_mode: report
+login_leftovers_ide_hours: 12
+# A terminal multiplexer's server (tmux, screen, zellij, abduco, dtach, mosh-server)
+# none of whose clients its owner ran this long: long, as a session people keep for
+# weeks is what a multiplexer is for.
+login_leftovers_multiplexer_mode: report
+login_leftovers_multiplexer_days: 14
+# A process of someone with no login this long, under no multiplexer and no editor's
+# server (a nohup or setsid program left waiting, an agent CLI of a closed connection).
+login_leftovers_idle_mode: report
+login_leftovers_idle_hours: 24
+# An exited process its parent has not reaped this long: the parent is sent SIGCHLD (a
+# person's own process only, never PID 1 or a systemd manager).
+login_leftovers_zombie_mode: report
+login_leftovers_zombie_minutes: 60
+# A process in uninterruptible sleep (state D) this long: reported to the
+# administrators (LoginProcessStuck), never acted on: no signal ends it.
+login_leftovers_stuck_minutes: 30
+# Below this share of one CPU (percent) a tree counts as unused.
+login_leftovers_cpu_percent: 1
 # No person is exempt from these rules: the administrators' and the
 # deployers' tunnels, GPU processes in no job and containers outside Slurm are ended too.
 # Only the jobs-only rule leaves its own list out (node_user_policy_jobs_only_users).

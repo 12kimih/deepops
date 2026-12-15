@@ -546,6 +546,36 @@ Evidence: Units, Host up for.
 
 Why: The unit installed, never a success: the alert above has no timestamp to compare.
 
+### LoginLeftoverProcess
+
+{user} left process(es) of kind {kind} on {host} ({mode}) (severity `info`, class `user`, after `10m`)
+
+A login node's leftover rule (cluster_tools.login_leftovers) found these past the threshold of kind {kind}. On report nothing is ended: the record is `journalctl -u host-evidence -g login-leftovers` on {host}, one line a process with its reason, what the kind would end once it is set to enforce (login_leftovers_{kind}_mode). On enforce they were not ended: the same journal says why.
+
+Evidence: Processes, This kind here, Other kinds here.
+
+Why: Processes past a kind's threshold that are still there: the kind is on report (the mode label), or the end failed (`journalctl -u host-evidence` on the host says why). The person sees it in `usage` and gets no DM (a DM only of what was done, cluster_tools.person_alerts told); the record of each is the unit's journal.
+
+### LoginLeftoverEnded
+
+{host} ended {process} of {user}, a leftover of kind {kind} (severity `info`, class `user`)
+
+The login node's leftover rule ended it on enforce (login_leftovers_{kind}_mode). {user} is told by DM where the cluster tells people (cluster_tools.person_alerts). `journalctl -u host-evidence -g login-leftovers` on the host names each process ended and why.
+
+Evidence: Ended within an hour.
+
+Why: A tree the rule ended: its person is told by DM where anyone is told, and the administrators read it in the notices' record (class user).
+
+### LoginProcessStuck
+
+process(es) on {host} have waited in state D for long (severity `warning`, after `5m`)
+
+Processes of people on {host} sleep uninterruptibly (state D), past login_leftovers_stuck_minutes: they cannot be ended until their wait ends. As root on the host, `ps -eo pid,user,stat,wchan:32,args | awk '$3 ~ /D/'` shows what each waits in; NfsClientStalled and the journal stall alerts say whether the storage is the cause.
+
+Evidence: Processes, Stuck here.
+
+Why: A person's process in uninterruptible sleep (state D) for login_leftovers_stuck_minutes on a login node: no signal ends it, so the rule never acts on it. It waits on the kernel, mostly on storage: an NFS server that does not answer, a failing disk. Several at once on one host point at the storage.
+
 ## host.yml
 
 ### JournalRetentionShort

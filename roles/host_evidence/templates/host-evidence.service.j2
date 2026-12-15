@@ -9,6 +9,9 @@ TimeoutStartSec=50s
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _host_evidence_command }} {{ _host_evidence_config }}
+# What the login leftovers remember between runs (/var/lib/host-evidence).
+StateDirectory={{ _host_evidence_login_state | dirname | basename }}
+StateDirectoryMode=0700
 Nice=10
 # Every minute: only what goes wrong reaches the journal.
 SyslogLevel=notice

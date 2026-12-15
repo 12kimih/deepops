@@ -128,6 +128,13 @@ read them. Node_exporter textfile series, every minute:
       owner nobody can tell is counted alone; nobody's is exempt.
   rule_ended_timestamp_seconds{rule="container-outside-slurm",user,process}
       When such a container (process: its name) was removed (for an hour after).
+  host_evidence_login_leftover_processes{user,kind,process,mode}
+  host_evidence_login_stuck_processes{user,process}
+  rule_ended_timestamp_seconds{rule="login-leftovers",user,kind,process}
+      With login_leftovers in CONFIG (a login node, roles/host_evidence): what people
+      left behind there over time, told apart from what they keep running on purpose,
+      and ended per kind on its mode (cluster_tools.login_leftovers says each kind, its
+      threshold and its reason).
   host_evidence_part_last_success_timestamp_seconds{part}
       When each command a part of this is read with last answered (since when it has not,
       for one that never did): a part that keeps failing leaves the others' time current,
@@ -161,7 +168,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import accounts, config, docker_containers, enforcement, forbidden, job_cgroup, proc, prom, unit_guard
+from . import (accounts, config, docker_containers, enforcement, forbidden, job_cgroup, login_leftovers, proc, prom,
+               unit_guard)  # fmt: skip
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_textfile
@@ -169,7 +177,7 @@ from .files import write_textfile
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
 CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str, "run": str,
                    "nft": str, "resolv_conf": str, "gpu_outside_mode": str, "outside_mode": str, "people_uids": list,
-                   "docker": dict, "site_info": str}  # fmt: skip
+                   "docker": dict, "site_info": str, "login_leftovers": dict}  # fmt: skip
 # The administrators no rule ended anything of: since 2026-12-14 no person is exempt but
 # from the jobs-only rule, its own list (roles/node_user_policy). Accepted, never read.
 CONFIG_RETIRED = {"exempt_uids": "2026-12-14"}
@@ -253,6 +261,8 @@ def load_config(path):
         docker["mode"] = enforcement.mode(docker["mode"], "docker.mode", path, enforcement.SETTINGS)
         if len(cfg.get("people_uids", ())) != 2:
             raise config.ConfigError(f"{path}: docker needs people_uids: [first, last]")
+    if "login_leftovers" in cfg:
+        cfg["login_leftovers"] = login_leftovers.config(cfg["login_leftovers"], path)
     return cfg
 
 
@@ -950,6 +960,8 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
             values[prom.key("host_evidence_outside_job_processes", user=user, process=command)] = count
     if cfg.get("docker") and cfg["docker"]["mode"] != enforcement.OFF:
         values.update(containers_outside(cfg, kept, now))
+    if cfg.get("login_leftovers"):
+        values.update(login_leftovers.run(cfg["login_leftovers"], kept, now, proc_root=cfg["proc_root"]))
     for row in left:
         key = prom.key("host_evidence_gpu_process_bytes", device=row["device"], user=name_of(row["uid"]),
                        process=row["process"])  # fmt: skip

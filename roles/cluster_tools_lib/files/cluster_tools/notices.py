@@ -82,6 +82,7 @@ KINDS = {
     "tunnel": ACTION,
     "gpu-outside-job": ACTION,
     "process-outside-job": ACTION,
+    "login-leftovers": ACTION,
     "container-outside-slurm": ACTION,
     "gpu-per-node": ACTION,
     "login-limits": ACTION,  # a login process the kernel killed at the memory limit

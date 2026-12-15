@@ -6,7 +6,8 @@
 
 An alert about something one person runs (a container outside Slurm on a computing
 node, a tunnel program, a process on a GPU in no job, new outbound connections past the
-limit, a job holding GPUs on a node outside the site's counts) is acted on by that
+limit, a job holding GPUs on a node outside the site's counts, a process left behind on
+a login node) is acted on by that
 person, so they are told, not only the administrators who would have to pass it on.
 Such an alert says so in
 its rule file (roles/prometheus/files/rules): the label user_rule names the rule of
@@ -45,6 +46,7 @@ newer, standard library only.
 from . import rules
 from .i18n import tr
 from .disk_report import host_of
+from .enforcement import REPORT_ONLY
 from .io_report import quoted
 from .render import size
 from .slack import escape
@@ -129,6 +131,36 @@ def _outside(m):
     if n:
         return tr("Slurm 잡 밖 프로세스 {n:g}개 {state}").format(n=n, state=_state(m))
     return tr("Slurm 잡 밖 프로세스 {state}").format(state=_state(m))
+
+
+def leftover_kind(kind):
+    """What a login node's leftover rule judged KIND by (cluster_tools.login_leftovers
+    KINDS), as the line says it."""
+    words = {
+        "former": tr("로그인 종료된 계정의 프로세스"),
+        "stopped": tr("오래 멈춘(Ctrl-Z) 프로세스"),
+        "ide": tr("접속 없는 에디터 서버"),
+        "multiplexer": tr("오래 접속 없는 tmux/screen 세션"),
+        "idle": tr("로그아웃 뒤 남은 유휴 프로세스"),
+        "zombie": tr("부모가 회수하지 않은 좀비 프로세스"),
+    }
+    return words.get(kind) or tr("로그인 노드 잔여 프로세스")
+
+
+def _leftover(m):
+    """One tree ended, or how many are left: the kind in words, the program, and on report
+    that nothing is taken yet."""
+    kind = leftover_kind(m.get("kind", ""))
+    name = f"`{_code(m, 'process')}`"
+    if m.get(OUTCOME):
+        return tr("{kind} {name} {state}").format(kind=kind, name=name, state=_state(m))
+    if m.get("mode") == "report":
+        return tr("{kind} {name}: {state}").format(kind=kind, name=name, state=tr(REPORT_ONLY))
+    return tr("{kind} {name} {state}").format(kind=kind, name=name, state=_state(m))
+
+
+def _leftover_level(prom):
+    return tr("로그인 노드 정리 기준")
 
 
 # The memory limit of each person's logins on each host (cluster_tools.host_evidence).
@@ -249,6 +281,7 @@ TEXTS = {
     "tunnel": (_tunnel, None),
     "gpu-outside-job": (_gpu, None),
     "process-outside-job": (_outside, None),
+    "login-leftovers": (_leftover, _leftover_level),
     "outbound-connections": (_connections, _connections_level),
     "gpu-per-node": (_gpus_per_node, _counts_level),
     "login-limits": (_login, _login_level),
@@ -350,7 +383,7 @@ def key(item):
     it is about and what came of it, so each tunnel program and each process on a GPU is
     told once (cluster_tools.notices)."""
     m = item["labels"]
-    about = " ".join(str(m[k]) for k in ("process", "device", "job_id", OUTCOME) if m.get(k))
+    about = " ".join(str(m[k]) for k in ("process", "device", "job_id", "kind", OUTCOME) if m.get(k))
     return " ".join(x for x in (item["rule"], item["host"], item["user"], about) if x)
 
 

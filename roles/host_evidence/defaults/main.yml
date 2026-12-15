@@ -17,3 +17,13 @@ host_evidence_state: present
 
 # The NVIDIA CLI that lists the processes on each GPU; a host without it reports none.
 host_evidence_nvidia_smi: nvidia-smi
+
+# Login leftovers (cluster_tools.login_leftovers, docs/slurm-cluster/login-leftovers.md):
+# what people leave behind on a login node over time, told apart from what they keep
+# running on purpose (a tmux or screen session while it is used, an srun waiting for its
+# job, an editor's server while its owner is logged in), each kind by a rule of its own.
+# On the login nodes and the standalone servers people log in to; each kind's mode and
+# threshold are cluster policy (roles/deploy_defaults: login_leftovers_*).
+host_evidence_login_leftovers: >-
+  {{ inventory_hostname in groups['slurm-login'] | default([])
+     or inventory_hostname in groups['server-cluster'] | default([]) }}

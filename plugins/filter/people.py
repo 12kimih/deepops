@@ -217,6 +217,18 @@ def people_shadow_day(day):
     return (_date(day) - datetime.date(1970, 1, 1)).days if _date(day) else ""
 
 
+def people_login_ended_uids(people, grace_days):
+    """{uid as a string: the day their login stops, "YYYY-MM-DD"} of everyone whose login
+    has an end (people_login_expires): what a login node judges a former member's
+    processes by on the day itself (cluster_tools.login_leftovers), the accounts' own day."""
+    out = {}
+    for _, p in sorted((people or {}).items()):
+        day = people_login_expires(p, grace_days)
+        if day and _id((p or {}).get("uid")):
+            out[str(p["uid"])] = day
+    return out
+
+
 def people_leaving(people, grace_days):
     """Active people with an end date, login -> {ends, login_expires} (both YYYY-MM-DD,
     sorted by login): what tells them in time to move their files away (the cluster
@@ -1834,4 +1846,5 @@ class FilterModule:
             "people_login_expires": people_login_expires,
             "people_shadow_day": people_shadow_day,
             "people_leaving": people_leaving,
+            "people_login_ended_uids": people_login_ended_uids,
         }

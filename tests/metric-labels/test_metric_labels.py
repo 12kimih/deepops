@@ -161,6 +161,10 @@ REVIEWED = {
         "process",
     ): "a GPU process's comm outside jobs (the program name, 15 bytes, no arguments)",
     (CT + "host_evidence.py", "source"): "login or job",
+    (
+        CT + "login_leftovers.py",
+        "process",
+    ): "a login node process's comm (the program name, 15 bytes, no arguments)",
     (CT + "io_fairness.py", "mount"): "a mount of the io_fairness configuration",
     (CT + "io_usage.py", "cgroup"): "a Slurm job's cgroup path under the Slurm slice (job id, no user path)",
     (CT + "io_usage.py", "filesystem"): "a Storage Scale filesystem's device name, as mmpmon names it",
@@ -210,7 +214,7 @@ BY_HAND = {
     },
     (CT + "rolling_updates.py", "state['failed']"): {"node", "reason"},
     # What a producer ended (forbidden.ended_series), as its producer names it.
-    (CT + "forbidden.py", "labels"): {"user", "process", "device"},
+    (CT + "forbidden.py", "labels"): {"user", "process", "device", "kind"},
     # PROMISED's labels, each a setting of the site config.
     ("scripts/deepops/component_expected.py", "{k: render(v, values) for k, v in labels.items()}"): {
         "window"

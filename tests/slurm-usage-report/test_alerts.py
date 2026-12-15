@@ -101,6 +101,25 @@ class Texts(unittest.TestCase):
             self.assertNotIn("알림", person_alerts.limit(rule_id))
         self.assertEqual(person_alerts.limit("gpu-outside-job"), "금지")
 
+    def test_a_login_leftover_says_its_kind_and_whether_it_is_enforced(self):
+        """A leftover is a cleanup, not a forbidden thing: its line names the kind and the
+        program, on report that nothing is taken yet, and its DM goes only of an end."""
+        watched = alert("login-leftovers", "kim", host="login1", alertname="LoginLeftoverProcess",
+                        kind="idle", mode="report", process="python")  # fmt: skip
+        ended = alert("login-leftovers", "kim", host="login1", alertname="LoginLeftoverEnded",
+                      kind="multiplexer", process="tmux: server", outcome="ended")  # fmt: skip
+        items = person_alerts.collect(Prom([watched, ended]))
+        self.assertEqual([person_alerts.fact(i) for i in items], [
+            "로그아웃 뒤 남은 유휴 프로세스 `python`: 시행 전 (기록만)",
+            "오래 접속 없는 tmux/screen 세션 `tmux: server` 자동 종료",
+        ])  # fmt: skip
+        self.assertEqual([person_alerts.told(i) for i in items], [False, True])
+        self.assertFalse(person_alerts.forbids("login-leftovers"))
+        self.assertEqual(person_alerts.limit("login-leftovers"), "로그인 노드 정리 기준")
+        self.assertEqual(
+            person_alerts.key(items[1]), "login-leftovers login1 kim tmux: server multiplexer ended"
+        )
+
     def test_what_was_done_is_said_and_nothing_is_left_to_do(self):
         """What a rule forbids is ended at once, and the DM of a program
         that had ended, or of a try the firewall had refused, still said "종료 필요"."""

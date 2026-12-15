@@ -44,3 +44,71 @@ groups:
           # evidence: never('host-evidence')
           evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-evidence)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+  # What people leave behind on a login node over time (roles/host_evidence,
+  # cluster_tools.login_leftovers, docs/slurm-cluster/login-leftovers.md): each kind on its
+  # own mode (login_leftovers_<kind>_mode). The host counts what is past a kind's threshold
+  # and still there each minute, and publishes what it ended for an hour.
+  - name: login-leftovers
+    rules:
+      # Processes past a kind's threshold that are still there: the kind is on report (the
+      # mode label), or the end failed (`journalctl -u host-evidence` on the host says
+      # why). The person sees it in `usage` and gets no DM (a DM only of what was done,
+      # cluster_tools.person_alerts told); the record of each is the unit's journal.
+      - alert: LoginLeftoverProcess
+        expr: sum by (instance, host, user, kind, mode) (host_evidence_login_leftover_processes)
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: info, class: user, user_rule: login-leftovers}
+        annotations:
+          summary: "{{ $labels.user }} left {{ printf \"%.0f\" $value }} process(es) of kind {{ $labels.kind }} on {{ $labels.host }} ({{ $labels.mode }})"
+          description: >-
+            A login node's leftover rule (cluster_tools.login_leftovers) found these past the
+            threshold of kind {{ $labels.kind }}. On report nothing is ended: the record is
+            `journalctl -u host-evidence -g login-leftovers` on {{ $labels.host }}, one line a
+            process with its reason, what the kind would end once it is set to enforce
+            (login_leftovers_{{ $labels.kind }}_mode). On enforce they were not ended: the
+            same journal says why.
+          # evidence: fact('Processes: {value:count}');
+          #   rows('This kind here', 'host_evidence_login_leftover_processes{host=%q, user=%q, kind=%q}', '{process} {value:count}', by=('host', 'user', 'kind'));
+          #   rows('Other kinds here', 'sum by (kind) (host_evidence_login_leftover_processes{host=%q, user=%q, kind!=%q})', '{kind} {value:count}', by=('host', 'user', 'kind'), none='none')
+          evidence: "Processes: {{ printf \"%.0f\" $value }}. This kind here: {{ with printf `host_evidence_login_leftover_processes{host=%q, user=%q, kind=%q}` $labels.host $labels.user $labels.kind | query }}{{ range $i, $s := sortByLabel \"process\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Other kinds here: {{ with printf `sum by (kind) (host_evidence_login_leftover_processes{host=%q, user=%q, kind!=%q})` $labels.host $labels.user $labels.kind | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A tree the rule ended: its person is told by DM where anyone is told, and the
+      # administrators read it in the notices' record (class user).
+      - alert: LoginLeftoverEnded
+        expr: |
+          time() - max by (instance, host, user, kind, process) (rule_ended_timestamp_seconds{rule="login-leftovers"}) < 10 * 60
+        keep_firing_for: 15m
+        labels: {severity: info, class: user, user_rule: login-leftovers, outcome: ended}
+        annotations:
+          summary: "{{ $labels.host }} ended {{ $labels.process }} of {{ $labels.user }}, a leftover of kind {{ $labels.kind }}"
+          description: >-
+            The login node's leftover rule ended it on enforce (login_leftovers_{{ $labels.kind }}_mode).
+            {{ $labels.user }} is told by DM where the cluster tells people
+            (cluster_tools.person_alerts). `journalctl -u host-evidence -g login-leftovers`
+            on the host names each process ended and why.
+          # evidence: fact('Ended {value:duration} ago');
+          #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="login-leftovers", user=%q}', '{kind} {process} on {host} {value:time}', by='user')
+          evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"login-leftovers\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"process\" (sortByLabel \"host\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A person's process in uninterruptible sleep (state D) for
+      # login_leftovers_stuck_minutes on a login node: no signal ends it, so the rule
+      # never acts on it. It waits on the kernel, mostly on storage: an NFS server that
+      # does not answer, a failing disk. Several at once on one host point at the storage.
+      - alert: LoginProcessStuck
+        expr: sum by (instance, host) (host_evidence_login_stuck_processes) > 0
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ printf \"%.0f\" $value }} process(es) on {{ $labels.host }} have waited in state D for long"
+          description: >-
+            Processes of people on {{ $labels.host }} sleep uninterruptibly (state D), past
+            login_leftovers_stuck_minutes: they cannot be ended until their wait ends. As
+            root on the host, `ps -eo pid,user,stat,wchan:32,args | awk '$3 ~ /D/'` shows
+            what each waits in; NfsClientStalled and the journal stall alerts say whether
+            the storage is the cause.
+          # evidence: fact('Processes: {value:count}');
+          #   rows('Stuck here', 'host_evidence_login_stuck_processes{host=%q}', '{user} {process} {value:count}', by='host')
+          evidence: "Processes: {{ printf \"%.0f\" $value }}. Stuck here: {{ with printf `host_evidence_login_stuck_processes{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"process\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.process }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

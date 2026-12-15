@@ -303,6 +303,13 @@ terms:
       - SSH 접속 제한
       - 세션 제한
     why: The rule counts how often new SSH connections are opened, not whether one may log in.
+  - use: 로그인 노드 잔여 프로세스
+    title_not:
+      - 로그인 노드 (?:잔류|방치|남은) 프로세스
+      - (?<!로그인 노드 )잔여 프로세스
+    why: What people leave running on a login node and no longer use (a process after
+      logout, an editor's server, an unattached tmux), which the rule ends; the title says
+      where, as the compute node rules' do.
   - use: 컴퓨팅 노드의 Slurm 잡 밖 프로세스
     title_not:
       - (?<!Slurm )잡 밖 프로세스

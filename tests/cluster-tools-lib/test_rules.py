@@ -618,8 +618,8 @@ class Overview(unittest.TestCase):
             cfg = {"gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0},
                    "disk": {"holds_on": False}, "scratch": {"root": d, "stale_days": 60, "grace_days": 14},
                    "io": {"share": 0.4, "minutes": 15, "mounts": {"/home": {}}}, "ssh": {"on": True}, "ends_dir": d,
-                   "person_alerts": ["container-outside-slurm", "tunnel", "gpu-outside-job", "process-outside-job", "outbound-connections",
-                                     "gpu-per-node"],
+                   "person_alerts": ["container-outside-slurm", "tunnel", "gpu-outside-job", "process-outside-job", "login-leftovers",
+                                     "outbound-connections", "gpu-per-node"],
                    "login": {"MemoryMax": "64G", "CPUQuota": "800%", "TasksMax": 4096}}  # fmt: skip
             rows = rules.overview("kim", cfg, prom=Down(), load=load, now=NOW, here=False)
             for r in rows:

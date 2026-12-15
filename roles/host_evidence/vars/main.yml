@@ -28,10 +28,30 @@ _host_evidence_cfg:
     mode: >-
       {{ cluster_remove_containers | enforcement_mode('cluster_remove_containers')
          if 'slurm-node' in group_names else 'report' if 'slurm-cluster' in group_names else 'off' }}
+  # What people leave on a login node (cluster_tools.login_leftovers): each kind's mode
+  # and threshold, the people's UIDs and the day each ended login ended (the roster's).
+  login_leftovers: >-
+    {{ {'modes': {'former': login_leftovers_former_mode | enforcement_mode('login_leftovers_former_mode'),
+                  'stopped': login_leftovers_stopped_mode | enforcement_mode('login_leftovers_stopped_mode'),
+                  'ide': login_leftovers_ide_mode | enforcement_mode('login_leftovers_ide_mode'),
+                  'multiplexer': login_leftovers_multiplexer_mode | enforcement_mode('login_leftovers_multiplexer_mode'),
+                  'idle': login_leftovers_idle_mode | enforcement_mode('login_leftovers_idle_mode'),
+                  'zombie': login_leftovers_zombie_mode | enforcement_mode('login_leftovers_zombie_mode')},
+        'state': _host_evidence_login_state,
+        'people_uids': [people_uid_min | int, people_uid_max | int],
+        'ended_logins': people | people_login_ended_uids(people_leave_grace_days),
+        'zombie_minutes': login_leftovers_zombie_minutes | float, 'stuck_minutes': login_leftovers_stuck_minutes | float,
+        'stopped_hours': login_leftovers_stopped_hours | float, 'ide_hours': login_leftovers_ide_hours | float,
+        'idle_hours': login_leftovers_idle_hours | float, 'multiplexer_days': login_leftovers_multiplexer_days | float,
+        'cpu_percent': login_leftovers_cpu_percent | float}
+       if host_evidence_login_leftovers | bool else {} }}
+# What the login leftovers remember from one run to the next (spans of absence and of no
+# CPU use): the unit's StateDirectory.
+_host_evidence_login_state: /var/lib/host-evidence/login-leftovers.json
 # What this component installs, for its record (roles/component_record): the timer and
 # its service before their files. The cluster tools' directory stays (shared).
 host_evidence_items: >-
   {{ ['unit:host-evidence.timer', 'unit:host-evidence.service']
      + _host_evidence_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
      + ['file:' ~ _host_evidence_command, 'file:' ~ _host_evidence_config, 'file:' ~ _host_evidence_textfile,
-        'file:' ~ cluster_tools_lib_config_records ~ '/host_evidence.json'] }}
+        'file:' ~ cluster_tools_lib_config_records ~ '/host_evidence.json', 'dir:' ~ (_host_evidence_login_state | dirname)] }}

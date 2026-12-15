@@ -1851,6 +1851,41 @@ tests:
           - exp_labels: {severity: warning, class: user, user_rule: login-limits, outcome: ended, host: login1, instance: "login1:9100", user: bob}
             exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=login1&", summary: "login1 killed a process of bob at a login memory limit", description: "The kernel killed a process of bob's logins: together they reached the memory limit each person has on the host (MemoryMax of their user slice, cluster_tools_user_slice_limits), or everyone's logins reached theirs together (MemoryMax of user.slice: the host's memory less what it keeps for its system, cluster_tools_system_reserve), the largest process killed first. bob is told by DM (user_rule, cluster_tools.person_alerts). `journalctl -k --grep oom` on the host names the process.", evidence: "Killed 2m 0s ago. Their limit: 32GiB. Limit of all logins: none. Their logins hold: 32GiB."}
 
+  # A login node's leftovers (cluster_tools.login_leftovers): what is past a kind's
+  # threshold and still there after 10 minutes (on report here), what was ended, and a
+  # process stuck in state D for the administrators.
+  - name: login leftovers found, ended and stuck
+    interval: 1m
+    input_series:
+      - series: 'host_evidence_login_leftover_processes{host="login1", instance="login1:9100", user="bob", kind="idle", process="python", mode="report"}'
+        values: '2x20'
+      - series: 'rule_ended_timestamp_seconds{host="login1", instance="login1:9100", rule="login-leftovers", user="bob", kind="multiplexer", process="tmux: server"}'
+        values: '60x40'
+      - series: 'host_evidence_login_stuck_processes{host="login1", instance="login1:9100", user="bob", process="cp"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LoginLeftoverProcess
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: LoginLeftoverProcess
+        exp_alerts:
+          - exp_labels: {severity: info, class: user, user_rule: login-leftovers, host: login1, instance: "login1:9100", user: bob, kind: idle, mode: report}
+            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=login1&", summary: "bob left 2 process(es) of kind idle on login1 (report)", description: "A login node's leftover rule (cluster_tools.login_leftovers) found these past the threshold of kind idle. On report nothing is ended: the record is `journalctl -u host-evidence -g login-leftovers` on login1, one line a process with its reason, what the kind would end once it is set to enforce (login_leftovers_idle_mode). On enforce they were not ended: the same journal says why.", evidence: "Processes: 2. This kind here: python 2. Other kinds here: none."}
+      - eval_time: 3m
+        alertname: LoginLeftoverEnded
+        exp_alerts:
+          - exp_labels: {severity: info, class: user, user_rule: login-leftovers, outcome: ended, host: login1, instance: "login1:9100", user: bob, kind: multiplexer, process: "tmux: server"}
+            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=login1&", summary: "login1 ended tmux: server of bob, a leftover of kind multiplexer", description: "The login node's leftover rule ended it on enforce (login_leftovers_multiplexer_mode). bob is told by DM where the cluster tells people (cluster_tools.person_alerts). `journalctl -u host-evidence -g login-leftovers` on the host names each process ended and why.", evidence: "Ended 2m 0s ago. Ended within an hour: multiplexer tmux: server on login1 1970-01-01 00:01:00 +0000 UTC."}
+      - eval_time: 40m
+        alertname: LoginLeftoverEnded
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: LoginProcessStuck
+        exp_alerts:
+          - exp_labels: {severity: warning, host: login1, instance: "login1:9100"}
+            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=login1&", summary: "1 process(es) on login1 have waited in state D for long", description: "Processes of people on login1 sleep uninterruptibly (state D), past login_leftovers_stuck_minutes: they cannot be ended until their wait ends. As root on the host, `ps -eo pid,user,stat,wchan:32,args | awk '$3 ~ /D/'` shows what each waits in; NfsClientStalled and the journal stall alerts say whether the storage is the cause.", evidence: "Processes: 1. Stuck here: bob cp 1."}
+
   - name: a scrape gap keeps an alert firing; its real end clears it keep_firing_for later
     # 2026-12-02 14:45-15:00: master's node_exporter timed out three times while an NFS
     # server stalled; every alert on its series resolved and fired again, a new Slack

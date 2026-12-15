@@ -149,6 +149,16 @@ EN = {
     "{share} {percent} 이상, {slow} 노드 {nodes}대 이상": "{share} {percent} or more, {slow} on {nodes} or more nodes",
     "I/O 점유율": "I/O share",
     "시행 전 (기록만)": "not yet enforced (recorded only)",
+    "로그인 노드 잔여 프로세스": "Leftover processes on login nodes",
+    "로그인 종료된 계정의 프로세스": "processes of an ended login",
+    "오래 멈춘(Ctrl-Z) 프로세스": "process stopped (Ctrl-Z) for long",
+    "접속 없는 에디터 서버": "editor server with no connection",
+    "오래 접속 없는 tmux/screen 세션": "tmux/screen session unattached for long",
+    "로그아웃 뒤 남은 유휴 프로세스": "idle process left after logout",
+    "부모가 회수하지 않은 좀비 프로세스": "zombie process its parent did not reap",
+    "{kind} {name} {state}": "{kind} {name}, {state}",
+    "{kind} {name}: {state}": "{kind} {name}: {state}",
+    "로그인 노드 정리 기준": "login node cleanup thresholds",
 }
 
 
