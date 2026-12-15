@@ -17,6 +17,7 @@ config.example shows but no role defines has no default at all, so a fallback th
 a second, unchecked one.
 """
 
+import functools
 import os
 import re
 import subprocess
@@ -98,11 +99,19 @@ ROLE_READS_OK = {
 PLAY_READS_OK: set = set()
 
 
+@functools.cache
+def parsed(text):
+    """TEXT's YAML, parsed once: the checks read the same roles' files again for each
+    play and role that loads them, 13,000 parses of some 1,000 files. Never changed by a
+    caller."""
+    return yaml.safe_load(text)
+
+
 def role_defaults():
     found = defaultdict(dict)
     for path in role_var_files():
         role = path.relative_to(ROOT).parts[1]
-        for name, value in (yaml.safe_load(path.read_text()) or {}).items():
+        for name, value in (parsed(path.read_text()) or {}).items():
             # Leading underscore marks a role-private helper, free to differ.
             if not name.startswith("_") and (name, role) not in INTENTIONAL:
                 found[name][role] = value
@@ -253,7 +262,7 @@ class SharedRoleDefaultTests(unittest.TestCase):
                                    f"({', '.join(sorted(owner.roles))})")  # fmt: skip
 
         def plays(path):
-            data = yaml.safe_load(path.read_text())
+            data = parsed(path.read_text())
             return [p for p in data if isinstance(p, dict)] if isinstance(data, list) else []
 
         def imported(path, used):
@@ -319,7 +328,7 @@ def role_reads(role):
             "defaults",
             "vars",
         ):
-            data = yaml.safe_load(text)
+            data = parsed(text)
             used |= references(data)
             local |= defined_here(data) | (set(data) if isinstance(data, dict) else set())
             included += [r for r in named_roles(data, INCLUDES)]
@@ -374,7 +383,7 @@ def empty_fallbacks_only(role, name):
             continue
         text = path.read_text(errors="ignore")
         if path.suffix in (".yml", ".yaml") and "/templates/" not in rel:
-            text = "\n".join(strings(yaml.safe_load(text)))
+            text = "\n".join(strings(parsed(text)))
         for m in use.finditer(text):
             if m.group(2) is None or m.group(2).strip() not in EMPTY:
                 return False
@@ -425,7 +434,7 @@ def role_closure(roles):
         for base in ROLES_PATH:
             meta = base / name / "meta" / "main.yml"
             if meta.is_file():
-                deps = (yaml.safe_load(meta.read_text()) or {}).get("dependencies") or []
+                deps = (parsed(meta.read_text()) or {}).get("dependencies") or []
                 todo += [d if isinstance(d, str) else d.get("role") or d.get("name") for d in deps]
                 break
     return seen
