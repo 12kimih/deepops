@@ -45,10 +45,11 @@
           | map(attribute='inventory_hostname') | map('regex_replace', '$', ' sets warewulf_netdev') | list) }}
 
 # Before anything changes: a node without its MAC address, or two with one address, would
-# stop the run after the package is in.
+# stop the run after the package is in (the filter refuses them).
 - name: Read the nodes from the inventory
-  ansible.builtin.set_fact:
-    warewulf_node_entries: "{{ hostvars | warewulf_nodes(groups | machines('warewulf-node'), warewulf_profile, warewulf_network_devices, warewulf_netdev, warewulf_node_sets, warewulf_fstab, _warewulf_node_own_fstab) }}"
+  ansible.builtin.assert:
+    that: warewulf_node_entries is sequence
+    quiet: true
 
 - name: Check each node set's own profile fields
   ansible.builtin.assert:

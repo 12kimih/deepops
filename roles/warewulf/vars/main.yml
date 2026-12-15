@@ -252,6 +252,14 @@ _warewulf_wait_units: >-
      + (['sssd.service'] if _warewulf_sets_read_directory else []) }}
 _warewulf_wait_dropins: "{{ _warewulf_wait_units | map('regex_replace', '^(.*)$', _warewulf_units_dir ~ '/\\1.d/wait-wwclient.conf') | list }}"
 
+# The nodes of the registry (templates/nodes.conf.j2), from the inventory: read by the
+# server's deploy (tasks/present.yml, which checks them first) and by a node image's
+# close (tasks/image_close.yml), which writes the registry with the images' kernel
+# arguments.
+warewulf_node_entries: >-
+  {{ hostvars | warewulf_nodes(groups | machines('warewulf-node'), warewulf_profile, warewulf_network_devices,
+     warewulf_netdev, warewulf_node_sets, warewulf_fstab, _warewulf_node_own_fstab) }}
+
 warewulf_image_name: "{{ warewulf_images[warewulf_node_platform] | warewulf_image_name }}"
 # The node sets (defaults, warewulf_node_sets): {set: {image, hosts}}, warewulf_profile's
 # first, which boots warewulf_image_name.

@@ -1,5 +1,6 @@
 """plugins/filter/warewulf.py: Warewulf's node registry from the inventory, its images."""
 
+import re
 import subprocess
 import sys
 import unittest
@@ -372,14 +373,19 @@ class NodeSets(unittest.TestCase):
 
 
 class ImageClose(unittest.TestCase):
-    """A set that stops the close leaves the overlays built for the sets closed before it,
-    whose secrets moved out of their images into the runtime overlay: their nodes booted
-    the stale overlay, without the directory's password, and sssd stayed offline."""
+    """The close of the node images (tasks/image_close.yml) after the roles ran in them."""
+
+    TASKS = ROOT / "roles/warewulf/tasks"
 
     def test_a_stopped_close_still_builds_the_overlays(self):
-        tasks = yaml.safe_load((ROOT / "roles/warewulf/tasks/image_close.yml").read_text())
+        # A step that stops the close leaves the overlays built for the images closed
+        # before it, whose secrets moved out of them into the runtime overlay: their nodes
+        # booted the stale overlay, without the directory's password, and sssd stayed
+        # offline.
+        tasks = yaml.safe_load((self.TASKS / "image_close.yml").read_text())
         close = next(t for t in tasks if "block" in t)
-        self.assertIn("image_close_set.yml", str(close["block"]))
+        for step in ("image_close_set.yml", "nodes_conf.yml"):
+            self.assertIn(step, str(close["block"]))
         builds = [
             t
             for t in close["rescue"]
@@ -387,6 +393,43 @@ class ImageClose(unittest.TestCase):
         ]
         self.assertEqual(len(builds), 1)
         self.assertIn("ansible.builtin.fail", close["rescue"][-1])  # and the run still stops
+
+    def test_the_close_reads_no_fact_only_the_server_deploy_sets(self):
+        # The close shares task files with the server's deploy (tasks/present.yml): a fact
+        # set there alone is undefined in an image run (the node registry's nodes, the
+        # first run to reach the close's end, 2026-12-16). Such a value goes in the role's
+        # vars, which both read.
+        def walk(items):
+            for t in items or []:
+                if isinstance(t, dict):
+                    yield t
+                    for key in ("block", "rescue", "always"):
+                        yield from walk(t.get(key))
+
+        def sets(path):
+            names = set()
+            for t in walk(yaml.safe_load(path.read_text())):
+                facts = t.get("ansible.builtin.set_fact") or t.get("set_fact")
+                names |= set(facts) if isinstance(facts, dict) else set()
+                names |= {t["register"]} if "register" in t else set()
+            return names
+
+        close, todo = set(), ["image_close.yml"]
+        while todo:
+            name = todo.pop()
+            if name not in close:
+                close.add(name)
+                todo += re.findall(r"include_tasks: (\S+\.yml)", (self.TASKS / name).read_text())
+        ours = set().union(*(sets(self.TASKS / f) for f in close | {"image_open.yml", "image_open_set.yml"}))
+        elsewhere = set().union(*(sets(p) for p in self.TASKS.glob("*.yml") if p.name not in close)) - ours
+        templates = ROOT / "roles/warewulf/templates"
+        read = " ".join((self.TASKS / f).read_text() for f in close) + " ".join(
+            (templates / t).read_text()
+            for f in close
+            for t in re.findall(r"src: (\S+\.j2)", (self.TASKS / f).read_text())
+            if (templates / t).is_file()
+        )
+        self.assertEqual(sorted(n for n in elsewhere if re.search(rf"\b{re.escape(n)}\b", read)), [])
 
 
 if __name__ == "__main__":
