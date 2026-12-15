@@ -86,6 +86,11 @@ upstreams:
         text: 'The packaged sshd filter counts "maximum authentication attempts exceeded" in its common set (cmnfailre), so in every mode, and its publickey parameter (default nofail) never counts "Failed publickey" for a valid user; OpenSSH 9.6''s "Disconnecting authenticating user ...: Too many authentication failures" matches none of its lines (the filter has only the older "Disconnecting: Too many" form). A jail''s ignoreregex drops the limit''s lines; "Failed password" still counts.'
         source: "observed: /etc/fail2ban/filter.d/sshd.conf and fail2ban-regex on OpenSSH 9.6 lines, fail2ban 1.1.1-1~upstream2, Ubuntu 24.04"
         code: [roles/fail2ban/defaults/main.yml#fail2ban_sshd_count_auth_limit, tests/fail2ban/test_sshd_failures.py]
+      - id: policy-refusal-lines
+        kind: other
+        text: 'The packaged sshd filter counts each "User X from ADDR not allowed because ..." line of sshd''s policy (not listed in AllowUsers, listed in DenyUsers, not in any group, a group is listed in DenyGroups, none of user''s groups are listed in AllowGroups) in its common set, so in every mode, though sshd refuses such an account whatever it sends. The jail''s ignoreregex drops those lines; a "Failed password for invalid user" after one still counts.'
+        source: "observed: /etc/fail2ban/filter.d/sshd.conf (cmnfailre) and fail2ban-regex, fail2ban-server 1.1.0-6.el9 (Rocky Linux 9.7)"
+        code: ["roles/fail2ban/templates/deepops.local.j2#not allowed because", tests/fail2ban/test_sshd_failures.py]
       - id: drop-in-order
         kind: config-path
         text: fail2ban reads jail.conf, jail.d/*.conf, jail.local, then jail.d/*.local.
@@ -197,6 +202,11 @@ upstreams:
         verdict: not-applicable
         reason: The jail exists only where the web_gateway component is present, and that is nowhere on Rocky Linux until its role is ported there.
     assumptions:
+      - id: policy-refusal-lines
+        kind: other
+        text: 'The packaged sshd filter counts each "User X from ADDR not allowed because ..." line of sshd''s policy (not listed in AllowUsers, listed in DenyUsers, not in any group, a group is listed in DenyGroups, none of user''s groups are listed in AllowGroups) in its common set, so in every mode, though sshd refuses such an account whatever it sends. The jail''s ignoreregex drops those lines; a "Failed password for invalid user" after one still counts.'
+        source: "observed: /etc/fail2ban/filter.d/sshd.conf (cmnfailre) and fail2ban-regex, fail2ban-server 1.1.0-6.el9 (Rocky Linux 9.7)"
+        code: ["roles/fail2ban/templates/deepops.local.j2#not allowed because", tests/fail2ban/test_sshd_failures.py]
       - id: drop-in-order
         kind: config-path
         text: 'fail2ban reads "jail.conf, jail.d/*.conf (in alphabetical order), jail.local, jail.d/*.local (in alphabetical order)": jail.d/deepops.local is read after a hand-installed fail2ban-firewalld''s jail.d/00-firewalld.conf, so its ban actions win.'

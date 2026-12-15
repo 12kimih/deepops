@@ -49,10 +49,16 @@ class Checks(unittest.TestCase):
     def test_admins_only_refuses_all_but_root_the_group_and_the_last_resort(self):
         text = dropin(**HEAD)
         self.assertIn(
-            "Match Group *,!wheel User *,!root,!vendor\n\tBanner /etc/ssh/sshd-admins-only\n\tDenyUsers *\n",
+            "Match Group *,!wheel User *,!root,!vendor\n\tBanner /etc/ssh/sshd-admins-only\n\tDenyUsers *\n"
+            "\tPubkeyAuthentication no\n\tPasswordAuthentication no\n\tKbdInteractiveAuthentication no\n"
+            "\tHostbasedAuthentication no\n\tGSSAPIAuthentication no\n",
             text,
         )
         self.assertIn('"file:/etc/ssh/sshd-admins-only"', value("sshd_items", sshd_package_files={}, **HEAD))
+
+    def test_a_vendors_or_services_logins_are_let_in_by_name(self):
+        text = dropin(**HEAD, sshd_admins_only_logins=["svc", "vendor"])
+        self.assertIn("Match Group *,!wheel User *,!root,!vendor,!svc\n", text)
 
     def test_off_writes_no_block(self):
         self.assertNotIn("DenyUsers", dropin())
@@ -112,10 +118,14 @@ class Rendered(unittest.TestCase):
                          ["192.0.2.1:2222", "127.0.0.1:22"])  # fmt: skip
         nobody = self.effective(config, "nobody", "192.0.2.11")  # an account in no admin group
         self.assertEqual((nobody["denyusers"], nobody["banner"]), (["*"], ["/etc/ssh/sshd-admins-only"]))
+        ways = ("pubkeyauthentication", "passwordauthentication", "kbdinteractiveauthentication")
+        self.assertEqual([nobody[w] for w in ways], [["no"]] * 3, "nothing to authenticate with")
         self.assertEqual(nobody["permitrootlogin"], ["yes"], "the address block still applies")
-        config = self.config(dropin(**{**HEAD, "sshd_door_users": ["nobody"]}))  # the last resort, by name
-        last_resort = self.effective(config, "nobody", "192.0.2.12")
-        self.assertEqual((last_resort.get("denyusers"), last_resort["banner"]), (None, ["none"]))
+        for exempt in ({"sshd_door_users": ["nobody"]}, {"sshd_admins_only_logins": ["nobody"]}):
+            config = self.config(dropin(**{**HEAD, **exempt}))  # the last resort, or a vendor's, by name
+            let_in = self.effective(config, "nobody", "192.0.2.12")
+            self.assertEqual((let_in.get("denyusers"), let_in["banner"]), (None, ["none"]))
+            self.assertEqual(let_in["pubkeyauthentication"], ["yes"])
 
     def test_the_door_keeps_its_own_settings_beside_a_sites_block(self):
         config = self.config(dropin(sshd_ports=[22], sshd_door_port=2222,

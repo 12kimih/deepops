@@ -53,13 +53,17 @@ sshd_per_source_max_startups: 10
 sshd_settings: {}
 
 # A host only the administrators log in to (a controller, a management host): every
-# other account is refused before it authenticates, and shown sshd_admins_only_message
-# first (sshd_config(5) Banner, then DenyUsers, in a Match block). Let in: root, as
-# PermitRootLogin and sshd_match allow, the members of deepops_admin_group
-# (roles/cluster_sudoers puts the administrators with a local account there) and the
-# last-resort accounts (sshd_door_users). A deployer (people.yml role deployer) outside
-# that group on the host stops the run: it would lock out who runs the playbooks.
+# other account is shown sshd_admins_only_message and refused before it authenticates
+# (sshd_config(5) Banner and DenyUsers in a Match block, which also offers it no way to
+# authenticate: no password is asked, so a refusal is one log line, never a failed
+# password). Let in: root, as PermitRootLogin and sshd_match allow, the members of
+# deepops_admin_group (roles/cluster_sudoers puts the administrators with a local account
+# there), the last-resort accounts (sshd_door_users) and sshd_admins_only_logins (a
+# vendor's or a service's account that logs in there). A deployer (people.yml role
+# deployer) outside that group on the host stops the run: it would lock out who runs the
+# playbooks.
 sshd_admins_only: false
+sshd_admins_only_logins: []
 sshd_admins_only_message: >-
   Only administrators log in to this host; please log in to a login node instead.
 

@@ -267,7 +267,7 @@ upstreams:
         code: [roles/sshd/templates/10-deepops.conf.j2#AcceptEnv COLORTERM NO_COLOR]
         verdict: conforms
       - id: el-admins-only
-        text: 'Banner: "The contents of the specified file are sent to the remote user before authentication is allowed"; DenyUsers: "login is disallowed for user names that match one of the patterns"; both are among the keywords a Match block may set, and Match Group and Match User take pattern lists, a "!" entry negating (a user in a negated group, or a negated name, does not match). sshd_admins_only writes "Match Group *,!<admin group> User *,!root,!<last-resort accounts>" with Banner and DenyUsers *.'
+        text: 'Banner: "The contents of the specified file are sent to the remote user before authentication is allowed"; DenyUsers: "login is disallowed for user names that match one of the patterns"; both are among the keywords a Match block may set, and Match Group and Match User take pattern lists, a "!" entry negating (a user in a negated group, or a negated name, does not match). sshd_admins_only writes "Match Group *,!<admin group> User *,!root,!<last-resort accounts>,!<sshd_admins_only_logins>" with Banner, DenyUsers * and every authentication method off (each allowed in a Match block).'
         source: "man:sshd_config(5)"
         code: [roles/sshd/defaults/main.yml#sshd_admins_only, "roles/sshd/templates/10-deepops.conf.j2#Match Group *,!", roles/sshd/tasks/main.yml#Refuse to lock out a deployer]
         verdict: conforms
@@ -275,7 +275,7 @@ upstreams:
     assumptions:
       - id: el-banner-refused
         kind: other
-        text: 'An account DenyUsers refuses is still sent the Banner its Match block sets, then "Permission denied" (sshd -d: "userauth_send_banner: sent", "not allowed because listed in DenyUsers"); fail2ban''s sshd filter counts each such refusal as a failure.'
+        text: 'An account DenyUsers refuses is still sent the Banner its Match block sets, then "Permission denied" (sshd -d: "userauth_send_banner: sent", "not allowed because listed in DenyUsers"). With every method off in the block it is asked nothing, and sshd logs the refusal and "Connection closed by invalid user ... [preauth]" alone, neither a failure to roles/fail2ban''s sshd jail.'
         source: "observed: a throwaway sshd -d on the loopback and ssh as a refused account, openssh-server 8.7p1-49.el9_7 (Rocky Linux 9.7)"
         code: [roles/sshd/templates/10-deepops.conf.j2]
       - id: el-package-layout

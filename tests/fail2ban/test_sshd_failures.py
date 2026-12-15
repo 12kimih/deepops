@@ -9,7 +9,8 @@ for a valid user, which the filter's publickey parameter (nofail, its default) n
 counts. An agent with more keys than MaxAuthTries ends the connection with "maximum
 authentication attempts exceeded", which the filter counts in every mode;
 fail2ban_sshd_count_auth_limit false ignores it, while each wrong password still
-counts on its own line. Skipped where fail2ban is not installed."""
+counts on its own line. An account sshd's policy refuses (AllowUsers, DenyUsers,
+AllowGroups, DenyGroups) is no failure. Skipped where fail2ban is not installed."""
 
 import re
 import shutil
@@ -43,8 +44,18 @@ Dec  6 10:02:02 host sshd[1003]: Failed password for alice from 192.0.2.12 port 
 Dec  6 10:02:03 host sshd[1003]: error: maximum authentication attempts exceeded for alice from 192.0.2.12 port 50024 ssh2 [preauth]
 Dec  6 10:03:01 host sshd[1004]: Invalid user mallory from 192.0.2.13 port 50025
 Dec  6 10:03:01 host sshd[1004]: Failed publickey for invalid user mallory from 192.0.2.13 port 50025 ssh2: ED25519 SHA256:AAAA
+Dec  6 10:04:01 host sshd[1005]: User bob from 192.0.2.14 not allowed because listed in DenyUsers
+Dec  6 10:04:01 host sshd[1005]: Connection closed by invalid user bob 192.0.2.14 port 50026 [preauth]
+Dec  6 10:04:02 host sshd[1006]: User bob from 192.0.2.14 not allowed because not listed in AllowUsers
+Dec  6 10:04:03 host sshd[1007]: User bob from 192.0.2.14 not allowed because none of user's groups are listed in AllowGroups
+Dec  6 10:04:04 host sshd[1008]: User bob from 192.0.2.14 not allowed because a group is listed in DenyGroups
+Dec  6 10:04:05 host sshd[1009]: User bob from 192.0.2.14 not allowed because not in any group
+Dec  6 10:05:01 host sshd[1010]: User carol from 192.0.2.15 not allowed because not listed in AllowUsers
+Dec  6 10:05:02 host sshd[1010]: Failed password for invalid user carol from 192.0.2.15 port 50027 ssh2
 """
 AGENT, AGENT_THEN_KEY, PASSWORDS, INVALID = "192.0.2.10", "192.0.2.11", "192.0.2.12", "192.0.2.13"
+# Refused by sshd's policy alone; refused, then a password asked.
+POLICY, POLICY_THEN_PASSWORD = "192.0.2.14", "192.0.2.15"
 
 
 def drop_in(count_auth_limit):
@@ -102,18 +113,27 @@ class SshdJail(unittest.TestCase):
     def test_the_default_counts_an_agents_extra_keys(self):
         self.assertTrue(role_variables("fail2ban")["fail2ban_sshd_count_auth_limit"])
         ignoreregex = self.ignored(True)
-        self.assertEqual(ignoreregex, [])
+        self.assertEqual(len(ignoreregex), 1, "the policy refusals alone")
         counts = self.counted(ignoreregex)
         self.assertEqual(counts.get(AGENT), 1, "the connection that ran out of MaxAuthTries")
         self.assertEqual(counts.get(PASSWORDS), 3)
 
     def test_off_an_agents_keys_count_nothing_and_passwords_still_count(self):
         ignoreregex = self.ignored(False)
-        self.assertEqual(len(ignoreregex), 2)
+        self.assertEqual(len(ignoreregex), 3)
         counts = self.counted(ignoreregex)
         self.assertNotIn(AGENT, counts)
         self.assertEqual(counts.get(PASSWORDS), 2, "each wrong password, the limit's line not")
         self.assertEqual(counts.get(INVALID), 2, "an unknown user's key and name")
+
+    def test_a_policy_refusal_is_no_failure_and_a_password_after_it_still_is(self):
+        """AllowUsers, DenyUsers, AllowGroups, DenyGroups (auth.c allowed_user): the
+        filter counts each refusal; the jail ignores them, never the password after."""
+        self.assertEqual(self.counted([]).get(POLICY), 5, "what the filter alone counts")
+        for setting in (True, False):
+            counts = self.counted(self.ignored(setting))
+            self.assertNotIn(POLICY, counts)
+            self.assertEqual(counts.get(POLICY_THEN_PASSWORD), 1)
 
     def test_refused_keys_before_the_right_one_never_count(self):
         for setting in (True, False):

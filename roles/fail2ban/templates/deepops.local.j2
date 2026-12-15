@@ -25,9 +25,17 @@ banaction_all = nftables[type=custom]
 [sshd]
 enabled = true
 banaction = %(banaction_all)s
+# An account sshd's policy refuses (AllowUsers, DenyUsers, AllowGroups, DenyGroups:
+# auth.c allowed_user) is refused whatever it sends, so nothing is guessed: its refusal
+# is no failure (a campus NAT would otherwise be banned for one person who tried the
+# wrong host). A password it is asked for after that still counts, as an unknown user's;
+# roles/sshd's sshd_admins_only asks none.
 {% if not fail2ban_sshd_count_auth_limit | bool %}
-# A connection that ran out of MaxAuthTries (an agent's many keys) is no failure.
-ignoreregex = ^(?:error: )?maximum authentication attempts exceeded for
+# A connection that ran out of MaxAuthTries (an agent's many keys) is no failure either.
+{% endif %}
+ignoreregex = ^User \S+ (?:from )?\S+ not allowed because (?:not listed in AllowUsers|listed in DenyUsers|not in any group|a group is listed in DenyGroups|none of user.s groups are listed in AllowGroups)
+{% if not fail2ban_sshd_count_auth_limit | bool %}
+              ^(?:error: )?maximum authentication attempts exceeded for
               ^Disconnecting(?: authenticating user \S+ \S+ port \d+)?: Too many authentication failures
 {% endif %}
 {% if fail2ban_web_log | length > 0 %}

@@ -504,9 +504,11 @@ group back to `""` removes the files.
 
 `sshd_admins_only` (roles/sshd) makes a host the administrators': a controller or a
 management host no person works on. Every account but root, the members of
-`deepops_admin_group` and the last-resort accounts (`people_break_glass`) is shown
+`deepops_admin_group`, the last-resort accounts (`people_break_glass`) and
+`sshd_admins_only_logins` (a vendor's or a service's account that logs in there) is shown
 `sshd_admins_only_message` (sshd's `Banner`, sent before authentication; point it at the
-login nodes) and refused (`DenyUsers *` in a `Match Group`/`Match User` block). Root
+login nodes) and refused (`DenyUsers *` in a `Match Group`/`Match User` block), asked for
+no password or key. Root
 stays as `PermitRootLogin` and `sshd_match` allow it, e.g. from a storage cluster's
 servers only:
 
@@ -518,7 +520,8 @@ sshd_match:
 ```
 
 The run stops if a deployer (people.yml role `deployer`) is not in the administrators'
-group on the host. Each refusal counts as a failed login for fail2ban's sshd jail. Before
+group on the host. fail2ban's sshd jail (roles/fail2ban) counts no refusal by sshd's
+policy (AllowUsers, DenyUsers, AllowGroups, DenyGroups) as a failure. Before
 turning it on, make sure people need nothing there any more (a password changed on that
 host, a file only it holds).
 

@@ -45,11 +45,17 @@ Match LocalPort {{ sshd_door_port | int }}
 	HostbasedAuthentication no
 {% endif %}
 {% if sshd_admins_only | bool %}
-# sshd_admins_only: every account but root, the members of {{ deepops_admin_group }} and the
-# last-resort accounts is told {{ sshd_admins_only_banner }} and refused.
-Match Group *,!{{ deepops_admin_group }} User *,{{ (['root'] + sshd_door_users) | unique | map('regex_replace', '^', '!') | join(',') }}
+# sshd_admins_only: every account but root, the members of {{ deepops_admin_group }}, the
+# last-resort accounts and sshd_admins_only_logins is told {{ sshd_admins_only_banner }}
+# and refused, offered no way to authenticate (nothing to guess, one log line).
+Match Group *,!{{ deepops_admin_group }} User *,{{ (['root'] + sshd_door_users + sshd_admins_only_logins) | unique | map('regex_replace', '^', '!') | join(',') }}
 	Banner {{ sshd_admins_only_banner }}
 	DenyUsers *
+	PubkeyAuthentication no
+	PasswordAuthentication no
+	KbdInteractiveAuthentication no
+	HostbasedAuthentication no
+	GSSAPIAuthentication no
 {% endif %}
 {% for block in sshd_match %}
 # sshd_match: after the role's own blocks, whose settings win where both match.

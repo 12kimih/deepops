@@ -206,6 +206,7 @@
 # A host only administrators log in to (a controller): every other account is shown the
 # message, then refused (docs/deepops/accounts.md).
 #sshd_admins_only: false
+#sshd_admins_only_logins: []  # a vendor's or a service's account let in there too
 #sshd_admins_only_message: Only administrators log in to this host; please log in to a login node instead.
 # Host-based authentication among the hosts of one group: users reach the others as
 # themselves without keys of their own (never root); retires the login scripts that made
