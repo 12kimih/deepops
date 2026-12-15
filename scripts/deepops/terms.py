@@ -223,20 +223,44 @@ def violations(entries, files, root):
     return check_texts(entries, texts)
 
 
+# A pattern joined into one alternation means there what it means alone: none with a
+# backreference (its group's number moves) or a global inline flag (only at the start).
+_UNJOINABLE = re.compile(r"\\[1-9]|\(\?P=|\(\?[aiLmsux]+\)")
+
+
+def _joined(rules):
+    """One regex that matches where any joinable pattern of RULES does, and the patterns
+    that are not joinable; (None, all of them) where the join fails (a group name twice)."""
+    patterns = [p for e in rules for p in e["patterns"]]
+    alone = {p for p in patterns if _UNJOINABLE.search(p.pattern)}
+    try:
+        joined = re.compile("|".join(f"(?:{p.pattern})" for p in patterns if p not in alone) or "(?!)")
+    except re.error:
+        return None, set(patterns)
+    return joined, alone
+
+
 def check_texts(entries, texts):
-    """violations() over [(path, text)]."""
-    out = []
+    """violations() over [(path, text)]. A line is searched pattern by pattern only where
+    one search of them all joined finds something: the glossary's hundreds of patterns
+    over every line of the repository were 47 million searches."""
+    out, joins = [], {}
     for rel, text in texts:
         if rel in QUOTING or rel.startswith(QUOTING_DIRS):
             continue
         lines = text.splitlines()
         rules = [e for e in entries if not e["scope"] or rel.startswith(tuple(e["scope"]))]
+        key = tuple(id(e) for e in rules)
+        if key not in joins:
+            joins[key] = _joined(rules)
+        joined, alone = joins[key]
+        every = [(e, p) for e in rules for p in e["patterns"]]
+        few = [(e, p) for e, p in every if p in alone]
         for n, line in enumerate(lines, 1):
-            for e in rules:
-                for p in e["patterns"]:
-                    m = p.search(line)
-                    if m:
-                        out.append(f"{rel}:{n}: {m.group(0)!r} -> {e['use']}")
+            for e, p in every if joined is None or joined.search(line) else few:
+                m = p.search(line)
+                if m:
+                    out.append(f"{rel}:{n}: {m.group(0)!r} -> {e['use']}")
         out += title_violations(entries, rel, lines)
     return out
 
