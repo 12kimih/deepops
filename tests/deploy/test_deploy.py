@@ -4,6 +4,7 @@ and the password really reaches sudo."""
 
 import base64
 import datetime
+import io
 import json
 import shutil
 import subprocess
@@ -456,6 +457,15 @@ class Runs(unittest.TestCase):
         code, args, got = self.sudo("")
         self.assertEqual((code, got), (0, None))
         self.assertIn("-n", args, "sudo never waits for a password")
+
+
+class BecomePassword(unittest.TestCase):
+    """Without a terminal the password is standard input's first line, and none is empty."""
+
+    def test_a_pipe_gives_its_first_line_and_an_empty_one_none(self):
+        for text, want in (("secret\nmore\n", "secret"), ("\n", ""), ("", "")):
+            with self.subTest(text=text):
+                self.assertEqual(deploy.become_password("p: ", io.StringIO(text)), want)
 
 
 if __name__ == "__main__":

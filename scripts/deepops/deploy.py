@@ -14,9 +14,11 @@ present on the hosts it would watch is behind: the first run is the whole deploy
 everything on a host that answers but exports no component record (roles/os_updates not
 deployed there: deepops:component_record_unreported:info), which is said, and the
 playbook that starts the records (RECORDER's) then runs first. What the site holds back
-(deepops_deploy_holds) is never run, and always said with its reason. The sudo password is asked once and handed to each run on its standard input,
-never in a file or an argument; left empty, the runs give sudo none (hosts whose sudo
-asks for none).
+(deepops_deploy_holds) is never run, and always said with its reason. The sudo password
+is asked once and handed to each run on its standard input, never in a file or an
+argument; left empty, the runs give sudo none (hosts whose sudo asks for none). Without a
+terminal (a pipe, a scheduler) it is the first line of standard input, and none there is
+empty.
 
 Usage (from the deepops directory, as yourself):
   uv run scripts/deepops/deploy.py --list            # what is behind, and where
@@ -429,6 +431,15 @@ def names(text):
     return tuple(n for n in re.split(r"[,\s]+", text or "") if n)
 
 
+def become_password(prompt, stdin=None):
+    """The sudo password: asked on the terminal, else the first line of standard input
+    (none: empty), since getpass on no terminal reads stdin and fails at its end."""
+    stdin = stdin or sys.stdin
+    if stdin.isatty():
+        return getpass.getpass(prompt)
+    return stdin.readline().removesuffix("\n")
+
+
 def main(argv):
     parser = cli.parser(__doc__)
     parser.add_argument("--list", action="store_true", help="say what is behind and run nothing")
@@ -449,7 +460,7 @@ def main(argv):
         print("nothing is behind")
     if args.list or not runs:
         return 0
-    password = getpass.getpass(f"{len(runs)} playbooks. BECOME password (empty: sudo asks none): ")
+    password = become_password(f"{len(runs)} playbooks. BECOME password (empty: sudo asks none): ")
     started = time.time()
     failed = deploy(runs, password, first=component_playbooks.movers()[:1])
     print(
