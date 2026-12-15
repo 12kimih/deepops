@@ -24,6 +24,7 @@ for every host instead. Nothing is decrypted (a vaulted value is compared as its
 ciphertext) and nothing connects to a host.
 """
 
+import functools
 import hashlib
 import json
 import os
@@ -322,20 +323,25 @@ def names_read(value):
     Jinja finds undeclared, and a quoted word that is a name (hostvars[h]['x'],
     lookup('vars', 'x')), never a filter or an attribute; every identifier of the
     expressions where Jinja cannot parse one."""
-    found = set()
-    for text in templates(value):
-        try:
-            # A regex's backslash in a string literal ("\\S") is Jinja's deprecation to warn
-            # of, not ours: every component digest of a play's end printed it.
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", DeprecationWarning)
-                tree = JINJA_ENV.parse(text)
-            found |= jinja2.meta.find_undeclared_variables(tree)
-            found |= {c.value for c in tree.find_all(jinja2.nodes.Const)
-                      if isinstance(c.value, str) and IDENTIFIER.fullmatch(c.value)}  # fmt: skip
-        except jinja2.TemplateSyntaxError:
-            found |= set(IDENTIFIER.findall(" ".join(JINJA.findall(text))))
-    return found
+    return set().union(*(_template_names(text) for text in templates(value)))
+
+
+@functools.lru_cache(maxsize=None)
+def _template_names(text):
+    """names_read() of the one template TEXT, parsed once: every host's values and every
+    component's defaults hold the same templates many times."""
+    try:
+        # A regex's backslash in a string literal ("\\S") is Jinja's deprecation to warn
+        # of, not ours: every component digest of a play's end printed it.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            tree = JINJA_ENV.parse(text)
+        found = jinja2.meta.find_undeclared_variables(tree)
+        found |= {c.value for c in tree.find_all(jinja2.nodes.Const)
+                  if isinstance(c.value, str) and IDENTIFIER.fullmatch(c.value)}  # fmt: skip
+    except jinja2.TemplateSyntaxError:
+        found = set(IDENTIFIER.findall(" ".join(JINJA.findall(text))))
+    return frozenset(found)
 
 
 # Owners ------------------------------------------------------------------------------

@@ -211,7 +211,12 @@ class Closure:
         self.blobs = tree.blob_ids()
         self._texts, self._parsed, self._refs, self._direct_refs = {}, {}, {}, {}
         self._playbook_roles = None
-        self._inert = {}
+        self._inert, self._expressions, self._words = {}, {}, {}
+        self._role_files = {}
+        for p in self.files:  # each role's files, in the tree's order
+            parts = p.split("/", 2)
+            if len(parts) == 3 and parts[0] == "roles" and _wanted(p):
+                self._role_files.setdefault(parts[1], []).append(p)
         self.shared = shared_roles(tree)
         self._reached, self._pulls, self._whole = {}, {}, {}
         self.filters = self._filter_names()
@@ -231,7 +236,13 @@ class Closure:
 
     def expressions(self, rel):
         """What REL evaluates (settings.evaluated): a task or vars file's templates and bare
-        conditions, a template's expressions; nothing of a program (it is handed values)."""
+        conditions, a template's expressions; nothing of a program (it is handed values).
+        Read once a file: every component's closure that holds it asks again."""
+        if rel not in self._expressions:
+            self._expressions[rel] = tuple(self._expressions_of(rel))
+        return self._expressions[rel]
+
+    def _expressions_of(self, rel):
         if rel.endswith((".yml", ".yaml")) and "/templates/" not in rel:
             parsed = self.parsed(rel)
             return (
@@ -247,7 +258,12 @@ class Closure:
         action or lookup plugin) its strings that are a name or a template, as it reads a
         setting by name, never its prose or its own variables; nothing of a filter, a
         module or a host's program, which are handed values; of any other file every
-        word outside its comments."""
+        word outside its comments. Read once a file, as expressions()."""
+        if rel not in self._words:
+            self._words[rel] = frozenset(self._words_of(rel))
+        return self._words[rel]
+
+    def _words_of(self, rel):
         if rel.endswith((".yml", ".yaml", ".j2")) or "/templates/" in rel:
             return set(IDENTIFIER.findall(" ".join(self.expressions(rel))))
         if rel.endswith(".py") and not rel.startswith(BY_NAME):
@@ -294,8 +310,7 @@ class Closure:
         return out
 
     def role_files(self, role):
-        prefix = f"roles/{role}/"
-        return [p for p in self.files if p.startswith(prefix) and _wanted(p)]
+        return tuple(self._role_files.get(role, ()))
 
     def task_file(self, role, name):
         """ROLE's tasks file NAME (tasks_from), or None."""
@@ -641,19 +656,22 @@ PATH_TOKEN = re.compile(r"[\w.*?\[\]/-]+")
 SRC_VALUE = re.compile(r"\bsrc:\s*['\"]?([\w./-]+)")
 
 
+@functools.lru_cache(maxsize=256)
 def installed_by(text):
     """(globs, directories) TEXT installs files by: tokens with a glob character and at
     least two other characters (a bare * names nothing), and src values or tokens ending
-    in / (a directory copied whole); each without a leading slash."""
+    in / (a directory copied whole); each without a leading slash. The components that
+    pull in a role in the same way ask of the same text."""
+    tokens = set(PATH_TOKEN.findall(text))
     globs = {
         tok.strip("/")
-        for tok in PATH_TOKEN.findall(text)
+        for tok in tokens
         if re.search(r"[*?\[]", tok) and len(re.sub(r"[*?\[\]/]", "", tok)) >= 2
     }
     dirs = {v.strip("/") for v in SRC_VALUE.findall(text)} | {
-        tok.strip("/") for tok in PATH_TOKEN.findall(text) if tok.endswith("/") and len(tok.strip("/")) >= 2
+        tok.strip("/") for tok in tokens if tok.endswith("/") and len(tok.strip("/")) >= 2
     }
-    return globs, {d for d in dirs if d and not re.search(r"[*?\[]", d)}
+    return frozenset(globs), frozenset(d for d in dirs if d and not re.search(r"[*?\[]", d))
 
 
 def matches(path, globs, dirs):
@@ -855,20 +873,21 @@ class Sources:
             h.update(b"\ninventory\n" + json.dumps(inventory, sort_keys=True).encode())
         return h.hexdigest()[:DIGEST_LENGTH]
 
-    def all(self, hosts=None):
-        """{host: {component: digest}} for HOSTS (default: the inventory's)."""
+    def all(self, hosts=None, names=None):
+        """{host: {component: digest}} for HOSTS (default: the inventory's), of the
+        components NAMES (default: every one)."""
         out = {}
         for host in sorted(hosts if hosts is not None else self.config.hosts):
-            out[host] = {c: self.digest(host, c) for c in self.components}
+            out[host] = {c: self.digest(host, c) for c in self.components if names is None or c in names}
         return out
 
 
-def sources(config_dir, rev=None, config_rev=None, hosts=None):
+def sources(config_dir, rev=None, config_rev=None, hosts=None, names=None):
     """Sources.all() for the deepops tree at REV and the config at CONFIG_REV (None: as
     they are on disk)."""
     tree = settings.Tree(ROOT, rev=rev)
     config = settings.Config(settings.site_tree(config_dir, config_rev))
-    return Sources(tree, config, settings.owners(tree, private=True)).all(hosts)
+    return Sources(tree, config, settings.owners(tree, private=True)).all(hosts, names)
 
 
 def _state_key(config_dir):
@@ -893,9 +912,11 @@ def _state_key(config_dir):
     return h.hexdigest()
 
 
-def cached(config_dir, hosts):
+def cached(config_dir, hosts, names=None):
     """sources() for the working trees, through a per-state cache: a deploy asks once per
-    component, and the trees do not move under it (scripts/deepops/deploy_lock.py)."""
+    component, and the trees do not move under it (scripts/deepops/deploy_lock.py). Where
+    nothing can be cached (a config outside git), only the components NAMES (default:
+    every one)."""
     key = _state_key(config_dir)
     path = CACHE / f"{key}.json" if key else None
     data = None
@@ -905,7 +926,7 @@ def cached(config_dir, hosts):
         except ValueError:
             data = None
     if data is None or any(h not in data for h in hosts):
-        data = sources(config_dir)
+        data = sources(config_dir, names=None if path else names)
         if path:
             CACHE.mkdir(parents=True, exist_ok=True)
             for old in CACHE.glob("*.json"):
@@ -917,16 +938,23 @@ def cached(config_dir, hosts):
     return {h: data.get(h, {}) for h in hosts}
 
 
-def applied(digests, roles):
-    """Of DIGESTS ({host: {name: digest}}), what a play that applied ROLES whole records:
-    {hosts: {host: {name: digest}}, managed: [names that are no component]}, with
-    component_record's own digest kept for every host, and the digest of every shared role
-    those roles pull in whole (ansible_play_role_names never names a dependency)."""
+def applied_names(roles):
+    """The names a play that applied ROLES whole records (applied())."""
     tree = settings.Tree(ROOT)
     if shared_roles(tree):
         closure = Closure(tree)
         roles = set(roles).union(*(closure.pulls(r) for r in sorted(roles)))
-    names = {n for n, r in recorded(tree).items() if r in roles} | {RECORD}
+    return {n for n, r in recorded(tree).items() if r in roles} | {RECORD}
+
+
+def applied(digests, roles, names=None):
+    """Of DIGESTS ({host: {name: digest}}), what a play that applied ROLES whole records:
+    {hosts: {host: {name: digest}}, managed: [names that are no component]}, with
+    component_record's own digest kept for every host, and the digest of every shared role
+    those roles pull in whole (ansible_play_role_names never names a dependency). NAMES:
+    applied_names(ROLES), when already worked out."""
+    tree = settings.Tree(ROOT)
+    names = applied_names(roles) if names is None else names
     managed = sorted(set(managed_roles(tree)) & names)
     return {
         "hosts": {h: {n: d for n, d in row.items() if n in names} for h, row in digests.items()},
@@ -945,12 +973,14 @@ def main(argv):
         help="comma-separated: only what these roles record, as {hosts, managed} (a play's end)",
     )
     args = parser.parse_args(argv)
+    roles = {r for r in args.roles.split(",") if r} if args.roles is not None else None
+    names = applied_names(roles) if roles is not None else None
     if args.hosts:
-        out = cached(args.config, [h for h in args.hosts.split(",") if h])
+        out = cached(args.config, [h for h in args.hosts.split(",") if h], names)
     else:
-        out = sources(args.config)
-    if args.roles is not None:
-        out = applied(out, {r for r in args.roles.split(",") if r})
+        out = sources(args.config, names=names)
+    if roles is not None:
+        out = applied(out, roles, names)
     json.dump(out, sys.stdout, sort_keys=True)
     sys.stdout.write("\n")
     return 0
