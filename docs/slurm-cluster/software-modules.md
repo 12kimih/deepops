@@ -60,16 +60,18 @@ them, as the [Lmod docs](https://lmod.readthedocs.io/en/latest/030_installing.ht
 - A script reads no startup file: a bash script and `bash -c` read the file `BASH_ENV`
   names, which Lmod's init exports in every session, and bash as `sh` reads none but
   takes the `module` function Lmod's bash init exports. So a `#!/bin/bash` script has
-  `module` wherever it starts from a session, and a `#!/bin/sh` script only when started
-  from bash: a zsh exports no function (Lmod's "Bash Shell Scripts").
+  `module` wherever it starts from a session, and a `#!/bin/sh` script only where `sh` is
+  bash (the RHEL family) and it starts from bash: a zsh exports no function (Lmod's
+  "Bash Shell Scripts"), and dash, the `sh` of Debian and Ubuntu, takes none (dash(1)
+  exports variables alone). There a script that loads modules starts with `#!/bin/bash`.
 - A job takes the submitting shell's environment, `BASH_ENV` with it. A task whose
   environment names no Lmod the node has (submitted from cron or a cleared environment,
   `--export=NIL`, or from a host whose Lmod is installed elsewhere) gets the node's
   init as its `BASH_ENV` from the task prolog (`task-prolog.d/55-lmod`, `roles/slurm`),
   so its bash batch script and srun steps define `module` and read the node's module
   path. `validate_user_paths.py` proves the job's shells (`job_module_shells`) and an
-  `sh` started from a bash login (`env_sh_from_bash`); `lmod-shell-check.py` the latter
-  on every deploy.
+  `sh` started from a bash login (`env_sh_from_bash`, where `sh` is bash);
+  `lmod-shell-check.py` the latter on every deploy.
 - A cron job has no session and no prolog: begin it with `. /etc/profile.d/z00_lmod.sh`,
   or run its script as `bash -l script`.
 - Root has no `module`: Lmod is built with `--with-allowRootUse=no` (`lmod_configure_args`),

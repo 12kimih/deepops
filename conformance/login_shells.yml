@@ -38,7 +38,8 @@ upstreams:
           non-interactive shell invoked with the name sh does not attempt to read any other
           startup files". A job's bash reads no system file, so the task prolog gives a task
           without a usable BASH_ENV the node's Lmod init there; an sh script has `module`
-          only from the function a bash session exported.
+          only from the function a bash session exported, where sh is bash (dash(1), the
+          sh of Debian and Ubuntu, exports and takes variables alone).
         source: "man:bash(1)"
         code: [roles/slurm/templates/etc/slurm/task-prolog.d/55-lmod, roles/lmod/files/lmod-shell-check.py]
         verdict: conforms

@@ -606,14 +606,17 @@ for _shell in SHELLS:
 
 @step("env_sh_from_bash", "local")
 def env_sh_from_bash(ctx):
-    """A `#!/bin/sh` script started from a bash login has `module`: bash as sh reads no
-    BASH_ENV, but takes the function Lmod's bash init exports (Lmod's "Bash Shell
-    Scripts"; a zsh session exports none)."""
+    """A `#!/bin/sh` script started from a bash login has `module` where sh is bash: bash
+    as sh reads no BASH_ENV, but takes the function Lmod's bash init exports (Lmod's
+    "Bash Shell Scripts"; a zsh session exports none, and dash, Debian's and Ubuntu's
+    sh, takes none)."""
     if not LMOD_INIT.exists():
         raise Skip(f"{LMOD_INIT} is absent (roles/lmod not deployed here)")
     bash = shutil.which("bash", path="/usr/bin:/bin")
     if not bash:
         raise Skip("bash is not installed")
+    if ctx.run(["sh", "-c", SH_IS_BASH], timeout=30, env=ctx.clean_env())[1].strip() != "bash":
+        raise Skip("sh here is not bash: it takes no function bash exported")
     script = 'sh -c "module --version" 2>&1'
     rc, out, err = ctx.run([bash, "-l", "-c", script], timeout=60, env=ctx.clean_env())
     if "Modules based on Lua" not in out + err:
@@ -1426,13 +1429,17 @@ job_step(
     judge_keys(compiled="1"),
     covers=[r"module load cuda(/\S+)?"],
 )
+# Whether the `sh` that runs it is bash: bash sets BASH_VERSION as sh too, dash does not.
+SH_IS_BASH = "echo ${BASH_VERSION:+bash}"
 # `module` in the job's own shells, not a login's (Lmod's "Bash Shell Scripts"): a bash
 # batch script and `bash -c` read BASH_ENV, which the submitting session exported; a
-# `#!/bin/sh` script has the function a bash session exported (none from a zsh one); a
-# step whose environment brings no Lmod reads the node's (the task prolog's 55-lmod).
+# `#!/bin/sh` script has the function a bash session exported where sh is bash (none
+# from a zsh one, none in dash); a step whose environment brings no Lmod reads the
+# node's (the task prolog's 55-lmod).
 MODULE_SHELLS_PROBE = (
     f"[ -r {LMOD_INIT} ] || {{ echo lmod=absent; exit 0; }};"
     """ t='module --version 2>&1 | grep -q "Modules based on Lua" && echo 1 || echo 0';"""
+    f""" echo "sh_kind=$(sh -c '{SH_IS_BASH}')";"""
     ' echo "batch_bash=$(bash -c "$t")"; echo "batch_sh=$(sh -c "$t")";'
     ' echo "step_bash=$(srun --overlap -n1 bash -c "$t")";'
     ' echo "step_no_lmod=$(srun --overlap -n1 --export=HOME,PATH,USER bash -c "$t")"'
@@ -1444,8 +1451,9 @@ def judge_module_shells(ctx, text, rc):
     if said.get("lmod") == "absent":
         raise Skip(f"{LMOD_INIT} is absent on the node (roles/lmod not deployed there)")
     want = ["batch_bash", "step_bash", "step_no_lmod"]
-    # Lmod exports the function from bash alone: a zsh session's sh script has none.
-    if any(k.startswith("BASH_FUNC_module") for k in os.environ):
+    # Lmod exports the function from bash alone (a zsh session's sh script has none), and
+    # only an sh that is bash takes it.
+    if any(k.startswith("BASH_FUNC_module") for k in os.environ) and said.get("sh_kind") == "bash":
         want.insert(1, "batch_sh")
     missing = [k for k in want if said.get(k) != "1"]
     if missing or rc != 0:

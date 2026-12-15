@@ -33,6 +33,7 @@ CASES = {
         ("ssh command", ["-c"]),
         ("script started from a login", ["-l", "-c", "bash -c {cmd}"]),
         # bash as sh reads no BASH_ENV: the function Lmod's bash init exports defines it.
+        # Only where sh is bash (sh_is_bash): dash, Debian's and Ubuntu's sh, takes none.
         ("sh script started from a login", ["-l", "-c", "sh -c {cmd}"]),
     ],
     "zsh": [
@@ -46,6 +47,25 @@ WITHOUT_LOGIN = {"interactive", "ssh command", "not interactive"}
 SKELETON = "/etc/skel"
 BINARIES = {"bash": "/bin/bash", "zsh": "/bin/zsh"}
 COMMAND = "module --version"
+SH_CASES = {"sh script started from a login"}
+
+
+USER_PATH = "/usr/local/bin:/usr/bin:/bin"
+
+
+def sh_is_bash(path: str = USER_PATH) -> bool:
+    """Whether `sh` on PATH is bash, which alone takes a function bash exported (bash sets
+    BASH_VERSION as sh too; dash, Debian's and Ubuntu's sh, does not)."""
+    sh = shutil.which("sh", path=path)
+    out = subprocess.run(
+        [sh or "sh", "-c", "echo ${BASH_VERSION:+bash}"],
+        env={"PATH": path},
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=60,
+    )
+    return out.stdout.strip() == "bash"
 
 
 def skeleton_home(user: pwd.struct_passwd) -> str:
@@ -66,7 +86,7 @@ def run(
     else:
         argv = [BINARIES[shell], *args, COMMAND]
     env = {
-        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "PATH": USER_PATH,
         "HOME": home,
         "USER": user.pw_name,
         "LOGNAME": user.pw_name,
@@ -137,11 +157,14 @@ def main() -> int:
     failed = []
     if os.geteuid() == 0:
         failed += root_has_none(filter(None, opts.shells.split(",")))
+    skipped = set() if sh_is_bash() else SH_CASES
     try:
         for shell in filter(None, opts.shells.split(",")):
             if not os.path.exists(BINARIES[shell]):
                 continue
             for case, args in CASES[shell]:
+                if case in skipped:
+                    continue
                 own = shell in user_rc_only and case in WITHOUT_LOGIN
                 out = run(shell, case, args, user, home if own else user.pw_dir)
                 text = out.stdout + out.stderr
