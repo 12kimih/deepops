@@ -42,32 +42,33 @@ class Trust(unittest.TestCase):
             self.assertFalse(path.parent.exists())
 
 
-class Connection(unittest.TestCase):
-    """The CA's delegations reach a CA host that is the image run's own Warewulf server
-    locally (by its inventory, SSH as root to itself, refused where root logs in from
-    nowhere but its storage peers), and only they: a later delegation to the server takes
-    its inventory connection again. That connection here is an ssh that always fails, so
-    no case reaches the network."""
+class Delegate(unittest.TestCase):
+    """The CA's delegations from a node image's run go to localhost where the CA host is
+    the image's Warewulf server (by its inventory, SSH as root to itself, refused where
+    root logs in from nowhere but its storage peers), and only they: a later delegation to
+    the server takes its inventory connection. Decided by groups: deepops_image_build is
+    read from the connection, here as in roles/deepops_paths, so a connection set from it
+    would loop. The server's connection here is an ssh that always fails, so no case
+    reaches the network."""
 
-    def run_play(self, image_build):
+    def run_play(self, delegating_group):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "inventory").write_text(
                 "[warewulf-server]\nsrv ansible_host=203.0.113.1 ansible_connection=ssh ansible_ssh_executable=/bin/false\n"
-                "[warewulf-image]\nimg ansible_connection=local\n"
+                f"[{delegating_group}]\nimg ansible_connection=local\n"
             )
-            ca = {"ansible.builtin.command": "true", "delegate_to": "srv", "changed_when": False,
-                  "vars": {"ansible_connection": "{{ _internal_ca_connection }}"}}  # fmt: skip
-            later = {"ansible.builtin.command": "true", "delegate_to": "srv", "changed_when": False, "ignore_unreachable": True,
-                "ignore_errors": True,
-                     "register": "later"}  # fmt: skip
-            said = {
-                "ansible.builtin.debug": {
-                    "msg": "later {{ 'by its inventory' if later.unreachable | default(false) or later.failed | default(false) else 'local' }}"
-                }
+            ca = {
+                "ansible.builtin.command": "true",
+                "delegate_to": "{{ _internal_ca_delegate }}",
+                "changed_when": False,
             }
-            play = [{"hosts": "warewulf-image", "gather_facts": False,
+            later = {"ansible.builtin.command": "true", "delegate_to": "srv", "changed_when": False,
+                     "ignore_unreachable": True, "ignore_errors": True, "register": "later"}  # fmt: skip
+            said = {"ansible.builtin.debug": {"msg": "later {{ 'by its inventory' if later.unreachable | default(false) or later.failed | default(false) else 'local' }}"}}  # fmt: skip
+            play = [{"hosts": "img", "gather_facts": False,
                      "vars_files": [str(ROOT / "roles/internal_ca/vars/main.yml")],
-                     "vars": {"internal_ca_host": "srv", "deepops_image_build": image_build},
+                     "vars": {"internal_ca_host": "srv",
+                              "deepops_image_build": "{{ (ansible_connection | default('')) is search('chroot') }}"},
                      "tasks": [ca, later, said]}]  # fmt: skip
             (Path(d) / "play.yml").write_text(yaml.safe_dump(play))
             done = subprocess.run(
@@ -76,13 +77,14 @@ class Connection(unittest.TestCase):
             )  # fmt: skip
         return done.returncode, done.stdout + done.stderr
 
-    def test_an_image_run_reaches_its_server_locally_for_the_ca_alone(self):
-        code, out = self.run_play(True)
+    def test_an_image_run_reaches_its_server_on_localhost_for_the_ca_alone(self):
+        code, out = self.run_play("warewulf-image")
         self.assertEqual(code, 0, out[-3000:])
+        self.assertIn("img -> localhost", out)
         self.assertIn("later by its inventory", out)
 
     def test_elsewhere_the_ca_host_takes_its_inventory_connection(self):
-        code, out = self.run_play(False)
+        code, out = self.run_play("login")
         self.assertNotEqual(code, 0, "the case proves nothing if the inventory connection works")
         self.assertIn("img -> srv", out)
 

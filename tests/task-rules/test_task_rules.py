@@ -1356,13 +1356,23 @@ class TaskRules(unittest.TestCase):
         # a `default('')` fallback), or any value the conditions test (they would not
         # unless it can be missing). Such a target falls back to omit, or the tasks go
         # into an include its condition gates.
-        maybe_empty = set()
+        maybe_empty, settings = set(), {}
         for path in role_var_files():
             for key, value in (yaml.safe_load(path.read_text()) or {}).items():
+                settings[key] = value
                 if value == "" or (
                     isinstance(value, str) and re.search(r"default\(\s*(''|\"\")\s*\)\s*\}\}\s*$", value)
                 ):
                     maybe_empty.add(key)
+
+        # and a setting that may render one of them (internal_ca's target, its host or
+        # localhost), but by a fallback that is a host (`x or inventory_hostname`)
+        def renders_one(value):
+            fallback = re.search(r"\bor\s+[\w.]+\s*\}\}\s*$", str(value))
+            return not fallback and references({"value": value}) & maybe_empty
+
+        while more := {k for k, v in settings.items() if k not in maybe_empty and renders_one(v)}:
+            maybe_empty |= more
         # (file, task): an assert earlier stops on an empty host first (cert.yml includes
         # ca.yml, which asserts internal_ca_host, before it signs).
         asserted = {

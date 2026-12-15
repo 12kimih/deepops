@@ -73,9 +73,7 @@
         ownca_privatekey_path: "{{ internal_ca_dir }}/ca.key"
         ownca_not_after: "+{{ internal_ca_cert_days }}d"
         force: "{{ not (internal_ca_current_info.valid_at.renew | default(false)) }}"
-      delegate_to: "{{ internal_ca_host }}"
-      vars:
-        ansible_connection: "{{ _internal_ca_connection }}"
+      delegate_to: "{{ _internal_ca_delegate }}"
       register: internal_ca_signed
       changed_when: false
 
