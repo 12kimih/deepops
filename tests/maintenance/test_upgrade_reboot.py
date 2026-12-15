@@ -323,7 +323,7 @@ class Plays(unittest.TestCase):
                                                f"raid_metrics_last_success_timestamp_seconds{{}} {now - 7200}"]))  # fmt: skip
         idle = '{"maintenance_ready_busy_units": ["deepops-test-no-such.service"]}'
         done = self.play(
-            self.READY, "-e", f"raid_metrics_textfile={fit}", "-e", idle, "-e", "maintenance_ready_free_gb=0"
+            self.READY, "-e", f"raid_metrics_textfile={fit}", "-e", idle, "-e", "maintenance_ready_free_gib=0"
         )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
@@ -337,7 +337,7 @@ class Plays(unittest.TestCase):
             "-e",
             busy,
             "-e",
-            "maintenance_ready_free_gb=0",
+            "maintenance_ready_free_gib=0",
         )
         self.assertNotEqual(refused.returncode, 0)
         for said in ("not fit for an upgrade and reboot", "drive 250:3 is rebuilding", "last read",
@@ -352,10 +352,10 @@ class Plays(unittest.TestCase):
             "-e",
             idle,
             "-e",
-            "maintenance_ready_free_gb=100000000",
+            "maintenance_ready_free_gib=100000000",
         )
         self.assertNotEqual(no_room.returncode, 0)
-        self.assertIn("the upgrade needs 102400000000 MB free", flat(no_room.stdout))
+        self.assertIn("the upgrade needs 102400000000 MiB free", flat(no_room.stdout))
 
     # stateful_before.yml and stateful_after.yml
 

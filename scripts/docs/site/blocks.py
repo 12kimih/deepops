@@ -35,7 +35,7 @@ Generators:
   policy:ports    whether outside reaches a port opened here, and how to reach a server
   storage:M:seq, storage:M:random
                   how fast the filesystem at M reads and writes (site.json storage, its
-                  measured model): sequential in GB/s, random in operations a second
+                  measured model): sequential in GiB/s, random in operations a second
   partitions:table
                   the partitions people see (site.json partitions) as a table: each one's
                   time limit, nodes, GPUs a node (the counts it alone takes, policy
@@ -388,10 +388,10 @@ def _about(n):
 
 def storage(data, mount, kind):
     """How fast the filesystem at MOUNT reads and writes (site.json storage): KIND seq in
-    GB/s, random in operations a second, both rounded as 'about'."""
+    GiB/s, random in operations a second, both rounded as 'about'."""
     s = data["storage"][mount]
     if kind == "seq":
-        return f"대략 읽기 {s['read_bps'] / 1e9:.1f} GB/s, 쓰기 {s['write_bps'] / 1e9:.1f} GB/s"
+        return f"대략 읽기 {s['read_bps'] / 2**30:.1f} GiB/s, 쓰기 {s['write_bps'] / 2**30:.1f} GiB/s"
     if kind == "random":
         return f"대략 초당 {_about(s['read_iops'])}번 읽기, {_about(s['write_iops'])}번 쓰기"
     raise SystemExit(f"unknown generated block: storage:{mount}:{kind}")

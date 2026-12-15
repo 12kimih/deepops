@@ -8,7 +8,7 @@
 # these go over them key by key, a null dropping one. Keys are [Slice] directives --
 # see systemd.resource-control(5).
 #cluster_tools_user_slice_limits: {}
-#cluster_tools_user_slice_limits: {IOReadBandwidthMax: "/dev/sda 200M"}  # example
+#cluster_tools_user_slice_limits: {IOReadBandwidthMax: "/dev/sda 256M"}  # example
 # What each login node keeps for its system over deepops' 8 CPUs (whole cores people's
 # sessions never run on) and 32 GiB (memory its services keep when memory runs short; the
 # rest is the most everyone's sessions hold together):
@@ -35,11 +35,11 @@
 #host_baseline_mount_options: {"/": "defaults,noatime,errors=remount-ro,usrjquota=aquota.user,jqfmt=vfsv1"}  # example
 #disk_quota_filesystems: {"/": {}}
 #disk_quota_filesystems:  # example
-#  /: {block_hard: 20G, inode_hard: 500k, report: false, roles: {admin: {block_hard: 100G, inode_hard: 1000k}}}
-#  /home: {block_hard: 10T, from: 2026-12-09}
+#  /: {block_hard: 16G, inode_hard: 500k, report: false, roles: {admin: {block_hard: 128G, inode_hard: 1000k}}}
+#  /home: {block_hard: 8T, from: 2026-12-09}
 # On the node of [storage-scale-admin], its IBM Storage Scale file systems by their mount
 # points (host_vars; user quotas enforced there already, mmlsfs -Q):
-#disk_quota_filesystems: {/home: {block_hard: 3T}, /data: {block_hard: 40T}}  # example
+#disk_quota_filesystems: {/home: {block_hard: 3T}, /data: {block_hard: 32T}}  # example
 #disk_quota_projects: {}
 # The folders worth cleaning for the daily disk report, weighed weekly: base globs per
 # filesystem (the scratch space weighs its own: never list it here).
@@ -51,4 +51,4 @@
 #disk_quota_scan_read_iops: {}
 #disk_quota_scan_read_iops: {"/home": 400}  # example
 #disk_quota_projects:  # example
-#  /home/shared/datasets: {id: 101, block_hard: 20T, owners: [alice]}
+#  /home/shared/datasets: {id: 101, block_hard: 16T, owners: [alice]}

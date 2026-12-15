@@ -44,7 +44,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 
-from . import dates, emoji, notices, render, slurm
+from . import dates, emoji, notices, render, sizes, slurm
 from .config import require
 from .i18n import tr
 from .exits import AT_RISK, OK, UNKNOWN
@@ -677,10 +677,6 @@ def login_of(user, cfg):
     return (cfg.get("login_people") or {}).get(user) or cfg["login"]
 
 
-# A memory size of systemd.resource-control(5): bytes, or K, M, G, T with the base 1024.
-_SLICE_UNITS = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
-
-
 def slice_limits(limits):
     """The [Slice] directives of LIMITS as systemd reads them (systemd.resource-control(5)):
     {cpus (CPUQuota), memory_bytes (MemoryMax), memory_high_bytes (MemoryHigh), tasks
@@ -690,9 +686,12 @@ def slice_limits(limits):
     if re.fullmatch(r"\d+(\.\d+)?%", cpu):
         out["cpus"] = float(cpu[:-1]) / 100
     for key, name in (("MemoryMax", "memory_bytes"), ("MemoryHigh", "memory_high_bytes")):
-        m = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGT]?)", str(limits.get(key, "")).strip())
-        if m:
-            out[name] = int(float(m.group(1)) * _SLICE_UNITS[m.group(2)])
+        try:  # systemd.resource-control(5): bytes, or K, M, G, T with the base 1024
+            n = sizes.parse(limits.get(key, ""), "systemd")
+        except ValueError:
+            continue
+        if n:
+            out[name] = n
     if str(limits.get("TasksMax", "")).strip().isdigit():
         out["tasks"] = int(limits["TasksMax"])
     return out

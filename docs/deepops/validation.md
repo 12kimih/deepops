@@ -124,7 +124,7 @@ output) and of a real `ssh <this host> cmd` (skipped for an operator), the share
 models it must hold), the dashboard's address and the links of the login message.
 
 The `policy` tier starts no job either: it reads the rules in force (`--expect-limit
-/home=10T` for documented limits, the notice services, this login's caps) and asks Slurm
+/home=8T` for documented limits, the notice services, this login's caps) and asks Slurm
 with `--test-only` about each submit rule the site's submit policy turns on (an
 unknown or missing GPU type, a GPU count or memory option it refuses, two GPU types, an
 interactive GPU job on the default QoS): the refusal, or not, is the answer. The policy is

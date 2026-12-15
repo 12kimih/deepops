@@ -308,6 +308,12 @@ retired_settings:
   slurm_deb_required_plugins: slurm_required_plugins in roles/slurm, checked in the packages of either format
   slurm_deb_contribs: slurm_contribs in roles/slurm (its commands are checked in the RPMs too)
   package_repos_cuda_rhel_gpgkey: package_repos_cuda_rhel_gpgkeys in roles/package_repos, by RHEL release (Rocky Linux 10's repository is signed with another key)
+  cuda_install_free_gb: cuda_install_free_gib in roles/nvidia_cuda_toolkit, the same room in GiB, binary-round (plugins/module_utils/sizes.py)
+  hpcsdk_install_free_gb: hpcsdk_install_free_gib in roles/nvidia_hpc_sdk, the same room in GiB, binary-round (plugins/module_utils/sizes.py)
+  maintenance_ready_free_gb: maintenance_ready_free_gib in roles/maintenance, the same room in GiB, binary-round (plugins/module_utils/sizes.py)
+  slurm_db_buffer_pool_max_mb: slurm_db_buffer_pool_max_mib in roles/slurm, the same bound in MiB
+  free_space_gb: free_space_gib, the parameter of roles/free_space in GiB
+  free_space_mb: free_space_mib, the parameter of roles/free_space in MiB
   cuda_toolkit_compat_url: cuda_toolkit_repos_url in roles/cuda_toolkit_defaults, the root of the CUDA repositories (each platform takes its compat packages from its own, cuda_toolkit_platforms)
   grafana_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
   grafana_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)

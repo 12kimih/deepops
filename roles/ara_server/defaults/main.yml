@@ -13,7 +13,7 @@ ara_server_home: "{{ lookup('ansible.builtin.env', 'HOME') }}"
 ara_server_base_dir: "{{ ara_server_home }}/.ara/server"
 # Where the database lives: this host's own disk (systemd's StateDirectory, /var/lib/<dir>),
 # never the home. A home is shared storage, an NFS mount (sqlite is not for network
-# filesystems) or disks every user's jobs read: under 1 GB/s of their reads a checkpoint of
+# filesystems) or disks every user's jobs read: under 1 GiB/s of their reads a checkpoint of
 # the database waited past every timeout and results went unrecorded (ARA 446-451,
 # 2026-11-29). ~/.ara/server, the one path every client uses (the server, the offline
 # recorder, `ara`), becomes a link to it; the unit moves an existing database before it

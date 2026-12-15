@@ -1,5 +1,5 @@
 ---
-# The SDK itself is a 15 GB download with no published checksum (hpcsdk_checksums is
+# The SDK itself is a 14 GiB download with no published checksum (hpcsdk_checksums is
 # the site's): the scenario takes it off a host, and verify.yml proves present stops
 # before downloading anything unverified.
 - name: Converge

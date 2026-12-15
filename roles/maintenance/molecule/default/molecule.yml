@@ -10,6 +10,6 @@ provisioner:
       all:
         # The container's root is the test host's: room for an upgrade, not for five
         # gigabytes of one.
-        maintenance_ready_free_gb: 1
+        maintenance_ready_free_gib: 1
 scenario:
   test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

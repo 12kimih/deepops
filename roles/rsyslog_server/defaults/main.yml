@@ -27,6 +27,7 @@ rsyslog_log_file_path_pattern: "{{ rsyslog_log_file_path }}/%FROMHOST:R,ERE,1,DF
 # rest of that day's lines from that host are dropped here (kept in the host's own
 # logs): the size limit's command does nothing, so rsyslog closes the file until the
 # next day's. A flood from one sender then takes at most this a day. "" for no limit.
+# Lower case m is MiB to rsyslog; upper case M would be 10^6 bytes.
 rsyslog_server_file_max_size: 512m
 # Client logs last written more than this ago are removed (systemd-tmpfiles), so they
 # cannot fill the filesystem slurmctld keeps its state on. The rule ages by modification

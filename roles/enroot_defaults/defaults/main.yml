@@ -20,7 +20,7 @@
 # The layer cache stays between jobs on a disk; on a host whose root filesystem is memory
 # (deepops_root_in_memory) it is each job's, in its own /tmp, gone when the job ends:
 # kept on the root filesystem it would grow in the node's memory, outside every job's
-# limit, by each person's images (4.7 GB on one node, 2026-12).
+# limit, by each person's images (4.7 GiB on one node, 2026-12).
 # A standalone server (outside slurm-cluster) has no job to end and clear them: its
 # cache and containers are each person's to keep, where enroot keeps them itself
 # (${XDG_CACHE_HOME}/enroot, ${XDG_DATA_HOME}/enroot, configuration.md); an empty path

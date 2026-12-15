@@ -19,6 +19,7 @@ upstreams:
       - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/assembly_configuring-a-remote-logging-solution_security-hardening", title: "RHEL 9 Security hardening, 16.4 Configuring remote logging to a server over TCP", read: 2026-12-12}
       - {url: "https://github.com/fedora-selinux/selinux-policy/blob/c9s/policy/modules/system/logging.te", title: "selinux-policy logging.te, CentOS Stream 9 (the ports syslogd_t connects to)", read: 2026-12-12}
       - {url: "https://github.com/fedora-selinux/selinux-policy/blob/c10s/policy/modules/system/logging.te", title: "selinux-policy logging.te, CentOS Stream 10 (the same ports)", read: 2026-12-12}
+      - {url: https://github.com/rsyslog/rsyslog/blob/v8.2312.0/grammar/rainerscript.c, title: "rainerscript.c doGetSize, rsyslog 8.2312.0 (a size parameter's suffixes)", read: 2026-12-15}
     requirements:
       - id: el-forward
         text: 'Red Hat forwards over TCP with one omfwd action in a file of /etc/rsyslog.d: queue.type="linkedlist", a queue.filename in the global workDirectory (Rocky''s rsyslog.conf sets /var/lib/rsyslog), action.resumeRetryCount="-1" and queue.saveOnShutdown="on".'
@@ -37,6 +38,11 @@ upstreams:
         verdict: open
         finding: monitoring rsyslog CONTRADICTS-DOCS (forwarding without a queue)
         until: 2027-01-05
+      - id: size-units
+        text: 'A size parameter (queue.maxDiskSpace) takes lower case k, m, g, t as powers of 1024 ("traditional binary-based definitions") and upper case K, M, G, T as powers of 1000 ("the new 1000-based definitions"): 1g is 1 GiB, 1G is 10^9 bytes.'
+        source: https://github.com/rsyslog/rsyslog/blob/v8.2312.0/grammar/rainerscript.c
+        code: [roles/rsyslog_client/defaults/main.yml#rsyslog_client_queue_max_disk]
+        verdict: conforms
       - id: imfile-ruleset
         text: Forwarded files are read by imfile into a ruleset of their own, so they stay out of the local syslog.
         source: "observed: the role and the deployed drop-ins, Ubuntu 24.04, rsyslog 8.2312.0-3ubuntu9.6"

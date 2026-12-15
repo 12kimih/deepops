@@ -20,8 +20,12 @@ from ansible_yaml import role_vars  # noqa: E402
 FILTERS = ROOT / "plugins" / "filter"
 # {name in the bot's package: the file it is, from the repository's root}
 SHIPPED = role_vars("cluster_tools_lib")["_cluster_tools_lib_roster"]
-# What people.py loads by its file rather than imports: the table of association options.
-LOADED = {"slurm_accounting_spec.py": "plugins/module_utils/slurm_accounting_spec.py"}
+# What people.py loads by its file rather than imports: the table of association options,
+# and what that loads beside itself, the reading of a size.
+LOADED = {
+    "slurm_accounting_spec.py": "plugins/module_utils/slurm_accounting_spec.py",
+    "sizes.py": "plugins/module_utils/sizes.py",
+}
 
 
 def sibling_imports(path):

@@ -71,7 +71,7 @@
     name: free_space
   vars:
     free_space_paths: ["{{ hpcsdk_temp_dir }}", "{{ hpcsdk_install_dir }}"]
-    free_space_gb: "{{ hpcsdk_install_free_gb }}"
+    free_space_gib: "{{ hpcsdk_install_free_gib }}"
     free_space_for: "HPC SDK {{ hpcsdk_version_dir }}"
 
 - name: Fetch and unpack the HPC SDK

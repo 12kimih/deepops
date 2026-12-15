@@ -26,7 +26,7 @@ _shared_space_data_cfg:
   root: "{{ shared_space_root }}"
   kinds: "{{ shared_space_data }}"
   writer: "{{ shared_space_writer }}"
-  budget: "{{ shared_space_data_budget | human_to_bytes }}"
+  budget: "{{ shared_space_data_budget | size_bytes }}"
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"
   ledger: "{{ _shared_space_data_ledger_dir }}/ledger.json"
   hosts: "{{ shared_space_data_sources }}"

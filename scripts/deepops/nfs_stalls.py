@@ -185,7 +185,7 @@ CONDITIONS = (
         lambda r: r["login_read"][0] >= 350 and r["login_write"][0] < 50,
     ),
     ("the disk 90% busy or more", lambda r: r["busy"] >= 0.9),
-    ("10 GiB or more of dirty page cache", lambda r: r["dirty"] >= 10 * 2**30),
+    ("8 GiB or more of dirty page cache", lambda r: r["dirty"] >= 8 * 2**30),
 )
 
 
@@ -353,7 +353,7 @@ def report(rows, splits, out):
         print(
             f"{stamp(e[0]['time'])} {(e[-1]['time'] - e[0]['time']) // 60 + STEP // 60:4d} min  "
             f"WRITE {worst['write']:6.1f} s on {worst['write_nodes']}  READ {worst['read']:5.2f} s on {worst['read_nodes']}  "
-            f"disk {worst['busy']:.2f} busy, {worst['written'] / 1e6:5.1f} MB/s written, "
+            f"disk {worst['busy']:.2f} busy, {worst['written'] / 2**20:5.1f} MiB/s written, "
             f"dirty {worst['dirty'] / 2**20:6.0f} MiB, in writeback {worst['writeback'] / 2**20:5.0f} MiB  "
             f"login writes {writer[0]:4.0f}/s {writer[1]}, reads {reader[0]:4.0f}/s {reader[1]}",
             file=out,

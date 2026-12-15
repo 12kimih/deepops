@@ -875,7 +875,7 @@ class FromTheData(unittest.TestCase):
 
     def test_the_measured_speeds_rounded_as_about(self):
         d = self.data()
-        self.assertEqual(blocks.storage(d, "/home", "seq"), "대략 읽기 1.3 GB/s, 쓰기 0.9 GB/s")
+        self.assertEqual(blocks.storage(d, "/home", "seq"), "대략 읽기 1.2 GiB/s, 쓰기 0.8 GiB/s")
         self.assertEqual(blocks.storage(d, "/home", "random"), "대략 초당 1,600번 읽기, 480번 쓰기")
 
     def test_the_refusals_follow_the_limits_the_cluster_sets(self):

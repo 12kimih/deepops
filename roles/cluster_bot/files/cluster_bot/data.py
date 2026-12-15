@@ -35,7 +35,7 @@ removes on a notice from before the pause.
 import re
 import sys
 
-from cluster_tools import enforcement
+from cluster_tools import enforcement, sizes
 from cluster_tools.notices import OFF, attempt
 from cluster_tools.render import size
 
@@ -45,7 +45,6 @@ from .requests import Failed, Feature, Refused
 SERVICE = "shared-data"
 DAY = 86400
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
-_UNITS = {"": 1, "B": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
 # A download may come out a little larger than the size asked for (it is a guess).
 SLACK = 1.1
 _UNSET = object()
@@ -53,8 +52,10 @@ _UNSET = object()
 
 def size_of(text):
     """'120G', '1.5T', '800M' (powers of 1024) as bytes, or None."""
-    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([KMGT]?)(?:I?B)?\s*", (text or "").upper())
-    return int(float(m.group(1)) * _UNITS[m.group(2)]) if m else None
+    try:
+        return sizes.parse(text, "people") or None
+    except ValueError:
+        return None
 
 
 def check(req, kinds):

@@ -67,7 +67,7 @@ class Config(unittest.TestCase):
     def test_site_limits_reach_every_active_person(self):
         cfg = config(disk_quota_filesystems={"/": {"block_hard": "20G"}})
         self.assertEqual(sorted(cfg["filesystems"]["/"]), ["alice", "bob", "dave"])
-        self.assertEqual(cfg["filesystems"]["/"]["alice"]["block_hard"], "100G")
+        self.assertEqual(cfg["filesystems"]["/"]["alice"]["block_hard"], "128G")
 
     def test_each_filesystem_has_its_own_limits(self):
         cfg = config(disk_quota_filesystems={"/": {}, "/scratch": {"block_hard": "5T"}})

@@ -66,7 +66,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
-from cluster_tools import fstypes, proc, site, slurm  # noqa: E402
+from cluster_tools import fstypes, proc, site, sizes, slurm  # noqa: E402
 
 import slurm_job  # noqa: E402
 from role_defaults import job_set_names, role_list, role_mapping  # noqa: E402
@@ -1159,14 +1159,10 @@ def docs_links(ctx):
 
 # --- policy ---------------------------------------------------------------------------
 
-SIZE = {"K": 2**10, "M": 2**20, "G": 2**30, "T": 2**40, "P": 2**50}
-
 
 def size_bytes(text):
-    m = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGTP]?)i?B?", text.strip(), re.I)
-    if not m:
-        raise ValueError(f"not a size: {text}")
-    return float(m.group(1)) * SIZE.get(m.group(2).upper(), 1)
+    """TEXT's bytes as people write a size (sizes.FORMS people: 10T, 1.5TiB)."""
+    return sizes.parse(text, "people")
 
 
 @step("policy_disk_limits", "policy")

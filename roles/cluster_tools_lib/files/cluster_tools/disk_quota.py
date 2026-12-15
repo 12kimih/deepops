@@ -9,11 +9,11 @@ Each step is printed as it is taken (or would be, with --check), one line each. 
 "-" is read from standard input (a preview of a configuration not written yet):
 
     {"filesystems": {"/": {},
-                     "/home": {"alice": {"block_hard": "10T", "from": 1796742000}}},
+                     "/home": {"alice": {"block_hard": "8T", "from": 1796742000}}},
      "release": ["alice", "bob"],
      "warn_fraction": 0.9, "inodes_per_tib": 3000000,
      "projects": {"/home/shared/datasets": {"filesystem": "/home", "id": 101,
-                                            "block_hard": "20T", "owners": ["alice"]}},
+                                            "block_hard": "16T", "owners": ["alice"]}},
      "textfile": "/run/prometheus/disk-quota.prom"}
 
 A project's owners (optional) answer for its tree: exported as
@@ -62,7 +62,7 @@ miss (a file written and removed during the walk) are its only other sources; th
 
 A limit is its hard limits: block_hard, and inode_hard, or else block_hard's TiB times
 inodes_per_tib (0: none) to two significant figures, so the file count follows the space
-as a figure people can read (50G at 5000000 a TiB: 240000, not 244140). The hard limit is the
+as a figure people can read (48G at 5000000 a TiB: 230000, not 234375). The hard limit is the
 only one the kernel enforces: a write past it fails (EDQUOT) on the filesystem itself;
 an NFS client caches writes and learns of the failure when it writes them back, at a
 later write, at fsync or at close (nfs(5): flushing at close "gives the NFS client an
@@ -129,7 +129,7 @@ import time
 from functools import partial
 from pathlib import Path
 
-from . import cleanup, config, proc, storage_scale
+from . import cleanup, config, proc, sizes, storage_scale
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
 from .files import write_atomic, write_textfile
@@ -143,7 +143,6 @@ XFS_USER_OPTIONS = ("usrquota", "uquota", "quota", "uqnoenforce")
 QUOTA_FILE = "aquota.user"
 # The mount options that turn project quotas on, per filesystem type.
 PROJECT_OPTIONS = {"ext4": ("prjquota",), "xfs": ("prjquota", "pquota", "pqnoenforce")}
-_UNITS = {"": 1, "K": 1, "M": 1024, "G": 1024**2, "T": 1024**3}
 _INODE_UNITS = {"": 1, "k": 10**3, "m": 10**6, "g": 10**9, "t": 10**12}
 TIMEOUT = 600
 # IBM Storage Scale: its file system type in the mount table, and where its
@@ -169,11 +168,13 @@ class DirectoryDown(Error):
 
 
 def kib(size):
-    """SIZE ("20G", "512M", 1048576) in KiB, as setquota and repquota count blocks."""
-    m = re.fullmatch(r"\s*(\d+)\s*([KMGT]?)\s*", str(size))
-    if not m:
-        raise Error(f"{size!r} is not a size (a number of KiB, or with K, M, G or T)")
-    return int(m.group(1)) * _UNITS[m.group(2)]
+    """SIZE ("16G", "512M", 1048576) in KiB, as setquota and repquota count blocks."""
+    try:
+        if str(size).strip().lower() in sizes.NONE - {"0"}:
+            raise ValueError
+        return sizes.parse(size, "quota") // sizes.KiB
+    except ValueError:
+        raise Error(f"{size!r} is not a size (a number of KiB, or with K, M, G or T)") from None
 
 
 def inodes(count):

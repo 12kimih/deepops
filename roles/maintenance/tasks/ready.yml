@@ -55,7 +55,7 @@
     name: free_space
   vars:
     free_space_paths: ["/", "/var/cache/apt/archives"]
-    free_space_gb: "{{ maintenance_ready_free_gb }}"
+    free_space_gib: "{{ maintenance_ready_free_gib }}"
     free_space_for: the upgrade
   when: ansible_facts.os_family == 'Debian'
 
@@ -64,7 +64,7 @@
     name: free_space
   vars:
     free_space_paths: ["/", "/var/cache/dnf"]
-    free_space_gb: "{{ maintenance_ready_free_gb }}"
+    free_space_gib: "{{ maintenance_ready_free_gib }}"
     free_space_for: the upgrade
   when: ansible_facts.os_family == 'RedHat'
 
@@ -73,7 +73,7 @@
     name: free_space
   vars:
     free_space_paths: [/boot]
-    free_space_mb: "{{ ((maintenance_ready_kernel_files.files | map(attribute='size') | sum) * 2 / 1048576) | round(0, 'ceil') | int }}"
+    free_space_mib: "{{ ((maintenance_ready_kernel_files.files | map(attribute='size') | sum) * 2 / 1048576) | round(0, 'ceil') | int }}"
     free_space_for: "a new kernel beside {{ ansible_facts.kernel }}"
 
 - name: Read the software RAID arrays

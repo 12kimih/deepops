@@ -21,7 +21,7 @@
 #slurm_db_keep_months: 0
 #slurm_db_archive_dir: /var/spool/slurmdbd-archive
 #slurm_db_buffer_pool_percent: 5
-#slurm_db_buffer_pool_max_mb: 16384
+#slurm_db_buffer_pool_max_mib: 16384
 #slurm_db_server_settings: {}
 
 # Slurm is installed from SchedMD's Debian packages, built on slurm-master[0] and
@@ -220,7 +220,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_enable_fs_usage: false
 #fs_usage_filesystems: [nfs, nfs4, gpfs, lustre]
 #slurm_usage_report_fs_share: 0.5
-#slurm_usage_report_fs_min_bytes_per_second: 104857600
+#slurm_usage_report_fs_min_bytes_per_second: 100663296  # 96 MiB
 #slurm_usage_report_fs_min_meta_per_second: 1000
 #slurm_usage_report_fs_slow_nodes: 1
 #slurm_usage_report_fs_slow_ms: 100
@@ -384,7 +384,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 # Slurm offers its size to --tmp (each node's TmpDisk). Deploy it while the nodes run no
 # jobs; a larger image later grows it in place, never smaller.
 #slurm_enable_job_scratch: false
-#job_scratch_size: "70%"      # at most, of the root filesystem, or an absolute size (1200G, 3T)
+#job_scratch_size: "70%"      # at most, of the root filesystem, or an absolute size (1024G, 3T)
 #job_scratch_reserve: "15%"   # of the root filesystem left free beyond it
 
 ################################################################################
@@ -512,7 +512,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_enable_shared_space: false
 # The shared data's one budget (the disk report names it past cluster_user_warn_fraction of it);
 # true once its disk_quota project carries the budget as the kernel's limit.
-#shared_space_data_budget: 20T
+#shared_space_data_budget: 16T
 #shared_space_data_quota: false
 # Whose the data is, is its ledger's fact (each entry its requester's), never a list
 # here. What another role of the site writes under a data directory ("kind/name"; the
@@ -667,7 +667,7 @@ nfs_mounts:
 #cuda_modroot: "{{ sm_module_path }}"
 # Free space (GB) each toolkit install needs on the cache and install disks before it
 # starts; the toolkits install one at a time and each runfile is removed after:
-#cuda_install_free_gb: 30
+#cuda_install_free_gib: 32
 # A site's earlier CUDA trees the modules replace: a minor goes from both directories
 # once its module here built a program, and every minor below cuda_toolkit_oldest;
 # any other stays:
@@ -1007,9 +1007,10 @@ hpcsdk_install_in_path: false
 #web_gateway_tls: files
 #web_gateway_tls_cert_src: "{{ inventory_dir }}/files/tls/grafana.fullchain.pem"  # example
 #web_gateway_tls_key_src: "{{ inventory_dir }}/files/tls/grafana.key"  # example
-# Prometheus TSDB retention; whichever limit is hit first wins.
+# Prometheus TSDB retention; whichever limit is hit first wins. Prometheus' GB is 2^30
+# bytes (its units are powers of two).
 #prometheus_retention_time: 90d
-#prometheus_retention_size: 50GB
+#prometheus_retention_size: 48GB
 # Pending packages on one host at which OsUpdatesPiledUp asks for a maintenance window.
 #prometheus_os_updates_piled_up: 100
 

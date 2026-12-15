@@ -7,7 +7,7 @@ the cluster bot read them):
 
 | Path | What it holds | Who writes | Whose space |
 |---|---|---|---|
-| `/home/shared/datasets`, `models`, `containers` (`shared_space_data`) | Data many people read: public datasets, model weights, container images | The account `shared` (`shared_space_writer`), whose home `/home/shared` is | One budget, `shared_space_data_budget` (20T), below |
+| `/home/shared/datasets`, `models`, `containers` (`shared_space_data`) | Data many people read: public datasets, model weights, container images | The account `shared` (`shared_space_writer`), whose home `/home/shared` is | One budget, `shared_space_data_budget` (16T), below |
 | `/home/shared/projects/<name>` | A collaboration folder (`place: home`, the default) | Its owners and members | Each file counts to its writer's quota |
 | `<scratch_space_root>/projects/<name>` | A collaboration folder on the scratch space (`place: scratch`, made by `roles/scratch_space` on the scratch server with the same groups and ACLs, `folders.yml`) | Its owners and members | Each file counts to its writer's scratch quota; files unused past the stale period go as everywhere on the scratch space |
 
@@ -62,11 +62,11 @@ sudo cluster-shared-data /etc/cluster-tools/shared-data.json adopt datasets NAME
   published, so `load_dataset("/home/shared/datasets/NAME")` reads it as the Hub's.
 - A link stays where each file was, and whatever else is in the folder (the download's
   cache, unpacked files) stays the person's.
-- A unit of its own (`shared-data-datasets-NAME`) then reads every file, at 200 MB/s at
+- A unit of its own (`shared-data-datasets-NAME`) then reads every file, at 192 MiB/s at
   most, and compares it with what was published; the ledger's `verified` says the result.
 - A gated repository's terms hold for everyone who reads the copy.
 
-**The budget.** `shared_space_data_budget` (20T) covers all the data directories
+**The budget.** `shared_space_data_budget` (16T) covers all the data directories
 together. Until `/home` has project quotas, `shared-data-metrics.timer` (hourly) exports
 the usage as the disk quota metrics' project series (`project="shared-data"`, hard = the
 budget, warn = `cluster_user_warn_fraction` of it), so the daily disk report lists it,

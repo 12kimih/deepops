@@ -57,4 +57,4 @@ ai_agent_rules_opencode_file: /etc/opencode/opencode.json
 # docs' export writes it (scripts/docs/site/agent_rules.py reads it from here); a change
 # reaches a cluster once its docs site is built with the new pin and the role deploys.
 ai_agent_rules_marker: "<!-- cluster-agent-rules -->"
-ai_agent_rules_max_bytes: 24000
+ai_agent_rules_max_bytes: 24576

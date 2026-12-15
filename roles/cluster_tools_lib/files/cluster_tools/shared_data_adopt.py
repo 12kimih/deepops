@@ -37,7 +37,7 @@ from .files import rename_seen, write_atomic
 
 CHUNK = 4 << 20
 # Bytes a second verify reads: a fraction of what the shared disks give, as people work on them.
-VERIFY_RATE = 200 * 1000**2
+VERIFY_RATE = 192 << 20
 OID = re.compile(r"[0-9a-f]{40}")
 _DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC

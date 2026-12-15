@@ -37,8 +37,8 @@ period that turns into a refusal days later.
 
 The file count follows the space: where a limit names no `inode_hard`, it is
 `block_hard`'s TiB times `disk_quota_inodes_per_tib` (0 by default: none), to two
-significant figures, so people are told a figure they can read (50G at 3000000 per TiB:
-150000, not 146484). An `inode_hard` given beside a `block_hard` goes with that space: a
+significant figures, so people are told a figure they can read (48G at 3000000 per TiB:
+140000, not 140625). An `inode_hard` given beside a `block_hard` goes with that space: a
 role or a person setting a larger `block_hard` over it sets its own `inode_hard` too,
 or the roster is refused. Millions of
 small files slow the file server's metadata for everyone, and every scan and backup of
@@ -56,13 +56,13 @@ filesystem from the roster over them:
 ```yaml
 # group_vars: the site's limits per filesystem (setquota sizes: K, M, G, T; inodes: k, m, g, t)
 disk_quota_filesystems:
-  /: {block_hard: 20G, inode_hard: 500k}
-  /home: {block_hard: 10T}          # 30m files with disk_quota_inodes_per_tib: 3000000
+  /: {block_hard: 16G, inode_hard: 500k}
+  /home: {block_hard: 8T}           # 24m files with disk_quota_inodes_per_tib: 3000000
 # people.yml: one person's own, on one filesystem
 people:
   alice:
     disk_quota:
-      /home: {block_hard: 20T}
+      /home: {block_hard: 16T}
 ```
 
 Someone who leaves the roster loses their limits; their files stay.
@@ -133,7 +133,7 @@ not a place people keep data. It is limited, counted, alerted on and in each per
 
 ```yaml
 disk_quota_filesystems:
-  /: {block_hard: 20G, from: 2026-12-09, report: false, roles: {admin: {block_hard: 100G}}}
+  /: {block_hard: 16G, from: 2026-12-09, report: false, roles: {admin: {block_hard: 128G}}}
 ```
 
 `HostDiskAlmostFull`, `HostDiskFull` and `HostDiskFillingUp` on a filesystem whose users
@@ -152,7 +152,7 @@ or in a person's own `disk_quota`. A site that starts its limits when a
 
 ```yaml
 disk_quota_filesystems:
-  /home: {block_hard: 10T, from: 2026-12-09}
+  /home: {block_hard: 8T, from: 2026-12-09}
 ```
 
 Until that day the limit is announced: its levels are exported with the day
@@ -179,7 +179,7 @@ report and the kernel always agree.
 
 ```yaml
 disk_quota_projects:
-  /home/shared/datasets: {id: 101, block_hard: 20T, owners: [alice]}
+  /home/shared/datasets: {id: 101, block_hard: 16T, owners: [alice]}
 ```
 
 `owners` (optional) are the people who answer for the tree: active logins of the roster

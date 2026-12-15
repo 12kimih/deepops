@@ -19,6 +19,7 @@ upstreams:
       - {url: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html, title: tmpfiles.d(5) (systemd 255), read: 2026-12-06}
       - {url: https://docs.rsyslog.com/doc/reference/parameters/imtcp-allowedsender.html, title: "imtcp AllowedSender (Introduced 8.2608.0)", read: 2026-12-11}
       - {url: https://docs.rockylinux.org/books/admin_guide/17-log/, title: "Rocky Linux admin guide, Log management (rsyslog: dnf install, /etc/rsyslog.conf and rsyslog.d, imjournal; 2026-03-26)", read: 2026-12-11}
+      - {url: https://github.com/rsyslog/rsyslog/blob/v8.2312.0/grammar/rainerscript.c, title: "rainerscript.c doGetSize, rsyslog 8.2312.0 (a size parameter's suffixes)", read: 2026-12-15}
       - {url: https://docs.rockylinux.org/guides/security/firewalld/, title: "Rocky Linux: iptables guide to firewalld (the included firewall; the public zone; --reload)", read: 2026-12-11}
       - {url: https://github.com/firewalld/firewalld/blob/v2.4.3/doc/xml/firewalld.richlanguage.xml, title: "firewalld.richlanguage(5), firewalld 2.4.3 (rule, source address, port; Example 3)", read: 2026-12-11}
     requirements:
@@ -30,6 +31,11 @@ upstreams:
         finding: monitoring rsyslog RISK (client log retention not taking effect)
         class: risk
         until: 2027-01-05
+      - id: size-units
+        text: 'A size parameter (omfile rotation.sizeLimit) takes lower case k, m, g, t as powers of 1024 and upper case K, M, G, T as powers of 1000: 512m is 512 MiB, 512M would be 512 * 10^6 bytes.'
+        source: https://github.com/rsyslog/rsyslog/blob/v8.2312.0/grammar/rainerscript.c
+        code: [roles/rsyslog_server/defaults/main.yml#rsyslog_server_file_max_size]
+        verdict: conforms
       - id: udp-listener
         text: '"by UDP design, rsyslogd can not identify a spoofed sender address in UDP syslog packets"; the doc recommends TCP only. The UDP listener is on by default though every client forwards over TCP, with no reason written.'
         source: https://docs.rsyslog.com/doc/configuration/input_directives/rsconf1_allowedsender.html

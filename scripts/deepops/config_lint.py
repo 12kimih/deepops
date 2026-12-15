@@ -80,6 +80,15 @@ copies     no site file equals config.example's: but for the inventory and its v
            file is what the tools read while the site has none (scripts/common.sh
            deepops_config_file), so a copy says nothing and hides the next update.
            --fix deletes it.
+sizes      every size a config or a role's defaults sets (SIZE_SETTINGS) is well formed
+           (plugins/module_utils/sizes.py): binary-round (a power of two, or 1.5
+           times one: 48, 64, 96, 128) in a binary unit of the form its tool reads
+           (rsyslog's 1G and Kubernetes' 100G are decimal, Prometheus' and Docker's GB
+           are not). A size a disk, a GPU or an upstream fixes is written as it is with
+           "# as is: <whose>" on its line or the line above; settings that only ever
+           carry such figures (a node's RealMemory, DefMemPerCPU, the I/O model's
+           measured rates) are not in SIZE_SETTINGS. tests/config-lint holds the defaults
+           to it, and every default that looks like a size to SIZE_SETTINGS.
 channel-ids a warning, never a failure: a channel of slack_channels with no ID in
            slack_channel_ids, or slack_alert_channel set to a #name. Everything that
            posts takes an ID, which a rename never breaks; a name is looked up and
@@ -109,6 +118,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 import cli  # noqa: E402
 from cluster_tools import site as cluster_site  # noqa: E402  (the clusters' naming scheme)
+from cluster_tools import sizes  # noqa: E402  (plugins/module_utils/sizes.py, the rule of a size)
 import settings  # noqa: E402
 from repo_files import tracked  # noqa: E402
 
@@ -1199,6 +1209,154 @@ def check_copies(fix=None):
     return problems
 
 
+# Every setting that is a size, by its name and the keys below it ("*": any key), and
+# the form its reader takes (sizes.FORMS); "%" after the form: a share ("70%") is also
+# taken. A figure a node or a measurement gives is no choice and is left out: a node's
+# RealMemory (slurmd -C), a partition's DefMemPerCPU (its memory over its CPUs), the I/O
+# model's measured rates (io_fairness), sysctls quoted from a tuning guide.
+_SLICE = ("MemoryMax", "MemoryHigh", "MemorySwapMax", "IOReadBandwidthMax", "IOWriteBandwidthMax")
+SIZE_SETTINGS = {
+    **{
+        f"{name}_max_memory": "docker"
+        for name in (
+            "alertmanager",
+            "grafana",
+            "prometheus",
+            "nginx_docker_cache",
+            "dcgm_exporter",
+            "ipmi_exporter",
+            "node_exporter",
+            "slurm_exporter",
+            "standalone_container_registry",
+        )
+    },
+    "container_service.*.memory": "docker",
+    "docker_build_cache_max": "docker",
+    "docker_build_cache_reserved": "docker",
+    "docker_log_opts.max-size": "docker",
+    "nvidia_container_toolkit_docker_tuning.default-shm-size": "docker",
+    "nvidia_container_toolkit_docker_tuning.default-ulimits.stack.Hard": "bytes",
+    **{f"cluster_tools_user_slice_limits_defaults.{key}": "systemd" for key in _SLICE},
+    **{f"cluster_tools_user_slice_limits.{key}": "systemd" for key in _SLICE},
+    **{f"cluster_tools_user_slice_role_limits.*.{key}": "systemd" for key in _SLICE},
+    "cluster_tools_system_reserve_defaults.memory": "systemd",
+    "cluster_tools_system_reserve.memory": "systemd",
+    **{
+        f"coredump_settings.{key}": "systemd"
+        for key in ("ProcessSizeMax", "ExternalSizeMax", "MaxUse", "KeepFree")
+    },
+    "disk_quota_scan_memory_high": "systemd",
+    "scratch_space_purge_memory_high": "systemd",
+    "journald_system_max_use": "systemd",
+    "disk_quota_filesystems.*.block_hard": "quota",
+    "disk_quota_filesystems.*.roles.*.block_hard": "quota",
+    "disk_quota_projects.*.block_hard": "quota",
+    "people.*.disk_quota.*.block_hard": "quota",
+    "storage_scale_filesets.*.block_quota": "human_to_bytes",  # the role compares them so (size_bytes)
+    "prometheus_retention_size": "prometheus",
+    "rsyslog_client_queue_max_disk": "rsyslog",
+    "rsyslog_server_file_max_size": "rsyslog",
+    "shared_space_data_budget": "human_to_bytes",
+    "job_scratch_size": "human_to_bytes%",
+    "job_scratch_reserve": "human_to_bytes%",
+    "pyxis_run_tmpfs_size": "kernel",
+    "container_registry_ingress_size": "nginx",
+    "container_registry_storage_size": "kubernetes",
+    "slurm_node_policy.MemSpecLimit": "slurm",
+    "slurm_db_buffer_pool_max_mib": "MiB",
+    "nfs_server_dirty_background_bytes": "bytes",
+    "nfs_server_dirty_bytes": "bytes",
+    "io_sequential_bytes": "bytes",
+    "ai_agent_rules_max_bytes": "bytes",
+    "slurm_usage_report_fs_min_bytes_per_second": "bytes",
+    "cuda_install_free_gib": "GiB",
+    "hpcsdk_install_free_gib": "GiB",
+    "maintenance_ready_free_gib": "GiB",
+    "free_space_gib": "GiB",
+    "free_space_mib": "MiB",
+}
+# A size a disk, a GPU or an upstream fixes, kept as it is: on the value's line or the
+# line above, "# as is: <whose figure>".
+AS_IS = re.compile(r"#\s*as is:\s*\S")
+
+
+def size_leaves(name, value):
+    """(setting path, form, leaf value) of each size VALUE of setting NAME holds ("*" is
+    any key of a mapping, or any item of a list)."""
+    for pattern, form in SIZE_SETTINGS.items():
+        first, *rest = pattern.split(".")
+        if first != name:
+            continue
+        found = [((name,), value)]
+        for part in rest:
+            found = [
+                (path + (str(k),), v)
+                for path, node in found
+                for k, v in (
+                    node.items()
+                    if isinstance(node, dict)
+                    else enumerate(node)
+                    if isinstance(node, list)
+                    else ()
+                )
+                if part == "*" or str(k) == part
+            ]
+        for path, leaf in found:
+            if not isinstance(leaf, (dict, list)) and leaf is not None:
+                yield ".".join(path), form, leaf
+
+
+def size_problems(name, value):
+    """[(setting path, what is wrong)] of the sizes VALUE of setting NAME holds."""
+    out = []
+    for path, form, leaf in size_leaves(name, value):
+        text = str(leaf).strip()
+        if path.endswith("BandwidthMax") and text.split():
+            text = text.split()[-1]  # "DEVICE SIZE": the device may be a template
+        if "{{" in text or (form.endswith("%") and text.endswith("%")):
+            continue  # a template is checked where its parts are set; a share is no size
+        form = form.rstrip("%")
+        for part in text.split(":") if path.endswith("block_quota") else [text]:
+            out += [(path, p) for p in sizes.problems(part, form)]
+    return out
+
+
+def as_is(lines, first, last):
+    """Whether LINES[first..last] (1-based), or the line above, mark a size # as is."""
+    return any(AS_IS.search(line) for line in lines[max(first - 2, 0) : last])
+
+
+def check_sizes():
+    problems = []
+    for label, tree, private in configs():
+        for src in settings.Config(tree).sources:
+            lines = (tree.text(src.rel) or "").splitlines()
+            for e in src.entries:
+                if e.value is settings.MISSING or as_is(lines, e.line, e.end):
+                    continue
+                for path, why in size_problems(e.name, e.value):
+                    problems.append(found("sizes", f"{label}/{src.rel}", e.line, f"{path}: {why}", private))
+        text = tree.text("people.yml") or ""
+        roster, lines = settings.load(text) or {}, text.splitlines()
+        for login, person in (roster.get("people") or {}).items() if isinstance(roster, dict) else ():
+            found_at = size_problems("people", {login: person})
+            if not found_at:
+                continue
+            first = next((n for n, line in enumerate(lines, 1) if line.strip().startswith(f"{login}:")), 1)
+            indent = len(lines[first - 1]) - len(lines[first - 1].lstrip()) if lines else 0
+            last = next(
+                (n - 1 for n in range(first + 1, len(lines) + 1)
+                 if lines[n - 1].strip() and len(lines[n - 1]) - len(lines[n - 1].lstrip()) <= indent),
+                len(lines),
+            )  # fmt: skip
+            if not as_is(lines, first, last):
+                problems += [
+                    found("sizes", f"{label}/people.yml", first, f"{path}: {why}", private)
+                    for path, why in found_at
+                ]
+    return problems
+
+
 # A check that can fix takes a Fixes to collect its edits in.
 FIXABLE = {"commented", "redundant", "copies"}
 # A check whose findings are warnings: printed, never a failure (a recommended form).
@@ -1227,6 +1385,7 @@ CHECKS = {
     "layers": check_layers,
     "retired-paths": check_retired_paths,
     "removals": check_removals,
+    "sizes": check_sizes,
 }
 
 

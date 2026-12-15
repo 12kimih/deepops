@@ -116,7 +116,7 @@ docker_insecure_registries: >-
 docker_registry_mirrors: >-
   {{ (['http://'] | product(docker_insecure_registries) | map('join') | list)
      if standalone_container_registry_cache_enable | bool else [] }}
-# Options of the logging driver (daemon.json log-opts), e.g. {max-size: 50m, max-file:
+# Options of the logging driver (daemon.json log-opts), e.g. {max-size: 64m, max-file:
 # "5"}; empty keeps the driver's own (local: 20m, 5 files).
 docker_log_opts: {}
 
@@ -182,11 +182,12 @@ docker_prune_schedule: daily
 # when dockerd starts and after every build, in Docker's own policy (what is easily
 # rebuilt after 2 days, anything unused for 60 days, then least recently used first down
 # to the cap). Left unset, the engine sizes it from the disk: it keeps 10% of the disk
-# for the cache and lets it grow to 80%, so a node kept 161G of build cache on the disk
+# for the cache and lets it grow to 80%, so a node kept 161 GiB of build cache on the disk
 # its jobs' space comes from (2026-11). These set the cap and the floor; "" for the cap
 # leaves Docker's sizes. The cap alone does not bound the disk: on the overlay2 graph
 # driver BuildKit counted its cache at a fifth of what it held (a node with 10.6GB of
-# build cache had 53G of layers, all freed by pruning it, 2026-11), so it never
-# collected; the prune timer also removes cache unused for docker_prune_after.
-docker_build_cache_max: 10GB
+# build cache, as docker system df counts, had 53 GiB of layers, all freed by pruning it,
+# 2026-11), so it never collected; the prune timer also removes cache unused for
+# docker_prune_after. Docker reads these with go-units RAMInBytes, base 1024: 8GB is 8 GiB.
+docker_build_cache_max: 8GB
 docker_build_cache_reserved: 2GB

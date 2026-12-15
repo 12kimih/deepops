@@ -125,6 +125,29 @@ Your `config/` should likewise hold only what differs from the defaults, so a de
 To keep a value even if its default changes, say why in a `# site:` comment right above it.
 `scripts/deepops/config_lint.py` enforces this for both directories (`--fix` comments out or deletes a line that restates a default, and updates a stale commented default).
 
+#### Sizes
+
+Every size a configuration or a role sets (memory, disk, quota, retention, cache, a byte limit) is binary-round, in a binary unit: a power of two, or one and a half times one (16, 24, 32, 48, 64, 96, 128, 192, 256, 384).
+So `128GB` of Prometheus history, never `130GB`; `48G` or `64G` of quota, never `50G`; `8T`, never `10T`.
+`130` is `128 + 2`, a sum of two powers of two, but not of two neighbouring ones, and is refused.
+
+Each size is written in the form the tool that reads it documents, and some of them spell a binary unit as a decimal one, which the setting's comment says:
+
+| Reader | Write | Binary units | Decimal (never written) |
+|--------|-------|--------------|--------------------------|
+| systemd (`MemoryMax`, `journald`) | `32G` | `K`, `M`, `G`, `T` | none |
+| Prometheus (`prometheus_retention_size`) | `128GB` | `KB`, `MB`, `GB`, `TB` are powers of two | none |
+| Docker (`*_max_memory`, `docker_build_cache_max`, `default-shm-size`) | `8GB`, `512m` | `k`, `m`, `g`, with an optional `b` or `ib` | none |
+| rsyslog (`rsyslog_client_queue_max_disk`) | `1g` | lower case `k`, `m`, `g` | upper case `K`, `M`, `G` |
+| Kubernetes (`container_registry_storage_size`) | `96Gi` | `Ki`, `Mi`, `Gi` | `k`, `M`, `G` |
+| quotas (`block_hard`) | `3T` | `K`, `M`, `G`, `T`; a bare number is KiB | none |
+| a number in a setting named `_bytes`, `_mib`, `_gib` | `16384` | the name's unit | a name ending `_mb` or `_gb` |
+
+[`plugins/module_utils/sizes.py`](../../plugins/module_utils/sizes.py) holds each form and the rule, and is the one reading of a size: the Ansible filter `size_bytes`, the cluster tools (`cluster_tools.sizes`) and the Slurm accounting spec read sizes through it.
+`config_lint.py sizes` holds both config directories to it (the settings it knows are `SIZE_SETTINGS` there), and `tests/config-lint/test_sizes.py` holds the role defaults to it, failing on a default that looks like a size and is not named there.
+A size a disk, a GPU or an upstream fixes is written as it is: a node's `RealMemory` and its partitions' `DefMemPerCPU` (its memory over its CPUs) are not checked, and any other such value carries `# as is: <whose figure>` on its line or the line above.
+A measured figure in prose (a rate, what a run used) is written in binary units too, unless it quotes a tool that prints decimal ones (nccl-tests' GB/s).
+
 Because defaults now reach your cluster with an upgrade, preview a deploy:
 
 ```bash

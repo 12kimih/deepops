@@ -249,7 +249,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | dns_resolver | systemd-resolved | `ubuntu-24.04` | 5 requirements | `empty-dns-reset` (os-base D-F4 unverified claim, 2027-01-05 other)<br>`docker-resolv-conf` (os-base D-F5 unverified claim, 2027-01-05 other) |
 | dns_resolver | unbound (Rocky Linux package) | `rocky-9` | 3 requirements |  |
 | dns_resolver | NetworkManager | `rocky-9` | 2 requirements |  |
-| docker | Docker Engine | `29.10.0` | 14 requirements | `conflicting-packages` (containers D2, 2027-01-05 other)<br>`firewall-nft` (containers D3, 2027-01-05 other)<br>`login-credential-store` (containers D5, 2027-01-05 other)<br>`prune-until` (containers D4, 2027-01-05 other) |
+| docker | Docker Engine | `29.10.0` | 15 requirements | `conflicting-packages` (containers D2, 2027-01-05 other)<br>`firewall-nft` (containers D3, 2027-01-05 other)<br>`login-credential-store` (containers D5, 2027-01-05 other)<br>`prune-until` (containers D4, 2027-01-05 other) |
 | easybuild | EasyBuild | `5.4.2` | 11 requirements | `sdist-claim` (user-env E1 unverified claim (sdists use setup.py), parked other)<br>`completed-claim` (user-env E1 unverified claim (eb COMPLETED line), parked other) |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `ubuntu-24.04, rocky-9` | 12 requirements | `dynamic-sets` (os-base F6, 2027-01-05 other) |
@@ -322,8 +322,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | raid_metrics | Broadcom StorCLI | `ubuntu-24.04` | 9 requirements | `paused-check-later` (cannot verify: neither 2022 guide says; raid-one-check acts on the state it finds every 5 minutes, 2027-01-05 other)<br>`last-run-date` (cannot verify: the 2013 manual does not settle what show patrolread and show cc print on current firmware (storage R4), 2027-01-05 other)<br>`current-manual` (cannot verify: the 2022 guides were read for the background checks only, and the latest storcli and its release notes not at all, 2027-01-05 other) |
 | rdma_core | rdma-core (distribution packages) | `rocky-9, rocky-10, ubuntu-24.04` | 4 requirements |  |
 | root_access | OpenSSH server, root's authorized_keys (Rocky Linux package) | `rocky-9, rocky-10` | 3 requirements |  |
-| rsyslog_client | rsyslog (client) | `ubuntu-24.04, rocky-9, rocky-10` | 5 requirements | `forward-queue` (monitoring rsyslog CONTRADICTS-DOCS (forwarding without a queue), 2027-01-05 other) |
-| rsyslog_server | rsyslog (server) | `ubuntu-24.04, rocky-9, rocky-10` | 11 requirements | `retention` (monitoring rsyslog RISK (client log retention not taking effect), 2026-12-31 risk)<br>`udp-listener` (monitoring rsyslog DEVIATION (unused UDP listener), 2027-01-05 other)<br>`rhel-guide` (cannot verify: Red Hat's remote logging chapter for RHEL 9 and 10 refused automated reads (HTTP 403), 2027-01-05 other) |
+| rsyslog_client | rsyslog (client) | `ubuntu-24.04, rocky-9, rocky-10` | 6 requirements | `forward-queue` (monitoring rsyslog CONTRADICTS-DOCS (forwarding without a queue), 2027-01-05 other) |
+| rsyslog_server | rsyslog (server) | `ubuntu-24.04, rocky-9, rocky-10` | 12 requirements | `retention` (monitoring rsyslog RISK (client log retention not taking effect), 2026-12-31 risk)<br>`udp-listener` (monitoring rsyslog DEVIATION (unused UDP listener), 2027-01-05 other)<br>`rhel-guide` (cannot verify: Red Hat's remote logging chapter for RHEL 9 and 10 refused automated reads (HTTP 403), 2027-01-05 other) |
 | runai | KAI Scheduler chart | `v0.18.9` | pending |  |
 | runai | Run:ai control plane chart | `3.0.28` | pending |  |
 | runai | HAProxy kubernetes-ingress chart | `1.58.2` | pending |  |

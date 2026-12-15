@@ -131,7 +131,7 @@ have no disks keep their directories as before.
 
 Slurm learns each node's size: `TmpFS` is the base, and each node's `TmpDisk` the
 filesystem's size in whole GiB (a local fact read on every deploy), so a job asks
-for space with `--tmp=500G` and runs only where that much exists. A job that asks
+for space with `--tmp=512G` and runs only where that much exists. A job that asks
 for none may still use what is free; the filesystem bounds them all together.
 
 The first deploy needs the node idle: mounting over the base would hide the

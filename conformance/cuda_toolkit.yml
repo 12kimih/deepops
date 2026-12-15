@@ -82,7 +82,7 @@ upstreams:
       - id: free-space
         text: Check disk space before installing (pre-installation actions).
         source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
-        code: [roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_install_free_gb]
+        code: [roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_install_free_gib]
         verdict: conforms
     assumptions:
       - id: compat-layout

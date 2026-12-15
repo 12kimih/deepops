@@ -85,7 +85,7 @@ maintenance_shared_host: >-
 # ready: an upgrade and reboot start only on a host fit for them. Refused:
 #   - a package database left broken: dpkg --audit names a package, or apt-get check
 #     fails (dependencies unmet);
-#   - less than maintenance_ready_free_gb free on / and the package cache, or less on
+#   - less than maintenance_ready_free_gib (GiB) free on / and the package cache, or less on
 #     /boot than twice the files of the running kernel (room for one more);
 #   - a software RAID array degraded or rebuilding (/proc/mdstat), or a MegaRAID
 #     controller that says so (roles/raid_metrics' textfile, where the host has one; a
@@ -93,7 +93,7 @@ maintenance_shared_host: >-
 #   - a unit of maintenance_ready_busy_units at work: a backup cut by the reboot is no
 #     backup, and a maintenance window's run cut halfway leaves its works half done.
 # Another deploy at the same time is refused by plugins/callback/run_lock.py.
-maintenance_ready_free_gb: 5
+maintenance_ready_free_gib: 4
 maintenance_ready_raid_max_age: 3600
 maintenance_ready_busy_units:
   - maintenance-window.service

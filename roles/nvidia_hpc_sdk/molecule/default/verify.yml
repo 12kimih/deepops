@@ -21,7 +21,7 @@
             public: true  # deepops_paths (a dependency) supplies its directories
           vars:
             hpcsdk_state: present
-            hpcsdk_install_free_gb: 0  # the check before it reads the runner's disk
+            hpcsdk_install_free_gib: 0  # the check before it reads the runner's disk
         - name: Never reached
           ansible.builtin.fail:
             msg: the role downloaded the HPC SDK without a checksum

@@ -32,11 +32,10 @@ https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control
 """
 
 import os
-import re
 import sys
 from pathlib import Path
 
-from . import proc, service_budget
+from . import proc, service_budget, sizes
 from .service_budget import cpu_list, parse_list
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
@@ -46,7 +45,6 @@ MEMINFO = "/proc/meminfo"
 # What people keep of either at least: one part in SHARE of the host's.
 SHARE = 2
 # systemd's size suffixes, powers of 1024 (systemd.resource-control(5), MemoryMin=).
-UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
 TIMEOUT = 60
 
 
@@ -92,10 +90,7 @@ def plan(by_socket, want):
 
 def size(text):
     """Bytes of a systemd size ("32G", "512M", "0"); ValueError otherwise."""
-    m = re.fullmatch(r"(\d+)([KMGT]?)", text.strip().upper())
-    if not m:
-        raise ValueError(f"not a size: {text!r}")
-    return int(m.group(1)) * UNITS[m.group(2)]
+    return sizes.parse(text, "systemd")
 
 
 def mem_total(path=None):

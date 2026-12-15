@@ -23,7 +23,7 @@
 disk_quota_state: present
 
 # The local ext4 or XFS filesystems whose users' space is counted, per host, each with
-# every roster person's hard limits there ({"/": {}, "/home": {block_hard: 10T}} on a
+# every roster person's hard limits there ({"/": {}, "/home": {block_hard: 8T}} on a
 # login node that is also the home server): block_hard (setquota sizes, K, M, G, T) and
 # inode_hard (numbers, or with k, m, g, t; else from block_hard, disk_quota_inodes_per_tib).
 # Only they are enforced: a write past one fails on the filesystem itself, and on an NFS
@@ -39,7 +39,7 @@ disk_quota_state: present
 # daily disk report's card and thread (a guard on a host's own disk, not a place people
 # keep data): limited, counted, alerted on and in each person's `usage storage` all the same.
 # A limit with from (a day, YYYY-MM-DD, or a day and an hour, YYYY-MM-DDTHH:MM;
-# {block_hard: 10T, from: 2026-12-09}) is announced until then: its levels and its day
+# {block_hard: 8T, from: 2026-12-09}) is announced until then: its levels and its day
 # are exported at once, so the daily report, its mentions, `usage storage` and the alerts
 # tell people now; the kernel gets it (and submit holds start) only from then, set by
 # the metrics run with no deploy, on a filesystem whose quotas are on. A site that

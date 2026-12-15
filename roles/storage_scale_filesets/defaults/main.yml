@@ -12,7 +12,7 @@
 #                it, so nothing may be there before (an existing directory is refused)
 #   inode_limit  the most files and directories it holds (mmcrfileset --inode-limit);
 #                raised in place by mmchfileset, never lowered here
-#   block_quota  "soft:hard" (mmsetquota --block: 900G:1T, K M G or T, each a multiple of
+#   block_quota  "soft:hard" (mmsetquota --block: 768G:1T, K M G or T, each a multiple of
 #                the block size, which IBM rounds a limit up to), or "" for none. IBM enforces
 #                no quota on root by default (enforceFilesetQuotaOnRoot no), so a tree only
 #                root writes is counted against it, and stopped only where the storage

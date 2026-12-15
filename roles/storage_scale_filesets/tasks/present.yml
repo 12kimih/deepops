@@ -124,7 +124,7 @@
   loop_control: {label: "{{ item.item.name }}"}
   when: >-
     [_have.block_soft, _have.block_hard]
-    != [_want[0] | human_to_bytes, _want[1] | human_to_bytes]
+    != [_want[0] | size_bytes, _want[1] | size_bytes]
 
 - name: Set each fileset root's owner and mode
   ansible.builtin.file:

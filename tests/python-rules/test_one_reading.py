@@ -6,6 +6,8 @@ pending roles three times, module_utils registered twice).
   module_utils as Ansible ships  scripts/deepops/plugin_modules.py register_module_utils
   the roles a platform holds     plugins/filter/platforms.py platform_pending (the tools
   pending                        through scripts/deepops/platforms.py ported)
+  a size's units                 plugins/module_utils/sizes.py (cluster_tools.sizes on a
+                                 host, the size_bytes filter for the roles)
 """
 
 import re
@@ -23,6 +25,10 @@ RULES = (
      "plugins/filter/alertmanager.py duration"),
     ("module_utils registered", re.compile(r"ansible\.module_utils\.\{"), "**/*.py",
      {"scripts/deepops/plugin_modules.py"}, "scripts/deepops/plugin_modules.py register_module_utils"),
+    ("a size's units", re.compile(r"""\[KMGT|["'][KMGT]["']: ?(1 ?<<|1024|2 ?\*\*)"""), "**/*.py",
+     {"plugins/module_utils/sizes.py", "tests/config-lint/test_sizes.py"}, "plugins/module_utils/sizes.py"),
+    ("a size read in a role", re.compile(r"human_to_bytes"), "roles/**/*", set(),
+     "the size_bytes filter (plugins/filter/byte_sizes.py)"),
     ("a platform's pending roles", re.compile(r"""\[["']pending["']\]|get\(["']pending["']\)"""),
      "scripts/deepops/*.py", set(), "scripts/deepops/platforms.py ported"),
 )  # fmt: skip

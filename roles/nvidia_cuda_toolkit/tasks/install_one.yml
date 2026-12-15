@@ -7,7 +7,7 @@
     name: free_space
   vars:
     free_space_paths: ["{{ cuda_cache_dir }}", "{{ cuda_install_root }}"]
-    free_space_gb: "{{ cuda_install_free_gb }}"
+    free_space_gib: "{{ cuda_install_free_gib }}"
     free_space_for: "CUDA {{ cuda_toolkit.version }}"
 
 - name: Download {{ cuda_toolkit.version }}

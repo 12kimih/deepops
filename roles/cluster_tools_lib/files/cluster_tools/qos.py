@@ -193,7 +193,7 @@ def partition_threads(nodes_data):
 
 def tres_words(tres, threads=1):
     """A per-person TRES limit in words: 256 CPUs (128 cores), 4 GPUs, 2 h100 GPUs, 1
-    license high, 500G memory; any other TRES as Slurm names it."""
+    license high, 512G memory; any other TRES as Slurm names it."""
     out = []
     for key, n in sorted(tres.items()):
         if key == "cpu":

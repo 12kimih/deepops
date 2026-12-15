@@ -21,6 +21,19 @@ import math
 import re
 from typing import NamedTuple
 
+# sizes, the one reading of a size (Slurm's form among the others): imported as Ansible's
+# module packer names it, else loaded from its file beside this one (the filters, the
+# docs and the bot's copy load this module by its file, with no package around it).
+if __name__.startswith("ansible."):
+    from ansible.module_utils import sizes
+else:
+    import importlib.util as _util
+    from pathlib import Path as _Path
+
+    _spec = _util.spec_from_file_location("deepops_sizes", _Path(__file__).resolve().with_name("sizes.py"))
+    sizes = _util.module_from_spec(_spec)
+    _spec.loader.exec_module(sizes)
+
 # Slurm's top account: it can be declared to set its attributes and members, but it is
 # never created, deleted or re-parented.
 ROOT = "root"
@@ -126,9 +139,6 @@ def _time(convert):
     return want
 
 
-MEMORY_UNITS = "KMGTPE"
-
-
 def memory_tres(key):
     """Whether sacctmgr counts TRES KEY in MiB (and prints it with a unit)."""
     key = key.lower()
@@ -136,22 +146,23 @@ def memory_tres(key):
 
 
 def _size(value):
-    """A memory amount -> MiB: a number of MiB, or one with a K, M, G, T, P or E suffix."""
+    """A memory amount -> MiB, rounded up: a number of MiB, or one with a K, M, G, T, P or
+    E suffix (sizes.FORMS slurm)."""
     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
         return value
-    m = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGTPE]?)", str(value).strip(), re.I)
-    if not m or isinstance(value, bool):
-        raise ValueError(f"{value!r} is not an amount of memory (MiB, or with a K, M, G, T or P suffix)")
-    return math.ceil(float(m.group(1)) * 1024 ** (MEMORY_UNITS.index((m.group(2) or "M").upper()) - 1))
+    try:
+        if str(value).strip().lower() in sizes.NONE:
+            raise ValueError
+        return -(-sizes.parse(value, "slurm") // sizes.MiB)
+    except ValueError:
+        raise ValueError(
+            f"{value!r} is not an amount of memory (MiB, or with a K, M, G, T or P suffix)"
+        ) from None
 
 
 def _size_text(mib):
     """MiB -> the largest exact unit, as sacctmgr prints it (32768 -> 32G)."""
-    unit = 1
-    while mib and mib % 1024 == 0 and unit < len(MEMORY_UNITS) - 1:
-        mib //= 1024
-        unit += 1
-    return f"{mib}{MEMORY_UNITS[unit]}"
+    return sizes.text(mib * sizes.MiB, "MGTPE") if mib else "0M"
 
 
 def _tres_value(key, value):

@@ -196,14 +196,14 @@ class Derive(unittest.TestCase):
     def test_disk_quotas_are_the_default_under_each_persons_own(self):
         default = {"block_hard": "20G"}
         got = people.people_disk_quotas(self.p, {"/": default, "/scratch": {"block_hard": "5T"}})
-        self.assertEqual(got["/"]["alice"], {"block_hard": "100G"})
+        self.assertEqual(got["/"]["alice"], {"block_hard": "128G"})
         self.assertEqual(got["/"]["bob"], default)
         self.assertNotIn("carol", got["/"], "someone who left is limited no longer")
         self.assertEqual(got["/scratch"]["alice"], {"block_hard": "5T"}, "her own is for / alone")
         # No default: only who has their own, so quotas only count for the rest.
         self.assertEqual(
             people.people_disk_quotas(self.p, {"/": {}}),
-            {"/": {"alice": {"block_hard": "100G"}}},
+            {"/": {"alice": {"block_hard": "128G"}}},
         )
 
     def test_a_roles_limits_lie_between_the_sites_and_a_persons_own(self):
@@ -218,7 +218,7 @@ class Derive(unittest.TestCase):
         day = got["bob"]["from"]
         self.assertEqual(got["bob"], {"block_hard": "20G", "from": day}, "the site's")
         self.assertEqual(got["dave"], {"block_hard": "100G", "from": day}, "the role's")
-        self.assertEqual(got["alice"], {"block_hard": "100G", "inode_hard": "1m", "from": day},
+        self.assertEqual(got["alice"], {"block_hard": "128G", "inode_hard": "1m", "from": day},
                          "her own block_hard, the docker role's inode_hard")  # fmt: skip
         self.assertEqual(people.people_disk_unreported(fs), ["/"])
         self.assertEqual(people.people_disk_unreported({"/home": {}, "/": {"report": True}}), [])
@@ -290,15 +290,15 @@ class Check(unittest.TestCase):
 
     def test_disk_quota_takes_only_its_limits(self):
         self.assertIn(
-            "people.bob.disk_quota: filesystem -> a mapping of block_hard, inode_hard, from (/home: {block_hard: 20T}; from a day, YYYY-MM-DD)",
+            "people.bob.disk_quota: filesystem -> a mapping of block_hard, inode_hard, from (/home: {block_hard: 16T}; from a day, YYYY-MM-DD)",
             self.problems(lambda r: r["people"]["bob"].update(disk_quota={"/": {"size": "1G"}})),
         )
         self.assertIn(
-            "people.bob.disk_quota: filesystem -> a mapping of block_hard, inode_hard, from (/home: {block_hard: 20T}; from a day, YYYY-MM-DD)",
+            "people.bob.disk_quota: filesystem -> a mapping of block_hard, inode_hard, from (/home: {block_hard: 16T}; from a day, YYYY-MM-DD)",
             self.problems(lambda r: r["people"]["bob"].update(disk_quota="20G")),
         )
         self.assertIn(
-            "people.bob.disk_quota: filesystem -> a mapping of block_hard, inode_hard, from (/home: {block_hard: 20T}; from a day, YYYY-MM-DD)",
+            "people.bob.disk_quota: filesystem -> a mapping of block_hard, inode_hard, from (/home: {block_hard: 16T}; from a day, YYYY-MM-DD)",
             self.problems(lambda r: r["people"]["bob"].update(disk_quota={"block_hard": "20G"})),
         )
 

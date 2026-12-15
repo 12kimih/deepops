@@ -16,7 +16,7 @@ import re
 import socket
 import sys
 
-from . import proc
+from . import proc, sizes
 from .render import printable
 from .exits import CannotRun, NoAnswer
 
@@ -691,16 +691,10 @@ def tres_str(text):
     return out
 
 
-_MEM_UNIT = {"K": 1 / 1024, "M": 1, "G": 1024, "T": 1024**2, "P": 1024**3}
-
-
 def mem_mib(value):
     """MiB from a TRES memory value: plain MiB, or a number with a unit and possibly a
-    fraction (1.50T). Anything unreadable is 0."""
-    value = str(value or "")
-    mult = _MEM_UNIT.get(value[-1:], None)
-    number = value[:-1] if mult is not None else value
+    fraction (1.50T), whole MiB rounded down. Anything unreadable is 0."""
     try:
-        return int(float(number) * (mult if mult is not None else 1))
+        return sizes.parse(str(value or ""), "slurm") // sizes.MiB
     except ValueError:
         return 0

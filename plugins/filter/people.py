@@ -42,7 +42,7 @@ A roster file declares the roles a site uses and the people:
         default_account: admin    # needed with several accounts
         roles: [admin]
         disk_quota:               # optional, per filesystem, over the site's limits
-          /home: {block_hard: 20T}  # there (roles/disk_quota)
+          /home: {block_hard: 16T}  # there (roles/disk_quota)
         disk_quota_exceptions:    # optional, per filesystem: a larger limit for a
           /data:                  # while, approved (quota_exception_problems)
             factor: 1.5           # times the limit they have there without it
@@ -644,7 +644,7 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exception_c
         ):  # fmt: skip
             problems.append(
                 f"{where}.disk_quota: filesystem -> a mapping of {', '.join(LIMIT_KEYS)}"
-                " (/home: {block_hard: 20T}; from a day, YYYY-MM-DD)"
+                " (/home: {block_hard: 16T}; from a day, YYYY-MM-DD)"
             )
         accounts = p.get("accounts") or {}
         if not isinstance(accounts, dict):

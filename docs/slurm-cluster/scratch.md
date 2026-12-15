@@ -21,13 +21,13 @@ What a person may hold on `/scratch` is their user quota on that filesystem, wha
 directory the files are in ([disk-quota.md](../deepops/disk-quota.md)): on the scratch
 server, `disk_quota_filesystems` with `/scratch` and its `block_hard`, the file count
 following it (`disk_quota_inodes_per_tib`), and each warning at
-`cluster_user_warn_fraction` of a limit. For example, 5T per person and 3000000 files per
+`cluster_user_warn_fraction` of a limit. For example, 4T per person and 3000000 files per
 TiB:
 
 ```yaml
 # host_vars/<scratch server>
 disk_quota_filesystems:
-  /scratch: {block_hard: 5T}       # 15m files, warnings at 90%
+  /scratch: {block_hard: 4T}       # 12m files, warnings at 90%
 disk_quota_inodes_per_tib: 3000000
 host_baseline_mount_options:
   /scratch: defaults,relatime,usrquota

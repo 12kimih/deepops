@@ -26,7 +26,7 @@
       reserve: "{{ _fs[0] * (job_scratch_reserve[:-1] | int) // 100 }}"
       asked: >-
         {{ ((_fs[0] * (job_scratch_size[:-1] | int) // 100) if job_scratch_size.endswith('%')
-            else (job_scratch_size ~ 'B') | human_to_bytes) // (_gib | int) * (_gib | int) }}
+            else job_scratch_size | size_bytes) // (_gib | int) * (_gib | int) }}
       # What the image can reach: its own size plus what is free beyond the reserve.
       room: >-
         {{ ((_lines[0] | int) + (_fs[1] | int) - (_fs[0] | int) * (job_scratch_reserve[:-1] | int) // 100)

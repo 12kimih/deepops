@@ -15,9 +15,10 @@ container_registry_namespace: "deepops-docker"
 # upstream: hold the 3.x chart moved the config mount and needs configPath (see above)
 container_registry_version: "2.1.0"
 container_registry_ingress_enabled: false
+# nginx's m is MiB; Kubernetes' Gi is GiB (its G would be 10^9 bytes).
 container_registry_ingress_size: 4096m
 container_registry_service_type: NodePort
 container_registry_node_port: 31500
 container_registry_persistence_enabled: true
 container_registry_delete_enabled: true
-container_registry_storage_size: 100Gi
+container_registry_storage_size: 96Gi

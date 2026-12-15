@@ -29,6 +29,7 @@ upstreams:
       - {url: https://docs.docker.com/build/cache/garbage-collection.md, title: Build garbage collection, read: 2026-12-06}
       - {url: https://docs.docker.com/docker-hub/image-library/mirror.md, title: Docker Hub mirror, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/moby/moby/docker-v29.10.0/daemon/config/builder.go, title: moby daemon/config/builder.go, read: 2026-12-06}
+      - {url: https://github.com/moby/moby/blob/docker-v29.10.0/daemon/internal/builder-next/controller.go, title: "moby builder-next controller.go, parseGCPolicy (how builder.gc's sizes are read)", read: 2026-12-15}
     requirements:
       - id: trusted-users-only
         text: '"Only trusted users should be allowed to control your Docker daemon" (Docker daemon attack surface): its socket starts containers as root, so the group that owns it is the administrators'' alone.'
@@ -100,6 +101,11 @@ upstreams:
       - id: builder-gc
         text: The builder.gc keys defaultMaxUsedSpace and defaultReservedSpace exist in this release.
         source: https://raw.githubusercontent.com/moby/moby/docker-v29.10.0/daemon/config/builder.go
+        code: [roles/docker/defaults/main.yml#docker_build_cache_max, roles/docker/defaults/main.yml#docker_build_cache_reserved]
+        verdict: conforms
+      - id: builder-gc-units
+        text: 'parseGCPolicy reads builder.gc''s reservedSpace, maxUsedSpace and minFreeSpace with go-units RAMInBytes, base 1024 with an optional "b" or "ib" after the letter: 8GB is 8 GiB.'
+        source: https://github.com/moby/moby/blob/docker-v29.10.0/daemon/internal/builder-next/controller.go
         code: [roles/docker/defaults/main.yml#docker_build_cache_max, roles/docker/defaults/main.yml#docker_build_cache_reserved]
         verdict: conforms
       - id: insecure-loopback

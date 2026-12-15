@@ -275,7 +275,7 @@ In order to make ad-hoc queries Prometheus can be used. Visit Prometheus at http
 For more information on constructing Prometheus queries see the official [Prometheus getting started guide](https://prometheus.io/docs/prometheus/latest/querying/basics/).
 
 Data is kept for `prometheus_retention_time` (default `90d`) or until it reaches
-`prometheus_retention_size` (default `50GB`), whichever comes first. Config and rule changes
+`prometheus_retention_size` (default `48GB`, 48 GiB: Prometheus' units are powers of two), whichever comes first. Config and rule changes
 are checked with `promtool` before they are written, then applied with a live reload.
 
 Every user can query Prometheus, and the same query engine evaluates the alert rules, so

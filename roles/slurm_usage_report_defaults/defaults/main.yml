@@ -69,7 +69,7 @@ slurm_usage_report_io_end_processes: enforce
 slurm_usage_report_fs_share: 0.5
 # A measure counts toward a share only while the cluster's load on it is at least this
 # (a share of next to nothing holds nobody): bytes a second, metadata operations a second.
-slurm_usage_report_fs_min_bytes_per_second: 104857600
+slurm_usage_report_fs_min_bytes_per_second: 100663296  # 96 MiB
 slurm_usage_report_fs_min_meta_per_second: 1000
 slurm_usage_report_fs_slow_nodes: 1
 slurm_usage_report_fs_slow_ms: 100

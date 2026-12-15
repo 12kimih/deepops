@@ -108,7 +108,7 @@ toolkits named by version and the directory of their modulefiles) lose a minor o
 role's module of that minor built its program, and every minor below
 `cuda_toolkit_oldest`; any other minor stays, and a directory goes once it is empty. A patch release replaces the previous patch of its minor without changing the
 module name a job script loads. A toolkit exists only in its tree: the role installs one at a
-time after checking free space (`cuda_install_free_gb`), deletes each runfile once installed,
+time after checking free space (`cuda_install_free_gib`), deletes each runfile once installed,
 and removes what the runfile writes host-wide (`/usr/local/cuda`, `/etc/ld.so.conf.d/cuda-*.conf`,
 pkg-config and nsight desktop files pointing into the tree), so nothing outside a loaded module
 resolves CUDA. This is the per-version, modules-based

@@ -316,12 +316,12 @@ comparison, about 0.1 to 0.2 microseconds with the trampolines; on a measured on
 hash update in per-CPU maps as well. A node at 200,000 read and write calls a second
 (the busiest of one cluster's nodes over two days, `io_usage_job_*_syscalls_total`;
 most nodes do a few thousand) spends about 0.02 to 0.05 of one CPU on them, the other
-operations at most as much again. The maps hold 8192 keys each (cgroup, device, operation), about 7 MB each on a
+operations at most as much again. The maps hold 8192 keys each (cgroup, device, operation), about 7 MiB each on a
 112-CPU node; the collector starts bpftrace again before they fill. bpftrace compiles
-the program when it starts, a few seconds of one CPU and a few hundred MB, then idles.
+the program when it starts, a few seconds of one CPU and a few hundred MiB, then idles.
 The unit has no limit of its own: it runs in deepops' services' slice, within the CPUs
 and memory the node keeps for its system ([service budget](../deepops/service-budget.md)). The package
-(`bpftrace`, with its LLVM) is about 200 MB on disk, in memory on a node that boots a
+(`bpftrace`, with its LLVM) is about 192 MiB on disk, in memory on a node that boots a
 stateless image.
 
 Probe one host first: the probe playbook installs bpftrace where it is missing, runs
