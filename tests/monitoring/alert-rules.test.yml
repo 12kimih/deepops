@@ -731,6 +731,37 @@ tests:
         values: '6291456x40'
       - series: 'host_evidence_user_memory_bytes{host="n1",instance="n1:9100",user="kim",source="job"}'
         values: '31457280x40'
+      # What no meminfo count holds (host:memory_uncounted_bytes): 100 less free 10,
+      # page lists 70, slab 5, stacks, page tables, per-CPU and vmalloc 1 each: 11 MiB,
+      # a GPU driver's memory for kim's job on two of its GPUs.
+      - series: 'node_memory_MemFree_bytes{host="n1",instance="n1:9100"}'
+        values: '10485760x40'
+      - series: 'node_memory_Active_bytes{host="n1",instance="n1:9100"}'
+        values: '41943040x40'
+      - series: 'node_memory_Inactive_bytes{host="n1",instance="n1:9100"}'
+        values: '31457280x40'
+      - series: 'node_memory_Unevictable_bytes{host="n1",instance="n1:9100"}'
+        values: '0x40'
+      - series: 'node_memory_Slab_bytes{host="n1",instance="n1:9100"}'
+        values: '5242880x40'
+      - series: 'node_memory_KernelStack_bytes{host="n1",instance="n1:9100"}'
+        values: '1048576x40'
+      - series: 'node_memory_PageTables_bytes{host="n1",instance="n1:9100"}'
+        values: '1048576x40'
+      - series: 'node_memory_Percpu_bytes{host="n1",instance="n1:9100"}'
+        values: '1048576x40'
+      - series: 'node_memory_VmallocUsed_bytes{host="n1",instance="n1:9100"}'
+        values: '1048576x40'
+      - series: 'node_memory_Zswap_bytes{host="n1",instance="n1:9100"}'
+        values: '0x40'
+      - series: 'node_memory_Hugepagesize_bytes{host="n1",instance="n1:9100"}'
+        values: '2097152x40'
+      - series: 'node_memory_HugePages_Total{host="n1",instance="n1:9100"}'
+        values: '0x40'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="0", user="kim", job_id="7"}'
+        values: '1x40'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", user="kim", job_id="7"}'
+        values: '1x40'
       - series: 'host_evidence_memory_outside_jobs_bytes{host="n1",instance="n1:9100"}'
         values: '31457280x40'
       - series: 'slurm_node_memory_bytes{node="n1",host="ctl",instance="ctl:6817"}'
@@ -767,10 +798,10 @@ tests:
         exp_alerts:
           - exp_labels: {host: "n1", severity: "warning"}
             exp_annotations:
-              evidence: "Outside jobs: 30MiB. Kept for the system: 30MiB. Memory-backed files: 6MiB. Locked: no data. Kernel slab: no data. Most memory held: kim 30MiB."
+              evidence: "Outside jobs: 30MiB. Kept for the system: 30MiB. Memory-backed files: 6MiB. Locked: no data. Kernel slab: no data. In no count (drivers): 11MiB. Most memory held: kim 30MiB. Jobs holding its GPUs: kim job 7 (2 GPUs)."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 holds outside jobs nearly all the memory kept for its system"
-              description: "Jobs that fill their memory would push n1 into the OOM killer. The evidence gives what grows outside jobs: memory-backed files (a root filesystem in memory: `du -xsh /var /tmp /root` there), locked memory (a filesystem's page pool) and the kernel's own (`slabtop -o`). Free it, or raise the node's MemSpecLimit (slurm_node_policy); a partition's DefMemPerCPU: auto follows it."
+              description: "Jobs that fill their memory would push n1 into the OOM killer. The evidence gives what grows outside jobs: memory-backed files (a root filesystem in memory: `du -xsh /var /tmp /root` there), locked memory (a filesystem's page pool), the kernel's own (`slabtop -o`) and what its drivers hold, which no other count does (the host memory a GPU driver allocates for the jobs on its GPUs, where it does not charge it to them). Free it, or raise the node's MemSpecLimit (slurm_node_policy); a partition's DefMemPerCPU: auto follows it."
 
   - name: HostClockNotSynchronised fires
     interval: 1m

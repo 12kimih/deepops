@@ -750,9 +750,9 @@ Evidence: Available, Bytes available, Total, Most memory held, Jobs holding its 
 
 {host} holds outside jobs nearly all the memory kept for its system (severity `warning`, after `30m`)
 
-Jobs that fill their memory would push {host} into the OOM killer. The evidence gives what grows outside jobs: memory-backed files (a root filesystem in memory: `du -xsh /var /tmp /root` there), locked memory (a filesystem's page pool) and the kernel's own (`slabtop -o`). Free it, or raise the node's MemSpecLimit (slurm_node_policy); a partition's DefMemPerCPU: auto follows it.
+Jobs that fill their memory would push {host} into the OOM killer. The evidence gives what grows outside jobs: memory-backed files (a root filesystem in memory: `du -xsh /var /tmp /root` there), locked memory (a filesystem's page pool), the kernel's own (`slabtop -o`) and what its drivers hold, which no other count does (the host memory a GPU driver allocates for the jobs on its GPUs, where it does not charge it to them). Free it, or raise the node's MemSpecLimit (slurm_node_policy); a partition's DefMemPerCPU: auto follows it.
 
-Evidence: Outside jobs, Kept for the system, Memory-backed files, Locked, Kernel slab, Most memory held.
+Evidence: Outside jobs, Kept for the system, Memory-backed files, Locked, Kernel slab, In no count (drivers), Most memory held, Jobs holding its GPUs.
 
 Why: Slurm gives jobs a node's RealMemory less its MemSpecLimit (slurm.conf(5)); the rest is the system's. What the system holds that the kernel cannot drop (host_evidence_memory_outside_jobs_bytes: all that is not available less what every job's cgroup holds, read by roles/host_evidence at one moment) outgrowing that share means jobs that fill their memory push the node into the OOM killer. Only on a node with a reserve (the effective memory below the total). Slurm 26.05 serves the node memory series in MiB under their _bytes names (26.11 changes them to bytes: conformance/slurm.yml).
 

@@ -24,6 +24,7 @@ upstreams:
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-580-196-11/index.html, title: Release notes 580.196.11 (the GPUs R580 supports; against R620's), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-615-71-10/index.html, title: Release notes 615.71.10 (the GPU and API support lists only), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/index.html, title: Driver Installation Guide (the 620 edition; for branch 620), read: 2026-12-10}
+      - {url: https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.70.06/kernel-open/nvidia/nv-vm.c, title: "nv-vm.c of the open kernel modules, 620.70.06 (the tags 615.78.08, 610.43.02, 595.112.13 and 580.178.04 read beside it)", read: 2026-12-16}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/introduction.html, title: Driver Installation Guide (Introduction), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/pre-installation-actions.html, title: Driver Installation Guide (Pre-installation actions), read: 2026-12-10}
       - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/choose-an-installation-method.html, title: Driver Installation Guide (Choose an installation method), read: 2026-12-10}
@@ -310,6 +311,11 @@ upstreams:
         text: Ubuntu's nvidia-persistenced.service runs --no-persistence-mode with StopWhenUnneeded=true and no [Install]; udev (71-nvidia.rules, SYSTEMD_WANTS) starts it on the driver's add event, whose RUN /sbin/ub-device-create (nvidia-kernel-common) makes the /dev/nvidia* files. The role owns its own unit instead, started from multi-user.target, so it runs nvidia-smi first; started before the files, the daemon registered 3 of 7 GPUs as "failed to open" and never retried them (gpu4, 2026-12-09, its journal).
         source: "observed: unpacked nvidia-compute-utils-620-server and nvidia-kernel-common-620-server 620.70.06-0ubuntu0.24.04.1, Ubuntu 24.04"
         code: ["roles/nvidia_driver/tasks/present.yml#Own the persistence daemon's unit, persistence mode on"]
+      - id: driver-memory-charged
+        kind: other
+        text: 'The driver charges the system memory it allocates for a process (nv_alloc_system_pages) to that process''s memory cgroup: nv_compute_gfp_mask adds __GFP_ACCOUNT on Linux 5.14 and later, in 615.78.08 and 620.70.06; 610.43.02, 595.112.13 and 580.178.04 do not. On those a job''s driver memory is outside its cgroup and its Slurm memory limit, and counts against the node''s reserve.'
+        source: https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.70.06/kernel-open/nvidia/nv-vm.c
+        code: ["docs/slurm-cluster/slurm-conf.md#host:memory_uncounted_bytes"]
       - id: modules-provide-dkms
         kind: other
         text: linux-modules-nvidia-620-server-open-generic provides nvidia-dkms-620-server-open, so installed with the metapackage nothing is compiled on the node.

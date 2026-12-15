@@ -86,7 +86,10 @@ one budget ([the services' budget](../deepops/service-budget.md)), and the other
 holds outside jobs: `host_evidence_memory_outside_jobs_bytes` (roles/host_evidence)
 measures it every minute, and `HostMemoryOutsideJobsHigh` fires when it reaches 90% of
 the reserve. Leave room for what grows; on a node whose root filesystem is memory the
-files written there count too. Every partition's default memory, `DefMemPerCPU: auto`,
+files written there count too, and on a GPU node the host memory its driver allocates for
+the jobs, where the driver does not charge it to the job's cgroup
+(`host:memory_uncounted_bytes` shows it; conformance/nvidia_driver.yml says from which
+branch the driver charges it). Every partition's default memory, `DefMemPerCPU: auto`,
 follows the reserve ([Partitions](#partitions)).
 
 A node's `slurm_gres` are its `gres.conf` lines (without `NodeName`), and its `Gres` then
