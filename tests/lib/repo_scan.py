@@ -18,6 +18,8 @@ and an empty tree passed every test. Here is the one walker they all use:
                        so a test fails on an empty scan and on a stale exception
 """
 
+import copy
+import functools
 import re
 import shlex
 import sys
@@ -84,8 +86,16 @@ def role_var_files():
 
 
 def load(path):
+    """PATH's YAML (None where it is not YAML), the caller's own copy: each text is parsed
+    once a process, and the checks walk the same files test after test (36,558 loads in
+    tests/task-rules alone); a copy costs a tenth of a parse."""
+    return copy.deepcopy(_parsed(path.read_text(encoding="utf-8")))
+
+
+@functools.lru_cache(maxsize=None)
+def _parsed(text):
     try:
-        return yaml_load.load(path.read_text(encoding="utf-8"))
+        return yaml_load.load(text)
     except yaml.YAMLError:
         return None
 

@@ -1531,6 +1531,10 @@ class TaskRules(unittest.TestCase):
                 text = text[: found.start()] + value + text[found.end() :]
             return text
 
+        @functools.cache
+        def role_vars(file):  # each role's, once: every file of the role reads them
+            return (yaml.safe_load(file.read_text()) or {}) if file.exists() else {}
+
         offenders, seen = [], 0
         for path in ansible_files():
             if rel(path).startswith(("roles/nvidia-dgx", "roles/component_record/")):
@@ -1538,8 +1542,7 @@ class TaskRules(unittest.TestCase):
             names = {}
             if rel(path).startswith("roles/"):
                 for part in ("defaults", "vars"):
-                    file = ROOT / "roles" / rel(path).split("/")[1] / part / "main.yml"
-                    names.update((yaml.safe_load(file.read_text()) or {}) if file.exists() else {})
+                    names.update(role_vars(ROOT / "roles" / rel(path).split("/")[1] / part / "main.yml"))
             for task in tasks(path):
                 name, args = module(task)
                 if name == "systemd_dropin":
