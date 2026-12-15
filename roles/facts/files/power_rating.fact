@@ -1,0 +1,44 @@
+#!/bin/bash
+# {"gpu_watts": [W, ...], "sockets": [{"package": N, "pl1_watts": W, "cpus": N}, ...]}:
+# what this host's units are rated to draw, read from the hardware, never typed. Each
+# NVIDIA GPU's enforced power limit (nvidia-smi enforced.power.limit: the limit the
+# driver holds the board to after every limiter), in index order; [] without a driver
+# that answers. Each CPU package's long-term limit (RAPL PL1, constraint_0 of
+# /sys/class/powercap/intel-rapl:N, named package-N) with the CPUs online on it; [] where
+# the kernel has no RAPL package domain (an AMD host without one). The energy ledger's
+# rated figure reads them (cluster_tools.energy_ledger: a CPU is its package's PL1 over
+# its CPUs); a site sets a rating only where they are empty (energy_ledger_ratings).
+# SYSFS and NVIDIA_SMI are /sys and the nvidia-smi command, for the tests.
+sys="${SYSFS:-/sys}"
+smi="${NVIDIA_SMI:-nvidia-smi}"
+gpus=""
+if command -v "$smi" >/dev/null 2>&1; then
+    while IFS= read -r line; do
+        case "$line" in
+            '' | *[!0-9.\ ]*) continue ;;
+        esac
+        gpus="${gpus:+$gpus, }$(printf '%s' "$line" | tr -d ' ')"
+    done < <(timeout 10 "$smi" --query-gpu=enforced.power.limit --format=csv,noheader,nounits 2>/dev/null)
+fi
+sockets=""
+for zone in "$sys"/class/powercap/intel-rapl:[0-9]*; do
+    [ -d "$zone" ] || continue
+    case "$zone" in *:*:*) continue ;; esac
+    read -r name <"$zone/name" 2>/dev/null || continue
+    case "$name" in package-[0-9]*) ;; *) continue ;; esac
+    package="${name#package-}"
+    read -r cname <"$zone/constraint_0_name" 2>/dev/null || continue
+    [ "$cname" = long_term ] || continue
+    read -r uw <"$zone/constraint_0_power_limit_uw" 2>/dev/null || continue
+    case "$uw" in '' | *[!0-9]*) continue ;; esac
+    cpus=0
+    for cpu in "$sys"/devices/system/cpu/cpu[0-9]*; do
+        online=1  # cpu0 has no online file: it cannot go offline
+        [ -r "$cpu/online" ] && read -r online <"$cpu/online"
+        [ "$online" = 1 ] || continue
+        read -r id <"$cpu/topology/physical_package_id" 2>/dev/null || continue
+        [ "$id" = "$package" ] && cpus=$((cpus + 1))
+    done
+    sockets="${sockets:+$sockets, }{\"package\": $package, \"pl1_watts\": $((uw / 1000000)).$(printf %06d $((uw % 1000000))), \"cpus\": $cpus}"
+done
+printf '{"gpu_watts": [%s], "sockets": [%s]}\n' "$gpus" "$sockets"

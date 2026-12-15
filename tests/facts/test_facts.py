@@ -179,5 +179,46 @@ class Memory(unittest.TestCase):
             self.assertEqual(fact("memory", MEMINFO=f"{tmp}/meminfo"), {"total_mb": 244748})
 
 
+class PowerRating(unittest.TestCase):
+    """power_rating.fact: each GPU's enforced limit and each CPU package's PL1 with its CPUs."""
+
+    def tree(self, root):
+        files = {}
+        for zone, name, limit in (("intel-rapl:0", "package-0", 350000000), ("intel-rapl:1", "psys", 0),
+                                  ("intel-rapl:2", "package-1", 235500000)):  # fmt: skip
+            files[f"class/powercap/{zone}/name"] = name
+            files[f"class/powercap/{zone}/constraint_0_name"] = "long_term"
+            files[f"class/powercap/{zone}/constraint_0_power_limit_uw"] = str(limit)
+        files["class/powercap/intel-rapl:0:0/name"] = "dram"
+        for cpu, package in enumerate((0, 0, 1, 1, 1)):
+            files[f"devices/system/cpu/cpu{cpu}/topology/physical_package_id"] = str(package)
+        for cpu in range(1, 5):
+            files[f"devices/system/cpu/cpu{cpu}/online"] = "0" if cpu == 4 else "1"
+        write(root, files)
+
+    def smi(self, root, out):
+        path = Path(root, "nvidia-smi")
+        path.write_text(f"#!/bin/sh\nprintf '{out}'\n")
+        path.chmod(0o755)
+        return str(path)
+
+    def test_each_package_its_pl1_and_online_cpus_and_each_gpu_its_limit(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.tree(root)
+            got = fact("power_rating", SYSFS=root, NVIDIA_SMI=self.smi(root, "700.00\\n700.00\\n"))
+        self.assertEqual(got["gpu_watts"], [700.0, 700.0])
+        self.assertEqual(got["sockets"], [{"package": 0, "pl1_watts": 350.0, "cpus": 2},
+                                          {"package": 1, "pl1_watts": 235.5, "cpus": 2}])  # fmt: skip
+
+    def test_no_driver_and_no_rapl_is_empty(self):
+        with tempfile.TemporaryDirectory() as root:
+            smi = self.smi(root, "No devices were found\\n")
+            self.assertEqual(
+                fact("power_rating", SYSFS=root, NVIDIA_SMI=smi), {"gpu_watts": [], "sockets": []}
+            )
+            self.assertEqual(fact("power_rating", SYSFS=root, NVIDIA_SMI=str(Path(root, "none"))),
+                             {"gpu_watts": [], "sockets": []})  # fmt: skip
+
+
 if __name__ == "__main__":
     unittest.main()
