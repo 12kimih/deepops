@@ -74,6 +74,8 @@
         ownca_not_after: "+{{ internal_ca_cert_days }}d"
         force: "{{ not (internal_ca_current_info.valid_at.renew | default(false)) }}"
       delegate_to: "{{ internal_ca_host }}"
+      vars:
+        ansible_connection: "{{ _internal_ca_connection }}"
       register: internal_ca_signed
       changed_when: false
 

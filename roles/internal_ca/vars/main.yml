@@ -1,0 +1,11 @@
+---
+# How the CA's delegated tasks reach internal_ca_host: its inventory connection, but
+# locally where the run is a node image's on its Warewulf server (the image play runs
+# there as root, roles/warewulf image_open.yml) and the CA host is that server: by its
+# inventory connection that is SSH as root to itself, which a server refusing root
+# logins refuses. Task vars, never a fact: a fact's ansible_connection lasts the run, and
+# Ansible keeps a local delegation's connection for the later items of a delegated loop
+# (a peer read over every host then read the server for each).
+_internal_ca_connection: >-
+  {{ 'local' if deepops_image_build | bool and internal_ca_host in groups.get('warewulf-server', [])
+     else hostvars[internal_ca_host].ansible_connection | default('ssh') }}

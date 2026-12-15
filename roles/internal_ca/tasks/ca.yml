@@ -14,6 +14,8 @@
     name: python3-cryptography
     state: present
   delegate_to: "{{ internal_ca_host }}"
+  vars:
+    ansible_connection: "{{ _internal_ca_connection }}"
   run_once: true
 
 - name: Create the CA directory
@@ -24,6 +26,8 @@
     group: root
     mode: "0700"
   delegate_to: "{{ internal_ca_host }}"
+  vars:
+    ansible_connection: "{{ _internal_ca_connection }}"
   run_once: true
 
 - name: Create the CA key
@@ -35,12 +39,16 @@
     group: root
     mode: "0600"
   delegate_to: "{{ internal_ca_host }}"
+  vars:
+    ansible_connection: "{{ _internal_ca_connection }}"
   run_once: true
   register: internal_ca_key
 
 - name: Make the CA certificate
   when: not ansible_check_mode or not internal_ca_key.changed
   delegate_to: "{{ internal_ca_host }}"
+  vars:
+    ansible_connection: "{{ _internal_ca_connection }}"
   run_once: true
   block:
     - name: Make the CA's certificate request

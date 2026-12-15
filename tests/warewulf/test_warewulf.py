@@ -2,7 +2,6 @@
 
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -11,7 +10,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
-import unrecorded  # noqa: E402
 
 _ww = in_tree.load("plugins/filter/warewulf.py")
 
@@ -371,45 +369,6 @@ class NodeSets(unittest.TestCase):
             _ww.warewulf_profile_fields(Profile.BASE)["comment"],
             "deepops: every node of [warewulf-node] (roles/warewulf)",
         )
-
-
-class ServerLocal(unittest.TestCase):
-    """An image run reaches the server it runs on locally, delegated tasks too: the
-    server's inventory connection (SSH as root to itself) is refused where root logs in
-    from nowhere but its storage peers. Here that connection is an ssh that always fails,
-    so no case reaches the network."""
-
-    def run_play(self, server_tasks):
-        with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "inventory").write_text(
-                "[warewulf-server]\nsrv ansible_host=203.0.113.1 ansible_connection=ssh ansible_ssh_executable=/bin/false\n"
-                "[warewulf-image]\nimg ansible_connection=local\n"
-            )
-            play = [
-                {"hosts": "warewulf-server", "connection": "local", "gather_facts": False, "tasks": server_tasks},
-                {"hosts": "warewulf-image", "gather_facts": False,
-                 "tasks": [{"ansible.builtin.command": "true", "delegate_to": "srv", "changed_when": False}]},
-            ]  # fmt: skip
-            (Path(d) / "play.yml").write_text(yaml.safe_dump(play))
-            done = subprocess.run(
-                [str(Path(sys.executable).parent / "ansible-playbook"), "-i", str(Path(d) / "inventory"), str(Path(d) / "play.yml")],
-                cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(), timeout=unrecorded.TIMEOUT,
-            )  # fmt: skip
-        return done.returncode, done.stdout + done.stderr
-
-    def test_a_task_delegated_to_the_server_runs_there_locally(self):
-        tasks = [{"ansible.builtin.include_tasks": str(ROOT / "roles/warewulf/tasks/image_server_local.yml")}]
-        code, out = self.run_play(tasks)
-        self.assertEqual(code, 0, out[-3000:])
-
-    def test_without_it_the_delegation_takes_the_inventory_connection(self):
-        code, out = self.run_play([{"ansible.builtin.meta": "noop"}])
-        self.assertNotEqual(code, 0, "the case proves nothing if the inventory connection works")
-        self.assertIn("img -> srv", out)
-
-    def test_the_image_is_opened_after_it(self):
-        text = (ROOT / "roles/warewulf/tasks/image_open.yml").read_text()
-        self.assertLess(text.index("image_server_local.yml"), text.index("image_open_set.yml"))
 
 
 if __name__ == "__main__":
