@@ -16,7 +16,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      # Kubespray is a submodule: config_lint reads its variables and the full check
+      # Kubespray is a submodule: config_lint reads its variables and ansible-lint
       # syntax-checks the playbook that imports it.
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

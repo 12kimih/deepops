@@ -186,6 +186,11 @@ lint_cpus=$((lint_cpus < 4 ? lint_cpus : 4))
 # the repository it takes minutes, so --fast lints the Ansible files this branch
 # changes (against main, and what is staged), the full check all of them. Named files
 # escape .ansible-lint's exclude_paths, so --fast drops those first (lint_paths.py).
+# One step a role (and one a top directory for the rest), side by side on a CPU each:
+# the step cache keeps each by what it read (the files named, the files they include,
+# the roles they run), so a hook lints again only the groups whose inputs changed since
+# they passed, not all 79 files a branch of 36 commits had changed (281 s a hook). Each
+# file is linted with everything it includes, as in one run of them all.
 if "${fast}"; then
     base="$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)"
     mapfile -t changed_ansible < <(
@@ -193,9 +198,18 @@ if "${fast}"; then
           git diff --cached --name-only --diff-filter=d -- roles playbooks; } \
             | grep -E '[.]ya?ml$' | grep -v '/files/' | sort -u | "${python}" scripts/deepops/lint_paths.py
     )
-    if [ "${#changed_ansible[@]}" -gt 0 ]; then
-        step "ansible-lint (the changed Ansible files)" env PYTHON_CPU_COUNT="${lint_cpus}" ansible-lint -q "${changed_ansible[@]}"
-    fi
+    declare -A lint_groups=()
+    for path in "${changed_ansible[@]}"; do
+        case "${path}" in
+            roles/*/*) group="${path#roles/}" group="roles/${group%%/*}" ;;
+            *) group="${path%%/*}" ;;
+        esac
+        lint_groups["${group}"]+="${path}"$'\n'
+    done
+    while IFS= read -r group; do
+        mapfile -t group_files <<<"${lint_groups[${group}]%$'\n'}"
+        step "ansible-lint (${group}: the changed files)" env PYTHON_CPU_COUNT=1 ansible-lint -q "${group_files[@]}"
+    done < <(if [ "${#lint_groups[@]}" -gt 0 ]; then printf '%s\n' "${!lint_groups[@]}" | sort; fi)
 fi
 
 # scripts/validation's tests, one check per file side by side as for tests/ (together
@@ -215,11 +229,9 @@ if ! "${fast}" && ! "${config_only}"; then
         echo "Missing tools; run scripts/setup.sh, or: sudo ${installer} ${missing[*]}" >&2
         exit 2
     fi
+    # It syntax-checks every playbook (the whole deploys, scripts/deepops/repo_files.py
+    # DEPLOYS, with all they import, Kubespray's too) and every role: no step of its own.
     step "ansible-lint" env PYTHON_CPU_COUNT="${lint_cpus}" ansible-lint -q
-    # The whole deploys, one per kind of cluster (scripts/deepops/repo_files.py DEPLOYS).
-    for playbook in playbooks/*-cluster.yml; do
-        step "syntax-check ${playbook}" ansible-playbook -i config.example/inventory --syntax-check "${playbook}"
-    done
     step "slurm epilog tests" bash tests/slurm-epilog/run-tests.sh
     # Fake helm and kubectl; about eight minutes, so the full check only.
     step "runai role tests" bash tests/runai/run-tests.sh

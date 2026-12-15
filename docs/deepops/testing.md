@@ -49,7 +49,8 @@ What keeps the queue short:
   reach (`scripts/deepops/test_scope.py`: a test that is changed, in a changed suite, or
   names a changed file, module or role), every one when the change touches what all
   tests stand on (`tests/lib`, `scripts/check.sh`, `uv.lock`, `ansible.cfg`, ...) or
-  `CHECK_ALL_TESTS=1`. The full check at push runs them all.
+  `CHECK_ALL_TESTS=1`. The full check at push runs them all. It lints the changed
+  Ansible files one role at a time, each group cached by what it read.
 - CI runs the check as parallel jobs, `CHECK_SHARD=K/N` each (every step in exactly one).
 
 The check reads the site config (`DEEPOPS_CONFIG_DIR`; by default the checkout's
@@ -65,7 +66,7 @@ stays behind main until it is synced.
 
 `scripts/check.sh` runs every repository check: the style normalizer, generated docs,
 yamllint, `ansible-lint` with the project [`.ansible-lint`](../../.ansible-lint)
-configuration, playbook syntax checks and the unit suites. The few tools it runs from
+configuration (which syntax-checks every playbook and role) and the unit suites. The few tools it runs from
 outside `.venv` (Lua 5.4, Go, and strace for its step cache) are listed in it once: `scripts/setup.sh` and CI install the
 missing ones (`scripts/check.sh --missing-tools`). CI runs it in
 [checks.yml](../../.github/workflows/checks.yml), and the pre-commit hook runs
@@ -137,9 +138,9 @@ the same tree, and a step that passed in one is cached in the others.
 
 A pass is not kept when the step failed, reached the network or a service on the host it
 did not start itself, changed a file it had read, found an input changed while it ran,
-or is one of the steps named in `UNCACHED` with its reason (ansible-lint is: it looks at
-every file of the tree, so nearly every change runs it again, and traced it takes twice
-its CPU). A pass is good until the next
+or is one of the steps named in `UNCACHED` with its reason (the full check's
+ansible-lint of the whole tree is: it looks at every file of the tree, so nearly every
+change runs it again, and traced it takes twice its CPU). A pass is good until the next
 midnight in UTC, in the host's zone or in the zone the unit tests run in: a check that
 reads the date (a conformance requirement past its date) passes today and may fail
 tomorrow, and the trace does not show the clock. A step's result line says why its pass

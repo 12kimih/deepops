@@ -99,7 +99,7 @@ FORMAT = 1
 # The steps never cached, by a regular expression on the name, with the reason.
 UNCACHED = {
     r"^unit tests \(tests/check-cache/": "they run steps under strace, which a traced process cannot",
-    r"^ansible-lint( |$)": "it looks at every file of the tree, so almost every change runs it again, "
+    r"^ansible-lint$": "it looks at every file of the tree, so almost every change runs it again, "
     "and traced it took twice its CPU (276 CPU-seconds, 500 to 640 traced, a trace of 1 GB)",
 }
 # The environment that is the terminal's, the session's or the check's own switch, not
