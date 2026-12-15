@@ -63,10 +63,14 @@ def subcommands_note():
 
 NOTES = [
     subcommands_note,
-    "States: ok; warn: past a warning level; act: the rule acts on you now or at the time\n"
-    "shown (a notice, a cancel, a hold, a removal); ?: its source (Slurm, Prometheus, the\n"
-    "scratch space) did not answer. A rule this cluster does not run is left out (--json\n"
-    "lists it, state off). Each line names the subcommand that shows its detail.",
+    (
+        "States: ok; warn: past a warning level; act: the rule acts on you now or at the time\n"
+        "shown (a notice, a cancel, a hold, a removal); ?: its source did not answer (Slurm,\n"
+        "Prometheus",
+        ("scratch", ", the scratch space"),
+        "). A rule this cluster does not run is left out\n"
+        "(--json lists it, state off). Each line names the subcommand that shows its detail.",
+    ),
     JSON_NOTE,
 ]
 

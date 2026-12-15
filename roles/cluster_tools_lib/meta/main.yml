@@ -6,7 +6,8 @@ dependencies:
   - role: cluster_tools_defaults  # cluster_tools_command_defaults
   - role: prometheus_paths  # grafana_root_url, prometheus_url
   - role: scratch_space_defaults  # scratch_space_root
-  - role: deploy_defaults  # slurm_enable_scratch_space
+  - role: shared_space_defaults  # shared_space_root
+  - role: deploy_defaults  # slurm_enable_scratch_space, slurm_enable_shared_space
   - role: deepops_paths  # units_kept_program
   - role: system_accounts  # system_account_uids (cluster_tools_lib_derived_info)
   - role: slurm_paths  # slurm_job_submit_policy (cluster_tools_lib_derived_info)

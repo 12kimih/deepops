@@ -99,32 +99,48 @@ def rest(selector):
     return {figure: f"max by (host, filesystem) ({metric}{{{selector}}})" for figure, metric in REST}
 
 
+# What the cluster does not run, the help leaves out (cli.said): the shared data and the
+# collaboration folders where it has no shared space, the scratch files where it has no
+# scratch space.
 NOTES = [
-    "Sources, all read from Prometheus (nothing is measured here):\n"
-    "  space    the disk quota metrics: bytes and files on each counted filesystem, the warn\n"
-    "           level (a notice) and the limit (the kernel refuses the write past it; over\n"
-    "           NFS the error comes at a later write, at fsync or at close, so check them; a\n"
-    "           limit announced and not enforced yet, from the moment shown with it).\n"
-    "           The host itself answers `quota -s` with the live figures. An exception\n"
-    "           (a larger limit approved for a while) shows its factor and its end.\n"
-    "  folders  the folders worth cleaning: unused past the stale period, the largest and\n"
-    "           longest unused first, from each filesystem's last scan (its time shown; the\n"
-    "           scans run on their own schedules, not daily everywhere).\n"
-    "  sizes    all your folders by size (one level below your home or a collaboration\n"
-    "           folder), the largest first, with their files, as of the same scan: read\n"
-    "           it instead of running du, which loads the disk for everyone. Your home's own\n"
-    "           files (not in a folder) are the row of the home itself; past the largest\n"
-    "           folders the rest are one row.\n"
-    "  shared   the shared data you asked for (its ledger records who), the largest first:\n"
-    "           what a notice about the shared data's budget is about.\n"
-    "  scratch  the scratch cleanup's list of your files unused for its stale period, each\n"
-    "           with the date it goes unless you use it (read or write) before.\n"
-    'The Grafana dashboard "Storage by person" shows the same series over time.',
+    (
+        "Sources, all read from Prometheus (nothing is measured here):\n"
+        "  space    the disk quota metrics: bytes and files on each counted filesystem, the warn\n"
+        "           level (a notice) and the limit (the kernel refuses the write past it; over\n"
+        "           NFS the error comes at a later write, at fsync or at close, so check them; a\n"
+        "           limit announced and not enforced yet, from the moment shown with it).\n"
+        "           The host itself answers `quota -s` with the live figures. An exception\n"
+        "           (a larger limit approved for a while) shows its factor and its end.\n"
+        "  folders  the folders worth cleaning: unused past the stale period, the largest and\n"
+        "           longest unused first, from each filesystem's last scan (its time shown; the\n"
+        "           scans run on their own schedules, not daily everywhere).\n"
+        "  sizes    all your folders by size (one level below your home), the largest first,\n"
+        "           with their files, as of the same scan: read it instead of running du,\n"
+        "           which loads the disk for everyone. Your home's own files (not in a folder)\n"
+        "           are the row of the home itself; past the largest folders the rest are one\n"
+        "           row.",
+        ("shared", " Your folders in a collaboration folder are listed as well."),
+        "\n",
+        (
+            "shared",
+            "  shared   the shared data you asked for (its ledger records who), the largest first:\n"
+            "           what a notice about the shared data's budget is about.\n",
+        ),
+        (
+            "scratch",
+            "  scratch  the scratch cleanup's list of your files unused for its stale period, each\n"
+            "           with the date it goes unless you use it (read or write) before.\n",
+        ),
+        'The Grafana dashboard "Storage by person" shows the same series over time.',
+    ),
 ]
 
 COMMAND = Command(
     USAGE,
-    "your space and files against their limits, folders worth cleaning, scratch files due to go",
+    (
+        "your space and files against their limits, folders worth cleaning",
+        ("scratch", ", scratch files due to go"),
+    ),
     [
         opt_user("someone else's figures instead of yours", metavar="NAME"),
         Opt(
@@ -132,14 +148,17 @@ COMMAND = Command(
             metavar="N",
             type=int,
             default=10,
-            help="rows per table of folders and scratch files (default 10)",
+            help=("rows per table of folders", ("scratch", " and scratch files"), " (default 10)"),
         ),
-        opt_json("one object, schema 1 (below): space, folders, sizes, scans, scratch"),
+        opt_json(("one object, schema 1 (below): space, folders, sizes, scans", ("scratch", ", scratch"))),
     ],
     usage=f"{USAGE} [OPTIONS]",
     machine="--json",
     notes=[*NOTES, JSON_NOTE],
-    summary_ko="내 용량과 파일 수, 경고 수준과 한도, 정리 후보 폴더, 정리 예정 /scratch 파일",
+    summary_ko=(
+        "내 용량과 파일 수, 경고 수준과 한도, 정리 후보 폴더",
+        ("scratch", ", 정리 예정 /scratch 파일"),
+    ),
     judges=True,
 )
 

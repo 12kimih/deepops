@@ -5,6 +5,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,6 +68,7 @@ class SiteTests(unittest.TestCase):
                 "gpu_allocation_interval",
                 "scratch_root",
                 "submit_policy",
+                "shared_root",
                 "hosts",
                 "command_defaults",
                 "service_uids",
@@ -103,6 +105,46 @@ class SiteTests(unittest.TestCase):
         self.assertNotIn("someone", str(published))
         meta = load(ROOT / "roles/cluster_tools_lib/meta/main.yml")
         self.assertIn("slurm_paths", [d["role"] for d in meta["dependencies"]])
+
+    def test_each_feature_the_help_names_is_published_only_where_it_runs(self):
+        # The commands' help leaves out what the cluster does not run (cli.said), by
+        # the key set while it runs: a key never published would keep every part.
+        from cluster_tools import cli
+
+        derived = load(ROOT / "roles/cluster_tools_lib/defaults/main.yml")["cluster_tools_lib_derived_info"]
+        deps = [d["role"] for d in load(ROOT / "roles/cluster_tools_lib/meta/main.yml")["dependencies"]]
+        self.assertEqual(
+            {cli.FEATURES[f]: derived.get(cli.FEATURES[f]) for f in cli.FEATURES},
+            {
+                "scratch_root": "{{ scratch_space_root if slurm_enable_scratch_space | bool else '' }}",
+                "shared_root": "{{ shared_space_root if slurm_enable_shared_space | bool else '' }}",
+            },
+        )
+        self.assertTrue({"scratch_space_defaults", "shared_space_defaults"} <= set(deps))
+
+    def test_the_help_names_a_feature_only_where_it_runs(self):
+        from cluster_tools import cli
+
+        text = ("folders", ("scratch", " and scratch files"), ";", ("shared", " shared data"))
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "cluster.json"
+            cases = (
+                (None, "folders and scratch files; shared data"),  # no site file: all of it
+                ({"scratch_root": "/scratch", "shared_root": ""}, "folders and scratch files;"),
+                ({"scratch_root": "", "shared_root": "/home/shared"}, "folders; shared data"),
+            )
+            for info, said in cases:
+                with self.subTest(info=info), mock.patch.object(site, "PATH", str(path)):
+                    site._read.cache_clear()
+                    if info is not None:
+                        path.write_text(json.dumps(info))
+                    self.assertEqual(cli.said(text), said)
+            site._read.cache_clear()
+        cli.features({"scratch": False})
+        try:
+            self.assertEqual(cli.said(text), "folders; shared data")
+        finally:
+            cli.features(None)
 
     def test_every_fact_a_program_reads_is_published(self):
         # A key read but published by neither dict is always missing on a host.

@@ -32,10 +32,43 @@ COMPLETERS = {
 }
 
 
+# The parts of the cluster a command's text may name only where it runs them, each by the
+# site facts' key that is set while it does (cluster_tools_lib_derived_info): the help of a
+# cluster without a scratch space names no scratch files. A file without the key (no site
+# file: a test, a copy run elsewhere) keeps every part; a reader that knows the cluster
+# from its settings instead (scripts/docs/site_facts.py) says what runs with features().
+FEATURES = {"scratch": "scratch_root", "shared": "shared_root"}
+_runs = None
+
+
+def features(runs=None):
+    """Take RUNS ({feature: bool}) as what the cluster runs, in place of the site facts;
+    None goes back to them."""
+    global _runs
+    _runs = runs
+
+
+def runs(feature):
+    """Whether the cluster runs FEATURE (FEATURES)."""
+    if _runs is not None:
+        return bool(_runs.get(feature, True))
+    info = site.info()
+    return FEATURES[feature] not in info or bool(info[FEATURES[feature]])
+
+
+def said(text):
+    """TEXT as this cluster says it: a str as it is; a tuple of parts, each a str or
+    (FEATURE, str), the latter kept where the cluster runs FEATURE, joined."""
+    if isinstance(text, str):
+        return text
+    return "".join(p if isinstance(p, str) else (p[1] if runs(p[0]) else "") for p in text)
+
+
 class Opt:
     """One option. FLAGS as in argparse; BRIEF puts it in -h; NEGATE adds a --no- form;
     COMPLETE names a COMPLETERS entry for its value; SECTION groups it under --help. A
-    single flag without a dash is a positional argument named METAVAR (required).
+    single flag without a dash is a positional argument named METAVAR (required). HELP
+    may name a feature in parts (said()).
     ALIASES are accepted and never shown; RENAMED too, and a use of one says the new
     name (an option renamed for the shared vocabulary keeps working a while)."""
 
@@ -59,7 +92,7 @@ class Opt:
         required=True,
         fallback=None,
     ):
-        self.flags, self.help, self.dest, self.metavar = flags, help, dest, metavar
+        self.flags, self._help, self.dest, self.metavar = flags, help, dest, metavar
         self.required = required  # a positional only: false leaves it out when not given
         self.aliases, self.renamed = tuple(aliases), tuple(renamed)
         self.default, self.negate, self.brief = default, negate, brief
@@ -68,6 +101,10 @@ class Opt:
         # An option a cluster may set its own default for (site facts, command_defaults):
         # FALLBACK is the value where neither the command line nor the cluster sets one.
         self.fallback = fallback
+
+    @property
+    def help(self):
+        return said(self._help)
 
     @property
     def takes_value(self):
@@ -184,7 +221,8 @@ class Command:
     """NAME and SUMMARY head the help (SUMMARY_KO is the same line in Korean, for the
     user docs and the Slack channel guides); OPTIONS are Opt; ENV names the defaults variable;
     MACHINE is the option whose output scripts read, which ignores ENV defaults; NOTES
-    are extra paragraphs for --help, as text or as a function returning text; THEME_ENV
+    are extra paragraphs for --help, as text or as a function returning text; SUMMARY,
+    SUMMARY_KO and a note may name a feature in parts (said()); THEME_ENV
     pins a flavour for this command only, after $CLUSTER_THEME; REFUSE maps options this
     command deliberately does not take (another tool's) to the reason and what to use;
     JUDGES marks a command whose exit status 1 means at risk (cluster_tools.exits)."""
@@ -208,12 +246,20 @@ class Command:
         # PRESETS(args) settles options from others the command line gave (-a: everything)
         # before the cluster's own defaults fill what is still unset.
         self.presets = presets
-        self.name, self.summary, self.options = name, summary, list(options) + STYLE
-        self.summary_ko = summary_ko
+        self.name, self._summary, self.options = name, summary, list(options) + STYLE
+        self._summary_ko = summary_ko
         self.env, self.machine, self.notes = env, machine, list(notes)
         self.theme_env = theme_env
         self.refuse = dict(refuse or {})
         self.usage = usage or f"{name} [OPTIONS]"
+
+    @property
+    def summary(self):
+        return said(self._summary)
+
+    @property
+    def summary_ko(self):
+        return said(self._summary_ko)
 
     def refused(self, argv):
         """The first refused option in ARGV and why, or None. A long option matches with
@@ -310,11 +356,11 @@ class Command:
             if full:
                 lines += ["", f"{s}:"]
             for o in (x for x in shown if x.section == s):
-                said = f" ({default_said(here[self.dest_of(o)])} here)" if o.fallback is not None else ""
-                lines.append(f"  {o.label():<{width}}{o.help}{said}")
+                own = f" ({default_said(here[self.dest_of(o)])} here)" if o.fallback is not None else ""
+                lines.append(f"  {o.label():<{width}}{o.help}{own}")
         if full:
             for n in self.notes:
-                text = n() if callable(n) else n
+                text = n() if callable(n) else said(n)
                 lines += ["", text.rstrip()]
         lines += ["", note(self.judges)]
         if not full:

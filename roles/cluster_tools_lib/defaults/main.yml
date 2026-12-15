@@ -28,13 +28,17 @@ cluster_tools_lib_derived_info:
   dashboard_url: "{{ grafana_root_url }}"
   prometheus_url: "{{ prometheus_url }}"  # usage reads Prometheus here
   gpu_allocation_interval: "{{ slurm_metrics_interval }}"  # and its shortest window
-  # Where the scratch space is on: the user-path validator's df and work directory.
+  # Where the scratch space is on: the user-path validator's df and work directory, and
+  # what the commands' help may name of it (cluster_tools.cli FEATURES).
   scratch_root: "{{ scratch_space_root if slurm_enable_scratch_space | bool else '' }}"
   # The submit policy roles/slurm renders into job_submit.lua, without who may use which
   # partition (only the partitions): the user-path validator's rules, on a login that has
   # no job_submit.lua (configless).
   submit_policy: >-
     {{ slurm_job_submit_policy | combine({'partition_access': slurm_job_submit_policy.partition_access | default({}) | list}) }}
+  # Where the shared space is on (roles/shared_space): set or empty, what the commands' help
+  # may name of it (cluster_tools.cli FEATURES).
+  shared_root: "{{ shared_space_root if slurm_enable_shared_space | bool else '' }}"
   hosts: "{{ groups | machines }}"  # the inventory's order, every list of hosts alike (cluster_tools.site)
   command_defaults: "{{ cluster_tools_command_defaults }}"  # cluster_tools.cli
   service_uids: "{{ system_account_uids }}"  # cluster_tools.accounts: services, never people
