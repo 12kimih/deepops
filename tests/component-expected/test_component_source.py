@@ -6,6 +6,7 @@ it depends on; a second component (other); and the component map."""
 import subprocess
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -396,6 +397,29 @@ class Digest(unittest.TestCase):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "unrelated")
         self.assertEqual({c for _, c in self.moved(before, self.digests("HEAD"))}, {"other"})
+
+
+class StateKey(unittest.TestCase):
+    """The key of the per-state cache (component_source.cached): both trees as they are."""
+
+    def test_an_edit_inside_a_new_untracked_directory_moves_it(self):
+        # git status lists a new directory as "?? dir/", not its files.
+        base = local_scratch.directory("component-state-key")
+        self.addCleanup(local_scratch.remove, base)
+        repo, config = base / "repo", base / "config"
+        for root in (repo, config):
+            git(base, "init", "-q", str(root))
+            (root / "a").write_text("a\n")
+            git(root, "add", "-A")
+            git(root, "commit", "-q", "-m", "start")
+        (config / "new" / "deeper").mkdir(parents=True)
+        secret = config / "new" / "deeper" / "vault.yml"
+        secret.write_text("one\n")
+        with unittest.mock.patch.object(component_source, "ROOT", repo):
+            before = component_source._state_key(config)
+            secret.write_text("two\n")
+            self.assertIsNotNone(before)
+            self.assertNotEqual(component_source._state_key(config), before)
 
 
 if __name__ == "__main__":

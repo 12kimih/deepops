@@ -895,7 +895,11 @@ def _state_key(config_dir):
     when either cannot be read (then nothing is cached)."""
     h = hashlib.sha256()
     for repo in (ROOT, Path(config_dir)):
-        for args in (["rev-parse", "HEAD"], ["diff", "HEAD", "--binary"], ["status", "--porcelain", "-z"]):
+        for args in (
+            ["rev-parse", "HEAD"],
+            ["diff", "HEAD", "--binary"],
+            ["status", "--porcelain", "-z", "--untracked-files=all"],
+        ):
             out = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, env=settings.CLEAN_ENV)
             if out.returncode != 0:
                 return None
