@@ -371,5 +371,23 @@ class NodeSets(unittest.TestCase):
         )
 
 
+class ImageClose(unittest.TestCase):
+    """A set that stops the close leaves the overlays built for the sets closed before it,
+    whose secrets moved out of their images into the runtime overlay: their nodes booted
+    the stale overlay, without the directory's password, and sssd stayed offline."""
+
+    def test_a_stopped_close_still_builds_the_overlays(self):
+        tasks = yaml.safe_load((ROOT / "roles/warewulf/tasks/image_close.yml").read_text())
+        close = next(t for t in tasks if "block" in t)
+        self.assertIn("image_close_set.yml", str(close["block"]))
+        builds = [
+            t
+            for t in close["rescue"]
+            if t.get("change_command", {}).get("argv") == ["wwctl", "overlay", "build"]
+        ]
+        self.assertEqual(len(builds), 1)
+        self.assertIn("ansible.builtin.fail", close["rescue"][-1])  # and the run still stops
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,9 +6,10 @@
   ansible.builtin.assert:
     that: hostvars[_warewulf_image_host].warewulf_image_applied | default(false)
     fail_msg: >-
-      The roles did not run in the image {{ _warewulf_set_image_name }}: a limit that leaves out
-      the group warewulf-image skips them (-l warewulf-server,warewulf-node,warewulf-image). The image
-      stays mounted and unbuilt: run the playbook again.
+      The roles did not finish in the image {{ _warewulf_set_image_name }}: one failed there
+      (above, under its image host), or a limit left out the group warewulf-image
+      (-l warewulf-server,warewulf-node,warewulf-image). The image stays mounted and
+      unbuilt: run the playbook again.
     quiet: true
 
 - name: Ready the image for its boot

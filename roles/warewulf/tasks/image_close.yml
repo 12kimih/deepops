@@ -3,14 +3,32 @@
 # as `wwctl image exec` ends: the image's exit script (the project's images clean dnf's
 # cache and truncate machine-id there), the mounts undone, then the image built for the
 # nodes (Images, Building Images). The nodes boot it at their next boot.
+#
+# The overlays are built even when a set stops the run: a set closed before it moved its
+# secrets (the directory's password) out of its image into the runtime overlay, and its
+# nodes, booting the image just built, would otherwise get the overlay built before,
+# without them.
 - name: Close and build each node set's image
-  ansible.builtin.include_tasks: image_close_set.yml
-  loop: "{{ _warewulf_sets | dict2items }}"
-  loop_control:
-    loop_var: warewulf_set
-    label: "{{ warewulf_set.key }}: {{ warewulf_set.value.image }}"
-  vars:
-    _warewulf_set_image_name: "{{ warewulf_set.value.image }}"
+  block:
+    - name: Close and build each node set's image
+      ansible.builtin.include_tasks: image_close_set.yml
+      loop: "{{ _warewulf_sets | dict2items }}"
+      loop_control:
+        loop_var: warewulf_set
+        label: "{{ warewulf_set.key }}: {{ warewulf_set.value.image }}"
+      vars:
+        _warewulf_set_image_name: "{{ warewulf_set.value.image }}"
+  rescue:
+    - name: Build the overlays with what the sets closed so far moved into them
+      change_command:
+        argv: [wwctl, overlay, build]
+
+    - name: Stop where a set stopped
+      ansible.builtin.fail:
+        msg: >-
+          {{ ansible_failed_task.name }} stopped the close of the images:
+          {{ ansible_failed_result.msg | default('see above') }} The overlays were built for
+          the sets closed before it; run the playbook again.
 
 # A secret no image holds any more (the directory's client taken off every node set)
 # leaves the runtime overlay too.
