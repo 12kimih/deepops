@@ -95,7 +95,7 @@ class Host:
         return {"proc_root": str(self.proc), "cgroup_root": str(self.cg), "sys_root": str(self.sys),
                 "slices": ["system.slice", "user.slice"], "textfile": str(self.d / "prom/io-usage.prom"),
                 "state_file": str(self.d / "state/state.json"), "scontrol": str(self.scontrol),
-                "mmpmon": str(self.d / "bin/mmpmon")}  # fmt: skip
+                "mmpmon": str(self.d / "bin/mmpmon"), "mmdiag": str(self.d / "bin/mmdiag")}  # fmt: skip
 
     def text(self):
         return (self.d / "prom/io-usage.prom").read_text()
@@ -436,6 +436,46 @@ class Scale(unittest.TestCase):
     def test_no_client_has_none_and_one_that_is_down_says_so(self):
         self.assertEqual(self.count(None), ([], ""))
         rows, said = self.count("echo 'mmpmon: daemon is down' >&2; exit 1\n")
+        self.assertEqual(rows, [])
+        self.assertIn("daemon is down", said)
+
+
+class Waiters(unittest.TestCase):
+    """The Storage Scale daemon's waiting threads (mmdiag --waiters -Y, as 5.2.3 prints it)."""
+
+    LINES = (
+        "mmdiag:waiters:HEADER:version:reserved:reserved:threadId:threadAddr:threadName:waitStartTime:waitTime:"
+        "isMonitored:condVarAddr:condVarName:condVarReason:mutexAddr:mutexName:auxReason:delayTime:delayReason:\n"
+        "mmdiag:waiters:0:1:::4027175:000000009000B9F0:InodePrefetchWorkerThread:2026-12-15_09%3A39%3A39+0900:0.0006:"
+        "monitored::::000001802095EFC0:InodePrefetchMutex::::\n"
+        "mmdiag:waiters:0:1:::172099:000000007002C380:FileBlockReadFetchHandlerThread:2026-12-15_09%3A39%3A39+0900:"
+        "12.5000:monitored::::::::\n"
+    )
+
+    def count(self, script):
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            if script is not None:
+                (h.d / "bin/mmdiag").write_text("#!/bin/sh\n" + script)
+                (h.d / "bin/mmdiag").chmod(0o755)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                io_usage.run(h.cfg(), now=1000)
+            return [
+                line for line in h.text().splitlines() if "waiter" in line and not line.startswith("#")
+            ], err.getvalue()
+
+    def test_how_many_wait_and_the_longest(self):
+        rows, said = self.count(f"[ \"$*\" = '--waiters -Y' ] && cat <<'EOF'\n{self.LINES}EOF\n")
+        self.assertEqual(rows, ["io_usage_scale_waiters{} 2", "io_usage_scale_longest_waiter_seconds{} 12.5"])
+        self.assertEqual(said, "")
+
+    def test_none_waiting_is_zero_and_no_client_has_none(self):
+        header = self.LINES.splitlines()[0]
+        rows, _ = self.count(f"cat <<'EOF'\n{header}\nEOF\n")
+        self.assertEqual(rows, ["io_usage_scale_waiters{} 0", "io_usage_scale_longest_waiter_seconds{} 0.0"])
+        self.assertEqual(self.count(None), ([], ""))
+        rows, said = self.count("echo 'mmdiag: daemon is down' >&2; exit 1\n")
         self.assertEqual(rows, [])
         self.assertIn("daemon is down", said)
 

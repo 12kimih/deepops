@@ -69,6 +69,10 @@ Node_exporter textfile series:
       NFS mount. GPFS does its I/O outside the kernel's accounting: read_bytes and
       write_bytes of /proc/<pid>/io stay 0 for it (measured, 5.2.3 on kernel 5.14), so
       a job's share is by its syscall counts. No series where no client is installed.
+  io_usage_scale_waiters, io_usage_scale_longest_waiter_seconds
+      The threads of this node's Storage Scale daemon waiting now, and how long the
+      longest has waited (mmdiag --waiters): IBM's first sign of a filesystem keeping
+      its clients waiting (a token, a disk, the network). Read-only, at the minute.
   io_usage_slice_pressure_seconds_total {slice, kind}
       How long tasks of each slice waited for I/O (io.pressure: some, full).
 
@@ -78,8 +82,8 @@ io_usage_last_success_timestamp_seconds. The state file keeps
 each job's counter and id across runs. CONFIG: proc_root, cgroup_root, sys_root, slices
 (cgroups, relative to cgroup_root, whose pressure is reported), textfile, state_file;
 scontrol (the command, the Slurm install's; default: scontrol on PATH); mounts (the
-measured mounts whose local disk is named; default none); mmpmon (default: where
-Storage Scale installs it). Python 3.9 or newer, standard library only.
+measured mounts whose local disk is named; default none); mmpmon and mmdiag (default:
+where Storage Scale installs them). Python 3.9 or newer, standard library only.
 """
 
 import json
@@ -98,7 +102,7 @@ from .prom import label_value as label
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "sys_root": str, "slices": list, "textfile": str,
                "state_file": str}  # fmt: skip
 # mounts: added 2026-12-01; a config written before names none.
-CONFIG_OPTIONAL = {"scontrol": str, "mounts": list, "mmpmon": str}
+CONFIG_OPTIONAL = {"scontrol": str, "mounts": list, "mmpmon": str, "mmdiag": str}
 # listpids asks each slurmstepd on the node over its socket; one that hangs must not
 # take the run (TimeoutStartSec=50s) with it.
 LISTPIDS_TIMEOUT = 15
@@ -106,6 +110,7 @@ USER_SLICE = re.compile(r"^user-(\d+)\.slice$")
 LOGIN = re.compile(r"^0::/user\.slice/(user-\d+\.slice)(?:/|$)", re.M)
 MMPMON = "/usr/lpp/mmfs/bin/mmpmon"
 MMPMON_TIMEOUT = 10
+MMDIAG = "/usr/lpp/mmfs/bin/mmdiag"
 # fs_io_s's fields (Administration Guide, "Display I/O statistics per mounted file
 # system"), and the series each is.
 SCALE = (("_br_", "read_bytes", "Bytes read"), ("_bw_", "written_bytes", "Bytes written"),
@@ -350,6 +355,29 @@ def scale(mmpmon):
     return rows
 
 
+def waiters(mmdiag):
+    """(count, longest seconds) of the Storage Scale daemon's waiting threads now (mmdiag
+    --waiters -Y, its waitTime), None where no client is installed or it does not
+    answer (said on stderr)."""
+    if not os.path.exists(mmdiag):
+        return None
+    rc, out, err = proc.outcome([mmdiag, "--waiters", "-Y"], timeout=MMPMON_TIMEOUT)
+    at, times = None, []
+    for line in out.splitlines():
+        fields = line.split(":")
+        if fields[:3] == ["mmdiag", "waiters", "HEADER"]:
+            at = fields.index("waitTime") if "waitTime" in fields else None
+        elif fields[:2] == ["mmdiag", "waiters"] and at is not None and len(fields) > at:
+            try:
+                times.append(float(fields[at]))
+            except ValueError:
+                continue
+    if rc or at is None:
+        print(f"io-usage: mmdiag --waiters: {(err or out).strip()[:200] or f'exit {rc}'}", file=sys.stderr)
+        return None
+    return len(times), max(times, default=0.0)
+
+
 def pressure(cgroup_root, slices):
     """[(slice, kind, seconds)] from each slice's io.pressure totals (microseconds)."""
     rows = []
@@ -403,6 +431,7 @@ def textfile(
     local=None,
     service_rows=(),
     scale_rows=(),
+    scale_waiters=None,
 ):
     out, ids, local = [], ids or {}, local or {}
     slices = {key: v for key, v in job_rows.items() if USER_SLICE.match(key)}
@@ -448,6 +477,12 @@ def textfile(
     for field, name, text in SCALE:
         family(f"io_usage_scale_{name}_total", "counter", f"{text} by this node on the Storage Scale filesystem.",
                [({"filesystem": fs}, v[field]) for fs, v in scale_rows if field in v])  # fmt: skip
+    if scale_waiters is not None:
+        family("io_usage_scale_waiters", "gauge", "Threads of the Storage Scale daemon waiting now (mmdiag --waiters).",
+               [({}, scale_waiters[0])])  # fmt: skip
+        family("io_usage_scale_longest_waiter_seconds", "gauge",
+               "How long the longest-waiting thread of the Storage Scale daemon has waited (mmdiag --waiters).",
+               [({}, scale_waiters[1])])  # fmt: skip
     for name, key, text, factor in LOGIN_FAMILIES:
         family(name, "counter", text,
                [({"user": u, "device": d}, v[key] * factor) for u, d, v in login_rows if key in v])  # fmt: skip
@@ -489,7 +524,7 @@ def run(cfg, now=None):
                     now, ids, mounts,
                     job_local(cfg["cgroup_root"], cfg["sys_root"], in_jobs),
                     services(cfg["cgroup_root"], cfg["sys_root"], {device for device, _ in mounts}),
-                    scale(cfg.get("mmpmon", MMPMON)))  # fmt: skip
+                    scale(cfg.get("mmpmon", MMPMON)), waiters(cfg.get("mmdiag", MMDIAG)))  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(cfg["state_file"])), exist_ok=True)
     write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
     write_textfile(cfg["textfile"], text)

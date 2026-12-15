@@ -25,6 +25,7 @@ upstreams:
       - {url: https://www.ibm.com/docs/en/STXKQY_5.2.3/com.ibm.spectrum.scale.v5r10.doc/bl1ins_uninstall.html, title: "Uninstalling IBM Storage Scale", read: 2026-12-11}
       - {url: https://www.ibm.com/docs/en/STXKQY/gpfsclustersfaq.html, title: "IBM Storage Scale FAQ (Q2.2 clone distributions; the tested software versions and latest tested kernels for Linux of each 5.2.3 PTF)", read: 2026-12-11}
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmpmon-command", title: "mmpmon command (its requests and -p)", read: 2026-12-13}
+      - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmdiag-command", title: "mmdiag command (--waiters, -Y; root authority)", read: 2026-12-15}
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmcrfileset-command", title: "mmcrfileset command (--inode-space new, --inode-limit, preallocation, -t; root and remote shell)", read: 2026-12-14}
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmlinkfileset-command", title: "mmlinkfileset command (-J: the junction must not exist)", read: 2026-12-14}
       - {url: "https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmchfileset-command", title: "mmchfileset command (--inode-limit of an independent fileset)", read: 2026-12-14}
@@ -204,6 +205,11 @@ upstreams:
         text: 'mmpmon''s request fs_io_s "Displays I/O statistics per mounted file system", and -p answers one line of "_field_ value" pairs for each: _fs_ the filesystem, _br_ and _bw_ bytes read and written, _rdc_ and _wc_ requests, _oc_ and _cc_ opens and closes, _dir_ directory reads, _iu_ inode updates, counted since the daemon started. /proc/<pid>/io counts none of it as storage I/O.'
         source: "observed: mmpmon -p with fs_io_s, and /proc/<pid>/io of a direct read, Storage Scale 5.2.3-6 (2026-12-13); the request in https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmpmon-command"
         code: [roles/cluster_tools_lib/files/cluster_tools/io_usage.py#SCALE]
+      - id: mmdiag-waiters
+        kind: other
+        text: 'mmdiag --waiters "Displays mmfsd threads that are waiting for events ... helpful in troubleshooting deadlocks and performance problems", with each thread''s wait time in seconds; only mmfsd threads, not an application''s I/O waiting in GPFS kernel code. -Y prints a HEADER line naming the fields (waitTime among them) and one line per waiting thread; none waiting prints the header alone. It reads and changes nothing, as root.'
+        source: "observed: mmdiag --waiters -Y, Storage Scale 5.2.3-6 (2026-12-15); the option in https://www.ibm.com/docs/en/storage-scale/5.2.3?topic=reference-mmdiag-command"
+        code: ["roles/cluster_tools_lib/files/cluster_tools/io_usage.py#def waiters"]
   - name: IBM Storage Scale GSKit (gpfs.gskit)
     pin: roles/storage_scale_client/defaults/main.yml#storage_scale_client_gskit_version
     scheme: semver
