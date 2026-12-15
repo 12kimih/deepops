@@ -28,15 +28,19 @@ def main(argv):
     check = parser.parse_args(argv).check
     stale = []
     for module in DASHBOARDS:
-        path = ROOT / module.PATH
-        text = render(module.build())
-        if path.exists() and path.read_text() == text:
-            continue
-        if check:
-            stale.append(module.PATH)
-        else:
-            path.write_text(text)
-            print(f"wrote {module.PATH}")
+        # A dashboard with forms (one per kind of cluster) writes each.
+        for name, board in (
+            module.forms() if hasattr(module, "forms") else {module.PATH: module.build()}
+        ).items():
+            path = ROOT / name
+            text = render(board)
+            if path.exists() and path.read_text() == text:
+                continue
+            if check:
+                stale.append(name)
+            else:
+                path.write_text(text)
+                print(f"wrote {name}")
     for path in stale:
         print(f"stale: {path} (run scripts/dashboards/build.py)")
     return 1 if stale else 0

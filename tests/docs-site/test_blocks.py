@@ -1,6 +1,7 @@
 """scripts/docs/site/blocks.py: generated blocks come from data/site.json, and the check fails
 on a page whose block no longer matches."""
 
+import json
 import re
 import sys
 import unittest
@@ -419,6 +420,13 @@ class Blocks(unittest.TestCase):
         site = sitekit.data()
         for board in site["services"]["dashboards"]:
             self.assertIn(board["uid"], blocks.DASHBOARDS, f"say what {board['title']} shows")
+        # Every form a cluster may get (grafana_dashboard_forms): its own line, by its title.
+        for path in sorted((Path(__file__).resolve().parents[2] / "src/dashboards").glob("*.json")):
+            board = json.loads(path.read_text())
+            self.assertTrue(blocks.said_of(board), f"say what {board['title']} ({path.name}) shows")
+        local = blocks.dashboards(dict(site, services={"dashboard": True, "dashboards": [
+            {"uid": "storage-io", "title": "Disks", "folder": "Storage"}]}))  # fmt: skip
+        self.assertNotIn("NFS", local, "a cluster without NFS reads of its own disks")
         svc = {"dashboard": False, "dashboards": site["services"]["dashboards"]}
         self.assertIn("운영하지 않습니다", blocks.dashboards(dict(DATA, services=svc)))
         shown = blocks.dashboards(site)

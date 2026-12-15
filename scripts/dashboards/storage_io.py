@@ -5,11 +5,15 @@ point by roles/prometheus rules io-usage.yml), roles/io_usage's counters (each j
 login's I/O, each slice's waits, the disk under each measured mount) and node_exporter's
 disk counters. Where iocost is on (roles/io_fairness, optional), its panel says so: set
 the time range across the moment it turned on to compare the same panels before and after.
+A cluster that neither serves nor mounts its storage over NFS has none of those but the
+logins' and slices' series: its form (LOCAL_PATH, "Disks") shows those alone.
 """
 
 from grafana import dashboard, host_links, job_links, query, row, timeseries
 
 PATH = "src/dashboards/storage-io.json"
+# Its form for a cluster without NFS, installed under PATH's name (grafana_dashboard_forms).
+LOCAL_PATH = "src/dashboards/storage-io-local.json"
 
 LOGIN_IO = "rate(io_usage_login_read_bytes_total[5m]) + rate(io_usage_login_written_bytes_total[5m])"
 LOGIN_IOS = "rate(io_usage_login_read_ios_total[5m]) + rate(io_usage_login_written_ios_total[5m])"
@@ -21,7 +25,50 @@ PERSON_SHARE = "user_mount:disk_share:ratio5m"
 SHARED = "max by (host, device) (io_usage_device_mount)"
 
 
-def build():
+def build(nfs=True):
+    """The dashboard, of a cluster that serves or mounts its storage over NFS (NFS): the
+    exports, the disks behind them and who costs their time; else the nodes' own disks
+    alone, all a cluster without NFS has series of (grafana_dashboard_forms,
+    roles/prometheus_paths)."""
+    logins = [
+        timeseries(
+            "Top logins by disk I/O",
+            [query(f"topk(10, sum by (host, user, device) ({LOGIN_IO}))", "{{host}} {{user}} {{device}}")],
+            unit="Bps",
+            legend="table",
+            calcs=("lastNotNull", "max", "mean"),
+            description="Each login's block I/O on the node's own disks, outside jobs (io.stat of its user slice).",
+        ),
+        timeseries(
+            "Top logins by disk I/Os",
+            [query(f"topk(10, sum by (host, user, device) ({LOGIN_IOS}))", "{{host}} {{user}} {{device}}")],
+            unit="iops",
+            legend="table",
+            calcs=("lastNotNull", "max", "mean"),
+            description="Each login's reads and writes issued to the node's own disks: what a scan of small files fills a hard disk with.",
+        ),
+    ]
+    waits = timeseries(
+        "I/O waits by slice",
+        [query('rate(io_usage_slice_pressure_seconds_total{kind="some"}[5m])', "{{host}} {{slice}}")],
+        unit="percentunit",
+        legend="table",
+        calcs=("lastNotNull", "max", "mean"),
+        w=24,
+        description=(
+            "The share of time some task of the slice waited for I/O (io.pressure); a single task "
+            "reading file after file waits almost all the time by itself, so a high share is a "
+            "slice doing I/O, not proof of others starving it."
+        ),
+    )
+    if not nfs:
+        return dashboard(
+            "storage-io",
+            "Disks",
+            [row("Logins"), *logins, waits],
+            tags=["storage"],
+            description="Who drives the nodes' own disks: each login's I/O outside jobs, and the slices waiting on I/O.",
+        )
     panels = [
         row("NFS exports"),
         timeseries(
@@ -169,22 +216,7 @@ def build():
             ),
             links=[*job_links("${__field.labels.job_id}"), *host_links("${__field.labels.host}")],
         ),
-        timeseries(
-            "Top logins by disk I/O",
-            [query(f"topk(10, sum by (host, user, device) ({LOGIN_IO}))", "{{host}} {{user}} {{device}}")],
-            unit="Bps",
-            legend="table",
-            calcs=("lastNotNull", "max", "mean"),
-            description="Each login's block I/O on the node's own disks, outside jobs (io.stat of its user slice).",
-        ),
-        timeseries(
-            "Top logins by disk I/Os",
-            [query(f"topk(10, sum by (host, user, device) ({LOGIN_IOS}))", "{{host}} {{user}} {{device}}")],
-            unit="iops",
-            legend="table",
-            calcs=("lastNotNull", "max", "mean"),
-            description="Each login's reads and writes issued to the node's own disks: what a scan of small files fills a hard disk with.",
-        ),
+        *logins,
         row("Shared disks"),
         timeseries(
             "iocost",
@@ -228,19 +260,7 @@ def build():
             w=8,
             description="The mean time a read or a write took on the disks under the measured mounts.",
         ),
-        timeseries(
-            "I/O waits by slice",
-            [query('rate(io_usage_slice_pressure_seconds_total{kind="some"}[5m])', "{{host}} {{slice}}")],
-            unit="percentunit",
-            legend="table",
-            calcs=("lastNotNull", "max", "mean"),
-            w=24,
-            description=(
-                "The share of time some task of the slice waited for I/O (io.pressure); a single task "
-                "reading file after file waits almost all the time by itself, so a high share is a "
-                "slice doing I/O, not proof of others starving it."
-            ),
-        ),
+        waits,
     ]
     return dashboard(
         "storage-io",
@@ -249,3 +269,8 @@ def build():
         tags=["storage"],
         description="Who drives the NFS exports and the disks behind them, by node, job, login and person.",
     )
+
+
+def forms():
+    """{file: dashboard} of both forms."""
+    return {PATH: build(), LOCAL_PATH: build(nfs=False)}

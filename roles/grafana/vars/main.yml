@@ -3,7 +3,8 @@
 grafana_dashboard_set_own: grafana
 _grafana_set_own: >-
   {{ grafana_dashboard_sets
-     | grafana_dashboard_set(grafana_dashboard_set_own, grafana_dashboard_folders, grafana_dashboards_dir) }}
+     | grafana_dashboard_set(grafana_dashboard_set_own, grafana_dashboard_folders, grafana_dashboards_dir,
+                             grafana_dashboard_forms) }}
 # The folders a dashboard fills here, each with a provider (templates/prometheus-dashboard.yml.j2).
 _grafana_folders: >-
   {{ grafana_dashboard_folders

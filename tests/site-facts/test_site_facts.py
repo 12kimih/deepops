@@ -583,6 +583,17 @@ class ServicesAndPaths(unittest.TestCase):
             },
         )
         self.assertNotIn("grafana.example.org", json.dumps(sf.public(every)))
+        self.assertIn({"uid": "storage-io", "title": "NFS and disks", "folder": "Storage"}, boards)
+
+    def test_a_cluster_without_nfs_lists_its_own_forms(self):
+        """A cluster on GPFS listed "NFS and disks", which it has no series of: each
+        dashboard in the form the cluster installs (grafana_dashboard_forms)."""
+        off = "slurm_enable_nfs_server: false\nslurm_enable_nfs_client_nodes: false\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            boards = sf.facts(site(tmp, off))["services"]["dashboards"]
+        self.assertIn({"uid": "storage-io", "title": "Disks", "folder": "Storage"}, boards)
+        self.assertNotIn("NFS", json.dumps(boards))
+        self.assertEqual(len({b["uid"] for b in boards}), len(boards))
 
     def test_the_shared_trees(self):
         on = "slurm_enable_scratch_space: true\nslurm_enable_shared_space: true\n"

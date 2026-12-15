@@ -275,7 +275,7 @@
     {
       "type": "stat",
       "title": "Disk Usage",
-      "description": "Local file systems (network and in-memory ones left out).",
+      "description": "Local file systems (network, parallel and in-memory ones left out).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -325,7 +325,7 @@
       },
       "targets": [
         {
-          "expr": "1 - sum(max by (device) (node_filesystem_avail_bytes{instance=\"$node_instance\",fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs|fuse.*|autofs\"})) / sum(max by (device) (node_filesystem_size_bytes{instance=\"$node_instance\",fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs|fuse.*|autofs\"}))",
+          "expr": "1 - sum(max by (device) (node_filesystem_avail_bytes{instance=\"$node_instance\",fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs|smb3|fuse.*|autofs|gpfs|lustre|beegfs|ceph\"})) / sum(max by (device) (node_filesystem_size_bytes{instance=\"$node_instance\",fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs|smb3|fuse.*|autofs|gpfs|lustre|beegfs|ceph\"}))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",

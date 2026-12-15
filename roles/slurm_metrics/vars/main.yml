@@ -9,7 +9,8 @@ slurm_metrics_items: >-
      + _slurm_metrics_set.dirs | map('regex_replace', '^', 'dir:') | list }}
 _slurm_metrics_set: >-
   {{ grafana_dashboard_sets
-     | grafana_dashboard_set(slurm_metrics_dashboard_set, grafana_dashboard_folders, grafana_dashboards_dir) }}
+     | grafana_dashboard_set(slurm_metrics_dashboard_set, grafana_dashboard_folders, grafana_dashboards_dir,
+                             grafana_dashboard_forms) }}
 slurm_metrics_service_items:
   - "unit:{{ slurm_metrics_svc_name }}.timer"
   - "unit:{{ slurm_metrics_svc_name }}.service"

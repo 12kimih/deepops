@@ -1,6 +1,6 @@
 ---
 # Install one component's dashboards, each under its folder's directory
-# (grafana_dashboards_dir/<folder>/<set>/), and remove any file there it no longer ships
+# (grafana_dashboards_dir/<folder>/<set>/) in its form here (grafana_dashboard_forms), and remove any file there it no longer ships
 # and its directories it no longer fills; Grafana then deletes those dashboards too (the
 # providers allow deletion). Each component owns only its set's directories, so none
 # removes another's dashboards. Provisioned dashboards reload on their own; no restart
@@ -14,7 +14,8 @@
   vars:
     _grafana_set: >-
       {{ grafana_dashboard_sets
-         | grafana_dashboard_set(grafana_dashboard_set, grafana_dashboard_folders, grafana_dashboards_dir) }}
+         | grafana_dashboard_set(grafana_dashboard_set, grafana_dashboard_folders, grafana_dashboards_dir,
+                                 grafana_dashboard_forms) }}
   block:
     - name: Create the dashboard directories ({{ grafana_dashboard_set }})
       ansible.builtin.file:

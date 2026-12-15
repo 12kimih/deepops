@@ -16,11 +16,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tool
 from cluster_tools import disk_usage, io_load  # noqa: E402
 
 PATH = "src/dashboards/storage-person.json"
+# Its form for a cluster without NFS, installed under PATH's name (grafana_dashboard_forms).
+LOCAL_PATH = "src/dashboards/storage-person-local.json"
 PERSON = 'user=~"$user"'
 WHERE = "{{host}}:{{filesystem}}"
 
 
-def build():
+def build(nfs=True):
+    """The dashboard; without NFS (the cluster neither serves nor mounts its storage over
+    it) no disk time on the shared storage, which only the NFS server's disks are measured
+    for (roles/prometheus rules io-usage.yml)."""
     space, folders = disk_usage.space(PERSON), disk_usage.folders(PERSON)
 
     def levels(title, used, warn, hard, unit, description):
@@ -94,7 +99,7 @@ def build():
             "job",
             "{{job_id}} {{host}}",
             "Each job's reads and writes through system calls (rchar and wchar, roles/io_usage): "
-            "page cache and pipes included, so a ranking of the jobs, not disk or NFS bytes.",
+            "page cache and pipes included, so a ranking of the jobs, not bytes on a disk or over the network.",
             links=[*job_links("${__field.labels.job_id}"), *host_links("${__field.labels.host}")],
         ),
         io(
@@ -102,6 +107,8 @@ def build():
             "{{host}} {{device}}",
             "Each login's block I/O on the node's own disks, outside jobs (io.stat of its user slice).",
         ),
+    ]
+    disk_time = [
         timeseries(
             "Disk time on the shared storage",
             [
@@ -124,9 +131,19 @@ def build():
     return dashboard(
         "storage-person",
         "Storage by person",
-        panels,
+        panels + (disk_time if nfs else []),
         tags=["storage"],
         variables=[label_variable("user", "disk_quota_used_bytes", "user", label_text="User")],
         description="One person's space and files against their levels, folders worth cleaning, and "
-        "their jobs' and logins' I/O and disk time on the shared storage: the figures usage storage and usage io print, over time.",
+        + (
+            "their jobs' and logins' I/O and disk time on the shared storage"
+            if nfs
+            else "their jobs' and logins' I/O"
+        )
+        + ": the figures usage storage and usage io print, over time.",
     )
+
+
+def forms():
+    """{file: dashboard} of both forms."""
+    return {PATH: build(), LOCAL_PATH: build(nfs=False)}

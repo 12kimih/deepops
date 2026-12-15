@@ -502,7 +502,7 @@
     {
       "type": "timeseries",
       "title": "I/O of jobs",
-      "description": "Each job's reads and writes through system calls (rchar and wchar, roles/io_usage): page cache and pipes included, so a ranking of the jobs, not disk or NFS bytes.",
+      "description": "Each job's reads and writes through system calls (rchar and wchar, roles/io_usage): page cache and pipes included, so a ranking of the jobs, not bytes on a disk or over the network.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

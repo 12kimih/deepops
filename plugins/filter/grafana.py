@@ -7,12 +7,16 @@ def _fail(text):
     raise AnsibleFilterError(text)
 
 
-def grafana_dashboard_set(sets, name, folders, root):
+def grafana_dashboard_set(sets, name, folders, root, forms=None):
     """{files: [{src, dest}], dirs, elsewhere} of the set NAME of grafana_dashboard_sets
-    SETS: each file of src/dashboards (src) at ROOT/<folder>/<NAME>/ (dest), where the
+    SETS: each file of src/dashboards (src: its form in FORMS, grafana_dashboard_forms,
+    where it has one) at ROOT/<folder>/<NAME>/ under its own name (dest), where the
     provider of that folder, a key of FOLDERS, reads it; the directories it fills (dirs);
     and its directories in the other folders and of the earlier layout, ROOT/<NAME>,
     that it leaves empty (elsewhere)."""
+    forms = forms or {}
+    if not isinstance(forms, dict):
+        _fail(f"grafana_dashboard_forms maps a file to its form, not {forms!r}")
     if not isinstance(sets, dict) or name not in sets:
         _fail(f"grafana_dashboard_sets has no set {name!r}")
     if not isinstance(folders, dict) or not folders:
@@ -31,7 +35,7 @@ def grafana_dashboard_set(sets, name, folders, root):
         if not isinstance(names, list) or not names:
             _fail(f"the dashboard set {name!r} lists no files in {folder!r}")
         dirs.append(f"{root}/{folder}/{name}")
-        files += [{"src": str(n), "dest": f"{root}/{folder}/{name}/{n}"} for n in names]
+        files += [{"src": str(forms.get(n, n)), "dest": f"{root}/{folder}/{name}/{n}"} for n in names]
     elsewhere = [f"{root}/{f}/{name}" for f in folders if f not in by_folder] + [f"{root}/{name}"]
     return {"files": files, "dirs": dirs, "elsewhere": elsewhere}
 

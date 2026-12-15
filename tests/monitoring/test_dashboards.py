@@ -18,6 +18,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 RULES = ROOT / "roles/prometheus/files/rules"
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import in_tree  # noqa: E402
+from ansible_yaml import render  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "scripts" / "validation"))
@@ -28,11 +30,21 @@ from validate_monitoring import metric_names  # noqa: E402
 PATHS = yaml.safe_load((ROOT / "roles/prometheus_paths/defaults/main.yml").read_text())
 SETS, FOLDERS = PATHS["grafana_dashboard_sets"], PATHS["grafana_dashboard_folders"]
 LISTED = [name for by_folder in SETS.values() for names in by_folder.values() for name in names]
+GRAFANA = in_tree.load("plugins/filter/grafana.py")
 
 
-def dashboards():
+def forms(nfs):
+    """grafana_dashboard_forms on a cluster that serves or mounts NFS (NFS) or not."""
+    switches = {"slurm_enable_nfs_server": nfs, "slurm_enable_nfs_client_nodes": nfs}
+    return render(PATHS["grafana_dashboard_forms"], switches)
+
+
+def dashboards(nfs=True):
+    """(the path Grafana reads it from, the dashboard) of each listed file, in its form on
+    a cluster with NFS or without (forms): installed under its own name."""
+    form = forms(nfs)
     for path in sorted(ROOT / "src/dashboards" / name for name in LISTED):
-        yield path.relative_to(ROOT), json.loads(path.read_text())
+        yield path.relative_to(ROOT), json.loads((path.parent / form.get(path.name, path.name)).read_text())
 
 
 def panels(items):
@@ -51,7 +63,8 @@ def all_panels(dash):
 class DashboardConventionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.dashboards = list(dashboards())
+        cls.kinds = {nfs: list(dashboards(nfs)) for nfs in (True, False)}
+        cls.dashboards = cls.kinds[True] + cls.kinds[False]
         cls.recorded = {
             rule["record"]
             for path in tracked(f"{RULES.relative_to(ROOT)}/*.yml")
@@ -65,7 +78,10 @@ class DashboardConventionTests(unittest.TestCase):
 
     def test_every_dashboard_file_is_provisioned_and_no_set_shares_one(self):
         self.assertEqual(len(LISTED), len(set(LISTED)))
-        self.assertEqual(sorted(LISTED), sorted(p.name for p in tracked("src/dashboards/*.json")))
+        self.assertEqual(
+            sorted(LISTED + list(forms(False).values())),
+            sorted(p.name for p in tracked("src/dashboards/*.json")),
+        )
         stray = [
             str(p.relative_to(ROOT))
             for p in tracked("roles/*/files/*.json")
@@ -91,8 +107,12 @@ class DashboardConventionTests(unittest.TestCase):
         self.assertEqual(len(set(FOLDERS.values())), len(FOLDERS))
 
     def test_names_and_uids(self):
+        for kind in self.kinds.values():
+            self.names_and_uids(kind)
+
+    def names_and_uids(self, kind):
         seen = {}
-        for path, dash in self.dashboards:
+        for path, dash in kind:
             with self.subTest(path=str(path)):
                 # Sentence case, no "Domain / " prefix: the folder says the subject.
                 self.assertRegex(dash["title"], r"^[A-Z][A-Za-z]*( [a-zA-Z]+)*$")
@@ -105,6 +125,27 @@ class DashboardConventionTests(unittest.TestCase):
                 # The file is named after the UID: Grafana tracks provisioned dashboards
                 # by file, so a UID change must come with a new file.
                 self.assertEqual(path.stem, dash["uid"])
+
+    def test_a_cluster_without_nfs_gets_forms_that_read_and_name_none(self):
+        self.assertEqual(forms(True), {})
+        without = dict(self.kinds[False])
+        for path, dash in self.kinds[True]:
+            form = without[path]
+            with self.subTest(path=str(path)):
+                # The same UID and folder: every alert's link still opens it.
+                self.assertEqual(form["uid"], dash["uid"])
+                if form == dash:
+                    continue
+                self.assertNotRegex(json.dumps(form), r"(?i)\bnfs", "neither reads nor names NFS")
+                self.assertNotIn(":nfs_", json.dumps(form))
+        self.assertNotEqual(without, dict(self.kinds[True]), "the storage dashboards take their forms")
+        # Each form is installed under its file's name, from its own file.
+        got = GRAFANA.grafana_dashboard_set(SETS, "grafana", FOLDERS, "/d", forms(False))
+        self.assertIn(
+            {"src": "storage-io-local.json", "dest": "/d/storage/grafana/storage-io.json"}, got["files"]
+        )
+        got = GRAFANA.grafana_dashboard_set(SETS, "grafana", FOLDERS, "/d", forms(True))
+        self.assertIn({"src": "storage-io.json", "dest": "/d/storage/grafana/storage-io.json"}, got["files"])
 
     def test_gaps_stay_gaps(self):
         for path, dash in self.dashboards:

@@ -956,8 +956,9 @@ def count(n, unit="개"):
 
 
 # What each dashboard (site.json services.dashboards, by uid) shows, for a person looking
-# at their own jobs and nodes ({usage_storage}: the command, as the cluster names it).
-# tests/docs-site/test_blocks.py holds every exported uid to a line.
+# at their own jobs and nodes ({usage_storage}: the command, as the cluster names it); by
+# title where its form differs by cluster (grafana_dashboard_forms).
+# tests/docs-site/test_blocks.py holds every form of every exported uid to a line.
 DASHBOARDS = {
     "slurm-gpu-allocation": "지금 GPU마다 누가 어떤 잡으로 쓰는지(**Allocations now**), 잡별 GPU 사용률과 메모리, "
     "사용자별, 팀별 할당. 내 잡이 실행 중인 노드와 GPU를 여기서 찾습니다.",
@@ -966,7 +967,11 @@ DASHBOARDS = {
     "slurm-scheduler": "클러스터 전체의 노드 상태, 쓰고 있는 CPU와 GPU, 실행 중인 잡과 대기 중인 잡.",
     "storage-person": "한 사람의 파일시스템별 사용량과 파일 수(경고 수준과 한도), 정리 후보 폴더, 내 잡과 로그인의 I/O를 "
     "시간에 따라 봅니다. {usage_storage}가 보여 주는 값입니다. 위쪽의 **user**에서 사람을 고릅니다.",
-    "storage-io": "공유 스토리지(NFS)와 디스크를 누가 얼마나 읽고 쓰는지: 노드별, 잡별(**Top jobs by I/O**).",
+    "storage-io": {
+        "NFS and disks": "공유 스토리지(NFS)를 노드마다 얼마나 읽고 쓰는지와 그 뒤 디스크의 시간을 누가 쓰는지: "
+        "노드별, 사용자별, 잡별(**Top jobs by disk time (estimated)**).",
+        "Disks": "각 노드의 디스크를 누가 얼마나 읽고 쓰는지: 잡 밖의 로그인별, 그리고 I/O를 기다리는 시간.",
+    },
     "node-exporter-hosts": "모든 호스트의 자세한 수치(CPU, 메모리, 디스크, 네트워크). 위쪽의 **nodename**에서 "
     "호스트를 고릅니다.",
 }
@@ -986,10 +991,16 @@ def dashboards(data):
     names = {"usage_storage": command(data, "usage:storage")}
     return "".join(
         f"- **{' > '.join(filter(None, (b.get('folder'), b['title'])))}**: "
-        f"{DASHBOARDS.get(b['uid'], '').format(**names)}".rstrip(": ")
+        f"{said_of(b).format(**names)}".rstrip(": ")
         + "\n"
         for b in boards
     )
+
+
+def said_of(board):
+    """What BOARD (site.json services.dashboards) shows (DASHBOARDS), in its form."""
+    text = DASHBOARDS.get(board["uid"], "")
+    return text.get(board["title"], "") if isinstance(text, dict) else text
 
 
 def service(data, name):

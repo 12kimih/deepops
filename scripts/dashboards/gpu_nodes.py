@@ -13,7 +13,7 @@ PATH = "src/dashboards/gpu-nodes.json"
 
 G = 'instance="$gpu_instance"'
 N = 'instance="$node_instance"'
-LOCAL_FS = 'fstype!~"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs|fuse.*|autofs"'
+LOCAL_FS = 'fstype!~"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs|smb3|fuse.*|autofs|gpfs|lustre|beegfs|ceph"'
 ETHERNET = 'device=~"en.*|eth.*|bond.*"'
 TRAFFIC_LIGHT = [(None, "green"), (80, "orange"), (90, "red")]
 TRAFFIC_LIGHT_RATIO = [(None, "green"), (0.8, "orange"), (0.9, "red")]
@@ -85,7 +85,7 @@ def build():
                 f" / sum(max by (device) (node_filesystem_size_bytes{{{N},{LOCAL_FS}}}))",
                 unit="percentunit",
                 thresholds=[(None, "green"), (0.75, "orange"), (0.9, "red")],
-                description="Local file systems (network and in-memory ones left out).",
+                description="Local file systems (network, parallel and in-memory ones left out).",
                 **big,
             ),
         ),

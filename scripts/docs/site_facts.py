@@ -1104,14 +1104,16 @@ def host_quotas(config):
 
 
 def dashboards(settings_):
-    """[{uid, title, folder}] of every dashboard deepops ships (grafana_dashboard_sets),
-    by folder in grafana_dashboard_folders' order, each folder's in the sets' order."""
+    """[{uid, title, folder}] of every dashboard deepops ships (grafana_dashboard_sets), in
+    its form on the cluster (grafana_dashboard_forms), by folder in
+    grafana_dashboard_folders' order, each folder's in the sets' order."""
     folders = settings_.get("grafana_dashboard_folders") or {}
     sets = (settings_.get("grafana_dashboard_sets") or {}).values()
+    forms = settings_.get("grafana_dashboard_forms") or {}
     out = []
     for folder, title in folders.items():
         for name in (n for by_folder in sets for n in by_folder.get(folder, [])):
-            board = json.loads((ROOT / "src" / "dashboards" / name).read_text())
+            board = json.loads((ROOT / "src" / "dashboards" / forms.get(name, name)).read_text())
             out.append({"uid": board["uid"], "title": board["title"], "folder": title})
     return out
 

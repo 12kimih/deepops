@@ -120,6 +120,15 @@ The dashboards deepops builds are Python (`scripts/dashboards/`, shared building
 checks fail when that JSON is stale. Edit the Python, never the JSON. Node details
 is the upstream file, kept as is but for its title, the `deepops` tag and the menu below.
 
+A dashboard shows only what the cluster has series of. The two storage dashboards read
+the NFS exports, the NFS server's disks and the disk time measured on them. A cluster
+that neither serves nor mounts its storage over NFS (`slurm_enable_nfs_server` and
+`slurm_enable_nfs_client_nodes` both off, its home on GPFS or Lustre) gets their other
+forms (`grafana_dashboard_forms`, the `-local` files). **Disks** keeps the logins' disk I/O
+and the slices' I/O waits; **Storage by person** loses the disk time panel. Each form keeps
+its UID and file name, so every alert's link still opens it. The user docs list each in
+the form the cluster has (`scripts/docs/site_facts.py`).
+
 Every dashboard's header has a Dashboards menu (the dashboards tagged `deepops`, at the
 same time range). A job or a node in a table or a legend is a link: a job opens GPU
 allocation with only that job chosen, a node its GPU node and Node details pages.

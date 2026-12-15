@@ -114,8 +114,9 @@ grafana_dashboard_folders:
   storage: Storage
 # Every dashboard deepops ships: set (one component's, owned by it) -> folder (a key of
 # grafana_dashboard_folders) -> files in src/dashboards/, installed under
-# grafana_dashboards_dir/<folder>/<set>/. The roles install from here; the tests and
-# scripts/validation/validate_monitoring.py read it too.
+# grafana_dashboards_dir/<folder>/<set>/ (each in its form here, grafana_dashboard_forms).
+# The roles install from here; the tests and scripts/validation/validate_monitoring.py
+# read it too.
 grafana_dashboard_sets:
   # roles/grafana; storage-io reads io_usage's and io_fairness' metrics, storage-person
   # disk_quota's and io_usage's, through usage io's queries (cluster_tools.io_load)
@@ -126,6 +127,15 @@ grafana_dashboard_sets:
   # own metrics (prometheus_slurmctld_metrics)
   slurm_metrics:
     slurm: [slurm-scheduler.json, slurm-gpu-allocation.json]
+# The form each dashboard takes on this cluster: a file of grafana_dashboard_sets -> the
+# file of src/dashboards installed under its name in its place (the same UID, so each
+# alert's link still opens it); one not listed is its own. The storage dashboards read
+# the NFS mounts', the NFS server's and its measured disks' series (roles/nfs,
+# roles/nfs_client, roles/io_usage): a cluster that neither serves nor mounts its storage
+# over NFS (GPFS, Lustre) has none, and gets their forms without them (scripts/dashboards).
+grafana_dashboard_forms: >-
+  {{ {} if slurm_enable_nfs_server | bool or slurm_enable_nfs_client_nodes | bool
+     else {'storage-io.json': 'storage-io-local.json', 'storage-person.json': 'storage-person-local.json'} }}
 # Grafana's public URL: the web gateway's (roles/web_gateway_defaults), "" without one;
 # Grafana's own links, and the dashboard links alerts and messages carry.
 grafana_root_url: "{{ web_gateway_url }}"
