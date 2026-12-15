@@ -487,10 +487,46 @@ their own; a Slurm node's PAM still admits only users with a job there, and root
 never admitted this way. Each member proves itself with its host key: the role reads
 every member's current keys and cluster address (`cluster_networks`) and writes
 `/etc/ssh/ssh_known_hosts`, `/etc/ssh/shosts.equiv` and the client setting
-(`/etc/ssh/ssh_config.d/20-hostbased.conf`, signing through `ssh-keysign`). It also
-retires the old login scripts (`/etc/profile.d/ssh-key.sh`, `.csh`) that made every
-user an unprotected key pair and authorized it; keys users already have stay theirs.
-Setting the group back to `""` removes the files.
+(`/etc/ssh/ssh_config.d/20-hostbased.conf`, signing through `ssh-keysign`). On the
+RHEL family `ssh-keysign` reads the host keys as group `ssh_keys`; Warewulf's nodes get
+theirs that way from roles/warewulf (Warewulf 4 serves every node the same keys from
+`/etc/warewulf/keys`, so they stay across reboots). It also retires the old login scripts
+that made every user an unprotected key pair and authorized it
+(`stale_files_login_key_scripts`: a hand-written `ssh-key.sh` and `.csh`, and Warewulf's
+`ssh_setup.sh` and `.csh`, which roles/warewulf also deletes from its host overlay).
+What they made in homes stays the people's until a site retires it (below). Setting the
+group back to `""` removes the files.
+
+### What retired scripts left in homes
+
+`playbooks/utilities/home-leftovers.yml` removes what a retired login script or
+installer generated in people's homes, by the rules in `home_leftovers`: one deepops
+knows by name, or the site's own in the same form (roles/home_leftovers, its module says
+what a rule takes: whole files, lines, marked blocks). `warewulf3-cluster-key` is what
+Warewulf's `ssh_setup.sh` made: `~/.ssh/cluster` and `cluster.pub` (comment `Warewulf
+Cluster key`, no passphrase), their line in `~/.ssh/authorized_keys`, and the
+`# Added by Warewulf` block in `~/.ssh/config` (`Host *`, `StrictHostKeyChecking=no`).
+Retire it only once host-based authentication has replaced it.
+
+It runs on the one host given (`-e hostlist=`), for the roster's people only: each
+home's named paths are looked at, the homes never searched. Each person's files are
+read and changed by a process of that person's, never by root; an edit keeps the file's
+mode and group and replaces it at once. Only what is still exactly as generated goes:
+an edited block, a key with another comment or a passphrase, a key a configuration
+still names (another host reached with it), and a path that is a link or someone
+else's all stay and are listed. A person in `home_leftovers_except` is left alone.
+
+```sh
+uv run ansible-playbook -K playbooks/utilities/home-leftovers.yml -e hostlist=<home host> --check --diff
+uv run ansible-playbook -K playbooks/utilities/home-leftovers.yml -e hostlist=<home host> -e home_leftovers_confirm=yes
+```
+
+The preview lists, per rule and path, how many homes lose each file or line and why
+the rest stay (the diff shows only what goes). The record on the host,
+`/var/lib/deepops/home-leftovers.jsonl` (root's alone), has per person and path what
+went: the removed lines and blocks themselves, and of a whole file (a key) its digest
+alone. Before removing a key, ask the sshd logs whether anyone logs in with it from
+outside the cluster: they lose that way in.
 
 ## Signing in to Grafana with Slack
 

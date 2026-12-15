@@ -222,6 +222,17 @@ warewulf_host_overlay_source: /var/lib/warewulf/deepops-host-overlay
 # server's /etc/hosts, which its template includes.
 warewulf_hosts_overlay: "{{ warewulf_overlay_dir }}/hosts"
 warewulf_hosts_template: "{{ warewulf_hosts_overlay }}/rootfs/etc/hosts.ww"
+# Warewulf's per-user key scripts, which the role deletes from its host overlay
+# (tasks/overlays.yml).
+_warewulf_key_script_templates: [ssh_setup.sh.ww, ssh_setup.csh.ww]
+# The nodes' host keys as a site overlay of the distribution's name (tasks/overlays.yml),
+# each private key of the group the RHEL family's ssh-keysign runs as.
+warewulf_host_keys_overlay: "{{ warewulf_overlay_dir }}/ssh.host_keys"
+warewulf_host_keys_group: ssh_keys
+_warewulf_host_key_templates: >-
+  {{ warewulf_ssh_key_types | product(['_key', '_key.pub']) | map('join')
+     | map('regex_replace', '^', warewulf_host_keys_overlay ~ '/rootfs/etc/ssh/ssh_host_')
+     | map('regex_replace', '$', '.ww') | list }}
 # The settings the last `wwctl configure` ran with (a digest of the files below), so a
 # run that failed after writing them configures again.
 warewulf_configured_file: /var/lib/warewulf/deepops-configured
@@ -254,6 +265,7 @@ warewulf_items: >-
       'file:' ~ warewulf_configured_file, 'file:' ~ warewulf_host_overlay_source,
       'tree:' ~ warewulf_host_overlay,
       'tree:' ~ warewulf_hosts_overlay,
+      'tree:' ~ warewulf_host_keys_overlay,
       'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_system_overlay,
       'tree:' ~ warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay]
      + (['edit:' ~ warewulf_dnsmasq_conf] if _warewulf_platform.dhcp_service | default('') == 'dnsmasq' else [])

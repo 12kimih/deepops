@@ -25,3 +25,12 @@
           [ -f $HOME/.ssh/id_rsa ] && return 0
           ssh-keygen -t rsa -f $HOME/.ssh/id_rsa -v -N ""
           cat $HOME/.ssh/id_rsa.pub >> $HOME/.ssh/authorized_keys
+
+    - name: Leave Warewulf's login script that made every user a cluster key, and its backup
+      ansible.builtin.copy:
+        dest: "/etc/profile.d/{{ item }}"
+        mode: "0644"
+        content: |
+          #!/bin/sh
+          ssh-keygen -t ed25519 -f $HOME/.ssh/cluster -N '' -C "Warewulf Cluster key" > /dev/null 2>&1
+      loop: [ssh_setup.sh, ssh_setup.sh.wwbackup]

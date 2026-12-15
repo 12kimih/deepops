@@ -1,0 +1,47 @@
+---
+# The generators deepops knows, by the name a site lists in home_leftovers; each matches
+# only what the generator writes.
+#
+# warewulf3-cluster-key: Warewulf's ssh_setup.sh and .csh (Warewulf 3's cluster-env, and
+# Warewulf 4's host overlay, conformance/warewulf.yml host-overlay-key-scripts), run at a
+# login with neither ~/.ssh/config nor ~/.ssh/cluster: `ssh-keygen -t <type> -f
+# ~/.ssh/cluster -N '' -C "Warewulf Cluster key"` (rsa in Warewulf 3, the first of
+# warewulf.conf's key types in 4), the public key appended to ~/.ssh/authorized_keys, and
+# appended to ~/.ssh/config: "# Added by Warewulf  <date>" (one space and the date on
+# the line from the .csh), "Host *", "   IdentityFile ~/.ssh/cluster",
+# "   StrictHostKeyChecking=no". The key stays while a configuration still names it
+# (a person who pointed a host at it), its public half and authorized line with it.
+home_leftovers_known:
+  warewulf3-cluster-key:
+    blocks:
+      - path: .ssh/config
+        begin: "# Added by Warewulf "
+        text: '# Added by Warewulf {1,2}(\d{4}-\d\d-\d\d)?\nHost \*\n   IdentityFile ~/\.ssh/cluster\n   StrictHostKeyChecking=no\n'
+        remove_empty: true
+    files:
+      - path: .ssh/cluster
+        key_comment: Warewulf Cluster key
+        key_types: [ssh-rsa, ssh-ed25519, ecdsa-sha2-nistp256]
+        unless_named_in: [.ssh/config]
+      - path: .ssh/cluster.pub
+        key_comment: Warewulf Cluster key
+        key_types: [ssh-rsa, ssh-ed25519, ecdsa-sha2-nistp256]
+        with: .ssh/cluster
+    lines:
+      - path: .ssh/authorized_keys
+        line: "(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp256) [A-Za-z0-9+/]+=* Warewulf Cluster key"
+        with: .ssh/cluster
+        remove_empty: true
+
+# The rules in force: a name as deepops knows it, a site's rule as written.
+_home_leftovers_rules: >-
+  {%- set out = [] -%}
+  {%- for rule in home_leftovers -%}
+  {%- set _ = out.append(home_leftovers_known[rule] | combine({'name': rule}) if rule is string else rule) -%}
+  {%- endfor -%}
+  {{ out }}
+# {login: home} of the roster's people (active and left: a left person's home keeps
+# what the script made too), but the ones left alone.
+_home_leftovers_logins: "{{ people | list | reject('in', home_leftovers_except) | list }}"
+_home_leftovers_people: >-
+  {{ dict(_home_leftovers_logins | zip(_home_leftovers_logins | map('regex_replace', '^', people_home_root ~ '/'))) }}

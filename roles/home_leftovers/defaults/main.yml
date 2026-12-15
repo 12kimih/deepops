@@ -1,0 +1,27 @@
+---
+# home_leftovers -- what a retired login script or installer generated in people's
+# homes, removed where it is still exactly as generated (library/home_leftovers.py says
+# what a rule takes), on the one host whose homes it reads: the roster's people only,
+# each home's named paths looked at, never a search of the homes. Run by
+# playbooks/utilities/home-leftovers.yml, a preview first (docs/deepops/accounts.md,
+# What retired scripts left in homes).
+#
+# The rules: a rule deepops knows by name (vars: home_leftovers_known, the generators it
+# has read), or a rule of the site's own in the same form:
+#   home_leftovers: [warewulf3-cluster-key]
+#   home_leftovers:
+#     - name: conda init blocks of the removed Anaconda
+#       blocks:
+#         - path: .bashrc
+#           begin: '# >>> conda initialize >>>$'
+#           text: '# >>> conda initialize >>>\n(?:(?!# <<<).*\n)*?# <<< conda initialize <<<\n'
+#           names: [/opt/anaconda3/]
+home_leftovers: []
+# Logins left alone whatever they hold (a person who uses a generated key elsewhere and
+# has not replaced it yet); listed in the run's output.
+home_leftovers_except: []
+# The removal record on the host (JSON lines, root's alone): per person and path what
+# went, the lines and blocks themselves and a whole file's digest.
+home_leftovers_record: "{{ deepops_state_dir }}/home-leftovers.jsonl"
+# yes: remove what the preview listed (a run without it previews and stops).
+home_leftovers_confirm: ""

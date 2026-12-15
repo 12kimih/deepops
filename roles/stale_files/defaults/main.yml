@@ -42,6 +42,27 @@ stale_files_ignore: []
 # every file not readable by everyone, which it never shows either.
 stale_files_diff_skip: []
 
+# The login scripts that made everyone who logged in an SSH key pair without a
+# passphrase and authorized it in their home, so people could reach every host sharing
+# /home; host-based authentication replaces them (roles/sshd, sshd_hostbased_group), and
+# the roles that retire them take this one list. What they left in homes is
+# roles/home_leftovers' (its known rule of the same generator).
+#   - a hand-written pair, ssh-key.sh and .csh, that authorized ~/.ssh/id_rsa
+#   - Warewulf's ssh_setup.sh and .csh (Warewulf 3's cluster-env; Warewulf 4 renders them
+#     onto its server from the host overlay), which also turn host key checking off for
+#     every host, and the .wwbackup copies Warewulf keeps of a file it renders over
+stale_files_login_key_scripts:
+  - name: the login scripts that generated an SSH key per user
+    type: files
+    dirs: [/etc/profile.d]
+    pattern: ssh-key\.c?sh
+    contains: 'cat \$HOME/\.ssh/id_rsa\.pub >> \$HOME/\.ssh/authorized_keys'
+  - name: Warewulf's login scripts that generated a cluster key per user
+    type: files
+    dirs: [/etc/profile.d]
+    pattern: ssh_setup\.c?sh(\.wwbackup)?
+    contains: '-C "Warewulf Cluster key"'
+
 # What a host keeps after its interpreters change (an OS release upgrade replaces
 # python3.10, ruby3.0, perl 5.34): their site trees under /usr/local and /var/lib/gems,
 # and the entry scripts that still name them; and libtool archives whose shared library

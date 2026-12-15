@@ -1,0 +1,47 @@
+---
+# Preview, then, confirmed, remove: what the rules match in each roster person's home
+# (defaults). One host reads the homes, so no two hosts edit the same file at once.
+- name: Refuse a rule deepops does not know, and more than one host
+  ansible.builtin.assert:
+    that:
+      - home_leftovers | select('string') | reject('in', home_leftovers_known) | list | length == 0
+      - ansible_play_hosts_all | length == 1
+    fail_msg: >-
+      home_leftovers names {{ home_leftovers | select('string') | reject('in', home_leftovers_known) | list }}
+      (known: {{ home_leftovers_known | list }}), or the play has
+      {{ ansible_play_hosts_all | length }} hosts: limit it to the one host whose homes it reads.
+    quiet: true
+
+- name: Find what the rules match in each person's home
+  home_leftovers:
+    rules: "{{ _home_leftovers_rules }}"
+    people: "{{ _home_leftovers_people }}"
+    record: "{{ home_leftovers_record }}"
+  register: home_leftovers_plan
+  check_mode: true  # the preview, also in a run that then removes
+  when: _home_leftovers_rules | length > 0
+
+- name: List what would go and what stays
+  ansible.builtin.debug:
+    msg:
+      counts: "{{ home_leftovers_plan.counts }}"
+      skipped: "{{ home_leftovers_plan.skipped }}"
+      left_alone: "{{ home_leftovers_except }}"
+  when: home_leftovers_plan is not skipped
+
+- name: Refuse a run that is not confirmed
+  ansible.builtin.assert:
+    that: home_leftovers_confirm == 'yes'
+    fail_msg: Preview with --check --diff, then pass -e home_leftovers_confirm=yes.
+    quiet: true
+  when:
+    - not ansible_check_mode
+    - home_leftovers_plan is changed
+
+- name: Remove it, each person's files as that person
+  home_leftovers:
+    rules: "{{ _home_leftovers_rules }}"
+    people: "{{ _home_leftovers_people }}"
+    record: "{{ home_leftovers_record }}"
+  register: home_leftovers_result
+  when: home_leftovers_plan is changed

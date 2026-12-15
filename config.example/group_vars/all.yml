@@ -205,6 +205,12 @@
 # every user a key. Needs cluster_networks.
 #sshd_hostbased_group: ""
 #sshd_hostbased_group: slurm-cluster  # example
+# What those scripts generated in people's homes, removed where still as generated
+# (playbooks/utilities/home-leftovers.yml, roles/home_leftovers): rules deepops knows by
+# name (warewulf3-cluster-key) or the site's own; logins left alone.
+#home_leftovers: []
+#home_leftovers: [warewulf3-cluster-key]  # example
+#home_leftovers_except: []
 
 # fail2ban (roles/fail2ban; switch slurm_enable_fail2ban / kube_enable_fail2ban): the
 # site's [DEFAULT] settings over the distribution's, and addresses never banned.

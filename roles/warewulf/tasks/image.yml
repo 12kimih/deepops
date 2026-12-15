@@ -19,6 +19,38 @@
   loop_control:
     label: "{{ item.key }}: {{ item.value.image }}"
 
+# The nodes' private host keys are the group warewulf_host_keys_group's by number
+# (tasks/overlays.yml): the image's group of that name must have the server's number,
+# as an import with --syncuser gives it (Syncuser).
+- name: Read the host keys' group here
+  ansible.builtin.getent:
+    database: group
+    key: "{{ warewulf_host_keys_group }}"
+
+- name: Read each image's groups
+  ansible.builtin.slurp:
+    src: "{{ warewulf_chroot_dir }}/{{ item }}/rootfs/etc/group"
+  loop: "{{ _warewulf_sets.values() | map(attribute='image') | unique | list }}"
+  register: warewulf_image_groups
+  check_mode: false  # read-only
+  failed_when: false  # not imported in a --check run
+
+- name: Require the host keys' group to be the server's in each image
+  ansible.builtin.assert:
+    that: _gid in ['', ansible_facts.getent_group[warewulf_host_keys_group][1]]
+    fail_msg: >-
+      {{ item.item }}: group {{ warewulf_host_keys_group }} is {{ _gid }} there and
+      {{ ansible_facts.getent_group[warewulf_host_keys_group][1] }} here, so the nodes' host
+      keys would be another group's: run `wwctl image syncuser {{ item.item }}`.
+    quiet: true
+  vars:
+    _gid: >-
+      {{ (item.content | default('') | b64decode).splitlines()
+         | select('match', warewulf_host_keys_group ~ ':') | map('split', ':') | map(attribute=2) | first | default('') }}
+  loop: "{{ warewulf_image_groups.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
 - name: Build each node set's image
   change_command:
     argv: [wwctl, image, build, "{{ item.value.image }}"]

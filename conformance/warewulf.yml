@@ -41,6 +41,8 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/internal/app/wwctl/configure/main.go, title: "wwctl configure --all: TLS, warewulfd, TFTP, DHCP, NFS, SSH, then hostfile", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/host/rootfs/etc/hosts.ww, title: "The host overlay's /etc/hosts template (IncludeBlock of /etc/hosts, then the nodes)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/hosts/rootfs/etc/hosts.ww, title: "The hosts overlay's /etc/hosts template for the nodes (localhost, the server, the nodes it boots)", read: 2026-12-12}
+      - {url: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/host/rootfs/etc/profile.d/ssh_setup.sh.ww, title: "The host overlay's ssh_setup.sh and ssh_setup.csh templates (Warewulf 3's cluster-env: a key per user, authorized, StrictHostKeyChecking=no for Host *)", read: 2026-12-15}
+      - {url: https://github.com/warewulf/warewulf/tree/v4.7.2/overlays/ssh.host_keys/rootfs/etc/ssh, title: "The ssh.host_keys overlay (an Include of /etc/warewulf/keys per key type; the private keys' templates root:root 0600)", read: 2026-12-15}
       - {url: https://github.com/warewulf/warewulf/releases/tag/v4.7.2, title: "The v4.7.2 release (el9 and el10 RPMs, x86_64 and aarch64, and their sha256 digests)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf-node-images/blob/main/README.md, title: "Warewulf node images (ghcr.io/warewulf/warewulf-rockylinux; rockylinux-9 and -10 Containerfile, image_exit.sh, excludes)", read: 2026-12-10}
       - {url: https://github.com/openhpc/ohpc/releases/download/v4.2.1.GA/openhpc_4.2.1-install_guide-rocky10-warewulf-slurm-x86_64.pdf, title: "OpenHPC 4.2.1 Install Guide, Rocky 10, Warewulf + Slurm (sections 2.4, 5.1 to 5.7, 7.1, 7.3)", read: 2026-12-10}
@@ -97,6 +99,18 @@ upstreams:
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/templates.rst
         code: ["roles/warewulf/tasks/overlays.yml#Give the nodes the server's hosts file", roles/warewulf/vars/main.yml#warewulf_hosts_overlay, "roles/warewulf/tasks/services.yml#Read the settings and the overlays", playbooks/generic/hosts.yml#Set /etc/hosts]
         verdict: conforms
+      - id: host-overlay-key-scripts
+        text: 'Every `wwctl configure` renders the whole host overlay onto the server, its /etc/profile.d/ssh_setup.sh and ssh_setup.csh too: at a login with no ~/.ssh/config and no ~/.ssh/cluster they make ~/.ssh/cluster with no passphrase (the first of warewulf.conf''s key types, comment "Warewulf Cluster key"), append its public key to ~/.ssh/authorized_keys, and write "Host *" with IdentityFile ~/.ssh/cluster and StrictHostKeyChecking=no to ~/.ssh/config. The role deletes both templates from its clone of the host overlay and removes what an earlier configure rendered (and its .wwbackup copies).'
+        source: https://github.com/warewulf/warewulf/blob/v4.7.2/overlays/host/rootfs/etc/profile.d/ssh_setup.sh.ww
+        code: ["roles/warewulf/tasks/overlays.yml#Delete Warewulf's per-user key scripts from the host overlay", "roles/warewulf/tasks/overlays.yml#Remove the key scripts rendered onto this server", roles/stale_files/defaults/main.yml#stale_files_login_key_scripts]
+        verdict: deviates
+        reason: A key without a passphrase authorized in a home every host shares lets whoever reads it log in as its owner anywhere, and StrictHostKeyChecking=no for every host takes away the check that the host reached is the one meant. Hosts let people in by host-based authentication (roles/sshd) or their own keys; what the scripts left in homes is retired with roles/home_leftovers (warewulf3-cluster-key).
+      - id: host-keys-group
+        text: 'The ssh.host_keys overlay''s private key templates are root:root 0600, and overlay files reach the nodes "with the same user, group, and mode that they have on the Warewulf server" (Permissions). On the RHEL family ssh-keysign is setgid ssh_keys (2555) and reads the host keys as that group, which the distribution''s sshd-keygen gives them (root:ssh_keys 0640): a process of that group could not read a booted node''s key, so a node could not sign a host-based login. The role writes a site overlay of the name, which shadows the distribution''s whole, with the same templates for warewulf_ssh_key_types, the private keys root:ssh_keys 0640.'
+        source: "observed: ls -l /usr/libexec/openssh/ssh-keysign and /etc/ssh/ssh_host_*_key, and a read as group ssh_keys, on a Rocky Linux 9.7 node booted from Warewulf 4.7.2's runtime overlay (openssh 8.7p1)"
+        code: ["roles/warewulf/tasks/overlays.yml#Give the nodes host keys ssh-keysign can read", roles/warewulf/vars/main.yml#warewulf_host_keys_group, "roles/warewulf/tasks/image.yml#Require the host keys' group to be the server's in each image"]
+        verdict: deviates
+        reason: The distribution's overlay serves Debian-family nodes too, where ssh-keysign is setuid root; on the RHEL family nodes (the role's images) the keys need the group the package gives them. The group goes by number, which an image imported with --syncuser shares with the server (Syncuser).
       - id: warewulfd
         text: '"systemctl enable --now warewulfd" before `wwctl configure` (and OpenHPC: "Enable and start the warewulfd service before using wwctl").'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/getting-started/el-quickstart.rst

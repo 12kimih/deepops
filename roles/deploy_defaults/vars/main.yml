@@ -657,6 +657,9 @@ deepops_managed_roles:
     playbook: playbooks/container/docker-socket-group.yml
     user: false
   facts: {kind: permanent, playbook: playbooks/slurm-cluster/nhc.yml, user: false}
+  # What retired login scripts left in people's homes, removed once on the host that
+  # reads the homes (a preview first, then home_leftovers_confirm).
+  home_leftovers: {kind: oneshot, playbook: playbooks/utilities/home-leftovers.yml, user: false}
   host_baseline:
     kind: permanent
     playbook: playbooks/generic/host-baseline.yml

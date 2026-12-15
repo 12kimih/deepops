@@ -85,19 +85,15 @@
         validate: ssh -G -F %s hostbased.invalid
 
     # The login scripts that made every user a key pair and authorized it, so users could
-    # ssh between hosts sharing /home: host-based authentication replaces them. Keys
-    # they already made stay the users'.
+    # ssh between hosts sharing /home (stale_files_login_key_scripts): host-based
+    # authentication replaces them. What they left in homes is the people's until
+    # playbooks/utilities/home-leftovers.yml retires it (roles/home_leftovers).
     - name: Retire the login scripts that made users' cluster keys
       ansible.builtin.include_role:
         name: stale_files
       vars:
         stale_files_state: absent
-        stale_files_rules:
-          - name: the login scripts that generated an SSH key per user
-            type: files
-            dirs: [/etc/profile.d]
-            pattern: ssh-key\.c?sh
-            contains: 'cat \$HOME/\.ssh/id_rsa\.pub >> \$HOME/\.ssh/authorized_keys'
+        stale_files_rules: "{{ stale_files_login_key_scripts }}"
 
 # Off: the files go, where this role wrote them (a site's own known hosts file stays).
 - name: Find the trust files this role wrote

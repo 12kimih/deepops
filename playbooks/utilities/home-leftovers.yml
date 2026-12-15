@@ -1,0 +1,21 @@
+---
+# Remove from people's homes what retired login scripts generated there (roles/
+# home_leftovers: home_leftovers, the rules; docs/deepops/accounts.md, What retired
+# scripts left in homes), on the one host that reads the homes. Each file goes only
+# where it is still as generated; what a person changed stays and is listed. The run
+# previews, then removes nothing unless home_leftovers_confirm is yes:
+#
+#   ansible-playbook -K playbooks/utilities/home-leftovers.yml -e hostlist=<home host> --check --diff
+#   ansible-playbook -K playbooks/utilities/home-leftovers.yml -e hostlist=<home host> -e home_leftovers_confirm=yes
+- hosts: "{{ hostlist | default('slurm-nfs') }}"
+  become: true
+  gather_facts: false
+  tags:
+    - people  # the roster's homes
+  roles:
+    - role: home_leftovers
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

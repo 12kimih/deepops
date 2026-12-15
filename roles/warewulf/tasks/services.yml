@@ -34,7 +34,7 @@
     checksum_algorithm: sha256
   loop: >-
     {{ [warewulf_conf_file, warewulf_nodes_file, '/etc/hosts', warewulf_hosts_template, _warewulf_file_caps_prescript]
-       + _warewulf_wait_dropins
+       + _warewulf_wait_dropins + _warewulf_host_key_templates
        +([warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay ~ '/rootfs/etc/munge/munge.key'] if warewulf_slurm else [])
        + [_warewulf_runtime_files_list]
        + _warewulf_image_secret_files | map('regex_replace', '^', _warewulf_runtime_root) | list

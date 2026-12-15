@@ -22,7 +22,7 @@
     - name: Look for the retired login script and a key made for the user
       ansible.builtin.stat:
         path: "{{ item }}"
-      loop: [/etc/profile.d/ssh-key.sh, /home/tester/.ssh/id_rsa]
+      loop: [/etc/profile.d/ssh-key.sh, /etc/profile.d/ssh_setup.sh, /etc/profile.d/ssh_setup.sh.wwbackup, /home/tester/.ssh/id_rsa]
       register: hostbased_gone
 
     - name: Check the login and that no key was needed or made

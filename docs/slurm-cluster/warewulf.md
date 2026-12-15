@@ -161,7 +161,17 @@ drained first); it runs only on the machine running Ansible, through the node's 
   own, 0400, and the site's further root-only files (`warewulf_runtime_files`, each
   `{src, dest, mode}`, 0600 by default, in directories root's alone; one dropped from
   the list goes), for secrets that must never be in an image. The profile moves the SSH
-  host keys to the runtime overlay too.
+  host keys to the runtime overlay too. `ssh.host_keys`, a site overlay of the
+  distribution's name: the nodes' host keys with each private key `root:ssh_keys`,
+  0640, as the RHEL family's sshd-keygen makes them, so `ssh-keysign` can sign a
+  host-based login (the distribution's gives them root alone; the group goes by number,
+  the server's, which an image imported with `--syncuser` shares).
+- **The host overlay** (rendered onto the server by every `wwctl configure`): a clone
+  without `/etc/hosts.ww` (roles/deepops_hosts writes `/etc/hosts`) and without
+  `ssh_setup.sh` and `.csh`, Warewulf 3's login scripts that gave everyone who logged in
+  to the server a key without a passphrase and `StrictHostKeyChecking=no` for every host;
+  copies an earlier configure rendered go too ([Accounts](../deepops/accounts.md),
+  Logging in between hosts, and what they left in homes).
 - **Accounts.** `wwctl image syncuser` writes an image's passwd and group as the server's
   files plus the names only the image has, but only at import or build, and Warewulf's
   `syncuser` overlay puts the image's lines first: a later change on the server (someone
