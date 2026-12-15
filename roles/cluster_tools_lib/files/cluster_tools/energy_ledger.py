@@ -85,7 +85,6 @@ GPU_HELD = (
     "count by (host, gpu, job_id) (max by (host, device, job_id) (host_device:slurm_gpu_allocated:max)"
     " * on (host, device) group_left (gpu) host_gpu:dcgm_slurm_device:info)"
 )
-PREFIX = "energy_ledger_"
 
 CONFIG_KEYS = {"prometheus": str, "dir": str, "compute_nodes": list, "ratings": dict, "members": dict,
         "pool_split": str, "bill_figure": str, "max_gap_minutes": int,
@@ -643,14 +642,14 @@ def publish(cfg, today=None):
     )
     if computed:
         # When the newest day was computed: a deploy's publish does not make it fresh.
-        values[key(PREFIX + "last_success_timestamp_seconds")] = computed
+        values[key("energy_ledger_last_success_timestamp_seconds")] = computed
     if days:
         model = report(days, cfg)
-        values[key(PREFIX + "month_incomplete_days")] = len(model["incomplete_days"])
+        values[key("energy_ledger_month_incomplete_days")] = len(model["incomplete_days"])
         for r in model["labs"]:
             for figure, field in (("allocated", "direct_kwh"), ("common", "common_kwh"), ("total", "total_kwh"),
                                   ("measured", "measured_kwh"), ("rated", "rated_kwh")):  # fmt: skip
-                values[key(PREFIX + "month_kwh", lab=r["lab"], figure=figure)] = round(r[field], 3)
+                values[key("energy_ledger_month_kwh", lab=r["lab"], figure=figure)] = round(r[field], 3)
     write_textfile(os.path.join(cfg["textfile_dir"], cfg["textfile"]), render(values), cfg["metrics_file"])
 
 
