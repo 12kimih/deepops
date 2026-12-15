@@ -189,7 +189,10 @@ those QoS at a time, across the partitions; declare the license in `slurm_conf.L
 (the role tracks every declared license in `AccountingStorageTRES`). Slurm counts a job's
 usage in its own QoS and in its partition's (`acct_policy.c`), so other QoS on those
 partitions are not limited by it. `gpus_per_node_by_qos` gives a QoS its own GPU counts
-per node, over its partition's.
+per node, over its partition's. People read the policy from `qos`: the cluster_tools role
+copies these settings (not `partition_access`, which names people) into its rules file,
+and `qos` says under its table which QoS and account a job that names neither gets, which
+QoS a license holds to one job a person, and the GPUs a job takes on a node.
 root's jobs (the weekly GPU diagnostics, an administrator's) skip the rules that share the
 cluster between users but are typed and routed like any. The logic is the same for every cluster; only the policy differs. `scripts/check.sh` renders it and runs `roles/slurm/tests/job_submit_test.lua`
 on the result. A site's own Lua file still works: point `slurm_job_submit_template` at
