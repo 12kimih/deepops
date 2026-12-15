@@ -175,6 +175,24 @@ class QuotaExceptions(unittest.TestCase):
             with self.subTest(why=why), self.assertRaisesRegex(people.EditError, why):
                 people.roster_quota_exception(ROSTER, "carol", *args, today=TODAY)
 
+    def test_a_grant_is_held_to_the_caps_check_and_the_deploy_hold_it_to(self):
+        """caps: the site's disk_quota_exception_bounds; the roster as it would be written
+        goes through check(), quota_exception_problems, the deploy's one rule."""
+        caps = people.EXCEPTION_CAPS
+        for args, why in ((("/home", 1.6, "2027-01-10", "r"), "factor: at most 1.5"),
+                          (("/home", 1.5, "2027-03-01", "r"), "days")):  # fmt: skip
+            with self.subTest(why=why), self.assertRaisesRegex(people.EditError, why):
+                people.roster_quota_exception(ROSTER, "carol", *args, today=TODAY, caps=caps)
+        text = people.roster_quota_exception(
+            ROSTER, "carol", "/home", 1.5, "2027-01-10", "r", today=TODAY, caps=caps
+        )
+        self.assertEqual(person(text, "carol")["disk_quota_exceptions"]["/home"]["factor"], 1.5)
+        wider = {**caps, "factor": 2}
+        text = people.roster_quota_exception(
+            ROSTER, "carol", "/home", 1.6, "2027-01-10", "r", today=TODAY, caps=wider
+        )
+        self.assertEqual(person(text, "carol")["disk_quota_exceptions"]["/home"]["factor"], 1.6)
+
 
 class Leaving(unittest.TestCase):
     def test_a_last_day_is_written_as_a_day_and_taken_back(self):
@@ -289,6 +307,26 @@ class Cli(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn("docker requires admin", done.stderr)
         self.assertEqual(self.roster.read_text(), ROSTER)
+
+    def test_a_quota_exception_grant_past_the_sites_caps_writes_nothing(self):
+        done = self.run_people("quota-exception", "grant", "carol", "--path", "/home", "--factor", "1.6",
+                               "--days", "30", "--reason", "a deadline", "--file", str(self.roster))  # fmt: skip
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("factor: at most 1.5 (disk_quota_exception_bounds)", done.stderr)
+        self.assertEqual(self.roster.read_text(), ROSTER)
+        done = self.run_people("quota-exception", "grant", "carol", "--path", "/home", "--factor", "1.5",
+                               "--days", "61", "--reason", "a deadline", "--file", str(self.roster))  # fmt: skip
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(self.roster.read_text(), ROSTER)
+        (self.dir / "group_vars" / "all.yml").write_text(
+            "disk_quota_exception_bounds: {factor: 2, days: 60, people: 5, per_team: 1}\n"
+        )
+        done = self.run_people("quota-exception", "grant", "carol", "--path", "/home", "--factor", "1.6",
+                               "--days", "30", "--reason", "a deadline", "--file", str(self.roster))  # fmt: skip
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            person(self.roster.read_text(), "carol")["disk_quota_exceptions"]["/home"]["factor"], 1.6
+        )
 
     def test_purge_names_the_files_run_with_everyone_due(self):
         done = self.run_people("purge", "dave")

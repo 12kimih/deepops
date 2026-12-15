@@ -851,14 +851,14 @@ def _round_trip(text):
     return rt, rt.load(text)
 
 
-def _dump_checked(rt, doc, uid_min):
+def _dump_checked(rt, doc, uid_min, exception_caps=None):
     import io
 
     from ruamel.yaml import YAML
 
     out = io.StringIO()
     rt.dump(doc, out)
-    problems = check(rt.load(out.getvalue()), uid_min)
+    problems = check(rt.load(out.getvalue()), uid_min, exception_caps=exception_caps)
     # As the deploy reads it too: Ansible's YAML is 1.1, where a bare no or on is a boolean.
     ansible = YAML(typ="safe", pure=True)
     ansible.version = (1, 1)
@@ -866,7 +866,7 @@ def _dump_checked(rt, doc, uid_min):
         read = ansible.load(out.getvalue())
     except Exception as exc:  # a duplicate key in 1.1's reading (on and yes, both true)
         raise EditError(f"the roster as Ansible reads it (YAML 1.1): {exc}") from None
-    problems += [p for p in check(read, uid_min) if p not in problems]
+    problems += [p for p in check(read, uid_min, exception_caps=exception_caps) if p not in problems]
     if problems:
         raise EditError("\n".join(problems))
     return out.getvalue()
@@ -1361,10 +1361,11 @@ def _flow(value):
     return out
 
 
-def _edited(rt, doc, uid_min, before):
+def _edited(rt, doc, uid_min, before, exception_caps=None):
     """The roster's text after an edit: BEFORE unchanged when DOC dumps as it was (no
-    change), else the checked dump."""
-    out = _dump_checked(rt, doc, uid_min)
+    change), else the checked dump (its disk quota exceptions held to EXCEPTION_CAPS too,
+    when given: check's)."""
+    out = _dump_checked(rt, doc, uid_min, exception_caps)
     return before if _dump_plain(rt, rt.load(before)) == _dump_plain(rt, doc) else out
 
 
@@ -1589,11 +1590,13 @@ def quota_exception_item(factor, start, until, reason):
 
 
 def roster_quota_exception(text, login, path=None, factor=None, until=None, reason=None, revoke=False,
-                           today=None, uid_min=UID_MIN):  # fmt: skip
+                           today=None, uid_min=UID_MIN, caps=None):  # fmt: skip
     """TEXT with LOGIN's disk quota exception on PATH (a filesystem) granted, FACTOR times
     their limit from today until UNTIL (a day) for REASON, one there before replaced; or,
-    with REVOKE, taken away (all of theirs without PATH). The caps (how large, how long,
-    how many at once) are check()'s."""
+    with REVOKE, taken away (all of theirs without PATH). The roster as it would be
+    written is held to CAPS (how large, how long, how many at once: the site's
+    disk_quota_exception_bounds) by check(), quota_exception_problems, as the deploy holds
+    it: a grant past them is refused and nothing written."""
     rt, doc = _round_trip(text)
     entry = _member_entry(doc, login, "a quota exception") if not revoke else _entry(doc, login)
     items = entry.get(QUOTA_EXCEPTIONS)
@@ -1618,7 +1621,7 @@ def roster_quota_exception(text, login, path=None, factor=None, until=None, reas
         items = _new_map()
         _put(entry, QUOTA_EXCEPTIONS, items)
     items[path] = quota_exception_item(factor, _today(today), day, reason)
-    return _edited(rt, doc, uid_min, text)
+    return _edited(rt, doc, uid_min, text, caps)
 
 
 def people_quota_exceptions(people, today=None):

@@ -341,8 +341,10 @@ def cmd_quota_grant(args):
         print("quota-exception grant: give one of --days and --until", file=sys.stderr)
         return 2
     until = args.until or (datetime.date.today() + datetime.timedelta(days=args.days)).isoformat()
+    # The roster as written is held to the site's caps, as check and the deploy hold it.
+    caps = exception_bounds(path.parent)
     result = edit(path, lambda t: people.roster_quota_exception(t, args.login, args.path, args.factor, until,
-                                                                 args.reason))  # fmt: skip
+                                                                 args.reason, caps=caps))  # fmt: skip
     done = f"{args.login} may hold {args.factor} times their quota on {args.path} until {until}"
     return edited(path, result, done, ["people"])
 
