@@ -337,8 +337,13 @@ def _template_names(text):
             warnings.simplefilter("ignore", DeprecationWarning)
             tree = JINJA_ENV.parse(text)
         found = jinja2.meta.find_undeclared_variables(tree)
+        # A dict literal's key and a word compared against name no variable
+        # ({'nameservers': ...}, x == 'people'); every other quoted word might.
+        values = {id(p.key) for p in tree.find_all(jinja2.nodes.Pair)}
+        for compare in tree.find_all(jinja2.nodes.Compare):
+            values |= {id(compare.expr)} | {id(o.expr) for o in compare.ops}
         found |= {c.value for c in tree.find_all(jinja2.nodes.Const)
-                  if isinstance(c.value, str) and IDENTIFIER.fullmatch(c.value)}  # fmt: skip
+                  if isinstance(c.value, str) and IDENTIFIER.fullmatch(c.value) and id(c) not in values}  # fmt: skip
     except jinja2.TemplateSyntaxError:
         found = set(IDENTIFIER.findall(" ".join(JINJA.findall(text))))
     return frozenset(found)

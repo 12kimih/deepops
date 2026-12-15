@@ -297,6 +297,8 @@ class NamesRead(unittest.TestCase):
         # A setting read by its quoted name counts.
         self.assertEqual(S.names_read("{{ hostvars[h]['x_y'] + lookup('vars', 'z') }}"),
                          {"hostvars", "h", "x_y", "lookup", "vars", "z"})  # fmt: skip
+        # A dict literal's key and a word compared against are no name.
+        self.assertEqual(S.names_read("{{ {'nameservers': ns, 'k': kind == 'people'} }}"), {"ns", "kind"})
         # A mapping's and a list's values are read, a plain string is no template.
         self.assertEqual(S.names_read({"k": ["{{ p }}", "q"]}), {"p"})
         # Unparsable: every identifier of its expressions.
