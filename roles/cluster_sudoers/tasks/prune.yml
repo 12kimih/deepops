@@ -23,11 +23,13 @@
       ansible.builtin.include_role:
         name: way_back
         tasks_from: check
+      when: not deepops_image_build | bool  # a node image: no run's connection to lose, no system to arm in
 
     - name: Arm the way back of the removal
       ansible.builtin.include_role:
         name: way_back
         tasks_from: arm
+      when: not deepops_image_build | bool  # a node image: no run's connection to lose, no system to arm in
 
     - name: Remove each drop-in
       ansible.builtin.file:
@@ -42,3 +44,4 @@
         tasks_from: confirm
         apply:
           become: true
+      when: not deepops_image_build | bool  # as above

@@ -36,10 +36,13 @@
       {{ ansible_play_batch | join(', ') }}).
     quiet: true
 
+# A node image is written, not applied: no run's connection to lose, no system to
+# apply it to or arm a way back in; its nodes bring the network up at boot.
 - name: Refuse while an earlier change is unfinished
   ansible.builtin.include_role:
     name: way_back
     tasks_from: check
+  when: not deepops_image_build | bool
   vars: &netplan_way_back
     way_back_name: "{{ netplan_rollback_unit }}"
     way_back_dir: "{{ netplan_rollback_dir }}"
@@ -122,8 +125,10 @@
   register: netplan_session_link
   changed_when: false
   check_mode: false  # read-only; --check needs the result
+  when: not deepops_image_build | bool
 
 - name: Refuse a change to the link this run comes in on
+  when: not deepops_image_build | bool
   ansible.builtin.assert:
     that: netplan_allow_connection_change | bool or _changes | length == 0
     fail_msg: >-
@@ -144,6 +149,7 @@
     name: way_back
     tasks_from: arm
   vars: *netplan_way_back
+  when: not deepops_image_build | bool
 
 - name: Write the change
   block:
@@ -170,6 +176,7 @@
         name: way_back
         tasks_from: abort
       vars: *netplan_way_back
+      when: not deepops_image_build | bool
 
     # Which step failed, as it said it (netplan's own check ran before, on the stage).
     - name: Report that the change was not written
@@ -211,18 +218,19 @@
   async: 120
   poll: 0
   register: netplan_apply_job
-  when: not ansible_check_mode
+  when: not ansible_check_mode and not deepops_image_build | bool
 
 - name: Preview applying the change
   change_command:
     argv: [netplan, apply, --state, "{{ netplan_rollback_dir }}"]
-  when: ansible_check_mode
+  when: ansible_check_mode and not deepops_image_build | bool
 
 - name: Reach the host again and disarm the way back
   ansible.builtin.include_role:
     name: way_back
     tasks_from: confirm
   vars: *netplan_way_back
+  when: not deepops_image_build | bool
 
 - name: Drop the stage
   ansible.builtin.file:
