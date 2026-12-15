@@ -401,6 +401,11 @@ slurm_conf: {}
 # node. A job without --time runs at most DefaultTime: twelve hours, so the backfill
 # plans with a real limit and nobody holds nodes for days unasked; a partition whose
 # MaxTime is shorter gives its MaxTime (plugins/filter/slurm_conf.py slurm_partition_settings).
+# A partition's DefMemPerCPU: auto is the memory its nodes give jobs (RealMemory less
+# MemSpecLimit) shared by their usable CPUs, the least over its nodes, worked out at each
+# deploy (slurm_memory_per_cpu): a job that names no memory gets its CPUs' share, and a
+# changed MemSpecLimit moves it. Slurm's own default, 0, gives such a job a whole node's
+# memory, so no other job fits beside it.
 slurm_partition_conf_defaults:
   DefaultTime: "12:00:00"
 slurm_partition_conf: {}
@@ -408,7 +413,7 @@ slurm_partitions:
   - PartitionName: batch
     Nodes: ALL
     Default: true
-    DefMemPerCPU: 0
+    DefMemPerCPU: auto
     # Without GPUs to share, each job takes whole nodes (Exclusive=NODE, which Slurm 26.05
     # has in place of OverSubscribe=EXCLUSIVE).
     Exclusive: "{{ '' if slurm_manage_gpus | bool else 'NODE' }}"

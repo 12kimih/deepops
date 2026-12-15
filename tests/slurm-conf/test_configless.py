@@ -25,7 +25,7 @@ FACTS = {
     "ansible_facts": {
         "architecture": "x86_64",
         "ansible_local": {
-            "memory": {"total_mb": 1000},
+            "memory": {"total_mb": 4096},
             "topology": {
                 "cpu_topology": {
                     "sockets": "1",

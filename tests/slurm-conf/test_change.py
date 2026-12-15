@@ -349,7 +349,7 @@ class Cluster(unittest.TestCase):
             {"PartitionName": "any", "Nodes": "c1,u1"},
             {"PartitionName": "all", "Nodes": "ALL"},
         ]
-        got = sc.slurm_partition_cores(hosts, list(hosts), partitions)
+        got = sc.slurm_partition_cores(sc.slurm_node_records(hosts, list(hosts), complete=False), partitions)
         self.assertEqual(got["gpu8"], {"cpu_job_cpus": (112 - 8 - 96) * 2, "restricted": True})
         self.assertEqual(
             got["gpu"]["cpu_job_cpus"], (112 - 2 - 48) * 2, "the largest node's; 4 CPUs are 2 cores"

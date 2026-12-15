@@ -128,8 +128,17 @@ partition, `batch`, of every node (without GPUs each job takes whole nodes, `Exc
 ```yaml
 slurm_partition_conf: {MaxTime: 7-00:00:00}
 slurm_partitions:
-  - {PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8}
+  - {PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8, DefMemPerCPU: auto}
 ```
+
+`DefMemPerCPU: auto` is worked out at each deploy from the partition's nodes: the memory
+Slurm gives jobs on a node (`RealMemory` less `MemSpecLimit`) divided by its usable CPUs
+(`CPUs` less the threads of the cores it keeps for the system), in whole MiB, the least
+over the nodes. A job that names no memory then gets its CPUs' share, a GPU job its GPUs' (with
+`DefCpuPerGPU`), and a full node never holds more than jobs may: a changed `MemSpecLimit`
+moves it, with nothing else to edit. Slurm's own default, `0`, gives such a job the whole
+node's memory, so nothing fits beside it. The cores a node keeps are its `CoreSpecCount`,
+or the whole cores of the CPUs its `CPUSpecList` names.
 
 ### Partitions another tool changes
 

@@ -22,7 +22,7 @@ TEMPLATE = (ROLE / "templates" / DEFAULTS["slurm_conf_template"]).read_text()
 FACTS = {
     "ansible_facts": {
         "ansible_local": {
-            "memory": {"total_mb": 1000},
+            "memory": {"total_mb": 4096},
             "topology": {
                 "cpu_topology": {
                     "sockets": "1",
@@ -72,6 +72,49 @@ class Partition(unittest.TestCase):
             with self.subTest(partitions=partitions[0]["PartitionName"]):
                 partition = self.partition(slurm_partition_conf=shared, slurm_partitions=partitions)
                 self.assertEqual({k: partition[k] for k in shared}, shared)
+
+    def test_auto_memory_is_a_full_nodes_share_and_follows_the_reserve(self):
+        """(RealMemory - MemSpecLimit) // (CPUs - CoreSpecCount x ThreadsPerCore), the
+        least over the partition's nodes; an explicit figure is kept as written."""
+        policy = {"RealMemory": 515616, "CoreSpecCount": 4, "ThreadsPerCore": 1, "MemSpecLimit": 32768}
+        hostvars = {
+            "small": {"slurm_node_policy": policy, "slurm_node_conf": {"CPUs": 80}},
+            "big": {"slurm_node_policy": policy, "slurm_node_conf": {"CPUs": 96}},
+        }
+        groups = {"slurm-master": ["login01"], "slurm-node": ["small", "big"]}
+
+        def memory(nodes, value="auto", big=None, **policy_change):
+            for host in hostvars.values():
+                host["slurm_node_policy"] = {**policy, **policy_change}
+            hostvars["big"]["slurm_node_conf"] = big or {"CPUs": 96}
+            partitions = [{"PartitionName": "gpu", "Nodes": nodes, "DefMemPerCPU": value}]
+            return self.partition(groups=groups, hostvars=hostvars, slurm_partitions=partitions)[
+                "DefMemPerCPU"
+            ]
+
+        self.assertEqual(memory("small"), str(482848 // 76))
+        self.assertEqual(memory("big"), str(482848 // 92))
+        self.assertEqual(memory("small,big"), str(482848 // 92), "the least of its nodes")
+        self.assertEqual(memory("ALL"), str(482848 // 92))
+        self.assertEqual(memory("big", MemSpecLimit=8192), str(507424 // 92), "the reserve moves it")
+        self.assertEqual(
+            memory("big", ThreadsPerCore=2, big={"CPUs": 192}), str(482848 // 184), "reserved cores' threads"
+        )
+        self.assertEqual(memory("big", value=5504), "5504")
+        reserved = {"CPUs": 96, "CoreSpecCount": None, "CPUSpecList": "0-5"}
+        self.assertEqual(memory("big", big=reserved), str(482848 // 90), "CPUSpecList, in whole cores")
+
+    def test_auto_memory_refused_where_it_cannot_be_worked_out(self):
+        groups = {"slurm-master": ["login01"], "slurm-node": ["node01"]}
+        for nodes, conf in (
+            ("node02", {}),
+            ("node01", {"MemSpecLimit": 4096}),
+        ):
+            with self.subTest(nodes=nodes, conf=conf):
+                hostvars = {"node01": {**FACTS, "slurm_node_conf": conf}}
+                partitions = [{"PartitionName": "gpu", "Nodes": nodes, "DefMemPerCPU": "auto"}]
+                with self.assertRaisesRegex(Exception, "partition gpu"):
+                    self.partition(groups=groups, hostvars=hostvars, slurm_partitions=partitions)
 
 
 if __name__ == "__main__":

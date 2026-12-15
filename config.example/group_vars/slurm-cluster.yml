@@ -57,7 +57,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 # gres.conf lines in slurm_gres).
 #slurm_node_policy: {NodeAddr: "{{ ansible_host }}", CoreSpecCount: 4}  # example
 #slurm_partition_conf: {MaxTime: 7-00:00:00}  # example
-#slurm_partitions: [{PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8}]  # example
+#slurm_partitions: [{PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8, DefMemPerCPU: auto}]  # example
 # Files beside slurm.conf that another tool of the site edits, read at its end
 # (Include <name>, bare names: docs/slurm-cluster/slurm-conf.md).
 #slurm_conf_includes: []

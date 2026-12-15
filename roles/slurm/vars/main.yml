@@ -166,8 +166,9 @@ _slurm_core_cpus: >-
 # its nodes keep cores for their GPUs. The submit policy refuses with the reason what
 # slurmctld would refuse without one (job_submit.lua PARTITION_CORES).
 _slurm_partition_cores: >-
-  {{ hostvars | slurm_partition_cores(groups | machines('slurm-node'), slurm_partitions,
-     slurm_partition_conf_defaults | combine(slurm_partition_conf), slurm_manage_gpus) }}
+  {{ hostvars | slurm_node_records(groups | machines('slurm-node'), slurm_manage_gpus, slurm_tmp_disk,
+                                   slurm_nodes_local | default({}), complete=false)
+     | slurm_partition_cores(slurm_partitions, slurm_partition_conf_defaults | combine(slurm_partition_conf)) }}
 # Each partition's DefCpuPerGPU as slurm.conf gives it: its own setting over the
 # partitions' shared ones (slurm_partition_conf_defaults, slurm_partition_conf), else
 # slurm.conf's own DefCpuPerGPU; a partition with neither is left out. The submit policy
