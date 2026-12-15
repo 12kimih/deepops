@@ -7,8 +7,8 @@
 #   uv run ansible-playbook -K playbooks/utilities/retire-local-accounts.yml -l <host> --check
 #   uv run ansible-playbook -K playbooks/utilities/retire-local-accounts.yml -l <host>
 #
-# Any host reading LDAP may hold such copies (the account source does: roles/people made
-# them); one reading another directory stops the run.
+# Any host reading LDAP may hold such copies (the account source does: roles/people, or
+# the site before deepops, made them); one reading another directory stops the run.
 # Only an entry the directory answers with the same number goes (plugins/filter/
 # directory.py directory_local_leftovers), after a copy of passwd, group, shadow and
 # gshadow is kept under retire_local_accounts_backup. Homes and files stay: the numbers

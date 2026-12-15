@@ -48,9 +48,10 @@ in place: each such entry carries `fixed`, and ldap_tree refuses, before any cha
 declaration that would renumber one (the files on shared storage keep the old number,
 which would become whoever's takes it next). roles/local_accounts refuses the same.
 
-Passwords: with SHADOW (getent_shadow of the account source, while NIS is the source of
-truth) each active person the source holds gets that hash as {CRYPT} (none if it is
-locked there); without it the directory owns passwords (users change them with passwd).
+Passwords: with SHADOW (getent_shadow of the account source, while its NIS maps or local
+accounts are the source of truth) each active person the source holds gets that hash as
+{CRYPT} (none if it is locked there); without it the directory owns passwords (users
+change them with passwd).
 Left people's are always removed.
 
 SERVER names the server the tree is for: "openldap" (slapd with the ppolicy overlay, the

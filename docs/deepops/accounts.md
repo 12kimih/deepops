@@ -370,75 +370,111 @@ The read-only account's password is not in `sssd.conf` but in a snippet beside i
 image holds no secret: `roles/warewulf` moves the snippet to the nodes' runtime overlay
 ([warewulf.md](../slurm-cluster/warewulf.md)).
 
-## Moving from NIS to LDAP
+## Moving to LDAP
 
-The cluster keeps working at every step, and each step is reversible until NIS goes.
-Run each command from `~/deepops`. Preview with `--check` first.
+A cluster whose people are NIS accounts, or local accounts in one host's files (the
+head node's `/etc/passwd` and `/etc/shadow`, copied to the other hosts), moves them into
+the directory with each person's UID, GID, home, shell and password hash. The *account
+source* is the host whose files hold them: the NIS master, or that head node. Nobody is
+locked out at any step: the directory is filled before any host reads it, a host reads
+it before its local copies go, and its local copies go only where the directory answers
+for each name with the same number. Each step has a way back. Run each command from
+`~/deepops`. Preview with `--check` first.
 
-1. **Stand up the directory next to NIS.** In `group_vars/all.yml`, set
-   `ldap_suffix`. In the inventory, add the controller to `[ldap-server]`. In
+0. **The roster says what the accounts are.** Draft it from the account source
+   ([A person's own group](#a-persons-own-group), `people.py import`), and check that
+   every person's UID, own group's GID, shell and home (`<people_home_root>/<login>`)
+   are the ones the source has: the directory serves the roster's.
+
+1. **Stand up the directory on the account source.** In `group_vars/all.yml`, set
+   `ldap_suffix`. In the inventory, add the account source to `[ldap-server]`. In
    `group_vars/ldap-server.yml`, set `ldap_server_password_source: shadow`, so every
-   run copies each person's hash from the NIS master's `/etc/shadow` and users keep
-   their passwords.
+   run copies each person's hash from that host's `/etc/shadow` into the directory as
+   `{CRYPT}<hash>` and users keep their passwords (a SHA-512 crypt hash, `$6$`, binds
+   on slapd and on 389 Directory Server alike; a locked one, `!` or `*`, gives no
+   password). Another LDAP server on that host (one installed by hand) must be gone
+   first, since it holds the ports: keep its configuration and data
+   (`slapcat -n 0`, `slapcat -n 1`) where only root reads them, and stop and remove it.
+   Its own entries are not carried over: the directory holds the roster alone, so a
+   person it held is in the roster already, and anything else stays in the copy.
 
    ```sh
-   uv run ansible-playbook -K playbooks/generic/authentication.yml -l <controller>
+   uv run ansible-playbook -K playbooks/generic/authentication.yml -l <source>
    ```
 
-   On the controller, check that a person's own password binds:
+   On the account source, check that a person's own password binds:
 
    ```sh
-   LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldapwhoami -x -ZZ -H ldap://<controller> -D uid=<login>,ou=people,<suffix> -W
+   LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldapwhoami -x -ZZ -H ldap://<source> -D uid=<login>,ou=people,<suffix> -W
    ```
+
+   Back: clear `ldap_suffix`; no host reads the directory yet.
 
 2. **Canary.** Choose one drained node and set `directory_service: ldap` in its
    `host_vars`. Then run:
 
    ```sh
-   uv run ansible-playbook -K playbooks/generic/authentication.yml -l <node>,<controller>
+   uv run ansible-playbook -K playbooks/generic/authentication.yml -l <node>,<source>
    ```
 
-   On the node, check:
+   SSSD answers after the host's own files (`passwd: files sss`), so the node's local
+   copies still answer first and nothing changes for anyone yet. On the node, check:
 
    - `sssctl domain-status cluster` reports Online.
+   - `getent -s sss passwd <login>` gives the same line as `getent -s files passwd <login>`.
    - `id <admin>` lists the Docker group.
    - `getent netgroup <admin netgroup>` answers.
    - `sudo -v` works as an administrator.
    - An SSH password login works.
    - A job (`srun id`) shows the same groups.
 
-   NIS stays installed on the node, unused. To roll back, delete the host_vars line and
-   rerun; the NIS client takes its `nis` source back.
+   Back: delete the host_vars line; the node's local files answer as before (and the
+   NIS client takes its `nis` source back).
 
 3. **The rest.** Set `directory_service: ldap` in `group_vars/all.yml`, run the same
-   playbook for every node, and check as in step 2.
+   playbook for every host, and check as in step 2. Warewulf nodes read the directory
+   from their image: build it again (`playbooks/provisioning/warewulf-image.yml`) and
+   boot them on it. The image then keeps no account of its own in the people range
+   ([warewulf.md](../slurm-cluster/warewulf.md), Accounts), so the nodes have the
+   server's local copies (while it has them) and the directory's.
 
 4. **Passwords to the directory.** Set `ldap_server_password_source: ldap`. Then retire
-   the controller's local copies of the roster accounts: they shadow the directory, and
-   `passwd` on the controller would change the local password.
+   the account source's local copies of the roster accounts: they shadow the directory,
+   and `passwd` there would change the local password. Any other host that holds copies
+   (one the old setup copied them to) is retired the same way; Warewulf nodes follow the
+   server by themselves, since a change of its account files builds their overlays
+   again (`warewulf_syncuser_rebuild`).
 
    ```sh
-   uv run ansible-playbook -K playbooks/utilities/retire-local-accounts.yml -l <controller> --check
-   uv run ansible-playbook -K playbooks/utilities/retire-local-accounts.yml -l <controller>
+   uv run ansible-playbook -K playbooks/utilities/retire-local-accounts.yml -l <source> --check
+   uv run ansible-playbook -K playbooks/utilities/retire-local-accounts.yml -l <source>
    ```
 
-   An administrator whose local account stays on the controller (the path in when the
-   directory is down, `cluster_sudoers_local_people`) has two passwords: `passwd` there
-   changes the local one only (in common-password `pam_unix`, `[success=2]`, comes first
-   and jumps past `pam_sss` on success), while the compute nodes and Grafana check the
-   directory's. Change that one on the controller with
-   `LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldappasswd -x -ZZ -H ldap://<controller> -D uid=<login>,ou=people,<suffix> -W -A -S`.
+   An administrator whose local account stays on the account source (the path in when
+   the directory is down, `cluster_sudoers_local_people`) has two passwords: `passwd`
+   there changes the local one only (`pam_unix` comes first and ends the password stack
+   on success, before `pam_sss`), while the other hosts and Grafana check the
+   directory's. Change that one with
+   `LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldappasswd -x -ZZ -H ldap://<source> -D uid=<login>,ou=people,<suffix> -W -A -S`.
 
    The playbook keeps a copy of `passwd`, `group`, `shadow` and `gshadow` under
-   `/var/backups/deepops-local-accounts`. It removes an entry only where the directory
-   answers with the same number. It keeps the break-glass administrators, the members of
-   the local `sudo` group. `userdel` also drops a user's subordinate ID ranges
-   (`/etc/subuid`, `/etc/subgid`), which the directory does not serve; the playbook
-   copies them first and puts them back.
+   `/var/backups/deepops-local-accounts/<time>/`. It removes an entry only where the
+   directory answers with the same number. It keeps the break-glass administrators, the
+   members of the local administrators' group (`deepops_admin_group`: `sudo`, `wheel` on
+   the RHEL family), and the groups the roster does not declare (a lab's group stays
+   in the files). `userdel` also drops a user's subordinate ID ranges (`/etc/subuid`,
+   `/etc/subgid`), which the directory does not serve; the playbook copies them first
+   and puts them back. A person still logged in keeps the local copy until a later run.
 
-5. **Retire NIS.** Set `nis_domain: ""` and `nis_server: ""`, and add `nis_client` and
-   `nis_server` to `deepops_component_removals`. Then run `playbooks/slurm-cluster.yml`;
-   its removal phase takes the clients off first, then the master.
+   Back: copy the four files of the newest set back to `/etc` (each is the whole file:
+   check with `diff` that nothing else changed since), and set
+   `ldap_server_password_source: shadow` again. A password changed in the directory
+   since is not in the copy.
+
+5. **Retire NIS** (a NIS cluster). Set `nis_domain: ""` and `nis_server: ""`, and add
+   `nis_client` and `nis_server` to `deepops_component_removals`. Then run
+   `playbooks/slurm-cluster.yml`; its removal phase takes the clients off first, then
+   the master.
 
 ## Logging in between hosts
 

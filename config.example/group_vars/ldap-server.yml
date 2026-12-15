@@ -7,7 +7,8 @@
 
 # Where people's passwords come from: ldap (the directory keeps them; users change them
 # with passwd) or shadow (mirrored each run from this host's /etc/shadow, the account
-# source while NIS still serves, so users keep their passwords through the move).
+# source while NIS or its local accounts still serve, so users keep their passwords
+# through the move: docs/deepops/accounts.md, Moving to LDAP).
 #ldap_server_password_source: ldap
 
 # The password policy of people's accounts (slapo-ppolicy(5) pwdPolicy attributes; empty:
