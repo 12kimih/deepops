@@ -40,5 +40,16 @@ class Reserved(unittest.TestCase):
         self.assertEqual(got, [22078, 22079, 22083, 22090])
 
 
+class Projects(unittest.TestCase):
+    def test_no_shared_space_no_collaboration_folders(self):
+        """A collaboration folder lives in the shared space: where no host has it the bot
+        is given no projects, and so offers no project request (cluster_bot.app)."""
+        cfg = VARS["_cluster_bot_cfg"]["projects"]
+        folders = {"root": "/home/shared/projects"}
+        values = {"_cluster_bot_projects": folders}
+        self.assertEqual(render(cfg, {**values, "_cluster_bot_data_hosts": []}), {})
+        self.assertEqual(render(cfg, {**values, "_cluster_bot_data_hosts": ["nfs1"]}), folders)
+
+
 if __name__ == "__main__":
     unittest.main()

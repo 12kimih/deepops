@@ -64,6 +64,15 @@ _cluster_bot_services:
     playbook: playbooks/slurm-cluster/shared-space.yml
 _cluster_bot_reaches: "{{ _cluster_bot_services | map(attribute='hosts') | flatten | unique }}"
 _cluster_bot_addresses: "{{ hostvars | cluster_addresses(_cluster_bot_reaches, cluster_networks) }}"
+# The collaboration folders as deployed (the Home tab, and whom to tell of a change),
+# where they go, and what a new project's GIDs avoid.
+_cluster_bot_projects:
+  deployed: "{{ shared_projects }}"
+  root: "{{ shared_space_root }}/projects"
+  places: {home: "{{ shared_space_root }}", scratch: "{{ scratch_space_root }}", scratch_stale_days: "{{ scratch_space_stale_days | int }}"}
+  gid_min: "{{ shared_projects_gid_min | int }}"
+  reserved_gids: "{{ directory_groups | map(attribute='gid') | map('int') | list }}"
+  seen: "{{ _cluster_bot_home }}/projects-seen.json"
 _cluster_bot_cfg:
   bot_token_file: "{{ _cluster_bot_tokens.bot }}"
   app_token_file: "{{ _cluster_bot_tokens.app }}"
@@ -149,15 +158,9 @@ _cluster_bot_cfg:
     leaving: "{{ people | people_leaving(people_leave_grace_days) }}"
     grace_days: "{{ people_leave_grace_days | int }}"
     keep_days: "{{ people_leave_keep_days | int }}"
-  # Collaboration folders (roles/shared_space): the projects as deployed (the Home tab, and
-  # whom to tell of a change), and what a new project's GIDs avoid.
-  projects:
-    deployed: "{{ shared_projects }}"
-    root: "{{ shared_space_root }}/projects"
-    places: {home: "{{ shared_space_root }}", scratch: "{{ scratch_space_root }}", scratch_stale_days: "{{ scratch_space_stale_days | int }}"}
-    gid_min: "{{ shared_projects_gid_min | int }}"
-    reserved_gids: "{{ directory_groups | map(attribute='gid') | map('int') | list }}"
-    seen: "{{ _cluster_bot_home }}/projects-seen.json"
+  # Collaboration folders (roles/shared_space): none where no host has the shared space,
+  # so the bot offers no project request there (cluster_bot.app).
+  projects: "{{ _cluster_bot_projects if _cluster_bot_data_hosts | length > 0 else {} }}"
   # Shared data requests (roles/shared_space's service on the home server; no host leaves
   # them off), and the cleanup's notices (cluster_bot.data).
   data:
