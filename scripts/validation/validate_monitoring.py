@@ -108,6 +108,9 @@ SOURCES = {
     "slurm_backup": r"slurm_backup_\w+",
     "slurmctld": r"slurm_\w+",
     "DCGM": r"DCGM_\w+",
+    # node_exporter's mountstats, one series per NFS mount: none on a cluster that mounts
+    # no NFS (its storage GPFS or Lustre), where nothing reading it is missing.
+    "nfs_mounts": r"node_mountstats_nfs_\w+",
     "node": r"node_\w+",
     "ipmi": r"ipmi_\w+",
     "os_updates": r"os_updates_\w+",
@@ -139,10 +142,13 @@ SOURCES = {
     # Each watched NFS mount's latency thresholds, the textfile each prometheus.yml run
     # writes (prometheus_nfs_client_slow_ms, _stall_ms and _stall_hosts, rules io-usage.yml).
     "nfs_client_slow": r"deepops_nfs_client_(slow|stall)_\w+",
-    # Each measured disk's cost model, the I/O rule's share and its basis, the textfile
-    # each prometheus.yml run writes from io_fairness_models, slurm_usage_report_io_share
-    # and slurm_usage_report_io_basis (rules io-usage.yml: disk time).
-    "io_cost_model": r"deepops_io_(cost_seconds|sequential_bytes|heavy_share|heavy_slow_nodes|basis_measured)",
+    # Each measured disk's cost model, the textfile each prometheus.yml run writes from
+    # io_fairness_models (rules io-usage.yml: disk time): one series per measured mount,
+    # none on a cluster that measures none (no NFS server's disks).
+    "io_cost_model": r"deepops_io_cost_seconds",
+    # The I/O rule's share and its basis and the size a read counts as sequential, the
+    # same run's (slurm_usage_report_io_share, slurm_usage_report_io_basis): always written.
+    "io_rule": r"deepops_io_(sequential_bytes|heavy_share|heavy_slow_nodes|basis_measured)",
     # Each job's disk time on each measured mount on each basis, recorded by the rules
     # each prometheus.yml run renders per mount (roles/prometheus templates/rules/io-mounts.yml).
     "io_mounts": r"job_mount:disk_seconds_(estimated|measured):rate5m",
@@ -177,6 +183,11 @@ SOURCES = {
     # host_evidence, egress_metrics).
     "rule_ended": r"rule_ended_timestamp_seconds",
     "maintenance_window": r"maintenance_window_\w+",  # a window's state (roles/maintenance_window)
+    # The disk under each measured mount and the services' I/O on it (roles/io_usage): one
+    # series per measured mount, none where io_fairness_models names none.
+    "io_usage_mounts": r"io_usage_(device_mount|service_\w+)",
+    # The disk time iocost charged a login: only on a disk iocost shares (roles/io_fairness).
+    "iocost": r"io_usage_login_cost_seconds_total",
     "io_usage": r"io_usage_\w+",  # each job's and login's I/O (roles/io_usage)
     "io_fairness": r"io_fairness_\w+",  # whether iocost shares a disk (roles/io_fairness)
     "power_policy": r"power_policy_\w+",  # the hosts' power settings held at performance (roles/power_policy)

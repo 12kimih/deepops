@@ -278,6 +278,131 @@ tests:
               summary: "/ on n1 is over 97% full"
               description: "Writes will start failing: free space now (its largest users, or `du -xh --max-depth=2 / 2>/dev/null | sort -h | tail` on n1)."
 
+  # A GPFS home on every host was one host alert per host for the same filesystem: a
+  # shared filesystem is judged once, by its clients' least free, and no host's alert.
+  - name: a shared filesystem fires once for every host that mounts it, no host alert
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{host="n1", instance="n1:9100", mountpoint="/home", fstype="gpfs", device="fshome"}'
+        values: '5x15'
+      - series: 'node_filesystem_size_bytes{host="n1", instance="n1:9100", mountpoint="/home", fstype="gpfs", device="fshome"}'
+        values: '100x15'
+      - series: 'node_filesystem_files_free{host="n1", instance="n1:9100", mountpoint="/home", fstype="gpfs", device="fshome"}'
+        values: '2x15'
+      - series: 'node_filesystem_files{host="n1", instance="n1:9100", mountpoint="/home", fstype="gpfs", device="fshome"}'
+        values: '100x15'
+      - series: 'node_filesystem_readonly{host="n1", instance="n1:9100", mountpoint="/home", fstype="gpfs", device="fshome"}'
+        values: '0x15'
+      - series: 'node_filesystem_avail_bytes{host="n2", instance="n2:9100", mountpoint="/home", fstype="gpfs", device="fshome"}'
+        values: '4x15'
+      - series: 'node_filesystem_size_bytes{host="n2", instance="n2:9100", mountpoint="/home", fstype="gpfs", device="fshome"}'
+        values: '100x15'
+      - series: 'node_filesystem_files_free{host="n2", instance="n2:9100", mountpoint="/home", fstype="gpfs", device="fshome"}'
+        values: '3x15'
+      - series: 'node_filesystem_files{host="n2", instance="n2:9100", mountpoint="/home", fstype="gpfs", device="fshome"}'
+        values: '100x15'
+      - series: 'node_filesystem_readonly{host="n2", instance="n2:9100", mountpoint="/home", fstype="gpfs", device="fshome"}'
+        values: '0x15'
+      - series: 'node_filesystem_avail_bytes{host="n1", instance="n1:9100", mountpoint="/data", fstype="gpfs", device="fsdata"}'
+        values: '2x15'
+      - series: 'node_filesystem_size_bytes{host="n1", instance="n1:9100", mountpoint="/data", fstype="gpfs", device="fsdata"}'
+        values: '100x15'
+      - series: 'node_filesystem_files_free{host="n1", instance="n1:9100", mountpoint="/data", fstype="gpfs", device="fsdata"}'
+        values: '50x15'
+      - series: 'node_filesystem_files{host="n1", instance="n1:9100", mountpoint="/data", fstype="gpfs", device="fsdata"}'
+        values: '100x15'
+      - series: 'node_filesystem_readonly{host="n1", instance="n1:9100", mountpoint="/data", fstype="gpfs", device="fsdata"}'
+        values: '0x15'
+      - series: 'node_filesystem_avail_bytes{host="n2", instance="n2:9100", mountpoint="/data", fstype="gpfs", device="fsdata"}'
+        values: '2x15'
+      - series: 'node_filesystem_size_bytes{host="n2", instance="n2:9100", mountpoint="/data", fstype="gpfs", device="fsdata"}'
+        values: '100x15'
+      - series: 'node_filesystem_files_free{host="n2", instance="n2:9100", mountpoint="/data", fstype="gpfs", device="fsdata"}'
+        values: '50x15'
+      - series: 'node_filesystem_files{host="n2", instance="n2:9100", mountpoint="/data", fstype="gpfs", device="fsdata"}'
+        values: '100x15'
+      - series: 'node_filesystem_readonly{host="n2", instance="n2:9100", mountpoint="/data", fstype="gpfs", device="fsdata"}'
+        values: '0x15'
+      - series: 'disk_quota_used_bytes{host="n1", filesystem="/home", user="alice"}'
+        values: '2147483648x15'
+      - series: 'disk_quota_used_bytes{host="n2", filesystem="/home", user="alice"}'
+        values: '3221225472x15'
+      - series: 'disk_quota_used_bytes{host="n1", filesystem="/home", user="bob"}'
+        values: '1073741824x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: HostDiskAlmostFull
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: HostDiskFull
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: HostInodesAlmostExhausted
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: SharedFilesystemAlmostFull
+        exp_alerts:
+          - exp_labels: {severity: warning, fstype: gpfs, device: fsdata, mountpoint: "/data"}
+            exp_annotations:
+              evidence: "Free: 2%. Bytes free: 2B. Used more in the last hour: -0B. Hosts mounting it: 2. Largest users: no data."
+              dashboard: "d/node-exporter-hosts?"
+              summary: "/data (gpfs, shared) is over 90% full"
+              description: "Writes fail on every host that mounts it once it is full: ask its largest users to clean up, or read what grows in the storage's own usage report (a du of a large shared filesystem takes hours)."
+          - exp_labels: {severity: warning, fstype: gpfs, device: fshome, mountpoint: "/home"}
+            exp_annotations:
+              evidence: "Free: 4%. Bytes free: 4B. Used more in the last hour: -0B. Hosts mounting it: 2. Largest users: alice 3GiB, bob 1GiB."
+              dashboard: "d/node-exporter-hosts?"
+              summary: "/home (gpfs, shared) is over 90% full"
+              description: "Writes fail on every host that mounts it once it is full: ask its largest users to clean up, or read what grows in the storage's own usage report (a du of a large shared filesystem takes hours)."
+      - eval_time: 12m
+        alertname: SharedFilesystemFull
+        exp_alerts:
+          - exp_labels: {severity: critical, fstype: gpfs, device: fsdata, mountpoint: "/data"}
+            exp_annotations:
+              evidence: "Free: 2%. Bytes free: 2B. Used more in the last hour: -0B. Hosts mounting it: 2. Largest users: no data."
+              dashboard: "d/node-exporter-hosts?"
+              summary: "/data (gpfs, shared) is over 97% full"
+              description: "Writes will start failing on every host that mounts it: free space now (its largest users, or the storage's own usage report)."
+      - eval_time: 12m
+        alertname: SharedFilesystemInodesAlmostExhausted
+        exp_alerts:
+          - exp_labels: {severity: warning, fstype: gpfs, device: fshome, mountpoint: "/home"}
+            exp_annotations:
+              evidence: "Inodes free: 2%. Inodes left: 2. Hosts mounting it: 2. Most files: no data."
+              dashboard: "d/node-exporter-hosts?"
+              summary: "/home (gpfs, shared) has under 5% inodes left"
+              description: "Many small files: new files fail on every host that mounts it. The evidence names who holds the most where its users are counted."
+
+  # One client mounting it read-only leaves it writable: the others write.
+  - name: a shared filesystem filling up fires once
+    interval: 5m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{host="n1", instance="n1:9100", mountpoint="/home", fstype="lustre", device="mgs@tcp:/home"}'
+        values: '20-0.1x100'
+      - series: 'node_filesystem_avail_bytes{host="n2", instance="n2:9100", mountpoint="/home", fstype="lustre", device="mgs@tcp:/home"}'
+        values: '20-0.1x100'
+      - series: 'node_filesystem_size_bytes{host="n1", instance="n1:9100", mountpoint="/home", fstype="lustre", device="mgs@tcp:/home"}'
+        values: '100x100'
+      - series: 'node_filesystem_size_bytes{host="n2", instance="n2:9100", mountpoint="/home", fstype="lustre", device="mgs@tcp:/home"}'
+        values: '100x100'
+      - series: 'node_filesystem_readonly{host="n1", instance="n1:9100", mountpoint="/home", fstype="lustre", device="mgs@tcp:/home"}'
+        values: '0x100'
+      - series: 'node_filesystem_readonly{host="n2", instance="n2:9100", mountpoint="/home", fstype="lustre", device="mgs@tcp:/home"}'
+        values: '1x100'
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: HostDiskFillingUp
+        exp_alerts: []
+      - eval_time: 7h
+        alertname: SharedFilesystemFillingUp
+        exp_alerts:
+          - exp_labels: {severity: warning, fstype: lustre, device: "mgs@tcp:/home", mountpoint: "/home"}
+            exp_annotations:
+              evidence: "Bytes free: 11.6B. Used more in the last hour: 1.22B. Hosts mounting it: 2. Largest users: no data."
+              dashboard: "d/node-exporter-hosts?"
+              summary: "/home (lustre, shared) will fill within 24h"
+              description: "Every host that mounts it fails its writes then: the evidence names its largest users where they are counted; else the storage's own usage report."
+
   - name: XIDs from user programs are ignored, hardware XIDs alert, a repeat too
     interval: 1m
     input_series:

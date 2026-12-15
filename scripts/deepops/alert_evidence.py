@@ -298,6 +298,44 @@ def inode_users(filesystem="mountpoint"):
                 "{user} {value:si}", by=("host", filesystem), ordered=True)  # fmt: skip
 
 
+# A shared filesystem's, once across its hosts (rules host.yml shared-filesystems): by its
+# device and mount point, no host.
+SHARED = ("device", "mountpoint")
+
+
+def shared_free():
+    return rows("Bytes free", "mount:shared_avail_bytes:min{device=%q, mountpoint=%q}", "{value:bytes}",
+                by=SHARED)  # fmt: skip
+
+
+def shared_growth():
+    return rows("Used more in the last hour", "-delta(mount:shared_avail_bytes:min{device=%q, mountpoint=%q}[1h])",
+                "{value:bytes}", by=SHARED)  # fmt: skip
+
+
+def shared_inodes():
+    return rows(
+        "Inodes left", "mount:shared_files_free:min{device=%q, mountpoint=%q}", "{value:si}", by=SHARED
+    )
+
+
+def shared_hosts():
+    return rows("Hosts mounting it", "mount:shared_hosts:count{device=%q, mountpoint=%q}", "{value:count}",
+                by=SHARED)  # fmt: skip
+
+
+def shared_users():
+    """The largest users of a shared filesystem whose users are counted (roles/disk_quota),
+    each by their largest count on any host."""
+    return rows("Largest users", "sort_desc(topk(5, max by (user) (disk_quota_used_bytes{filesystem=%q})))",
+                "{user} {value:bytes}", by="mountpoint", ordered=True)  # fmt: skip
+
+
+def shared_inode_users():
+    return rows("Most files", "sort_desc(topk(5, max by (user) (disk_quota_used_inodes{filesystem=%q})))",
+                "{user} {value:si}", by="mountpoint", ordered=True)  # fmt: skip
+
+
 def siblings(alert, row, by="host"):
     """The same alert's other instances for the same BY label: one item or many."""
     return rows(f"{alert} for it now", f'ALERTS{{alertname="{alert}", {by}=%q}}', row, by=by)
@@ -384,6 +422,7 @@ def pending_updates():
 FRAGMENTS = {f.__name__: f for f in (
     fact, rows, items_on, units, booted, stale, never, slurm_node, node_jobs, gpu_holder, gpu_last_holder,
     gpu_state, gpu_outside, memory_users, unit_result, gpu_temperatures, disk_free, disk_growth, disk_users, inode_users, siblings, spread,
+    shared_free, shared_growth, shared_inodes, shared_hosts, shared_users, shared_inode_users,
     raid_drives, bmc_sensors, pending_updates, io_load, io_services, journal_wait,
 )}  # fmt: skip
 
@@ -409,7 +448,7 @@ def gpus(host="host"):
 
 
 def storage():
-    """NFS and disks."""
+    """Storage I/O: NFS and disks, or Disks on a cluster without NFS (grafana_dashboard_forms)."""
     return _dashboard("storage-io")
 
 

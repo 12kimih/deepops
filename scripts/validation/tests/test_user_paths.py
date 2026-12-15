@@ -873,10 +873,16 @@ class JobOutput(unittest.TestCase):
                 )
                 self.assertEqual(done.returncode, rc, login)
 
-    def test_an_nfs_tmp_fails(self):
+    def test_a_shared_tmp_fails(self):
+        """Any shared filesystem of the one list (fstypes.py), not NFS alone: a job's /tmp
+        on GPFS is every node's."""
         judge = vup.STEPS["job_tmp"].func
-        with self.assertRaises(vup.Fail):
-            judge(None, "fstype=nfs4\nown=1\nwritable=1", 0)
+        for fstype in ("nfs4", "nfs", "gpfs", "lustre", "fuse.sshfs"):
+            with self.subTest(fstype=fstype), self.assertRaises(vup.Fail):
+                judge(None, f"fstype={fstype}\nown=1\nwritable=1", 0)
+        for fstype in ("xfs", "ext4", "tmpfs"):
+            with self.subTest(fstype=fstype):
+                judge(None, f"fstype={fstype}\nown=1\nwritable=1", 0)
 
     def test_the_gpu_allocation_is_the_partition_default(self):
         text = "AllocTRES=cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1\nDefCpuPerGPU=10\nDefMemPerCPU=5504\ngpus=1"

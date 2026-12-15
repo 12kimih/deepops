@@ -138,7 +138,8 @@ disk_quota_filesystems:
 
 `HostDiskAlmostFull`, `HostDiskFull` and `HostDiskFillingUp` on a filesystem whose users
 are counted name its five largest users (`disk_quota_used_bytes`), so the administrators
-know whom to ask without a `du` of a full disk.
+know whom to ask without a `du` of a full disk; on a shared one (GPFS, Lustre) the
+`SharedFilesystem*` alerts do, each user by their largest count on any host.
 
 ## Announced first, enforced from a day
 

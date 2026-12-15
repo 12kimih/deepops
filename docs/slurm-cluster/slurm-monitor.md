@@ -452,7 +452,7 @@ hosts it fires on; a firing message lists only what still fires), says any chang
 administrators act on the first notice, and an hourly repeat only rang again), and
 suppresses every other alert on a host while `HostDown` fires for it (and a symptom
 while its cause fires: `NfsClientSlow` and `NfsServerSlow` under `NfsClientStalled`, a filling disk under
-`HostDiskFull`).
+`HostDiskFull`, a filling shared filesystem under `SharedFilesystemFull`).
 
 An alert reaches only whoever can act on it, by its `class` label:
 
@@ -613,8 +613,15 @@ cause holds longer, each named with its hold and why in the same test
 (`KEEP_FIRING_EPISODE`): `NfsClientStalled` for `6h`, so a run of stalls is one message
 and not a call to the administrators at each, and its resolved notice comes six hours
 after the last stall; `NfsClientSlow`, which it suppresses, is quiet that long too. The
-node exporters' filesystem collector also leaves network filesystems out (`node_exporter_fs_types_exclude`): statfs on an NFS mount blocks
-while its server stalls, which is what timed the scrapes out. Each notice lists every alert it
+node exporters' filesystem collector also leaves the served filesystems out (NFS, SMB, FUSE:
+`node_exporter_fs_types_exclude`): statfs on an NFS mount blocks while its server stalls,
+which is what timed the scrapes out. It keeps the parallel ones (GPFS, Lustre, BeeGFS,
+CephFS), which no server of the cluster's reports. The kinds are one list,
+`plugins/module_utils/fstypes.py`, which the exporter's exclusion, the alert rules' fstype
+matchers and the GPU node dashboard all read: the host disk alerts (`HostDisk*`,
+`HostInodesAlmostExhausted`) judge a host's own disks only, and a shared filesystem fires
+once however many hosts mount it (`SharedFilesystem*`, by its type, device and mount
+point, from its clients' least free). Each notice lists every alert it
 carries, firing ones with when they started and resolved ones with when they fired and
 ended (Slack date tokens, in each reader's time zone). The channel is
 `slack_alert_channel` (`roles/slack_defaults`), read by all of them: the administrators'

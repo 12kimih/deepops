@@ -9,6 +9,8 @@ entries | mount_atime(policy, declared) -> {mount point: options} with only the
     access-time option of each entry's options set to the policy's
 fstype | network_fstype -> whether another host serves it, or many share it
     (plugins/module_utils/fstypes.py, the one list, which cluster_tools ships too)
+"served" | fstype_patterns -> the served kinds and every FUSE type, as regular
+    expressions (node_exporter_fs_types_exclude)
 
 The deepest mount at or above the path, by whole path components: /var/tmpfoo is
 not under /var/tmp. The path need not exist yet. Tools that check a filesystem by
@@ -25,7 +27,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
-from fstypes import NETWORK_FSTYPES, network_fstype  # noqa: E402,F401  (NETWORK_FSTYPES: for callers)
+from fstypes import FUSE_PATTERN, NETWORK_FSTYPES, SERVED_FSTYPES, network_fstype  # noqa: E402,F401
 
 
 def _parts(path):
@@ -149,6 +151,15 @@ def mount_atime(entries, policy, declared=None):
     return out
 
 
+def fstype_patterns(kind):
+    """The filesystem types of KIND as regular expressions, each matched whole: "served"
+    (another host serves it, fstypes.SERVED_FSTYPES) with every FUSE type. What
+    node_exporter leaves out of its filesystem collector (node_exporter_fs_types_exclude)."""
+    if kind != "served":
+        raise ValueError(f"fstype_patterns knows the served kind only, not {kind!r}")
+    return [*SERVED_FSTYPES, FUSE_PATTERN]
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -158,4 +169,5 @@ class FilterModule:
             "mount_options_pending": mount_options_pending,
             "mount_atime": mount_atime,
             "network_fstype": network_fstype,
+            "fstype_patterns": fstype_patterns,
         }

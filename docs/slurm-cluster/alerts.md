@@ -636,7 +636,7 @@ Writes fail once it is full: ask its largest users to clean up, or find what gro
 
 Evidence: Free, Bytes free, Used more in the last hour, Largest users.
 
-Why: A disk whose users are counted (roles/disk_quota) names its largest ones in the evidence of each of the three: who to ask, without a du of a full disk.
+Why: A host's own disks only: a network or parallel filesystem (fstype, the one list in plugins/module_utils/fstypes.py) is no host's, and every host mounting a GPFS home fired for it at once; SharedFilesystem* judge those, once per filesystem. A disk whose users are counted (roles/disk_quota) names its largest ones in the evidence of each of the three: who to ask, without a du of a full disk.
 
 ### HostDiskFull
 
@@ -683,6 +683,42 @@ Why: An NFS share of fstab still unmounted after the client's retry timer has tr
 Many small files: `du --inodes -x --max-depth=2 {mountpoint} 2>/dev/null | sort -n | tail` on {host} finds where.
 
 Evidence: Inodes free, Inodes left, Most files.
+
+### SharedFilesystemAlmostFull
+
+{mountpoint} ({fstype}, shared) is over 90% full (severity `warning`, after `10m`)
+
+Writes fail on every host that mounts it once it is full: ask its largest users to clean up, or read what grows in the storage's own usage report (a du of a large shared filesystem takes hours).
+
+Evidence: Free, Bytes free, Used more in the last hour, Hosts mounting it, Largest users.
+
+Why: A shared filesystem (GPFS, Lustre, BeeGFS, CephFS: the parallel kinds node_exporter collects on every client) once, however many hosts mount it: its clients' least free (the shared-filesystems group), not each host's view. The users of a counted one (roles/disk_quota) are named by their largest count on any host.
+
+### SharedFilesystemFull
+
+{mountpoint} ({fstype}, shared) is over 97% full (severity `critical`, after `5m`)
+
+Writes will start failing on every host that mounts it: free space now (its largest users, or the storage's own usage report).
+
+Evidence: Free, Bytes free, Used more in the last hour, Hosts mounting it, Largest users.
+
+### SharedFilesystemFillingUp
+
+{mountpoint} ({fstype}, shared) will fill within 24h (severity `warning`, after `1h`)
+
+Every host that mounts it fails its writes then: the evidence names its largest users where they are counted; else the storage's own usage report.
+
+Evidence: Bytes free, Used more in the last hour, Hosts mounting it, Largest users.
+
+Why: Both trends, as HostDiskFillingUp's: a step is no trend.
+
+### SharedFilesystemInodesAlmostExhausted
+
+{mountpoint} ({fstype}, shared) has under 5% inodes left (severity `warning`, after `10m`)
+
+Many small files: new files fail on every host that mounts it. The evidence names who holds the most where its users are counted.
+
+Evidence: Inodes free, Inodes left, Hosts mounting it, Most files.
 
 ### HostMemoryExhausted
 

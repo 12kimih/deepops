@@ -88,6 +88,21 @@ class Checks(unittest.TestCase):
         self.assertEqual(vm.source("slurm_backup_last_status"), "slurm_backup")
         self.assertEqual(vm.source("prometheus_tsdb_compactions_failed_total"), "prometheus")
 
+    def test_a_cluster_without_nfs_is_asked_for_no_nfs_metric(self):
+        """A cluster on GPFS reported every NFS mount statistic and measured-disk series
+        the rules read as missing: node_exporter writes those only where an NFS mount, a
+        measured mount (io_fairness_models) or iocost is."""
+        names = {"node_uname_info", "up", "io_usage_job_read_bytes_total", "deepops_io_heavy_share"}
+        missing = vm.check(FakePrometheus(names, {WATCHDOG: [{}]}))["metrics"]["detail"]["missing"]
+        for metric in ("node_mountstats_nfs_total_read_bytes_total", "deepops_io_cost_seconds",
+                       "io_usage_device_mount", "io_usage_login_cost_seconds_total"):  # fmt: skip
+            self.assertNotIn(metric, missing)
+        self.assertIn("node_filesystem_avail_bytes", missing, "node_exporter's own names stay one source")
+        # Where the cluster mounts NFS, a mount statistic missing beside the others is a gap.
+        names |= {"node_mountstats_nfs_total_read_bytes_total"}
+        missing = vm.check(FakePrometheus(names, {WATCHDOG: [{}]}))["metrics"]["detail"]["missing"]
+        self.assertIn("node_mountstats_nfs_operations_requests_total", missing)
+
     def test_a_brace_or_bracket_inside_a_string_closes_no_selector(self):
         expr = 'unit_state{name=~"user@[0-9]{1,3}[.]service", state="active"} == 1 unless on (name) allowed'
         self.assertEqual(sorted(vm.metric_names(expr)), ["allowed", "unit_state"])

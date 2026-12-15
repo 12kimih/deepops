@@ -79,6 +79,10 @@ inhibit_rules:
   - source_matchers: ['alertname="HostDiskAlmostFull"']
     target_matchers: ['alertname="NfsExportFilling"']
     equal: [host, mountpoint]
+  # The same of a shared filesystem, which has no host: one per device and mount point.
+  - source_matchers: ['alertname="SharedFilesystemFull"']
+    target_matchers: ['alertname=~"SharedFilesystemAlmostFull|SharedFilesystemFillingUp"']
+    equal: [device, mountpoint]
   # A mount stalled on many nodes is also slow on each: the stall is the message.
   - source_matchers: ['alertname="NfsClientStalled"']
     target_matchers: ['alertname=~"NfsClientSlow|NfsServerSlow"']

@@ -1,5 +1,26 @@
 ---
 groups:
+  # Each shared filesystem once (fstype, device, mountpoint), across the hosts that mount
+  # it: node_exporter reports a parallel one (GPFS, Lustre, BeeGFS, CephFS) on every
+  # client and leaves the served ones out (roles/prometheus-node-exporter). The types are
+  # the one list's (plugins/module_utils/fstypes.py SHARED_PROMQL; tests/monitoring
+  # test_filesystem_types holds every matcher to it). The clients' views differ by the
+  # moment each asked: the least free and the most size is the worst of them, and it is
+  # writable while one client mounts it so.
+  - name: shared-filesystems
+    rules:
+      - record: mount:shared_avail_bytes:min
+        expr: min by (fstype, device, mountpoint) (node_filesystem_avail_bytes{fstype=~"nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"})
+      - record: mount:shared_size_bytes:max
+        expr: max by (fstype, device, mountpoint) (node_filesystem_size_bytes{fstype=~"nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"})
+      - record: mount:shared_files_free:min
+        expr: min by (fstype, device, mountpoint) (node_filesystem_files_free{fstype=~"nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"})
+      - record: mount:shared_files:max
+        expr: max by (fstype, device, mountpoint) (node_filesystem_files{fstype=~"nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"})
+      - record: mount:shared_readonly:min
+        expr: min by (fstype, device, mountpoint) (node_filesystem_readonly{fstype=~"nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"})
+      - record: mount:shared_hosts:count
+        expr: count by (fstype, device, mountpoint) (node_filesystem_size_bytes{fstype=~"nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"})
   - name: host
     rules:
       # roles/journald: the system journal sized for journald_retention_days, measured by
@@ -67,11 +88,14 @@ groups:
           #   rows('Rule age', 'deepops_tmpfiles_age_seconds{host=%q, path=%q}', '{value:duration}', by=('host', 'path'))
           evidence: "Oldest entry: {{ with printf `time() - tmpfiles_entries_since_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Rule age: {{ with printf `deepops_tmpfiles_age_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
-      # A disk whose users are counted (roles/disk_quota) names its largest ones in the
-      # evidence of each of the three: who to ask, without a du of a full disk.
+      # A host's own disks only: a network or parallel filesystem (fstype, the one list in
+      # plugins/module_utils/fstypes.py) is no host's, and every host mounting a GPFS home
+      # fired for it at once; SharedFilesystem* judge those, once per filesystem. A disk
+      # whose users are counted (roles/disk_quota) names its largest ones in the evidence
+      # of each of the three: who to ask, without a du of a full disk.
       - alert: HostDiskAlmostFull
         expr: |
-          node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|nfs.*|fuse.*"}
+          node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"}
             / node_filesystem_size_bytes < 0.10
           and node_filesystem_readonly == 0
         for: 10m
@@ -91,7 +115,7 @@ groups:
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostDiskFull
         expr: |
-          node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|nfs.*|fuse.*"}
+          node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"}
             / node_filesystem_size_bytes < 0.03
           and node_filesystem_readonly == 0
         for: 5m
@@ -113,7 +137,7 @@ groups:
       # for six hours, while the last hour's is flat an hour after it.
       - alert: HostDiskFillingUp
         expr: |
-          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|nfs.*|fuse.*"}[6h], 24 * 3600) < 0
+          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"}[6h], 24 * 3600) < 0
           and predict_linear(node_filesystem_avail_bytes[1h], 24 * 3600) < 0
           and node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.25
           and node_filesystem_readonly == 0
@@ -171,7 +195,7 @@ groups:
           dashboard: "d/storage-io?"
       - alert: HostInodesAlmostExhausted
         expr: |
-          node_filesystem_files_free{fstype!~"tmpfs|overlay|squashfs|ramfs|nfs.*|fuse.*"}
+          node_filesystem_files_free{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?"}
             / node_filesystem_files < 0.05
           and node_filesystem_readonly == 0
         for: 10m
@@ -186,6 +210,88 @@ groups:
           #   rows('Inodes left', 'node_filesystem_files_free{host=%q, mountpoint=%q}', '{value:si}', by=('host', 'mountpoint'));
           #   inode_users()
           evidence: "Inodes free: {{ $value | humanizePercentage }}. Inodes left: {{ with printf `node_filesystem_files_free{host=%q, mountpoint=%q}` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}. Most files: {{ with printf `sort_desc(topk(5, disk_quota_used_inodes{host=%q, filesystem=%q}))` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A shared filesystem (GPFS, Lustre, BeeGFS, CephFS: the parallel kinds node_exporter
+      # collects on every client) once, however many hosts mount it: its clients' least
+      # free (the shared-filesystems group), not each host's view. The users of a counted one
+      # (roles/disk_quota) are named by their largest count on any host.
+      - alert: SharedFilesystemAlmostFull
+        expr: |
+          mount:shared_avail_bytes:min / mount:shared_size_bytes:max < 0.10
+          and mount:shared_readonly:min == 0
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.mountpoint }} ({{ $labels.fstype }}, shared) is over 90% full"
+          description: >-
+            Writes fail on every host that mounts it once it is full: ask its largest
+            users to clean up, or read what grows in the storage's own usage report
+            (a du of a large shared filesystem takes hours).
+          # evidence: fact('Free: {value:percent}');
+          #   shared_free();
+          #   shared_growth();
+          #   shared_hosts();
+          #   shared_users()
+          evidence: "Free: {{ $value | humanizePercentage }}. Bytes free: {{ with printf `mount:shared_avail_bytes:min{device=%q, mountpoint=%q}` $labels.device $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Used more in the last hour: {{ with printf `-delta(mount:shared_avail_bytes:min{device=%q, mountpoint=%q}[1h])` $labels.device $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Hosts mounting it: {{ with printf `mount:shared_hosts:count{device=%q, mountpoint=%q}` $labels.device $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Largest users: {{ with printf `sort_desc(topk(5, max by (user) (disk_quota_used_bytes{filesystem=%q})))` $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: SharedFilesystemFull
+        expr: |
+          mount:shared_avail_bytes:min / mount:shared_size_bytes:max < 0.03
+          and mount:shared_readonly:min == 0
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.mountpoint }} ({{ $labels.fstype }}, shared) is over 97% full"
+          description: >-
+            Writes will start failing on every host that mounts it: free space now (its
+            largest users, or the storage's own usage report).
+          # evidence: fact('Free: {value:percent}');
+          #   shared_free();
+          #   shared_growth();
+          #   shared_hosts();
+          #   shared_users()
+          evidence: "Free: {{ $value | humanizePercentage }}. Bytes free: {{ with printf `mount:shared_avail_bytes:min{device=%q, mountpoint=%q}` $labels.device $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Used more in the last hour: {{ with printf `-delta(mount:shared_avail_bytes:min{device=%q, mountpoint=%q}[1h])` $labels.device $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Hosts mounting it: {{ with printf `mount:shared_hosts:count{device=%q, mountpoint=%q}` $labels.device $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Largest users: {{ with printf `sort_desc(topk(5, max by (user) (disk_quota_used_bytes{filesystem=%q})))` $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # Both trends, as HostDiskFillingUp's: a step is no trend.
+      - alert: SharedFilesystemFillingUp
+        expr: |
+          predict_linear(mount:shared_avail_bytes:min[6h], 24 * 3600) < 0
+          and predict_linear(mount:shared_avail_bytes:min[1h], 24 * 3600) < 0
+          and mount:shared_avail_bytes:min / mount:shared_size_bytes:max < 0.25
+          and mount:shared_readonly:min == 0
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.mountpoint }} ({{ $labels.fstype }}, shared) will fill within 24h"
+          description: >-
+            Every host that mounts it fails its writes then: the evidence names its
+            largest users where they are counted; else the storage's own usage report.
+          # evidence: shared_free();
+          #   shared_growth();
+          #   shared_hosts();
+          #   shared_users()
+          evidence: "Bytes free: {{ with printf `mount:shared_avail_bytes:min{device=%q, mountpoint=%q}` $labels.device $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Used more in the last hour: {{ with printf `-delta(mount:shared_avail_bytes:min{device=%q, mountpoint=%q}[1h])` $labels.device $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Hosts mounting it: {{ with printf `mount:shared_hosts:count{device=%q, mountpoint=%q}` $labels.device $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Largest users: {{ with printf `sort_desc(topk(5, max by (user) (disk_quota_used_bytes{filesystem=%q})))` $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: SharedFilesystemInodesAlmostExhausted
+        expr: |
+          mount:shared_files_free:min / mount:shared_files:max < 0.05
+          and mount:shared_readonly:min == 0
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.mountpoint }} ({{ $labels.fstype }}, shared) has under 5% inodes left"
+          description: >-
+            Many small files: new files fail on every host that mounts it. The evidence
+            names who holds the most where its users are counted.
+          # evidence: fact('Inodes free: {value:percent}');
+          #   shared_inodes();
+          #   shared_hosts();
+          #   shared_inode_users()
+          evidence: "Inodes free: {{ $value | humanizePercentage }}. Inodes left: {{ with printf `mount:shared_files_free:min{device=%q, mountpoint=%q}` $labels.device $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}. Hosts mounting it: {{ with printf `mount:shared_hosts:count{device=%q, mountpoint=%q}` $labels.device $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Most files: {{ with printf `sort_desc(topk(5, max by (user) (disk_quota_used_inodes{filesystem=%q})))` $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostMemoryExhausted
         expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.03

@@ -14,11 +14,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import containers  # noqa: E402
-from ansible_yaml import load, role_defaults  # noqa: E402
+import in_tree  # noqa: E402
+from ansible_yaml import load, render, role_defaults  # noqa: E402
 from bounds import CHILD  # noqa: E402
 
 DEFAULTS = role_defaults("prometheus-node-exporter")
-TYPES = DEFAULTS["node_exporter_fs_types_exclude"]
+TYPES = render(DEFAULTS["node_exporter_fs_types_exclude"], DEFAULTS)
+fstypes = in_tree.load("plugins/module_utils/fstypes.py")
 PATTERN = re.compile("^(" + "|".join(TYPES) + ")$")
 
 
@@ -38,6 +40,18 @@ class Filesystems(unittest.TestCase):
             self.assertRegex(fstype, PATTERN)
         for fstype in ("ext4", "xfs", "btrfs", "zfs", "vfat", "tmpfs", "ramfs", "fuseblk2"):
             self.assertNotRegex(fstype, PATTERN, fstype)
+
+    def test_parallel_filesystems_are_collected_and_the_served_kinds_come_from_the_one_list(self):
+        """A GPFS, Lustre, BeeGFS or CephFS filesystem has no server of the cluster's to
+        report its space: only its clients do, judged once per filesystem (rules host.yml
+        SharedFilesystem*). The served kinds are the one list's (fstypes.py)."""
+        for fstype in fstypes.PARALLEL_FSTYPES:
+            self.assertNotRegex(fstype, PATTERN, fstype)
+        for fstype in fstypes.SERVED_FSTYPES + ("fuse", "fuseblk", "fuse.sshfs"):
+            self.assertRegex(fstype, PATTERN, fstype)
+        self.assertEqual(
+            TYPES[-len(fstypes.SERVED_FSTYPES) - 1 :], [*fstypes.SERVED_FSTYPES, fstypes.FUSE_PATTERN]
+        )
 
     def test_the_flag_is_passed_from_the_list(self):
         task = next(
@@ -65,6 +79,7 @@ class Filesystems(unittest.TestCase):
         self.assertIsNotNone(default, "no default printed")
         upstream = default.group(1).split("|")
         self.assertEqual(TYPES[: len(upstream)], upstream)
+        self.assertEqual(DEFAULTS["node_exporter_fs_types_exclude_default"], upstream)
 
 
 if __name__ == "__main__":

@@ -66,7 +66,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
-from cluster_tools import proc, site, slurm  # noqa: E402
+from cluster_tools import fstypes, proc, site, slurm  # noqa: E402
 
 import slurm_job  # noqa: E402
 from role_defaults import job_set_names, role_list, role_mapping  # noqa: E402
@@ -1362,7 +1362,8 @@ job_step(
     "job-cpu",
     'echo "fstype=$(findmnt -n -o FSTYPE -T /tmp)"; echo "own=$(findmnt -n -o FSROOT -T /tmp | grep -c "/$SLURM_JOB_ID/")";'
     ' f=/tmp/deepops-marker-$SLURM_JOB_ID; echo x > "$f" && echo "writable=1"; echo "marker=$f"',
-    judge_keys(fstype=r"(?!nfs).+", own="1", writable="1"),
+    # The job's own /tmp on the node's own disk: no shared filesystem (the one list).
+    judge_keys(fstype=rf"(?!(?:{fstypes.SHARED_PROMQL})$).+", own="1", writable="1"),
 )
 job_step(
     "job_environment",

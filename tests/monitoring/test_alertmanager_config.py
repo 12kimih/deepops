@@ -178,6 +178,16 @@ class Inhibition(unittest.TestCase):
             ],
             ["host", "mountpoint"],
         )
+        self.assertEqual(
+            rules[
+                (
+                    ('alertname="SharedFilesystemFull"',),
+                    ('alertname=~"SharedFilesystemAlmostFull|SharedFilesystemFillingUp"',),
+                )
+            ],
+            ["device", "mountpoint"],
+            "a shared filesystem has no host label",
+        )
 
 
 class Transport(unittest.TestCase):

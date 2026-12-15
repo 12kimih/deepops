@@ -325,7 +325,7 @@
       },
       "targets": [
         {
-          "expr": "1 - sum(max by (device) (node_filesystem_avail_bytes{instance=\"$node_instance\",fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs|smb3|fuse.*|autofs|gpfs|lustre|beegfs|ceph\"})) / sum(max by (device) (node_filesystem_size_bytes{instance=\"$node_instance\",fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs|smb3|fuse.*|autofs|gpfs|lustre|beegfs|ceph\"}))",
+          "expr": "1 - sum(max by (device) (node_filesystem_avail_bytes{instance=\"$node_instance\",fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?\"})) / sum(max by (device) (node_filesystem_size_bytes{instance=\"$node_instance\",fstype!~\"tmpfs|ramfs|overlay|squashfs|nfs|nfs4|cifs|smb3|smbfs|9p|afs|ceph|glusterfs|lustre|beegfs|gpfs|autofs|fuse(blk|[.].+)?\"}))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",

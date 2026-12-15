@@ -7,13 +7,20 @@ alike; the hidden variables resolve the node's DCGM and node_exporter instances,
 port each exporter listens on.
 """
 
+import sys
+from pathlib import Path
+
 from grafana import at, dashboard, query, query_variable, row, stat, timeseries
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins/module_utils"))
+import fstypes  # noqa: E402  (the one list of shared filesystem types)
 
 PATH = "src/dashboards/gpu-nodes.json"
 
 G = 'instance="$gpu_instance"'
 N = 'instance="$node_instance"'
-LOCAL_FS = 'fstype!~"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs|smb3|fuse.*|autofs|gpfs|lustre|beegfs|ceph"'
+# The node's own disks: no shared filesystem and none without a disk of its own.
+LOCAL_FS = f'fstype!~"{fstypes.NOT_OWN_PROMQL}"'
 ETHERNET = 'device=~"en.*|eth.*|bond.*"'
 TRAFFIC_LIGHT = [(None, "green"), (80, "orange"), (90, "red")]
 TRAFFIC_LIGHT_RATIO = [(None, "green"), (0.8, "orange"), (0.9, "red")]
