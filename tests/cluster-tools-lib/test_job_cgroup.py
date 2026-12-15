@@ -69,6 +69,41 @@ class JobDirectory(unittest.TestCase):
         self.assertEqual(job_cgroup.owner(Counter({0: 2})), 0)
 
 
+class JobDirs(unittest.TestCase):
+    def test_every_job_directory_of_every_scope_found_without_a_process(self):
+        """Under system.slice by default and under a slice of its own (CgroupSlice),
+        never the scope's "system" (slurmstepd's), nothing where no scope is."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as root:
+            for path in (
+                "system.slice/slurmstepd.scope/system",
+                "system.slice/slurmstepd.scope/s9ASM9W2FZ5K00/step_0",
+                "system.slice/slurmstepd.scope/job_7",
+                "slurm.slice/slurm-a.slice/n1_slurmstepd.scope/job_8",
+                "user.slice/user-1000.slice/user@1000.service/app.slice/x",
+                "init.scope",
+            ):
+                Path(root, path).mkdir(parents=True)
+            self.assertEqual(
+                job_cgroup.job_dirs(root),
+                [
+                    "/slurm.slice/slurm-a.slice/n1_slurmstepd.scope/job_8",
+                    "/system.slice/slurmstepd.scope/job_7",
+                    "/system.slice/slurmstepd.scope/s9ASM9W2FZ5K00",
+                ],
+            )
+            self.assertEqual(
+                job_cgroup.scopes(root),
+                ["/slurm.slice/slurm-a.slice/n1_slurmstepd.scope", "/system.slice/slurmstepd.scope"],
+            )
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "system.slice/ssh.service").mkdir(parents=True)
+            self.assertIsNone(job_cgroup.job_dirs(root))
+            Path(root, "system.slice/slurmstepd.scope/system").mkdir(parents=True)
+            self.assertEqual(job_cgroup.job_dirs(root), [], "a scope and no job")
+
+
 class OneReader(unittest.TestCase):
     def test_no_other_code_parses_a_job_cgroup_path(self):
         found, scanned = [], 0

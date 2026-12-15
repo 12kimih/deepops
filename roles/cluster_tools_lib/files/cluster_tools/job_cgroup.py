@@ -3,6 +3,8 @@ structure, never by a directory's name.
 
     kind, keys = classify(text)
     path = job_path(text)       the job directory, under the cgroup v2 root
+    paths = scopes(root)        every slurmstepd scope under the cgroup v2 root ROOT
+    paths = job_dirs(root)      every job directory under them
     uid = owner(counts)         whose a job is, from its processes' uids
 
 Slurm puts every process of a job under one job directory: on cgroup v2 a child of
@@ -17,12 +19,16 @@ one in practice), slurm (in Slurm's hierarchy, in no job), none (outside it) or 
 both are tested on. Python 3.9 or newer, standard library only.
 """
 
+import os
 import re
 
 LINE = re.compile(r"^[0-9]+:[^:]*:(/.*)$")
 SCOPE = re.compile(r"^(?:.+_)?slurmstepd(?:_.+)?\.scope$")
 V1_ROOT = re.compile(r"^slurm(?:_.+)?$")
 V1_USER = re.compile(r"^uid_[0-9]+$")
+# How deep in slices Slurm's scope may sit: system.slice/slurmstepd.scope by default, or
+# under the slice cgroup.conf's CgroupSlice names (a nested slice is a directory each).
+SLICE_DEPTH = 4
 
 
 def _path(path):
@@ -79,3 +85,48 @@ def owner(counts):
     uids) other than root, whose are slurmstepd's; 0 where every one is root's."""
     people = [uid for uid, _ in counts.most_common() if uid != 0]
     return people[0] if people else 0
+
+
+def scopes(root):
+    """Every slurmstepd scope under the cgroup v2 root ROOT, as a path below it
+    ("/system.slice/slurmstepd.scope"), searched through the slices only: the one reading
+    of where Slurm's jobs are in the tree."""
+    found, todo = [], [("", 0)]
+    while todo:
+        path, depth = todo.pop()
+        try:
+            names = sorted(
+                e.name
+                for e in os.scandir(os.path.join(root, path.lstrip("/")))
+                if e.is_dir(follow_symlinks=False)
+            )
+        except OSError:
+            continue
+        for name in names:
+            if SCOPE.match(name):
+                found.append(f"{path}/{name}")
+            elif name.endswith(".slice") and depth < SLICE_DEPTH:
+                todo.append((f"{path}/{name}", depth + 1))
+    return sorted(found)
+
+
+def job_dirs(root):
+    """Every job directory under the cgroup v2 root ROOT, as a path below it
+    ("/system.slice/slurmstepd.scope/job_7"): each child of a slurmstepd scope other than
+    "system", the structure job_path reads, found without a process of the job. None
+    where no such scope is (no slurmd here, or cgroup v1)."""
+    found = scopes(root)
+    if not found:
+        return None
+    jobs = []
+    for scope in found:
+        try:
+            names = sorted(
+                e.name
+                for e in os.scandir(os.path.join(root, scope.lstrip("/")))
+                if e.is_dir(follow_symlinks=False)
+            )
+        except OSError:
+            continue
+        jobs.extend(f"{scope}/{name}" for name in names if name != "system")
+    return sorted(jobs)

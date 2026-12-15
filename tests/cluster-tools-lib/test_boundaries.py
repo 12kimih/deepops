@@ -200,6 +200,7 @@ class BoundaryTests(unittest.TestCase):
         "slurm_backup.py": "slurmctld's state directory: small, its own",
         "maintenance_window.py": "a cgroup's directory: no disk",
         "fs_usage.py": "the cgroup tree: no disk",
+        "job_cgroup.py": "the cgroup hierarchy's slices and Slurm's scope: no disk",
     }
 
     def test_trees_are_walked_through_the_shared_walker(self):

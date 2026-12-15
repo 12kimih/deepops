@@ -112,28 +112,10 @@ def magics(filesystems):
 
 
 def level(cgroup_root):
-    """The level of a Slurm job's directory: one under the slurmstepd scope (job_cgroup.SCOPE)
-    found within the first three levels of the tree, else LEVEL."""
-    for depth in range(1, 4):
-        for path in _dirs(cgroup_root, depth):
-            if job_cgroup.SCOPE.match(os.path.basename(path)):
-                return depth + 1
-    return LEVEL
-
-
-def _dirs(root, depth):
-    """The directories DEPTH levels under ROOT, as paths relative to it."""
-    found = [""]
-    for _ in range(depth):
-        below = []
-        for rel in found:
-            try:
-                with os.scandir(os.path.join(root, rel)) as it:
-                    below += [os.path.join(rel, e.name) for e in it if e.is_dir(follow_symlinks=False)]
-            except OSError:
-                continue
-        found = below
-    return found
+    """The level of a Slurm job's directory: one under the first slurmstepd scope
+    (job_cgroup.scopes), else LEVEL."""
+    found = job_cgroup.scopes(cgroup_root)
+    return found[0].count("/") + 1 if found else LEVEL
 
 
 def cgroups(root):

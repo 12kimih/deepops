@@ -1,0 +1,36 @@
+---
+# The facts of a host its alerts state (roles/host_evidence): what it reads of the
+# memory of the kernel's cgroup v2 hierarchy and of /proc/meminfo: Linux 6.8 of Ubuntu
+# 24.04, 5.14 of Rocky 9, 6.12 of Rocky 10. The requirements come from the kernel's own
+# documentation of those releases and its memory controller's source (mm/memcontrol.c),
+# read for this record.
+upstreams:
+  - name: Linux cgroup v2 memory
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10, ubuntu-24.04]
+    roles: [host_evidence]
+    release_notes: https://documentation.ubuntu.com/release-notes/
+    documents:
+      - {url: https://www.kernel.org/doc/html/v6.8/admin-guide/cgroup-v2.html, title: "Control Group v2, Memory", read: 2026-12-15}
+      - {url: https://www.kernel.org/doc/html/v6.8/filesystems/proc.html, title: "The /proc Filesystem, meminfo", read: 2026-12-15}
+      - {url: https://github.com/torvalds/linux/blob/v6.8/mm/memcontrol.c, title: "mm/memcontrol.c at v6.8", read: 2026-12-15}
+      - {url: https://www.kernel.org/doc/html/v5.14/admin-guide/cgroup-v2.html, title: "Control Group v2, Memory (Linux 5.14)", read: 2026-12-15}
+      - {url: https://www.kernel.org/doc/html/v6.12/admin-guide/cgroup-v2.html, title: "Control Group v2, Memory (Linux 6.12)", read: 2026-12-15}
+      - {url: https://github.com/torvalds/linux/blob/v6.12/mm/memcontrol.c, title: "mm/memcontrol.c at v6.12", read: 2026-12-15}
+    requirements:
+      - id: held-memory
+        text: 'memory.stat: anon is "memory used in anonymous mappings", shmem "cached filesystem data that is swap-backed, such as tmpfs, shm segments, shared anonymous mmap()s", kernel "total kernel memory, including (kernel_stack, pagetables, percpu, vmalloc, slab)", slab_reclaimable "Part of slab that might be reclaimed, such as dentries and inodes". sock is MEMCG_SOCK, counted apart from kernel (MEMCG_KMEM) in memcontrol.c (v6.8, v6.12). So what a cgroup holds that the kernel cannot drop is anon, shmem, kernel less slab_reclaimable, and sock; the page cache (file) it frees. Linux 5.14 has no kernel (first in 5.18) and no vmalloc: there its parts that it lists (kernel_stack, pagetables, percpu, slab_unreclaimable) are summed.'
+        source: https://www.kernel.org/doc/html/v6.8/admin-guide/cgroup-v2.html
+        code: [roles/cluster_tools_lib/files/cluster_tools/host_evidence.py#HELD, "roles/cluster_tools_lib/files/cluster_tools/host_evidence.py#def held"]
+        verdict: conforms
+      - id: not-available
+        text: 'MemAvailable: "An estimate of how much memory is available for starting new applications, without swapping. Calculated from MemFree, SReclaimable, the size of the file LRU lists". What is not available (MemTotal less MemAvailable) is the measure that leaves out what the kernel frees, as held does per cgroup.'
+        source: https://www.kernel.org/doc/html/v6.8/filesystems/proc.html
+        code: ["roles/cluster_tools_lib/files/cluster_tools/host_evidence.py#def memory_outside_jobs"]
+        verdict: conforms
+      - id: charged-where-made
+        text: '"A memory area is charged to the cgroup which instantiated it and stays charged to the cgroup until the area is released." A job''s memory is in its job directory''s counts, whichever of its processes remain; so every job directory is read, found by the hierarchy and not by a process.'
+        source: https://www.kernel.org/doc/html/v6.8/admin-guide/cgroup-v2.html
+        code: ["roles/cluster_tools_lib/files/cluster_tools/job_cgroup.py#def job_dirs"]
+        verdict: conforms

@@ -20,11 +20,17 @@ read them. Node_exporter textfile series, every minute:
   rule_ended_timestamp_seconds{rule="gpu-outside-job",device,user,process}
       When such a process was ended (for an hour after).
   host_evidence_user_memory_bytes{user,source}
-      The memory each person holds that the kernel cannot drop: anonymous and shared
-      memory (anon and shmem of memory.stat; the page cache is left out, the kernel
-      frees it before anyone is killed), of their logins (source "login":
-      user-<uid>.slice) and of their jobs (source "job": each job's cgroup, the user
-      its processes run as).
+      The memory each person holds that the kernel cannot drop (held: anonymous and
+      shared memory and the kernel's own memory charged to them, its reclaimable slab
+      left out; the page cache is left out too, the kernel frees it before anyone is
+      killed), of their logins (source "login": user-<uid>.slice) and of their jobs
+      (source "job": each job's cgroup, the user its processes run as).
+  host_evidence_memory_outside_jobs_bytes
+      What the host holds outside its Slurm jobs that the kernel cannot drop: all that
+      is not available (MemTotal less MemAvailable of /proc/meminfo) less what every
+      job's cgroup holds (held; cluster_tools.job_cgroup.job_dirs), the two read moments
+      apart in one run. Two exporters sampled at different moments would count a job's
+      memory of one moment as the system's. Only on a host with Slurm's job scope.
   host_evidence_user_memory_max_bytes{user}
       The memory limit of each person's logins (their user slice's memory.max; none
       where it is unlimited): the login node limit (cluster_tools_user_slice_limits, roles/cluster_tools).
@@ -205,8 +211,12 @@ USER_SLICE = re.compile(r"^user-(\d+)\.slice$")
 # The rule a kill at the login memory limit is published under, and its count's series.
 LOGIN_RULE = "login-limits"
 OOM_KILLS = "host_evidence_user_oom_kills"
-# memory.stat's counts of what cannot be dropped under pressure.
+# memory.stat's counts of what cannot be dropped under pressure (Linux cgroup v2,
+# conformance/host_evidence.yml): anonymous and shared memory, and the kernel's own
+# memory less its reclaimable slab, with the socket buffers, charged apart from it;
+# before "kernel" (Linux 5.18), the parts it sums.
 HELD = ("anon", "shmem")
+KERNEL_PARTS = ("kernel_stack", "pagetables", "percpu", "vmalloc", "slab_unreclaimable")
 # How the main process of a unit ended (ExecMainCode: the CLD_* of waitid(2)).
 ENDED = {"1": "status", "2": "signal", "3": "signal"}
 TIMEOUT = 15
@@ -543,7 +553,41 @@ def held(cgroup):
     fields = dict(line.split()[:2] for line in stat.splitlines() if len(line.split()) >= 2)
     if not all(fields.get(k, "").isdigit() for k in HELD):
         return None
-    return sum(int(fields[k]) for k in HELD)
+    count = {k: int(v) for k, v in fields.items() if v.isdigit()}
+    if "kernel" in count:
+        kernel = count["kernel"] - count.get("slab_reclaimable", 0)
+    else:
+        kernel = sum(count.get(k, 0) for k in KERNEL_PARTS)
+    return sum(count[k] for k in HELD) + max(kernel, 0) + count.get("sock", 0)
+
+
+def meminfo(proc_root):
+    """{field: bytes} of PROC_ROOT/meminfo, or {} where it cannot be read."""
+    out = {}
+    for line in (read(os.path.join(proc_root, "meminfo")) or "").splitlines():
+        name, _, value = line.partition(":")
+        parts = value.split()
+        if parts and parts[0].isdigit():
+            out[name] = int(parts[0]) * (1024 if parts[1:] == ["kB"] else 1)
+    return out
+
+
+def memory_outside_jobs(proc_root, cgroup_root):
+    """The bytes the host holds outside its Slurm jobs that the kernel cannot drop
+    (host_evidence_memory_outside_jobs_bytes), or None without Slurm's job scope, the
+    meminfo counts, or a job's memory.stat of the v2 layout. A job that ends between
+    the listing and the read holds nothing any more."""
+    jobs, info = job_cgroup.job_dirs(cgroup_root), meminfo(proc_root)
+    if jobs is None or not {"MemTotal", "MemAvailable"} <= set(info):
+        return None
+    total = 0
+    for path in jobs:
+        directory = os.path.join(cgroup_root, path.lstrip("/"))
+        size = held(directory)
+        if size is None and os.path.isdir(directory):
+            return None
+        total += size or 0
+    return max(info["MemTotal"] - info["MemAvailable"] - total, 0)
 
 
 def login_memory(cgroup_root):
@@ -978,6 +1022,9 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     # reserve's): elsewhere a kill is the host's own OOM killer's.
     limited = {user: n for user, n in kills.items() if user in limits or everyone is not None}
     values.update(forbidden.ended_series(LOGIN_RULE, oom_killed(limited, kept), kept, now))
+    outside = memory_outside_jobs(cfg["proc_root"], cfg["cgroup_root"])
+    if outside is not None:
+        values[prom.key("host_evidence_memory_outside_jobs_bytes")] = outside
     for source, table in (("login", login_memory(cfg["cgroup_root"])),
                           ("job", job_memory(cfg["proc_root"], cfg["cgroup_root"]))):  # fmt: skip
         for user, size in table.items():

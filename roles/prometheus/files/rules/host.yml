@@ -313,19 +313,16 @@ groups:
           evidence: "Available: {{ $value | humanizePercentage }}. Bytes available: {{ with printf `node_memory_MemAvailable_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Total: {{ with printf `node_memory_MemTotal_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Most memory held: {{ with printf `sort_desc(topk(3, sum by (user) (host_evidence_user_memory_bytes{host=%q})))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # Slurm gives jobs a node's RealMemory less its MemSpecLimit (slurm.conf(5)); the
-      # rest is the system's. What the system holds that the kernel cannot drop (all that
-      # is not available, less what the jobs hold: roles/host_evidence, anon and shmem of
-      # each job's cgroup) outgrowing that share means jobs that fill their memory push
-      # the node into the OOM killer. Only on a node with a reserve (the effective memory
-      # below the total). Slurm 26.05 serves the node memory series in MiB under their
-      # _bytes names (26.11 changes them to bytes: conformance/slurm.yml).
+      # rest is the system's. What the system holds that the kernel cannot drop
+      # (host_evidence_memory_outside_jobs_bytes: all that is not available less what
+      # every job's cgroup holds, read by roles/host_evidence at one moment) outgrowing
+      # that share means jobs that fill their memory push the node into the OOM killer.
+      # Only on a node with a reserve (the effective memory below the total). Slurm 26.05
+      # serves the node memory series in MiB under their _bytes names (26.11 changes them
+      # to bytes: conformance/slurm.yml).
       - alert: HostMemoryOutsideJobsHigh
         expr: >-
-          (
-            sum by (host) (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes)
-            - (sum by (host) (host_evidence_user_memory_bytes{source="job"})
-               or 0 * sum by (host) (node_memory_MemTotal_bytes))
-          )
+          max by (host) (host_evidence_memory_outside_jobs_bytes)
           > 0.9 * (
             sum by (host) (node_memory_MemTotal_bytes)
             - 1048576 * max by (host) (label_replace(slurm_node_memory_effective_bytes, "host", "$1", "node", "(.*)"))
@@ -342,8 +339,8 @@ groups:
             The evidence gives what grows outside jobs: memory-backed files (a root
             filesystem in memory: `du -xsh /var /tmp /root` there), locked memory (a
             filesystem's page pool) and the kernel's own (`slabtop -o`). Free it, or
-            raise the node's MemSpecLimit (slurm_node_policy) with its partitions'
-            DefMemPerCPU.
+            raise the node's MemSpecLimit (slurm_node_policy); a partition's
+            DefMemPerCPU: auto follows it.
           # evidence: fact('Outside jobs: {value:bytes}');
           #   rows('Kept for the system', 'sum(node_memory_MemTotal_bytes{host=%q}) - 1048576 * max(slurm_node_memory_effective_bytes{node=%q})', '{value:bytes}', by=('host', 'host'));
           #   rows('Memory-backed files', 'node_memory_Shmem_bytes{host=%q}', '{value:bytes}', by='host');

@@ -82,13 +82,12 @@ slurm_gres:
 job's reach (Slurm gives jobs `RealMemory` less `MemSpecLimit`). Slurm confines slurmd
 alone to them; deepops' own services get the same cores and at most that memory as their
 one budget ([the services' budget](../deepops/service-budget.md)), and the other daemons
-(a filesystem's client among them) run where they need. Size the memory from
-what an idle node holds outside jobs (`MemTotal` less `MemAvailable` in `/proc/meminfo`
-with no job running) and room for what grows; on a node whose root filesystem is memory
-the files written there count too. `HostMemoryOutsideJobsHigh` fires when what the
-system holds reaches 90% of its share. A partition's `DefMemPerCPU` that gives a full
-node's CPUs no more than the jobs' memory is that memory divided by those CPUs, the
-node's `CPUs` less the reserved cores' threads.
+(a filesystem's client among them) run where they need. Size the memory from what a node
+holds outside jobs: `host_evidence_memory_outside_jobs_bytes` (roles/host_evidence)
+measures it every minute, and `HostMemoryOutsideJobsHigh` fires when it reaches 90% of
+the reserve. Leave room for what grows; on a node whose root filesystem is memory the
+files written there count too. A partition's `DefMemPerCPU: auto` (the default
+partition's) follows the reserve ([Partitions](#partitions)).
 
 A node's `slurm_gres` are its `gres.conf` lines (without `NodeName`), and its `Gres` then
 counts them by type (`gpu:gtype:8`). Without any, `Gres` is the GPUs the node has and

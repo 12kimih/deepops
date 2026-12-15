@@ -392,7 +392,9 @@ every minute by `roles/host_evidence` (`playbooks/slurm-cluster/host-evidence.ym
 with the monitoring): the processes on a GPU in no Slurm job
 (`host_evidence_gpu_process_bytes{device,user,process}`), the memory each person's
 logins and jobs hold without the page cache
-(`host_evidence_user_memory_bytes{user,source}`, for `HostMemoryExhausted`), each
+(`host_evidence_user_memory_bytes{user,source}`, for `HostMemoryExhausted`), what a
+Slurm node holds outside its jobs, read with its jobs' cgroups at one moment
+(`host_evidence_memory_outside_jobs_bytes`, for `HostMemoryOutsideJobsHigh`), each
 failed unit's result and exit status (`host_evidence_unit_failed_info{name,result,detail}`,
 for `HostSystemdUnitFailed`), each unit the host starts at boot that ran and was
 stopped (`host_evidence_unit_stopped_info{name}`, for `HostServiceStopped`: a stopped

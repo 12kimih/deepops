@@ -59,10 +59,18 @@ class Host:
         (d / "stack").write_text(stack)
         (d / "status").write_text((self.d / "proc" / str(pid) / "status").read_text())
 
-    def memory(self, cgroup, anon, shmem, file=10**12):
+    def memory(self, cgroup, anon, shmem, file=10**12, kernel=0, slab_reclaimable=0, sock=0):
         d = self.d / "cgroup" / cgroup.lstrip("/")
         d.mkdir(parents=True, exist_ok=True)
-        (d / "memory.stat").write_text(f"anon {anon}\nfile {file}\nkernel 5\nshmem {shmem}\n")
+        (d / "memory.stat").write_text(
+            f"anon {anon}\nfile {file}\nkernel {kernel}\nshmem {shmem}\nsock {sock}\n"
+            f"slab_reclaimable {slab_reclaimable}\n"
+        )
+
+    def meminfo(self, total_kib, available_kib):
+        (self.d / "proc" / "meminfo").write_text(
+            f"MemTotal:       {total_kib} kB\nMemFree:        1 kB\nMemAvailable:   {available_kib} kB\n"
+        )
 
     def card(self, place, uuid, minor):
         """A GPU in the driver's own files, as the loaded driver lists each."""
@@ -217,6 +225,37 @@ class Memory(unittest.TestCase):
                   for (name, labels), v in values.items() if name == "host_evidence_user_memory_bytes"}  # fmt: skip
         self.assertEqual(memory, {(ME, "login"): 1024, (he.name_of(0), "login"): 7, (ME, "job"): 542},
                          "each job's cgroup once, whatever its processes; both jobs to their user")  # fmt: skip
+
+    def test_held_is_what_the_kernel_cannot_drop_its_own_memory_too(self):
+        """Its own memory less the slab it may reclaim, and the socket buffers, charged
+        apart from it (Linux 6.8 memory.stat); before "kernel" existed, its parts."""
+        h = Host(self)
+        h.memory("/a", anon=100, shmem=10, kernel=50, slab_reclaimable=20, sock=3)
+        self.assertEqual(he.held(str(h.d / "cgroup/a")), 143)
+        d = h.d / "cgroup/old"
+        d.mkdir()
+        (d / "memory.stat").write_text(
+            "anon 100\nshmem 10\nkernel_stack 1\npagetables 2\npercpu 4\nslab_reclaimable 20\n"
+            "slab_unreclaimable 8\nsock 3\n"
+        )
+        self.assertEqual(he.held(str(d)), 128)
+
+    def test_outside_jobs_is_what_is_not_available_less_what_every_job_holds(self):
+        """Both read in one run; a job with no process left still holds its memory."""
+        h = Host(self)
+        h.meminfo(total_kib=1000, available_kib=400)  # 600 KiB not available
+        h.memory("/system.slice/slurmstepd.scope/job_7", anon=200 * 1024, shmem=0, kernel=10 * 1024)
+        h.memory("/system.slice/slurmstepd.scope/job_8", anon=100 * 1024, shmem=40 * 1024)
+        h.memory("/system.slice/slurmstepd.scope/system", anon=5 * 1024, shmem=0)  # slurmstepd's own
+        values = he.collect(h.cfg(), now=5)
+        self.assertEqual(values[("host_evidence_memory_outside_jobs_bytes", ())], 250 * 1024)
+        self.assertEqual(he.memory_outside_jobs(str(h.d / "proc"), str(h.d / "nowhere")), None)
+
+    def test_no_slurm_scope_no_outside_jobs(self):
+        h = Host(self)
+        h.meminfo(total_kib=1000, available_kib=400)
+        h.memory(f"/user.slice/user-{UID}.slice", anon=1, shmem=0)
+        self.assertNotIn(("host_evidence_memory_outside_jobs_bytes", ()), he.collect(h.cfg(), now=5))
 
     def test_a_cgroup_without_the_v2_counts_is_left_out(self):
         h = Host(self)
