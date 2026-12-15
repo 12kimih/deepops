@@ -718,6 +718,18 @@ class StorageScale(unittest.TestCase):
         self.assertEqual(values[prom.key("disk_quota_limit_bytes", kind="warn", filesystem="/data", user="dana")],
                          str(int(40 * TB * 0.9) * 1024))  # fmt: skip
 
+    def test_a_person_without_an_account_yet_waits_and_the_rest_are_set(self):
+        rows = ""
+
+        class New(FakeScale):
+            def has_login(self, login):
+                return login != "dana"
+
+        steps = plan(New(rows), SCALE, "apply")
+        self.assertIn(f"{dq.MMFS_BIN}/mmsetquota fs1 --user eve --block 0:{40 * TB}K --files 0:0", steps)
+        self.assertFalse([s for s in steps if "dana" in s])
+        self.assertTrue([s for s in steps if "1 without an account here yet" in s])
+
     def test_an_exception_is_set_with_mmsetquota_on_its_day(self):
         exc = {"factor": 1.5, "from": NOW, "until": NOW + 86400}
         cfg = {**SCALE, "filesystems": {"/data": {"dana": {"block_hard": "40T", "exception": exc}}}}

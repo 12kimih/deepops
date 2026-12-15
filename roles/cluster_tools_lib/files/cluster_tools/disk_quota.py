@@ -469,6 +469,11 @@ def gpfs_limit_steps(host, mount, device, cfg, now):
     block_kib = gpfs_ready(host, mount, device)
     want = wanted(due(cfg["filesystems"][mount], now), cfg, now, block_kib)
     have = _explicit(host, mount, device, cfg)
+    # mmsetquota refuses the whole list (EINVAL) for one name the file system cannot
+    # resolve yet: an account made moments ago. Such a person waits for the next run
+    # instead of holding back everyone else's limits.
+    unknown = sorted(u for u in want if not host.has_login(u))
+    want = {u: v for u, v in want.items() if u not in unknown}
     by_limits = {}
     for user, values in sorted(want.items()):
         if user not in have or _limits_of(have[user][0]) != kernel(values):
@@ -483,7 +488,11 @@ def gpfs_limit_steps(host, mount, device, cfg, now):
         u for u in set(cfg.get("release") or []) - set(want)
         if u in have and have[u][1] and any(_limits_of(have[u][0]))
     ]  # fmt: skip
-    return steps + gpfs_default_steps(host, device, released)
+    waiting = (
+        [(f"{mount}: {len(unknown)} without an account here yet, set on a later run", lambda: None)]
+        if unknown else []
+    )  # fmt: skip
+    return waiting + steps + gpfs_default_steps(host, device, released)
 
 
 class Host:
