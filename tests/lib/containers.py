@@ -8,16 +8,37 @@ The daemon may be a live controller's. Every container and network started here 
 this process's label, and a command on an existing one is refused unless it does; an
 image is removed only when built here. No command that picks its own targets (prune,
 system, a forced removal of a list) is known here.
+
+Each also carries the process that made it (PROCESS: the boot, its PID and its start
+time). A test ended before its cleanup ran (a check's fail-fast or time limit kills it)
+leaves its --rm container running for good, a Grafana for days (2026-12-15); the first
+test that asks for the daemon (available()) removes those whose process is gone (reap),
+and nothing else.
 """
 
 import functools
 import os
 import subprocess
 import uuid
+from pathlib import Path
 
 import host_guard
 
 LABEL = "deepops.test=" + uuid.uuid4().hex
+BOOT = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def process(pid):
+    """<boot id>:<pid>:<start time> of the process PID (proc(5) stat, field 22), or None
+    when it is gone: a PID used again is another process."""
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    except (OSError, IndexError):
+        return None
+    return f"{BOOT}:{pid}:{fields[19]}"
+
+
+PROCESS = "deepops.test.process=" + process(os.getpid())
 # Options of exec, stop, logs... that take a value as the next word.
 VALUED = {"-t", "--time", "--timeout", "-s", "--signal", "-u", "--user", "-w", "--workdir", "-e", "--env",
           "--ip", "-f", "--format", "-n", "--tail"}  # fmt: skip
@@ -51,14 +72,42 @@ def available():
     """Whether this process can use the Docker daemon: a docker command, and a daemon
     that answers it. A command alone said yes where docker is for administrators only
     (the socket refuses others), and every test that then ran a container failed
-    instead of being skipped."""
+    instead of being skipped. Where it does, what killed tests left goes first (reap)."""
     if engine() is None:
         return False
     try:
         said = call("version", "--format", "{{.Server.Version}}", capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
         return False
-    return said.returncode == 0 and bool(said.stdout.strip())
+    if said.returncode == 0 and said.stdout.strip():
+        try:
+            reap()
+        except subprocess.TimeoutExpired:
+            pass  # the next test's process tries again
+        return True
+    return False
+
+
+def gone(maker):
+    """Whether the process MAKER (a PROCESS label's value) no longer runs."""
+    boot, _, rest = maker.partition(":")
+    return boot != BOOT or process(rest.partition(":")[0]) != maker
+
+
+def reap():
+    """Remove the containers, then the networks, a test process left behind: only those
+    labelled with a process (PROCESS) that is gone."""
+    key = PROCESS.split("=")[0]
+    for listing, remove in ((["ps", "-a"], ["rm", "-f"]), (["network", "ls"], ["network", "rm"])):
+        said = call(*listing, "--filter", f"label={key}", "--format", '{{.ID}} {{.Label "%s"}}' % key,
+                    capture_output=True, text=True, timeout=60)  # fmt: skip
+        left = [
+            line.split()[0]
+            for line in said.stdout.splitlines()
+            if len(line.split()) == 2 and gone(line.split()[1])
+        ]
+        if said.returncode == 0 and left:
+            call(*remove, *left, capture_output=True, timeout=120)
 
 
 def words(args, valued=VALUED):
@@ -93,12 +142,12 @@ def checked(args):
     args = [str(a) for a in args]
     verb, rest = args[0], args[1:]
     if verb in ("run", "create"):
-        return [verb, "--label", LABEL, *rest]
+        return [verb, "--label", LABEL, "--label", PROCESS, *rest]
     if verb == "build":
         built.update(rest[i + 1] for i, a in enumerate(rest[:-1]) if a in ("-t", "--tag"))
         return args
     if verb == "network" and rest[:1] == ["create"]:
-        return ["network", "create", "--label", LABEL, *rest[1:]]
+        return ["network", "create", "--label", LABEL, "--label", PROCESS, *rest[1:]]
     if verb == "network" and rest[:1] == ["connect"]:
         network, container = words(rest[1:])
         ours("network", network), ours("container", container)

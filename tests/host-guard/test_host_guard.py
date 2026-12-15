@@ -26,6 +26,7 @@ case "$*" in
 *inspect*live*) echo ;;
 *inspect*mine*) echo "$MINE" ;;
 *inspect*) exit 1 ;;
+"ps -a --filter"*) printf '%s\n' "$LEFT" ;;
 esac
 """
 
@@ -139,7 +140,10 @@ class Containers(Host):
 
     def test_only_what_the_test_started_is_touched(self):
         self.docker("run", "-d", "--rm", "--name", "mine", "img", "sleep", "9")
-        self.assertEqual(self.calls(), [f"run --label {containers.LABEL} -d --rm --name mine img sleep 9"])
+        self.assertEqual(
+            self.calls(),
+            [f"run --label {containers.LABEL} --label {containers.PROCESS} -d --rm --name mine img sleep 9"],
+        )
         self.docker("stop", "-t", "5", "mine")
         self.assertEqual(self.calls()[-1], "stop -t 5 mine")
         for args in (("stop", "-t", "5", "live"), ("rm", "-f", "mine", "live"), ("kill", "live"),
@@ -151,6 +155,19 @@ class Containers(Host):
                 self.docker(*args)
         acted = [c for c in self.calls() if "inspect" not in c]
         self.assertEqual(len(acted), 2)
+
+    def test_what_a_gone_process_left_is_removed_and_nothing_else(self):
+        maker = containers.PROCESS.split("=")[1]
+        boot, pid, start = maker.split(":")
+        os.environ["LEFT"] = "\n".join([
+            f"live1 {maker}",  # this process's own
+            f"dead1 {boot}:{pid}:{int(start) + 1}",  # its PID, another process
+            f"dead2 {boot}:999999999:1",  # no such process
+            f"dead3 0-old-boot:{pid}:{start}",  # before this boot
+        ])  # fmt: skip
+        containers.reap()
+        acted = [c for c in self.calls() if not c.startswith(("ps ", "network ls "))]
+        self.assertEqual(acted, ["rm -f dead1 dead2 dead3"])
 
 
 class Repository(unittest.TestCase):
