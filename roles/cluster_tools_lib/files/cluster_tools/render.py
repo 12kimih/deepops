@@ -13,6 +13,7 @@ import re
 import shutil
 import sys
 import unicodedata
+from functools import lru_cache
 
 from . import i18n
 from .i18n import tr
@@ -228,7 +229,15 @@ def sgr(hexcode, depth):
 
 def width(text):
     """Terminal columns TEXT takes: wide East Asian characters count two, combining
-    marks none."""
+    marks none. ASCII text is one column a character: the tables measure every cell many
+    times as they fit a width, and the per-character lookup made `usage` spend 0.3 s here."""
+    if text.isascii():
+        return len(text)
+    return _wide_width(text)
+
+
+@lru_cache(maxsize=4096)
+def _wide_width(text):
     w = 0
     for c in text:
         if unicodedata.combining(c):

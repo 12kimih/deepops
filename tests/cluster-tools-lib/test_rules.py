@@ -482,6 +482,28 @@ class Agreement(unittest.TestCase):
             )
             self.assertEqual(row.state, "act")
 
+    def test_the_cpu_sample_runs_alongside_and_leaves_out_this_runs_own_work(self):
+        """`usage` took the one-second CPU sample before its other reads (1.4 s on a login
+        node); it now runs while they do, and what this run used is not the person's."""
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root, "user.slice", "user-1000.slice")
+            base.mkdir(parents=True)
+            for name, value in (("cpu.max", "800000 100000"), ("cpu.stat", "usage_usec 1000000")):
+                (base / name).write_text(value)
+            now, slept = [100.0], []
+            start = rules.login_sample(1000, cgroup_root=root, clock=lambda: now[0], own=lambda: 5.0)
+            # The other reads take 1.5 s; the slice used 3.5 s of CPU, 0.5 s of it this run's.
+            now[0] += 1.5
+            (base / "cpu.stat").write_text("usage_usec 4500000")
+            row = rules.login("kim", {"login": {"CPUQuota": "800%"}}, 1000, cgroup_root=root, start=start,
+                              sleep=slept.append, clock=lambda: now[0], own=lambda: 5.5)  # fmt: skip
+            self.assertEqual(slept, [], "the sample had run its second already")
+            self.assertIn("CPU 2.0/8", row.mine)
+            # Without a start it samples SAMPLE seconds from now.
+            rules.login("kim", {"login": {"CPUQuota": "800%"}}, 1000, cgroup_root=root, sleep=slept.append,
+                        clock=lambda: now[0], own=lambda: 5.5)  # fmt: skip
+            self.assertEqual(slept, [1.0])
+
     def test_a_person_with_a_roles_limits_is_shown_their_own(self):
         cfg = {"login": {"CPUQuota": "800%"}, "login_people": {"boss": {"CPUQuota": "1600%"}}}
         with tempfile.TemporaryDirectory() as root:

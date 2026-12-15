@@ -39,6 +39,7 @@ Python 3.9 or newer, standard library only.
 import json
 import os
 import re
+import resource
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
@@ -583,15 +584,41 @@ def _read(path):
         return None
 
 
-def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.sleep):
+def _slice(uid, cgroup_root):
+    return os.path.join(cgroup_root, "user.slice", f"user-{uid}.slice")
+
+
+def _slice_cpu(base):
+    """The CPU time the user slice at BASE has used, in seconds (its cpu.stat)."""
+    for line in (_read(f"{base}/cpu.stat") or "").splitlines():
+        if line.startswith("usage_usec "):
+            return int(line.split()[1]) / 1e6
+    return 0.0
+
+
+def _own_cpu():
+    """The CPU time this process and the children it waited for have used, in seconds."""
+    me, children = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
+    return me.ru_utime + me.ru_stime + children.ru_utime + children.ru_stime
+
+
+def login_sample(uid, cgroup_root="/sys/fs/cgroup", clock=time.monotonic, own=_own_cpu):
+    """The start of a CPU sample of UID's user slice, for login(): taken first, so a run's
+    other reads go on while it runs and only its rest is waited for."""
+    return (_slice_cpu(_slice(uid, cgroup_root)), own(), clock())
+
+
+def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.sleep, start=None,
+          clock=time.monotonic, own=_own_cpu):  # fmt: skip
     """The caller's user slice on this host against its limits (cluster_tools_user_slice_limits):
-    memory and tasks now, CPU over SAMPLE seconds."""
+    memory and tasks now, CPU over SAMPLE seconds from START (login_sample; now without
+    one), less what this process used meanwhile: its own work is in the slice too."""
     from .render import size
 
     if not cfg.get("login"):
         return row("login-limits", "", "", "off")
     limit = login_limits(login_of(user, cfg))
-    base = os.path.join(cgroup_root, "user.slice", f"user-{uid}.slice")
+    base = _slice(uid, cgroup_root)
     if not os.path.isdir(base):
         return row("login-limits", tr("이 노드에 세션 없음"), limit, "ok")
     parts, states = [], []
@@ -614,16 +641,12 @@ def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.s
     cpu_max = (_read(f"{base}/cpu.max") or "max").split()
     if cpu_max[0] != "max":
         quota = int(cpu_max[0]) / int(cpu_max[1])
-
-        def usage():
-            for line in (_read(f"{base}/cpu.stat") or "").splitlines():
-                if line.startswith("usage_usec "):
-                    return int(line.split()[1])
-            return 0
-
-        before = usage()
-        sleep(sample)
-        used = (usage() - before) / 1e6 / sample
+        before, mine, began = start or (_slice_cpu(base), own(), clock())
+        wait = sample - (clock() - began)
+        if wait > 0:
+            sleep(wait)
+        elapsed = max(clock() - began, sample)
+        used = max(0.0, (_slice_cpu(base) - before) - (own() - mine)) / elapsed
         parts.append(f"CPU {used:.1f}/{quota:g}")
         states.append("warn" if used >= near(cfg) * quota else "ok")
     state = "act" if "act" in states else "warn" if "warn" in states else "ok"
@@ -839,6 +862,11 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
     the membership ends to read instead of the person's own file (the bot's)."""
     now = time.time() if now is None else now
     out = []
+    # The login limits' CPU sample starts first and runs while the other rules read their
+    # sources, less this run's own work (login). Measured on the login node itself (its
+    # user slice): elsewhere its limit, and the row's check (usage login-node) says where
+    # to look.
+    sample = login_sample(uid) if here and cfg.get("login") else None
     # The rules that read Slurm, each while its part is on: a cluster without Slurm asks none.
     on = {"gpu-idle": bool(cfg.get("gpu_idle")), "queued-jobs": queued_on(cfg)}
     jobs, slurm_error = None, ""
@@ -847,19 +875,12 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
             jobs = load("jobs_detail")
         except Exception as e:  # noqa: BLE001 - Slurm down: its rules unknown, the others go on
             slurm_error = reason(e)
-    # The login limits first: their CPU sample must not count this run's own work.
-    # Measured on the login node itself (its user slice): elsewhere its limit, and the
-    # row's check (usage login-node) says where to look.
-    if here or not cfg.get("login"):
-        first = login(user, cfg, uid)
-    else:
-        first = elsewhere("login-limits", login_limits(login_of(user, cfg)), tr("로그인 노드"))
     for rule_id, fn in (
         ("gpu-idle", lambda: gpu_idle(user, cfg, jobs, prom, now)),
         ("disk", lambda: disk(user, cfg, prom, now)),
         ("scratch-purge", lambda: scratch(user, cfg, prom, now)),
         ("io-heavy", lambda: io(user, cfg, prom)),
-        ("login-limits", lambda: first),
+        ("login-limits", None),
         ("ssh-rate", lambda: ssh(user, cfg, prom, now)),
         ("container-outside-slurm", lambda: person_alert("container-outside-slurm", user, cfg, prom)),
         ("tunnel", lambda: person_alert("tunnel", user, cfg, prom)),
@@ -876,11 +897,18 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         if rule_id in on and jobs is None:
             out.append(unknown(rule_id, slurm_error))
             continue
+        if fn is None:
+            out.append(None)  # the login limits, once their sample has run
+            continue
         try:
             out.append(fn())
         except Exception as e:  # noqa: BLE001 - one source down never hides the other rules
             out.append(unknown(rule_id, reason(e)))
-    return out
+    if here or not cfg.get("login"):
+        last = login(user, cfg, uid, start=sample)
+    else:
+        last = elsewhere("login-limits", login_limits(login_of(user, cfg)), tr("로그인 노드"))
+    return [last if r is None else r for r in out]
 
 
 def as_dict(rows):
