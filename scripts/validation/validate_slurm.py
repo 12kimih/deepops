@@ -3,7 +3,7 @@
 
 Run this on a Slurm controller, login, or compute node after deploying
 ``playbooks/slurm-cluster.yml``. It checks controller reachability, node
-health, GPU (GRES) configuration, and optionally runs a single-GPU job.
+health, GPU (GRES) configuration, and optionally runs a GPU batch job.
 
 The default output is one human-readable line per check. With ``--json`` the
 script prints a JSON object with stable field names so automation and AI
@@ -15,7 +15,11 @@ Exit codes: 0 = all checks passed, 1 = one or more checks failed,
 Note: on DeepOps Slurm clusters, ``nvidia-smi`` in an ordinary SSH session on
 a login/compute node may report "No devices were found" because GPUs are
 hidden outside Slurm-managed jobs. That is expected; the authoritative GPU
-check is the ``srun`` job this script runs.
+check is the job this script runs: a batch job (sbatch --wait), since a site may refuse
+interactive jobs (srun, salloc), of the smallest GPU count the site's submit policy takes
+on one node (asked of Slurm with --test-only), in the reservation given (--reservation
+or SLURM_RESERVATION), whose nodes then count as available. Its output goes to a file
+under the home directory, which the nodes share.
 """
 
 import argparse
@@ -26,6 +30,7 @@ import pwd
 import re
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 # Slurm is read through the cluster tools' one Slurm module (its JSON, its timeouts,
@@ -40,11 +45,11 @@ import slurm_job  # noqa: E402
 run = functools.partial(proc.outcome, timeout=60)
 
 
-def summarize_nodes(nodes):
+def summarize_nodes(nodes, reservation=""):
     """(details, states, unavailable) from Slurm's node records (scontrol --json),
     classified the way every cluster tool classifies them (cluster_tools.vocab):
     details is [{name, state, gpus_configured}] by name, states {full state: count},
-    unavailable the names of nodes no new job can start on."""
+    unavailable the names of nodes no new job (of RESERVATION) can start on."""
     nodes = sorted(nodes, key=lambda n: n["name"])
     details = [
         {
@@ -57,7 +62,7 @@ def summarize_nodes(nodes):
     states = {}
     for d in details:
         states[d["state"]] = states.get(d["state"], 0) + 1
-    unavailable = [n["name"] for n in nodes if not vocab.node_schedulable(n["state"])]
+    unavailable = [n["name"] for n in nodes if not slurm_job.schedulable(n, reservation)]
     return details, states, unavailable
 
 
@@ -68,6 +73,12 @@ def gpu_types(nodes):
         for gtype, count in slurm.node_gpus(n["gres"]).items():
             types[gtype] = types.get(gtype, 0) + count
     return types
+
+
+def most_gpus(nodes, gpu_type):
+    """The most GPUs of GPU_TYPE ("" any) one node has."""
+    counts = [slurm.node_gpus(n["gres"]) for n in nodes]
+    return max([(c.get(gpu_type, 0) if gpu_type else sum(c.values())) for c in counts] or [0])
 
 
 def pick_gpu_type(nodes):
@@ -96,24 +107,27 @@ PROBES = {
 }
 
 
-# What job_submit.lua says when an interactive GPU job names no QoS the site allows
-# (roles/slurm templates/etc/slurm/job_submit.lua.j2, INTERACTIVE_GPU_QOS).
-INTERACTIVE_QOS_REFUSED = "do not run on the default QoS"
-
-
-def gpu_job_command(job_name, gpu_type, partition, qos=""):
-    """The single-GPU test job: named, so a timed-out one can be found and cancelled."""
-    cmd = ["srun", "--job-name=" + job_name, "--gpus=%s1" % (gpu_type + ":" if gpu_type else ""), "--time=5"]
+def gpu_job_command(job_name, output, partition="", qos="", reservation=""):
+    """The GPU test job without its GPUs (accepted_gpu_count adds them): a batch job on
+    one node that sbatch waits for, named, so a timed-out one can be found and cancelled,
+    its output in OUTPUT."""
+    cmd = [
+        "sbatch",
+        "--wait",
+        "--parsable",
+        "--job-name=" + job_name,
+        "--output=" + output,
+        "--nodes=1",
+        "--time=5",
+    ]
     if partition:
-        cmd += ["--partition", partition]
+        cmd += ["--partition=" + partition]
     if qos:
         cmd += ["--qos=" + qos]
+    if reservation:
+        cmd += ["--reservation=" + reservation]
     reports = "; ".join('printf "%s=%%s\\n" "$(%s)"' % (key, probe) for key, probe in PROBES.items())
-    return cmd + [
-        "bash",
-        "-c",
-        "nvidia-smi --query-gpu=name,driver_version --format=csv,noheader && " + reports,
-    ]
+    return cmd + ["--wrap", "nvidia-smi --query-gpu=name,driver_version --format=csv,noheader && " + reports]
 
 
 def job_output(out):
@@ -122,6 +136,34 @@ def job_output(out):
     said = dict(line.split("=", 1) for line in lines if line.split("=", 1)[0] in PROBES and "=" in line)
     gpus = [line for line in lines if line.strip() and line.split("=", 1)[0] not in PROBES]
     return gpus, {key: (said[key].strip() not in ("", "0")) if key in said else None for key in PROBES}
+
+
+def judge_gpu_job(result, args, rc, out, err, gpus, seen, count):
+    """The GPU job's verdict into RESULT: it ran, saw its COUNT GPUs, rendered where the
+    driver is the full one, and had a /tmp of its own where NamespaceType is set."""
+    if rc != 0 or not gpus:
+        result["failures"].append("the GPU test job failed: %s" % ((err or out).strip() or "rc=%s" % rc))
+        return
+    result["gpus_visible_in_job"] = len(gpus)
+    if len(gpus) != count:
+        result["failures"].append("the GPU test job saw %d GPUs of the %d it was given" % (len(gpus), count))
+        return
+    result["gpu_job_ok"] = True
+    private = result["private_tmp_in_job"] = seen["private_tmp"]
+    graphics = seen["vulkan"] and seen["egl"]
+    result["graphics_in_job"] = None if seen["vulkan"] is None else bool(graphics)
+    result["graphics_expected"] = not args.headless
+    if result["graphics_expected"] and not graphics:
+        result["failures"].append(
+            "the test job sees no NVIDIA Vulkan driver or EGL vendor: GPU rendering falls back"
+            " to the CPU (the headless driver; --headless if the site wants it)"
+        )
+    result["private_tmp_expected"] = bool(namespace_type())
+    if result["private_tmp_expected"] and not private:
+        result["failures"].append(
+            "the test job's /tmp was not its own, though NamespaceType is set"
+            " (unless slurm_job_private_dirs leaves /tmp out)"
+        )
 
 
 def namespace_type():
@@ -169,7 +211,7 @@ def main():
     parser.add_argument(
         "--skip-gpu-job",
         action="store_true",
-        help="skip the srun single-GPU test job",
+        help="skip the GPU test job",
     )
     parser.add_argument(
         "--allow-unavailable-nodes",
@@ -186,11 +228,11 @@ def main():
         default="",
         help="GPU type for the GPU test job (default: the type with the most configured GPUs)",
     )
+    parser.add_argument("--qos", default="", help="QoS for the GPU test job")
     parser.add_argument(
-        "--qos",
+        "--reservation",
         default="",
-        help="QoS for the GPU test job: a site whose interactive GPU jobs need one"
-        " (slurm_job_submit_policy interactive_gpu_qos) refuses the job without it",
+        help="reservation for the GPU test job (default: SLURM_RESERVATION); its nodes count as available",
     )
     parser.add_argument(
         "--headless",
@@ -222,6 +264,8 @@ def main():
         "gpu_job_ran": False,
         "gpu_job_ok": False,
         "gpus_visible_in_job": 0,
+        "gpus_in_job": 0,
+        "reservation": "",
         "private_tmp_expected": False,
         "private_tmp_in_job": None,
         "graphics_expected": False,
@@ -231,6 +275,7 @@ def main():
         "failures": [],
     }
 
+    reservation = result["reservation"] = slurm_job.reservation(args.reservation)
     nodes = []
     try:
         data = slurm.load("nodes")
@@ -240,7 +285,7 @@ def main():
         nodes = data["nodes"]
         result["slurm_version"] = ((data.get("meta") or {}).get("slurm") or {}).get("release", "")
         result["controller_reachable"] = True
-        details, states, unavailable = summarize_nodes(nodes)
+        details, states, unavailable = summarize_nodes(nodes, reservation)
         result["nodes"] = details
         result["node_states"] = states
         result["nodes_total"] = len(nodes)
@@ -258,34 +303,33 @@ def main():
     if not args.skip_gpu_job and result["controller_reachable"] and result["gpus_configured"] > 0:
         result["gpu_job_ran"] = True
         job_name = slurm_job.job_name("deepops-validate")
-        cmd = gpu_job_command(job_name, args.gpu_type or pick_gpu_type(nodes), args.partition, args.qos)
-        # A timed-out or interrupted srun leaves its job queued: slurm_job cancels it.
-        rc, out, err = slurm_job.run_job(run, cmd, job_name, args.gpu_job_timeout)
-        gpus, seen = job_output(out)
-        if rc == 0 and gpus:
-            result["gpu_job_ok"] = True
-            result["gpus_visible_in_job"] = len(gpus)
-            private = result["private_tmp_in_job"] = seen["private_tmp"]
-            graphics = seen["vulkan"] and seen["egl"]
-            result["graphics_in_job"] = None if seen["vulkan"] is None else bool(graphics)
-            result["graphics_expected"] = not args.headless
-            if result["graphics_expected"] and not graphics:
+        gpu_type = args.gpu_type or pick_gpu_type(nodes)
+        base = Path.home() / ".cache/deepops-validate"
+        base.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix=job_name + "-", dir=base))
+        output = work / "job.out"
+        try:
+            cmd = gpu_job_command(job_name, str(output), args.partition, args.qos, reservation)
+            count, said = slurm_job.accepted_gpu_count(run, cmd, gpu_type, most_gpus(nodes, gpu_type))
+            if count is None:
                 result["failures"].append(
-                    "the test job sees no NVIDIA Vulkan driver or EGL vendor: GPU rendering falls back"
-                    " to the CPU (the headless driver; --headless if the site wants it)"
+                    "Slurm takes no GPU test job of 1 to %d %s GPUs on one node: %s"
+                    % (
+                        most_gpus(nodes, gpu_type),
+                        gpu_type or "untyped",
+                        said.strip().splitlines()[-1:] or "",
+                    )
                 )
-            result["private_tmp_expected"] = bool(namespace_type())
-            if result["private_tmp_expected"] and not private:
-                result["failures"].append(
-                    "the test job's /tmp was not its own, though NamespaceType is set"
-                    " (unless slurm_job_private_dirs leaves /tmp out)"
-                )
-        else:
-            why = err or out or "rc=%s" % rc
-            if not args.qos and INTERACTIVE_QOS_REFUSED in why:
-                # The site's own rule refused it (roles/slurm job_submit.lua): not a fault.
-                why += " (the site's interactive GPU jobs need a QoS: rerun with --qos <QoS>)"
-            result["failures"].append("srun GPU job failed: %s" % why)
+            else:
+                result["gpus_in_job"] = count
+                cmd = [cmd[0], "--gres=gpu:%s%d" % (gpu_type + ":" if gpu_type else "", count), *cmd[1:]]
+                # A timed-out or interrupted sbatch --wait leaves its job queued: slurm_job cancels it.
+                rc, out, err = slurm_job.run_job(run, cmd, job_name, args.gpu_job_timeout)
+                text = output.read_text(errors="replace") if output.exists() else ""
+                gpus, seen = job_output(text)
+                judge_gpu_job(result, args, rc, out, err, gpus, seen, count)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
 
     login = result["private_tmp_login_expected"], result["private_tmp_in_login"] = login_private_tmp(
         pwd.getpwuid(os.getuid()).pw_name

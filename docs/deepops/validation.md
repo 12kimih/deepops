@@ -39,20 +39,25 @@ Run on any Slurm cluster node after `playbooks/slurm-cluster.yml`:
 python3 scripts/validation/validate_slurm.py
 python3 scripts/validation/validate_slurm.py --json
 python3 scripts/validation/validate_slurm.py --skip-gpu-job   # read-only
-python3 scripts/validation/validate_slurm.py --json --qos <QoS>  # interactive GPU jobs need a QoS
+python3 scripts/validation/validate_slurm.py --json --reservation <name>  # in a maintenance window
 ```
 
 Checks controller reachability, node availability, configured `gres/gpu`
-resources, and (by default) submits a single-GPU `srun` job running
-`nvidia-smi`. Nodes are read from `scontrol --json` through the cluster tools'
+resources, and (by default) submits a GPU batch job (`sbatch --wait`: a site may
+refuse interactive jobs) running `nvidia-smi` on one node. Nodes are read from `scontrol --json` through the cluster tools'
 Slurm module, so a node counts as available exactly when `sq` and the metrics
 count it schedulable (not down, not responding, drained, draining or in
 maintenance; a powered-down node is available, Slurm powers it up).
-`node_states` counts each full state (`idle`, `mixed+drain`). The job is
-named `deepops-validate-<pid>` and asks for one GPU of the type with the most
-configured GPUs (`--gpu-type` picks another), on the QoS `--qos` names: a site whose
-interactive GPU jobs need one (`interactive_gpu_qos` of `slurm_job_submit_policy`) refuses
-it without, and the failure says so;
+`node_states` counts each full state (`idle`, `mixed+drain`). With `--reservation`
+(or `SLURM_RESERVATION`, as sbatch reads it) the job runs in that reservation, and the
+reservation's nodes count as available though a maintenance reservation marks them
+MAINTENANCE. The job is named `deepops-validate-<pid>` and asks for GPUs of the type with
+the most configured GPUs (`--gpu-type` picks another), on the QoS `--qos` names, as many
+on one node as the site's submit policy takes first: Slurm is asked with `--test-only`
+for 1, 2, ... GPUs (no job starts) and the smallest count it takes is the job's
+(`gpus_in_job`), which must be the GPUs the job sees (`gpus_visible_in_job`). Its output
+goes to a temporary file under `~/.cache/deepops-validate`, which the nodes share with
+the home directory, removed at the end;
 when it does not finish within `--gpu-job-timeout` seconds it is cancelled, so
 it does not wait in the queue to take a GPU later. The job also reports
 whether its `/tmp` was its own (`private_tmp_in_job`): with a `NamespaceType`
@@ -75,7 +80,9 @@ Example JSON:
   "gpus_configured": 1,
   "gpu_job_ran": true,
   "gpu_job_ok": true,
+  "gpus_in_job": 1,
   "gpus_visible_in_job": 1,
+  "reservation": "",
   "private_tmp_expected": true,
   "private_tmp_in_job": true,
   "graphics_expected": true,
@@ -89,7 +96,7 @@ Example JSON:
 On DeepOps Slurm clusters, GPUs are hidden from ordinary SSH sessions on
 cluster nodes; `nvidia-smi` outside a Slurm job may report
 `No devices were found` even when the GPUs and driver are healthy. This is
-expected behavior, not a failure. The authoritative check is the `srun` job
+expected behavior, not a failure. The authoritative check is the GPU job
 this script runs.
 
 ## Users' paths: `scripts/validation/validate_user_paths.py`
@@ -118,12 +125,18 @@ models it must hold), the dashboard's address and the links of the login message
 
 The `policy` tier starts no job either: it reads the rules in force (`--expect-limit
 /home=10T` for documented limits, the notice services, this login's caps) and asks Slurm
-with `--test-only` about each submit rule the site's `job_submit.lua` policy turns on (an
+with `--test-only` about each submit rule the site's submit policy turns on (an
 unknown or missing GPU type, a GPU count or memory option it refuses, two GPU types, an
-interactive GPU job on the default QoS): the refusal, or not, is the answer.
+interactive GPU job on the default QoS): the refusal, or not, is the answer. The policy is
+read from `cluster.json` (`submit_policy`, published by the cluster tools from
+`slurm_job_submit_policy`), so a configless login without `job_submit.lua` asks too,
+when `scontrol show config` says slurmctld runs it (`JobSubmitPlugins` lua). A GPU job
+asks for the fewest GPUs a node takes for its type (`gpus_per_node_by_qos` of `--qos`,
+else its partitions' `gpus_per_node_by_partition`, else `gpus_per_node`).
 
 The job tiers run only when named, on the QoS `--qos` names (a smoke job must not take a
-team's quota). Every job is a batch job that waits for itself (`sbatch --wait`; a site
+team's quota), in the reservation `--reservation` (or `SLURM_RESERVATION`) names, whose
+nodes they may then take though in maintenance. Every job is a batch job that waits for itself (`sbatch --wait`; a site
 may refuse interactive GPU jobs on the default QoS). Before each job the suite reads the
 nodes and jobs once and pins the job (`--nodelist`) to a node whose free cores of the kind
 the job may use (a CPU job never gets the cores `RestrictedCoresPerGPU` keeps for GPU
@@ -142,7 +155,10 @@ once the first one's epilog is done, which must end COMPLETED and leave the node
 service (`job_next_on_node`), a two-task array capped at one, a held job it cancels; its SSH steps are skipped for an
 operator, whom the nodes let in without a job before pam_slurm_adopt: `--operator`,
 on by default for members of sudo, wheel or admin, `--no-operator` to force them); `job-gpu` builds a CUDA program
-with the default module here, then runs one job with one GPU. A job is cancelled on a
+with the default module here, then runs one job with the fewest GPUs the policy takes on a
+node, whose steps must each see the GPUs the job holds (`SLURM_GPUS_ON_NODE`) and whose
+CPUs and memory must be the partition's defaults for them (`DefCpuPerGPU` each, in whole
+cores where `CR_ONE_TASK_PER_CORE` gives each task whole cores). A job is cancelled on a
 timeout or an interrupt; its work directory is a `mktemp` directory under the user's
 scratch directory, removed at the end.
 

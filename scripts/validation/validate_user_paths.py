@@ -23,7 +23,8 @@ Tiers (only local runs unless named):
            environment, memory limit, srun steps, MPI, SSH adoption, containers, modules
            and uv inside it; one on the same node after it; an array with a cap; a held
            job cancelled by ID
-  job-gpu  ONE batch job with one GPU: nvidia-smi, a CUDA program built here with the
+  job-gpu  ONE batch job with the fewest GPUs the site's submit policy takes on a node (one
+           where any count is): nvidia-smi, a CUDA program built here with the
            default module, GPU graphics, GPU containers through Pyxis and Podman, the
            job's automatic CPUs and memory
 
@@ -129,6 +130,7 @@ class Context:
     cleanups: list = field(default_factory=list)
     queued: int = 0
     jobs: list = field(default_factory=list)  # the last read of Slurm's jobs
+    whole_cores: object = None  # every task takes whole cores (placement), once read
 
     def run(self, argv, timeout=60, env=None, input=None):
         """(rc, out, err) of ARGV, bounded (cluster_tools.proc); remembered as the step's
@@ -1299,6 +1301,26 @@ def judge_keys(**want):
     return judge
 
 
+def judge_gpus(**want):
+    """judge_keys(**WANT), and the GPUs the step sees (gpus=) are those the job holds on
+    its node (given=, SLURM_GPUS_ON_NODE): as many as the site's policy takes, not always
+    one ("absent": the tool is not installed)."""
+    keys = judge_keys(**want)
+
+    def judge(ctx, text, rc):
+        said = dict(ln.split("=", 1) for ln in text.splitlines() if "=" in ln and re.match(r"\w+=", ln))
+        seen, given = said.get("gpus", ""), said.get("given", "")
+        if seen != "absent" and (not given or seen != given):
+            raise Fail(f"gpus={seen or '(none)'}, the job holds {given or 'an unknown count'}")
+        return keys(ctx, text, rc)
+
+    return judge
+
+
+# The GPUs the job holds on its node, beside each GPU step's count.
+GIVEN = 'echo "given=${SLURM_GPUS_ON_NODE:-}";'
+
+
 def job_step(name, tier, probe, judge=judge_rc, covers=(), needs=()):
     step(name, tier, covers=covers, needs=needs, probe=probe, doc=JOB_DOCS.get(name, ""))(judge)
 
@@ -1325,11 +1347,11 @@ JOB_DOCS = {
     "job_podman_short_name": "podman build of a Dockerfile with a Docker Hub short name",
     "job_bwrap": "bwrap makes a sandbox with its own user, PID and network namespaces",
     "job_jobs_only_doors": "on a jobs-only node crontab, at, lingering and a user manager are closed to a user",
-    "gpu_visible": "nvidia-smi sees exactly the allocated GPU",
+    "gpu_visible": "nvidia-smi sees exactly the allocated GPUs",
     "gpu_cuda_default": "a CUDA program built with the default module runs on the GPU",
     "gpu_pyxis": "a GPU container through Pyxis sees the GPU",
     "gpu_apptainer": "a GPU container through apptainer exec --nv sees the GPU",
-    "gpu_podman_cdi": "a GPU container through Podman and CDI sees exactly the allocated GPU",
+    "gpu_podman_cdi": "a GPU container through Podman and CDI sees exactly the allocated GPUs",
     "gpu_allocation": "the GPU job got its partition's per-GPU CPUs and memory",
 }
 
@@ -1587,9 +1609,9 @@ job_step(
 job_step(
     "gpu_visible",
     "job-gpu",
-    'echo "gpus=$(nvidia-smi -L | grep -c "^GPU ")"; echo "cuda_visible=${CUDA_VISIBLE_DEVICES:-}";'
+    GIVEN + ' echo "gpus=$(nvidia-smi -L | grep -c "^GPU ")"; echo "cuda_visible=${CUDA_VISIBLE_DEVICES:-}";'
     ' nvidia-smi dmon -c 1 >/dev/null && echo "dmon=1"',
-    judge_keys(gpus="1", cuda_visible=r"\d+", dmon="1"),
+    judge_gpus(cuda_visible=r"\d+(,\d+)*", dmon="1"),
     covers=[r"nvidia-smi( -L| dmon.*)?", r"echo \$CUDA_VISIBLE_DEVICES"],
 )
 job_step(
@@ -1603,17 +1625,18 @@ job_step(
 job_step(
     "gpu_pyxis",
     "job-gpu",
-    'echo "gpus=$(srun --overlap -n1 --container-image="$GPU_IMAGE" nvidia-smi -L | grep -c "^GPU ")"',
-    judge_keys(gpus="1"),
+    GIVEN
+    + ' echo "gpus=$(srun --overlap -n1 --container-image="$GPU_IMAGE" nvidia-smi -L | grep -c "^GPU ")"',
+    judge_gpus(),
     covers=[r"srun .*--gres=gpu:\S+ .*--container-image=\S+.*"],
 )
 job_step(
     "gpu_apptainer",
     "job-gpu",
-    'command -v apptainer >/dev/null || { echo "gpus=absent"; exit 0; };'
+    GIVEN + ' command -v apptainer >/dev/null || { echo "gpus=absent"; exit 0; };'
     ' apptainer pull -q "$W/cuda.sif" "docker://$DIGEST_GPU_IMAGE" &&'
     ' echo "gpus=$(srun --overlap -n1 apptainer exec --nv "$W/cuda.sif" nvidia-smi -L | grep -c "^GPU ")"',
-    judge_keys(gpus=r"1|absent"),
+    judge_gpus(),
     covers=[r"srun .*apptainer exec --nv \S+ .*"],
 )
 job_step(
@@ -1621,16 +1644,19 @@ job_step(
     "job-gpu",
     'command -v podman >/dev/null || exit 1; new=$(pulled "docker.io/library/$PY_IMAGE");'
     " trap '[ -z \"$new\" ] || podman rmi -f $new >/dev/null 2>&1' EXIT;"
-    ' echo "gpus=$(podman run --rm --device nvidia.com/gpu=all'
+    " " + GIVEN + ' echo "gpus=$(podman run --rm --device nvidia.com/gpu=all'
     ' "docker.io/library/$PY_IMAGE" nvidia-smi -L | grep -c "^GPU ")"',
-    judge_keys(gpus="1"),
+    judge_gpus(),
     covers=[r"(srun .* )?podman run .*--device nvidia\.com/gpu=all.*"],
 )
 job_step(
     "gpu_allocation",
     "job-gpu",
     'scontrol show job "$SLURM_JOB_ID" | tr " " "\\n" | grep -E "^(AllocTRES|TRES)=" | head -1;'
-    ' scontrol show partition "$SLURM_JOB_PARTITION" | grep -oE "(DefCpuPerGPU|DefMemPerCPU|DefMemPerGPU)=[0-9]+"',
+    ' scontrol show partition "$SLURM_JOB_PARTITION" | grep -oE "(DefCpuPerGPU|DefMemPerCPU|DefMemPerGPU)=[0-9]+";'
+    ' echo "gpus=${SLURM_GPUS_ON_NODE:-}";'
+    ' scontrol show node "$SLURMD_NODENAME" | grep -oE "ThreadsPerCore=[0-9]+";'
+    ' scontrol show config | grep -q CR_ONE_TASK_PER_CORE && echo "whole_cores=1"',
     judge=lambda ctx, text, rc: judge_gpu_allocation(text, rc),
 )
 
@@ -1693,24 +1719,32 @@ STEPS["gpu_graphics"].doc = JOB_DOCS["gpu_graphics"]
 
 
 def judge_gpu_allocation(text, rc):
-    """The job's CPUs and memory are the partition's per-GPU defaults (the documented
-    automatic allocation for one GPU)."""
+    """The job's CPUs and memory are the partition's per-GPU defaults for its GPUs (the
+    documented automatic allocation): DefCpuPerGPU for each GPU, in whole cores where
+    every task takes whole cores (SelectTypeParameters CR_ONE_TASK_PER_CORE: a job naming
+    no tasks gets it in cores of ThreadsPerCore CPUs, conformance/slurm.yml
+    def-cpu-per-gpu-units), and DefMemPerCPU for each CPU or DefMemPerGPU for each GPU."""
     said = dict(ln.split("=", 1) for ln in text.splitlines() if "=" in ln)
     tres = dict(
         kv.split("=", 1) for kv in (said.get("AllocTRES") or said.get("TRES") or "").split(",") if "=" in kv
     )
     cpu_per_gpu = said.get("DefCpuPerGPU")
-    if rc != 0 or not tres or not cpu_per_gpu:
+    if rc != 0 or not tres or not cpu_per_gpu or not said.get("gpus", "").isdigit():
         raise Fail("could not read the allocation: " + last_line(text))
+    gpus = int(said["gpus"])
+    threads = int(said.get("ThreadsPerCore") or 1) if said.get("whole_cores") == "1" else 1
     cpus = int(tres.get("cpu", 0))
-    if cpus != int(cpu_per_gpu):
-        raise Fail(f"cpu={cpus}, the partition default is DefCpuPerGPU={cpu_per_gpu}")
+    if cpus != int(cpu_per_gpu) * gpus * threads:
+        raise Fail(
+            f"cpu={cpus} for {gpus} GPUs, the partition default is DefCpuPerGPU={cpu_per_gpu} each"
+            + (f" in cores of {threads} CPUs" if threads > 1 else "")
+        )
     mem = tres.get("mem", "")
     if said.get("DefMemPerCPU") and slurm.mem_mib(mem) != int(said["DefMemPerCPU"]) * cpus:
         raise Fail(f"mem={mem}, the default is {cpus} x DefMemPerCPU={said['DefMemPerCPU']} MiB")
-    if said.get("DefMemPerGPU") and slurm.mem_mib(mem) != int(said["DefMemPerGPU"]):
-        raise Fail(f"mem={mem}, the default is DefMemPerGPU={said['DefMemPerGPU']} MiB")
-    return f"cpu={cpus} mem={mem}"
+    if said.get("DefMemPerGPU") and slurm.mem_mib(mem) != int(said["DefMemPerGPU"]) * gpus:
+        raise Fail(f"mem={mem}, the default is {gpus} x DefMemPerGPU={said['DefMemPerGPU']} MiB")
+    return f"cpu={cpus} mem={mem} for {gpus} GPUs"
 
 
 def job_script(steps, header):
@@ -1896,14 +1930,12 @@ def epilogs_done(ctx, name):
         time.sleep(EPILOG_EVERY)
 
 
-def out_of_service(nodes, names):
-    """{node: why} of the nodes NAMES Slurm no longer starts jobs on: drained, down or
-    failing (cluster_tools.vocab), with the reason and when it was set."""
-    from cluster_tools import vocab
-
+def out_of_service(nodes, names, reservation=""):
+    """{node: why} of the nodes NAMES Slurm no longer starts jobs (of RESERVATION) on:
+    drained, down or failing (slurm_job.schedulable), with the reason and when it was set."""
     found = {}
     for n in nodes:
-        if n["name"] in names and not vocab.node_schedulable(n["state"]):
+        if n["name"] in names and not slurm_job.schedulable(n, reservation):
             at = slurm.num(n.get("reason_changed_at"))
             when = time.strftime(" at %Y-%m-%dT%H:%M:%S", time.localtime(at)) if at else ""
             found[n["name"]] = f"{'+'.join(n['state'])}: {n.get('reason') or 'no reason'}{when}"
@@ -1925,7 +1957,7 @@ def nodes_in_service(ctx, s, name, used):
     except Skip as e:
         record(ctx, s, "skip", str(e), "scontrol --json show nodes", "")
         return
-    bad = out_of_service(nodes, used)
+    bad = out_of_service(nodes, used, ctx.args.reservation)
     record(
         ctx,
         s,
@@ -2012,10 +2044,15 @@ def _job_cpu(ctx, ran):
     env = job_env(ctx, work, name)
     script = work / "job-cpu.sh"
     script.write_text(job_script(steps, []))
-    qos = ["--qos=" + ctx.args.qos] if ctx.args.qos else []
+    qos = job_options(ctx.args)
     try:
         node, how = choose_node(
-            *read_cluster(ctx), cpus=4, mem=8192, may_preempt=ctx.args.may_preempt, only=ctx.args.node
+            *read_cluster(ctx),
+            cpus=4,
+            mem=8192,
+            may_preempt=ctx.args.may_preempt,
+            only=ctx.args.node,
+            **placement(ctx),
         )
     except Skip as e:
         for s in [*steps, *meta.values()]:
@@ -2101,7 +2138,12 @@ def _job_cpu(ctx, ran):
     ]  # fmt: skip
     try:  # the same node, and again only where it displaces no one it may not
         _, how = choose_node(
-            *read_cluster(ctx), cpus=1, mem=1024, may_preempt=ctx.args.may_preempt, only=[node]
+            *read_cluster(ctx),
+            cpus=1,
+            mem=1024,
+            may_preempt=ctx.args.may_preempt,
+            only=[node],
+            **placement(ctx),
         )
     except Skip as e:
         record(ctx, meta["job_tmp_gone"], "skip", str(e), shlex.join(check), "")
@@ -2154,7 +2196,12 @@ def _job_cpu(ctx, ran):
 
     try:
         anode, how = choose_node(
-            *read_cluster(ctx), cpus=1, mem=1024, may_preempt=ctx.args.may_preempt, only=ctx.args.node
+            *read_cluster(ctx),
+            cpus=1,
+            mem=1024,
+            may_preempt=ctx.args.may_preempt,
+            only=ctx.args.node,
+            **placement(ctx),
         )
     except Skip as e:
         record(ctx, meta["job_array"], "skip", str(e), "", "")
@@ -2207,7 +2254,7 @@ def next_on_node(ctx, s, name, node, first_done, rc, out, skipped, command):
     else:
         try:
             nodes, _ = read_cluster(ctx)
-            problems += [f"{k} {v}" for k, v in out_of_service(nodes, {node}).items()]
+            problems += [f"{k} {v}" for k, v in out_of_service(nodes, {node}, ctx.args.reservation).items()]
         except Skip as e:
             problems.append(str(e))
     record(
@@ -2295,22 +2342,52 @@ for _name, _covers, _doc in (
 # --- policy: submit-time rules (no job starts) ----------------------------------------
 
 
-def submit_policy(text):
-    """The site's settings from job_submit.lua's [1] block (roles/slurm's template):
-    {NAME: value} for the local NAME = value lines."""
-    found = {}
-    for m in re.finditer(r'(?m)^local ([A-Z_]+)\s*=\s*(".*?"|true|false|\{[^}]*\}|-?\d+)\s*$', text):
-        raw = m.group(2)
-        if raw.startswith('"'):
-            value = raw[1:-1]
-        elif raw in ("true", "false"):
-            value = raw == "true"
-        elif raw.startswith("{"):
-            value = re.findall(r'"(.*?)"', raw) or [int(x) for x in re.findall(r"-?\d+", raw)]
-        else:
-            value = int(raw)
-        found[m.group(1)] = value
-    return found
+def published_policy():
+    """The site's submit policy (slurm_job_submit_policy, which roles/slurm renders into
+    job_submit.lua and roles/cluster_tools_lib publishes in cluster.json as submit_policy,
+    without who may use which partition) when slurmctld runs it (JobSubmitPlugins lua);
+    None when it runs none. Read here, not from job_submit.lua, which a configless login
+    does not have. Skip when slurmctld runs one the cluster tools have not published."""
+    rc, out, _ = proc.outcome(["scontrol", "show", "config"], timeout=60)
+    if rc != 0:
+        raise Skip("scontrol show config failed")
+    plugins = re.findall(r"(?m)^JobSubmitPlugins\s*=\s*(\S+)", out)
+    if not plugins or "lua" not in plugins[-1].split(","):
+        return None
+    policy = site.info().get("submit_policy")
+    if not isinstance(policy, dict):
+        raise Skip(
+            "slurmctld runs a job_submit.lua policy, but cluster.json has no submit_policy:"
+            " deploy the cluster tools (playbooks/slurm-cluster/cluster-tools.yml)"
+        )
+    return policy
+
+
+def gpu_counts(policy, gpu_type, qos=""):
+    """The GPU counts per node a job of GPU_TYPE may take under POLICY, sorted: its QoS's
+    own (gpus_per_node_by_qos), else those of any partition the type is routed to (each
+    its own gpus_per_node_by_partition, else gpus_per_node); None for any count."""
+    own = (policy.get("gpus_per_node_by_qos") or {}).get(qos)
+    if own:
+        return sorted(set(own))
+    parts = (policy.get("gpu_partitions") or {}).get(gpu_type) or []
+    parts = [parts] if isinstance(parts, str) else list(parts)
+    named = set(policy.get("named_partitions") or []) | set(policy.get("partition_access") or [])
+    by_partition, default = policy.get("gpus_per_node_by_partition") or {}, policy.get("gpus_per_node") or []
+    counts = set()
+    for part in [p for p in parts if p not in named] or [None]:
+        own = by_partition.get(part) or default
+        if not own:
+            return None
+        counts |= set(own)
+    return sorted(counts)
+
+
+def gpu_job_count(policy, gpu_type, qos=""):
+    """The fewest GPUs on one node POLICY takes for a job of GPU_TYPE on QOS (1 without a
+    policy or a rule)."""
+    counts = gpu_counts(policy or {}, gpu_type, qos) if policy else None
+    return counts[0] if counts else 1
 
 
 # Lua's character classes (the 5.1 reference manual, 5.4.1), as what goes inside a
@@ -2389,52 +2466,59 @@ def lua_pattern(pattern):
 
 def interactive_qos(policy, qos):
     """Whether the site's submit POLICY lets an interactive GPU job run on QOS."""
-    patterns = policy.get("INTERACTIVE_GPU_QOS") or []
-    if isinstance(patterns, str):  # a plugin deployed before the rule took several
+    patterns = policy.get("interactive_gpu_qos") or []
+    if isinstance(patterns, str):
         patterns = [patterns]
     return bool(qos) and any(re.search(lua_pattern(p), qos) for p in patterns)
 
 
-def refusal_cases(policy, gpu_type, types):
+def refusal_cases(policy, gpu_type, types, qos=""):
     """[(step name, argv after sbatch/srun --test-only, refused expected, why)] for the
-    rules the policy turns on; each is judged by whether Slurm refuses it. The GPU rules
-    need GPU_TYPE, a type Slurm has; without one (None) only the CPU-only job's are asked."""
+    rules the policy (published_policy) turns on; each is judged by whether Slurm refuses
+    it. The GPU rules need GPU_TYPE, a type Slurm has; without one (None) only the CPU-only
+    job's are asked. A GPU job asks for the fewest GPUs a node takes for the type on QOS
+    (gpu_counts): a site may take only whole nodes or halves."""
     cases = []
-    if policy.get("CPU_JOBS_USE_DEFAULT_MEMORY"):
+    if policy.get("cpu_jobs_use_default_memory"):
         cases += [
             ("cpu_rule_cpus", ["sbatch", "--cpus-per-task=2"], False, "a CPU-only job choosing its CPUs"),
             ("cpu_rule_memory", ["sbatch", "--mem=1G"], True, "a memory option on a CPU-only job"),
         ]
     if not gpu_type:
         return cases
-    t = gpu_type
+    t, counts = gpu_type, gpu_counts(policy, gpu_type, qos)
+    n = counts[0] if counts else 1
     cases += [
         (
             "gpu_rule_baseline",
-            ["sbatch", "--gres=gpu:%s:1" % t],
+            ["sbatch", "--gres=gpu:%s:%d" % (t, n)],
             False,
-            "a typed one-GPU batch job is accepted",
+            f"a typed {n}-GPU batch job is accepted",
         )
     ]
-    if policy.get("GPU_TYPE_TO_PARTITION") is not None or types:
+    if policy.get("gpu_partitions") or types:
         cases.append(
-            ("gpu_rule_unknown_type", ["sbatch", "--gres=gpu:no-such-type:1"], True, "an unknown GPU type")
+            (
+                "gpu_rule_unknown_type",
+                ["sbatch", "--gres=gpu:no-such-type:%d" % n],
+                True,
+                "an unknown GPU type",
+            )
         )
-    strict = policy.get("STRICT_GPU_TYPE") and not policy.get("DEFAULT_GPU_TYPE")
+    strict = policy.get("strict_gpu_type") and not policy.get("default_gpu_type")
     cases.append(
-        ("gpu_rule_untyped", ["sbatch", "--gres=gpu:1"], bool(strict), "a GPU request without a type")
+        ("gpu_rule_untyped", ["sbatch", "--gres=gpu:%d" % n], bool(strict), "a GPU request without a type")
     )
-    allowed = policy.get("GPUS_PER_NODE") or []
-    if allowed:
-        bad = next(n for n in range(2, 64) if n not in allowed)
+    if counts:
+        bad = next(c for c in range(1, 65) if c not in counts)
         cases.append(
             ("gpu_rule_count", ["sbatch", "--gres=gpu:%s:%d" % (t, bad)], True, f"{bad} GPUs per node")
         )
-    if policy.get("GPU_JOBS_USE_DEFAULTS"):
+    if policy.get("gpu_jobs_use_defaults"):
         cases.append(
             (
                 "gpu_rule_memory",
-                ["sbatch", "--gres=gpu:%s:1" % t, "--mem=1G"],
+                ["sbatch", "--gres=gpu:%s:%d" % (t, n), "--mem=1G"],
                 True,
                 "a memory option on a GPU job",
             )
@@ -2444,16 +2528,16 @@ def refusal_cases(policy, gpu_type, types):
         cases.append(
             (
                 "gpu_rule_two_types",
-                ["sbatch", "--gres=gpu:%s:1,gpu:%s:1" % (t, others[0])],
+                ["sbatch", "--gres=gpu:%s:%d,gpu:%s:%d" % (t, n, others[0], n)],
                 True,
                 "two GPU types in one job",
             )
         )
-    if policy.get("INTERACTIVE_GPU_QOS"):
+    if policy.get("interactive_gpu_qos"):
         cases.append(
             (
                 "gpu_rule_interactive_qos",
-                ["srun", "--gres=gpu:%s:1" % t],
+                ["srun", "--gres=gpu:%s:%d" % (t, n)],
                 True,
                 "an interactive GPU job on the default QoS",
             )
@@ -2590,13 +2674,22 @@ def partition_defaults(text):
     return out
 
 
-def gpu_need(node, defaults, gpus=1):
+def node_cpus(node, cpus, whole_cores):
+    """The CPUs CPUS asked for take on NODE: in whole cores of its threads where every task
+    takes whole cores (WHOLE_CORES, SelectTypeParameters CR_ONE_TASK_PER_CORE)."""
+    threads = int(node.get("threads") or 1) if whole_cores else 1
+    return -(-cpus // threads) * threads
+
+
+def gpu_need(node, defaults, gpus=1, whole_cores=False):
     """(CPUs, memory MiB) a job of GPUS GPUs gets on NODE by its partition's defaults (the
-    largest over the node's partitions)."""
+    largest over the node's partitions): DefCpuPerGPU for each GPU, counted in cores where
+    every task takes whole cores (a job naming no tasks, as the smoke job does)."""
+    threads = int(node.get("threads") or 1) if whole_cores else 1
     cpus = mem = 0
     for part in node.get("partitions") or []:
         d = defaults.get(part, {})
-        c = d.get("DefCpuPerGPU", 1) * gpus
+        c = d.get("DefCpuPerGPU", 1) * gpus * threads
         cpus = max(cpus, c)
         mem = max(mem, d["DefMemPerGPU"] * gpus if "DefMemPerGPU" in d else d.get("DefMemPerCPU", 0) * c)
     return cpus, mem
@@ -2608,14 +2701,26 @@ def running_on(jobs, name):
     return [j for j in jobs if held & set(j["job_state"]) and name in slurm.hostnames(j.get("nodes") or "")]
 
 
-def choose_node(nodes, jobs, cpus, mem, gpu_type="", gpus=0, may_preempt=(), only=None, defaults=None):
+def choose_node(
+    nodes,
+    jobs,
+    cpus,
+    mem,
+    gpu_type="",
+    gpus=0,
+    may_preempt=(),
+    only=None,
+    defaults=None,
+    reservation="",
+    whole_cores=False,
+):
     """(node, how): the node a smoke job may be pinned to, and how it fits ("idle" or
     which jobs it would displace). CPUS and MEM may be None for a GPU job: its
     partition's defaults then decide (DEFAULTS). ONLY limits the choice to those nodes
     (--node): one that does not fit is a skip, never a reason to take another. Skip when
-    no node qualifies, or ONLY names a node Slurm does not have."""
-    from cluster_tools import vocab
-
+    no node qualifies, or ONLY names a node Slurm does not have. A job in RESERVATION
+    (--reservation) may take that reservation's nodes, in maintenance too; WHOLE_CORES:
+    each task takes whole cores (node_cpus)."""
     unknown = sorted(set(only or ()) - {n["name"] for n in nodes})
     if unknown:
         raise Skip(f"Slurm has no node {', '.join(unknown)}")
@@ -2624,13 +2729,17 @@ def choose_node(nodes, jobs, cpus, mem, gpu_type="", gpus=0, may_preempt=(), onl
         name = n["name"]
         if only and name not in only:
             continue
-        if not vocab.node_schedulable(n["state"]):
+        if not slurm_job.schedulable(n, reservation):
             why[name] = "not schedulable"
             continue
         if gpu_type and slurm.node_gpus(n["gres"]).get(gpu_type, 0) < gpus:
             why[name] = f"no {gpus} {gpu_type} GPU"
             continue
-        need_cpus, need_mem = (cpus, mem) if cpus is not None else gpu_need(n, defaults or {}, gpus)
+        need_cpus, need_mem = (
+            (node_cpus(n, cpus, whole_cores), mem)
+            if cpus is not None
+            else gpu_need(n, defaults or {}, gpus, whole_cores)
+        )
         free = node_free(n, jobs, gpu_type)
         if free is None:
             why[name] = "its cores or the jobs' cores are not in Slurm's reply"
@@ -2668,6 +2777,22 @@ def choose_node(nodes, jobs, cpus, mem, gpu_type="", gpus=0, may_preempt=(), onl
     )
 
 
+def job_options(args):
+    """The options every job takes from the command line: its QoS and reservation."""
+    return (["--qos=" + args.qos] if args.qos else []) + (
+        ["--reservation=" + args.reservation] if args.reservation else []
+    )
+
+
+def placement(ctx):
+    """choose_node's arguments from the cluster: the reservation the jobs run in, and
+    whether every task takes whole cores (read once)."""
+    if ctx.whole_cores is None:
+        rc, out, _ = proc.outcome(["scontrol", "show", "config"], timeout=60)
+        ctx.whole_cores = rc == 0 and "CR_ONE_TASK_PER_CORE" in out
+    return {"reservation": ctx.args.reservation, "whole_cores": ctx.whole_cores}
+
+
 def read_cluster(ctx):
     """One read of the nodes and the jobs on them (the cluster tools' Slurm module)."""
     try:
@@ -2675,12 +2800,6 @@ def read_cluster(ctx):
         return nodes, ctx.jobs
     except slurm.Error as e:
         raise Skip(f"Slurm did not answer: {e}") from None
-
-
-def slurm_conf_dir(ctx):
-    rc, out, _ = ctx.run(["scontrol", "show", "config"], timeout=60)
-    found = re.findall(r"(?m)^SLURM_CONF\s*=\s*(\S+)", out)
-    return Path(found[-1]).parent if found else Path("/etc/slurm")
 
 
 def gpu_type_of(ctx, nodes):
@@ -2702,18 +2821,29 @@ def tier_policy_rules(ctx):
         return
     types = sorted({t for n in nodes for t in slurm.node_gpus(n["gres"]) if t})
     gpu_type = gpu_type_of(ctx, nodes)
-    lua = slurm_conf_dir(ctx) / "job_submit.lua"
-    if not lua.is_file():
+    try:
+        policy = published_policy()
+    except Skip as e:
         for name in RULE_STEPS:
-            record(ctx, STEPS[name], "skip", f"no {lua} (no job_submit policy)", "", "")
+            record(ctx, STEPS[name], "skip", str(e), "scontrol show config", "")
+        return
+    if policy is None:
+        for name in RULE_STEPS:
+            record(
+                ctx,
+                STEPS[name],
+                "skip",
+                "slurmctld runs no job_submit.lua policy",
+                "scontrol show config",
+                "",
+            )
         return
     if not gpu_type:
         for name in RULE_STEPS:
             if name.startswith("gpu_"):
                 record(ctx, STEPS[name], "skip", "no typed GPU in Slurm", "", "")
-    policy = submit_policy(lua.read_text())
-    qos = ["--qos=" + ctx.args.qos] if ctx.args.qos else []
-    for name, argv, refused, why in refusal_cases(policy, gpu_type, types):
+    qos = job_options(ctx.args)
+    for name, argv, refused, why in refusal_cases(policy, gpu_type, types, ctx.args.qos):
         own = qos
         if name == "gpu_rule_interactive_qos":
             # the smoke QoS (or the default one) is none a session may run on: interactive GPU jobs are refused on it
@@ -2749,7 +2879,8 @@ def tier_job_gpu(ctx):
 
 
 def _job_gpu(ctx, ran):
-    """One batch job with one GPU, pinned to a node chosen from one read; the CUDA
+    """One batch job with the fewest GPUs the site's policy takes on a node (gpu_job_count:
+    one where any count is), pinned to a node chosen from one read; the CUDA
     program built on this host first. Batch, because a site may refuse interactive GPU
     jobs on any QoS but a team's (gpu_rule_interactive_qos), and the smoke QoS is none.
     RAN gets its name and node."""
@@ -2760,9 +2891,19 @@ def _job_gpu(ctx, ran):
         gpu_type = gpu_type_of(ctx, nodes)
         if not gpu_type:
             raise Skip("no typed GPU in Slurm (--gpu-type)")
+        count = gpu_job_count(published_policy(), gpu_type, ctx.args.qos)
         defaults = partition_defaults(ctx.run(["scontrol", "show", "partition", "-o"], timeout=60)[1])
         node, how = choose_node(
-            nodes, jobs, None, None, gpu_type, 1, ctx.args.may_preempt, only=ctx.args.node, defaults=defaults
+            nodes,
+            jobs,
+            None,
+            None,
+            gpu_type,
+            count,
+            ctx.args.may_preempt,
+            only=ctx.args.node,
+            defaults=defaults,
+            **placement(ctx),
         )
     except Skip as e:
         for s in [*head, *gpu_steps]:
@@ -2780,10 +2921,10 @@ def _job_gpu(ctx, ran):
     ran["name"] = name
     script = work / "job-gpu.sh"
     script.write_text(job_script(gpu_steps, []))
-    qos = ["--qos=" + ctx.args.qos] if ctx.args.qos else []
+    qos = job_options(ctx.args)
     argv = [
         "sbatch", "--wait", "--parsable", "--job-name=" + name, "--chdir=" + str(work), "--output=" + str(work / "job-gpu.out"),
-        "--gres=gpu:%s:1" % gpu_type, "--nodes=1", "--nodelist=" + node, "--time=20", *qos, str(script),
+        "--gres=gpu:%s:%d" % (gpu_type, count), "--nodes=1", "--nodelist=" + node, "--time=20", *qos, str(script),
     ]  # fmt: skip
     rc, out, err, skipped = submit(
         ctx, argv, name, 25 * 60, job_env(ctx, work, name, CUDA_LIB=lib, CUDA_BUILD=built)
@@ -2850,6 +2991,12 @@ def parse_args(argv):
     p.add_argument("--gpu-type", default="", help="the GPU type of the GPU tier (default: the only one)")
     p.add_argument(
         "--qos", default="", help="the QoS of every smoke job, CPU and GPU (default: the user's default QoS)"
+    )
+    p.add_argument(
+        "--reservation",
+        default="",
+        help="the reservation every job runs in, whose nodes it may take, in maintenance too"
+        " (default: SLURM_RESERVATION)",
     )
     p.add_argument(
         "--may-preempt",
@@ -2926,6 +3073,7 @@ def parse_args(argv):
     args = p.parse_args(argv)
     args.tiers = [t.strip() for t in args.tiers.split(",") if t.strip()]
     args.node = [n.strip() for spec in args.node for n in spec.split(",") if n.strip()]
+    args.reservation = slurm_job.reservation(args.reservation)
     unknown = [t for t in args.tiers if t not in TIERS]
     if unknown:
         p.error("unknown tier: " + ", ".join(unknown))

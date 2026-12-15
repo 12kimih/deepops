@@ -335,7 +335,7 @@ class Submitting(unittest.TestCase):
     def test_the_cpu_tier_queues_nothing_without_a_node(self):
         # node1 as it was when a smoke job sat pending on it: 40 CPUs idle, but every
         # one restricted to GPU jobs; the 12 a CPU job may use held by a CPU job
-        ctx = vup.Context(args("--tiers", "job-cpu"), Path(tempfile.gettempdir()))
+        ctx = vup.Context(args("--tiers", "job-cpu"), Path(tempfile.gettempdir()), whole_cores=False)
         node1 = [n for n in NODES if n["name"] == "node1"]
         with (
             mock.patch.object(vup, "read_cluster", return_value=(node1, JOBS)),
@@ -548,7 +548,9 @@ class NodeChoice(unittest.TestCase):
         self.assertEqual(node, "node3", "the canary, not the first idle node by name")
 
     def test_a_named_node_that_does_not_fit_queues_nothing(self):
-        ctx = vup.Context(args("--tiers", "job-cpu", "--node", "node1"), Path(tempfile.gettempdir()))
+        ctx = vup.Context(
+            args("--tiers", "job-cpu", "--node", "node1"), Path(tempfile.gettempdir()), whole_cores=False
+        )
         with (
             mock.patch.object(vup, "read_cluster", return_value=(NODES, JOBS)),
             mock.patch.object(vup, "work_dir", return_value=Path(tempfile.gettempdir())),
@@ -603,7 +605,7 @@ class NodeChoice(unittest.TestCase):
         self.assertEqual(vup.gpu_need(self.node("node1"), DEFAULTS), (10, 55040))
 
     def test_the_gpu_tier_submits_nothing_without_a_node(self):
-        ctx = vup.Context(args("--gpu-type", "h100"), Path(tempfile.gettempdir()))
+        ctx = vup.Context(args("--gpu-type", "h100"), Path(tempfile.gettempdir()), whole_cores=False)
         runs = []
 
         def fake_run(argv, timeout=60, env=None, input=None):
@@ -614,6 +616,7 @@ class NodeChoice(unittest.TestCase):
 
         with (
             mock.patch.object(vup, "read_cluster", return_value=(NODES, JOBS)),
+            mock.patch.object(vup, "published_policy", return_value=SubmitRules.POLICY),
             mock.patch.object(ctx, "run", fake_run),
         ):
             vup.tier_job_gpu(ctx)
@@ -629,7 +632,6 @@ class GpuTier(unittest.TestCase):
         ran, fake = [], FakeSlurm()
         work = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(work, ignore_errors=True))
-        (work / "job_submit.lua").write_text(SubmitRules.LUA)
 
         def run(argv, timeout=60, env=None, input=None):
             ran.append(argv)
@@ -651,7 +653,7 @@ class GpuTier(unittest.TestCase):
 
         with (
             mock.patch.object(vup, "read_cluster", return_value=(NODES, JOBS)),
-            mock.patch.object(vup, "slurm_conf_dir", return_value=work),
+            mock.patch.object(vup, "published_policy", return_value=SubmitRules.POLICY),
             mock.patch.object(vup, "work_dir", return_value=work),
             mock.patch.object(vup.proc, "outcome", outcome),
             mock.patch.object(ctx, "run", run),
@@ -687,24 +689,24 @@ class GpuTier(unittest.TestCase):
 
 
 class SubmitRules(unittest.TestCase):
-    LUA = """local CPU_PARTITIONS        = "cpu-a,cpu-b"
-local DEFAULT_GPU_TYPE      = "a100"
-local STRICT_GPU_TYPE       = true
-local GPU_JOBS_USE_DEFAULTS = true
-local CPU_JOBS_USE_DEFAULT_MEMORY = true
-local GPUS_PER_NODE         = { 1, 2, 4, 8 }
-local INTERACTIVE_GPU_QOS   = { "^team", "^urgent$" }
-local SUBMIT_HOLDS_MAX_AGE  = 1800
-"""
+    # slurm_job_submit_policy as cluster.json publishes it (submit_policy).
+    POLICY = {
+        "cpu_partitions": "cpu-a,cpu-b",
+        "gpu_partitions": {"a100": ["a100-1", "a100-2"], "h100": "h100-1"},
+        "default_gpu_type": "a100",
+        "strict_gpu_type": True,
+        "gpu_jobs_use_defaults": True,
+        "cpu_jobs_use_default_memory": True,
+        "gpus_per_node": [1, 2, 4, 8],
+        "interactive_gpu_qos": ["^team", "^urgent$"],
+        "named_partitions": [],
+        "partition_access": [],
+    }
 
-    def test_the_policy_block_reads(self):
-        policy = vup.submit_policy(self.LUA)
-        self.assertEqual(policy["GPUS_PER_NODE"], [1, 2, 4, 8])
-        self.assertIs(policy["STRICT_GPU_TYPE"], True)
-        self.assertEqual(policy["INTERACTIVE_GPU_QOS"], ["^team", "^urgent$"])
+    def policy(self, **changes):
+        return {**self.POLICY, **changes}
 
     def test_an_interactive_job_runs_on_a_qos_some_pattern_matches(self):
-        policy = vup.submit_policy(self.LUA)
         for qos, runs in (
             ("team_a", True),
             ("urgent", True),
@@ -713,11 +715,11 @@ local SUBMIT_HOLDS_MAX_AGE  = 1800
             (None, False),
         ):
             with self.subTest(qos=qos):
-                self.assertIs(vup.interactive_qos(policy, qos), runs)
-        self.assertIs(vup.interactive_qos({"INTERACTIVE_GPU_QOS": "^team"}, "team_a"), True)
+                self.assertIs(vup.interactive_qos(self.POLICY, qos), runs)
+        self.assertIs(vup.interactive_qos({"interactive_gpu_qos": "^team"}, "team_a"), True)
 
     def test_cases_follow_the_policy(self):
-        cases = {c[0]: c for c in vup.refusal_cases(vup.submit_policy(self.LUA), "a100", ["a100", "h100"])}
+        cases = {c[0]: c for c in vup.refusal_cases(self.POLICY, "a100", ["a100", "h100"])}
         self.assertFalse(cases["gpu_rule_baseline"][2])
         self.assertFalse(cases["gpu_rule_untyped"][2], "a default type stamps an untyped request")
         self.assertEqual(cases["gpu_rule_count"][1], ["sbatch", "--gres=gpu:a100:3"])
@@ -726,12 +728,52 @@ local SUBMIT_HOLDS_MAX_AGE  = 1800
         self.assertTrue(cases["gpu_rule_interactive_qos"][2])
         self.assertFalse(cases["cpu_rule_cpus"][2], "a CPU-only job chooses its CPUs")
         self.assertEqual(cases["cpu_rule_memory"][1:3], (["sbatch", "--mem=1G"], True))
-        only_cpu = {c[0] for c in vup.refusal_cases(vup.submit_policy(self.LUA), None, [])}
+        only_cpu = {c[0] for c in vup.refusal_cases(self.POLICY, None, [])}
         self.assertEqual(only_cpu, {"cpu_rule_cpus", "cpu_rule_memory"}, "no GPU type: the CPU rules alone")
-        off = vup.submit_policy(self.LUA.replace("MEMORY = true", "MEMORY = false"))
+        off = self.policy(cpu_jobs_use_default_memory=False)
         self.assertNotIn("cpu_rule_memory", {c[0] for c in vup.refusal_cases(off, "a100", ["a100"])})
-        strict = vup.submit_policy(self.LUA.replace('"a100"', '""'))
+        strict = self.policy(default_gpu_type="")
         self.assertTrue({c[0]: c for c in vup.refusal_cases(strict, "a100", ["a100"])}["gpu_rule_untyped"][2])
+
+    def test_gpu_jobs_ask_for_a_count_the_partitions_take(self):
+        """2026-12-15: a site whose GPU partitions take whole nodes and halves (8 or 4)
+        failed gpu_rule_baseline and gpu_rule_untyped, which asked for one GPU."""
+        halves = self.policy(gpus_per_node=[], gpus_per_node_by_partition={"a100-1": [8], "a100-2": [4]})
+        cases = {c[0]: c for c in vup.refusal_cases(halves, "a100", ["a100", "h100"])}
+        self.assertEqual(cases["gpu_rule_baseline"][1], ["sbatch", "--gres=gpu:a100:4"])
+        self.assertEqual(cases["gpu_rule_untyped"][1], ["sbatch", "--gres=gpu:4"])
+        self.assertEqual(cases["gpu_rule_count"][1], ["sbatch", "--gres=gpu:a100:1"])
+        self.assertEqual(cases["gpu_rule_two_types"][1], ["sbatch", "--gres=gpu:a100:4,gpu:h100:4"])
+        self.assertEqual(vup.gpu_counts(halves, "a100"), [4, 8])
+        self.assertIsNone(vup.gpu_counts(halves, "h100"), "a partition with no rule takes any count")
+        lab = self.policy(gpus_per_node_by_qos={"lab": [2, 4]}, gpus_per_node_by_partition={"a100-1": [8]})
+        self.assertEqual(vup.gpu_counts(lab, "a100", "lab"), [2, 4], "a QoS's own counts win")
+        self.assertEqual(vup.gpu_job_count(lab, "a100", "lab"), 2)
+        named = self.policy(
+            gpus_per_node=[], gpus_per_node_by_partition={"a100-1": [8]}, named_partitions=["a100-2"]
+        )
+        self.assertEqual(
+            vup.gpu_counts(named, "a100"), [8], "a partition reached by name only is not routed to"
+        )
+        self.assertEqual(vup.gpu_job_count(None, "a100"), 1)
+
+    def test_the_policy_is_the_published_one_where_slurmctld_runs_it(self):
+        """2026-12-15: a configless login has no job_submit.lua, and the policy tier
+        skipped every rule there."""
+        config = "JobSubmitPlugins        = lua\n"
+        with (
+            mock.patch.object(vup.proc, "outcome", return_value=(0, config, "")),
+            mock.patch.object(vup.site, "info", return_value={"submit_policy": self.POLICY}),
+        ):
+            self.assertEqual(vup.published_policy(), self.POLICY)
+        with mock.patch.object(vup.proc, "outcome", return_value=(0, "JobSubmitPlugins = (null)\n", "")):
+            self.assertIsNone(vup.published_policy())
+        with (
+            mock.patch.object(vup.proc, "outcome", return_value=(0, config, "")),
+            mock.patch.object(vup.site, "info", return_value={}),
+            self.assertRaisesRegex(vup.Skip, "deploy the cluster tools"),
+        ):
+            vup.published_policy()
 
     def test_lua_patterns(self):
         import re
@@ -837,10 +879,34 @@ class JobOutput(unittest.TestCase):
             judge(None, "fstype=nfs4\nown=1\nwritable=1", 0)
 
     def test_the_gpu_allocation_is_the_partition_default(self):
-        text = "AllocTRES=cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1\nDefCpuPerGPU=10\nDefMemPerCPU=5504"
+        text = "AllocTRES=cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1\nDefCpuPerGPU=10\nDefMemPerCPU=5504\ngpus=1"
         self.assertIn("cpu=10", vup.judge_gpu_allocation(text, 0))
         with self.assertRaisesRegex(vup.Fail, "DefCpuPerGPU=8"):
             vup.judge_gpu_allocation(text.replace("DefCpuPerGPU=10", "DefCpuPerGPU=8"), 0)
+
+    def test_the_gpu_allocation_counts_each_gpu_in_whole_cores(self):
+        """2026-12-15: where every task takes whole cores (CR_ONE_TASK_PER_CORE, two
+        threads a core) a 4-GPU job naming no tasks got DefCpuPerGPU=12 x 4 x 2 = 96
+        CPUs and DefMemPerCPU for each."""
+        text = (
+            "AllocTRES=cpu=96,mem=870G,node=1,billing=96,gres/gpu=4\nDefCpuPerGPU=12\nDefMemPerCPU=9280\n"
+            "gpus=4\nThreadsPerCore=2\nwhole_cores=1"
+        )
+        self.assertEqual(vup.judge_gpu_allocation(text, 0), "cpu=96 mem=870G for 4 GPUs")
+        with self.assertRaisesRegex(vup.Fail, "cpu=96 for 4 GPUs.*in cores of 1 CPUs|cpu=96 for 4 GPUs"):
+            vup.judge_gpu_allocation(text.replace("whole_cores=1", ""), 0)
+        with self.assertRaisesRegex(vup.Fail, "could not read"):
+            vup.judge_gpu_allocation(text.replace("gpus=4", "gpus="), 0)
+
+    def test_the_gpu_steps_see_the_gpus_the_job_holds(self):
+        judge = vup.judge_gpus()
+        ctx = None
+        self.assertEqual(judge(ctx, "given=4\ngpus=4", 0), "")
+        with self.assertRaisesRegex(vup.Fail, "gpus=1, the job holds 4"):
+            judge(ctx, "given=4\ngpus=1", 0)
+        with self.assertRaisesRegex(vup.Fail, "unknown count"):
+            judge(ctx, "gpus=1", 0)
+        self.assertEqual(judge(ctx, "gpus=absent", 0), "", "the tool is not installed")
 
 
 class Facts(unittest.TestCase):

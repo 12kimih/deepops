@@ -66,6 +66,7 @@ class SiteTests(unittest.TestCase):
                 "prometheus_url",
                 "gpu_allocation_interval",
                 "scratch_root",
+                "submit_policy",
                 "hosts",
                 "command_defaults",
                 "service_uids",
@@ -80,6 +81,28 @@ class SiteTests(unittest.TestCase):
             "{{ scratch_space_root if slurm_enable_scratch_space | bool else '' }}",
         )
         self.assertIn("deploy_defaults", [d["role"] for d in meta["dependencies"]])
+
+    def test_the_submit_policy_is_published_without_who_may_use_a_partition(self):
+        """The user-path validator reads the policy here: a configless login has no
+        job_submit.lua (2026-12-15)."""
+        import sys
+
+        sys.path.insert(0, str(ROOT / "tests/lib"))
+        from ansible_yaml import render, role_variables
+
+        values = role_variables("cluster_tools_lib")
+        values.update(role_variables("slurm_paths"))
+        values["slurm_job_submit_policy"] = {
+            **values["slurm_job_submit_policy"],
+            "gpus_per_node_by_partition": {"x4": [4]},
+            "partition_access": {"own": [{"user": "someone", "ends": "2027-01-01"}]},
+        }
+        published = render("{{ cluster_tools_lib_derived_info.submit_policy }}", values)
+        self.assertEqual(published["partition_access"], ["own"])
+        self.assertEqual(published["gpus_per_node_by_partition"], {"x4": [4]})
+        self.assertNotIn("someone", str(published))
+        meta = load(ROOT / "roles/cluster_tools_lib/meta/main.yml")
+        self.assertIn("slurm_paths", [d["role"] for d in meta["dependencies"]])
 
     def test_every_fact_a_program_reads_is_published(self):
         # A key read but published by neither dict is always missing on a host.

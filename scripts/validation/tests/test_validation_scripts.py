@@ -248,77 +248,133 @@ class TestSlurmGpuJob(unittest.TestCase):
         )
         self.assertEqual(validate_slurm.pick_gpu_type([node("n1", ["IDLE"], "gpu:4")]), "")
 
-    def test_the_job_is_named_and_typed(self):
-        cmd = validate_slurm.gpu_job_command("deepops-validate-1", "h100", "batch")
-        self.assertIn("--job-name=deepops-validate-1", cmd)
-        self.assertIn("--gpus=h100:1", cmd)
-        self.assertEqual(cmd[cmd.index("--partition") + 1], "batch")
-        self.assertIn("--gpus=1", validate_slurm.gpu_job_command("x", "", ""))
+    def test_the_job_is_a_named_batch_job_on_one_node(self):
+        cmd = validate_slurm.gpu_job_command("deepops-validate-1", "/home/u/out", "batch")
+        self.assertEqual(cmd[:3], ["sbatch", "--wait", "--parsable"])
+        for arg in (
+            "--job-name=deepops-validate-1",
+            "--output=/home/u/out",
+            "--nodes=1",
+            "--partition=batch",
+        ):
+            self.assertIn(arg, cmd)
+        self.assertEqual(cmd[-2], "--wrap")
         self.assertNotIn("--qos", " ".join(cmd))
-        self.assertIn("--qos=team_a", validate_slurm.gpu_job_command("x", "", "", "team_a"))
-
-    def test_the_site_s_interactive_qos_rule_is_named_with_the_way_on(self):
-        """2026-12-15: a site whose interactive GPU jobs need a team QoS refused the test
-        job, and the failure did not say that --qos was the way on."""
-        lua = Path(SCRIPTS_DIR).parents[1] / "roles/slurm/templates/etc/slurm/job_submit.lua.j2"
-        self.assertIn(validate_slurm.INTERACTIVE_QOS_REFUSED, lua.read_text())  # the words it reads
-        refused = "srun: error: Interactive GPU jobs (srun, salloc) do not run on the default QoS: add --qos"
-        rc, result, _ = self.main([], srun_rc=1, srun_err=refused)
-        self.assertEqual(rc, 1)
-        self.assertIn("rerun with --qos <QoS>", " ".join(result["failures"]))
-        rc, result, calls = self.main(["--qos", "team_a"], srun_rc=0)
-        self.assertEqual(rc, 0)
-        self.assertIn("--qos=team_a", next(c for c in calls if c[0] == "srun"))
+        self.assertIn("--qos=team_a", validate_slurm.gpu_job_command("x", "o", "", "team_a"))
+        self.assertIn("--reservation=maint", validate_slurm.gpu_job_command("x", "o", "", "", "maint"))
 
     def main(
         self,
         argv,
-        srun_rc,
+        job_rc,
         job_out="NVIDIA H100, 580.95\nprivate_tmp=1\nvulkan=1\negl=1",
         config="",
         login=(False, None),
-        srun_err="",
+        takes=(1,),
+        nodes=None,
+        env=None,
     ):
+        """validate_slurm.main() against a fake Slurm: --test-only takes a job of the GPU
+        counts TAKES, and the job writes JOB_OUT to its --output and ends with JOB_RC
+        (124: sbatch --wait ran out of time)."""
         calls = []
 
         def fake_run(cmd, timeout=60):
             calls.append(cmd)
-            if cmd[0] == "srun":
-                if srun_err:
-                    return srun_rc, "", srun_err
-                return (srun_rc, job_out, "") if srun_rc == 0 else (124, "", "timeout after 1s")
+            if cmd[:2] == ["sbatch", "--test-only"]:
+                gres = next(a for a in cmd if a.startswith("--gres="))
+                if int(gres.rsplit(":", 1)[1]) in takes:
+                    return (
+                        0,
+                        "",
+                        "sbatch: Job 7 to start at 2026-12-15T07:49:52 using 96 processors on nodes n2",
+                    )
+                return (
+                    1,
+                    "",
+                    "sbatch: error: 1 GPUs per node is not taken. Partition x8 takes 8 GPUs per node.",
+                )
+            if cmd[0] == "sbatch":
+                if job_rc == 124:
+                    return 124, "", "timeout after 1s"
+                out = next(a for a in cmd if a.startswith("--output="))[len("--output=") :]
+                Path(out).write_text(job_out)
+                return job_rc, "8\n", ""
             if cmd[:3] == ["scontrol", "show", "config"]:
                 return 0, config, ""
             return 0, "", ""
 
         out = io.StringIO()
         with (
+            tempfile.TemporaryDirectory() as home,
             mock.patch.object(validate_slurm, "run", fake_run),
-            mock.patch.object(validate_slurm.slurm, "load", return_value={"nodes": self.NODES}),
+            mock.patch.object(validate_slurm.slurm, "load", return_value={"nodes": nodes or self.NODES}),
             mock.patch.object(validate_slurm.shutil, "which", return_value="/usr/bin/scontrol"),
             mock.patch.object(validate_slurm, "login_private_tmp", return_value=login),
+            mock.patch.object(validate_slurm.Path, "home", return_value=Path(home)),
+            mock.patch.dict(os.environ, env or {}),
             mock.patch.object(sys, "argv", ["validate_slurm.py", "--json"] + argv),
             contextlib.redirect_stdout(out),
         ):
             rc = validate_slurm.main()
+            self.assertEqual(
+                list(Path(home, ".cache/deepops-validate").iterdir()), [], "its output is removed"
+            )
         return rc, json.loads(out.getvalue()), calls
 
     def test_a_timed_out_job_is_cancelled_by_its_name(self):
-        rc, result, calls = self.main(["--gpu-type", "a100"], srun_rc=124)
+        rc, result, calls = self.main(["--gpu-type", "a100"], job_rc=124)
         self.assertEqual(rc, 1)
         self.assertFalse(result["gpu_job_ok"])
-        srun = next(c for c in calls if c[0] == "srun")
-        self.assertIn("--gpus=a100:1", srun)
-        name = next(a for a in srun if a.startswith("--job-name="))[len("--job-name=") :]
+        job = next(c for c in calls if c[:2] == ["sbatch", "--gres=gpu:a100:1"])
+        name = next(a for a in job if a.startswith("--job-name="))[len("--job-name=") :]
         scancel = next(c for c in calls if c[0] == "scancel")
         self.assertEqual(scancel[:3], ["scancel", "--name", name])
 
     def test_a_job_that_ran_is_not_cancelled(self):
-        rc, result, calls = self.main([], srun_rc=0)
+        rc, result, calls = self.main([], job_rc=0)
         self.assertEqual(rc, 0)
         self.assertTrue(result["gpu_job_ok"])
-        self.assertIn("--gpus=h100:1", next(c for c in calls if c[0] == "srun"))
+        self.assertTrue([c for c in calls if c[:3] == ["sbatch", "--gres=gpu:h100:1", "--wait"]])
         self.assertFalse([c for c in calls if c[0] == "scancel"])
+
+    def test_the_job_takes_a_gpu_count_the_site_takes(self):
+        """2026-12-15: a site taking only whole nodes and halves (4 or 8 GPUs) refused the
+        one-GPU test job."""
+        eight = "\n".join(["NVIDIA H100, 580.95"] * 4 + ["private_tmp=1", "vulkan=1", "egl=1"])
+        rc, result, calls = self.main([], job_rc=0, takes=(4, 8), job_out=eight)
+        self.assertEqual((rc, result["gpus_in_job"], result["gpus_visible_in_job"]), (0, 4, 4))
+        asked = [
+            next(a for a in c if a.startswith("--gres=")) for c in calls if c[:2] == ["sbatch", "--test-only"]
+        ]
+        self.assertEqual(asked, ["--gres=gpu:h100:%d" % n for n in (1, 2, 3, 4)])
+        rc, result, _ = self.main([], job_rc=0, takes=(4,))
+        self.assertEqual(rc, 1)
+        self.assertIn("saw 1 GPUs of the 4", " ".join(result["failures"]))
+        rc, result, calls = self.main([], job_rc=0, takes=())
+        self.assertEqual(rc, 1)
+        self.assertIn("Slurm takes no GPU test job of 1 to 8 h100 GPUs", " ".join(result["failures"]))
+        self.assertFalse([c for c in calls if c[:2] == ["sbatch", "--gres=gpu:h100:1"]])
+
+    def test_a_reservation_s_maintenance_nodes_are_available_to_it(self):
+        nodes = [dict(node("n2", ["IDLE", "RESERVED", "MAINTENANCE"], "gpu:h100:8"), reservation="maint")]
+        rc, result, _ = self.main([], job_rc=0, nodes=nodes)
+        self.assertEqual((rc, result["nodes_unavailable"]), (1, 1))
+        for argv, env in ((["--reservation", "maint"], {}), ([], {"SLURM_RESERVATION": "maint"})):
+            with self.subTest(argv=argv, env=env):
+                rc, result, calls = self.main(argv, job_rc=0, nodes=nodes, env=env)
+                self.assertEqual((rc, result["nodes_unavailable"], result["reservation"]), (0, 0, "maint"))
+                self.assertIn(
+                    "--reservation=maint", next(c for c in calls if c[:2] == ["sbatch", "--gres=gpu:h100:1"])
+                )
+        other = [dict(nodes[0], reservation="other")]
+        self.assertEqual(
+            self.main(["--reservation", "maint"], job_rc=0, nodes=other)[1]["nodes_unavailable"], 1
+        )
+        drained = [dict(nodes[0], state=["IDLE", "DRAIN", "MAINTENANCE"])]
+        self.assertEqual(
+            self.main(["--reservation", "maint"], job_rc=0, nodes=drained)[1]["nodes_unavailable"], 1
+        )
 
     def test_the_job_reports_whether_its_tmp_was_its_own(self):
         ns = "NamespaceType           = namespace/linux\n"
@@ -362,7 +418,7 @@ class TestSlurmGpuJob(unittest.TestCase):
         self.assertIn("this login's /tmp is the shared one", " ".join(result["failures"]))
 
     def test_the_job_checks_its_tmp_after_its_gpus(self):
-        script = validate_slurm.gpu_job_command("x", "", "")[-1]
+        script = validate_slurm.gpu_job_command("x", "o")[-1]
         self.assertTrue(script.startswith("nvidia-smi "))
         self.assertIn("findmnt -n -o FSROOT --mountpoint /tmp", script)
         self.assertIn('"/$SLURM_JOB_ID/"', script)

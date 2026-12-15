@@ -4,6 +4,9 @@
     rc, out, err = run_job(run, argv, name, timeout)
     rc, start, preempts, text = will_run(run, argv)
     rc, out, err, pending = run_started(run, argv, name, timeout, within, state)
+    name = reservation(given)              --reservation, else SLURM_RESERVATION
+    schedulable(node, name)                a job in reservation NAME can start on NODE
+    n, text = accepted_gpu_count(run, argv, gpu_type, most)
 
 ARGV is a command that waits for its job by itself (`srun ...`, or `sbatch --wait ...`),
 so nothing polls the queue. It carries --job-name=NAME. RUN is the caller's bounded
@@ -18,7 +21,14 @@ start at TIME ... using N processors on nodes ...", then "  Preempts: ID,ID";
 src/api/allocate.c). run_started() runs a job that must START within a bound: it reads
 the job's state once after WITHIN seconds and cancels it when it is still pending, with
 Slurm's reason, so a job never waits in the queue for resources it could take by
-preemption later. Standard library only.
+preemption later.
+
+A validator's jobs run where the operator says: in a reservation (--reservation, or
+SLURM_RESERVATION as sbatch reads it), on whose nodes, maintenance ones too, they start
+(schedulable), with a GPU count the site's submit policy takes (accepted_gpu_count asks
+Slurm, which runs the policy for --test-only, the smallest count from 1 on), so a policy
+taking only whole nodes or halves is no failure. Standard library and the cluster tools'
+node vocabulary (cluster_tools.vocab) only.
 """
 
 import getpass
@@ -98,3 +108,40 @@ def run_started(run, argv, name, timeout, within, state):
         worker.join(120)
         raise
     return (*box.get("result", (1, "", "the job runner ended without a result")), "")
+
+
+def reservation(given=""):
+    """The reservation the jobs run in: GIVEN (--reservation), else SLURM_RESERVATION,
+    which sbatch and srun read as --reservation (sbatch(1) INPUT ENVIRONMENT VARIABLES);
+    "" for none."""
+    return given or os.environ.get("SLURM_RESERVATION", "")
+
+
+def schedulable(node, name=""):
+    """Can a job start on NODE (a node of scontrol --json show nodes)? Its state is open
+    (cluster_tools.vocab.node_schedulable, which takes a node in maintenance for closed),
+    or the job runs in reservation NAME, one of the node's: a MAINT reservation marks its
+    nodes MAINTENANCE while it lasts, and its own jobs start there."""
+    from cluster_tools import vocab
+
+    state = node["state"]
+    if vocab.node_schedulable(state):
+        return True
+    if not name or name not in str(node.get("reservation") or "").split(","):
+        return False
+    flags = state if isinstance(state, list) else str(state).split("+")
+    return vocab.node_schedulable([f for f in flags if f.upper() != "MAINTENANCE"])
+
+
+def accepted_gpu_count(run, argv, gpu_type, most):
+    """(N, Slurm's text) of the smallest count of GPU_TYPE GPUs on one node, 1 to MOST,
+    that Slurm takes for ARGV (an sbatch command) with --gres=gpu:TYPE:N added, asked with
+    --test-only (no job is submitted; the submit policy runs as for a real one); (None,
+    the last refusal) when it takes none."""
+    text = ""
+    for n in range(1, max(most, 1) + 1):
+        gres = "--gres=gpu:%s%d" % (gpu_type + ":" if gpu_type else "", n)
+        rc, _, _, text = will_run(run, [argv[0], gres, *argv[1:]])
+        if rc == 0:
+            return n, text
+    return None, text

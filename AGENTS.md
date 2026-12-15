@@ -50,7 +50,7 @@ reachability to every inventory host.
 ```bash
 # inventory groups: slurm-master, slurm-node (see config.example/inventory)
 ansible-playbook -l slurm-cluster playbooks/slurm-cluster.yml
-python3 scripts/validation/validate_slurm.py --json    # run on a cluster node (--qos <QoS> where interactive GPU jobs need one)
+python3 scripts/validation/validate_slurm.py --json    # run on a cluster node (--reservation <name> in a maintenance window)
 python3 scripts/validation/validate_user_paths.py --json   # as an ordinary user, login node
 ```
 
@@ -181,7 +181,7 @@ at the minimums in `roles/runai` (`runai_gpu_operator_min_version`, `runai_gpu_f
 - **`nvidia-smi` over SSH reports "No devices were found" on Slurm nodes.**
   DeepOps hides GPUs from ordinary SSH sessions on cluster nodes; GPUs are
   visible inside Slurm jobs. Test with
-  `srun --gpus=1 nvidia-smi`, or `validate_slurm.py`, never with bare SSH
+  a GPU batch job running `nvidia-smi`, or `validate_slurm.py`, never with bare SSH
   `nvidia-smi`.
 - **A `-l` run knows the hosts it leaves out from an earlier run's facts**
   (names, addresses, hardware; `plugins/cache/inventory_facts.py`): after a host

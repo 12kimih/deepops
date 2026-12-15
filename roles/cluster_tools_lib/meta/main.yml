@@ -9,6 +9,7 @@ dependencies:
   - role: deploy_defaults  # slurm_enable_scratch_space
   - role: deepops_paths  # units_kept_program
   - role: system_accounts  # system_account_uids (cluster_tools_lib_derived_info)
+  - role: slurm_paths  # slurm_job_submit_policy (cluster_tools_lib_derived_info)
 
 galaxy_info:
   namespace: deepops
