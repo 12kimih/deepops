@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import sys
+import types
 import unittest
 
 SCRIPTS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -589,8 +590,15 @@ class TestPlatformProject(unittest.TestCase):
             if a[:2] == ["get", "namespace"]
             else kube_get(a, timeout)
         )
-        orig_sleep, vr.time.sleep = vr.time.sleep, lambda s: None
-        self.addCleanup(setattr, vr.time, "sleep", orig_sleep)
+        # A clock of its own that a sleep moves on: a wait runs its whole course at once,
+        # where a sleep that returned at once left it spinning on the real clock until the
+        # deadline (a minute of CPU for the waits that never end).
+        clock = types.SimpleNamespace(now=0.0)
+        fake_time = types.SimpleNamespace(
+            time=lambda: clock.now, sleep=lambda s: setattr(clock, "now", clock.now + s)
+        )
+        orig_time, vr.time = vr.time, fake_time
+        self.addCleanup(setattr, vr, "time", orig_time)
         try:
             result = vr.validate(
                 args(
