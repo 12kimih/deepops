@@ -39,13 +39,15 @@
       {{ _addresses | hostbased_names(peer_read_output, sshd_hostbased_resolved.stdout_lines | default([])) }}
     sshd_hostbased_members: >-
       {{ sshd_hostbased_names | dict2items | selectattr('key', 'in', peer_read_done) | items2dict }}
-    # The unread members' names and addresses, and their lines as they are.
+    # The unread members' names and addresses, and their lines as they are; not by a
+    # name a member read now has too, whose lines are written anew.
     _unread_names: "{{ peer_read_unread | map('extract', sshd_hostbased_names) | flatten }}"
+    _read_names: "{{ peer_read_done | map('extract', sshd_hostbased_names) | flatten }}"
     _current: >-
       {{ dict((sshd_hostbased_current.results | default([])) | map(attribute='item')
               | zip((sshd_hostbased_current.results | default([])) | map(attribute='content', default='') | map('b64decode'))) }}
-    sshd_hostbased_kept_known: "{{ _current[sshd_hostbased_known_hosts] | default('') | ssh_lines_naming(_unread_names) }}"
-    sshd_hostbased_kept_equiv: "{{ _current[sshd_hostbased_equiv] | default('') | ssh_lines_naming(_unread_names) }}"
+    sshd_hostbased_kept_known: "{{ _current[sshd_hostbased_known_hosts] | default('') | ssh_lines_naming(_unread_names, _read_names) }}"
+    sshd_hostbased_kept_equiv: "{{ _current[sshd_hostbased_equiv] | default('') | ssh_lines_naming(_unread_names, _read_names) }}"
   block:
     - name: Require every member's cluster address
       ansible.builtin.assert:

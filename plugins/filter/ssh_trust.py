@@ -3,12 +3,18 @@ files that name given hosts, to keep a peer's lines as they are when it cannot b
 a run (roles/peer_read: peer_read_unread), and root's break-glass lines
 (roles/root_access).
 
-text | ssh_lines_naming(names)          -> the lines whose first field (comma-separated
+text | ssh_lines_naming(names, but)     -> the lines whose first field (comma-separated
                                            names, known_hosts(5) and shosts.equiv) holds
-                                           one of NAMES, comments and blanks aside
-text | authorized_keys_from(addresses)  -> the authorized_keys lines whose from= option
+                                           one of NAMES that is not one of BUT, comments
+                                           and blanks aside: a name a written member has
+                                           too (an alias, an address resolved to
+                                           localhost) would keep that member's lines
+                                           beside the ones written anew, once more a run
+text | authorized_keys_from(addresses, but)
+                                        -> the authorized_keys lines whose from= option
                                            (sshd(8) AUTHORIZED_KEYS FILE FORMAT) is one of
-                                           ADDRESSES
+                                           ADDRESSES that is not one of BUT (as
+                                           ssh_lines_naming's)
 addresses | hostbased_names(facts, resolved)
                                         -> {host: every name it is reached by}: its
                                            inventory name, the hostname and fqdn of its
@@ -33,13 +39,13 @@ def _lines(text):
     return [line for line in (text or "").splitlines() if line.strip() and not line.lstrip().startswith("#")]
 
 
-def ssh_lines_naming(text, names):
-    wanted = {str(n) for n in names or [] if str(n)}
+def ssh_lines_naming(text, names, but=()):
+    wanted = {str(n) for n in names or [] if str(n)} - {str(n) for n in but or []}
     return [line for line in _lines(text) if wanted & set(line.split()[0].split(","))]
 
 
-def authorized_keys_from(text, addresses):
-    wanted = {str(a) for a in addresses or [] if str(a)}
+def authorized_keys_from(text, addresses, but=()):
+    wanted = {str(a) for a in addresses or [] if str(a)} - {str(a) for a in but or []}
     out = []
     for line in _lines(text):
         match = FROM.search(line.split()[0])

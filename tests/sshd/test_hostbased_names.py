@@ -71,6 +71,26 @@ class Names(unittest.TestCase):
         names = ssh_trust.hostbased_names({"n2": ["10.0.1.2"]}, {}, ["10.0.1.2 n2-ib0"])["n2"]
         self.assertEqual(ssh_trust.ssh_lines_naming(text, names), ["n2-ib0 -root", "n2-ib0", "10.0.1.2"])
 
+    def test_a_name_a_read_member_has_too_keeps_nothing(self):
+        # Both addresses resolve to localhost (systemd-resolved does so for 127.0.0.0/8).
+        names = ssh_trust.hostbased_names(
+            {"n1": ["127.0.0.1"], "n3": ["127.0.0.3"]}, {}, ["127.0.0.1 localhost", "127.0.0.3 localhost"]
+        )
+        text = (
+            "n1,127.0.0.1,localhost ssh-ed25519 K1\nn3,127.0.0.3,localhost ssh-ed25519 K3\nlocalhost -root\n"
+        )
+        self.assertEqual(
+            ssh_trust.ssh_lines_naming(text, names["n3"], names["n1"]),
+            ["n3,127.0.0.3,localhost ssh-ed25519 K3"],
+        )
+
+    def test_a_source_a_read_host_has_too_keeps_nothing(self):
+        text = 'from="10.0.0.9" ssh-ed25519 KA\nfrom="10.0.0.3" ssh-ed25519 KB\n'
+        self.assertEqual(
+            ssh_trust.authorized_keys_from(text, ["10.0.0.9", "10.0.0.3"], ["10.0.0.9"]),
+            ['from="10.0.0.3" ssh-ed25519 KB'],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

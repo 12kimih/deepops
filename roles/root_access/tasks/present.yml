@@ -45,8 +45,10 @@
     root_access_lines: >-
       {{ (peer_read_output | root_access_key_lines(_sources))
          + (root_access_current.content | default('') | b64decode
-            | authorized_keys_from(peer_read_unread | map('extract', _sources) | list)) }}
+            | authorized_keys_from(peer_read_unread | map('extract', _sources) | list,
+                                   peer_read_done | map('extract', _sources) | list)) }}
   vars:
+    # A host not read keeps its lines as they are, not by a source a host read has too.
     _sources: "{{ hostvars | root_access_sources(root_access_from_hosts) }}"
 
 - name: Refuse to render an authorized_keys without any key
