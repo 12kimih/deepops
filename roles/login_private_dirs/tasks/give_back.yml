@@ -11,7 +11,10 @@
       dest: "{{ login_private_dirs_command }}"
       module: cluster_tools.private_dirs
 
+# A node image has no logins and no system to run the command in (no PID 1); the
+# command is installed there all the same.
 - name: Give the files back
+  when: not deepops_image_build | bool
   vars:
     _run: [systemd-run, --wait, --pipe, --collect, --quiet, --, "{{ login_private_dirs_command }}"]
     _what: "{{ {'paths': login_private_dirs_paths, 'logins': login_private_dirs_kept} }}"

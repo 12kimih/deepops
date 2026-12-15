@@ -86,9 +86,10 @@
     - prolog
     - epilog
 
+# The booted node's GPUs: a node image has none to answer (NHC checks them at boot).
 - name: Check the node's GPUs against gres.conf
   ansible.builtin.include_tasks: gres-check.yml
-  when: slurm_gres_conf_template | length > 0
+  when: slurm_gres_conf_template | length > 0 and not deepops_image_build | bool
 
 # The packaged unit reads SLURMD_OPTIONS from here. --conf-server: slurmd takes its
 # configuration from slurmctld (configless, https://slurm.schedmd.com/configless_slurm.html),

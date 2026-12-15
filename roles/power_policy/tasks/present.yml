@@ -71,12 +71,13 @@
   when: not deepops_containerized
 
 # Now, not at the next tick, and only where a setting is off; what the kernel or the
-# firmware refuses is said, never a failure (cluster_tools.power_policy).
+# firmware refuses is said, never a failure (cluster_tools.power_policy). A node image
+# runs no system to apply it to (no PID 1 for systemd-run): its nodes apply it at boot.
 - name: Apply the power policy now
   change_command:
     argv: "{{ _power_policy_outside_session + [power_policy_program, 'apply', power_policy_conf] }}"
     unless: "{{ _power_policy_outside_session + [power_policy_program, 'check', power_policy_conf] }}"
-  when: not deepops_containerized
+  when: not (deepops_containerized | bool or deepops_image_build | bool)
 
 - name: Record the component as present
   ansible.builtin.include_role:
