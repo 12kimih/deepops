@@ -6,11 +6,10 @@
     check_times.py record TIMES   "SECONDS<TAB>NAME" lines on stdin: this run's times,
                                   kept over TIMES' others
     check_times.py limits TIMES   step names on stdin; the seconds each may take (limit())
-    check_times.py split TIMES NAME
-                                  exit 0 when the step NAME (a test file's) took
-                                  SPLIT_SECONDS or more last time, run whole or as its
-                                  methods ("NAME minus its closing parenthesis, a dot,
-                                  the method"), so check.sh runs its methods side by side
+    check_times.py units TIMES    test files (tests/<suite>/test_x.py) on stdin, one a
+                                  line; on stdout the steps they are, "FILE<TAB>UNIT" a
+                                  line: UNIT a method (Class.test_name) for a file run
+                                  as its methods, empty for one run whole
 
 A run takes as long as its last step to end. In the order the steps are declared, a
 nine-minute step listed late ran past all the others (794s for 540s of work per CPU,
@@ -23,7 +22,10 @@ late.
 A test file is one step until it is slow: then each of its methods is one, so the run
 is not as long as that file alone (2026-11-28: one file of playbook runs took 261s of a
 407s run). Slow is read from the last run, whole or split, so a file split once stays
-split while its methods together stay slow, and a test file needs no marker for it.
+split while its methods together stay slow, and a test file needs no marker for it. A
+suite marked slow (a .slow file) always runs as its methods. A file whose methods cannot
+be read (scripts/deepops/test_units.py) runs whole. All files are answered in one call:
+one call a file took most of a minute before the first step began on a loaded host.
 Python 3.9 or newer, standard library only.
 """
 
@@ -34,6 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
+import test_units  # noqa: E402
 
 UNKNOWN = float("inf")
 # A test file whose last run took this long runs as its methods, side by side.
@@ -75,6 +78,19 @@ def slow(name, times):
     return total >= SPLIT_SECONDS
 
 
+def units(files, times):
+    """(file, unit) of each step the test FILES are: unit "" for a file run whole."""
+    out = []
+    for file in filter(None, files):
+        path = Path(file)
+        name = f"unit tests ({path.parent.as_posix()}/{path.stem})"
+        methods = []
+        if (path.parent / ".slow").exists() or slow(name, times):
+            methods = test_units.units(path.read_text(encoding="utf-8"))
+        out += [(file, m) for m in methods] if len(methods) > 1 else [(file, "")]
+    return out
+
+
 def record(path, new):
     """TIMES with NEW ({name: seconds}) over it, written whole (a reader never sees half)."""
     times = {**load(path), **new}
@@ -88,14 +104,14 @@ def record(path, new):
 
 def main(argv):
     parser = cli.parser(__doc__)
-    parser.add_argument("action", choices=("order", "record", "limits", "split"))
+    parser.add_argument("action", choices=("order", "record", "limits", "units"))
     parser.add_argument("times", metavar="TIMES")
-    parser.add_argument("name", nargs="?", metavar="NAME")
     args = parser.parse_args(argv)
     path = args.times
-    if args.action == "split":
-        return 0 if args.name and slow(args.name, load(path)) else 1
     lines = sys.stdin.read().splitlines()
+    if args.action == "units":
+        print("".join(f"{file}\t{unit}\n" for file, unit in units(lines, load(path))), end="")
+        return 0
     if args.action == "order":
         print("\n".join(str(i) for i in order(lines, load(path))))
     elif args.action == "limits":

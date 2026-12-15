@@ -156,27 +156,24 @@ if "${fast}" && [ -z "${CHECK_ALL_TESTS:-}" ]; then
         echo "Test files this change reaches: $(grep -c . <<<"${reach}") of ${#test_files[@]} (CHECK_ALL_TESTS=1: all)"
     fi
 fi
+run_tests=()
 for test_file in "${test_files[@]}"; do
-    suite="$(dirname "${test_file}")"
-    if "${fast}" && [ -e "${suite}/.slow" ]; then continue; fi
+    if "${fast}" && [ -e "${test_file%/*}/.slow" ]; then continue; fi
     if "${scoped}" && [[ "${reach}" != *$'\n'"${test_file}"$'\n'* ]]; then continue; fi
-    module="$(basename "${test_file}" .py)"
-    # A slow suite, or a file that took SPLIT_SECONDS or more last time, runs each test
-    # method as its own check, side by side (scripts/deepops/test_units.py,
-    # check_times.py split); a file it cannot split runs whole.
-    unit_names=()
-    if [ -e "${suite}/.slow" ] || { [ -n "${times}" ] &&
-        "${python}" scripts/deepops/check_times.py split "${times}" "unit tests (${suite}/${module})"; }; then
-        mapfile -t unit_names < <("${python}" scripts/deepops/test_units.py "${test_file}")
-    fi
-    if [ "${#unit_names[@]}" -gt 1 ]; then
-        for unit in "${unit_names[@]}"; do
-            step "unit tests (${suite}/${module}.${unit})" "${isolated[@]}" bash -c "cd '${suite}' && ${python} '${strict}' -q '${module}.${unit}'"
-        done
+    run_tests+=("${test_file}")
+done
+# A slow suite, or a file that took SPLIT_SECONDS or more last time, runs each test
+# method as its own check, side by side (scripts/deepops/test_units.py); a file it cannot
+# split runs whole. One call answers for every file (check_times.py units).
+while IFS=$'\t' read -r test_file unit; do
+    suite="${test_file%/*}" module="${test_file##*/}"
+    module="${module%.py}"
+    if [ -n "${unit}" ]; then
+        step "unit tests (${suite}/${module}.${unit})" "${isolated[@]}" bash -c "cd '${suite}' && ${python} '${strict}' -q '${module}.${unit}'"
     else
         step "unit tests (${suite}/${module})" "${isolated[@]}" bash -c "cd '${suite}' && ${python} '${strict}' -q '${module}'"
     fi
-done
+done < <(if [ "${#run_tests[@]}" -gt 0 ]; then printf '%s\n' "${run_tests[@]}"; fi | "${python}" scripts/deepops/check_times.py units "${times}")
 
 # ansible-lint is the run's longest step and parallel only in parts: given more than the
 # one CPU every other step gets (PYTHON_CPU_COUNT below), it runs in about half the
@@ -426,8 +423,17 @@ disown "${watcher}"  # no step: neither counted nor waited for
 # others stopped or never started; a failed check of a push costs its first failure,
 # not all of its steps (one failed at 10 s and the run went on for minutes).
 failing() { [ -n "${CHECK_FAIL_FAST:-}" ] && grep -qx FAILED "${logs}"/*.status 2>/dev/null; }
+# The share is read again at most every SHARE_SECONDS: reading it locks every slot file
+# in turn, some 50 ms on a loaded host, and a run of a thousand short steps spent minutes
+# in it between steps while CPUs stood idle.
+SHARE_SECONDS=2
+share_at=-${SHARE_SECONDS}
 for i in "${order[@]}"; do
-    while [ "$(jobs -rp | wc -l)" -ge "$(jobs_now)" ]; do wait -n || true; done
+    while :; do
+        if [ $((SECONDS - share_at)) -ge "${SHARE_SECONDS}" ]; then share_now="$(jobs_now)" share_at=${SECONDS}; fi
+        [ "$(jobs -rp | wc -l)" -ge "${share_now}" ] || break
+        wait -n || true
+    done
     failing && break
     run_one "${i}" &
 done

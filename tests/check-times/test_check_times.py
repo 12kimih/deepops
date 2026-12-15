@@ -45,19 +45,25 @@ class Split(unittest.TestCase):
         other = {"unit tests (tests/component-state/test_component_record_more)": 600}
         self.assertFalse(ct.slow(self.NAME, other), "another file's name is not its methods'")
 
-    def test_the_command_answers_by_its_exit_status(self):
+    def test_one_call_answers_for_every_file_slow_ones_as_their_methods(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "times"
-            path.write_text(f"{ct.SPLIT_SECONDS}\t{self.NAME}\n")
-            split = [sys.executable, str(SCRIPT), "split", str(path)]
-            self.assertEqual(subprocess.run([*split, self.NAME], check=False).returncode, 0)
-            self.assertEqual(
-                subprocess.run([*split, "unit tests (tests/x/test_y)"], check=False).returncode, 1
-            )
+            for suite in ("slow", "quick", "marked"):
+                (Path(tmp) / "tests" / suite).mkdir(parents=True)
+                (Path(tmp) / "tests" / suite / "test_x.py").write_text(
+                    "import unittest\nclass A(unittest.TestCase):\n    def test_a(self): pass\n    def test_b(self): pass\n"
+                )
+            (Path(tmp) / "tests/marked/.slow").touch()
+            times = Path(tmp) / "times"
+            times.write_text(f"{ct.SPLIT_SECONDS}\tunit tests (tests/slow/test_x)\n")
+            out = subprocess.run([sys.executable, str(SCRIPT), "units", str(times)], cwd=tmp, check=True, text=True,
+                                 capture_output=True, input="tests/slow/test_x.py\ntests/quick/test_x.py\ntests/marked/test_x.py\n")  # fmt: skip
+            self.assertEqual(out.stdout, "tests/slow/test_x.py\tA.test_a\ntests/slow/test_x.py\tA.test_b\n"
+                             "tests/quick/test_x.py\t\n"
+                             "tests/marked/test_x.py\tA.test_a\ntests/marked/test_x.py\tA.test_b\n")  # fmt: skip
 
     def test_check_sh_splits_by_it(self):
         text = (ROOT / "scripts/check.sh").read_text()
-        self.assertIn('check_times.py split "${times}" "unit tests (${suite}/${module})"', text)
+        self.assertIn('scripts/deepops/check_times.py units "${times}"', text)
 
 
 class Record(unittest.TestCase):
