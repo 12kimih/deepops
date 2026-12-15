@@ -4,6 +4,7 @@ Description=Move the compute nodes' rolling update on: the next node, once the o
 After=slurmctld.service
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 TimeoutStartSec=10min
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}

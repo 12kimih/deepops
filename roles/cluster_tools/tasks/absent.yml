@@ -33,6 +33,7 @@
     cluster_tools_user_slice_limits: {}
     cluster_tools_user_slice_limits_defaults: {}
     cluster_tools_system_reserve_defaults: {cpus: 0, memory: 0}
+    _cluster_tools_budget_slurmd: false
 
 - name: Remove what this component installed
   ansible.builtin.include_role:

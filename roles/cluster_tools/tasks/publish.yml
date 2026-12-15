@@ -402,7 +402,7 @@
 # no cap on everyone's, swap), so the settings live in it alone.
 - name: Give people every CPU, the memory and swap back for this boot
   change_command:
-    argv: ["{{ _cluster_tools_reserve_command }}", "0", "0"]
+    argv: ["{{ _cluster_tools_reserve_command }}", "0", "0", "--budget", "{{ deepops_services_slice }}"]
   when:
     - not _cluster_tools_reserve_on | bool
     - cluster_tools_reserve_was.stat.exists
@@ -418,6 +418,73 @@
   when:
     - not _cluster_tools_reserve_on | bool
     - cluster_tools_reserve_was.stat.exists
+
+# deepops' own services on a Slurm compute node get what Slurm keeps there for the
+# system, read from slurmd at each of its starts (docs/deepops/service-budget.md).
+- name: Install the command that gives deepops' services what Slurm keeps for the system
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _cluster_tools_budget_command }}"
+      module: cluster_tools.service_budget
+  when: _cluster_tools_budget_slurmd | bool
+
+- name: Give deepops' services what Slurm keeps for the system at every start of slurmd
+  ansible.builtin.template:
+    src: service-budget.service.j2
+    dest: "/etc/systemd/system/{{ _cluster_tools_budget_service }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: cluster_tools_budget_unit
+  when: _cluster_tools_budget_slurmd | bool
+
+- name: Set the services' budget now and at every start of slurmd
+  systemd_unit:
+    name: "{{ _cluster_tools_budget_service }}"
+    enabled: true
+    state: "{{ 'restarted' if cluster_tools_budget_unit is changed else 'started' }}"
+    daemon_reload: true
+  when: _cluster_tools_budget_slurmd | bool
+
+- name: Look for a services' budget an earlier run set from slurmd
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ _cluster_tools_budget_service }}"
+  register: cluster_tools_budget_was
+  when: not _cluster_tools_budget_slurmd | bool
+
+- name: Stop setting the services' budget from slurmd
+  systemd_unit:
+    name: "{{ _cluster_tools_budget_service }}"
+    enabled: false
+    state: stopped
+  when:
+    - not _cluster_tools_budget_slurmd | bool
+    - cluster_tools_budget_was.stat.exists
+
+# A host that now keeps a reserve for people sets the budget from it (login-reserve,
+# above); any other has none.
+- name: Give deepops' services every CPU and the memory back for this boot
+  change_command:
+    argv: ["{{ _cluster_tools_budget_command }}", "{{ deepops_services_slice }}", "--release"]
+  when:
+    - not _cluster_tools_budget_slurmd | bool
+    - not _cluster_tools_reserve_on | bool
+    - cluster_tools_budget_was.stat.exists
+    - not deepops_image_build
+
+- name: Remove the services' budget unit and command
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "/etc/systemd/system/{{ _cluster_tools_budget_service }}"
+    - "{{ _cluster_tools_budget_command }}"
+  when:
+    - not _cluster_tools_budget_slurmd | bool
+    - cluster_tools_budget_was.stat.exists
 
 # The Debian family's cron PAM stack has no pam_systemd, so a cron job runs in
 # cron.service, outside every user's slice and its limits: a server started from @reboot

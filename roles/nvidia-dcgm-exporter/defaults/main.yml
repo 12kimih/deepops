@@ -17,8 +17,3 @@ dcgm_exporter_counters_file: "dcgm-custom-metrics.csv"
 dcgm_exporter_svc_name: "docker.dcgm-exporter.service"
 dcgm_exporter_service_state: started
 dcgm_exporter_service_enabled: true
-
-# The container's CPUs and memory (Docker's --cpus and --memory, roles/container_service);
-# "" for no limit.
-dcgm_exporter_max_cpu: "0.5"
-dcgm_exporter_max_memory: "1g"

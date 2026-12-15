@@ -32,6 +32,8 @@ _shared_space_data_cfg:
   hosts: "{{ shared_space_data_sources }}"
   command: "{{ _shared_space_data_command }}"
   config: "{{ _shared_space_data_config }}"
+  # The downloads and checks run in deepops' services' slice (docs/deepops/service-budget.md).
+  slice: "{{ deepops_services_slice }}"
   project: shared-data
   declared: "{{ _shared_space_data_declared }}"
   people: "{{ _shared_space_data_people }}"

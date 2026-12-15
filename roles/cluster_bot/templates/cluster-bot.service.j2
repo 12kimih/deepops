@@ -14,6 +14,7 @@ X-Imports-Cluster-Tools=yes
 StartLimitIntervalSec=0
 
 [Service]
+Slice={{ deepops_services_slice }}
 User={{ cluster_bot_user }}
 Group={{ cluster_bot_user }}
 Environment=PYTHONPATH={{ _cluster_bot_pythonpath }}
@@ -43,7 +44,6 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 LockPersonality=yes
-MemoryMax=1G
 
 [Install]
 WantedBy=multi-user.target

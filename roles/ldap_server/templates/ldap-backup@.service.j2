@@ -7,9 +7,9 @@ After={{ ldap_server_unit }}
 RequiresMountsFor={{ ldap_server_backup_destinations | map(attribute='path') | join(' ') }}
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 ExecStart={{ ldap_server_offhost_command }} %i {{ ldap_server_offhost_config }}
-Nice=10
 # Each step is bounded by step_timeout; this bounds the whole run.
 TimeoutStartSec=6h
 # `systemctl stop` is a clean end; a run past the time limit still fails.

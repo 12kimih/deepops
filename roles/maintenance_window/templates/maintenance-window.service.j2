@@ -4,6 +4,7 @@ Description=A maintenance window's run, its notices and its metrics
 After=slurmctld.service network-online.target
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 # From the local disk, with its working directory there: a work may take a shared
 # filesystem away.

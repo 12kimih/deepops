@@ -4,6 +4,7 @@
 # the units after it need. IBM's mmautoload, ordered after it, then finds the node
 # configured. On a Warewulf node, after wwclient applied the runtime overlay, which
 # brings the cluster's configuration.
+# Outside the services' budget (docs/deepops/service-budget.md): it starts the filesystem's client.
 [Unit]
 Description=Join the IBM Storage Scale cluster
 Wants=network-online.target{% if deepops_image_build | bool %} wwclient.service{% endif %}

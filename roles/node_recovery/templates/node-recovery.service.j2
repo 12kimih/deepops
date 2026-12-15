@@ -4,6 +4,7 @@ Description=Power-cycle the Slurm nodes whose operating system is gone ({{ node_
 After=slurmctld.service
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 # A few probes and BMC calls of seconds each; this bounds a hang the program cannot see.
 TimeoutStartSec=10min

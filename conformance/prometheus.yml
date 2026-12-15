@@ -82,9 +82,15 @@ upstreams:
         code: [roles/prometheus/tasks/present.yml#Check Prometheus took the configuration]
       - id: gomemlimit
         kind: other
-        text: Prometheus sets GOMEMLIMIT from the container's cgroup memory limit.
-        source: "observed: GOMEMLIMIT of the deployed v3.17.0 container, 90% of its memory limit"
-        code: [roles/prometheus/defaults/main.yml#prometheus_max_memory]
+        text: >-
+          --auto-gomemlimit (on by default) sets GOMEMLIMIT "to match Linux container or
+          system memory limit", at --auto-gomemlimit.ratio 0.9 of it. The container has no
+          memory limit of its own (it runs in deepops' services' slice, which every service
+          shares, docs/deepops/service-budget.md), so GOMEMLIMIT is 90% of the host's
+          memory and Go's collector paces by GOGC below it; a leak ends at the slice's
+          bound where the host keeps a reserve.
+        source: https://github.com/prometheus/prometheus/blob/v3.17.0/docs/command-line/prometheus.md
+        code: [roles/container_service/templates/container.service.j2#--cgroup-parent]
     commands:
       - {command: "scripts/validation/validate_monitoring.py --json", needs: [endpoint-untrusted, rule-files, reload-sighup], smoke: scripts/validation/validate_monitoring.py}
     own_settings:

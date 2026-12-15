@@ -400,6 +400,23 @@ upstreams:
         code: [plugins/module_utils/slurm_accounting_spec.py#FIELDS, roles/slurm/library/slurm_accounting.py#QOS_FIELDS]
         verdict: conforms
     assumptions:
+      - id: slurmd-keeps-the-reserve
+        kind: other
+        text: >-
+          slurm.conf(5): with CoreSpecCount or CpuSpecList "the Slurm daemon slurmd may
+          either be confined to these resources (the default) or prevented from using
+          these resources" (TaskPluginParam=SlurmdOffSpec), and "If cgroup/v1 is used, the
+          same applies to the slurmstepd processes"; with MemSpecLimit and
+          ConstrainRAMSpace "the slurmd will be allocated the specified memory limit". No
+          other process of the node is confined: the other daemons and deepops' services
+          run on any core unless the host confines them. Under cgroup v2 slurmd writes the
+          reserve into its own cgroup below slurmd.service (observed on a node with
+          CoreSpecCount=8 and MemSpecLimit=131072, 2026-12-15: cpuset.cpus
+          104-111,216-223, the CPUSpecList scontrol shows, and memory.max 137438953472),
+          before it tells systemd it is ready (Type=notify), and service-budget reads it
+          there.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/cluster_tools_lib/files/cluster_tools/service_budget.py#def slurmd_reserve, roles/cluster_tools/templates/service-budget.service.j2#After=]
       - id: upgrade-window
         kind: other
         text: SchedMD supports upgrading across three prior major releases from 24.11 on.

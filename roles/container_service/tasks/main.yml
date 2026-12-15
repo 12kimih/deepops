@@ -9,16 +9,18 @@
     fail_msg: "container_service needs unit (a .service name) and image: {{ _container_service }}"
     quiet: true
 
-# The limits have their keys, so each service states them one way and a test reads them.
-- name: Require the limits in their keys
+# Every container service runs in deepops' services' slice and shares its budget
+# (docs/deepops/service-budget.md): a key this role does not know (the cpus and memory it
+# once had) or a CPU, memory or cgroup option of the service's own is refused.
+- name: Refuse a limit of the service's own
   ansible.builtin.assert:
     that:
-      - _container_service.cpus | string is match('^([0-9]+([.][0-9]+)?)?$')
-      - _container_service.memory | string is match('^([0-9]+[bkmg]?)?$')
-      - _container_service.options | select('search', '--(cpus|memory)') | list == []
+      - container_service | list | difference(container_service_keys | list) == []
+      - _container_service.options | select('search', '--(cpu|memory|cgroup-parent)') | list == []
     fail_msg: >-
-      {{ _container_service.unit }}: cpus ("0.5") and memory ("512m") go in their keys,
-      not in options: {{ _container_service.options }}
+      {{ _container_service.unit }}: no limit of its own, it shares deepops_services_slice
+      (keys {{ container_service | list | difference(container_service_keys | list) }},
+      options {{ _container_service.options }})
     quiet: true
 
 - name: Refuse a mount Docker would read otherwise

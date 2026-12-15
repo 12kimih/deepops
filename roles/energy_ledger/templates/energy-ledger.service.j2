@@ -4,6 +4,7 @@ Description=Each job's energy of the day before (energy ledger)
 After=slurmctld.service
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 ExecStart={{ energy_ledger_command }} day {{ energy_ledger_config }}
 # A day is a few range queries and one sacct call; this bounds a hang the program cannot see.

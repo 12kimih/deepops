@@ -187,6 +187,7 @@ _warewulf_rebuild_unit_files:
       After=warewulfd.service
 
       [Service]
+      Slice={{ deepops_services_slice }}
       Type=oneshot
       ExecStart=/usr/bin/wwctl overlay build
       # Every node's overlays, a minute or so; one that hangs ends and runs again at the next change.

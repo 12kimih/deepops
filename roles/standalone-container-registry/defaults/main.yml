@@ -4,10 +4,6 @@ standalone_container_registry_image: "registry:3.1.4@sha256:638d463b27fba27db23a
 # standalone_container_registry_port and _cache_enable: roles/standalone_container_registry_defaults.
 # Run as a systemd unit (roles/container_service), its container named after it.
 standalone_container_registry_svc_name: docker.registry.service
-# The container's CPUs and memory (Docker's --cpus and --memory, roles/container_service);
-# "" for no limit.
-standalone_container_registry_max_cpu: "1"
-standalone_container_registry_max_memory: "1g"
 # The container's name when it ran outside systemd (docker restart policy): retired.
 standalone_container_registry_name: "deepops-registry"
 # present, absent or kept (do nothing); a deploy sets it from deepops_components, so a

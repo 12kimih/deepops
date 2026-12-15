@@ -8,6 +8,7 @@ Requires={{ _cluster_tools_share_unit }}.socket
 X-Imports-Cluster-Tools=yes
 
 [Service]
+Slice={{ deepops_services_slice }}
 ExecStart={{ _cluster_tools_share_command }} --max-age {{ cluster_tools_slurm_share_max_age }}
 # An account of its own for as long as it runs, so no person writes what the others read;
 # Slurm's client needs no more than any user's: its config and munged's socket.

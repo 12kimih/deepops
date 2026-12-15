@@ -59,10 +59,6 @@ alertmanager_svc_name: "docker.alertmanager.service"
 # The address the API listens on: its callers are on this host (Prometheus, which reaches
 # it at localhost, and cluster_tools.alert_acknowledged); "" every address.
 alertmanager_listen_address: 127.0.0.1
-# The container's CPUs and memory (Docker's --cpus and --memory, roles/container_service);
-# "" for no limit.
-alertmanager_max_cpu: "0.5"
-alertmanager_max_memory: "512m"
 alertmanager_docker_volume_name: "deepops_alertmanager_metrics"
 alertmanager_service_state: started
 alertmanager_service_enabled: true

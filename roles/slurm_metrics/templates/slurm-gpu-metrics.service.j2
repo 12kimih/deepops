@@ -3,6 +3,7 @@
 Description=Write Slurm GPU allocation for node_exporter
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 # A oneshot has no start timeout by default; one hang would stop its timer for good.
 TimeoutStartSec=50

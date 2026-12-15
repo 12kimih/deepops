@@ -8,6 +8,7 @@
 # {{ paths.loaded }}: what the kernel holds. Ordered after nftables.service and
 # restarted with it, because its `flush ruleset` would remove the table too (where a site
 # leaves it unmasked, nft_table_distribution_service).
+# Outside the services' budget (docs/deepops/service-budget.md): the host's firewall.
 [Unit]
 Description={{ nft_table_description }}
 Documentation=man:nft(8)

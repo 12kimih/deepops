@@ -6,6 +6,7 @@ After=nfs-server.service
 X-Imports-Cluster-Tools=yes
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=simple
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
@@ -13,11 +14,6 @@ ExecStart={{ _nfsd_usage_command }} {{ _nfsd_usage_config }}
 # It exits when bpftrace exits or stops printing (and removes its counts): start again.
 Restart=on-failure
 RestartSec=60
-Nice=10
-# bpftrace compiles the program with LLVM at start: a second of a core, a few hundred
-# MB; then it only reads its maps every 30 seconds.
-CPUQuota=50%
-MemoryMax=1G
 
 [Install]
 WantedBy=multi-user.target

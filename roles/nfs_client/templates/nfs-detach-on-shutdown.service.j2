@@ -5,6 +5,7 @@
 # reboot, ending up powered on with its network already gone. Unit ordering cannot fix
 # that -- the fault is on the other node -- so stop talking to the server instead: a
 # lazy detach unhooks the mount without sending a packet.
+# Outside the services' budget (docs/deepops/service-budget.md): part of the host's shutdown.
 [Unit]
 Description=Detach NFS mounts before shutdown
 Documentation=man:umount(8)

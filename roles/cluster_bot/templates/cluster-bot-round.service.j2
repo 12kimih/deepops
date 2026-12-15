@@ -10,6 +10,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 # A oneshot has no start timeout by default; one hang would stop its timer for good.
 # Each host answers within cluster_bot.remote TIMEOUT, Slack within its own.

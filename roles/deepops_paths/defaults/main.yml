@@ -7,6 +7,16 @@ deepops_dir: /opt/deepops
 # builds, which a run may recreate). Every role names them through these.
 deepops_state_dir: /var/lib/deepops
 deepops_cache_dir: /var/cache/deepops
+# The slice every service and timer of deepops' own runs in (Slice=, and Docker's
+# --cgroup-parent for its containers), within system.slice: the one budget they share.
+# On a host that keeps CPUs and memory for its system (a Slurm compute node's
+# CoreSpecCount and MemSpecLimit, a login node's or standalone server's
+# cluster_tools_system_reserve) it gets those CPUs and at most that memory, set on the
+# host at every boot (roles/cluster_tools); elsewhere it bounds nothing. No service of
+# deepops' has a CPU or memory limit of its own. The daemons a host cannot work without
+# (sshd, slurmd, munge, sssd, a filesystem's client) stay outside it.
+# docs/deepops/service-budget.md
+deepops_services_slice: system-deepops.slice
 # The kernel arguments each role asked for (roles/host_baseline tasks_from: kernel_args),
 # a file of its own per role (one argument a line): on a host with a boot loader what the
 # role added there, in a node image what its nodes must boot with, which roles/warewulf

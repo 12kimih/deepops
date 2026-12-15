@@ -3,12 +3,12 @@
 Description=Write which BMCs answer on the BMC network for node_exporter
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 TimeoutStartSec=50
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _ipmi_exporter_reach_command }} {{ _ipmi_exporter_reach_config }} {{ node_exporter_prom_dir }}/{{ _ipmi_exporter_reach_textfile }}
-Nice=10
 # Root, which owns the textfile directory, and nothing more: an RMCP ping is plain UDP,
 # so the program holds no capability.
 CapabilityBoundingSet=

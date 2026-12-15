@@ -143,11 +143,12 @@ cluster_tools_user_slice_role_limits: {}
 # largest first, and the host goes on. All set on the host at every boot as given
 # (login-reserve.service, cluster_tools.login_reserve); a host they would leave people
 # under half of keeps none and its unit fails, until the site sets figures of its own
-# for that host. The system's services may use every CPU. Sized over the login nodes'
-# own use, a head node's services included (2026-12-14: at most 16 GiB, and under one
-# CPU on average), and over the standalone servers' (at most 67 GiB with page cache,
-# 1 GiB without; under 0.1 CPU). The site's cluster_tools_system_reserve goes over these
-# key by key; 0 keeps none of that kind.
+# for that host. The system's services may use every CPU; deepops' own run on the CPUs
+# kept, within the memory kept (deepops_services_slice, docs/deepops/service-budget.md).
+# Sized over the login nodes' own use, a head node's services included (2026-12-14: at
+# most 16 GiB, and under one CPU on average), and over the standalone servers' (at most
+# 67 GiB with page cache, 1 GiB without; under 0.1 CPU). The site's
+# cluster_tools_system_reserve goes over these key by key; 0 keeps none of that kind.
 cluster_tools_system_reserve_defaults: {cpus: 8, memory: 32G}
 cluster_tools_system_reserve: {}
 # Whether people's processes may swap where the system keeps its reserve: never, as Slurm's jobs get no swap (AllowedSwapSpace=0): a process at the limit

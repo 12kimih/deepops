@@ -4,14 +4,14 @@
 Description=Export every user's disk usage and quota limits, and set the limits come due
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 TimeoutStartSec=10min
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _disk_quota_command }} {{ _disk_quota_config }} metrics
-# Behind what people do on the CPU. No I/O priority: the block layer's schedulers here
-# read only its class, and the idle class can starve (tests/background-priority).
-Nice=10
+# No I/O priority: the block layer's schedulers here read only its class, and the idle
+# class can starve (tests/background-priority).
 # Run every few minutes by its timer: systemd's own start and finish lines (info) stay
 # out of the journal, and whatever the program prints is kept (notice, unless it gives
 # a level), so the journal holds what it did, not that it ran.

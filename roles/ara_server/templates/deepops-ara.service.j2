@@ -13,6 +13,7 @@ Description=ARA run history API server for {{ ara_server_user }} (deepops)
 After=network.target systemd-user-sessions.service
 
 [Service]
+Slice={{ deepops_services_slice }}
 # Ready when gunicorn says so (sd_notify), not when it is forked: a restart returns once the
 # socket answers, so a run recording through it never meets a server still starting.
 Type=notify

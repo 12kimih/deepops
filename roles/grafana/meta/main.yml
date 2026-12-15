@@ -3,6 +3,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: grafana}
+  - role: retired_settings  # grafana_max_cpu, grafana_max_memory
   - role: prometheus_paths
   - role: directory_defaults  # ldap_server_names, ldap_ca_file, ldap_reader_passwords
   - role: slack_defaults  # slack_members, slack_team_id

@@ -90,8 +90,6 @@
       description: Prometheus Slurm Exporter
       image: "{{ slurm_exporter_container }}"
       options: [--network host]
-      cpus: "{{ slurm_exporter_max_cpu }}"
-      memory: "{{ slurm_exporter_max_memory }}"
       env: {PATH: "{{ _slurm_exporter_slurm_bin }}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
       mounts:
         - {src: "{{ slurm_install_prefix }}/bin", dst: "{{ _slurm_exporter_slurm_bin }}", readonly: true}

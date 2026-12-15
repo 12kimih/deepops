@@ -198,6 +198,7 @@
     mode: "0644"
     content: |
       # roles/nvidia_driver: persistence mode on, started at boot
+      # Outside the services' budget (docs/deepops/service-budget.md): NVIDIA's daemon the GPUs need.
       [Unit]
       Description=NVIDIA Persistence Daemon
       Wants=syslog.target

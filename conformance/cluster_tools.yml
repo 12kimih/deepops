@@ -1,0 +1,89 @@
+---
+# What a host keeps for its system, and deepops' own services' one budget within it
+# (roles/cluster_tools: login-reserve.service on a login node or standalone server,
+# service-budget.service on a Slurm compute node; the slice every unit of deepops' names,
+# deepops_services_slice). systemd's resource control as the distributions ship it, read
+# on 2026-12-15: systemd 252 installed on Rocky Linux 9.7 (its manual pages), 257 and 255
+# (Ubuntu 24.04) on freedesktop.org. docs/deepops/service-budget.md
+upstreams:
+  - name: systemd resource control (slices, set-property)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10, ubuntu-24.04]
+    roles: [cluster_tools]
+    release_notes: https://github.com/systemd/systemd/blob/main/NEWS
+    documents:
+      - {url: "man:systemd.resource-control(5)", title: "systemd.resource-control(5), systemd 252-55.el9_7 (Rocky Linux 9.7)", read: 2026-12-15}
+      - {url: https://www.freedesktop.org/software/systemd/man/257/systemd.resource-control.html, title: "systemd.resource-control(5), systemd 257 (CPUWeight=, AllowedCPUs=, MemoryMax=, Slice=: the same text as 252)", read: 2026-12-15}
+      - {url: "man:systemd.slice(5)", title: "systemd.slice(5), systemd 252-55.el9_7", read: 2026-12-15}
+      - {url: "man:systemctl(1)", title: "systemctl(1), systemd 252-55.el9_7 (set-property)", read: 2026-12-15}
+      - {url: "man:systemd.exec(5)", title: "systemd.exec(5), systemd 252-55.el9_7 (Nice=)", read: 2026-12-15}
+    requirements:
+      - id: slice-placement
+        text: >-
+          Slice= is "the name of the slice unit to place the unit in. Defaults to
+          system.slice"; a slice's name "consists of a dash-separated series of names,
+          which describes the path to the slice from the root slice", so
+          system-deepops.slice lies within system.slice, where the system's share of the
+          memory (MemoryMin, login-reserve) and of the disks (IOWeight, roles/io_fairness)
+          is set.
+        source: "man:systemd.resource-control(5)"
+        code: [roles/deepops_paths/defaults/main.yml#deepops_services_slice, roles/container_service/templates/container.service.j2#Slice=]
+        verdict: conforms
+      - id: last-line
+        text: >-
+          MemoryMax= is "the absolute limit on memory usage ... If memory usage cannot be
+          contained under the limit, out-of-memory killer is invoked inside the unit. It
+          is recommended to use MemoryHigh= as the main control mechanism and use
+          MemoryMax= as the last line of defense": the budget's bound is the last line,
+          the reserve the site declares, never a figure a service's normal work reaches;
+          MemoryHigh= stays only where the kernel's cache a walk is charged must be
+          reclaimed early (disk_quota_scan_memory_high, scratch_space_purge_memory_high).
+        source: "man:systemd.resource-control(5)"
+        code: [roles/cluster_tools_lib/files/cluster_tools/service_budget.py#def settings]
+        verdict: conforms
+      - id: allowed-cpus
+        text: >-
+          AllowedCPUs= "Restrict processes to be executed on specific CPUs ... doesn't
+          guarantee that all of the CPUs will be used by the processes as it may be limited
+          by parent units"; supported "only with the unified control group hierarchy",
+          the only one the platforms run.
+        source: "man:systemd.resource-control(5)"
+        code: [roles/cluster_tools_lib/files/cluster_tools/service_budget.py#def settings, roles/cluster_tools_lib/files/cluster_tools/login_reserve.py#def set_slices]
+        verdict: conforms
+      - id: runtime-before-start
+        text: >-
+          set-property changes "are applied immediately, and stored on disk for future
+          boots, unless --runtime is passed, in which case the settings only apply until
+          the next reboot"; "If the specified unit appears to be inactive, the changes will
+          be only stored on disk as described previously hence they will be effective when
+          the unit will be started": the budget is set at boot, possibly before any service
+          started its slice, and holds once one does.
+        source: "man:systemctl(1)"
+        code: [roles/cluster_tools_lib/files/cluster_tools/service_budget.py#def apply]
+        verdict: conforms
+    assumptions:
+      - id: implicit-slice
+        kind: other
+        text: >-
+          A slice named in Slice= with no unit file is created by systemd as it is needed
+          (system-getty.slice: loaded, no FragmentPath), and the drop-ins set-property
+          --runtime wrote for it before then apply to it: a slice set before any unit
+          started in it had MemoryMax and TasksMax in its cgroup once one did.
+        source: "observed: systemd 252 (Rocky Linux 9.7), a user manager's app-*.slice set with set-property --runtime and then started by systemd-run --slice, 2026-12-15"
+        code: [roles/deepops_paths/defaults/main.yml#deepops_services_slice]
+      - id: nice-within-a-unit
+        kind: other
+        text: >-
+          "The available CPU time is split up among all units within one slice relative to
+          their CPU time weight" (CPUWeight=): with the cpu controller on below
+          system.slice, each unit is a group of its own and Nice= (setpriority(2)) orders
+          only the processes inside it, so a service's Nice=10 held nothing back from
+          people's or jobs' processes. The cpu controller was on below system.slice on
+          every host of the cluster read (its cgroup.subtree_control).
+        source: "man:systemd.resource-control(5)"
+        code: [tests/systemd-unit/test_service_budget.py#Nice= is refused too]
+    own_settings:
+      cluster_tools_people_swap: Whether people's processes may swap where the host keeps a reserve (login-reserve --no-swap, user.slice MemorySwapMax=0); the site's policy, no upstream capability.
+      cluster_tools_motd_color: Whether the login banner deepops writes is in color; deepops' own text.
+      cluster_tools_motd_news: Whether Ubuntu's motd-news banner stays on beside deepops' own; a site's choice of banner, no package installed.

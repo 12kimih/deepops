@@ -6,6 +6,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 TimeoutStartSec=5min
 # The directory may sit on /run, which is empty after a boot.

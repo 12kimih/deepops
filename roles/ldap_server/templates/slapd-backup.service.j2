@@ -4,6 +4,7 @@ Description=Dump the LDAP directory ({{ 'slapcat' if ldap_server_openldap else '
 After={{ ldap_server_unit }}
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 TimeoutStartSec=1h
 # `systemctl stop` is a clean end; a run past the time limit still fails.

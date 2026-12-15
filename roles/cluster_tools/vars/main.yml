@@ -20,6 +20,15 @@ _cluster_tools_reserve_memory: "{{ _cluster_tools_reserve.memory | default(0, tr
 _cluster_tools_reserve_on: "{{ _cluster_tools_reserve_cpus | int > 0 or _cluster_tools_reserve_memory not in ['', '0'] }}"
 _cluster_tools_reserve_command: /usr/local/libexec/login-reserve
 _cluster_tools_reserve_service: login-reserve.service
+# deepops' own services' budget (docs/deepops/service-budget.md): where the host keeps a
+# reserve for people, login-reserve sets it; on a Slurm compute node service-budget, from
+# what slurmd keeps itself to at its start. SlurmdOffSpec (the site's TaskPluginParam)
+# runs slurmd off the reserved cores: the budget then bounds the memory alone.
+_cluster_tools_budget_slurmd: "{{ 'slurm-node' in group_names and not _cluster_tools_reserve_host | bool }}"
+_cluster_tools_budget_off_spec: "{{ 'SlurmdOffSpec' in ((slurm_conf | default({})).TaskPluginParam | default('') | string) }}"
+_cluster_tools_budget_command: /usr/local/libexec/service-budget
+_cluster_tools_budget_service: service-budget.service
+_cluster_tools_budget_slurmd_unit: slurmd.service
 # The host's shared Slurm read (cluster_tools.slurm_share): its socket is the one the
 # tools ask (cluster_tools.slurm.SHARE_SOCKET).
 _cluster_tools_share_on: >-
@@ -54,6 +63,8 @@ _cluster_tools_fixed_items:
   - "dir:{{ cluster_tools_user_slice_dir }}"
   - "file:{{ _cluster_tools_reserve_command }}"
   - "file:/etc/systemd/system/{{ _cluster_tools_reserve_service }}"
+  - "file:{{ _cluster_tools_budget_command }}"
+  - "file:/etc/systemd/system/{{ _cluster_tools_budget_service }}"
   - "file:{{ _cluster_tools_share_command }}"
   - "file:/etc/systemd/system/{{ _cluster_tools_share_unit }}.socket"
   - "file:/etc/systemd/system/{{ _cluster_tools_share_unit }}.service"

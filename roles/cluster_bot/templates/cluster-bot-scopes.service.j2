@@ -8,6 +8,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 TimeoutStartSec=2min
 Environment=PYTHONPATH={{ _cluster_bot_pythonpath }}

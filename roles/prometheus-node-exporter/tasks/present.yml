@@ -61,8 +61,6 @@
       options: >-
         {{ ['--network host', '--pid=host']
            + node_exporter_security_options | map('regex_replace', '^', '--security-opt ') | list }}
-      cpus: "{{ node_exporter_max_cpu }}"
-      memory: "{{ node_exporter_max_memory }}"
       mounts: >-
         {{ [{'src': '/', 'dst': node_exporter_rootfs, 'readonly': true, 'propagation': 'rslave'},
             {'src': node_exporter_prom_dir, 'dst': node_exporter_prom_dir, 'readonly': true}]

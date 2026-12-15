@@ -7,6 +7,7 @@ RequiresMountsFor={{ shared_space_root }}
 Before=systemd-user-sessions.service slurmd.service
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=simple
 StateDirectory={{ _shared_data_watch_state_dir | basename }}
 # The directory may sit on /run, which is empty after a boot.
@@ -14,7 +15,6 @@ ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _shared_data_watch_command }} {{ _shared_data_watch_config }}
 Restart=on-failure
 RestartSec=10
-MemoryMax=512M
 
 [Install]
 WantedBy=multi-user.target

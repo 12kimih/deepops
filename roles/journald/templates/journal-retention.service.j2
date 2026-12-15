@@ -3,11 +3,11 @@
 Description=Measure how far back the system journal and deepops' tmpfiles.d age rules reach
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 TimeoutStartSec=2min
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _journald_command }} {{ _journald_textfile }} {{ journald_retention_days }} {{ _journald_tmpfiles_rules }}
-Nice=10
 SyslogLevel=notice
 LogLevelMax=notice

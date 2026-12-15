@@ -3,6 +3,9 @@
 # (cluster_tools_system_reserve), the rest of the memory everyone's together, and whether
 # their processes swap (cluster_tools_people_swap), kept as given at every boot before
 # anyone logs in; a host it would leave people under half of is refused and keeps none.
+# deepops' own services ({{ deepops_services_slice }}) run on the CPUs kept, within the
+# memory kept (docs/deepops/service-budget.md).
+# Outside the services' budget (docs/deepops/service-budget.md): it sets the budget.
 [Unit]
 Description=Keep CPUs and memory of this host for its system (deepops)
 Before=systemd-user-sessions.service
@@ -11,7 +14,7 @@ Before=systemd-user-sessions.service
 Type=oneshot
 RemainAfterExit=yes
 TimeoutStartSec=1min
-ExecStart={{ _cluster_tools_reserve_command }} {{ _cluster_tools_reserve_cpus }} {{ _cluster_tools_reserve_memory }}{{ '' if cluster_tools_people_swap | bool else ' --no-swap' }}
+ExecStart={{ _cluster_tools_reserve_command }} {{ _cluster_tools_reserve_cpus }} {{ _cluster_tools_reserve_memory }}{{ '' if cluster_tools_people_swap | bool else ' --no-swap' }} --budget {{ deepops_services_slice }}
 
 [Install]
 WantedBy=multi-user.target

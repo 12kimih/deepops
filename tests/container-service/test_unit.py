@@ -102,13 +102,11 @@ class Unit(unittest.TestCase):
         dcgm = (ROOT / "roles/nvidia-dcgm-exporter/tasks/present.yml").read_text()
         self.assertIn("after: [nvidia-cdi-refresh.service]", dcgm)
 
-    def test_limits_render_when_set(self):
-        limited = self.unit(cpus="0.5", memory="512m")
-        self.assertIn("  --cpus=0.5 \\\n", limited)
-        # swap included: --memory alone lets the container swap as much again
-        self.assertIn("  --memory=512m --memory-swap=512m \\\n", limited)
-        self.assertNotIn("--cpus", self.unit())
-        self.assertNotIn("--memory", self.unit())
+    def test_the_unit_and_its_container_run_in_the_services_slice(self):
+        unit = self.unit()
+        self.assertIn("[Service]\nSlice=system-deepops.slice\n", unit)
+        self.assertIn("  --cgroup-parent=system-deepops.slice \\\n", unit)
+        self.assertNotRegex(unit, "--(cpus|memory)")
 
     def test_a_condition_skips_the_unit_where_it_fails(self):
         """A node image holds GPU containers on its CPU nodes too: the unit is skipped
@@ -137,22 +135,26 @@ class Unit(unittest.TestCase):
                     word = re.sub(r"\{\{.*?\}\}", "J", str(arg))  # a Jinja expression's own spaces
                     self.assertNotRegex(word, r"\s", f"{path}: {arg!r}")
 
-    def test_every_service_has_its_limits(self):
-        """Each container service caps its CPUs and memory from its role's own defaults
-        (<prefix>_max_cpu, <prefix>_max_memory), which a site can raise or clear: none
-        runs unbounded beside the jobs and the logins, or hides a limit in options."""
+    def test_every_service_shares_the_services_budget(self):
+        """Each container runs in deepops' services' slice (--cgroup-parent), which every
+        service shares as one budget (docs/deepops/service-budget.md): none states a CPU
+        or memory limit of its own, in a key or hidden in options. A cap of its own held
+        the node exporter's scrapes back half of the time (2026-12-15: throttled in 58%
+        of its CPU periods at --cpus=0.5)."""
+        template = (ROOT / "roles/container_service/templates/container.service.j2").read_text()
+        self.assertIn("--cgroup-parent={{ deepops_services_slice }}", template)
+        self.assertIn("Slice={{ deepops_services_slice }}", template)
         found = {}
         for path in tracked("roles/*/tasks/*.yml"):
             for service in services(yaml.safe_load(path.read_text()) or []):
                 role = path.parts[-3]
                 found[role] = service
+                self.assertFalse({"cpus", "memory"} & set(service), f"{role}: a limit of its own")
                 options = str(service.get("options", ""))  # a list, or a Jinja expression
-                self.assertNotRegex(options, "--(cpus|memory)", f"{role}: limits in options")
-                defaults = role_defaults(role)
-                for key, suffix in (("cpus", "_max_cpu"), ("memory", "_max_memory")):
-                    names = [n for n in defaults if n.endswith(suffix)]
-                    self.assertEqual(len(names), 1, f"{role}: one {suffix} default")
-                    self.assertEqual(service.get(key), "{{ %s }}" % names[0], f"{role}: {key}")
+                self.assertNotRegex(options, "--(cpu|memory|cgroup-parent)", f"{role}: a limit in options")
+                self.assertFalse(
+                    [n for n in role_defaults(role) if n.endswith(("_max_cpu", "_max_memory"))], role
+                )
         self.assertGreaterEqual(len(found), 9, sorted(found))
 
 

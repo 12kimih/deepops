@@ -319,7 +319,8 @@ most nodes do a few thousand) spends about 0.02 to 0.05 of one CPU on them, the 
 operations at most as much again. The maps hold 8192 keys each (cgroup, device, operation), about 7 MB each on a
 112-CPU node; the collector starts bpftrace again before they fill. bpftrace compiles
 the program when it starts, a few seconds of one CPU and a few hundred MB, then idles.
-The unit is held to half a CPU and 1 GiB (`CPUQuota`, `MemoryMax`). The package
+The unit has no limit of its own: it runs in deepops' services' slice, within the CPUs
+and memory the node keeps for its system ([service budget](../deepops/service-budget.md)). The package
 (`bpftrace`, with its LLVM) is about 200 MB on disk, in memory on a node that boots a
 stateless image.
 

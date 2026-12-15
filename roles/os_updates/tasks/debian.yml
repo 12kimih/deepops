@@ -166,12 +166,12 @@
             After=apt-daily.service
 
             [Service]
+            Slice={{ deepops_services_slice }}
             Type=oneshot
             TimeoutStartSec=15min
             Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}
             Environment=OS_UPDATES_LISTS_MAX_AGE={{ os_updates_lists_max_age_days | int * 86400 }}
             ExecStart=/usr/local/sbin/os-updates-metrics {{ node_exporter_prom_dir }}
-            Nice=10
           # At every boot: the kept metrics at once (the textfile directory is usually
           # tmpfs), with the reboot flag measured afresh, then a full measurement, so a
           # boot after an upgrade never shows the packages it had before. Not the
@@ -184,13 +184,13 @@
             After=network-online.target local-fs.target
 
             [Service]
+            Slice={{ deepops_services_slice }}
             Type=oneshot
             TimeoutStartSec=15min
             Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}
             Environment=OS_UPDATES_LISTS_MAX_AGE={{ os_updates_lists_max_age_days | int * 86400 }}
             ExecStart=/usr/local/sbin/os-updates-metrics --publish {{ node_exporter_prom_dir }}
             ExecStart=/usr/local/sbin/os-updates-metrics {{ node_exporter_prom_dir }}
-            Nice=10
 
             [Install]
             WantedBy=multi-user.target
@@ -202,6 +202,7 @@
             Description=Publish the component record as node_exporter metrics
 
             [Service]
+            Slice={{ deepops_services_slice }}
             Type=oneshot
             TimeoutStartSec=1min
             Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}

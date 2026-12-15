@@ -1,6 +1,7 @@
 # {{ ansible_managed }}
 # roles/pcie_acs: PCIe ACS off at every boot, before anything opens the GPUs (the
 # persistence daemon, slurmd), so no job starts with peer-to-peer through the CPU.
+# Outside the services' budget (docs/deepops/service-budget.md): the GPUs' setup at boot.
 [Unit]
 Description=Disable PCIe ACS for GPU peer-to-peer (deepops)
 Before=nvidia-persistenced.service slurmd.service

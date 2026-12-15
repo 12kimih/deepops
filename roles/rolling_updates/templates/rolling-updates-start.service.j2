@@ -4,6 +4,7 @@ Description=Begin this month's rolling update of the compute nodes
 After=slurmctld.service
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 TimeoutStartSec=5min
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}

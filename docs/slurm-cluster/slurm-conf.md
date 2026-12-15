@@ -79,7 +79,10 @@ slurm_gres:
 ```
 
 `CoreSpecCount` and `MemSpecLimit` keep cores and memory for the system, out of every
-job's reach (Slurm gives jobs `RealMemory` less `MemSpecLimit`). Size the memory from
+job's reach (Slurm gives jobs `RealMemory` less `MemSpecLimit`). Slurm confines slurmd
+alone to them; deepops' own services get the same cores and at most that memory as their
+one budget ([the services' budget](../deepops/service-budget.md)), and the other daemons
+(a filesystem's client among them) run where they need. Size the memory from
 what an idle node holds outside jobs (`MemTotal` less `MemAvailable` in `/proc/meminfo`
 with no job running) and room for what grows; on a node whose root filesystem is memory
 the files written there count too. `HostMemoryOutsideJobsHigh` fires when what the

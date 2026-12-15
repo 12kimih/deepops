@@ -33,6 +33,7 @@ Every guide, by what you want to do. New here? Start with the [main README](../R
 | [Updating](deepops/update-deepops.md) | Moving a running cluster to newer components |
 | [Versions](deepops/versions.md) | Every pinned version |
 | [Validation](deepops/validation.md) | Checks before and after a deploy |
+| [The services' budget](deepops/service-budget.md) | What the system keeps from jobs and people, and how deepops' own services share it |
 | [Maintenance windows](deepops/maintenance-window.md) | Planned downtime |
 | [Hand changes](deepops/host-drift.md) | Finding what was changed on a host outside DeepOps |
 | [Home links](deepops/home-links.md) | People's caches and installs on a server's data disk, as links |

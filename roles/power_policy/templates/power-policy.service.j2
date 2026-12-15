@@ -2,6 +2,7 @@
 # roles/power_policy: the host's power management at full performance, at boot before
 # anything runs a job, and again from its timer. After the GPUs' own boot units (the
 # persistence daemon, the power cap), whose settings it checks.
+# Outside the services' budget (docs/deepops/service-budget.md): the host's power setup.
 [Unit]
 Description=Hold the power management at full performance (deepops)
 After=nvidia-persistenced.service {{ nvidia_power_limit_service_name }}

@@ -10,6 +10,7 @@
 #
 # The wattage comes from the EnvironmentFile rather than being baked in here, so the node
 # holds one copy of it and the Slurm prolog/epilog helper can read the same number.
+# Outside the services' budget (docs/deepops/service-budget.md): the GPUs' setup at boot.
 [Unit]
 Description=Set the NVIDIA GPU power limit (deepops)
 After=nvidia-persistenced.service

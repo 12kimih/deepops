@@ -206,7 +206,7 @@ retired_settings:
   nvidia_dcgm_container_config_dir: dcgm_exporter_config_dir in roles/nvidia-dcgm-exporter
   nvidia_dcgm_container_custom_metrics_file: dcgm_exporter_counters_file in roles/nvidia-dcgm-exporter
   nvidia_dcgm_svc_name: dcgm_exporter_svc_name in roles/nvidia-dcgm-exporter
-  nvidia_dcgm_max_cpu: dcgm_exporter_max_cpu in roles/nvidia-dcgm-exporter
+  nvidia_dcgm_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
   grafana_dashboards: grafana_dashboard_sets in roles/prometheus_paths (every set's files, under src/dashboards)
   grafana_dashboard_folder: nothing; the dashboards are filed by subject in grafana_dashboard_folders (roles/prometheus_paths), the same on every cluster, and the address names the cluster
   grafana_dashboard_folder_uid: nothing; each folder's UID is its key in grafana_dashboard_folders (roles/prometheus_paths), and the earlier folder goes once empty (grafana_retired_dashboard_folders)
@@ -309,3 +309,21 @@ retired_settings:
   slurm_deb_contribs: slurm_contribs in roles/slurm (its commands are checked in the RPMs too)
   package_repos_cuda_rhel_gpgkey: package_repos_cuda_rhel_gpgkeys in roles/package_repos, by RHEL release (Rocky Linux 10's repository is signed with another key)
   cuda_toolkit_compat_url: cuda_toolkit_repos_url in roles/cuda_toolkit_defaults, the root of the CUDA repositories (each platform takes its compat packages from its own, cuda_toolkit_platforms)
+  grafana_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  grafana_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  alertmanager_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  alertmanager_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  dcgm_exporter_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  dcgm_exporter_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  slurm_exporter_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  slurm_exporter_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  prometheus_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  prometheus_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  ipmi_exporter_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  ipmi_exporter_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  nginx_docker_cache_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  nginx_docker_cache_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  standalone_container_registry_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  standalone_container_registry_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  node_exporter_max_cpu: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)
+  node_exporter_max_memory: nothing; every container service runs in deepops' services' slice (deepops_services_slice in roles/deepops_paths) and shares its one budget, the CPUs and memory the host keeps for its system (docs/deepops/service-budget.md)

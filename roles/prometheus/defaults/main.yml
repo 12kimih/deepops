@@ -5,10 +5,6 @@ prometheus_state: present
 prometheus_config_src: templates/prometheus.yml.j2
 prometheus_container: "prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c"
 prometheus_svc_name: "docker.prometheus.service"
-# The container's CPUs and memory (Docker's --cpus and --memory, roles/container_service);
-# "" for no limit.
-prometheus_max_cpu: "2"
-prometheus_max_memory: "8g"
 prometheus_docker_volume_name: "deepops_prometheus_metrics"
 prometheus_service_state: started
 prometheus_service_enabled: true
@@ -27,7 +23,7 @@ prometheus_retention_size: 50GB
 # person's queries can take from the alerts: a rule waiting for a slot waits within its
 # own timeout. The heaviest query of the tools (a week of GPU hours) peaks near 0.6M
 # samples in 1 s; a sample in memory is at least 16 bytes (promql.FPoint), so the slots
-# times the samples (8 x 25M, 3.2 GB) stay under prometheus_max_memory beside the TSDB.
+# times the samples (8 x 25M) hold at most 3.2 GB beside the TSDB.
 # Prometheus's own defaults are 2m, 20 and 50000000.
 prometheus_query_timeout: 1m
 prometheus_query_max_concurrency: 8

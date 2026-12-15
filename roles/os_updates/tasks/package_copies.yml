@@ -20,10 +20,10 @@
       Description=Remove the copies package upgrades leave beside configuration files
 
       [Service]
+      Slice={{ deepops_services_slice }}
       Type=oneshot
       TimeoutStartSec=15min
       ExecStart={{ package_copies_program }} --records {{ deepops_component_record }}
-      Nice=10
     owner: root
     group: root
     mode: "0644"

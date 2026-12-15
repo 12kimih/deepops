@@ -150,7 +150,9 @@ CONFIG_KEYS = {
 # cleanup: the cleanup's mode (cluster_tools.enforcement SETTINGS), enforce when absent.
 # watch: each host's open watch (roles/shared_data_watch), {"prometheus": URL, "hosts":
 # [the hosts it runs on]}; absent or no hosts, the files' access clock.
-CONFIG_OPTIONAL = {"people": list, "declared": list, "cleanup": str, "watch": dict}
+# slice: where the downloads and checks run, deepops' services' slice (deepops_services_slice:
+# docs/deepops/service-budget.md); absent, systemd's default.
+CONFIG_OPTIONAL = {"people": list, "declared": list, "cleanup": str, "watch": dict, "slice": str}
 # owners: a list written by hand; the ledger says whose each entry is (2026-12-04).
 # bot_service: whether the listing's stamp was exported; the bot's round records its own
 # success now (2026-12-10).
@@ -494,11 +496,12 @@ def fetch(cfg, kind, name, url, sha256, max_bytes, requester, now, start=None, r
 
 
 def start_unit(cfg, op, kind, name, limit, start=None):
-    """Start OP of KIND/NAME as a unit of its own, the writer's, for LIMIT at most
-    (START(argv), systemd-run by default)."""
+    """Start OP of KIND/NAME as a unit of its own, the writer's, in deepops' services'
+    slice, for LIMIT at most (START(argv), systemd-run by default)."""
     argv = ["systemd-run", "--quiet", "--collect", f"--unit={unit_name(kind, name)}",
+            *([f"--slice={cfg['slice']}"] if cfg.get("slice") else []),
             f"--uid={cfg['writer']}", f"--gid={cfg['writer']}",
-            "--property=Nice=10", f"--property=RuntimeMaxSec={limit}",
+            f"--property=RuntimeMaxSec={limit}",
             cfg["command"], cfg["config"], op, kind, name]  # fmt: skip
     (start or (lambda a: proc.run(a, timeout=START_TIMEOUT, capture_output=True, text=True)))(argv)
 

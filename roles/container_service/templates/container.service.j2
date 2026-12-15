@@ -12,6 +12,7 @@ StartLimitIntervalSec=300
 StartLimitBurst=5
 
 [Service]
+Slice={{ deepops_services_slice }}
 TimeoutStartSec=0
 Restart=always
 RestartSec=10
@@ -22,16 +23,13 @@ ExecCondition={{ command | systemd_exec_line }}
 ExecStartPre=/usr/bin/docker info --format ok
 ExecStartPre=-/usr/bin/docker stop %n
 ExecStartPre=-/usr/bin/docker rm %n
+# The container runs in deepops' services' slice beside this unit, not in system.slice
+# where Docker puts it by default: one budget for every service (deepops_services_slice).
 ExecStart=/usr/bin/docker run --rm --name %n --label {{ deepops_container_label }}=%n \
+  --cgroup-parent={{ deepops_services_slice }} \
 {% for option in _container_service.options %}
   {{ option }} \
 {% endfor %}
-{% if _container_service.cpus | string %}
-  --cpus={{ _container_service.cpus }} \
-{% endif %}
-{% if _container_service.memory | string %}
-  --memory={{ _container_service.memory }} --memory-swap={{ _container_service.memory }} \
-{% endif %}
 {% for name, value in _container_service.env | dictsort %}
   --env {{ (name ~ '=' ~ value) | systemd_exec_arg }} \
 {% endfor %}

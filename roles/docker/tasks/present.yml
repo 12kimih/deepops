@@ -278,6 +278,7 @@
           After=docker.service
 
           [Service]
+          Slice={{ deepops_services_slice }}
           Type=oneshot
           TimeoutStartSec=1h
           ExecStart=/usr/bin/docker container prune --force --filter until={{ docker_prune_after }}
@@ -333,6 +334,7 @@
       After=docker.service
 
       [Service]
+      Slice={{ deepops_services_slice }}
       Type=oneshot
       # Each restart waits for its container to start; a large Prometheus replays its WAL.
       TimeoutStartSec=15min

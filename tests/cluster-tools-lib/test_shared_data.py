@@ -89,10 +89,18 @@ class SharedData(unittest.TestCase):
         self.assertEqual(argv[0], "systemd-run")
         self.assertIn("--uid=shared", argv)
         self.assertEqual(argv[-3:], ["download", "datasets", "imagenet"])
+        self.assertFalse([a for a in argv if a.startswith(("--slice", "--property=Nice"))], argv)
         entry = shared_data.read_ledger(self.cfg)["datasets/imagenet"]
         self.assertEqual(
             (entry["state"], entry["requester"], entry["max_bytes"]), ("fetching", "alice", 1 << 20)
         )
+
+    def test_a_fetch_runs_in_the_services_slice_the_config_names(self):
+        """deepops' services' one budget (docs/deepops/service-budget.md): no nice of its
+        own, which orders only the processes inside its unit."""
+        self.cfg["slice"] = "system-deepops.slice"
+        self.fetch("imagenet")
+        self.assertIn("--slice=system-deepops.slice", self.started[0])
 
     def test_the_requester_is_any_login_the_roster_takes(self):
         """plugins/filter/logins.py, shipped in the package: a dot, a capital, a digit first."""

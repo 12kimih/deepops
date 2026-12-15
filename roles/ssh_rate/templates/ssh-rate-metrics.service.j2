@@ -3,6 +3,7 @@
 Description=Publish each person's new SSH sessions on this login node and any refusal
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 # Every minute: only what it did is worth the journal.
 SyslogLevel=notice

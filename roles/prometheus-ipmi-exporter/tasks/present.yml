@@ -111,8 +111,6 @@
           description: Prometheus IPMI Exporter
           image: "{{ ipmi_exporter_container }}"
           options: [--network host, --user 0, --device /dev/ipmi0]
-          cpus: "{{ ipmi_exporter_max_cpu }}"
-          memory: "{{ ipmi_exporter_max_memory }}"
           mounts:
             - {src: "{{ ipmi_exporter_config_dir }}", dst: /config, readonly: true}
           args: >-

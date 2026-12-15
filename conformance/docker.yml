@@ -130,6 +130,18 @@ upstreams:
         text: containerd.io Provides runc and installs /usr/bin/runc, the runtime rootless podman uses here; removing Docker takes it away.
         source: "observed: dpkg -s and dpkg -L containerd.io 2.4.2, Ubuntu 24.04"
         code: [roles/docker/defaults/main.yml#docker_packages]
+      - id: cgroup-parent-slice
+        kind: other
+        text: >-
+          Without native.cgroupdriver set (daemon.json sets none), "systemd is used on
+          cgroup v2 hosts with systemd available", and then "--cgroup-parent for systemd
+          cgroups should be a slice name" whose "dash-separated series of names ...
+          describes the path to the slice from the root slice": with
+          --cgroup-parent=system-deepops.slice a container's scope lies in deepops'
+          services' slice, under its budget, in place of system.slice (the default "for the
+          systemd cgroup driver"). Read on 2026-12-15 (reference page re-read).
+        source: https://docs.docker.com/reference/cli/dockerd.md
+        code: [roles/container_service/templates/container.service.j2#--cgroup-parent]
     own_settings:
       docker_only_if_missing: Whether a playbook only depends on it, so it is installed where missing and otherwise left as it is; deepops' own rule, no upstream capability.
       docker_service_enabled: Whether the role enables and starts docker.service after install; deepops' own service toggle, the documents read do not speak to it.

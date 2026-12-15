@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+# roles/cluster_tools: deepops' own services ({{ deepops_services_slice }}) get the CPUs and
+# memory Slurm keeps on this node for its system (CoreSpecCount, MemSpecLimit), as slurmd
+# applied them at its start; at every start of slurmd (docs/deepops/service-budget.md).
+# Outside the services' budget (docs/deepops/service-budget.md): it sets the budget.
+[Unit]
+Description=Give deepops' services the CPUs and memory Slurm keeps for the system (deepops)
+# slurmd's start pulls it in (WantedBy) once slurmd is up (After: Type=notify, ready once
+# it set its own cgroup); a restart of slurmd restarts it (PartOf), so a changed
+# CoreSpecCount or MemSpecLimit reaches the budget with the restart that applies it.
+After={{ _cluster_tools_budget_slurmd_unit }}
+PartOf={{ _cluster_tools_budget_slurmd_unit }}
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=1min
+ExecStart={{ _cluster_tools_budget_command }} {{ deepops_services_slice }} --slurmd{{ ' --off-spec' if _cluster_tools_budget_off_spec | bool else '' }}
+
+[Install]
+WantedBy={{ _cluster_tools_budget_slurmd_unit }}

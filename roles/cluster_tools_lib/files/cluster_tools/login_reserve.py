@@ -14,9 +14,12 @@ would leave people less than half of its CPUs or memory (SHARE) is refused and k
 nothing, so a site sets a figure of its own for it (cluster_tools_system_reserve) rather
 than one quietly changed here. Run at every boot (roles/cluster_tools,
 login-reserve.service): a host's CPUs and memory are known only on the host itself, and
-a login node's image is built elsewhere.
+a login node's image is built elsewhere. With --budget SLICE deepops' own services (that
+slice, cluster_tools.service_budget) run on the CPUs kept and hold at most the memory
+kept: what the host keeps for its system is theirs to share, and no more.
 
-    login-reserve CPUS MEMORY [--no-swap]  keep at least CPUS logical CPUs in whole
+    login-reserve CPUS MEMORY [--no-swap] [--budget SLICE]
+                                           keep at least CPUS logical CPUs in whole
                                            cores, and MEMORY (systemd's size: 32G; 0 none)
     login-reserve CPUS MEMORY --dry-run    print what it would keep, change nothing
 
@@ -33,7 +36,8 @@ import re
 import sys
 from pathlib import Path
 
-from . import proc
+from . import proc, service_budget
+from .service_budget import cpu_list, parse_list
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
 
@@ -44,30 +48,6 @@ SHARE = 2
 # systemd's size suffixes, powers of 1024 (systemd.resource-control(5), MemoryMin=).
 UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
 TIMEOUT = 60
-
-
-def parse_list(text):
-    """The CPUs of a kernel CPU list ("0-3,8"), as a set."""
-    out = set()
-    for part in text.strip().split(","):
-        if not part:
-            continue
-        first, _, last = part.partition("-")
-        out.update(range(int(first), int(last or first) + 1))
-    return out
-
-
-def cpu_list(cpus):
-    """CPUS as a kernel CPU list, in ranges: {0, 1, 2, 8} -> "0-2,8"."""
-    out, run = [], []
-    for cpu in sorted(cpus):
-        if run and cpu != run[-1] + 1:
-            out.append(run)
-            run = []
-        run.append(cpu)
-    if run:
-        out.append(run)
-    return ",".join(str(r[0]) if len(r) == 1 else f"{r[0]}-{r[-1]}" for r in out)
 
 
 def cores(root=None):
@@ -130,12 +110,17 @@ def main(argv=None):
     args = (sys.argv if argv is None else argv)[1:]
     dry, no_swap = "--dry-run" in args, "--no-swap" in args
     args = [a for a in args if a not in ("--dry-run", "--no-swap")]
+    budget = None
+    if "--budget" in args:
+        at = args.index("--budget")
+        budget = args[at + 1] if at + 1 < len(args) else ""
+        del args[at : at + 2]
     try:
-        if len(args) != 2 or not args[0].isdigit():
+        if len(args) != 2 or not args[0].isdigit() or (budget is not None and not budget.endswith(".slice")):
             raise ValueError("two figures")
         want_cpus, want_memory = int(args[0]), size(args[1])
     except ValueError:
-        print("usage: login-reserve CPUS MEMORY [--no-swap] [--dry-run]", file=sys.stderr)
+        print("usage: login-reserve CPUS MEMORY [--no-swap] [--budget SLICE] [--dry-run]", file=sys.stderr)
         return CANNOT_RUN
 
     def body():
@@ -143,7 +128,7 @@ def main(argv=None):
         total = mem_total()
         if SHARE * len(left) < len(kept) + len(left) or SHARE * (total - want_memory) < total:
             if not dry:
-                set_slices("", "", "", no_swap)
+                set_slices("", "", "", no_swap, budget)
             raise CannotRun(
                 f"{len(kept)} CPUs and {want_memory} bytes of memory would leave people less than half of this "
                 f"host's {len(kept) + len(left)} CPUs or {total} bytes: nothing kept; set "
@@ -160,18 +145,33 @@ def main(argv=None):
             f"login-reserve: {cpus}; memory kept for the system's services {memory} bytes"
             + (f", everyone's processes together at most {people} bytes" if memory else "")
             + (", which never swap" if no_swap else "")
+            + (
+                f"; deepops' services ({budget}) " + " ".join(service_budget.settings(cpu_list(kept), memory))
+                if budget
+                else ""
+            )
         )
         if not dry:
-            set_slices(cpu_list(left) if kept else "", memory or "", people if memory else "", no_swap)
+            set_slices(
+                cpu_list(left) if kept else "",
+                memory or "",
+                people if memory else "",
+                no_swap,
+                budget,
+                cpu_list(kept),
+            )
         return OK
 
     return run_main("login-reserve", body)
 
 
-def set_slices(cpus, memory, people, no_swap):
+def set_slices(cpus, memory, people, no_swap, budget=None, kept=""):
     """People's CPUs, the system's memory, everyone's memory together and whether people
     swap, for this boot (--runtime: what this boot found, never a stale figure in /etc for
-    the next); empty is systemd's default (no limit)."""
+    the next); empty is systemd's default (no limit). BUDGET, deepops' services' slice,
+    gets the CPUs KEPT and the system's memory as its bound."""
+    if budget:
+        service_budget.apply(budget, kept, memory)
     for unit, setting in (
         ("user.slice", f"AllowedCPUs={cpus}"),
         ("system.slice", f"MemoryMin={memory}"),

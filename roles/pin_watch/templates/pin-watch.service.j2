@@ -5,6 +5,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
+Slice={{ deepops_services_slice }}
 Type=oneshot
 TimeoutStartSec=5min
 # The directory may sit on /run, which is empty after a boot.
@@ -13,4 +14,3 @@ ExecStart={{ _pin_watch_command }} {{ pin_watch_dir }} {{ node_exporter_prom_dir
 {% for name, value in (proxy_env | default({})) | dictsort %}
 Environment={{ name }}={{ value }}
 {% endfor %}
-Nice=10
