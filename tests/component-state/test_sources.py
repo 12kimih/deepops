@@ -4,7 +4,9 @@ component-state.md, What a deploy records). 2026-11-27: the epilog fix in roles/
 never listed, because only components recorded a digest."""
 
 import sys
+import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -149,6 +151,19 @@ class Sources(unittest.TestCase):
                 )  # fmt: skip
                 said = (last.get("vars") or {}).get("component_record_sources_also", [])
                 self.assertEqual(sorted(said), sorted(also), "component_record_sources_also")
+
+
+class Cache(unittest.TestCase):
+    """A host the inventory has not (a node image's, added by its run) is answered from
+    the cache of the trees' state, not by working every host out again."""
+
+    def test_a_host_outside_the_inventory_is_answered_from_the_cache(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(cs, "CACHE", Path(d)), \
+                mock.patch.object(cs, "_state_key", return_value="k"), \
+                mock.patch.object(cs, "sources", return_value={"node": {"a": "1"}}) as work:  # fmt: skip
+            self.assertEqual(cs.cached("config", ["node"]), {"node": {"a": "1"}})
+            self.assertEqual(cs.cached("config", ["node", "image"]), {"node": {"a": "1"}, "image": {}})
+            self.assertEqual(work.call_count, 1)
 
 
 if __name__ == "__main__":

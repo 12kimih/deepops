@@ -929,7 +929,10 @@ def cached(config_dir, hosts, names=None):
             data = json.loads(path.read_text())
         except ValueError:
             data = None
-    if data is None or any(h not in data for h in hosts):
+    # The key covers the inventory, so a cached result holds every host it has: one not
+    # there (a node image's, which its run adds) is in no new one either. Computing again
+    # for it took 7 s at the end of each of a node image's hundred plays.
+    if data is None:
         data = sources(config_dir, names=None if path else names)
         if path:
             CACHE.mkdir(parents=True, exist_ok=True)
