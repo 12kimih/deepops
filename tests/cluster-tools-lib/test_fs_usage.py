@@ -5,6 +5,9 @@ numbers are the cgroup ids the program keys by)."""
 
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -12,6 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import bounds  # noqa: E402
 from cluster_tools import fs_usage  # noqa: E402
 
 UID = os.getuid()
@@ -216,6 +221,29 @@ class Run(unittest.TestCase):
         rc, _ = run(h, stall_seconds=1)
         self.assertEqual(rc, 1)
         self.assertFalse(Path(h.cfg()["textfile"]).exists())
+
+
+PROGRAM = ROOT / "roles/fs_usage/files/fs-usage.bt"
+
+
+class Program(unittest.TestCase):
+    """The role's program as bpftrace takes it."""
+
+    def test_the_climb_up_the_cgroup_tree_counts_in_one_signed_type(self):
+        # bpftrace 0.23 types $cg->level - $1 unsigned, and the $up-- that follows
+        # signed: the program is refused ("Type mismatch for $up") unless both are int64.
+        text = PROGRAM.read_text()
+        sets = re.findall(r"\$up = ([^;]+);", text)
+        self.assertTrue(sets)
+        self.assertEqual(set(sets), {"(int64)$cg->level - (int64)$1"})
+
+    @unittest.skipUnless(shutil.which("bpftrace") and os.geteuid() == 0, "bpftrace, as root")
+    def test_bpftrace_takes_it(self):
+        r = subprocess.run(
+            ["bpftrace", "--dry-run", str(PROGRAM), "3", "0x47504653", "0", "0", "0", "0", "0"],
+            capture_output=True, text=True, timeout=bounds.CHILD,
+        )  # fmt: skip
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
 
 
 class Expire(unittest.TestCase):

@@ -55,7 +55,7 @@ fexit:vfs_read
 		$d = args.file->f_inode->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		@ops[$kn->id, $d, 1] = count();
 		if (retval > 0) {
@@ -81,7 +81,7 @@ fexit:vfs_readv
 		$d = args.file->f_inode->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		@ops[$kn->id, $d, 1] = count();
 		if (retval > 0) {
@@ -107,7 +107,7 @@ fexit:vfs_splice_read
 		$d = args.in->f_inode->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		@ops[$kn->id, $d, 1] = count();
 		if (retval > 0) {
@@ -133,7 +133,7 @@ fexit:vfs_write
 		$d = args.file->f_inode->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		@ops[$kn->id, $d, 2] = count();
 		if (retval > 0) {
@@ -159,7 +159,7 @@ fexit:vfs_writev
 		$d = args.file->f_inode->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		@ops[$kn->id, $d, 2] = count();
 		if (retval > 0) {
@@ -185,7 +185,7 @@ fexit:do_dentry_open
 		$d = args.inode->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		if (retval == 0) {
 			@ops[$kn->id, $d, 3] = count();
@@ -213,7 +213,7 @@ fexit:filp_close
 		$d = args.filp->f_inode->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		@ops[$kn->id, $d, 4] = count();
 		@ns[$d, 4] = sum(nsecs - @start[tid, 4]);
@@ -236,7 +236,7 @@ fexit:vfs_getattr
 		$d = args.path->dentry->d_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		@ops[$kn->id, $d, 5] = count();
 		@ns[$d, 5] = sum(nsecs - @start[tid, 5]);
@@ -259,7 +259,7 @@ fexit:iterate_dir
 		$d = args.file->f_inode->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		@ops[$kn->id, $d, 6] = count();
 		@ns[$d, 6] = sum(nsecs - @start[tid, 6]);
@@ -282,7 +282,7 @@ fexit:__lookup_slow
 		$d = args.dir->d_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		@ops[$kn->id, $d, 7] = count();
 		@ns[$d, 7] = sum(nsecs - @start[tid, 7]);
@@ -305,7 +305,7 @@ fexit:vfs_create
 		$d = args.dir->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		if (retval == 0) {
 			@ops[$kn->id, $d, 8] = count();
@@ -330,7 +330,7 @@ fexit:vfs_mknod
 		$d = args.dir->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		if (retval == 0) {
 			@ops[$kn->id, $d, 8] = count();
@@ -355,7 +355,7 @@ fexit:vfs_mkdir
 		$d = args.dir->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		if (retval == 0) {
 			@ops[$kn->id, $d, 8] = count();
@@ -380,7 +380,7 @@ fexit:vfs_symlink
 		$d = args.dir->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		if (retval == 0) {
 			@ops[$kn->id, $d, 8] = count();
@@ -405,7 +405,7 @@ fexit:vfs_link
 		$d = args.dir->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		if (retval == 0) {
 			@ops[$kn->id, $d, 8] = count();
@@ -430,7 +430,7 @@ fexit:vfs_unlink
 		$d = args.dir->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		if (retval == 0) {
 			@ops[$kn->id, $d, 9] = count();
@@ -455,7 +455,7 @@ fexit:vfs_rmdir
 		$d = args.dir->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		if (retval == 0) {
 			@ops[$kn->id, $d, 9] = count();
@@ -480,7 +480,7 @@ fexit:vfs_rename
 		$d = args.rd->old_dir->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		if (retval == 0) {
 			@ops[$kn->id, $d, 10] = count();
@@ -505,7 +505,7 @@ fexit:notify_change
 		$d = args.dentry->d_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		@ops[$kn->id, $d, 11] = count();
 		@ns[$d, 11] = sum(nsecs - @start[tid, 11]);
@@ -528,7 +528,7 @@ fexit:vfs_fsync_range
 		$d = args.file->f_inode->i_sb->s_dev;
 		$cg = curtask->cgroups->dfl_cgrp;
 		$kn = $cg->kn;
-		$up = $cg->level - $1;
+		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $kn = $kn->parent; $up--; } }
 		@ops[$kn->id, $d, 12] = count();
 		@ns[$d, 12] = sum(nsecs - @start[tid, 12]);
