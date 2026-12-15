@@ -5,11 +5,11 @@
 - name: Gather facts again
   ansible.builtin.setup:
 
-# Every host the file lists, its interface facts read from it in this run (roles/
-# peer_read), the hosts a run limited with -l leaves out as well: from hostvars they had
-# none (or a day-old cache), and dropping them would leave nodes unable to resolve the
-# controller or the NFS server. A host that cannot be read stops the file rather than
-# leave it out.
+# Every host the file lists, each written from its interface facts read from it now
+# (roles/peer_read), never from the fact cache, whose addresses may be a day old. A host
+# that cannot be read keeps the lines the file in place gives it (peer_kept,
+# plugins/filter/peer_read.py), as the Prometheus targets and slurm.conf do; one the file
+# never listed is left out, said so in the file.
 - name: Read the interfaces of every host the file lists
   ansible.builtin.include_role:
     name: peer_read
@@ -19,14 +19,11 @@
     peer_read_what: the interfaces of the hosts /etc/hosts lists
   when: hosts_add_ansible_managed_hosts | bool and hosts_file_src | length == 0
 
-- name: Require the facts of every host the file lists
-  ansible.builtin.assert:
-    that: peer_read_unread | length == 0
-    fail_msg: >-
-      No interface facts for {{ peer_read_unread | join(', ') }}: they could not be read in
-      this run; bring them back (or take them out of the inventory), so /etc/hosts lists
-      every host.
-    quiet: true
+- name: Read this role's part of the hosts file in place
+  ansible.builtin.slurp:
+    src: "{{ hosts_base_fragment }}"
+  register: _hosts_installed
+  failed_when: false
   when: hosts_add_ansible_managed_hosts | bool and hosts_file_src | length == 0
 
 - name: Make the directory of the hosts file's fragments

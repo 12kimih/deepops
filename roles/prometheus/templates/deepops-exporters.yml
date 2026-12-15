@@ -7,7 +7,8 @@
 # With monitoring_scope host, this host's own alone.
 {% for exporter in prometheus_exporters %}
 {%   set read = deepops_component_registry | component_hosts(groups, exporter.component, deepops_component_removals, _prometheus_hardware) %}
-{%   set kept = _prometheus_targets_in_place.get(exporter.module, []) | select('in', _prometheus_unread) | list %}
+{%   set kept = [] %}
+{%   for host, modules in _prometheus_kept.items() if exporter.module in modules %}{% set _ = kept.append(host) %}{% endfor %}
 {%   set hosts = deepops_component_registry | component_hosts(groups, exporter.component, deepops_component_removals, _prometheus_hardware, 'present')
                  | select('in', read + kept) | list %}
 - targets: {{ (hosts | select('equalto', inventory_hostname) if monitoring_scope == 'host' else hosts)

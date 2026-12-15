@@ -23,6 +23,10 @@ import unrecorded  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import host_guard  # noqa: E402
 import controller_platform  # noqa: E402
+import in_tree  # noqa: E402
+
+peer_read_f = in_tree.load("plugins/filter/peer_read.py")
+networks_f = in_tree.load("plugins/filter/networks.py")
 
 PY = shutil.which("python3") or sys.executable
 SSH = host_guard.real("ssh") or "ssh"  # past the guard: with ProxyCommand=false nothing is reached
@@ -68,6 +72,11 @@ SSHD_PLAY = """
     - ansible.builtin.include_role:
         name: sshd
         tasks_from: hostbased
+"""
+HOSTS_PLAY = """
+- hosts: all
+  gather_facts: false
+  roles: [deepops_hosts]
 """
 ROOT_PLAY = """
 - hosts: all
@@ -223,6 +232,80 @@ class MacBinding(Run):
         (self.base / "inventory").write_text(inventory)
         nets = {"cluster_networks": [f"{self.address}/32", "127.0.0.0/8"]}
         return super().play(text, *args, check=check, **{**nets, **extra})
+
+
+class Kept(unittest.TestCase):
+    """The one reading of what a host the run could not read keeps (peer_kept), and the
+    hosts file's part of each host it is read from."""
+
+    def test_only_the_unread_hosts_keep_and_only_what_the_file_gives(self):
+        installed = {"h1": "old", "h3": "kept", "gone": "x"}
+        self.assertEqual(peer_read_f.peer_kept(installed, ["h3", "h4"]), {"h3": "kept"})
+        self.assertEqual(peer_read_f.peer_kept({}, ["h3"]), {})
+        self.assertEqual(peer_read_f.peer_kept(installed, None), {})
+
+    def test_facts_read_now_come_first_then_the_runs(self):
+        hostvars = {
+            "h1": {"ansible_facts": {"ansible_local": {"a": 1}}},
+            "h2": {"ansible_facts": {"ansible_local": {"a": 2}}},
+        }
+        output = {"h2": {"ansible_local": {"a": 3}}}
+        self.assertEqual(peer_read_f.peer_facts(output, ["h1", "h2", "h3"], hostvars, "ansible_local"),
+                         {"h1": {"a": 1}, "h2": {"a": 3}, "h3": {}})  # fmt: skip
+
+    def test_the_hosts_file_blocks_are_each_hosts_address_lines(self):
+        text = textwrap.dedent("""\
+            # Hosts file -- Don't edit manually!
+            127.0.0.1  localhost.localdomain  localhost
+            #
+            # Hosts managed by Ansible
+            #
+            # h1
+            192.0.2.1    h1
+            192.0.2.9    h1-ib0
+            # h2 (skipped: it could not be read and was not listed before)
+            # h3
+            192.0.2.3    h3
+
+            # Custom entries
+            198.51.100.1  other
+            """)  # fmt: skip
+        self.assertEqual(networks_f.hosts_file_blocks(text),
+                         {"h1": "# h1\n192.0.2.1    h1\n192.0.2.9    h1-ib0\n", "h3": "# h3\n192.0.2.3    h3\n"})  # fmt: skip
+        self.assertEqual(networks_f.hosts_file_blocks(""), {})
+
+
+@controller_platform.ported("deepops_hosts")
+class HostsFile(Run):
+    """/etc/hosts lists the host read now from its interfaces, keeps the unread one's lines
+    from the part in place and drops a host no longer listed; an unread host it never
+    listed is said so, and the run goes on."""
+
+    def run_role(self):
+        return self.play(HOSTS_PLAY, check=True, hosts_add_ansible_managed_hosts=True,
+                         hosts_fragments_dir=str(self.base), hosts_file=str(self.base / "hosts"),
+                         hosts_exclude_interfaces=["lo"])  # fmt: skip
+
+    def test_the_unread_host_keeps_its_lines(self):
+        part = self.base / "00-deepops.hosts"
+        part.write_text(
+            "#\n# Hosts managed by Ansible\n#\n# h3\n127.0.0.3    h3\n# gone\n127.0.0.9    gone\n"
+        )
+        done = self.run_role()
+        self.assertEqual(done.returncode, 0, done.stdout[-4000:])
+        after = self.after(done.stdout, part)
+        self.assertIn("# h1", after)  # read now
+        self.assertIn("127.0.0.3    h3", after)  # kept as it was
+        self.assertNotIn("127.0.0.9    gone", after)  # no longer listed: goes
+
+    def test_an_unread_host_never_listed_is_said_so(self):
+        part = self.base / "00-deepops.hosts"
+        part.write_text("#\n# Hosts managed by Ansible\n#\n")
+        done = self.run_role()
+        self.assertEqual(done.returncode, 0, done.stdout[-4000:])
+        self.assertIn(
+            "# h3 (skipped: it could not be read and was not listed before)", self.after(done.stdout, part)
+        )
 
 
 @controller_platform.ported("sshd")

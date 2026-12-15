@@ -166,6 +166,22 @@ class JobFilesystem(unittest.TestCase):
         self.assertEqual(line["TmpDisk"], str(1300000 // 1024 * 1024))
         self.assertEqual(line["CPUs"], node_line(self.conf(1300000))["CPUs"])
 
+    def test_a_node_not_read_keeps_its_tmpdisk_and_one_read_without_a_filesystem_has_none(self):
+        """A node the run could not read keeps the TmpDisk the installed slurm.conf gives
+        it; a node read without a job filesystem has none, whatever the file said."""
+        import base64
+
+        installed = {"content": base64.b64encode(b"NodeName=node01 CPUs=8 TmpDisk=2048\n").decode()}
+        bare = {**{k: v for k, v in FACTS.items() if k != "ansible_facts"},
+                "slurm_node_conf": {"CPUs": 8, "RealMemory": 1000}}  # fmt: skip
+        kept = node_line(rendered("slurm_conf_template", hostvars={"node01": bare}, peer_read_unread=["node01"],
+                                  _slurm_tmp_disk_installed=installed))  # fmt: skip
+        self.assertEqual(kept["TmpDisk"], "2048")
+        read = node_line(
+            rendered("slurm_conf_template", peer_read_unread=[], _slurm_tmp_disk_installed=installed)
+        )
+        self.assertNotIn("TmpDisk", read)
+
     def test_no_filesystem_of_its_own_offers_none(self):
         for size in (None, 0, 1000):
             self.assertNotIn("TmpDisk", node_line(self.conf(size)), size)

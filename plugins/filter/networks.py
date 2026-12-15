@@ -37,6 +37,8 @@ hostvars | cluster_mac_problems(hosts, networks, facts)
                                            against FACTS read in this run ({host: facts},
                                            roles/peer_read); a host not in FACTS is not
                                            compared (its read failed: the caller says so)
+text | hosts_file_blocks                -> {host: its block} of a hosts file roles/deepops_hosts
+                                           wrote: its "# host" line and address lines
 
 A host's cluster address (roles/network_defaults) is its inventory cluster_address when
 set, else the first of its gathered addresses inside the networks: the default route's
@@ -291,6 +293,23 @@ def ssh_sessions_of(lines, users):
     ]
 
 
+def hosts_file_blocks(text):
+    """{host: its block} of TEXT, a hosts file part roles/deepops_hosts wrote: each block
+    is a "# host" line and the address lines after it, as written ("# host (skipped ...)",
+    a block without addresses, is none)."""
+    out, host = {}, None
+    for line in (text or "").splitlines():
+        head = re.fullmatch(r"# (\S+)", line)
+        if head:
+            host = head.group(1)
+            out[host] = [line]
+        elif host and line.strip() and not line.startswith("#"):
+            out[host].append(line)
+        else:
+            host = None
+    return {h: "\n".join(lines) + "\n" for h, lines in out.items() if len(lines) > 1}
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -305,6 +324,7 @@ class FilterModule:
             "cluster_mac_problems": cluster_mac_problems,
             "ip_in_networks": ip_in_networks,
             "addresses_in_networks": addresses_in_networks,
+            "hosts_file_blocks": hosts_file_blocks,
             "port_in_ports": port_in_ports,
             "ports_outside": ports_outside,
             "ssh_sessions_cut": ssh_sessions_cut,

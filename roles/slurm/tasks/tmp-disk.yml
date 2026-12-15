@@ -32,16 +32,7 @@
 # core read this alone.
 - name: Note each node's local facts
   ansible.builtin.set_fact:
-    slurm_nodes_local: >-
-      {%- set out = {} -%}
-      {%- for node in groups | machines('slurm-node') -%}
-      {%-   if node in peer_read_output -%}
-      {%-     set _ = out.update({node: peer_read_output[node].ansible_local | default({})}) -%}
-      {%-   else -%}
-      {%-     set _ = out.update({node: hostvars[node].ansible_facts.ansible_local | default({})}) -%}
-      {%-   endif -%}
-      {%- endfor -%}
-      {{ out }}
+    slurm_nodes_local: "{{ peer_read_output | default({}) | peer_facts(groups | machines('slurm-node'), hostvars, 'ansible_local') }}"
 
 - name: Read the installed slurm.conf, for a node that could not answer
   ansible.builtin.slurp:
@@ -53,15 +44,15 @@
 - name: Work out each node's TmpDisk
   ansible.builtin.set_fact:
     slurm_tmp_disk: >-
-      {%- set installed = (_slurm_tmp_disk_installed.content | b64decode | slurm_conf_node_values('TmpDisk'))
-                          if _slurm_tmp_disk_installed.content is defined else {} -%}
+      {%- set kept = ((_slurm_tmp_disk_installed.content | b64decode | slurm_conf_node_values('TmpDisk'))
+                      if _slurm_tmp_disk_installed.content is defined else {}) | peer_kept(peer_read_unread | default([])) -%}
       {%- set ns = namespace(out={}) -%}
       {%- for node in groups | machines('slurm-node') if slurm_job_private_dirs | length > 0 -%}
       {%- set local = slurm_nodes_local[node] -%}
       {%- if local.job_scratch is defined -%}
       {%- set mb = local.job_scratch.size_mb | default(0) | int // 1024 * 1024 -%}
       {%- else -%}
-      {%- set mb = installed[node] | default(0) | int -%}
+      {%- set mb = kept[node] | default(0) | int -%}
       {%- endif -%}
       {%- if mb > 0 %}{% set ns.out = ns.out | combine({node: mb}) %}{% endif -%}
       {%- endfor -%}

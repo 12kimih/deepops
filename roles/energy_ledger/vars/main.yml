@@ -12,22 +12,18 @@ _energy_ledger_rated: >-
   {%- endfor -%}
   {{ out }}
 # Each node's ratings, {node: {gpu_watts, cpu_watts, gpus, cpus}}, from its power_rating
-# fact: the mean of its GPUs' enforced limits, and each logical CPU its package's PL1 over
-# the package's CPUs (the mean over packages, weighed by their CPUs). A node read neither
-# now nor before keeps the ratings of the installed configuration
-# (_energy_ledger_installed); energy_ledger_ratings overrides any node's.
+# fact (this run's, else read now): the mean of its GPUs' enforced limits, and each
+# logical CPU its package's PL1 over the package's CPUs (the mean over packages, weighed
+# by their CPUs). A node that could not be read keeps the ratings of the configuration in
+# place (_energy_ledger_installed); energy_ledger_ratings overrides any node's.
 _energy_ledger_ratings: >-
   {%- set out = {} -%}
-  {%- set before = (_energy_ledger_installed.content | default('') | b64decode | from_json if
-                    _energy_ledger_installed.content | default('') | length > 0 else {}).ratings | default({}) -%}
+  {%- set facts = peer_read_output | default({}) | peer_facts(_energy_ledger_nodes, hostvars, 'ansible_local') -%}
+  {%- set kept = (_energy_ledger_installed.content | default('') | b64decode | from_json if
+                  _energy_ledger_installed.content | default('') | length > 0 else {}).ratings | default({})
+                 | peer_kept(peer_read_unread | default([])) -%}
   {%- for node in _energy_ledger_nodes -%}
-  {%-   if node in _energy_ledger_rated -%}
-  {%-     set fact = hostvars[node].ansible_facts.ansible_local.power_rating -%}
-  {%-   elif node in (peer_read_output | default({})) -%}
-  {%-     set fact = (peer_read_output[node].ansible_local | default({})).power_rating | default(none) -%}
-  {%-   else -%}
-  {%-     set fact = none -%}
-  {%-   endif -%}
+  {%-   set fact = facts[node].power_rating | default(none) -%}
   {%-   if fact is mapping -%}
   {%-     set gpus = fact.gpu_watts | default([]) -%}
   {%-     set sockets = fact.sockets | default([]) -%}
@@ -37,8 +33,8 @@ _energy_ledger_ratings: >-
             'gpus': gpus | length,
             'cpu_watts': ((sockets | map(attribute='pl1_watts') | sum) / cpus) | round(4) if cpus > 0 else 0.0,
             'cpus': cpus}}) -%}
-  {%-   elif node in before -%}
-  {%-     set _ = out.update({node: before[node]}) -%}
+  {%-   elif node in kept -%}
+  {%-     set _ = out.update({node: kept[node]}) -%}
   {%-   endif -%}
   {%- endfor -%}
   {{ out | combine(energy_ledger_ratings) }}

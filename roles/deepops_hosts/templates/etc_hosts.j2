@@ -30,7 +30,9 @@ ff02::2  ip6-allrouters
 {% for group in hosts_add_ansible_managed_hosts_groups %}
 {% for host in groups | machines(group) | sort %}
 {% set host_facts = peer_read_output[host] | default({}) -%}
-{% if 'interfaces' in host_facts -%}
+{% if host in _hosts_kept -%}
+{{ _hosts_kept[host] -}}
+{% elif 'interfaces' in host_facts -%}
 # {{ host }}
 {% set my_interfaces = host_facts['interfaces']|select('match', '(?!^(' + hosts_exclude_interfaces|join('|') + ')).*')|default(None) -%}
   {% if hosts_network_interface[host] is defined -%}
@@ -77,7 +79,7 @@ ff02::2  ip6-allrouters
     {% endif -%}
   {% endfor -%}
 {% else -%}
-# {{ host }} (skipped: its facts could not be read)
+# {{ host }} (skipped: it could not be read and was not listed before)
 {% endif -%}
 {% endfor -%}
 {% endfor -%}

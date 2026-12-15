@@ -1,0 +1,6 @@
+---
+# {host: its lines} the part of /etc/hosts in place gives each host the run could not
+# read (tasks/main.yml): such a host keeps them.
+_hosts_kept: >-
+  {{ (_hosts_installed.content | default('') | b64decode | hosts_file_blocks)
+     | peer_kept(peer_read_unread | default([])) }}

@@ -580,8 +580,8 @@ class Desired(unittest.TestCase):
         out = env.from_string(text).render(
             ansible_managed="managed", prometheus_exporters=[{"component": "gpu", "port": 9400, "module": "dcgm"}],
             deepops_component_registry=reg, groups=groups, deepops_component_removals=[],
-            _prometheus_hardware={"n1": gpus, "n2": no_gpu}, _prometheus_unread=["n3", "n4"],
-            _prometheus_targets_in_place={"dcgm": ["n2", "n3"]}, monitoring_scope="cluster", inventory_hostname="m",
+            _prometheus_hardware={"n1": gpus, "n2": no_gpu}, _prometheus_kept={"n3": ["dcgm"], "n4": ["ipmi"]},
+            monitoring_scope="cluster", inventory_hostname="m",
         )  # fmt: skip
         self.assertEqual(yaml.safe_load(out)[0]["targets"], ["n1:9400", "n3:9400"])
 
