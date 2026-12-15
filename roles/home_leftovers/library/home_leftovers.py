@@ -412,7 +412,7 @@ def append_record(path, entries):
 
 def run(rules, people, record, apply):
     """The module's result for PEOPLE ({login: home}) under RULES."""
-    result = {"people": {}, "counts": {}, "skipped": {}, "changed": False}
+    result = {"people": {}, "counts": {}, "unread": {}, "changed": False}
     steps = []
     counts = result["counts"]
     when = time.strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -421,20 +421,20 @@ def run(rules, people, record, apply):
         try:
             account = pwd.getpwnam(login)
         except KeyError:
-            result["skipped"][login] = "no account"
+            result["unread"][login] = "no account"
             continue
         try:
             home_st = os.stat(home)
         except OSError:
-            result["skipped"][login] = "no home"
+            result["unread"][login] = "no home"
             continue
         if not stat.S_ISDIR(home_st.st_mode) or home_st.st_uid != account.pw_uid:
-            result["skipped"][login] = "the home is not the person's directory"
+            result["unread"][login] = "the home is not the person's directory"
             continue
         reply = as_person(login, account.pw_uid, account.pw_gid,
                           lambda: person(rules, home, account.pw_uid, apply))  # fmt: skip
         if "error" in reply:
-            result["skipped"][login] = reply["error"]
+            result["unread"][login] = reply["error"]
             continue
         for name, done in reply["ok"].items():
             for what in ("removed", "edited", "kept"):

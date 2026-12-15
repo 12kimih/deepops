@@ -25,7 +25,7 @@
   ansible.builtin.debug:
     msg:
       counts: "{{ home_leftovers_plan.counts }}"
-      skipped: "{{ home_leftovers_plan.skipped }}"
+      unread: "{{ home_leftovers_plan.unread }}"
       left_alone: "{{ home_leftovers_except }}"
   when: home_leftovers_plan is not skipped
 

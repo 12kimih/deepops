@@ -239,14 +239,14 @@ class Apply(unittest.TestCase):
         # A second run finds nothing.
         self.assertFalse(self.run_module(apply=True)["changed"])
 
-    def test_a_person_without_an_account_or_home_is_skipped(self):
+    def test_a_person_without_an_account_or_home_is_unread(self):
         result = mod.run(
             ww3(),
             {"no-such-login-here": str(self.home), self.login: str(self.tmp / "none")},
             str(self.record),
             True,
         )
-        self.assertEqual(result["skipped"], {"no-such-login-here": "no account", self.login: "no home"})
+        self.assertEqual(result["unread"], {"no-such-login-here": "no account", self.login: "no home"})
 
 
 if __name__ == "__main__":
