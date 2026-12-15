@@ -461,10 +461,9 @@
       check_mode: false  # read-only; --check needs the result
 
     # systemctl directly: the systemd module refuses a unit whose file went with the
-    # package, which is exactly this case. The script module runs under a terminal, so
-    # its output carries carriage returns, and whatever the remote shell's startup files
-    # print on stderr (a module that no longer loads) joins it: only lines in the
-    # script's own form, a service and an absolute path, name a unit to stop.
+    # package, which is exactly this case. Only lines in the script's own form, a
+    # service and an absolute path, name a unit to stop: nothing else that reaches its
+    # output (a line a shell startup file printed) ever stops a unit.
     - name: Stop the services still running a removed program
       change_command:
         argv: [systemctl, stop, "{{ item.split()[0] }}"]

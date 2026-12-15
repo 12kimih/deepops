@@ -132,8 +132,8 @@ class OrphanServices(unittest.TestCase):
         self.assertEqual(self.run_script(root), "")
 
     def test_only_the_scripts_own_lines_name_a_unit_to_stop(self):
-        # The script runs under a terminal: a startup file's error on stderr joins its
-        # output, colored and wrapped, and must never be read as units to stop.
+        # A shell startup file's error that reaches the script's output, colored and
+        # wrapped, is never read as units to stop.
         stop = next(t for t in walk(yaml.safe_load(ABSENT.read_text()))
                     if t.get("name") == "Stop the services still running a removed program" and "loop" in t)  # fmt: skip
         noise = [
