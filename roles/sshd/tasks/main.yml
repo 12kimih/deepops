@@ -13,11 +13,48 @@
           - sshd_ports | map('int') | select('gt', 0) | select('lt', 65536) | list | length == sshd_ports | length
           - "'Port' not in sshd_settings and 'Include' not in sshd_settings"
           - "'HostbasedAuthentication' not in sshd_settings"
+          - "'Match' not in sshd_settings"
         fail_msg: >-
           sshd_ports needs one or more ports (1-65535); ports go there, not in sshd_settings,
-          Include is the package's and HostbasedAuthentication is sshd_hostbased_group's.
+          Include is the package's, HostbasedAuthentication is sshd_hostbased_group's and
+          Match blocks sshd_match's.
         quiet: true
-
+    - name: Check the Match blocks
+      ansible.builtin.assert:
+        that: sshd_match_invalid | length == 0 and sshd_match_reserved | length == 0
+        fail_msg: >-
+          Each sshd_match entry is {match: "<criteria>", settings: {<keyword>: <value>}},
+          neither empty, and sets none of {{ _sshd_match_reserved | join(', ') }} (ports are
+          sshd_ports'). Not so: {{ sshd_match_invalid | to_json }}; set:
+          {{ sshd_match_reserved | join(', ') or '-' }}.
+        quiet: true
+    # sshd_admins_only lets in the members of deepops_admin_group as the host sees them
+    # (local or the directory's), so each deployer is looked up here.
+    - name: Read the deployers' groups here
+      ansible.builtin.command:
+        argv: [id, -nG, "{{ item }}"]
+      loop: "{{ people_deployers }}"
+      register: sshd_deployer_groups
+      changed_when: false
+      failed_when: false
+      check_mode: false  # read-only; --check needs the result
+      when: sshd_admins_only | bool
+    - name: Refuse to lock out a deployer
+      ansible.builtin.assert:
+        that: _out | length == 0
+        fail_msg: >-
+          sshd_admins_only lets in only root, the members of {{ deepops_admin_group }} and
+          the last-resort accounts; {{ _out | join(', ') }}, who run{{ 's' if _out | length == 1 else '' }}
+          the playbooks, would be locked out of this host. Put them in {{ deepops_admin_group }}
+          (roles/cluster_sudoers) first.
+        quiet: true
+      vars:
+        _out: >-
+          {{ sshd_deployer_groups.results | default([]) | rejectattr('skipped', 'defined')
+             | rejectattr('item', 'in', sshd_door_users)
+             | rejectattr('stdout', 'search', '(^| )' ~ (deepops_admin_group | regex_escape) ~ '( |$)')
+             | map(attribute='item') | list }}
+      when: sshd_admins_only | bool
     # The server, and the client's ssh and ssh-keyscan this role runs (sshd_os.packages);
     # ssh-keysign where host-based logins need it, and the SELinux tools where a policy
     # is loaded (sshd_packages).
@@ -194,6 +231,14 @@
       block:
         - name: Write and check the configuration
           block:
+            - name: Write what the accounts refused here are told
+              ansible.builtin.copy:
+                content: "{{ sshd_admins_only_message | trim }}\n"
+                dest: "{{ sshd_admins_only_banner }}"
+                owner: root
+                group: root
+                mode: "0644"
+              when: sshd_admins_only | bool
             - name: Write the site's settings
               ansible.builtin.template:
                 src: 10-deepops.conf.j2
@@ -299,6 +344,11 @@
         - name: Apply the configuration
           ansible.builtin.include_tasks: apply.yml
           when: not ansible_check_mode
+        - name: Remove what refused accounts were told
+          ansible.builtin.file:
+            path: "{{ sshd_admins_only_banner }}"
+            state: absent
+          when: not sshd_admins_only | bool
       # The copies exist only for the rollback.
       always:
         - name: Remove the copies kept for the rollback

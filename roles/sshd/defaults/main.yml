@@ -30,9 +30,11 @@ sshd_door_keys: "{{ people | default({}) | people_ssh_keys('admin') }}"
 # does not admit root. Each host proves itself with its host key, checked against
 # /etc/ssh/ssh_known_hosts, which lists every member's current keys (read fresh from
 # each member, so a reinstalled host is not trusted by its old key). sshd knows the
-# client by its address (UseDNS is off), so both files list each member's cluster
-# address (roles/network_defaults). The members' clients sign with ssh-keysign
-# (/etc/ssh/ssh_config.d/20-hostbased.conf). "" turns it off and removes the files.
+# client by its address (UseDNS is off), so the files list every address of each member
+# inside cluster_networks (roles/network_defaults: a second network such as IPoIB too),
+# and the names this host resolves them to, for a user who types one. The members'
+# clients sign with ssh-keysign (/etc/ssh/ssh_config.d/20-hostbased.conf) towards any of
+# them. "" turns it off and removes the files.
 sshd_hostbased_group: ""
 # Accounts never admitted by host-based authentication: the service accounts (a
 # service's login, if any, is a key with a forced command, which host-based login would
@@ -49,3 +51,21 @@ sshd_per_source_max_startups: 10
 # Further sshd_config(5) settings, written as given: {LoginGraceTime: 20}. true and false
 # are written yes and no; a list value repeats the keyword once per item.
 sshd_settings: {}
+
+# A host only the administrators log in to (a controller, a management host): every
+# other account is refused before it authenticates, and shown sshd_admins_only_message
+# first (sshd_config(5) Banner, then DenyUsers, in a Match block). Let in: root, as
+# PermitRootLogin and sshd_match allow, the members of deepops_admin_group
+# (roles/cluster_sudoers puts the administrators with a local account there) and the
+# last-resort accounts (sshd_door_users). A deployer (people.yml role deployer) outside
+# that group on the host stops the run: it would lock out who runs the playbooks.
+sshd_admins_only: false
+sshd_admins_only_message: >-
+  Only administrators log in to this host; please log in to a login node instead.
+
+# Settings for some connections only (sshd_config(5) Match), each {match: its criteria,
+# settings: written as sshd_settings}, in this order:
+#   [{match: "Address 192.0.2.1,192.0.2.2", settings: {PermitRootLogin: true}}]
+# After the role's own blocks (the last-resort accounts' keys, the door,
+# sshd_admins_only), whose settings win where both match.
+sshd_match: []

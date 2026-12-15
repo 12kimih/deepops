@@ -1,0 +1,138 @@
+"""roles/sshd's who and where: sshd_admins_only (every account but root, the
+administrators' group and the last-resort accounts refused, told why first) and
+sshd_match (Match blocks after the role's own). The drop-in as the role renders it, then
+sshd itself (sshd -t, and sshd -T for a connection from a given user and address)."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+import bounds  # noqa: E402
+from ansible_yaml import render, role_variables  # noqa: E402
+
+SSHD = shutil.which("sshd") or "/usr/sbin/sshd"
+ROSTER = {
+    "deployer": {"uid": 1001, "roles": ["admin", "deployer"]},
+    "vendor": {"uid": 1000, "roles": ["admin", "break_glass"]},
+    "kim": {"uid": 1002, "roles": []},
+}
+TRUSTED = "192.0.2.10,192.0.2.11"
+HEAD = {
+    "sshd_ports": [22, 2222],
+    "sshd_settings": {"PermitRootLogin": False, "ListenAddress": ["192.0.2.1:2222", "127.0.0.1:22"]},
+    "sshd_admins_only": True,
+    "sshd_match": [{"match": f"Address {TRUSTED}", "settings": {"PermitRootLogin": True}}],
+    "deepops_admin_group": "wheel",
+}
+
+
+def variables(**site):
+    return {**role_variables("sshd"), "ansible_managed": "test", "people": ROSTER, **site}
+
+
+def dropin(**site):
+    return render((ROOT / "roles/sshd/templates/10-deepops.conf.j2").read_text(), variables(**site))
+
+
+def value(name, **site):
+    return render("{{ %s | to_json }}" % name, variables(**site))
+
+
+class Checks(unittest.TestCase):
+    def test_admins_only_refuses_all_but_root_the_group_and_the_last_resort(self):
+        text = dropin(**HEAD)
+        self.assertIn(
+            "Match Group *,!wheel User *,!root,!vendor\n\tBanner /etc/ssh/sshd-admins-only\n\tDenyUsers *\n",
+            text,
+        )
+        self.assertIn('"file:/etc/ssh/sshd-admins-only"', value("sshd_items", sshd_package_files={}, **HEAD))
+
+    def test_off_writes_no_block(self):
+        self.assertNotIn("DenyUsers", dropin())
+        self.assertNotIn("sshd-admins-only", value("sshd_items", sshd_package_files={}))
+
+    def test_a_block_is_criteria_and_settings_and_sets_no_reserved_keyword(self):
+        self.assertEqual(value("sshd_match_invalid", **HEAD), "[]")
+        bad = [{"match": "", "settings": {"X11Forwarding": True}}, {"match": "User x", "settings": {}},
+               {"settings": {"X11Forwarding": True}}, "Address 192.0.2.1"]  # fmt: skip
+        self.assertEqual(len(__import__("json").loads(value("sshd_match_invalid", sshd_match=bad))), 4)
+        reserved = [{"match": "User x", "settings": {"include": "x", "Port": 2, "X11Forwarding": False}}]
+        self.assertEqual(value("sshd_match_reserved", sshd_match=reserved), '["include", "port"]')
+
+    def test_blocks_follow_the_roles_own_in_order(self):
+        text = dropin(
+            sshd_ports=[22], sshd_door_port=2222, **{k: v for k, v in HEAD.items() if k != "sshd_ports"}
+        )
+        self.assertLess(text.index("Match LocalPort 2222"), text.index(f"Match Address {TRUSTED}"))
+        self.assertIn(f"Match Address {TRUSTED}\n\tPermitRootLogin yes\n", text)
+
+
+@unittest.skipUnless(os.access(SSHD, os.X_OK), "needs OpenSSH's sshd")
+class Rendered(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(self.dir / "hostkey")],
+                       check=True, timeout=bounds.CHILD)  # fmt: skip
+
+    def config(self, text):
+        (self.dir / "10-deepops.conf").write_text(text)
+        (self.dir / "sshd_config").write_text(f"Include {self.dir}/10-deepops.conf\n")
+        return str(self.dir / "sshd_config")
+
+    def sshd(self, config, *args):
+        return subprocess.run([SSHD, "-f", config, "-h", str(self.dir / "hostkey"), *args],
+                              capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
+
+    def effective(self, config, user, addr, port=22):
+        done = self.sshd(config, "-T", "-C", f"user={user},host=h,addr={addr},laddr=127.0.0.1,lport={port}")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = {}
+        for line in done.stdout.splitlines():
+            key, _, rest = line.partition(" ")
+            out.setdefault(key, []).append(rest)
+        return out
+
+    def test_root_only_from_the_trusted_addresses_and_the_others_told_and_refused(self):
+        config = self.config(dropin(**HEAD))
+        self.assertEqual(self.sshd(config, "-t").returncode, 0, self.sshd(config, "-t").stderr)
+        trusted = self.effective(config, "root", "192.0.2.11")
+        self.assertEqual(trusted["permitrootlogin"], ["yes"])
+        self.assertNotIn("denyusers", trusted)
+        self.assertEqual(self.effective(config, "root", "192.0.2.12")["permitrootlogin"], ["no"])
+        self.assertEqual(self.effective(config, "root", "192.0.2.12")["listenaddress"],
+                         ["192.0.2.1:2222", "127.0.0.1:22"])  # fmt: skip
+        nobody = self.effective(config, "nobody", "192.0.2.11")  # an account in no admin group
+        self.assertEqual((nobody["denyusers"], nobody["banner"]), (["*"], ["/etc/ssh/sshd-admins-only"]))
+        self.assertEqual(nobody["permitrootlogin"], ["yes"], "the address block still applies")
+        config = self.config(dropin(**{**HEAD, "sshd_door_users": ["nobody"]}))  # the last resort, by name
+        last_resort = self.effective(config, "nobody", "192.0.2.12")
+        self.assertEqual((last_resort.get("denyusers"), last_resort["banner"]), (None, ["none"]))
+
+    def test_the_door_keeps_its_own_settings_beside_a_sites_block(self):
+        config = self.config(dropin(sshd_ports=[22], sshd_door_port=2222,
+                                    sshd_match=[{"match": "Address 192.0.2.0/24",
+                                                 "settings": {"PasswordAuthentication": True,
+                                                              "KbdInteractiveAuthentication": True}}]))  # fmt: skip
+        door = self.effective(config, "vendor", "192.0.2.5", port=2222)
+        self.assertEqual((door["allowusers"], door["authenticationmethods"]), (["vendor"], ["publickey"]))
+        self.assertEqual(
+            (door["passwordauthentication"], door["kbdinteractiveauthentication"]), (["no"], ["no"])
+        )
+        main = self.effective(config, "vendor", "192.0.2.5")
+        self.assertEqual(
+            (main["passwordauthentication"], main["kbdinteractiveauthentication"]), (["yes"], ["yes"])
+        )
+        self.assertNotIn("allowusers", main)
+
+
+if __name__ == "__main__":
+    unittest.main()

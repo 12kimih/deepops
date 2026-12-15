@@ -3,6 +3,20 @@
 _sshd_settings: >-
   {{ ({'PerSourceMaxStartups': sshd_per_source_max_startups | int} if sshd_per_source_max_startups | int > 0 else {})
      | combine(sshd_settings) }}
+# The ports are sshd_ports', the rest the role's own.
+_sshd_match_reserved: [match, port, include, hostbasedauthentication]
+# What the accounts sshd_admins_only refuses are shown (sshd_admins_only_message).
+sshd_admins_only_banner: /etc/ssh/sshd-admins-only
+# The sshd_match entries that are not {match: criteria, settings: {keyword: value}}, and
+# the reserved keywords they set (any case: sshd's keywords are).
+sshd_match_invalid: >-
+  {% set bad = [] %}{% for block in sshd_match %}{% if block is not mapping
+     or block.match | default('') is not string or block.match | default('') | length == 0
+     or block.settings | default('') is not mapping or block.settings | default({}) | length == 0 %}{%
+     set _ = bad.append(block) %}{% endif %}{% endfor %}{{ bad }}
+sshd_match_reserved: >-
+  {{ sshd_match | select('mapping') | map(attribute='settings', default={}) | select('mapping')
+     | map('list') | flatten | map('string') | map('lower') | select('in', _sshd_match_reserved) | unique | list }}
 # sshd -T for an ordinary connection: with a Match block sshd refuses to
 # print anything unless every criterion it names is given.
 sshd_effective_argv: >-
@@ -94,4 +108,5 @@ sshd_items: >-
      + (sshd_package_dropins | map('regex_replace', '^', 'edit:') | list)
      + (['file:' ~ sshd_hostbased_known_hosts, 'file:' ~ sshd_hostbased_equiv, 'file:' ~ sshd_hostbased_client_file]
         if sshd_hostbased_group | length > 0 else [])
-     + (['dir:' ~ sshd_door_keys_dir] if sshd_last_resort_keys | bool else []) }}
+     + (['dir:' ~ sshd_door_keys_dir] if sshd_last_resort_keys | bool else [])
+     + (['file:' ~ sshd_admins_only_banner] if sshd_admins_only | bool else []) }}

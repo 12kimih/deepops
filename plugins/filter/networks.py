@@ -17,6 +17,12 @@ hostvars | cluster_addresses(hosts, networks[, facts])
                                         -> {host: its address inside networks, or ""};
                                            FACTS ({host: facts}, roles/peer_read) in place
                                            of the gathered ones
+hostvars | cluster_address_lists(hosts, networks[, facts])
+                                        -> {host: [its cluster address, then its other
+                                           addresses inside networks, sorted]} (a second
+                                           network, InfiniBand's IPoIB): its declared ones
+                                           and those its facts list (FACTS[host], read in
+                                           this run, else its own); [] for none
 hostvars | inventory_cluster_addresses(hosts, networks)
                                         -> {host: its inventory address inside networks, or ""}
 hostvars | inventory_host_addresses(hosts, networks[, facts])
@@ -130,6 +136,26 @@ def cluster_addresses(hostvars, hosts, networks, facts=None):
         )
         for host in hosts or []
     }
+
+
+def cluster_address_lists(hostvars, hosts, networks, facts=None):
+    out = {}
+    for host in hosts or []:
+        host_vars = hostvars[host] if host in hostvars else {}
+        host_vars = host_vars if hasattr(host_vars, "get") else {}
+        own = (facts or {}).get(host)
+        own = own if hasattr(own, "get") else host_vars.get("ansible_facts")
+        own = own if hasattr(own, "get") else {}
+        first = _address(host_vars, networks, own) if host in hostvars else ""
+        declared = [host_vars.get(n) for n in ("cluster_address", "ansible_host", "warewulf_node_ipaddr")]
+        listed = [*(own.get("all_ipv4_addresses") or []), *(own.get("all_ipv6_addresses") or [])]
+        others = set()
+        for candidate in addresses_in_networks([str(a).strip() for a in declared + listed if a], networks):
+            others.add(ipaddress.ip_address(candidate))
+        others.discard(ipaddress.ip_address(first) if first else None)
+        rest = [str(ip) for ip in sorted(others, key=lambda ip: (ip.version, ip))]
+        out[host] = ([first] if first else []) + rest
+    return out
 
 
 def _inventory_address(host_vars, networks):
@@ -317,6 +343,7 @@ class FilterModule:
             "networks_of_version": networks_of_version,
             "networks_netmask": networks_netmask,
             "cluster_addresses": cluster_addresses,
+            "cluster_address_lists": cluster_address_lists,
             "inventory_cluster_addresses": inventory_cluster_addresses,
             "inventory_host_addresses": inventory_host_addresses,
             "inventory_cluster_macs": inventory_cluster_macs,

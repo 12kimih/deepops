@@ -485,9 +485,12 @@ With `sshd_hostbased_group` (roles/sshd, e.g. `slurm-cluster`) a user logged in 
 member reaches the others as themselves by host-based authentication, with no key of
 their own; a Slurm node's PAM still admits only users with a job there, and root is
 never admitted this way. Each member proves itself with its host key: the role reads
-every member's current keys and cluster address (`cluster_networks`) and writes
+every member's current keys and its addresses inside `cluster_networks` (each of them:
+a second network such as IPoIB too), resolves each address's names on the host it
+writes (`/etc/hosts`: `<host>-ib0`), and writes from that one list
 `/etc/ssh/ssh_known_hosts`, `/etc/ssh/shosts.equiv` and the client setting
-(`/etc/ssh/ssh_config.d/20-hostbased.conf`, signing through `ssh-keysign`). On the
+(`/etc/ssh/ssh_config.d/20-hostbased.conf`, signing through `ssh-keysign`), so a member
+reached by any of its names or addresses is admitted the same way. On the
 RHEL family `ssh-keysign` reads the host keys as group `ssh_keys`; Warewulf's nodes get
 theirs that way from roles/warewulf (Warewulf 4 serves every node the same keys from
 `/etc/warewulf/keys`, so they stay across reboots). It also retires the old login scripts
@@ -496,6 +499,28 @@ that made every user an unprotected key pair and authorized it
 `ssh_setup.sh` and `.csh`, which roles/warewulf also deletes from its host overlay).
 What they made in homes stays the people's until a site retires it (below). Setting the
 group back to `""` removes the files.
+
+### Hosts only administrators log in to
+
+`sshd_admins_only` (roles/sshd) makes a host the administrators': a controller or a
+management host no person works on. Every account but root, the members of
+`deepops_admin_group` and the last-resort accounts (`people_break_glass`) is shown
+`sshd_admins_only_message` (sshd's `Banner`, sent before authentication; point it at the
+login nodes) and refused (`DenyUsers *` in a `Match Group`/`Match User` block). Root
+stays as `PermitRootLogin` and `sshd_match` allow it, e.g. from a storage cluster's
+servers only:
+
+```yaml
+sshd_settings: {PermitRootLogin: false}
+sshd_match:
+  - match: "Address 192.0.2.11,192.0.2.12"
+    settings: {PermitRootLogin: true}
+```
+
+The run stops if a deployer (people.yml role `deployer`) is not in the administrators'
+group on the host. Each refusal counts as a failed login for fail2ban's sshd jail. Before
+turning it on, make sure people need nothing there any more (a password changed on that
+host, a file only it holds).
 
 ### What retired scripts left in homes
 

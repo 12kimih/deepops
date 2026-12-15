@@ -1,7 +1,12 @@
 # {{ ansible_managed }}
 # roles/sshd: the site's sshd settings (sshd_ports, sshd_door_port, sshd_hostbased_group,
-# sshd_per_source_max_startups, sshd_settings). sshd reads this before the rest of sshd_config, and the first value of
-# a setting wins.
+# sshd_per_source_max_startups, sshd_settings, sshd_admins_only, sshd_match). sshd reads
+# this before the rest of sshd_config, and the first value of a setting wins.
+{% macro setting(key, value, indent='') %}
+{% for item in (value if value is sequence and value is not string else [value]) %}
+{{ indent }}{{ key }} {{ ('yes' if item else 'no') if item is boolean else item }}
+{% endfor %}
+{% endmacro %}
 {% for port in sshd_listen_ports %}
 Port {{ port }}
 {% endfor %}
@@ -18,9 +23,7 @@ HostbasedAuthentication yes
 # (user_environment: COLORTERM).
 AcceptEnv COLORTERM NO_COLOR
 {% for key, value in _sshd_settings | dictsort %}
-{% for item in (value if value is sequence and value is not string else [value]) %}
-{{ key }} {{ ('yes' if item else 'no') if item is boolean else item }}
-{% endfor %}
+{{ setting(key, value) -}}
 {% endfor %}
 {% if sshd_last_resort_keys | bool %}
 # The last-resort accounts' keys, the same on every host and port: the administrators'
@@ -32,7 +35,7 @@ Match User {{ sshd_door_users | join(',') }}
 {% if sshd_door_port | int > 0 %}
 # The last-resort door: on port {{ sshd_door_port | int }} only {{ sshd_door_users | join(', ') }},
 # by {{ sshd_door_methods | join(' or ') }}. A Match block
-# runs to the end of the file it is in (sshd_config(5)), so it stays the last.
+# runs to the next Match or the end of the file it is in (sshd_config(5)).
 Match LocalPort {{ sshd_door_port | int }}
 	AllowUsers {{ sshd_door_users | join(' ') }}
 	AuthenticationMethods {{ sshd_door_methods | join(' ') }}
@@ -41,3 +44,17 @@ Match LocalPort {{ sshd_door_port | int }}
 	KbdInteractiveAuthentication no
 	HostbasedAuthentication no
 {% endif %}
+{% if sshd_admins_only | bool %}
+# sshd_admins_only: every account but root, the members of {{ deepops_admin_group }} and the
+# last-resort accounts is told {{ sshd_admins_only_banner }} and refused.
+Match Group *,!{{ deepops_admin_group }} User *,{{ (['root'] + sshd_door_users) | unique | map('regex_replace', '^', '!') | join(',') }}
+	Banner {{ sshd_admins_only_banner }}
+	DenyUsers *
+{% endif %}
+{% for block in sshd_match %}
+# sshd_match: after the role's own blocks, whose settings win where both match.
+Match {{ block.match }}
+{% for key, value in block.settings | dictsort %}
+{{ setting(key, value, '	') -}}
+{% endfor %}
+{% endfor %}

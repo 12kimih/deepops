@@ -1,7 +1,9 @@
 ---
 # Host-based authentication among the members of sshd_hostbased_group (defaults): the
-# files sshd and ssh read, written from every member's current host keys and cluster
-# address, read in this run (roles/peer_read); removed when the group is "".
+# files sshd and ssh read, written from every member's current host keys and addresses
+# inside cluster_networks (each network: the Ethernet one and IPoIB alike), read in this
+# run (roles/peer_read), with the names this host resolves them to; removed when the
+# group is "".
 #
 # A member that cannot be read (down, being reinstalled) does not stop the run: its lines
 # stay in each host's files as they are, neither added nor dropped, so it is trusted
@@ -28,10 +30,17 @@
 - name: Write the members' trust files
   when: sshd_hostbased_group | length > 0
   vars:
-    sshd_hostbased_members: "{{ hostvars | cluster_addresses(peer_read_done, cluster_networks, peer_read_output) }}"
-    # The unread members by name and inventory address, and their lines as they are.
-    _unread_names: >-
-      {{ peer_read_unread + (hostvars | inventory_cluster_addresses(peer_read_unread, cluster_networks)).values() | select | list }}
+    # Every member's addresses inside cluster_networks, its cluster address first (an
+    # unread member's from the inventory and its last facts), and each one's names: the
+    # one list the three files are written from (sshd_hostbased_names).
+    _addresses: >-
+      {{ hostvars | cluster_address_lists(groups | machines(sshd_hostbased_group), cluster_networks, peer_read_output) }}
+    sshd_hostbased_names: >-
+      {{ _addresses | hostbased_names(peer_read_output, sshd_hostbased_resolved.stdout_lines | default([])) }}
+    sshd_hostbased_members: >-
+      {{ sshd_hostbased_names | dict2items | selectattr('key', 'in', peer_read_done) | items2dict }}
+    # The unread members' names and addresses, and their lines as they are.
+    _unread_names: "{{ peer_read_unread | map('extract', sshd_hostbased_names) | flatten }}"
     _current: >-
       {{ dict((sshd_hostbased_current.results | default([])) | map(attribute='item')
               | zip((sshd_hostbased_current.results | default([])) | map(attribute='content', default='') | map('b64decode'))) }}
@@ -42,12 +51,26 @@
       ansible.builtin.assert:
         that:
           - inventory_hostname in groups[sshd_hostbased_group]
-          - sshd_hostbased_members | dict2items | rejectattr('value') | list | length == 0
+          - _none | length == 0
         fail_msg: >-
           Host-based authentication needs every host it runs on in {{ sshd_hostbased_group }},
           and an address in cluster_networks for every member read (none for:
-          {{ sshd_hostbased_members | dict2items | rejectattr('value') | map(attribute='key') | join(', ') or '-' }}).
+          {{ _none | join(', ') or '-' }}).
         quiet: true
+      vars:
+        _none: "{{ peer_read_done | reject('in', _addresses | dict2items | selectattr('value') | map(attribute='key')) | list }}"
+
+    # A client is matched by the name it is reached by (ssh_config Host, known hosts):
+    # each address's names here, as this host's resolver gives them (/etc/hosts: a
+    # node's IPoIB name beside its own).
+    - name: Read the names of the members' addresses
+      ansible.builtin.command:
+        argv: "{{ ['getent', 'hosts'] + (_addresses.values() | flatten | unique) }}"
+      register: sshd_hostbased_resolved
+      changed_when: false
+      failed_when: sshd_hostbased_resolved.rc not in [0, 2]  # 2: an address without a name
+      check_mode: false  # read-only; --check needs the result
+      when: _addresses.values() | flatten | length > 0
 
     - name: Require every member's host key
       ansible.builtin.assert:

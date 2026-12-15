@@ -200,6 +200,13 @@
 #sshd_door_methods: [publickey]
 #sshd_per_source_max_startups: 10
 #sshd_settings: {}  # e.g. {LoginGraceTime: 20}
+# Settings for some connections only (Match blocks), after the role's own:
+#sshd_match: []
+#sshd_match: [{match: "Address 192.0.2.11,192.0.2.12", settings: {PermitRootLogin: true}}]  # example
+# A host only administrators log in to (a controller): every other account is shown the
+# message, then refused (docs/deepops/accounts.md).
+#sshd_admins_only: false
+#sshd_admins_only_message: Only administrators log in to this host; please log in to a login node instead.
 # Host-based authentication among the hosts of one group: users reach the others as
 # themselves without keys of their own (never root); retires the login scripts that made
 # every user a key. Needs cluster_networks.

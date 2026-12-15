@@ -331,7 +331,7 @@ class HostBased(Run):
         self.assertEqual(done.returncode, 0, done.stdout[-4000:])
         known = self.after(done.stdout, self.known)
         self.assertTrue(
-            any(re.match(r"h1,[^ ]*127\.0\.0\.1 ssh-ed25519 ", line) for line in known), known
+            any(re.match(r"h1,([^ ]*,)?127\.0\.0\.1(,[^ ]*)? ssh-ed25519 ", line) for line in known), known
         )  # read now
         self.assertIn("h3,127.0.0.3 ssh-ed25519 AAAAkeptKeyOfh3", known)  # kept as it was
         self.assertNotIn("gone,127.0.0.9 ssh-ed25519 AAAAgone", known)  # no member: goes
@@ -339,6 +339,28 @@ class HostBased(Run):
         for line in ("127.0.0.1 -root", "h1", "127.0.0.3 -root", "127.0.0.3", "h3"):
             self.assertIn(line, equiv)
         self.assertNotIn("gone", equiv)
+
+    def test_every_address_in_the_networks_and_its_names_in_each_file(self):
+        """A second cluster network (IPoIB): a member is trusted from, and reached by, each
+        of its addresses there and the names this host resolves them to."""
+        card = local_card()
+        if not card:
+            self.skipTest("this host has no interface with an IPv4 address and a MAC")
+        done = self.play(SSHD_PLAY, check=True, cluster_networks=["127.0.0.0/8", f"{card[0]}/32"],
+                         sshd_hostbased_group="members", sshd_hostbased_known_hosts=str(self.known),
+                         sshd_hostbased_equiv=str(self.equiv),
+                         sshd_hostbased_client_file=str(self.base / "20-hostbased.conf"),
+                         sshd_hostbased_exclude_users=["root"])  # fmt: skip
+        self.assertEqual(done.returncode, 0, done.stdout[-4000:])
+        names = next(
+            line.split()[0] for line in self.after(done.stdout, self.known) if line.startswith("h1,")
+        )
+        self.assertLessEqual({"h1", "127.0.0.1", card[0], "localhost"}, set(names.split(",")))
+        equiv = self.after(done.stdout, self.equiv)
+        for line in ("127.0.0.1 -root", "127.0.0.1", f"{card[0]} -root", card[0], "localhost"):
+            self.assertIn(line, equiv)
+        host = next(line[1:] for line in done.stdout.splitlines() if line.startswith("+Host "))  # a new file
+        self.assertEqual(host.split()[1:], names.split(","))
 
     def test_converged_files_change_nothing(self):
         first = self.run_role().stdout
