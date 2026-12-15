@@ -32,11 +32,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # (--missing-tools prints their packages, for this machine's family); golang-go or
 # golang may be older than go.mod asks, go then fetches that toolchain. Lua 5.4, the
 # interpreter slurmctld embeds, is lua5.4 on Debian and Ubuntu and lua on the RHEL
-# family (5.4 on Rocky Linux 9 and 10).
+# family (5.4 on Rocky Linux 9 and 10). strace is the step cache's tracer (below), and its
+# tests' (without it every step runs, uncached).
 # shellcheck source=/dev/null
 os_family="$(. /etc/os-release && case " ${ID:-} ${ID_LIKE:-} " in *" rhel "*|*" fedora "*) echo rhel ;; *) echo debian ;; esac)"
 if [ "${os_family}" = rhel ]; then lua=lua; else lua=lua5.4; fi
-tools=("${lua}:lua5.4:lua" go:golang-go:golang gofmt:golang-go:golang)
+tools=("${lua}:lua5.4:lua" go:golang-go:golang gofmt:golang-go:golang strace:strace:strace)
 missing_tools() {
     local tool package seen=" "
     for tool in "${tools[@]}"; do
@@ -374,10 +375,12 @@ watch_steps() {
     done
 }
 run_one() {
-    local i="$1" start=${SECONDS} status=ok pid
+    local i="$1" start=${SECONDS} status=ok pid began="${EPOCHREALTIME:-}" wrap=()
+    # A step the cache may keep runs under the tracer, which logs what it reads.
+    if [ "${cache_mode[$i]:-plain}" = trace ]; then wrap=("${tracer[@]}" "${logs}/${i}.trace"); fi
     # Its own session and process group (setsid): stop_steps ends the step and all it
     # started, a test's ansible-playbook or container among them.
-    DEEPOPS_HOST_GUARD_LOG="${logs}/${i}.host" setsid nice -n 10 bash -c "${commands[$i]}" >"${logs}/${i}" 2>&1 </dev/null &
+    DEEPOPS_HOST_GUARD_LOG="${logs}/${i}.host" setsid nice -n 10 "${wrap[@]}" bash -c "${commands[$i]}" >"${logs}/${i}" 2>&1 </dev/null &
     pid=$!
     echo "${pid}" >"${logs}/${i}.pid"
     wait "${pid}" || status=FAILED
@@ -389,9 +392,16 @@ run_one() {
     # Ended by a fail-fast stop, not by a fault of its own: no result, no time kept.
     if [ "${status}" = FAILED ] && [ -e "${logs}/stopped" ]; then status=stopped; fi
     if [ -e "${logs}/${i}.late" ]; then cat "${logs}/${i}.late" >>"${logs}/${i}"; fi
+    local took=$((SECONDS - start)) kept=""
+    # A pass is kept with what it read; why it could not be is said on its line (a
+    # recording that fails costs the cache, never the step).
+    if [ "${status}" = ok ] && [ "${#wrap[@]}" -gt 0 ] && [ -n "${began}" ] && [ ! -e "${logs}/${i}.late" ]; then
+        kept="$(nice -n 10 "${python}" scripts/deepops/check_cache.py record "${logs}/cache" "${i}" "${logs}/${i}.trace" "${began}" 2>&1 | head -1)" || true
+    fi
+    rm -f "${logs}/${i}.trace"
     echo "${status}" >"${logs}/${i}.status"
-    [ "${status}" = stopped ] || [ -e "${logs}/${i}.late" ] || printf '%s\t%s\n' "$((SECONDS - start))" "${names[$i]}" >"${logs}/${i}.time"
-    printf '%-6s %4ss  %s\n' "${status}" "$((SECONDS - start))" "${names[$i]}"
+    [ "${status}" = stopped ] || [ -e "${logs}/${i}.late" ] || printf '%s\t%s\n' "${took}" "${names[$i]}" >"${logs}/${i}.time"
+    printf '%-6s %4ss  %s%s\n' "${status}" "${took}" "${names[$i]}" "${kept:+  (${kept})}"
 }
 # CHECK_SHARD=K/N (CI's parallel jobs): this run takes the steps whose place in the
 # declared list is K modulo N (1 <= K <= N); N runs of 1/N..N/N run every step once.
@@ -408,11 +418,33 @@ if [ -n "${CHECK_SHARD:-}" ]; then
     echo "Shard ${CHECK_SHARD}: ${#kept_names[@]} of ${#names[@]} steps"
     names=("${kept_names[@]}") commands=("${kept_commands[@]}")
 fi
+# The step cache (scripts/deepops/check_cache.py): a step whose inputs (what it read, as
+# the tracer logged it when it passed, and its command and environment) are as they were
+# is reported cached and not run; the others run under the tracer, and a pass is kept.
+# CHECK_NO_CACHE=1 runs every step, untraced; so does CI (the CI variable), the backstop.
+cache_mode=()
+tracer=()
+if [ -z "${CHECK_NO_CACHE:-}" ] && [ -z "${CI:-}" ]; then
+    mapfile -t tracer < <("${python}" scripts/deepops/check_cache.py tracer)
+fi
+if [ "${#tracer[@]}" -gt 0 ]; then
+    mapfile -t cache_mode < <(for i in "${!names[@]}"; do printf '%s\0%s\0' "${names[$i]}" "${commands[$i]}"; done |
+        "${python}" scripts/deepops/check_cache.py plan "${logs}/cache")
+fi
+cached=0
+for i in "${!names[@]}"; do
+    [ "${cache_mode[$i]:-}" = cached ] || continue
+    cached=$((cached + 1))
+    # What its pass said (warning: and summary: lines), said again below.
+    cp "${logs}/cache/notes/${i}" "${logs}/${i}"
+    echo cached >"${logs}/${i}.status"
+    printf '%-6s %4s   %s\n' cached - "${names[$i]}"
+done
 # Longest first, from each step's time in the last run in this clone (any worktree):
 # the run then ends about when its work per CPU does (scripts/deepops/check_times.py).
 # Outside a git checkout there are no times, and the order is the declared one.
 mapfile -t order < <(printf '%s\n' "${names[@]}" | "${python}" scripts/deepops/check_times.py order "${times}")
-echo "Running ${#names[@]} checks, ${jobs_max} at a time for now (${usable} usable CPUs, ${check_slot_shares} of ${running} shares held)"
+echo "Running $((${#names[@]} - cached)) checks, ${cached} cached, ${jobs_max} at a time for now (${usable} usable CPUs, ${check_slot_shares} of ${running} shares held)"
 started=${SECONDS}
 mapfile -t limits < <(printf '%s\n' "${names[@]}" | "${python}" scripts/deepops/check_times.py limits "${times}")
 if [ -n "${CHECK_STEP_LIMIT:-}" ]; then limits=("${limits[@]/*/${CHECK_STEP_LIMIT}}"); fi
@@ -429,6 +461,7 @@ failing() { [ -n "${CHECK_FAIL_FAST:-}" ] && grep -qx FAILED "${logs}"/*.status 
 SHARE_SECONDS=2
 share_at=-${SHARE_SECONDS}
 for i in "${order[@]}"; do
+    [ "${cache_mode[$i]:-}" != cached ] || continue
     while :; do
         if [ $((SECONDS - share_at)) -ge "${SHARE_SECONDS}" ]; then share_now="$(jobs_now)" share_at=${SECONDS}; fi
         [ "$(jobs -rp | wc -l)" -ge "${share_now}" ] || break
@@ -449,7 +482,7 @@ fi
 # What a step that passes says still (a "warning: " or "summary: " line: a conformance
 # requirement past its date in a component this change does not touch, the parked ones).
 for i in "${!names[@]}"; do
-    if [ "$(cat "${logs}/${i}.status" 2>/dev/null)" = ok ]; then
+    if [[ "$(cat "${logs}/${i}.status" 2>/dev/null)" =~ ^(ok|cached)$ ]]; then
         grep -E '^(warning|summary): ' "${logs}/${i}" | sed "s|^|${names[$i]}: |" || true
     fi
 done
@@ -459,7 +492,7 @@ for i in "${!names[@]}"; do
     if [ -e "${logs}/stopped" ] && [ "$(cat "${logs}/${i}.status" 2>/dev/null || echo stopped)" = stopped ]; then
         continue  # never ran to its end: the run stopped at the first failure
     fi
-    if [ "$(cat "${logs}/${i}.status" 2>/dev/null)" != ok ]; then
+    if ! [[ "$(cat "${logs}/${i}.status" 2>/dev/null)" =~ ^(ok|cached)$ ]]; then
         failed+=("${names[$i]}")
         printf '\n==> %s: FAILED\n' "${names[$i]}"
         cat "${logs}/${i}"
@@ -471,7 +504,7 @@ if [ "${#failed[@]}" -gt 0 ]; then
     [ ! -e "${logs}/stopped" ] || echo "Stopped at the first failure (CHECK_FAIL_FAST); the other steps did not run to their end." >&2
     exit 1
 fi
-echo "All checks passed ($((SECONDS - started))s)."
+echo "All checks passed ($((SECONDS - started))s): $((${#names[@]} - cached)) ran, ${cached} cached."
 # A full pass on a committed tree is recorded (scratch.sh check_pass_key): push.sh lets
 # only such a commit into its queue, and checks again only what changed since.
 if ! "${fast}" && ! "${config_only}" && [ -n "${pass_key}" ] && [ "${pass_key}" = "$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" || true)" ]; then

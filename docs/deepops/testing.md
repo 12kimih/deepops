@@ -66,7 +66,7 @@ stays behind main until it is synced.
 `scripts/check.sh` runs every repository check: the style normalizer, generated docs,
 yamllint, `ansible-lint` with the project [`.ansible-lint`](../../.ansible-lint)
 configuration, playbook syntax checks and the unit suites. The few tools it runs from
-outside `.venv` (Lua 5.4, Go) are listed in it once: `scripts/setup.sh` and CI install the
+outside `.venv` (Lua 5.4, Go, and strace for its step cache) are listed in it once: `scripts/setup.sh` and CI install the
 missing ones (`scripts/check.sh --missing-tools`). CI runs it in
 [checks.yml](../../.github/workflows/checks.yml), and the pre-commit hook runs
 `scripts/check.sh --fast` on each commit. The hook
@@ -113,6 +113,61 @@ finds every slot held says which runs hold them at once and every
 `CHECK_SLOT_SAY` seconds (60), on the terminal too (a commit hook's own output shows
 only when it ends). A running check takes its share of the CPUs among the slots held,
 again before each step; the push's check has two shares.
+
+### A step whose inputs did not change is not run again
+
+Every commit hook and every push ran all of the check's thousand steps, some 13,000
+CPU-seconds, whatever the commit changed. `scripts/check.sh` now keeps each step's pass
+with what the step read
+([`scripts/deepops/check_cache.py`](../../scripts/deepops/check_cache.py)), and a later
+run whose step finds all of it as it was prints `cached` for it and does not run it; the
+summary counts the steps run and cached. What a step read is what the kernel saw it do:
+it runs under `strace`, which follows every process it starts (Python, Ansible and its
+workers, git, Lua, Go) and logs each file it opened, looked up (absent ones too), ran or
+listed, so no step declares its inputs and none can forget one. They are kept by what
+they are: a tracked file by its blob in the index (a hook's copy of the tree is never
+hashed), an untracked one by what stood there when the run began, a listed directory by
+its names, the site config by content, git's index by its entries and its refs by
+content, `/proc` and `/sys` by content (the mount table without the mounts containers
+and login sessions bring), the scratch root's other runs not at all, and anything else
+(`.venv`, the collections, the interpreters, `/etc`) by size, modification time and
+inode. The command and its environment are part of the key, with
+the run's own paths taken out, so the hook's throwaway tree, a push's and a checkout are
+the same tree, and a step that passed in one is cached in the others.
+
+A pass is not kept when the step failed, reached the network or a service on the host it
+did not start itself, changed a file it had read, found an input changed while it ran,
+or is one of the steps named in `UNCACHED` with its reason (ansible-lint is: it looks at
+every file of the tree, so nearly every change runs it again, and traced it takes twice
+its CPU). A pass is good until the next
+midnight in UTC, in the host's zone or in the zone the unit tests run in: a check that
+reads the date (a conformance requirement past its date) passes today and may fail
+tomorrow, and the trace does not show the clock. A step's result line says why its pass
+was not kept (`not kept: ...`); with `CHECK_CACHE_WHY=1` the run also says, for each
+step with a pass it does not take, where the step's inputs changed. Today two kinds of
+step are never kept: the alert rule tests where no `promtool` of the pinned version is
+on the host (they run it in a container, through the Docker socket), and the validation
+tests that look a name up through the host's resolver.
+
+`CHECK_NO_CACHE=1` runs every step, untraced. CI sets it
+([checks.yml](../../.github/workflows/checks.yml); any run with `CI` set is the same):
+CI runs every step on every push and is the backstop of the hosts that cache. The push's
+own check (`scripts/push.sh`) uses the cache like any other: it is keyed by contents, so
+a sound cache hit is as good as a run, and the tree a push checks after its rebase is
+cached step by step wherever its inputs are a tree that passed before. The cache is the
+account's, under the scratch root (`<scratch root>/check-cache`), private, shared by
+every clone and worktree on the host, bounded (`MAX_BYTES`; the least recently used
+passes go first) and swept of the passes of an earlier day.
+
+What it cannot see, and so trusts: an environment variable it leaves out of the key
+(`VOLATILE_ENV`: the terminal's, the session's and the check's own switches; `PATH` is
+not needed, every program looked up along it is an input); a tracked file's
+modification time; and the tools' own caches (Python bytecode, Go's build cache), which
+are left out of the inputs because the tools key them by their sources. `strace` costs a
+traced step some CPU (a unit test of Ansible runs measured on a loaded host: 109
+CPU-seconds plain, 129 traced; reading its trace of 98 MB, 4 seconds more): the first run
+of a day is that much slower than an uncached one, every later one runs only what
+changed.
 
 Linting never evaluates a condition. `tests/fact-guards` fails on a task that reads a
 fact an earlier task set only under a condition the read does not stand under: a

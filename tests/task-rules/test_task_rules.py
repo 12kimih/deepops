@@ -1164,6 +1164,9 @@ class TaskRules(unittest.TestCase):
         own = {"scripts/deepops/repo_files.py"}
         # Readers of another repository or revision, under their own git environment.
         other_repo = {"scripts/deepops/settings.py", "scripts/deepops/sensitive_guard.py"}
+        # Readers of the index itself (each entry's blob, the untracked names), as a step's
+        # inputs, not as the files to read.
+        index_readers = {"scripts/deepops/check_cache.py"}
         this = rel(Path(__file__).resolve())
         tree_glob = re.compile(
             r"\b(ROOT|ROLES|REPO)\b[^#\n]*\.(r?glob|iterdir|walk)\(|os\.walk\(\s*(ROOT|ROLES|REPO)\b"
@@ -1174,7 +1177,7 @@ class TaskRules(unittest.TestCase):
             if name == this or name.startswith("submodules/"):
                 continue
             text = path.read_text()
-            if '"ls-files"' in text and name not in own | other_repo:
+            if '"ls-files"' in text and name not in own | other_repo | index_readers:
                 offenders.append(f"{name}: git ls-files")
             offenders += [f"{name}:{n}: globs the tree" for n, line in enumerate(text.splitlines(), 1)
                           if tree_glob.search(line)]  # fmt: skip

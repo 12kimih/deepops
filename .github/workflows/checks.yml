@@ -36,9 +36,12 @@ jobs:
       - name: Install the Galaxy collections and roles
         run: uv run --locked scripts/deepops/galaxy.py
 
+      # Every step runs: CI keeps no step cache (scripts/deepops/check_cache.py), it is
+      # the backstop of the hosts that do.
       - name: Run this shard of the checks
         env:
           CHECK_SHARD: ${{ matrix.shard }}/4
+          CHECK_NO_CACHE: 1
         run: scripts/check.sh
 
       # The file hygiene hooks run only at commit otherwise, so a conflict marker or
