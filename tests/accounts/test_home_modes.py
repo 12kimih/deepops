@@ -21,7 +21,7 @@ class HomeModes(unittest.TestCase):
     TAKE_AWAY = task("roles/people/tasks/person_dirs.yml", "Take away permissions")
 
     def taken(self, mode, hold):
-        item = {"stat": {"mode": mode}}
+        item = {"key": "alice", "value": {"mode": mode}}
         return condition(
             self.TAKE_AWAY["when"], {"item": item, "people_dirs_mode": "0750", "people_dirs_hold": hold}
         )
