@@ -53,3 +53,32 @@ slurm_usage_report_io_cancel_window_hours: 3
 # load before it acts.
 slurm_usage_report_io_cancel_jobs: enforce
 slurm_usage_report_io_end_processes: enforce
+
+# The filesystem rule (network and parallel filesystems measured per job and login by
+# roles/fs_usage: NFS, IBM Storage Scale, Lustre). A source holds a filesystem while it is
+# the largest on it, at fs_share or more of the cluster's load there (its bytes, or its
+# metadata operations, whichever share is larger) over 15 minutes, while fs_slow_nodes
+# nodes or more are slow on it in those minutes: their metadata operations take
+# fs_slow_ms or more on average, or (Storage Scale) a thread of their daemon has waited
+# fs_waiter_seconds or more. Prometheus judges it each minute
+# (source_mount:fs_share:heavy, roles/prometheus rules fs-usage.yml), whatever the
+# modes below: the levels are set from what it recorded. Held fs_minutes in a row, the
+# rule ends the source: a job is cancelled (marked, with the reason, in its
+# AdminComment and the journal), a login's largest process on the filesystem ended on
+# its host.
+slurm_usage_report_fs_share: 0.5
+# A measure counts toward a share only while the cluster's load on it is at least this
+# (a share of next to nothing holds nobody): bytes a second, metadata operations a second.
+slurm_usage_report_fs_min_bytes_per_second: 104857600
+slurm_usage_report_fs_min_meta_per_second: 1000
+slurm_usage_report_fs_slow_nodes: 1
+slurm_usage_report_fs_slow_ms: 100
+slurm_usage_report_fs_waiter_seconds: 30
+slurm_usage_report_fs_minutes: 15
+# What the rule does with each kind of source once it has held a filesystem fs_minutes
+# (cluster_tools.fs_rule): off (its run is not installed), report (the journal says once
+# what it would end, nothing is ended) or enforce (a job is cancelled; the largest login
+# process on the filesystem is ended, on the host the report runs on only). Nobody is
+# told by DM. Off until the levels are set from the recorded load.
+slurm_usage_report_fs_cancel_jobs: "off"
+slurm_usage_report_fs_end_processes: "off"

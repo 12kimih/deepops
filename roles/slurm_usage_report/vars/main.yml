@@ -11,7 +11,8 @@ _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_
 # success goes by (_slurm_usage_report_success, SlurmUsageReportRunStale). quiet: a run every few
 # minutes keeps systemd's start and finish lines out of the journal. acts: the run
 # cancels what a rule says (the idle GPUs', the I/O rule's, the GPU counts per node's),
-# which every cluster keeps.
+# which every cluster keeps (the filesystem rule's only while one of its modes is not
+# off: _slurm_usage_report_off_runs).
 # notices: it makes people's notices, so it runs wherever those are made
 # (cluster_notices_made). posts: it reports to the status channel, so it runs wherever the
 # site has one. bills: it mails the usage bill, so it runs wherever the bill has recipients.
@@ -24,6 +25,8 @@ _slurm_usage_report_all_runs:
      schedule: "{{ slurm_usage_report_disk_schedule }}", what: daily disk usage report, notices: true, posts: true}
   - {unit: "{{ _slurm_usage_report_name }}-io", run: io, args: [--io], schedule: "{{ slurm_usage_report_io_schedule }}",
      what: I/O rule, quiet: true, acts: true}
+  - {unit: "{{ _slurm_usage_report_name }}-fs", run: fs, args: [--fs], schedule: "{{ slurm_usage_report_fs_schedule }}",
+     what: filesystem rule, quiet: true, acts: true}
   - {unit: "{{ _slurm_usage_report_name }}-ssh", run: ssh, args: [--ssh], schedule: "{{ slurm_usage_report_ssh_schedule }}",
      what: SSH rate notices, quiet: true, notices: true}
   - {unit: "{{ _slurm_usage_report_name }}-alerts", run: alerts, args: [--alerts],
@@ -58,8 +61,13 @@ _slurm_usage_report_bill: >-
                 'password': slurm_usage_report_bill_smtp_password},
        'sender': slurm_usage_report_bill_sender,
        'dir': '/var/lib/' ~ _slurm_usage_report_name ~ '/bills'} }}
+# The runs whose rule is off: their units are left out.
+_slurm_usage_report_off_runs: >-
+  {{ ['fs'] if [slurm_usage_report_fs_cancel_jobs | enforcement_mode('slurm_usage_report_fs_cancel_jobs'),
+                slurm_usage_report_fs_end_processes | enforcement_mode('slurm_usage_report_fs_end_processes')]
+               | unique == ['off'] else [] }}
 slurm_usage_report_runs: >-
-  {{ _slurm_usage_report_all_runs | selectattr('run', 'in',
+  {{ _slurm_usage_report_all_runs | rejectattr('run', 'in', _slurm_usage_report_off_runs) | selectattr('run', 'in',
        _slurm_usage_report_all_runs | selectattr('acts', 'defined') | map(attribute='run') | list
        + (_slurm_usage_report_all_runs | selectattr('notices', 'defined') | map(attribute='run') | list
           if _slurm_usage_report_notices | bool else [])

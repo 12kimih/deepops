@@ -65,6 +65,7 @@ DASHBOARDS = {
     "container-storage.yml": "hosts()",
     "disk-quota.yml": "person()",
     "egress-policy.yml": "hosts()",
+    "fs-usage.yml": "filesystems()",
     "gpu.yml": "gpus()",
     "host-drift.yml": None,
     "host-evidence.yml": "hosts()",
@@ -452,6 +453,11 @@ def storage():
     return _dashboard("storage-io")
 
 
+def filesystems():
+    """Shared filesystems."""
+    return _dashboard("shared-filesystems")
+
+
 def person(user="user"):
     """Storage by person, on the alert's user."""
     return _dashboard("storage-person", user=user)
@@ -472,7 +478,9 @@ def none():
     return None
 
 
-DASHBOARD_FRAGMENTS = {f.__name__: f for f in (hosts, gpus, storage, person, allocation, scheduler, none)}
+DASHBOARD_FRAGMENTS = {
+    f.__name__: f for f in (hosts, gpus, storage, filesystems, person, allocation, scheduler, none)
+}
 
 
 def _literal(node):

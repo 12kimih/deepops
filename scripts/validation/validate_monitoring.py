@@ -149,9 +149,14 @@ SOURCES = {
     # The I/O rule's share and its basis and the size a read counts as sequential, the
     # same run's (slurm_usage_report_io_share, slurm_usage_report_io_basis): always written.
     "io_rule": r"deepops_io_(sequential_bytes|heavy_share|heavy_slow_nodes|basis_measured)",
+    # The filesystem rule's levels, the textfile each prometheus.yml run writes
+    # (slurm_usage_report_fs_*, rules fs-usage.yml).
+    "fs_rule": r"deepops_fs_(heavy_share|heavy_slow_nodes|slow_seconds|waiter_seconds|min_bytes|min_meta_ops)",
     # Each job's disk time on each measured mount on each basis, recorded by the rules
     # each prometheus.yml run renders per mount (roles/prometheus templates/rules/io-mounts.yml).
     "io_mounts": r"job_mount:disk_seconds_(estimated|measured):rate5m",
+    # What each job, login and service asks of the network filesystems (roles/fs_usage).
+    "fs_usage": r"fs_usage_\w+",
     # What each NFS server's nfsd does for each person, by export (roles/nfsd_usage).
     "nfsd_usage": r"nfsd_usage_\w+",
     # How many people's failed user managers are a host's fault, the textfile each

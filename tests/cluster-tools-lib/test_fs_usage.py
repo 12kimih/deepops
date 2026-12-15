@@ -1,0 +1,243 @@
+"""cluster_tools.fs_usage: what each job, login and service asked of the watched
+filesystems, from a stand-in bpftrace that prints what the role's program prints (its
+maps in text, then the end marker), over a cgroup tree of real directories (their inode
+numbers are the cgroup ids the program keys by)."""
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+from cluster_tools import fs_usage  # noqa: E402
+
+UID = os.getuid()
+NAME = fs_usage.user_of(UID)
+GPFS = 52  # the kernel's dev_t of 0:52
+OTHER = 99  # a filesystem no longer mounted
+
+
+class Host:
+    """A host: its cgroup tree with a job, a login and a service, a mountinfo with a GPFS
+    filesystem mounted twice (a bind of a directory of it), and stand-in bpftrace,
+    scontrol and squeue."""
+
+    def __init__(self, d):
+        self.d = Path(d)
+        self.cg = self.d / "cgroup"
+        self.job = self.cg / "system.slice/slurmstepd.scope/job_77"
+        (self.job / "step_0/user/task_0").mkdir(parents=True)
+        (self.cg / "system.slice/slurmstepd.scope/system").mkdir()
+        (self.job / "step_0/user/task_0/cgroup.procs").write_text(f"{os.getpid()}\n")
+        self.login = self.cg / f"user.slice/user-{UID}.slice/session-4.scope"
+        self.login.mkdir(parents=True)
+        self.service = self.cg / "system.slice/backup.service"
+        self.service.mkdir(parents=True)
+        (self.d / "mountinfo").write_text(
+            "29 1 8:4 / / rw,relatime shared:1 - xfs /dev/sda4 rw\n"
+            "60 29 0:52 /apps /opt/apps rw,relatime shared:30 - gpfs home rw\n"
+            "61 29 0:52 / /gpfs/home rw,relatime shared:31 - gpfs home rw\n"
+        )
+        for name, text in (("scontrol", f"echo 'PID JOBID STEPID LOCALID GLOBALID'; echo '{os.getpid()} 77 0 0 0'"),
+                           ("squeue", "echo '77|lab-a|gpu'")):  # fmt: skip
+            path = self.d / name
+            path.write_text(f"#!/bin/sh\n{text}\n")
+            path.chmod(0o755)
+        self.bpftrace = self.d / "bpftrace"
+
+    def ids(self):
+        return {"job": self.job.stat().st_ino, "login": self.login.stat().st_ino,
+                "service": self.service.stat().st_ino}  # fmt: skip
+
+    def program(self, runs, tail="exit 3"):
+        """The stand-in: each of RUNS (one per start, a list of prints, each a list of
+        lines) printed in turn, then TAIL."""
+        counter = self.d / "runs"
+        cases = []
+        for i, prints in enumerate(runs):
+            body = "\n".join("cat <<'EOF'\n" + "\n".join(lines + [f"fs-usage end {n}"]) + "\nEOF\nsleep 0.1"
+                             for n, lines in enumerate(prints))  # fmt: skip
+            cases.append(f"{i}) {body} ;;")
+        self.bpftrace.write_text(
+            "#!/bin/sh\n"
+            f'echo "$@" > {self.d}/argv\n'
+            f"n=$(cat {counter} 2>/dev/null || echo 0); echo $((n + 1)) > {counter}\n"
+            f"case $n in\n" + "\n".join(cases) + f"\nesac\n{tail}\n"
+        )
+        self.bpftrace.chmod(0o755)
+
+    def cfg(self, **kw):
+        return {"bpftrace": str(self.bpftrace), "program": "fs-usage.bt", "textfile": str(self.d / "fs-usage.prom"),
+                "state_file": str(self.d / "state.json"), "filesystems": ["gpfs", "nfs", "nfs4"],
+                "cgroup_root": str(self.cg), "mountinfo": str(self.d / "mountinfo"),
+                "scontrol": str(self.d / "scontrol"), "squeue": str(self.d / "squeue"), **kw}  # fmt: skip
+
+
+def lines(ids, n=1):
+    return [
+        f"@ops[{ids['job']}, {GPFS}, 1]: {10 * n}",
+        f"@ops[{ids['job']}, {GPFS}, 5]: {300 * n}",
+        f"@ops[{ids['job']}, {OTHER}, 3]: {2 * n}",
+        f"@ops[{ids['login']}, {GPFS}, 6]: {7 * n}",
+        f"@ops[{ids['service']}, {GPFS}, 12]: {1 * n}",
+        f"@ops[123456789, {GPFS}, 9]: {4 * n}",  # a cgroup gone before it was seen
+        f"@bytes[{ids['job']}, {GPFS}, 1]: {4096 * n}",
+        f"@bytes[{ids['login']}, {GPFS}, 2]: {100 * n}",
+        f"@ns[{GPFS}, 5]: {2_000_000_000 * n}",
+    ]
+
+
+def run(h, **kw):
+    seen = []
+    real = fs_usage.write_textfile
+
+    def keep(path, text, *a):
+        seen.append(text)
+        real(path, text, *a)
+
+    fs_usage.write_textfile = keep
+    try:
+        rc = fs_usage.run(h.cfg(**kw))
+    finally:
+        fs_usage.write_textfile = real
+    return rc, seen
+
+
+def labels(
+    scope, cgroup="", job_id="", user="", account="", partition="", mountpoint="/gpfs/home", fstype="gpfs"
+):
+    return (f'scope="{scope}",cgroup="{cgroup}",job_id="{job_id}",user="{user}",account="{account}",'
+            f'partition="{partition}",mountpoint="{mountpoint}",fstype="{fstype}"')  # fmt: skip
+
+
+JOB = labels("job", "job_77", "77", NAME, "lab-a", "gpu")
+
+
+class Parse(unittest.TestCase):
+    def test_rows(self):
+        maps = fs_usage.parse(
+            ["@ops[1, 52, 5]: 9", "@bytes[1, 52, 2]: 10", "@ns[52, 5]: 30", "@start[3, 1]: 4", "junk"]
+        )
+        self.assertEqual(maps, {"ops": {(1, 52, 5): 9}, "bytes": {(1, 52, 2): 10}, "ns": {(52, 5): 30}})
+
+    def test_mounts_name_each_filesystem_by_its_root(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            self.assertEqual(
+                fs_usage.mounts(h.cfg()["mountinfo"], ["gpfs"]), {"0:52": ("/gpfs/home", "gpfs")}
+            )
+
+    def test_level_is_the_job_directory_under_slurms_scope(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(fs_usage.level(Host(d).cg), 3)
+            self.assertEqual(fs_usage.level(Path(d) / "none"), fs_usage.LEVEL)
+
+    def test_config_names_known_filesystems_within_the_programs_slots(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, host = Path(d) / "c.json", Host(d)
+            for bad in (["zfs"], [], list(fs_usage.MAGIC)):
+                cfg = {**host.cfg(), "filesystems": bad}
+                path.write_text(json.dumps(cfg))
+                with self.assertRaises(fs_usage.config.ConfigError, msg=bad):
+                    fs_usage.load_config(str(path))
+            path.write_text(json.dumps({**host.cfg(), "filesystems": ["gpfs", "lustre", "nfs", "nfs4"]}))
+            self.assertEqual(
+                fs_usage.magics(fs_usage.load_config(str(path))["filesystems"]),
+                [0x47504653, 0x0BD00BD0, 0x6969],
+            )
+
+
+class Run(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.h = Host(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_each_source_by_filesystem_and_operation(self):
+        h = self.h
+        h.program([[lines(h.ids(), 1), lines(h.ids(), 2)]])
+        rc, seen = run(h)
+        self.assertEqual(rc, 1, "the program exited: so does this, its unit restarts it")
+        self.assertEqual(
+            (h.d / "argv").read_text().split()[-3:],
+            ["3", str(0x47504653), str(0x6969)],
+            "the job level, and each magic once (nfs and nfs4 share one)",
+        )
+        last = seen[-1]
+        self.assertIn(
+            f'fs_usage_operations_total{{{JOB},op="read"}} 20', last, "the totals of the last print"
+        )
+        self.assertIn(f'fs_usage_operations_total{{{JOB},op="getattr"}} 600', last)
+        self.assertIn(f"fs_usage_read_bytes_total{{{JOB}}} 8192", last)
+        self.assertIn(f'fs_usage_operations_total{{{labels("job", "job_77", "77", NAME, "lab-a", "gpu", "", "")},op="open"}} 4',
+                      last, "a filesystem no longer mounted")  # fmt: skip
+        self.assertIn(f'fs_usage_operations_total{{{labels("login", user=NAME)},op="readdir"}} 14', last)
+        self.assertIn(f"fs_usage_written_bytes_total{{{labels('login', user=NAME)}}} 200", last)
+        self.assertIn(f'fs_usage_operations_total{{{labels("system", "backup.service")},op="fsync"}} 2', last)
+        self.assertIn(f'fs_usage_operations_total{{{labels("other")},op="remove"}} 8', last)
+        self.assertIn(
+            'fs_usage_operation_seconds_total{mountpoint="/gpfs/home",fstype="gpfs",op="getattr"} 4', last
+        )
+        self.assertIn("fs_usage_up 1", last)
+        self.assertFalse(Path(h.cfg()["textfile"]).exists(), "no frozen counts once it stopped")
+
+    def test_the_totals_go_on_across_the_programs_restarts(self):
+        h = self.h
+        h.program([[lines(h.ids(), 1)], [lines(h.ids(), 3)]])
+        real = fs_usage.MAX_KEYS
+        fs_usage.MAX_KEYS = 8  # six keys in @ops: three quarters of it
+        try:
+            rc, seen = run(h)
+        finally:
+            fs_usage.MAX_KEYS = real
+        self.assertEqual(rc, 1)
+        self.assertIn(
+            f'fs_usage_operations_total{{{JOB},op="read"}} 40',
+            seen[-1],
+            "10 of the first run, 30 of the second",
+        )
+        self.assertIn("fs_usage_restarts_total 1", seen[-1])
+        self.assertIn('op="getattr"} 8', seen[-1], "the time on this host too")
+        h.program([[lines(h.ids(), 1)]])
+        (h.d / "runs").unlink()
+        rc, seen = run(h)
+        self.assertIn(
+            f'fs_usage_operations_total{{{JOB},op="read"}} 50', seen[-1], "and across the unit's restarts"
+        )
+
+    def test_a_program_that_stops_printing_is_stopped(self):
+        h = self.h
+        h.program([[lines(h.ids())]], tail="sleep 60")
+        rc, _ = run(h, stall_seconds=1)
+        self.assertEqual(rc, 1)
+        self.assertFalse(Path(h.cfg()["textfile"]).exists())
+
+
+class Expire(unittest.TestCase):
+    def test_a_source_gone_keeps_its_totals_for_the_grace_then_goes(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            ids, cfg = h.ids(), h.cfg(grace_seconds=600)
+            paths = fs_usage.cgroups(h.cg)
+            devs = fs_usage.mounts(cfg["mountinfo"], cfg["filesystems"])
+            tally = fs_usage.Tally()
+            tally.update(fs_usage.parse(lines(ids)), paths, devs, cfg, lambda: {str(os.getpid()): "77"}, 1000)
+            gone = {k: v for k, v in paths.items() if k != ids["job"]}
+            tally.update(fs_usage.parse(lines(ids, 2)), gone, devs, cfg, dict, 1500)
+            self.assertIn(
+                f'{JOB},op="read"}} 20', fs_usage.textfile(tally, 1500), "within the grace: its final totals"
+            )
+            tally.update(fs_usage.parse(lines(ids, 2)), gone, devs, cfg, dict, 1700)
+            text = fs_usage.textfile(tally, 1700)
+            self.assertNotIn('scope="job"', text, "past the grace: gone")
+            self.assertIn('scope="login"', text)
+            self.assertEqual(tally.jobs, {}, "nor is the job remembered")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,19 @@
+---
+# What each job, login and service asks of the network and parallel filesystems, by
+# filesystem and operation (roles/fs_usage), as node_exporter textfile counters, on every
+# host of the cluster. Run fs-usage-probe.yml on one host first. See what it counts now with
+#   sudo /usr/local/libexec/fs-usage /etc/cluster-tools/fs-usage.json --once 60
+# Every host it runs on converges: present where deepops_components says so (the
+# switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: fs_usage
+      fs_usage_state: "{{ deepops_components.fs_usage | component_phase(deepops_phase) }}"
+  tags: ['fs-usage']
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

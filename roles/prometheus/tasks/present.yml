@@ -169,6 +169,48 @@
     textfile_keep_name: io-cost-model
     textfile_keep_content: "{{ _prometheus_io_cost }}"
 
+# The filesystem rule's levels (roles/slurm_usage_report_defaults), which its judgement
+# in rules/fs-usage.yml reads: one definition for Prometheus and the rule's run.
+- name: Check the filesystem rule's levels
+  ansible.builtin.assert:
+    that:
+      - 0 < slurm_usage_report_fs_share | float <= 1
+      - slurm_usage_report_fs_slow_nodes | int >= 1
+      - slurm_usage_report_fs_slow_ms | float > 0
+      - slurm_usage_report_fs_waiter_seconds | float > 0
+      - slurm_usage_report_fs_min_bytes_per_second | float >= 0
+      - slurm_usage_report_fs_min_meta_per_second | float >= 0
+    fail_msg: >-
+      slurm_usage_report_fs_share is a fraction above 0, at most 1 ({{ slurm_usage_report_fs_share }});
+      slurm_usage_report_fs_slow_nodes at least 1, slurm_usage_report_fs_slow_ms and
+      slurm_usage_report_fs_waiter_seconds above 0, the two minimum loads 0 or more.
+    quiet: true
+
+- name: Publish the filesystem rule's levels
+  ansible.builtin.include_role:
+    name: textfile_keep
+  vars:
+    textfile_keep_name: fs-rule
+    textfile_keep_content: |
+      # HELP deepops_fs_heavy_share The share of a filesystem's load from which its largest source holds it while nodes are slow on it (slurm_usage_report_fs_share).
+      # TYPE deepops_fs_heavy_share gauge
+      deepops_fs_heavy_share {{ slurm_usage_report_fs_share | float }}
+      # HELP deepops_fs_min_bytes The cluster's bytes a second on a filesystem from which a source's share of them counts (slurm_usage_report_fs_min_bytes_per_second).
+      # TYPE deepops_fs_min_bytes gauge
+      deepops_fs_min_bytes {{ slurm_usage_report_fs_min_bytes_per_second | float }}
+      # HELP deepops_fs_min_meta_ops The cluster's metadata operations a second on a filesystem from which a source's share of them counts (slurm_usage_report_fs_min_meta_per_second).
+      # TYPE deepops_fs_min_meta_ops gauge
+      deepops_fs_min_meta_ops {{ slurm_usage_report_fs_min_meta_per_second | float }}
+      # HELP deepops_fs_heavy_slow_nodes The nodes slow at once on a filesystem from which it counts as slow for the filesystem rule (slurm_usage_report_fs_slow_nodes).
+      # TYPE deepops_fs_heavy_slow_nodes gauge
+      deepops_fs_heavy_slow_nodes {{ slurm_usage_report_fs_slow_nodes | int }}
+      # HELP deepops_fs_slow_seconds The mean metadata operation time past which a node is slow on a filesystem (slurm_usage_report_fs_slow_ms).
+      # TYPE deepops_fs_slow_seconds gauge
+      deepops_fs_slow_seconds {{ slurm_usage_report_fs_slow_ms | float / 1000 }}
+      # HELP deepops_fs_waiter_seconds The wait of a Storage Scale daemon thread past which its node is slow on its filesystems (slurm_usage_report_fs_waiter_seconds).
+      # TYPE deepops_fs_waiter_seconds gauge
+      deepops_fs_waiter_seconds {{ slurm_usage_report_fs_waiter_seconds | float }}
+
 # The GPU counts a job may hold on a node, bit N set for N, from the tables the submit
 # filter holds requests to (slurm_job_submit_policy, roles/slurm job_submit.lua.j2):
 # gpus_per_node without a label, each partition's own (gpus_per_node_by_partition) with

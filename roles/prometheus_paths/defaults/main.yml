@@ -119,10 +119,11 @@ grafana_dashboard_folders:
 # read it too.
 grafana_dashboard_sets:
   # roles/grafana; storage-io reads io_usage's and io_fairness' metrics, storage-person
-  # disk_quota's and io_usage's, through usage io's queries (cluster_tools.io_load)
+  # disk_quota's and io_usage's, through usage io's queries (cluster_tools.io_load);
+  # shared-filesystems fs_usage's and io_usage's (rules fs-usage.yml)
   grafana:
     nodes: [gpu-nodes.json, node-exporter-hosts.json]
-    storage: [storage-io.json, storage-person.json]
+    storage: [shared-filesystems.json, storage-io.json, storage-person.json]
   # roles/slurm_metrics, on a cluster that runs Slurm; slurm-scheduler reads slurmctld's
   # own metrics (prometheus_slurmctld_metrics)
   slurm_metrics:

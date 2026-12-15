@@ -1,0 +1,7 @@
+---
+# The filesystems roles/fs_usage counts, named once: the role and its probe
+# (playbooks/slurm-cluster/fs-usage-probe.yml) read them.
+
+# The filesystem types counted, as /proc/mounts names them (cluster_tools.fs_usage
+# MAGIC: nfs, nfs4, gpfs, lustre, ceph, cifs, smb3, 9p; six kinds at most).
+fs_usage_filesystems: [nfs, nfs4, gpfs, lustre]

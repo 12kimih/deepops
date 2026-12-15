@@ -2500,6 +2500,89 @@ tests:
               summary: "I/O usage on n2 has reported no success for 30 minutes"
               description: "`journalctl -u io-usage` and `systemctl list-timers io-usage.timer` on the host."
 
+  - name: filesystem usage that stopped counting warns after 5 minutes; one that never counted after 30
+    interval: 1m
+    input_series:
+      - series: 'fs_usage_last_success_timestamp_seconds{host="n1", instance="n1:9100"}'
+        values: '0x40'
+      - series: 'node_systemd_unit_state{host="n2", instance="n2:9100", name="fs-usage.service", state="activating"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: FsUsageStale
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: FsUsageStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
+            exp_annotations:
+              evidence: "Last success 6m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/shared-filesystems?"
+              summary: "Filesystem usage on n1 has not been counted for 5 minutes"
+              description: "What each job and login on the host asks of the network filesystems is not known: `journalctl -u fs-usage` on the host (bpftrace could not attach, stopped printing, or exited)."
+      - eval_time: 31m
+        alertname: FsUsageNeverReported
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n2, instance: "n2:9100"}
+            exp_annotations:
+              evidence: "Units: fs-usage.service activating. Host up for: no data."
+              dashboard: "d/shared-filesystems?"
+              summary: "Filesystem usage on n2 has reported nothing for 30 minutes"
+              description: "`journalctl -u fs-usage` on the host: bpftrace failed to compile or attach the program, or it removed its counts when it stopped."
+
+  # The filesystem rule's judgement: job A asks 750 of the 1000 getattrs and readdirs a minute on the
+  # filesystem while n1's metadata operations take 0.24 s on average (past 0.1 s); job B
+  # reads all the bytes, but 100 a second, under the minimum load: its share of them
+  # counts for nothing. A login is not the largest.
+  - name: the largest source past the share holds a filesystem while a node is slow on it
+    interval: 1m
+    input_series:
+      - series: 'fs_usage_operations_total{host="n1", instance="n1:9100", scope="job", cgroup="j1", job_id="A", user="u1", account="a1", partition="p1", mountpoint="/gpfs/home", fstype="gpfs", op="getattr"}'
+        values: '0+750x40'
+      - series: 'fs_usage_operations_total{host="n2", instance="n2:9100", scope="job", cgroup="j2", job_id="B", user="u2", account="a2", partition="p1", mountpoint="/gpfs/home", fstype="gpfs", op="getattr"}'
+        values: '0+125x40'
+      - series: 'fs_usage_operations_total{host="l1", instance="l1:9100", scope="login", cgroup="", job_id="", user="u3", account="", partition="", mountpoint="/gpfs/home", fstype="gpfs", op="readdir"}'
+        values: '0+125x40'
+      - series: 'fs_usage_read_bytes_total{host="n2", instance="n2:9100", scope="job", cgroup="j2", job_id="B", user="u2", account="a2", partition="p1", mountpoint="/gpfs/home", fstype="gpfs"}'
+        values: '0+6000x40'
+      - series: 'fs_usage_operation_seconds_total{host="n1", instance="n1:9100", mountpoint="/gpfs/home", fstype="gpfs", op="getattr"}'
+        values: '0+180x40'
+      - series: 'fs_usage_operation_seconds_total{host="n2", instance="n2:9100", mountpoint="/gpfs/home", fstype="gpfs", op="getattr"}'
+        values: '0+1x40'
+      - series: 'deepops_fs_heavy_share{host="m", instance="m:9100"}'
+        values: '0.5x40'
+      - series: 'deepops_fs_heavy_slow_nodes{host="m", instance="m:9100"}'
+        values: '1x40'
+      - series: 'deepops_fs_min_bytes{host="m", instance="m:9100"}'
+        values: '104857600x40'
+      - series: 'deepops_fs_min_meta_ops{host="m", instance="m:9100"}'
+        values: '10x40'
+      - series: 'deepops_fs_slow_seconds{host="m", instance="m:9100"}'
+        values: '0.1x40'
+      - series: 'deepops_fs_waiter_seconds{host="m", instance="m:9100"}'
+        values: '30x40'
+    promql_expr_test:
+      - eval_time: 20m
+        expr: host_mount:fs_slow
+        exp_samples:
+          - labels: 'host_mount:fs_slow{host="n1", mountpoint="/gpfs/home", fstype="gpfs"}'
+            value: 1
+      - eval_time: 20m
+        expr: source_mount_measure:fs_share:ratio5m{measure="bytes"}
+        exp_samples:
+          - labels: 'source_mount_measure:fs_share:ratio5m{source="job", measure="bytes", job_id="B", user="u2", account="a2", partition="p1", mountpoint="/gpfs/home"}'
+            value: 1
+      - eval_time: 20m
+        expr: source_mount:fs_share:heavy
+        exp_samples:
+          - labels: 'source_mount:fs_share:heavy{source="job", job_id="A", user="u1", account="a1", partition="p1", mountpoint="/gpfs/home"}'
+            value: 0.75
+      - eval_time: 20m
+        expr: account_partition_mount_op:fs_ops:rate5m{account="a1"}
+        exp_samples:
+          - labels: 'account_partition_mount_op:fs_ops:rate5m{account="a1", partition="p1", mountpoint="/gpfs/home", fstype="gpfs", op="getattr"}'
+            value: 12.5
+
   - name: a node whose jobs hold GPUs with no job utilisation warns, a short gap does not
     interval: 1m
     input_series:

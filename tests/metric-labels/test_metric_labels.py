@@ -51,6 +51,7 @@ PLAIN = {
     "drive": "a RAID drive slot",
     "ends": "a date",
     "exposed": "true or false",
+    "fstype": "a filesystem type of the configuration's fixed set (nfs, nfs4, gpfs, lustre)",
     "filesystem": "a configured filesystem's mount point (/home): the filesystem, never a path in it",
     "firmware": "a firmware version",
     "for_host": "an inventory host",
@@ -70,6 +71,7 @@ PLAIN = {
     "owner": "a login or project owning a quota",
     "package": "a Debian package name",
     "part": "a fixed part word",
+    "op": "a VFS operation word of a fixed set (read, write, open, getattr, readdir, ...)",
     "partition": "a Slurm partition",
     "per": "a fixed unit word",
     "phase": "a maintenance phase word",
@@ -86,7 +88,7 @@ PLAIN = {
     "rhost": "the remote address of a login",
     "round": "a fixed cluster bot round name",
     "run": "a fixed usage report run name (hourly, weekly, disk, io, ssh, alerts)",
-    "scope": "a Slack API scope",
+    "scope": "a Slack API scope, or the kind of a cgroup's source (job, login, system, other)",
     "scratch_host": "an inventory host",
     "sender": "a fixed sender word",
     "service": "a PAM service name",
@@ -168,6 +170,11 @@ REVIEWED = {
         "process",
     ): "a login node process's comm (the program name, 15 bytes, no arguments)",
     (CT + "io_fairness.py", "mount"): "a mount of the io_fairness configuration",
+    (CT + "fs_usage.py", "cgroup"): (
+        "a Slurm job's cgroup key, a system service's unit name, or a cgroup of the tree's first levels "
+        "outside user.slice; empty for a person's logins (no session or user path)"
+    ),
+    (CT + "fs_usage.py", "mountpoint"): "a watched filesystem's mount point, from the host's mountinfo",
     (CT + "io_usage.py", "cgroup"): "a Slurm job's cgroup path under the Slurm slice (job id, no user path)",
     (CT + "io_usage.py", "filesystem"): "a Storage Scale filesystem's device name, as mmpmon names it",
     (CT + "io_usage.py", "mountpoint"): "a measured mount of the configuration",
@@ -215,6 +222,15 @@ BY_HAND = {
         "network_interface",
     },
     (CT + "rolling_updates.py", "state['failed']"): {"node", "reason"},
+    # A source's labels (fs_usage.LABELS less mountpoint and fstype).
+    (CT + "fs_usage.py", "{k: source.get(k, '') for k in LABELS[:6]}"): {
+        "scope",
+        "cgroup",
+        "job_id",
+        "user",
+        "account",
+        "partition",
+    },
     # What a producer ended (forbidden.ended_series), as its producer names it.
     (CT + "forbidden.py", "labels"): {"user", "process", "device", "kind"},
     # PROMISED's labels, each a setting of the site config.

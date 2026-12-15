@@ -105,6 +105,9 @@ groups:
         labels: {component: fail2ban, playbook: playbooks/generic/fail2ban.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: fs_usage, playbook: playbooks/slurm-cluster/fs-usage.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: gpu_diag_idle, playbook: playbooks/slurm-cluster/gpu-diag-idle.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

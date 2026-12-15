@@ -148,7 +148,7 @@ Its rule goes unenforced (the idle GPU or the I/O cancels) or its notices unsent
 
 Evidence: Units, Host up for.
 
-Why: The usage report's runs (roles/slurm_usage_report) enforce rules whoever is told: the hourly one cancels jobs leaving their GPUs idle, the I/O one the jobs holding a slow disk. One every few minutes (io, ssh, alerts) fails and passes too quickly for its unit's failed state to last until HostSystemdUnitFailed reads it, so each run says its own last success (cluster_tools.usage_report succeeded), written only when nothing failed: a dozen runs in a row of the frequent ones, three of the hourly one.
+Why: The usage report's runs (roles/slurm_usage_report) enforce rules whoever is told: the hourly one cancels jobs leaving their GPUs idle, the I/O one the jobs holding a slow disk. One every few minutes (io, fs, ssh, alerts) fails and passes too quickly for its unit's failed state to last until HostSystemdUnitFailed reads it, so each run says its own last success (cluster_tools.usage_report succeeded), written only when nothing failed: a dozen runs in a row of the frequent ones, three of the hourly one.
 
 ## container-storage.yml
 
@@ -339,6 +339,24 @@ Why: New outbound connections on a limited port (every TCP port but the web's an
 Evidence: Attempts refused, Destinations in 10m, Refused on.
 
 Why: The person whose own connections pass the per-user limit (one user to one address: a loop retrying a login) is told by DM while they are refused (user_rule, cluster_tools.person_alerts; the set holds a user for 10 minutes after their last rejection). The alert stays on the dashboards (class user): the administrators' is EgressConnectionsRejected above. The node's limit (connection_node) is everyone's together and names no one.
+
+## fs-usage.yml
+
+### FsUsageStale
+
+Filesystem usage on {host} has not been counted for 5 minutes (severity `warning`)
+
+What each job and login on the host asks of the network filesystems is not known: `journalctl -u fs-usage` on the host (bpftrace could not attach, stopped printing, or exited).
+
+Evidence: Units, Host up for.
+
+### FsUsageNeverReported
+
+Filesystem usage on {host} has reported nothing for 30 minutes (severity `warning`, after `30m`)
+
+`journalctl -u fs-usage` on the host: bpftrace failed to compile or attach the program, or it removed its counts when it stopped.
+
+Evidence: Units, Host up for.
 
 ## gpu.yml
 

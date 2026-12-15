@@ -31,6 +31,13 @@ cluster_tools.io_report) io_minutes or more for the hour's line, and, with the I
 cancel on, cancels their largest jobs there in the run that finds they held it
 io_cancel_after_hours, then tells them by DM. No DM comes before the cancel.
 
+With --fs it ends what holds a network or parallel filesystem (cluster_tools.fs_rule:
+the largest source on it, at a share of its load, while its clients are slow, by
+Prometheus' judgement on roles/fs_usage's measure) fs_minutes in a row: a job is
+cancelled, a login's process on this host ended, by fs_cancel_jobs and
+fs_end_processes (off, report or enforce), each said in the journal. Nobody is told by
+DM yet: the rule is for a site to watch on report first.
+
 With --ssh it tells each person whose new logins on a login node are refused
 (cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM when it starts, and again
 only after it cleared (cluster_tools.notices STATE). The warning level is shown
@@ -88,6 +95,7 @@ from . import (
     dates,
     disk_report,
     enforcement,
+    fs_rule,
     io_report,
     ladder,
     login_procs,
@@ -798,13 +806,14 @@ CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_m
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False, "purge_told_textfile": "",
                    "io_login_host": "",
                    "io_cancel_jobs": "enforce", "io_end_processes": "enforce", "gpu_per_node": "report",
-                   "idle_cancel": "report", "scratch_removed": {}, "bill": {}}  # fmt: skip
+                   "idle_cancel": "report", "scratch_removed": {}, "bill": {},
+                   "fs_minutes": 15, "fs_cancel_jobs": "off", "fs_end_processes": "off"}  # fmt: skip
 CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (list, dict), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
                    "io_login_host": str,
                    "io_cancel_jobs": str, "io_end_processes": str, "gpu_per_node": str, "idle_cancel": str,
-                   "scratch_removed": dict, "bill": dict}  # fmt: skip
+                   "scratch_removed": dict, "bill": dict, "fs_minutes": int, "fs_cancel_jobs": str, "fs_end_processes": str}  # fmt: skip
 # What the I/O rule does with a kind of source once its cancel is due: it cancels
 # (enforce), or works everything out, tells the person and cancels nothing (report: the
 # administrators get the day's list of what it would have); cluster_tools.enforcement.
@@ -856,6 +865,10 @@ def load_config(path):
     for name in ("io_cancel_jobs", "io_end_processes", "gpu_per_node"):
         cfg[name] = enforcement.mode(cfg[name], name, path)
     cfg["idle_cancel"] = enforcement.mode(cfg["idle_cancel"], "idle_cancel", path, enforcement.SETTINGS)
+    for name in ("fs_cancel_jobs", "fs_end_processes"):
+        cfg[name] = enforcement.mode(cfg[name], name, path, enforcement.SETTINGS)
+    if cfg["fs_minutes"] < 1:
+        raise ConfigError(f"{path}: fs_minutes must be 1 or more")
     cfg["io_mounts"] = sorted(cfg["io_mounts"])
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
         raise ConfigError(f"{path}: io_mounts are the measured mounts' paths")
@@ -920,6 +933,9 @@ def report_once():
     other.add_argument("--weekly", action="store_true", help="post the weekly per-person summary instead")
     other.add_argument("--disk", action="store_true", help="post the daily disk usage report instead")
     other.add_argument("--io", action="store_true", help="tell who drives an NFS export's load instead")
+    other.add_argument(
+        "--fs", action="store_true", help="end what holds a shared filesystem instead (or say what it would)"
+    )
     other.add_argument("--ssh", action="store_true", help="tell who opens too many new SSH sessions instead")
     other.add_argument(
         "--bill", action="store_true", help="mail the usage bill of the last period that ended instead"
@@ -958,6 +974,7 @@ def report_once():
         ("weekly", weekly),
         ("disk", disk),
         ("io", io),
+        ("fs", fs),
         ("ssh", ssh),
         ("alerts", alerts),
         ("bill", bill),
@@ -1536,6 +1553,28 @@ def io(cfg, args):
         write_atomic(path, json.dumps({"users": cache, "recent": recent, "holders": holders,
                                        "cancelled": cancelled, "procs": procs, "would": would,
                                        "would_day": {"day": today}}), mode=0o600)  # fmt: skip
+    if failures:
+        raise RuntimeError("; ".join(failures))
+
+
+def fs(cfg, args):
+    """The filesystem rule (cluster_tools.fs_rule): end each source Prometheus judged to
+    hold a filesystem fs_minutes in a row, by its kind's mode, and say each in the
+    journal. A preview (--dry-run, --to) prints what it would end and records nothing.
+    Its own state (fs.json) keeps each source acted on, so one is not acted on twice."""
+    if cfg["fs_cancel_jobs"] == cfg["fs_end_processes"] == enforcement.OFF:
+        return
+    preview = args.dry_run or bool(args.to)
+    path, state = side_state(cfg, "fs.json")
+    lines, failures = fs_rule.act(cfg, Prometheus(cfg["prometheus_url"]), state, time.time(), run,
+                                  here=cfg["io_login_host"], preview=preview)  # fmt: skip
+    for line in lines:
+        if preview:
+            print(line)
+        else:
+            journal(line)
+    if not preview:
+        write_atomic(path, json.dumps(state), mode=0o600)
     if failures:
         raise RuntimeError("; ".join(failures))
 

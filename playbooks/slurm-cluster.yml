@@ -330,6 +330,13 @@
   tags:
     - io-usage
 
+- name: Count what each job and login asks of the shared filesystems
+  import_playbook: slurm-cluster/fs-usage.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - fs-usage
+
 - name: Report the facts of each host its alerts state
   import_playbook: slurm-cluster/host-evidence.yml
   vars:
@@ -682,6 +689,13 @@
     deepops_phase: remove
   tags:
     - io-usage
+
+- name: Remove the shared filesystems' counters where they are no longer wanted
+  import_playbook: slurm-cluster/fs-usage.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - fs-usage
 
 - name: Remove the host evidence where it is no longer wanted
   import_playbook: slurm-cluster/host-evidence.yml

@@ -972,6 +972,8 @@ DASHBOARDS = {
         "노드별, 사용자별, 잡별(**Top jobs by disk time (estimated)**).",
         "Disks": "각 노드의 디스크를 누가 얼마나 읽고 쓰는지: 잡 밖의 로그인별, 그리고 I/O를 기다리는 시간.",
     },
+    "shared-filesystems": "공유 파일시스템(NFS, Storage Scale)에서 잡별, 사용자별, 노드별로 얼마나 읽고 쓰는지와 "
+    "파일을 열고 찾고 만드는 작업 수, 그 작업이 걸린 시간. 위쪽의 **Filesystem**에서 파일시스템을 고릅니다.",
     "node-exporter-hosts": "모든 호스트의 자세한 수치(CPU, 메모리, 디스크, 네트워크). 위쪽의 **nodename**에서 "
     "호스트를 고릅니다.",
 }

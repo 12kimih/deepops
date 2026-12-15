@@ -255,6 +255,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | enroot | enroot | `4.2.1` | 21 requirements | `check-tool` (containers E5, 2027-01-05 other)<br>`credentials` (containers E2, 2026-12-31 user) |
 | fail2ban | fail2ban | `1.1.1` | 11 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
+| fs_usage | bpftrace | `rocky-9` | 6 requirements |  |
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
 | gpu_operator | GPU Operator driver | `620.70.10` | pending |  |
 | grafana | Grafana | `13.4.0` | 9 requirements | `provisioning-folders-claim` (monitoring Grafana unverified claim (provisioning and folders), 2027-01-05 other) |

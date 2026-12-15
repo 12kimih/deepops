@@ -1,0 +1,21 @@
+---
+# fs_usage -- what each Slurm job, each login and each service on a host asks of its
+# network and parallel filesystems, by filesystem and operation (bytes read and written;
+# reads, writes, opens, closes, getattrs, readdirs, lookups, creates, removes, renames,
+# setattrs, fsyncs), and how long the operations took on the host: a bpftrace program on
+# the kernel's VFS (files/fs-usage.bt) run by cluster_tools.fs_usage, as node_exporter
+# textfile counters, labelled with the job's id, user, account and partition. The
+# attribution beside each filesystem's own totals (NFS: node_exporter's mountstats;
+# IBM Storage Scale: mmpmon, roles/io_usage). docs/slurm-cluster/io-fairness.md.
+# Before the first deploy run playbooks/slurm-cluster/fs-usage-probe.yml on one host.
+
+# present or absent (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components.
+fs_usage_state: present
+
+# The filesystem types counted: fs_usage_filesystems (roles/fs_usage_defaults, which
+# the probe reads too).
+
+# How long the series of a job, a login or a service stay after its cgroup went, with
+# its final totals (seconds): long enough for Prometheus to read them.
+fs_usage_grace_seconds: 600

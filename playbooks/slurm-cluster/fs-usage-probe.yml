@@ -1,0 +1,101 @@
+---
+# The filesystem probe's first run, observation only (roles/fs_usage): bpftrace runs the
+# role's program (roles/fs_usage/files/fs-usage.bt) for a minute on one host and the run
+# history keeps what it printed, with the CPU time it took. It starts no unit and leaves
+# no file behind (the program's copy goes when the play ends); bpftrace itself is
+# installed where it is missing (Rocky Linux's package, as the deploy installs it: on a
+# node booted from an image it is gone at the next boot). bpftrace stops on SIGINT,
+# detaching every probe, and prints its maps.
+#   uv run ansible-playbook -l <one host> playbooks/slurm-cluster/fs-usage-probe.yml
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  gather_facts: false
+  vars:
+    fs_usage_probe_seconds: 60
+  roles:
+    - role: fs_usage_defaults  # fs_usage_filesystems
+  tasks:
+    # The program's parameters are the collector's (cluster_tools.fs_usage): the job
+    # level, then the magic of each type watched.
+    - name: Work out the program's parameters
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - "import sys; from cluster_tools import fs_usage; print(' '.join(map(str, [fs_usage.LEVEL] + fs_usage.magics(sys.argv[1].split()))))"
+          - "{{ fs_usage_filesystems | join(' ') }}"
+      environment:
+        PYTHONPATH: "{{ playbook_dir }}/../../roles/cluster_tools_lib/files"
+      changed_when: false
+      register: fs_usage_probe_params
+
+    - name: Refuse more than one host (a first run watches one)
+      ansible.builtin.assert:
+        that: ansible_play_hosts_all | length == 1
+        fail_msg: "Limit the probe to one host (-l <host>): it has {{ ansible_play_hosts_all | length }}."
+        quiet: true
+      run_once: true
+
+    - name: Refuse a kernel without BTF
+      check_mode: false
+      ansible.builtin.command: test -e /sys/kernel/btf/vmlinux
+      changed_when: false
+
+    - name: Install bpftrace
+      repo_package:
+        name: bpftrace
+        state: present
+
+    - name: Say the kernel and bpftrace
+      check_mode: false
+      ansible.builtin.command: /usr/bin/bpftrace --info
+      changed_when: false
+      register: fs_usage_probe_info
+
+    - name: Probe
+      block:
+        - name: Make a directory for the program's copy
+          check_mode: false
+          ansible.builtin.tempfile:
+            state: directory
+            suffix: .fs-usage-probe
+          register: fs_usage_probe_dir
+
+        - name: Copy the program
+          check_mode: false
+          ansible.builtin.copy:
+            src: ../../roles/fs_usage/files/fs-usage.bt
+            dest: "{{ fs_usage_probe_dir.path }}/fs-usage.bt"
+            mode: "0600"
+
+        - name: Run the program for a while, with its CPU time
+          check_mode: false
+          ansible.builtin.shell: |
+            set -o pipefail
+            TIMEFORMAT='bpftrace cpu: %U s user, %S s system, %R s elapsed'
+            time timeout --signal=INT --kill-after=30 {{ fs_usage_probe_seconds }} \
+              /usr/bin/bpftrace -q {{ fs_usage_probe_dir.path }}/fs-usage.bt {{ fs_usage_probe_params.stdout }}
+          args:
+            executable: /bin/bash
+          changed_when: false
+          register: fs_usage_probe_run
+      always:
+        - name: Remove the program's copy
+          check_mode: false
+          ansible.builtin.file:
+            path: "{{ fs_usage_probe_dir.path }}"
+            state: absent
+          when: fs_usage_probe_dir.path is defined
+
+    - name: What the probe printed (also in the run history)
+      ansible.builtin.debug:
+        msg: "{{ fs_usage_probe_info.stdout_lines + fs_usage_probe_run.stdout_lines + fs_usage_probe_run.stderr_lines }}"
+
+    - name: Refuse a probe that printed nothing (bpftrace did not compile or attach the program)
+      ansible.builtin.assert:
+        that: "'fs-usage end' in fs_usage_probe_run.stdout"
+        fail_msg: "The program never printed its totals: read its errors above."
+        quiet: true

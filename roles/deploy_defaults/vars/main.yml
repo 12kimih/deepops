@@ -233,6 +233,12 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_monitoring and slurm_enable_nfsd_usage }}", group: slurm-nfs}
     needs: [node_exporter]
+  # What each job, login and service asks of the network filesystems, on every host.
+  fs_usage:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_monitoring and slurm_enable_fs_usage }}", group: slurm-cluster}
+    needs: [node_exporter]
   # iocost on the NFS servers' disks, from the site's measured models.
   io_fairness:
     user: false

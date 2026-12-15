@@ -1,0 +1,202 @@
+---
+# What each job, login and service asks of the network and parallel filesystems
+# (roles/fs_usage: fs_usage_*, by the kernel's VFS on every host), how long the
+# operations take, and Storage Scale's own sign of a filesystem keeping its clients
+# waiting (roles/io_usage: io_usage_scale_*waiter*). Measured for every source and kept
+# low in labels for the retention: a job's series hold its id, a person's, an account's,
+# a node's and a filesystem's do not. docs/slurm-cluster/io-fairness.md, "Shared
+# filesystems by job and person".
+groups:
+  - name: fs-usage
+    rules:
+      # Each job's rates on each filesystem, by operation and direction, labelled with
+      # the job (job_id, user, account, partition) and its node.
+      - record: job_mount_op:fs_ops:rate5m
+        expr: |
+          sum by (host, job_id, user, account, partition, mountpoint, fstype, op) (
+            rate(fs_usage_operations_total{scope="job", mountpoint!=""}[5m])
+          )
+      - record: job_mount_direction:fs_bytes:rate5m
+        expr: |
+          label_replace(
+            sum by (host, job_id, user, account, partition, mountpoint, fstype) (
+              rate(fs_usage_read_bytes_total{scope="job", mountpoint!=""}[5m])
+            ),
+            "direction", "read", "", ""
+          )
+          or
+          label_replace(
+            sum by (host, job_id, user, account, partition, mountpoint, fstype) (
+              rate(fs_usage_written_bytes_total{scope="job", mountpoint!=""}[5m])
+            ),
+            "direction", "write", "", ""
+          )
+      # Each person's logins on each host, the same way.
+      - record: host_user_mount_op:fs_login_ops:rate5m
+        expr: |
+          sum by (host, user, mountpoint, fstype, op) (
+            rate(fs_usage_operations_total{scope="login", mountpoint!=""}[5m])
+          )
+      - record: host_user_mount_direction:fs_login_bytes:rate5m
+        expr: |
+          label_replace(
+            sum by (host, user, mountpoint, fstype) (rate(fs_usage_read_bytes_total{scope="login", mountpoint!=""}[5m])),
+            "direction", "read", "", ""
+          )
+          or
+          label_replace(
+            sum by (host, user, mountpoint, fstype) (rate(fs_usage_written_bytes_total{scope="login", mountpoint!=""}[5m])),
+            "direction", "write", "", ""
+          )
+      # Every source on each node (jobs, logins, services, the rest), and the cluster's:
+      # the totals the shares are of.
+      - record: host_mount_op:fs_ops:rate5m
+        expr: sum by (host, mountpoint, fstype, op) (rate(fs_usage_operations_total{mountpoint!=""}[5m]))
+      - record: host_mount_direction:fs_bytes:rate5m
+        expr: |
+          label_replace(
+            sum by (host, mountpoint, fstype) (rate(fs_usage_read_bytes_total{mountpoint!=""}[5m])),
+            "direction", "read", "", ""
+          )
+          or
+          label_replace(
+            sum by (host, mountpoint, fstype) (rate(fs_usage_written_bytes_total{mountpoint!=""}[5m])),
+            "direction", "write", "", ""
+          )
+      - record: mount_op:fs_ops:rate5m
+        expr: sum by (mountpoint, fstype, op) (host_mount_op:fs_ops:rate5m)
+      - record: mount_direction:fs_bytes:rate5m
+        expr: sum by (mountpoint, fstype, direction) (host_mount_direction:fs_bytes:rate5m)
+      # By person (their jobs on every node, their logins on every host, apart), by
+      # account and partition (jobs): what the review sets levels from, kept without a
+      # job's id.
+      - record: user_source_mount_op:fs_ops:rate5m
+        expr: |
+          label_replace(sum by (user, mountpoint, fstype, op) (job_mount_op:fs_ops:rate5m), "source", "job", "", "")
+          or
+          label_replace(sum by (user, mountpoint, fstype, op) (host_user_mount_op:fs_login_ops:rate5m), "source", "login", "", "")
+      - record: user_source_mount_direction:fs_bytes:rate5m
+        expr: |
+          label_replace(sum by (user, mountpoint, fstype, direction) (job_mount_direction:fs_bytes:rate5m), "source", "job", "", "")
+          or
+          label_replace(sum by (user, mountpoint, fstype, direction) (host_user_mount_direction:fs_login_bytes:rate5m), "source", "login", "", "")
+      - record: account_partition_mount_op:fs_ops:rate5m
+        expr: sum by (account, partition, mountpoint, fstype, op) (job_mount_op:fs_ops:rate5m)
+      - record: account_partition_mount_direction:fs_bytes:rate5m
+        expr: sum by (account, partition, mountpoint, fstype, direction) (job_mount_direction:fs_bytes:rate5m)
+      # The mean time an operation took on each node: what everyone on it waits. The
+      # metadata operations (all but read and write) together: their time does not grow
+      # with a transfer's size, so it reads the filesystem's responsiveness.
+      - record: host_mount_op:fs_op_seconds:mean5m
+        expr: |
+          sum by (host, mountpoint, fstype, op) (rate(fs_usage_operation_seconds_total{mountpoint!=""}[5m]))
+          / (host_mount_op:fs_ops:rate5m > 0)
+      - record: host_mount:fs_meta_seconds:mean5m
+        expr: |
+          sum by (host, mountpoint, fstype) (rate(fs_usage_operation_seconds_total{mountpoint!="", op!~"read|write"}[5m]))
+          / (sum by (host, mountpoint, fstype) (host_mount_op:fs_ops:rate5m{op!~"read|write"}) > 0)
+      # Storage Scale's waiting threads on each node, the longest in the last 5 minutes.
+      - record: host:scale_longest_waiter_seconds:max5m
+        expr: max by (host) (max_over_time(io_usage_scale_longest_waiter_seconds[5m]))
+      # A node is slow on a filesystem while its metadata operations take
+      # deepops_fs_slow_seconds or more on average, or (Storage Scale) its daemon has had a
+      # thread waiting deepops_fs_waiter_seconds or more (published on the Prometheus host
+      # from slurm_usage_report_fs_slow_ms and slurm_usage_report_fs_waiter_seconds).
+      - record: host_mount:fs_slow
+        expr: |
+          (host_mount:fs_meta_seconds:mean5m >= scalar(max(deepops_fs_slow_seconds))) * 0 + 1
+          or
+          (
+            max by (host, mountpoint, fstype) (host_mount_op:fs_ops:rate5m{fstype="gpfs"}) * 0 + 1
+            and on (host) (host:scale_longest_waiter_seconds:max5m >= scalar(max(deepops_fs_waiter_seconds)))
+          )
+      - record: mount:fs_slow_hosts:count
+        expr: count by (mountpoint) (host_mount:fs_slow)
+      # Each source's share of a filesystem's load, cluster-wide, on two measures: its
+      # bytes (read and written) over everyone's, and its metadata operations over
+      # everyone's. A job is one source across its nodes; a person's logins one source on
+      # each host (the rule ends processes on the host they run on).
+      - record: source_mount_measure:fs_share:ratio5m
+        expr: |
+          label_replace(
+            label_replace(
+              sum by (job_id, user, account, partition, mountpoint) (job_mount_direction:fs_bytes:rate5m{job_id!=""})
+              / on (mountpoint) group_left () (sum by (mountpoint) (mount_direction:fs_bytes:rate5m) > 0),
+              "source", "job", "", ""),
+            "measure", "bytes", "", "")
+          or
+          label_replace(
+            label_replace(
+              sum by (job_id, user, account, partition, mountpoint) (job_mount_op:fs_ops:rate5m{job_id!="", op!~"read|write"})
+              / on (mountpoint) group_left () (sum by (mountpoint) (mount_op:fs_ops:rate5m{op!~"read|write"}) > 0),
+              "source", "job", "", ""),
+            "measure", "meta", "", "")
+          or
+          label_replace(
+            label_replace(
+              sum by (host, user, mountpoint) (host_user_mount_direction:fs_login_bytes:rate5m)
+              / on (mountpoint) group_left () (sum by (mountpoint) (mount_direction:fs_bytes:rate5m) > 0),
+              "source", "login", "", ""),
+            "measure", "bytes", "", "")
+          or
+          label_replace(
+            label_replace(
+              sum by (host, user, mountpoint) (host_user_mount_op:fs_login_ops:rate5m{op!~"read|write"})
+              / on (mountpoint) group_left () (sum by (mountpoint) (mount_op:fs_ops:rate5m{op!~"read|write"}) > 0),
+              "source", "login", "", ""),
+            "measure", "meta", "", "")
+      - record: mount_measure:fs_load:rate5m
+        expr: |
+          label_replace(sum by (mountpoint) (mount_direction:fs_bytes:rate5m), "measure", "bytes", "", "")
+          or
+          label_replace(sum by (mountpoint) (mount_op:fs_ops:rate5m{op!~"read|write"}), "measure", "meta", "", "")
+      # The share the rule judges by: the larger of the two, each counted only while the
+      # cluster's load on it is at deepops_fs_min_bytes or deepops_fs_min_meta_ops a
+      # second or more (a share of next to nothing holds nobody).
+      - record: source_mount:fs_share:ratio5m
+        expr: |
+          max without (measure) (
+            source_mount_measure:fs_share:ratio5m
+            and on (mountpoint, measure) (
+              mount_measure:fs_load:rate5m{measure="bytes"} >= scalar(max(deepops_fs_min_bytes))
+              or mount_measure:fs_load:rate5m{measure="meta"} >= scalar(max(deepops_fs_min_meta_ops))
+            )
+          )
+      - record: source_mount:fs_share:avg15m
+        expr: avg_over_time(source_mount:fs_share:ratio5m[15m])
+      # The filesystem rule's judgement (cluster_tools.usage_report --fs; on report or
+      # off, it is recorded all the same, so the levels can be read against it): a source
+      # is the largest on a filesystem, at deepops_fs_heavy_share of its load or more over
+      # the last 15 minutes, while deepops_fs_heavy_slow_nodes nodes or more (one where
+      # it is not published) were slow on it in those minutes. The value is the share.
+      - record: source_mount:fs_share:heavy
+        expr: |
+          (source_mount:fs_share:avg15m >= scalar(max(deepops_fs_heavy_share)))
+          and (source_mount:fs_share:avg15m == on (mountpoint) group_left () max by (mountpoint) (source_mount:fs_share:avg15m))
+          and on (mountpoint) (max_over_time(mount:fs_slow_hosts:count[15m]) >= scalar(max(deepops_fs_heavy_slow_nodes) or vector(1)))
+      - alert: FsUsageStale
+        expr: time() - fs_usage_last_success_timestamp_seconds > 300
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Filesystem usage on {{ $labels.host }} has not been counted for 5 minutes"
+          description: >-
+            What each job and login on the host asks of the network filesystems is not
+            known: `journalctl -u fs-usage` on the host (bpftrace could not attach, stopped
+            printing, or exited).
+          # evidence: stale('fs-usage')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(fs-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/shared-filesystems?"
+      - alert: FsUsageNeverReported
+        expr: |
+          count by (instance, host) (node_systemd_unit_state{name="fs-usage.service"})
+          unless on (instance) fs_usage_last_success_timestamp_seconds
+        for: 30m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Filesystem usage on {{ $labels.host }} has reported nothing for 30 minutes"
+          description: "`journalctl -u fs-usage` on the host: bpftrace failed to compile or attach the program, or it removed its counts when it stopped."
+          # evidence: never('fs-usage')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(fs-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/shared-filesystems?"

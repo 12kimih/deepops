@@ -62,6 +62,10 @@ slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
 # after its cancel. No models, no rule.
 slurm_usage_report_io_schedule: "*:0/5"
 
+# The filesystem rule's run (systemd OnCalendar, every 5 minutes; installed only while
+# one of slurm_usage_report_fs_cancel_jobs and _fs_end_processes is not off).
+slurm_usage_report_fs_schedule: "*:0/5"
+
 # The SSH rate notices (systemd OnCalendar, every 5 minutes; roles/ssh_rate, while
 # slurm_enable_ssh_rate is on): a person whose new logins are refused gets a DM when it
 # starts, and again only after no block of theirs was seen for 15 minutes; the warning

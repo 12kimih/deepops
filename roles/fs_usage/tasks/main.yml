@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: fs_usage_state in ['present', 'absent', 'kept']
+    fail_msg: "fs_usage_state must be present, absent or kept, not {{ fs_usage_state }}."
+    quiet: true
+
+- name: "Make fs_usage {{ fs_usage_state }}"
+  ansible.builtin.include_tasks: "{{ fs_usage_state }}.yml"
+  when: fs_usage_state != 'kept'

@@ -210,6 +210,25 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_usage_report_io_cancel_jobs: enforce
 #slurm_usage_report_io_end_processes: enforce
 
+# --- Shared filesystems by job and person (roles/fs_usage) ------------------------
+# What each job, login and service asks of NFS, Storage Scale and Lustre, by operation,
+# on every host (a bpftrace program on the VFS; run
+# playbooks/slurm-cluster/fs-usage-probe.yml on one host first). The filesystem rule
+# judges in Prometheus whatever its modes; set the levels from a week or two of the
+# Shared filesystems dashboard, then report, then enforce
+# (docs/slurm-cluster/io-fairness.md, "Shared filesystems by job and person").
+#slurm_enable_fs_usage: false
+#fs_usage_filesystems: [nfs, nfs4, gpfs, lustre]
+#slurm_usage_report_fs_share: 0.5
+#slurm_usage_report_fs_min_bytes_per_second: 104857600
+#slurm_usage_report_fs_min_meta_per_second: 1000
+#slurm_usage_report_fs_slow_nodes: 1
+#slurm_usage_report_fs_slow_ms: 100
+#slurm_usage_report_fs_waiter_seconds: 30
+#slurm_usage_report_fs_minutes: 15
+#slurm_usage_report_fs_cancel_jobs: "off"
+#slurm_usage_report_fs_end_processes: "off"
+
 # AI coding agents (roles/ai_agent_rules): the site's agent rules file (Markdown
 # starting with <!-- cluster-agent-rules -->), installed for Claude Code
 # (/etc/claude-code/CLAUDE.md) and Codex (/etc/codex/requirements.toml); users' own

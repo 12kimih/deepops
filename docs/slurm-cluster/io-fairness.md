@@ -38,8 +38,9 @@ each filesystem, in bytes, requests, opens and directory reads
 and counts what each login's processes read and wrote through system calls
 (`io_usage_login_syscall_{read,written}_bytes_total{user}`), as it does each job's. A
 job's or a login's part of a node's traffic is then its part of those calls. The disk
-time below is worked out for NFS exports alone: a site on Storage Scale collects these
-first and sets its limits from what it measured.
+time below is worked out for NFS exports alone; what each job and login asks of Storage
+Scale, Lustre or NFS, metadata included, is "Shared filesystems by job and person"
+below.
 
 ## Disk time, the one measure
 
@@ -251,6 +252,135 @@ printed in the run history:
 ```bash
 uv run ansible-playbook -l <nfs server> playbooks/slurm-cluster/nfsd-usage-probe.yml
 ```
+
+## Shared filesystems by job and person
+
+The disk-time measure above is NFS's: it needs the server's disk and its model. A
+parallel filesystem (IBM Storage Scale, Lustre) has no one disk to model, and the
+kernel's cgroup `io.stat` never sees it (its client does its own I/O, outside the block
+layer of the node). `roles/fs_usage` (off by default, `slurm_enable_fs_usage`, on every
+host of `slurm-cluster`: nodes and logins) measures what each source asks of every
+network and parallel filesystem the same way, by the kernel's VFS, which every one of
+them is reached through:
+
+- A bpftrace program (`roles/fs_usage/files/fs-usage.bt`) attaches to the VFS functions
+  by their BTF (fentry and fexit: no kprobe, no kernel headers) and, for a file on a
+  filesystem of the kinds `fs_usage_filesystems` names (`nfs`, `nfs4`, `gpfs`,
+  `lustre` by default; a filesystem's kind is its superblock's magic number), counts per
+  cgroup and device: reads and writes (calls and bytes), opens, closes, getattrs
+  (stat), readdirs, lookups the dentry cache did not answer, creates (files,
+  directories, links), removes, renames, setattrs and fsyncs, with the time each took.
+  A file on any other filesystem costs one comparison.
+- `cluster_tools.fs_usage` turns a cgroup into its source every 30 seconds: a Slurm job
+  (its job cgroup; the job id from `scontrol listpids`, the user, account and partition
+  from `squeue`), a person's logins (their user slice: one source a person and host),
+  a system service, or the rest; and a device into its mount point. It writes
+  `fs_usage_{read,written}_bytes_total`, `fs_usage_operations_total{op}` with
+  `{scope, cgroup, job_id, user, account, partition, mountpoint, fstype}`, and each
+  node's `fs_usage_operation_seconds_total{mountpoint, fstype, op}`.
+
+What it does not see: I/O through `mmap` (page faults on a mapped file), `io_uring`
+and kernel AIO. Storage Scale's own count of the node (`io_usage_scale_*`, mmpmon,
+above) sits beside it on the dashboard, so the part no source is named for shows as
+the gap. Reads served from the client's cache count as reads: the measure is what a
+process asked, the load it puts on the client and, for metadata, mostly on the
+filesystem's servers.
+
+Storage Scale says itself when it keeps its clients waiting: `roles/io_usage` also
+writes how many of the node's daemon threads wait and the longest wait
+(`io_usage_scale_waiters`, `io_usage_scale_longest_waiter_seconds`, from
+`mmdiag --waiters`, which reads the daemon's state and changes nothing).
+
+### Why this measure
+
+| Way | What it gives | Why not |
+|-----|---------------|---------|
+| VFS by bpftrace (this) | every filesystem's bytes and each metadata operation by cgroup, with their time | needs BTF (Rocky 9's kernel has it) and bpftrace |
+| `/proc/<pid>/io` sums | bytes and read/write calls per process, any filesystem together | no metadata operations (stat, readdir, open), no filesystem; a process that exits between two reads is lost |
+| cgroup `io.stat` | block I/O per cgroup | sees no network or parallel filesystem |
+| mmpmon `fs_io_s` | the node's own count per filesystem | per node only: no job, no person |
+| Storage Scale per-job accounting | not in the client 5.2.3 | |
+
+The metadata a job asks for is what loads a parallel filesystem's metadata servers
+(a `find` or millions of small files), so a measure without it misses the usual cause.
+One measure for every kind of filesystem: NFS is one magic number of the program.
+The NFS disk-time rule above stays until the program has run on its hosts; its job
+split by system calls (`io_usage_job_*_syscalls_total`) and the logins' system-call
+bytes on Storage Scale (`io_usage_login_syscall_*`) are what this measure replaces
+once it has.
+
+### Its cost
+
+A VFS call on a file of another filesystem costs the program's entry and exit and one
+comparison, about 0.1 to 0.2 microseconds with the trampolines; on a measured one a
+hash update in per-CPU maps as well. A node at 200,000 read and write calls a second
+(the busiest of one cluster's nodes over two days, `io_usage_job_*_syscalls_total`;
+most nodes do a few thousand) spends about 0.02 to 0.05 of one CPU on them, the other
+operations at most as much again. The maps hold 8192 keys each (cgroup, device, operation), about 7 MB each on a
+112-CPU node; the collector starts bpftrace again before they fill. bpftrace compiles
+the program when it starts, a few seconds of one CPU and a few hundred MB, then idles.
+The unit is held to half a CPU and 1 GiB (`CPUQuota`, `MemoryMax`). The package
+(`bpftrace`, with its LLVM) is about 200 MB on disk, in memory on a node that boots a
+stateless image.
+
+Probe one host first: the probe playbook installs bpftrace where it is missing, runs
+the program for 60 seconds and keeps in the run history what it counted and the CPU
+time bpftrace took (its compile and its reads of the maps; the probes' own cost is in
+the tasks they count, the estimate above). It starts no unit and leaves no file:
+
+```bash
+uv run ansible-playbook -l <one host> playbooks/slurm-cluster/fs-usage-probe.yml
+```
+
+### Labels and retention
+
+A job's series carry its id; the recording rules (`roles/prometheus/files/rules/fs-usage.yml`)
+keep the same rates without it, by person and source, by account and partition, by
+node and by filesystem, so a review over weeks reads small series. A job's own rates
+stay for the retention (`prometheus_retention_time`, and `prometheus_retention_size`
+whichever comes first: check that the size holds the review's weeks).
+
+### Setting the levels
+
+Grafana's **Shared filesystems** dashboard shows, by filesystem: each node's bytes and
+the operations by kind, each node's mean operation time and the Storage Scale waiters,
+the p50, p95, p99 and largest of the jobs', people's and nodes' rates at each moment,
+each job's peak over the time range, each account and partition's mean, and who was
+the largest while nodes were slow.
+
+Prometheus judges, each minute, which source holds a filesystem
+(`source_mount:fs_share:heavy`): the largest on it, at `slurm_usage_report_fs_share` of
+its load or more over 15 minutes (its bytes or its metadata operations, whichever share
+is larger, each counted only while the cluster's load is at
+`slurm_usage_report_fs_min_bytes_per_second` or `_fs_min_meta_per_second`), while
+`slurm_usage_report_fs_slow_nodes` nodes or more were slow on it (their metadata
+operations at `slurm_usage_report_fs_slow_ms` or more on average, or a Storage Scale
+waiter at `slurm_usage_report_fs_waiter_seconds`). It is recorded whatever the rule
+does. After a week or two of the site's own load:
+
+1. On the dashboard, over the whole range, read the nodes' mean metadata time and the
+   waiters at the moments people complained, and on a quiet day: set
+   `slurm_usage_report_fs_slow_ms` and `_fs_waiter_seconds` between the two.
+2. Read the largest sources while nodes were slow, and the jobs' p99 and peaks: set
+   `slurm_usage_report_fs_share` so it names the ones an operator would have stopped,
+   and the minimum loads under what the cluster does when it is slow.
+3. Deploy the monitoring (the levels are published on the Prometheus host), read
+   `source_mount:fs_share:heavy` for a few days, then set
+   `slurm_usage_report_fs_cancel_jobs` and `_fs_end_processes` to `report`
+   (`playbooks/slurm-cluster/slurm-usage-report.yml`).
+
+### The rule (off by default)
+
+`cluster_tools.usage_report --fs` (`cluster_tools.fs_rule`, every 5 minutes, installed
+only while one of its modes is not `off`) acts on a source held
+`slurm_usage_report_fs_minutes` in a row: a job is marked `fs-heavy` in its
+AdminComment and cancelled; a person's logins on the host the report runs on lose the
+one process with a file on the filesystem that did the most of the measure it was held
+by, over 5 seconds (its system-call bytes, or its read and write calls for metadata:
+the kernel counts no stat by process, so this is an estimate); a login on another host
+is said, not ended. On `report` the journal says once what it would end. Nobody is told
+by DM, and the rule is not in `usage`'s rules yet: announcing it (its title, its page
+in the user docs, its DM) comes with turning it on.
 
 ## NFS latency
 

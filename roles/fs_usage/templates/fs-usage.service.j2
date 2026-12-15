@@ -1,0 +1,26 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Count what each job, login and service asks of the network filesystems
+# The filesystems it watches are mounted by then; one mounted later is counted from its
+# first operation.
+After=remote-fs.target
+# It runs cluster_tools: a new release of the package restarts it (roles/cluster_tools_lib).
+X-Imports-Cluster-Tools=yes
+
+[Service]
+Type=simple
+# The directory may sit on /run, which is empty after a boot.
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _fs_usage_command }} {{ _fs_usage_config }}
+# It exits when bpftrace exits or stops printing (and removes its counts): start again.
+Restart=on-failure
+RestartSec=60
+Nice=10
+# bpftrace compiles the program with LLVM at start (and at each restart, when a map nears
+# its bound): a few seconds of a core, a few hundred MB; then it reads its maps every
+# 30 seconds. The probes themselves run in the kernel, in the tasks they count.
+CPUQuota=50%
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

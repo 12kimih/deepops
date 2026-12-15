@@ -130,6 +130,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `node_recovery` | `node_recovery` | `slurm_enable_node_recovery` | the first `slurm-master` | - | with its switch |
 | `energy_ledger` | `energy_ledger` | `slurm_enable_energy_ledger`, `slurm_enable_monitoring` | the first `slurm-master` | - | with its switch |
 | `nfsd_usage` | `nfsd_usage` | `slurm_enable_monitoring`, `slurm_enable_nfsd_usage` | `slurm-nfs` | `node_exporter` | with its switch |
+| `fs_usage` | `fs_usage` | `slurm_enable_fs_usage`, `slurm_enable_monitoring` | `slurm-cluster` | `node_exporter` | with its switch |
 | `io_fairness` | `io_fairness` | `slurm_enable_io_fairness` | `slurm-nfs` | - | with its switch |
 | `job_notice` | `job_notice` | `slurm_enable_job_notices` | `slurm-master` | - | with its switch |
 | `submit_holds` | `submit_holds` | `slurm_enable_submit_holds` | `slurm-master` | - | with its switch |

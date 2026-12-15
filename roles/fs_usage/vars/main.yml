@@ -1,0 +1,28 @@
+---
+_fs_usage_command: /usr/local/libexec/fs-usage
+_fs_usage_config: "{{ cluster_tools_lib_config_dir }}/fs-usage.json"
+_fs_usage_program: /usr/local/share/fs-usage/fs-usage.bt
+_fs_usage_textfile: "{{ node_exporter_prom_dir }}/fs-usage.prom"
+_fs_usage_state_file: /var/lib/fs-usage/state.json
+_fs_usage_units: [fs-usage.service]
+# Rocky Linux's bpftrace runs the program (AppStream). It is not an item of the record:
+# another tool may use it, and the role never removes a package it did not bring alone.
+_fs_usage_package: bpftrace
+# What this component installs, for its record (roles/component_record).
+fs_usage_items: >-
+  {{ ['unit:fs-usage.service']
+     + _fs_usage_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+     + ['file:' ~ _fs_usage_command, 'file:' ~ _fs_usage_config, 'file:' ~ _fs_usage_program,
+        'dir:' ~ (_fs_usage_program | dirname), 'file:' ~ _fs_usage_textfile,
+        'file:' ~ _fs_usage_state_file, 'dir:' ~ (_fs_usage_state_file | dirname),
+        'file:' ~ cluster_tools_lib_config_records ~ '/fs_usage.json'] }}
+_fs_usage_cfg:
+  bpftrace: /usr/bin/bpftrace
+  program: "{{ _fs_usage_program }}"
+  textfile: "{{ _fs_usage_textfile }}"
+  state_file: "{{ _fs_usage_state_file }}"
+  filesystems: "{{ fs_usage_filesystems }}"
+  grace_seconds: "{{ fs_usage_grace_seconds | int }}"
+  # Which job each job cgroup is, and its account and partition: the Slurm install's commands.
+  scontrol: "{{ slurm_install_prefix }}/bin/scontrol"
+  squeue: "{{ slurm_install_prefix }}/bin/squeue"

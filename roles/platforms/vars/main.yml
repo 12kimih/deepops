@@ -22,6 +22,7 @@ deepops_platforms:
     release: noble
     image: "geerlingguy/docker-ubuntu2404-ansible:latest@sha256:01adc699145ab47eb196b5aa7b056af80548502f8bc99e230afcffb6700cac3d"
     pending:
+      - fs_usage
       - miniforge
       - openhpc_software
       - storage_scale_client
@@ -61,6 +62,7 @@ deepops_platforms:
       - enroot
       - facts
       - fail2ban
+      - fs_usage
       - gpu_diag_idle
       - grafana
       - home_links
@@ -216,6 +218,7 @@ deepops_platforms:
       - docker_socket_group
       - easy-build
       - egress_policy
+      - fs_usage
       - home_links
       - ingress_policy
       - k8s-internal-container-registry

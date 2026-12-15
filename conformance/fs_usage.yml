@@ -1,0 +1,92 @@
+---
+# The per-cgroup filesystem measure (roles/fs_usage): Rocky Linux 9's bpftrace 0.23.5
+# runs deepops' program on the VFS functions of Rocky Linux 9.7's kernel (5.14.0-611, as
+# CentOS Stream 9 tags it). The requirements come from bpftrace 0.23.5's manual and the
+# kernel's source of that tag, read for this record; nothing of it has run on a host yet
+# (playbooks/slurm-cluster/fs-usage-probe.yml is its first run).
+upstreams:
+  - name: bpftrace
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9]
+    roles: [fs_usage]
+    packages: {rocky-9: bpftrace}
+    upstream: 'git https://github.com/bpftrace/bpftrace v(\d+)\.(\d+)\.(\d+)'
+    release_notes: https://github.com/bpftrace/bpftrace/releases/tag/v0.23.5
+    documents:
+      - {url: "https://github.com/bpftrace/bpftrace/blob/v0.23.5/man/adoc/bpftrace.adoc", title: "bpftrace(8) of 0.23.5, the version Rocky Linux 9 AppStream ships (bpftrace-0.23.5-1.el9)", read: 2026-12-15}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/read_write.c", title: "CentOS Stream 9 kernel-5.14.0-611.el9 fs/read_write.c", read: 2026-12-15}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/splice.c", title: "CentOS Stream 9 kernel-5.14.0-611.el9 fs/splice.c", read: 2026-12-15}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/open.c", title: "CentOS Stream 9 kernel-5.14.0-611.el9 fs/open.c", read: 2026-12-15}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/file.c", title: "CentOS Stream 9 kernel-5.14.0-611.el9 fs/file.c", read: 2026-12-15}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/namei.c", title: "CentOS Stream 9 kernel-5.14.0-611.el9 fs/namei.c", read: 2026-12-15}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/stat.c", title: "CentOS Stream 9 kernel-5.14.0-611.el9 fs/stat.c", read: 2026-12-15}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/readdir.c", title: "CentOS Stream 9 kernel-5.14.0-611.el9 fs/readdir.c", read: 2026-12-15}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/sync.c", title: "CentOS Stream 9 kernel-5.14.0-611.el9 fs/sync.c", read: 2026-12-15}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/attr.c", title: "CentOS Stream 9 kernel-5.14.0-611.el9 fs/attr.c", read: 2026-12-15}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/include/linux/fs.h", title: "CentOS Stream 9 kernel-5.14.0-611.el9 include/linux/fs.h (FMODE_CREATED)", read: 2026-12-15}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/include/linux/kernfs.h", title: "CentOS Stream 9 kernel-5.14.0-611.el9 include/linux/kernfs.h (kernfs_ino)", read: 2026-12-15}
+      - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/include/uapi/linux/magic.h", title: "CentOS Stream 9 kernel-5.14.0-611.el9 include/uapi/linux/magic.h", read: 2026-12-15}
+      - {url: "https://github.com/lustre/lustre-release/blob/b2_15/lustre/include/uapi/linux/lustre/lustre_user.h", title: "Lustre b2_15 lustre_user.h (LL_SUPER_MAGIC)", read: 2026-12-15}
+    requirements:
+      - id: btf
+        text: '"fentry/fexit probes make use of BTF type information to derive the type of function arguments at compile time" (requires Kernel features: BTF): the kernel must publish /sys/kernel/btf/vmlinux.'
+        source: "https://github.com/bpftrace/bpftrace/blob/v0.23.5/man/adoc/bpftrace.adoc"
+        code: ["roles/fs_usage/tasks/present.yml#Refuse a kernel without BTF", "playbooks/slurm-cluster/fs-usage-probe.yml#Refuse a kernel without BTF"]
+        verdict: conforms
+      - id: map-keys
+        text: 'max_map_keys "is the maximum number of keys that can be stored in a map", default 4096, set in the program''s config block ("can only be placed at the top of the script"). The program sets 8192; the collector starts it again past three quarters of that in any map, since the keys of ended jobs stay until then.'
+        source: "https://github.com/bpftrace/bpftrace/blob/v0.23.5/man/adoc/bpftrace.adoc"
+        code: [roles/fs_usage/files/fs-usage.bt, roles/cluster_tools_lib/files/cluster_tools/fs_usage.py]
+        verdict: conforms
+      - id: per-cpu
+        text: 'count() and sum() use PER_CPU maps ("thread-safe, fast writes, slow reads"): the counts of many threads of one job on many CPUs are not lost, and each map takes its keys times the CPUs in kernel memory.'
+        source: "https://github.com/bpftrace/bpftrace/blob/v0.23.5/man/adoc/bpftrace.adoc"
+        code: [roles/fs_usage/files/fs-usage.bt]
+        verdict: conforms
+      - id: print-by-reference
+        text: '"Maps are printed by reference not by value": a print reads the map when user space handles it, so the program never clears what it prints; totals that only grow are read whole.'
+        source: "https://github.com/bpftrace/bpftrace/blob/v0.23.5/man/adoc/bpftrace.adoc"
+        code: [roles/fs_usage/files/fs-usage.bt]
+        verdict: conforms
+      - id: positional-default
+        text: '"If a parameter is used that was not provided, it will default to zero for numeric context": the program compares a superblock''s magic with $2 to $7, and fewer kinds watched leave the rest 0, no filesystem''s magic.'
+        source: "https://github.com/bpftrace/bpftrace/blob/v0.23.5/man/adoc/bpftrace.adoc"
+        code: [roles/fs_usage/files/fs-usage.bt, "roles/cluster_tools_lib/files/cluster_tools/fs_usage.py#MAGIC_SLOTS"]
+        verdict: conforms
+      - id: cgroup-id
+        text: 'The cgroup builtin is the "ID of the cgroup the current process belongs to" (cgroup v2), its kernfs node''s id; kernfs_ino gives that id as the inode number where ino_t is 64-bit, so the collector names a key by the directory of that inode under /sys/fs/cgroup.'
+        source: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/include/linux/kernfs.h"
+        code: ["roles/cluster_tools_lib/files/cluster_tools/fs_usage.py#def cgroups"]
+        verdict: conforms
+    assumptions:
+      - id: read-write-path
+        kind: other
+        text: 'read(2) and pread64(2) call vfs_read, readv(2) and preadv(2) vfs_readv, a splice or sendfile from a file vfs_splice_read, and writes alike vfs_write and vfs_writev, each returning the bytes moved. io_uring and AIO call the file''s read_iter and write_iter without them, and mmap pages pass no VFS call: not counted.'
+        source: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/read_write.c"
+        code: [roles/fs_usage/files/fs-usage.bt]
+      - id: open-path
+        text: 'vfs_open and finish_open (an atomic_open, as NFS has) both call do_dentry_open; an O_PATH open returns before the filesystem''s open; lookup_open sets FMODE_CREATED (0x100000) on a file it creates, before the open.'
+        kind: other
+        source: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/open.c"
+        code: [roles/fs_usage/files/fs-usage.bt]
+      - id: close-path
+        kind: other
+        text: 'close(2) and the closing of a process''s files at exit (close_files) call filp_close, which calls the file''s flush (NFS writes back there) and then drops the reference.'
+        source: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/file.c"
+        code: [roles/fs_usage/files/fs-usage.bt]
+      - id: metadata-path
+        kind: other
+        text: 'stat(2), fstat(2) and statx(2) call vfs_getattr; getdents iterate_dir; a path walk''s dentry cache miss __lookup_slow (the last component of an open is looked up in lookup_open, not there); mknod vfs_create or vfs_mknod, mkdir vfs_mkdir, symlink vfs_symlink, link vfs_link, unlink vfs_unlink, rmdir vfs_rmdir, rename vfs_rename (struct renamedata); chmod, chown, utimes and truncate notify_change; fsync, fdatasync and an O_SYNC write vfs_fsync_range.'
+        source: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/fs/namei.c"
+        code: [roles/fs_usage/files/fs-usage.bt]
+      - id: magic
+        kind: other
+        text: 'A superblock''s s_magic names its filesystem: NFS_SUPER_MAGIC 0x6969 (nfs and nfs4), CEPH_SUPER_MAGIC 0x00c36400, CIFS_SUPER_MAGIC 0xFF534D42, SMB2_SUPER_MAGIC 0xFE534D42, V9FS_MAGIC 0x01021997 (magic.h), LL_SUPER_MAGIC 0x0BD00BD0 (Lustre), and 0x47504653 for IBM Storage Scale (observed: stat -f -c %t on a 5.2.3 client).'
+        source: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/include/uapi/linux/magic.h"
+        code: ["roles/cluster_tools_lib/files/cluster_tools/fs_usage.py#MAGIC"]
+      - id: shipped-package
+        kind: other
+        text: Rocky Linux 9 AppStream ships bpftrace 0.23.5 (with bcc, llvm-libs and clang-libs); the role makes sure it is there and never removes it.
+        source: "observed: dnf info bpftrace, Rocky Linux 9.7 AppStream (2026-12-15)"
+        code: ["roles/fs_usage/vars/main.yml#_fs_usage_package"]

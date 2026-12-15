@@ -86,6 +86,10 @@ slurm_enable_io_fairness: false
 # program on nfsd (roles/nfsd_usage): the I/O rule's measured basis
 # (slurm_usage_report_io_basis). Run playbooks/slurm-cluster/nfsd-usage-probe.yml first.
 slurm_enable_nfsd_usage: false
+# What each job, login and service asks of the network and parallel filesystems (NFS,
+# IBM Storage Scale, Lustre), by operation, measured by a bpftrace program on the VFS on
+# every host (roles/fs_usage). Run playbooks/slurm-cluster/fs-usage-probe.yml on one host first.
+slurm_enable_fs_usage: false
 # The site's commands, shell defaults, login banner and per-user limits (roles/cluster_tools)
 slurm_install_cluster_tools: true
 slurm_enable_rsyslog_server: true

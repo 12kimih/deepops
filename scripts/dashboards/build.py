@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import gpu_nodes
+import shared_filesystems
 import slurm_gpu_allocation
 import slurm_scheduler
 import storage_io
@@ -19,7 +20,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deepops"))
 import cli  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-DASHBOARDS = [gpu_nodes, slurm_scheduler, slurm_gpu_allocation, storage_io, storage_person]
+DASHBOARDS = [
+    gpu_nodes,
+    slurm_scheduler,
+    slurm_gpu_allocation,
+    storage_io,
+    storage_person,
+    shared_filesystems,
+]
 
 
 def main(argv):

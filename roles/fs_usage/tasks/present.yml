@@ -1,0 +1,99 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: fs_usage
+    component_record_action: begin
+    component_record_items: "{{ fs_usage_items }}"
+
+# The program attaches to the kernel's VFS functions by their BTF (fentry, fexit). In a
+# node image /sys is the build server's: its nodes boot the image's kernel, which is the
+# server's (roles/warewulf), so the check stands for them.
+- name: Check that the kernel describes its functions (BTF)
+  ansible.builtin.stat:
+    path: /sys/kernel/btf/vmlinux
+  register: _fs_usage_btf
+
+- name: Refuse a kernel without BTF
+  ansible.builtin.assert:
+    that: _fs_usage_btf.stat.exists
+    fail_msg: >-
+      /sys/kernel/btf/vmlinux is missing (a kernel without CONFIG_DEBUG_INFO_BTF): the
+      probe cannot attach.
+    quiet: true
+
+- name: Install bpftrace
+  repo_package:
+    name: "{{ _fs_usage_package }}"
+    state: present
+
+- name: Install the filesystem usage command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _fs_usage_command }}"
+      module: cluster_tools.fs_usage
+
+- name: Create the program's directory
+  ansible.builtin.file:
+    path: "{{ _fs_usage_program | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the filesystem probe program
+  ansible.builtin.copy:
+    src: fs-usage.bt
+    dest: "{{ _fs_usage_program }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: _fs_usage_program_file
+
+- name: Write the filesystem usage configuration
+  ansible.builtin.copy:
+    dest: "{{ _fs_usage_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ _fs_usage_cfg | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.fs_usage %s"
+  register: _fs_usage_config_file
+
+- name: Record the filesystem usage configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: fs_usage, module: cluster_tools.fs_usage, file: "{{ _fs_usage_config }}", playbook: playbooks/slurm-cluster/fs-usage.yml}
+
+- name: Install the filesystem usage unit
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _fs_usage_units }}"
+  register: _fs_usage_unit_files
+
+- name: Count what the filesystems are asked
+  systemd_unit:
+    name: fs-usage.service
+    enabled: true
+    state: >-
+      {{ 'restarted' if (_fs_usage_unit_files is changed or _fs_usage_program_file is changed
+                          or _fs_usage_config_file is changed) else 'started' }}
+    daemon_reload: true
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: fs_usage
+    component_record_action: present
+    component_record_items: "{{ fs_usage_items }}"
