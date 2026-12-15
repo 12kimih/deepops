@@ -521,9 +521,7 @@ def heading_words(line):
 def heading_parentheses(root, data):
     """A page's title and its section headings hold no parenthesis, typed or generated: a
     heading is a short noun, and what a parenthesis added (an English gloss, "강력 추천",
-    the command it is about) belongs in the text under it (the owner, 2026-12-15: "Slurm이란
-    (컴퓨팅 노드에 바로 접속하지 않는 이유)" and every rule heading's English title). An
-    error message quoted in code keeps its own."""
+    the command it is about) belongs in the text under it. An error message quoted in code keeps its own."""
     out = []
     for page in pages(root):
         lines = page.read_text().split("\n")
@@ -545,10 +543,9 @@ SLURM_COMMAND = re.compile(r"#SBATCH|\b(sbatch|srun|salloc|squeue|sinfo|sacct|sc
 
 def slurm_names(root, data):
     """Each partition and QoS a page names in a command is one the cluster has
-    (data/site.json partitions and qos): pages written by hand kept the partitions a
-    redesign had removed (the owner, 2026-12-15: a site still told people to submit to
-    partitions the cluster no longer had). A site whose data keeps either list private
-    is not checked for it."""
+    (data/site.json partitions and qos): a page written by hand keeps the partitions a
+    redesign removed, and tells people to submit to partitions the cluster no longer has.
+    A site whose data keeps either list private is not checked for it."""
     known = {
         "partition": {p["name"] for p in data.get("partitions") or []},
         "qos": {q["name"] for q in data.get("qos") or []},
@@ -573,7 +570,7 @@ def slurm_names(root, data):
 def agent_conduct(root, data):
     """The agent rules carry what no agent does on a shared cluster (agents:conduct): holding
     GPUs, gaming the scheduler or its checks, hindering others, and that the user answers
-    for what the agent does (the owner, 2026-12-15: the rules said it on no site)."""
+    for what the agent does."""
     try:
         text = agent_rules.source(root).read_text()
     except OSError:

@@ -82,8 +82,8 @@ class Interpreter(unittest.TestCase):
         self.assertEqual(f"=={got.group(1)}" if got else None, want)
 
     def test_the_sites_ci_runs_daily_as_well(self):
-        """2026-12-15: a site's pin stayed behind deepops main for a day, because its CI ran
-        only on its own pushes; a daily run fails on a stale pin without a page edit."""
+        """A site's CI that runs only on its own pushes leaves its pin behind deepops main;
+        a daily run fails on a stale pin without a page edit."""
         import yaml
 
         on = yaml.safe_load(docs_site.WORKFLOW.read_text())[True]
@@ -230,11 +230,11 @@ class EachCheck(unittest.TestCase):
         )
 
     def test_a_value_typed_by_hand(self):
-        self.assertNames(checks.typed_values, "docs/guide/index.md", "\n60일 동안 쓰지 않은 파일\n", "60일")
+        self.assertNames(checks.typed_values, "docs/guide/index.md", "\n2시간 동안 쓰지 않은 GPU\n", "2시간")
 
     def test_a_period_is_the_datas_only_where_its_rule_runs(self):
-        """The account end's grace is typed nowhere (2026-12-15: it moved from 60 to 14
-        days); a period of a rule the cluster does not run is a site's own words."""
+        """The account end's grace is typed nowhere, since its setting can change; a period
+        of a rule the cluster does not run is a site's own words."""
         data = sitekit.data()
         data["policy"]["leave_grace_days"] = 14
         for rule in data["rules"]:
@@ -293,7 +293,7 @@ class EachCheck(unittest.TestCase):
         )
 
     def test_a_parenthesis_in_a_heading(self):
-        """2026-12-15: headings carried English glosses and asides in parentheses."""
+        """A heading holds no English gloss or aside in parentheses."""
         page = "docs/guide/index.md"
         for heading in ("## Slurm이란 (노드에 바로 접속하지 않는 이유)", "### 체크포인트（선점）",
                         "# 제목 (`sq`)", "## 한도 { #x } (끝)"):  # fmt: skip
@@ -305,8 +305,8 @@ class EachCheck(unittest.TestCase):
                 self.assertEqual(self.problems(checks.heading_parentheses, page, f"\n{fine}\n"), [])
 
     def test_a_partition_or_qos_the_cluster_does_not_have(self):
-        """2026-12-15: hand-written pages told people to submit to partitions a redesign
-        had removed."""
+        """A hand-written page may not tell people to submit to a partition the cluster
+        does not have."""
         data = {
             **sitekit.data(),
             "partitions": [{"name": "batch"}],
@@ -367,8 +367,8 @@ class EachCheck(unittest.TestCase):
                 self.assertFalse(words and checks.PARENS.search(words), f"{name}: {line}")
 
     def test_the_agent_rules_carry_the_conduct(self):
-        """2026-12-15: no site's agent rules said that holding GPUs or gaming the scheduler is
-        forbidden, nor that the user answers for the agent."""
+        """The agent rules say that holding GPUs or gaming the scheduler is forbidden, and
+        that the user answers for the agent."""
         text = blocks.body(sitekit.data(), "agents:conduct")
         for needle in ("엄격히 금지", "제재 대상", "인위적인 부하", "전적으로 그 에이전트를 실행한 사용자"):
             self.assertIn(needle, text)
