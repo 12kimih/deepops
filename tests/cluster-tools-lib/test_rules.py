@@ -660,6 +660,26 @@ class NobodyTold(unittest.TestCase):
     still shows each person where they stand against every rule and what the enforcer
     does, and promises no DM and no notice."""
 
+    def test_usages_help_names_a_notice_only_where_one_is_sent(self):
+        """`usage --help` said a rule acts by a notice on a cluster that sends none."""
+        from cluster_tools import usage
+
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "usage.json"
+            for medium, said in (("none", False), ("slack", True)):
+                path.write_text(json.dumps({"prometheus_url": "http://p", "notify_medium": medium}))
+                with (
+                    self.subTest(medium=medium),
+                    mock.patch.dict(os.environ, {"CLUSTER_TOOLS_USAGE_CONFIG": str(path)}),
+                ):
+                    note = usage.states_note()
+                    self.assertEqual("a notice" in note, said)
+                    self.assertIn("a cancel, a hold, a removal", note)
+            with mock.patch.dict(os.environ, {"CLUSTER_TOOLS_USAGE_CONFIG": str(Path(d) / "none.json")}):
+                self.assertIn(
+                    "(a notice, a cancel", usage.states_note(), "no rules file: as a cluster that tells"
+                )
+
     def test_the_actions_lose_their_notice(self):
         self.assertEqual(rules.action(rules.BY_ID["gpu-idle"], "slack"), "cancel", "no notice before it")
         self.assertEqual(rules.action(rules.BY_ID["tunnel"], "slack"), "notice, end, refuse")

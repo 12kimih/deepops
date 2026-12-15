@@ -24,8 +24,8 @@ import pwd
 import sys
 import time
 
-from . import rules
-from .cli import Command, Group, me, opt_json, opt_user, run_main
+from . import config, rules
+from .cli import Command, Group, me, opt_json, opt_user, run_main, said
 from .exits import CannotRun
 from .prometheus import Prometheus
 from .render import Grid
@@ -61,16 +61,35 @@ def subcommands_note():
     return "\n".join(lines)
 
 
+def config_path():
+    """The rules file this host's usage reads (CLUSTER_TOOLS_USAGE_CONFIG for a test)."""
+    return os.environ.get("CLUSTER_TOOLS_USAGE_CONFIG", rules.PATH)
+
+
+def states_note():
+    """The states, as this cluster acts: a notice among what a rule does only where it
+    tells a person (rules.tells, the rules file's notify_medium, as every row reads it); a
+    host without a readable rules file says it as a cluster that tells."""
+    try:
+        told = rules.tells(rules.load_config(config_path()))
+    except (config.ConfigError, OSError):
+        told = True
+    acts = ("a notice, " if told else "") + "a cancel, a hold, a removal"
+    return said(
+        (
+            "States: ok; warn: past a warning level; act: the rule acts on you now or at the time\n"
+            f"shown ({acts}); ?: its source did not answer (Slurm,\n"
+            "Prometheus",
+            ("scratch", ", the scratch space"),
+            "). A rule this cluster does not run is left out\n"
+            "(--json lists it, state off). Each line names the subcommand that shows its detail.",
+        )
+    )
+
+
 NOTES = [
     subcommands_note,
-    (
-        "States: ok; warn: past a warning level; act: the rule acts on you now or at the time\n"
-        "shown (a notice, a cancel, a hold, a removal); ?: its source did not answer (Slurm,\n"
-        "Prometheus",
-        ("scratch", ", the scratch space"),
-        "). A rule this cluster does not run is left out\n"
-        "(--json lists it, state off). Each line names the subcommand that shows its detail.",
-    ),
+    states_note,
     JSON_NOTE,
 ]
 
@@ -103,7 +122,7 @@ def context(user=None):
         if asked and asked != me():
             raise CannotRun(f"no account {asked}: -u takes a login that resolves on this host") from None
         uid = os.getuid()
-    cfg = rules.load_config(os.environ.get("CLUSTER_TOOLS_USAGE_CONFIG", rules.PATH))
+    cfg = rules.load_config(config_path())
     url = cfg.get("prometheus_url") or site_info().get("prometheus_url")
     return user, uid, cfg, Prometheus(url) if url else None
 
