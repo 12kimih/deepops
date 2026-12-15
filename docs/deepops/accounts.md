@@ -438,9 +438,9 @@ for each name with the same number. Each step has a way back. Run each command f
    ([warewulf.md](../slurm-cluster/warewulf.md), Accounts), so the nodes have the
    server's local copies (while it has them) and the directory's.
 
-4. **Passwords to the directory.** Set `ldap_server_password_source: ldap`. Then retire
-   the account source's local copies of the roster accounts: they shadow the directory,
-   and `passwd` there would change the local password. Any other host that holds copies
+4. **Passwords to the directory.** Retire the account source's local copies of the
+   roster accounts: they shadow the directory, and `passwd` there would change the
+   local password. Any other host that holds copies
    (one the old setup copied them to) is retired the same way; Warewulf nodes follow the
    server by themselves, since a change of its account files builds their overlays
    again (`warewulf_syncuser_rebuild`).
@@ -450,11 +450,14 @@ for each name with the same number. Each step has a way back. Run each command f
    uv run ansible-playbook -K playbooks/utilities/retire-local-accounts.yml -l <source>
    ```
 
-   An administrator whose local account stays on the account source (the path in when
-   the directory is down, `cluster_sudoers_local_people`) has two passwords: `passwd`
-   there changes the local one only (`pam_unix` comes first and ends the password stack
-   on success, before `pam_sss`), while the other hosts and Grafana check the
-   directory's. Change that one with
+   A retired person's hash is the directory's from then on: `ldap_server_password_source:
+   shadow` copies only the hashes the source still holds. An administrator whose local
+   account stays on the account source (the path in when the directory is down,
+   `cluster_sudoers_local_people`) changes it with `passwd` there (`pam_unix` comes first
+   and ends the password stack on success, before `pam_sss`): while the source stays
+   `shadow`, the next run copies it to the directory. With
+   `ldap_server_password_source: ldap` the directory owns every password, and such an
+   administrator has two: change the directory's with
    `LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldappasswd -x -ZZ -H ldap://<source> -D uid=<login>,ou=people,<suffix> -W -A -S`.
 
    The playbook keeps a copy of `passwd`, `group`, `shadow` and `gshadow` under
@@ -467,9 +470,9 @@ for each name with the same number. Each step has a way back. Run each command f
    and puts them back. A person still logged in keeps the local copy until a later run.
 
    Back: copy the four files of the newest set back to `/etc` (each is the whole file:
-   check with `diff` that nothing else changed since), and set
-   `ldap_server_password_source: shadow` again. A password changed in the directory
-   since is not in the copy.
+   check with `diff` that nothing else changed since); with
+   `ldap_server_password_source: shadow` the next run copies their hashes to the
+   directory again. A password changed in the directory since is not in the copy.
 
 5. **Retire NIS** (a NIS cluster). Set `nis_domain: ""` and `nis_server: ""`, and add
    `nis_client` and `nis_server` to `deepops_component_removals`. Then run
