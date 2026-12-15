@@ -19,8 +19,9 @@ Checks:
                except those that may be absent (ABSENT_OK, by why). A metric missing while
                others from its exporter exist is a rollout gap: a newer rule or
                dashboard reached Prometheus before the exporter config it needs.
-  gpu_join     every GPU DCGM reports joins Slurm's device numbering (the join the
-               allocation alerts and dashboard stand on).
+  gpu_join     every host that should have GPUs (Slurm's GRES inventory) reports DCGM
+               metrics, and every GPU DCGM reports joins Slurm's device numbering (the
+               join the allocation alerts, the dashboard and the energy ledger stand on).
   freshness    no staleness alert fires: every timer writing textfile metrics wrote
                lately (the rules' ...Stale and ...NeverReported alerts, whose windows
                are the only ones).
@@ -264,6 +265,25 @@ def repo_metrics():
     return reads, recorded
 
 
+def gpu_join(prom):
+    """(ok, detail): every host that should have GPUs (host:gpus_expected:max, Slurm's GRES
+    inventory or what DCGM reported within a week) reports DCGM metrics, and every GPU
+    DCGM reports joins Slurm's device numbering. With no DCGM metric at all the join held
+    vacuously while the cluster's GPUs went unscraped (2026-12-14)."""
+    reporting = {r["metric"].get("host") for r in prom.query("count by (host) (DCGM_FI_DEV_GPU_UTIL_RATIO)")}
+    joined = {
+        r["metric"].get("host") for r in prom.query("count by (host) (host_gpu:dcgm_slurm_device:info)")
+    }
+    expected = {r["metric"].get("host") for r in prom.query("host:gpus_expected:max > 0")}
+    silent = sorted(expected - reporting)
+    return reporting <= joined and not silent, {
+        "gpu_hosts": len(reporting),
+        "expected": len(expected),
+        "silent": silent,
+        "unjoined": sorted(reporting - joined),
+    }
+
+
 def check(prom):
     results = {}
 
@@ -325,13 +345,8 @@ def check(prom):
     detail = {"read": len(reads), "missing": gaps, "absent_ok": {w: sorted(m) for w, m in allowed.items()}}
     record("metrics", not gaps, detail)
 
-    reporting = {r["metric"].get("host") for r in prom.query("count by (host) (DCGM_FI_DEV_GPU_UTIL_RATIO)")}
-    joined = {
-        r["metric"].get("host") for r in prom.query("count by (host) (host_gpu:dcgm_slurm_device:info)")
-    }
-    record(
-        "gpu_join", reporting <= joined, {"gpu_hosts": len(reporting), "unjoined": sorted(reporting - joined)}
-    )
+    ok, detail = gpu_join(prom)
+    record("gpu_join", ok, detail)
 
     alerts = freshness_alerts()
     firing = prom.query(f'ALERTS{{alertstate="firing", alertname=~"{"|".join(alerts)}"}}')

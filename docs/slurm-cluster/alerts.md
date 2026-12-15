@@ -358,6 +358,16 @@ Evidence: Held by, Model, Slurm state, Host up for.
 
 Evidence: Missing, Expected, Reporting now, Configured in Slurm, Host up for, Slurm state, Jobs holding its GPUs.
 
+### GpuMetricsMissing
+
+Prometheus scrapes no DCGM exporter on {host}, which should have {value} GPUs (severity `warning`, after `30m`)
+
+Its GPUs go unwatched (temperatures, XIDs, memory errors) and unmeasured (the energy ledger). `grep -c {host} /etc/prometheus/endpoints/deepops-exporters.yml` on the Prometheus host says whether it is a target; run playbooks/slurm-cluster/prometheus.yml (it reads every host's hardware) and, where the exporter is not installed, nvidia-dcgm-exporter.yml on the host.
+
+Evidence: Configured in Slurm, Scrape targets, Host up for.
+
+Why: A host that should report GPUs (Slurm's GRES inventory, or GPUs DCGM reported in the last week) with no DCGM target at all: GpuMissing and ExporterDown both read the target, so a target Prometheus was never given went unnoticed. Every DCGM target of a cluster went that way when a run limited with -l saw no GPUs on the nodes it left out (2026-12-14).
+
 ### GpuRowRemapFailure
 
 Row remapping failed on {host} GPU {gpu} (severity `critical`)

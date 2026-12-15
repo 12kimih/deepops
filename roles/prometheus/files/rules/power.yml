@@ -2,6 +2,16 @@
 groups:
   - name: power
     rules:
+      # A host's whole wall power, one series for every host whatever meter it has: the
+      # ACPI power meter (ACPI000D, node_exporter's hwmon), which the BMC fills on most
+      # servers, else the BMC's own DCMI reading (ipmi_exporter; 0 where the BMC has
+      # none). A host with neither has no series. source says which; whatever reads a
+      # host's power reads this alone (docs/slurm-cluster/slurm-monitor.md).
+      - record: host:wall_power_watts
+        expr: |
+          label_replace(max by (host) (node_hwmon_power_average_watt{chip=~"(?i).*acpi000d.*"}), "source", "hwmon", "", "")
+          or on (host)
+          label_replace(max by (host) (ipmi_dcmi_power_consumption_watts > 0), "source", "dcmi", "", "")
       # ipmi_*_state: 0 nominal, 1 warning, 2 critical.
       - alert: PowerSupplyFault
         expr: ipmi_sensor_state{type="Power Supply"} > 0

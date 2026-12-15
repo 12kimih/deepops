@@ -76,6 +76,30 @@ groups:
           #   node_jobs()
           evidence: "Missing: {{ $value }}. Expected: {{ with printf `host:gpus_expected:max{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Reporting now: {{ with printf `count(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Configured in Slurm: {{ with printf `max(slurm_node_gpus{node=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
+      # A host that should report GPUs (Slurm's GRES inventory, or GPUs DCGM reported in
+      # the last week) with no DCGM target at all: GpuMissing and ExporterDown both read
+      # the target, so a target Prometheus was never given went unnoticed. Every DCGM
+      # target of a cluster went that way when a run limited with -l saw no GPUs on the
+      # nodes it left out (2026-12-14).
+      - alert: GpuMetricsMissing
+        expr: host:gpus_expected:max > 0 unless on (host) up{module="dcgm-exporter"}
+        for: 30m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Prometheus scrapes no DCGM exporter on {{ $labels.host }}, which should have {{ $value }} GPUs"
+          description: >-
+            Its GPUs go unwatched (temperatures, XIDs, memory errors) and unmeasured (the
+            energy ledger). `grep -c {{ $labels.host }}
+            /etc/prometheus/endpoints/deepops-exporters.yml` on the Prometheus host says
+            whether it is a target; run playbooks/slurm-cluster/prometheus.yml (it reads every
+            host's hardware) and, where the exporter is not installed, nvidia-dcgm-exporter.yml
+            on the host.
+          # evidence: rows('Configured in Slurm', 'max(slurm_node_gpus{node=%q})', '{value}', by='host');
+          #   rows('Scrape targets', 'count by (module) (up{host=%q})', '{module}', by='host', none='none');
+          #   booted()
+          evidence: "Configured in Slurm: {{ with printf `max(slurm_node_gpus{node=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Scrape targets: {{ with printf `count by (module) (up{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"module\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.module }}{{ end }}{{ else }}none{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       - alert: GpuRowRemapFailure
         expr: DCGM_FI_DEV_ROW_REMAP_FAILED > 0
         keep_firing_for: 15m

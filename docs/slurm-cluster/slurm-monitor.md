@@ -43,6 +43,13 @@ exporter deepops used before is retired: a deploy removes it from every host.
 falls back to it when a node has no ACPI power meter (`node_hwmon_power_average_watt`).
 Install it on its own with `playbooks/slurm-cluster/prometheus-ipmi-exporter.yml`.
 
+A host's whole wall power is one series for every host, `host:wall_power_watts{host,
+source}` (`roles/prometheus/files/rules/power.yml`): the ACPI power meter where the host
+has one (`source="hwmon"`), else the BMC's DCMI reading (`source="dcmi"`; a reading of 0,
+which some BMCs give for "no reading", is none). Some servers (DGX systems among them)
+have no ACPI meter and report wall power only through the BMC: they need the IPMI
+exporter. Read power from this series, never from either source alone.
+
 The node and GPU exporter containers look like this (host networking, so PORTS is empty; they listen on `node_exporter_port` and `dcgm_exporter_port`):
 
 ```bash

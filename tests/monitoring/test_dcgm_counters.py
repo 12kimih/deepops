@@ -4,6 +4,7 @@ the alerts, dashboards or usage report read must be one it exports."""
 import csv
 import importlib.util
 import re
+import types
 import unittest
 from pathlib import Path
 
@@ -54,6 +55,29 @@ class DcgmCountersTests(unittest.TestCase):
         self.assertEqual(
             sorted(names - exported()), [], "enable the field in the counters file, or stop reading it"
         )
+
+
+class GpuJoinTests(unittest.TestCase):
+    """validate_monitoring.py gpu_join: GPUs configured with no DCGM metric fail it."""
+
+    def run_join(self, reporting, joined, expected):
+        answers = {
+            "count by (host) (DCGM_FI_DEV_GPU_UTIL_RATIO)": reporting,
+            "count by (host) (host_gpu:dcgm_slurm_device:info)": joined,
+            "host:gpus_expected:max > 0": expected,
+        }
+        prom = types.SimpleNamespace(query=lambda expr: [{"metric": {"host": h}} for h in answers[expr]])
+        return validator().gpu_join(prom)
+
+    def test_gpus_configured_with_no_dcgm_metric_fail(self):
+        ok, detail = self.run_join([], [], ["n1", "n2"])
+        self.assertFalse(ok)
+        self.assertEqual(detail["silent"], ["n1", "n2"])
+
+    def test_every_gpu_host_reporting_and_joined_passes(self):
+        self.assertTrue(self.run_join(["n1"], ["n1"], ["n1"])[0])
+        self.assertFalse(self.run_join(["n1"], [], ["n1"])[0])
+        self.assertTrue(self.run_join([], [], [])[0])
 
 
 if __name__ == "__main__":

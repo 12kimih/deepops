@@ -4411,3 +4411,54 @@ tests:
               dashboard: "d/node-exporter-hosts?var-nodename=m&"
               summary: "node-recovery on m has not run for 15 minutes"
               description: "No hung node is cycled meanwhile: `journalctl -u node-recovery` and `systemctl list-timers node-recovery.timer` on the host."
+
+  # n1 has its ACPI power meter and a BMC; n2 (a GPU server whose firmware has no ACPI
+  # meter) only its BMC's DCMI reading; n3's BMC reads 0 (no DCMI power).
+  - name: a host's wall power is its ACPI meter, else its BMC's DCMI reading
+    interval: 1m
+    input_series:
+      - series: 'node_hwmon_power_average_watt{host="n1", instance="n1:9100", chip="lnxsybus:00_acpi000d:00", sensor="power1"}'
+        values: '380x5'
+      - series: 'ipmi_dcmi_power_consumption_watts{host="n1", instance="n1:9290"}'
+        values: '400x5'
+      - series: 'ipmi_dcmi_power_consumption_watts{host="n2", instance="n2:9290"}'
+        values: '2200x5'
+      - series: 'ipmi_dcmi_power_consumption_watts{host="n3", instance="n3:9290"}'
+        values: '0x5'
+    promql_expr_test:
+      - expr: host:wall_power_watts
+        eval_time: 3m
+        exp_samples:
+          - labels: 'host:wall_power_watts{host="n1", source="hwmon"}'
+            value: 380
+          - labels: 'host:wall_power_watts{host="n2", source="dcmi"}'
+            value: 2200
+
+  # n1 should have 8 GPUs (Slurm) and Prometheus has no DCGM target there; n2 has one
+  # (down: ExporterDown's), n3 has no GPUs.
+  - name: a GPU host Prometheus scrapes no DCGM exporter on warns
+    interval: 1m
+    input_series:
+      - series: 'slurm_gpu_configured{host="m", instance="m:9100", node="n1", gpu_type="h100"}'
+        values: '8x40'
+      - series: 'slurm_gpu_configured{host="m", instance="m:9100", node="n2", gpu_type="h100"}'
+        values: '8x40'
+      - series: 'up{module="dcgm-exporter", host="n2", instance="n2:9400"}'
+        values: '0x40'
+      - series: 'up{module="node-exporter", host="n1", instance="n1:9100"}'
+        values: '1x40'
+      - series: 'up{module="node-exporter", host="n3", instance="n3:9100"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GpuMetricsMissing
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: GpuMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1}
+            exp_annotations:
+              summary: "Prometheus scrapes no DCGM exporter on n1, which should have 8 GPUs"
+              description: "Its GPUs go unwatched (temperatures, XIDs, memory errors) and unmeasured (the energy ledger). `grep -c n1 /etc/prometheus/endpoints/deepops-exporters.yml` on the Prometheus host says whether it is a target; run playbooks/slurm-cluster/prometheus.yml (it reads every host's hardware) and, where the exporter is not installed, nvidia-dcgm-exporter.yml on the host."
+              evidence: "Configured in Slurm: no data. Scrape targets: node-exporter. Host up for: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
