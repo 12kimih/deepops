@@ -131,6 +131,22 @@ class OrphanServices(unittest.TestCase):
         root = self.proc([("/usr/sbin/sshd", "0::/system.slice/ssh.service")])
         self.assertEqual(self.run_script(root), "")
 
+    def test_only_the_scripts_own_lines_name_a_unit_to_stop(self):
+        # The script runs under a terminal: a startup file's error on stderr joins its
+        # output, colored and wrapped, and must never be read as units to stop.
+        stop = next(t for t in walk(yaml.safe_load(ABSENT.read_text()))
+                    if t.get("name") == "Stop the services still running a removed program" and "loop" in t)  # fmt: skip
+        noise = [
+            "\x1b[1;31mLmod has detected the",
+            "following error: \x1b[0m These",
+            'requested: "ohpc"',
+            '   Try: "module spider ohpc" to see how to load the module(s).',
+            "",
+        ]
+        lines = [*noise, "ypxfrd.service /nonexistent/sbin/rpc.ypxfrd\r", "a\\x2db.service /nonexistent/a"]
+        units = render(stop["loop"], {"host_baseline_orphans": {"stdout_lines": lines}})
+        self.assertEqual([u.split()[0] for u in units], ["ypxfrd.service", "a\\x2db.service"])
+
 
 class ManualPackages(unittest.TestCase):
     """tasks_from manual_packages: what nothing claims is marked automatic, a week later

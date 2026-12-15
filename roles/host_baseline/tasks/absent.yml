@@ -462,10 +462,12 @@
 
     # systemctl directly: the systemd module refuses a unit whose file went with the
     # package, which is exactly this case. The script module runs under a terminal, so
-    # its output carries carriage returns and blank lines: only real lines count.
+    # its output carries carriage returns, and whatever the remote shell's startup files
+    # print on stderr (a module that no longer loads) joins it: only lines in the
+    # script's own form, a service and an absolute path, name a unit to stop.
     - name: Stop the services still running a removed program
       change_command:
         argv: [systemctl, stop, "{{ item.split()[0] }}"]
-      loop: "{{ host_baseline_orphans.stdout_lines | map('trim') | select | list }}"
+      loop: "{{ host_baseline_orphans.stdout_lines | map('trim') | select('match', '[^ ]+[.]service /') | list }}"
       loop_control:
         label: "{{ item }}"
