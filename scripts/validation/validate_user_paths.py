@@ -69,7 +69,7 @@ sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 from cluster_tools import fstypes, proc, site, sizes, slurm  # noqa: E402
 
 import slurm_job  # noqa: E402
-from role_defaults import job_set_names, role_list, role_mapping  # noqa: E402
+from role_defaults import job_set_names, role_default, role_list, role_list_mapping, role_mapping  # noqa: E402
 
 TIERS = ("local", "policy", "job-cpu", "job-gpu")
 JOB_PREFIX = "deepops-user-paths"
@@ -867,12 +867,7 @@ def enroot_uri(image):
 
 def helper_caps_wanted():
     """{helper path: capabilities} roles/enroot grants (vars enroot_helper_capabilities)."""
-    try:
-        import yaml
-    except ImportError:
-        return {}
-    data = yaml.safe_load((ROOT / "roles/enroot/vars/main.yml").read_text()) or {}
-    return data.get("enroot_helper_capabilities") or {}
+    return role_list_mapping("enroot", "enroot_helper_capabilities", "vars")
 
 
 @step("enroot_version", "local", covers=[r"enroot version"])
@@ -1566,10 +1561,7 @@ job_step(
 
 def jobs_only_file():
     """The rule of a jobs-only host (roles/deepops_paths deepops_jobs_only_file)."""
-    import yaml
-
-    data = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text()) or {}
-    return data["deepops_jobs_only_file"]
+    return role_default("deepops_paths", "deepops_jobs_only_file")
 
 
 # Exits 0 when the rule (argv 1) excepts the login (argv 2).
@@ -3082,8 +3074,6 @@ def parse_args(argv):
     unknown = [t for t in args.tiers if t not in TIERS]
     if unknown:
         p.error("unknown tier: " + ", ".join(unknown))
-    from role_defaults import role_default
-
     args.image = args.image or role_default("deploy_defaults", "validation_small_container")
     args.cpus_command = args.cpus_command or role_default(
         "user_environment_defaults", "user_environment_cpus_command"

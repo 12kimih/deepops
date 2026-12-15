@@ -61,6 +61,24 @@ def role_mapping(role, name, part="defaults"):
     return {m.group(1): _scalar(m.group(2)) for m in found if m}
 
 
+def role_list_mapping(role, name, part="defaults"):
+    """The block mapping NAME: of `  KEY: [a, b]` lines in roles/ROLE/PART/main.yml, each
+    key's flow list (a key may be a path). Any other line in it is refused (KeyError),
+    never left out."""
+    _, body = role_block(role, name, part)
+    out = {}
+    for line in body:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        m = re.fullmatch(r"  ([^\s#'\"][^:'\"]*):\s*\[([^\]'\"]*)\]\s*(?:#.*)?", line)
+        if not m:
+            raise KeyError(
+                f"roles/{role}/{part}/main.yml: {name} is no mapping of flow lists: {line.strip()!r}"
+            )
+        out[m.group(1)] = [_scalar(v) for v in m.group(2).split(",") if v.strip()]
+    return out
+
+
 # The two numbers the CPU knobs carry (plugins/filter/user_environment.py KINDS).
 KNOB_NUMBERS = ("CLUSTER_CPUS", "CLUSTER_BUILD_JOBS")
 
