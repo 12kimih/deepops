@@ -675,7 +675,12 @@ period (`--bill`, `cluster_tools.usage_bill`), on `slurm_usage_report_bill_start
 accounting (every run of every job, a requeued one for each run) it counts each job's
 allocated CPUs and GPUs (gres/gpu) times its elapsed time within the period, by person and
 by group: a roster attribute (`slurm_usage_report_bill_group_attribute`, a lab for one) or
-each job's Slurm account. The rates weigh CPU-hours and GPU-hours into one figure per group:
+each job's Slurm account. A run of the administrators' maintenance is in no person's or
+group's figure: one in a reservation with the MAINT flag (the maintenance window's, the
+weekly GPU diagnostics') or in a partition only root or `deepops_admin_group` may use
+(RootOnly, or AllowGroups of administrators alone). The bill shows its hours on their own
+line, so the totals add up (`cluster_tools.accounting.is_maintenance`, the one rule for
+every usage count). The rates weigh CPU-hours and GPU-hours into one figure per group:
 an amount where `slurm_usage_report_bill_currency` is set, a weighted share where it is not.
 The mail's body is the HTML report (in Korean: per person and per group, CPU and GPU, the
 combined figure, each group's change since the period before); the same report and a

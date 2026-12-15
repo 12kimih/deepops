@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+from cluster_tools import accounting  # noqa: E402
 from cluster_tools import config  # noqa: E402
 from cluster_tools import usage_bill as ub  # noqa: E402
 from cluster_tools import xlsx  # noqa: E402
@@ -40,7 +41,7 @@ def job(job_id, user, start, end, cpus=4, gpus=0, account="acct", elapsed=None):
 def bill(**kw):
     return {"recipients": ["admin@example.org"], "start_day": 10, "rates": {"cpu": 1, "gpu": 170}, "currency": "",
             "groups": {"alice": "lab-a", "bob": "lab-b", "carol": "lab-a"}, "group_title": "연구실",
-            "exclude": ["svc"], "smtp": {"host": "smtp.example.org", "port": 587, "security": "starttls",
+            "exclude": ["svc"], "admin_groups": ["wheel"], "smtp": {"host": "smtp.example.org", "port": 587, "security": "starttls",
                                           "user": "bills@example.org", "password": "pw"},
             "sender": "", "dir": "", **kw}  # fmt: skip
 
@@ -159,6 +160,28 @@ class CountedOnce(unittest.TestCase):
         self.assertAlmostEqual(used[1], 3.0)
 
 
+class Maintenance(unittest.TestCase):
+    def test_maintenance_is_in_no_figure_and_on_its_own_line(self):
+        maint = accounting.Maintenance(
+            reservations=frozenset({"maintenance"}), partitions=frozenset({"maint"})
+        )
+        normal = job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1), cpus=4, gpus=1)
+        reserved = job(2, "root", at(D(2026, 11, 21)), at(D(2026, 11, 21), 2), cpus=8, gpus=8)
+        reserved["reservation"] = {"id": 3, "name": "maintenance", "requested": "maintenance"}
+        hidden = job(3, "alice", at(D(2026, 11, 22)), at(D(2026, 11, 22), 1), cpus=2, gpus=1)
+        hidden["partition"] = "maint"
+        found = ub.runs(SPAN, at(D(2026, 12, 15)), lambda day: [normal, reserved, hidden], maint=maint)
+        self.assertEqual(ub.hours(found, SPAN), {("alice", "acct"): [4.0, 1.0]})
+        spent = ub.hours(found, SPAN, maintenance=True)
+        self.assertEqual(spent, {("root", "acct"): [16.0, 16.0], ("alice", "acct"): [2.0, 1.0]})
+        people, groups = ub.tally(ub.hours(found, SPAN), bill())
+        m = ub.report(bill(), SPAN, people, groups, {}, {"cpu": 18.0, "gpu": 17.0})
+        self.assertEqual((m["cpu"], m["gpu"]), (4.0, 1.0))
+        self.assertIn("CPU 18.00 h, GPU 17.00 h", ub.render_html(m))
+        self.assertIn("CPU 18.00 h, GPU 17.00 h", ub.text_body(m))
+        self.assertIn(["유지보수 GPU 사용량(h, 합계 제외)", 17.0], ub.workbook_sheets(m)[0][1])
+
+
 class Groups(unittest.TestCase):
     used = {("alice", "gpu"): [10.0, 5.0], ("alice", "cpu"): [20.0, 0.0], ("bob", "gpu"): [1.0, 1.0],
             ("dave", "cpu"): [3.0, 0.0], ("svc", "cpu"): [100.0, 0.0]}  # fmt: skip
@@ -235,15 +258,15 @@ class Running(unittest.TestCase):
             b = bill(dir=d)
             kw = dict(today=D(2026, 12, 10), now=at(D(2026, 12, 10), 9), sender=lambda b, m: sent.append(m),
                       log=lambda *_: None)  # fmt: skip
-            ub.run(b, read=lambda day: [r], **kw)
-            ub.run(b, read=lambda day: [r], **kw)
+            ub.run(b, read=lambda day: [r], maint=accounting.Maintenance(), **kw)
+            ub.run(b, read=lambda day: [r], maint=accounting.Maintenance(), **kw)
             self.assertEqual(len(sent), 1)
-            ub.run(b, read=lambda day: [r], force=True, **kw)
+            ub.run(b, read=lambda day: [r], force=True, maint=accounting.Maintenance(), **kw)
             self.assertEqual(len(sent), 2)
             self.assertIn("20261110_20261209", json.loads(Path(d, "state.json").read_text())["sent"])
             self.assertEqual(os.stat(Path(d, "cluster_report_20261110_20261209.xlsx")).st_mode & 0o777, 0o600)
         with tempfile.TemporaryDirectory() as d, self.assertRaises(RuntimeError):
-            ub.run(bill(dir=d), read=lambda day: [], **kw)
+            ub.run(bill(dir=d), read=lambda day: [], maint=accounting.Maintenance(), **kw)
 
     def test_the_config_is_checked(self):
         self.assertEqual(ub.check({}, "c"), {})

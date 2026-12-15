@@ -196,7 +196,7 @@ FIELDS = {
         "steps",
         "tres",
     ),
-    "usage": ("cluster", "job_id", "user", "account", "time", "tres"),
+    "usage": ("cluster", "job_id", "user", "account", "partition", "time", "tres"),
 }
 
 

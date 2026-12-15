@@ -13,7 +13,9 @@ it held its resources), read a day at a time:
 
 A run that crosses a period's edge counts the part within it: its elapsed time (which
 leaves out time suspended) in the share of its wall time inside the period. A run still
-going counts up to now.
+going counts up to now. A run of the administrators' maintenance (cluster_tools.accounting:
+in a MAINT reservation, or in a partition only admin_groups may use) is in no person's or
+group's figure: the bill shows its hours on their own line, so the totals still add up.
 
 Each person's hours go to their group: groups maps a login to one (a roster attribute,
 roles/slurm_usage_report), and without a map a job's own Slurm account is its group. A
@@ -43,13 +45,14 @@ import ssl
 import time
 from email.message import EmailMessage
 
-from . import dates, site, slurm, xlsx
+from . import accounting, dates, site, slurm, xlsx
 from .config import ConfigError
 from .files import write_atomic
 
 NUMBER = (int, float)
 KEYS = {"recipients": list, "start_day": int, "rates": dict, "currency": str, "groups": dict,
-        "group_title": str, "exclude": list, "smtp": dict, "sender": str, "dir": str}  # fmt: skip
+        "group_title": str, "exclude": list, "admin_groups": list, "smtp": dict, "sender": str,
+        "dir": str}  # fmt: skip
 SMTP_KEYS = {"host": str, "port": int, "security": str, "user": str, "password": str}
 SECURITY = ("starttls", "ssl", "none")
 UNASSIGNED = "(미지정)"
@@ -142,10 +145,12 @@ def tres(record, kind, name=""):
     return 0
 
 
-def runs(span, now, read=read_day, attempts=ATTEMPTS, wait=WAIT_SECONDS, sleep=time.sleep):
-    """{(cluster, job id, start): (user, account, cpus, gpus, start, end, elapsed)} of every
-    job run within SPAN; a run still going ends NOW. A read Slurm does not answer is tried
-    again ATTEMPTS times, WAIT seconds apart."""
+def runs(span, now, read=read_day, attempts=ATTEMPTS, wait=WAIT_SECONDS, sleep=time.sleep, maint=None):
+    """{(cluster, job id, start): (user, account, cpus, gpus, start, end, elapsed,
+    maintenance)} of every job run within SPAN; a run still going ends NOW; maintenance:
+    whether it ran in MAINT's (an accounting.Maintenance) reservations or partitions. A
+    read Slurm does not answer is tried again ATTEMPTS times, WAIT seconds apart."""
+    maint = maint or accounting.Maintenance()
     found = {}
     day = span[0]
     while day <= span[1]:
@@ -165,17 +170,20 @@ def runs(span, now, read=read_day, attempts=ATTEMPTS, wait=WAIT_SECONDS, sleep=t
             end = now if end in UNSET_TIMES or end > now else end
             found[(r.get("cluster"), r.get("job_id"), start)] = (
                 r.get("user") or "", r.get("account") or "", tres(r, "cpu"), tres(r, "gres", "gpu"), start, end,
-                max(0, t.get("elapsed") or 0),
+                max(0, t.get("elapsed") or 0), accounting.is_maintenance(r, maint),
             )  # fmt: skip
         day += DAY
     return found
 
 
-def hours(found, span):
-    """{(user, account): [CPU-hours, GPU-hours]} of FOUND (runs()) within SPAN."""
+def hours(found, span, maintenance=False):
+    """{(user, account): [CPU-hours, GPU-hours]} of FOUND (runs()) within SPAN: the runs
+    of maintenance with MAINTENANCE, the others without."""
     lo, hi = _epoch(span[0]), _epoch(span[1] + DAY)
     out = {}
-    for user, account, cpus, gpus, start, end, elapsed in found.values():
+    for user, account, cpus, gpus, start, end, elapsed, maint in found.values():
+        if maint != maintenance:
+            continue
         wall = end - start
         inside = max(0, min(end, hi) - max(start, lo))
         if wall <= 0 or inside <= 0:
@@ -239,9 +247,11 @@ def _trend(share, before_share):
     return f"▲ {diff:+.2f}%p" if diff > 0.01 else f"▼ {diff:+.2f}%p" if diff < -0.01 else "─"
 
 
-def report(bill, span, people, groups, earlier):
+def report(bill, span, people, groups, earlier, maintenance=None):
     """The bill's model: what the HTML, the workbook and the mail's text all show.
-    EARLIER: the period before's groups."""
+    EARLIER: the period before's groups; MAINTENANCE: {cpu, gpu}, the hours of the
+    administrators' maintenance, in no figure."""
+    maintenance = maintenance or {"cpu": 0.0, "gpu": 0.0}
     rates, gt = bill["rates"], bill["group_title"]
     total = {k: sum(g[k] for g in groups.values()) for k in ("cpu", "gpu")}
     total["combined"] = sum(combined(g, rates) for g in groups.values())
@@ -286,6 +296,7 @@ def report(bill, span, people, groups, earlier):
         "cpu": total["cpu"], "gpu": total["gpu"], "combined": total["combined"], "money": money,
         "people": len(people), "groups": len(groups), "note": note, "sections": sections,
         "has_before": bool(earlier), "rates": rates, "currency": bill["currency"],
+        "maintenance": maintenance,
     }  # fmt: skip
 
 
@@ -310,6 +321,11 @@ STYLE = (
 )
 
 
+def _maintenance_line(model):
+    m = model["maintenance"]
+    return f"관리자 유지보수 작업 (합계 제외): CPU {m['cpu']:,.2f} h, GPU {m['gpu']:,.2f} h"
+
+
 def render_html(model, host=""):
     e = html.escape
     out = [f"<html><head><meta charset='utf-8'><style>{STYLE}</style></head><body><div class='c'>",
@@ -317,7 +333,7 @@ def render_html(model, host=""):
            "<table class='s'><tr>",
            f"<td>CPU: <b>{model['cpu']:,.2f} h</b></td><td>GPU: <b>{model['gpu']:,.2f} h</b></td>",
            f"<td>활성 사용자: <b>{model['people']}</b></td><td>활성 {e(model['group_title'])}: <b>{model['groups']}</b></td>",
-           "</tr></table>"]  # fmt: skip
+           "</tr></table>", f"<p class='m'>{e(_maintenance_line(model))}</p>"]  # fmt: skip
     for sec in model["sections"]:
         trend = sec["name"] != "사용자" and model["has_before"]
         out.append(f"<h2 class='{sec['kind']}'>{e(sec['title'])}</h2>")
@@ -350,7 +366,9 @@ def workbook_sheets(model):
     gt = model["group_title"]
     summary = [["항목", "값"], ["기간", _fmt_span(model["span"])], ["CPU 사용량(h)", round(model["cpu"], 2)],
                ["GPU 사용량(h)", round(model["gpu"], 2)], ["활성 사용자 수", model["people"]],
-               [f"활성 {gt} 수", model["groups"]], ["계산 기준", model["note"]]]  # fmt: skip
+               [f"활성 {gt} 수", model["groups"]], ["계산 기준", model["note"]],
+               ["유지보수 CPU 사용량(h, 합계 제외)", round(model["maintenance"]["cpu"], 2)],
+               ["유지보수 GPU 사용량(h, 합계 제외)", round(model["maintenance"]["gpu"], 2)]]  # fmt: skip
     by = {s["title"]: s for s in model["sections"]}
     cpu, gpu = by[f"{gt}별 CPU"], by[f"{gt}별 GPU"]
     group_rows = {}
@@ -379,7 +397,8 @@ def workbook_sheets(model):
 def text_body(model):
     lines = [model["title"], f"기간: {_fmt_span(model['span'])}", "",
              f"CPU {model['cpu']:,.2f} h, GPU {model['gpu']:,.2f} h, 활성 사용자 {model['people']}, "
-             f"활성 {model['group_title']} {model['groups']}", "", model["sections"][-1]["title"]]  # fmt: skip
+             f"활성 {model['group_title']} {model['groups']}", _maintenance_line(model), "",
+             model["sections"][-1]["title"]]  # fmt: skip
     lines += [
         f"{i}. {n}: {v:,.2f} ({_pct(s)})"
         for i, (n, _, v, s, _) in enumerate(model["sections"][-1]["rows"], 1)
@@ -429,9 +448,20 @@ def read_state(path):
 
 
 def run(
-    bill, dry_run=False, force=False, today=None, now=None, read=read_day, sender=send, log=print, host=""
+    bill,
+    dry_run=False,
+    force=False,
+    today=None,
+    now=None,
+    read=read_day,
+    sender=send,
+    log=print,
+    host="",
+    maint=None,
 ):
-    """Bill the last period that ended; 0, or RuntimeError when the database holds no job of it."""
+    """Bill the last period that ended; 0, or RuntimeError when the database holds no job of it.
+    MAINT: the accounting.Maintenance of this period and the one before (read from Slurm
+    without)."""
     now = time.time() if now is None else now
     span = period(today or datetime.date.today(), bill["start_day"])
     state_path = os.path.join(bill["dir"], "state.json")
@@ -439,13 +469,18 @@ def run(
     if key(span) in state["sent"] and not force and not dry_run:
         log(f"usage bill: {_fmt_span(span)} was sent at {state['sent'][key(span)]}; --force sends it again")
         return 0
-    found = runs(span, now, read)
+    if maint is None:
+        first, last = before(span)[0], span[1] + DAY
+        maint = accounting.maintenance(first.isoformat(), last.isoformat(), bill["admin_groups"])
+    found = runs(span, now, read, maint=maint)
     if not found:
         raise RuntimeError(f"no job ran within {_fmt_span(span)} by Slurm's accounting database: "
                        "slurmdbd not ready, or nothing ran; nothing sent")  # fmt: skip
     people, groups = tally(hours(found, span), bill)
-    _, earlier = tally(hours(runs(before(span), now, read), before(span)), bill)
-    model = report(bill, span, people, groups, earlier)
+    spent = hours(found, span, maintenance=True)
+    maintenance = {"cpu": sum(v[0] for v in spent.values()), "gpu": sum(v[1] for v in spent.values())}
+    _, earlier = tally(hours(runs(before(span), now, read, maint=maint), before(span)), bill)
+    model = report(bill, span, people, groups, earlier, maintenance)
     page = render_html(model, host)
     os.makedirs(bill["dir"], mode=0o700, exist_ok=True)
     base = os.path.join(bill["dir"], f"cluster_report_{key(span)}")
