@@ -1754,11 +1754,11 @@ Why: A GPU process in no job the node ended (cluster_tools.forbidden): its perso
 
 Job {job_id} of {user} holds {value} GPUs on {node} (severity `warning`, class `user`, after `2m`)
 
-The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it was asked for. The job is cancelled where the rule is on enforce (cluster_cancel_gpu_per_node) and {user} is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job {job_id}` shows the request.
+The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node, and a partition's or a QoS's own); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it came to be. The job is cancelled where the rule is on enforce (cluster_cancel_gpu_per_node) and {user} is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job {job_id}` shows the request.
 
 Evidence: Their GPU jobs.
 
-Why: A job holding a number of GPUs on a node outside the site's per-node counts (slurm_job_submit_policy gpus_per_node, 1, 2, 4 or 8 by the site's rule), judged on the allocation Slurm made (cluster_tools.metrics: a series per GPU a job holds), whatever the request's spelling. The counts allowed are the bits of deepops_slurm_gpus_per_node_allowed_mask (roles/prometheus publishes it; absent when any count is allowed, and then nothing fires). The run that tells people (cluster_tools.usage_report alerts) cancels the job (cluster_cancel_gpu_per_node) and tells its person by DM (user_rule, cluster_tools.person_alerts). root's jobs are not a person's (the GPU diagnostics hold a node's every GPU).
+Why: A job holding a number of GPUs on a node outside the per-node counts the submit filter holds its requests to (slurm_job_submit_policy gpus_per_node, and a partition's or a QoS's own: gpus_per_node_by_partition, gpus_per_node_by_qos), judged on the allocation Slurm made (cluster_tools.metrics: a series per GPU a job holds), whatever the request's spelling, and however it came to be: a request the filter never read, a job changed by scontrol update, a rule changed since it started. Each job's counts are job_node:slurm_gpus_per_node_allowed_mask:max (its QoS's, else its partition's, else the cluster's); where none limits it, nothing fires. The run that tells people (cluster_tools.usage_report alerts) cancels the job (cluster_cancel_gpu_per_node) and tells its person by DM (user_rule, cluster_tools.person_alerts). root's jobs are not a person's (the GPU diagnostics hold a node's every GPU).
 
 ### GpuStuck
 

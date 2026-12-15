@@ -79,6 +79,7 @@ PLAIN = {
     "project": "a project (shared space) name",
     "project_id": "a quota project id",
     "proto": "tcp or udp",
+    "qos": "a Slurm QoS",
     "published": "the first 12 hex digits of a published file's SHA-256",
     "read": "a RAID read policy word",
     "result": "a fixed result word",

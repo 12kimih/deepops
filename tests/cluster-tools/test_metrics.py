@@ -18,7 +18,8 @@ def value(n):
 
 
 def running(job_id, user, nodes, gres_detail, state="RUNNING", **extra):
-    return {"job_id": job_id, "user_name": user, "account": "acct1", "partition": "a10-1", "job_state": [state],
+    return {"job_id": job_id, "user_name": user, "account": "acct1", "partition": "a10-1", "qos": "normal",
+            "job_state": [state],
             "nodes": nodes, "gres_detail": gres_detail, "array_job_id": value(0),
             "array_task_id": {"set": False}, "array_task_string": "", **extra}  # fmt: skip
 
@@ -36,7 +37,7 @@ class TextfileTests(unittest.TestCase):
         allocated = [line for line in text.splitlines() if line.startswith("slurm_gpu_allocated{")]
         self.assertEqual(len(allocated), 4)
         self.assertIn('slurm_gpu_allocated{node="gpu1",gpu="1",gpu_type="a10",user="alice",account="acct1",'
-                      'partition="a10-1",job_id="1"} 1', text)  # fmt: skip
+                      'partition="a10-1",qos="normal",job_id="1"} 1', text)  # fmt: skip
         self.assertIn('node="gpu3",gpu="0",gpu_type="a30",user="bob"', text)
         self.assertIn('job_id="9_3"', text)
         self.assertNotIn("carol", text)

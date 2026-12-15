@@ -203,7 +203,7 @@ The Slurm scheduler dashboard provides the following information about running j
 ![Grafana Slurm Dashboard](../img/slurm_monitoring_grafana06.png)
 
 The GPU allocation dashboard comes from `roles/slurm_metrics`: a timer on the controller writes
-`slurm_gpu_allocated{node,gpu,gpu_type,user,account,partition,job_id}` (1 per GPU a job
+`slurm_gpu_allocated{node,gpu,gpu_type,user,account,partition,qos,job_id}` (1 per GPU a job
 holds) and `slurm_gpu_configured{node,gpu_type}` every `slurm_metrics_interval` as a node_exporter text file. The
 recording rule `host_device:slurm_gpu_allocated:max` keys them like DCGM series, and
 `host_device:slurm_gpu_unheld:info` names the GPUs no job holds on nodes in service. The

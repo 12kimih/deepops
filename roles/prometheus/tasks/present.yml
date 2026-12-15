@@ -169,23 +169,39 @@
     textfile_keep_name: io-cost-model
     textfile_keep_content: "{{ _prometheus_io_cost }}"
 
-# The GPU counts a job may hold on a node (slurm_job_submit_policy gpus_per_node), bit N
-# set for N, for the alert on allocations outside them (rules/slurm.yml
-# GpuJobPerNodeCount); no sample while any count is allowed, and then it never fires.
+# The GPU counts a job may hold on a node, bit N set for N, from the tables the submit
+# filter holds requests to (slurm_job_submit_policy, roles/slurm job_submit.lua.j2):
+# gpus_per_node without a label, each partition's own (gpus_per_node_by_partition) with
+# partition=, each QoS's own (gpus_per_node_by_qos) with qos=. The alert on allocations
+# outside them (rules/slurm.yml GpuJobPerNodeCount) picks each job's as the filter does:
+# its QoS's, else its partition's, else the cluster's. A partition's empty list allows
+# any count there and is 0; a QoS's empty list leaves its jobs to their partition's and
+# has no sample, nor has the cluster's while any count is allowed.
 - name: Publish the GPU counts a job may hold on a node
   ansible.builtin.include_role:
     name: textfile_keep
   vars:
-    _prometheus_gpus_per_node: "{{ slurm_job_submit_policy.gpus_per_node | map('int') | unique | list }}"
+    _prometheus_gpu_counts:
+      - [partition, "{{ slurm_job_submit_policy.gpus_per_node_by_partition | default({}) }}"]
+      - [qos, "{{ slurm_job_submit_policy.gpus_per_node_by_qos | default({}) }}"]
     textfile_keep_name: slurm-gpus-per-node
     textfile_keep_content: |
-      # HELP deepops_slurm_gpus_per_node_allowed_mask Bit N is set when a job may hold N GPUs on a node (slurm_job_submit_policy gpus_per_node).
+      # HELP deepops_slurm_gpus_per_node_allowed_mask Bit N is set when a job may hold N GPUs on a node: the cluster's, a partition's or a QoS's own counts (slurm_job_submit_policy).
       # TYPE deepops_slurm_gpus_per_node_allowed_mask gauge
       {% set ns = namespace(mask=0) %}
-      {% for n in _prometheus_gpus_per_node %}{% set ns.mask = ns.mask + 2 ** (n | int) %}{% endfor %}
-      {% if _prometheus_gpus_per_node | length > 0 %}
+      {% for n in slurm_job_submit_policy.gpus_per_node | map('int') | unique %}{% set ns.mask = ns.mask + 2 ** n %}{% endfor %}
+      {% if ns.mask > 0 %}
       deepops_slurm_gpus_per_node_allowed_mask {{ ns.mask }}
       {% endif %}
+      {% for label, table in _prometheus_gpu_counts %}
+      {% for name, counts in table | dictsort %}
+      {% set ns.mask = 0 %}
+      {% for n in counts | map('int') | unique %}{% set ns.mask = ns.mask + 2 ** n %}{% endfor %}
+      {% if ns.mask > 0 or label == 'partition' %}
+      deepops_slurm_gpus_per_node_allowed_mask{ {{- label }}="{{ name }}"} {{ ns.mask }}
+      {% endif %}
+      {% endfor %}
+      {% endfor %}
 
 # promtool ships in the same image; pulling first lets it validate files below.
 - name: Pull the image

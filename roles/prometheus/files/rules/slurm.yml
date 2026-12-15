@@ -107,6 +107,22 @@ groups:
         expr: |
           host_device:slurm_gpu_allocated:max
           * on (host, device) group_left () host_device:dcgm_power_watts:max
+      # The GPU counts each job may hold on each node it runs on, as the submit filter
+      # judges its request (roles/slurm job_submit.lua.j2 allowed_gpus): its QoS's own
+      # counts, else its partition's own, else the cluster's, each a bitmask, bit N set
+      # for N (deepops_slurm_gpus_per_node_allowed_mask, roles/prometheus publishes the
+      # three from slurm_job_submit_policy). 0 where its partition allows any count; no
+      # sample where nothing limits it.
+      - record: job_node:slurm_gpus_per_node_allowed_mask:max
+        expr: |
+          (count by (node, partition, qos, job_id) (slurm_gpu_allocated) * 0
+             + on (qos) group_left max by (qos) (deepops_slurm_gpus_per_node_allowed_mask{qos!=""}))
+          or
+          (count by (node, partition, qos, job_id) (slurm_gpu_allocated) * 0
+             + on (partition) group_left max by (partition) (deepops_slurm_gpus_per_node_allowed_mask{partition!=""}))
+          or
+          (count by (node, partition, qos, job_id) (slurm_gpu_allocated) * 0
+             + on () group_left max (deepops_slurm_gpus_per_node_allowed_mask{partition="", qos=""}))
       # The GPUs no Slurm job holds, on nodes in service, while the allocation data is
       # fresh: the one definition the alerts on GPUs outside Slurm read. Never a drained
       # node: maintenance (a DCGM diagnostic, a burn-in) uses its GPUs outside Slurm on
@@ -198,23 +214,28 @@ groups:
           #   rows('Ended within an hour', 'rule_ended_timestamp_seconds{rule="gpu-outside-job", user=%q}', '{process} on {host} {device} {value:time}', by='user')
           evidence: "Ended {{ $value | humanizeDuration }} ago. Ended within an hour: {{ with printf `rule_ended_timestamp_seconds{rule=\"gpu-outside-job\", user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" (sortByLabel \"device\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Labels.device }} {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
-      # A job holding a number of GPUs on a node outside the site's per-node counts
-      # (slurm_job_submit_policy gpus_per_node, 1, 2, 4 or 8 by the site's rule), judged on
-      # the allocation Slurm made (cluster_tools.metrics: a series per GPU a job holds),
-      # whatever the request's spelling. The counts allowed are the bits of
-      # deepops_slurm_gpus_per_node_allowed_mask (roles/prometheus publishes it; absent
-      # when any count is allowed, and then nothing fires). The run that tells people
+      # A job holding a number of GPUs on a node outside the per-node counts the submit
+      # filter holds its requests to (slurm_job_submit_policy gpus_per_node, and a
+      # partition's or a QoS's own: gpus_per_node_by_partition, gpus_per_node_by_qos),
+      # judged on the allocation Slurm made (cluster_tools.metrics: a series per GPU a job
+      # holds), whatever the request's spelling, and however it came to be: a request the
+      # filter never read, a job changed by scontrol update, a rule changed since it
+      # started. Each job's counts are job_node:slurm_gpus_per_node_allowed_mask:max (its
+      # QoS's, else its partition's, else the cluster's); where none limits it, nothing
+      # fires. The run that tells people
       # (cluster_tools.usage_report alerts) cancels the job (cluster_cancel_gpu_per_node)
       # and tells its person by DM (user_rule, cluster_tools.person_alerts). root's jobs are
       # not a person's (the GPU diagnostics hold a node's every GPU).
       - alert: GpuJobPerNodeCount
         expr: |
-          label_replace(count by (node, user, account, partition, job_id, gpu_type) (slurm_gpu_allocated{user!="root"}),
+          label_replace(count by (node, user, account, partition, qos, job_id, gpu_type) (slurm_gpu_allocated{user!="root"}),
                         "host", "$1", "node", "(.+)")
-          and
-          floor(scalar(deepops_slurm_gpus_per_node_allowed_mask)
-                / 2 ^ label_replace(count by (node, user, account, partition, job_id, gpu_type) (slurm_gpu_allocated{user!="root"}),
-                                    "host", "$1", "node", "(.+)")) % 2 == 0
+          and on (node, job_id)
+          (
+            floor(job_node:slurm_gpus_per_node_allowed_mask:max
+                  / on (node, job_id) 2 ^ count by (node, job_id) (slurm_gpu_allocated)) % 2 == 0
+            and on (node, job_id) job_node:slurm_gpus_per_node_allowed_mask:max > 0
+          )
         for: 2m
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: gpu-per-node}
@@ -222,8 +243,9 @@ groups:
           summary: "Job {{ $labels.job_id }} of {{ $labels.user }} holds {{ $value }} GPUs on {{ $labels.node }}"
           description: >-
             The per-node GPU counts are the site's rule (slurm_job_submit_policy
-            gpus_per_node); the submit filter refuses the requests it reads, and this
-            alert finds an allocation outside them however it was asked for.
+            gpus_per_node, and a partition's or a QoS's own); the submit filter refuses
+            the requests it reads, and this alert finds an allocation outside them
+            however it came to be.
             The job is cancelled where the rule is on enforce (cluster_cancel_gpu_per_node)
             and {{ $labels.user }} is told by DM (user_rule, cluster_tools.person_alerts).
             `scontrol show job {{ $labels.job_id }}` shows the request.

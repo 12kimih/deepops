@@ -1,8 +1,8 @@
 """metrics: GPU allocation from Slurm as Prometheus metrics, for node_exporter.
 
 Slurm's own exporters report jobs and nodes, not which GPU each job holds. This writes:
-  slurm_gpu_allocated{node,gpu,gpu_type,user,account,partition,job_id} 1 per allocated GPU
-  slurm_gpu_configured{node,gpu_type}                               GPUs configured
+  slurm_gpu_allocated{node,gpu,gpu_type,user,account,partition,qos,job_id} 1 per allocated GPU
+  slurm_gpu_configured{node,gpu_type}                                   GPUs configured
   slurm_node_state{node,state}         1 per node, Slurm's base state (idle, mixed, down...)
   slurm_node_drain{node}               1 when the drain flag is set beside that state
   slurm_node_schedulable{node}         1 when a new job can start there (vocab.node_schedulable,
@@ -93,7 +93,7 @@ def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE):
             labels = {
                 "node": host, "gpu": index, "gpu_type": types[(host, index)], "user": job["user_name"],
                 "account": job.get("account") or "", "partition": job.get("partition") or "",
-                "job_id": slurm.job_label(job),
+                "qos": job.get("qos") or "", "job_id": slurm.job_label(job),
             }  # fmt: skip
             lines.append(series("slurm_gpu_allocated", labels, 1))
     lines += [

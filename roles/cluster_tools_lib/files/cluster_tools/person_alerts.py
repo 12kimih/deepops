@@ -184,14 +184,17 @@ def _gpus_per_node(m):
     return f"{job} {_state(m)}: {held}" if m.get(OUTCOME) else f"{job} {held}"
 
 
-# The counts a job may hold on a node, bit N for N GPUs (roles/prometheus publishes it).
+# The counts a job may hold on a node, bit N for N GPUs: the cluster's, and a partition's
+# or a QoS's own (roles/prometheus publishes them; 0 where a partition allows any).
 COUNTS_MASK = "deepops_slurm_gpus_per_node_allowed_mask"
 
 
 def _counts_level(prom):
-    """The GPUs-per-node rule's level: the counts allowed, the bare words without them."""
+    """The GPUs-per-node rule's level: the counts allowed where every limit names the
+    same ones, the bare words where they differ by partition or QoS, or none is read."""
     found = prom.query(COUNTS_MASK) if prom is not None else []
-    mask = int(float(found[0]["value"][1])) if found else 0
+    masks = {int(float(r["value"][1])) for r in found} - {0}
+    mask = masks.pop() if len(masks) == 1 else 0
     counts = ", ".join(str(n) for n in range(1, mask.bit_length()) if mask >> n & 1)
     return tr("노드당 GPU {counts}장").format(counts=counts) if counts else tr("노드당 GPU 수 제한")
 

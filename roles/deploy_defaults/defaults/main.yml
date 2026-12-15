@@ -232,8 +232,9 @@ cluster_remove_containers: enforce
 # alike, roles/slurm_usage_report_defaults): cancelled in the run that finds it, its
 # owner told after (roles/slurm_usage_report). Announce the policy.
 cluster_cancel_idle_gpus: enforce
-# A job holding a number of GPUs on a node outside gpus_per_node
-# (slurm_job_submit_policy), which a job no filter saw can: cancelled
+# A job holding a number of GPUs on a node outside the counts the submit filter holds
+# its request to (slurm_job_submit_policy gpus_per_node, or its partition's or its QoS's
+# own), which a job no filter saw, or one changed since, can: cancelled
 # (roles/slurm_usage_report).
 cluster_cancel_gpu_per_node: enforce
 # No person is exempt from these rules: the administrators' and the

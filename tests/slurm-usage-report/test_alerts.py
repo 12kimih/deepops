@@ -154,6 +154,12 @@ class Texts(unittest.TestCase):
         mask = Prom([], {person_alerts.COUNTS_MASK: [gauge(2**1 + 2**2 + 2**4 + 2**8)]})
         self.assertEqual(person_alerts.limit("gpu-per-node", mask), "노드당 GPU 1, 2, 4, 8장")
         self.assertEqual(person_alerts.limit("gpu-per-node", Prom([])), "노드당 GPU 수 제한")
+        # A partition's own counts name the same ones, and one that allows any names none.
+        same = Prom([], {person_alerts.COUNTS_MASK: [gauge(2**4 + 2**8), gauge(2**4 + 2**8, partition="p"),
+                                                     gauge(0, partition="open")]})  # fmt: skip
+        self.assertEqual(person_alerts.limit("gpu-per-node", same), "노드당 GPU 4, 8장")
+        apart = Prom([], {person_alerts.COUNTS_MASK: [gauge(2**8, partition="p"), gauge(2**4, qos="q")]})
+        self.assertEqual(person_alerts.limit("gpu-per-node", apart), "노드당 GPU 수 제한", "they differ")
         self.assertEqual(person_alerts.limit("gpu-per-node"), "노드당 GPU 수 제한")
         self.assertEqual(person_alerts.key(item), "gpu-per-node n4 kim 77")
         self.assertEqual(notices.KINDS["gpu-per-node"], notices.ACTION)

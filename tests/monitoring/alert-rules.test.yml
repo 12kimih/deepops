@@ -1164,7 +1164,7 @@ tests:
               evidence: "3 GPUs on n1, job 7 of kim (a, p). Their GPU jobs: job 7 3 on n1."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "Job 7 of kim holds 3 GPUs on n1"
-              description: "The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it was asked for. The job is cancelled where the rule is on enforce (cluster_cancel_gpu_per_node) and kim is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job 7` shows the request."
+              description: "The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node, and a partition's or a QoS's own); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it came to be. The job is cancelled where the rule is on enforce (cluster_cancel_gpu_per_node) and kim is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job 7` shows the request."
 
   - name: no allowed counts published, no GPUs-per-node alert
     interval: 1m
@@ -1175,6 +1175,115 @@ tests:
       - eval_time: 20m
         alertname: GpuJobPerNodeCount
         exp_alerts: []
+
+  # Each job is held to the counts the submit filter holds its request to: its QoS's own,
+  # else its partition's own, else the cluster's (1, 2, 4, 8: 278). Partition whole takes
+  # only 8 (256), open any (0), QoS lab 1, 2, 4 or 8. Job 10 (4 in whole) is outside its
+  # partition's; job 11 (4 in whole, QoS lab) inside its QoS's; job 12 (3 in open) takes
+  # any; job 13 (3 in p, no counts of its own) is outside the cluster's; job 14 (8 in
+  # whole) inside.
+  - name: a job is held to its QoS's GPU counts, else its partition's, else the cluster's
+    interval: 1m
+    input_series:
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="0", gpu_type="t", user="kim", account="a", partition="whole", qos="normal", job_id="10"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="kim", account="a", partition="whole", qos="normal", job_id="10"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="2", gpu_type="t", user="kim", account="a", partition="whole", qos="normal", job_id="10"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="3", gpu_type="t", user="kim", account="a", partition="whole", qos="normal", job_id="10"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n2", gpu="0", gpu_type="t", user="lee", account="a", partition="whole", qos="lab", job_id="11"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n2", gpu="1", gpu_type="t", user="lee", account="a", partition="whole", qos="lab", job_id="11"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n2", gpu="2", gpu_type="t", user="lee", account="a", partition="whole", qos="lab", job_id="11"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n2", gpu="3", gpu_type="t", user="lee", account="a", partition="whole", qos="lab", job_id="11"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n3", gpu="0", gpu_type="t", user="park", account="a", partition="open", qos="normal", job_id="12"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n3", gpu="1", gpu_type="t", user="park", account="a", partition="open", qos="normal", job_id="12"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n3", gpu="2", gpu_type="t", user="park", account="a", partition="open", qos="normal", job_id="12"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n4", gpu="0", gpu_type="t", user="choi", account="a", partition="p", qos="normal", job_id="13"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n4", gpu="1", gpu_type="t", user="choi", account="a", partition="p", qos="normal", job_id="13"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n4", gpu="2", gpu_type="t", user="choi", account="a", partition="p", qos="normal", job_id="13"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n5", gpu="0", gpu_type="t", user="jung", account="a", partition="whole", qos="normal", job_id="14"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n5", gpu="1", gpu_type="t", user="jung", account="a", partition="whole", qos="normal", job_id="14"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n5", gpu="2", gpu_type="t", user="jung", account="a", partition="whole", qos="normal", job_id="14"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n5", gpu="3", gpu_type="t", user="jung", account="a", partition="whole", qos="normal", job_id="14"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n5", gpu="4", gpu_type="t", user="jung", account="a", partition="whole", qos="normal", job_id="14"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n5", gpu="5", gpu_type="t", user="jung", account="a", partition="whole", qos="normal", job_id="14"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n5", gpu="6", gpu_type="t", user="jung", account="a", partition="whole", qos="normal", job_id="14"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n5", gpu="7", gpu_type="t", user="jung", account="a", partition="whole", qos="normal", job_id="14"}'
+        values: '1x30'
+      - series: 'deepops_slurm_gpus_per_node_allowed_mask{host="m", instance="m:9100"}'
+        values: '278x30'
+      - series: 'deepops_slurm_gpus_per_node_allowed_mask{host="m", instance="m:9100", partition="whole"}'
+        values: '256x30'
+      - series: 'deepops_slurm_gpus_per_node_allowed_mask{host="m", instance="m:9100", partition="open"}'
+        values: '0x30'
+      - series: 'deepops_slurm_gpus_per_node_allowed_mask{host="m", instance="m:9100", qos="lab"}'
+        values: '278x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GpuJobPerNodeCount
+        exp_alerts:
+          - exp_labels: {severity: warning, class: user, user_rule: gpu-per-node, host: n1, node: n1, user: kim, account: a, partition: whole, qos: normal, job_id: "10", gpu_type: t}
+            exp_annotations:
+              evidence: "4 GPUs on n1, job 10 of kim (a, whole). Their GPU jobs: job 10 4 on n1."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
+              summary: "Job 10 of kim holds 4 GPUs on n1"
+              description: "The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node, and a partition's or a QoS's own); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it came to be. The job is cancelled where the rule is on enforce (cluster_cancel_gpu_per_node) and kim is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job 10` shows the request."
+          - exp_labels: {severity: warning, class: user, user_rule: gpu-per-node, host: n4, node: n4, user: choi, account: a, partition: p, qos: normal, job_id: "13", gpu_type: t}
+            exp_annotations:
+              evidence: "3 GPUs on n4, job 13 of choi (a, p). Their GPU jobs: job 13 3 on n4."
+              dashboard: "d/gpu-nodes?var-hostname=n4&"
+              summary: "Job 13 of choi holds 3 GPUs on n4"
+              description: "The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node, and a partition's or a QoS's own); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it came to be. The job is cancelled where the rule is on enforce (cluster_cancel_gpu_per_node) and choi is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job 13` shows the request."
+
+  # Counts of a partition's own and none of the cluster's: a job elsewhere takes any.
+  - name: a partition's own GPU counts hold only its jobs
+    interval: 1m
+    input_series:
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="0", gpu_type="t", user="kim", account="a", partition="whole", job_id="10"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="kim", account="a", partition="whole", job_id="10"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="2", gpu_type="t", user="kim", account="a", partition="whole", job_id="10"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="3", gpu_type="t", user="kim", account="a", partition="whole", job_id="10"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n2", gpu="0", gpu_type="t", user="lee", account="a", partition="p", job_id="11"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n2", gpu="1", gpu_type="t", user="lee", account="a", partition="p", job_id="11"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n2", gpu="2", gpu_type="t", user="lee", account="a", partition="p", job_id="11"}'
+        values: '1x30'
+      - series: 'deepops_slurm_gpus_per_node_allowed_mask{host="m", instance="m:9100", partition="whole"}'
+        values: '256x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GpuJobPerNodeCount
+        exp_alerts:
+          - exp_labels: {severity: warning, class: user, user_rule: gpu-per-node, host: n1, node: n1, user: kim, account: a, partition: whole, job_id: "10", gpu_type: t}
+            exp_annotations:
+              evidence: "4 GPUs on n1, job 10 of kim (a, whole). Their GPU jobs: job 10 4 on n1."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
+              summary: "Job 10 of kim holds 4 GPUs on n1"
+              description: "The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node, and a partition's or a QoS's own); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it came to be. The job is cancelled where the rule is on enforce (cluster_cancel_gpu_per_node) and kim is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job 10` shows the request."
 
   # Slurm's IDX 1 holds GPU 1 for job 7 (NVML index and minor number agree): the job's
   # usage is GPU 1's, never GPU 0's (no job holds it).
