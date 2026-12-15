@@ -14,6 +14,9 @@
       server, as root, with -c local (docs/slurm-cluster/warewulf.md, Changing an image).
     quiet: true
 
+- name: Reach the server locally from every task of the run
+  ansible.builtin.include_tasks: image_server_local.yml
+
 - name: Open each node set's image
   ansible.builtin.include_tasks: image_open_set.yml
   loop: "{{ _warewulf_sets | dict2items }}"
