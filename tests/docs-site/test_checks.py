@@ -288,6 +288,45 @@ class EachCheck(unittest.TestCase):
             data["paths"]["software"] = "/opt/sw"
             self.assertTrue(checks.shared_paths(root, data))
 
+    def test_a_feature_the_cluster_does_not_run(self):
+        """2026-12-15: a cluster with no shared space, no bot and nobody told in Slack had
+        pages naming shared data, collaboration folders and DMs."""
+        data = sitekit.data()  # config.example: no bot, no shared space, no job notices
+        text = ("\n공유 데이터는 봇에게 `/lab-cluster data`로, 공동작업 폴더는 홈 탭에서 신청합니다.\n"
+                "잡 알림은 Slack DM으로 갑니다.\n")  # fmt: skip
+        with sitekit.site() as root:
+            page = root / "docs/guide/index.md"
+            page.write_text(page.read_text() + text)
+            found = checks.features_off(root, data)
+            self.assertEqual(
+                sorted({line.split(": ")[1] for line in found}),
+                sorted(["공유 데이터", "봇", "/lab-cluster", "공동작업 폴더", "잡 알림"]),
+            )
+            data["services"].update(slack=False)
+            self.assertEqual(
+                {line.split(": ")[1] for line in checks.features_off(root, data)}
+                - {line.split(": ")[1] for line in found},
+                {"Slack", "DM"},
+            )
+            data["services"].update(slack=True, bot=True, shared_space=True, job_notices=True)
+            self.assertEqual(checks.features_off(root, data), [], "each runs: the page may name it")
+            self.assertEqual(
+                checks.features_off(root, sitekit.data() | {"services": dict(data["services"], bot=False)}),
+                ["docs/guide/index.md: 봇: the cluster does not run bot (site.json services); take it off the page",
+                 "docs/guide/index.md: /lab-cluster: the cluster does not run bot (site.json services); "
+                 "take it off the page"],
+            )  # fmt: skip
+            page.write_text(
+                page.read_text().replace(
+                    text, "\n문서는 https://x.example/lab-cluster-docs/ 에 있고 로봇은 없습니다.\n"
+                )
+            )
+            data["services"].update(bot=False, slack=False, shared_space=False, job_notices=False)
+            self.assertEqual(checks.features_off(root, data), [], "a word inside another is not the name")
+            news = root / "docs/news/posts/2026-01-05-example.md"
+            news.write_text(news.read_text() + "\n봇이 생겼습니다.\n")
+            self.assertEqual(checks.features_off(root, data), [], "a notice tells of its day")
+
     def test_a_date_no_page_announces(self):
         data = dict(sitekit.data(), dates={"limits_from": "2026-12-09"})
         with sitekit.site() as root:

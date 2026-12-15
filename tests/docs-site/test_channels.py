@@ -10,8 +10,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sitekit  # noqa: E402
 import channels  # noqa: E402
+import site_facts  # noqa: E402
 
-DATA = dict(sitekit.data(), services=dict(sitekit.data()["services"], bot=True))
+DATA = dict(
+    sitekit.data(),
+    services=dict(sitekit.data()["services"], bot=True),
+    bot=site_facts.bot({"cluster_bot_command": "/lab-cluster"}),
+)
 GUIDE = """---
 purpose: Notices only
 topic: Ask in [[#help]]
@@ -69,6 +74,16 @@ class Guides(unittest.TestCase):
         self.guide(GUIDE.replace("Ask in [[#help]]", long))
         with self.assertRaisesRegex(ValueError, "251 characters"):
             self.guide(GUIDE.replace("Ask in [[#help]]", "y" + long))
+
+    def test_no_bot_no_command_and_no_slack_no_guides(self):
+        """A guide names the bot only where it runs; a cluster whose people are not in its
+        Slack (services.slack false) keeps no channel guides at all."""
+        self.data = dict(self.data, services=dict(DATA["services"], bot=False), bot={})
+        with self.assertRaisesRegex(ValueError, "runs no bot"):
+            self.guide()
+        self.data = dict(self.data, services=dict(DATA["services"], slack=False))
+        with self.assertRaisesRegex(ValueError, "people do not use"):
+            self.guide(GUIDE.replace(" with [[/cluster]]", ""))
 
     def test_a_malformed_source_is_refused(self):
         with self.assertRaisesRegex(ValueError, "bookmark is"):

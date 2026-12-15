@@ -325,6 +325,38 @@ def shared_paths(root, data):
     return out
 
 
+# The words that name what a cluster may not run (site.json services: each key's), so a
+# page that names one where it is off is refused: people looked for a shared data folder,
+# a bot or a DM their cluster does not have.
+OFF_WORDS = {
+    "slack": (r"Slack", r"슬랙", r"(?<![A-Za-z])DM(?![A-Za-z])"),
+    "bot": (r"(?<![가-힣])봇",),
+    "shared_space": (r"공유 데이터", r"공동 ?작업 폴더", r"(?i:shared data)", r"(?i:collaboration folder)"),
+    "job_notices": (r"잡 알림",),
+}
+
+
+def features_off(root, data):
+    """No page names what the cluster does not run (site.json services: the people's Slack,
+    the bot and its command, the shared space's data and collaboration folders, job
+    notices): the generated blocks say it as it is (blocks.off), and the prose may not
+    either (2026-12-15: a cluster without them had pages of shared data and DMs). The
+    notices are left alone: they tell of their day."""
+    svc = data.get("services") or {}
+    words = {feature: list(found) for feature, found in OFF_WORDS.items() if not svc.get(feature)}
+    name = (data.get("names") or {}).get("name")
+    if "bot" in words and name:  # the bot's command as it would be (cluster_bot_command)
+        words["bot"].append(rf"(?<![\w/.-])/{re.escape(name)}(?![\w-])")
+    out = []
+    for path in pages(root, news=False):
+        text = prose(path.read_text())
+        for feature, patterns in words.items():
+            for m in (m for p in patterns for m in re.finditer(p, text)):
+                out.append(f"{rel(root, path)}: {m.group(0)}: the cluster does not run {feature} "
+                           "(site.json services); take it off the page")  # fmt: skip
+    return out
+
+
 # --- The glossary ---------------------------------------------------------------------
 
 # The files that quote the glossary's refused variants: the exported glossary.
@@ -781,7 +813,7 @@ def particles(root, data):
 # Every check, in the order the hook runs them.
 CHECKS = (
     dates_outside_news, stale_blocks, notice_format, channel_guides, rule_anchors, rules_not_run, retired_commands, direct_rules,
-    typed_values, environment_by_hand, stand_ins, time_bound, privilege, dates_used, shared_paths, terms, layout,
+    typed_values, environment_by_hand, stand_ins, time_bound, privilege, dates_used, shared_paths, features_off, terms, layout,
     navigation, exports, particles, site_title, site_settings, typography, private_repository,
     heading_parentheses, agent_conduct, slurm_names,
 )  # fmt: skip

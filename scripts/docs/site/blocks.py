@@ -16,6 +16,11 @@ value sits inline, both markers on its line, so it reads inside a sentence or a 
 The docs-site hook (docs_site.py check) fails on a page whose block no longer matches the data;
 docs_site.py check --fix (the docs-site hook) writes them.
 
+A block that names what the cluster does not run is refused, with what to do (off()): the
+Slack channels and reports where people do not use the cluster's Slack (services.slack),
+the bot's command where it runs no bot, its collaboration folder and shared data requests
+where there is no shared space (services.shared_space), as the shared data's paths.
+
 Generators:
   options:CMD     the options of the cluster command CMD (CMD:SUB of its subcommand SUB), as a table
   options:all     every cluster command's options, and each subcommand's, under a heading each
@@ -120,7 +125,8 @@ Generators:
   quota:each:M    "한 사람에 5 TB까지 쓰실 수 있고, " for mount M, or nothing
   bot:section, bot:unban, bot:leave, bot:data, bot:project, bot:join, bot:unban_agents
                   the /cluster command's requests, or whom to ask while the cluster runs
-                  no bot (site.json services.bot)
+                  no bot (site.json services.bot); bot:data and bot:project only with the
+                  shared space
   login:limits    the login nodes' per-person limits as a sentence (CPUs, memory,
                   processes), or that none is set
   login:private_dirs
@@ -1014,7 +1020,7 @@ def service(data, name):
         if not tells(data):
             return (
                 "규정에 따른 자동 조치(잡 취소, 프로세스 종료, 파일 정리, 접속 차단)는 **알림 없이** 이루어집니다. "
-                "DM이나 메일로 미리 알려 드리지 않으니, 이 규정 페이지가 안내입니다. "
+                "미리 알려 드리지 않으니, 이 규정 페이지가 안내입니다. "
                 f"내 현황은 {command(data, 'usage')}로 보실 수 있습니다.\n"
             )
         return (
@@ -1196,12 +1202,24 @@ def quota_each(data, mount):
     return f"한 사람에 {size(q['block_hard_bytes'])}까지 쓰실 수 있고,\n" if q else "\n"
 
 
+def off(data, feature, name):
+    """Refuse block NAME, which names FEATURE (site.json services) the cluster does not
+    run: no page tells people of what their cluster does not have."""
+    if not data["services"].get(feature):
+        raise SystemExit(
+            f"{name}: the cluster does not run {feature} (site.json services); take it off the page"
+        )
+
+
 def bot(data, name):
     """The /cluster command as the cluster runs it (site.json services.bot): its
-    requests, or whom to ask while there is no bot."""
-    b = data["bot"]
+    requests, or whom to ask while there is no bot. A collaboration folder and shared data
+    are the shared space's: refused where it is off (services.shared_space)."""
+    b = data.get("bot") or {}
     on = data["services"]["bot"]
-    subs = {s["name"] for s in b["subcommands"]}
+    subs = {s["name"] for s in b.get("subcommands", [])}
+    if name in ("data", "project"):
+        off(data, "shared_space", f"bot:{name}")
 
     def cmd(sub):
         if sub not in subs:
@@ -1211,9 +1229,10 @@ def bot(data, name):
     if name == "section":
         if not on:
             return "\n"
-        return ("## 봇으로 하는 신청\n\n계정, 차단 해제, 공동작업 폴더, 공유 데이터는 Slack에서 클러스터 봇에게 신청하실 수 있습니다.\n"
+        mine = "내 신청과 공동작업 폴더를" if "project" in subs else "내 신청을"
+        return ("## 봇으로 하는 신청\n\n아래 신청은 Slack에서 클러스터 봇에게 하실 수 있습니다.\n"
                 "아무 채널에서나 아래 명령을 입력해 주세요.\n\n" + bot_subcommands(data)
-                + "\n관리자가 승인하면 봇이 DM으로 알려 드립니다. 봇의 홈 탭에서 내 신청과 공동작업 폴더를 보실 수 있습니다.\n")  # fmt: skip
+                + f"\n관리자가 승인하면 봇이 DM으로 알려 드립니다. 봇의 홈 탭에서 {mine} 보실 수 있습니다.\n")  # fmt: skip
     if name == "join":
         return (f"아직 계정이 없다면 Slack에서 {cmd('join')}으로 신청하세요.\n" if on
                 else "아직 계정이 없다면 관리자에게 신청하세요.\n")  # fmt: skip
@@ -1378,6 +1397,8 @@ def body(data, name):
         return service(data, arg)
     if name == "paths:shared_data":
         return shared_data(data)
+    if kind in ("chat", "reports") or name in ("bot:command", "bot:subcommands"):
+        off(data, "slack" if kind != "bot" else "bot", name)
     if kind == "chat" and arg in data["chat"]["channels"]:
         return f"`{channel_name(data, arg)}`\n"
     if name == "rule:sessions":

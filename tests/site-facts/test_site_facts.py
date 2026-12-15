@@ -61,7 +61,8 @@ class Facts(unittest.TestCase):
 
     def test_the_site_overrides_a_default_and_templates_and_vaulted_values_stay_out(self):
         with tempfile.TemporaryDirectory() as tmp:
-            config = site(tmp, "cluster_user_stale_days: 30\nslack_admin_group: \"{{ x }}\"\nsecret: !vault |\n  abc\n",
+            config = site(tmp, "cluster_user_stale_days: 30\nslack_admin_group: \"{{ x }}\"\nsecret: !vault |\n  abc\n"
+                               "slurm_enable_shared_space: true\n",
                           {"node1": "disk_quota_filesystems: {/data: {block_hard: 1T}}\n"})  # fmt: skip
             every = sf.facts(config)
         self.assertEqual(every["policy"]["stale_days"], 30)
@@ -552,7 +553,7 @@ class ServicesAndPaths(unittest.TestCase):
             first = sf.facts(config)["services"]
             boards = first.pop("dashboards")
             self.assertEqual(first, {"dashboard": True, "dashboard_login": [], "bot": False,
-                              "job_notices": True, "notify": "slack"},
+                              "job_notices": True, "notify": "slack", "shared_space": False, "slack": True},
                              "the defaults: monitoring with no address for people, job notices, told by Slack DM")  # fmt: skip
             # Every dashboard the roles ship, each by the uid and title its file holds, in its folder.
             self.assertIn({"uid": "gpu-nodes", "title": "GPU node", "folder": "Nodes"}, boards)
@@ -576,6 +577,8 @@ class ServicesAndPaths(unittest.TestCase):
                 "bot": True,
                 "job_notices": False,
                 "notify": "slack",
+                "shared_space": False,
+                "slack": True,
                 "dashboards": boards,
             },
         )
@@ -599,6 +602,42 @@ class ServicesAndPaths(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = sf.facts(site(tmp, off))["paths"]
         self.assertEqual(out, {"scratch": None, "software": None, "shared": None, "shared_data": None})
+
+
+class OnlyWhatRuns(unittest.TestCase):
+    """2026-12-15: a cluster with no shared space, no bot and nobody told in Slack had
+    data/site.json carry the bot's project and data requests, its Slack channels and
+    reports, the shared data's cleanup and the scratch files `usage storage` lists; its
+    pages named them. The data carries what the cluster runs, and nothing else."""
+
+    def test_a_cluster_that_runs_none_of_them(self):
+        off = "cluster_notify_medium: none\nslurm_enable_scratch_space: false\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            every = sf.public(sf.facts(site(tmp, off)))
+        self.assertEqual((every["services"]["slack"], every["services"]["shared_space"]), (False, False))
+        for key in ("bot", "chat", "reports", "report_titles", "events", "schedules"):
+            self.assertEqual(every[key], {}, key)
+        self.assertFalse({"shared_stale_days", "shared_grace_days"} & set(every["policy"]))
+        storage = next(s for s in every["commands"]["usage"]["subcommands"] if s["name"] == "storage")
+        self.assertNotIn("scratch", json.dumps(storage, ensure_ascii=False))
+        self.assertNotIn("/scratch", storage["summary_ko"])
+
+    def test_a_cluster_that_runs_them_all(self):
+        on = "slurm_enable_cluster_bot: true\nslurm_enable_shared_space: true\nslurm_enable_scratch_space: true\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            every = sf.public(sf.facts(site(tmp, on)))
+        self.assertEqual((every["services"]["slack"], every["services"]["shared_space"]), (True, True))
+        self.assertTrue({"project", "data"} <= {s["name"] for s in every["bot"]["subcommands"]})
+        self.assertTrue(every["chat"]["channels"] and every["reports"] and every["events"])
+        self.assertEqual(set(every["schedules"]), {"scratch_purge"})
+        self.assertTrue({"shared_stale_days", "shared_grace_days"} <= set(every["policy"]))
+        storage = next(s for s in every["commands"]["usage"]["subcommands"] if s["name"] == "storage")
+        self.assertIn("/scratch", storage["summary_ko"])
+
+    def test_the_bot_offers_no_folder_or_data_without_the_shared_space(self):
+        names = [s["name"] for s in sf.bot({"cluster_bot_command": "/c"}, shared_space=False)["subcommands"]]
+        self.assertFalse({"project", "data"} & set(names))
+        self.assertIn("unban", names)
 
 
 class InteractiveTeamQos(unittest.TestCase):

@@ -13,10 +13,13 @@ named and the exit status is 1.
 
 Facts:
   commands  the people's cluster commands (cluster_tools_builtin) and their options,
-            read from each command's one definition (cluster_tools.cli Command)
+            read from each command's one definition (cluster_tools.cli Command), worded
+            for what the cluster runs (cluster_tools.cli FEATURES: no scratch files where
+            it has no scratch space)
   policy    the cluster-wide rules the pages state, each field from the setting POLICY
             names (periods, fractions, the rules on jobs leaving their GPUs idle, how
-            people are told, login grace, session QoS, submit holds); the pattern of a
+            people are told, login grace, session QoS, submit holds; the shared data's
+            cleanup only where the shared space is on); the pattern of a
             QoS stays private; max_submit_jobs, the cap on a job's queued and running jobs
             every account of slurm_accounting_file sets alike (None when they differ or
             none sets one); accounting_known, whether deepops writes the accounting at
@@ -37,7 +40,11 @@ Facts:
             job_notices (slurm_enable_job_notices where a person is told: --mail-type is a
             Slack DM to the job's owner), notify (how a person is told of a rule:
             cluster_notify_medium where cluster_person_notices holds, roles/deploy_defaults
-            vars, else none: nobody is told, the published policy page is the notice) and the
+            vars, else none: nobody is told, the published policy page is the notice),
+            shared_space (slurm_enable_shared_space: shared data and collaboration
+            folders), slack (whether people use the cluster's Slack: it means to tell them
+            there, cluster_notify_medium slack, or runs the bot; else the workspace is the
+            administrators' alone, and no page names it) and the
             dashboards Grafana shows (dashboards: [{uid, title, folder}] of every set in
             grafana_dashboard_sets, read from each src/dashboards file, with its folder's
             title); never an address
@@ -101,16 +108,20 @@ Facts:
             docs' title, their zensical.toml site_name)
   chat      the Slack channels by purpose (slack_channels, {role: name}) and the
             administrators' group handle (slack_admin_group): names people see in Slack
-            anyway; the group's ID stays private
-  bot       the cluster bot's slash command (cluster_bot_command) and its subcommands
-            with their Korean help, in order (cluster_bot.commands SUBCOMMANDS)
+            anyway; the group's ID stays private. Only where people use the cluster's
+            Slack (services.slack), as reports, report_titles and events
+  bot       the cluster bot's slash command (cluster_bot_command) and the subcommands it
+            offers here (no collaboration folders or shared data without the shared
+            space) with their Korean help, in order (cluster_bot.commands SUBCOMMANDS);
+            only where the bot runs
   reports   when the status channel's reports run (systemd OnCalendar):
             usage (slurm_usage_report_schedule), weekly, disk
   report_titles
             each of those reports' message title, by the same names, as the code titles
             it (cluster_tools.cards.status_title)
-  schedules when the cluster's other timers that people meet run (OnCalendar):
-            scratch_purge (scratch_space_purge_on_calendar: the purge list and cleanup)
+  schedules when the cluster's other timers that people meet run (OnCalendar), each only
+            where it runs: scratch_purge (scratch_space_purge_on_calendar: the purge list
+            and cleanup)
   quotas    each host's disk_quota_filesystems and disk_quota_inodes_per_tib (private)
 
 A site value set in the config overrides a role default. A template is rendered (Jinja,
@@ -147,7 +158,7 @@ import cli  # noqa: E402
 from deepops_bool import to_bool  # noqa: E402
 import terms  # noqa: E402
 from cluster_tools import cards, disk_quota, ssh_rate, submit_holds  # noqa: E402
-from cluster_tools import site as cluster_site, slurm as cluster_slurm  # noqa: E402
+from cluster_tools import cli as tools_cli, site as cluster_site, slurm as cluster_slurm  # noqa: E402
 from repo_files import tracked  # noqa: E402
 import settings as config_dir  # noqa: E402  (the config's files as Ansible reads them)
 import yaml_load  # noqa: E402
@@ -216,6 +227,8 @@ PUBLIC = {
         "bot",
         "job_notices",
         "notify",
+        "shared_space",
+        "slack",
         "dashboards",
     },
     "paths": {"scratch", "software", "shared", "shared_data"},
@@ -1104,25 +1117,33 @@ def dashboards(settings_):
 
 
 def services(config, settings_):
-    """Whether the monitoring dashboard, the cluster bot and job notices run; how people
-    sign in to the dashboard (the cluster account's password, a Slack account), none while
-    the web gateway gives it no address; the dashboards Grafana shows."""
+    """Whether the monitoring dashboard, the cluster bot, job notices and the shared space
+    run, and whether people use the cluster's Slack at all; how people sign in to the
+    dashboard (the cluster account's password, a Slack account), none while the web
+    gateway gives it no address; the dashboards Grafana shows."""
     dashboard = bool(settings_.get("slurm_enable_monitoring"))
     ways = {
         "account": to_bool(settings_.get("grafana_ldap_enabled", False)),
         "slack": bool(settings_.get("grafana_slack_client_id")),
     }
     gateway = dashboard and to_bool(settings_.get("slurm_enable_web_gateway", False))
+    bot_on = bool(settings_.get("slurm_enable_cluster_bot"))
     return {
         "dashboard": dashboard,
         "dashboard_login": [way for way, on in ways.items() if gateway and on],
-        "bot": bool(settings_.get("slurm_enable_cluster_bot")),
+        "bot": bot_on,
         "job_notices": bool(settings_.get("cluster_person_notices"))
         and to_bool(settings_.get("slurm_enable_job_notices", False)),
         # Whom a rule's notice reaches: the medium where a person is told, else none.
         "notify": settings_.get("cluster_notify_medium")
         if settings_.get("cluster_person_notices")
         else "none",
+        # Shared data and collaboration folders (roles/shared_space).
+        "shared_space": to_bool(settings_.get("slurm_enable_shared_space", False)),
+        # People use the cluster's Slack where it means to tell them there (the medium,
+        # whatever the token) or runs the bot for their requests; elsewhere its channels
+        # are the administrators' alone.
+        "slack": settings_.get("cluster_notify_medium") == "slack" or bot_on,
         "dashboards": dashboards(settings_) if dashboard else [],
     }
 
@@ -1202,17 +1223,24 @@ def _whole(x):
     return int(x) if float(x).is_integer() else round(x, 1)
 
 
-def bot(settings_):
-    """{command, subcommands: [{name, help}]}: the one slash command and its subcommands
-    in their order, each with its Korean help line (cluster_bot.commands)."""
+# The bot's request kinds (cluster_bot.commands Sub.feature) that live in the shared
+# space: a collaboration folder and shared data, offered only where it is on.
+SHARED_SPACE_REQUESTS = ("project", "data")
+
+
+def bot(settings_, shared_space=True):
+    """{command, subcommands: [{name, help}]}: the one slash command and the subcommands
+    it offers, in their order, each with its Korean help line (cluster_bot.commands);
+    without the shared space (SHARED_SPACE), none of SHARED_SPACE_REQUESTS."""
     spec = importlib.util.spec_from_file_location(
         "cluster_bot_commands", ROOT / "roles/cluster_bot/files/cluster_bot/commands.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    kinds = {s.feature for s in module.SUBCOMMANDS} - (set() if shared_space else set(SHARED_SPACE_REQUESTS))
     return {
         "command": settings_.get("cluster_bot_command"),
-        "subcommands": [{"name": s.name, "help": s.ko} for s in module.SUBCOMMANDS],
+        "subcommands": [{"name": s.name, "help": s.ko} for s in module.offered(kinds)],
     }
 
 
@@ -1331,15 +1359,34 @@ def storage(settings_):
     return out
 
 
+# The policy fields and schedules of a feature, each published only where the cluster
+# runs it (services: its key there; schedules: the switch).
+POLICY_OF = {"shared_stale_days": "shared_space", "shared_grace_days": "shared_space"}
+SCHEDULE_SWITCHES = {"scratch_purge": "slurm_enable_scratch_space"}
+
+
 def facts(config):
     s = settings(config)
     parts = partitions(config)
+    svc = services(config, s)
+    # The commands' help as this cluster's says it (cluster_tools.cli FEATURES).
+    tools_cli.features(
+        {
+            "scratch": to_bool(s.get("slurm_enable_scratch_space", False)),
+            "shared": svc["shared_space"],
+        }
+    )
+    try:
+        said = commands(s.get("cluster_tools_builtin") or [], s.get("cluster_tools_command_defaults"))
+    finally:
+        tools_cli.features(None)
+    slack = svc["slack"]
     every = {
-        "commands": commands(s.get("cluster_tools_builtin") or [], s.get("cluster_tools_command_defaults")),
+        "commands": said,
         "rules": rules_table(s, config),
         "commands_retired": dict(s.get("cluster_tools_retired_builtin") or {}),
         "policy": {
-            **{field: s.get(key) for field, key in POLICY.items()},
+            **{field: s.get(key) for field, key in POLICY.items() if svc.get(POLICY_OF.get(field), True)},
             **submit_policy(s.get("slurm_job_submit_policy") or {}),
             "max_submit_jobs": max_submit_jobs(config),
             "accounting_known": bool(accounting_spec(config)),
@@ -1354,7 +1401,7 @@ def facts(config):
         "titles": terms.public_titles(terms.load()),
         "slurm": slurm_values(config),
         **schedule(config),
-        "events": events(s),
+        "events": events(s) if slack else {},
         "quota": quota_limits(config, s),
         "environment": environment(config),
         "threads": {"variables": threads(s.get("user_environment_cpu_knobs") or [])},
@@ -1362,14 +1409,18 @@ def facts(config):
         "partitions": parts,
         "qos": qos_table(config, parts, s.get("slurm_job_submit_policy") or {}),
         "names": names(s),
-        "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")},
-        "bot": bot(s),
+        "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")} if slack else {},
+        "bot": bot(s, svc["shared_space"]) if svc["bot"] else {},
         "login": login_limits(config, s),
-        "services": services(config, s),
+        "services": svc,
         "paths": paths(s),
-        "reports": {field: s.get(key) for field, key in REPORTS.items()},
-        "report_titles": {field: cards.status_title(field) for field in REPORTS},
-        "schedules": {field: s.get(key) for field, key in SCHEDULES.items()},
+        "reports": {field: s.get(key) for field, key in REPORTS.items()} if slack else {},
+        "report_titles": {field: cards.status_title(field) for field in REPORTS} if slack else {},
+        "schedules": {
+            field: s.get(key)
+            for field, key in SCHEDULES.items()
+            if to_bool(s.get(SCHEDULE_SWITCHES[field], False))
+        },
         "quotas": {"hosts": host_quotas(config), "inodes_per_tib": s.get("disk_quota_inodes_per_tib")},
     }
     return every

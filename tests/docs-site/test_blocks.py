@@ -47,7 +47,7 @@ DATA = {
     "quota": {"/data": {"block_hard_bytes": 2199023255552, "block_warn_bytes": 1979120929996, "inode_hard": 6000000,
                         "inode_warn": 5400000}},
     "reports": {"usage": "hourly", "weekly": "Mon *-*-* 09:00:00", "disk": "*-*-* 08:30:00"},
-    "services": {"notify": "slack"},
+    "services": {"notify": "slack", "slack": True, "shared_space": True},
 }  # fmt: skip
 
 
@@ -69,6 +69,15 @@ class Blocks(unittest.TestCase):
         with self.assertRaises(SystemExit) as e:
             blocks.fill(page, dict(DATA, chat={"channels": {"help": "C0123ABCD"}, "admin_group": ""}))
         self.assertIn("not a #name", str(e.exception))
+
+    def test_slack_is_named_only_where_people_use_it(self):
+        """A cluster whose Slack is its administrators' alone (services.slack false: it tells
+        people nothing there and runs no bot) has no channel or report a page may name."""
+        admins = dict(DATA, chat={}, reports={}, services=dict(DATA["services"], slack=False))
+        for block in ("chat:help", "chat:channels", "reports:usage"):
+            with self.subTest(block=block), self.assertRaises(SystemExit) as e:
+                blocks.body(admins, block)
+            self.assertIn("does not run slack", str(e.exception))
 
     @staticmethod
     def ruled(rule_id, active=True, action=None, **values):
@@ -531,8 +540,8 @@ class Blocks(unittest.TestCase):
             "command": "/c",
             "subcommands": [{"name": n, "help": n} for n in ("unban", "leave", "data", "help")],
         }
-        on = dict(DATA, bot=bot, services={"bot": True})
-        off = dict(DATA, bot=bot, services={"bot": False})
+        on = dict(DATA, bot=bot, services=dict(DATA["services"], bot=True))
+        off = dict(DATA, bot={}, services=dict(DATA["services"], bot=False))
         self.assertIn("`/c unban`", blocks.bot(on, "unban"))
         self.assertIn("관리자에게", blocks.bot(off, "unban"))
         self.assertIn("## 봇으로 하는 신청", blocks.bot(on, "section"))
@@ -541,6 +550,32 @@ class Blocks(unittest.TestCase):
             self.assertNotIn("/c", blocks.bot(off, name))
         with self.assertRaises(SystemExit):
             blocks.bot(dict(on, bot={"command": "/c", "subcommands": []}), "unban")
+        with self.assertRaises(SystemExit):
+            blocks.body(off, "bot:command")
+
+    def test_no_shared_space_no_folder_or_data_request(self):
+        """Without the shared space (services.shared_space) a page names neither its
+        collaboration folders nor its shared data, the bot's requests or whom to ask."""
+        bot = {"command": "/c", "subcommands": [{"name": n, "help": n} for n in ("join", "unban", "help")]}
+        for on in (True, False):
+            data = dict(
+                DATA, bot=bot if on else {}, services=dict(DATA["services"], bot=on, shared_space=False)
+            )
+            for name in ("data", "project"):
+                with self.subTest(bot=on, name=name), self.assertRaises(SystemExit) as e:
+                    blocks.bot(data, name)
+                self.assertIn("does not run shared_space", str(e.exception))
+        section = blocks.bot(
+            dict(DATA, bot=bot, services=dict(DATA["services"], bot=True, shared_space=False)), "section"
+        )
+        self.assertNotIn("공동작업", section)
+        self.assertNotIn("공유 데이터", section)
+        self.assertIn("홈 탭에서 내 신청을 보실 수 있습니다", section)
+        with_folders = dict(bot, subcommands=[*bot["subcommands"], {"name": "project", "help": "p"}])
+        self.assertIn(
+            "내 신청과 공동작업 폴더를",
+            blocks.bot(dict(DATA, bot=with_folders, services=dict(DATA["services"], bot=True)), "section"),
+        )
 
     def test_the_cpu_knobs_as_the_cluster_sets_them(self):
         knobs = [
@@ -709,7 +744,7 @@ class FromTheData(unittest.TestCase):
             "summary_ko": "현황", "options": [], "subcommands": [{"name": "storage", "summary_ko": "내 사용량", "options": []}]}},
             messages={"hold_ended": "Ended on", "hold_disk": "Disk on"},
             storage={"/home": {"read_bps": 1272070703, "write_bps": 894575285, "read_iops": 1587, "write_iops": 483}},
-            services={"bot": True}, bot={"command": "/c", "subcommands": [{"name": "join"}, {"name": "unban"}]})  # fmt: skip
+            services=dict(DATA["services"], bot=True), bot={"command": "/c", "subcommands": [{"name": "join"}, {"name": "unban"}]})  # fmt: skip
 
     def test_the_gpus_per_node_and_a_list_the_rules_cannot_explain(self):
         self.assertEqual(
@@ -853,7 +888,7 @@ class FromTheData(unittest.TestCase):
         d = self.data()
         self.assertIn("`/c join`", blocks.body(d, "bot:join"))
         self.assertIn("`/c unban`", blocks.body(d, "bot:unban_agents"))
-        off = dict(d, services={"bot": False})
+        off = dict(d, services=dict(d["services"], bot=False), bot={})
         self.assertIn("관리자", blocks.body(off, "bot:join"))
         self.assertIn("관리자", blocks.body(off, "bot:unban_agents"))
 
@@ -884,6 +919,9 @@ class NobodyTold(unittest.TestCase):
                 text = blocks.body(d, block)
                 for promise in ("DM", "메일", "알려 드", "미리"):
                     self.assertNotIn(promise, text)
+        # How people are told names no medium the cluster does not use.
+        for medium in ("DM", "메일", "Slack"):
+            self.assertNotIn(medium, blocks.body(d, "service:notify"))
         self.assertEqual(
             blocks.body(d, "rule:gpu-idle"),
             "잡이 할당받은 GPU를 **모두 쓰지 않으면** **2시간째에 알림 없이 자동으로 취소**합니다. "

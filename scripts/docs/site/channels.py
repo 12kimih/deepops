@@ -122,7 +122,7 @@ def events(data, role):
 def fill(text, data, role=""):
     """TEXT with every placeholder but [[#ROLE]] filled from DATA, as the guide of the
     channel ROLE; an unknown one raises."""
-    chat, bot = data["chat"], data["bot"]
+    chat, bot = data["chat"], data.get("bot") or {}
 
     def one(m):
         name = m.group(1)
@@ -134,6 +134,8 @@ def fill(text, data, role=""):
             return events(data, role)
         if name == "admins":
             return chat["admin_group"] or "관리자"
+        if name in ("/cluster", "bot.subcommands") and not data["services"].get("bot"):
+            raise ValueError(f"[[{name}]]: the cluster runs no bot (site.json services.bot)")
         if name == "/cluster":
             return bot["command"]
         if name == "bot.subcommands":
@@ -190,7 +192,14 @@ def channel(guide, data, root=None):
 
 
 def document(data, root=None):
-    return {"channels": {role: channel(g, data, root) for role, g in sources(root).items()}}
+    """Every channel's guide; none may exist where people do not use the cluster's Slack
+    (site.json services.slack: its channels are the administrators' alone)."""
+    guides = sources(root)
+    if guides and not data["services"].get("slack"):
+        raise ValueError(
+            f"{SOURCES}/: guides of channels people do not use (site.json services.slack); remove them"
+        )
+    return {"channels": {role: channel(g, data, root) for role, g in guides.items()}}
 
 
 def help_table(data, root=None):
