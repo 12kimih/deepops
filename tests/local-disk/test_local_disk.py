@@ -276,6 +276,22 @@ class LocalTmp(unittest.TestCase):
         self.assertEqual(render(drop["loop"], v)[3][0]["path"], "/var/tmp-inst")
         self.assertNotIn("when", drop, "on every host and image of the component")
 
+    def test_each_condition_is_a_line_of_its_own(self):
+        # systemd reads one condition per line: written joined with an escape that YAML
+        # left as two characters, both became one path that never exists, and every
+        # node booted with its binds skipped.
+        v = values({"local_tmp": "present"}, local_disk_devices=TWO)
+        drop = task("Mount each directory only while the filesystem holds it", TMP)
+        v["item"] = render(drop["loop"], v)[0]
+        unit = render(drop["systemd_dropin"]["content"], v).split("[Unit]\n", 1)[1]
+        self.assertEqual(
+            unit.splitlines(),
+            [
+                "ConditionPathIsMountPoint=/var/lib/local-tmp",
+                "ConditionPathIsDirectory=/var/lib/local-tmp/tmp",
+            ],
+        )
+
     def test_the_directories_move_at_the_next_boot(self):
         binds = task("Bind the directories into place from the next boot", TMP)
         self.assertFalse(binds["vars"]["maintenance_mount_now"])

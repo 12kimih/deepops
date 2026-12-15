@@ -50,7 +50,7 @@
       {%- endfor -%}
       {{ out }}
     ara_server_build_key: >-
-      {{ [ara_server_lock.stdout, _python, ara_server_uv_version.stdout] | join('\n')
+      {{ [ara_server_lock.stdout, _python, ara_server_uv_version.stdout] | to_json
          | hash('sha256') | truncate(16, true, '') }}
 
 - name: Create the directory of the server's builds

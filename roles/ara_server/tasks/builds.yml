@@ -25,8 +25,8 @@
 - name: Remove the builds no unit runs
   vars:
     _named: >-
-      {{ ara_server_units_read.results | map(attribute='content') | map('b64decode') | join('\n')
-         | regex_findall(ara_server_install_dir ~ '/([0-9a-f]{16})/') | unique }}
+      {{ ara_server_units_read.results | map(attribute='content') | map('b64decode')
+         | map('regex_findall', ara_server_install_dir ~ '/([0-9a-f]{16})/') | flatten | unique }}
   ansible.builtin.file:
     path: "{{ item.path }}"
     state: absent

@@ -44,7 +44,10 @@
    read: ansible-core passes its string literals to the filter as written, so `'\\1'`
    or `'\\.'` reached regex_search and match doubled (a backreference that failed the
    task, a version that never matched). Conditionals and .j2 files unescape them, so
-   they do not count.
+   they do not count. For the same reason `'\n'` there stays a backslash and an n
+   outside a regex: drop-in conditions joined with it became one line, a path that
+   never exists, and every node skipped its binds. A loop writes lines; a
+   double-quoted YAML value, whose escapes YAML reads, may hold one.
 14. No task keeps Ansible's backup copy (`backup: true`) of a host file: each change
    leaves `<file>.<pid>.<date>@<time>~` beside it, never removed, so /etc fills with
    stale copies (and copies of secrets). The repository is the history; a task that
@@ -681,6 +684,37 @@ DPKG_STATUS_BY_HAND = re.compile(
     r"""|(?:match|search)['"]\s*,\s*['"](?:\(\?m\))?\^?(?:\.[a-zA-Z]|rc |ii |hi |un )"""
     r"""|\[1:2\]\s*(?:==|!=|in\b)|startswith\(\s*['"](?:rc|ii|hi|un)\b|\$1\s*!?~\s*/\^\."""
 )
+
+
+# Filters that build or cut text with their string arguments: an escape there is meant
+# as the character. A regex's escapes are the regex engine's, and a program's format
+# string (dpkg-query -f, rpm --queryformat) wants the two characters, so neither counts.
+TEXT_BUILDERS = {"join", "split", "replace"}
+_BACKSLASH = "\x00"
+
+
+def literal_escapes(text):
+    """The Jinja string literals in TEXT, a template as YAML read it, that a filter
+    building text (TEXT_BUILDERS) takes with a backslash escape in them (\\n, \\t, \\r):
+    ansible-core passes them on as written, so they never become the character."""
+    try:
+        tree = jinja2.Environment().parse(text.replace("\\", _BACKSLASH))
+    except jinja2.TemplateSyntaxError:
+        return []
+    text_args = {
+        id(arg)
+        for node in tree.find_all(nodes.Filter)
+        if node.name in TEXT_BUILDERS
+        for arg in node.args
+        if isinstance(arg, nodes.Const)
+    }
+    return [
+        "'" + const.value.replace(_BACKSLASH, "\\") + "'"
+        for const in tree.find_all(nodes.Const)
+        if id(const) in text_args
+        and isinstance(const.value, str)
+        and re.search(_BACKSLASH + "[ntr]", const.value)
+    ]
 
 
 class TaskRules(unittest.TestCase):
@@ -1879,6 +1913,31 @@ class TaskRules(unittest.TestCase):
                 walk(doc, rel(path))
         scan.check(self)
         self.assertEqual(offenders, [], "write one backslash: YAML keeps it, ansible passes it on as is")
+
+    def test_templates_in_yaml_write_no_escape_outside_a_regex(self):
+        offenders = []
+
+        def walk(value, where):
+            if isinstance(value, dict):
+                for item in value.values():
+                    walk(item, where)
+            elif isinstance(value, list):
+                for item in value:
+                    walk(item, where)
+            elif isinstance(value, str) and ("{{" in value or "{%" in value) and "\\" in value:
+                offenders.extend(f"{where}: {literal}" for literal in literal_escapes(value))
+
+        scan = Scan(minimum=MINIMUM_FILES)
+        for path in [scan.seen(p) for p in ansible_files()] + role_var_files():
+            for doc in yaml.safe_load_all(path.read_text()):
+                walk(doc, rel(path))
+        scan.check(self)
+        self.assertEqual(
+            offenders, [], "write lines with a loop: the escape reaches the text as two characters (rule 13)"
+        )
+        self.assertEqual(literal_escapes("{{ a | join('\\n') }}"), ["'\\n'"])
+        self.assertEqual(literal_escapes("{{ a | regex_replace('\\n$', '') is search('\\t') }}"), [])
+        self.assertEqual(literal_escapes('{% raw %}{{ join "\\n" $s }}{% endraw %}'), [])
 
     def test_packages_are_installed_through_repo_package(self):
         scan, direct, gated = Scan(INSTALL_GATED_OK, MINIMUM_FILES), [], []
