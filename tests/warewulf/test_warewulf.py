@@ -52,6 +52,46 @@ class Accounts(unittest.TestCase):
     def test_an_image_only_name_on_a_server_number(self):
         self.assertEqual(_ww.warewulf_id_squatters(self.SERVER, self.IMAGE), ["cockpit-wsinstance"])
 
+    def test_an_image_whose_nodes_read_the_directory_keeps_no_person(self):
+        # The image's copies of the server's people would come back on the nodes (the
+        # merge adds the names only the image has) once the server's own were retired.
+        files = {
+            "passwd": "root:x:0:0::/root:/bin/bash\nalice:x:1001:1001::/home/alice:/bin/bash\n"
+                      "slurm:x:202:202::/var/lib/slurm:/sbin/nologin\nnobody:x:65534:65534::/:/sbin/nologin\n",
+            "group": "wheel:x:10:alice\nalice:x:1001:\nlab:x:2000:alice\nslurm:x:202:\n",
+            "shadow": "root:!::\nalice:$6$s$h:1::\nslurm:!!::\n",
+            "gshadow": "wheel:::alice\nalice:!::\nlab:!::alice\n",
+        }  # fmt: skip
+        out = _ww.warewulf_image_without_people(files, 1000, 60000)
+        self.assertEqual((out["users"], out["groups"]), (["alice"], ["alice", "lab"]))
+        self.assertEqual(
+            out["files"]["passwd"],
+            "root:x:0:0::/root:/bin/bash\n"
+            "slurm:x:202:202::/var/lib/slurm:/sbin/nologin\nnobody:x:65534:65534::/:/sbin/nologin\n",
+        )
+        self.assertEqual(out["files"]["group"], "wheel:x:10:alice\nslurm:x:202:\n")
+        self.assertEqual(out["files"]["shadow"], "root:!::\nslurm:!!::\n")
+        self.assertEqual(out["files"]["gshadow"], "wheel:::alice\n")
+        # Nothing in the range: every file as it was.
+        kept = _ww.warewulf_image_without_people(
+            {k: v for k, v in files.items() if k != "gshadow"}, 3000, 4000
+        )
+        self.assertEqual(kept["files"], {k: v for k, v in files.items() if k != "gshadow"})
+        # A service account whose fixed number lies in the range stays (slurm's 22078).
+        services = {
+            "passwd": "slurm:x:22078:22078::/var/lib/slurm:/sbin/nologin\n",
+            "group": "slurm:x:22078:\n",
+        }
+        self.assertEqual(_ww.warewulf_image_without_people(services, 1000, 60000, [22078])["files"], services)
+        self.assertEqual(_ww.warewulf_image_without_people(services, 1000, 60000)["users"], ["slurm"])
+
+    def test_a_secret_moved_to_the_overlay_gets_its_directories_below_etc(self):
+        self.assertEqual(
+            _ww.warewulf_parents(["/etc/sssd/conf.d/50-reader.conf", "/etc/sssd/other", "/etc/top"]),
+            ["/etc/sssd", "/etc/sssd/conf.d"],
+        )
+        self.assertEqual(_ww.warewulf_parents([]), [])
+
     def test_names_both_have_are_syncusers_to_renumber(self):
         # unbound differs (970 against 985): syncuser renumbers it; chrony is the image's alone
         self.assertEqual(_ww.warewulf_id_squatters(self.SERVER, "unbound:x:970:\nchrony:x:990:\n"), [])

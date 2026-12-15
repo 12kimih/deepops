@@ -37,6 +37,7 @@
        + _warewulf_wait_dropins
        +([warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay ~ '/rootfs/etc/munge/munge.key'] if warewulf_slurm else [])
        + [_warewulf_runtime_files_list]
+       + _warewulf_image_secret_files | map('regex_replace', '^', _warewulf_runtime_root) | list
        + (_warewulf_account_templates | map(attribute='name')
           | map('regex_replace', '^', _warewulf_account_template_dir ~ '/') | map('regex_replace', '$', '.ww') | list)
        + warewulf_runtime_files | map(attribute='dest')

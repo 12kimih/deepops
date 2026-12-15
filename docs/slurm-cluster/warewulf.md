@@ -172,7 +172,15 @@ drained first); it runs only on the machine running Ansible, through the node's 
   password logins and an administrator's sudo password where no directory holds them.
   A path unit on the server (`warewulf-accounts.path`, `warewulf_syncuser_rebuild`)
   builds the overlays again when one of the four files changes, which Warewulf's own
-  autobuild does not detect.
+  autobuild does not detect. Where the image's nodes read the directory
+  (`directory_service: ldap`), the image keeps no entry in the people range
+  (`people_uid_min` to `people_uid_max`): what it had there were syncuser's copies of the
+  server's accounts, which the merge would give back to the nodes after the server's
+  own were retired ([accounts.md](../deepops/accounts.md#moving-to-ldap)). The nodes then
+  have the server's local accounts and the directory's people. SSSD's password for the
+  directory's read-only account, a file of its own in the image
+  (`directory_sssd_reader_file`), moves to the runtime overlay when the image is built,
+  with the image's owner and mode; sssd on the nodes waits for wwclient.
 - **File capabilities.** The image a node boots is a cpio archive, which keeps no
   extended attributes, so a file's capabilities are lost at boot (Warewulf issue 730):
   enroot's `enroot-aufs2ovlfs` without `cap_sys_admin` fails every unprivileged import.

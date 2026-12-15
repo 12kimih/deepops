@@ -156,6 +156,25 @@ _warewulf_account_templates_all:
   - {name: shadow, mode: "0000", when: "{{ warewulf_syncuser_shadow | bool }}"}
   - {name: gshadow, mode: "0000", when: "{{ warewulf_syncuser_shadow | bool }}"}
 _warewulf_account_templates: "{{ _warewulf_account_templates_all | selectattr('when') | list }}"
+# The image's account files, and whether its nodes read the people from the directory
+# (image_close_set.yml leaves the people range to it there).
+_warewulf_image_account_files: [passwd, group, shadow, gshadow]
+# Another host's directory_service is in hostvars only where the site sets it (role
+# defaults are not): unset is no directory.
+_warewulf_image_reads_directory: "{{ (hostvars[_warewulf_image_host].directory_service | default('')) == 'ldap' }}"
+# What the image keeps in that range all the same: deepops' service accounts and groups,
+# whose fixed numbers may lie in it (roles/system_accounts: slurm's 22078).
+_warewulf_image_service_ids: >-
+  {{ (system_account_uids + system_accounts.values() | selectattr('gid', 'defined') | map(attribute='gid') | list
+      + system_groups.values() | map(attribute='gid') | list) | map('int') | unique | sort }}
+# The files the roles write in an image that hold a secret (SSSD's password for the
+# directory's reader): image_close_set.yml moves each to the runtime overlay.
+_warewulf_image_secret_files: ["{{ directory_sssd_reader_file }}"]
+_warewulf_runtime_root: "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs"
+# Whether any node reads the directory (its image is built with its groups' settings).
+_warewulf_sets_read_directory: >-
+  {{ groups | machines('warewulf-node') | map('extract', hostvars) | map(attribute='directory_service', default='')
+     | select('equalto', 'ldap') | list | length > 0 }}
 _warewulf_account_template_dir: "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs/etc"
 
 _warewulf_rebuild_unit: warewulf-accounts
@@ -214,7 +233,11 @@ warewulf_dnsmasq_mark: "# interface=lo  (commented out by roles/warewulf: Warewu
 # The units that wait for wwclient on a node (OpenHPC 4.2.1, sections 5.5 and 5.6), and
 # their drop-ins in the system overlay.
 _warewulf_units_dir: "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/etc/systemd/system"
-_warewulf_wait_units: "{{ ['sshd.service', 'sshd-keygen@.service'] + (['munge.service'] if warewulf_slurm else []) }}"
+# sssd too where an image reads the directory: its reader's password is in the runtime
+# overlay (_warewulf_image_secret_files).
+_warewulf_wait_units: >-
+  {{ ['sshd.service', 'sshd-keygen@.service'] + (['munge.service'] if warewulf_slurm else [])
+     + (['sssd.service'] if _warewulf_sets_read_directory else []) }}
 _warewulf_wait_dropins: "{{ _warewulf_wait_units | map('regex_replace', '^(.*)$', _warewulf_units_dir ~ '/\\1.d/wait-wwclient.conf') | list }}"
 
 warewulf_image_name: "{{ warewulf_images[warewulf_node_platform] | warewulf_image_name }}"

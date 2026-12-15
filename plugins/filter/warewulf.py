@@ -313,6 +313,64 @@ def warewulf_id_renumbered(server_text, image_text):
     return sorted(name for name, number in image.items() if name in server and server[name] != number)
 
 
+def warewulf_image_without_people(files, low, high, services=()):
+    """FILES ({passwd, group, shadow, gshadow: text}, an image's account files) without
+    the entries in the people range, LOW to HIGH: each passwd line whose UID and each
+    group line whose GID is in it, and the shadow (gshadow) line of each name so
+    dropped; every other line as it was. Where the image's nodes read the directory,
+    that range is the directory's, and what the image holds there are the copies
+    `wwctl image syncuser` gave it of the server's accounts: the nodes' merge (the
+    server's files, then the names only the image has) would give them back once the
+    server's own were retired. SERVICES (numbers) stay: deepops' service accounts and
+    groups, whose fixed numbers may lie in the range."""
+    low, high = int(low), int(high)
+    services = {int(n) for n in services or ()}
+
+    def keep(text):
+        kept, dropped = [], []
+        for line in (text or "").splitlines():
+            parts = line.split(":")
+            number = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else None
+            if number is not None and low <= number <= high and number not in services:
+                dropped.append(parts[0])
+            else:
+                kept.append(line)
+        return kept, dropped
+
+    def without(text, names):
+        return [line for line in (text or "").splitlines() if line.split(":", 1)[0] not in names]
+
+    users_kept, users = keep(files.get("passwd"))
+    groups_kept, groups = keep(files.get("group"))
+    out = {
+        "passwd": users_kept,
+        "group": groups_kept,
+        "shadow": without(files.get("shadow"), set(users)),
+        "gshadow": without(files.get("gshadow"), set(groups)),
+    }
+    return {
+        "files": {
+            name: "".join(line + "\n" for line in lines) for name, lines in out.items() if name in files
+        },
+        "users": users,
+        "groups": groups,
+    }
+
+
+def warewulf_parents(paths, top="/etc"):
+    """The directories below TOP that hold PATHS, each once, parents first: what an
+    overlay must make, as the image has them, for a file it takes from the image
+    (/etc/sssd and /etc/sssd/conf.d for /etc/sssd/conf.d/x.conf)."""
+    out = []
+    for path in paths or ():
+        parts = str(path).rstrip("/").split("/")[:-1]
+        for i in range(len(top.rstrip("/").split("/")) + 1, len(parts) + 1):
+            parent = "/".join(parts[:i])
+            if parent.startswith(top.rstrip("/") + "/") and parent not in out:
+                out.append(parent)
+    return out
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -321,9 +379,11 @@ class FilterModule:
             "warewulf_id_renumbered": warewulf_id_renumbered,
             "warewulf_id_squatters": warewulf_id_squatters,
             "warewulf_image_name": warewulf_image_name,
+            "warewulf_image_without_people": warewulf_image_without_people,
             "warewulf_image_source": warewulf_image_source,
             "warewulf_network": warewulf_network,
             "warewulf_nodes": warewulf_nodes,
+            "warewulf_parents": warewulf_parents,
             "warewulf_profile_fields": warewulf_profile_fields,
             "warewulf_sets": warewulf_sets,
         }

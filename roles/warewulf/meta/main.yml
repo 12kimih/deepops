@@ -6,6 +6,9 @@ dependencies:
   - role: slurm_paths  # slurm_munge_key_file, the key the nodes get
   - role: deploy_defaults  # deepops_component_registry: the nodes each use of their disks is on
   - role: local_disk  # local_disk_uses: the mounts of a node's own disks
+  - role: people_defaults  # people_uid_min and people_uid_max, the directory's range in an image
+  - role: directory_defaults  # directory_sssd_reader_file, a secret the roles write in an image
+  - role: system_accounts  # system_account_uids, the services an image keeps in the people range
 
 galaxy_info:
   namespace: deepops

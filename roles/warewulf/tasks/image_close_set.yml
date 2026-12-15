@@ -157,6 +157,92 @@
     _image_users: "{{ warewulf_image_accounts_moved.results[0].content | b64decode }}"
     _image_groups: "{{ warewulf_image_accounts_moved.results[1].content | b64decode }}"
 
+# A role writes a file in an image as on any host; one that holds a secret
+# (_warewulf_image_secret_files) must not stay there: warewulfd serves an image to
+# whoever asks on the provisioning network, and the runtime overlay only to a node's root
+# (a privileged port). Each goes to the runtime overlay with its owner's numbers and
+# mode, and out of the image before it is built. Its directories in the overlay have the
+# image's owners and modes, which the overlay gives the node's own when it is applied
+# (sssd's, its group's on Rocky Linux 10). Every image that has it holds the same file
+# (the cluster's one reader).
+- name: Look for the secrets the roles wrote in the image
+  ansible.builtin.stat:
+    path: "{{ _warewulf_image_rootfs }}{{ item }}"
+  loop: "{{ _warewulf_image_secret_files }}"
+  register: warewulf_image_secrets
+
+- name: Read the secrets' directories in the image
+  ansible.builtin.stat:
+    path: "{{ _warewulf_image_rootfs }}{{ item }}"
+  loop: "{{ warewulf_image_secrets.results | selectattr('stat.exists') | map(attribute='item') | warewulf_parents | list }}"
+  register: warewulf_image_secret_dirs
+
+- name: Make them in the runtime overlay as the image has them
+  ansible.builtin.file:
+    path: "{{ _warewulf_runtime_root }}{{ item.item }}"
+    state: directory
+    owner: "{{ item.stat.uid }}"
+    group: "{{ item.stat.gid }}"
+    mode: "{{ item.stat.mode }}"
+  loop: "{{ warewulf_image_secret_dirs.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Move the secrets to the runtime overlay
+  diff: false  # the files hold secrets; --diff would print them
+  ansible.builtin.copy:
+    src: "{{ _warewulf_image_rootfs }}{{ item.item }}"
+    remote_src: true
+    dest: "{{ _warewulf_runtime_root }}{{ item.item }}"
+    owner: "{{ item.stat.uid }}"
+    group: "{{ item.stat.gid }}"
+    mode: "{{ item.stat.mode }}"
+  loop: "{{ warewulf_image_secrets.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Take the secrets out of the image
+  ansible.builtin.file:
+    path: "{{ _warewulf_image_rootfs }}{{ item.item }}"
+    state: absent
+  loop: "{{ warewulf_image_secrets.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+# Where the image's nodes read the directory (directory_service ldap), the people range
+# (people_uid_min to people_uid_max) is the directory's, and the image's entries there are
+# the copies syncuser gave it of the server's accounts. The nodes' merge (the server's
+# files, then the names only the image has: the syncuser overlay, or the runtime
+# templates of warewulf_accounts_from_server) would give each back from the image once the
+# server's own local copy is retired (playbooks/utilities/retire-local-accounts.yml), so
+# the image keeps none: while the server holds a person locally the nodes still get that
+# entry from its files, and after it the directory's. The hashes are never shown.
+- name: Read the image's account files for the directory
+  ansible.builtin.slurp:
+    src: "{{ _warewulf_image_rootfs }}/etc/{{ item }}"
+  loop: "{{ _warewulf_image_account_files }}"
+  register: warewulf_image_people_read
+  no_log: true
+  when: _warewulf_image_reads_directory
+
+- name: Leave the people range to the directory
+  ansible.builtin.copy:
+    content: "{{ _warewulf_image_people.files[item.name] }}"
+    dest: "{{ _warewulf_image_rootfs }}/etc/{{ item.name }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop: "{{ _warewulf_account_templates_all | selectattr('name', 'in', _warewulf_image_account_files) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+  when: _warewulf_image_reads_directory
+  vars:
+    _warewulf_image_people: >-
+      {{ dict(_warewulf_image_account_files
+              | zip(warewulf_image_people_read.results | map(attribute='content') | map('b64decode')))
+         | warewulf_image_without_people(people_uid_min, people_uid_max, _warewulf_image_service_ids) }}
+
 - name: Build the image
   change_command:
     argv: [wwctl, image, build, "{{ _warewulf_set_image_name }}"]

@@ -12,6 +12,15 @@
   vars:
     _warewulf_set_image_name: "{{ warewulf_set.value.image }}"
 
+# A secret no image holds any more (the directory's client taken off every node set)
+# leaves the runtime overlay too.
+- name: Remove the secrets no image has from the runtime overlay
+  ansible.builtin.file:
+    path: "{{ _warewulf_runtime_root }}{{ item }}"
+    state: absent
+  loop: "{{ _warewulf_image_secret_files }}"
+  when: not _warewulf_sets_read_directory
+
 # The kernel arguments the roles just recorded in the images reach the node sets'
 # profiles in the same run, and warewulfd takes the registry they changed.
 - name: Write the node registry with the images' kernel arguments

@@ -190,6 +190,13 @@
     - "{{ warewulf_overlay_dir }}/{{ warewulf_runtime_overlay }}/rootfs/etc/munge"
   when: not warewulf_slurm
 
+- name: Let sssd on the nodes start without waiting for wwclient
+  systemd_dropin:
+    path: "{{ _warewulf_units_dir }}/sssd.service.d/wait-wwclient.conf"
+    state: absent
+    daemon_reload: false
+  when: not _warewulf_sets_read_directory
+
 - name: Let munge on the nodes start without waiting for wwclient
   systemd_dropin:
     path: "{{ _warewulf_units_dir }}/munge.service.d/wait-wwclient.conf"
