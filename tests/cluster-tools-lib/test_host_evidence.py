@@ -870,6 +870,20 @@ class JobsOnly(unittest.TestCase):
         path.write_text(json.dumps(cfg))
         self.assertNotIn("jobs_only", he.load_config(str(path)))
 
+    def test_a_host_that_is_no_login_node_loads_empty_login_leftovers(self):
+        # roles/host_evidence writes {} there; 2026-12-15 it failed every compute node.
+        import json
+
+        h = Host(self)
+        path = h.d / "config.json"
+        for value, loaded in (({}, {}), ({"modes": {}}, None)):
+            path.write_text(json.dumps({**h.cfg(), "login_leftovers": value}))
+            if loaded is None:
+                with self.assertRaises(he.config.ConfigError):
+                    he.load_config(str(path))
+            else:
+                self.assertEqual(he.load_config(str(path))["login_leftovers"], loaded)
+
 
 class Program(unittest.TestCase):
     def test_the_command_writes_the_textfile_and_refuses_a_broken_config(self):

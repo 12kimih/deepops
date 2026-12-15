@@ -271,7 +271,8 @@ def load_config(path):
         docker["mode"] = enforcement.mode(docker["mode"], "docker.mode", path, enforcement.SETTINGS)
         if len(cfg.get("people_uids", ())) != 2:
             raise config.ConfigError(f"{path}: docker needs people_uids: [first, last]")
-    if "login_leftovers" in cfg:
+    # Empty where the host is no login node (roles/host_evidence), as collect reads it.
+    if cfg.get("login_leftovers"):
         cfg["login_leftovers"] = login_leftovers.config(cfg["login_leftovers"], path)
     return cfg
 
