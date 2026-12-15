@@ -1,12 +1,15 @@
 ---
 # Accounts and passwords from the cluster's directory (roles/sssd_client): Ubuntu's SSSD
-# 2.9, unpinned. From the upstream conformance audit (identity group, sections 2 and 5).
-# Man pages are the installed ones of the audited packages.
+# 2.9, unpinned; Rocky Linux's SSSD (2.9 on 9, 2.13 on 10) with authselect's sssd profile,
+# the second record. From the upstream conformance audit (identity group, sections 2 and
+# 5). Man pages are the installed ones of the audited packages.
 upstreams:
   - name: SSSD
     pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
     version: [ubuntu-24.04]
+    unaudited: [rocky-9, rocky-10]
+    unaudited_reason: Rocky Linux's SSSD and authselect are the record below.
     roles: [sssd_client]
     packages: {ubuntu-24.04: sssd}
     upstream: 'git https://github.com/SSSD/sssd (\d+)\.(\d+)\.(\d+)'
@@ -25,6 +28,11 @@ upstreams:
         text: sssd.conf is root:root, mode 0600 (step 2).
         source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
         code: [roles/sssd_client/tasks/present.yml#Configure SSSD]
+        verdict: conforms
+      - id: conf-snippet
+        text: '"The configuration snippets from conf.d have higher priority than sssd.conf" and "require the same owner and permissions as sssd.conf" (CONFIGURATION SNIPPETS FROM INCLUDE DIRECTORY; the same in 2.9.7 on Rocky Linux 9, whose sss_ini_add_snippets checks root:root and the owner''s read alone, while 2.13.1 on Rocky Linux 10 checks none). The read-only account''s password is a snippet of its own, with sssd.conf''s owner and mode, so that a Warewulf image holds sssd.conf without it (roles/warewulf hands the snippet to the nodes in the runtime overlay).'
+        source: "man:sssd.conf(5)"
+        code: [roles/directory_defaults/defaults/main.yml#directory_sssd_reader_file, roles/sssd_client/tasks/present.yml#Hand SSSD the read-only account's password, roles/sssd_client/templates/sssd-reader.conf.j2#ldap_default_authtok]
         verdict: conforms
       - id: config-check
         text: 'sssctl config-check -c <file> -s <snippet dir> returns non-zero on a file it cannot read or that is not root:root 0600, and on any issue of its validators or of the snippet merge; without -s the snippets are looked for beside the file, and a missing directory ("Directory %s does not exist.", ini_augment.c) is such an issue. sssd.conf is checked so, with /etc/sssd/conf.d, before it is installed and sssd restarted on it.'
@@ -59,7 +67,7 @@ upstreams:
       - id: mkhomedir
         text: The guide enables pam_mkhomedir.
         source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
-        code: [roles/sssd_client/tasks/present.yml#Let PAM ask SSSD (Debian)]
+        code: [roles/sssd_client/tasks/present.yml#Let PAM ask SSSD]
         verdict: deviates
         reason: Homes are made on the account source (the NFS server); with root_squash a node's root cannot create them on the export.
       - id: server-side-access
@@ -109,3 +117,87 @@ upstreams:
       - {command: "getent passwd USER; id USER", needs: [start-tls, cert-check, nsswitch-online]}
       - {command: "getent netgroup NETGROUP", needs: [start-tls, cert-check, nsswitch-online]}
       - {command: "passwd", needs: [start-tls, cert-check]}
+  - name: SSSD and authselect (Rocky Linux)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [rocky-9, rocky-10]
+    unaudited: [ubuntu-24.04]
+    unaudited_reason: Ubuntu's SSSD is the record above; Ubuntu has no authselect.
+    roles: [sssd_client]
+    packages: {rocky-9: sssd, rocky-10: sssd}
+    upstream: 'git https://github.com/SSSD/sssd (\d+)\.(\d+)\.(\d+)'
+    release_notes: https://github.com/SSSD/sssd/releases
+    documents:
+      - {url: "https://raw.githubusercontent.com/authselect/authselect/1.2.6/profiles/sssd/README", title: "authselect 1.2.6, the sssd profile's README (Rocky Linux 9)", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/authselect/authselect/1.2.6/profiles/sssd/nsswitch.conf", title: "authselect 1.2.6, the sssd profile's nsswitch.conf", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/authselect/authselect/1.2.6/profiles/sssd/system-auth", title: "authselect 1.2.6, the sssd profile's system-auth", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/authselect/authselect/1.5.0/profiles/sssd/nsswitch.conf", title: "authselect 1.5.0, the sssd profile's nsswitch.conf (Rocky Linux 10 ships 1.5.3)", read: 2026-12-15}
+      - {url: "man:authselect(8)", title: "authselect(8), authselect 1.2.6-3.el9 (Rocky Linux 9)", read: 2026-12-15}
+      - {url: "man:authselect-profiles(5)", title: "authselect-profiles(5), authselect 1.2.6-3.el9", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.9.7/src/man/sssd.conf.5.xml", title: "sssd.conf(5), SSSD 2.9.7 (Rocky Linux 9)", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.13.1/src/man/sssd.conf.5.xml", title: "sssd.conf(5), SSSD 2.13.1 (Rocky Linux 10)", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.13.1/src/man/sssd-ldap.5.xml", title: "sssd-ldap(5), SSSD 2.13.1", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.9.7/src/util/sss_ini.c", title: "SSSD 2.9.7, sssd.conf's access check (sss_ini.c)", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.13.1/src/util/sss_ini.c", title: "SSSD 2.13.1, sssd.conf's access check (sss_ini.c, access_check_file)", read: 2026-12-15}
+      - {url: "https://raw.githubusercontent.com/SSSD/sssd/2.13.1/src/tools/sssctl/sssctl_config.c", title: "SSSD 2.13.1, sssctl config-check (sssctl_config.c)", read: 2026-12-15}
+    requirements:
+      - id: authselect-sssd
+        text: 'authselect owns the PAM stacks and nsswitch.conf on the RHEL family, and a host reads accounts through SSSD by its sssd profile: "Selecting this profile will enable SSSD as the source of identity and authentication providers" (the profile''s README); "Authselect does not touch SSSD''s configuration". A local change is a custom profile made from a distribution one ("authselect create-profile ... and then select the profile", authselect(8)): deepops'' custom/deepops is composed from the sssd profile as its base, its features kept, never a hand edit of a file authselect writes (authselect check).'
+        source: "https://raw.githubusercontent.com/authselect/authselect/1.2.6/profiles/sssd/README"
+        code: [roles/sssd_client/tasks/present.yml#Let PAM ask SSSD, roles/pam_profile/vars/main.yml#_pam_profile_authselect_bases, roles/pam_profile/tasks/authselect.yml#Choose the base]
+        verdict: conforms
+      - id: nsswitch-files-first
+        text: 'The sssd profile''s nsswitch.conf reads passwd and group from files, then sss ("files sss systemd" in 1.2.6 without with-files-domain, "files sss systemd" in 1.5.0 without with-tlog), netgroup, services and automount from both, shadow from files alone: a local account still answers before the directory, so a host keeps its local copies working until they are retired.'
+        source: "https://raw.githubusercontent.com/authselect/authselect/1.2.6/profiles/sssd/nsswitch.conf"
+        code: [roles/pam_profile/tasks/authselect.yml#Link the base's files custom/deepops keeps as they are, playbooks/utilities/retire-local-accounts.yml]
+        verdict: conforms
+      - id: nsswitch-online
+        text: The sssd base (PAM and nsswitch.conf at once) is selected only once SSSD is online, as on Ubuntu; in a node image no sssd runs, and its nodes start it before logins are let in.
+        source: "https://raw.githubusercontent.com/authselect/authselect/1.2.6/profiles/sssd/README"
+        code: [roles/sssd_client/tasks/present.yml#Bring SSSD to the directory, roles/sssd_client/tasks/present.yml#Let PAM ask SSSD]
+        verdict: conforms
+      - id: mkhomedir
+        text: The sssd profile offers with-mkhomedir ("automatic creation of home directories for users on their first login").
+        source: "https://raw.githubusercontent.com/authselect/authselect/1.2.6/profiles/sssd/README"
+        code: [roles/sssd_client/tasks/present.yml#Let PAM ask SSSD]
+        verdict: deviates
+        reason: Homes are made on the account source (the shared file system's server); the role turns no feature on, and keeps one the host had selected.
+      - id: conf-access
+        text: '"sssd.conf must be a regular file that is accessible only by the user used to run SSSD service or root" (sssd.conf(5), with non-root support): SSSD 2.13 accepts the owner and group root or its own user, and nothing for others (access_check_file); 2.9.7 root:root 0600 (sss_ini_access_check). Rocky Linux 10''s sssd.service runs as User=sssd and makes /etc/sssd root:sssd and group-readable at each start; the role writes the file so (root:sssd 0640), root:root 0600 where sssd runs as root.'
+        source: "https://raw.githubusercontent.com/SSSD/sssd/2.13.1/src/util/sss_ini.c"
+        code: [roles/sssd_client/vars/main.yml#_sssd_client_conf_group, roles/sssd_client/vars/main.yml#_sssd_client_conf_mode, roles/sssd_client/tasks/present.yml#Configure SSSD]
+        verdict: conforms
+      - id: config-check
+        text: 'sssctl config-check -c <file> -s <snippet dir> reads the file with the access check above and runs the validators; in 2.13.1 a missing snippet directory is not an error ("Match SSSD behavior"), and /etc/sssd/conf.d is the package''s on both releases.'
+        source: "https://raw.githubusercontent.com/SSSD/sssd/2.13.1/src/tools/sssctl/sssctl_config.c"
+        code: [roles/sssd_client/tasks/present.yml#Configure SSSD]
+        verdict: conforms
+      - id: responders
+        text: '"The services'' list is optional on platforms where systemd is supported, as they will either be socket or D-Bus activated when needed" (2.13.1); nss and pam are listed, their socket units left off, as on Ubuntu.'
+        source: "https://raw.githubusercontent.com/SSSD/sssd/2.13.1/src/man/sssd.conf.5.xml"
+        code: [roles/sssd_client/vars/main.yml#sssd_client_responders, roles/sssd_client/tasks/present.yml#Leave the socket units of the monitor's responders off]
+        verdict: conforms
+      - id: start-tls
+        text: StartTLS with full certificate checking against the cluster CA (ldap_id_use_start_tls, ldap_tls_reqcert = demand, ldap_tls_cacert), as on Ubuntu.
+        source: "https://raw.githubusercontent.com/SSSD/sssd/2.13.1/src/man/sssd-ldap.5.xml"
+        code: [roles/sssd_client/templates/sssd.conf.j2#ldap_id_use_start_tls, roles/sssd_client/templates/sssd.conf.j2#ldap_tls_reqcert = demand]
+        verdict: conforms
+    assumptions:
+      - id: sssd-user
+        kind: service
+        text: 'Rocky Linux 10''s sssd-common ships /etc/sssd root:sssd 0750 and sssd.conf root:sssd 0640, creates the sssd user in %pre, and its sssd.service runs User=sssd with ExecStartPre "chown -f -R -H root:sssd /etc/sssd" and "chmod -f -R g+r /etc/sssd"; Rocky Linux 9''s (2.9.7) runs sssd as root with no such steps.'
+        source: "observed: rpm -qp --dump and the unit of sssd-common-2.13.1-3.el10_3; systemctl cat sssd and ps on Rocky Linux 9.7, sssd 2.9.7-4.el9_7.1"
+        code: [roles/sssd_client/vars/main.yml#_sssd_client_conf_group]
+      - id: authselect-profiles
+        kind: config-path
+        text: 'Rocky Linux 9 ships authselect 1.2.6 with the minimal, sssd and winbind profiles (no local); Rocky Linux 10 ships 1.5.3, whose profiles are local, nis, sssd and winbind. The profile for local users is local where authselect has it, minimal otherwise.'
+        source: "observed: /usr/share/authselect/default, authselect 1.2.6-3.el9; https://dl.rockylinux.org/pub/rocky/10/BaseOS/x86_64/os/Packages/a/ (authselect-1.5.3-1.el10); the authselect 1.5.0 tree's profiles/"
+        code: [roles/pam_profile/tasks/authselect.yml#Read whether authselect has the profile for local users]
+      - id: pam-module
+        kind: path
+        text: pam_sss.so and the NSS module come with sssd-client, which sssd-common requires; the role installs sssd-ldap and sssd-tools.
+        source: "observed: rpm -qR sssd-common 2.9.7-4.el9_7.1"
+        code: [roles/sssd_client/vars/main.yml#sssd_client_packages]
+    commands:
+      - {command: "getent passwd USER; id USER", needs: [authselect-sssd, nsswitch-files-first, start-tls]}
+      - {command: "passwd", needs: [authselect-sssd, start-tls]}

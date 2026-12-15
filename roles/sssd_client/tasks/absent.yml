@@ -1,6 +1,6 @@
 ---
-# libpam-sss's purge takes its PAM profile off. RHEL keeps its authselect profile:
-# nss_sss answers nothing once sssd is gone.
+# libpam-sss's purge takes its PAM profile off; on the RHEL family authselect's sssd
+# base gives way to the profile for local users below.
 - name: Remove what this component installed
   ansible.builtin.include_role:
     name: component_record
@@ -12,6 +12,20 @@
 
 # Lookups stop asking SSSD only where deepops ran it (its record, or what it just
 # removed): a host whose SSSD the site runs itself keeps its nsswitch.conf.
+- name: Stop asking SSSD (RHEL)
+  ansible.builtin.include_role:
+    name: pam_profile
+  vars:
+    pam_profile_name: sss
+    pam_profile_enabled: false
+    pam_profile_module: pam_sss.so
+    pam_profile_stack: auth
+  when:
+    - ansible_facts.os_family == 'RedHat'
+    - >-
+      component_record_result.before | length > 0
+      or component_record_removed.values() | map('length') | sum > 0
+
 - name: Stop reading accounts from SSSD (Debian)
   ansible.builtin.include_role:
     name: nsswitch

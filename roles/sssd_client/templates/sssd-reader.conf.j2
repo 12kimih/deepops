@@ -1,0 +1,6 @@
+{{ ansible_managed | comment }}
+# The read-only account's password, apart from sssd.conf so that a node image never
+# holds it (roles/warewulf hands it to the nodes in their runtime overlay).
+# sssd.conf(5), sssd-ldap(5); docs/deepops/accounts.md.
+[domain/{{ sssd_client_domain }}]
+ldap_default_authtok = {{ ldap_reader_passwords.sssd }}

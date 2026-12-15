@@ -21,7 +21,7 @@ ldap_tls_reqcert = demand
 ldap_tls_cacert = {{ ldap_ca_file }}
 ldap_default_bind_dn = {{ 'sssd' | ldap_reader_dn(ldap_suffix) }}
 ldap_default_authtok_type = password
-ldap_default_authtok = {{ ldap_reader_passwords.sssd }}
+# ldap_default_authtok: the snippet beside this file (directory_sssd_reader_file).
 
 # Only the roster's range; system accounts stay in the local files.
 min_id = 1000

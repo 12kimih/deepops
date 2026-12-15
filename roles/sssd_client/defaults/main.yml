@@ -2,7 +2,8 @@
 # sssd_client -- read accounts, groups and netgroups from the cluster's LDAP directory
 # (roles/ldap_server) through SSSD, and check passwords against it: on hosts whose
 # directory_service is ldap (roles/deploy_defaults). Per the Ubuntu Server guide
-# (sssd/with-ldap), sssd.conf(5) and sssd-ldap(5); docs/deepops/accounts.md.
+# (sssd/with-ldap), authselect(8) and authselect's sssd profile on Rocky Linux,
+# sssd.conf(5) and sssd-ldap(5); docs/deepops/accounts.md.
 
 # present, absent, or kept (do nothing) (docs/deepops/component-state.md); a deploy
 # sets it from deepops_components. Absent only when named in deepops_component_removals:
@@ -18,7 +19,8 @@ sssd_client_domain: cluster
 # answering from its cache and lets cached users log in (cache_credentials).
 sssd_client_cache_timeout: 600
 
-# The databases SSSD answers (roles/nsswitch adds the sss source to each and takes nis
-# away): the ones libnss-sss itself adds, so a package upgrade and a deploy never undo
-# each other.
+# The databases SSSD answers on the Debian family (roles/nsswitch adds the sss source to
+# each and takes nis away): the ones libnss-sss itself adds, so a package upgrade and a
+# deploy never undo each other. On the RHEL family authselect's sssd profile names them
+# (passwd, group, netgroup, services, automount; shadow stays files).
 sssd_client_databases: [passwd, group, shadow, services, netgroup]

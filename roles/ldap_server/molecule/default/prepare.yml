@@ -24,3 +24,32 @@
         mode: "0600"
       delegate_to: localhost
       become: false
+
+    # A person whose account is the host's own, with a SHA-512 crypt hash: what a site
+    # moving its local accounts into the directory has.
+    - name: Make dave a local account with a password
+      ansible.builtin.user:
+        name: dave
+        uid: 1004
+        password: "{{ molecule_dave_hash }}"
+
+    # A node's custom/deepops before it reads the directory: composed from the profile
+    # for local users, pam_localuser's account line taken out as pam_slurm_adopt wants
+    # (roles/slurm node-access.yml). That base has no such line; the sssd base that
+    # sssd_client brings has, and must keep it out (verify.yml).
+    - name: Compose custom/deepops for a node (RHEL family)
+      when: ansible_facts.os_family == 'RedHat'
+      block:
+        - name: Install the PAM writer
+          ansible.builtin.include_role:
+            name: pam_profile
+            tasks_from: prepare
+
+        - name: Take pam_localuser's account line out
+          ansible.builtin.include_role:
+            name: pam_profile
+          vars:
+            pam_profile_name: localuser
+            pam_profile_enabled: false
+            pam_profile_module: pam_localuser.so
+            pam_profile_stack: account

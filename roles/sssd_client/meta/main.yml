@@ -3,6 +3,7 @@ dependencies:
   - role: platforms
     vars: {platforms_role: sssd_client}
   - role: directory_defaults  # ldap_uri, ldap_ca_file, ldap_reader_passwords, directory_remove_caches
+  - role: deepops_paths  # deepops_image_build
 
 galaxy_info:
   namespace: deepops

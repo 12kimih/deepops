@@ -5,7 +5,9 @@ sssd-tools the role installs first, now reads the candidate before it is install
 sssctl_config.c) returns non-zero on a file it cannot read or whose owner and mode are
 not root:root 0600, and on any issue its validators or the snippet merge report. Without
 -s the snippets are looked for beside the candidate (a temporary file), where the
-missing directory alone is such an issue."""
+missing directory alone is such an issue. SSSD 2.13 (Rocky Linux 10) runs as its own
+user and takes root:sssd 0640 too (src/util/sss_ini.c, access_check_file), which its
+unit makes /etc/sssd at every start."""
 
 import os
 import shutil
@@ -31,8 +33,18 @@ class Validate(unittest.TestCase):
     def test_the_candidate_is_checked_with_the_snippets_sssd_merges(self):
         write = task("Configure SSSD")["template"]
         self.assertEqual(write["validate"], "sssctl config-check -c %s -s /etc/sssd/conf.d")
-        # The owner and mode sssctl requires are the template's, set on the candidate first.
-        self.assertEqual((write["owner"], write["group"], write["mode"]), ("root", "root", "0600"))
+        # The owner and mode sssctl requires are the template's, set on the candidate first:
+        # root's alone, and readable by the group of the user sssd runs as where it runs as
+        # one (sssd.service User=sssd on Rocky Linux 10).
+        for family, major, wanted in (("Debian", "24", ("root", "0600")), ("RedHat", "9", ("root", "0600")),
+                                      ("RedHat", "10", ("sssd", "0640"))):  # fmt: skip
+            with self.subTest(family=family, major=major):
+                facts = {"ansible_facts": {"os_family": family, "distribution_major_version": major}}
+                variables = {**role_variables("sssd_client"), **facts}
+                self.assertEqual(write["owner"], "root")
+                self.assertEqual(
+                    (render(write["group"], variables), render(write["mode"], variables)), wanted
+                )
 
     def test_sssctl_is_installed_before_the_configuration(self):
         names = [t.get("name") for t in TASKS]

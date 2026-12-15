@@ -17,6 +17,7 @@
     restart_due_unit: sssd.service
     restart_due_paths:
       - /etc/sssd/sssd.conf
+      - "{{ directory_sssd_reader_file }}"
       - "{{ ldap_ca_file }}"
     restart_due_handler: Restart sssd
 
@@ -42,18 +43,32 @@
     name: "{{ sssd_client_packages }}"
     state: present
 
-# Holds the read-only account's password: root's alone, and never shown in a diff.
-# sssctl reads the candidate (owner and mode set first) with the snippets sssd merges
-# into it and runs sssd's own option rules before it is installed; it exits non-zero
-# on any issue, a missing snippet directory included (sssctl config-check -c, -s): a
-# configuration it refuses is never restarted on. sssd-tools is installed above.
+# The read-only account's password, a snippet sssd merges into sssd.conf: the owner and
+# mode sssd.conf has ("The snippet files require the same owner and permissions as
+# sssd.conf", sssd.conf(5)), never shown in a diff. Written first, so the check of
+# sssd.conf below reads it too.
+- name: Hand SSSD the read-only account's password
+  ansible.builtin.template:
+    src: sssd-reader.conf.j2
+    dest: "{{ directory_sssd_reader_file }}"
+    owner: root
+    group: "{{ _sssd_client_conf_group }}"
+    mode: "{{ _sssd_client_conf_mode }}"
+  diff: false
+  register: sssd_client_reader
+
+# root's alone (and the group of the user sssd runs as, where it runs as one:
+# vars/main.yml). sssctl reads the candidate (owner and mode set first) with the snippets
+# sssd merges into it and runs sssd's own option rules before it is installed; it exits
+# non-zero on any issue (sssctl config-check -c, -s): a configuration it refuses is
+# never restarted on. sssd-tools is installed above.
 - name: Configure SSSD
   ansible.builtin.template:
     src: sssd.conf.j2
     dest: /etc/sssd/sssd.conf
     owner: root
-    group: root
-    mode: "0600"
+    group: "{{ _sssd_client_conf_group }}"
+    mode: "{{ _sssd_client_conf_mode }}"
     validate: sssctl config-check -c %s -s /etc/sssd/conf.d
   diff: false
   register: sssd_client_conf
@@ -63,7 +78,9 @@
     msg: The SSSD configuration or the CA changed; sssd restarts and its cache is flushed.
   changed_when: true
   notify: Restart sssd
-  when: sssd_client_conf is changed or (internal_ca_trust_result | default({})) is changed
+  when: >-
+    sssd_client_conf is changed or sssd_client_reader is changed
+    or (internal_ca_trust_result | default({})) is changed
 
 # Only where the distribution confines sssd (vars/main.yml says why). The profile is
 # loaded again at once when AppArmor is on, so the audit lines stop without a reboot;
@@ -93,36 +110,6 @@
     - sssd_client_apparmor_rules is changed
     - sssd_client_apparmor.results[1].stat.exists
 
-# Debian: libpam-sss's profile (pam-auth-update), enabled by default at install; turned
-# back on if someone took it off. Home directories are made on the account source, never
-# by pam_mkhomedir: over NFS with root_squash it would fail or leave root-owned homes.
-- name: Let PAM ask SSSD (Debian)
-  ansible.builtin.include_role:
-    name: pam_profile
-  vars:
-    pam_profile_name: sss
-    pam_profile_enabled: true
-    pam_profile_module: pam_sss.so
-    pam_profile_stack: auth
-  when: ansible_facts.os_family == 'Debian'
-
-# RHEL: authselect owns PAM and nsswitch.conf; its sssd profile is both.
-- name: Read the authselect profile (RHEL)
-  ansible.builtin.command:
-    argv: [authselect, current, --raw]
-  register: sssd_client_authselect
-  changed_when: false
-  failed_when: false
-  check_mode: false  # read-only; --check needs the result
-  when: ansible_facts.os_family == 'RedHat'
-
-- name: Select the sssd profile (RHEL)
-  change_command:
-    argv: [authselect, select, sssd, --force]
-  when:
-    - ansible_facts.os_family == 'RedHat'
-    - sssd_client_authselect.stdout | default('') is not match('^sssd')
-
 - name: Remove the name-service caches
   ansible.builtin.include_role:
     name: host_baseline
@@ -148,48 +135,72 @@
     state: stopped
   loop: "{{ sssd_client_responders | map('extract', sssd_client_responder_sockets) | flatten }}"
 
-- name: Read which of them systemd still holds as failed
-  ansible.builtin.command:
-    argv: "{{ ['systemctl', 'is-failed'] + sssd_client_responders | map('extract', sssd_client_responder_sockets) | flatten }}"
-  register: sssd_client_sockets_failed
-  changed_when: false
-  failed_when: false
-  check_mode: false  # read-only
+# What follows asks the running sssd; in a node image none runs (deepops_image_build):
+# its nodes start sssd at boot, which reaches the directory before logins are let in
+# (sssd.service, Before=systemd-user-sessions.service).
+- name: Bring SSSD to the directory
+  when: not deepops_image_build | bool
+  block:
+    - name: Read which of them systemd still holds as failed
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'is-failed'] + sssd_client_responders | map('extract', sssd_client_responder_sockets) | flatten }}"
+      register: sssd_client_sockets_failed
+      changed_when: false
+      failed_when: false
+      check_mode: false  # read-only
 
-- name: Clear their failed state
-  change_command:
-    argv: "{{ ['systemctl', 'reset-failed'] + sssd_client_responders | map('extract', sssd_client_responder_sockets) | flatten }}"
-  when: "'failed' in sssd_client_sockets_failed.stdout_lines"
+    - name: Clear their failed state
+      change_command:
+        argv: "{{ ['systemctl', 'reset-failed'] + sssd_client_responders | map('extract', sssd_client_responder_sockets) | flatten }}"
+      when: "'failed' in sssd_client_sockets_failed.stdout_lines"
 
-# After the server was away (a restart for a renewed certificate) SSSD retries on a
-# growing backoff, answering from its cache meanwhile; SIGUSR2 makes it go online now
-# (sssd(8)), so what this run changed in the directory is seen at once.
-- name: Read whether SSSD reaches the directory
-  ansible.builtin.command:
-    argv: [sssctl, domain-status, "{{ sssd_client_domain }}", --online]
-  register: sssd_client_online
-  changed_when: false
-  failed_when: false
-  check_mode: false  # read-only; --check needs the result
+    # After the server was away (a restart for a renewed certificate) SSSD retries on a
+    # growing backoff, answering from its cache meanwhile; SIGUSR2 makes it go online now
+    # (sssd(8)), so what this run changed in the directory is seen at once.
+    - name: Read whether SSSD reaches the directory
+      ansible.builtin.command:
+        argv: [sssctl, domain-status, "{{ sssd_client_domain }}", --online]
+      register: sssd_client_online
+      changed_when: false
+      failed_when: false
+      check_mode: false  # read-only; --check needs the result
 
-- name: Bring SSSD back online
-  change_command:
-    argv: [systemctl, kill, --signal=SIGUSR2, sssd]
-  when: sssd_client_online.stdout is search('Offline')
+    - name: Bring SSSD back online
+      change_command:
+        argv: [systemctl, kill, --signal=SIGUSR2, sssd]
+      when: sssd_client_online.stdout is search('Offline')
 
-# nsswitch.conf names SSSD only once it answers from the directory: before, an account
-# the directory alone holds would not resolve on the host.
-- name: Wait for SSSD to reach the directory
-  ansible.builtin.command:
-    argv: [sssctl, domain-status, "{{ sssd_client_domain }}", --online]
-  register: sssd_client_reached
-  until: sssd_client_reached.stdout is search('Online status:\\s*Online')
-  retries: 12
-  delay: 5
-  changed_when: false
-  check_mode: false  # read-only
-  when: not ansible_check_mode
+    # PAM and nsswitch.conf name SSSD only once it answers from the directory: before,
+    # an account the directory alone holds would not resolve on the host.
+    - name: Wait for SSSD to reach the directory
+      ansible.builtin.command:
+        argv: [sssctl, domain-status, "{{ sssd_client_domain }}", --online]
+      register: sssd_client_reached
+      until: sssd_client_reached.stdout is search('Online status:\\s*Online')
+      retries: 12
+      delay: 5
+      changed_when: false
+      check_mode: false  # read-only
+      when: not ansible_check_mode
 
+# The distribution's own profile for SSSD, through the host's one PAM writer
+# (roles/pam_profile): on the Debian family libpam-sss's (pam-auth-update), enabled at
+# install and turned back on if someone took it off; on the RHEL family authselect's
+# sssd profile, the base deepops' custom/deepops is composed from, which writes
+# nsswitch.conf too (passwd and group: files, then sss). Home directories are made on
+# the account source, never by pam_mkhomedir: over NFS with root_squash it would fail or
+# leave root-owned homes.
+- name: Let PAM ask SSSD
+  ansible.builtin.include_role:
+    name: pam_profile
+  vars:
+    pam_profile_name: sss
+    pam_profile_enabled: true
+    pam_profile_module: pam_sss.so
+    pam_profile_stack: auth
+
+# The Debian family's nsswitch.conf is the host's own file; authselect writes the RHEL
+# family's (above).
 - name: Read accounts from SSSD (Debian)
   ansible.builtin.include_role:
     name: nsswitch
@@ -204,7 +215,9 @@
 - name: Forget cached answers the directory changed this run
   change_command:
     argv: [sss_cache, -E]
-  when: (hostvars[ldap_server_host].ldap_server_sync | default({})) is changed
+  when:
+    - (hostvars[ldap_server_host].ldap_server_sync | default({})) is changed
+    - not deepops_image_build | bool
 
 - name: Record the component as present
   ansible.builtin.include_role:

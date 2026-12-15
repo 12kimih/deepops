@@ -4,8 +4,38 @@
   become: true
   gather_facts: false
   vars:
-    verify_sssd: "{{ ansible_facts.os_family == 'Debian' }}"
     verify_reader: [-x, -ZZ, -LLL, -H, "ldap://{{ inventory_hostname }}", -D, "cn=sssd,ou=services,dc=example,dc=internal", -w, molecule-only]
+    # A PAM service that asks SSSD alone: dave is a local account too, whom the stacks
+    # authselect and pam-auth-update write would check with pam_unix first.
+    verify_pam_service: deepops-sss-only
+    # sssctl user-checks -a auth asks for the password on a terminal (Linux-PAM's
+    # misc_conv turns echo off and flushes what was typed before): a pseudo-terminal
+    # answers the prompt once it is shown.
+    verify_pam_auth: |
+      import os, pty, sys
+      user, service, password = sys.argv[1:4]
+      pid, fd = pty.fork()
+      if pid == 0:
+          os.execvp("sssctl", ["sssctl", "user-checks", user, "-s", service, "-a", "auth"])
+      def read():
+          try:
+              return os.read(fd, 1024)
+          except OSError:  # the child ended
+              return b""
+      out = b""
+      while b"assword" not in out:
+          chunk = read()
+          if not chunk:
+              break
+          out += chunk
+      else:
+          os.write(fd, password.encode() + b"\n")
+      while chunk:
+          chunk = read()
+          out += chunk
+      _, status = os.waitpid(pid, 0)
+      print(out.decode(errors="replace"))
+      sys.exit(os.waitstatus_to_exitcode(status))
   environment:
     LDAPTLS_CACERT: /etc/ldap/deepops-ca.crt
   tasks:
@@ -13,21 +43,17 @@
       ansible.builtin.setup:
         gather_subset: [min]
 
-    # SSSD is not on the RHEL family yet (converge.yml): what it would check is read
-    # from the directory itself there.
     - name: Look up the roster through SSSD
       ansible.builtin.command:
         argv: [getent, -s, sss, passwd, alice, bob, carol]
       register: verify_passwd
       changed_when: false
-      when: verify_sssd
 
     - name: Read alice's groups and the admin netgroup
       ansible.builtin.command:
         argv: [sh, -c, "id -nG alice; getent netgroup cluster_admins"]
       register: verify_groups
       changed_when: false
-      when: verify_sssd
 
     - name: Search as the reader, asking for a password too
       ansible.builtin.command:
@@ -55,21 +81,6 @@
       register: verify_left
       changed_when: false
       failed_when: false
-      when: verify_sssd
-
-    - name: Read the roster, alice's groups, the netgroup and carol's lock as the reader
-      ansible.builtin.command:
-        argv: "{{ ['ldapsearch'] + verify_reader + ['-o', 'ldif_wrap=no', '-b', 'dc=example,dc=internal', item.filter] + item.attributes }}"
-      loop:
-        - {filter: "(uid=*)", attributes: [uid, uidNumber, gidNumber, homeDirectory, loginShell, gecos]}
-        - {filter: "(&(objectClass=posixGroup)(memberUid=alice))", attributes: [cn]}
-        - {filter: (cn=cluster_admins), attributes: [nisNetgroupTriple]}
-        - {filter: (uid=carol), attributes: [nsAccountLock, shadowExpire]}
-      loop_control:
-        label: "{{ item.filter }}"
-      register: verify_directory
-      changed_when: false
-      when: not verify_sssd
 
     - name: Check what the directory serves to SSSD
       ansible.builtin.assert:
@@ -81,20 +92,20 @@
           - "',alice,)' in verify_groups.stdout_lines[1]"
           - (verify_left.stdout ~ verify_left.stderr) is search('expired')
         quiet: true
-      when: verify_sssd
 
-    - name: Check what the directory itself serves
+    # 389 marks someone who left inactive besides expired (it has no pwdEndTime).
+    - name: Read carol's lock as the reader (RHEL family)
+      ansible.builtin.command:
+        argv: "{{ ['ldapsearch'] + verify_reader + ['-b', 'dc=example,dc=internal', '(uid=carol)', 'nsAccountLock', 'shadowExpire'] }}"
+      register: verify_carol
+      changed_when: false
+      when: ansible_facts.os_family == 'RedHat'
+
+    - name: Check she is inactive (RHEL family)
       ansible.builtin.assert:
-        that:
-          - "'uidNumber: 1001' in _out[0] and 'homeDirectory: /home/alice' in _out[0] and 'gecos: Alice Example' in _out[0]"
-          - "'loginShell: /bin/sh' in _out[0] and 'loginShell: /usr/sbin/nologin' in _out[0]"
-          - "'cn: dockerusers' in _out[1]"
-          - "'(,alice,)' in _out[2]"
-          - "'nsAccountLock: true' in _out[3] and 'shadowExpire: 1' in _out[3]"
+        that: "'nsAccountLock: true' in verify_carol.stdout and 'shadowExpire: 1' in verify_carol.stdout"
         quiet: true
-      vars:
-        _out: "{{ verify_directory.results | map(attribute='stdout') | list }}"
-      when: not verify_sssd
+      when: ansible_facts.os_family == 'RedHat'
 
     - name: Check who reads what
       ansible.builtin.assert:
@@ -104,3 +115,63 @@
           - "'uid=alice' not in verify_anonymous.stdout"
           - verify_plain.rc != 0
         quiet: true
+
+    # The hash the local account had, now the directory's ({CRYPT}): the server checks a
+    # bind against it, and SSSD's PAM module against the server.
+    - name: Bind as dave with his own password
+      ansible.builtin.command:
+        argv: [ldapwhoami, -x, -ZZ, -H, "ldap://{{ inventory_hostname }}", -D, "uid=dave,ou=people,dc=example,dc=internal", -w, "{{ molecule_dave_password }}"]
+      changed_when: false
+
+    - name: Write a PAM service that asks SSSD alone
+      ansible.builtin.copy:
+        dest: /etc/pam.d/{{ verify_pam_service }}
+        content: |
+          auth     required pam_sss.so
+          account  required pam_sss.so
+        mode: "0644"
+
+    - name: Log dave in through SSSD, with his password and with another
+      ansible.builtin.command:
+        argv: [python3, -c, "{{ verify_pam_auth }}", dave, "{{ verify_pam_service }}", "{{ item }}"]
+      loop: ["{{ molecule_dave_password }}", not-his-password]
+      register: verify_dave
+      changed_when: false
+      failed_when: false
+
+    - name: Check SSSD let the hash in and nothing else
+      ansible.builtin.assert:
+        that:
+          - verify_dave.results[0].stdout is search('pam_authenticate for user \[dave\]:\s*Success')
+          - verify_dave.results[1].stdout is not search('pam_authenticate for user \[dave\]:\s*Success')
+        fail_msg: "{{ verify_dave.results | map(attribute='stdout') | list }}"
+        quiet: true
+
+    - name: Check authselect (RHEL family)
+      when: ansible_facts.os_family == 'RedHat'
+      block:
+        - name: Read the selection and its base
+          ansible.builtin.command:
+            argv: [sh, -c, "authselect current --raw; readlink /etc/authselect/custom/deepops/nsswitch.conf; cat /etc/pam.d/system-auth; grep -E '^(passwd|group):' /etc/nsswitch.conf"]
+          register: verify_authselect
+          changed_when: false
+
+        # The node's custom/deepops (prepare.yml) on the sssd base, pam_localuser's account
+        # line still out; local accounts answer first, then the directory.
+        - name: Check custom/deepops is on the sssd base with the line kept out
+          ansible.builtin.assert:
+            that:
+              - verify_authselect.stdout_lines[0].split()[0] == 'custom/deepops'
+              - "'without-account-pam_localuser' in verify_authselect.stdout_lines[0].split()"
+              - verify_authselect.stdout_lines[1] == '/usr/share/authselect/default/sssd/nsswitch.conf'
+              - verify_authselect.stdout is search('(?m)^auth\s+sufficient\s+pam_sss\.so')
+              - verify_authselect.stdout is not search('(?m)^account\s+sufficient\s+pam_localuser\.so')
+              - verify_authselect.stdout is search('(?m)^passwd:\s+files\s+sss')
+              - verify_authselect.stdout is search('(?m)^group:\s+files\s.*sss')
+            fail_msg: "{{ verify_authselect.stdout }}"
+            quiet: true
+
+        - name: Check the files are authselect's own
+          ansible.builtin.command:
+            argv: [authselect, check]
+          changed_when: false

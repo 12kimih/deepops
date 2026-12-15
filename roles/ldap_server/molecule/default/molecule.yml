@@ -1,7 +1,9 @@
 ---
 # The directory and a client of it in one container: slapd (389 Directory Server on the
 # RHEL family) filled from a roster, SSSD reading it over StartTLS with the cluster CA
-# (docs/deepops/accounts.md); on the RHEL family, without SSSD yet, the LDAP tools.
+# (docs/deepops/accounts.md). dave is a local account first (prepare.yml): the directory
+# takes his password hash from the host's shadow (ldap_server_password_source), as a
+# site whose people are local accounts moves them.
 provisioner:
   inventory:
     hosts:
@@ -16,10 +18,15 @@ provisioner:
           alice: {uid: 1001, name: Alice Example, roles: [admin, docker]}
           bob: {uid: 1002, shell: /bin/sh}
           carol: {uid: 1003, status: left}
+          dave: {uid: 1004}
         ldap_suffix: dc=example,dc=internal
         # The read-only account's password file, written by prepare.yml.
         ldap_secrets_dir: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/ldap"
         directory_service: ldap
+        ldap_server_password_source: shadow
+        # dave's password, whose SHA-512 crypt hash prepare.yml gives his local account.
+        molecule_dave_password: molecule-pass
+        molecule_dave_hash: "$$6$$deepopsmolecule$$UXD2W9cxxjSSRPQhrd3qSOfZwRKakR9qp3GIM.dc1Tt32jql8ia0lcj68jRKYqgrL/knSvXIjMLKYaogqiJJ4."
         directory_groups:
           - {name: dockerusers, gid: 4000, members: [alice]}
         directory_netgroups:

@@ -112,6 +112,12 @@ ldap_secrets_dir: "{{ inventory_dir }}/files/ldap"
 ldap_reader_passwords: >-
   {{ dict(ldap_readers | zip(query('ansible.builtin.file',
        *(ldap_readers | map('regex_replace', '^', ldap_secrets_dir ~ '/') | map('regex_replace', '$', '.password'))))) }}
+# SSSD's password for its read-only account, in a snippet of sssd.conf of its own
+# (sssd.conf(5), CONFIGURATION SNIPPETS FROM INCLUDE DIRECTORY): the one file of
+# roles/sssd_client that holds a secret. roles/warewulf moves it out of a node image into
+# the nodes' runtime overlay, which only a node's root fetches; an image is served to
+# whoever asks on the provisioning network.
+directory_sssd_reader_file: /etc/sssd/conf.d/50-deepops-reader.conf
 # The files roles/site_secrets makes, while the site has a directory.
 directory_site_secrets: >-
   {{ [] if ldap_suffix | length == 0 else

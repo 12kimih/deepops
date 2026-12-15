@@ -197,7 +197,6 @@ deepops_platforms:
       - runai
       - shared_data_watch
       - shared_space
-      - sssd_client
       - standalone-container-registry
       - tigervnc
   rocky-10:
@@ -250,6 +249,5 @@ deepops_platforms:
       - runai
       - shared_data_watch
       - shared_space
-      - sssd_client
       - standalone-container-registry
       - tigervnc

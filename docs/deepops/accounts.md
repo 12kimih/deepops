@@ -352,6 +352,24 @@ and `ldap_server_password_policy` mean the same, with these differences:
   set back (the top entry, someone under `ou=people`, the suffix in the configuration)
   but loads it nowhere: 389 imports only into an instance.
 
+### The clients on Rocky Linux
+
+authselect writes the PAM stacks and `nsswitch.conf` there, from the profile a host
+selects. deepops' PAM changes are its custom profile `custom/deepops`, composed from
+one of the distribution's (`roles/pam_profile`). `roles/sssd_client` makes that base
+authselect's `sssd` profile, which a directory client selects, once SSSD is online:
+`passwd` and `group` read the files, then SSSD; the features the host had stay on
+(`with-mkhomedir` included), and a line deepops took out of the old base stays out of
+the new one (`pam_localuser`'s account line on a node with `pam_slurm_adopt`). Removing
+the client gives the profile for local users back (`local`, or `minimal` on Rocky Linux
+9). On Rocky Linux 10 sssd runs as the user `sssd`, so its configuration is
+`root:sssd 0640`, as the package ships it.
+
+The read-only account's password is not in `sssd.conf` but in a snippet beside it
+(`directory_sssd_reader_file`, `/etc/sssd/conf.d/`, the same owner and mode), so a node
+image holds no secret: `roles/warewulf` moves the snippet to the nodes' runtime overlay
+([warewulf.md](../slurm-cluster/warewulf.md)).
+
 ## Moving from NIS to LDAP
 
 The cluster keeps working at every step, and each step is reversible until NIS goes.
