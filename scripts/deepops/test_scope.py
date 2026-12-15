@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
-"""The unit test files a change can reach, for the commit hook's check (check.sh --fast).
+"""The unit tests a change can reach, for the commit hook's check (check.sh --fast).
 
-    test_scope.py [--root DIR] < CHANGED    the test files to run, one a line, or ALL
+    test_scope.py --base REV --changed FILE < NAMES
+                                  one word a step name of NAMES, in their order: run
+                                  (a unit test the change can reach, or any other step)
+                                  or skip
 
-CHANGED is the change's files, one a line (check.sh: against the merge base with
-origin/main, staged ones included). A test file is reached when it is changed itself,
-lives in a suite (tests/<suite>/) a changed file is in, or names a changed file: its
-path, its file name, a Python module's name, a role's name for one of the role's
-Ansible files (tasks, defaults, vars, meta, handlers, templates), or a quoted path
-pattern the file matches (a test of every role's defaults reads "roles/*/defaults/main.yml").
-scripts/validation's tests are reached the same way. A change to what every test stands on (FOUNDATION) reaches them all, and
-so does a change that cannot be read (ALL). Hook runs took 30 to 40 minutes beside one
-another with every quick suite in each (690 steps); the full check at push runs every
-suite, so a test this misses still runs before anything is pushed.
+FILE holds the change's paths, one a line (check.sh: against REV, the merge base with
+origin/main, staged and untracked files included). A unit test ("unit tests (...)") is
+reached by what it read the last time it ran traced on this host (the step cache's
+record, scripts/deepops/check_cache.py reach): when it never ran traced here, when what
+it read then is not what the tree holds now, or when it read a changed file, looked up
+a path the change adds or removes, or listed a directory the change adds a name to or
+takes one from. A test that scans the tree (every tracked file under roles/, say) read
+each file it scanned, so a change to any of them reaches it; no test declares what it
+reads, and no guess from its text decides. A change to what every test stands on
+(FOUNDATION: how the tests run, their library, the Python environment) reaches them all.
+
+The steps it skips read nothing the change touched: they read the same in the tree as in
+REV and pass there. The full check at push runs every one.
 Standard library only.
 """
 
@@ -21,90 +27,43 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_cache  # noqa: E402
 import cli  # noqa: E402
-from repo_files import tracked  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
 # What every test runs on: a change here reaches every test.
 FOUNDATION = re.compile(
-    r"^(tests/lib/|scripts/check\.sh$|scripts/deepops/(unrecorded|repo_files|yaml_load|cli)\.py$|"
+    r"^(tests/lib/|scripts/check\.sh$|scripts/deepops/(check_cache|unrecorded|repo_files|yaml_load|cli)\.py$|"
     r"ansible\.cfg$|pyproject\.toml$|uv\.lock$|roles/requirements\.yml$)"
 )
-ROLE_PARTS = {"tasks", "defaults", "vars", "meta", "handlers", "templates"}
-# Names too common to say a test reads that file.
-COMMON = {"main", "__init__", "defaults", "tasks", "vars", "meta", "handlers", "templates", "files", "README"}
+UNIT = "unit tests ("
 
 
-def keys(path):
-    """The words a test that reads PATH holds: the path, its file name, a module's or a
-    role's name."""
-    p = Path(path)
-    found = {path}
-    if p.stem not in COMMON:  # main.yml, defaults/main.yml: in every role
-        found.add(p.name)
-        if p.suffix == ".py":
-            found.add(p.stem)
-    parts = p.parts
-    # A role's own Ansible files: a test of the role names it. A file it ships
-    # (files/, library/) is named by its own name: cluster_tools_lib holds a hundred.
-    if len(parts) > 3 and parts[0] == "roles" and parts[2] in ROLE_PARTS:
-        found.add(f"roles/{parts[1]}")
-        found.add(parts[1])
-    return {k for k in found if len(k) > 2 and k not in COMMON}
-
-
-# A quoted path pattern in a test: "roles/*/defaults/main.yml", 'tests/**/*.py'.
-PATTERN = re.compile(r"""["']([\w.-]+/[\w./*?-]*[*?][\w./*?-]*)["']""")
-
-
-def glob_regex(pattern):
-    """PATTERN's quoted glob as a regex over a whole path: * and ? stay in one directory,
-    **/ spans any number of them (glob's own rules)."""
-    out = []
-    for part in re.split(r"(\*\*/|\*|\?)", pattern):
-        out.append({"**/": "(?:.*/)?", "*": "[^/]*", "?": "[^/]"}.get(part, re.escape(part)))
-    return re.compile("".join(out) + r"\Z")
-
-
-def scope(changed, root=ROOT):
-    """The test files CHANGED reaches (sorted relative paths), or None for all of them."""
+def scope(names, changed, base, tree="."):
+    """For each step of NAMES: whether it runs ("run") or not ("skip")."""
     changed = [c for c in changed if c]
     if any(FOUNDATION.match(c) for c in changed):
-        return None
-    tests = [
-        t.relative_to(root).as_posix()
-        for t in tracked("tests/*/test_*.py", "scripts/validation/tests/test_*.py", root=root)
-    ]
-    suites = {suite(c) for c in changed if suite(c)}
-    words = set().union(*(keys(c) for c in changed)) if changed else set()
-    pattern = (
-        re.compile("|".join(rf"(?<![\w-]){re.escape(w)}(?![\w-])" for w in sorted(words))) if words else None
-    )
-    found = []
-    for test in tests:
-        text = (root / test).read_text(errors="replace")
-        if test in changed or suite(test) in suites:
-            found.append(test)
-        elif pattern and pattern.search(text):
-            found.append(test)
-        elif any(glob_regex(g).match(c) for g in set(PATTERN.findall(text)) for c in changed):
-            found.append(test)
-    return found
-
-
-def suite(path):
-    """The suite a path is in: tests/<suite>/... or scripts/validation/tests/..., else ''."""
-    if path.startswith("scripts/validation/tests/"):
-        return "scripts/validation/tests"
-    return path.split("/")[1] if path.startswith("tests/") and path.count("/") >= 2 else ""
+        return ["run"] * len(names)
+    units = [i for i, name in enumerate(names) if name.startswith(UNIT)]
+    reached = check_cache.reach([names[i] for i in units], changed, base, tree)
+    words = ["run"] * len(names)
+    for i, hit in zip(units, reached):
+        words[i] = "run" if hit else "skip"
+    return words
 
 
 def main(argv):
     parser = cli.parser(__doc__)
-    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--base", required=True)
+    parser.add_argument("--changed", type=Path, required=True)
     args = parser.parse_args(argv)
-    found = scope(sys.stdin.read().splitlines(), args.root)
-    print("ALL" if found is None else "\n".join(found))
+    names = sys.stdin.read().splitlines()
+    changed = args.changed.read_text().splitlines()
+    try:
+        words = scope(names, changed, args.base)
+    except (OSError, ValueError, check_cache.subprocess.CalledProcessError) as e:
+        print(f"test_scope.py: every test runs: {e}", file=sys.stderr)  # never a missed one
+        words = ["run"] * len(names)
+    print("\n".join(words))
     return 0
 
 

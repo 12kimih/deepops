@@ -142,25 +142,10 @@ times="${git_dir:+${git_dir}/deepops-check-times}"
 strict="$(pwd)/tests/lib/strict_unittest.py"
 mapfile -d '' -t test_files < <(git ls-files -z -- 'tests/*/test_*.py')
 if "${config_only}"; then test_files=(); fi
-# --fast (the commit hook) runs the test files this branch's change can reach (against
-# main, staged and untracked files too; scripts/deepops/test_scope.py), all of them
-# when it touches what every test stands on or CHECK_ALL_TESTS is set. The full check
-# at push runs every one.
-scoped=false
-if "${fast}" && [ -z "${CHECK_ALL_TESTS:-}" ]; then
-    scope_base="$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)"
-    reach="$({ git diff --name-only "${scope_base}"; git diff --cached --name-only
-               git ls-files --others --exclude-standard; } | sort -u | "${python}" scripts/deepops/test_scope.py)"
-    if [ "${reach}" != ALL ]; then
-        scoped=true
-        reach=$'\n'"${reach}"$'\n'
-        echo "Test files this change reaches: $(grep -c . <<<"${reach}") of ${#test_files[@]} (CHECK_ALL_TESTS=1: all)"
-    fi
-fi
+# --fast (the commit hook) runs those its change can reach (below).
 run_tests=()
 for test_file in "${test_files[@]}"; do
     if "${fast}" && [ -e "${test_file%/*}/.slow" ]; then continue; fi
-    if "${scoped}" && [[ "${reach}" != *$'\n'"${test_file}"$'\n'* ]]; then continue; fi
     run_tests+=("${test_file}")
 done
 # A slow suite, or a file that took SPLIT_SECONDS or more last time, runs each test
@@ -213,11 +198,10 @@ if "${fast}"; then
 fi
 
 # scripts/validation's tests, one check per file side by side as for tests/ (together
-# they took four minutes); the hook runs those its change reaches, as for tests/.
+# they took four minutes); the hook runs those its change reaches, as for tests/ (below).
 if ! "${config_only}"; then
     mapfile -d '' -t validation_tests < <(git ls-files -z -- 'scripts/validation/tests/test_*.py')
     for test_file in "${validation_tests[@]}"; do
-        if "${scoped}" && [[ "${reach}" != *$'\n'"${test_file}"$'\n'* ]]; then continue; fi
         step "unit tests (${test_file%.py})" "${isolated[@]}" "${python}" "${strict}" discover -s scripts/validation/tests -p "$(basename "${test_file}")" -q
     done
 fi
@@ -415,6 +399,23 @@ run_one() {
     [ "${status}" = stopped ] || [ -e "${logs}/${i}.late" ] || printf '%s\t%s\n' "${took}" "${names[$i]}" >"${logs}/${i}.time"
     printf '%-6s %4ss  %s%s\n' "${status}" "${took}" "${names[$i]}" "${kept:+  (${kept})}"
 }
+# --fast (the commit hook) runs the unit tests this branch's change can reach (against
+# main, staged and untracked files too): by what each read when it last ran traced here
+# (scripts/deepops/test_scope.py), all of them when the change touches what every test
+# stands on or CHECK_ALL_TESTS is set. The full check at push runs every one.
+if "${fast}" && [ -z "${CHECK_ALL_TESTS:-}" ]; then
+    scope_base="$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)"
+    { git diff --name-only "${scope_base}"; git diff --cached --name-only
+      git ls-files --others --exclude-standard; } | sort -u >"${logs}/changed"
+    mapfile -t reached < <(printf '%s\n' "${names[@]}" |
+        "${python}" scripts/deepops/test_scope.py --base "${scope_base}" --changed "${logs}/changed")
+    kept_names=() kept_commands=()
+    for i in "${!names[@]}"; do
+        if [ "${reached[$i]:-run}" = run ]; then kept_names+=("${names[$i]}") kept_commands+=("${commands[$i]}"); fi
+    done
+    echo "Steps this change reaches: ${#kept_names[@]} of ${#names[@]} (CHECK_ALL_TESTS=1: all)"
+    names=("${kept_names[@]}") commands=("${kept_commands[@]}")
+fi
 # CHECK_SHARD=K/N (CI's parallel jobs): this run takes the steps whose place in the
 # declared list is K modulo N (1 <= K <= N); N runs of 1/N..N/N run every step once.
 if [ -n "${CHECK_SHARD:-}" ]; then

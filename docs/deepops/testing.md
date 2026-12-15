@@ -45,11 +45,15 @@ What keeps the queue short:
   stopped: a failed push costs the queue that much.
 - `DEEPOPS_PUSH_URGENT=1` puts a push at the head of the queue, behind the one checking
   now; it carries no train and is checked alone, at the head, with no check before.
-- The commit hook's check (`--fast`) runs the unit test files the branch's change can
-  reach (`scripts/deepops/test_scope.py`: a test that is changed, in a changed suite, or
-  names a changed file, module or role), every one when the change touches what all
-  tests stand on (`tests/lib`, `scripts/check.sh`, `uv.lock`, `ansible.cfg`, ...) or
-  `CHECK_ALL_TESTS=1`. The full check at push runs them all. It lints the changed
+- The commit hook's check (`--fast`) runs the unit tests the branch's change can reach
+  (`scripts/deepops/test_scope.py`), by what each read when it last ran traced on the
+  host (the step cache's record, below): a test that read a changed file, looked up a
+  path the change adds or removes, listed a directory (or read git's list of tracked
+  files) the change adds a name to or takes one from, or never ran traced here. A test
+  that scans the tree read every file it scanned, so it is reached by a change to any of
+  them, and no test declares what it reads. Every test runs when the change touches what
+  all tests stand on (`tests/lib`, `scripts/check.sh`, `uv.lock`, `ansible.cfg`, ...) or
+  with `CHECK_ALL_TESTS=1`. The full check at push runs them all. It lints the changed
   Ansible files one role at a time, each group cached by what it read.
 - CI runs the check as parallel jobs, `CHECK_SHARD=K/N` each (every step in exactly one).
 

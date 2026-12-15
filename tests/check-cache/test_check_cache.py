@@ -222,6 +222,28 @@ class Steps(unittest.TestCase):
         (self.tree / "a.txt").chmod(0o755)  # the same blob, another mode
         self.assertEqual(self.plan("cat a.txt; ls sub >/dev/null")[0], "trace")
 
+    def test_a_tools_cache_in_the_tree_is_no_input(self):
+        # ruff reads and writes its cache in the tree it checks, keyed by what it checks.
+        step = "mkdir -p .ruff_cache; cat .ruff_cache/k 2>/dev/null; date +%N > .ruff_cache/k; cat a.txt"
+        self.assertKept(step)
+        (self.tree / ".ruff_cache" / "k").write_text("another\n")
+        self.assertEqual(self.plan(step)[0], "cached")
+
+    def test_a_list_of_the_tracked_names_depends_on_the_names_alone(self):
+        # repo_files.tracked: git ls-files, then each file it wants read; a commit that
+        # edits other files leaves it cached.
+        names = "git ls-files -z -- '*.txt' >/dev/null; cat a.txt"
+        stages = "git ls-files -s >/dev/null"
+        self.assertKept(names)
+        self.assertKept(stages)
+        (self.tree / "d" / "b.txt").write_text("edited\n")
+        git(self.tree, "add", "-A")
+        self.assertEqual(self.plan(names)[0], "cached")
+        self.assertEqual(self.plan(stages)[0], "trace")  # it printed every blob id
+        (self.tree / "d" / "c.txt").write_text("new\n")
+        git(self.tree, "add", "-A")
+        self.assertEqual(self.plan(names)[0], "trace")
+
     def test_a_pass_ends_at_the_next_midnight(self):
         self.assertKept("cat a.txt")
         self.assertEqual(self.plan("cat a.txt", now=time.time() + 86400)[0], "trace")
