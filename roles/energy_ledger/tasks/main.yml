@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: energy_ledger_state in ['present', 'absent', 'kept']
+    fail_msg: "energy_ledger_state must be present, absent or kept, not {{ energy_ledger_state }}."
+    quiet: true
+
+- name: "Make energy_ledger {{ energy_ledger_state }}"
+  ansible.builtin.include_tasks: "{{ energy_ledger_state }}.yml"
+  when: energy_ledger_state != 'kept'

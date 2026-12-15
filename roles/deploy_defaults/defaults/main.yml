@@ -74,6 +74,11 @@ slurm_enable_gpu_diag_idle: true
 # Whether it acts is node_recovery_mode (enforce or report). Needs every node's
 # bmc_ipaddr and bmc_password.
 slurm_enable_node_recovery: false
+
+# Each job's energy, measured, rated and allocated, in a daily ledger with a monthly
+# report per lab beside the usage bill, from the first controller (roles/energy_ledger,
+# docs/slurm-cluster/energy-ledger.md). Needs the monitoring stack.
+slurm_enable_energy_ledger: false
 # iocost on the NFS server's disks, by cgroup weight, from a measured model per mount
 # (roles/io_fairness; needs io_fairness_models, docs/slurm-cluster/io-fairness.md)
 slurm_enable_io_fairness: false

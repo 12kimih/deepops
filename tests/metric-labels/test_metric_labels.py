@@ -116,6 +116,8 @@ REVIEWED = {
     ("roles/shared_data_watch/files/shared-data-watch.py", "entry"): (
         "a shared data entry, kind/name: a directory under the shared root, escaped as the format asks"
     ),
+    (CT + "energy_ledger.py", "figure"): "a fixed word: one of the ledger's figures",
+    (CT + "energy_ledger.py", "lab"): "a lab as the roster names it, or a Slurm account",
     (CT + "host_evidence.py", "family"): "an nftables table's family in a ruleset deepops wrote (inet, arp)",
     (CT + "host_evidence.py", "server"): "a name server's address, as /etc/resolv.conf names it",
     (CT + "host_evidence.py", "table"): "an nftables table's name in a ruleset deepops wrote",

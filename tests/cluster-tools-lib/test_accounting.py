@@ -1,19 +1,20 @@
 """cluster_tools.accounting: which runs were the administrators' maintenance, the one
 rule every usage count (the usage bill, the energy ledger) leaves them out by."""
 
-import json
 import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
 from cluster_tools import accounting as acc  # noqa: E402
+from slurm_reply import partitions_reply  # noqa: E402
+from slurm_reply import partition as slurm_partition  # noqa: E402
 
 
 def partition(name, flags=(), groups=""):
-    return {"name": name, "flags": list(flags), "groups": {"allowed": groups}, "partition": {"state": ["UP"]},
-            "nodes": {"configured": "n[1-2]"}, "qos": {"allowed": ""}, "maximums": {}}  # fmt: skip
+    return slurm_partition(name, flags=list(flags), groups={"allowed": groups})
 
 
 def job(partition="batch", reservation=""):
@@ -58,8 +59,7 @@ class Jobs(unittest.TestCase):
             calls.append(cmd)
             if cmd[0] == "sacctmgr":
                 return "maintenance|MAINT,IGNORE_JOBS\nother|FLEX\n"
-            return json.dumps({"partitions": [partition("batch"), partition("maint", ["HIDDEN"], "wheel")],
-                               "meta": {"slurm": {"release": "26.05.0"}}, "errors": []})  # fmt: skip
+            return partitions_reply(partition("batch"), partition("maint", ["HIDDEN"], "wheel"))
 
         found = acc.maintenance("2026-10-10", "2026-12-10", ["wheel"], reservations=["named"], run=run)
         self.assertEqual(found, acc.Maintenance(frozenset({"maintenance", "named"}), frozenset({"maint"})))

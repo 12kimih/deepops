@@ -105,6 +105,18 @@ class Derive(unittest.TestCase):
             {"alice": "U0ALICE01", "bob": "U0BOB0002", "dave": "U0DAVE004"},
         )
 
+    def test_members_with_their_group_and_end(self):
+        roster = {
+            "a": {"lab": "L1", "ends": "2027-02-28"},
+            "b": {"lab": "L2"},
+            "c": {"lab": "L1", "status": "left"},
+            "d": {},
+        }
+        self.assertEqual(
+            people.people_members(roster, "lab"),
+            {"a": {"group": "L1", "ends": "2027-02-28"}, "b": {"group": "L2", "ends": ""}},
+        )
+
     def test_accounting_users(self):
         self.assertEqual(
             people.people_accounting({"people": self.p}),

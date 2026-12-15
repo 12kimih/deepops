@@ -1,0 +1,21 @@
+---
+# Each job's energy in a daily ledger, with a monthly report per lab (roles/energy_ledger,
+# docs/slurm-cluster/energy-ledger.md), from the first controller. Compute a day again
+# (any day Prometheus still keeps) with
+#   sudo /usr/local/sbin/energy-ledger day /etc/energy-ledger.json --date YYYY-MM-DD
+# and show a month with
+#   sudo /usr/local/sbin/energy-ledger report /etc/energy-ledger.json --month YYYY-MM
+# Every host it runs on converges: present where deepops_components says so (the
+# switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: energy_ledger
+      energy_ledger_state: "{{ deepops_components.energy_ledger | component_phase(deepops_phase) }}"
+  tags: ['energy-ledger']
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

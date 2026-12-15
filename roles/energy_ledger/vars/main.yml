@@ -1,0 +1,76 @@
+---
+# The compute nodes: every Slurm node. Each other host with a wall power reading is a
+# shared host of the common pool.
+_energy_ledger_nodes: "{{ groups | machines('slurm-node') }}"
+# The nodes whose power_rating fact this run (or the fact cache) holds; the others are
+# read now (tasks/present.yml, roles/peer_read).
+_energy_ledger_rated: >-
+  {%- set out = [] -%}
+  {%- for node in _energy_ledger_nodes if node in hostvars
+        and 'power_rating' in (hostvars[node].ansible_facts.ansible_local | default({})) -%}
+  {%-   set _ = out.append(node) -%}
+  {%- endfor -%}
+  {{ out }}
+# Each node's ratings, {node: {gpu_watts, cpu_watts, gpus, cpus}}, from its power_rating
+# fact: the mean of its GPUs' enforced limits, and each logical CPU its package's PL1 over
+# the package's CPUs (the mean over packages, weighed by their CPUs). A node read neither
+# now nor before keeps the ratings of the installed configuration
+# (_energy_ledger_installed); energy_ledger_ratings overrides any node's.
+_energy_ledger_ratings: >-
+  {%- set out = {} -%}
+  {%- set before = (_energy_ledger_installed.content | default('') | b64decode | from_json if
+                    _energy_ledger_installed.content | default('') | length > 0 else {}).ratings | default({}) -%}
+  {%- for node in _energy_ledger_nodes -%}
+  {%-   if node in _energy_ledger_rated -%}
+  {%-     set fact = hostvars[node].ansible_facts.ansible_local.power_rating -%}
+  {%-   elif node in (peer_read_output | default({})) -%}
+  {%-     set fact = (peer_read_output[node].ansible_local | default({})).power_rating | default(none) -%}
+  {%-   else -%}
+  {%-     set fact = none -%}
+  {%-   endif -%}
+  {%-   if fact is mapping -%}
+  {%-     set gpus = fact.gpu_watts | default([]) -%}
+  {%-     set sockets = fact.sockets | default([]) -%}
+  {%-     set cpus = sockets | map(attribute='cpus') | sum -%}
+  {%-     set _ = out.update({node: {
+            'gpu_watts': ((gpus | sum) / (gpus | length)) | round(3) if gpus | length > 0 else 0.0,
+            'gpus': gpus | length,
+            'cpu_watts': ((sockets | map(attribute='pl1_watts') | sum) / cpus) | round(4) if cpus > 0 else 0.0,
+            'cpus': cpus}}) -%}
+  {%-   elif node in before -%}
+  {%-     set _ = out.update({node: before[node]}) -%}
+  {%-   endif -%}
+  {%- endfor -%}
+  {{ out | combine(energy_ledger_ratings) }}
+# The program's configuration, as cluster_tools.energy_ledger reads it.
+energy_ledger_settings:
+  prometheus: "{{ prometheus_url }}"
+  dir: "{{ energy_ledger_dir }}"
+  compute_nodes: "{{ _energy_ledger_nodes }}"
+  ratings: "{{ _energy_ledger_ratings }}"
+  members: "{{ people | people_members(energy_ledger_group_attribute) if energy_ledger_group_attribute | length > 0 else {} }}"
+  pool_split: "{{ energy_ledger_pool_split }}"
+  bill_figure: "{{ energy_ledger_bill_figure }}"
+  max_gap_minutes: "{{ energy_ledger_max_gap_minutes | int }}"
+  catch_up_days: "{{ energy_ledger_catch_up_days | int }}"
+  maintenance:
+    admin_groups: ["{{ deepops_admin_group }}"]
+    reservations: "{{ energy_ledger_maintenance_reservations }}"
+  textfile_dir: "{{ node_exporter_prom_dir }}"
+  textfile: "{{ energy_ledger_textfile }}"
+  metrics_file: "{{ energy_ledger_metrics_file }}"
+# The name its kept metrics go by in roles/textfile_keep (the textfile without .prom).
+energy_ledger_keep_name: "{{ energy_ledger_textfile | regex_replace('[.]prom$', '') }}"
+# What this component installs, for its record (roles/component_record): the timer
+# before its files, the kept metrics with their boot restore. The ledger's days and
+# reports stay (data).
+energy_ledger_items:
+  - unit:energy-ledger.timer
+  - file:/etc/systemd/system/energy-ledger.timer
+  - file:/etc/systemd/system/energy-ledger.service
+  - "file:{{ energy_ledger_command }}"
+  - "file:{{ energy_ledger_config }}"
+  - "file:{{ energy_ledger_metrics_file }}"
+  - "file:{{ node_exporter_prom_dir }}/{{ energy_ledger_textfile }}"
+  - "file:/etc/tmpfiles.d/deepops-textfile-{{ energy_ledger_keep_name }}.conf"
+  - "file:{{ cluster_tools_lib_config_records }}/energy_ledger.json"

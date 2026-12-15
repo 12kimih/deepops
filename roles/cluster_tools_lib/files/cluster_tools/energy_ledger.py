@@ -1,0 +1,728 @@
+"""energy_ledger: each job's energy, measured, beside the usage bill.
+
+    energy-ledger day CONFIG [--date YYYY-MM-DD]       a day's ledger (default: yesterday,
+                                                       and every day before it the ledger
+                                                       lacks within catch_up_days)
+    energy-ledger report CONFIG [--month YYYY-MM | --from DAY --to DAY] [--json] [--write]
+                                                       each lab's energy over a period
+    energy-ledger publish CONFIG                       the month so far, as metrics
+
+docs/slurm-cluster/energy-ledger.md explains the method and when each figure fits. A
+day is the local calendar day, cut into its 1440 minutes. For each compute node and
+minute it reads, from Prometheus:
+
+    wall   the node's whole wall power (host:wall_power_watts, rules/power.yml)
+    gpu    each GPU's energy in the minute: the increase of its energy counter
+           (DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL), else its power times 60 s
+    held   which job holds each GPU: Slurm's allocation (slurm_gpu_allocated, from
+           roles/slurm_metrics) on the DCGM GPU it names (host_gpu:dcgm_slurm_device:info,
+           rules/slurm.yml: only where Slurm's index is proven to be that GPU's)
+
+and from Slurm's accounting (sacct, every run of every job: a job requeued or preempted
+is a run of its own, for its own time), each run's nodes, allocated CPUs and GPUs, start
+and end. Accounting keeps a run's totals, not where they were: a run on several nodes
+holds an even part of its CPUs and GPUs on each (exact for whole nodes and one node).
+Steps are within their allocation and are not counted apart. Three figures per run:
+
+    measured   each GPU's measured energy to the run holding it; the rest of the node's
+               (wall minus GPUs: CPUs, memory, fans, disks) split among its runs by
+               allocated CPUs. Needs every GPU's metrics.
+    rated      what the run held at its units' ratings: each GPU's enforced power limit
+               and each CPU's share of its socket's package limit (PL1), times the time
+               held (the power_rating fact, roles/facts). Nothing measured.
+    allocated  the node's measured energy split among its runs by their rated share of
+               the node (figure 2's weights), the share nobody held to the common pool:
+               what a run reserves, not what it uses; the runs and the pool add up to
+               the node's measured energy, fans and idle draw included.
+
+Energy that is no run's is the common pool: each node's unheld share, the shared hosts
+(every host with a wall power that is no compute node: controllers, logins, storage),
+and the maintenance runs (cluster_tools.accounting.is_maintenance: a maintenance
+reservation, or a partition only administrators may use), shown as a line of its own.
+The report splits the pool among the labs equally (pool_split equal: the labs with an
+active member that day, each day's pool among that day's labs) or by their direct
+energy (direct).
+
+Gaps: a minute without a sample is interpolated between its neighbours when the gap is
+max_gap_minutes or shorter; a longer one is not guessed: its energy goes to no one and
+the day is marked incomplete (with the minutes missing per node). A node whose GPUs
+report nothing has no measured figure that day (rated and allocated stand).
+
+The ledger is one JSON file per day under dir/days, replaced whole by a re-run (a day
+can be redone while Prometheus keeps it, 90 days by default); the labs active that day
+and each person's lab are kept from its first run (the roster has no start dates). On the 1st, the month
+that ended is reported to dir/reports.
+Python 3.9 or newer, standard library only.
+"""
+
+import argparse
+import datetime
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+from . import slurm
+from .config import ConfigError, require
+from .files import write_atomic, write_textfile
+from .prom import key, render
+from .prometheus import Prometheus
+
+VERSION = 1
+MINUTE = 60
+MINUTES = 1440
+J_PER_KWH = 3.6e6
+UNASSIGNED = "(unassigned)"
+FIGURES = ("measured", "rated", "allocated")
+SPLITS = ("equal", "direct")
+# Slurm's word for a time it does not know (a run that never started): NO_VAL.
+UNSET_TIMES = (0, 0xFFFFFFFE, 0xFFFFFFFF)
+WALL = "avg_over_time(host:wall_power_watts[1m])"
+GPU_ENERGY = "max by (host, gpu) (DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL)"
+GPU_POWER = "max by (host, gpu) (avg_over_time(DCGM_FI_DEV_BOARD_POWER_WATTS[1m]))"
+GPU_HELD = (
+    "count by (host, gpu, job_id) (max by (host, device, job_id) (host_device:slurm_gpu_allocated:max)"
+    " * on (host, device) group_left (gpu) host_gpu:dcgm_slurm_device:info)"
+)
+PREFIX = "energy_ledger_"
+
+CONFIG_KEYS = {"prometheus": str, "dir": str, "compute_nodes": list, "ratings": dict, "members": dict,
+        "pool_split": str, "bill_figure": str, "max_gap_minutes": int,
+        "catch_up_days": int, "maintenance": dict, "textfile_dir": str, "textfile": str,
+        "metrics_file": str}  # fmt: skip
+
+
+class Incomplete(Exception):
+    """A period's report lacks days the ledger does not have."""
+
+
+def load_config(path):
+    cfg = require(path, CONFIG_KEYS)
+    if cfg["pool_split"] not in SPLITS:
+        raise ConfigError(f"{path}: pool_split is one of {', '.join(SPLITS)}")
+    if cfg["bill_figure"] not in ("", *FIGURES):
+        raise ConfigError(f"{path}: bill_figure is empty or one of {', '.join(FIGURES)}")
+    if cfg["max_gap_minutes"] < 0 or cfg["catch_up_days"] < 0:
+        raise ConfigError(f"{path}: max_gap_minutes and catch_up_days are 0 or more")
+    for node, r in cfg["ratings"].items():
+        if not isinstance(r, dict) or not all(
+            isinstance(r.get(k), (int, float)) and not isinstance(r.get(k), bool) and r[k] >= 0
+            for k in ("gpu_watts", "cpu_watts", "gpus", "cpus")
+        ):
+            raise ConfigError(
+                f"{path}: ratings.{node} needs gpu_watts, cpu_watts, gpus and cpus, numbers 0 or more"
+            )
+    for login, m in cfg["members"].items():
+        if (
+            not isinstance(m, dict)
+            or not isinstance(m.get("group"), str)
+            or not isinstance(m.get("ends", ""), str)
+        ):
+            raise ConfigError(f"{path}: members.{login} needs group and ends (a day or empty)")
+    m = cfg["maintenance"]
+    if not (isinstance(m.get("admin_groups"), list) and isinstance(m.get("reservations"), list)):
+        raise ConfigError(f"{path}: maintenance needs admin_groups and reservations, lists")
+    return cfg
+
+
+# --- Days ------------------------------------------------------------------------------
+
+
+def day_start(day):
+    """The Unix time of DAY's first local minute."""
+    return int(time.mktime(day.timetuple()))
+
+
+def day_bounds(day):
+    """(start, end) of local DAY: 1440 minutes, or 1380 or 1500 on a clock change."""
+    return day_start(day), day_start(day + datetime.timedelta(days=1))
+
+
+# --- Reading ---------------------------------------------------------------------------
+
+
+def read_runs(start, end, run=slurm.run):
+    """Every run of every job within [START, END), as run_record()s."""
+    fmt = "%Y-%m-%dT%H:%M:%S"
+    text = run(
+        *slurm.QUERIES["usage"][0],
+        f"--starttime={time.strftime(fmt, time.localtime(start))}",
+        f"--endtime={time.strftime(fmt, time.localtime(end))}",
+    )
+    return [r for r in (run_record(j, end) for j in slurm.parse("usage", text)["jobs"]) if r]
+
+
+def _tres(record, kind, name=""):
+    for item in (record.get("tres") or {}).get("allocated") or []:
+        if item.get("type") == kind and (item.get("name") or "") == name:
+            return max(0, int(item.get("count") or 0))
+    return 0
+
+
+def run_record(job, now):
+    """One run of a job (sacct --json record JOB) as the ledger reads it; None for one
+    that never started. A run still going ends NOW."""
+    t = job.get("time") or {}
+    start, end = t.get("start") or 0, t.get("end") or 0
+    if start in UNSET_TIMES:
+        return None
+    end = now if end in UNSET_TIMES or end > now else end
+    return {
+        "job_id": slurm.accounting_label(job),
+        "start": int(start),
+        "end": int(end),
+        "user": job.get("user") or "",
+        "account": job.get("account") or "",
+        "partition": job.get("partition") or "",
+        "reservation": ((job.get("reservation") or {}).get("name") or ""),
+        "nodes": slurm.hostnames(job.get("nodes") or ""),
+        "cpus": _tres(job, "cpu"),
+        "gpus": _tres(job, "gres", "gpu"),
+        "job": job,
+    }
+
+
+def minutes_of(result, start, count, by, value=float):
+    """{label values BY: [value or None] * COUNT} of a range query's RESULT whose samples
+    stand at the end of each minute (START + 60 * (i + 1)) for minute i."""
+    out = {}
+    for series in result:
+        k = tuple(series["metric"].get(label, "") for label in by)
+        row = out.setdefault(k, [None] * count)
+        for t, v in series.get("values") or []:
+            i = int(round((float(t) - start) / MINUTE)) - 1
+            if 0 <= i < count and v not in ("NaN", "+Inf", "-Inf"):
+                row[i] = value(v) if row[i] is None else max(row[i], value(v))
+    return out
+
+
+def counter_minutes(result, start, count, by):
+    """{label values BY: [increase or None] * COUNT}: a counter read at each minute's
+    edges (START + 60 * i, i in 0..COUNT), the increase within each minute; None where
+    an edge is missing or the counter went back (a driver reload)."""
+    edges = minutes_of(result, start - MINUTE, count + 1, by)
+    out = {}
+    for k, row in edges.items():
+        out[k] = [
+            (b - a) if a is not None and b is not None and b >= a else None for a, b in zip(row[:-1], row[1:])
+        ]
+    return out
+
+
+def fill_gaps(row, max_gap):
+    """ROW with each run of None of MAX_GAP or fewer between two values interpolated, and
+    the minutes still missing."""
+    row, missing, i, n = list(row), 0, 0, len(row)
+    while i < n:
+        if row[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < n and row[j] is None:
+            j += 1
+        if 0 < i and j < n and j - i <= max_gap:
+            a, b = row[i - 1], row[j]
+            for m in range(i, j):
+                row[m] = a + (b - a) * (m - i + 1) / (j - i + 1)
+        else:
+            missing += j - i
+        i = j
+    return row, missing
+
+
+def read_power(api, start, end):
+    """(wall, gpu energy, gpu holders) of [START, END) from Prometheus: {host: [W]},
+    {host: {gpu: [J]}}, {host: {gpu: [set of job ids]}}, by minute."""
+    count = (end - start) // MINUTE
+
+    def rng(expr, first, last):
+        reply = api.get("/api/v1/query_range", query=expr, start=first, end=last, step=MINUTE)
+        if not isinstance(reply, dict) or reply.get("status") != "success":
+            raise RuntimeError(f"Prometheus range query failed: {expr}")
+        return reply["data"]["result"]
+
+    wall = {
+        h: row for (h,), row in minutes_of(rng(WALL, start + MINUTE, end), start, count, ("host",)).items()
+    }
+    energy = counter_minutes(rng(GPU_ENERGY, start, end), start, count, ("host", "gpu"))
+    power = minutes_of(rng(GPU_POWER, start + MINUTE, end), start, count, ("host", "gpu"))
+    gpu = {}
+    for k in set(energy) | set(power):
+        e, p = energy.get(k, [None] * count), power.get(k, [None] * count)
+        gpu.setdefault(k[0], {})[k[1]] = [
+            a if a is not None else (b * MINUTE if b is not None else None) for a, b in zip(e, p)
+        ]
+    held = {}
+    for (h, g, job), row in minutes_of(
+        rng(GPU_HELD, start + MINUTE, end), start, count, ("host", "gpu", "job_id")
+    ).items():
+        slots = held.setdefault(h, {}).setdefault(g, [set() for _ in range(count)])
+        for i, v in enumerate(row):
+            if v:
+                slots[i].add(job)
+    return wall, gpu, held
+
+
+# --- The day ---------------------------------------------------------------------------
+
+
+def _kwh(joules):
+    return round(joules / J_PER_KWH, 6)
+
+
+def compute_day(start, end, runs, wall, gpu, held, cfg, partitions, is_maintenance):
+    """The ledger of the day [START, END) (pure: every input given). RUNS: run_record()s;
+    WALL, GPU, HELD: read_power()'s; PARTITIONS: {node: partition label};
+    IS_MAINTENANCE(run) -> bool."""
+    count = (end - start) // MINUTE
+    max_gap = cfg["max_gap_minutes"]
+    ratings, compute = cfg["ratings"], set(cfg["compute_nodes"])
+    rows = {}  # (job_id, start) -> the run's row
+    nodes_out, shared = {}, {}
+
+    def row_of(r):
+        k = (r["job_id"], r["start"])
+        if k not in rows:
+            rows[k] = {
+                "job_id": r["job_id"], "start": r["start"], "end": r["end"], "user": r["user"],
+                "account": r["account"], "partition": r["partition"], "reservation": r["reservation"],
+                "maintenance": bool(is_maintenance(r)), "nodes": r["nodes"], "cpus": r["cpus"], "gpus": r["gpus"],
+                "seconds": 0, "measured_j": 0.0, "measured_gpu_j": 0.0, "rated_j": 0.0, "allocated_j": 0.0,
+                "measured_complete": True, "allocated_complete": True,
+            }  # fmt: skip
+        return rows[k]
+
+    for host in sorted(set(wall) - compute):
+        row, missing = fill_gaps(wall[host], max_gap)
+        shared[host] = {"wall_j": sum(w * MINUTE for w in row if w is not None), "missing_minutes": missing}
+
+    for node in sorted(compute):
+        rating = ratings.get(node) or {}
+        gw, cw = float(rating.get("gpu_watts", 0)), float(rating.get("cpu_watts", 0))
+        n_gpus, n_cpus = int(rating.get("gpus", 0)), int(rating.get("cpus", 0))
+        capacity = n_gpus * gw + n_cpus * cw
+        watts, wall_missing = fill_gaps(wall.get(node, [None] * count), max_gap)
+        gpus = {g: fill_gaps(row, max_gap) for g, row in (gpu.get(node) or {}).items()}
+        gpu_rows = {g: v[0] for g, v in gpus.items()}
+        gpus_reported = len(gpu_rows)
+        here = [r for r in runs if node in r["nodes"] and r["end"] > start and r["start"] < end]
+        out = {
+            "partition": partitions.get(node, ""), "wall_j": 0.0, "gpu_j": 0.0, "idle_measured_j": 0.0,
+            "idle_allocated_j": 0.0, "rated_capacity_j": capacity * (end - start), "wall_missing_minutes": wall_missing,
+            "gpu_missing_minutes": 0, "unmapped_minutes": 0, "gpus_reported": gpus_reported, "gpus_rated": n_gpus,
+            "unheld_gpu_j": 0.0,
+        }  # fmt: skip
+        for i in range(count):
+            t0, t1 = start + i * MINUTE, start + (i + 1) * MINUTE
+            active = []
+            for r in here:
+                overlap = max(0, min(r["end"], t1) - max(r["start"], t0))
+                if overlap > 0:
+                    share = len(r["nodes"]) or 1
+                    active.append((r, overlap, r["cpus"] / share, r["gpus"] / share))
+            for r, overlap, cpus, gpus_n in active:
+                rec = row_of(r)
+                rec["seconds"] += overlap
+                rec["rated_j"] += (gpus_n * gw + cpus * cw) * overlap
+            w = watts[i]
+            if w is None:
+                for r, *_ in active:
+                    row_of(r)["allocated_complete"] = row_of(r)["measured_complete"] = False
+                continue
+            e = w * MINUTE
+            out["wall_j"] += e
+            # Figure 3: the node's energy by rated share; overbooked shares are scaled to 1.
+            shares = [((gpus_n * gw + cpus * cw) * overlap / MINUTE / capacity) if capacity else 0.0
+                      for r, overlap, cpus, gpus_n in active]  # fmt: skip
+            total = sum(shares)
+            scale = 1 / total if total > 1 else 1
+            for (r, *_), s in zip(active, shares):
+                row_of(r)["allocated_j"] += e * s * scale
+            out["idle_allocated_j"] += e * (1 - total * scale)
+            # Figure 1: each GPU's energy to its holder, the rest by allocated CPUs.
+            values = [gpu_rows[g][i] for g in gpu_rows]
+            if gpus_reported < n_gpus or any(v is None for v in values):
+                out["gpu_missing_minutes"] += 1
+                for r, *_ in active:
+                    row_of(r)["measured_complete"] = False
+                continue
+            gpu_e = 0.0
+            mapped = set()
+            for g in sorted(gpu_rows):
+                eg = gpu_rows[g][i]
+                gpu_e += eg
+                holders = [
+                    (r, o)
+                    for r, o, *_ in active
+                    if r["job_id"] in held.get(node, {}).get(g, [set()] * count)[i]
+                ]
+                if not holders:
+                    out["unheld_gpu_j"] += eg
+                    continue
+                span = sum(o for _, o in holders)
+                mapped.update(r["job_id"] for r, _ in holders)
+                for r, o in holders:
+                    rec = row_of(r)
+                    rec["measured_j"] += eg * o / span
+                    rec["measured_gpu_j"] += eg * o / span
+            out["gpu_j"] += gpu_e
+            # A run holding GPUs that no GPU names as its own: the mapping is missing
+            # (Slurm's index not proven, the allocation data stale), so its GPUs' energy
+            # went to the pool and its measured figure is short.
+            unmapped = [r for r, _, _, gpus_n in active if gpus_n > 0 and r["job_id"] not in mapped]
+            for r in unmapped:
+                row_of(r)["measured_complete"] = False
+            out["unmapped_minutes"] += bool(unmapped)
+            rest = max(0.0, e - gpu_e)
+            cpu_shares = [
+                cpus * overlap / MINUTE / n_cpus if n_cpus else 0.0 for r, overlap, cpus, _ in active
+            ]
+            total = sum(cpu_shares)
+            scale = 1 / total if total > 1 else 1
+            for (r, *_), s in zip(active, cpu_shares):
+                row_of(r)["measured_j"] += rest * s * scale
+            out["idle_measured_j"] += rest * (1 - total * scale)
+        out["idle_measured_j"] += out["unheld_gpu_j"]
+        nodes_out[node] = out
+
+    jobs = []
+    for rec in sorted(rows.values(), key=lambda r: (r["start"], r["job_id"])):
+        jobs.append({
+            **{k: v for k, v in rec.items() if not k.endswith("_j")},
+            **{k[:-2] + "_kwh": _kwh(v) for k, v in rec.items() if k.endswith("_j")},
+        })  # fmt: skip
+    for out in nodes_out.values():
+        for k in [k for k in out if k.endswith("_j")]:
+            out[k[:-2] + "_kwh"] = _kwh(out.pop(k))
+    for out in shared.values():
+        out["wall_kwh"] = _kwh(out.pop("wall_j"))
+    incomplete = sorted(
+        [
+            f"{n}: wall {o['wall_missing_minutes']} min"
+            for n, o in nodes_out.items()
+            if o["wall_missing_minutes"]
+        ]
+        + [
+            f"{n}: gpus {o['gpu_missing_minutes']} min"
+            for n, o in nodes_out.items()
+            if o["gpu_missing_minutes"]
+        ]
+        + [
+            f"{n}: gpu holders {o['unmapped_minutes']} min"
+            for n, o in nodes_out.items()
+            if o["unmapped_minutes"]
+        ]
+        + [f"{h}: wall {o['missing_minutes']} min" for h, o in shared.items() if o["missing_minutes"]]
+    )
+    return {"version": VERSION, "start": start, "end": end, "complete": not incomplete, "incomplete": incomplete,
+            "nodes": nodes_out, "shared": shared, "jobs": jobs}  # fmt: skip
+
+
+def labs_active(members, day):
+    """The labs with an active member on DAY (a member's ends is their last day)."""
+    iso = day.isoformat()
+    return sorted(
+        {m["group"] for m in members.values() if m.get("group") and (not m.get("ends") or m["ends"] >= iso)}
+    )
+
+
+def partition_labels(partitions, leave_out=()):
+    """{node: its partitions' names joined with +} of scontrol's PARTITIONS, those named in
+    LEAVE_OUT (the administrators' own) left out where a node has another."""
+    out = {}
+    for p in partitions:
+        if p.get("name") in leave_out:
+            continue
+        for node in slurm.hostnames(((p.get("nodes") or {}).get("configured")) or ""):
+            out.setdefault(node, []).append(p.get("name") or "")
+    return {n: "+".join(sorted(set(names))) for n, names in out.items()}
+
+
+# --- The period's report ----------------------------------------------------------------
+
+
+def lab_of(job, groups):
+    """A run's lab: its user's in GROUPS (the day's {login: lab}), else (no groups: the
+    site groups by account) its Slurm account."""
+    if groups:
+        return groups.get(job["user"]) or UNASSIGNED
+    return job["account"] or UNASSIGNED
+
+
+def report(days, cfg):
+    """Each lab's energy over DAYS ({date: ledger}) as the report shows it."""
+    labs, pool = {}, {"idle": {}, "shared": {}, "maintenance": 0.0}
+    measured_pool, total_measured = 0.0, 0.0
+    pool_days = []  # (that day's pool in kWh, the labs active that day)
+
+    def lab(name):
+        return labs.setdefault(name, {"direct": 0.0, "common": 0.0, "measured": 0.0, "rated": 0.0, "days": 0})
+
+    for day, led in sorted(days.items()):
+        today = 0.0
+        for node, o in led["nodes"].items():
+            pool["idle"][o["partition"] or node] = (
+                pool["idle"].get(o["partition"] or node, 0.0) + o["idle_allocated_kwh"]
+            )
+            today += o["idle_allocated_kwh"]
+            measured_pool += o["idle_measured_kwh"]
+            total_measured += o["wall_kwh"]
+        for host, o in led["shared"].items():
+            pool["shared"][host] = pool["shared"].get(host, 0.0) + o["wall_kwh"]
+            today += o["wall_kwh"]
+            measured_pool += o["wall_kwh"]
+            total_measured += o["wall_kwh"]
+        for job in led["jobs"]:
+            if job["maintenance"]:
+                pool["maintenance"] += job["allocated_kwh"]
+                today += job["allocated_kwh"]
+                measured_pool += job["measured_kwh"]
+                continue
+            rec = lab(lab_of(job, led.get("groups")))
+            rec["direct"] += job["allocated_kwh"]
+            rec["measured"] += job["measured_kwh"]
+            rec["rated"] += job["rated_kwh"]
+        active = led.get("labs_active") or []
+        for name in active:
+            lab(name)["days"] += 1
+        pool_days.append((today, active))
+    pool_total = sum(p for p, _ in pool_days)
+    if cfg["pool_split"] == "equal":
+        unshared = 0.0
+        for amount, active in pool_days:
+            if not active:
+                unshared += amount
+            for name in active:
+                lab(name)["common"] += amount / len(active)
+    else:
+        direct = sum(r["direct"] for r in labs.values())
+        unshared = pool_total if direct <= 0 else 0.0
+        for r in labs.values():
+            r["common"] = pool_total * r["direct"] / direct if direct > 0 else 0.0
+    totals = {f: sum(r[f] for r in labs.values()) for f in ("direct", "measured", "rated")}
+    grand = sum(r["direct"] + r["common"] for r in labs.values())
+    rows = []
+    for name, r in sorted(labs.items(), key=lambda x: (-(x[1]["direct"] + x[1]["common"]), x[0])):
+        total = r["direct"] + r["common"]
+        rows.append({
+            "lab": name, "direct_kwh": r["direct"], "common_kwh": r["common"], "total_kwh": total,
+            "percent": 100 * total / grand if grand > 0 else 0.0, "days_active": r["days"],
+            "measured_kwh": r["measured"], "measured_percent": _pct(r["measured"], totals["measured"]),
+            "rated_kwh": r["rated"], "rated_percent": _pct(r["rated"], totals["rated"]),
+        })  # fmt: skip
+    first, last = min(days), max(days)
+    return {
+        "from": first.isoformat(), "to": last.isoformat(), "pool_split": cfg["pool_split"],
+        "bill_figure": cfg["bill_figure"], "labs": rows, "measured_total_kwh": total_measured,
+        "pool": {"total_kwh": pool_total, "unshared_kwh": unshared, "idle_by_partition_kwh": pool["idle"],
+                 "shared_hosts_kwh": pool["shared"], "maintenance_kwh": pool["maintenance"]},
+        "measured_pool_kwh": measured_pool,
+        "incomplete_days": {d.isoformat(): led["incomplete"] for d, led in sorted(days.items()) if not led["complete"]},
+    }  # fmt: skip
+
+
+def _pct(value, total):
+    return 100 * value / total if total > 0 else 0.0
+
+
+def render_text(model):
+    """The report as plain text: the section the usage bill can carry."""
+    out = [
+        f"Energy ledger {model['from']} to {model['to']}: {model['measured_total_kwh']:.1f} kWh measured",
+        f"Common pool {model['pool']['total_kwh']:.1f} kWh, split {model['pool_split']}"
+        + (
+            " among the labs with an active member, by days active"
+            if model["pool_split"] == "equal"
+            else " by direct energy"
+        ),
+        "",
+        f"{'lab':24} {'direct kWh':>11} {'common kWh':>11} {'total kWh':>10} {'%':>6}"
+        f" {'measured kWh':>13} {'%':>6} {'rated kWh':>10} {'%':>6}",
+    ]
+    for r in model["labs"]:
+        out.append(
+            f"{r['lab'][:24]:24} {r['direct_kwh']:11.1f} {r['common_kwh']:11.1f} {r['total_kwh']:10.1f}"
+            f" {r['percent']:6.2f} {r['measured_kwh']:13.1f} {r['measured_percent']:6.2f}"
+            f" {r['rated_kwh']:10.1f} {r['rated_percent']:6.2f}"
+        )
+    pool = model["pool"]
+    out += ["", "Common pool:"]
+    out += [f"  idle {p}: {v:.1f} kWh" for p, v in sorted(pool["idle_by_partition_kwh"].items())]
+    out += [f"  shared host {h}: {v:.1f} kWh" for h, v in sorted(pool["shared_hosts_kwh"].items())]
+    out.append(f"  maintenance: {pool['maintenance_kwh']:.1f} kWh")
+    if pool["unshared_kwh"]:
+        out.append(f"  not shared (no lab active): {pool['unshared_kwh']:.1f} kWh")
+    if model["bill_figure"]:
+        out += ["", f"The bill would use the {model['bill_figure']} figure."]
+    if model["incomplete_days"]:
+        out += ["", "Incomplete days (minutes not measured, not guessed):"]
+        out += [f"  {d}: {'; '.join(why)}" for d, why in model["incomplete_days"].items()]
+    return "\n".join(out) + "\n"
+
+
+# --- Files and commands -----------------------------------------------------------------
+
+
+def day_path(cfg, day):
+    return Path(cfg["dir"]) / "days" / f"{day.isoformat()}.json"
+
+
+def read_day(cfg, day):
+    try:
+        return json.loads(day_path(cfg, day).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def make_day(cfg, day, api=None, run=slurm.run, maintenance=None, now=None):
+    """Compute DAY's ledger and write it. The labs active that day and each person's lab
+    are kept from an earlier run: a re-run after someone left still charges their lab."""
+    from . import accounting
+
+    start, end = day_bounds(day)
+    now = int(now or time.time())
+    if end > now:
+        raise ValueError(f"{day} has not ended")
+    api = api or Prometheus(cfg["prometheus"])
+    runs = read_runs(start, end, run)
+    iso = "%Y-%m-%dT%H:%M:%S"
+    found = maintenance or accounting.maintenance(
+        time.strftime(iso, time.localtime(start)), time.strftime(iso, time.localtime(end)),
+        admin_groups=set(cfg["maintenance"]["admin_groups"]), reservations=set(cfg["maintenance"]["reservations"]),
+        run=run,
+    )  # fmt: skip
+    wall, gpu, held = read_power(api, start, end)
+    partitions = partition_labels(
+        slurm.parse("partitions", run(*slurm.QUERIES["partitions"][0]))["partitions"], found.partitions
+    )
+    led = compute_day(start, end, runs, wall, gpu, held, cfg, partitions,
+                      lambda r: accounting.is_maintenance(r["job"], found))  # fmt: skip
+    before = read_day(cfg, day)
+    led["day"] = day.isoformat()
+    led["labs_active"] = (before or {}).get("labs_active") or labs_active(cfg["members"], day)
+    led["groups"] = {**{n: m["group"] for n, m in cfg["members"].items()}, **(before or {}).get("groups", {})}
+    led["computed"] = now
+    path = day_path(cfg, day)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(str(path), json.dumps(led, indent=1, sort_keys=True) + "\n")
+    return led
+
+
+def period_days(cfg, first, last):
+    days, missing = {}, []
+    d = first
+    while d <= last:
+        led = read_day(cfg, d)
+        if led is None:
+            missing.append(d.isoformat())
+        else:
+            days[d] = led
+        d += datetime.timedelta(days=1)
+    if missing:
+        raise Incomplete(f"the ledger has no {', '.join(missing)}: run energy-ledger day --date for each")
+    return days
+
+
+def publish(cfg, today=None):
+    """The month so far per lab and figure, and when the newest day was computed, as
+    textfile metrics."""
+    today = today or datetime.date.today()
+    first = today.replace(day=1)
+    days = {}
+    d = first
+    while d < today:
+        led = read_day(cfg, d)
+        if led is not None:
+            days[d] = led
+        d += datetime.timedelta(days=1)
+    values = {}
+    newest = max((Path(cfg["dir"]) / "days").glob("????-??-??.json"), default=None)
+    computed = (
+        (read_day(cfg, datetime.date.fromisoformat(newest.stem)) or {}).get("computed") if newest else None
+    )
+    if computed:
+        # When the newest day was computed: a deploy's publish does not make it fresh.
+        values[key(PREFIX + "last_success_timestamp_seconds")] = computed
+    if days:
+        model = report(days, cfg)
+        values[key(PREFIX + "month_incomplete_days")] = len(model["incomplete_days"])
+        for r in model["labs"]:
+            for figure, field in (("allocated", "direct_kwh"), ("common", "common_kwh"), ("total", "total_kwh"),
+                                  ("measured", "measured_kwh"), ("rated", "rated_kwh")):  # fmt: skip
+                values[key(PREFIX + "month_kwh", lab=r["lab"], figure=figure)] = round(r[field], 3)
+    write_textfile(os.path.join(cfg["textfile_dir"], cfg["textfile"]), render(values), cfg["metrics_file"])
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="energy-ledger", description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="command", required=True)
+    d = sub.add_parser("day", help="compute a day's ledger")
+    d.add_argument("config")
+    d.add_argument("--date", type=datetime.date.fromisoformat)
+    r = sub.add_parser("report", help="each lab's energy over a period")
+    r.add_argument("config")
+    r.add_argument("--month", help="YYYY-MM (default: the last month that ended)")
+    r.add_argument("--from", dest="first", type=datetime.date.fromisoformat)
+    r.add_argument("--to", dest="last", type=datetime.date.fromisoformat)
+    r.add_argument("--json", action="store_true")
+    r.add_argument("--write", action="store_true", help="keep it in dir/reports")
+    p = sub.add_parser("publish", help="the month so far as metrics")
+    p.add_argument("config")
+    args = ap.parse_args(argv)
+    cfg = load_config(args.config)
+    today = datetime.date.today()
+    if args.command == "day":
+        if args.date:
+            todo = [args.date]
+        else:
+            todo = [today - datetime.timedelta(days=n) for n in range(cfg["catch_up_days"] + 1, 0, -1)]
+            todo = [d for d in todo if d == today - datetime.timedelta(days=1) or read_day(cfg, d) is None]
+        for day in todo:
+            led = make_day(cfg, day)
+            print(
+                f"{day}: {len(led['jobs'])} runs, "
+                + ("complete" if led["complete"] else "incomplete: " + "; ".join(led["incomplete"]))
+            )
+        publish(cfg, today)
+        if today.day == 1 and not args.date:
+            first = (today - datetime.timedelta(days=1)).replace(day=1)
+            try:
+                write_report(cfg, report(period_days(cfg, first, today - datetime.timedelta(days=1)), cfg))
+            except Incomplete as e:
+                print(f"energy-ledger: no report of {first:%Y-%m}: {e}", file=sys.stderr)
+        return 0
+    if args.command == "publish":
+        publish(cfg, today)
+        return 0
+    if args.month:
+        first = datetime.date.fromisoformat(args.month + "-01")
+    elif args.first:
+        first = args.first
+    else:
+        first = (today.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
+    last = args.last or (
+        (first.replace(day=28) + datetime.timedelta(days=4)).replace(day=1) - datetime.timedelta(days=1)
+    )
+    try:
+        model = report(period_days(cfg, first, last), cfg)
+    except Incomplete as e:
+        print(f"energy-ledger: {e}", file=sys.stderr)
+        return 1
+    text = json.dumps(model, indent=1, sort_keys=True) + "\n" if args.json else render_text(model)
+    if args.write:
+        write_report(cfg, model)
+    sys.stdout.write(text)
+    return 0
+
+
+def write_report(cfg, model):
+    """Keep MODEL as dir/reports/FROM_TO.json and .txt (the month's, written on the 1st)."""
+    base = Path(cfg["dir"]) / "reports" / f"{model['from']}_{model['to']}"
+    base.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(f"{base}.json", json.dumps(model, indent=1, sort_keys=True) + "\n")
+    write_atomic(f"{base}.txt", render_text(model))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

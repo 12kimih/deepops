@@ -222,6 +222,11 @@ deepops_component_registry:
     user: false
     rules:
       - {switch: "{{ slurm_enable_node_recovery }}", group: slurm-master, first: true}
+  # Each job's energy, in a ledger on the first controller. The ledger's days stay.
+  energy_ledger:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_energy_ledger and slurm_enable_monitoring }}", group: slurm-master, first: true}
   # What each NFS server's nfsd does for each person, by export.
   nfsd_usage:
     user: false

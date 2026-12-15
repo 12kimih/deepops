@@ -1,0 +1,54 @@
+---
+# energy_ledger -- each job's energy, from the first controller, beside the usage bill
+# (cluster_tools.energy_ledger; docs/slurm-cluster/energy-ledger.md). Once a day it
+# computes the day before from Prometheus (each node's wall power, host:wall_power_watts;
+# each GPU's energy, and the job Slurm gave it, rules/slurm.yml) and
+# Slurm's accounting (every run's nodes, CPUs, GPUs and times) into one JSON file per day
+# under energy_ledger_dir (roles/slurm_paths), which roles/slurm_backup archives. Each
+# run gets three figures: measured, rated and allocated. On the 1st it writes the month's
+# report per lab: each lab's allocated energy, its share of the common pool (idle nodes,
+# shared hosts, maintenance runs), the total and its percent, with the other two figures
+# beside them. The bill (roles/slurm_usage_report) is not changed by it.
+#
+# Needs the monitoring stack: Prometheus, each node's wall power (an ACPI power meter or
+# the BMC's DCMI reading) and, for the measured figure, DCGM and the Slurm metrics.
+
+# present or absent (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components.
+energy_ledger_state: present
+
+# When the day before is computed (systemd OnCalendar): after midnight, once
+# Prometheus has the day's last minutes.
+energy_ledger_schedule: "*-*-* 00:20:00"
+# A day the ledger lacks within this many days before yesterday is computed too (the
+# controller was down at the time); any day Prometheus still keeps (its retention) can
+# be redone by hand: energy-ledger day /etc/energy-ledger.json --date YYYY-MM-DD.
+energy_ledger_catch_up_days: 7
+# A gap in a node's samples this many minutes long or shorter is interpolated between
+# its neighbours; a longer one is no one's energy and marks the day incomplete.
+energy_ledger_max_gap_minutes: 5
+
+# What a person's energy is grouped by: a roster attribute (people.yml attributes, a lab
+# or PI), or "" for the Slurm account. The bill's grouping is
+# slurm_usage_report_bill_group_attribute: give both the same.
+energy_ledger_group_attribute: ""
+# How the common pool is shared: equal (among the labs with an active member, day by
+# day) or direct (in proportion to each lab's allocated energy).
+energy_ledger_pool_split: equal
+# Which figure a bill by energy would use (measured, rated or allocated), named in the
+# report; "" shows all three and names none.
+energy_ledger_bill_figure: ""
+
+# Ratings of a node whose hardware gives none (no RAPL package domain, no NVIDIA
+# driver), {node: {gpu_watts, cpu_watts, gpus, cpus}}: gpu_watts per GPU, cpu_watts per
+# logical CPU. Every other node's come from its power_rating fact (roles/facts).
+energy_ledger_ratings: {}
+# Reservations whose runs are maintenance besides those Slurm marks MAINT (the
+# maintenance window's and gpu-diag-idle's carry that flag).
+energy_ledger_maintenance_reservations: []
+
+energy_ledger_command: /usr/local/sbin/energy-ledger
+energy_ledger_config: /etc/energy-ledger.json
+energy_ledger_textfile: energy-ledger.prom
+# The metrics kept between runs and reboots (roles/textfile_keep).
+energy_ledger_metrics_file: "{{ node_exporter_prom_keep_dir }}/{{ energy_ledger_textfile }}"

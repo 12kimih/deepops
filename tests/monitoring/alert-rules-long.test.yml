@@ -963,6 +963,28 @@ tests:
               summary: "The weekly DCGM diagnostics have not run for 8 days on m1"
               description: "`systemctl list-timers gpu-diag-idle*` and `journalctl -u gpu-diag-idle` on m1."
 
+  - name: an energy ledger that computed no day for two days warns; before its first day nothing does
+    interval: 1d
+    input_series:
+      - series: 'energy_ledger_last_success_timestamp_seconds{host="m1",instance="m1:9100"}'
+        values: '86400x5'
+      - series: 'energy_ledger_last_success_timestamp_seconds{host="m2",instance="m2:9100"}'
+        values: '0x5'
+    alert_rule_test:
+      - eval_time: 2d
+        alertname: EnergyLedgerStale
+      - eval_time: 4d
+        alertname: EnergyLedgerStale
+        exp_alerts:
+          - exp_labels: {host: m1, instance: "m1:9100", severity: warning}
+            exp_annotations:
+              evidence: "Last success: 3d 0h 0m 0s ago. Units: no data. Host up for: no data."
+              summary: "The energy ledger has computed no day for 2 days on m1"
+              description: >-
+                `systemctl list-timers energy-ledger*` and `journalctl -u energy-ledger` on
+                m1; Prometheus must answer and sacct work there. Once fixed,
+                the next run computes the days it lacks (docs/slurm-cluster/energy-ledger.md).
+
   - name: a round of the bot that has not succeeded for three hours warns, each by its name
     interval: 1h
     input_series:

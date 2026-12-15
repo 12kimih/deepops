@@ -1452,6 +1452,16 @@ Evidence: Units, Host up for.
 
 ## power.yml
 
+### EnergyLedgerStale
+
+The energy ledger has computed no day for 2 days on {host} (severity `warning`)
+
+`systemctl list-timers energy-ledger*` and `journalctl -u energy-ledger` on {host}; Prometheus must answer and sacct work there. Once fixed, the next run computes the days it lacks (docs/slurm-cluster/energy-ledger.md).
+
+Evidence: Last success, Units, Host up for.
+
+Why: The energy ledger computes the day before each night; a day missed is computed by the next run (energy_ledger_catch_up_days), so two days without one is a fault.
+
 ### PowerSupplyFault
 
 Power supply {name} on {host} reports a fault (severity `critical`, after `2m`)

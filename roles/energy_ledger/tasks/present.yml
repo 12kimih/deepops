@@ -1,0 +1,99 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: energy_ledger
+    component_record_action: begin
+    component_record_items: "{{ energy_ledger_items }}"
+
+# Each node's ratings come from its power_rating fact: read now from the nodes this run
+# (or the fact cache) has none of. A node that cannot be read keeps the ratings of the
+# configuration in place.
+- name: Read the power ratings of the nodes the run has none of
+  ansible.builtin.include_role:
+    name: peer_read
+  vars:
+    peer_read_hosts: "{{ _energy_ledger_nodes | reject('in', _energy_ledger_rated) | list }}"
+    peer_read_facts: ["!all", "!min", local]
+    peer_read_what: the nodes' power ratings
+
+- name: Read the configuration in place
+  ansible.builtin.slurp:
+    src: "{{ energy_ledger_config }}"
+  register: _energy_ledger_installed
+  failed_when: false
+
+# The program is cluster_tools.energy_ledger, shipped with the library it imports.
+- name: Install the energy ledger command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ energy_ledger_command }}"
+      module: cluster_tools.energy_ledger
+
+- name: Create the ledger directory
+  ansible.builtin.file:
+    path: "{{ energy_ledger_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# The program's own check refuses a setting it cannot use, so the deploy fails, not the
+# night's run.
+- name: Write the energy ledger configuration
+  ansible.builtin.copy:
+    dest: "{{ energy_ledger_config }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: "{{ energy_ledger_settings | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.energy_ledger %s"
+
+- name: Record the energy ledger configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: energy_ledger, module: cluster_tools.energy_ledger, file: "{{ energy_ledger_config }}", playbook: playbooks/slurm-cluster/energy-ledger.yml}
+
+- name: Install the service and its daily timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [energy-ledger.service, energy-ledger.timer]
+
+# The textfile directory is a tmpfs: the kept metrics go back at every boot, so the
+# month so far and the last success stay known until the next run.
+- name: Restore the kept metrics at every boot
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: restore
+  vars:
+    textfile_keep_name: "{{ energy_ledger_keep_name }}"
+
+- name: Publish the metrics of the ledger kept
+  change_command:
+    argv: ["{{ energy_ledger_command }}", publish, "{{ energy_ledger_config }}"]
+    creates: "{{ node_exporter_prom_dir }}/{{ energy_ledger_textfile }}"
+
+- name: Enable the daily timer
+  systemd_unit:
+    name: energy-ledger.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: energy_ledger
+    component_record_action: present
+    component_record_items: "{{ energy_ledger_items }}"

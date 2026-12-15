@@ -93,6 +93,9 @@ groups:
         labels: {component: egress_policy, playbook: playbooks/generic/egress-policy.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: energy_ledger, playbook: playbooks/slurm-cluster/energy-ledger.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: enroot, playbook: playbooks/container/enroot.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

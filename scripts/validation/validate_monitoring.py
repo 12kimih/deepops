@@ -123,6 +123,7 @@ SOURCES = {
     # cluster_tools.alert_acknowledged).
     "alert_acknowledged": r"deepops_alert_(acknowledged_\w+|silences_by_hand)",
     "disk_quota": r"disk_quota_\w+",
+    "energy_ledger": r"energy_ledger_\w+",  # each job's energy, the month per lab (roles/energy_ledger)
     "scratch_space": r"scratch_space_\w+",  # the scratch cleanup (roles/scratch_space)
     "ssh_rate": r"ssh_rate_\w+",  # new SSH sessions per person (roles/ssh_rate)
     # Each session of a last-resort account, written only when one opens (roles/break_glass).

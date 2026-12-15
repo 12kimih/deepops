@@ -1,0 +1,15 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Each job's energy of the day before (energy ledger)
+After=slurmctld.service
+
+[Service]
+Type=oneshot
+ExecStart={{ energy_ledger_command }} day {{ energy_ledger_config }}
+# A day is a few range queries and one sacct call; this bounds a hang the program cannot see.
+TimeoutStartSec=1h
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM
+ProtectSystem=full
+PrivateTmp=true
+NoNewPrivileges=true

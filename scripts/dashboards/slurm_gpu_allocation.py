@@ -5,6 +5,8 @@ slurm_node_state, slurm_node_drain, slurm_node_schedulable) and the recording ru
 host_device:slurm_gpu_allocated:max (rules/slurm.yml), joined with DCGM utilisation
 through host_device:dcgm_gpu_util_ratio:max, which carries Slurm's GPU numbering, and
 per job through job_device:dcgm_gpu_util_ratio:max and job_device:dcgm_fb_used_bytes:max.
+The cluster's wall power (host:wall_power_watts) and each lab's energy of the month
+(roles/energy_ledger) close it.
 """
 
 from grafana import (
@@ -190,6 +192,30 @@ def build():
             no_value="None",
             links={"host": host_links("${__value.raw}")},
             description="From the GpuBusyWithoutJob alert: pending for the first 15 minutes, then firing.",
+        ),
+        timeseries(
+            "Wall power by host",
+            [query("sum by (host) (host:wall_power_watts)", "{{host}}")],
+            unit="watt",
+            w=12,
+            h=10,
+            stack=True,
+            legend="table",
+            calcs=("mean", "max", "lastNotNull"),
+            description="Each host's whole wall power (host:wall_power_watts, rules/power.yml: the ACPI power "
+            "meter, else the BMC's DCMI reading), stacked: what the energy ledger reads.",
+        ),
+        bars(
+            "Energy this month by lab",
+            'max by (lab) (energy_ledger_month_kwh{figure="total"})',
+            "lab",
+            unit="kwatth",
+            w=12,
+            h=10,
+            max=None,
+            no_value="No energy ledger",
+            description="Each lab's energy over the month so far, its runs' allocated energy and its share of "
+            "the common pool (roles/energy_ledger, docs/slurm-cluster/energy-ledger.md); up to yesterday.",
         ),
     ]
     variables = [

@@ -48,7 +48,8 @@ source}` (`roles/prometheus/files/rules/power.yml`): the ACPI power meter where 
 has one (`source="hwmon"`), else the BMC's DCMI reading (`source="dcmi"`; a reading of 0,
 which some BMCs give for "no reading", is none). Some servers (DGX systems among them)
 have no ACPI meter and report wall power only through the BMC: they need the IPMI
-exporter. Read power from this series, never from either source alone.
+exporter. Read power from this series, never from either source alone; the energy
+ledger does ([Energy ledger](energy-ledger.md)).
 
 The node and GPU exporter containers look like this (host networking, so PORTS is empty; they listen on `node_exporter_port` and `dcgm_exporter_port`):
 

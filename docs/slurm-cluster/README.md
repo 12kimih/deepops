@@ -303,6 +303,10 @@ The services can be reached from the following addresses:
 - Grafana: http://\<slurm-metric\>:3000 (`grafana_port`)
 - Prometheus: http://\<slurm-metric\>:9090 (`prometheus_port`)
 
+Each job's energy, and each lab's share of the cluster's over a month, can be kept in a
+daily ledger beside the usage bill: [Energy ledger](energy-ledger.md)
+(`slurm_enable_energy_ledger`, off by default).
+
 ## Centralized syslog
 
 The cluster nodes forward their syslog to the first Slurm controller by default; set these to false in your DeepOps configuration to turn it off:

@@ -141,6 +141,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── download
 │   ├── easy-build
 │   ├── egress_policy
+│   ├── energy_ledger
 │   ├── enroot
 │   ├── enroot_defaults
 │   ├── facts

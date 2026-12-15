@@ -1,0 +1,13 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: energy_ledger}
+  - role: cluster_tools_lib
+  - role: prometheus_paths  # prometheus_url, node_exporter_prom_dir, node_exporter_prom_keep_dir
+  - role: slurm_paths  # energy_ledger_dir
+  - role: deepops_paths  # deepops_admin_group
+  - role: people_defaults  # people
+
+galaxy_info:
+  namespace: deepops
+  role_name: energy_ledger

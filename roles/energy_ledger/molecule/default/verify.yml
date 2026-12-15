@@ -1,0 +1,35 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timer
+      ansible.builtin.systemd_service:
+        name: energy-ledger.timer
+      register: energy_ledger_test_timer
+
+    - name: The timer is enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - energy_ledger_test_timer.status.UnitFileState == 'enabled'
+          - energy_ledger_test_timer.status.ActiveState == 'active'
+
+    - name: Read the ledger directory and the published metrics
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/var/lib/energy-ledger, /run/prometheus/energy-ledger.prom, /etc/tmpfiles.d/deepops-textfile-energy-ledger.conf]
+      register: energy_ledger_test_files
+
+    - name: The ledger directory is root's alone, the metrics and their boot restore are there
+      ansible.builtin.assert:
+        that:
+          - energy_ledger_test_files.results[0].stat.isdir
+          - energy_ledger_test_files.results[0].stat.mode == '0700'
+          - energy_ledger_test_files.results[1].stat.exists
+          - energy_ledger_test_files.results[2].stat.exists
+
+    - name: Check the configuration with the program
+      ansible.builtin.command:
+        argv: [/usr/local/sbin/energy-ledger, publish, /etc/energy-ledger.json]
+      changed_when: false

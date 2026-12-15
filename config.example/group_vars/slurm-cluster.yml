@@ -289,6 +289,17 @@ slurm_ha_state_save_location: "/sw/slurm"
 #node_recovery_window_hours: 24
 #node_recovery_max_nodes: 3
 
+# Each job's energy in a daily ledger on the first controller, with a monthly report per
+# lab beside the usage bill (roles/energy_ledger, docs/slurm-cluster/energy-ledger.md):
+# measured, rated and allocated per run; the common pool (idle, shared hosts,
+# maintenance) split equally among the labs active, or by their direct energy.
+# Group by the same roster attribute as the bill. Needs the monitoring stack.
+#slurm_enable_energy_ledger: false
+#energy_ledger_group_attribute: ""
+#energy_ledger_pool_split: equal
+#energy_ledger_bill_figure: ""
+#energy_ledger_ratings: {}
+
 # --- The shared disks' model; I/O sharing on the NFS server (roles/io_fairness) -----
 # io_fairness_models: each measured export's disk model: run scripts/deepops/io-model.fio
 # on the mount (docs/slurm-cluster/io-fairness.md) and paste what

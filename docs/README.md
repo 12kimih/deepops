@@ -115,6 +115,7 @@ Every guide, by what you want to do. New here? Start with the [main README](../R
 |---|---|
 | [Monitoring](slurm-cluster/slurm-monitor.md) | Prometheus, Grafana, Alertmanager and the reports |
 | [Alerts](slurm-cluster/alerts.md) | Every alert, why it fires and what to do |
+| [Energy ledger](slurm-cluster/energy-ledger.md) | Each job's energy by day, and each lab's by month |
 | [Central logs](misc/syslog.md) | rsyslog |
 | [Node networking](deepops/netplan.md) | Addresses and links |
 | [Firewall](misc/firewall.md), [ports](misc/network-ports.md), [outgoing traffic](slurm-cluster/egress-policy.md) | What may connect to what |

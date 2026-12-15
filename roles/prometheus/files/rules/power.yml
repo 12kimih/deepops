@@ -5,13 +5,29 @@ groups:
       # A host's whole wall power, one series for every host whatever meter it has: the
       # ACPI power meter (ACPI000D, node_exporter's hwmon), which the BMC fills on most
       # servers, else the BMC's own DCMI reading (ipmi_exporter; 0 where the BMC has
-      # none). A host with neither has no series. source says which; whatever reads a
-      # host's power reads this alone (docs/slurm-cluster/slurm-monitor.md).
+      # none). A host with neither has no series. source says which; the energy ledger
+      # (cluster_tools.energy_ledger) and the power panels read this alone
+      # (docs/slurm-cluster/energy-ledger.md).
       - record: host:wall_power_watts
         expr: |
           label_replace(max by (host) (node_hwmon_power_average_watt{chip=~"(?i).*acpi000d.*"}), "source", "hwmon", "", "")
           or on (host)
           label_replace(max by (host) (ipmi_dcmi_power_consumption_watts > 0), "source", "dcmi", "", "")
+      # The energy ledger computes the day before each night; a day missed is computed by
+      # the next run (energy_ledger_catch_up_days), so two days without one is a fault.
+      - alert: EnergyLedgerStale
+        expr: energy_ledger_last_success_timestamp_seconds > 0 and time() - energy_ledger_last_success_timestamp_seconds > 2 * 86400
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The energy ledger has computed no day for 2 days on {{ $labels.host }}"
+          description: >-
+            `systemctl list-timers energy-ledger*` and `journalctl -u energy-ledger` on
+            {{ $labels.host }}; Prometheus must answer and sacct work there. Once fixed,
+            the next run computes the days it lacks (docs/slurm-cluster/energy-ledger.md).
+          # dashboard: none()
+          # evidence: stale('energy-ledger', 'energy_ledger_last_success_timestamp_seconds')
+          evidence: "Last success: {{ with printf `time() - energy_ledger_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(energy-ledger)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # ipmi_*_state: 0 nominal, 1 warning, 2 critical.
       - alert: PowerSupplyFault
         expr: ipmi_sensor_state{type="Power Supply"} > 0

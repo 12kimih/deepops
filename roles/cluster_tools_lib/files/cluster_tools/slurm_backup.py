@@ -7,7 +7,9 @@
 
 What is backed up: the accounting database (mariadb-dump, one consistent snapshot
 with --single-transaction, compressed as it streams), the StateSaveLocation tree
-(queued jobs, reservations) and, where a destination asks for it, the MUNGE key. A
+(queued jobs, reservations), the directories of other controller records the
+configuration names (dirs: the energy ledger's days, cluster_tools.energy_ledger) and,
+where a destination asks for it, the MUNGE key. A
 SHA256SUMS file covers the set. Each destination keeps <daily> dated directories and
 <weekly> more taken on the weekly day, under the producer's own folder
 (<path>/slurm/daily/<date>, <path>/slurm/weekly/<date>; cluster_tools.ldap_backup's
@@ -51,8 +53,9 @@ from .prom import key, parse, render
 DB_FILE = "slurm_acct_db.sql.gz"
 STATE_FILE = "statesave.tar.gz"
 MUNGE_FILE = "munge.key"
+DIRS_FILE = "dirs.tar.gz"
 SUMS_FILE = "SHA256SUMS"
-FILES = (DB_FILE, STATE_FILE, MUNGE_FILE)
+FILES = (DB_FILE, STATE_FILE, MUNGE_FILE, DIRS_FILE)
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 PARTIAL = re.compile(r"^\.\d{4}-\d{2}-\d{2}\.partial$")
 PREFIX = "slurm_backup_"
@@ -72,7 +75,7 @@ FAILURES = (proc.CalledProcessError, proc.TimeoutExpired, OSError, tarfile.TarEr
 
 CONFIG_KEYS = {"database": str, "state_dir": str, "munge_key": str, "weekly_day": int, "textfile_dir": str,
                "textfile": str, "work_dir": str, "metrics_file": str, "step_timeout": int, "destinations": list}  # fmt: skip
-CONFIG_OPTIONAL = {"restore_database": str}
+CONFIG_OPTIONAL = {"restore_database": str, "dirs": list}
 
 
 def load_config(path):
@@ -95,6 +98,11 @@ def problems_in(cfg):
         out.append("weekly_day must be 1 (Monday) to 7 (Sunday)")
     if int(cfg.get("step_timeout", STEP_TIMEOUT)) <= 0:
         out.append("step_timeout must be positive")
+    dirs = cfg.get("dirs") or []
+    if not all(isinstance(d, str) and d.startswith("/") for d in dirs):
+        out.append("dirs must be absolute paths")
+    elif len({Path(d).name for d in dirs}) != len(dirs):
+        out.append("dirs must end in names of their own (each is archived by it)")
     return out + destination_problems(cfg.get("destinations") or [])
 
 
@@ -217,6 +225,12 @@ def build(cfg, staging, timeout):
     with tarfile.open(staging / STATE_FILE, "w:gz") as tar:
         add_tree(tar, Path(cfg["state_dir"]))
     files = [DB_FILE, STATE_FILE]
+    dirs = [Path(d) for d in cfg.get("dirs") or [] if Path(d).is_dir()]
+    if dirs:
+        with tarfile.open(staging / DIRS_FILE, "w:gz") as tar:
+            for d in dirs:
+                add_tree(tar, d)
+        files.append(DIRS_FILE)
     if cfg.get("munge_key") and Path(cfg["munge_key"]).exists():
         (staging / MUNGE_FILE).write_bytes(Path(cfg["munge_key"]).read_bytes())
         files.append(MUNGE_FILE)

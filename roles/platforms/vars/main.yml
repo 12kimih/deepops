@@ -57,6 +57,7 @@ deepops_platforms:
       - docker_socket_group
       - easy-build
       - egress_policy
+      - energy_ledger
       - enroot
       - facts
       - fail2ban

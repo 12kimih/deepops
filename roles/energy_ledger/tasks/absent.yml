@@ -1,0 +1,9 @@
+---
+# The ledger's days and reports stay in energy_ledger_dir (data).
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: energy_ledger
+    component_record_action: absent
+    component_record_items: "{{ energy_ledger_items }}"

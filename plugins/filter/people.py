@@ -400,6 +400,17 @@ def people_attr(people, key):
     return {n: p[key] for n, p in sorted(_active(people).items()) if p.get(key) not in (None, "")}
 
 
+def people_members(people, key):
+    """{login: {"group": value, "ends": "YYYY-MM-DD" or ""}} of active people who set KEY:
+    the group (a lab) each belongs to and the last day of membership, for a group's days
+    of membership (cluster_tools.energy_ledger)."""
+    out = {}
+    for n, value in people_attr(people, key).items():
+        ends = _date(people[n].get("ends"))
+        out[n] = {"group": str(value), "ends": ends.isoformat() if ends else ""}
+    return out
+
+
 def people_local_accounts(people, home_root="/home", shell="/bin/bash"):
     """Active people as roles/local_accounts declarations: the roster UID, their own group
     with its GID (people_gid), the name as the comment, the shell, home under HOME_ROOT."""
@@ -1829,6 +1840,7 @@ class FilterModule:
             "people_with_role": people_with_role,
             "people_uids": people_uids,
             "people_attr": people_attr,
+            "people_members": people_members,
             "people_ssh_keys": people_ssh_keys,
             "people_accounting": people_accounting,
             "people_local_accounts": people_local_accounts,

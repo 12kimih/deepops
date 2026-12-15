@@ -1,0 +1,6 @@
+---
+# The energy ledger installed on a host without Slurm or Prometheus: the timer waits,
+# the configuration passes the program's own check, and the metrics of the (still
+# empty) ledger are published; no day is computed here.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

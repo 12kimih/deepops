@@ -1,12 +1,15 @@
-"""Slurm's answers about jobs, for tests. job_reply: the JSON `scontrol --json show jobs
-ID` gives for one job, made from the first job of the recorded 25.11 fixture, so it has
-every field cluster_tools.slurm.FIELDS asks for. Controller: a slurmctld that takes each
-form of a job id for what the real one does."""
+"""Slurm's answers, for tests. job_reply: the JSON `scontrol --json show jobs ID` gives
+for one job, made from the first job of the recorded 25.11 fixture, so it has every field
+cluster_tools.slurm.FIELDS asks for; partition and partitions_reply the same for
+`scontrol --json show partitions`. A test states only what it is about, and a field
+FIELDS comes to ask for is in every record the fixture gives. Controller: a slurmctld
+that takes each form of a job id for what the real one does."""
 
 import json
 from pathlib import Path
 
 FIXTURE = Path(__file__).resolve().parents[1] / "cluster-tools/fixtures/slurm-25.11/jobs.json"
+PARTITIONS = FIXTURE.with_name("partitions.json")
 
 
 def value(n):
@@ -25,6 +28,17 @@ def record(job_id, *state, array=0, task=None, tasks="", het=0, offset=0, **more
 
 def reply(jobs):
     return json.dumps(dict(json.loads(FIXTURE.read_text()), jobs=jobs))
+
+
+def partition(name, nodes="n[1-2]", **more):
+    """A partition's record: NAME over NODES (a hostlist), the rest the fixture's first
+    partition's, and MORE over it (e.g. flags, groups)."""
+    return dict(json.loads(PARTITIONS.read_text())["partitions"][0], name=name,
+                nodes={"configured": nodes}, **more)  # fmt: skip
+
+
+def partitions_reply(*partitions):
+    return json.dumps(dict(json.loads(PARTITIONS.read_text()), partitions=list(partitions)))
 
 
 def job_reply(job_id, *state, user=None):

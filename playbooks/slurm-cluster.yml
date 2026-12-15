@@ -221,6 +221,12 @@
     deepops_phase: install
   tags:
     - node-recovery
+- name: Keep each job's energy in a daily ledger
+  import_playbook: slurm-cluster/energy-ledger.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - energy-ledger
 
 - name: Share the NFS server's disks by cgroup weight (iocost)
   import_playbook: slurm-cluster/io-fairness.yml
@@ -656,6 +662,12 @@
     deepops_phase: remove
   tags:
     - node-recovery
+- name: Remove the energy ledger where it is no longer wanted
+  import_playbook: slurm-cluster/energy-ledger.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - energy-ledger
 
 - name: Remove the weekly GPU diagnostics where they are no longer wanted
   import_playbook: slurm-cluster/gpu-diag-idle.yml

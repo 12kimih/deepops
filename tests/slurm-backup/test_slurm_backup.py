@@ -7,6 +7,7 @@ import os
 import shutil
 import stat
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -136,6 +137,20 @@ class Backup(Controller):
         self.assertEqual(oct((primary / sb.MUNGE_FILE).stat().st_mode & 0o777), "0o600")
         prom = (self.base / "prom" / "slurm-backup.prom").read_text()
         self.assertIn(f'slurm_backup_last_status{{destination="{self.base / "secondary"}"}} 1', prom)
+
+    def test_the_directories_named_go_in_one_archive(self):
+        ledger = self.base / "energy-ledger"
+        (ledger / "days").mkdir(parents=True)
+        (ledger / "days" / "2026-11-20.json").write_text("{}")
+        self.cfg["dirs"] = [str(ledger), str(self.base / "absent")]
+        self.assertEqual(self.run_on("2026-11-21", 6), 0)
+        primary = self.base / "primary" / "slurm" / "daily" / "2026-11-21"
+        with tarfile.open(primary / sb.DIRS_FILE) as tar:
+            self.assertIn("energy-ledger/days/2026-11-20.json", tar.getnames())
+        self.assertIn(sb.DIRS_FILE, (primary / sb.SUMS_FILE).read_text())
+        self.assertEqual(
+            sb.problems_in({**self.cfg, "dirs": ["relative"]})[-1:], ["dirs must be absolute paths"]
+        )
 
     def test_the_weeks_set_is_due_from_the_weekly_day_until_one_is_made(self):
         day = sb.dt.datetime(2026, 11, 25, 3)  # a Wednesday

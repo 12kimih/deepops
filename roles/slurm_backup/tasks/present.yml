@@ -51,7 +51,7 @@
                   'munge_key': slurm_backup_munge_key, 'weekly_day': slurm_backup_weekly_day,
                   'textfile_dir': node_exporter_prom_dir, 'textfile': slurm_backup_textfile,
                   'work_dir': slurm_backup_work_dir, 'metrics_file': slurm_backup_metrics_file,
-                  'step_timeout': slurm_backup_step_timeout,
+                  'step_timeout': slurm_backup_step_timeout, 'dirs': slurm_backup_dirs,
                   'destinations': slurm_backup_destinations} | to_nice_json }}\n"
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.slurm_backup %s"
   register: slurm_backup_config_written
