@@ -253,7 +253,14 @@ remote and redo the change otherwise. Both push guards run from git's own pre-pu
 [`scripts/deepops/pre-push.sh`](../../scripts/deepops/pre-push.sh), and check exactly
 the commits each pushed ref sends, a detached HEAD's too
 ([`scripts/deepops/push_range.py`](../../scripts/deepops/push_range.py)); pre-commit
-would hand them only the first ref. `scripts/setup.sh` installs the hooks from the
+would hand them only the first ref. The same guards, as pre-push.sh lists them, judge
+each commit as it is made (`scripts/deepops/commit-guards.sh`, from the commit-msg hook:
+the commit about to be made, from what is staged and its message, with the parents it
+will have, an amend's too) together with the branch's earlier commits that origin/main
+lacks: a stack is pushed whole, so what a push would refuse in any of them fails the
+commit. `scripts/push.sh` runs them on what it will push right after its rebase, before
+any check: they read only the commits, and a refusal at the push itself came after a
+full check of 13 minutes. `scripts/setup.sh` installs the hooks from the
 main worktree only (`scripts/deepops/install-hooks.sh`): they are shared by every
 worktree of the clone, and the site rules (`config/sensitive-patterns`) are read from
 the main worktree too. It installs the configuration's hooks in `config/`; any other

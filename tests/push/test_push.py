@@ -60,6 +60,7 @@ class Base(unittest.TestCase):
             ROOT / "scripts" / "deepops" / "scratch.sh", self.clone / "scripts" / "deepops" / "scratch.sh"
         )
         self.check(self.clone, "true")
+        self.guards(self.clone, "cat >/dev/null")
         git(self.clone, "add", "-A")
         git(self.clone, "commit", "-q", "-m", "base")
         git(self.clone, "push", "-q", "origin", "HEAD:main")
@@ -68,6 +69,12 @@ class Base(unittest.TestCase):
 
     def check(self, checkout, body):
         path = checkout / "scripts" / "check.sh"
+        path.write_text(f"#!/bin/sh\n{body}\n")
+        path.chmod(0o755)
+
+    def guards(self, checkout, body):
+        """A stub of the push guards (scripts/deepops/pre-push.sh), the refs on stdin."""
+        path = checkout / "scripts" / "deepops" / "pre-push.sh"
         path.write_text(f"#!/bin/sh\n{body}\n")
         path.chmod(0o755)
 
@@ -417,6 +424,21 @@ class Gate(Base):
         self.assertIn("checking it before it joins the queue", out.stderr)
         # Once before the queue (a hook's slot), once in it (the push's, fail-fast).
         self.assertEqual(runs.read_text(), "1 \n1 push\n")
+
+    def test_the_push_guards_refuse_before_any_check(self):
+        # They read only the commits; a refusal at the push came after a full check.
+        runs, seen = self.counting(self.wt), self.tmp / "seen"
+        self.guards(self.wt, f"cat >> {seen}; exit 1")
+        git(self.wt, "commit", "-q", "-am", "refusing guards")
+        for env, said in ((self.gated(), "not queued"), (None, "not pushed")):
+            out = self.push(self.wt, env=env)
+            self.assertEqual(out.returncode, 1, out.stderr)
+            self.assertIn(f"the push guards refuse what this push sends (above); {said}", out.stderr)
+            self.assertFalse(runs.exists())
+        # What the push would send, from the commit after its rebase to origin's main.
+        sent = f"HEAD {git(self.wt, 'rev-parse', 'HEAD')} refs/heads/main {git(self.wt, 'rev-parse', 'origin/main')}"
+        self.assertEqual(seen.read_text().splitlines(), [sent, sent])
+        self.assertEqual(self.origin_files(), ["scripts"])
 
     def test_a_failing_check_never_queues(self):
         runs = self.counting(self.wt, "exit 1")

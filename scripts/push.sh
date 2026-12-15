@@ -208,6 +208,15 @@ config_origin() {  # the config's origin main now ("" for a config that is no ch
     fi
 }
 
+# The push guards (scripts/deepops/pre-push.sh, the pre-push hook: no silent reversal,
+# the message standard, no site data) on what a push of commit $1 sends now, before any
+# check: they read only the commits, and a refusal at the push itself came after a full
+# check of 13 minutes, twice in one day (2026-12-15).
+push_guards() {
+    printf 'HEAD %s refs/heads/%s %s\n' "$1" "${branch}" "$(git rev-parse "${remote}/${branch}")" |
+        scripts/deepops/pre-push.sh
+}
+
 # Rebase onto origin/main and run the full check there, with the config tree; base and
 # config_base are what was checked. Exits when origin already holds HEAD.
 passed_tree=""  # the tree this run's own full check passed on
@@ -223,6 +232,10 @@ check_on_origin() {
     if [[ "${checked}" == "${base}" ]]; then  # a train carried them, or a peer landed the same changes
         echo "push.sh: nothing to push; ${remote}/${branch} already holds this checkout's changes"
         exit 0
+    fi
+    if ! push_guards "${checked}"; then
+        echo "push.sh: the push guards refuse what this push sends (above); not pushed" >&2
+        exit 1
     fi
     make_config_tree || exit 2
     local key tree
@@ -380,6 +393,10 @@ if [[ -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ]]; then
     if ! git rebase -q --rebase-merges "${remote}/${branch}"; then
         git rebase --abort >/dev/null 2>&1 || true
         echo "push.sh: this branch does not rebase onto ${remote}/${branch} (above); rebase it first; not queued" >&2
+        exit 1
+    fi
+    if ! push_guards "$(git rev-parse HEAD)"; then
+        echo "push.sh: the push guards refuse what this push sends (above); not queued" >&2
         exit 1
     fi
     tree="$(git rev-parse 'HEAD^{tree}')"

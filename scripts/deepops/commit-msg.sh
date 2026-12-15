@@ -11,5 +11,10 @@ repo="$(git rev-parse --show-toplevel)"
 if [ -L "${repo}/.venv" ] && [ -f "${repo}/scripts/deepops/worktree.py" ]; then
     python3 "${repo}/scripts/deepops/worktree.py" env --quiet "${repo}"
 fi
-UV_PROJECT_ENVIRONMENT="${repo}/.venv" exec uv run --project "${repo}" --locked -- \
+UV_PROJECT_ENVIRONMENT="${repo}/.venv" uv run --project "${repo}" --locked -- \
     pre-commit run --hook-stage commit-msg --commit-msg-filename "$1" --files "$1"
+# The push guards on the commit about to be made (git, this hook's parent, says whether
+# it amends): the committing tree's, or the hook's own in a tree of before them.
+guards="${repo}/scripts/deepops/commit-guards.sh"
+[ -x "${guards}" ] || guards="$(dirname "$(readlink -f "$0")")/commit-guards.sh"
+exec "${guards}" "$1" "${PPID}"
