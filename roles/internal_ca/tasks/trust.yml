@@ -8,6 +8,19 @@
 - name: Find the CA
   ansible.builtin.include_tasks: ca.yml
 
+# The trust path's directory may be one no package makes on the host's family
+# (/etc/ldap: Debian's libldap, nothing on Rocky Linux): made here, where the path is
+# written, for every caller. Each caller records it among its items (a dir: item goes
+# only when empty).
+- name: Make the directory the CA is trusted in
+  ansible.builtin.file:
+    path: "{{ internal_ca_trust_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: internal_ca_certificate | length > 0
+
 - name: Trust the CA
   ansible.builtin.copy:
     content: "{{ internal_ca_certificate }}"

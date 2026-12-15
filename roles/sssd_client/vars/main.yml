@@ -24,6 +24,7 @@ sssd_client_packages: >-
 sssd_client_items: >-
   {{ sssd_client_packages | map('regex_replace', '^', 'package:') | list
   + ['unit:sssd', 'file:/etc/sssd/sssd.conf', 'file:' ~ directory_sssd_reader_file, 'file:' ~ ldap_ca_file,
+     'dir:' ~ (ldap_ca_file | dirname),
      'edit:' ~ _sssd_client_apparmor_local] }}
 # sssd's AppArmor profile as the distribution ships it, and the profile's own include
 # for what a site adds (apparmor.d(5), local/): the lines below go there, between marks.
