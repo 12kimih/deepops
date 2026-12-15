@@ -1,4 +1,15 @@
 ---
+# The access-time policy's default asks whether the root is in memory
+# (deepops_root_in_memory), which the kernel's mounts tell; the mount options and this
+# role's record (under any tags) ask it.
+- name: Read the mounts as the kernel has them
+  ansible.builtin.include_role:
+    name: facts
+    tasks_from: mounts
+    apply:
+      tags: [always]
+  tags: [always]
+
 - name: Remove the packages declared absent
   ansible.builtin.include_tasks: absent.yml
 
