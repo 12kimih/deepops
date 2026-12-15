@@ -140,8 +140,8 @@ class Module(unittest.TestCase):
     # and the check that the directory holds no one the roster does not know passes.
     def test_a_purged_persons_entry_and_own_group_go_and_nothing_is_undeclared(self):
         tree = build(people={**PEOPLE, "bob": {"uid": 1002, "status": "purged", "ends": "2026-11-01"}})
-        self.assertEqual(tree["remove"], [f"uid=bob,ou=people,{SUFFIX}"])
         gone = [f"cn=bob,ou=groups,{SUFFIX}", f"uid=bob,ou=people,{SUFFIX}"]
+        self.assertEqual(sorted(tree["remove"]), gone)
         preview = self.run_tree(tree, check=True)
         self.assertEqual((sorted(preview["deleted"]), preview["undeclared"]), (gone, []), preview)
         self.assertEqual(self.tree(), self.before, "a preview changes nothing")
@@ -149,6 +149,19 @@ class Module(unittest.TestCase):
         self.assertEqual((sorted(got["deleted"]), got["undeclared"]), (gone, []), got)
         self.assertFalse(set(gone) & set(self.tree()))
         self.assertFalse(self.run_tree(tree)["changed"], "converged")
+
+    # With no cluster groups declared the groups' prune is refused, which must not hold
+    # back a purge: the person's own group goes by name, and nothing else is touched.
+    def test_a_purge_goes_through_where_no_cluster_group_is_declared(self):
+        self.assertFalse(self.run_tree(build(groups=[], allow=("groups",)))["failed"])  # a site without any
+        tree = build(people={**PEOPLE, "bob": {"uid": 1002, "status": "purged", "ends": "2026-11-01"}},
+                     groups=[])  # fmt: skip
+        self.assertIn(f"ou=groups,{SUFFIX}", tree["refuse_prune"])
+        got = self.run_tree(tree)
+        self.assertFalse(got["failed"], got)
+        self.assertEqual(
+            sorted(got["deleted"]), [f"cn=bob,ou=groups,{SUFFIX}", f"uid=bob,ou=people,{SUFFIX}"]
+        )
 
     def test_a_purged_persons_gid_stays_no_one_elses(self):
         with self.assertRaisesRegex(Exception, "gid 1002 is bob's own group's"):

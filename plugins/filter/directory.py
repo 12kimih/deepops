@@ -19,8 +19,8 @@ what NIS served, one to one:
                   (slapo-ppolicy(5)), so a client that checks nothing (Grafana)
                   is covered too. Someone who has left keeps the entry (the UID stays
                   reserved), expired (shadowExpire 1, pwdEndTime 1970-01-02), nologin, no
-                  password. A purged person's entry and own group go (remove, and the
-                  groups' prune); their numbers stay taken in the roster.
+                  password. A purged person's entry and own group go (remove, each by
+                  name); their numbers stay taken in the roster.
     ou=groups     cn=<login>: the person's own group (people_gid); cn=<name>: each
                   cluster group with its pinned GID and memberUid.
     ou=netgroups  cn=<name>: nisNetgroup with (,user,) triples.
@@ -343,7 +343,9 @@ def directory_entries(
             problems.append(f"{login}: own group GID {gid} is also {own[gid]}'s")
         own.setdefault(gid, login)  # a purged person's too: their GID is no one else's
         if p.get("status") == "purged":
-            remove.append(_dn(f"uid={login}", "ou=people", suffix))
+            # Both by name: the groups' prune may be refused (an empty declaration), and
+            # a purged person's own group is no cluster group the refusal guards.
+            remove += [_dn(f"uid={login}", "ou=people", suffix), _dn(f"cn={login}", "ou=groups", suffix)]
             continue
         name = p.get("name") or login
         attrs = {
