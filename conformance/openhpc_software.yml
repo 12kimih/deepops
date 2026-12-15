@@ -33,7 +33,8 @@ upstreams:
       - id: upgrade
         text: 'Appendix B, Upgrading OpenHPC Packages: "package builds available from the OpenHPC repositories have -ohpc appended to their names so that wild cards can be used as a simple way to obtain updates": on the head node "dnf -y upgrade \"*-ohpc\"".'
         source: https://github.com/openhpc/ohpc/releases/download/v3.7.GA/openhpc_3.7-install_guide-rocky9-warewulf-slurm-x86_64.pdf
-        code: ["roles/openhpc_software/tasks/present.yml#Upgrade the other OpenHPC packages"]
+        code: ["roles/openhpc_software/tasks/present.yml#Upgrade the other OpenHPC packages", roles/openhpc_software/defaults/main.yml#openhpc_software_upgrade]
+        expect: {openhpc_software_upgrade: true}
         verdict: conforms
       - id: login-module
         text: 'The compute nodes and the head node run OpenHPC''s Lmod (lmod-ohpc, "dnf -y install lmod-ohpc" in the compute image), whose profile script loads the ohpc module on login.'

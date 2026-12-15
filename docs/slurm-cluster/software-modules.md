@@ -217,6 +217,10 @@ names). Put `/opt/ohpc/pub/modulefiles` in `lmod_module_paths` and the `ohpc` mo
   the line. Every other installed `*-ohpc` package is upgraded with them (Appendix B),
   except those matching `openhpc_software_held` (an `intel-*-ohpc` package requires the
   oneAPI release it was built for).
+- `openhpc_software_upgrade: false` leaves what is installed at its version: the list
+  only adds what is missing. An upgrade replaces a package's versioned tree (an Open
+  MPI, a UCX) under the modules users load, so a site adds a new compiler family beside
+  the one its users run and upgrades or retires the old one later, announced.
 - `openhpc_software_absent`: shell patterns of the installed packages the site retires
   (an older compiler family's stack). They go once the list is installed, through
   `roles/host_baseline`, which names everything it removes; programs built against them

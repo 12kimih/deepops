@@ -12,9 +12,9 @@
 openhpc_software_state: present
 
 # The packages, each the newest the repository's line holds: names, or OpenHPC's
-# meta-packages (ohpc-gnu16-serial-libs, ohpc-gnu16-openmpi5-parallel-libs). Every
-# other installed *-ohpc package is upgraded with them (Appendix B, Upgrading OpenHPC
-# Packages: dnf upgrade "*-ohpc"). A default environment package (lmod-defaults-*: each
+# meta-packages (ohpc-gnu16-serial-libs, ohpc-gnu16-openmpi5-parallel-libs). With
+# openhpc_software_upgrade, every other installed *-ohpc package is upgraded with them.
+# A default environment package (lmod-defaults-*: each
 # ships the same `ohpc` module and none declares a conflict) installs after the retired
 # packages went, so the one it replaces is among them. Example: section 8's set for the
 # line's default compiler family.
@@ -28,6 +28,13 @@ openhpc_software_packages: []
 # names what it removes and refuses a removal that would take a package the list or
 # another component holds. Programs users built against a retired stack stop running.
 openhpc_software_absent: []
+# Whether installed OpenHPC packages move to the newest of the line: the listed ones and
+# every other *-ohpc package (Appendix B, Upgrading OpenHPC Packages: dnf upgrade
+# "*-ohpc"). An upgrade replaces a package's versioned tree (an Open MPI, a UCX), so the
+# modules users load point at the new one and the old one goes. Off: what is installed
+# stays at its version, and the list adds only what is missing, with the dependencies it
+# lacks (a stack added beside the one users run, its upgrade announced for later).
+openhpc_software_upgrade: true
 # Shell patterns of installed *-ohpc packages the upgrade leaves at their version: one
 # whose newer build needs what the site does not install (intel-*-ohpc requires the
 # Intel oneAPI release it was built for).

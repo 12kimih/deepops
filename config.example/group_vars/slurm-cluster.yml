@@ -686,6 +686,8 @@ nfs_mounts:
 #openhpc_software_absent: ["gnu12-*", "*-gnu12-*"]  # example
 # Shell patterns of installed *-ohpc packages the upgrade leaves at their version:
 #openhpc_software_held: ["intel-*-ohpc"]  # example
+# Whether installed OpenHPC packages move to the newest of the line (off: only add):
+#openhpc_software_upgrade: true
 
 # conda and mamba from conda-forge's Miniforge as `module load miniforge`, installed by
 # the first slurm-master into the shared tree (playbooks/slurm-cluster/miniforge.yml):

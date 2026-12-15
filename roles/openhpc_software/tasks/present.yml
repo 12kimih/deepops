@@ -16,11 +16,12 @@
     quiet: true
 
 # Sections 8.1 to 8.4 and 8.6 of the install guide: the tools, the compiler family, the
-# MPI stacks and the libraries, the newest the line holds.
+# MPI stacks and the libraries, the newest the line holds (installed ones stay at their
+# version without openhpc_software_upgrade).
 - name: Install the packages
   repo_package:
     name: "{{ openhpc_software_packages | difference(_openhpc_software_defaults) }}"
-    state: latest
+    state: "{{ 'latest' if openhpc_software_upgrade | bool else 'present' }}"
   when: openhpc_software_packages | difference(_openhpc_software_defaults) | length > 0
 
 # Only now: what they replace is in place.
@@ -35,7 +36,7 @@
 - name: Install the default environment
   repo_package:
     name: "{{ _openhpc_software_defaults }}"
-    state: latest
+    state: "{{ 'latest' if openhpc_software_upgrade | bool else 'present' }}"
   when: _openhpc_software_defaults | length > 0
 
 # Appendix B: every installed *-ohpc package to the newest of the line, but the held ones
@@ -46,6 +47,7 @@
     state: latest
     update_only: true
     exclude: "{{ openhpc_software_held }}"
+  when: openhpc_software_upgrade | bool
 
 - name: Record the component as present
   ansible.builtin.include_role:
