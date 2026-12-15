@@ -72,9 +72,11 @@
   ansible.builtin.include_tasks: backup.yml
   when: _container_service.backup.paths | default([]) | length > 0
 
+# Not in a node image, whose services start at boot: its build sees the build server's
+# processes and sockets (/proc), not the image's, and would stop the server's.
 - name: Free the port, or refuse one another holds
   ansible.builtin.include_tasks: port.yml
-  when: _container_service.state == 'started' and _container_service_port | int > 0
+  when: _container_service.state == 'started' and _container_service_port | int > 0 and not deepops_image_build | bool
 
 - name: Install the unit {{ _container_service.unit }}
   ansible.builtin.template:

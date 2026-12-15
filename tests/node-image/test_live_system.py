@@ -83,6 +83,12 @@ def names_any(value, names):
     return any(re.search(rf"\b{re.escape(n)}\b", value) for n in names)
 
 
+# A role's own module that acts on the running system's processes, which an image
+# build would take for the image's: port_holders stops a person's holder of a port,
+# and in a chroot it reads the build server's /proc.
+LIVE_MODULES = {"port_holders"}
+
+
 def live_vars():
     """Variables whose value runs systemd-run (a role's prefix list)."""
     names = set()
@@ -99,7 +105,7 @@ def role_file(name, tasks_from="main"):
 
 
 def offenders():
-    names, runs = guard_names(), live_vars() | {"systemd-run"}
+    names, runs = guard_names(), live_vars() | LIVE_MODULES | {"systemd-run"}
     runs_re = re.compile("|".join(rf"(?<![\w-]){re.escape(r)}(?![\w-])" for r in sorted(runs)))
     found, seen = [], set()
     todo = []  # (task file, reached unguarded)
