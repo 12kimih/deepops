@@ -1378,10 +1378,17 @@ class Draft:
             else:
                 partitions.append(s)
         # The site's layer over deepops' (slurm_partition_conf_defaults): what the live DEFAULT
-        # line differs in, and null for a key of deepops' the live cluster does not have.
+        # line differs in, and null for a key of deepops' the live cluster does not have. A
+        # default memory (DefMemPerCPU, GPU or Node) is had where any of the three is: the
+        # role keeps the one the site gives (slurm_partition_settings).
         ours = defaults.get("slurm_partition_conf_defaults") or {}
+        trio = self.conf.DEFAULT_MEMORY
+
+        def has(where, key):
+            return any(k in where for k in (trio if key in trio else (key,)))
+
         group["slurm_partition_conf"] = {
-            **{k: None for k in ours if k not in pdefault and not all(k in p for p in partitions)},
+            **{k: None for k in ours if not has(pdefault, k) and not all(has(p, k) for p in partitions)},
             **{k: v for k, v in pdefault.items() if str(ours.get(k)) != str(v)},
         }
         group["slurm_partitions"] = partitions

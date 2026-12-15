@@ -116,6 +116,42 @@ class Partition(unittest.TestCase):
                 with self.assertRaisesRegex(Exception, "partition gpu"):
                     self.partition(groups=groups, hostvars=hostvars, slurm_partitions=partitions)
 
+    def test_every_partition_gets_auto_unless_the_site_names_another_default(self):
+        """slurm.conf(5): DefMemPerCPU, DefMemPerGPU and DefMemPerNode are mutually
+        exclusive; the last layer setting one decides, the defaults yield to slurm.conf's."""
+        trio = ("DefMemPerCPU", "DefMemPerGPU", "DefMemPerNode")
+        gpu = [{"PartitionName": "gpu", "Nodes": "node01"}]
+
+        def memory(**overrides):
+            line = self.partition(slurm_partitions=overrides.pop("partitions", gpu), **overrides)
+            return {k: line[k] for k in trio if k in line}
+
+        self.assertEqual(memory(), {"DefMemPerCPU": str(4096 // 8)}, "auto, of the defaults")
+        self.assertEqual(memory(partitions=DEFAULTS["slurm_partitions"]), {"DefMemPerCPU": str(4096 // 8)})
+        own = [{**gpu[0], "DefMemPerGPU": 2048}]
+        self.assertEqual(memory(partitions=own), {"DefMemPerGPU": "2048"})
+        self.assertEqual(memory(slurm_partition_conf={"DefMemPerNode": 1024}), {"DefMemPerNode": "1024"})
+        self.assertEqual(
+            memory(slurm_partition_conf={"DefMemPerNode": 1024}, partitions=own), {"DefMemPerGPU": "2048"}
+        )
+        self.assertEqual(
+            memory(slurm_conf={"DefMemPerGPU": 2048}), {}, "slurm.conf's own, for every partition"
+        )
+        self.assertEqual(memory(slurm_conf={"DefMemPerGPU": 2048}, slurm_partition_conf={"DefMemPerCPU": 256}),
+                         {"DefMemPerCPU": "256"})  # fmt: skip
+        self.assertEqual(memory(slurm_partition_conf={"DefMemPerCPU": None}), {}, "null leaves it out")
+        with self.assertRaisesRegex(Exception, "DefMemPerCPU and DefMemPerGPU in one layer"):
+            memory(partitions=[{**own[0], "DefMemPerCPU": 256}])
+
+    def test_a_reader_of_other_keys_needs_no_node(self):
+        """The submit policy's DefCpuPerGPU per partition reads the partitions without the
+        nodes: auto stays auto there, nothing is refused."""
+        variables = {
+            **DEFAULTS,
+            "slurm_partitions": [{"PartitionName": "gpu", "Nodes": "node09", "DefCpuPerGPU": 8}],
+        }
+        self.assertEqual(render("{{ _slurm_def_cpus_per_gpu }}", variables), {"gpu": 8})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -147,17 +147,24 @@ def slurm_settings(layers, conf, part="global", fixed=None):
     return {k: merged[k] for k in sorted(merged, key=_order) if merged[k] is not None and merged[k] != ""}
 
 
-def slurm_partition_settings(layers, nodes=None):
+def slurm_partition_settings(layers, nodes=None, cluster=None):
     """A partition line's settings: LAYERS as slurm_settings merges them, the shared ones
     (slurm_partition_conf_defaults, slurm_partition_conf) under the partition's own, the
     last. A shared DefaultTime longer than the partition's MaxTime is left out, so a job
     there without --time gets the MaxTime, the default slurm.conf(5) gives a partition
     without one; slurmctld would only log "DefaultTime exceeds MaxTime" and drop it. A
-    partition that sets such a DefaultTime itself is refused. DefMemPerCPU: auto is
-    worked out from NODES (slurm_node_records), as slurm_memory_per_cpu does."""
+    partition that sets such a DefaultTime itself is refused.
+
+    Of a job's default memory (DEFAULT_MEMORY, which slurm.conf(5) makes mutually
+    exclusive) the line keeps the one the last layer that sets any gives; one the first
+    layer (the defaults) gives yields also to one CLUSTER (slurm.conf's own settings) sets
+    for every partition. A layer setting two is refused. DefMemPerCPU: auto is worked out
+    from NODES (slurm_node_records), as slurm_memory_per_cpu does; without NODES (a caller
+    that reads other keys) it stays auto."""
     settings = slurm_settings(layers, "slurm.conf", "partition")
-    if str(settings.get("DefMemPerCPU", "")).lower() == AUTO:
-        settings["DefMemPerCPU"] = slurm_memory_per_cpu(settings, nodes or [])
+    _one_default_memory(settings, layers, cluster or {})
+    if nodes is not None and str(settings.get("DefMemPerCPU", "")).lower() == AUTO:
+        settings["DefMemPerCPU"] = slurm_memory_per_cpu(settings, nodes)
     default, most = (slurm_time_seconds(settings.get(k)) for k in ("DefaultTime", "MaxTime"))
     if default is not None and most is not None and default > most:
         own = layers[-1] or {}
@@ -172,6 +179,30 @@ def slurm_partition_settings(layers, nodes=None):
 
 # The value of a partition's DefMemPerCPU that deepops works out from its nodes.
 AUTO = "auto"
+# A job's default memory, per CPU, GPU or node: "mutually exclusive" (slurm.conf(5)).
+DEFAULT_MEMORY = ("DefMemPerCPU", "DefMemPerGPU", "DefMemPerNode")
+
+
+def _one_default_memory(settings, layers, cluster):
+    """Leave in SETTINGS only the default memory the last layer of LAYERS setting any
+    gives, or none of the first layer's where CLUSTER sets one (slurm_partition_settings)."""
+
+    def sets(layer, part):
+        return [k for k in DEFAULT_MEMORY if any(
+            _key("slurm.conf", part, key) == k and value not in (None, "") for key, value in (layer or {}).items()
+        )]  # fmt: skip
+
+    given = [(i, sets(layer, "partition")) for i, layer in enumerate(layers) if sets(layer, "partition")]
+    for i, keys in given:
+        if len(keys) > 1:
+            raise Error(
+                f"slurm.conf: partition {settings.get('PartitionName')}: {' and '.join(keys)} in one layer;"
+                " slurm.conf(5) makes them mutually exclusive"
+            )
+    keep = given[-1][1] if given and not (given[-1][0] == 0 and sets(cluster, "global")) else []
+    for key in DEFAULT_MEMORY:
+        if key not in keep:
+            settings.pop(key, None)
 
 
 def slurm_memory_per_cpu(partition, records):

@@ -86,8 +86,8 @@ one budget ([the services' budget](../deepops/service-budget.md)), and the other
 holds outside jobs: `host_evidence_memory_outside_jobs_bytes` (roles/host_evidence)
 measures it every minute, and `HostMemoryOutsideJobsHigh` fires when it reaches 90% of
 the reserve. Leave room for what grows; on a node whose root filesystem is memory the
-files written there count too. A partition's `DefMemPerCPU: auto` (the default
-partition's) follows the reserve ([Partitions](#partitions)).
+files written there count too. Every partition's default memory, `DefMemPerCPU: auto`,
+follows the reserve ([Partitions](#partitions)).
 
 A node's `slurm_gres` are its `gres.conf` lines (without `NodeName`), and its `Gres` then
 counts them by type (`gpu:gtype:8`). Without any, `Gres` is the GPUs the node has and
@@ -127,17 +127,20 @@ partition, `batch`, of every node (without GPUs each job takes whole nodes, `Exc
 ```yaml
 slurm_partition_conf: {MaxTime: 7-00:00:00}
 slurm_partitions:
-  - {PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8, DefMemPerCPU: auto}
+  - {PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8}
 ```
 
-`DefMemPerCPU: auto` is worked out at each deploy from the partition's nodes: the memory
+Every partition's `DefMemPerCPU` is `auto` (`slurm_partition_conf_defaults`), worked out at each deploy from the partition's nodes: the memory
 Slurm gives jobs on a node (`RealMemory` less `MemSpecLimit`) divided by its usable CPUs
 (`CPUs` less the threads of the cores it keeps for the system), in whole MiB, the least
 over the nodes. A job that names no memory then gets its CPUs' share, a GPU job its GPUs' (with
 `DefCpuPerGPU`), and a full node never holds more than jobs may: a changed `MemSpecLimit`
 moves it, with nothing else to edit. Slurm's own default, `0`, gives such a job the whole
 node's memory, so nothing fits beside it. The cores a node keeps are its `CoreSpecCount`,
-or the whole cores of the CPUs its `CPUSpecList` names.
+or the whole cores of the CPUs its `CPUSpecList` names. A `DefMemPerCPU`, `DefMemPerGPU`
+or `DefMemPerNode` the site sets, for a partition, in `slurm_partition_conf` or for the
+whole cluster in `slurm_conf`, takes its place: `slurm.conf(5)` makes the three mutually
+exclusive, and one layer setting two is refused.
 
 ### Partitions another tool changes
 

@@ -632,8 +632,11 @@ class Config(unittest.TestCase):
         self.assertNotIn("SelectType", g["slurm_conf"])
         self.assertEqual(g["slurm_cgroup_conf"], {"ConstrainSwapSpace": "yes"})
         self.assertEqual(g["slurm_node_policy"], {"State": "UNKNOWN"})
-        # deepops' DefaultTime is not on the fixture's DEFAULT line: null keeps it out.
-        self.assertEqual(g["slurm_partition_conf"], {"State": "UP", "DefaultTime": None})
+        # deepops' DefaultTime and DefMemPerCPU are not on the fixture's lines: null keeps
+        # them out.
+        self.assertEqual(
+            g["slurm_partition_conf"], {"State": "UP", "DefaultTime": None, "DefMemPerCPU": None}
+        )
         gpu = next(p for p in g["slurm_partitions"] if p["PartitionName"] == "gpu")
         self.assertEqual(gpu["Nodes"], "node[01-02]")
         self.assertEqual(gpu["AllowQos"], "low,high")
