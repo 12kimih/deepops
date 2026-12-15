@@ -68,11 +68,18 @@ ABSENT_OK = {
     ),
     "kernel": r"node_kernel_hung_tasks_total|node_pressure_irq_.*",  # newer or other kernel builds
     "off by choice": r"node_interrupts_total",  # one series per CPU per IRQ (prometheus-node-exporter)
-    "only while in use": (  # a GPU some job holds, an XID or clock event in the exporter's window
+    # A GPU some job holds, an XID or clock event in the exporter's window; each running
+    # job's I/O (roles/io_usage).
+    "only while in use": (
         r"slurm_gpu_allocated|DCGM_EXP_XID_ERRORS_COUNT|DCGM_EXP_CLOCK_EVENTS_COUNT|DCGM_FI_DEV_XID_ERROR"
+        r"|io_usage_job_(local_|storage_)?(read|written)_(bytes|syscalls)_total"
     ),
     # A backup's results; until then its configured time stands in (rules/backup.yml).
-    "after the first run": r"slurm_backup_(restore_test_)?(status|last_\w+)",
+    # A node's idle GPU diagnosis; the weekly scan's comparison with the quota counts.
+    "after the first run": (
+        r"slurm_backup_(restore_test_)?(status|last_\w+)|gpu_diag_idle_(result|node_last_success_timestamp_seconds)"
+        r"|disk_quota_accounting_drift_(bytes|inodes)"
+    ),
     # A component's source digest, recorded by its first whole deploy since digests were.
     "after the first whole deploy": r"os_updates_component_source_info",
     # A service that serves TLS (rules/tls.yml); a pinned download a role declares (rules/pin-watch.yml).
@@ -83,10 +90,16 @@ ABSENT_OK = {
     # Folders unused past the stale period: none while every folder is in use.
     "only when something is due": r"disk_cleanup_candidate_\w+",
     # A node out of Slurm's service, a unit that ended by itself or was stopped, a process
-    # outside a job, the first day after a boot; a maintenance window once one is set.
+    # outside a job or left on a login node, a firewall table gone, the first day after a
+    # boot; a maintenance window once one is set, a component the site holds back, a
+    # last-resort account whose logins are reported; a node in recovery, a lingering
+    # user's manager, a notice for someone not linked to Slack, a kept temporary entry.
     "only while there is one": (
         r"slurm_node_out_since_seconds|host_evidence_(unit_(restarted_timestamp_seconds|stopped_info)|boot_unclean"
-        r"|gpu_process_bytes|outside_job_processes)|deepops_maintenance_window_expected_timestamp_seconds"
+        r"|gpu_process_bytes|outside_job_processes|login_(leftover|stuck)_processes|nft_table_missing_info)"
+        r"|deepops_(maintenance_window_expected_timestamp_seconds|component_held_info|break_glass_expected_info)"
+        r"|node_recovery_(status|last_cycle_timestamp_seconds)|node_user_policy_user_manager_allowed"
+        r"|slack_dm_unlinked_total|tmpfiles_entries_since_seconds"
     ),
     "Prometheus' own": r"ALERTS|ALERTS_FOR_STATE",
 }
