@@ -1,6 +1,5 @@
 """Run the alert rule unit tests (alert-rules*.test.yml) with promtool."""
 
-import functools
 import re
 import sys
 import tempfile
@@ -49,12 +48,18 @@ KEEP_FIRING_EPISODE = {
 }
 
 
+def rule_files(directory):
+    """{path: its groups} of every rule file Prometheus loads: the files installed as
+    written and the ones rendered per measured mount into DIRECTORY
+    (promtool_runner.render_rules)."""
+    paths = sorted(RULES.glob("*.yml")) + promtool_runner.render_rules(directory)
+    return {path: yaml.safe_load(path.read_text())["groups"] for path in paths}
+
+
 def all_groups():
-    """Every rule group Prometheus loads: the files installed as written and the ones
-    rendered per measured mount (promtool_runner.render_rules)."""
+    """Every rule group Prometheus loads."""
     with tempfile.TemporaryDirectory() as tmp:
-        paths = sorted(RULES.glob("*.yml")) + promtool_runner.render_rules(tmp)
-        return [g for path in paths for g in yaml.safe_load(path.read_text())["groups"]]
+        return [g for groups in rule_files(tmp).values() for g in groups]
 
 
 def eval_order():
@@ -68,83 +73,148 @@ def eval_order():
     return records + [g["name"] for g in groups if g["name"] not in records]
 
 
-# The cases are dealt into SHARDS runs of promtool, each about as long: one run evaluated
-# every case in turn, six minutes on one CPU, the full check's longest step (2026-12-13).
-SHARDS = 6
+# A case runs against the rule files it reads, not all of them: promtool evaluates every
+# rule it is given once a step, so one run of every case against every file evaluated
+# ten times the rules the cases read, six minutes on one CPU (2026-12-13). What a file
+# or a case reads: a series a rule records (by its name, or a __name__ matcher), and an
+# alert's ALERTS series (by its alertname, every alert's without one).
+NAME = re.compile(r"[a-zA-Z_:][a-zA-Z0-9_:]*")
+NAME_MATCHER = re.compile(r"""__name__\s*(=~|!~|!=|=)\s*["'`]([^"'`]*)["'`]""")
+ALERTS_READ = re.compile(r"""\bALERTS(?:_FOR_STATE)?\b(?:\s*\{[^}]*?\balertname\s*=\s*["'`](\w+)["'`])?""")
 
 
-def cost(case, step):
-    """What promtool spends on CASE: every rule once a step to its last eval_time."""
-    checks = case.get("alert_rule_test", []) + case.get("promql_expr_test", [])
-    return max((seconds(c["eval_time"]) for c in checks), default=0) / step + 1
+def text(node):
+    """Every string of NODE (parsed YAML), one a line: its expressions, labels and
+    annotations as Prometheus reads them, unescaped."""
+    if isinstance(node, dict):
+        return "\n".join(text(v) for v in node.values())
+    if isinstance(node, list):
+        return "\n".join(text(v) for v in node)
+    return str(node)
 
 
-@functools.cache
-def shards():
-    """[{case file: [case]}] * SHARDS: the cases of every file, the costliest first, each to
-    the shard that costs least so far."""
-    dealt, load = [{} for _ in range(SHARDS)], [0.0] * SHARDS
-    every = []
-    for name in CASE_FILES:
-        case_file = yaml.safe_load((HERE / name).read_text())
-        step = seconds(case_file["evaluation_interval"])
-        every += [(cost(c, step), name, n, c) for n, c in enumerate(case_file["tests"])]
-    for spend, name, _, case in sorted(every, key=lambda e: (-e[0], e[1], e[2])):
-        least = load.index(min(load))
-        dealt[least].setdefault(name, []).append(case)
-        load[least] += spend
-    return dealt
+def readers(files):
+    """{file name: the file names whose series it reads}, and the reader of a text: what
+    the files of FILES ({path: groups}) record and alert, read wherever named in a rule."""
+    records, alerts = {}, {}
+    for path, groups in files.items():
+        for rule in (r for g in groups for r in g["rules"]):
+            if "record" in rule:
+                records.setdefault(rule["record"], set()).add(path.name)
+            if "alert" in rule:
+                alerts.setdefault(rule["alert"], set()).add(path.name)
+
+    def read(text):
+        found = set()
+        for name in set(NAME.findall(text)) & set(records):
+            found |= records[name]
+        for op, value in NAME_MATCHER.findall(text):
+            if op in ("!=", "!~"):
+                found |= {f for made in records.values() for f in made}
+            for name in records:
+                if re.fullmatch(value, name) if op == "=~" else name == value:
+                    found |= records[name]
+        for alertname in ALERTS_READ.findall(text):
+            found |= alerts.get(alertname, set()) if alertname else {f for a in alerts.values() for f in a}
+        return found
+
+    reads = {path.name: read(text(groups)) - {path.name} for path, groups in files.items()}
+    return reads, read, alerts
+
+
+def needed(case, reads, read, alerts):
+    """The rule file names CASE reads: those of the alerts it checks and the series its
+    expressions read, with every file those read in turn."""
+    todo = set()
+    for check in case.get("alert_rule_test", []):
+        todo |= alerts.get(check["alertname"], set())
+    for check in case.get("promql_expr_test", []):
+        todo |= read(check["expr"])
+    found = set()
+    while todo:
+        name = todo.pop()
+        if name not in found:
+            found.add(name)
+            todo |= reads[name]
+    return found
+
+
+def case_files():
+    """{case file name: its parsed content}."""
+    return {name: yaml.safe_load((HERE / name).read_text()) for name in CASE_FILES}
 
 
 class AlertRuleTests(unittest.TestCase):
-    def promtool(self, shard):
-        """promtool on the cases of SHARD (shards())."""
+    def runs(self, tmp):
+        """promtool's test files written into TMP: each case file's cases, by the rule files
+        they read, and one case of none that loads every rule file. [file name]."""
+        files = rule_files(Path(tmp, "rendered"))
+        by_name = {path.name: path for path in files}
+        reads, read, alerts = readers(files)
         order = eval_order()
+        written = []
+        for name, content in case_files().items():
+            # The files the case file names (a glob, relative to it), and those rendered.
+            given = {p.name for f in content["rule_files"] for p in HERE.glob(f)} | {
+                p.name for p in files if p.parent != RULES
+            }
+            sets = {}
+            for case in content["tests"]:
+                sets.setdefault(frozenset(needed(case, reads, read, alerts) & given), []).append(case)
+            sets.setdefault(frozenset(given), []).append(
+                {"name": f"{name}: every rule file loads", "interval": content["evaluation_interval"]}
+            )
+            for n, (names, cases) in enumerate(sorted(sets.items(), key=lambda s: sorted(s[0]))):
+                groups = {g["name"] for f in names for g in files[by_name[f]]}
+                run = {**content, "rule_files": [str(by_name[f]) for f in sorted(names)],
+                       "group_eval_order": [g for g in order if g in groups], "tests": cases}  # fmt: skip
+                written.append(f"{Path(name).stem.removesuffix('.test')}-{n}.test.yml")
+                Path(tmp, written[-1]).write_text(yaml.safe_dump(run, sort_keys=False))
+        return written
+
+    def test_alert_rules(self):
         with tempfile.TemporaryDirectory() as tmp:
-            # The rules rendered per measured mount, for the cases' one mount.
-            rendered = [str(p) for p in promtool_runner.render_rules(Path(tmp, "rendered"))]
-            names = []
-            for name, cases in shards()[shard].items():
-                case = yaml.safe_load((HERE / name).read_text())
-                case["tests"] = cases
-                case["rule_files"] = [str((HERE / f).resolve()) for f in case["rule_files"]] + rendered
-                case["group_eval_order"] = order
-                Path(tmp, name).write_text(yaml.safe_dump(case, sort_keys=False))
-                names.append(name)
-            result = promtool_runner.run(["test", "rules", *names], cwd=tmp, mounts=[RULES])
+            result = promtool_runner.run(["test", "rules", *self.runs(tmp)], cwd=tmp, mounts=[RULES])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    # One method a shard, which scripts/check.sh runs as a step of its own (the suite is
-    # .slow): the shards side by side take a sixth of the one run's six minutes.
-    def test_alert_rules_0(self):
-        self.promtool(0)
-
-    def test_alert_rules_1(self):
-        self.promtool(1)
-
-    def test_alert_rules_2(self):
-        self.promtool(2)
-
-    def test_alert_rules_3(self):
-        self.promtool(3)
-
-    def test_alert_rules_4(self):
-        self.promtool(4)
-
-    def test_alert_rules_5(self):
-        self.promtool(5)
-
-    def test_the_shards_hold_every_case_once(self):
-        dealt = [(name, c["name"]) for shard in shards() for name, cases in shard.items() for c in cases]
+    def test_the_runs_hold_every_case_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ran = [
+                (case["name"], yaml.safe_dump(case))
+                for name in self.runs(tmp)
+                for case in yaml.safe_load(Path(tmp, name).read_text())["tests"]
+                if not case["name"].endswith(": every rule file loads")
+            ]
         every = [
-            (name, c["name"])
-            for name in CASE_FILES
-            for c in yaml.safe_load((HERE / name).read_text())["tests"]
+            (c["name"], yaml.safe_dump(c)) for content in case_files().values() for c in content["tests"]
         ]
-        self.assertEqual(sorted(dealt), sorted(every))
-        self.assertEqual(
-            len(shards()), len([m for m in dir(self) if re.fullmatch(r"test_alert_rules_[0-9]+", m)])
-        )
+        self.assertEqual(sorted(ran), sorted(every))
+
+    def test_a_case_reads_the_files_of_what_it_reads(self):
+        # What an alert's annotation queries counts too.
+        alert = {
+            "alert": "Down",
+            "expr": "job:up:sum == 0",
+            "annotations": {"evidence": '{{ query `{__name__="x_tls_ok"}` }}'},
+        }
+        groups = {
+            "a": [{"name": "a", "rules": [{"record": "job:up:sum", "expr": "sum(up)"}]}],
+            "b": [{"name": "b", "rules": [alert]}],
+            "c": [{"name": "c", "rules": [{"record": "x_tls_ok", "expr": "vector(1)"}]}],
+            "d": [{"name": "d", "rules": [{"alert": "Other", "expr": "vector(1)"}]}],
+        }
+        reads, read, alerts = readers({Path(f"{name}.yml"): content for name, content in groups.items()})
+        down = {"a.yml", "b.yml", "c.yml"}
+        self.assertEqual(needed({"alert_rule_test": [{"alertname": "Down"}]}, reads, read, alerts), down)
+        for expr, want in (
+            ('{__name__=~".+_tls_ok"}', {"c.yml"}),
+            ('count(ALERTS{alertname="Down"})', down),
+            ("count(ALERTS)", down | {"d.yml"}),
+            ('{__name__!="x"}', {"a.yml", "c.yml"}),
+            ("up", set()),
+        ):
+            with self.subTest(expr=expr):
+                self.assertEqual(needed({"promql_expr_test": [{"expr": expr}]}, reads, read, alerts), want)
 
     def test_every_alert_keeps_firing_over_a_gap(self):
         missing = []

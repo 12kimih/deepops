@@ -1,7 +1,9 @@
 # Monitoring checks
 
 `test_alert_rules.py` runs `alert-rules*.test.yml` (one file per evaluation interval) through `promtool test rules`: synthetic
-series against the shipped alert rules in `roles/prometheus/files/rules/`. Add a case with
+series against the shipped alert rules in `roles/prometheus/files/rules/`. Each case runs against the
+rule files it reads (its alerts' files, and those recording the series they read, to any depth), and
+one empty case per file loads every rule file. Add a case with
 every new rule, and check each metric's meaning against the exporter's `# HELP` text (the
 IPMI chassis fault states, for one, use 1 for "no fault").
 
