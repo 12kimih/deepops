@@ -198,11 +198,17 @@ def login_private_tmp(user, settings=Path("/etc/security"), mountinfo=Path("/pro
     tmp = [f for f in mounts if f[4] == "/tmp"]
     if not tmp:
         return True, False
-    # The mount's root is relative to its filesystem: where that filesystem is mounted
-    # whole (root /) gives the absolute path.
+    # The mount's root is relative to its filesystem; any mount of the same filesystem
+    # whose root holds it names it too: the instance parent bound from a local disk
+    # (/tmp-inst from <disk>/tmp-inst) as well as the filesystem mounted whole (root /).
     device, root = tmp[-1][2], tmp[-1][3]
-    whole = next((f[4] for f in mounts if f[2] == device and f[3] == "/"), None)
-    return True, whole is not None and whole.rstrip("/") + root == rule[1] + user
+    want = rule[1].rstrip("/") + "/" + user
+    for f in mounts:
+        base = f[3].rstrip("/")
+        if f[2] == device and f[4] != "/tmp" and (root == base or root.startswith(base + "/")):
+            if f[4].rstrip("/") + root[len(base) :] == want:
+                return True, True
+    return True, False
 
 
 def main():
