@@ -7,6 +7,7 @@ a task, with the role's defaults, vars and dependencies in scope as Ansible puts
 """
 
 import atexit
+import copy
 import os
 import sys
 from pathlib import Path
@@ -67,9 +68,37 @@ def leaves(blocks):
             yield item
 
 
+def _fresh(value):
+    """VALUE with every mapping, list and set new (their tags kept) and every scalar shared:
+    what Ansible's deepcopy of a cached file gives a caller to change, without copying the
+    strings and their tags, which nothing changes."""
+    if isinstance(value, dict):
+        new = copy.copy(value)
+        for key, item in new.items():
+            new[key] = _fresh(item)
+        return new
+    if isinstance(value, list):
+        new = copy.copy(value)
+        new[:] = [_fresh(item) for item in new]
+        return new
+    if isinstance(value, set):
+        return copy.copy(value)
+    return value
+
+
+class _Loader(DataLoader):
+    """Ansible's DataLoader, whose cached files each caller gets a copy of. Its own copy is a
+    deepcopy, of every tagged string too: each role a role pulls in is loaded again at each
+    include, and those copies were nine tenths of the include checks' time."""
+
+    def load_from_file(self, file_name, cache="all", unsafe=False, **kwargs):
+        data = super().load_from_file(file_name, cache=cache, unsafe=True, **kwargs)
+        return data if unsafe else _fresh(data)
+
+
 class Ansible:
     def __init__(self):
-        self.loader = DataLoader()
+        self.loader = _Loader()
         self.loader.set_basedir(str(ROOT / "playbooks"))
         inventory = InventoryManager(loader=self.loader, sources=["localhost,"])
         self.vm = VariableManager(loader=self.loader, inventory=inventory)

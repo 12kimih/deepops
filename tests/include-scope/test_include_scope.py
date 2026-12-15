@@ -76,7 +76,8 @@ def mismatches(ansible, role, tasks_from, public, counter):
 
 # The roles are dealt into SHARDS runs, each a test method scripts/check.sh runs as a step
 # of its own: all of them in one took almost five minutes, the full check's second
-# longest step (2026-12-13).
+# longest step (2026-12-13), and two minutes of CPU once role_scope's loader stopped
+# deep-copying every file it hands out.
 SHARDS = 4
 
 
