@@ -45,9 +45,16 @@ A host's disks serve one use: a host where two components that use them are on i
 
 Every entry is `nofail` with a one-minute device timeout: a boot that does not find the
 disk goes on without it (a Warewulf node would otherwise wait in emergency mode, out of
-reach). For job_scratch slurmd then stays stopped and the node shows down; for local_tmp
-each bind requires the filesystem's mount (`x-systemd.requires-mounts-for`), so the
-directories stay on the root filesystem as before. local_tmp's entries are ordered before
+reach). For job_scratch slurmd then stays stopped and the node shows down. For local_tmp
+each bind is only ordered after the filesystem's mount (`x-systemd.after`), and a drop-in
+of its mount unit (`/etc/systemd/system/<unit>.d/50-deepops-local-tmp.conf`, written on
+every host and node image of the component) mounts it only while the filesystem is
+mounted and holds its directory (`ConditionPathIsMountPoint`, `ConditionPathIsDirectory`):
+without the disk the bind is skipped and the directories stay on the root filesystem as
+before. A bind that required the filesystem would fail with it, and with it every service
+with `PrivateTmp=`, which requires the mounts of `/tmp` and `/var/tmp` (systemd.exec(5)):
+D-Bus, NetworkManager and the rest of the boot; a skipped unit fails nothing
+(systemd.unit(5), Conditions). local_tmp's entries are ordered before
 `local-fs.target` (`x-systemd.before`), which `nofail` alone drops (systemd.mount(5)), so
 systemd-tmpfiles and every service find the directories in place.
 

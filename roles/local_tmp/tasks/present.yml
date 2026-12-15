@@ -7,12 +7,26 @@
     component_record_action: begin
     component_record_items: "{{ local_tmp_items }}"
 
-# A node image gets the tools alone: each of its nodes names its own disks, and gets its
+# A node image gets the tools and the binds' drop-ins: each of its nodes names its own disks, and gets its
 # mounts from its own nodes.conf entry (roles/warewulf).
 - name: Install the tools the filesystem is made with
   ansible.builtin.include_role:
     name: local_disk
     tasks_from: tools
+
+# On every host and image of the component, disks or none: a node image's nodes name
+# their own, and a host whose disk is missing at boot skips the binds by these.
+- name: Mount each directory only while the filesystem holds it
+  systemd_dropin:
+    path: "{{ item.1 }}"
+    content: |
+      # deepops (roles/local_tmp): bound only while the filesystem is mounted, skipped
+      # otherwise, so a missing disk leaves the directory where it was.
+      [Unit]
+      {{ item.0.conditions | join('\n') }}
+  loop: "{{ _local_tmp_bind_conditions | zip(_local_tmp_dropins) | list }}"
+  loop_control:
+    label: "{{ item.1 }}"
 
 - name: Say a host without disks keeps its temporary directories
   ansible.builtin.debug:

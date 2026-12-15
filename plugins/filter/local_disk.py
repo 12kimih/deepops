@@ -5,6 +5,9 @@ use | local_disk_dirs(private)  -> [{path, source, mode}]: the places the use pu
 use | local_disk_mounts(private) -> [{spec, file, vfstype, mntops}]: the filesystem by
     its label at the use's root, then each of its directories bound into place, as
     fstab(5) and Warewulf's nodes.conf resources take them
+use | local_disk_bind_conditions(private) -> [{path, conditions}]: each bound place and
+    the conditions its mount unit is mounted on: the filesystem mounted at the use's
+    root, and the directory on it
 uses | local_disk_node_mounts(hostvars, nodes, on) -> {node: [fstab entries]}
 
 A use (local_disk_uses, roles/local_disk/vars) is {label, root, options, early, dirs,
@@ -16,9 +19,15 @@ that component is on the host (private). A use with no dirs is the filesystem it
 at its root (the job directories' base).
 
 Every entry is nofail with a device timeout: a boot that does not find the disk goes on
-without it (a Warewulf node would otherwise wait in emergency mode, out of reach), and
-each directory's bind requires the filesystem's mount, so a missing disk leaves the
-places as they were rather than bind an empty directory of the root over them.
+without it (a Warewulf node would otherwise wait in emergency mode, out of reach). Each
+directory's bind is only ordered after the filesystem's mount, never made to require
+it: every service with PrivateTmp= requires the mounts of /tmp and /var/tmp
+(systemd.exec(5), RequiresMountsFor=), so a bind failed for a missing disk would fail
+D-Bus, NetworkManager and the rest of the boot with it. The bind's conditions
+(local_disk_bind_conditions, a drop-in of its mount unit) skip it instead, which leaves
+the place as it was and every unit that requires it starting (systemd.unit(5),
+Conditions: a unit skipped is not failed).
+
 """
 
 DEVICE_TIMEOUT = "x-systemd.device-timeout=60s"
@@ -56,11 +65,25 @@ def local_disk_mounts(use, private=False):
             "spec": d["source"],
             "file": d["path"],
             "vfstype": "none",
-            "mntops": ",".join(["bind", "nofail", f"x-systemd.requires-mounts-for={use['root']}", *early]),
+            "mntops": ",".join(["bind", "nofail", f"x-systemd.after={use['root']}", *early]),
         }
         for d in local_disk_dirs(use, private)
     ]
     return [base, *binds]
+
+
+def local_disk_bind_conditions(use, private=False):
+    """[{path, conditions}]: each directory of USE bound into place, with the conditions
+    its mount unit needs met to be mounted: the use's filesystem mounted at its root, and
+    the directory on it (a drop-in of the unit, written where the binds are)."""
+    root = str(use["root"]).rstrip("/")
+    return [
+        {
+            "path": d["path"],
+            "conditions": [f"ConditionPathIsMountPoint={root}", f"ConditionPathIsDirectory={d['source']}"],
+        }
+        for d in local_disk_dirs(use, private)
+    ]
 
 
 def local_disk_node_mounts(uses, hostvars, nodes, on):
@@ -86,5 +109,6 @@ class FilterModule:
         return {
             "local_disk_dirs": local_disk_dirs,
             "local_disk_mounts": local_disk_mounts,
+            "local_disk_bind_conditions": local_disk_bind_conditions,
             "local_disk_node_mounts": local_disk_node_mounts,
         }

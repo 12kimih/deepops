@@ -159,7 +159,18 @@ class Mounts(unittest.TestCase):
         for m in mounts[1:]:
             self.assertEqual(m["vfstype"], "none")
             self.assertIn("bind", m["mntops"].split(","))
-            self.assertIn("x-systemd.requires-mounts-for=/var/lib/local-tmp", m["mntops"].split(","))
+            opts = m["mntops"].split(",")
+            self.assertIn("x-systemd.after=/var/lib/local-tmp", opts)
+            self.assertFalse([o for o in opts if o.startswith("x-systemd.requires")],
+                             "a bind that requires the disk fails every PrivateTmp service with it")  # fmt: skip
+
+    def test_each_bind_is_mounted_only_while_the_filesystem_holds_it(self):
+        conds = ld.local_disk_bind_conditions(self.USE, private=True)
+        self.assertEqual([c["path"] for c in conds], ["/tmp", "/var/tmp", "/tmp-inst", "/var/tmp-inst"])
+        self.assertEqual(conds[1]["conditions"], [
+            "ConditionPathIsMountPoint=/var/lib/local-tmp",
+            "ConditionPathIsDirectory=/var/lib/local-tmp/var-tmp",
+        ])  # fmt: skip
 
     def test_each_logins_instances_go_there_too(self):
         dirs = ld.local_disk_dirs(self.USE, private=True)
@@ -240,13 +251,30 @@ class WarewulfNodes(unittest.TestCase):
 
 
 class LocalTmp(unittest.TestCase):
+    DROPINS = ["file:/etc/systemd/system/tmp.mount.d/50-deepops-local-tmp.conf",
+               "file:/etc/systemd/system/var-tmp.mount.d/50-deepops-local-tmp.conf"]  # fmt: skip
+
     def test_nothing_is_mounted_without_disks_or_in_an_image(self):
         self.assertFalse(values()["_local_tmp_on_disks"])
-        self.assertEqual(values()["local_tmp_items"], [])
-        self.assertFalse(values(local_disk_devices=TWO, deepops_image_build=True)["_local_tmp_on_disks"])
+        self.assertEqual(values()["local_tmp_items"], self.DROPINS, "the binds' drop-ins alone")
+        image = values(local_disk_devices=TWO, deepops_image_build=True)
+        self.assertFalse(image["_local_tmp_on_disks"])
+        self.assertEqual(
+            image["local_tmp_items"], self.DROPINS, "an image's nodes skip the binds without a disk"
+        )
         on = values(local_disk_devices=TWO)
         self.assertTrue(on["_local_tmp_on_disks"])
-        self.assertEqual(on["local_tmp_items"], ["mount:/var/lib/local-tmp", "mount:/tmp", "mount:/var/tmp"])
+        self.assertEqual(on["local_tmp_items"],
+                         ["mount:/var/lib/local-tmp", "mount:/tmp", "mount:/var/tmp", *self.DROPINS])  # fmt: skip
+
+    def test_each_drop_in_is_its_binds_unit(self):
+        v = values({"local_tmp": "present", "login_private_dirs": "present"}, local_disk_devices=TWO)
+        self.assertEqual(
+            v["_local_tmp_dropins"][2], "/etc/systemd/system/tmp\\x2dinst.mount.d/50-deepops-local-tmp.conf"
+        )
+        drop = task("Mount each directory only while the filesystem holds it", TMP)
+        self.assertEqual(render(drop["loop"], v)[3][0]["path"], "/var/tmp-inst")
+        self.assertNotIn("when", drop, "on every host and image of the component")
 
     def test_the_directories_move_at_the_next_boot(self):
         binds = task("Bind the directories into place from the next boot", TMP)
