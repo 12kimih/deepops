@@ -325,12 +325,31 @@ export ANSIBLE_CACHE_PLUGIN=memory
 mkdir "${logs}/host-guard"
 while IFS= read -r line; do export "${line?}"; done < <("${python}" tests/lib/host_guard.py "${logs}/host-guard")
 [ -n "${DEEPOPS_HOST_GUARD:-}" ] || { echo "tests/lib/host_guard.py gave no guard; nothing is run" >&2; exit 2; }
-# End a step that runs past its limit (limits, from its own last times: check_times.py),
-# so one waiting for what never comes does not hold a check slot or the push queue. Its
-# log then says what each of its processes was waiting on (the kernel's wchan).
+# End a step that runs past its limit (limits, from its own last times: check_times.py)
+# and has stopped working, so one waiting for what never comes does not hold a check slot
+# or the push queue. Its log then says what each of its processes was waiting on (the
+# kernel's wchan). A step still using CPU is slow, not stuck: on a loaded host a lint
+# took five times its usual time at a quarter of a CPU, and ending it failed the commit.
+# So past its limit a step ends once its CPU time has stood still for STALL_SECONDS, or
+# at STEP_HARD_LIMIT seconds whatever it does (a loop that never ends).
 # CHECK_STEP_LIMIT=SECONDS is every step's limit instead; 0 for none.
+STALL_SECONDS=60 STEP_HARD_LIMIT=3600
+# The CPU seconds the session GROUP has used: its live processes' own and that of the
+# children they have reaped (/proc/PID/stat utime, stime, cutime, cstime), so a step's
+# finished subprocesses count too.
+session_cpu() {
+    local group="$1" pid ticks=0 stat
+    local -a f
+    for pid in $(pgrep -s "${group}" 2>/dev/null); do
+        stat="$(cat "/proc/${pid}/stat" 2>/dev/null)" || continue
+        stat="${stat##*) }"  # past the command name, which may hold spaces
+        read -r -a f <<<"${stat}"
+        ticks=$((ticks + f[11] + f[12] + f[13] + f[14]))
+    done
+    echo $((ticks / $(getconf CLK_TCK)))
+}
 watch_steps() {
-    local file i group age
+    local file i group age cpu
     while sleep "${1:-5}"; do
         for file in "${logs}"/*.pid; do
             i="$(basename "${file}" .pid)"
@@ -338,9 +357,18 @@ watch_steps() {
             if [ ! -e "${file}" ] || [ "${limits[$i]}" -eq 0 ] || [ "${age}" -le "${limits[$i]}" ]; then continue; fi
             group="$(cat "${file}" 2>/dev/null)" || continue
             [ ! -e "${logs}/${i}.late" ] || continue
+            # Past the limit: the CPU time it had when it was last seen working, and since when.
+            cpu="$(session_cpu "${group}")"
+            if [ ! -e "${logs}/${i}.cpu" ] || [ "${cpu}" -gt "$(cut -f1 "${logs}/${i}.cpu")" ]; then
+                printf '%s\t%s\n' "${cpu}" "$(date +%s)" >"${logs}/${i}.cpu"
+            fi
+            if [ "${age}" -le "${STEP_HARD_LIMIT}" ] &&
+                [ $(($(date +%s) - $(cut -f2 "${logs}/${i}.cpu"))) -lt "${STALL_SECONDS}" ]; then
+                continue
+            fi
             {
-                printf '\ncheck.sh: ended after %ss, past its limit of %ss. Its processes, with state, CPU time and\n' \
-                    "${age}" "${limits[$i]}"
+                printf '\ncheck.sh: ended after %ss, past its limit of %ss, its CPU time still for %ss. Its processes, with state, CPU time and\n' \
+                    "${age}" "${limits[$i]}" "$(($(date +%s) - $(cut -f2 "${logs}/${i}.cpu")))"
                 printf 'what each waited on in the kernel (WCHAN; D: waiting for a disk or a file server):\n'
                 ps -o pid,stat,etime,time,wchan:24,args -s "${group}"
             } >"${logs}/${i}.late" 2>&1 || true
