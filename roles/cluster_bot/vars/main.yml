@@ -49,6 +49,8 @@ _cluster_bot_rounds:
     runs: "{{ _cluster_bot_data_hosts | length > 0 }}"
 # Each round's last success, the bot's own rounds' too (cluster_bot.rounds METRIC).
 _cluster_bot_rounds_metrics: "{{ node_exporter_unprivileged_dir }}/cluster-bot-rounds.prom"
+# What Slack sent that the bot did not answer as asked (cluster_bot.unanswered METRIC).
+_cluster_bot_requests_metrics: "{{ node_exporter_unprivileged_dir }}/cluster-bot-requests.prom"
 # The hosts the bot acts on, by the component that offers it a service there
 # (roles/cluster_bot_access), and their cluster addresses (the from= of its key).
 _cluster_bot_ban_hosts: "{{ deepops_component_registry | component_hosts(groups, 'fail2ban', deepops_component_removals) }}"
@@ -107,6 +109,8 @@ _cluster_bot_cfg:
   dm_log: {channel: "{{ slack_dm_log_channel }}", metrics: "{{ _cluster_bot_dm_metrics }}"}
   # Where each round records its last success (cluster_bot.rounds).
   rounds: {metrics: "{{ _cluster_bot_rounds_metrics }}"}
+  # What Slack sent that the bot did not answer as asked (cluster_bot.unanswered).
+  requests: {metrics: "{{ _cluster_bot_requests_metrics }}"}
   # The user docs' notices, posted in the announcement channel on their date
   # (cluster_bot.notices): the docs site publishes them as notices.json.
   notices:
@@ -197,6 +201,8 @@ cluster_bot_items:
   - "file:{{ node_exporter_prom_dir }}/cluster-bot-scopes.prom"
   - "file:{{ _cluster_bot_rounds_metrics }}"
   - "file:{{ _cluster_bot_rounds_metrics }}.lock"
+  - "file:{{ _cluster_bot_requests_metrics }}"
+  - "file:{{ _cluster_bot_requests_metrics }}.lock"
   - "dir:{{ _cluster_bot_etc }}"
   - "dir:{{ _cluster_bot_prefix }}"
 # The rounds' units and their files, from the same names tasks/present.yml installs, so

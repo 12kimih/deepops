@@ -18,13 +18,19 @@ upstreams:
       - id: socket-mode-builtin
         text: '"While we recommend using the built-in Socket Mode adapter", whose PyPI project is slack_sdk itself (slack_bolt.adapter.socket_mode); the app is App(token=<the xoxb- bot token>) and SocketModeHandler(app, <the xapp- app token>).start(). The bot connects so, from inside, with no public Request URL ("Socket Mode allows your app to use the Events API and interactive features without exposing a public HTTP Request URL").'
         source: https://docs.slack.dev/tools/bolt-python/concepts/socket-mode/
-        code: ['roles/cluster_bot/files/cluster_bot/app.py#app = App(token=cfg["bot_token"])', 'roles/cluster_bot/files/cluster_bot/app.py#SocketModeHandler(app, cfg["app_token"]).start()', 'roles/cluster_bot/files/cluster_bot/commands.py#"socket_mode_enabled": True']
+        code: ['roles/cluster_bot/files/cluster_bot/app.py#app = App(token=cfg["bot_token"]', 'roles/cluster_bot/files/cluster_bot/app.py#SocketModeHandler(app, cfg["app_token"]).start()', 'roles/cluster_bot/files/cluster_bot/commands.py#"socket_mode_enabled": True']
         verdict: conforms
       - id: ack-first
         text: '"Actions, commands, shortcuts, options requests, and view submissions must always be acknowledged using the ack() function"; "We recommend calling ack() right away before initiating any time-consuming processes", "you only have 3 seconds"; a view submission may "supply a response_action as part of your acknowledgement". Every listener acks first; a view submission first checks its fields in memory, so a refusal can be its response_action errors, then acks before any call.'
         source: https://docs.slack.dev/tools/bolt-python/concepts/acknowledge/
         code: ['roles/cluster_bot/files/cluster_bot/app.py#ack(response_action="errors"']
         verdict: conforms
+    assumptions:
+      - id: unhandled-requests
+        kind: other
+        text: 'A listener''s name matches a request only when equal, a compiled pattern when its search finds it (listener_matcher.builtins._matches); the first listener that matches runs. A request none matches gets "the built-in handler, which pints warning logs and returns 404 to Slack", unless App(raise_error_for_unhandled_request=True) hands it to the @app.error listener as BoltUnhandledRequestError; a listener''s exception reaches the same listener (500). In Socket Mode only this app''s requests arrive, so its slash command under a name Slack''s copy of the app still has is matched by a pattern.'
+        source: "observed: slack_bolt 1.31.1 app/app.py App.__init__ docstring and dispatch, listener_matcher/builtins.py _matches; tests/cluster-bot/test_bolt.py dispatches through it"
+        code: ['roles/cluster_bot/files/cluster_bot/app.py#raise_error_for_unhandled_request=True', 'roles/cluster_bot/files/cluster_bot/app.py#@app.command(re.compile(r"^/"))', tests/cluster-bot/test_bolt.py]
   - name: "slack-sdk"
     pin: "roles/cluster_bot/defaults/main.yml#cluster_bot_slack_sdk_version"
     scheme: semver

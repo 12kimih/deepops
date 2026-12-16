@@ -19,9 +19,31 @@ sys.path.insert(0, str(ROOT / "tests/lib"))
 from fake_slack import FakeDM, refuse_unlinked  # noqa: E402
 
 
+class FakeUnhandled(Exception):
+    """slack_bolt.error.BoltUnhandledRequestError's stand-in."""
+
+
 class FakeApp:
-    def __init__(self, token):
+    """slack_bolt.App's stand-in: listeners in the order registered, each by its name or
+    pattern, found as Bolt finds them (slack_bolt listener_matcher builtins _matches: a
+    name equal, a pattern searched; the first that matches). The real Bolt's routing is
+    tests/cluster-bot/test_bolt.py."""
+
+    def __init__(self, token, raise_error_for_unhandled_request=False):
         self.handlers = {}
+        self.raise_unhandled = raise_error_for_unhandled_request
+        self.error_handler = None
+
+    def find(self, kind, name):
+        """The listener Bolt would run for a request of KIND named NAME, or None."""
+        for (k, key), fn in self.handlers.items():
+            if k == kind and (key == name if isinstance(key, str) else key.search(name) is not None):
+                return fn
+        return None
+
+    def error(self, fn):
+        self.error_handler = fn
+        return fn
 
     def _register(self, kind, name):
         def deco(fn):
@@ -47,6 +69,7 @@ class FakeApp:
 
 
 sys.modules["slack_bolt"] = types.SimpleNamespace(App=FakeApp)
+sys.modules["slack_bolt.error"] = types.SimpleNamespace(BoltUnhandledRequestError=FakeUnhandled)
 sys.modules.setdefault("slack_sdk", types.ModuleType("slack_sdk"))
 sys.modules.setdefault(
     "slack_sdk.errors", types.SimpleNamespace(SlackApiError=type("SlackApiError", (Exception,), {}))
@@ -115,6 +138,8 @@ class Handlers(unittest.TestCase):
         path.start()
         self.addCleanup(path.stop)
         CFG["prefs_file"] = self.prefs
+        self.unanswered = os.path.join(tmp.name, "requests.prom")
+        CFG["requests"] = {"metrics": self.unanswered}
         self.engine = mock.Mock(features={"join": object()})
         self.engine.approvers.return_value = []  # held for the administrators
         self.engine.submit.return_value = mock.Mock(status="done", text="ok", request={})
@@ -133,25 +158,77 @@ class Handlers(unittest.TestCase):
         self.assertEqual([p for p in self.dms.posts if MEMBER.fullmatch(p["channel"])], [], "a DM as a post")
 
     def call(self, kind, name, **kw):
-        """As Bolt calls a listener: only the arguments it declares."""
-        fn = self.app.handlers[(kind, name)]
+        """As Bolt calls a listener: the one it finds, with only the arguments it declares."""
+        fn = self.app.find(kind, name)
+        self.assertIsNotNone(fn, f"no listener for the {kind} {name}")
         offered = {"ack": mock.Mock(), "client": self.client, "respond": self.respond, **kw}
         fn(**{k: v for k, v in offered.items() if k in inspect.signature(fn).parameters})
         return offered["ack"]
 
-    def test_a_link_button_made_elsewhere_is_answered_and_any_other_action_is_said(self):
+    def counted(self):
+        """{(problem, kind, name): count} of the unanswered requests' textfile."""
+        from cluster_tools import prom
+
+        out = {}
+        for (_, pairs), v in prom.parse(
+            Path(self.unanswered).read_text() if os.path.exists(self.unanswered) else ""
+        ).items():
+            labels = dict(pairs)
+            out[(labels["problem"], labels["kind"], labels["name"])] = int(float(v))
+        return out
+
+    def test_a_link_button_made_elsewhere_is_answered_and_any_other_action_is_counted(self):
         """2026-12-06: a notice's link button carries an action id Slack gave it; each
         click was an "Unhandled request" and a warning beside the button. The answer for
-        any action comes last, after every handler of its own."""
+        any action comes last, after every handler of its own; one that is no link is
+        counted (cluster_bot.unanswered)."""
         last = list(self.app.handlers)[-1]
         self.assertEqual((last[0], last[1].pattern), ("action", ".*"), "registered after every other handler")
         ack = mock.Mock()
-        with mock.patch("sys.stderr") as err:
-            self.app.handlers[last](ack=ack, action={"action_id": "/H4fM", "url": "https://docs.example/"})
-            self.assertFalse(err.write.called, "a link is nothing to say")
-            self.app.handlers[last](ack=ack, action={"action_id": "gone.button"})
-            self.assertIn("gone.button", "".join(c.args[0] for c in err.write.call_args_list))
+        link = {"type": "block_actions", "actions": [{"action_id": "/H4fM", "url": "https://docs.example/"}]}
+        gone = {"type": "block_actions", "actions": [{"action_id": "gone.button"}]}
+        with mock.patch("sys.stderr"):
+            self.app.handlers[last](ack=ack, action=link["actions"][0], body=link)
+            self.assertEqual(self.counted(), {}, "a link is nothing to count")
+            self.app.handlers[last](ack=ack, action=gone["actions"][0], body=gone)
         self.assertEqual(ack.call_count, 2)
+        self.assertEqual(self.counted(), {("unhandled", "action", "gone.button"): 1})
+
+    def test_the_slash_command_is_answered_under_any_name_and_another_is_counted(self):
+        """2026-12-15: the command became the cluster's name, Slack's copy of the app kept
+        /cluster until the manifest was imported, and every /cluster went unanswered for
+        two days. Socket Mode brings only this app's commands: each is answered, and a
+        name other than the bot's is counted for the administrators."""
+        CFG["command"] = "/example-cluster"
+        self.addCleanup(CFG.__setitem__, "command", "/cluster")
+        self.app = app.build(CFG, self.engine, self.join, unban=mock.Mock(), dms=self.dms)
+        for name in ("/example-cluster", "/cluster"):
+            self.respond.reset_mock()
+            with mock.patch("sys.stderr"):
+                self.call(
+                    "command",
+                    name,
+                    body={"command": name, "user_id": "UALICE", "channel_id": "D", "text": "help"},
+                )
+            self.assertIn("/example-cluster", self.respond.call_args.kwargs["text"], f"{name} answered")
+        self.assertEqual(self.counted(), {("renamed", "command", "/cluster"): 1})
+
+    def test_what_no_handler_takes_and_a_handler_that_raised_are_counted(self):
+        """Bolt hands a request no listener matched, and a listener's exception, to the
+        app's error handler (raise_error_for_unhandled_request): both counted, the
+        exception's traceback in the journal."""
+        self.assertTrue(self.app.raise_unhandled, "an unmatched request reaches the error handler")
+        old_form = {"type": "view_submission", "view": {"callback_id": "old.submit"}}
+        with mock.patch("sys.stderr") as err:
+            self.app.error_handler(error=FakeUnhandled(), body=old_form)
+            self.app.error_handler(
+                error=RuntimeError("Slurm said no"), body={"command": "/cluster", "text": "usage"}
+            )
+            said = "".join(c.args[0] for c in err.write.call_args_list)
+        self.assertIn("Slurm said no", said, "the traceback")
+        self.assertEqual(
+            self.counted(), {("unhandled", "view", "old.submit"): 1, ("failed", "command", "/cluster"): 1}
+        )
 
     def test_join_with_teams_unread_opens_nothing_and_tells_the_person(self):
         """A GitHub read that fails (JoinFeature.teams before its round read them) raised

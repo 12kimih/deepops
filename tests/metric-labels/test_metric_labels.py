@@ -78,6 +78,7 @@ PLAIN = {
     "pinned": "the first 12 hex digits of a pinned SHA-256",
     "place": "a Slack place word",
     "port": "a port number",
+    "problem": "a fixed problem word",
     "project": "a project (shared space) name",
     "project_id": "a quota project id",
     "proto": "tcp or udp",
@@ -123,6 +124,10 @@ REVIEWED = {
     (CT + "host_evidence.py", "family"): "an nftables table's family in a ruleset deepops wrote (inet, arp)",
     (CT + "host_evidence.py", "server"): "a name server's address, as /etc/resolv.conf names it",
     (CT + "host_evidence.py", "table"): "an nftables table's name in a ruleset deepops wrote",
+    ("roles/cluster_bot/files/cluster_bot/unanswered.py", "name"): (
+        "what Slack names a request the bot did not answer as asked: the app's slash command, an action, form "
+        "or shortcut ID of the bot's own messages, an event type; never text a person typed, cut to 64 characters"
+    ),
     (CT + "pin_watch.py", "name"): (
         "a pinned download's declaration name, refused unless lowercase letters, digits and underscores "
         "(pin_watch.NAME)"

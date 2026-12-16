@@ -72,6 +72,16 @@ What needs it fails with missing_scope. Import the manifest the deploy writes (/
 
 Evidence: Missing scopes.
 
+### ClusterBotRequestUnanswered
+
+Slack sends the cluster bot's command as {name}, which is not its nameThe cluster bot on {host} failed a Slack {kind} ({name})The cluster bot on {host} has no handler for a Slack {kind} ({name}) (severity `warning`)
+
+The person got no answer. `journalctl -u cluster-bot` on {host} has the traceback.Import the manifest the deploy writes (/etc/cluster-bot/slack-app-manifest.json on {host}) into the Slack app's App Manifest, so the app's command, forms and events are the bot's again (the bot answers the old name meanwhile; the docs give the new one), or it was a form or button of a message from before a deploy.
+
+Evidence: In 1h.
+
+Why: What people sent the bot in Slack that it did not answer as asked (cluster_bot.unanswered): its slash command under a name other than the bot's (answered, but Slack's copy of the app keeps the name until the owner imports the manifest again: /cluster went unanswered for two days after the command became the cluster's name, 2026-12-15), a request no handler takes (the same import, or a form or button of a message from before a deploy), a handler that raised. Each request counted, the first one too.
+
 ### ClusterBotScopesUnchecked
 
 The cluster bot's Slack scopes on {host} have not been read (severity `warning`)

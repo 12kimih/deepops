@@ -2874,6 +2874,46 @@ tests:
               summary: "The cluster bot's Slack token lacks the pins:write scope"
               description: "What needs it fails with missing_scope. Import the manifest the deploy writes (/etc/cluster-bot/slack-app-manifest.json on ctl) into the Slack app's App Manifest and reinstall the app; the next check (`systemctl start cluster-bot-scopes` there) clears this."
 
+  - name: the cluster bot's unanswered Slack requests warn from the first, each by what it was
+    interval: 1m
+    input_series:
+      - series: 'cluster_bot_requests_unanswered_total{host="ctl", instance="ctl:9100", kind="command", name="/cluster", problem="renamed"}'
+        values: '_ _ 1 1 2 2 2'
+      - series: 'cluster_bot_requests_unanswered_total{host="ctl", instance="ctl:9100", kind="view", name="old.submit", problem="unhandled"}'
+        values: '_ _ _ _ 1 1 1'
+      - series: 'cluster_bot_requests_unanswered_total{host="ctl", instance="ctl:9100", kind="command", name="/cluster", problem="failed"}'
+        values: '_ _ _ _ 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ClusterBotRequestUnanswered
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ClusterBotRequestUnanswered
+        exp_alerts:
+          - exp_labels: {severity: warning, host: ctl, kind: command, name: /cluster, problem: renamed}
+            exp_annotations:
+              evidence: "In 1h: renamed command /cluster 1."
+              summary: "Slack sends the cluster bot's command as /cluster, which is not its name"
+              description: "Import the manifest the deploy writes (/etc/cluster-bot/slack-app-manifest.json on ctl) into the Slack app's App Manifest, so the app's command, forms and events are the bot's again (the bot answers the old name meanwhile; the docs give the new one)."
+      - eval_time: 5m
+        alertname: ClusterBotRequestUnanswered
+        exp_alerts:
+          - exp_labels: {severity: warning, host: ctl, kind: command, name: /cluster, problem: renamed}
+            exp_annotations:
+              evidence: "In 1h: failed command /cluster 1, renamed command /cluster 1, unhandled view old.submit 1."
+              summary: "Slack sends the cluster bot's command as /cluster, which is not its name"
+              description: "Import the manifest the deploy writes (/etc/cluster-bot/slack-app-manifest.json on ctl) into the Slack app's App Manifest, so the app's command, forms and events are the bot's again (the bot answers the old name meanwhile; the docs give the new one)."
+          - exp_labels: {severity: warning, host: ctl, kind: view, name: old.submit, problem: unhandled}
+            exp_annotations:
+              evidence: "In 1h: failed command /cluster 1, renamed command /cluster 1, unhandled view old.submit 1."
+              summary: "The cluster bot on ctl has no handler for a Slack view (old.submit)"
+              description: "Import the manifest the deploy writes (/etc/cluster-bot/slack-app-manifest.json on ctl) into the Slack app's App Manifest, so the app's command, forms and events are the bot's again, or it was a form or button of a message from before a deploy."
+          - exp_labels: {severity: warning, host: ctl, kind: command, name: /cluster, problem: failed}
+            exp_annotations:
+              evidence: "In 1h: failed command /cluster 1, renamed command /cluster 1, unhandled view old.submit 1."
+              summary: "The cluster bot on ctl failed a Slack command (/cluster)"
+              description: "The person got no answer. `journalctl -u cluster-bot` on ctl has the traceback."
+
   - name: a node's NFS writes slow on a watched mount warn; reads fast and an unwatched mount do not
     interval: 1m
     input_series:

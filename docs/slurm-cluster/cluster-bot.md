@@ -456,6 +456,17 @@ ClusterBotScopeMissing alert), and the administrators' channel is told once when
 missing set changes, with what to import; ClusterBotScopesUnchecked fires when Slack has
 not answered for two days (the check failing or not running).
 
+The app's command, forms and events no token shows, so the bot counts what Slack sends
+it that it does not answer as asked (`cluster_bot.unanswered`,
+`cluster_bot_requests_unanswered_total{kind, name, problem}`, the
+ClusterBotRequestUnanswered alert): its slash command under a name other than
+`cluster_bot_command` (`renamed`: answered all the same, since Socket Mode brings only
+this app's commands, but the app keeps its old name until the manifest is imported), a
+request no handler takes (`unhandled`: the same import, or a form or button of a message
+from before a deploy) and a handler that raised (`failed`, its traceback in
+`journalctl -u cluster-bot`). After a change of `cluster_info.name` (and so of the
+command), import the manifest before people are told the new name.
+
 1. In the app's settings (api.slack.com/apps, the app, "App Manifest"), paste the
    manifest and save; reinstall the app to the workspace when Slack asks (new scopes).
    The first time, the bot is still off and no deploy has written the file: generate it

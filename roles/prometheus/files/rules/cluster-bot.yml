@@ -2,8 +2,9 @@
 # The cluster bot (roles/cluster_bot). Its Slack token (cluster_bot.scopes): every scope
 # the bot needs, as Slack granted it, read daily and at each deploy of the bot. The app's
 # settings change only when the owner imports its manifest again, so a feature added
-# since failed with missing_scope at the first person who used it (2026-11-27). Its
-# rounds (cluster_bot.rounds): each one's last success.
+# since failed with missing_scope at the first person who used it (2026-11-27). What
+# people sent it that it did not answer as asked (cluster_bot.unanswered). Its rounds
+# (cluster_bot.rounds): each one's last success.
 groups:
   - name: cluster-bot
     rules:
@@ -21,6 +22,36 @@ groups:
             cluster-bot-scopes` there) clears this.
           # evidence: rows('Missing scopes', 'cluster_bot_scope_missing{host=%q} == 1', '{scope}', by='host')
           evidence: "Missing scopes: {{ with printf `cluster_bot_scope_missing{host=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"scope\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.scope }}{{ end }}{{ else }}no data{{ end }}."
+      # What people sent the bot in Slack that it did not answer as asked
+      # (cluster_bot.unanswered): its slash command under a name other than the bot's
+      # (answered, but Slack's copy of the app keeps the name until the owner imports the
+      # manifest again: /cluster went unanswered for two days after the command became the
+      # cluster's name, 2026-12-15), a request no handler takes (the same import, or a form
+      # or button of a message from before a deploy), a handler that raised. Each request
+      # counted, the first one too.
+      - alert: ClusterBotRequestUnanswered
+        expr: >-
+          sum by (host, kind, name, problem) (
+            increase(cluster_bot_requests_unanswered_total[1h]) > 0
+            or (cluster_bot_requests_unanswered_total > 0 unless cluster_bot_requests_unanswered_total offset 1h)
+          ) > 0
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: >-
+            {{ if eq $labels.problem "renamed" }}Slack sends the cluster bot's command as {{ $labels.name }}, which is not its name{{
+            else if eq $labels.problem "failed" }}The cluster bot on {{ $labels.host }} failed a Slack {{ $labels.kind }} ({{ $labels.name }}){{
+            else }}The cluster bot on {{ $labels.host }} has no handler for a Slack {{ $labels.kind }} ({{ $labels.name }}){{ end }}
+          description: >-
+            {{ if eq $labels.problem "failed" }}The person got no answer. `journalctl -u
+            cluster-bot` on {{ $labels.host }} has the traceback.{{ else }}Import the
+            manifest the deploy writes (/etc/cluster-bot/slack-app-manifest.json on {{
+            $labels.host }}) into the Slack app's App Manifest, so the app's command, forms and
+            events are the bot's again{{ if eq $labels.problem "renamed" }} (the bot answers
+            the old name meanwhile; the docs give the new one){{ else }}, or it was a form or
+            button of a message from before a deploy{{ end }}.{{ end }}
+          # evidence: rows('In 1h', 'sum by (problem, kind, name) (increase(cluster_bot_requests_unanswered_total{host=%q}[1h]) > 0 or (cluster_bot_requests_unanswered_total{host=%q} > 0 unless cluster_bot_requests_unanswered_total{host=%q} offset 1h))', '{problem} {kind} {name} {value:count}', by=('host', 'host', 'host'), none='none')
+          evidence: "In 1h: {{ with printf `sum by (problem, kind, name) (increase(cluster_bot_requests_unanswered_total{host=%q}[1h]) > 0 or (cluster_bot_requests_unanswered_total{host=%q} > 0 unless cluster_bot_requests_unanswered_total{host=%q} offset 1h))` $labels.host $labels.host $labels.host | query }}{{ range $i, $s := sortByLabel \"problem\" (sortByLabel \"kind\" (sortByLabel \"name\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.problem }} {{ $s.Labels.kind }} {{ $s.Labels.name }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
       # Slack not answering, or the daily check not running: the alert above is blind.
       - alert: ClusterBotScopesUnchecked
         expr: time() - cluster_bot_scopes_last_success_timestamp_seconds > 2 * 86400

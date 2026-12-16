@@ -17,7 +17,8 @@ requires_notice, seen} (shared data requests, cluster_bot.data; no host leaves t
 {login_host, ssh_port, portal_url, dashboard_url, docs_url} and welcomed (cluster_bot.onboarding: how to
 log in, the account notice), dm_log {channel, metrics} (where the notices the bot sends a
 person by DM are logged for the administrators, cluster_tools.slack.DmLog; no channel
-logs none), notices {url, channel, mention, seen, pinned} (the announcement channel kept like
+logs none), requests {metrics} (what Slack sent that the bot did not answer as asked,
+counted, cluster_bot.unanswered; none counts nothing), notices {url, channel, mention, seen, pinned} (the announcement channel kept like
 the user docs' notices: each posted on its date, edited when reworded, deleted when
 dropped, the newest pinned, cluster_bot.notices; no url posts none), guides {url, channels {role: name}, state} (each channel's purpose, topic,
 canvas and bookmarks, cluster_bot.channels; no url keeps none), notify_medium (whom it
@@ -38,6 +39,7 @@ import re
 import sys
 import threading
 import time
+import traceback
 from datetime import date
 from pathlib import Path
 
@@ -57,6 +59,7 @@ from . import (
     projects_blocks,
     reminders,
     state,
+    unanswered,
 )
 from . import blocks as shared
 from . import (
@@ -152,8 +155,12 @@ def refused_token(dms):
 def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
     """The app; DMS (messenger(cfg)) sends every DM."""
     from slack_bolt import App  # the venv's; imported here so the logic tests need no Slack
+    from slack_bolt.error import BoltUnhandledRequestError
 
-    app = App(token=cfg["bot_token"])
+    # A request no handler takes goes to the error handler below, never only to the
+    # journal (cluster_bot.unanswered).
+    app = App(token=cfg["bot_token"], raise_error_for_unhandled_request=True)
+    unanswered_metrics = (cfg.get("requests") or {}).get("metrics", "")
     members, admins, channels = cfg["members"], set(cfg["admins"]), cfg["channels"]
 
     def user_of(slack_id):
@@ -433,9 +440,15 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
     }
     command = cfg["command"]
 
-    @app.command(command)
+    # Every slash command Slack sends is this app's own (Socket Mode gets no other app's),
+    # so each is answered whatever its name: Slack's copy of the app keeps the name it
+    # had until the owner imports the manifest again (the deploy writes it), and a name
+    # other than the bot's is counted so the administrators are told to.
+    @app.command(re.compile(r"^/"))
     def cluster_command(ack, body, client, respond):
         ack()
+        if body.get("command") != command:
+            unanswered.record(unanswered_metrics, body, "renamed")
         name, _ = commands.parse(body.get("text", ""))
         handlers[name](body, client, respond)
 
@@ -578,12 +591,23 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
     # elsewhere (a notice's, from the docs, under an action id Slack gave it) opens its
     # address itself and still tells the app: unanswered, Slack shows the person a
     # warning beside the button (2026-12-06, "Unhandled request" at each click of a
-    # notice's button). An action that is no link and has no handler is said.
+    # notice's button). An action that is no link and has no handler is counted.
     @app.action(re.compile(r".*"))
-    def any_other(ack, action):
+    def any_other(ack, action, body):
         ack()
         if not action.get("url"):
-            print(f"cluster-bot: no handler for the action {action.get('action_id')!r}", file=sys.stderr)
+            unanswered.record(unanswered_metrics, body, "unhandled")
+
+    # What no handler took (a form, event or shortcut the bot has not, of Slack's copy of
+    # the app or an older message), and a handler that raised: counted, never only a
+    # journal line. Bolt answers Slack itself (404 unhandled, 500 failed).
+    @app.error
+    def unanswered_request(error, body):
+        if isinstance(error, BoltUnhandledRequestError):
+            unanswered.record(unanswered_metrics, body, "unhandled")
+            return
+        traceback.print_exception(error)
+        unanswered.record(unanswered_metrics, body, "failed")
 
     return app
 
