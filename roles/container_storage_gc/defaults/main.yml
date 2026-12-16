@@ -18,9 +18,8 @@ container_storage_gc_state: present
 # container_storage_gc_state absent.
 container_storage_gc_mode: enforce
 
-# Days a store may go unused before it is removed: the site's one cleanup period.
-container_storage_gc_unused_days: "{{ cluster_user_cache_days }}"
-container_storage_gc_max_used_percent: 80
+# The store's unused period and fill level: roles/container_storage_gc_defaults, which
+# the rules (usage, the user docs) read too.
 
 # Roster-shaped mapping (login -> {uid, status}) whose people with status left lose
 # their stores (default: the roster); a UID it does not have (a local administrator, a

@@ -280,6 +280,11 @@ terms:
       - 스크래치 공간
     why: The scratch purge, named by the path people type; the place is /scratch in
       titles and sentences alike.
+  - use: 컨테이너 이미지 정리
+    title_not:
+      - 컨테이너 (?:캐시|저장소) 정리
+    why: The cleanup of the container images each node keeps (Enroot, Podman), what
+      people pulled, named by what they see go (2026-12-17).
   - use: 공유 스토리지 I/O 과다 점유
     title_not:
       - ^공유 스토리지 I/O$

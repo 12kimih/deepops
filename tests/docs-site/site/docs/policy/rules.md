@@ -51,6 +51,11 @@
 
 확인: <!-- BEGIN GENERATED: rule:container-outside-slurm:check --><!-- END GENERATED: rule:container-outside-slurm:check -->
 
+## <!-- BEGIN GENERATED: rule:container-cache:title --><!-- END GENERATED: rule:container-cache:title --> { #container-cache }
+
+<!-- BEGIN GENERATED: rule:container-cache -->
+<!-- END GENERATED: rule:container-cache -->
+
 ## <!-- BEGIN GENERATED: rule:gpu-outside-job:title --><!-- END GENERATED: rule:gpu-outside-job:title --> { #gpu-outside-job }
 
 <!-- BEGIN GENERATED: rule:gpu-outside-job -->

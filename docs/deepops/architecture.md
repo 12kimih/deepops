@@ -120,6 +120,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── container_image
 │   ├── container_service
 │   ├── container_storage_gc
+│   ├── container_storage_gc_defaults
 │   ├── coredump
 │   ├── cuda_host_compiler
 │   ├── cuda_toolkit_defaults

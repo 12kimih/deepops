@@ -58,6 +58,7 @@ CONFIG_OPTIONAL = {
     "gpu_idle": dict,
     "disk": dict,
     "scratch": dict,
+    "container_cache": dict,
     "io": dict,
     "login": dict,
     "login_people": dict,
@@ -153,6 +154,11 @@ RULES = (
          "usage", "policy/rules/#ssh-rate"),
     Rule("container-outside-slurm", "컴퓨팅 노드의 Slurm 잡 밖 컨테이너", "notice, end", "person_alerts",
          ("cluster_remove_containers",), "usage", "policy/rules/#containers"),
+    # What can be pulled or built again goes without a notice: the rules state it
+    # (cluster_user_cache_days).
+    Rule("container-cache", "컨테이너 이미지 정리", "purge", "container_gc",
+         ("container_storage_gc_unused_days", "container_storage_gc_max_used_percent"), "usage",
+         "policy/rules/#container-cache"),
     Rule("tunnel", "터널 프로그램", "notice, end, refuse", "person_alerts",
          ("egress_policy_mode", "egress_policy_tunnel_programs", "egress_policy_tunnel_programs_allowed",
           "cluster_end_tunnels"),
@@ -840,6 +846,28 @@ def queued(user, jobs_data, assoc_data, fraction=NEAR, qos_data=None, job_accoun
     return places("queued-jobs", parts)
 
 
+def container_cache(cfg, prom, now):
+    """The cleanup of the container images on each node (cluster_tools.container_gc): its
+    terms as the limit, while it runs. Its metrics count stores, not people: nothing of
+    the person's to show."""
+    from .disk_report import series
+
+    rule = cfg.get("container_cache")
+    if not rule:
+        return row("container-cache", "", "", "off")
+    if prom is None:
+        return unknown("container-cache", NO_PROMETHEUS)
+    runs = series(prom, "container_storage_gc_last_success_timestamp_seconds", ())
+    if not runs:  # never run anywhere: nothing is removed
+        return row("container-cache", "", "", "off")
+    if now - max(runs.values()) > 2 * DAY:
+        return unknown("container-cache", "정리 작업 이틀 넘게 미실행")
+    limit = tr("{days}일 미사용 시 삭제, 디스크 {percent:g}% 초과 시 오래된 것부터").format(
+        days=rule["unused_days"], percent=rule["max_used_percent"]
+    )
+    return row("container-cache", "", limit, "ok")
+
+
 def membership(user, cfg, now, ends=None):
     """The caller's membership end, from the file only they can read (the roster's, as the
     submit holds apply it: held from the day after it ends, submit_holds.ends_holds), or
@@ -898,6 +926,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         ("login-limits", None),
         ("ssh-rate", lambda: ssh(user, cfg, prom, now)),
         ("container-outside-slurm", lambda: person_alert("container-outside-slurm", user, cfg, prom)),
+        ("container-cache", lambda: container_cache(cfg, prom, now)),
         ("tunnel", lambda: person_alert("tunnel", user, cfg, prom)),
         ("gpu-outside-job", lambda: person_alert("gpu-outside-job", user, cfg, prom)),
         ("process-outside-job", lambda: person_alert("process-outside-job", user, cfg, prom)),

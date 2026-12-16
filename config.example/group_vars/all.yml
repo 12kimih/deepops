@@ -340,7 +340,7 @@
 #cluster_removal_requires_notice: true
 # When what can be made or pulled again counts as unused and goes, without a notice (the
 # container stores on each node, what Docker kept).
-#cluster_user_cache_days: 14
+#cluster_user_cache_days: 7
 # When files count as unused: removed after this long untouched (/scratch, a former
 # member's files and login) and listed by the cleanup reports.
 #cluster_user_stale_days: 60

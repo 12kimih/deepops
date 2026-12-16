@@ -1,0 +1,11 @@
+---
+dependencies:
+  - role: deploy_defaults  # cluster_user_cache_days
+
+galaxy_info:
+  namespace: deepops
+  role_name: container_storage_gc_defaults
+  author: DeepOps
+  description: The container image cleanup's unused period and fill level, named once
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"

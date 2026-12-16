@@ -111,6 +111,7 @@ _cluster_tools_enforcers:
   ssh_rate: "{{ deepops_component_registry | component_hosts(groups, 'ssh_rate', deepops_component_removals) }}"
   monitoring: "{{ deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals) }}"
   egress: "{{ deepops_component_registry | component_hosts(groups, 'egress_policy', deepops_component_removals) }}"
+  container_gc: "{{ deepops_component_registry | component_hosts(groups, 'container_storage_gc', deepops_component_removals) }}"
 # The nodes Slurm runs jobs on: none, and the rules about jobs are not this cluster's.
 _cluster_tools_job_nodes: "{{ groups | machines('slurm-node') }}"
 _cluster_tools_usage_active:
@@ -126,6 +127,7 @@ _cluster_tools_usage_active:
   # where their measure is (the host evidence's containers and GPU processes, the egress
   # policy's metrics).
   container-outside-slurm: "{{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0 }}"
+  container-cache: "{{ _cluster_tools_enforcers.container_gc | length > 0 }}"
   tunnel: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_enforcers.egress | length > 0 }}"
   gpu-outside-job: "{{ _cluster_tools_job_nodes | length > 0 and _cluster_tools_enforcers.monitoring | length > 0 }}"
   # The computing nodes are jobs-only by default (node_user_policy_jobs_only).
@@ -167,6 +169,10 @@ _cluster_tools_usage_cfg:
     {{ {'root': scratch_space_root, 'stale_days': scratch_space_stale_days | int,
         'grace_days': scratch_space_grace_days | int, 'above_fill': scratch_space_purge_above_fill} if _cluster_tools_usage_active['scratch-purge'] else {} }}
   login: "{{ _cluster_tools_slice_limits if _cluster_tools_usage_active['login-limits'] else {} }}"
+  container_cache: >-
+    {{ {'unused_days': container_storage_gc_unused_days | int,
+        'max_used_percent': container_storage_gc_max_used_percent | float}
+       if _cluster_tools_usage_active['container-cache'] else {} }}
   # Those whose role gives them other limits, as theirs stand: everyone's under the role's.
   login_people: >-
     {%- set own = {} -%}

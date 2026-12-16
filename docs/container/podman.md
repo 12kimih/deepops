@@ -204,7 +204,8 @@ Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `pass
   UID it does not have, such as a local administrator's or a service's, never counts as
   left), after `container_storage_gc_unused_days` without a
   read or a write, or least recently used first while the filesystem is above
-  `container_storage_gc_max_used_percent`, never while that user runs the tool. Reads
+  `container_storage_gc_max_used_percent` (both roles/container_storage_gc_defaults, which
+  the rules page and `usage` state), never while that user runs the tool. Reads
   count only where the filesystem records them: on a noatime mount no store goes as
   unused (`ContainerStorageCleanupClockUnknown`). What the store holds goes;
   the user's directory stays, since they cannot make it again under a root-only parent

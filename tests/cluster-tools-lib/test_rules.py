@@ -628,6 +628,7 @@ class Overview(unittest.TestCase):
                 self.skipTest("root reads every file")
             cfg = {"gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0},
                    "disk": {"holds_on": False}, "scratch": {"root": d, "stale_days": 60, "grace_days": 14},
+                   "container_cache": {"unused_days": 7, "max_used_percent": 80},
                    "io": {"share": 0.4, "minutes": 15, "mounts": {"/home": {}}}, "ssh": {"on": True}, "ends_dir": d,
                    "person_alerts": ["container-outside-slurm", "tunnel", "gpu-outside-job", "process-outside-job", "login-leftovers",
                                      "outbound-connections", "gpu-per-node"],
@@ -664,6 +665,27 @@ class Overview(unittest.TestCase):
             self.assertEqual(states.pop("login-limits"), "elsewhere", "measured on the login node only")
             self.assertNotIn("?", states.values(), states)
             self.assertEqual(states["membership-end"], "act", "readable: read")
+
+
+class ContainerCache(unittest.TestCase):
+    """The container image cleanup states its terms while it runs, with no figure of the
+    person's (its metrics count stores)."""
+
+    CFG = {"container_cache": {"unused_days": 7, "max_used_percent": 80}}
+
+    def test_its_terms_while_it_runs(self):
+        ran = FakeProm(f"container_storage_gc_last_success_timestamp_seconds {NOW - 3600}\n")
+        r = rules.container_cache(self.CFG, ran, NOW)
+        self.assertEqual((r.state, r.mine), ("ok", ""))
+        self.assertIn("7일 미사용 시 삭제", r.limit)
+        self.assertIn("80%", r.limit)
+
+    def test_off_unknown_and_stalled(self):
+        self.assertEqual(rules.container_cache({}, None, NOW).state, "off", "not this cluster's")
+        self.assertEqual(rules.container_cache(self.CFG, None, NOW).state, "?", "no Prometheus")
+        self.assertEqual(rules.container_cache(self.CFG, FakeProm(""), NOW).state, "off", "never ran")
+        old = FakeProm(f"container_storage_gc_last_success_timestamp_seconds {NOW - 3 * 86400}\n")
+        self.assertEqual(rules.container_cache(self.CFG, old, NOW).state, "?", "stalled")
 
 
 class NobodyTold(unittest.TestCase):

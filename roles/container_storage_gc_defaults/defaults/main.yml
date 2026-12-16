@@ -1,0 +1,8 @@
+---
+# The container image cleanup (roles/container_storage_gc), named once for it and for
+# the rules that tell people about it (roles/cluster_tools: usage; the user docs).
+
+# Days a store may go unused before it is removed: the site's one cleanup period.
+container_storage_gc_unused_days: "{{ cluster_user_cache_days }}"
+# Above this use of its filesystem, idle stores go, least recently used first.
+container_storage_gc_max_used_percent: 80

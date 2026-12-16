@@ -803,6 +803,20 @@ def container_rule(data):
     return f"컨테이너는 Slurm 잡 안에서만 실행하세요. {said}\n"
 
 
+def container_cache_rule(data):
+    """The container images each node keeps (cluster_tools.container_gc): removed unused
+    for the period, the least recently used first above the fill level, with no notice."""
+    r = rule(data, "container-cache")
+    if not r["active"]:
+        return "\n"
+    v = r["values"]
+    return (
+        f"각 노드에 받아 둔 컨테이너 이미지(Enroot, Podman)는 **{v['container_storage_gc_unused_days']}일** 동안 "
+        f"쓰지 않으면 알림 없이 자동으로 삭제합니다. 디스크 사용률이 **{v['container_storage_gc_max_used_percent']:g}%**를 "
+        "넘으면 오래 쓰지 않은 것부터 삭제합니다. 사용 중인 이미지는 삭제하지 않습니다.\n"
+    )
+
+
 # The kinds of the login leftover rule a page lists, in the register's order of the
 # settings (login_leftovers_<kind>_mode), each what it is, the time after which it is
 # cleaned up, from the rule's values, and how.
@@ -914,6 +928,7 @@ RULE_SENTENCES = {
     "gpu-idle": idle_rule, "scratch-purge": scratch_rule, "ssh-rate": ssh_rate_rule, "queued-jobs": queued_rule,
     "io-heavy": io_rule, "outbound-connections": outbound_connections_rule,
     "gpu-outside-job": gpu_outside_rule, "process-outside-job": outside_rule, "container-outside-slurm": container_rule,
+    "container-cache": container_cache_rule,
     "tunnel": tunnel_rule, "login-leftovers": leftovers_rule,
 }  # fmt: skip
 # The rules that forbid a thing; every other is a limit (none only tells).
