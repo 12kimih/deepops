@@ -132,6 +132,7 @@ class Context:
     queued: int = 0
     jobs: list = field(default_factory=list)  # the last read of Slurm's jobs
     whole_cores: object = None  # every task takes whole cores (placement), once read
+    policy: object = None  # (the site's submit policy,) once read (submit_policy)
 
     def run(self, argv, timeout=60, env=None, input=None):
         """(rc, out, err) of ARGV, bounded (cluster_tools.proc); remembered as the step's
@@ -1392,9 +1393,11 @@ job_step(
     'set -- $("$CPUS_COMMAND" --job 2>/dev/null); worker=${1:-${SLURM_CPUS_PER_TASK:-}};'
     ' node=${2:-${SLURM_CPUS_ON_NODE:-}}; echo "worker=$worker"; echo "node=$node";'
     ' echo "omp=${OMP_NUM_THREADS:-}"; echo "max_jobs=${MAX_JOBS:-}"; echo "uv=${UV_CACHE_DIR:-}"; echo "pip=${PIP_CACHE_DIR:-}";'
-    ' echo "hub=${SHARED_HF_HUB_CACHE:-}"; [ -n "$worker" ] && [ "${OMP_NUM_THREADS:-}" = "$worker" ] &&'
+    # The shared model cache's name reaches the job from the login, set or not (a site may
+    # have none: model_cache says so).
+    ' [ "${SHARED_HF_HUB_CACHE:-}" = "${HUB_AT_LOGIN:-}" ] && echo "hub=match"; [ -n "$worker" ] && [ "${OMP_NUM_THREADS:-}" = "$worker" ] &&'
     ' [ "${MAX_JOBS:-}" = "$node" ] && echo "knobs=match"',
-    judge_keys(knobs="match", uv=r"/tmp/.+", pip=r"/tmp/.+", hub=r"/.+"),
+    judge_keys(knobs="match", uv=r"/tmp/.+", pip=r"/tmp/.+", hub="match"),
 )
 job_step(
     "job_memory_limit",
@@ -1827,11 +1830,10 @@ def judge_job_steps(ctx, steps, output, command):
 
 
 def work_dir(ctx):
-    """A directory the compute nodes see, under the user's scratch directory; removed at
-    the end."""
-    if not (ctx.args.work_base or scratch_root()):
-        raise Skip("no scratch space here (cluster.json): no shared work directory (--work-base)")
-    base = Path(ctx.args.work_base or Path(scratch_root()) / user())
+    """A directory the compute nodes see, under the user's scratch directory, or their home
+    where the cluster has no scratch space; removed at the end."""
+    scratch = scratch_root()
+    base = Path(ctx.args.work_base or (Path(scratch) / user() if scratch else Path.home()))
     if not base.is_dir():
         raise Skip(f"{base} does not exist: no shared work directory (--work-base)")
     work = Path(tempfile.mkdtemp(prefix=JOB_PREFIX + "-", dir=base))
@@ -1884,20 +1886,41 @@ def job_env(ctx, work, name, **extra):
         "DIGEST_IMAGE": digest_only(ctx.args.image),
         "DIGEST_GPU_IMAGE": digest_only(ctx.args.gpu_image),
         "CPUS_COMMAND": ctx.args.cpus_command,
+        "HUB_AT_LOGIN": os.environ.get("SHARED_HF_HUB_CACHE", ""),
         **extra,
     }
 
 
-# How far in the future a dry run may place the start and still mean "now" (seconds).
+# How far in the future a dry run may place the start and still mean "now" (seconds). Not
+# asked in a reservation: Slurm adds to its estimate the whole run of every job pending in
+# the partition with a higher priority, "only a rough estimate ... as it ignores job
+# dependencies, feature requirements, specific node requirements" (26.05
+# src/slurmctld/job_scheduler.c, _delayed_job_start_time), so also of those the
+# reservation keeps out: in a maintenance window every step was skipped on an idle
+# cluster (2026-12-16). --start-within bounds the wait all the same.
 START_SLACK = 60
+
+
+# How submit() says that Slurm refuses the request itself. Never a busy cluster: what the
+# suite asks for, anyone may ask for, so the job's own step fails (unsubmitted). A skip
+# hid a whole tier on a site whose submit policy refused its memory option (2026-12-16).
+REFUSED = "Slurm would not take it"
+
+
+def unsubmitted(ctx, job_step, steps, node, why, argv, text):
+    """Record a job submit() did not run: JOB_STEP fails where Slurm refused the request,
+    and it and the STEPS the job would have proven are skipped otherwise."""
+    for s in [job_step, *(s for s in steps if s is not job_step)]:
+        status = "fail" if s is job_step and why.startswith(REFUSED) else "skip"
+        record(ctx, s, status, f"{node}: {why}", shlex.join(argv), text)
 
 
 def submit(ctx, argv, name, timeout, env, jobs=1):
     """Run a job that waits for itself (sbatch --wait) under the queue cap, only where it
     starts at once and displaces no one it may not: (rc, out, err, skipped), SKIPPED
     saying why it was not run or not kept.
-      1. Slurm is asked the same request with --test-only first: it must start now and
-         preempt only jobs of a --may-preempt QoS (none by default).
+      1. Slurm is asked the same request with --test-only first: it must start now (its
+         estimate, START_SLACK: outside a reservation only) and preempt only jobs of a --may-preempt QoS (none by default).
       2. The job must start within --start-within seconds (one read of its state);
          still pending, it is cancelled with Slurm's reason.
     It is cancelled on a timeout or an interrupt (slurm_job)."""
@@ -1909,8 +1932,8 @@ def submit(ctx, argv, name, timeout, env, jobs=1):
 
     rc, start, preempts, text = slurm_job.will_run(run, argv)
     if rc != 0:
-        return rc, "", text, f"Slurm would not take it: {last_line(text)}"
-    if start is None or start > time.time() + START_SLACK:
+        return rc, "", text, f"{REFUSED}: {first_error(text)}"
+    if start is None or (start > time.time() + START_SLACK and not ctx.args.reservation):
         return 1, "", text, f"Slurm would not start it now: {last_line(text)}"
     qos_of = {j["job_id"]: j["qos"] for j in ctx.jobs}
     outside = [f"{i} ({qos_of.get(i, '?')})" for i in preempts if qos_of.get(i) not in ctx.args.may_preempt]
@@ -2075,6 +2098,7 @@ def _job_cpu(ctx, ran):
             mem=8192,
             may_preempt=ctx.args.may_preempt,
             only=ctx.args.node,
+            partitions=job_partitions(submit_policy(ctx)),
             **placement(ctx),
         )
     except Skip as e:
@@ -2083,13 +2107,12 @@ def _job_cpu(ctx, ran):
         return
     argv = [
         "sbatch", "--wait", "--parsable", "--job-name=" + name, "--chdir=" + str(work), "--output=" + str(work / "job-cpu.out"),
-        "--nodes=1", "--nodelist=" + node, "--ntasks=2", "--cpus-per-task=2", "--mem=8G", "--time=30", *qos, str(script),
+        "--nodes=1", "--nodelist=" + node, "--ntasks=2", "--cpus-per-task=2", *memory(ctx, "8G"), "--time=30", *qos, str(script),
     ]  # fmt: skip
     started = time.monotonic()
     rc, out, err, skipped = submit(ctx, argv, name, 35 * 60, env)
     if skipped:
-        for s in [*steps, *meta.values()]:
-            record(ctx, s, "skip", f"{node}: {skipped}", shlex.join(argv), err or out)
+        unsubmitted(ctx, meta["job_batch"], [*steps, *meta.values()], node, skipped, argv, err or out)
         return
     ran["nodes"].add(node)
     output = (work / "job-cpu.out").read_text(errors="replace") if (work / "job-cpu.out").exists() else ""
@@ -2156,7 +2179,7 @@ def _job_cpu(ctx, ran):
     )
     check = [
         "sbatch", "--wait", "--parsable", "--job-name=" + name, "--chdir=" + str(work), "--output=" + str(work / "tmp-gone.out"),
-        "--nodes=1", "--nodelist=" + node, "-n1", "--cpus-per-task=1", "--mem=1G", "--time=3", *qos,
+        "--nodes=1", "--nodelist=" + node, "-n1", "--cpus-per-task=1", *memory(ctx, "1G"), "--time=3", *qos,
         "--wrap", "python3 -c " + shlex.quote(probe),
     ]  # fmt: skip
     try:  # the same node, and again only where it displaces no one it may not
@@ -2166,6 +2189,7 @@ def _job_cpu(ctx, ran):
             mem=1024,
             may_preempt=ctx.args.may_preempt,
             only=[node],
+            partitions=job_partitions(submit_policy(ctx)),
             **placement(ctx),
         )
     except Skip as e:
@@ -2224,6 +2248,7 @@ def _job_cpu(ctx, ran):
             mem=1024,
             may_preempt=ctx.args.may_preempt,
             only=ctx.args.node,
+            partitions=job_partitions(submit_policy(ctx)),
             **placement(ctx),
         )
     except Skip as e:
@@ -2231,13 +2256,13 @@ def _job_cpu(ctx, ran):
         return
     array = [
         "sbatch", "--wait", "--parsable", "--job-name=" + name, "--chdir=" + str(work), "--array=0-1%1", "--time=3", "-n1", "--cpus-per-task=1",
-        "--mem=1G", "--nodelist=" + anode, "--output=" + str(work / "array-%a.out"), *qos, "--wrap", "echo task=$SLURM_ARRAY_TASK_ID",
+        *memory(ctx, "1G"), "--nodelist=" + anode, "--output=" + str(work / "array-%a.out"), *qos, "--wrap", "echo task=$SLURM_ARRAY_TASK_ID",
     ]  # fmt: skip
     rc, out, err, skipped = submit(ctx, array, name, 15 * 60, env, jobs=2)
     if not skipped:
         ran["nodes"].add(anode)
     if skipped:
-        record(ctx, meta["job_array"], "skip", f"{anode}: {skipped}", shlex.join(array), err or out)
+        unsubmitted(ctx, meta["job_array"], [], anode, skipped, array, err or out)
         job_scancel(ctx, name, qos, env, work)
         return
     said = sorted(  # its own marker lines only: slurmd may write its own lines there too
@@ -2304,7 +2329,7 @@ def job_scancel(ctx, name, qos, env, work):
         "--chdir=" + str(work),
         "--time=1",
         "-n1",
-        "--mem=100M",
+        *memory(ctx, "100M"),
         *qos,
         "--wrap",
         "true",
@@ -2393,17 +2418,46 @@ def gpu_counts(policy, gpu_type, qos=""):
     own = (policy.get("gpus_per_node_by_qos") or {}).get(qos)
     if own:
         return sorted(set(own))
-    parts = (policy.get("gpu_partitions") or {}).get(gpu_type) or []
-    parts = [parts] if isinstance(parts, str) else list(parts)
+    by_partition = [partition_counts(policy, part) for part in routed(policy, gpu_type) or [None]]
+    return sorted(set().union(*by_partition)) if all(by_partition) else None
+
+
+def routed(policy, gpu_type=""):
+    """The partitions POLICY sends a job to that names none: those of its GPU_TYPE, or a
+    CPU-only job's; a partition reached by name only (named_partitions, partition_access)
+    is none of them. Empty where the policy routes no such job."""
+    found = (policy.get("gpu_partitions") or {}).get(gpu_type) if gpu_type else policy.get("cpu_partitions")
+    found = found.split(",") if isinstance(found, str) else list(found or [])
     named = set(policy.get("named_partitions") or []) | set(policy.get("partition_access") or [])
-    by_partition, default = policy.get("gpus_per_node_by_partition") or {}, policy.get("gpus_per_node") or []
-    counts = set()
-    for part in [p for p in parts if p not in named] or [None]:
-        own = by_partition.get(part) or default
-        if not own:
-            return None
-        counts |= set(own)
-    return sorted(counts)
+    return [p for p in found if p not in named]
+
+
+def partition_counts(policy, part):
+    """The GPU counts per node PART takes under POLICY; empty for any."""
+    return (policy.get("gpus_per_node_by_partition") or {}).get(part) or policy.get("gpus_per_node") or []
+
+
+def job_partitions(policy, gpu_type="", count=0, qos=""):
+    """The partitions a job of COUNT GPUs of GPU_TYPE a node (none: a CPU-only job) lands
+    in (routed): where a QoS has no counts of its own, those taking COUNT. Empty for any:
+    no policy, or none that routes."""
+    parts = routed(policy or {}, gpu_type)
+    if gpu_type and not (policy or {}).get("gpus_per_node_by_qos", {}).get(qos):
+        parts = [p for p in parts if count in (partition_counts(policy, p) or [count])]
+    return parts
+
+
+def memory(ctx, size):
+    """The memory option of a CPU-only job wanting SIZE: none where the site's policy gives
+    memory by the CPUs and refuses the option (cpu_jobs_use_default_memory)."""
+    return [] if (submit_policy(ctx) or {}).get("cpu_jobs_use_default_memory") else ["--mem=" + size]
+
+
+def submit_policy(ctx):
+    """published_policy(), read once for the whole run."""
+    if ctx.policy is None:
+        ctx.policy = (published_policy(),)
+    return ctx.policy[0]
 
 
 def gpu_job_count(policy, gpu_type, qos=""):
@@ -2736,6 +2790,7 @@ def choose_node(
     defaults=None,
     reservation="",
     whole_cores=False,
+    partitions=(),
 ):
     """(node, how): the node a smoke job may be pinned to, and how it fits ("idle" or
     which jobs it would displace). CPUS and MEM may be None for a GPU job: its
@@ -2743,7 +2798,8 @@ def choose_node(
     (--node): one that does not fit is a skip, never a reason to take another. Skip when
     no node qualifies, or ONLY names a node Slurm does not have. A job in RESERVATION
     (--reservation) may take that reservation's nodes, in maintenance too; WHOLE_CORES:
-    each task takes whole cores (node_cpus)."""
+    each task takes whole cores (node_cpus). PARTITIONS: where the job lands
+    (job_partitions), so only their nodes can run it; empty for any."""
     unknown = sorted(set(only or ()) - {n["name"] for n in nodes})
     if unknown:
         raise Skip(f"Slurm has no node {', '.join(unknown)}")
@@ -2754,6 +2810,9 @@ def choose_node(
             continue
         if not slurm_job.schedulable(n, reservation):
             why[name] = "not schedulable"
+            continue
+        if partitions and not set(partitions) & set(n.get("partitions") or ()):
+            why[name] = f"not in {', '.join(partitions)}"
             continue
         if gpu_type and slurm.node_gpus(n["gres"]).get(gpu_type, 0) < gpus:
             why[name] = f"no {gpus} {gpu_type} GPU"
@@ -2845,7 +2904,7 @@ def tier_policy_rules(ctx):
     types = sorted({t for n in nodes for t in slurm.node_gpus(n["gres"]) if t})
     gpu_type = gpu_type_of(ctx, nodes)
     try:
-        policy = published_policy()
+        policy = submit_policy(ctx)
     except Skip as e:
         for name in RULE_STEPS:
             record(ctx, STEPS[name], "skip", str(e), "scontrol show config", "")
@@ -2914,7 +2973,8 @@ def _job_gpu(ctx, ran):
         gpu_type = gpu_type_of(ctx, nodes)
         if not gpu_type:
             raise Skip("no typed GPU in Slurm (--gpu-type)")
-        count = gpu_job_count(published_policy(), gpu_type, ctx.args.qos)
+        policy = submit_policy(ctx)
+        count = gpu_job_count(policy, gpu_type, ctx.args.qos)
         defaults = partition_defaults(ctx.run(["scontrol", "show", "partition", "-o"], timeout=60)[1])
         node, how = choose_node(
             nodes,
@@ -2926,6 +2986,7 @@ def _job_gpu(ctx, ran):
             ctx.args.may_preempt,
             only=ctx.args.node,
             defaults=defaults,
+            partitions=job_partitions(policy, gpu_type, count, ctx.args.qos),
             **placement(ctx),
         )
     except Skip as e:
@@ -2953,8 +3014,7 @@ def _job_gpu(ctx, ran):
         ctx, argv, name, 25 * 60, job_env(ctx, work, name, CUDA_LIB=lib, CUDA_BUILD=built)
     )
     if skipped:
-        for s in [STEPS["gpu_job"], *gpu_steps]:
-            record(ctx, s, "skip", f"{node}: {skipped}", shlex.join(argv), err or out)
+        unsubmitted(ctx, STEPS["gpu_job"], gpu_steps, node, skipped, argv, err or out)
         return
     ran["nodes"].add(node)
     output = (work / "job-gpu.out").read_text(errors="replace") if (work / "job-gpu.out").exists() else ""

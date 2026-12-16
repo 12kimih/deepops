@@ -197,9 +197,23 @@ class Submitting(unittest.TestCase):
         fake = FakeSlurm(start_in=3600)
         self.assertIn("would not start it now", self.submit(fake)[3])
         self.assertEqual(fake.submitted(), [])
+        self.assertEqual(self.submit(FakeSlurm(start_in=3600), "--reservation", "window")[3], "")
         fake = FakeSlurm(refuse=True)
         self.assertIn("would not take it", self.submit(fake)[3])
         self.assertEqual(fake.submitted(), [])
+
+    def test_a_refused_request_fails_the_job_and_skips_what_it_would_prove(self):
+        """2026-12-16: a site's policy refused the suite's memory option, every step of the
+        tier was skipped, and the suite said ok."""
+        ctx = vup.Context(args(), Path(tempfile.gettempdir()))
+        job, probe = vup.STEPS["job_batch"], vup.STEPS["job_podman"]
+        skipped = self.submit(FakeSlurm(refuse=True))[3]
+        vup.unsubmitted(ctx, job, [probe, job], "node4", skipped, self.ARGV, "")
+        self.assertEqual(
+            {k: v["status"] for k, v in ctx.results.items()}, {"job_batch": "fail", "job_podman": "skip"}
+        )
+        vup.unsubmitted(ctx, job, [probe, job], "node4", "Slurm would not start it now", self.ARGV, "")
+        self.assertEqual({v["status"] for v in ctx.results.values()}, {"skip"}, "a busy node is no failure")
 
     def test_a_job_still_pending_after_the_bound_is_cancelled_with_slurms_reason(self):
         fake = FakeSlurm(state="PENDING|Resources")
@@ -336,7 +350,9 @@ class Submitting(unittest.TestCase):
     def test_the_cpu_tier_queues_nothing_without_a_node(self):
         # node1 as it was when a smoke job sat pending on it: 40 CPUs idle, but every
         # one restricted to GPU jobs; the 12 a CPU job may use held by a CPU job
-        ctx = vup.Context(args("--tiers", "job-cpu"), Path(tempfile.gettempdir()), whole_cores=False)
+        ctx = vup.Context(
+            args("--tiers", "job-cpu"), Path(tempfile.gettempdir()), whole_cores=False, policy=(None,)
+        )
         node1 = [n for n in NODES if n["name"] == "node1"]
         with (
             mock.patch.object(vup, "read_cluster", return_value=(node1, JOBS)),
@@ -356,7 +372,7 @@ class EnvironmentProbe(unittest.TestCase):
         import subprocess
 
         env = {"PATH": host_guard.path("/usr/bin:/bin"), "CPUS_COMMAND": cpus_command, "UV_CACHE_DIR": "/tmp/uv-cache",
-               "PIP_CACHE_DIR": "/tmp/pip-cache", "SHARED_HF_HUB_CACHE": "/h", **env}  # fmt: skip
+               "PIP_CACHE_DIR": "/tmp/pip-cache", "SHARED_HF_HUB_CACHE": "/h", "HUB_AT_LOGIN": "/h", **env}  # fmt: skip
         out = subprocess.run(
             ["bash", "-c", vup.STEPS["job_environment"].probe],
             env=env,
@@ -374,6 +390,12 @@ class EnvironmentProbe(unittest.TestCase):
         self.assertIn("knobs=match", self.probe(f.name, OMP_NUM_THREADS="2", MAX_JOBS="4"))
         with self.assertRaises(vup.Fail):
             self.probe(f.name, OMP_NUM_THREADS="4", MAX_JOBS="4")
+
+    def test_the_job_names_the_logins_model_cache_or_none_where_it_has_none(self):
+        env = {"SLURM_CPUS_PER_TASK": "2", "SLURM_CPUS_ON_NODE": "4", "MAX_JOBS": "4", "OMP_NUM_THREADS": "2"}
+        self.assertIn("hub=match", self.probe("/no", SHARED_HF_HUB_CACHE="", HUB_AT_LOGIN="", **env))
+        with self.assertRaises(vup.Fail):
+            self.probe("/no", SHARED_HF_HUB_CACHE="", **env)
 
     def test_without_it_slurms_figures_stand_in(self):
         env = {"SLURM_CPUS_PER_TASK": "2", "SLURM_CPUS_ON_NODE": "4", "MAX_JOBS": "4"}
@@ -550,7 +572,10 @@ class NodeChoice(unittest.TestCase):
 
     def test_a_named_node_that_does_not_fit_queues_nothing(self):
         ctx = vup.Context(
-            args("--tiers", "job-cpu", "--node", "node1"), Path(tempfile.gettempdir()), whole_cores=False
+            args("--tiers", "job-cpu", "--node", "node1"),
+            Path(tempfile.gettempdir()),
+            whole_cores=False,
+            policy=(None,),
         )
         with (
             mock.patch.object(vup, "read_cluster", return_value=(NODES, JOBS)),
@@ -806,6 +831,46 @@ class SubmitRules(unittest.TestCase):
         for untranslated in ("%b()", "%f[%w]x", "(a)%1", "[%W]", "[abc"):
             with self.subTest(pattern=untranslated), self.assertRaises(ValueError):
                 vup.lua_pattern(untranslated)
+
+
+class JobsByThePolicy(unittest.TestCase):
+    """The suite's own jobs go by the site's submit policy."""
+
+    POLICY = {
+        "cpu_jobs_use_default_memory": True,
+        "cpu_partitions": "cpu",
+        "gpu_partitions": {"a100": ["whole", "half", "team"]},
+        "named_partitions": ["team"],
+        "gpus_per_node_by_partition": {"whole": [8], "half": [4]},
+        "gpus_per_node_by_qos": {"lab": [1]},
+    }
+
+    def context(self, policy):
+        ctx = vup.Context(args(), Path(tempfile.gettempdir()))
+        ctx.policy = (policy,)
+        return ctx
+
+    def test_no_memory_option_where_the_policy_refuses_one(self):
+        self.assertEqual(vup.memory(self.context(self.POLICY), "8G"), [])
+        self.assertEqual(vup.memory(self.context({}), "8G"), ["--mem=8G"])
+        self.assertEqual(vup.memory(self.context(None), "8G"), ["--mem=8G"])
+
+    def test_a_job_lands_where_the_policy_sends_it(self):
+        self.assertEqual(vup.job_partitions(self.POLICY), ["cpu"])
+        self.assertEqual(vup.job_partitions(self.POLICY, "a100", 4), ["half"])
+        self.assertEqual(vup.job_partitions(self.POLICY, "a100", 8), ["whole"])
+        self.assertEqual(vup.job_partitions(self.POLICY, "a100", 1, "lab"), ["whole", "half"])
+        self.assertEqual(vup.job_partitions(None, "a100", 1), [], "no policy: any")
+
+    def test_a_node_outside_those_partitions_is_not_chosen(self):
+        with self.assertRaisesRegex(vup.Skip, "not in nowhere"):
+            vup.choose_node(NODES, JOBS, 1, 1024, partitions=["nowhere"])
+
+    def test_the_home_serves_a_cluster_without_a_scratch_space(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(vup, "scratch_root", return_value=None):
+            ctx = vup.Context(args(), Path(home))
+            with mock.patch.object(vup.Path, "home", return_value=Path(home)):
+                self.assertEqual(vup.work_dir(ctx).parent, Path(home))
 
 
 class Credentials(unittest.TestCase):
