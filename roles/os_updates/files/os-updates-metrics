@@ -15,7 +15,7 @@
 #
 # The metrics are kept in /var/lib/os-updates (the textfile directory is usually
 # tmpfs and empty after a reboot, and an absent series never alerts), together with
-# when security updates were first seen pending, so "pending for N days" survives.
+# when each pending package was first seen pending, so "pending for N days" survives.
 # Whether a reboot is pending is measured afresh on every publish, the boot one too: a
 # kept copy from before the reboot would report the reboot it just had as pending.
 set -eu
@@ -129,9 +129,10 @@ case $mode in
     components) components; publish; exit 0 ;;
 esac
 
-# Each family's measure_* sets: plan_ok, all, security, unattended, and problems (empty
-# where the package manager has no such state); its packages_* prints one
-# "package|version|source" line per installed package.
+# Each family's measure_* sets: plan_ok; all, security and unattended, the names of the
+# packages pending of each kind, one a line; and problems (empty where the package
+# manager has no such state). Its packages_* prints one "package|version|source" line
+# per installed package.
 measure_apt() {
     # A package left half-installed or half-configured (an interrupted upgrade) makes
     # dpkg refuse every later change, security updates included, without telling anyone.
@@ -140,16 +141,16 @@ measure_apt() {
     # instead of "0 pending".
     if sim=$(apt-get -s -q -o Debug::NoLocking=1 dist-upgrade 2>/dev/null); then plan_ok=1; else plan_ok=0; fi
     plan=$(printf '%s\n' "$sim" | grep '^Inst ' || true)
-    all=$(printf '%s\n' "$plan" | grep -c '^Inst ' || true)
-    security=$(printf '%s\n' "$plan" | grep -c -- '-security' || true)
+    all=$(printf '%s\n' "$plan" | awk 'NF { print $2 }')
+    security=$(printf '%s\n' "$plan" | grep -- '-security' | awk '{ print $2 }' || true)
     # Of those, what unattended-upgrades itself should have installed: not held back (its
     # Package-Blacklist, read from apt's own configuration: os_updates_held_back). Pending
     # past a day, its daily run failed or stopped partway (2026-12-03: 14 of 29 on master).
     held=$(apt-config dump Unattended-Upgrade::Package-Blacklist 2>/dev/null \
         | sed -n 's/^Unattended-Upgrade::Package-Blacklist:: "\(.*\)";$/\1/p')
-    unattended=$(printf '%s\n' "$plan" | grep -- '-security' | awk '{ print $2 }' \
+    unattended=$(printf '%s\n' "$security" \
         | { if [ -n "$held" ]; then printf '%s\n' "$held" > "$state/.held"; grep -v -E -f "$state/.held"; else cat; fi; } \
-        | grep -c . || true)
+        || true)
     rm -f "$state/.held"
 }
 # dnf check-update(8) exits 100 with updates, 0 with none and 1 on an error, and lists
@@ -158,10 +159,10 @@ measure_apt() {
 # run that answered read current lists: the stamp. Security: the updates with an advisory
 # (the repository's updateinfo). What dnf-automatic itself should have installed: those
 # but its [base] excludepkgs (os_updates_held_back).
-pending_dnf() {  # pending_dnf ARGS...: the count; fails where dnf cannot tell
+pending_dnf() {  # pending_dnf ARGS...: the names, one a line; fails where dnf cannot tell
     out=$(LC_ALL=C dnf -q "$@" check-update 2>/dev/null) && rc=0 || rc=$?
     [ "$rc" = 0 ] || [ "$rc" = 100 ] || return 1
-    printf '%s\n' "$out" | awk '/^Obsoleting Packages/ { exit } $1 ~ /\.[a-z0-9_]+$/ { n++ } END { print n + 0 }'
+    printf '%s\n' "$out" | awk '/^Obsoleting Packages/ { exit } $1 ~ /\.[a-z0-9_]+$/ { print $1 }'
 }
 measure_dnf() {
     problems=
@@ -171,22 +172,28 @@ measure_dnf() {
         plan_ok=1
         touch "$state/lists-refreshed"
     else
-        plan_ok=0; all=0; security=0; unattended=0
+        plan_ok=0; all=; security=; unattended=
     fi
 }
 measure_$family
-# The "pending since" clocks move only on what was actually measured: a run where the
-# upgrade could not be planned knows nothing about security updates, so it keeps the clock
-# rather than resetting it (one transient failure would restart the alert's count).
-since() {  # since NAME COUNT: when NAME was first seen pending, kept while COUNT > 0
+count() { printf '%s\n' "$1" | grep -c . || true; }
+# Each kind's clock is when the package of it pending longest was first seen pending:
+# each package keeps its own first sight ($state/NAME-pending, "package time" lines) while
+# it is pending, in any version. 2026-12-17: one clock for the whole kind, kept while
+# any was pending, never stopped where fixes come out every few days and are installed
+# a day later (the fixes of 12-15 kept every host's clock at 12-08). The clocks move only
+# on what was measured: a run where the upgrade could not be planned knows nothing of the
+# updates, so it keeps them (one transient failure would restart the alert's count).
+since() {  # since NAME LIST: the first sight of the longest pending of LIST; 0 for none
     if [ "$plan_ok" = 1 ]; then
-        if [ "$2" -gt 0 ]; then
-            [ -s "$state/$1-pending-since" ] || echo "$now" > "$state/$1-pending-since"
-        else
-            rm -f "$state/$1-pending-since"
-        fi
+        tmp=$(mktemp "$state/.$1-pending.XXXXXX")
+        printf '%s\n' "$2" | awk -v now="$now" -v kept="$state/$1-pending" '
+            BEGIN { while ((getline line < kept) > 0) { split(line, f, " "); seen[f[1]] = f[2] } }
+            NF && !($1 in done) { done[$1] = 1; print $1, (($1 in seen) ? seen[$1] : now) }' > "$tmp"
+        mv "$tmp" "$state/$1-pending"
+        rm -f "$state/$1-pending-since"  # the one clock of the kind, before 2026-12-17
     fi
-    cat "$state/$1-pending-since" 2>/dev/null || echo 0
+    awk 'NR == 1 || $2 < min { min = $2 } END { print min + 0 }' "$state/$1-pending" 2>/dev/null || echo 0
 }
 # apt plans from the package lists it last fetched, and plans with success from lists
 # of any age: on a host that cannot refresh them the counts above read 0 and apt_ok 1.
@@ -215,6 +222,7 @@ esac
 security_since=$(since security "$security")
 unattended_since=$(since unattended "$unattended")
 all_since=$(since all "$all")
+all=$(count "$all"); security=$(count "$security"); unattended=$(count "$unattended")
 reboot_state
 # One series per installed package; label values escaped as the format requires. source:
 # "local" when no configured source offers the package (a .deb or .rpm installed by hand
@@ -251,13 +259,13 @@ cat > "$tmp" <<METRICS
 os_updates_pending_packages{kind="all"} $all
 os_updates_pending_packages{kind="security"} $security
 os_updates_pending_packages{kind="unattended"} $unattended
-# HELP os_updates_security_pending_since_seconds When security updates were first seen pending (0 = none).
+# HELP os_updates_security_pending_since_seconds When the security update pending longest was first seen pending (0 = none).
 # TYPE os_updates_security_pending_since_seconds gauge
 os_updates_security_pending_since_seconds $security_since
-# HELP os_updates_unattended_pending_since_seconds When security updates unattended upgrades should install (not held back) were first seen pending (0 = none).
+# HELP os_updates_unattended_pending_since_seconds When the security update unattended upgrades should install (not held back) pending longest was first seen pending (0 = none).
 # TYPE os_updates_unattended_pending_since_seconds gauge
 os_updates_unattended_pending_since_seconds $unattended_since
-# HELP os_updates_pending_since_seconds When any update was first seen pending (0 = none).
+# HELP os_updates_pending_since_seconds When the update pending longest was first seen pending (0 = none).
 # TYPE os_updates_pending_since_seconds gauge
 os_updates_pending_since_seconds $all_since
 # HELP os_updates_reboot_required Whether an installed update asks for a reboot.

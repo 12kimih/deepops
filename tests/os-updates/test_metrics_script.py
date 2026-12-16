@@ -1,12 +1,15 @@
-"""os-updates-metrics keeps its "pending since" clock across a run that measured nothing.
+"""os-updates-metrics: its "pending since" clocks, the pending counts and the packages.
 
-The alert counts days since security updates were first seen pending. A run where apt
-could not simulate the upgrade knows nothing about them; resetting the clock there
-restarted the count after every transient apt failure.
+The alerts count days since a security fix was first seen pending. A run where apt could
+not simulate the upgrade knows nothing about them; resetting the clock there restarted
+the count after every transient apt failure. Each package keeps its own first sight: one
+clock for the kind, kept while any was pending, never stopped where fixes come out every
+few days.
 """
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -64,22 +67,35 @@ def environment(bin_, state, run=None, flag=None, lists=None, **stubs):
 
 
 class PendingSinceTests(unittest.TestCase):
+    LIBFOO = "echo 'Inst libfoo (1 Ubuntu:24.04/noble-security [amd64])'\n"
+    LIBBAR = "echo 'Inst libbar (1 Ubuntu:24.04/noble-security [amd64])'\n"
+
     def run_with(self, apt_script):
         env = environment(self.bin, self.state, **{"apt-get": apt_script})
         subprocess.run(["sh", str(SCRIPT), str(self.textfile)], env=env, check=True, capture_output=True)
-        since = self.state / "security-pending-since"
-        return since.read_text().strip() if since.exists() else None
+        prom = (self.textfile / "os-updates.prom").read_text()
+        return int(re.search(r"^os_updates_security_pending_since_seconds (\d+)$", prom, re.M)[1])
 
     def test_the_clock_survives_an_apt_failure_and_ends_when_nothing_is_pending(self):
         with tempfile.TemporaryDirectory() as d:
             self.bin, self.state, self.textfile = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
-            first = self.run_with("echo 'Inst libfoo (1 Ubuntu:24.04/noble-security [amd64])'\n")
-            self.assertIsNotNone(first)
+            first = self.run_with(self.LIBFOO)
+            self.assertGreater(first, 0)
             self.assertEqual(self.run_with("exit 100\n"), first, "an apt failure keeps the clock")
-            self.assertEqual(
-                self.run_with("echo 'Inst libfoo (1 Ubuntu:24.04/noble-security [amd64])'\n"), first
-            )
-            self.assertIsNone(self.run_with("exit 0\n"), "nothing pending ends it")
+            self.assertEqual(self.run_with(self.LIBFOO), first)
+            self.assertEqual(self.run_with("exit 0\n"), 0, "nothing pending ends it")
+
+    def test_the_clock_is_the_longest_pending_package_not_the_kind(self):
+        """2026-12-17: unattended-upgrades installed each day's fixes the next morning,
+        new ones came out meanwhile, and the one clock of the kind stayed at 12-08 on
+        every host: the alert said fixes waited nine days that waited one."""
+        with tempfile.TemporaryDirectory() as d:
+            self.bin, self.state, self.textfile = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
+            self.run_with(self.LIBFOO)
+            for kept in self.state.glob("*-pending*"):  # libfoo was first seen a week ago
+                kept.write_text(kept.read_text().replace(kept.read_text().split()[-1], "1000"))
+            self.assertEqual(self.run_with(self.LIBFOO + self.LIBBAR), 1000, "the oldest pending")
+            self.assertGreater(self.run_with(self.LIBBAR), 1000, "libfoo installed: libbar's own sight")
 
 
 class ListsTests(unittest.TestCase):
