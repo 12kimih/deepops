@@ -290,7 +290,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | netplan | netplan.io | `ubuntu-24.04` | 10 requirements | `try-rollback` (os-base N1, 2027-01-05 other)<br>`state-virtual-devices` (os-base N4, 2027-01-05 other)<br>`verify-revert` (os-base N5, 2027-01-05 other)<br>`arm-first-collect` (os-base N2, 2027-01-05 other)<br>`one-host-at-a-time` (os-base N3, 2027-01-05 other)<br>`reconfigure-blip` (cannot verify: networkctl(1) does not say whether reconfigure drops a link's addresses for a moment, 2027-01-05 other) |
 | nfs | NFS server (nfs-kernel-server) | `ubuntu-24.04` | 16 requirements | `thread-signal` (storage N2 unverified claim, 2027-01-05 other)<br>`thread-memory` (storage N3 unverified claim, 2027-01-05 other)<br>`dirty-removal` (storage N5, 2027-01-05 other)<br>`oneshot-restart` (storage N1, 2027-01-05 other)<br>`network-tuning` (storage N4 unverified claim, 2027-01-05 other) |
 | nfs_client | NFS client (nfs-common) | `ubuntu-24.04, rocky-9, rocky-10` | 5 requirements | `no-automount-home` (storage N8 unverified claim, 2027-01-05 other) |
-| nfsd_usage | bpftrace | `ubuntu-24.04` | 5 requirements |  |
+| nfsd_usage | bpftrace | `ubuntu-24.04` | 6 requirements |  |
 | nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements | `no-proxy` (containers N1, parked other) |
 | nhc | LBNL Node Health Check | `1.5.1` | 5 requirements | `cycle-claim` (scheduler S13 unverified claim, 2027-01-05 other) |
 | node_exporter | node_exporter | `v1.13.1` | 8 requirements | `tmpfiles-order-claim` (monitoring node_exporter unverified claim (tmpfiles ordering), 2027-01-05 other) |

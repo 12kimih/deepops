@@ -10,8 +10,12 @@
 // - fh_verify checks the file handle each operation works on; its superblock's device
 //   is the export's filesystem. The request is counted under the last one it verified
 //   (a COMPOUND's operations work on one export in practice), 0 where none.
-// - nfsd_iter_read and nfsd_splice_read return the bytes read in *count; nfsd_vfs_write
-//   the bytes written in *cnt; nfsd_commit flushes a range (fs/nfsd/vfs.c).
+// - The tracepoints nfsd_read_io_done and nfsd_write_io_done fire once a read (iter or
+//   splice, every version) or a write has its bytes: (rqstp, fhp, offset, len)
+//   (fs/nfsd/trace.h nfsd_io_class). Taken raw, they give the request itself, which the
+//   tracepoint's own fields do not. Not the functions' kretfunc: nfsd_iter_read and
+//   nfsd_vfs_write take 7 and 8 arguments, more than bpftrace 0.20 attaches to.
+//   nfsd_commit flushes a range (fs/nfsd/vfs.c).
 // - rq_addr is the client's sockaddr: a sockaddr_in (family 2, AF_INET) holds the
 //   address at byte 4, in network order.
 // Maps keyed by [the IPv4 address's 4 bytes read as a u32 (0: not IPv4), uid, device].
@@ -29,39 +33,25 @@ kretfunc:nfsd:fh_verify
 	@dev[tid] = args.fhp->fh_dentry->d_sb->s_dev;
 }
 
-kretfunc:nfsd:nfsd_iter_read
-/retval == 0/
+rawtracepoint:nfsd_read_io_done
 {
-	$r = args.rqstp;
+	$r = (struct svc_rqst *)arg0;
 	$sa = (uint64)$r + offsetof(struct svc_rqst, rq_addr);
 	$a = *(uint16 *)$sa == 2 ? *(uint32 *)($sa + 4) : (uint32)0;
 	$u = $r->rq_cred.cr_uid.val;
-	$d = args.fhp->fh_dentry->d_sb->s_dev;
-	@read_bytes[$a, $u, $d] = sum(*args.count);
+	$d = ((struct svc_fh *)arg1)->fh_dentry->d_sb->s_dev;
+	@read_bytes[$a, $u, $d] = sum(arg3);
 	@reads[$a, $u, $d] = count();
 }
 
-kretfunc:nfsd:nfsd_splice_read
-/retval == 0/
+rawtracepoint:nfsd_write_io_done
 {
-	$r = args.rqstp;
+	$r = (struct svc_rqst *)arg0;
 	$sa = (uint64)$r + offsetof(struct svc_rqst, rq_addr);
 	$a = *(uint16 *)$sa == 2 ? *(uint32 *)($sa + 4) : (uint32)0;
 	$u = $r->rq_cred.cr_uid.val;
-	$d = args.fhp->fh_dentry->d_sb->s_dev;
-	@read_bytes[$a, $u, $d] = sum(*args.count);
-	@reads[$a, $u, $d] = count();
-}
-
-kretfunc:nfsd:nfsd_vfs_write
-/retval == 0/
-{
-	$r = args.rqstp;
-	$sa = (uint64)$r + offsetof(struct svc_rqst, rq_addr);
-	$a = *(uint16 *)$sa == 2 ? *(uint32 *)($sa + 4) : (uint32)0;
-	$u = $r->rq_cred.cr_uid.val;
-	$d = args.fhp->fh_dentry->d_sb->s_dev;
-	@written_bytes[$a, $u, $d] = sum(*args.cnt);
+	$d = ((struct svc_fh *)arg1)->fh_dentry->d_sb->s_dev;
+	@written_bytes[$a, $u, $d] = sum(arg3);
 	@writes[$a, $u, $d] = count();
 }
 
