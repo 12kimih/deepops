@@ -100,8 +100,9 @@
   notify: Restart fail2ban
 
 # fail2ban starts no jail at all while one jail's log is missing ("Have not found any log
-# file"), and this play can run before the gateway's: the log is made as nginx's package
-# makes it (its log rotation: create 0640 www-data adm).
+# file"), and this play can run before the gateway's: an empty log is made where there is
+# none, root's, since nginx's own account comes with its package (nginx opens its logs as
+# root; its log rotation gives the later ones their owner). One that is there stays as it is.
 - name: Prepare the web jail's log
   when: fail2ban_web_log | length > 0
   block:
@@ -112,14 +113,57 @@
         mode: "0755"
 
     - name: Make the log
-      ansible.builtin.file:
-        path: "{{ fail2ban_web_log }}"
-        state: touch
-        owner: www-data
+      ansible.builtin.copy:
+        dest: "{{ fail2ban_web_log }}"
+        content: ""
+        force: false
+        owner: root
         group: adm
         mode: "0640"
-        access_time: preserve
-        modification_time: preserve
+
+# The bans outlive a restart in fail2ban's database, so they outlive a reboot only where
+# the database does (fail2ban_state_dir).
+- name: Set where fail2ban keeps its database
+  ansible.builtin.copy:
+    dest: "{{ fail2ban_state_conf }}"
+    content: |
+      # Managed by roles/fail2ban.
+      [DEFAULT]
+      dbfile = {{ fail2ban_state_dir }}/fail2ban.sqlite3
+    owner: root
+    group: root
+    mode: "0644"
+  when: fail2ban_state_moved | bool
+  notify: Restart fail2ban
+
+# The disk may be missing (its mount is nofail): then the directory is made in its place
+# and fail2ban bans all the same.
+- name: Wait for the database's disk before fail2ban starts
+  systemd_dropin:
+    path: "{{ fail2ban_state_unit }}"
+    content: |
+      # Managed by roles/fail2ban.
+      [Unit]
+      After=local-fs.target
+
+      [Service]
+      ExecStartPre=/usr/bin/mkdir -p -m 0700 {{ fail2ban_state_dir }}
+  when: fail2ban_state_moved | bool
+  notify: Restart fail2ban
+
+- name: Leave the database's place to the package
+  ansible.builtin.file:
+    path: "{{ fail2ban_state_conf }}"
+    state: absent
+  when: not fail2ban_state_moved | bool
+  notify: Restart fail2ban
+
+- name: Leave the unit to the package
+  systemd_dropin:
+    path: "{{ fail2ban_state_unit }}"
+    state: absent
+  when: not fail2ban_state_moved | bool
+  notify: Restart fail2ban
 
 # The mark before the profile, the profile before the jail reads the marks: PAM runs the
 # mark at the first login after the profile is on.

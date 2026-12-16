@@ -59,8 +59,8 @@ def strings(node):
 
 def units():
     """(where, text) of every whole service unit deepops writes: its templates, and the
-    units a role writes from YAML (a [Unit] and a [Service] section; a drop-in has no
-    [Unit])."""
+    units a role writes from YAML (a [Unit] section and an ExecStart; a drop-in has no
+    ExecStart of its own)."""
     for path in tracked("roles/*/templates/*.service.j2"):
         yield str(path.relative_to(ROOT)), path.read_text()
     for path in tracked(
@@ -70,7 +70,7 @@ def units():
         if "/molecule/" in str(path) or "[Service]" not in source:
             continue
         for n, text in enumerate(strings(yaml.safe_load(source))):
-            if "[Unit]" in text and "[Service]" in text:
+            if "[Unit]" in text and re.search(r"^\s*ExecStart=.", text, re.M):
                 yield f"{path.relative_to(ROOT)}#{n}", text
 
 

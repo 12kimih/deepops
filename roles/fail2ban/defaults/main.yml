@@ -25,6 +25,15 @@ fail2ban_deb_checksum: "sha256:3510ee97a0a3cfdf4c1d7dcaeb15a36a1f7aaf6a488f18373
 #   fail2ban_settings: {bantime: 1h, bantime.increment: true, bantime.maxtime: 1w, findtime: 1h, maxretry: 4}
 fail2ban_settings: {}
 
+# The directory of fail2ban's database, which carries the bans over a restart and a reboot.
+# The package's, but on a node whose root filesystem is in memory (its image is built
+# here) and whose own disk holds its temporary directories (roles/local_tmp), that disk:
+# a reboot otherwise let every banned address in again.
+fail2ban_state_dir: >-
+  {{ local_disk_uses.local_tmp.root ~ '/fail2ban'
+     if deepops_image_build | bool and (deepops_components | default({})).get('local_tmp') == 'present'
+     else '/var/lib/fail2ban' }}
+
 # Whether the sshd jail counts a connection that ran out of MaxAuthTries. An SSH agent
 # offers its keys one after another: each refused key is "Failed publickey" for a valid
 # user, which the filter's publickey parameter (nofail, its default) never counts, but an
