@@ -5,7 +5,11 @@
 The package reaches every host before the role that rewrites its config, so the new tool
 refused gpu8's config, still written with them, and cluster-tools.yml stopped there. This
 compares each tool's accepted keys with those of the commit the change goes onto: a key
-accepted there must still be, or be retired, or have been retired for RETIRED_KEEP_DAYS."""
+accepted there must still be, or be retired, or have been retired for RETIRED_KEEP_DAYS.
+
+The other way round it stopped a controller on 2026-12-16: the bill's config needed a new
+key (energy) the one written before did not have. A key a tool did not know there is
+optional, with the default that keeps what the older config meant."""
 
 import ast
 import datetime
@@ -24,7 +28,9 @@ from cluster_tools import config  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from repo_scan import tracked  # noqa: E402
 
-NAMES = ("CONFIG_KEYS", "CONFIG_OPTIONAL", "CONFIG_RETIRED")
+# A tool's config, and a section of one a module of its own reads (usage_bill: bill).
+NEEDED = ("CONFIG_KEYS", "KEYS")
+NAMES = (*NEEDED, "CONFIG_OPTIONAL", "OPTIONAL", "CONFIG_RETIRED")
 
 
 def schema(source):
@@ -52,6 +58,12 @@ def schema(source):
 
 def accepted(found):
     return set().union(*(found.get(n, {}) for n in NAMES))
+
+
+def newly_needed(before, after):
+    """Keys AFTER cannot do without and BEFORE did not know: no config written until now
+    has them."""
+    return sorted(set().union(*(after.get(n, {}) for n in NEEDED)) - accepted(before))
 
 
 def lost_keys(before, after, today):
@@ -87,7 +99,8 @@ def base_commit():
 
 
 def tools():
-    return [ROOT / p for p in sorted(tracked(f"{PACKAGE}/*.py")) if "CONFIG_KEYS" in (ROOT / p).read_text()]
+    found = [ROOT / p for p in sorted(tracked(f"{PACKAGE}/*.py"))]
+    return [p for p in found if any(schema(p.read_text()).get(n) for n in NEEDED)]
 
 
 class Reader(unittest.TestCase):
@@ -157,6 +170,25 @@ class History(unittest.TestCase):
             for key, why in lost_keys(schema(before), schema(path.read_text()), today):
                 offenders.append(f"{path.name}: {key}: {why}")
         self.assertEqual(offenders, [], f"keys a deployed config may still hold (base {base[:10]})")
+
+    def test_no_tool_needs_a_key_no_config_has_yet(self):
+        base = base_commit()
+        if base is None:
+            self.skipTest("no origin/main history here (scripts/push.sh and CI have it)")
+        offenders = []
+        for path in tools():
+            before = git("show", f"{base}:{path.relative_to(ROOT).as_posix()}")
+            if before is None:
+                continue  # a tool new since the base: its config comes with it
+            offenders += [
+                f"{path.name}: {key}" for key in newly_needed(schema(before), schema(path.read_text()))
+            ]
+        self.assertEqual(offenders, [], "optional, with a default, while older configs lack it")
+
+    def test_a_new_key_is_caught_only_where_it_is_needed(self):
+        before = {"KEYS": {"dir": None}}
+        self.assertEqual(newly_needed(before, {"KEYS": {"dir": None, "energy": None}}), ["energy"])
+        self.assertEqual(newly_needed(before, {"KEYS": {"dir": None}, "OPTIONAL": {"energy": ""}}), [])
 
     def test_it_would_have_caught_the_burst_keys(self):
         before, after = (

@@ -54,7 +54,8 @@ from .files import write_atomic
 NUMBER = (int, float)
 KEYS = {"recipients": list, "start_day": int, "rates": dict, "currency": str, "groups": dict,
         "group_title": str, "exclude": list, "admin_groups": list, "smtp": dict, "sender": str,
-        "dir": str, "energy": str}  # fmt: skip
+        "dir": str}  # fmt: skip
+OPTIONAL = {"energy": ""}  # what a config written before the key had, by its default
 UNASSIGNED = "(미지정)"
 # Slurm's word for a time it does not know (a job that never started): NO_VAL.
 UNSET_TIMES = (0, 0xFFFFFFFE, 0xFFFFFFFF)
@@ -71,6 +72,10 @@ def check(bill, where):
     for key, kind in KEYS.items():
         if not isinstance(bill.get(key), kind):
             raise ConfigError(f"{where}: bill.{key} is missing or not a {kind.__name__}")
+    bill = {**OPTIONAL, **bill}
+    for key, default in OPTIONAL.items():
+        if not isinstance(bill[key], type(default)):
+            raise ConfigError(f"{where}: bill.{key} is not a {type(default).__name__}")
     if not bill["recipients"] or not all(isinstance(r, str) and "@" in r for r in bill["recipients"]):
         raise ConfigError(f"{where}: bill.recipients are mail addresses, at least one")
     if not 1 <= bill["start_day"] <= 28:
