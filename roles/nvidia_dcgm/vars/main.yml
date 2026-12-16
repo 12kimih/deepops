@@ -20,3 +20,9 @@ dcgm_effective_state: >-
      else 'kept' if ansible_facts.ansible_local.gpus.count is not defined
      else 'present' if ansible_facts.ansible_local.gpus.count | int > 0
      else 'absent' }}
+# Wanted here, on a host without GPUs: nothing to install, and the record says so
+# (component_record tasks_from: nothing), or the host counts as never deployed for ever.
+dcgm_without_gpus: "{{ dcgm_state == 'present' and dcgm_effective_state == 'absent' }}"
+dcgm_recorded_as_nothing: >-
+  {{ 'dcgm' in (component_record_read.components | default({}))
+     and 'dcgm' not in (component_record_read['items'] | default({})).values() | flatten }}

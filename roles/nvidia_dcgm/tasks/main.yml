@@ -13,9 +13,25 @@
   register: dcgm_dgx_release
   when: dcgm_state != 'kept'
 
-# What this host converges to (vars/main.yml: a host without GPUs to absent).
+- name: Read the component record
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
+  when: dcgm_without_gpus | bool
+
+# What this host converges to (vars/main.yml: a host without GPUs to absent, until the
+# record says it has nothing of DCGM).
 - name: "Make DCGM {{ dcgm_effective_state }}"
   ansible.builtin.include_tasks: "{{ dcgm_effective_state }}.yml"
   when:
     - dcgm_state != 'kept'
     - dcgm_effective_state in ['present', 'absent']
+    - not (dcgm_without_gpus | bool and dcgm_recorded_as_nothing | bool)
+
+- name: Record a host without GPUs as having nothing to install
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: nothing
+  vars:
+    component_record_name: dcgm
+  when: dcgm_without_gpus | bool
