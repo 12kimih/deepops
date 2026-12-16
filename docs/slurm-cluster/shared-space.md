@@ -47,23 +47,40 @@ systemd unit running as `shared`, at a low CPU priority, into
   where, the size, the checksums, when it came and the uses people recorded.
 - Never on `/scratch`: the shared data is kept, the scratch space is cleaned.
 
-**What someone already has.** A dataset or model from the Hugging Face Hub in a person's
-home becomes shared data without a second download, when they ask for it. An
-administrator writes the publisher's list of one revision and moves the files it names:
+**What someone already has.** Published data in a person's home becomes shared data
+without a second download, when they ask for it: only what was published, as it was
+published; what they made from it (renders, features, their own records) stays theirs.
+An administrator writes the manifest of the publication, with the strongest proof the
+publisher gives of each file (`scripts/deepops/data_manifest.py`), and moves the files it
+names:
 
 ```sh
-uv run scripts/deepops/hub_manifest.py datasets/OWNER/NAME > /var/tmp/manifest.json
-sudo cluster-shared-data /etc/cluster-tools/shared-data.json adopt datasets NAME /home/<login>/<folder> /var/tmp/manifest.json <login>
+uv run scripts/deepops/data_manifest.py hub datasets/OWNER/NAME > /var/tmp/manifest.json    # the Hugging Face Hub
+uv run scripts/deepops/data_manifest.py url https://HOST/PATH/FILE > /var/tmp/manifest.json # one file over https (S3)
+uv run scripts/deepops/data_manifest.py files https://PAGE FILE... > /var/tmp/manifest.json # behind a sign-in or a form
+sudo cluster-shared-data /etc/cluster-tools/shared-data.json adopt datasets NAME /home/<login>/<folder> /var/tmp/manifest.json <login> [--part]
 ```
 
-- `<folder>` is a whole download (`hf download --local-dir`): every published file at its
-  published path, of its published size, or nothing moves.
-- The move is a rename: at once, whatever the size. The folder is then the repository as
-  published, so `load_dataset("/home/shared/datasets/NAME")` reads it as the Hub's.
-- A link stays where each file was, and whatever else is in the folder (the download's
-  cache, unpacked files) stays the person's.
+| Source | Proof of each file | What verify proves |
+|---|---|---|
+| `hub` | git's name for it (the LFS pointer's, which holds the sha256) | The copy is the publisher's, byte for byte |
+| `url` | Its S3 ETag (the MD5, or the MD5 of its parts' MD5s and their count) | The same, where the server is S3; another server's ETag proves nothing and the file counts as `files` |
+| `files` | None: the publisher gives no checksum | Its sha256 is recorded, and a zip archive's members pass their own CRC-32s (a copy cut short or changed fails them) |
+
+- `<folder>` holds each file at its published path (a Hub download's `--local-dir`, or the
+  folder the file was downloaded into), of its published size, a plain file of the
+  person's with no second name; otherwise nothing moves.
+- `--part` takes the published files the folder has and leaves the rest out: a selection
+  of a large publication (a training set's objects out of a whole repository). The entry
+  records how many the publication has (`of`); a file the folder has that is not as
+  published still stops the run.
+- The move is a rename: at once, whatever the size. The folder is then the publication as
+  published (`load_dataset("/home/shared/datasets/NAME")` reads a Hub dataset as the Hub's).
+- A link stays where each file was, so what its owner runs goes on, and whatever else is
+  in the folder stays the person's.
 - A unit of its own (`shared-data-datasets-NAME`) then reads every file, at 192 MiB/s at
-  most, and compares it with what was published; the ledger's `verified` says the result.
+  most, and checks it against its proof; the ledger's `verified` says the result and how
+  many files had no proof but their own (`unproved`).
 - A gated repository's terms hold for everyone who reads the copy.
 
 **The budget.** `shared_space_data_budget` (16T) covers all the data directories

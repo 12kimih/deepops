@@ -9,9 +9,10 @@
         remove KIND NAME                         its directory and its entry go
     cluster-shared-data CONFIG.json download KIND NAME
                                                (the writer; fetch starts it as a unit)
-    cluster-shared-data CONFIG.json adopt KIND NAME SOURCE MANIFEST REQUESTER
+    cluster-shared-data CONFIG.json adopt KIND NAME SOURCE MANIFEST REQUESTER [--part]
                                                (root, an administrator) what REQUESTER
-                                                already has below SOURCE, moved here
+                                                already has below SOURCE, moved here; with
+                                                --part, the published files it has
                                                 (cluster_tools.shared_data_adopt)
     cluster-shared-data CONFIG.json verify KIND NAME
                                                (the writer; adopt starts it as a unit)
@@ -511,34 +512,36 @@ def manifest_of(cfg, kind, name):
     return os.path.join(os.path.dirname(cfg["ledger"]), f"{kind}-{name}.manifest.json")
 
 
-def adopt(cfg, kind, name, source, manifest, requester, now, start=None, writer=None):
-    """What REQUESTER has below SOURCE of the published MANIFEST becomes the entry
-    KIND/NAME (shared_data_adopt), recorded as theirs; its contents are then read and
-    compared by a unit of its own (verify)."""
-    where = path_of(cfg, kind, name)
+def adopt(cfg, kind, name, source, manifest, requester, now, part=False, start=None, writer=None):
+    """What REQUESTER has below SOURCE of the published MANIFEST (with PART, the part of
+    it SOURCE has) becomes the entry KIND/NAME (shared_data_adopt), recorded as theirs;
+    its contents are then read and compared by a unit of its own (verify)."""
+    where, partial = path_of(cfg, kind, name), partial_of(cfg, kind, name)
     if not logins.valid(requester):
         raise Error(f"not a login: {requester!r}")
-    doc = shared_data_adopt.load_manifest(manifest)
-    size = sum(f["size"] for f in doc["files"].values())
     if writer is None:
         account = pwd.getpwnam(cfg["writer"])
         writer = (account.pw_uid, account.pw_gid)
+    published = shared_data_adopt.load_manifest(manifest)
     settle(cfg, now)
     used = sum(measured(cfg, read_ledger(cfg), now - MEASURED_WITHIN).values())
     with ledger(cfg) as entries:
+        entry = entries.get(f"{kind}/{name}")
+        if (entry and entry.get("state") != "failed") or os.path.lexists(where):
+            raise Error(f"{kind}/{name} exists already")
+        doc = shared_data_adopt.survey(where, partial, source, published, requester, writer, part)
+        size = sum(f["size"] for f in doc["files"].values())
         coming = sum(e.get("max_bytes", 0) for e in entries.values() if e.get("state") == "fetching")
         if used + coming + size > cfg["budget"]:
             raise Error(
                 f"{size} bytes do not fit the budget ({used} used, {coming} coming, of {cfg['budget']})"
             )
-        entry = entries.get(f"{kind}/{name}")
-        if (entry and entry.get("state") != "failed") or os.path.lexists(where):
-            raise Error(f"{kind}/{name} exists already")
-        moved = shared_data_adopt.adopt(where, partial_of(cfg, kind, name), source, doc, requester, writer)
+        moved = shared_data_adopt.adopt(where, partial, source, doc, requester, writer)
         kept = manifest_of(cfg, kind, name)
         write_atomic(kept, json.dumps(doc) + "\n")
         entries[f"{kind}/{name}"] = {"kind": kind, "name": name, "url": doc["url"], "revision": doc["revision"],
                                      "sha256": "-", "max_bytes": size, "bytes": size, "files": moved["files"],
+                                     **({"of": doc["of"]} if "of" in doc else {}),
                                      "requester": requester, "asked": int(now), "ended": int(now),
                                      "state": "done"}  # fmt: skip
     try:
@@ -550,7 +553,8 @@ def adopt(cfg, kind, name, source, manifest, requester, now, start=None, writer=
 
 def verify(cfg, kind, name, now=time.time, pace=None):
     """An adopted entry's files read and compared with what was published (as the writer);
-    the ledger gets "verified": {"files", "bad", "at"}. A file that differs is an Error."""
+    the ledger gets "verified": {"files", "bad", "unproved", "at"}. A file that differs or
+    fails its own checks is an Error."""
     where, kept = path_of(cfg, kind, name), manifest_of(cfg, kind, name)
     doc = shared_data_adopt.load_manifest(kept)
     pace = pace or shared_data_adopt.pacer(shared_data_adopt.VERIFY_RATE)
@@ -560,7 +564,8 @@ def verify(cfg, kind, name, now=time.time, pace=None):
             entries[f"{kind}/{name}"]["verified"] = {**found, "at": int(now())}
     if found["bad"]:
         raise Error(
-            f"{kind}/{name}: {len(found['bad'])} files differ from what was published: {found['bad'][:5]}"
+            f"{kind}/{name}: {len(found['bad'])} files differ from what was published or fail their own checks: "
+            f"{found['bad'][:5]}"
         )
     return {"verified": f"{kind}/{name}", "files": found["files"]}
 
@@ -734,6 +739,8 @@ def serve(cfg, original, now):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    part = argv[1:2] == ["adopt"] and argv[-1:] == ["--part"]
+    argv = argv[:-1] if part else argv
     ops = {("serve", 0), ("metrics", 0), ("download", 2), ("verify", 2), ("adopt", 5)}
     if len(argv) < 2 or (argv[1], len(argv) - 2) not in ops:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
@@ -746,7 +753,7 @@ def main(argv=None):
         elif argv[1] == "download":
             result = download(cfg, *argv[2:])
         elif argv[1] == "adopt":
-            result = adopt(cfg, *argv[2:], time.time())
+            result = adopt(cfg, *argv[2:], time.time(), part)
         elif argv[1] == "verify":
             result = verify(cfg, *argv[2:])
         else:
