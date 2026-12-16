@@ -4946,10 +4946,19 @@ tests:
             value: 2200
 
   # n1 should have 8 GPUs (Slurm) and Prometheus has no DCGM target there; n2 has one
-  # (down: ExporterDown's), n3 has no GPUs.
+  # (down: ExporterDown's), n3 has no GPUs. n4's GPUs were seen, then it left this
+  # Prometheus' watch altogether (2026-12-14: each server came to watch only itself):
+  # no longer this one's to miss.
   - name: a GPU host Prometheus scrapes no DCGM exporter on warns
     interval: 1m
     input_series:
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n4", instance="n4:9400", gpu="0"}'
+        values: '40x1'
+      - series: 'up{module="dcgm-exporter", host="n4", instance="n4:9400"}'
+        values: '1x1'
+      - series: 'up{module="node-exporter", host="n4", instance="n4:9100"}'
+        values: '1x1'
+
       - series: 'slurm_gpu_configured{host="m", instance="m:9100", node="n1", gpu_type="h100"}'
         values: '8x40'
       - series: 'slurm_gpu_configured{host="m", instance="m:9100", node="n2", gpu_type="h100"}'
@@ -4964,7 +4973,7 @@ tests:
       - eval_time: 20m
         alertname: GpuMetricsMissing
         exp_alerts: []
-      - eval_time: 35m
+      - eval_time: 38m  # n4 gone from the watch since 6m: past the 30m, never named
         alertname: GpuMetricsMissing
         exp_alerts:
           - exp_labels: {severity: warning, host: n1}

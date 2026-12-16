@@ -40,7 +40,9 @@ groups:
       # Counted against the most the host reported in 7 days and against what Slurm has
       # configured (its whole GPUs: a MIG type counts parts), so a lost GPU does not
       # resolve by itself on the eighth day; while its exporter answers (a dead exporter
-      # is ExporterDown's), so a host whose GPUs all vanish counts too.
+      # is ExporterDown's), so a host whose GPUs all vanish counts too. Only of a host
+      # this Prometheus scrapes now: one taken out of its watch (a scope that became
+      # each host its own, 2026-12-14) is no longer its to miss.
       - record: host:gpus_expected:max
         expr: |
           max by (host) (
@@ -50,6 +52,7 @@ groups:
               sum by (node) (slurm_gpu_configured{gpu_type!~"[0-9]+g[.].*"}), "host", "$1", "node", "(.+)"
             )
           )
+          and on (host) max by (host) (up)
       - alert: GpuMissing
         expr: |
           (
