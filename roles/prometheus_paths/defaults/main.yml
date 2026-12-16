@@ -5,6 +5,8 @@
 prometheus_config_dir: /etc/prometheus
 prometheus_cfg_endpoint_dir: "{{ prometheus_config_dir }}/endpoints"
 prometheus_port: 9090
+# The Docker volume of its data directory (roles/record_archive reads its blocks).
+prometheus_docker_volume_name: deepops_prometheus_metrics
 # What one monitoring stack (Prometheus, Alertmanager, Grafana) watches: cluster, every
 # host, from the first host the prometheus component is on; host, its own host alone, on
 # every host it is on (servers people use each apart, each with its own Grafana and

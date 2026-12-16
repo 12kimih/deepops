@@ -191,3 +191,11 @@ slurm_job_submit_policy:
   gpu_partition_qos: ""
   qos_licenses: {}
   gpus_per_node_by_qos: {}
+
+# How long the accounting database keeps its records, in months, every kind alike (jobs,
+# their steps, node events, reservations, suspensions, changes, usage): slurmdbd purges
+# what is older each month, archiving it first into slurm_db_archive_dir, which `sacctmgr
+# archive load` reads back (slurmdbd.conf(5) Purge*After, Archive*). 0 keeps everything,
+# Slurm's default. roles/record_archive copies the archive to a larger disk.
+slurm_db_keep_months: 0
+slurm_db_archive_dir: /var/spool/slurmdbd-archive

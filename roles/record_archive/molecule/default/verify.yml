@@ -1,0 +1,36 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timer
+      ansible.builtin.systemd_service:
+        name: record-archive.timer
+      register: record_archive_test_timer
+
+    - name: The timer is enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - record_archive_test_timer.status.UnitFileState == 'enabled'
+          - record_archive_test_timer.status.ActiveState == 'active'
+
+    - name: Run it twice
+      ansible.builtin.command:
+        argv: [/usr/local/sbin/record-archive, /etc/record-archive.json]
+      changed_when: false
+      register: record_archive_test_runs
+      loop: [1, 2]
+
+    - name: Read the copy
+      ansible.builtin.command:
+        argv: [zcat, /srv/records/logs/n1/2026-01-02/syslog.log.gz]
+      changed_when: false
+      register: record_archive_test_copy
+
+    - name: The first run kept the day and the second had nothing to do
+      ansible.builtin.assert:
+        that:
+          - "'logs: 1 kept' in record_archive_test_runs.results[0].stdout"
+          - "'logs: 0 kept' in record_archive_test_runs.results[1].stdout"
+          - record_archive_test_copy.stdout == 'a line'

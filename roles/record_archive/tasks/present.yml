@@ -1,0 +1,84 @@
+---
+- name: Check the archive has a place
+  ansible.builtin.assert:
+    that: record_archive_dir is match('/')
+    fail_msg: "record_archive_dir names the directory the records are kept in: set it, or turn slurm_enable_record_archive off."
+    quiet: true
+
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: record_archive
+    component_record_action: begin
+    component_record_items: "{{ record_archive_items }}"
+
+# Docker says where a volume's files are; the path is no interface of its own.
+- name: Find Prometheus' data directory
+  ansible.builtin.command:
+    argv: [docker, volume, inspect, --format, "{{ '{{' }}.Mountpoint{{ '}}' }}", "{{ prometheus_docker_volume_name }}"]
+  register: _record_archive_volume
+  changed_when: false
+  check_mode: false
+  when: _record_archive_has.metrics | bool
+
+# The program is cluster_tools.record_archive, shipped with the library it imports.
+- name: Install the record archive command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ record_archive_command }}"
+      module: cluster_tools.record_archive
+
+# The logs say who logged in from where, the accounting who ran what.
+- name: Create the archive directory
+  ansible.builtin.file:
+    path: "{{ record_archive_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# The program's own check refuses a setting it cannot use, so the deploy fails, not the
+# night's run.
+- name: Write the record archive configuration
+  ansible.builtin.copy:
+    dest: "{{ record_archive_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ record_archive_settings | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.record_archive %s"
+
+- name: Record the record archive configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: record_archive, module: cluster_tools.record_archive, file: "{{ record_archive_config }}", playbook: playbooks/slurm-cluster/record-archive.yml}
+
+- name: Install the service and its daily timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [record-archive.service, record-archive.timer]
+
+- name: Enable the daily timer
+  systemd_unit:
+    name: record-archive.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: record_archive
+    component_record_action: present
+    component_record_items: "{{ record_archive_items }}"

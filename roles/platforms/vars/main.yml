@@ -137,6 +137,7 @@ deepops_platforms:
       - raid_metrics
       - raid_policy
       - rdma_core
+      - record_archive
       - rolling_updates
       - root_access
       - rsyslog_client

@@ -87,6 +87,9 @@ energy_ledger_group_attribute: ""
 # docs/slurm-cluster/status-mail.md). Needs the monitoring stack, status_mail_recipients
 # and the mail server below (cluster_mail_smtp_host).
 slurm_enable_status_mail: false
+# What Prometheus, the log server and slurmdbd delete by age or size, compressed into
+# record_archive_dir first (roles/record_archive, docs/slurm-cluster/record-archive.md).
+slurm_enable_record_archive: false
 # iocost on the NFS server's disks, by cgroup weight, from a measured model per mount
 # (roles/io_fairness; needs io_fairness_models, docs/slurm-cluster/io-fairness.md)
 slurm_enable_io_fairness: false

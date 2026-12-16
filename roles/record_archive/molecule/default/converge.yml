@@ -1,0 +1,30 @@
+---
+# As its playbook runs it: a play role, its dependencies' variables public. The host is
+# the log server of its inventory (molecule.yml) and has a day of logs old enough.
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    record_archive_dir: /srv/records
+  pre_tasks:
+    - name: Create a client's day
+      ansible.builtin.file:
+        path: /var/log/deepops-hosts/n1/2026-01-02
+        state: directory
+        mode: "0755"
+
+    - name: Write the day's log
+      ansible.builtin.copy:
+        dest: /var/log/deepops-hosts/n1/2026-01-02/syslog.log
+        content: "a line\n"
+        mode: "0644"
+
+    - name: Date it
+      ansible.builtin.file:
+        path: /var/log/deepops-hosts/n1/2026-01-02/syslog.log
+        state: touch
+        modification_time: "202601022359.00"
+        access_time: "202601022359.00"
+        mode: "0644"
+  roles:
+    - role: record_archive

@@ -327,6 +327,12 @@ slurm_ha_state_save_location: "/sw/slurm"
 #status_mail_schedule: "*-*-* 09:00:00"
 #status_mail_mounts: [/]
 
+# What Prometheus, the log server and slurmdbd delete by age or size, compressed onto a
+# larger disk first, for good (roles/record_archive, docs/slurm-cluster/record-archive.md).
+#slurm_enable_record_archive: false
+#record_archive_dir: /data/admin/records  # example
+#record_archive_schedule: "*-*-* 04:40:00"
+
 # The mail server every mail of the cluster goes through (the usage bill, the status
 # mail). security: starttls, ssl or none; a login needs one of the first two. Vault the
 # password (scripts/deepops/vault_set.py). sender is the From line ("": the login).

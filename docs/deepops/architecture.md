@@ -253,6 +253,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── raid_metrics
 │   ├── raid_policy
 │   ├── rdma_core
+│   ├── record_archive
 │   ├── recorded_files
 │   ├── restart_due
 │   ├── retired_settings

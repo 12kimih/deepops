@@ -1,0 +1,28 @@
+---
+# record_archive -- the records a service deletes by age or size, compressed onto a larger
+# disk first (cluster_tools.record_archive; docs/slurm-cluster/record-archive.md):
+# Prometheus's finished blocks, the job records slurmdbd purges, and the hosts' logs the
+# log server keeps for a while. Each host archives the ones it keeps itself. Nothing is
+# deleted, in the archive or at the source: the disk's size is the site's to watch.
+#
+# A run that fails leaves its unit failed until the next one: HostSystemdUnitFailed names it.
+
+# present or absent (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components. The archive itself always stays.
+record_archive_state: present
+
+# The archive: a directory on a filesystem with room, readable by root alone. Made by the
+# deploy only; a run that finds it missing (its filesystem not mounted) fails.
+record_archive_dir: ""
+# When it runs (systemd OnCalendar).
+record_archive_schedule: "*-*-* 04:40:00"
+# How old a record is before it is kept, in days. Prometheus merges its blocks into ones
+# of a tenth of its retention, at most 31 days, so one 31 days old is never written again
+# (prometheus.io, Storage: Compaction); a retention that ends sooner needs less here, past
+# that tenth.
+record_archive_metrics_age_days: 31
+record_archive_logs_age_days: 2
+record_archive_accounting_age_days: 1
+
+record_archive_command: /usr/local/sbin/record-archive
+record_archive_config: /etc/record-archive.json

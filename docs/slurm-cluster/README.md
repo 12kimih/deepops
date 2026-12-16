@@ -306,6 +306,10 @@ Each job's energy, and each lab's share of the cluster's over a month, can be ke
 daily ledger beside the usage bill: [Energy ledger](energy-ledger.md)
 (`slurm_enable_energy_ledger`, off by default).
 
+What Prometheus, the log server and the accounting delete by age can be kept compressed on
+a larger disk: [Record archive](record-archive.md) (`slurm_enable_record_archive`, off by
+default).
+
 The cluster's state can be mailed once a day to those who do not read the alert channel:
 [Status mail](status-mail.md) (`slurm_enable_status_mail`, off by default).
 

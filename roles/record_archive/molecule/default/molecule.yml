@@ -1,0 +1,17 @@
+---
+# The record archive on a host that is its inventory's log server: one run keeps the old
+# day, compressed, root's alone, and a second one finds nothing to do.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]
+provisioner:
+  inventory:
+    hosts:
+      all:
+        children:
+          # The one instance is the first controller, where the log server runs.
+          slurm-master:
+            hosts:
+              ${DEEPOPS_MOLECULE_INSTANCE:-instance}-${MOLECULE_SCENARIO_NAME}: {}
+    group_vars:
+      all:
+        slurm_enable_rsyslog_server: true

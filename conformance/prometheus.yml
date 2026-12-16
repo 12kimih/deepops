@@ -38,7 +38,7 @@ upstreams:
       - id: retention
         text: 'Retention by time or size, "whichever triggers first"; size units are powers of 2; set the retention size to "at most, 80-85% of your allocated Prometheus disk space"; NFS is not supported.'
         source: https://prometheus.io/docs/prometheus/3.17/storage/
-        code: [roles/prometheus/defaults/main.yml#prometheus_retention_time, roles/prometheus/defaults/main.yml#prometheus_retention_size, roles/prometheus/defaults/main.yml#prometheus_docker_volume_name]
+        code: [roles/prometheus/defaults/main.yml#prometheus_retention_time, roles/prometheus/defaults/main.yml#prometheus_retention_size, roles/prometheus_paths/defaults/main.yml#prometheus_docker_volume_name]
         verdict: conforms
       - id: rule-files
         text: rule_files are globs; each rule file is promtool-checked before it is installed, and the configuration with promtool check config --syntax-only.
@@ -60,7 +60,7 @@ upstreams:
       - id: backups
         text: '"Snapshots are recommended for backups"; nothing snapshots or copies the TSDB volume, the admin API (snapshot endpoint) is off, and nothing writes that the history is the only copy.'
         source: https://prometheus.io/docs/prometheus/3.17/storage/
-        code: [roles/prometheus/defaults/main.yml#prometheus_docker_volume_name]
+        code: [roles/prometheus_paths/defaults/main.yml#prometheus_docker_volume_name]
         verdict: open
         finding: monitoring Prometheus DEVIATION (no TSDB backup)
         until: 2027-01-05

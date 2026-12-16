@@ -309,6 +309,9 @@ groups:
         labels: {component: rdma_core, playbook: playbooks/generic/rdma-core.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: record_archive, playbook: playbooks/slurm-cluster/record-archive.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: rolling_updates, playbook: playbooks/slurm-cluster/rolling-updates.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

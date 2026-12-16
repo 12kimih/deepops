@@ -242,6 +242,13 @@ deepops_component_registry:
     user: false
     rules:
       - {switch: "{{ slurm_enable_status_mail and slurm_enable_monitoring }}", group: slurm-master, first: true}
+  # The records deleted by age or size, compressed onto a larger disk first: on each host
+  # that keeps some (Prometheus's, the controller's: the log server and the accounting).
+  record_archive:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_record_archive and slurm_enable_monitoring }}", group: slurm-metric}
+      - {switch: "{{ slurm_enable_record_archive }}", group: slurm-master, first: true}
   # What each NFS server's nfsd does for each person, by export.
   nfsd_usage:
     user: false

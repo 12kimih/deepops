@@ -227,6 +227,12 @@
     deepops_phase: install
   tags:
     - energy-ledger
+- name: Keep the records deleted by age, compressed
+  import_playbook: slurm-cluster/record-archive.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - record-archive
 - name: Mail the cluster's state once a day
   import_playbook: slurm-cluster/status-mail.yml
   vars:
@@ -681,6 +687,12 @@
     deepops_phase: remove
   tags:
     - energy-ledger
+- name: Remove the record archive's timer where it is no longer wanted
+  import_playbook: slurm-cluster/record-archive.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - record-archive
 - name: Remove the daily status mail where it is no longer wanted
   import_playbook: slurm-cluster/status-mail.yml
   vars:

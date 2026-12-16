@@ -1,0 +1,15 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=The records about to be deleted by age, kept compressed
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+ExecStart={{ record_archive_command }} {{ record_archive_config }}
+# The first run of a long history is hours of compression; this bounds a hang.
+TimeoutStartSec=12h
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM
+ProtectSystem=full
+PrivateTmp=true
+NoNewPrivileges=true
