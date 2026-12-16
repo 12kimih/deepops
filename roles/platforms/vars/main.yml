@@ -148,6 +148,7 @@ deepops_platforms:
       - shared_data_watch
       - shared_space
       - site_secrets
+      - slack_apps
       - slurm
       - slurm_backup
       - slurm_metrics

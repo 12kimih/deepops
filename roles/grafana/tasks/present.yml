@@ -162,10 +162,11 @@
     name: slack_defaults
     tasks_from: app_manifest
   vars:
+    slack_app_manifest_name: grafana_sign_in
     slack_app_manifest: "{{ _grafana_slack_manifest_doc }}"
     slack_app_manifest_label: Grafana sign-in
     slack_app_manifest_id: "{{ grafana_slack_app_id }}"
-  when: _grafana_slack_possible | bool and grafana_slack_app_id | length > 0
+    slack_app_manifest_keep: "{{ _grafana_slack_possible | bool and grafana_slack_app_id | length > 0 }}"
 
 - name: Remove the manifest where Slack cannot redirect
   ansible.builtin.file:

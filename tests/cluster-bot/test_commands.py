@@ -18,6 +18,7 @@ from repo_scan import tracked  # noqa: E402
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))  # cluster_tools, which the bot imports
 from cluster_bot import commands, home_blocks  # noqa: E402
+from cluster_tools import slack_apps  # noqa: E402
 
 APP = ROOT / "roles/cluster_bot/files/cluster_bot/app.py"
 
@@ -145,7 +146,8 @@ class Commands(unittest.TestCase):
         self.assertIn("/leave", SLACK_BUILTINS, "the clash the one command avoids")
 
     def test_the_manifest_has_every_scope_the_code_needs_and_what_the_site_keeps(self):
-        called = methods_called()
+        # The manager app's methods go with its own token and scopes (cluster_tools.slack_apps).
+        called = methods_called() - set(slack_apps.MANAGER_SCOPES)
         self.assertIn("chat.postMessage", called, "the scan finds calls")
         unknown = sorted(called - set(commands.API_SCOPES))
         self.assertEqual(unknown, [], "map each method the code calls to its scope in API_SCOPES")

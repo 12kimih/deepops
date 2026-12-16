@@ -288,6 +288,14 @@
   vars:
     deepops_phase: install
 
+# Before the roles that declare a Slack app to it (Grafana's, the cluster bot's).
+- name: Keep the cluster's Slack apps as their manifests
+  import_playbook: generic/slack-apps.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - slack-apps
+
 # Monitoring: present where the switch and group say; removed in the removal phase.
 - name: Install monitoring services | Install prometheus
   import_playbook: slurm-cluster/prometheus.yml
@@ -865,6 +873,13 @@
   import_playbook: generic/cluster-bot.yml
   vars:
     deepops_phase: remove
+
+- name: Remove the keeper of the Slack apps where it is no longer wanted
+  import_playbook: generic/slack-apps.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - slack-apps
 
 - name: Remove the NAT gateway where it is no longer wanted
   import_playbook: generic/nat-gateway.yml

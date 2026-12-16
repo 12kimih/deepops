@@ -221,6 +221,10 @@ slurm_enable_storage_scale_client: false
 # asks gets one (sbatch --mail-type=END,FAIL, or SBATCH_MAIL_TYPE in a person's shell), as
 # Slurm defines.
 slurm_enable_job_notices: "{{ cluster_person_notices }}"
+# The cluster's Slack apps kept as the manifests the deploy writes for them, daily from
+# the cluster bot's host (roles/slack_apps): on while the site's manager app's token is
+# set (slack_manager_token, roles/slack_defaults).
+slurm_enable_slack_apps: "{{ (slack_manager_token | default('', true)) | length > 0 }}"
 
 # How the cluster tells a person of a rule (a notice, a cancel). Every sender of a
 # person's notice and every enforcer reads what follows from it, cluster_person_notices
@@ -386,6 +390,8 @@ server_enable_raid_policy: false
 server_enable_cluster_tools: true
 # The Slack app for the requests people make themselves, on [server-metric]
 server_enable_cluster_bot: false
+# The Slack apps kept as their manifests (roles/slack_apps), as on a Slurm cluster.
+server_enable_slack_apps: "{{ (slack_manager_token | default('', true)) | length > 0 }}"
 server_enable_coredump: true
 server_enable_fail2ban: false
 server_enable_ingress_policy: false

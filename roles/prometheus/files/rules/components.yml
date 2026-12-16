@@ -342,6 +342,9 @@ groups:
         labels: {component: site_secrets, playbook: playbooks/slurm-cluster/site-secrets.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: slack_apps, playbook: playbooks/generic/slack-apps.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: slurm, playbook: playbooks/slurm-cluster/slurm.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

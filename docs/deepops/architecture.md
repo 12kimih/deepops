@@ -271,6 +271,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── shared_space
 │   ├── shared_space_defaults
 │   ├── site_secrets
+│   ├── slack_apps
 │   ├── slack_defaults
 │   ├── slurm
 │   ├── slurm_backup

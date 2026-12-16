@@ -9,3 +9,16 @@
     component_record_action: absent
     component_record_items: "{{ cluster_bot_record_items }}"
     component_record_exclusive_packages: []
+
+# Its Slack app is kept no more once no host runs the bot (roles/slack_apps).
+- name: Keep the cluster bot's Slack app no more
+  ansible.builtin.include_role:
+    name: slack_defaults
+    tasks_from: app_manifest
+  vars:
+    slack_app_manifest_name: cluster_bot
+    slack_app_manifest: {}
+    slack_app_manifest_label: cluster bot
+    slack_app_manifest_id: ""
+    slack_app_manifest_keep: false
+  when: cluster_bot_host | length == 0

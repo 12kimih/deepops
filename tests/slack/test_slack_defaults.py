@@ -41,45 +41,6 @@ class Filter(unittest.TestCase):
 BASE = {"slack_admin_group_id": "", "slack_admin_group": "@sysadmin", "slack_bot_token": "xoxb-x"}
 
 
-class ManifestDrift(unittest.TestCase):
-    """Where Slack's copy of an app differs from the manifest the deploy writes."""
-
-    OURS = {
-        "display_information": {"name": "c-bot"},
-        "features": {"bot_user": {"display_name": "c-bot", "always_online": False}},
-        "oauth_config": {"scopes": {"bot": ["chat:write", "commands"]}},
-        "settings": {"org_deploy_enabled": False, "socket_mode_enabled": True},
-    }
-
-    def test_slacks_own_additions_and_empty_defaults_are_no_change(self):
-        theirs = {
-            "_metadata": {"major_version": 1, "minor_version": 1},
-            "display_information": {"name": "c-bot"},
-            "features": {"bot_user": {"display_name": "c-bot"}, "slash_commands": []},
-            "oauth_config": {"scopes": {"bot": ["commands", "chat:write"]}},
-            "settings": {"socket_mode_enabled": True, "is_hosted": False, "token_rotation_enabled": False},
-        }
-        self.assertEqual(slack.slack_manifest_drift(self.OURS, theirs), [])
-
-    def test_a_command_scope_or_setting_of_its_own_is_a_change(self):
-        theirs = {
-            "display_information": {"name": "c-bot"},
-            "features": {"bot_user": {"display_name": "c-bot"}, "slash_commands": [{"command": "/old"}]},
-            "oauth_config": {"scopes": {"bot": ["chat:write"]}},
-            "settings": {"socket_mode_enabled": False},
-        }
-        self.assertEqual(
-            slack.slack_manifest_drift(self.OURS, theirs),
-            ["features.slash_commands", "oauth_config.scopes.bot", "settings.socket_mode_enabled"],
-        )
-
-    def test_an_app_slack_gave_nothing_of_differs_everywhere_it_states(self):
-        self.assertEqual(
-            slack.slack_manifest_drift(self.OURS, {}),
-            ["display_information", "features", "oauth_config", "settings"],
-        )
-
-
 def facts(values):
     """VALUES with the facts the role's tasks before the lookup set."""
     out = dict(values)

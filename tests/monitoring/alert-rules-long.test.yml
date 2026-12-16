@@ -1085,6 +1085,24 @@ tests:
               summary: "The cluster bot's Slack scopes on ctl have not been read"
               description: "A missing scope would go unseen: `journalctl -u cluster-bot-scopes` and `systemctl list-timers cluster-bot-scopes.timer` on the host (the token, or Slack unreachable)."
 
+  - name: the Slack apps unchecked for two days warn
+    interval: 1h
+    input_series:
+      - series: 'slack_apps_last_success_timestamp_seconds{host="ctl", instance="ctl:9100"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 47h
+        alertname: SlackAppsUnchecked
+        exp_alerts: []
+      - eval_time: 49h
+        alertname: SlackAppsUnchecked
+        exp_alerts:
+          - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100"}
+            exp_annotations:
+              evidence: "Last success 2d 1h 0m 0s ago. Units: no data. Host up for: no data."
+              summary: "The cluster's Slack apps on ctl have not been checked for two days"
+              description: "An app edited in Slack would stay so: `journalctl -u slack-apps` and `systemctl list-timers slack-apps.timer` on the host say why."
+
   - name: security fixes unattended upgrades left, and updates past a monthly round, warn
     interval: 1d
     input_series:

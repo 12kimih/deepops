@@ -1,0 +1,6 @@
+---
+# The apps' keeper installed with a manager token and no app declared: the timer waits,
+# the configuration passes the program's own check, and a run asks Slack nothing and
+# publishes its last run.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

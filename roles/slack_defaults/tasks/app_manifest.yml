@@ -1,136 +1,85 @@
 ---
 # Keep a Slack app as the manifest the deploy writes for it, through the site's manager
-# app (slack_manager_token): Slack's copy is read (apps.manifest.export) and replaced only
-# where it differs (apps.manifest.update), so an app cannot lag behind the code that
-# answers it (a renamed command went unanswered for two days, 2026-12-15). An app the
-# manager does not manage yet is connected first (apps.connectManager: the token's person
-# owns the app). Without the token nothing runs: the manifest is imported by hand.
+# app (slack_manager_token): the app is declared on the host that keeps the cluster's apps
+# (slack_apps_host, roles/slack_apps), whose program (cluster_tools.slack_apps) reads
+# Slack's copy, replaces it where it differs and says what changed, now and daily after,
+# so an app cannot lag behind the code that answers it (a renamed command went unanswered
+# for two days, 2026-12-15), nor stay as someone edited it in Slack. Without the token
+# nothing runs: the manifest is imported by hand.
 #
-# Input: slack_app_manifest (the manifest), slack_app_manifest_label (what the app is, for
-# the messages), and slack_app_manifest_id (the app's A... ID), or "" with
-# slack_app_manifest_from_bot to find it from the bot token (bots.info of the token's bot).
+# Input: slack_app_manifest_name (the app's file there: lowercase, digits, underscores),
+# slack_app_manifest (the manifest), slack_app_manifest_label (what the app is, for the
+# messages), slack_app_manifest_id (the app's A... ID), or "" with
+# slack_app_manifest_from_bot to find it from the bot token, and slack_app_manifest_keep
+# (false: the app is kept no more, its file goes).
 - name: Keep a Slack app as its manifest, {{ slack_app_manifest_label }}
-  when: slack_manager_token | length > 0
+  when: slack_manager_token | length > 0 and slack_apps_host | length > 0
   run_once: true
-  delegate_to: localhost
-  become: false
+  delegate_to: "{{ slack_apps_host or omit }}"  # resolved before the when (no host: skipped)
+  vars:
+    _slack_app_file: "{{ slack_apps_dir }}/apps/{{ slack_app_manifest_name }}.json"
+    _slack_app_declared:
+      label: "{{ slack_app_manifest_label }}"
+      id: "{{ slack_app_manifest_id }}"
+      from_bot: "{{ slack_app_manifest_from_bot | default(false) | bool }}"
+      manifest: "{{ slack_app_manifest }}"
   block:
-    - name: Ask Slack which bot the bot token is
-      ansible.builtin.uri:
-        url: "{{ slack_api_url }}/auth.test"
-        method: POST
-        headers: {Authorization: "Bearer {{ slack_bot_token }}"}
-        timeout: 30
-      register: _slack_app_auth
-      check_mode: false  # a read
-      no_log: true  # the token is in the request
-      when: slack_app_manifest_id | length == 0 and slack_app_manifest_from_bot | default(false) | bool
-
-    - name: Ask Slack which app that bot belongs to
-      ansible.builtin.uri:
-        url: "{{ slack_api_url }}/bots.info?bot={{ _slack_app_auth.json.bot_id | default('') | urlencode }}"
-        headers: {Authorization: "Bearer {{ slack_bot_token }}"}
-        timeout: 30
-      register: _slack_app_bot
-      check_mode: false  # a read
-      no_log: true  # the token is in the request
-      when: _slack_app_auth is not skipped
-
-    - name: Note the app's ID
-      ansible.builtin.set_fact:
-        _slack_app_id: >-
-          {{ slack_app_manifest_id if slack_app_manifest_id | length > 0
-             else ((_slack_app_bot.json | default({})).bot | default({})).app_id | default('') }}
-
-    - name: Refuse an app whose ID is unknown
+    - name: Check the app's name
       ansible.builtin.assert:
-        that: _slack_app_id is match('^A[A-Z0-9]+$')
-        fail_msg: >-
-          The {{ slack_app_manifest_label }} app's ID is not known
-          ({{ (_slack_app_bot.json | default({})).error | default('no app ID given') }}): give its
-          A... ID (the app's Basic Information page), or a bot token with users:read.
+        that: slack_app_manifest_name is match('^[a-z_][a-z0-9_]*$')
+        fail_msg: "slack_app_manifest_name is lowercase, digits and underscores, not {{ slack_app_manifest_name }}."
         quiet: true
 
-    - name: Read the app's configuration from Slack
-      ansible.builtin.uri:
-        url: "{{ slack_api_url }}/apps.manifest.export"
-        method: POST
-        headers: {Authorization: "Bearer {{ slack_manager_token }}"}
-        body_format: json
-        body: {app_id: "{{ _slack_app_id }}"}
-        timeout: 30
-      register: _slack_app_export
-      check_mode: false  # a read
-      no_log: true  # the token is in the request
+    - name: Look for the program that keeps the apps
+      ansible.builtin.stat:
+        path: "{{ slack_apps_command }}"
+        get_checksum: false
+      register: _slack_app_program
 
-    - name: Connect the app to the manager app
-      ansible.builtin.uri:
-        url: "{{ slack_api_url }}/apps.connectManager"
-        method: POST
-        headers: {Authorization: "Bearer {{ slack_manager_token }}"}
-        body_format: json
-        body: {app_id: "{{ _slack_app_id }}"}
-        timeout: 30
-      register: _slack_app_connect
-      changed_when: _slack_app_connect.json.ok | default(false)
-      no_log: true  # the token is in the request
-      when: _slack_app_export.json.error | default('') == 'app_not_owned_by_manager_app'
-
-    - name: Read the app's configuration again, now that it is managed
-      ansible.builtin.uri:
-        url: "{{ slack_api_url }}/apps.manifest.export"
-        method: POST
-        headers: {Authorization: "Bearer {{ slack_manager_token }}"}
-        body_format: json
-        body: {app_id: "{{ _slack_app_id }}"}
-        timeout: 30
-      register: _slack_app_export_again
-      check_mode: false  # a read
-      no_log: true  # the token is in the request
-      when: _slack_app_connect is not skipped and not ansible_check_mode
-
-    - name: Note Slack's copy of the app
-      ansible.builtin.set_fact:
-        _slack_app_theirs: "{{ (_slack_app_export_again if _slack_app_export_again is not skipped else _slack_app_export).json | default({}) }}"
-
-    - name: Refuse when Slack did not give the app's configuration
+    # A preview of a first deploy has none yet: it says so below.
+    - name: Refuse a host that has no program to keep the apps
       ansible.builtin.assert:
-        # A preview connects nothing: an app not managed yet shows its whole manifest as changes.
-        that: >-
-          _slack_app_theirs.ok | default(false)
-          or (ansible_check_mode and _slack_app_export.json.error | default('') == 'app_not_owned_by_manager_app')
+        that: _slack_app_program.stat.exists or ansible_check_mode
         fail_msg: >-
-          Slack did not give the {{ slack_app_manifest_label }} app's ({{ _slack_app_id }}) configuration:
-          {{ _slack_app_theirs.error | default('no answer') }}{{ (', connecting it: ' ~ _slack_app_connect.json.error)
-          if (_slack_app_connect.json | default({})).error is defined else '' }}. slack_manager_token is the
-          manager app's user token (app_configurations:read and :write), of a person who owns this app.
+          {{ slack_apps_host }} keeps the cluster's Slack apps but has no {{ slack_apps_command }}:
+          run playbooks/generic/slack-apps.yml first.
         quiet: true
 
-    - name: Note where the app differs from its manifest
-      ansible.builtin.set_fact:
-        _slack_app_drift: "{{ slack_app_manifest | slack_manifest_drift(_slack_app_theirs.manifest | default({})) }}"
+    - name: Declare the app to the host that keeps it
+      ansible.builtin.copy:
+        dest: "{{ _slack_app_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+        content: "{{ _slack_app_declared | to_nice_json }}\n"
+      when: _slack_app_program.stat.exists and slack_app_manifest_keep | bool
 
-    - name: Update the app to its manifest
-      ansible.builtin.uri:
-        url: "{{ slack_api_url }}/apps.manifest.update"
-        method: POST
-        headers: {Authorization: "Bearer {{ slack_manager_token }}"}
-        body_format: json
-        body:
-          app_id: "{{ _slack_app_id }}"
-          manifest: "{{ slack_app_manifest | to_json }}"
-        timeout: 30
-      register: _slack_app_update
-      changed_when: true
-      failed_when: not ansible_check_mode and not (_slack_app_update.json.ok | default(false))
-      no_log: true  # the token is in the request
-      when: _slack_app_drift | length > 0
+    - name: Remove the app the host keeps no more
+      ansible.builtin.file:
+        path: "{{ _slack_app_file }}"
+        state: absent
+      when: _slack_app_program.stat.exists and not slack_app_manifest_keep | bool
 
-    - name: Say what changed in the app
+    # Every app the host keeps, this one as declared now (a preview's from standard input).
+    - name: Keep the cluster's apps as their manifests
+      ansible.builtin.command:
+        argv: >-
+          {{ [slack_apps_command, slack_apps_config, '--strict']
+             + (['--check', '--pending', slack_app_manifest_name] if ansible_check_mode else []) }}
+        stdin: "{{ (_slack_app_declared | to_json) if ansible_check_mode else omit }}"
+      register: _slack_app_run
+      check_mode: false  # --check changes nothing
+      changed_when: _slack_app_run.stdout is search(' now has ')
+      when: _slack_app_program.stat.exists and slack_app_manifest_keep | bool
+
+    - name: Say what changed in the apps
+      ansible.builtin.debug:
+        msg: "{{ _slack_app_run.stdout_lines | select('search', ' (now has|would take) ') | list }}"
+      when: _slack_app_run is not skipped and _slack_app_run.stdout is search(' (now has|would take) ')
+
+    - name: Say the app is not kept before the program is installed
       ansible.builtin.debug:
         msg: >-
-          The {{ slack_app_manifest_label }} app ({{ _slack_app_id }}) {{ 'would take' if ansible_check_mode else 'now has' }} its manifest's
-          {{ _slack_app_drift | join(', ') }}.{{ ' [WARNING] Its scopes changed: reinstall the app
-          from its OAuth & Permissions page so its token has them.'
-          if (_slack_app_update.json | default({})).permissions_updated | default(false) else '' }}
-      when: _slack_app_drift | length > 0
+          {{ slack_apps_host }} has no {{ slack_apps_command }} yet: the {{ slack_app_manifest_label }} app is
+          kept once playbooks/generic/slack-apps.yml has run.
+      when: not _slack_app_program.stat.exists and slack_app_manifest_keep | bool

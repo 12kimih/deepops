@@ -83,11 +83,19 @@ slack_admin_group_id: ""
 
 # The site's Slack manager app: a user token (xoxp-, vault it) of the app's install with
 # the user scopes app_configurations:read and app_configurations:write, by a person who
-# owns the apps it keeps. With it every deploy keeps the cluster's apps (the cluster bot's,
-# the Grafana sign-in's: grafana_slack_app_id) as the manifests it writes for them,
-# connecting each to the manager app once (tasks/app_manifest.yml). Empty: the manifests
-# are imported by hand (docs/slurm-cluster/cluster-bot.md).
+# owns the apps it keeps. With it the cluster's apps (the cluster bot's, the Grafana
+# sign-in's: grafana_slack_app_id) are kept as the manifests the deploy writes for them,
+# each connected to the manager app once: at each deploy of an app's role
+# (tasks/app_manifest.yml) and daily (roles/slack_apps), from one host. Empty: the
+# manifests are imported by hand (docs/slurm-cluster/cluster-bot.md).
 slack_manager_token: ""
+# The host that keeps the apps (roles/slack_apps, its token and the apps' files), and
+# where.
+slack_apps_host: >-
+  {{ (deepops_component_registry | component_hosts(groups, 'slack_apps', deepops_component_removals))[:1] | join }}
+slack_apps_command: /usr/local/sbin/slack-apps
+slack_apps_dir: /etc/slack-apps
+slack_apps_config: "{{ slack_apps_dir }}/config.json"
 
 # The Socket Mode app-level token (xapp-, vault it): the cluster bot's connection to
 # Slack, opened from inside (no port to open). Empty keeps the bot off.

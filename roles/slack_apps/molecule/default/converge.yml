@@ -1,0 +1,9 @@
+---
+# As its playbook runs it: a play role, its dependencies' variables public.
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    slack_manager_token: not-a-token
+  roles:
+    - role: slack_apps

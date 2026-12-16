@@ -471,14 +471,25 @@ command), import the manifest before people are told the new name.
 
 A manifest pasted by hand is forgotten sooner or later, and nothing fails until someone
 uses what it would have changed. With a manager app (Slack's
-[Add to Slack](https://docs.slack.dev/app-management/add-to-slack/)), every deploy keeps
-the apps as their manifests itself (`roles/slack_defaults/tasks/app_manifest.yml`): it
+[Add to Slack](https://docs.slack.dev/app-management/add-to-slack/)), the cluster keeps
+the apps as their manifests itself (`roles/slack_apps`, `cluster_tools.slack_apps`): it
 reads each app's configuration (`apps.manifest.export`), and where it differs from the
-manifest, the deploy replaces it (`apps.manifest.update`) and says what changed; an app
-the manager does not manage yet is connected to it first (`apps.connectManager`, once).
-It covers the cluster bot's app (its ID from the bot token) and the Grafana sign-in app
-(`grafana_slack_app_id`). New scopes still need the app reinstalled from its "OAuth &
-Permissions" page; the deploy says so. Without `slack_manager_token` none of this runs.
+manifest, replaces it (`apps.manifest.update`) and says what changed; an app the manager
+does not manage yet is connected to it first (`apps.connectManager`, once). It runs on
+one host (the cluster bot's: the first `slurm-master`, or the first `server-metric`)
+at each deploy of an app's role (`roles/slack_defaults/tasks/app_manifest.yml` declares
+the app there) and daily (`slack-apps.timer`), so an app edited by hand in Slack is
+back within a day. It covers the cluster bot's app (its ID from the bot token) and the
+Grafana sign-in app (`grafana_slack_app_id`). New scopes still need the app reinstalled
+from its "OAuth & Permissions" page; the run says so. Without `slack_manager_token` none
+of this is installed or runs.
+
+Each run publishes `slack_app_kept{app}` (1 when Slack's copy is the manifest),
+`slack_app_problem{app, problem}` and `slack_apps_last_success_timestamp_seconds`:
+SlackAppNotKept fires for an app that could not be read or updated (the token revoked,
+the app deleted, its owner gone), SlackAppsUnchecked when no run has succeeded for two
+days. `sudo systemctl start slack-apps` runs it now; `sudo slack-apps
+/etc/slack-apps/config.json --check` says what it would change, changing nothing.
 
 1. At api.slack.com/apps, "Create New App", "From a manifest", the workspace, and paste:
 
@@ -497,8 +508,8 @@ Permissions" page; the deploy says so. Without `slack_manager_token` none of thi
    cluster's config of the workspace, typed once for all of them:
    `uv run scripts/deepops/vault_set.py slack_manager_token --into <config>/group_vars/<file>.yml`,
    one `--into` for each cluster.
-3. Deploy (the bot's playbook, Grafana's). The first run connects each app and applies
-   its manifest.
+3. Deploy `playbooks/generic/slack-apps.yml`, then the bot's playbook and Grafana's. The
+   first run connects each app and applies its manifest.
 
 1. In the app's settings (api.slack.com/apps, the app, "App Manifest"), paste the
    manifest and save; reinstall the app to the workspace when Slack asks (new scopes).

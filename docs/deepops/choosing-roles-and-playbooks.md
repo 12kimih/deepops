@@ -61,6 +61,7 @@ Different layers; the monitoring stack uses the exporter.
 - `playbooks/slurm-cluster/submit-holds.yml` (`submit_holds` role) -- someone at a disk hard limit cannot submit Slurm jobs until they free space, told why at submit time; running jobs go on. No one is held for a limit before its `from` day (disk_quota_filesystems), the grace for those already past it. Run `slurm.yml` after it, so `job_submit.lua` reads the holds. See [disk-quota.md](disk-quota.md#no-new-slurm-jobs-at-a-hard-limit).
 - `playbooks/generic/scratch-space.yml` (`scratch_space` role) -- every person's own directory on the fast scratch space, as under /home; their space there is their user quota (`disk_quota`)
 - `playbooks/generic/cluster-bot.yml` (`cluster_bot` role) -- the cluster's Slack app in Socket Mode (no port opened) for requests users make themselves (the subcommands `cluster_bot.commands` lists); needs `slack_bot_token` and `slack_app_token`. See [cluster-bot.md](../slurm-cluster/cluster-bot.md).
+- `playbooks/generic/slack-apps.yml` (`slack_apps` role) -- the cluster's Slack apps (the cluster bot's, the Grafana sign-in's) kept as the manifests the deploy writes for them, daily and at each deploy of their roles, through the site's manager app; on the cluster bot's host while `slack_manager_token` is set. See [cluster-bot.md](../slurm-cluster/cluster-bot.md#keeping-the-apps-as-their-manifests).
 
 ## Container registries (three different deploy targets)
 
@@ -186,4 +187,5 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `storage_scale_client` | `storage_scale_client` | `slurm_enable_storage_scale_client` | `storage-scale-client`, `warewulf-image` | - | explicit |
 | `warewulf` | `warewulf` | `slurm_enable_warewulf` | the first `warewulf-server` | - | explicit |
 | `cluster_bot` | `cluster_bot` | `server_enable_cluster_bot`, `slurm_enable_cluster_bot` | the first `slurm-master`, the first `server-metric` | - | with its switch |
+| `slack_apps` | `slack_apps` | `server_enable_slack_apps`, `slurm_enable_slack_apps` | the first `slurm-master`, the first `server-metric` | - | with its switch |
 <!-- END GENERATED: components -->

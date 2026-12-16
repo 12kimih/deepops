@@ -1,0 +1,20 @@
+---
+# The cluster's Slack apps kept as the manifests the deploy writes for them
+# (roles/slack_apps, docs/slurm-cluster/cluster-bot.md), daily from one host while
+# slack_manager_token is set. Runs before the roles that declare an app (the cluster
+# bot's, Grafana's). Run it now with
+#   sudo systemctl start slack-apps.service
+# Every host it runs on converges: present where deepops_components says so (the
+# switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
+- hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: slack_apps
+      slack_apps_state: "{{ deepops_components.slack_apps | component_phase(deepops_phase) }}"
+  tags: ['slack-apps']
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

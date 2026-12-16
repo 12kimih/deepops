@@ -1912,6 +1912,24 @@ Evidence: Unlisted, Held by people who left.
 
 Why: Each part of the data is its requester's (the ledger) or the site's (declared). A name no entry records was put there by hand: nobody answers for it, the cleanup never sees it, and it counts against everyone's budget.
 
+## slack-apps.yml
+
+### SlackAppNotKept
+
+The {app} Slack app could not be kept as its manifest (severity `warning`, after `10m`)
+
+Slack's copy can differ from the manifest the deploy writes (a command, a scope, a redirect URL) until it is. `journalctl -u slack-apps` on {host} says why: slack_manager_token is the manager app's user token, of a person who owns the app (docs/slurm-cluster/cluster-bot.md). `systemctl start slack-apps` there checks again.
+
+Evidence: Problem.
+
+### SlackAppsUnchecked
+
+The cluster's Slack apps on {host} have not been checked for two days (severity `warning`)
+
+An app edited in Slack would stay so: `journalctl -u slack-apps` and `systemctl list-timers slack-apps.timer` on the host say why.
+
+Evidence: Units, Host up for.
+
 ## slurm.yml
 
 ### GpuBusyWithoutJob

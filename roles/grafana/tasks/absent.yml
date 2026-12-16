@@ -8,3 +8,16 @@
     component_record_name: grafana
     component_record_action: absent
     component_record_items: "{{ grafana_items }}"
+
+# The sign-in app is kept no more once no host runs Grafana (roles/slack_apps).
+- name: Keep the sign-in with Slack app no more
+  ansible.builtin.include_role:
+    name: slack_defaults
+    tasks_from: app_manifest
+  vars:
+    slack_app_manifest_name: grafana_sign_in
+    slack_app_manifest: {}
+    slack_app_manifest_label: Grafana sign-in
+    slack_app_manifest_id: ""
+    slack_app_manifest_keep: false
+  when: deepops_component_registry | component_hosts(groups, 'grafana', deepops_component_removals) | length == 0

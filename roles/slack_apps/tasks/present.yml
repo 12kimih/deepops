@@ -1,0 +1,105 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: slack_apps
+    component_record_action: begin
+    component_record_items: "{{ slack_apps_items }}"
+
+# The program is cluster_tools.slack_apps, shipped with the library it imports.
+- name: Install the command that keeps the apps
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ slack_apps_command }}"
+      module: cluster_tools.slack_apps
+
+- name: Create the directories of the tokens and the apps
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop: ["{{ slack_apps_dir }}", "{{ slack_apps_settings.apps_dir }}"]
+
+- name: Write the Slack tokens
+  ansible.builtin.copy:
+    dest: "{{ _slack_apps_tokens[item.key] }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: "{{ item.value }}\n"
+  loop: "{{ {'manager': slack_manager_token, 'bot': slack_bot_token} | dict2items | selectattr('value') | list }}"
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: true
+  diff: false
+
+- name: Remove the bot token it no longer has
+  ansible.builtin.file:
+    path: "{{ _slack_apps_tokens.bot }}"
+    state: absent
+  when: slack_bot_token | length == 0
+
+# The program's own check refuses a setting it cannot use, so the deploy fails, not the
+# day's run.
+- name: Write the configuration
+  ansible.builtin.copy:
+    dest: "{{ slack_apps_config }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: "{{ slack_apps_settings | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.slack_apps %s"
+
+- name: Record the configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: slack_apps, module: cluster_tools.slack_apps, file: "{{ slack_apps_config }}", playbook: playbooks/generic/slack-apps.yml}
+
+- name: Install the service and its daily timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [slack-apps.service, slack-apps.timer]
+
+# The textfile directory is a tmpfs: the last run's metrics come back at boot.
+- name: Restore the metrics at every boot
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: restore
+  vars:
+    textfile_keep_name: "{{ _slack_apps_name }}"
+
+- name: Enable the daily timer
+  systemd_unit:
+    name: slack-apps.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+# Now, with this run's token and the apps declared so far: an app not kept is a metric
+# (SlackAppNotKept). The roles that declare an app run it too, and fail on one.
+- name: Keep the cluster's apps as their manifests now
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: refresh
+  vars:
+    textfile_keep_producers: [{name: slack-apps.service, textfile: slack-apps.prom}]
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: slack_apps
+    component_record_action: present
+    component_record_items: "{{ slack_apps_items }}"

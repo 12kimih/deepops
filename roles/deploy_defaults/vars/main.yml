@@ -645,6 +645,12 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_cluster_bot }}", group: slurm-master, first: true}
       - {switch: "{{ server_enable_cluster_bot }}", group: server-metric, first: true}
+  # The cluster's Slack apps kept as their manifests, from the cluster bot's host.
+  slack_apps:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_slack_apps }}", group: slurm-master, first: true}
+      - {switch: "{{ server_enable_slack_apps }}", group: server-metric, first: true}
 
 # Every other role a play applies that changes a host, by role name, with its kind and
 # the one playbook that brings its hosts level, an expression over the settings where it

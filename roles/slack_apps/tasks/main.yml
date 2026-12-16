@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: slack_apps_state in ['present', 'absent', 'kept']
+    fail_msg: "slack_apps_state must be present, absent or kept, not {{ slack_apps_state }}."
+    quiet: true
+
+- name: "Make slack_apps {{ slack_apps_state }}"
+  ansible.builtin.include_tasks: "{{ slack_apps_state }}.yml"
+  when: slack_apps_state != 'kept'

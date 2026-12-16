@@ -1,0 +1,15 @@
+---
+# slack_apps -- each of the cluster's Slack apps kept as the manifest the deploy writes for
+# it (cluster_tools.slack_apps; docs/slurm-cluster/cluster-bot.md, Keeping the apps as
+# their manifests): daily, and at each deploy of an app's role, through the site's manager
+# app (slack_manager_token, roles/slack_defaults), from one host (slack_apps_host). The
+# roles that write a manifest declare their app there (roles/slack_defaults,
+# tasks/app_manifest.yml). Present while the token is set.
+#
+# An app that could not be read or updated is a metric (SlackAppNotKept).
+
+# present or absent (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components. Removal takes the tokens and the apps' files too.
+slack_apps_state: present
+# When it runs (systemd OnCalendar).
+slack_apps_schedule: "*-*-* 05:20:00"

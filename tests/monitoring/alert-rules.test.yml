@@ -2901,6 +2901,28 @@ tests:
               summary: "The cluster bot's Slack token lacks the pins:write scope"
               description: "What needs it fails with missing_scope. Import the manifest the deploy writes (/etc/cluster-bot/slack-app-manifest.json on ctl) into the Slack app's App Manifest and reinstall the app; the next check (`systemctl start cluster-bot-scopes` there) clears this."
 
+  - name: a Slack app that could not be kept as its manifest warns, with Slack's reason
+    interval: 1m
+    input_series:
+      - series: 'slack_app_kept{host="ctl", instance="ctl:9100", app="cluster_bot"}'
+        values: '0x15'
+      - series: 'slack_app_problem{host="ctl", instance="ctl:9100", app="cluster_bot", problem="invalid_auth"}'
+        values: '1x15'
+      - series: 'slack_app_kept{host="ctl", instance="ctl:9100", app="grafana_sign_in"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SlackAppNotKept
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: SlackAppNotKept
+        exp_alerts:
+          - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100", app: cluster_bot}
+            exp_annotations:
+              evidence: "Problem: invalid_auth."
+              summary: "The cluster_bot Slack app could not be kept as its manifest"
+              description: "Slack's copy can differ from the manifest the deploy writes (a command, a scope, a redirect URL) until it is. `journalctl -u slack-apps` on ctl says why: slack_manager_token is the manager app's user token, of a person who owns the app (docs/slurm-cluster/cluster-bot.md). `systemctl start slack-apps` there checks again."
+
   - name: the cluster bot's unanswered Slack requests warn from the first, each by what it was
     interval: 1m
     input_series:

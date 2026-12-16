@@ -1,0 +1,17 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=The cluster's Slack apps, kept as their manifests
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+ExecStart={{ slack_apps_command }} {{ slack_apps_config }}
+# A few calls to Slack per app; this bounds a hang the program cannot see.
+TimeoutStartSec=10min
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM
+ProtectSystem=full
+PrivateTmp=true
+NoNewPrivileges=true

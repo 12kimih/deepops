@@ -1,0 +1,26 @@
+---
+_slack_apps_name: slack-apps  # the units, the textfile <name>.prom and its kept copy (roles/textfile_keep)
+# Each token in its own file root alone reads: never on a command line or in the unit. The
+# bot token finds the cluster bot's app (its ID is the bot's).
+_slack_apps_tokens:
+  manager: "{{ slack_apps_dir }}/manager.token"
+  bot: "{{ slack_apps_dir }}/bot.token"
+# The program's configuration, as cluster_tools.slack_apps reads it.
+slack_apps_settings:
+  manager_token_file: "{{ _slack_apps_tokens.manager }}"
+  bot_token_file: "{{ _slack_apps_tokens.bot if slack_bot_token | length > 0 else '' }}"
+  apps_dir: "{{ slack_apps_dir }}/apps"
+  textfile: "{{ node_exporter_prom_dir }}/{{ _slack_apps_name }}.prom"
+  kept: "{{ node_exporter_prom_keep_dir }}/{{ _slack_apps_name }}.prom"
+# What this component installs, for its record (roles/component_record): the timer before
+# its files. The directory holds the tokens and the apps' files, and goes whole.
+slack_apps_items:
+  - unit:slack-apps.timer
+  - file:/etc/systemd/system/slack-apps.timer
+  - file:/etc/systemd/system/slack-apps.service
+  - "file:{{ slack_apps_command }}"
+  - "tree:{{ slack_apps_dir }}"
+  - "file:{{ node_exporter_prom_dir }}/{{ _slack_apps_name }}.prom"
+  - "file:{{ node_exporter_prom_keep_dir }}/{{ _slack_apps_name }}.prom"
+  - "file:/etc/tmpfiles.d/deepops-textfile-{{ _slack_apps_name }}.conf"
+  - "file:{{ cluster_tools_lib_config_records }}/slack_apps.json"

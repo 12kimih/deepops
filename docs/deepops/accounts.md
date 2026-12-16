@@ -575,7 +575,7 @@ someone taken off it is removed from Grafana at the next `--tags people` run.
 2. At api.slack.com/apps, "Create New App", "From a manifest", the workspace, and paste the
    file (JSON). It needs no bot and no install. After a change of the Grafana address,
    paste the new file into the app's "App Manifest" page, or set `grafana_slack_app_id`
-   (the A... ID on "Basic Information") with a manager app and every deploy does it
+   (the A... ID on "Basic Information") with a manager app and the cluster does it
    ([cluster-bot.md](../slurm-cluster/cluster-bot.md#keeping-the-apps-as-their-manifests)).
 3. From "Basic Information", set `grafana_slack_client_id`, and vault the client secret:
    `uv run scripts/deepops/vault_set.py grafana_slack_client_secret`.

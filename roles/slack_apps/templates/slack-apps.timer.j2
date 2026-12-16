@@ -1,0 +1,10 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=The cluster's Slack apps, kept as their manifests ({{ slack_apps_schedule }})
+
+[Timer]
+OnCalendar={{ slack_apps_schedule }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

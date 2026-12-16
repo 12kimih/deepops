@@ -84,6 +84,7 @@ DASHBOARDS = {
     "rolling-updates.yml": "hosts('node')",
     "scratch-space.yml": "storage()",
     "shared-space.yml": "storage()",
+    "slack-apps.yml": None,
     "slurm.yml": "allocation()",
     "ssh-rate.yml": "hosts()",
     "submit-holds.yml": "scheduler()",

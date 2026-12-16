@@ -1,0 +1,34 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timer
+      ansible.builtin.systemd_service:
+        name: slack-apps.timer
+      register: slack_apps_test_timer
+
+    - name: The timer is enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - slack_apps_test_timer.status.UnitFileState == 'enabled'
+          - slack_apps_test_timer.status.ActiveState == 'active'
+
+    - name: Run it with no app declared
+      ansible.builtin.command:
+        argv: [/usr/local/sbin/slack-apps, /etc/slack-apps/config.json, --strict]
+      changed_when: false
+
+    - name: Read the token, the configuration and the directory
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/etc/slack-apps/manager.token, /etc/slack-apps/config.json, /etc/slack-apps]
+      register: slack_apps_test_files
+
+    - name: Each is root's alone
+      ansible.builtin.assert:
+        that: item.stat.exists and item.stat.mode in ['0600', '0700'] and item.stat.pw_name == 'root'
+      loop: "{{ slack_apps_test_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"

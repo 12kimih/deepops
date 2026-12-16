@@ -188,6 +188,7 @@ SOURCES = {
     # slurm.yml GpuJobPerNodeCount); no sample while nothing limits them.
     "slurm_gpus_per_node": r"deepops_slurm_gpus_per_node_allowed_mask",
     "cluster_bot": r"cluster_bot_\w+",  # the bot token's Slack scopes (roles/cluster_bot, cluster_bot.scopes)
+    "slack_apps": r"slack_apps?_\w+",  # the Slack apps kept as their manifests (roles/slack_apps)
     # Each sender's DMs and its last run, and its channel posts (cluster_tools.slack.DmCounts),
     # in node_exporter_unprivileged_dir.
     "slack_dm": r"slack_dm_\w+",
