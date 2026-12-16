@@ -144,10 +144,13 @@ egress_policy_tunnel_programs:
   # A tailscaled that lets a Funnel through (cluster_tools.egress_metrics FUNNEL), and the
   # foreground command that holds one open: a port served to the internet.
   - tailscale funnel
+  # A tailscaled that advertises routes or an exit node (egress_metrics ROUTES): the
+  # cluster's networks opened to its tailnet's devices.
+  - tailscale routes
   - zerotier-one
   - wireguard-go
 # Of those, what the site lets users run (in the metrics, allowed="true", without an alert): a
 # mesh VPN whose access each user's own account controls (tailscaled,
-# for one), never a service that publishes a port to the internet (tailscale funnel:
-# blocked by default).
+# for one), never a service that publishes a port to the internet (tailscale funnel)
+# nor one that opens the cluster's networks (tailscale routes: both blocked by default).
 egress_policy_tunnel_programs_allowed: []

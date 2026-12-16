@@ -29,26 +29,28 @@ from cluster_tools import egress_metrics as em  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 
 CFG = {"table": "egress_policy", "inbound_table": "ingress_policy", "user_uids": ["1000-60000", "65536-4294967294"],
-       "tunnel_programs": ["cloudflared", "lt", "code tunnel", "tailscaled", "tailscale funnel", "frpc"],
+       "tunnel_programs": ["cloudflared", "lt", "code tunnel", "tailscaled", "tailscale funnel", "tailscale routes",
+                          "frpc"],
        "tunnel_programs_allowed": ["tailscaled"], "cluster_hosts": ["n1", "n2"]}  # fmt: skip
 FUNNEL = {"AllowFunnel": {"node.example.ts.net:443": True}}
+EXIT_NODE = {"AdvertiseRoutes": ["0.0.0.0/0", "::/0"]}
 
 
 class LocalAPI(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-    """A tailscaled's LocalAPI that answers serve-config with SERVE, only to the Host its
-    clients send."""
+    """A tailscaled's LocalAPI that answers serve-config with SERVE and prefs with PREFS,
+    only to the Host its clients send."""
 
     daemon_threads = True
 
-    def __init__(self, path, serve):
-        self.serve = serve
+    def __init__(self, path, serve, prefs=None):
+        self.answers = {em.SERVE_CONFIG: serve, em.PREFS: prefs}
         super().__init__(path, Handler)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        ok = self.path == em.SERVE_CONFIG and self.headers["Host"] == em.LOCALAPI_HOST
-        body = json.dumps(self.server.serve).encode() if ok else b"denied"
+        ok = self.path in self.server.answers and self.headers["Host"] == em.LOCALAPI_HOST
+        body = json.dumps(self.server.answers[self.path]).encode() if ok else b"denied"
         self.send_response(200 if ok else 403)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -186,13 +188,13 @@ class EgressMetricsTests(unittest.TestCase):
             server.server_close()
         self.tmp.cleanup()
 
-    def localapi(self, pid, path, serve):
-        """A LocalAPI answering SERVE at PATH as process PID sees it (its root)."""
+    def localapi(self, pid, path, serve, prefs=None):
+        """A LocalAPI answering SERVE and PREFS at PATH as process PID sees it (its root)."""
         where = self.proc / str(pid) / "root" / path.lstrip("/")
         where.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(where.parent, os.O_PATH)  # a short name to bind, however deep the directory
         try:
-            server = LocalAPI(f"/proc/self/fd/{fd}/{where.name}", serve)
+            server = LocalAPI(f"/proc/self/fd/{fd}/{where.name}", serve, prefs)
         finally:
             os.close(fd)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -450,9 +452,10 @@ class EgressMetricsTests(unittest.TestCase):
             with self.subTest(pid):
                 self.assertEqual(
                     sorted((hit, allowed) for _, hit, allowed in em.tunnels(found, CFG, self.proc, pid)),
-                    ([(em.FUNNEL, False)] if pid != 205 else []) + [("tailscaled", True)],
+                    {205: [], 210: [(em.FUNNEL, False)], 211: [(em.FUNNEL, False), (em.ROUTES, False)]}[pid]
+                    + [("tailscaled", True)],
                 )
-        unwatched = dict(CFG, tunnel_programs=[p for p in CFG["tunnel_programs"] if p != em.FUNNEL])
+        unwatched = dict(CFG, tunnel_programs=[p for p in CFG["tunnel_programs"] if p not in em.SHARES])
         self.assertEqual([hit for _, hit, _ in em.tunnels(found, unwatched, self.proc, 211)], ["tailscaled"])
         lines = [(dict(labels)["user"], dict(labels)["allowed"])
                  for (name, labels), _ in self.metrics(TABLE).items()
@@ -463,6 +466,21 @@ class EgressMetricsTests(unittest.TestCase):
         self.assertEqual(
             [a for _, hit, a in em.tunnels(found, allowed, self.proc, 210) if hit == em.FUNNEL], [True]
         )
+
+    def test_advertised_routes_are_a_tunnel_of_their_own(self):
+        """A tailscaled the site allows still may not offer its tailnet the networks it
+        reaches, as a subnet router or an exit node."""
+        self.process(212, 2001, "tailscaled", ["/home/dave/tailscaled", "--socket=/home/dave/r.sock"],
+                     "/home/dave/tailscaled")  # fmt: skip
+        self.localapi(212, "/home/dave/r.sock", None, EXIT_NODE)
+        found = em.process(self.proc, 212, em.uid_ranges(CFG["user_uids"]))
+        self.assertEqual(
+            sorted((hit, allowed) for _, hit, allowed in em.tunnels(found, CFG, self.proc, 212)),
+            [(em.ROUTES, False), ("tailscaled", True)],
+        )
+        self.assertTrue(em.routes_offered({"AdvertiseRoutes": ["192.0.2.0/24"]}))
+        for prefs in (None, {}, {"AdvertiseRoutes": None}, {"AdvertiseRoutes": []}):
+            self.assertFalse(em.routes_offered(prefs), prefs)
 
     def test_what_lets_a_funnel_through(self):
         self.assertTrue(em.funnel_open(FUNNEL))

@@ -42,7 +42,10 @@ lets one through (read every minute at its socket, LocalAPI `serve-config`, `All
 is the tunnel program `tailscale funnel`, and so is the foreground `tailscale funnel`
 command; it is ended as any other unless the site lists `tailscale funnel` in
 `egress_policy_tunnel_programs_allowed` too. One whose configuration cannot be read (its
-socket removed) counts as one. Root's tailscaled is the administrators', whose Funnel the
+socket removed) counts as one. Nor does it allow one that offers its tailnet more than the
+host itself: a tailscaled that advertises routes (a subnet router) or an exit node
+(LocalAPI `prefs`, `AdvertiseRoutes`) opens the cluster's networks to devices outside, and
+is the tunnel program `tailscale routes`, held to the same rules. Root's tailscaled is the administrators', whose Funnel the
 tailnet's policy grants (its `funnel` node attribute, tailscale.com/kb/1223/funnel).
 
 This closes cloudflared's tunnel (its edge port is 7844), Gradio's `share=True` (7000) and
@@ -405,8 +408,8 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `egress_policy_ssh_client_file` | `/etc/ssh/ssh_config.d/40-egress-policy.conf` |  |
 | `egress_policy_metrics` | `true` | Listening sockets of users and running tunnel programs, as node_exporter textfile metrics (roles/prometheus/files/rules/egress-policy.yml alerts on them). |
 | `egress_policy_metrics_interval` | `60s` |  |
-| `egress_policy_tunnel_programs` | `[cloudflared, ngrok, frpc, frps, bore, lt, localtunnel, chisel, zrok, rathole, gost, inlets, pagekite.py, tunnelto, tmole, loophole, playit, wstunnel, devtunnel, code tunnel, code-tunnel, tailscaled, tailscale funnel, zerotier-one, wireguard-go]` | Tunnel programs, by executable or script name (a release's file name too: frpc_linux_amd64_v0.3), or "program subcommand". `ssh -R` to a host outside the cluster publishes a port of it there and is reported beside them. |
-| `egress_policy_tunnel_programs_allowed` | `[]` | Of those, what the site lets users run (in the metrics, allowed="true", without an alert): a mesh VPN whose access each user's own account controls (tailscaled, for one), never a service that publishes a port to the internet (tailscale funnel: blocked by default). |
+| `egress_policy_tunnel_programs` | `[cloudflared, ngrok, frpc, frps, bore, lt, localtunnel, chisel, zrok, rathole, gost, inlets, pagekite.py, tunnelto, tmole, loophole, playit, wstunnel, devtunnel, code tunnel, code-tunnel, tailscaled, tailscale funnel, tailscale routes, zerotier-one, wireguard-go]` | Tunnel programs, by executable or script name (a release's file name too: frpc_linux_amd64_v0.3), or "program subcommand". `ssh -R` to a host outside the cluster publishes a port of it there and is reported beside them. |
+| `egress_policy_tunnel_programs_allowed` | `[]` | Of those, what the site lets users run (in the metrics, allowed="true", without an alert): a mesh VPN whose access each user's own account controls (tailscaled, for one), never a service that publishes a port to the internet (tailscale funnel) nor one that opens the cluster's networks (tailscale routes: both blocked by default). |
 <!-- END GENERATED: role-variables:egress_policy -->
 
 <!-- BEGIN GENERATED: role-variables:ingress_policy -->

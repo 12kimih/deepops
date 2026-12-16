@@ -8,8 +8,8 @@ serving on every address, nor a tunnel over a port it allows (ngrok on 443). So 
 each tunnel program a person runs (CONFIG's tunnel_mode, cluster_tools.forbidden; not one
 the site allows; nobody is exempt) and reports the rest, read from
 /proc and the policy's nftables table. A tailscaled that lets a Tailscale Funnel through
-is the tunnel program "tailscale funnel" (FUNNEL), whether or not the site allows
-tailscaled:
+is the tunnel program "tailscale funnel" (FUNNEL), and one that advertises routes or an
+exit node "tailscale routes" (ROUTES), whether or not the site allows tailscaled:
 
   egress_policy_rejected_packets_total{reason}  the table's reject counters
   egress_policy_user_rejected_packets{reason,user}
@@ -243,9 +243,15 @@ def is_program(program, names):
 # A site that allows tailscaled allows a mesh VPN its tailnet's members reach, never this,
 # unless it lists FUNNEL among tunnel_programs_allowed too (or leaves it out of
 # tunnel_programs: not watched). A tailscaled lets one through
-# when its serve configuration does (funnels()); the foreground `tailscale funnel` command
+# when its serve configuration does (shares()); the foreground `tailscale funnel` command
 # is the same program by its first argument (tunnel_programs).
 FUNNEL = "tailscale funnel"
+# A tailscaled that offers its tailnet more than this host: routes to a network it
+# reaches (a subnet router, tailscale.com/kb/1019/subnets) or every address (an exit
+# node, which advertises the default routes). It opens the cluster's networks to devices
+# outside, so it is FUNNEL's kind: never what allowing tailscaled allows. Its preferences
+# say so (GET prefs, ipn.Prefs: AdvertiseRoutes).
+ROUTES = "tailscale routes"
 # tailscaled's LocalAPI (tailscale.com, read 2026-12-13): the socket it listens on, its
 # -socket flag or Linux's default (paths.DefaultTailscaledSocket); the Host its clients send
 # (apitype.LocalAPIHost), the only one it answers without a password (localapi validHost);
@@ -255,6 +261,7 @@ FUNNEL = "tailscale funnel"
 TAILSCALED_SOCKET = "/var/run/tailscale/tailscaled.sock"
 LOCALAPI_HOST = "local-tailscaled.sock"
 SERVE_CONFIG = "/localapi/v0/serve-config"
+PREFS = "/localapi/v0/prefs"
 LOCALAPI_TIMEOUT = 5
 
 
@@ -276,30 +283,41 @@ def funnel_open(serve):
     return any(any((c or {}).get("AllowFunnel", {}).values()) for c in configs)
 
 
-def funnels(proc_root, pid, argv):
-    """Whether the tailscaled PID (running ARGV) lets a Funnel through, asked at its socket
+def routes_offered(prefs):
+    """Whether a tailscaled's preferences (ipn.Prefs) advertise any route."""
+    return bool((prefs or {}).get("AdvertiseRoutes"))
+
+
+# What a tailscaled may share past itself: the program it then is, where its LocalAPI says
+# so, and what reads the answer.
+SHARES = {FUNNEL: (SERVE_CONFIG, funnel_open), ROUTES: (PREFS, routes_offered)}
+
+
+def shares(proc_root, pid, argv, program):
+    """Whether the tailscaled PID (running ARGV) is PROGRAM (of SHARES), asked at its socket
     as the process sees it (its own mount namespace: a job's private /tmp). One whose
     configuration cannot be read is held to: a person can hide a socket (remove its file,
-    or run tailscaled where no one reads it), not make a funnel safe."""
+    or run tailscaled where no one reads it), not make a share safe."""
+    request, says = SHARES[program]
     path = tailscaled_socket(argv)
     try:
         if not path.startswith("/"):
             path = os.path.join(os.readlink(f"{proc_root}/{pid}/cwd"), path)
         status, body = unix_http.call(
-            f"{proc_root}/{pid}/root{path}", "GET", SERVE_CONFIG, LOCALAPI_TIMEOUT, host=LOCALAPI_HOST
+            f"{proc_root}/{pid}/root{path}", "GET", request, LOCALAPI_TIMEOUT, host=LOCALAPI_HOST
         )
-        return status != 200 or funnel_open(json.loads(body))
+        return status != 200 or says(json.loads(body))
     except (OSError, ValueError):
         return True
 
 
-def tunnel_matches(names, argv, programs, hosts=(), funnel=None):
+def tunnel_matches(names, argv, programs, hosts=(), shared=None):
     """The tunnel programs a process is: by name, by program and first argument, an ssh
-    that forwards a port back (ssh_reverse), or a tailscaled that FUNNEL (a callable: whether
-    it lets a Funnel through) says lets one through."""
+    that forwards a port back (ssh_reverse), or a tailscaled that SHARED (a callable: whether
+    it is the given program of SHARES) says shares more than itself."""
     hits = [SSH_REVERSE] if "ssh" in names and ssh_reverse(argv, hosts) else []
-    if funnel and "tailscaled" in names and funnel():
-        hits.append(FUNNEL)
+    if shared and "tailscaled" in names:
+        hits += [program for program in SHARES if program in programs and shared(program)]
     for program in programs:
         name, _, sub = program.partition(" ")
         if sub:
@@ -312,14 +330,12 @@ def tunnel_matches(names, argv, programs, hosts=(), funnel=None):
 
 def tunnels(found, cfg, proc_root=None, pid=None):
     """[(uid, program, allowed)] of one process (process()), PID under PROC_ROOT: the tunnel
-    programs it is (tunnel_matches; a tailscaled's Funnel asked where PID is given and
-    tunnel_programs names FUNNEL), and
-    whether the site lets this user run each: one it lets everyone run
+    programs it is (tunnel_matches; what a tailscaled shares asked where PID is given, for
+    each of SHARES that tunnel_programs names), and whether the site lets this user run each: one it lets everyone run
     (tunnel_programs_allowed)."""
     uid, names, argv = found
-    watched = pid is not None and FUNNEL in cfg["tunnel_programs"]
-    funnel = (lambda: funnels(proc_root, pid, argv)) if watched else None
-    hits = tunnel_matches(names, argv, cfg["tunnel_programs"], cfg.get("cluster_hosts", ()), funnel)
+    shared = (lambda program: shares(proc_root, pid, argv, program)) if pid is not None else None
+    hits = tunnel_matches(names, argv, cfg["tunnel_programs"], cfg.get("cluster_hosts", ()), shared)
     return [(uid, hit, hit in cfg.get("tunnel_programs_allowed", ())) for hit in hits]
 
 
