@@ -481,8 +481,10 @@ at each deploy of an app's role (`roles/slack_defaults/tasks/app_manifest.yml` d
 the app there) and daily (`slack-apps.timer`), so an app edited by hand in Slack is
 back within a day. It covers the cluster bot's app (its ID from the bot token) and the
 Grafana sign-in app (`grafana_slack_app_id`). New scopes still need the app reinstalled
-from its "OAuth & Permissions" page; the run says so. Without `slack_manager_token` none
-of this is installed or runs.
+from its "OAuth & Permissions" page; the run says so. It is switched on with the token
+(`slurm_enable_slack_apps`, or `server_enable_slack_apps`, `true` beside
+`slack_manager_token`; a switch is a literal, which the deploy and the monitoring read
+without decrypting anything); off, none of this is installed or runs.
 
 Each run publishes `slack_app_kept{app}` (1 when Slack's copy is the manifest),
 `slack_app_problem{app, problem}` and `slack_apps_last_success_timestamp_seconds`:
@@ -508,8 +510,9 @@ days. `sudo systemctl start slack-apps` runs it now; `sudo slack-apps
    cluster's config of the workspace, typed once for all of them:
    `uv run scripts/deepops/vault_set.py slack_manager_token --into <config>/group_vars/<file>.yml`,
    one `--into` for each cluster.
-3. Deploy `playbooks/generic/slack-apps.yml`, then the bot's playbook and Grafana's. The
-   first run connects each app and applies its manifest.
+3. Set `slurm_enable_slack_apps: true` (`server_enable_slack_apps` on standalone
+   servers) and deploy `playbooks/generic/slack-apps.yml`, then the bot's playbook and
+   Grafana's. The first run connects each app and applies its manifest.
 
 1. In the app's settings (api.slack.com/apps, the app, "App Manifest"), paste the
    manifest and save; reinstall the app to the workspace when Slack asks (new scopes).

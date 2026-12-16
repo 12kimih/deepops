@@ -1,4 +1,12 @@
 ---
+- name: Refuse to keep the apps without the manager app's token
+  ansible.builtin.assert:
+    that: slack_manager_token | default('', true) | length > 0
+    fail_msg: >-
+      The Slack apps are kept through the manager app: vault its user token as
+      slack_manager_token (docs/slurm-cluster/cluster-bot.md), or turn the switch off.
+    quiet: true
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record
