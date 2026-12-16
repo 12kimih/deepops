@@ -563,7 +563,8 @@ class Closure:
         tasks files reached, its handlers, the templates, files and modules those name,
         and, of its defaults and vars, only the entries that code reads, to any depth (a
         shared role of paths or defaults changes many times a day, almost never for this
-        component); an inert role not at all. Of the component map
+        component); an inert role by those entries alone (it changes nothing on a host,
+        but its defaults are what the code reads). Of the component map
         (deepops_component_registry), only the entries the code names; of the platforms
         (deepops_platforms), each one's pending roles among those it runs."""
         reached = self.reached(role)
@@ -612,8 +613,11 @@ class Closure:
         code = "\n".join(self.text(p) for p in sorted(files) if PurePosixPath(p).parts[2:3] != ("meta",))
         names = set(IDENTIFIER.findall(code))
         quoted = set(re.findall(r"['\"](\w+)['\"]", code)) | {component}
+        # The defaults it reads, of every role it pulls in: an inert one too, as its
+        # entries are what reaches the code (2026-12-16: every login leftover kind went
+        # to enforce in deploy_defaults, inert, and no server's host_evidence moved).
         entries = {}
-        for r in sorted(roles - {role}):
+        for r in sorted(set(reached) - {role}):
             for name, item in self.entries(r).items():
                 entries.setdefault(name, item)
         taken, todo = {}, sorted(names & set(entries))

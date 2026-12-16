@@ -278,6 +278,32 @@ class Digest(unittest.TestCase):
                 self.assertEqual({h for h, c in self.moved(before, self.digests()) if c == "app"}, hosts)
                 self.edit(rel, new, old, root=self.config)
 
+    def test_a_default_it_reads_of_an_inert_role_counts(self):
+        """2026-12-16: every login leftover kind went to enforce in deploy_defaults, a role
+        of defaults and checks alone (inert), and no host's host_evidence moved where the
+        config said nothing: the servers kept recording and ended nothing. What an inert
+        role does on a host is nothing, but the defaults it gives are what the code reads."""
+        path = self.repo / "roles/check/defaults/main.yml"
+        path.parent.mkdir(parents=True)
+        path.write_text("check_mode: report\ncheck_unread: 1\n")
+        self.edit("roles/app/templates/app.conf.j2", "{{ roster }}", "{{ roster }} {{ check_mode }}")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "mode")
+        for old, new, counts in (
+            ("check_mode: report", "check_mode: enforce", True),
+            ("check_unread: 1", "check_unread: 2", False),
+        ):
+            with self.subTest(change=new):
+                before = self.digests()
+                self.edit("roles/check/defaults/main.yml", old, new)
+                try:
+                    self.assertEqual(
+                        self.moved(before, self.digests()),
+                        {("n1", "app"), ("n2", "app")} if counts else set(),
+                    )
+                finally:
+                    self.edit("roles/check/defaults/main.yml", new, old)
+
     def test_a_setting_a_default_names_counts_by_the_config(self):
         """2026-12-14: the gateway's upstream defaults to grafana_upstream, whose default,
         in a role of defaults alone (inert), names grafana_port: a site's grafana_port
