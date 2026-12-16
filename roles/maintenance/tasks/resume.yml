@@ -6,6 +6,7 @@
   ansible.builtin.command:
     argv: ["{{ maintenance_slurm_bin }}/scontrol", --json, show, node, "{{ inventory_hostname }}"]
   delegate_to: "{{ maintenance_slurm_delegate }}"
+  throttle: 8  # one host for many: below sshd's MaxSessions (10) on the shared connection
   register: maintenance_node_now
   changed_when: false
   check_mode: false  # read-only; --check needs the result
@@ -17,6 +18,7 @@
   change_command:
     argv: ["{{ maintenance_slurm_bin }}/scontrol", update, "nodename={{ inventory_hostname }}", state=resume]
   delegate_to: "{{ maintenance_slurm_delegate }}"
+  throttle: 8  # one host for many: below sshd's MaxSessions (10) on the shared connection
   when:
     - maintenance_node_now is not skipped
     - _node.found

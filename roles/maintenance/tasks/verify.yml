@@ -64,6 +64,7 @@
       ansible.builtin.command:
         argv: ["{{ maintenance_slurm_bin }}/scontrol", --json, show, node, "{{ inventory_hostname }}"]
       delegate_to: "{{ maintenance_slurm_delegate }}"
+      throttle: 8  # one host for many: below sshd's MaxSessions (10) on the shared connection
       register: maintenance_slurm_view
       vars:
         _node: "{{ maintenance_slurm_view.stdout | slurm_node }}"

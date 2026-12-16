@@ -74,6 +74,7 @@
         ownca_not_after: "+{{ internal_ca_cert_days }}d"
         force: "{{ not (internal_ca_current_info.valid_at.renew | default(false)) }}"
       delegate_to: "{{ _internal_ca_delegate }}"
+      throttle: 8  # one host for many: below sshd's MaxSessions (10) on the shared connection
       register: internal_ca_signed
       changed_when: false
 

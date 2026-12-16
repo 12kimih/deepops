@@ -8,6 +8,7 @@
   ansible.builtin.command:
     argv: ["{{ maintenance_slurm_bin }}/scontrol", --json, show, node, "{{ inventory_hostname }}"]
   delegate_to: "{{ maintenance_slurm_delegate }}"
+  throttle: 8  # one host for many: below sshd's MaxSessions (10) on the shared connection
   register: maintenance_node
   changed_when: false
   check_mode: false  # read-only; --check needs the result
@@ -27,12 +28,14 @@
     argv: ["{{ maintenance_slurm_bin }}/scontrol", update, "nodename={{ inventory_hostname }}", state=drain,
            "reason={{ maintenance_reason }}"]
   delegate_to: "{{ maintenance_slurm_delegate }}"
+  throttle: 8  # one host for many: below sshd's MaxSessions (10) on the shared connection
   when: maintenance_needs_drain | bool
 
 - name: Wait for the jobs on the node to finish
   ansible.builtin.command:
     argv: "{{ maintenance_node_jobs_argv }}"
   delegate_to: "{{ maintenance_slurm_delegate }}"
+  throttle: 8  # one host for many: below sshd's MaxSessions (10) on the shared connection
   register: maintenance_jobs
   until: maintenance_jobs.stdout | trim | length == 0
   retries: "{{ (maintenance_drain_timeout | int) // (maintenance_drain_poll | int) }}"

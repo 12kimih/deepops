@@ -13,6 +13,7 @@
   ansible.builtin.command:
     argv: [sh, -c, "{{ rsyslog_client_probe_find }}", sh, "{{ rsyslog_log_file_path }}", "{{ _rsyslog_client_probe }}"]
   delegate_to: "{{ rsyslog_client_tcp_host }}"
+  throttle: 8  # one host for many: below sshd's MaxSessions (10) on the shared connection
   register: _rsyslog_client_arrived
   changed_when: false
   failed_when: false
