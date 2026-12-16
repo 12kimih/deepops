@@ -1010,6 +1010,21 @@ class LoginLimits(unittest.TestCase):
             self.assertEqual(every["login"], want)
             self.assertEqual(sf.public(every)["login"], want)
 
+    def test_what_one_person_may_hold_in_the_temporary_folders(self):
+        """roles/local_tmp's limit, the login nodes' own over the cluster's; a 0 is none."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            (config / "group_vars" / "slurm-cluster.yml").write_text(
+                "local_tmp_person_gib: 20\nlocal_tmp_person_files: 500000\n"
+            )
+            every = sf.facts(config)
+            self.assertEqual(every["login"]["tmp"], {"gib": 20, "files": 500000})
+            self.assertEqual(sf.public(every)["login"]["tmp"], {"gib": 20, "files": 500000})
+            (config / "group_vars" / "slurm-login.yml").write_text(
+                "local_tmp_person_gib: 50\nlocal_tmp_person_files: 0\n"
+            )
+            self.assertEqual(sf.facts(config)["login"]["tmp"], {"gib": 50})
+
     def test_the_login_nodes_get_deepops_limits_by_default(self):
         """cluster_tools_user_slice_limits_defaults, the same on every cluster."""
         with tempfile.TemporaryDirectory() as tmp:

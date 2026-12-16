@@ -646,6 +646,14 @@ class Blocks(unittest.TestCase):
         self.assertEqual(blocks.day("2026-11-25"), "2026-11-25(수)")
         self.assertEqual(blocks.day("2026-12-06"), "2026-12-06(일)")
 
+    def test_the_temporary_folders_limit_follows_the_others(self):
+        data = dict(DATA, login={"cpus": 8, "tmp": {"gib": 50, "files": 1000000}})
+        self.assertIn(
+            " `/tmp`와 `/var/tmp`에는 합쳐서 50 GiB, 파일 100만 개까지 저장할 수 있습니다.",
+            blocks.login_limits(data),
+        )
+        self.assertNotIn("/var/tmp", blocks.login_limits(dict(DATA, login={"cpus": 8})))
+
     def test_the_login_limits_as_a_sentence(self):
         data = dict(DATA, login={"cpus": 8, "memory_gib": 64, "tasks": 4096})
         self.assertEqual(

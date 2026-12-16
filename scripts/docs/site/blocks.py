@@ -1095,7 +1095,18 @@ def login_limits(data):
     parts = login_parts(data)
     if not parts:
         return "로그인 노드에 사용자별 자원 한도는 없습니다.\n"
-    return f"로그인 노드에서는 사용자당 {', '.join(parts)}까지 쓸 수 있습니다.\n"
+    return f"로그인 노드에서는 사용자당 {', '.join(parts)}까지 쓸 수 있습니다.{login_tmp(data)}\n"
+
+
+def login_tmp(data):
+    """What one person may hold in a login node's temporary folders (site.json login tmp),
+    as the sentence after the limits; nothing where the cluster sets no limit."""
+    tmp = (data.get("login") or {}).get("tmp") or {}
+    held = [f"{tmp['gib']:,} GiB"] if tmp.get("gib") else []
+    held += [f"파일 {count(tmp['files'])}"] if tmp.get("files") else []
+    if not held:
+        return ""
+    return f" `/tmp`와 `/var/tmp`에는 합쳐서 {', '.join(held)}까지 저장할 수 있습니다."
 
 
 # The schedule's window whose work gives each login its own temporary folders

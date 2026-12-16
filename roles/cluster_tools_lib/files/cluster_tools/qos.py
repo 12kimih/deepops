@@ -62,7 +62,7 @@ COMMAND = Command(
     machine="--json",
     notes=NOTES,
     theme_env="QOS_THEME",
-    summary_ko="잡 제출에 쓸 수 있는 내 QoS",
+    summary_ko="쓸 수 있는 QoS와 사용자당 한도",
 )
 
 
