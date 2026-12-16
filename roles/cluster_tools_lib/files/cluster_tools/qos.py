@@ -36,12 +36,11 @@ NOTES = [
     "  EXEMPT is how long a job runs before it may be preempted; GRACE how long a\n"
     "  preempted job has, after its signal, to stop before Slurm stops it.\n"
     "  A job pending on QOSGrpGRES is waiting for its own QoS's quota, not for the cluster.",
-    "Under the table: the QoS and account a job gets when it names none, the licenses that\n"
-    "hold some QoS to one job at a time a person, the GPUs a job takes on a node (the site's\n"
-    "submit policy); each QoS's limits per person, a CPU being a hardware thread (cores\n"
-    "are counted where a core has several); and each account's caps on your jobs: running\n"
-    "jobs MaxJobs (a job past it waits on AssocMaxJobsLimit), queued jobs MaxSubmitJobs (a\n"
-    "job past it is refused), your own association's or else the account's above it.",
+    "Under the table: each QoS's limits per person, a CPU being a hardware thread (cores\n"
+    "are counted where a core has several), and the caps on your jobs in each account jobs\n"
+    "are charged to: running jobs MaxJobs (a job past it waits on AssocMaxJobsLimit), queued\n"
+    "jobs MaxSubmitJobs (a job past it is refused), your own association's or else the\n"
+    "account's above it.",
 ]
 
 COMMAND = Command(
@@ -131,12 +130,13 @@ def _dig(d, *path):
     return d
 
 
-def account_limits(assoc_data, jobs_data, who):
+def account_limits(assoc_data, jobs_data, who, job_accounts=()):
     """[{account, running_limit, submit_limit, running}] for each account WHO submits as
     that holds a job cap: MaxJobs (max.jobs.active) and MaxSubmitJobs (max.jobs.total),
     WHO's own association's where set, else the nearest account's above it, as Slurm
     applies them (sacctmgr(1): a limit unset is inherited from the parent); RUNNING the
-    jobs WHO runs as that account now, None where jobs were not read."""
+    jobs WHO runs as that account now, None where jobs were not read. Only JOB_ACCOUNTS
+    (rules.job_account) where the site names them."""
     records = assoc_data.get("associations", [])
     accounts = {a.get("account"): a for a in records if not a.get("user")}
 
@@ -155,7 +155,7 @@ def account_limits(assoc_data, jobs_data, who):
             running[j.get("account")] = running.get(j.get("account"), 0) + 1
     out = []
     for a in records:
-        if a.get("user") != who or a.get("partition"):
+        if a.get("user") != who or a.get("partition") or not rules.job_account(a["account"], job_accounts):
             continue
         caps = {"running_limit": limit(a, "active"), "submit_limit": limit(a, "total")}
         if any(v is not None for v in caps.values()):
@@ -192,8 +192,8 @@ def partition_threads(nodes_data):
 
 
 def tres_words(tres, threads=1):
-    """A per-person TRES limit in words: 256 CPUs (128 cores), 4 GPUs, 2 h100 GPUs, 1
-    license high, 512G memory; any other TRES as Slurm names it."""
+    """A per-person TRES limit in words: 256 CPUs (128 cores), 4 GPUs, 2 h100 GPUs, 512G
+    memory; any other TRES as Slurm names it."""
     out = []
     for key, n in sorted(tres.items()):
         if key == "cpu":
@@ -204,8 +204,6 @@ def tres_words(tres, threads=1):
         elif _gpu_type(key):
             kind = _gpu_type(key)
             out.append(f"{n} {'' if kind == ANY else kind + ' '}GPU{'s' * (n != 1)}")
-        elif key.startswith("license/"):
-            out.append(f"{n} license{'s' * (n != 1)} {key[len('license/') :]}")
         elif key == "node":
             out.append(f"{n} nodes")
         else:
@@ -222,51 +220,6 @@ def _either(items, word="or"):
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} {word} {items[-1]}"
 
 
-def policy_lines(policy, rows, partition_qos):
-    """The submit policy (job_submit.lua's, the rules file's submit_policy) as sentences:
-    the QoS and account a job that names none gets, the jobs a license holds to one at a
-    time, the GPUs a job may take on a node. [] without a policy."""
-    policy, out = policy or {}, []
-    cpu_parts = [p for p in (policy.get("cpu_partitions") or "").split(",") if p]
-    tiers = policy.get("time_qos") or []
-    if cpu_parts and tiers:
-        steps = [f"{t['qos']} up to {t['max']}" if t.get("max") else f"{t['qos']} beyond" for t in tiers]
-        out.append(f"On {_either(cpu_parts, 'and')}, a job that names no QoS runs on {_either(steps, 'and')}, "
-                   "by its --time.")  # fmt: skip
-    gpu_parts = []
-    for parts in (policy.get("gpu_partitions") or {}).values():
-        gpu_parts += [p for p in ([parts] if isinstance(parts, str) else parts) if p not in gpu_parts]
-    if gpu_parts and policy.get("gpu_partition_qos"):
-        out.append(
-            f"On {_either(gpu_parts, 'and')}, a job that names no QoS runs on {policy['gpu_partition_qos']}."
-        )
-    accounts = policy.get("accounts") or {}
-    if accounts.get("cpu") and accounts.get("gpu"):
-        out.append(f"A job with GPUs is charged to account {accounts['gpu']}, one without to account "
-                   f"{accounts['cpu']}, wherever it runs: no --account is needed.")  # fmt: skip
-    holders = {}
-    for q, lic in (policy.get("qos_licenses") or {}).items():
-        holders.setdefault(lic, []).append(q)
-    for lic, qos_names in holders.items():
-        key, where = f"license/{lic}", ""
-        cap = next((r["per_user"]["tres"][key] for r in rows if key in r["per_user"]["tres"]), None)
-        for name, entry in partition_qos.items():
-            if key in entry["per_user"]:
-                cap, where = entry["per_user"][key], f" on {_either(entry['partitions'], 'and')}"
-        if cap is not None:
-            out.append(f"{_either(qos_names, 'and')}: at most {cap} job{'s' * (cap != 1)} at a time per person"
-                       f"{where}, counted together (each holds one license {lic}).")  # fmt: skip
-        else:
-            out.append(f"{_either(qos_names, 'and')}: each job holds one license {lic}.")
-    counts = [f"{p} {_either(n)}" for p, n in (policy.get("gpus_per_node_by_partition") or {}).items() if n]
-    counts += [f"on {q} {_either(n)}" for q, n in (policy.get("gpus_per_node_by_qos") or {}).items() if n]
-    if policy.get("gpus_per_node"):
-        counts.append(f"{'elsewhere ' if counts else ''}{_either(policy['gpus_per_node'])}")
-    if counts:
-        out.append("The GPUs a job takes on each node: " + "; ".join(counts) + ".")
-    return out
-
-
 def ordered(qos_list, order=()):
     """QOS_LIST in the order the site declares its QoS (ORDER, its accounting file's), the
     ones it does not name after them as Slurm lists them."""
@@ -275,10 +228,10 @@ def ordered(qos_list, order=()):
 
 
 def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, show_all=False, order=(),
-          parts_data=None, nodes_data=None, policy=None):  # fmt: skip
+          parts_data=None, nodes_data=None, job_accounts=()):  # fmt: skip
     """The model: one entry per QoS shown, with what WHO may use and live usage, in the
     site's ORDER; the partitions that take each (PARTS_DATA), its per-person CPUs in cores
-    (NODES_DATA) and the site's submit POLICY as sentences. A partition's own QoS is no
+    (NODES_DATA) and WHO's caps in JOB_ACCOUNTS. A partition's own QoS is no
     row: it is not submitted against, and its limits are listed with its partitions."""
     mine, granted, defaults = set(), set(), {}
     for a in assoc_data.get("associations", []):
@@ -358,7 +311,7 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
         )
     return {
         "user": who,
-        "accounts": account_limits(assoc_data, jobs_data if usage else None, who),
+        "accounts": account_limits(assoc_data, jobs_data if usage else None, who, job_accounts),
         "default_qos": defaults,
         "gpu_types": types,
         "usage": usage,
@@ -366,7 +319,6 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
         "qos": rows,
         "partitions_shown": bool(parts_data) and restricted,
         "partition_qos": partition_qos,
-        "policy": policy_lines(policy, rows, partition_qos),
     }
 
 
@@ -439,32 +391,23 @@ def show(t, model, only_mine=False):
     return "\n".join(out).rstrip() + "\n\n"
 
 
+def _per_person(tres):
+    """TRES limits a person reads: a license is how the site holds a QoS to some jobs at a
+    time, not something a job asks for."""
+    return {k: v for k, v in tres.items() if not k.startswith("license/")}
+
+
 def facts(model):
-    """The lines under the table, each [(text, style)]: the site's submit policy (or, without
-    one, the QoS each account submits as), the limits of the partitions' own QoS, each
-    QoS's limits per person, and each account's caps on jobs."""
-    lines = [[(text, "sub")] for text in model.get("policy") or []]
-    defaults = model["default_qos"]
-    if not lines and defaults:
-        each = sorted(defaults.items())
-        lines.append([("A job that names no QoS runs on ", "sub")]
-                     + ([(each[0][1], "part")] if len(set(defaults.values())) == 1 else
-                        [(_either([f"{q} under account {a}" for a, q in each], "and"), "part")])
-                     + [(".", "sub")])  # fmt: skip
-    told = " ".join(model.get("policy") or [])
+    """The lines under the table, each [(text, style)]: the limits per person, of the
+    partitions' own QoS, of each QoS, and each account's caps on jobs."""
+    lines = []
     for name, entry in (model.get("partition_qos") or {}).items():
-        limits = {k: v for k, v in entry["per_user"].items() if f"license {k[len('license/') :]}" not in told}
-        if limits:
+        if limits := _per_person(entry["per_user"]):
             lines.append([(f"On {_either(entry['partitions'], 'and')} (their QoS {name}): ", "part"),
                           (f"at most {tres_words(limits)} per person.", "sub")])  # fmt: skip
     for r in model["qos"]:
         pu, parts = r["per_user"], []
-        tres = {
-            k: v
-            for k, v in pu["tres"].items()
-            if not k.startswith("license/") or f"license {k[8:]}" not in told
-        }
-        if tres:
+        if tres := _per_person(pu["tres"]):
             parts.append(f"at most {tres_words(tres, r.get('threads', 1))} per person")
         if pu["running_jobs"]:
             parts.append(_jobs(pu["running_jobs"], "running"))
@@ -490,8 +433,8 @@ def facts(model):
 
 def site_config():
     """What the cluster_tools role renders for qos (the rules file): qos_order, the order
-    the site declares its QoS in, and submit_policy, job_submit.lua's settings; {} where
-    the file is not there or cannot be read (Slurm's order then, and no policy)."""
+    the site declares its QoS in, and job_accounts, the accounts its jobs are charged to;
+    {} where the file is not there or cannot be read (Slurm's order then, every account)."""
     try:
         return rules.load_config()
     except config.ConfigError:
@@ -522,7 +465,7 @@ def main(argv=None):
         usage = args.usage and not usage_error
         cfg = site_config()
         model = build(qos_data, assoc_data, jobs, args.user or me(), usage, args.me, args.all,
-                      cfg.get("qos_order", []), parts, nodes, cfg.get("submit_policy"))  # fmt: skip
+                      cfg.get("qos_order", []), parts, nodes, cfg.get("job_accounts", ()))  # fmt: skip
         model["usage_error"] = usage_error
         if args.json:
             json.dump(model, sys.stdout, indent=1)

@@ -127,17 +127,9 @@ def _qos(name, priority, preempt=(), wall=None, per_user=(), flags=()):
 class TieredTests(unittest.TestCase):
     """A cluster whose partitions each take their own QoS (AllowQos), whose GPU partitions
     share a QoS of their own (QOS=) that holds a license to one job a person, and whose
-    submit policy picks a job's QoS and account."""
+    jobs are charged to two accounts, beside the administrators' own."""
 
-    POLICY = {
-        "cpu_partitions": "cpu", "gpu_partitions": {"b200": ["big", "small"]},
-        "time_qos": [{"qos": "short", "max": "1-00:00:00"}, {"qos": "long"}], "gpu_partition_qos": "low",
-        "accounts": {"cpu": "cpu", "gpu": "gpu"}, "qos_licenses": {"high": "high", "lab": "high"},
-        "gpus_per_node": [], "gpus_per_node_by_partition": {"big": [8], "small": [4]},
-        "gpus_per_node_by_qos": {"lab": [1, 2, 4, 8]},
-    }  # fmt: skip
-
-    def model(self, policy=POLICY):
+    def model(self, **kw):
         qos_data = {"qos": [
             _qos("short", 30, ["long"], wall=1440, per_user=[("cpu", "", 256)]),
             _qos("long", 10, wall=43200),
@@ -147,8 +139,11 @@ class TieredTests(unittest.TestCase):
             _qos("gpuq", 0, per_user=[("license", "high", 1)]),
         ]}  # fmt: skip
         assoc = {"associations": [
-            {"account": "cpu", "user": "u1", "qos": ["short", "long", "low"], "default": {"qos": "short"}},
-            {"account": "gpu", "user": "u1", "qos": ["high", "low"], "default": {"qos": "low"}},
+            {"account": "cpu", "user": "u1", "qos": ["short", "long", "low"], "default": {"qos": "short"},
+             "max": {"jobs": {"total": _cap(200)}}},
+            {"account": "gpu", "user": "u1", "qos": ["high", "low"], "default": {"qos": "low"},
+             "max": {"jobs": {"total": _cap(200)}}},
+            {"account": "staff", "user": "u1", "qos": ["low"], "max": {"jobs": {"total": _cap(200)}}},
             {"account": "gpu", "user": "u2", "qos": ["lab", "low"]},
         ]}  # fmt: skip
 
@@ -163,9 +158,7 @@ class TieredTests(unittest.TestCase):
                                 part("small", "high,low,lab", "gpuq", 1440)]}  # fmt: skip
         nodes = {"nodes": [{"name": "c1", "partitions": ["cpu"], "threads": _cap(2)},
                            {"name": "g1", "partitions": ["big"], "threads": _cap(2)}]}  # fmt: skip
-        return qos.build(
-            qos_data, assoc, {"jobs": []}, "u1", parts_data=parts, nodes_data=nodes, policy=policy
-        )
+        return qos.build(qos_data, assoc, {"jobs": []}, "u1", parts_data=parts, nodes_data=nodes, **kw)
 
     def test_each_qos_names_the_partitions_that_take_it(self):
         rows = {r["name"]: r for r in self.model()["qos"]}
@@ -186,29 +179,25 @@ class TieredTests(unittest.TestCase):
         self.assertEqual(rows["lab"]["max_time_seconds"], 7 * 86400)
         self.assertEqual(rows["long"]["max_time_seconds"], 30 * 86400)
 
-    def test_the_policy_in_sentences(self):
-        lines = self.model()["policy"]
-        self.assertEqual(lines, [
-            "On cpu, a job that names no QoS runs on short up to 1-00:00:00 and long beyond, by its --time.",
-            "On big and small, a job that names no QoS runs on low.",
-            "A job with GPUs is charged to account gpu, one without to account cpu, wherever it runs: "
-            "no --account is needed.",
-            "high and lab: at most 1 job at a time per person on big and small, counted together "
-            "(each holds one license high).",
-            "The GPUs a job takes on each node: big 8; small 4; on lab 1, 2, 4 or 8.",
+    def test_under_the_table_only_the_limits_per_person(self):
+        """What a job gets when it names none, the license and the GPUs a node gives are told
+        by the user pages instead."""
+        text = ANSI.sub(
+            "", qos.show(render.Theme(color=True, cols=200), self.model(job_accounts=["cpu", "gpu"]))
+        )
+        self.assertEqual([x.strip() for x in text.split("\n\n")[1].splitlines()], [
+            "short: at most 256 CPUs (128 cores) per person.",
+            "Accounts cpu and gpu: at most 200 queued jobs per person, each.",
         ])  # fmt: skip
 
-    def test_cpus_per_person_in_cores_and_the_license_told_once(self):
-        text = ANSI.sub("", qos.show(render.Theme(color=True, cols=200), self.model()))
-        self.assertIn("short: at most 256 CPUs (128 cores) per person.", text)
-        self.assertEqual(text.count("license high"), 1, text)
+    def test_every_account_where_the_site_names_none_for_jobs(self):
+        self.assertEqual([a["account"] for a in self.model()["accounts"]], ["cpu", "gpu", "staff"])
 
-    def test_without_a_policy_each_accounts_default_and_the_partition_qos(self):
-        text = ANSI.sub("", qos.show(render.Theme(color=True, cols=200), self.model(policy=None)))
-        self.assertIn(
-            "A job that names no QoS runs on short under account cpu and low under account gpu.", text
-        )
-        self.assertIn("On big and small (their QoS gpuq): at most 1 license high per person.", text)
+    def test_the_partitions_own_limits_with_its_partitions(self):
+        m = self.model()
+        m["partition_qos"]["gpuq"]["per_user"]["gres/gpu"] = 8
+        text = ANSI.sub("", qos.show(render.Theme(color=True, cols=200), m))
+        self.assertIn("On big and small (their QoS gpuq): at most 8 GPUs per person.", text)
 
     def test_tres_in_words(self):
         self.assertEqual(qos.tres_words({"cpu": 8, "gres/gpu": 2, "gres/gpu:a10": 1, "mem": 2048}),
@@ -236,7 +225,6 @@ class ShowTests(unittest.TestCase):
         lines = self.lines(120)
         text = "\n".join(lines)
         self.assertRegex(text, r"(?m)^▌ hotfix ")
-        self.assertIn("A job that names no QoS runs on low.", text)
         self.assertIn("1 hidden (--all)", lines[0])  # a figure for the heading, not a sentence
         # What the table means is --help's; below the table only facts about this data.
         self.assertNotRegex(text, "MAX WALL means|Usage is every|QOSGrpGRES is waiting|limit of 0")

@@ -20,8 +20,7 @@ The thresholds are the settings the enforcers read, as the cluster_tools role re
 them for every node (CONFIG, /etc/cluster-tools/usage.json): gpu_idle, disk, scratch,
 io, login, ssh, queued, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
 qos_order is the order the site declares its QoS in, the order `qos` lists them in;
-submit_policy the settings of the site's job_submit.lua that `qos` tells (the QoS and
-account a job gets, the licenses a QoS holds, the GPUs a job takes on a node).
+job_accounts the Slurm accounts the site's job_submit.lua charges jobs to (job_account).
 How the cluster tells a person (notify_medium, cluster_tools.notices CHANNELS) decides
 what a row promises: where nobody is told (none) no row says a DM or a notice comes,
 only what the enforcer does and when (owner: the published policy is the notice there).
@@ -69,8 +68,9 @@ CONFIG_OPTIONAL = {
     "warn_fraction": (int, float),
     "notify_medium": str,
     "qos_order": list,
-    "submit_policy": dict,
+    "job_accounts": list,
 }
+CONFIG_RETIRED = {"submit_policy": "2026-12-16"}
 STATES = ("ok", "warn", "act", "off", "elsewhere", "?")
 RISKY = ("warn", "act")
 # How full a limit is a warning (the queue, a login's tasks and memory, its new SSH
@@ -267,7 +267,7 @@ def doc_link(rule_id):
 
 
 def load_config(path=PATH):
-    return require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
+    return require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
 
 
 def row(rule_id, mine, limit, state, when="", **detail):
@@ -789,11 +789,19 @@ def _number(limit):
     return int(limit["number"]) if limit.get("set") and not limit.get("infinite") else None
 
 
-def queued(user, jobs_data, assoc_data, fraction=NEAR, qos_data=None):
+def job_account(name, job_accounts):
+    """Whether NAME is an account people's jobs are charged to: one of JOB_ACCOUNTS (the
+    rules file's), any account where the site names none. An administrators' own account
+    is no subject of what `qos` and `usage` tell a person."""
+    return not job_accounts or name in job_accounts
+
+
+def queued(user, jobs_data, assoc_data, fraction=NEAR, qos_data=None, job_accounts=()):
     """The caller's queued and running jobs against each cap Slurm refuses a submission
     at: an association's MaxSubmitJobs (max.jobs.total), per account, and a QoS's
     MaxSubmitJobsPerUser (max.jobs.per.user in QOS_DATA), per QoS; array tasks count one
-    each, as Slurm counts them. A cluster whose accounting deepops does not write holds
+    each, as Slurm counts them. An account outside JOB_ACCOUNTS (job_account) only while
+    the caller has jobs in it. A cluster whose accounting deepops does not write holds
     its caps on the QoS only (one cluster's 200 was shown as no limit, 2026-12-14)."""
     counts, by_qos = {}, {}
     for job in jobs_data.get("jobs", []):
@@ -808,6 +816,8 @@ def queued(user, jobs_data, assoc_data, fraction=NEAR, qos_data=None):
         if a.get("user") != user:
             continue
         mine |= set(a.get("qos") or [])
+        if not job_account(a.get("account", ""), job_accounts) and not counts.get(a.get("account", "")):
+            continue
         cap = _number(((a.get("max") or {}).get("jobs") or {}).get("total"))
         if cap is not None:
             limits[a.get("account", "")] = min(limits.get(a.get("account", ""), 1 << 62), cap)
@@ -894,7 +904,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         ("login-leftovers", lambda: person_alert("login-leftovers", user, cfg, prom)),
         ("outbound-connections", lambda: person_alert("outbound-connections", user, cfg, prom)),
         ("gpu-per-node", lambda: person_alert("gpu-per-node", user, cfg, prom)),
-        ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg), load("qos"))),
+        ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg), load("qos"), cfg.get("job_accounts", ()))),
         ("membership-end", lambda: membership(user, cfg, now, ends)),
     ):  # fmt: skip
         if rule_id in on and not on[rule_id]:

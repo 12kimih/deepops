@@ -143,17 +143,6 @@ _cluster_tools_usage_active:
   gpu-per-node: "{{ _cluster_tools_enforcers.monitoring | length > 0 and _cluster_tools_job_nodes | length > 0 and slurm_job_submit_policy.gpus_per_node | default([]) | length > 0 }}"
   queued-jobs: "{{ _cluster_tools_job_nodes | length > 0 }}"
   membership-end: true
-# The settings of slurm_job_submit_policy `qos` reads (cluster_tools.qos policy_lines).
-_cluster_tools_submit_policy_keys:
-  - cpu_partitions
-  - gpu_partitions
-  - time_qos
-  - gpu_partition_qos
-  - accounts
-  - qos_licenses
-  - gpus_per_node
-  - gpus_per_node_by_partition
-  - gpus_per_node_by_qos
 # Every part always there: an empty one is a rule the cluster does not run (off).
 _cluster_tools_usage_cfg:
   prometheus_url: "{{ prometheus_url }}"
@@ -199,13 +188,12 @@ _cluster_tools_usage_cfg:
   qos_order: >-
     {{ (lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml).qos | default({}, true) | list
        if slurm_accounting_file | length > 0 else [] }}
-  # The submit policy job_submit.lua enforces (slurm_job_submit_policy, roles/slurm_paths),
-  # as `qos` tells it: the QoS and account a job gets, the license a QoS holds, the GPUs a
-  # job takes on a node. Who may use a partition (partition_access) stays out: it names
-  # people.
-  submit_policy: >-
-    {{ slurm_job_submit_policy | default({}) | dict2items
-       | selectattr('key', 'in', _cluster_tools_submit_policy_keys) | items2dict }}
+  # The accounts job_submit.lua charges people's jobs to (slurm_job_submit_policy
+  # accounts cpu and gpu; not the kept ones): `qos` and `usage` tell the limits of these;
+  # [] where it sets none.
+  job_accounts: >-
+    {{ (slurm_job_submit_policy | default({})).accounts | default({}, true) | dict2items
+       | selectattr('key', 'in', ['cpu', 'gpu']) | map(attribute='value') | select | unique | sort }}
   # Whether a person is told of a rule (roles/deploy_defaults): where nobody is (none),
   # no row promises a DM or a notice.
   notify_medium: "{{ cluster_notify_medium if cluster_person_notices | bool else 'none' }}"

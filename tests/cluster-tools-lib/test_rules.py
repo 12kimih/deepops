@@ -519,6 +519,17 @@ class Agreement(unittest.TestCase):
         cap["number"] = 100
         self.assertEqual(rules.queued("kim", jobs, assoc).state, "ok")
 
+    def test_an_account_jobs_are_not_charged_to_is_told_only_while_it_holds_some(self):
+        cap = {"max": {"jobs": {"total": {"set": True, "infinite": False, "number": 10}}}}
+        assoc = {"associations": [{"user": "kim", "account": a, **cap} for a in ("cpu", "staff")]}
+
+        def told(*accounts):
+            jobs = [{"user_name": "kim", "account": a, "job_state": ["RUNNING"]} for a in accounts]
+            return [p.name for p in rules.queued("kim", {"jobs": jobs}, assoc, job_accounts=["cpu"]).parts]
+
+        self.assertEqual(told(), ["cpu"])
+        self.assertEqual(told("staff"), ["cpu", "staff"])
+
     def test_a_qos_cap_on_each_person_counts_too(self):
         """A cluster whose caps sit on the QoS (MaxSubmitJobsPerUser) showed no limit."""
         jobs = {"jobs": [{"user_name": "kim", "account": "a", "qos": "normal", "job_state": ["PENDING"],
