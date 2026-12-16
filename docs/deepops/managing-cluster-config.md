@@ -82,6 +82,16 @@ uv run scripts/deepops/vault_set.py slurm_db_password   # typed twice, never sho
 # paste the printed `slurm_db_password: !vault |` block into config/group_vars/<group>.yml
 ```
 
+A value several clusters share (the Slack manager app's token, in one workspace) is
+typed once: each `--into` adds it to that file, vaulted with the password of the config
+the file is in, and nothing is written unless every file is in a config and sets it
+nowhere yet:
+
+```bash
+uv run scripts/deepops/vault_set.py slack_manager_token \
+  --into config/group_vars/all.yml --into ../other-cluster/config/group_vars/all.yml
+```
+
 A secret a running service already has (a cluster deepops takes over: the accounting
 database's password in its `slurmdbd.conf`) is vaulted from that file, never typed or
 shown; `--stdin` takes one line from a pipe:

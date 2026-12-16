@@ -10,11 +10,17 @@ through a pipe: one line, taken once, never on the terminal.
 Usage (from the deepops directory):
   uv run scripts/deepops/vault_set.py slack_app_token            # prints NAME: !vault ...
   uv run scripts/deepops/vault_set.py break_glass_password --recovery -o ~/vault-recovery.txt
+  uv run scripts/deepops/vault_set.py slack_manager_token \
+    --into config/group_vars/all.yml --into ../other-cluster/config/group_vars/all.yml
+--into adds the line to each FILE, vaulted with the password of the config FILE is in
+(the nearest directory above it holding .vault-pass): a value several clusters share
+(the Slack manager app's token, in one workspace) is typed once for all of them.
   sudo sed -n 's/^StoragePass=//p' /etc/slurm/slurmdbd.conf \
     | uv run scripts/deepops/vault_set.py slurm_db_password --stdin
 """
 
 import getpass
+import os
 import re
 import shutil
 import subprocess
@@ -58,6 +64,32 @@ def piped(name, stream=sys.stdin):
     return lines[0]
 
 
+def vault_pass(path):
+    """The .vault-pass of the config PATH is in: the nearest directory above it holding one."""
+    for d in Path(path).resolve().parents:
+        if (d / ".vault-pass").is_file():
+            return d / ".vault-pass"
+    sys.exit(f"{path}: no .vault-pass in any directory above it, so no config it belongs to; nothing written")
+
+
+def sets(path, name):
+    """Whether the YAML file at PATH already sets NAME at its top level."""
+    text = path.read_text() if path.exists() else ""
+    return re.search(rf"^{re.escape(name)}\s*:", text, re.M) is not None
+
+
+def encrypt(name, value, password_file=None):
+    """NAME: !vault ... for VALUE, with PASSWORD_FILE or this checkout's own (ansible.cfg)."""
+    vault = shutil.which("ansible-vault", path=str(Path(sys.executable).parent)) or "ansible-vault"
+    # in place of ansible.cfg's file, not beside it (two would be two vault IDs)
+    env = dict(os.environ, ANSIBLE_VAULT_PASSWORD_FILE=str(password_file)) if password_file else None
+    done = subprocess.run([vault, "encrypt_string", "--stdin-name", name], input=value.encode(), cwd=ROOT,
+                          env=env, capture_output=True)  # fmt: skip
+    if done.returncode != 0:
+        sys.exit(done.stderr.decode(errors="replace").strip())
+    return done.stdout.decode().rstrip("\n") + "\n"
+
+
 def main(argv):
     parser = cli.parser(__doc__)
     parser.add_argument("name")
@@ -66,14 +98,27 @@ def main(argv):
     parser.add_argument(
         "--stdin", action="store_true", help="read the value from a pipe (one line), not typed"
     )
+    parser.add_argument(
+        "--into", type=Path, action="append", default=[], metavar="FILE",
+        help="add it to FILE, vaulted for the config FILE is in; may be given again",
+    )  # fmt: skip
     args = parser.parse_args(argv)
+    if args.into and args.output:
+        sys.exit("--into or -o, not both")
+    # Every file is checked before anything is asked or written: all of them or none.
+    places = [(path, vault_pass(path)) for path in args.into]
+    for path, _ in places:
+        if sets(path, args.name):
+            sys.exit(f"{path} sets {args.name} already: remove it there first; nothing written")
     value = held(piped(args.name), args.recovery) if args.stdin else ask(args.name, args.recovery)
-    vault = shutil.which("ansible-vault", path=str(Path(sys.executable).parent)) or "ansible-vault"
-    done = subprocess.run([vault, "encrypt_string", "--stdin-name", args.name], input=value.encode(), cwd=ROOT,
-                          capture_output=True)  # fmt: skip
-    if done.returncode != 0:
-        sys.exit(done.stderr.decode(errors="replace").strip())
-    text = done.stdout.decode().rstrip("\n") + "\n"
+    if places:
+        texts = [(path, encrypt(args.name, value, password)) for path, password in places]
+        for path, text in texts:
+            before = path.read_text() if path.exists() else ""
+            path.write_text(before + ("\n" if before and not before.endswith("\n") else "") + text)
+            print(f"{'read' if args.stdin else 'typed twice alike'}; vaulted in {path}")
+        return
+    text = encrypt(args.name, value)
     if args.output:
         args.output.write_text(text)
         print(f"{'read' if args.stdin else 'typed twice alike'}; vaulted in {args.output}")

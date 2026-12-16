@@ -494,7 +494,9 @@ Permissions" page; the deploy says so. Without `slack_manager_token` none of thi
    it keeps: connecting an app needs its owner's token. An app that is not distributed
    needs no other setup.
 2. "Install to Workspace", allow, and vault the "User OAuth Token" (xoxp-) in each
-   cluster's config: `uv run scripts/deepops/vault_set.py slack_manager_token`.
+   cluster's config of the workspace, typed once for all of them:
+   `uv run scripts/deepops/vault_set.py slack_manager_token --into <config>/group_vars/<file>.yml`,
+   one `--into` for each cluster.
 3. Deploy (the bot's playbook, Grafana's). The first run connects each app and applies
    its manifest.
 
