@@ -133,6 +133,11 @@ slurm_partitions:
   - {PartitionName: gpu, Nodes: "gpu[01-04]", Default: true, DefCpuPerGPU: 8}
 ```
 
+A changed `DefCpuPerGPU` reaches the jobs submitted after it. A job's CPUs are worked out
+when it is submitted, so one already queued, or requeued later, keeps the old share: give
+a waiting one the new by hand (`scontrol update job=<id> numcpus=<n> cpus-per-task=<n>
+mincpusnode=<n>`). A running job's cannot be changed.
+
 Every partition's `DefMemPerCPU` is `auto` (`slurm_partition_conf_defaults`), worked out at each deploy from the partition's nodes: the memory
 Slurm gives jobs on a node (`RealMemory` less `MemSpecLimit`) divided by its usable CPUs
 (`CPUs` less the threads of the cores it keeps for the system), in whole MiB, the least
