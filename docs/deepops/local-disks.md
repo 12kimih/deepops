@@ -41,7 +41,7 @@ A host's disks serve one use: a host where two components that use them are on i
 | Use | Component, switch | Filesystem at | Bound from it |
 |---|---|---|---|
 | `job_scratch` | `slurm_enable_job_scratch` (slurm-node) | `slurm_job_private_base`, `noatime,nodev,nosuid,prjquota` | nothing: the filesystem is the job directories' base |
-| `local_tmp` | `slurm_enable_local_tmp` (slurm-login), `server_enable_local_tmp` | `/var/lib/local-tmp`, `nodev,nosuid`, root's 0700 | `/tmp`, `/var/tmp` (1777); where `login_private_dirs` is on, its instance parents `/tmp-inst`, `/var/tmp-inst` (root's, 0000) |
+| `local_tmp` | `slurm_enable_local_tmp` (slurm-login), `server_enable_local_tmp` | `/var/lib/local-tmp`, `nodev,nosuid,usrquota`, root's 0700 | `/tmp`, `/var/tmp` (1777); where `login_private_dirs` is on, its instance parents `/tmp-inst`, `/var/tmp-inst` (root's, 0000) |
 
 Every entry is `nofail` with a one-minute device timeout: a boot that does not find the
 disk goes on without it (a Warewulf node would otherwise wait in emergency mode, out of
@@ -65,6 +65,20 @@ reboot (`/var/run/reboot-required`, `roles/maintenance`). What is on the disk su
 reboot; the host's own systemd-tmpfiles rule cleans it daily by age (Rocky Linux: 10 days
 in `/tmp`, 30 in `/var/tmp`; Ubuntu: `/tmp` emptied at boot too, `/var/tmp` never), and
 roles/login_private_dirs keeps each person's instances by the same rule.
+
+### A limit for each person
+
+A login node's temporary directories are everyone's, and one person's runaway job or agent
+fills them for all. `local_tmp_person_gib` and `local_tmp_person_files` (0: no limit) bound
+what each account but root may hold on the filesystem, `/tmp`, `/var/tmp` and their own
+instances together. It is XFS's default user quota, so it needs no list of people:
+`local-tmp-limits.service` sets it at every boot, and a write past it fails with "Disk quota
+exceeded". XFS counts only from a mount with `usrquota`, so on a host whose filesystem was
+mounted before the setting the limit starts at the next boot. See who holds what with
+`sudo xfs_quota -x -c 'report -u -h' /var/lib/local-tmp`.
+
+`/dev/shm` needs no limit of its own: its pages are memory, charged to the login's slice
+(`node_user_policy`, `MemoryMax`).
 
 ## Warewulf nodes
 

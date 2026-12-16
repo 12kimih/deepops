@@ -30,6 +30,22 @@
   loop_control:
     label: "{{ item.1 }}"
 
+- name: Install the limit each person has on it
+  ansible.builtin.template:
+    src: local-tmp-limits.service.j2
+    dest: "/etc/systemd/system/{{ _local_tmp_limits_unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: _local_tmp_limits_written
+
+- name: Set the limit at every boot, and now when it changed
+  systemd_unit:
+    name: "{{ _local_tmp_limits_unit }}"
+    enabled: true
+    state: "{{ 'restarted' if _local_tmp_limits_written is changed else 'started' }}"
+    daemon_reload: true
+
 - name: Say a host without disks keeps its temporary directories
   ansible.builtin.debug:
     msg: >-

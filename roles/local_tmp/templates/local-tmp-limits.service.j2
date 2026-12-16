@@ -1,0 +1,20 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=The most one person may hold in the temporary directories on the local disk
+After=local-fs.target
+Before=sshd.service ssh.service
+# Without the disk the directories are the root filesystem's, which has no quota.
+ConditionPathIsMountPoint={{ _local_tmp.root }}
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=60
+# Outside the services' budget (docs/deepops/service-budget.md): it sets a limit of the filesystem, at boot.
+# A filesystem still mounted without its quota (until the boot after the first deploy)
+# is skipped, not failed: XFS turns it on only at the mount.
+ExecCondition=/bin/sh -c 'findmnt --noheadings --output OPTIONS --mountpoint {{ _local_tmp.root }} | grep -qw usrquota'
+ExecStart=/usr/sbin/xfs_quota -x -c '{{ _local_tmp_limit }}' {{ _local_tmp.root }}
+
+[Install]
+WantedBy=multi-user.target

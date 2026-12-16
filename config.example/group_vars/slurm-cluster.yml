@@ -463,6 +463,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 # (local_disk_devices in each one's host_vars; docs/deepops/local-disks.md); they move at
 # the next boot
 #slurm_enable_local_tmp: false
+# The most one person may hold there, in GiB and in files (0: no limit).
+#local_tmp_person_gib: 0
+#local_tmp_person_files: 0
 # deploy: on from this role's run; window: a maintenance window's private_dirs work turns
 # it on, after the login sessions ended, and moves each person's entries into theirs
 #login_private_dirs_activation: deploy

@@ -1273,6 +1273,7 @@ SIZE_SETTINGS = {
     "hpcsdk_install_free_gib": "GiB",
     "maintenance_ready_free_gib": "GiB",
     "free_space_gib": "GiB",
+    "local_tmp_person_gib": "GiB",
     "free_space_mib": "MiB",
 }
 # A size a disk, a GPU or an upstream fixes, kept as it is: on the value's line or the

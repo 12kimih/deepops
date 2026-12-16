@@ -13,10 +13,16 @@ _local_tmp_dropins: >-
      | map('regex_replace', '^', '/etc/systemd/system/') | map('regex_replace', '$', '.d/50-deepops-local-tmp.conf')
      | list }}
 
+# The limit each person has, as xfs_quota(8) sets it: -d, the default every user without
+# one of their own gets. Zeros take an earlier limit off.
+_local_tmp_limits_unit: local-tmp-limits.service
+_local_tmp_limit: "limit -u -d bhard={{ local_tmp_person_gib | int }}g ihard={{ local_tmp_person_files | int }}"
+
 # What this component installs, for its record (roles/component_record): the fstab
 # entries and their binds' drop-ins. Never the filesystem or what is on it: absent leaves
 # both, unmounted from the next boot. A node image holds no mount, each node's is its own
-# (roles/warewulf), only the drop-ins.
+# (roles/warewulf), only the drop-ins and the limits' unit.
 local_tmp_items: >-
   {{ (_local_tmp_mounts | map(attribute='file') | map('regex_replace', '^', 'mount:') | list if _local_tmp_on_disks | bool else [])
-     + _local_tmp_dropins | map('regex_replace', '^', 'file:') | list }}
+     + _local_tmp_dropins | map('regex_replace', '^', 'file:') | list
+     + ['unit:' ~ _local_tmp_limits_unit, 'file:/etc/systemd/system/' ~ _local_tmp_limits_unit] }}

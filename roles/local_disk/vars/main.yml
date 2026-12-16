@@ -17,11 +17,12 @@ local_disk_uses:
   # /tmp and /var/tmp, and each login's own instances of them, bound from a filesystem
   # mounted out of the way; before local-fs.target, so systemd-tmpfiles and every
   # service find them in place. Access times kept (relatime): the age systemd-tmpfiles
-  # cleans by counts reads.
+  # cleans by counts reads. Each person's use counted (usrquota, which XFS takes only at
+  # the mount): roles/local_tmp's limit for each.
   local_tmp:
     label: local-tmp
     root: /var/lib/local-tmp
-    options: nodev,nosuid
+    options: nodev,nosuid,usrquota
     early: true
     dirs: {/tmp: "1777", /var/tmp: "1777"}
     private: login_private_dirs

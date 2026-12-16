@@ -15,6 +15,7 @@ upstreams:
       - {url: https://github.com/systemd/systemd/blob/v252/man/systemd.mount.xml, title: "systemd.mount(5), systemd 252 (255 and 257 the same on nofail, x-systemd.before, x-systemd.requires-mounts-for, x-systemd.device-timeout)", read: 2026-12-15}
       - {url: https://github.com/util-linux/util-linux/blob/v2.37.4/misc-utils/wipefs.8.adoc, title: "wipefs(8), util-linux 2.37.4 (2.39.3 and 2.40.2 the same on erasing and BLKRRPART)", read: 2026-12-15}
       - {url: https://github.com/util-linux/util-linux/blob/v2.37.4/misc-utils/wipefs.c, title: "wipefs.c, util-linux 2.37.4 (O_EXCL unless --force; BLKRRPART after a partition table is erased)", read: 2026-12-15}
+      - {url: "https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/tree/man/man8/xfs_quota.8?h=v6.4.0", title: "xfs_quota(8), xfsprogs 6.4.0 (Rocky Linux 9's; limit -d, quotas turned on at the mount)", read: 2026-12-16}
     requirements:
       - id: nofail
         text: 'nofail: "this mount will be only wanted, not required, by local-fs.target ... Moreover the mount unit is not ordered before these target units. This means that the boot will continue without waiting for the mount unit". Every entry of a use is nofail, so a boot without the disk goes on.'
@@ -45,6 +46,11 @@ upstreams:
         text: Without --force wipefs opens each device with O_EXCL (wipefs.c, do_wipe), which the kernel refuses for a mounted filesystem, active swap or a device held by an array or volume; the role never passes --force, and refuses a disk in use before.
         source: https://github.com/util-linux/util-linux/blob/v2.37.4/misc-utils/wipefs.c
         code: ["roles/local_disk/tasks/make.yml#Clear the disks the site lets go", "roles/local_disk/tasks/make.yml#Read whether each disk is empty"]
+        verdict: conforms
+      - id: default-user-quota
+        text: '"The XFS quota subsystem allows a default quota to be enforced for any user, group or project which does not have a quota limit explicitly set. These limits are stored in and displayed as ID 0''s limits, although they do not actually limit ID 0." One limit for everyone, set with limit -d at each boot on a filesystem mounted with usrquota; tried on a loop filesystem on 2026-12-16: space and files refused past it, root past both, and limit refused where the mount has no quota (skipped there, ExecCondition).'
+        source: "https://git.kernel.org/pub/scm/fs/xfs/xfsprogs-dev.git/tree/man/man8/xfs_quota.8?h=v6.4.0"
+        code: [roles/local_disk/vars/main.yml#local_disk_uses, "roles/local_tmp/vars/main.yml#_local_tmp_limit", "roles/local_tmp/templates/local-tmp-limits.service.j2#ExecCondition"]
         verdict: conforms
     commands:
       - {command: "findmnt /tmp (the bind from the disk, /dev/<disk>[/tmp])", needs: [nofail, before-local-fs, requires-mounts-for, device-timeout]}

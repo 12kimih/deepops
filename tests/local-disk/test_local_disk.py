@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import in_tree  # noqa: E402
 from ansible_yaml import condition, load, render, role_defaults, role_vars, same_name  # noqa: E402
 
+ROOT = Path(__file__).resolve().parents[2]
 ld = in_tree.load("plugins/filter/local_disk.py")
 
 
@@ -252,11 +253,24 @@ class WarewulfNodes(unittest.TestCase):
 
 class LocalTmp(unittest.TestCase):
     DROPINS = ["file:/etc/systemd/system/tmp.mount.d/50-deepops-local-tmp.conf",
-               "file:/etc/systemd/system/var-tmp.mount.d/50-deepops-local-tmp.conf"]  # fmt: skip
+               "file:/etc/systemd/system/var-tmp.mount.d/50-deepops-local-tmp.conf",
+               "unit:local-tmp-limits.service", "file:/etc/systemd/system/local-tmp-limits.service"]  # fmt: skip
+
+    def test_one_limit_for_everyone_on_a_filesystem_mounted_to_count(self):
+        """One person could fill the login node's /tmp for everyone (2026-12-16)."""
+        use = role_vars("local_disk")["local_disk_uses"]["local_tmp"]
+        self.assertIn("usrquota", use["options"].split(","), "XFS takes it only at the mount")
+        unit = (ROOT / "roles/local_tmp/templates/local-tmp-limits.service.j2").read_text()
+        for gib, files in ((0, 0), (50, 1000000)):
+            v = values(local_tmp_person_gib=gib, local_tmp_person_files=files, ansible_managed="x")
+            self.assertIn(
+                f"-c 'limit -u -d bhard={gib}g ihard={files}' {use['root']}\n",
+                render(unit, {**v, "_local_tmp": use}) + "\n",
+            )
 
     def test_nothing_is_mounted_without_disks_or_in_an_image(self):
         self.assertFalse(values()["_local_tmp_on_disks"])
-        self.assertEqual(values()["local_tmp_items"], self.DROPINS, "the binds' drop-ins alone")
+        self.assertEqual(values()["local_tmp_items"], self.DROPINS, "no mount of its own")
         image = values(local_disk_devices=TWO, deepops_image_build=True)
         self.assertFalse(image["_local_tmp_on_disks"])
         self.assertEqual(
