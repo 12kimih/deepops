@@ -101,7 +101,7 @@ class ServiceBudget(unittest.TestCase):
         self.assertIn(IN_BUDGET, texts["roles/nfsd_usage/templates/nfsd-usage.service.j2"])
         self.assertIn(IN_BUDGET, texts["roles/container_service/templates/container.service.j2"])
         self.assertTrue(OUTSIDE.search(texts["roles/cluster_tools/templates/service-budget.service.j2"]))
-        inline = [t for w, t in texts.items() if w.startswith("roles/os_updates/tasks/debian.yml#")]
+        inline = [t for w, t in texts.items() if w.startswith("roles/os_updates/tasks/metrics.yml#")]
         self.assertEqual(len(inline), 3)
         self.assertTrue(all(IN_BUDGET in t for t in inline))
 

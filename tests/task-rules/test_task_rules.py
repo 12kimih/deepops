@@ -325,6 +325,7 @@ PACKAGE_DIRS = {
     "/etc/dirsrv": "389-ds-base",
     "/etc/fail2ban/filter.d": "fail2ban", "/etc/fail2ban/action.d": "fail2ban",
     "/etc/fail2ban": "fail2ban",
+    "/etc/dnf/plugins/post-transaction-actions.d": "python3-dnf-plugin-post-transaction-actions",
     "/etc/nhc": "nhc_configure", "/etc/nhc/scripts": "nhc_configure", "/var/yp": "nis",
     "/usr/share/bash-completion/completions": "bash-completion",
     "/etc/security/namespace.d": "libpam-modules",

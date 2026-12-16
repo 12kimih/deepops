@@ -225,6 +225,8 @@ upstreams:
     release_notes: https://dnf.readthedocs.io/en/latest/release_notes.html
     documents:
       - {url: https://dnf.readthedocs.io/en/latest/automatic.html, title: DNF Automatic (configuration file sections), read: 2026-12-11}
+      - {url: https://dnf-plugins-core.readthedocs.io/en/latest/needs_restarting.html, title: DNF needs-restarting Plugin, read: 2026-12-16}
+      - {url: https://dnf-plugins-core.readthedocs.io/en/latest/post-transaction-actions.html, title: DNF post-transaction-actions Plugin, read: 2026-12-16}
     requirements:
       - id: security-only
         text: '[commands] upgrade_type "security only those with an issued security advisory"; apply_updates "Whether packages comprising the available updates should be applied by dnf-automatic.timer"; reboot "never does not reboot the system".'
@@ -240,6 +242,21 @@ upstreams:
         text: '"The systemd timer unit dnf-automatic.timer will behave as the configuration file specifies".'
         source: https://dnf.readthedocs.io/en/latest/automatic.html
         code: ["roles/os_updates/tasks/redhat.yml#Run dnf-automatic on its timer"]
+        verdict: conforms
+      - id: pending-count
+        text: 'check-update "Non-interactively checks if updates of the specified packages are available"; exit code 100 says there are, 0 that there are none. The metrics count its lines, and those of --security, less what automatic.conf holds back.'
+        source: "observed: dnf(8) of dnf-4.14.0-31.el9.rocky.0.1 (Check-Update Command), 2026-12-16"
+        code: ["roles/os_updates/files/os-updates-metrics#measure_dnf"]
+        verdict: conforms
+      - id: reboot-hint
+        text: 'needs-restarting -r, --reboothint: "Only report whether a reboot is required (exit code 1) or not (exit code 0)."'
+        source: https://dnf-plugins-core.readthedocs.io/en/latest/needs_restarting.html
+        code: ["roles/os_updates/files/os-updates-metrics#--reboothint"]
+        verdict: conforms
+      - id: after-transaction
+        text: 'post-transaction-actions runs "package_filter:transaction_state:command" lines of the .action files under /etc/dnf/plugins/post-transaction-actions.d/; "any duplicate commands will be removed and each command will only be executed once per transaction", so a filter of every package starts one measurement.'
+        source: https://dnf-plugins-core.readthedocs.io/en/latest/post-transaction-actions.html
+        code: ["roles/os_updates/tasks/metrics.yml#Measure again after every dnf transaction"]
         verdict: conforms
     assumptions:
       - id: el9-options

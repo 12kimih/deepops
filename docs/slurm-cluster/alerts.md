@@ -1318,7 +1318,7 @@ Evidence: Pending packages.
 
 Unattended upgrades left security fixes on {host} for over 2 days (severity `warning`)
 
-Security fixes it installs itself are still pending; /var/log/unattended-upgrades/unattended-upgrades.log on the host has each run's summary, `sudo unattended-upgrade --dry-run -d` says why each waits, and `sudo unattended-upgrade -d` applies them.
+Security fixes it installs itself are still pending; /var/log/unattended-upgrades/unattended-upgrades.log on the host has each run's summary, `sudo unattended-upgrade --dry-run -d` says why each waits, and `sudo unattended-upgrade -d` applies them. RHEL family: `journalctl -u dnf-automatic` has the runs, and `sudo systemctl start dnf-automatic` applies them.
 
 Evidence: Pending packages, Units.
 
@@ -1382,9 +1382,9 @@ Why: Either one leaves the counts above meaningless and blocks every update.
 
 ### OsAptBroken
 
-apt on {host} cannot plan an upgrade, so its pending-update counts mean nothing (severity `warning`, after `1h`)
+The package manager on {host} cannot plan an upgrade, so its pending-update counts mean nothing (severity `warning`, after `1h`)
 
-`apt-get -s dist-upgrade` on the host shows why (broken sources, held or conflicting packages).
+`sudo apt-get -s dist-upgrade` (RHEL family: `sudo dnf check-update`) on the host shows why (broken sources, held or conflicting packages).
 
 Evidence: Half-installed packages, Units.
 
@@ -1392,7 +1392,7 @@ Evidence: Half-installed packages, Units.
 
 {host} has not refreshed its package lists within the declared age, so its pending-update counts mean nothing (severity `warning`, after `1h`)
 
-`sudo apt-get update` on the host shows why (a source that does not answer, a proxy, name service, a full disk). Until it succeeds no new update is seen there, security fixes included, and unattended upgrades install none.
+`sudo apt-get update` (RHEL family: `sudo dnf makecache`) on the host shows why (a source that does not answer, a proxy, name service, a full disk). Until it succeeds no new update is seen there, security fixes included, and unattended upgrades install none.
 
 Evidence: Last refresh, Declared age, Pending packages, Units.
 

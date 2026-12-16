@@ -19,7 +19,22 @@ from sandbox_path import sandbox_path  # noqa: E402
 SCRIPT = Path(__file__).resolve().parents[2] / "roles/os_updates/files/os-updates-metrics"
 # What the script runs besides the package tools each test fakes (dpkg, dpkg-query,
 # apt-get, apt): never the host's, whose packages and pending reboot are not the test's.
-TOOLS = ("sh", "awk", "cat", "chmod", "date", "grep", "mkdir", "mktemp", "mv", "python3", "rm", "sed")
+TOOLS = (
+    "sh",
+    "awk",
+    "cat",
+    "chmod",
+    "date",
+    "grep",
+    "mkdir",
+    "mktemp",
+    "mv",
+    "python3",
+    "rm",
+    "sed",
+    "tail",
+    "touch",
+)
 STUBS = {
     "dpkg": "exit 0\n",
     "dpkg-query": "exit 0\n",
@@ -197,6 +212,70 @@ class PackageInfoTests(unittest.TestCase):
                 'os_updates_package_info{package="enroot",version="4.2.0-1",source="local"} 1', text
             )
             self.assertIn('package="libc6:amd64",version="2.39-0ubuntu8.6",source="repo"', text)
+
+
+DNF = """case " $* " in
+  *" needs-restarting "*) [ -z "$REBOOT" ] || { echo "Reboot is required to fully utilize these updates."; exit 1; } ;;
+  *" --installonly "*) echo "M|kernel-core" ;;
+  *" --extras "*) echo "L|by-hand" ;;
+  *" check-update "*)
+    [ -z "$BROKEN" ] || { echo "Error: Failed to download metadata" >&2; exit 1; }
+    case " $* " in
+      *" --exclude=kernel*,glibc* "*) printf "\\nopenssl.x86_64  3.5-1  baseos\\n" ;;
+      *" --security "*) printf "\\nopenssl.x86_64  3.5-1  baseos\\nkernel-core.x86_64  5.14-2  baseos\\n" ;;
+      *) printf "\\nopenssl.x86_64  3.5-1  baseos\\nkernel-core.x86_64  5.14-2  baseos\\nvim.x86_64  9-1  appstream\\nObsoleting Packages\\nnew.noarch  2-1  epel\\n    old.noarch  1-1  @epel\\n" ;;
+    esac
+    exit 100 ;;
+esac
+"""
+RPM = """printf 'P|openssl|3.2-1\\nP|kernel-core|5.14-1\\nP|kernel-core|5.14-0\\nP|gpg-pubkey|1-1\\nP|by-hand|1-1\\n'
+"""
+
+
+class DnfTests(unittest.TestCase):
+    """The RHEL family: no apt-get on the host, dnf and rpm answer instead."""
+
+    def measure(self, d, **setting):
+        bin_, state, out = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
+        env = environment(bin_, state, dnf=DNF, rpm=RPM)
+        for name in STUBS:
+            (bin_ / name).unlink()
+        conf = Path(d, "automatic.conf")
+        conf.write_text("[commands]\nupgrade_type = security\n[base]\nexcludepkgs = kernel*,glibc*\n")
+        env |= {"OS_UPDATES_DNF_AUTOMATIC": str(conf), "REBOOT": "", "BROKEN": "", **setting}
+        subprocess.run(["sh", str(SCRIPT), str(out)], env=env, check=True, capture_output=True)
+        return (out / "os-updates.prom").read_text()
+
+    def test_the_updates_are_counted_without_what_only_obsoletes(self):
+        with tempfile.TemporaryDirectory() as d:
+            text = self.measure(d)
+            for kind, count in (("all", 3), ("security", 2), ("unattended", 1)):
+                self.assertIn(f'os_updates_pending_packages{{kind="{kind}"}} {count}\n', text)
+            self.assertIn("os_updates_apt_ok 1\n", text)
+            self.assertNotIn("os_updates_lists_last_success_timestamp_seconds 0\n", text)
+            self.assertNotIn("os_updates_dpkg_problems", text, "a state rpm does not have")
+
+    def test_a_repository_that_does_not_answer_is_not_nothing_pending(self):
+        with tempfile.TemporaryDirectory() as d:
+            text = self.measure(d, BROKEN="1")
+            self.assertIn("os_updates_apt_ok 0\n", text)
+            self.assertIn("os_updates_lists_last_success_timestamp_seconds 0\n", text)
+
+    def test_the_reboot_is_needs_restartings_answer(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("os_updates_reboot_required 0\n", self.measure(d))
+            self.assertIn("os_updates_reboot_required 1\n", self.measure(d, REBOOT="1"))
+
+    def test_packages_kept_in_several_versions_are_no_series(self):
+        with tempfile.TemporaryDirectory() as d:
+            found = [x for x in self.measure(d).splitlines() if x.startswith("os_updates_package_info{")]
+            self.assertEqual(
+                found,
+                [
+                    'os_updates_package_info{package="openssl",version="3.2-1",source="repo"} 1',
+                    'os_updates_package_info{package="by-hand",version="1-1",source="local"} 1',
+                ],
+            )
 
 
 class ComponentTests(unittest.TestCase):

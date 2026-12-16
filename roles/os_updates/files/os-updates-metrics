@@ -29,13 +29,23 @@ dir=${1:?textfile directory}
 mkdir -p "$dir" "$state"
 
 now=$(date +%s)
+# The host's package manager: what measures below.
+if command -v apt-get >/dev/null 2>&1; then family=apt; else family=dnf; fi
 
 # reboot-required's mtime moves each time a package touches it; the first time it was
 # seen is kept instead, on /run like the flag itself, so a reboot clears both.
 reboot_flag=${OS_UPDATES_REBOOT_FLAG:-/var/run/reboot-required}  # overridable for the tests
 reboot_stamp=${OS_UPDATES_RUN:-/run}/os-updates-reboot-required-since
+# The RHEL family's packages write no flag; its answer is needs-restarting's, which exits
+# 1 and says so for a core package newer than the boot (and 1 for an error, so the words
+# count). The flag counts there too: a role asks for a reboot through it.
+reboot_asked() {
+    [ -f "$reboot_flag" ] && return 0
+    [ "$family" = dnf ] || return 1
+    LC_ALL=C dnf -q -C needs-restarting --reboothint 2>/dev/null | grep -q '^Reboot is required'
+}
 reboot_state() {
-    if [ -f "$reboot_flag" ]; then
+    if reboot_asked; then
         reboot=1
         [ -s "$reboot_stamp" ] || echo "$now" > "$reboot_stamp"
         reboot_since=$(cat "$reboot_stamp")
@@ -119,29 +129,57 @@ case $mode in
     components) components; publish; exit 0 ;;
 esac
 
-# A package left half-installed or half-configured (an interrupted upgrade) makes
-# dpkg refuse every later change, security updates included, without telling anyone.
-dpkg_problems=$(dpkg --audit 2>/dev/null | grep -c '^ ' || true)
-# If apt cannot simulate the upgrade the counts below mean nothing: report that
-# instead of "0 pending".
-if sim=$(apt-get -s -q -o Debug::NoLocking=1 dist-upgrade 2>/dev/null); then apt_ok=1; else apt_ok=0; fi
-plan=$(printf '%s\n' "$sim" | grep '^Inst ' || true)
-all=$(printf '%s\n' "$plan" | grep -c '^Inst ' || true)
-security=$(printf '%s\n' "$plan" | grep -c -- '-security' || true)
-# Of those, what unattended-upgrades itself should have installed: not held back (its
-# Package-Blacklist, read from apt's own configuration: os_updates_held_back). Pending
-# past a day, its daily run failed or stopped partway (2026-12-03: 14 of 29 on master).
-held=$(apt-config dump Unattended-Upgrade::Package-Blacklist 2>/dev/null \
-    | sed -n 's/^Unattended-Upgrade::Package-Blacklist:: "\(.*\)";$/\1/p')
-unattended=$(printf '%s\n' "$plan" | grep -- '-security' | awk '{ print $2 }' \
-    | { if [ -n "$held" ]; then printf '%s\n' "$held" > "$state/.held"; grep -v -E -f "$state/.held"; else cat; fi; } \
-    | grep -c . || true)
-rm -f "$state/.held"
-# The "pending since" clocks move only on what was actually measured: a run where apt
-# could not simulate knows nothing about security updates, so it keeps the clock
-# rather than resetting it (one transient apt failure would restart the alert's count).
+# Each family's measure_* sets: plan_ok, all, security, unattended, and problems (empty
+# where the package manager has no such state); its packages_* prints one
+# "package|version|source" line per installed package.
+measure_apt() {
+    # A package left half-installed or half-configured (an interrupted upgrade) makes
+    # dpkg refuse every later change, security updates included, without telling anyone.
+    problems=$(dpkg --audit 2>/dev/null | grep -c '^ ' || true)
+    # If apt cannot simulate the upgrade the counts below mean nothing: report that
+    # instead of "0 pending".
+    if sim=$(apt-get -s -q -o Debug::NoLocking=1 dist-upgrade 2>/dev/null); then plan_ok=1; else plan_ok=0; fi
+    plan=$(printf '%s\n' "$sim" | grep '^Inst ' || true)
+    all=$(printf '%s\n' "$plan" | grep -c '^Inst ' || true)
+    security=$(printf '%s\n' "$plan" | grep -c -- '-security' || true)
+    # Of those, what unattended-upgrades itself should have installed: not held back (its
+    # Package-Blacklist, read from apt's own configuration: os_updates_held_back). Pending
+    # past a day, its daily run failed or stopped partway (2026-12-03: 14 of 29 on master).
+    held=$(apt-config dump Unattended-Upgrade::Package-Blacklist 2>/dev/null \
+        | sed -n 's/^Unattended-Upgrade::Package-Blacklist:: "\(.*\)";$/\1/p')
+    unattended=$(printf '%s\n' "$plan" | grep -- '-security' | awk '{ print $2 }' \
+        | { if [ -n "$held" ]; then printf '%s\n' "$held" > "$state/.held"; grep -v -E -f "$state/.held"; else cat; fi; } \
+        | grep -c . || true)
+    rm -f "$state/.held"
+}
+# dnf check-update(8) exits 100 with updates, 0 with none and 1 on an error, and lists
+# what the full upgrade would change, "Obsoleting Packages" after it. It refreshes
+# metadata past its age itself and fails when an enabled repository cannot be read, so a
+# run that answered read current lists: the stamp. Security: the updates with an advisory
+# (the repository's updateinfo). What dnf-automatic itself should have installed: those
+# but its [base] excludepkgs (os_updates_held_back).
+pending_dnf() {  # pending_dnf ARGS...: the count; fails where dnf cannot tell
+    out=$(LC_ALL=C dnf -q "$@" check-update 2>/dev/null) && rc=0 || rc=$?
+    [ "$rc" = 0 ] || [ "$rc" = 100 ] || return 1
+    printf '%s\n' "$out" | awk '/^Obsoleting Packages/ { exit } $1 ~ /\.[a-z0-9_]+$/ { n++ } END { print n + 0 }'
+}
+measure_dnf() {
+    problems=
+    held=$(sed -n 's/^excludepkgs[[:space:]]*=[[:space:]]*//p' "${OS_UPDATES_DNF_AUTOMATIC:-/etc/dnf/automatic.conf}" 2>/dev/null | tail -n 1)
+    if all=$(pending_dnf) && security=$(pending_dnf --security) \
+        && unattended=$(pending_dnf --security ${held:+"--exclude=$held"}); then
+        plan_ok=1
+        touch "$state/lists-refreshed"
+    else
+        plan_ok=0; all=0; security=0; unattended=0
+    fi
+}
+measure_$family
+# The "pending since" clocks move only on what was actually measured: a run where the
+# upgrade could not be planned knows nothing about security updates, so it keeps the clock
+# rather than resetting it (one transient failure would restart the alert's count).
 since() {  # since NAME COUNT: when NAME was first seen pending, kept while COUNT > 0
-    if [ "$apt_ok" = 1 ]; then
+    if [ "$plan_ok" = 1 ]; then
         if [ "$2" -gt 0 ]; then
             [ -s "$state/$1-pending-since" ] || echo "$now" > "$state/$1-pending-since"
         else
@@ -178,17 +216,34 @@ security_since=$(since security "$security")
 unattended_since=$(since unattended "$unattended")
 all_since=$(since all "$all")
 reboot_state
-# One series per installed package (the status's second character, the package state, is
-# i: held ones too; dpkg-query(1) db:Status-Abbrev); label values escaped as the
-# format requires. source: "local" when no configured apt source offers the installed
-# version (apt list's [installed,local]: a .deb installed by hand or from a URL, which only
-# the role that installed it can change), "repo" otherwise.
-packages=$( { apt list --installed 2>/dev/null | awk -F/ '/\[installed,local\]/ { print "L|" $1 }'
-              dpkg-query -W -f '${db:Status-Abbrev}|${binary:Package}|${Version}\n' 2>/dev/null; } \
-    | awk -F'|' '$1 == "L" { local[$2] = 1; next }
-        substr($1, 2, 1) == "i" { name = $2; sub(/:.*/, "", name); gsub(/\\/, "\\\\", $3); gsub(/"/, "\\\"", $3);
-        printf "os_updates_package_info{package=\"%s\",version=\"%s\",source=\"%s\"} 1\n", $2, $3,
-               (name in local) ? "local" : "repo" }')
+# One series per installed package; label values escaped as the format requires. source:
+# "local" when no configured source offers the package (a .deb or .rpm installed by hand
+# or from a URL, which only the role that installed it can change), "repo" otherwise.
+# apt: the status's second character, the package state, is i, held ones too
+# (dpkg-query(1) db:Status-Abbrev); apt list's [installed,local].
+packages_apt() {
+    { apt list --installed 2>/dev/null | awk -F/ '/\[installed,local\]/ { print "L|" $1 }'
+      dpkg-query -W -f '${db:Status-Abbrev}|${binary:Package}|${Version}\n' 2>/dev/null; } \
+        | awk -F'|' '$1 == "L" { local[$2] = 1; next }
+            substr($1, 2, 1) == "i" { name = $2; sub(/:.*/, "", name);
+            print $2 "|" $3 "|" ((name in local) ? "local" : "repo") }'
+}
+# dnf: without the packages that stay installed in several versions at once (the kernel's,
+# dnf's installonly, and the imported keys, gpg-pubkey): a host keeping one more old
+# kernel than another is no drift, and OsKernelsDiffer compares the ones that run.
+packages_dnf() {
+    { dnf -q -C repoquery --installonly --qf 'M|%{name}' 2>/dev/null
+      echo 'M|gpg-pubkey'
+      dnf -q -C repoquery --extras --qf 'L|%{name}' 2>/dev/null
+      rpm -qa --qf 'P|%{NAME}|%{EVR}\n' 2>/dev/null; } \
+        | awk -F'|' '$1 == "M" { many[$2] = 1; next } $1 == "L" { local[$2] = 1; next }
+            $1 == "P" && !($2 in many) { print $2 "|" $3 "|" (($2 in local) ? "local" : "repo") }'
+}
+packages=$(packages_$family | awk -F'|' '{ gsub(/\\/, "\\\\", $2); gsub(/"/, "\\\"", $2);
+    printf "os_updates_package_info{package=\"%s\",version=\"%s\",source=\"%s\"} 1\n", $1, $2, $3 }')
+problems=${problems:+"# HELP os_updates_dpkg_problems Packages dpkg --audit reports half-installed or half-configured.
+# TYPE os_updates_dpkg_problems gauge
+os_updates_dpkg_problems $problems"}
 tmp=$(mktemp "$state/.os-updates.XXXXXX")
 cat > "$tmp" <<METRICS
 # HELP os_updates_pending_packages Packages a full upgrade would install or change.
@@ -211,12 +266,10 @@ os_updates_reboot_required $reboot
 # HELP os_updates_reboot_required_since_seconds When the reboot was first asked for (0 = not asked).
 # TYPE os_updates_reboot_required_since_seconds gauge
 os_updates_reboot_required_since_seconds $reboot_since
-# HELP os_updates_dpkg_problems Packages dpkg --audit reports half-installed or half-configured.
-# TYPE os_updates_dpkg_problems gauge
-os_updates_dpkg_problems $dpkg_problems
-# HELP os_updates_apt_ok Whether apt could simulate the upgrade (0: the counts above are not valid).
+$problems
+# HELP os_updates_apt_ok Whether the package manager (apt, dnf) could plan the upgrade (0: the counts above are not valid).
 # TYPE os_updates_apt_ok gauge
-os_updates_apt_ok $apt_ok
+os_updates_apt_ok $plan_ok
 # HELP os_updates_lists_last_success_timestamp_seconds When the package lists the simulation reads were last refreshed with success (0: no record).
 # TYPE os_updates_lists_last_success_timestamp_seconds gauge
 os_updates_lists_last_success_timestamp_seconds $lists

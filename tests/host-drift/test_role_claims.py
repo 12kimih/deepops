@@ -49,6 +49,10 @@ RECORDED = [
     ("roles/cluster_tools_lib/tasks/command.yml", "file:{{ cluster_tools_lib_command.dest }}"),
     ("roles/os_updates/vars/main.yml", "file:/etc/apt/apt.conf.d/51deepops-phased-updates"),
     ("roles/os_updates/vars/main.yml", "file:/etc/apt/apt.conf.d/54deepops-os-updates-metrics"),
+    (
+        "roles/os_updates/vars/main.yml",
+        "file:/etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action",
+    ),
     ("roles/os_updates/vars/main.yml", "file:/usr/local/sbin/os-updates-metrics"),
     ("roles/os_updates/vars/main.yml", "'file:' ~ _os_updates_reboot_command"),
     (

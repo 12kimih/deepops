@@ -35,7 +35,8 @@ groups:
           description: >-
             Security fixes it installs itself are still pending; /var/log/unattended-upgrades/unattended-upgrades.log
             on the host has each run's summary, `sudo unattended-upgrade --dry-run -d` says why each waits,
-            and `sudo unattended-upgrade -d` applies them.
+            and `sudo unattended-upgrade -d` applies them. RHEL family: `journalctl -u dnf-automatic`
+            has the runs, and `sudo systemctl start dnf-automatic` applies them.
           # evidence: fact('Pending since {value:time}');
           #   pending_updates();
           #   units('unattended-upgrades|apt-daily-upgrade')
@@ -143,8 +144,8 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "apt on {{ $labels.host }} cannot plan an upgrade, so its pending-update counts mean nothing"
-          description: "`apt-get -s dist-upgrade` on the host shows why (broken sources, held or conflicting packages)."
+          summary: "The package manager on {{ $labels.host }} cannot plan an upgrade, so its pending-update counts mean nothing"
+          description: "`sudo apt-get -s dist-upgrade` (RHEL family: `sudo dnf check-update`) on the host shows why (broken sources, held or conflicting packages)."
           # evidence: rows('Half-installed packages', 'os_updates_dpkg_problems{host=%q}', '{value}', by='host');
           #   units('unattended-upgrades|apt-daily-upgrade')
           evidence: "Half-installed packages: {{ with printf `os_updates_dpkg_problems{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(unattended-upgrades|apt-daily-upgrade)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
@@ -164,7 +165,7 @@ groups:
         annotations:
           summary: "{{ $labels.host }} has not refreshed its package lists within the declared age, so its pending-update counts mean nothing"
           description: >-
-            `sudo apt-get update` on the host shows why (a source that does not answer, a
+            `sudo apt-get update` (RHEL family: `sudo dnf makecache`) on the host shows why (a source that does not answer, a
             proxy, name service, a full disk). Until it succeeds no new update is seen
             there, security fixes included, and unattended upgrades install none.
           # evidence: rows('Last refresh', 'os_updates_lists_last_success_timestamp_seconds{host=%q} > 0', '{value:time}', by='host', none='none on record');

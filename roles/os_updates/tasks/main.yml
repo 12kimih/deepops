@@ -12,6 +12,10 @@
   ansible.builtin.include_tasks: "{{ ansible_facts.os_family | lower }}.yml"
   when: os_updates_policy != "unmanaged"
 
+- name: Publish the pending updates and the component record as metrics
+  ansible.builtin.include_tasks: metrics.yml
+  when: os_updates_policy != "unmanaged"
+
 # The package manager's own refresh of its metadata (dnf-makecache.timer; apt-daily and
 # apt-daily-upgrade on Debian, which unattended-upgrades also rides) on every node of an
 # image would download the repositories' indexes onto each node's memory at every boot,

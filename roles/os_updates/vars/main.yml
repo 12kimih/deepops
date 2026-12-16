@@ -23,15 +23,18 @@ _os_updates_reboot_command: "{{ os_updates_reboot_program }}"
 # config the package's, and the rocky-repos files os_updates_rocky_minor holds: edit: items,
 # never removed.
 os_updates_items: >-
-  {{ (['file:/etc/apt/apt.conf.d/51deepops-phased-updates', 'file:/etc/apt/apt.conf.d/52deepops-unattended-upgrades',
+  {{ ((['file:/etc/apt/apt.conf.d/51deepops-phased-updates', 'file:/etc/apt/apt.conf.d/52deepops-unattended-upgrades',
        'file:/etc/apt/apt.conf.d/53deepops-package-cache', 'file:/etc/apt/apt.conf.d/54deepops-os-updates-metrics',
        'edit:/etc/apt/apt.conf.d/20auto-upgrades', 'file:/etc/needrestart/conf.d/50-deepops.conf',
        'file:/etc/apt/apt.conf.d/55deepops-package-copies', 'file:/etc/systemd/system/package-copies.service',
-       'file:/usr/local/sbin/os-updates-metrics', 'file:' ~ _os_updates_upgrade_command,
-       'file:' ~ _os_updates_reboot_command]
-      + ['service', 'timer', 'publish.service', 'components.service']
-        | map('regex_replace', '^', 'file:/etc/systemd/system/os-updates-metrics.') | list)
+       'file:' ~ _os_updates_upgrade_command, 'file:' ~ _os_updates_reboot_command])
      if ansible_facts.os_family == 'Debian'
-     else ['edit:/etc/dnf/automatic.conf']
+     else ['edit:/etc/dnf/automatic.conf',
+           'file:/etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action']
           + (os_updates_rocky_repos.files | default([]) | map(attribute='path') | map('regex_replace', '^', 'edit:') | list
-             if os_updates_rocky_minor | length > 0 else []) }}
+             if os_updates_rocky_minor | length > 0 else []))
+     + ['file:/usr/local/sbin/os-updates-metrics']
+     + (_os_updates_metrics_units | map('regex_replace', '^', 'file:/etc/systemd/system/os-updates-metrics.') | list) }}
+# The exporter's units (tasks/metrics.yml): in a node image, the component record's alone.
+_os_updates_metrics_units: >-
+  {{ ['publish.service', 'components.service'] + ([] if deepops_image_build | bool else ['service', 'timer']) }}

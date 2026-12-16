@@ -1,0 +1,197 @@
+---
+# The pending updates and the component record as node_exporter metrics, the same on
+# every family (files/os-updates-metrics measures with the host's own package manager).
+#
+# A node image gets the record's units alone, published at each boot: its packages are
+# those its build installed and change at the next build, never on a node, and its nodes
+# keep no package metadata to plan an upgrade from (tasks/main.yml masks the refresh).
+- name: Publish pending updates as metrics
+  when: os_updates_metrics | bool
+  block:
+    - name: Install the pending-updates metrics command
+      ansible.builtin.copy:
+        src: os-updates-metrics
+        dest: /usr/local/sbin/os-updates-metrics
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the pending-updates metrics units
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/os-updates-metrics.{{ item.key }}"
+        mode: "0644"
+        content: "{{ item.value }}"
+      loop: "{{ units | dict2items | selectattr('key', 'in', _os_updates_metrics_units) }}"
+      loop_control:
+        label: "{{ item.key }}"
+      vars:
+        units:
+          service: |
+            # Managed by roles/os_updates.
+            [Unit]
+            Description=Publish pending package updates as node_exporter metrics
+            After=apt-daily.service dnf-makecache.service
+
+            [Service]
+            Slice={{ deepops_services_slice }}
+            Type=oneshot
+            TimeoutStartSec=15min
+            Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}
+            Environment=OS_UPDATES_LISTS_MAX_AGE={{ os_updates_lists_max_age_days | int * 86400 }}
+            ExecStart=/usr/local/sbin/os-updates-metrics {{ node_exporter_prom_dir }}
+          # At every boot: the kept metrics at once (the textfile directory is usually
+          # tmpfs), with the reboot flag measured afresh, then a full measurement, so a
+          # boot after an upgrade never shows the packages it had before. Not the
+          # timer's OnBootSec: a daemon-reload can drop its pending boot trigger.
+          publish.service: |
+            # Managed by roles/os_updates.
+            [Unit]
+            Description=Publish the kept pending-update metrics, then measure them afresh, after boot
+            Wants=network-online.target
+            After=network-online.target local-fs.target
+
+            [Service]
+            Slice={{ deepops_services_slice }}
+            Type=oneshot
+            TimeoutStartSec=15min
+            Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}
+            Environment=OS_UPDATES_LISTS_MAX_AGE={{ os_updates_lists_max_age_days | int * 86400 }}
+            {% if deepops_image_build | bool %}
+            ExecStart=/usr/local/sbin/os-updates-metrics --components {{ node_exporter_prom_dir }}
+            {% else %}
+            ExecStart=/usr/local/sbin/os-updates-metrics --publish {{ node_exporter_prom_dir }}
+            ExecStart=/usr/local/sbin/os-updates-metrics {{ node_exporter_prom_dir }}
+            {% endif %}
+
+            [Install]
+            WantedBy=multi-user.target
+          # The component record's series alone, at once (component_record starts it after
+          # it writes the record: deepops_component_record_readers).
+          components.service: |
+            # Managed by roles/os_updates.
+            [Unit]
+            Description=Publish the component record as node_exporter metrics
+
+            [Service]
+            Slice={{ deepops_services_slice }}
+            Type=oneshot
+            TimeoutStartSec=1min
+            Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}
+            ExecStart=/usr/local/sbin/os-updates-metrics --components {{ node_exporter_prom_dir }}
+          timer: |
+            # Managed by roles/os_updates.
+            [Unit]
+            Description=Publish pending package updates daily
+
+            [Timer]
+            OnCalendar=daily
+            RandomizedDelaySec=1h
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
+
+    # After every dpkg run (unattended upgrades, a deploy's install, the maintenance
+    # upgrade): measure again, so the metrics never show what an upgrade replaced until
+    # the next daily run. --no-block: dpkg does not wait, and a start while one runs is
+    # a no-op; || true: a host without systemd (a container) still installs packages.
+    # After every refresh of the package lists that fetched something (apt runs
+    # Post-Invoke-Success unless every source failed): note when, the stamp the metrics
+    # read (os_updates_lists_last_success_timestamp_seconds), and measure again, since what
+    # is pending follows from the lists as much as from the packages.
+    - name: Measure again after every package change and every refresh of the package lists
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/54deepops-os-updates-metrics
+        content: |
+          // Managed by DeepOps (roles/os_updates).
+          DPkg::Post-Invoke { "systemctl start --no-block os-updates-metrics.service >/dev/null 2>&1 || true"; };
+          APT::Update::Post-Invoke-Success { "mkdir -p /var/lib/os-updates && touch /var/lib/os-updates/lists-refreshed; systemctl start --no-block os-updates-metrics.service >/dev/null 2>&1 || true"; };
+        owner: root
+        group: root
+        mode: "0644"
+        validate: apt-config -c %s dump
+      when:
+        - ansible_facts.os_family == "Debian"
+        - not deepops_image_build | bool
+
+    # The same on the RHEL family: dnf's post-transaction-actions plugin runs a command
+    # after a transaction that touched a package its filter matches (PACKAGE:STATE:COMMAND,
+    # dnf-plugins-core's post-transaction-actions(8)). check-update itself refreshes
+    # metadata past its age, so a refresh needs no hook of its own.
+    - name: Install dnf's post-transaction actions
+      repo_package:
+        use: dnf
+        name: python3-dnf-plugin-post-transaction-actions
+        state: present
+      when:
+        - ansible_facts.os_family == "RedHat"
+        - not deepops_image_build | bool
+
+    - name: Measure again after every dnf transaction
+      ansible.builtin.copy:
+        dest: /etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action
+        content: |
+          # Managed by roles/os_updates.
+          *:any:systemctl start --no-block os-updates-metrics.service
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - ansible_facts.os_family == "RedHat"
+        - not deepops_image_build | bool
+
+    - name: Enable the pending-updates metrics timer and boot republish
+      systemd_unit:
+        name: "{{ item }}"
+        enabled: true
+        daemon_reload: true
+      loop: "{{ ['os-updates-metrics.publish.service'] + ([] if deepops_image_build | bool else ['os-updates-metrics.timer']) }}"
+
+    - name: Start the pending-updates metrics timer
+      systemd_unit:
+        name: os-updates-metrics.timer
+        state: started
+      when: not deepops_image_build | bool
+
+# Now, not at the timer's next run (a day off): the command or the units this run changed,
+# and the source digests this deploy's record holds, show at once. Outside the block: its
+# condition would be read inside textfile_keep too (tests/task-rules, rule 42).
+- name: Measure the pending updates now
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: refresh
+  vars:
+    textfile_keep_producers: [{name: os-updates-metrics.service, textfile: os-updates.prom}]
+  when: os_updates_metrics | bool
+
+- name: Remove the pending-updates metrics when they are off
+  when: not os_updates_metrics | bool
+  block:
+    - name: Check for the metrics timer
+      ansible.builtin.stat:
+        path: /etc/systemd/system/os-updates-metrics.timer
+      register: os_updates_metrics_timer
+
+    - name: Stop and disable the metrics timer and boot republish
+      systemd_unit:
+        name: "{{ item }}"
+        enabled: false
+        state: stopped
+      loop: [os-updates-metrics.timer, os-updates-metrics.publish.service]
+      when: os_updates_metrics_timer.stat.exists
+
+    - name: Remove the metrics command, units and kept metrics
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /usr/local/sbin/os-updates-metrics
+        - /etc/systemd/system/os-updates-metrics.service
+        - /etc/systemd/system/os-updates-metrics.publish.service
+        - /etc/systemd/system/os-updates-metrics.components.service
+        - /etc/systemd/system/os-updates-metrics.timer
+        - /etc/apt/apt.conf.d/54deepops-os-updates-metrics
+        - /etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action
+        - /var/lib/os-updates
+        - "{{ node_exporter_prom_dir }}/os-updates.prom"
+        - "{{ node_exporter_prom_dir }}/os-updates-components.prom"

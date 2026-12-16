@@ -316,7 +316,7 @@ class Round(unittest.TestCase):
         for facts, why in (
             ({k: v for k, v in whole.items() if k != "reboot"}, "no reboot in Prometheus"),
             ({k: v for k, v in whole.items() if k != "pending"}, "no pending in Prometheus"),
-            (measured(apt_ok=0), "apt could not simulate"),
+            (measured(apt_ok=0), "could not plan the upgrade"),
             (measured(at=NOW - ru.FRESH - 1), "measured 2 days ago"),
             # an older os-updates-metrics on the node exports neither fact of its lists
             ({k: v for k, v in whole.items() if not k.startswith("lists")}, "no lists, lists_max_age in"),

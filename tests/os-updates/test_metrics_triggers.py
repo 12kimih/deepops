@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from ansible_yaml import load, same_name  # noqa: E402
 
-TASKS = load("roles/os_updates/tasks/debian.yml")
+TASKS = load("roles/os_updates/tasks/metrics.yml")
 
 
 def flat(tasks):
@@ -56,9 +56,26 @@ class Triggers(unittest.TestCase):
         self.assertIn(age, UNITS["publish.service"])
         self.assertNotIn("LISTS_MAX_AGE", UNITS["components.service"], "it measures nothing")
 
+    def test_every_dnf_transaction_starts_a_measurement_without_waiting(self):
+        hook = task("Measure again after every dnf transaction")["copy"]
+        self.assertTrue(hook["dest"].startswith("/etc/dnf/plugins/post-transaction-actions.d/"))
+        self.assertTrue(hook["dest"].endswith(".action"), "the plugin reads *.action alone")
+        line = [x for x in hook["content"].splitlines() if not x.startswith("#")]
+        self.assertEqual(line, ["*:any:systemctl start --no-block os-updates-metrics.service"])
+
+    def test_a_node_image_publishes_the_record_alone(self):
+        # its nodes keep no package metadata: a measurement there could only fail
+        boot = UNITS["publish.service"]
+        image, host = re.search(
+            r"{% if deepops_image_build \| bool %}(.+?){% else %}(.+?){% endif %}", boot, re.S
+        ).groups()
+        self.assertEqual(re.findall(r"^ExecStart=(.+)$", image, re.M),
+                         ["/usr/local/sbin/os-updates-metrics --components {{ node_exporter_prom_dir }}"])  # fmt: skip
+        self.assertNotIn("--components", host)
+
     def test_boot_publishes_then_measures_after_the_network(self):
         boot = UNITS["publish.service"]
-        starts = re.findall(r"^ExecStart=(.+)$", boot, re.M)
+        starts = re.findall(r"^ExecStart=(.+)$", boot.split("{% else %}")[1], re.M)
         self.assertEqual(len(starts), 2)
         self.assertIn("--publish", starts[0])
         self.assertNotIn("--publish", starts[1])
@@ -72,6 +89,7 @@ class Triggers(unittest.TestCase):
     def test_turning_the_metrics_off_removes_the_hook(self):
         gone = task("Remove the metrics command, units and kept metrics")["loop"]
         self.assertIn("/etc/apt/apt.conf.d/54deepops-os-updates-metrics", gone)
+        self.assertIn("/etc/dnf/plugins/post-transaction-actions.d/deepops-os-updates-metrics.action", gone)
 
 
 if __name__ == "__main__":

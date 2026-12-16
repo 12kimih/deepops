@@ -129,7 +129,7 @@ def judge(facts, why, now):
     if missing:
         return True, f"its updates unknown (no {', '.join(missing)} in Prometheus): taken as pending"
     if facts["apt_ok"] != 1:
-        return True, "its updates unknown (apt could not simulate the upgrade there): taken as pending"
+        return True, "its updates unknown (its package manager could not plan the upgrade): taken as pending"
     age = now - facts["measured"]
     if age > FRESH:
         return True, f"its updates unknown (measured {age / 86400:.0f} days ago): taken as pending"
