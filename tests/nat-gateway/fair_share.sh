@@ -1,6 +1,7 @@
 #!/bin/sh
-# fair_share.sh TRAFFIC UNIT: in a network namespace of its own, two nodes behind a gateway
-# that runs UNIT's commands on ext0; prints what each node moved (traffic.py).
+# fair_share.sh TRAFFIC UNIT FLOWS: in a network namespace of its own, two nodes behind a gateway
+# that runs UNIT's commands on ext0; prints what each node moved (traffic.py), alone and
+# then one with FLOWS connections beside one with a single.
 set -e
 mount -t tmpfs t /run; mkdir /run/netns; ip link set lo up
 for n in out n1 n2; do ip netns add $n; ip -n $n link set lo up; done
@@ -22,7 +23,7 @@ run() { grep -E "^Exec(StartPre|Start)=" $1 | sed -E 's/^Exec(StartPre|Start)=//
 run $2
 ip netns exec out python3 $1 serve x 0 0 & P=$!; sleep 1
 for m in download upload; do
-ip netns exec n1 python3 $1 $m 192.0.2.2 8 2 alone
-ip netns exec n1 python3 $1 $m 192.0.2.2 8 3 many & A=$!
+ip netns exec n1 python3 $1 $m 192.0.2.2 $3 2 alone
+ip netns exec n1 python3 $1 $m 192.0.2.2 $3 3 many & A=$!
 ip netns exec n2 python3 $1 $m 192.0.2.2 1 3 one; wait $A
 done; kill $P

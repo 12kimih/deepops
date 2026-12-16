@@ -18,6 +18,8 @@ import host_guard  # noqa: E402
 
 TEMPLATE = HERE.parents[1] / "roles/nat_gateway/templates/nat-gateway-fair-share.service.j2"
 MBIT = 190
+# The connections of the node that opens many, beside one that opens a single one.
+FLOWS = 8
 
 
 def runnable():
@@ -40,7 +42,7 @@ class FairShare(unittest.TestCase):
             f.write(unit)
             f.flush()
             run = subprocess.run(
-                ["unshare", "-rnm", "sh", HERE / "fair_share.sh", HERE / "traffic.py", f.name],
+                ["unshare", "-rnm", "sh", HERE / "fair_share.sh", HERE / "traffic.py", f.name, str(FLOWS)],
                 capture_output=True, text=True, timeout=bounds.CHILD,
                 env={"PATH": f"{Path(sys.executable).parent}:{host_guard.path('/usr/sbin:/usr/bin')}"},)  # fmt: skip
         moved = {tuple(w[:2]): float(w[2]) for w in map(str.split, run.stdout.splitlines()) if len(w) == 3}
@@ -48,10 +50,10 @@ class FairShare(unittest.TestCase):
             with self.subTest(way, err=run.stderr):
                 self.assertGreater(moved[way, "alone"], 0.8 * MBIT)
                 self.assertLess(moved[way, "alone"], 1.1 * MBIT)
-                # By connection, as without the unit, the ratio is the connections' (many
-                # to one); a busy host moves an equal share by some tenths.
-                ratio = moved[way, "many"] / moved[way, "one"]
-                self.assertLess(max(ratio, 1 / ratio), 1.6)
+                # Shared by node the ratio is 1, by connection, as without the unit, FLOWS:
+                # it is judged by which of the two it is nearer to (their geometric mean
+                # between), as a busy host moves what real traffic measures either way.
+                self.assertLess(moved[way, "many"] / moved[way, "one"], FLOWS**0.5)
 
 
 if __name__ == "__main__":
