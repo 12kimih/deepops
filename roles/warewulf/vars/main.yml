@@ -146,6 +146,16 @@ _warewulf_file_caps_prescript: "{{ warewulf_overlay_dir }}/{{ warewulf_system_ov
 # Warewulf's own prescript of this name, which the system overlay's shadows
 # (tasks/overlays.yml).
 _warewulf_fixes_prescript: "{{ _warewulf_file_caps_prescript | dirname }}/75-vnfs_fixes"
+# What rpm says a package's files hold and the image lacks: the container image it starts
+# from carries no extended attributes, so what it brings (shadow-utils' newuidmap and
+# newgidmap, without which no rootless podman starts) never had its own. Only packages
+# whose headers name capabilities: rpm --setcaps takes off what another package's scripts
+# set (enroot+caps). $1 is check or set.
+_warewulf_package_caps: >-
+  p=$(rpm -qa --qf '[%{FILECAPS}|%{=NAME}\n]' | grep '^cap_' | cut -d'|' -f2 | sort -u);
+  [ -n "$p" ] || exit 0;
+  if [ "$1" = set ]; then rpm --setcaps $p; fi;
+  ! rpm -V $p | grep '^........P'
 _warewulf_image_made_points: "{{ warewulf_chroot_dir }}/{{ _warewulf_set_image_name }}/deepops-mount-points"
 # The server's account files the nodes' accounts are built from (the syncuser overlay,
 # and warewulf_syncuser_shadow's templates) and root's keys (Warewulf's
