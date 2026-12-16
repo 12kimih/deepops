@@ -1,0 +1,17 @@
+---
+- name: Look for the unit that shares the line
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ _nat_gateway_fair_share_unit }}"
+  register: nat_gateway_fair_share_before
+
+- name: Stop sharing the line
+  systemd_unit:
+    name: "{{ _nat_gateway_fair_share_unit }}"
+    enabled: false
+    state: stopped
+  when: nat_gateway_fair_share_before.stat.exists and not deepops_containerized
+
+- name: Remove the unit
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ _nat_gateway_fair_share_unit }}"
+    state: absent

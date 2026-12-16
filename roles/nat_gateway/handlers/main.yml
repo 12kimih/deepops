@@ -1,0 +1,7 @@
+---
+- name: Restart the sharing of the line
+  systemd_unit:
+    name: "{{ _nat_gateway_fair_share_unit }}"
+    state: restarted
+    daemon_reload: true
+  when: not deepops_containerized

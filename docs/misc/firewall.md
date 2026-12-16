@@ -153,4 +153,13 @@ site's: Warewulf's gateway for the nodes it boots, netplan otherwise.
 - **firewalld.** A zone with `masquerade` does the same job, and the ingress policy
   replaces firewalld: it refuses to while a zone masquerades and this table is not there.
 
+**Sharing the line by host** (`nat_gateway_fair_share: true`, off by default). While the
+line is busy, every host using it gets an equal part, and what one leaves unused goes to the others at
+once; a host alone takes all of it, so nothing is capped a host. The queues are
+[CAKE](https://man7.org/linux/man-pages/man8/tc-cake.8.html)'s, one a host in each
+direction, set at boot by `nat-gateway-fair-share.service`. They work only where the queue
+builds up on this host, so the whole is kept at 95% of the interface's link speed: where
+the line carries less than that, set `nat_gateway_fair_share_mbit` to a little under what
+it carries. `tc -s qdisc show dev <interface>` shows what each direction sends and drops.
+
 Check from a node: `getent ahostsv4 pypi.org` and `curl -sI https://pypi.org`.

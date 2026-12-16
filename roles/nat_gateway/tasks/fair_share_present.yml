@@ -1,0 +1,42 @@
+---
+- name: Check the rate the line is shared at
+  ansible.builtin.assert:
+    that: nat_gateway_fair_share_mbit | int > 0
+    fail_msg: >-
+      {{ inventory_hostname }} tells no link speed for {{ nat_gateway_external_interface }}:
+      set nat_gateway_fair_share_mbit to a little under what the line carries, in Mbit/s.
+    quiet: true
+
+# tc is iproute's, a package of its own on the RHEL family.
+- name: Install tc
+  repo_package:
+    name: "{{ 'iproute-tc' if ansible_facts.os_family == 'RedHat' else 'iproute2' }}"
+    state: present
+
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: "{{ _nat_gateway_fair_share_unit }}"
+    restart_due_paths: ["/etc/systemd/system/{{ _nat_gateway_fair_share_unit }}"]
+    restart_due_handler: Restart the sharing of the line
+
+- name: Write the unit that shares the line
+  ansible.builtin.template:
+    src: nat-gateway-fair-share.service.j2
+    dest: "/etc/systemd/system/{{ _nat_gateway_fair_share_unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the sharing of the line
+
+- name: Share the line now and at every boot
+  systemd_unit:
+    name: "{{ _nat_gateway_fair_share_unit }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not deepops_containerized
+
+- name: Apply a changed unit now
+  ansible.builtin.meta: flush_handlers

@@ -47,6 +47,9 @@
     nft_table_ruleset: "{{ nat_gateway_ruleset }}"
     nft_table_description: NAT gateway nftables table
 
+- name: "Share the line by host: {{ 'on' if nat_gateway_fair_share | bool else 'off' }}"
+  ansible.builtin.include_tasks: fair_share_{{ 'present' if nat_gateway_fair_share | bool else 'absent' }}.yml
+
 # Docker sets the FORWARD chain's policy to drop where it turns forwarding on itself
 # (docs.docker.com/engine/network/packet-filtering-firewalls, Docker on a router), and a
 # drop there is final whatever this role's table accepts. From the next boot forwarding

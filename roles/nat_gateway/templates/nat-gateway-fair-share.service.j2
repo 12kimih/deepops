@@ -1,0 +1,30 @@
+{{ ansible_managed | comment }}
+# roles/nat_gateway: share the line to the outside by host (tc-cake(8)).
+# besteffort: one queue a host, whatever priority its packets ask for.
+# Outside the services' budget (docs/deepops/service-budget.md): it sets the interface's queues, at boot.
+{% set ext = nat_gateway_external_interface %}
+{% set device = ext | replace('-', '\\x2d') %}
+{% set rate = nat_gateway_fair_share_mbit ~ 'mbit' %}
+[Unit]
+Description=Share the line on {{ ext }} by host (CAKE)
+Documentation=man:tc-cake(8)
+BindsTo=sys-subsystem-net-devices-{{ device }}.device
+After=sys-subsystem-net-devices-{{ device }}.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=30s
+ExecStartPre=-/usr/sbin/ip link add name {{ _nat_gateway_ifb }} type ifb
+ExecStartPre=-/usr/sbin/tc qdisc del dev {{ ext }} clsact
+ExecStart=/usr/sbin/ip link set dev {{ _nat_gateway_ifb }} up
+ExecStart=/usr/sbin/tc qdisc replace dev {{ ext }} root cake bandwidth {{ rate }} besteffort nat dual-srchost
+ExecStart=/usr/sbin/tc qdisc replace dev {{ _nat_gateway_ifb }} root cake bandwidth {{ rate }} besteffort nat dual-dsthost ingress
+ExecStart=/usr/sbin/tc qdisc add dev {{ ext }} clsact
+ExecStart=/usr/sbin/tc filter add dev {{ ext }} ingress matchall action mirred egress redirect dev {{ _nat_gateway_ifb }}
+ExecStopPost=-/usr/sbin/tc qdisc del dev {{ ext }} clsact
+ExecStopPost=-/usr/sbin/tc qdisc del dev {{ ext }} root
+ExecStopPost=-/usr/sbin/ip link del dev {{ _nat_gateway_ifb }}
+
+[Install]
+WantedBy=multi-user.target

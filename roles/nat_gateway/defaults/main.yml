@@ -19,3 +19,18 @@ nat_gateway_external_interface: "{{ ((ansible_facts | default({})).default_ipv4 
 # The IPv4 networks whose hosts go out through this one. The external interface is on none
 # of them: what arrives there is the outside's.
 nat_gateway_networks: "{{ cluster_networks | networks_of_version(4) }}"
+
+# Share the line to the outside by host: while it is busy, each host that uses it gets an
+# equal part, and what one leaves unused goes to the others at once; a host alone takes
+# all of it. CAKE (tc-cake(8)) keeps a queue a host, on what leaves (dual-srchost) and on
+# what arrives (dual-dsthost, behind an ifb device), and reads the host behind the source
+# NAT from the connection table (nat). Off until a site turns it on: it keeps the line at
+# the rate below, which is the site's to know. false leaves the interface's own queues.
+nat_gateway_fair_share: false
+
+# The rate the queues are kept at, in Mbit/s: a little under the line's, or the queue
+# builds up on the far side, where this host decides nothing. Set it where the line
+# carries less than the interface's link speed, which is what the default is 95% of.
+nat_gateway_fair_share_mbit: >-
+  {{ (0.95 * ((ansible_facts | default({}))[nat_gateway_external_interface | regex_replace('[-.:]', '_')]
+              | default({})).speed | default(0) | int) | int }}

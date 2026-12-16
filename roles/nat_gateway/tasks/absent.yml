@@ -34,6 +34,9 @@
     - nat_gateway_sysctl_before.stat.exists
     - nat_gateway_docker.rc != 0
 
+- name: Give the line back its own queues
+  ansible.builtin.include_tasks: fair_share_absent.yml
+
 - name: Remove what this component installed
   ansible.builtin.include_role:
     name: component_record

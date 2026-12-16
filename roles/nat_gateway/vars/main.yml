@@ -3,5 +3,11 @@
 _nat_gateway_sysctl_file: "{{ deepops_sysctl_prefix }}nat_gateway.conf"
 _nat_gateway_sysctls: {net.ipv4.ip_forward: 1}
 
+_nat_gateway_fair_share_unit: nat-gateway-fair-share.service
+# The device what arrives passes through: a queue decides only what leaves an interface.
+_nat_gateway_ifb: ifb-nat-gateway
+
 # What the component installs, for its record (roles/component_record).
-nat_gateway_items: "{{ 'nat_gateway' | nft_table_items + ['file:' ~ _nat_gateway_sysctl_file] }}"
+nat_gateway_items: >-
+  {{ 'nat_gateway' | nft_table_items + ['file:' ~ _nat_gateway_sysctl_file]
+     + (['unit:' ~ _nat_gateway_fair_share_unit] if nat_gateway_fair_share | bool else []) }}
