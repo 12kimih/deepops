@@ -483,25 +483,94 @@ tests:
               summary: "GPU 0 on n2 at 86C, near its slowdown temperature"
               description: "Near its slowdown temperature the GPU throttles. Check the node's fans and inlet air (`ipmitool sdr type Temperature` on n2, the BmcSensor alerts) and whether its neighbours run hot too (the room's cooling)."
 
-  - name: hardware slowdown clock events alert, power capping does not
+  - name: a GPU held down by heat or its power supply alerts once, power capping does not
     interval: 1m
     input_series:
       - series: 'DCGM_EXP_CLOCK_EVENTS_COUNT{host="n1", instance="n1:9400", gpu="0", clock_event="power_cap"}'
         values: '4x20'
       - series: 'DCGM_EXP_CLOCK_EVENTS_COUNT{host="n1", instance="n1:9400", gpu="1", clock_event="hw_thermal"}'
         values: '2x20'
+      - series: 'DCGM_EXP_CLOCK_EVENTS_COUNT{host="n1", instance="n1:9400", gpu="1", clock_event="sw_thermal"}'
+        values: '9x20'
       - series: 'DCGM_EXP_CLOCK_EVENTS_COUNT{host="n1", instance="n1:9400", gpu="1", clock_event="gpu_idle"}'
         values: '0x20'
+      # The driver's own thermal slowdown alone: a GPU ran 90 minutes at a third of its
+      # clocks so, and only its temperature was said.
+      - series: 'DCGM_EXP_CLOCK_EVENTS_COUNT{host="n1", instance="n1:9400", gpu="2", clock_event="sw_thermal"}'
+        values: '10x20'
     alert_rule_test:
       - eval_time: 16m
-        alertname: GpuHardwareSlowdown
+        alertname: GpuSlowdown
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "1", clock_event: hw_thermal}
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "1"}
             exp_annotations:
-              evidence: "Events in the window: 2. Power: no data. GPU temperatures on the node: no data. Held by: no job. Model: no data."
+              evidence: "Held down by: hw_thermal, sw_thermal. Temperature: no data. Power: no data. Clock: no data. GPU temperatures on the node: no data. Held by: no job. Model: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
-              summary: "GPU 1 on n1 is held down by hw_thermal"
-              description: "Thermal or power-brake slowdown; check cooling, fans and power supplies."
+              summary: "GPU 1 on n1 is held down by heat or its power supply"
+              description: &slow "Its clocks, and the jobs on it, run slower until this ends. hw_power_brake is the node's power supplies; the thermal ones are heat: one GPU alone is its own heatsink (GpuCoolingPoor), all of a node its fans or inlet air."
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "2"}
+            exp_annotations:
+              evidence: "Held down by: sw_thermal. Temperature: no data. Power: no data. Clock: no data. GPU temperatures on the node: no data. Held by: no job. Model: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
+              summary: "GPU 2 on n1 is held down by heat or its power supply"
+              description: *slow
+
+  - name: a GPU that heats up twice as much per watt as its model's others alerts
+    interval: 1m
+    input_series:
+      # Four healthy GPUs, one of them at a third of the load; the model's median.
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n1", gpu="0", modelName="X"}'
+        values: '55x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n1", gpu="0", modelName="X"}'
+        values: '600x120'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n1", gpu="1", modelName="X"}'
+        values: '36x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n1", gpu="1", modelName="X"}'
+        values: '220x120'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n2", gpu="0", modelName="X"}'
+        values: '67x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n2", gpu="0", modelName="X"}'
+        values: '600x120'
+      # Hot under full power, and one whose slowdown already cut its power.
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n2", gpu="1", modelName="X"}'
+        values: '95x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n2", gpu="1", modelName="X"}'
+        values: '700x120'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n1", gpu="2", modelName="X"}'
+        values: '55x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n1", gpu="2", modelName="X"}'
+        values: '600x120'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n2", gpu="2", modelName="X"}'
+        values: '85x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n2", gpu="2", modelName="X"}'
+        values: '250x120'
+      # Idle and warm: no load, nothing to judge by. Two of another model: no median.
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n2", gpu="3", modelName="X"}'
+        values: '45x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n2", gpu="3", modelName="X"}'
+        values: '75x120'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n3", gpu="0", modelName="Y"}'
+        values: '85x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n3", gpu="0", modelName="Y"}'
+        values: '200x120'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n3", gpu="1", modelName="Y"}'
+        values: '35x120'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n3", gpu="1", modelName="Y"}'
+        values: '200x120'
+    promql_expr_test:
+      - expr: count(host_gpu:temp_rise_celsius_per_watt:avg6h)
+        eval_time: 60m
+        exp_samples: [{value: 8}]
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: GpuCoolingPoor
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n2, gpu: "2", modelName: X}
+            exp_annotations:
+              evidence: "Now: 85 C. Power: 250 W. GPU temperatures on the node: 0: 67 C, 1: 95 C, 2: 85 C, 3: 45 C. Held by: no job. Model: X."
+              dashboard: "d/gpu-nodes?var-hostname=n2&"
+              summary: "GPU 2 on n2 heats up 4.0 times as much per watt as others of its model"
+              description: "Its heat does not reach the heatsink as it should, so it runs hot or slow under a load its neighbours carry. With the node's fans and inlet air in order (the BmcSensor alerts), have the vendor check how the heatsink sits and its thermal compound: drain the node, then hand over the serial number (`nvidia-smi --query-gpu=index,serial,pci.bus_id --format=csv` on n2)."
 
   - name: GpuFallenOffBus fires
     interval: 1m

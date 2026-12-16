@@ -169,25 +169,75 @@ groups:
           evidence: "Now: {{ $value }} C. Limit: {{ with printf `max(DCGM_FI_DEV_MEMORY_MAX_OP_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. GPU temperatures on the node: {{ with printf `max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.gpu }}: {{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ with printf `max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"modelName\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.modelName }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # The exporter counts clock events per reason over its window (label clock_event).
-      # Hardware slowdown, hardware thermal and power brake mean cooling or power trouble;
-      # power capping under load is normal and ignored.
-      - alert: GpuHardwareSlowdown
+      # The hardware's slowdowns and the driver's own thermal one (sw_thermal, which holds a
+      # hot GPU just under its limit for as long as it works) mean cooling or power
+      # trouble; power capping under load is normal and ignored.
+      - alert: GpuSlowdown
         expr: |
-          max by (host, instance, gpu, clock_event) (
-            DCGM_EXP_CLOCK_EVENTS_COUNT{clock_event=~"hw_slowdown|hw_thermal|hw_power_brake"}
-          ) > 0
+          count by (host, instance, gpu) (
+            DCGM_EXP_CLOCK_EVENTS_COUNT{clock_event=~"hw_slowdown|hw_thermal|hw_power_brake|sw_thermal"} > 0
+          )
         for: 15m
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} is held down by {{ $labels.clock_event }}"
-          description: "Thermal or power-brake slowdown; check cooling, fans and power supplies."
-          # evidence: fact('Events in the window: {value:count}');
+          summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} is held down by heat or its power supply"
+          description: >-
+            Its clocks, and the jobs on it, run slower until this ends. hw_power_brake is the
+            node's power supplies; the thermal ones are heat: one GPU alone is its own
+            heatsink (GpuCoolingPoor), all of a node its fans or inlet air.
+          # evidence: rows('Held down by', 'max by (clock_event) (DCGM_EXP_CLOCK_EVENTS_COUNT{host=%q, gpu=%q, clock_event=~"hw_slowdown|hw_thermal|hw_power_brake|sw_thermal"}) > 0', '{clock_event}', by=('host', 'gpu'));
+          #   rows('Temperature', 'max(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{value} C', by=('host', 'gpu'));
           #   rows('Power', 'max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})', '{value:count} W', by=('host', 'gpu'));
+          #   rows('Clock', 'max(DCGM_FI_DEV_SM_CLOCK_HERTZ{host=%q, gpu=%q}) / 1e6', '{value:count} MHz', by=('host', 'gpu'));
           #   gpu_temperatures();
           #   gpu_holder();
           #   rows('Model', 'max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{modelName}', by=('host', 'gpu'))
-          evidence: "Events in the window: {{ printf \"%.0f\" $value }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. GPU temperatures on the node: {{ with printf `max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.gpu }}: {{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ with printf `max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"modelName\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.modelName }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Held down by: {{ with printf `max by (clock_event) (DCGM_EXP_CLOCK_EVENTS_COUNT{host=%q, gpu=%q, clock_event=~\"hw_slowdown|hw_thermal|hw_power_brake|sw_thermal\"}) > 0` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"clock_event\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.clock_event }}{{ end }}{{ else }}no data{{ end }}. Temperature: {{ with printf `max(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Clock: {{ with printf `max(DCGM_FI_DEV_SM_CLOCK_HERTZ{host=%q, gpu=%q}) / 1e6` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} MHz{{ end }}{{ else }}no data{{ end }}. GPU temperatures on the node: {{ with printf `max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.gpu }}: {{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ with printf `max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"modelName\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.modelName }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
+      # How far a GPU rises above room temperature (25 C) for each watt it draws, over the
+      # minutes of the last 6 hours it worked (150 W or more): what its heatsink lets
+      # through, whatever the load. A heatsink that came loose shows here while the GPU is
+      # still below the temperatures it slows down at, and after the slowdown cut its power.
+      - record: host_gpu:temp_rise_celsius_per_watt:avg6h
+        expr: |
+          avg by (host, gpu, modelName) (
+            avg_over_time(
+              ((DCGM_FI_DEV_GPU_TEMP_CELSIUS - 25) / (DCGM_FI_DEV_BOARD_POWER_WATTS >= 150))[6h:1m]
+            )
+            and
+            count_over_time(
+              ((DCGM_FI_DEV_GPU_TEMP_CELSIUS - 25) / (DCGM_FI_DEV_BOARD_POWER_WATTS >= 150))[6h:1m]
+            ) >= 30
+          )
+      # Against the median of the GPUs of its model (four or more that worked): healthy ones
+      # stay within half as much again of it.
+      - alert: GpuCoolingPoor
+        expr: |
+          (
+            host_gpu:temp_rise_celsius_per_watt:avg6h
+            / on (modelName) group_left ()
+            quantile by (modelName) (0.5, host_gpu:temp_rise_celsius_per_watt:avg6h)
+          ) > 2
+          and on (modelName)
+          count by (modelName) (host_gpu:temp_rise_celsius_per_watt:avg6h) >= 4
+        for: 30m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} heats up {{ printf \"%.1f\" $value }} times as much per watt as others of its model"
+          description: >-
+            Its heat does not reach the heatsink as it should, so it runs hot or slow under a
+            load its neighbours carry. With the node's fans and inlet air in order (the
+            BmcSensor alerts), have the vendor check how the heatsink sits and its thermal
+            compound: drain the node, then hand over the serial number (`nvidia-smi
+            --query-gpu=index,serial,pci.bus_id --format=csv` on {{ $labels.host }}).
+          # evidence: rows('Now', 'max(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{value} C', by=('host', 'gpu'));
+          #   rows('Power', 'max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})', '{value:count} W', by=('host', 'gpu'));
+          #   gpu_temperatures();
+          #   gpu_holder();
+          #   fact('Model: {modelName}')
+          evidence: "Now: {{ with printf `max(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `max(DCGM_FI_DEV_BOARD_POWER_WATTS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. GPU temperatures on the node: {{ with printf `max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.gpu }}: {{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ $labels.modelName }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       - alert: GpuPcieReplaysHigh
         expr: increase(DCGM_FI_DEV_PCIE_REPLAY_TOTAL[1h]) > 1000

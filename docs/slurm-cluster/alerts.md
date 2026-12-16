@@ -440,15 +440,25 @@ Memory near its limit throttles and raises ECC errors. Check the node's fans and
 
 Evidence: Now, Limit, Power, GPU temperatures on the node, Held by, Model.
 
-### GpuHardwareSlowdown
+### GpuSlowdown
 
-GPU {gpu} on {host} is held down by {clock_event} (severity `warning`, after `15m`)
+GPU {gpu} on {host} is held down by heat or its power supply (severity `warning`, after `15m`)
 
-Thermal or power-brake slowdown; check cooling, fans and power supplies.
+Its clocks, and the jobs on it, run slower until this ends. hw_power_brake is the node's power supplies; the thermal ones are heat: one GPU alone is its own heatsink (GpuCoolingPoor), all of a node its fans or inlet air.
 
-Evidence: Events in the window, Power, GPU temperatures on the node, Held by, Model.
+Evidence: Held down by, Temperature, Power, Clock, GPU temperatures on the node, Held by, Model.
 
-Why: The exporter counts clock events per reason over its window (label clock_event). Hardware slowdown, hardware thermal and power brake mean cooling or power trouble; power capping under load is normal and ignored.
+Why: The exporter counts clock events per reason over its window (label clock_event). The hardware's slowdowns and the driver's own thermal one (sw_thermal, which holds a hot GPU just under its limit for as long as it works) mean cooling or power trouble; power capping under load is normal and ignored.
+
+### GpuCoolingPoor
+
+GPU {gpu} on {host} heats up times as much per watt as others of its model (severity `warning`, after `30m`)
+
+Its heat does not reach the heatsink as it should, so it runs hot or slow under a load its neighbours carry. With the node's fans and inlet air in order (the BmcSensor alerts), have the vendor check how the heatsink sits and its thermal compound: drain the node, then hand over the serial number (`nvidia-smi --query-gpu=index,serial,pci.bus_id --format=csv` on {host}).
+
+Evidence: Now, Power, GPU temperatures on the node, Held by, Model.
+
+Why: Against the median of the GPUs of its model (four or more that worked): healthy ones stay within half as much again of it.
 
 ### GpuPcieReplaysHigh
 
