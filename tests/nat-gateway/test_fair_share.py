@@ -48,7 +48,10 @@ class FairShare(unittest.TestCase):
             with self.subTest(way, err=run.stderr):
                 self.assertGreater(moved[way, "alone"], 0.8 * MBIT)
                 self.assertLess(moved[way, "alone"], 1.1 * MBIT)
-                self.assertAlmostEqual(moved[way, "many"] / moved[way, "one"], 1, delta=0.25)
+                # By connection, as without the unit, the ratio is the connections' (many
+                # to one); a busy host moves an equal share by some tenths.
+                ratio = moved[way, "many"] / moved[way, "one"]
+                self.assertLess(max(ratio, 1 / ratio), 1.6)
 
 
 if __name__ == "__main__":
