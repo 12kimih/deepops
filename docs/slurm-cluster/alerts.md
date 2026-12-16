@@ -656,6 +656,16 @@ Evidence: Oldest entry, Rule age.
 
 Why: A tmpfiles.d age rule deepops writes (/etc/tmpfiles.d/deepops-*.conf: the client logs of roles/rsyslog_server, the login instances of roles/login_private_dirs) that keeps an entry well past its age, as systemd-tmpfiles judges entries (cluster_tools.tmpfiles_age, measured by journal-retention.timer): the rule removes nothing. systemd-tmpfiles-clean.timer runs daily, so an entry outlives the age by up to a day; two days past it, the cleanup is not happening. A new or changed rule finds entries of any age and its first cleanup up to a day away, so that day is waited out too (for). The client log rule counted access, which every reader renews, and kept 500 days for 90.
 
+### LogServerReceivesNothing
+
+The log server {host} holds no line of any host (severity `warning`, after `1d`)
+
+The hosts' logs are each on that host alone. On a client, `cat /etc/rsyslog.d/99-forward-syslog.conf` names the server it sends to and `journalctl -u rsyslog` says why a send fails; on {host}, `ss -ltn sport = :514` and the firewall. Deploy playbooks/generic/rsyslog-client.yml, whose check sends a line and waits for it.
+
+Evidence: Listener.
+
+Why: The log server (roles/rsyslog_server) has its tree and its age rule, and not one line in it: every client keeps its logs to itself, and a node in memory loses them at its next boot. A cluster's clients forwarded nowhere for three days (2026-12), each service running and every deploy passing. No time at all is the measure of an empty tree (cluster_tools.tmpfiles_age); the first day is the clients' own deploy or boot.
+
 ### HostDiskAlmostFull
 
 {mountpoint} on {host} is over 90% full (severity `warning`, after `10m`)

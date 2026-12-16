@@ -88,6 +88,30 @@ groups:
           #   rows('Rule age', 'deepops_tmpfiles_age_seconds{host=%q, path=%q}', '{value:duration}', by=('host', 'path'))
           evidence: "Oldest entry: {{ with printf `time() - tmpfiles_entries_since_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Rule age: {{ with printf `deepops_tmpfiles_age_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # The log server (roles/rsyslog_server) has its tree and its age rule, and not one
+      # line in it: every client keeps its logs to itself, and a node in memory loses
+      # them at its next boot. A cluster's clients forwarded nowhere for three days
+      # (2026-12), each service running and every deploy passing. No time at all is the
+      # measure of an empty tree (cluster_tools.tmpfiles_age); the first day is the
+      # clients' own deploy or boot.
+      - alert: LogServerReceivesNothing
+        expr: >-
+          deepops_tmpfiles_age_seconds{path="/var/log/deepops-hosts"}
+            unless on (host, path) tmpfiles_entries_since_seconds
+        for: 1d
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The log server {{ $labels.host }} holds no line of any host"
+          description: >-
+            The hosts' logs are each on that host alone. On a client,
+            `cat /etc/rsyslog.d/99-forward-syslog.conf` names the server it sends to and
+            `journalctl -u rsyslog` says why a send fails; on {{ $labels.host }},
+            `ss -ltn sport = :514` and the firewall. Deploy
+            playbooks/generic/rsyslog-client.yml, whose check sends a line and waits for it.
+          # evidence: rows('Listener', 'node_systemd_unit_state{host=%q, name="rsyslog.service"} == 1', '{state}', by=('host',))
+          evidence: "Listener: {{ with printf `node_systemd_unit_state{host=%q, name=\"rsyslog.service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A host's own disks only: a network or parallel filesystem (fstype, the one list in
       # plugins/module_utils/fstypes.py) is no host's, and every host mounting a GPFS home
       # fired for it at once; SharedFilesystem* judge those, once per filesystem. A disk

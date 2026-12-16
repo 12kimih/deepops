@@ -1568,6 +1568,34 @@ tests:
               summary: "/var/log/deepops-hosts on m keeps entries past its tmpfiles.d age"
               description: "Its rule (`grep -rn /var/log/deepops-hosts /etc/tmpfiles.d` there) removes nothing older: `systemctl list-timers systemd-tmpfiles-clean.timer`, `journalctl -u systemd-tmpfiles-clean`, and the rule's age-by: one that counts access keeps whatever someone reads."
 
+  - name: a log server whose tree stays empty a day warns
+    interval: 1h
+    input_series:
+      - series: 'deepops_tmpfiles_age_seconds{host="empty", instance="empty:9100", path="/var/log/deepops-hosts"}'
+        values: '7776000x30'
+      - series: 'node_systemd_unit_state{host="empty", instance="empty:9100", name="rsyslog.service", state="active"}'
+        values: '1x30'
+      - series: 'deepops_tmpfiles_age_seconds{host="fed", instance="fed:9100", path="/var/log/deepops-hosts"}'
+        values: '7776000x30'
+      - series: 'tmpfiles_entries_since_seconds{host="fed", instance="fed:9100", path="/var/log/deepops-hosts"}'
+        values: '-3600+0x30'
+      # Another rule's empty directory is no log server's.
+      - series: 'deepops_tmpfiles_age_seconds{host="login", instance="login:9100", path="/tmp-inst"}'
+        values: '864000x30'
+    alert_rule_test:
+      - eval_time: 20h
+        alertname: LogServerReceivesNothing
+        exp_alerts: []
+      - eval_time: 25h
+        alertname: LogServerReceivesNothing
+        exp_alerts:
+          - exp_labels: {severity: warning, host: empty, instance: "empty:9100", path: /var/log/deepops-hosts}
+            exp_annotations:
+              evidence: "Listener: active."
+              dashboard: "d/node-exporter-hosts?var-nodename=empty&"
+              summary: "The log server empty holds no line of any host"
+              description: "The hosts' logs are each on that host alone. On a client, `cat /etc/rsyslog.d/99-forward-syslog.conf` names the server it sends to and `journalctl -u rsyslog` says why a send fails; on empty, `ss -ltn sport = :514` and the firewall. Deploy playbooks/generic/rsyslog-client.yml, whose check sends a line and waits for it."
+
   - name: a pinned download's URL that stays silent a day warns
     interval: 1h
     input_series:
