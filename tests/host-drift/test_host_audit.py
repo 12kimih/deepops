@@ -468,6 +468,12 @@ class DnfInsecure(unittest.TestCase):
         self.repo("on.repo", "[on]\nbaseurl=x\ngpgcheck=yes\nenabled=True\n")
         self.assertEqual(ha.dnf_insecure(conf), [f"{local}: [local] gpgcheck off"])
 
+    def test_signed_metadata_authenticates_unsigned_packages(self):
+        conf = self.conf("gpgcheck=1\n")
+        self.repo("meta.repo", "[meta]\nbaseurl=x\ngpgcheck=0\nrepo_gpgcheck=1\n")
+        none = self.repo("none.repo", "[none]\nbaseurl=x\ngpgcheck=0\nrepo_gpgcheck=0\n")
+        self.assertEqual(ha.dnf_insecure(conf), [f"{none}: [none] gpgcheck off"])
+
     def test_unset_follows_dnf_conf_whose_default_is_off(self):
         conf = self.conf("")
         unset = self.repo("unset.repo", "[unset]\nbaseurl=x\n")

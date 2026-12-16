@@ -199,7 +199,20 @@ def gpu_fixes(index, setting, row, cap):
     return []
 
 
-def run_gpus(gpu, fix, out=sys.stdout):
+def nvidia_gpus(sys_root):
+    """How many NVIDIA GPUs the PCI buses hold, with or without a driver (class 0x03, a
+    display controller, of vendor 0x10de; roles/facts' gpus.fact counts the same)."""
+    found = 0
+    for device in glob.glob(os.path.join(sys_root, "bus/pci/devices/*")):
+        try:
+            with open(os.path.join(device, "vendor")) as f, open(os.path.join(device, "class")) as g:
+                found += f.read().strip() == "0x10de" and g.read().startswith(("0x0300", "0x0302"))
+        except OSError:
+            continue
+    return found
+
+
+def run_gpus(gpu, sys_root, fix, out=sys.stdout):
     """The GPU rows of a run: (setting, GPUs, off, refused) for each of GPU_SETTINGS;
     [] where there is no nvidia-smi."""
     nvidia_smi = shutil.which(gpu["nvidia_smi"])
@@ -209,6 +222,10 @@ def run_gpus(gpu, fix, out=sys.stdout):
     try:
         rows = gpu_rows(nvidia_smi)
     except OSError as e:
+        # One image for nodes with and without GPUs: where the bus has none, no driver
+        # loads and nvidia-smi fails as it does for a broken driver.
+        if not nvidia_gpus(sys_root):
+            return [(setting, 0, 0, 0) for setting in GPU_SETTINGS]
         print(f"power-policy: {e}", file=sys.stderr)
         return [(setting, 0, 0, 1) for setting in GPU_SETTINGS]
     count = {setting: [len(rows), 0, 0] for setting in GPU_SETTINGS}
@@ -312,7 +329,7 @@ def textfile(rows, now):
 
 def rows_of(cfg, fix, out):
     """Every setting's row: the sysfs settings, the PCIe links, the GPUs."""
-    gpus = run_gpus(cfg["gpu"], fix=fix, out=out) if cfg.get("gpu") else []
+    gpus = run_gpus(cfg["gpu"], cfg["sys_root"], fix=fix, out=out) if cfg.get("gpu") else []
     return run(cfg, fix=fix, out=out) + run_links(cfg["sys_root"], fix=fix, out=out) + gpus
 
 

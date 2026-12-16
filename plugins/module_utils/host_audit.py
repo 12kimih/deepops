@@ -683,13 +683,16 @@ def _ini(path):
 
 def dnf_insecure(conf=DNF_CONF):
     """The enabled repositories dnf takes unsigned packages from, as "FILE: [REPO]
-    gpgcheck off": a repository's gpgcheck, else dnf.conf's own, and "The default is
-    False" (dnf.conf(5)); enabled "The default is True". The repositories of dnf.conf and
-    of each .repo file under its reposdir. [] where there is no dnf."""
+    gpgcheck off": neither its packages' signatures are checked (gpgcheck) nor its
+    metadata's (repo_gpgcheck; the signed metadata holds each package's checksum, which
+    dnf verifies: how a vendor publishes whose packages carry no signature). Each is the
+    repository's, else dnf.conf's own, and "The default is False" (dnf.conf(5)); enabled
+    "The default is True". The repositories of dnf.conf and of each .repo file under its
+    reposdir. [] where there is no dnf."""
     main = _ini(conf) if os.path.isfile(conf) else None
     if main is None:
         return []
-    default = _dnf_bool(main.get("main", "gpgcheck", fallback="0"))
+    default = {key: main.get("main", key, fallback="0") for key in ("gpgcheck", "repo_gpgcheck")}
     reposdir = main.get("main", "reposdir", fallback=None)
     dirs = [d.strip() for d in re.split(r"[,\s]+", reposdir) if d.strip()] if reposdir else DNF_REPOSDIR
     files = [(conf, main)]
@@ -703,8 +706,7 @@ def dnf_insecure(conf=DNF_CONF):
         for repo in parser.sections():
             if repo == "main" or not _dnf_bool(parser.get(repo, "enabled", fallback="1")):
                 continue
-            checked = parser.get(repo, "gpgcheck", fallback=None)
-            if not (_dnf_bool(checked) if checked is not None else default):
+            if not any(_dnf_bool(parser.get(repo, key, fallback=unset)) for key, unset in default.items()):
                 found.append(f"{path}: [{repo}] gpgcheck off")
     return found
 

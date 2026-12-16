@@ -363,8 +363,7 @@ def raid_drives():
 
 def bmc_sensors():
     """The BMC sensors of the host that are not ok."""
-    return rows("Sensors not ok", '{__name__=~"ipmi_(temperature|fan_speed|voltage|current|power|sensor)_state", '
-                'host=%q, type!="Physical Security"} > 0', "{name}", by="host", none="none")  # fmt: skip
+    return rows("Sensors not ok", "host_sensor:bmc_state{host=%q} > 0", "{name}", by="host", none="none")
 
 
 def io_load():

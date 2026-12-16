@@ -1554,8 +1554,6 @@ BMC sensor {name} on {host} is critical (severity `critical`, after `5m`)
 
 Evidence: Reading, Sensors not ok.
 
-Why: Power supplies and chassis intrusion have their own alerts below.
-
 ### BmcSensorWarning
 
 BMC sensor {name} on {host} is in warning (severity `warning`, after `15m`)
@@ -1563,6 +1561,16 @@ BMC sensor {name} on {host} is in warning (severity `warning`, after `15m`)
 `ipmitool sdr elist` on {host} (or its BMC's web page) shows the reading and its limits.
 
 Evidence: Reading, Sensors not ok.
+
+### BmcEventLogFull
+
+The BMC event log of {host} is full (severity `warning`, after `15m`)
+
+Read it first (`ipmitool sel elist` on {host}; a fault that filled it is the real problem), keep a copy, then empty it: `ipmitool sel clear`.
+
+Evidence: Event log entries.
+
+Why: A full log keeps its old entries and drops the new: the next fault leaves no trace.
 
 ### ChassisIntrusion
 

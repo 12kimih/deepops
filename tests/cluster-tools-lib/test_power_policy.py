@@ -220,7 +220,7 @@ class Gpus(unittest.TestCase):
 
     def run_gpus(self, fix):
         with mock.patch("sys.stderr", io.StringIO()) as err:
-            rows = policy.run_gpus(self.gpu, fix=fix, out=io.StringIO())
+            rows = policy.run_gpus(self.gpu, str(self.d / "sys"), fix=fix, out=io.StringIO())
         return {r[0]: r[1:] for r in rows}, err.getvalue()
 
     def test_a_gpu_at_the_policy_is_left_alone(self):
@@ -253,6 +253,20 @@ class Gpus(unittest.TestCase):
         rows, _ = self.run_gpus(fix=True)
         self.assertEqual(rows["gpu/power_limit"], (0, 0, 0))
 
+    def test_a_driver_that_does_not_answer_is_refused_only_where_there_is_a_gpu(self):
+        (self.d / "rc-query").write_text("9")  # couldn't communicate with the NVIDIA driver
+        device = self.d / "sys/bus/pci/devices/0000:01:00.0"
+        device.mkdir(parents=True)
+        for vendor, kind, refused in (
+            ("0x10de", "0x030200", 1),
+            ("0x10de", "0x068000", 0),
+            ("0x1a03", "0x030000", 0),
+        ):
+            with self.subTest(vendor=vendor, kind=kind):
+                (device / "vendor").write_text(vendor + "\n")
+                (device / "class").write_text(kind + "\n")
+                self.assertEqual(self.run_gpus(fix=True)[0]["gpu/power_limit"], (0, 0, refused))
+
     def test_persistence_is_reported_never_set_and_a_failed_call_is_refused(self):
         (self.d / "rc-pl").write_text("1")
         (self.d / "rc-rmc").write_text("3")  # not supported here: nothing to put back
@@ -267,13 +281,13 @@ class Gpus(unittest.TestCase):
     def test_check_lists_and_sets_nothing(self):
         self.rows(self.card("0", ag="1500"))
         out = io.StringIO()
-        policy.run_gpus(self.gpu, fix=False, out=out)
+        policy.run_gpus(self.gpu, str(self.d / "sys"), fix=False, out=out)
         self.assertIn("GPU 0 gpu/application_clocks: graphics 1500 MHz, wants 2490 MHz", out.getvalue())
         self.assertEqual(self.calls(), [])
 
     def test_no_nvidia_smi_no_gpu_settings(self):
         self.assertEqual(
-            policy.run_gpus({"nvidia_smi": "no-such-nvidia-smi", "power_cap_file": ""}, fix=True), []
+            policy.run_gpus({"nvidia_smi": "no-such-nvidia-smi", "power_cap_file": ""}, "/sys", fix=True), []
         )
 
 

@@ -248,7 +248,7 @@ groups:
           # evidence: fact('Now: {value} C');
           #   rows('Fans', 'ipmi_fan_speed_rpm{host=%q}', '{name} {value:count}', by='host');
           #   bmc_sensors()
-          evidence: "Now: {{ $value }} C. Fans: {{ with printf `ipmi_fan_speed_rpm{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sensors not ok: {{ with printf `{__name__=~\"ipmi_(temperature|fan_speed|voltage|current|power|sensor)_state\", host=%q, type!=\"Physical Security\"} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}."
+          evidence: "Now: {{ $value }} C. Fans: {{ with printf `ipmi_fan_speed_rpm{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sensors not ok: {{ with printf `host_sensor:bmc_state{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # storcli answered a part and nothing the collector reads was in it: the parser is
       # wrong for this storcli (the rates and per-VD operations are read from documented

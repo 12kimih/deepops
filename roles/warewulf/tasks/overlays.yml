@@ -168,6 +168,32 @@
     group: root
     mode: "0644"  # wwinit runs each with sh, as Warewulf's own
 
+# Warewulf's prescript of this name lets an account without a shadow line in (pam_unix's
+# broken_shadow), which its syncuser overlay leaves behind, by editing the image's
+# system-auth and password-auth in place: on the RHEL family both are authselect's links,
+# and the edit puts a plain file there that authselect no longer keeps. With the server's
+# shadow file on the nodes every account has its line: the one of the system overlay,
+# built after wwinit's, does the rest of it alone.
+- name: Leave authselect's files alone at boot
+  ansible.builtin.copy:
+    content: |
+      #!/bin/sh
+      # Ansible managed (roles/warewulf): Warewulf's 75-vnfs_fixes without its edit of the
+      # PAM files, which warewulf_syncuser_shadow makes needless.
+      echo "deepops prescript: root directory permissions"
+      chmod 755 /
+    dest: "{{ _warewulf_fixes_prescript }}"
+    owner: root
+    group: root
+    mode: "0644"  # wwinit runs each with sh, as Warewulf's own
+  when: warewulf_syncuser_shadow | bool
+
+- name: Keep Warewulf's own prescript where accounts come without a shadow line
+  ansible.builtin.file:
+    path: "{{ _warewulf_fixes_prescript }}"
+    state: absent
+  when: not warewulf_syncuser_shadow | bool
+
 # sshd and its host key generation, and munge, start once wwclient has applied the
 # runtime overlay, which holds their keys (OpenHPC 4.2.1, 5.5 and 5.6). The drop-ins are
 # the nodes', in the overlay: the server's systemd has nothing to reload.

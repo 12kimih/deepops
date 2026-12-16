@@ -186,6 +186,10 @@ tests:
         values: '2x10'
       - series: 'ipmi_sensor_state{host="n1", name="Chassis Intru", type="Physical Security"}'
         values: '2x10'
+      - series: 'ipmi_sensor_state{host="n1", name="TPM Presence", type="Entity Presence"}'
+        values: '2x10'
+      - series: 'ipmi_sensor_state{host="n1", name="HMCReady", type="Module/Board"}'
+        values: '2x10'
     alert_rule_test:
       - eval_time: 6m
         alertname: BmcSensorCritical
@@ -1108,6 +1112,29 @@ tests:
               evidence: "Failed in 3h: 1. Disks under 10% free on the monitoring host: none."
               summary: "Prometheus TSDB compactions are failing"
               description: "The metrics database stops shrinking and may fill its disk: `journalctl -u docker.prometheus.service` on the monitoring host; a full disk or a corrupt block is the usual cause."
+
+  - name: BmcEventLogFull fires, and a full log is no critical sensor
+    interval: 1m
+    input_series:
+      - series: 'ipmi_sensor_state{host="n1", name="SEL_FULLNESS", type="Event Logging Disabled"}'
+        values: '2x30'
+      - series: 'ipmi_sel_free_space_bytes{host="n1"}'
+        values: '0x30'
+      - series: 'ipmi_sel_logs_count{host="n1"}'
+        values: '3600x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: BmcSensorCritical
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: BmcEventLogFull
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1}
+            exp_annotations:
+              evidence: "Event log entries: 3600."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "The BMC event log of n1 is full"
+              description: "Read it first (`ipmitool sel elist` on n1; a fault that filled it is the real problem), keep a copy, then empty it: `ipmitool sel clear`."
 
   - name: BmcSensorWarning fires
     interval: 1m
