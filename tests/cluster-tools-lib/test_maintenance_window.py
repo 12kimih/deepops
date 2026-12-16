@@ -416,6 +416,25 @@ class TheRun(Base):
         self.assertEqual(run.state["phase"], "done")
         self.assertIn("after stop", [s for _, s in run.state["steps"]])
 
+    def test_a_window_that_ended_asks_for_no_reservation(self):
+        # The role reserves every node when the command says all jobs must stop: a deploy
+        # after the cluster opened, the window's end still ahead, would have closed it.
+        for fate, phase in ((None, "done"), (mw.Skip("an error"), "skipped")):
+            with self.subTest(phase=phase):
+                Stop.fate = fate
+                run, _ = self.started([{"kind": "stop"}])
+                if phase == "done":
+                    self.assertEqual(run.outstanding()["jobs"], mw.ALL)
+                run.state["phase"] = "waiting"
+                self.assertEqual(run.outstanding()["jobs"], mw.ALL)
+                run.phase(phase)
+                again, _ = self.started([{"kind": "stop"}])
+                self.assertEqual(again.outstanding(), {"jobs": [], "sessions": None})
+                moved = mw.Run({**again.cfg, "start": "2027-01-31T09:00"}, again.host)
+                self.assertEqual(
+                    moved.outstanding()["jobs"], mw.ALL, "another window is not the one that ended"
+                )
+
     def test_a_skipped_work_stops_the_ones_after_it_and_the_cluster_opens(self):
         Stop.fate = mw.Skip("the filesystem recorded an error")
         run, chat = self.started([{"kind": "stop"}, self.move()])

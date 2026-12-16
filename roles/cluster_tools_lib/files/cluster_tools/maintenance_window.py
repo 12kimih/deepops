@@ -833,6 +833,14 @@ class Run:
             "sessions": None if keep is None else sorted(keep),
         }
 
+    def outstanding(self):
+        """needs() of a window still to be carried. One that ended (done, or its work
+        skipped) needs nothing: the cluster opened, and the role, which reserves the nodes
+        for what this says, would close it again at any later deploy."""
+        if self.state["phase"] in ("done", "skipped"):
+            return {"jobs": [], "sessions": None}
+        return self.needs()
+
     # state
 
     def load(self):
@@ -1538,7 +1546,7 @@ def main(argv=None):
         if command == "check":
             return check(cfg)
         if command == "needs":
-            print(json.dumps(Run(cfg).needs(), sort_keys=True))
+            print(json.dumps(Run(cfg).outstanding(), sort_keys=True))
             return OK
         # The state is read under the lock: what another run wrote until now is in it.
         with only_run(cfg, command, wait=LOCK_WAIT if command == "works" else 0) as holder:
