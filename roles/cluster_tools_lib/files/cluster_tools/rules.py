@@ -150,7 +150,7 @@ RULES = (
     Rule("ssh-rate", "SSH 접속 빈도", "notice, refuse", "ssh_rate",
          ("ssh_rate_refuse_sessions", "ssh_rate_window_minutes", "ssh_rate_block_minutes",
           "ssh_rate_block_max_minutes", "ssh_rate_mode", "cluster_user_warn_fraction"),
-         "usage login-node", "policy/rules/#ssh-rate"),
+         "usage", "policy/rules/#ssh-rate"),
     Rule("container-outside-slurm", "컴퓨팅 노드의 Slurm 잡 밖 컨테이너", "notice, end", "person_alerts",
          ("cluster_remove_containers",), "usage", "policy/rules/#containers"),
     Rule("tunnel", "터널 프로그램", "notice, end, refuse", "person_alerts",

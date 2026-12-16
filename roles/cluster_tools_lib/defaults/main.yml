@@ -31,6 +31,10 @@ cluster_tools_lib_derived_info:
   # Where the scratch space is on: the user-path validator's df and work directory, and
   # what the commands' help may name of it (cluster_tools.cli FEATURES).
   scratch_root: "{{ scratch_space_root if slurm_enable_scratch_space | bool else '' }}"
+  # Whether some host weighs people's folders (disk_quota_scan, roles/disk_quota).
+  folders_weighed: >-
+    {{ groups | machines | map('extract', hostvars) | selectattr('disk_quota_scan', 'defined')
+       | selectattr('disk_quota_scan') | list | length > 0 }}
   # The submit policy roles/slurm renders into job_submit.lua, without who may use which
   # partition (only the partitions): the user-path validator's rules, on a login that has
   # no job_submit.lua (configless).

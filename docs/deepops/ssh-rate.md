@@ -23,7 +23,7 @@ and log in again from a new connection before closing it.
 | `ssh_rate_exempt_users` | the last-resort accounts (role `break_glass`) | never counted |
 
 The warning level is `cluster_user_warn_fraction` of the refuse level, the level every
-rule warns at; it is shown (`usage login-node`, the bot, `SshSessionRateHigh` for the
+rule warns at; it is shown (`usage`, the bot, `SshSessionRateHigh` for the
 administrators) and sent to no one (no notice ahead). Past the refuse level a new login is refused for `ssh_rate_block_minutes`.
 A client that keeps trying while refused (as many attempts as the refuse level within
 the window) is kept out for another block, up to `ssh_rate_block_max_minutes` from its
@@ -65,7 +65,7 @@ shows only "Connection closed". So a refusal is never silent:
   for 15 minutes (`slurm-usage-report --ssh`, every 5 minutes on the report's host);
 - the administrators get one line per refusal in their channel and the alert
   `SshLoginRefused` (`SshSessionRateHigh` at the warning level, info);
-- `usage login-node`, `/<cluster> usage` and the bot's Home tab show the row
+- `usage`, `/<cluster> usage` and the bot's Home tab show the row
   "SSH 접속 빈도" (cluster_tools.rules `ssh-rate`).
 
 A timer (`ssh-rate-metrics`, every minute) publishes each person's count and any

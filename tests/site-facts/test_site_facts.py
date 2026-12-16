@@ -554,7 +554,7 @@ class ServicesAndPaths(unittest.TestCase):
             first = sf.facts(config)["services"]
             boards = first.pop("dashboards")
             self.assertEqual(first, {"dashboard": True, "dashboard_login": [], "bot": False,
-                              "job_notices": True, "notify": "slack", "shared_space": False, "slack": True},
+                              "job_notices": True, "notify": "slack", "shared_space": False, "slack": True, "folders_weighed": False},
                              "the defaults: monitoring with no address for people, job notices, told by Slack DM")  # fmt: skip
             # Every dashboard the roles ship, each by the uid and title its file holds, in its folder.
             self.assertIn({"uid": "gpu-nodes", "title": "GPU node", "folder": "Nodes"}, boards)
@@ -580,11 +580,21 @@ class ServicesAndPaths(unittest.TestCase):
                 "notify": "slack",
                 "shared_space": False,
                 "slack": True,
+                "folders_weighed": False,
                 "dashboards": boards,
             },
         )
         self.assertNotIn("grafana.example.org", json.dumps(sf.public(every)))
         self.assertIn({"uid": "storage-io", "title": "NFS and disks", "folder": "Storage"}, boards)
+
+    def test_what_one_host_runs_counts_for_the_cluster(self):
+        """A gateway or a scan switched on in its host's own settings went unseen: the page
+        told no one how to sign in."""
+        with tempfile.TemporaryDirectory() as tmp:
+            svc = sf.facts(site(tmp, "ldap_suffix: dc=example\n", {
+                "hub": 'slurm_enable_web_gateway: true\ndisk_quota_scan: {"/home": people}\n'}))["services"]  # fmt: skip
+        self.assertEqual(svc["dashboard_login"], ["account"])
+        self.assertTrue(svc["folders_weighed"])
 
     def test_a_cluster_without_nfs_lists_its_own_forms(self):
         """A cluster on GPFS listed "NFS and disks", which it has no series of: each

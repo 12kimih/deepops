@@ -69,6 +69,7 @@ class SiteTests(unittest.TestCase):
                 "scratch_root",
                 "submit_policy",
                 "shared_root",
+                "folders_weighed",
                 "hosts",
                 "command_defaults",
                 "service_uids",
@@ -114,8 +115,10 @@ class SiteTests(unittest.TestCase):
         derived = load(ROOT / "roles/cluster_tools_lib/defaults/main.yml")["cluster_tools_lib_derived_info"]
         deps = [d["role"] for d in load(ROOT / "roles/cluster_tools_lib/meta/main.yml")["dependencies"]]
         self.assertEqual(
-            {cli.FEATURES[f]: derived.get(cli.FEATURES[f]) for f in cli.FEATURES},
+            {cli.FEATURES[f]: " ".join(derived.get(cli.FEATURES[f], "").split()) for f in cli.FEATURES},
             {
+                "folders_weighed": "{{ groups | machines | map('extract', hostvars) | selectattr('disk_quota_scan', "
+                "'defined') | selectattr('disk_quota_scan') | list | length > 0 }}",
                 "scratch_root": "{{ scratch_space_root if slurm_enable_scratch_space | bool else '' }}",
                 "shared_root": "{{ shared_space_root if slurm_enable_shared_space | bool else '' }}",
             },

@@ -431,7 +431,8 @@ def submit_refusals(data):
             out.append(f"### `{m['hold_disk']}`\n\n"
                        "메시지에 적힌 공간이 용량이나 파일 수 한도에 도달했습니다. 공간을 비울 때까지 그곳에 파일을 더 쓸 수 없고 "
                        "새 잡도 제출할 수 없습니다. 이미 실행 중인 잡은 계속 실행됩니다. "
-                       f"{command(data, 'usage:storage')}로 사용량과 정리 후보 폴더를 확인해 공간을 비우세요. "
+                       f"{command(data, 'usage:storage')}로 사용량{folders_weighed(data, '과 정리 후보 폴더')}"
+                       f"{'를' if data['services'].get('folders_weighed') else '을'} 확인해 공간을 비우세요. "
                        "비우고 나면 곧 다시 제출할 수 있습니다.\n")  # fmt: skip
     return "\n".join(out) or "\n"
 
@@ -960,7 +961,8 @@ def window(span):
 
 
 # What each dashboard (site.json services.dashboards, by uid) shows, for a person looking
-# at their own jobs and nodes ({usage_storage}: the command, as the cluster names it); by
+# at their own jobs and nodes ({usage_storage}: the command, as the cluster names it;
+# {folders}: the folders worth cleaning, where the cluster weighs them); by
 # title where its form differs by cluster (grafana_dashboard_forms).
 # tests/docs-site/test_blocks.py holds every form of every exported uid to a line.
 DASHBOARDS = {
@@ -969,7 +971,7 @@ DASHBOARDS = {
     "gpu-nodes": "GPU 노드 한 대의 GPU(사용률, 메모리, 온도, 전력), CPU, 메모리, 디스크, 네트워크. "
     "노드는 위쪽의 **hostname**에서 선택합니다.",
     "slurm-scheduler": "클러스터 전체의 노드 상태, 사용 중인 CPU와 GPU, 실행 중인 잡과 대기 중인 잡.",
-    "storage-person": "사용자 한 명의 파일시스템별 사용량과 파일 수(경고 수준과 한도), 정리 후보 폴더, 잡과 로그인의 "
+    "storage-person": "사용자 한 명의 파일시스템별 사용량과 파일 수(경고 수준과 한도){folders}, 잡과 로그인의 "
     "I/O 추이. 값은 {usage_storage}와 같습니다. 사용자는 위쪽의 **user**에서 선택합니다.",
     "storage-io": {
         "NFS and disks": "공유 스토리지(NFS)의 노드별 읽기와 쓰기. 노드, 사용자, 잡이 각각 차지한 디스크 시간"
@@ -985,6 +987,9 @@ DASHBOARDS = {
 
 # How people sign in to the dashboard (site.json services.dashboard_login), as the pages
 # say it.
+# Where a person reads the dashboard's address: the login banner's own row
+# (cluster_tools_motd_links, roles/cluster_tools). Never the address: that is private.
+DASHBOARD_ADDRESS = "대시보드 주소는 로그인 노드에 접속하면 나오는 배너의 `dashboard` 줄에 있습니다."
 DASHBOARD_LOGIN = {"account": "클러스터 계정(아이디와 비밀번호)", "slack": "Slack 계정"}
 
 
@@ -994,13 +999,21 @@ def dashboards(data):
     boards = data["services"]["dashboards"]
     if not data["services"]["dashboard"] or not boards:
         return "\n"
-    names = {"usage_storage": command(data, "usage:storage")}
+    names = {
+        "usage_storage": command(data, "usage:storage"),
+        "folders": folders_weighed(data, ", 정리 후보 폴더"),
+    }
     return "".join(
         f"- **{' > '.join(filter(None, (b.get('folder'), b['title'])))}**: "
         f"{said_of(b).format(**names)}".rstrip(": ")
         + "\n"
         for b in boards
     )
+
+
+def folders_weighed(data, text):
+    """TEXT where the cluster weighs people's folders (site.json services.folders_weighed)."""
+    return text if data["services"].get("folders_weighed") else ""
 
 
 def said_of(board):
@@ -1017,11 +1030,10 @@ def service(data, name):
         ways = " 또는 ".join(DASHBOARD_LOGIN[way] for way in svc.get("dashboard_login", []))
         if svc["dashboard"] and ways:
             return (
-                f"대시보드(Grafana)는 브라우저에서 {ways}으로 로그인해 볼 수 있습니다. "
-                "주소는 계정을 발급할 때 알려 드립니다.\n"
+                f"대시보드(Grafana)는 브라우저에서 {ways}으로 로그인해 볼 수 있습니다. {DASHBOARD_ADDRESS}\n"
             )
         if svc["dashboard"]:
-            return "대시보드 주소는 관리자에게 문의해 주세요.\n"
+            return f"{DASHBOARD_ADDRESS}\n"
         return f"{command(data, 'sq')}와 {command(data, 'usage:gpu')}로 노드와 GPU 상태를 확인하세요.\n"
     if name == "job_notices":
         # A job notice is a person's notice: none where the cluster tells nobody.
@@ -1318,8 +1330,8 @@ def threads_section(data):
     rows += [f"| `{k['name']}` | {KNOB_KIND[k['kind']]} | {knob_value(k['value'])} |" for k in knobs]
     return (
         "## CPU 스레드 수와 빌드 병렬 수\n\n"
-        "라이브러리와 빌드 도구는 할당받은 CPU 수와 관계없이 대개 노드 전체의 CPU 수만큼 스레드나 병렬 작업을 띄웁니다. "
-        "할당받은 CPU 수보다 많이 띄우면 오히려 느려지므로, 클러스터가 아래 변수를 할당받은 CPU 수에 맞춰 설정해 둡니다.\n\n"
+        "라이브러리와 빌드 도구는 할당받은 CPU 수와 관계없이 대개 노드 전체의 CPU 수만큼 스레드나 병렬 작업을 실행합니다. "
+        "할당받은 CPU 수보다 많이 실행하면 오히려 느려지므로, 클러스터가 아래 변수를 할당받은 CPU 수에 맞춰 설정해 둡니다.\n\n"
         "- **계산 스레드**: 로그인 노드에서는 쓸 수 있는 CPU 수, 잡에서는 태스크당 CPU 수(`--cpus-per-task`)에 맞춥니다. "
         "`--cpus-per-task`를 지정하지 않은 잡에서는 그 노드에서 할당받은 CPU 수를 태스크 수나 GPU 수로 나눈 값을 씁니다.\n"
         "- **빌드 병렬 수**: 로그인 노드에서는 쓸 수 있는 CPU 수, 잡에서는 그 노드에서 할당받은 CPU 수에 맞춥니다.\n\n"

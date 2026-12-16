@@ -231,6 +231,7 @@ PUBLIC = {
         "notify",
         "shared_space",
         "slack",
+        "folders_weighed",
         "dashboards",
     },
     "paths": {"scratch", "software", "shared", "shared_data"},
@@ -1152,7 +1153,11 @@ def services(config, settings_):
         "account": to_bool(settings_.get("grafana_ldap_enabled", False)),
         "slack": bool(settings_.get("grafana_slack_client_id")),
     }
-    gateway = dashboard and to_bool(settings_.get("slurm_enable_web_gateway", False))
+    # The gateway is one host's, whose own settings may switch it on.
+    gateway = dashboard and any(
+        to_bool(s.get("slurm_enable_web_gateway", False))
+        for s in (settings_, *(host_settings(config, host) for host in _hosts(config)))
+    )
     bot_on = bool(settings_.get("slurm_enable_cluster_bot"))
     return {
         "dashboard": dashboard,
@@ -1170,6 +1175,10 @@ def services(config, settings_):
         # whatever the token) or runs the bot for their requests; elsewhere its channels
         # are the administrators' alone.
         "slack": settings_.get("cluster_notify_medium") == "slack" or bot_on,
+        # `usage storage` and its dashboard list the folders worth cleaning where a host
+        # weighs people's folders (disk_quota_scan).
+        "folders_weighed": bool(settings_.get("disk_quota_scan"))
+        or any(host_settings(config, host).get("disk_quota_scan") for host in _hosts(config)),
         "dashboards": dashboards(settings_) if dashboard else [],
     }
 
@@ -1413,6 +1422,7 @@ def facts(config):
         {
             "scratch": to_bool(s.get("slurm_enable_scratch_space", False)),
             "shared": svc["shared_space"],
+            "folders": svc["folders_weighed"],
         }
     )
     try:

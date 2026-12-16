@@ -412,7 +412,10 @@ class Blocks(unittest.TestCase):
             blocks.service(with_(), "dashboard"),
         )
         self.assertIn("에서 Slack 계정으로", blocks.service(with_(dashboard_login=["slack"]), "dashboard"))
-        self.assertIn("관리자에게 문의", blocks.service(with_(dashboard_login=[]), "dashboard"))
+        for login in ([], ["account"]):
+            said = blocks.service(with_(dashboard_login=login), "dashboard")
+            self.assertIn("배너의 `dashboard` 줄", said, "a person reads the address there, and asks nobody")
+            self.assertNotIn("관리자", said)
         self.assertNotIn("대시보드", blocks.service(with_(dashboard=False), "dashboard"))
         self.assertIn("`sq`와 `usage gpu`로", blocks.service(with_(dashboard=False), "dashboard"))
         self.assertIn("홈 탭", blocks.service(with_(job_notices=True, bot=True), "job_notices"))
