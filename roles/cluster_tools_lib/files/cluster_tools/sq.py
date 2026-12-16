@@ -20,6 +20,7 @@ from . import qos as quota
 from . import render, site, slurm, vocab
 from . import cli
 from .exits import OK, UNKNOWN
+from .live import Live
 from .cli import Command, Opt, opt_all, opt_json, opt_me, opt_user, run_main
 from .render import Grid, width
 from .site import host_key, natural
@@ -106,8 +107,9 @@ COMMAND = Command(
         Opt("--gres", metavar="NAME", section="Layout",
             help="the generic resource to count (default: the one most nodes have)"),
         Opt("-i", "--interval", "--iterate", metavar="SEC", type=_interval, brief=True, section="Layout",
-            help=f"redraw every SEC seconds (at least {MIN_INTERVAL}); while Slurm fails or does not "
-            f"answer, the wait doubles, up to {MAX_BACKOFF}s or SEC if longer"),
+            help=f"redraw in place every SEC seconds (at least {MIN_INTERVAL}): arrows and PgUp/PgDn "
+            f"move, q stops; while Slurm fails or does not answer, the wait doubles, up to "
+            f"{MAX_BACKOFF}s or SEC if longer"),
         opt_json("the model as JSON, for scripts (ignores $SQ_OPTIONS)"),
     ],
     env="SQ_OPTIONS",
@@ -1271,29 +1273,25 @@ def frame(theme, args):
 def watch(theme, args):
     """Redraw every interval; back off while Slurm fails or does not answer, so a
     struggling or throttling slurmctld is not asked again at full rate."""
-    wait = args.interval
+    wait, going = args.interval, True
     try:
-        while True:
-            if sys.stdout.isatty() and not args.wide:
-                theme.cols = shutil.get_terminal_size((theme.cols, 24)).columns
-            try:
-                text, _ = frame(theme, args)
-                wait, pace = args.interval, f"every {args.interval}s"
-            except slurm.Missing:
-                raise  # it will not appear by waiting
-            except slurm.Error as e:  # a failing, silent or garbled reply may pass
-                text = theme.note([(str(e), "crit")]) + "\n"
-                wait = max(args.interval, min(wait * 2, MAX_BACKOFF))  # never sooner than asked
-                pace = theme.c["warn"] + f"Slurm read failed, next try in {wait}s"
-            if sys.stdout.isatty():
-                sys.stdout.write("\033[H\033[2J")
-            footer = theme.paint("faint", f"{time.strftime('%H:%M:%S')}   {pace}, Ctrl-C to stop")
-            sys.stdout.write(f"{text}\n  {footer}\n")
-            sys.stdout.flush()
-            time.sleep(wait)
+        with Live() as live:
+            while going:
+                if live.screen and not args.wide:
+                    theme.cols = shutil.get_terminal_size((theme.cols, 24)).columns
+                try:
+                    text, _ = frame(theme, args)
+                    wait, pace = args.interval, f"every {args.interval}s"
+                except slurm.Missing:
+                    raise  # it will not appear by waiting
+                except slurm.Error as e:  # a failing, silent or garbled reply may pass
+                    text = theme.note([(str(e), "crit")]) + "\n"
+                    wait = max(args.interval, min(wait * 2, MAX_BACKOFF))  # never sooner than asked
+                    pace = theme.paint("warn", f"Slurm read failed, next try in {wait}s")
+                going = live.show(text, f"{time.strftime('%H:%M:%S')}, {pace}", wait)
     except KeyboardInterrupt:
-        sys.stdout.write(theme.reset + "\n")
-        return OK
+        pass
+    return OK
 
 
 def main(argv=None):
