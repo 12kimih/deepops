@@ -45,7 +45,7 @@ from .slack import escape, table
 MAX_FACTS = 10  # fields of one section (Slack)
 # The people a status message's top list names (ranked()), in each of the status
 # channel's messages alike (every status message shows its top people).
-TOP = 5
+TOP = 10
 # That list's one title, in every status message: the list names
 # people (dashboards' and sreport's "Top users"); the message's own title says what is
 # measured (disk, GPU) and each figure carries its unit (9.5T, 260시간).

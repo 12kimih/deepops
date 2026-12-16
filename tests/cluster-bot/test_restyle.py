@@ -482,18 +482,18 @@ class Rules(unittest.TestCase):
                 *cards.part("m1:/home", "`bar` 1T 남음", cards.sub(disk_report.PAST_TITLE, "- bob: 12T, 한도(10T) 초과")),
                 *cards.part("m2:/scratch", "`bar` 9T 남음")]  # fmt: skip
         table = slack.table(("사용자", "사용량", "하루", "경고", "한도"),
-                            [(f"u_{i}", f"{9 - i}T", "0", "9T", "10T") for i in range(7)])  # fmt: skip
+                            [(f"u_{i}", f"{20 - i}T", "0", "9T", "10T") for i in range(cards.TOP + 2)])  # fmt: skip
         page = {"text": f"{disk_report.TITLE} 자세히",
-                "blocks": old_part(f"m1:/home {disk_report.PEOPLE_TITLE} (7명)", table)}  # fmt: skip
+                "blocks": old_part(f"m1:/home {disk_report.PEOPLE_TITLE} ({cards.TOP + 2}명)", table)}  # fmt: skip
         ctx = restyle.Context(thread=(page,))
         m, applied = restyle.restyled(
             {"text": f"{disk_report.TITLE} 2026-12-01: m1:/home 90%", "blocks": card}, ctx
         )
         self.assertIn("top users from the thread", applied)
         home = rich.read(m["blocks"]).split("m2:/scratch")[0]
-        want = disk_report.top_group((f"u_{i}", f"{9 - i}T") for i in range(5))
+        want = disk_report.top_group((f"u_{i}", f"{20 - i}T") for i in range(cards.TOP))
         self.assertIn(f"1T 남음\n\n{rich.read(rich.blocks(want))}\n\n{disk_report.PAST_TITLE}", home)
-        self.assertNotIn("u_5", home, "the first five")
+        self.assertNotIn(f"u_{cards.TOP}", home, "the first cards.TOP")
         self.assertNotIn(cards.TOP_TITLE, rich.read(m["blocks"]).split("m2:/scratch")[1], "no table, nothing")
         self.assertNotIn(
             "top users from the thread", restyle.restyled(m, ctx)[1], "a second run adds nothing"

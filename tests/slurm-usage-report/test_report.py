@@ -330,12 +330,14 @@ class RenderTests(unittest.TestCase):
 
         rows = [
             {"user": f"u{i}", "held": float(h), "idle": h / 4}
-            for i, h in enumerate((300, 9.5, 120, 0.02, 40, 70, 12))
+            for i, h in enumerate((300, 9.5, 120, 0.02, 40, 70, 12, 11, 10.5, 10.2, 10.1, 9, 8))
         ]
         part = rich.read(report.hours_part(rows))
         self.assertEqual(part.splitlines(), [cards.TOP_TITLE, "- u0: GPU 300시간 (유휴 25%)", "- u2: GPU 120시간 (유휴 25%)",
                                              "- u5: GPU 70시간 (유휴 25%)", "- u4: GPU 40시간 (유휴 25%)",
-                                             "- u6: GPU 12시간 (유휴 25%)"])  # fmt: skip
+                                             "- u6: GPU 12시간 (유휴 25%)", "- u7: GPU 11시간 (유휴 25%)",
+                                             *(f"- u{i}: GPU 10시간 (유휴 25%)" for i in (8, 9, 10)),
+                                             "- u1: GPU 9.5시간 (유휴 25%)"], "u11 and u12 are past it")  # fmt: skip
         self.assertEqual(len(part.splitlines()) - 1, cards.TOP)
         self.assertEqual(
             rich.read(report.hours_part([rows[1]])).splitlines()[1], "- u1: GPU 9.5시간 (유휴 25%)"
