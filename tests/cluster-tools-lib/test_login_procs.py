@@ -230,8 +230,10 @@ class End(unittest.TestCase):
         clock = iter(range(0, 1000))
         with tempfile.TemporaryDirectory() as d:
             proc(d, child.pid, "sleep", uid=os.getuid(), slice_uid=os.getuid(), start=start, state="D")
+            # The stand-in clock passes the grace at once; each wait lasts until SIGTERM has
+            # ended the child, which a busy host does later than the SIGKILL after it.
             got = login_procs.end(key, os.getuid(), proc_root=d, grace=3, clock=lambda: next(clock),
-                                  sleep=lambda s: None)  # fmt: skip
+                                  sleep=lambda s: os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT))  # fmt: skip
         self.assertFalse(got)
         self.assertEqual(child.wait(timeout=5), -signal.SIGTERM, "it was signalled through its pidfd")
 
