@@ -208,6 +208,14 @@ class Gateway:
         )
         self.assertRegex(log.stdout, r'^127\.0\.0\.1 - - \[[^]]+\] "GET /claimed HTTP/2\.0" 200 ')
 
+    def test_plain_http_on_the_port_is_sent_to_https(self):
+        # 2026-12-17: a browser told the address without https:// got 400 Bad Request
+        for name in (SITE, "192-0-2-1.example.net"):
+            with self.subTest(name=name):
+                result = containers.docker("exec", self.name, "curl", "-s", "-o", "/dev/null", "-w", "%{http_code} %{redirect_url}",
+                                           "-H", f"Host: {name}", "http://127.0.0.1:443/a?b=1", capture_output=True, text=True)  # fmt: skip
+                self.assertEqual(result.stdout, f"301 https://{name}:443/a?b=1")
+
     def test_another_name_gets_no_certificate(self):
         self.assertEqual(self.curl("/", name="192-0-2-1.example.net")[0], "000")
 

@@ -64,6 +64,9 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
     ssl_prefer_server_ciphers off;
+    # A plain http request on this port (a browser given no scheme, or http://) is sent to
+    # https on the same port and name, not answered 400 (nginx's 497).
+    error_page 497 =301 https://$host:$server_port$request_uri;
 {% endmacro %}
 
 {% if not web_gateway_by_address | bool %}
