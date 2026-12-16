@@ -207,6 +207,9 @@ APP_NAME = "cluster-bot"
 SHORTCUT = "message.delete"
 SHORTCUT_NAME = "봇 메시지 삭제"
 SHORTCUT_DESCRIPTION = "봇이 올린 메시지 삭제 (관리자 전용)"
+# The events the app subscribes to, each one the app has a listener for: Slack sends no
+# other, and a listener for one not here never runs.
+EVENTS = ("app_home_opened",)
 
 
 def manifest(command, name=APP_NAME, extra_scopes=()):
@@ -240,7 +243,7 @@ def manifest(command, name=APP_NAME, extra_scopes=()):
         },
         "oauth_config": {"scopes": {"bot": sorted(set(SCOPES) | set(extra_scopes))}, "pkce_enabled": False},
         "settings": {
-            "event_subscriptions": {"bot_events": ["app_home_opened"]},
+            "event_subscriptions": {"bot_events": list(EVENTS)},
             "interactivity": {"is_enabled": True},
             "socket_mode_enabled": True,
             "org_deploy_enabled": False,

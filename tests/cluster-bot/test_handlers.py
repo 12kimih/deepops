@@ -75,7 +75,7 @@ sys.modules.setdefault(
     "slack_sdk.errors", types.SimpleNamespace(SlackApiError=type("SlackApiError", (Exception,), {}))
 )
 from cluster_tools import rich  # noqa: E402
-from cluster_bot import app, rounds, sender  # noqa: E402
+from cluster_bot import app, commands, rounds, sender  # noqa: E402
 from cluster_tools import job_notice  # noqa: E402
 from cluster_tools.slack import CLASSES, MEMBER, mentions  # noqa: E402
 
@@ -193,6 +193,19 @@ class Handlers(unittest.TestCase):
             self.app.handlers[last](ack=ack, action=gone["actions"][0], body=gone)
         self.assertEqual(ack.call_count, 2)
         self.assertEqual(self.counted(), {("unhandled", "action", "gone.button"): 1})
+
+    def test_what_the_manifest_subscribes_to_is_what_the_app_listens_for(self):
+        """Slack sends an app only the events, shortcuts and command its manifest names:
+        a listener for anything else never runs, and what it names without a listener
+        goes unanswered."""
+        m = commands.manifest(CFG["command"])
+        listened = {
+            kind: {name for k, name in self.app.handlers if k == kind} for kind in ("event", "shortcut")
+        }
+        self.assertEqual(listened["event"], set(m["settings"]["event_subscriptions"]["bot_events"]))
+        self.assertEqual(listened["shortcut"], {s["callback_id"] for s in m["features"]["shortcuts"]})
+        for c in m["features"]["slash_commands"]:
+            self.assertIsNotNone(self.app.find("command", c["command"]), c["command"])
 
     def test_the_slash_command_is_answered_under_any_name_and_another_is_counted(self):
         """2026-12-15: the command became the cluster's name, Slack's copy of the app kept
