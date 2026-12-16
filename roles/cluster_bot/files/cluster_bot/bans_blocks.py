@@ -101,7 +101,7 @@ def by_reason(errors):
     return "; ".join(f"{hosts}: {reason}" for hosts, reason, _ in unread(errors))
 
 
-def ban_list(bans, errors, command="/cluster", read=True, declared=0):
+def ban_list(bans, errors, command, read=True, declared=0):
     """The bans now as the one message kept up to date: the card (text, blocks) sums them
     up, the thread [(text, blocks)] lists every one, newest first. ERRORS ({host: Failed})
     are the hosts not read this time, by reason with what to do; their bans stay as last

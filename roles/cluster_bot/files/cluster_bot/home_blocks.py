@@ -17,7 +17,7 @@ def links(connect):
 HELP_TITLE = "도움 받기"
 NOTICES_TITLE = "잡 알림"
 COMMANDS_TITLE = "명령"
-# Where a person stands against the rules: the Home tab's part and the /cluster usage
+# Where a person stands against the rules: the Home tab's part and the /<cluster> usage
 # reply (cluster_bot.app usage_lines), one wording for both.
 USAGE_TITLE = "내 현황"
 USAGE_NOTE = "자세히: 로그인 노드에서 `usage`"
@@ -42,13 +42,11 @@ def help_text(channel, group):
 
 
 def help_footer(channel, group):
-    """help_text under its title, for a message (the /cluster help reply)."""
+    """help_text under its title, for a message (the /<cluster> help reply)."""
     return f"**{HELP_TITLE}**\n{help_text(channel, group)}"
 
 
-def home(
-    login, muted, features, command="/cluster", help_channel="", admin_group="", web=(), cluster=(), usage=()
-):
+def home(login, muted, features, command, help_channel="", admin_group="", web=(), cluster=(), usage=()):
     """LOGIN's Home tab, one part a header (a noun): the services to open in a browser
     (WEB: links()); where they stand against the rules (USAGE: cluster_bot.app
     usage_lines, the CLI's rows); whether job notices reach them; the commands they have

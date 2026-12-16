@@ -935,7 +935,7 @@ def lines(rows):
     limit and where to look (a row that is always unknown told nothing).
     A rule measured at places shows every place a level below, each with its own mark
     (the disk card's way: no mark before a name), the limit once when all share it.
-    The cluster bot's /cluster usage and Home tab show these, from the rows the CLI
+    The cluster bot's /<cluster> usage and Home tab show these, from the rows the CLI
     prints."""
     out = []
     for r in rows:

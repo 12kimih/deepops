@@ -113,8 +113,9 @@ def bans_round(cfg, dms):
     hosts = cfg["bans"]["hosts"]
     if not hosts:
         return []
-    feature = UnbanFeature({name: remote(cfg, address, BANS) for name, address in hosts.items()})
-    feature.command = cfg["command"]  # the ban list names how to ask for an unban
+    feature = UnbanFeature(
+        {name: remote(cfg, address, BANS) for name, address in hosts.items()}, cfg["command"]
+    )
     errors = bans.round_(feature, dms, cfg["channels"]["admin"], cfg["bans"]["seen"])
     return [f"{host}: {e}" for host, e in sorted(errors.items())]
 

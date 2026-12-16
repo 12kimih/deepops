@@ -50,7 +50,7 @@ class Unban(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.hosts = {"login": Host([BAN]), "node1": Host()}
         self.engine = requests.Engine(
-            {"unban": bans.UnbanFeature(self.hosts)}, os.path.join(tmp.name, "p.json")
+            {"unban": bans.UnbanFeature(self.hosts, "/example")}, os.path.join(tmp.name, "p.json")
         )
 
     def req(self, ip="192.0.2.7"):
@@ -85,7 +85,12 @@ class Unban(unittest.TestCase):
 class Watch(unittest.TestCase):
     def setUp(self):
         self.hosts = {"login": Host([BAN]), "node1": Host()}
-        self.feature, self.slack, self.seen, self.said = bans.UnbanFeature(self.hosts), FakeChannel(), {}, []
+        self.feature, self.slack, self.seen, self.said = (
+            bans.UnbanFeature(self.hosts, "/example"),
+            FakeChannel(),
+            {},
+            [],
+        )
 
     def round(self):
         bans.watch(self.feature, self.slack, "#admin", self.seen, self.said.append)
@@ -159,7 +164,7 @@ class Watch(unittest.TestCase):
             self.round()
             self.assertEqual(self.ips(host), [], host)
             self.hosts[host].banned = kept
-        bans.UnbanFeature(self.hosts).apply({"ip": BAN["ip"]})
+        bans.UnbanFeature(self.hosts, "/example").apply({"ip": BAN["ip"]})
         self.round()
         self.assertEqual((self.ips("login"), self.ips("node1")), ([], []))
         self.assertIn("Lifted bans\n1 address", self.logged())
@@ -378,7 +383,7 @@ class Reasons(unittest.TestCase):
     def test_the_list_of_no_host_read_says_so_once(self):
         """2026-11-25: "현재 차단된 주소 0개", then "없음", then nine raw SSH errors."""
         errors = {h: remote.failure(255, DENIED) for h in [f"gpu{i}" for i in range(1, 9)] + ["master"]}
-        (text, blocks), _ = bans.bans_blocks.ban_list([], errors, read=False)
+        (text, blocks), _ = bans.bans_blocks.ban_list([], errors, "/example", read=False)
         shown = str(blocks)
         self.assertEqual(text, "Banned addresses: unread")
         self.assertNotIn("none", shown)
@@ -386,7 +391,7 @@ class Reasons(unittest.TestCase):
         self.assertNotIn("Permission denied", shown)
         self.assertEqual(shown.count("gpu[1-8],master"), 1)
         self.assertIn("cluster-bot.yml", shown)
-        (text, blocks), _ = bans.bans_blocks.ban_list([], {})
+        (text, blocks), _ = bans.bans_blocks.ban_list([], {}, "/example")
         self.assertEqual(text, "Banned addresses: none")
         self.assertEqual([b["type"] for b in blocks], ["header", "rich_text", "context"])
         self.assertEqual(rich.read(blocks[:2]), "Banned addresses\nNone", "a name, then how many")

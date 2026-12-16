@@ -46,7 +46,7 @@ def full():
 
 
 def empty():
-    view = home_blocks.home("alice", True, set())
+    view = home_blocks.home("alice", True, set(), "/example")
     view["blocks"] += projects_blocks.home("alice", {}, "/home/shared")
     return view
 

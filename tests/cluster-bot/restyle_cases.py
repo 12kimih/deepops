@@ -401,7 +401,7 @@ def decided(pkg):
 
 def bans(pkg):
     """The kept ban list and its thread (bans_blocks.ban_list)."""
-    card, thread = bot(pkg, "bans_blocks").ban_list(BANS, {})
+    card, thread = bot(pkg, "bans_blocks").ban_list(BANS, {}, "/cluster")
     return messages(card) + [{**m, "thread": True} for m in messages(thread)]
 
 

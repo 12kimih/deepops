@@ -124,7 +124,7 @@ Generators:
                   or that there are none: it appears when the cluster sets limits
   quota:each:M    "한 사람에 5 TB까지 쓰실 수 있고, " for mount M, or nothing
   bot:section, bot:unban, bot:leave, bot:data, bot:project, bot:join, bot:unban_agents
-                  the /cluster command's requests, or whom to ask while the cluster runs
+                  the /<cluster> command's requests, or whom to ask while the cluster runs
                   no bot (site.json services.bot); bot:data and bot:project only with the
                   shared space
   login:limits    the login nodes' per-person limits as a sentence (CPUs, memory,
@@ -1225,7 +1225,7 @@ def off(data, feature, name):
 
 
 def bot(data, name):
-    """The /cluster command as the cluster runs it (site.json services.bot): its
+    """The /<cluster> command as the cluster runs it (site.json services.bot): its
     requests, or whom to ask while there is no bot. A collaboration folder and shared data
     are the shared space's: refused where it is off (services.shared_space)."""
     b = data.get("bot") or {}

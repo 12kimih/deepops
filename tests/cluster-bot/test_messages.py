@@ -41,8 +41,8 @@ def messages():
         "gpu2": Failed("timed out"),
     }
     for name, (card, thread) in (
-        ("ban list", bans_blocks.ban_list([BAN] * 3, errors)),
-        ("ban list, none", bans_blocks.ban_list([], {})),
+        ("ban list", bans_blocks.ban_list([BAN] * 3, errors, "/example")),
+        ("ban list, none", bans_blocks.ban_list([], {}, "/example")),
     ):
         yield name, card
         for i, page in enumerate(thread):

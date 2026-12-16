@@ -53,9 +53,9 @@ def shown(message):
 def admin_messages():
     """(name, message) of everything the cluster posts in the administrators' channel."""
     errors = {"gpu1": Failed("the bot's key is not accepted", "run the playbook")}
-    yield "ban list", bans_blocks.ban_list([BAN] * 3, errors)
-    yield "ban list, none", bans_blocks.ban_list([], {})
-    yield "ban list, unread", bans_blocks.ban_list([], errors, read=False)
+    yield "ban list", bans_blocks.ban_list([BAN] * 3, errors, "/example")
+    yield "ban list, none", bans_blocks.ban_list([], {}, "/example")
+    yield "ban list, unread", bans_blocks.ban_list([], errors, "/example", read=False)
     yield "new bans", bans_blocks.new_bans([BAN] * 2)
     yield "lifted bans", bans_blocks.lifted_bans([BAN])
     yield "held", bot_blocks.held_admin("alice", "new account bob (team-a)", "k1")

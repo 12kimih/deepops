@@ -2,7 +2,7 @@
 
     SUBCOMMANDS                    (name, feature, Korean help, English help) in order
     parse(text)                    -> (subcommand, rest): "join", "", or "help" for none
-    help_lines(command, features)  -> the help a person sees (the /cluster help reply)
+    help_lines(command, features)  -> the help a person sees (the /<cluster> help reply)
     groups(command, features)      -> [(title, list)] of the commands, the help's and the
                                    Home tab's parts
     cluster_lines(names)           -> the cluster commands a login has (cluster_commands:
@@ -192,7 +192,7 @@ def groups(command, features, cluster=()):
 
 
 def help_lines(command, features, footer="", cluster=()):
-    """The help a person sees (the /cluster help reply): each group of commands under its
+    """The help a person sees (the /<cluster> help reply): each group of commands under its
     bold title (groups), then FOOTER (home_blocks.help_text: how to ask for help, with the
     help channel's example). The Home tab shows the same groups under headers."""
     parts = [f"**{title}**\n{text}" for title, text in groups(command, features, cluster)]

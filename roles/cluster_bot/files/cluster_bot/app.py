@@ -281,7 +281,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
     def answer(respond, text):
         """TEXT to whoever used a command, a shortcut or a button, where they did, seen by
         them alone: through the request's own response_url, which Slack gives for every
-        place. chat.postEphemeral reaches only a channel the bot is in, so /cluster help in
+        place. chat.postEphemeral reaches only a channel the bot is in, so /<cluster> help in
         a DM or another channel ended in channel_not_found and no answer (2026-12-13)."""
         sent = respond(**rich.message(text), response_type="ephemeral", replace_original=False)
         if sent.status_code != 200:
@@ -427,7 +427,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
                 if login else NOT_IN_ROSTER)  # fmt: skip
         answer(respond, text)
 
-    # The one slash command (cfg command, /cluster): every request is a subcommand, the
+    # The one slash command (cfg command, /<cluster>): every request is a subcommand, the
     # table cluster_bot.commands.SUBCOMMANDS names them, and each has its handler here.
     handlers = {
         "join": join_command,
@@ -617,7 +617,7 @@ def usage_lines(login, cfg, path=None):
     (cluster_tools.rules overview and lines, one function for both), with the membership
     end from the bot's own roster copy; the login node limits stay the CLI's (usage
     login-node on that node). The Home tab puts them under home_blocks.USAGE_TITLE, the
-    /cluster usage reply under the person's name; both end with USAGE_NOTE."""
+    /<cluster> usage reply under the person's name; both end with USAGE_NOTE."""
     from cluster_tools import prometheus, rules
 
     try:
@@ -709,8 +709,7 @@ def main(argv=None):
     features, join, unban, project, data = {}, None, None, None, None
     if cfg["bans"]["hosts"]:
         hosts = {name: remote(addr, BANS) for name, addr in cfg["bans"]["hosts"].items()}
-        unban = features["unban"] = UnbanFeature(hosts)
-        unban.command = cfg["command"]  # the ban list names how to ask for an unban
+        unban = features["unban"] = UnbanFeature(hosts, cfg["command"])
     settings = cfg.get("data") or {}
     if settings.get("host"):
         data = features["data"] = DataFeature(
@@ -763,7 +762,7 @@ def main(argv=None):
                                      cfg.get("connect") or {}, cfg["command"])  # fmt: skip
 
         every(REMIND_EVERY, "account notices", welcome_round, done)
-        # The teams the join form offers, read ahead of any /cluster join.
+        # The teams the join form offers, read ahead of any /<cluster> join.
         every(TEAMS_EVERY, "join teams", join.read_teams, done)
     if project is not None:  # a deploy restarts the bot: whose role changed, told once
 

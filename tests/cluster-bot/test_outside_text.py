@@ -76,7 +76,7 @@ class Builders(unittest.TestCase):
     def test_ban_list_names_a_hosts_answer_as_text(self):
         for v in VALUES:
             with self.subTest(v=v):
-                (_, blocks), _ = bans_blocks.ban_list([], {"n1": Failed(v)})
+                (_, blocks), _ = bans_blocks.ban_list([], {"n1": Failed(v)}, "/example")
                 self.check("", v, blocks)
 
     def test_a_decision_line(self):
@@ -106,7 +106,7 @@ class Requests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.banned, self.unban_fails = [], None
-        self.unban = UnbanFeature({"n1": self.host})
+        self.unban = UnbanFeature({"n1": self.host}, "/example")
         self.data = data.DataFeature(self.store, ["datasets"], "/home/shared")
         self.engine = Engine({"unban": self.unban, "data": self.data}, f"{tmp.name}/pending.json")
         self.dms, self.client = DMs(), mock.MagicMock()

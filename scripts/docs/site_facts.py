@@ -36,7 +36,7 @@ Facts:
   services  what the cluster runs that the pages describe, so none says a service is coming
             or missing: dashboard (slurm_enable_monitoring), how people sign in to it at the
             web gateway (dashboard_login: account, slack; none while it has no address for
-            them), bot (slurm_enable_cluster_bot: the /cluster command),
+            them), bot (slurm_enable_cluster_bot: the /<cluster> command),
             job_notices (slurm_enable_job_notices where a person is told: --mail-type is a
             Slack DM to the job's owner), notify (how a person is told of a rule:
             cluster_notify_medium where cluster_person_notices holds, roles/deploy_defaults

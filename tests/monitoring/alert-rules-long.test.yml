@@ -763,7 +763,7 @@ tests:
               evidence: "Unlisted: datasets/by-hand 2GiB. Held by people who left: datasets/theirs 1GiB (olda)."
               dashboard: "d/storage-io?"
               summary: "The shared data on h holds 2GiB that no request recorded"
-              description: "The cluster bot's requests record whose each entry is (/cluster data); these were written another way. Ask for the data through the bot and remove the copy, or, where a role of the site writes it, declare it (shared_space_data_declared)."
+              description: "The cluster bot's requests record whose each entry is (/<cluster> data); these were written another way. Ask for the data through the bot and remove the copy, or, where a role of the site writes it, declare it (shared_space_data_declared)."
 
   - name: the shared data's usage export warns when it stops
     interval: 1h

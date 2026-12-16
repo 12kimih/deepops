@@ -1888,7 +1888,7 @@ Why: No timestamp at all on a host with the unit installed: the alert above has 
 
 The shared data on {host} holds {value}B that no request recorded (severity `warning`, after `1d`)
 
-The cluster bot's requests record whose each entry is (/cluster data); these were written another way. Ask for the data through the bot and remove the copy, or, where a role of the site writes it, declare it (shared_space_data_declared).
+The cluster bot's requests record whose each entry is (/<cluster> data); these were written another way. Ask for the data through the bot and remove the copy, or, where a role of the site writes it, declare it (shared_space_data_declared).
 
 Evidence: Unlisted, Held by people who left.
 

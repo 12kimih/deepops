@@ -7,7 +7,7 @@ the shared data's round: whose download ended, and the cleanup.
 The round runs in a timer of its own (cluster_bot.rounds, cluster-bot-shared-data.service),
 never inside the Socket Mode bot: it removes whether or not Slack answers.
 
-Someone asks (/cluster data: what, its public https URL, its size, why); an administrator
+Someone asks (/<cluster> data: what, its public https URL, its size, why); an administrator
 approves (the space is one budget for everyone); the home server's service
 (cluster_tools.shared_data, roles/shared_space) checks it again and downloads it as the
 shared account into <root>/<kind>/<name>. req: user, category (datasets, models,

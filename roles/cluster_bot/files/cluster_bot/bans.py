@@ -2,7 +2,7 @@
 whose address fail2ban banned asks, an administrator approves (bans are for good, so a
 person always looks), and the ban is lifted on every host that holds it.
 
-    feature = UnbanFeature({host: Remote(..., SERVICE)})
+    feature = UnbanFeature({host: Remote(..., SERVICE)}, command)
     feature.where(ip) -> {host: [ban, ...]} where IP is banned now
     round_(feature, slack, channel, path)   one round of the ban watch, its record at PATH
     watch(feature, slack, channel, seen)    the same with the record in memory
@@ -45,8 +45,10 @@ def address(text):
 
 
 class UnbanFeature(Feature):
-    def __init__(self, hosts):
-        self.hosts = hosts
+    def __init__(self, hosts, command):
+        """HOSTS {name: Remote}; COMMAND the bot's slash command, which the ban list names
+        to ask for an unban with."""
+        self.hosts, self.command = hosts, command
 
     def survey(self):
         """Every host's bans now: ({host: [ban, ...]}, {host: the Failed it could not be
@@ -229,7 +231,7 @@ def show(feature, found, errors, slack, channel, seen, log):
     card, thread = bans_blocks.ban_list(
         list(now.values()),
         errors,
-        getattr(feature, "command", "/cluster"),
+        feature.command,
         read=bool(found),
         declared=declared,
     )

@@ -105,7 +105,7 @@ groups:
         annotations:
           summary: "The shared data on {{ $labels.host }} holds {{ $value | humanize1024 }}B that no request recorded"
           description: >-
-            The cluster bot's requests record whose each entry is (/cluster data); these
+            The cluster bot's requests record whose each entry is (/<cluster> data); these
             were written another way. Ask for the data through the bot and remove the
             copy, or, where a role of the site writes it, declare it
             (shared_space_data_declared).

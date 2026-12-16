@@ -114,7 +114,7 @@ class Commands(unittest.TestCase):
             self.assertIn(f"`{name}`: {summary}", text)
         self.assertTrue(text.endswith("foot"))
         self.assertNotIn("로그인 노드의 명령", commands.help_lines("/cluster", set()), "none: no heading")
-        home = home_blocks.home("alice", False, set(), cluster=names)
+        home = home_blocks.home("alice", False, set(), "/example", cluster=names)
         self.assertIn("'text': 'usage storage', 'style': {'code': True}", str(home), "a subcommand each")
 
     def test_every_published_command_has_a_korean_summary(self):
@@ -132,10 +132,12 @@ class Commands(unittest.TestCase):
             {"login_host": "h", "dashboard_url": "https://grafana.example/", "docs_url": "https://d/"}
         )
         self.assertEqual(web, [("Grafana", "https://grafana.example/"), ("사용 안내", "https://d/")])
-        home = home_blocks.home("alice", False, set(), web=web)
+        home = home_blocks.home("alice", False, set(), "/example", web=web)
         buttons = next(b for b in home["blocks"] if b["type"] == "actions")["elements"]
         self.assertEqual([(b["text"]["text"], b["url"]) for b in buttons], web)
-        self.assertNotIn("actions", str(home_blocks.home("alice", False, set())), "no address, no buttons")
+        self.assertNotIn(
+            "actions", str(home_blocks.home("alice", False, set(), "/example")), "no address, no buttons"
+        )
 
     def test_no_command_is_one_of_slacks_own(self):
         declared = [c["command"] for c in commands.manifest("/cluster")["features"]["slash_commands"]]
