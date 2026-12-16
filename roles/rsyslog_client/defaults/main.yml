@@ -2,10 +2,11 @@
 # present, absent, or kept (do nothing) (docs/deepops/component-state.md); a deploy
 # sets it from deepops_components.
 rsyslog_client_state: present
-# The destination host for TCP forwarding of rsyslog messages; empty forwards nothing.
-# config.example sets it for Slurm and Kubernetes in group_vars/slurm-cluster.yml
-# and group_vars/k8s_cluster.yml.
-rsyslog_client_tcp_host: ""
+# The log server everything goes to over TCP: the first host the rsyslog_server component
+# is on, or a server of the site's own. A client without one is refused: it read as
+# installed and sent nothing (2026-12-16, a cluster's nodes for three days).
+rsyslog_client_tcp_host: >-
+  {{ deepops_component_registry | component_hosts(groups, 'rsyslog_server', deepops_component_removals) | first | default('') }}
 
 rsyslog_client_tcp_port: "514"
 # The forward queue (rsyslog's queue parameters): lines held in memory, past 90% of

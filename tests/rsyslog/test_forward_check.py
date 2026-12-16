@@ -62,7 +62,6 @@ class Probe(unittest.TestCase):
         ]
         # An include its condition gates: a skipped task's delegate_to is resolved all the same.
         self.assertEqual(check["include_tasks"], "forward_check.yml")
-        self.assertIn("rsyslog_client_tcp_host | length > 0", check["when"])
         names = {t["name"]: t for t in load("roles/rsyslog_client/tasks/forward_check.yml")}
         wait = names["Wait for the line on the log server"]
         self.assertEqual(wait["delegate_to"], "{{ rsyslog_client_tcp_host }}")
@@ -75,6 +74,24 @@ class Probe(unittest.TestCase):
             role_defaults("rsyslog_server")["rsyslog_log_file_path"],
             "one tree, named once",
         )
+
+
+class TheServerIsFound(unittest.TestCase):
+    """The address had an empty default and the template wrote an empty file for it: a
+    cluster whose config lacked the line had every client installed and forwarding
+    nothing (2026-12-16)."""
+
+    def test_the_default_is_where_the_log_server_runs(self):
+        default = load("roles/rsyslog_client/defaults/main.yml")["rsyslog_client_tcp_host"]
+        self.assertIn(
+            "component_hosts(groups, 'rsyslog_server', deepops_component_removals) | first", default
+        )
+
+    def test_a_client_without_a_server_is_refused_before_anything_is_installed(self):
+        first = load("roles/rsyslog_client/tasks/present.yml")[0]
+        self.assertEqual(first["assert"]["that"], "rsyslog_client_tcp_host | length > 0")
+        template = (ROOT / "roles/rsyslog_client/templates/99-forward-syslog.conf").read_text()
+        self.assertNotIn("if rsyslog_client_tcp_host", template)
 
 
 class NotOnTheServer(unittest.TestCase):

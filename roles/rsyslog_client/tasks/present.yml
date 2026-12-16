@@ -1,4 +1,14 @@
 ---
+- name: Check the client has a log server
+  ansible.builtin.assert:
+    that: rsyslog_client_tcp_host | length > 0
+    fail_msg: >-
+      No host of this inventory runs the log server and rsyslog_client_tcp_host names
+      none: this host would keep its logs to itself. Turn the server on
+      (slurm_enable_rsyslog_server, kube_enable_rsyslog_server), name one, or turn the
+      client off.
+    quiet: true
+
 - name: Look for a restart an earlier run left undone
   ansible.builtin.include_role:
     name: restart_due
@@ -65,14 +75,13 @@
 # must turn up in the log server's tree of the day (today's or, across midnight,
 # yesterday's file of any host: the server names the directory after the peer it
 # resolves). Only where the server is the deepops log server of this inventory, whose
-# tree the check reads; with no server set nothing is forwarded. In a node image no
+# tree the check reads. In a node image no
 # rsyslogd runs: its nodes forward from boot.
 # An include, not a block: Ansible resolves a task's delegate_to before its when, so a
 # skipped task delegated to no server would fail all the same.
 - name: Check a line reaches the log server
   ansible.builtin.include_tasks: forward_check.yml
   when:
-    - rsyslog_client_tcp_host | length > 0
     - rsyslog_client_tcp_host in deepops_component_registry | component_hosts(groups, 'rsyslog_server', deepops_component_removals)
     - not ansible_check_mode
     - not deepops_image_build | bool
