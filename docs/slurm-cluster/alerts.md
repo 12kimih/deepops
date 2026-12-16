@@ -606,7 +606,7 @@ Why: The unit installed, never a success: the alert above has no timestamp to co
 
 ### LoginLeftoverProcess
 
-{user} left process(es) of kind {kind} on {host} ({mode}) (severity `info`, class `user`, after `10m`)
+{user} left {process} process(es) of kind {kind} on {host} ({mode}) (severity `info`, class `user`, after `10m`)
 
 A login node's leftover rule (cluster_tools.login_leftovers) found these past the threshold of kind {kind}. On report nothing is ended: the record is `journalctl -u host-evidence -g login-leftovers` on {host}, one line a process with its reason, what the kind would end once it is set to enforce (login_leftovers_{kind}_mode). On enforce they were not ended: the same journal says why.
 

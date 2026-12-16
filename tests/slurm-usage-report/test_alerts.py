@@ -297,6 +297,30 @@ class Texts(unittest.TestCase):
                     named |= set(re.findall(r'"user_rule", "([a-z-]+)"', rule["expr"]))
         self.assertEqual(sorted(named), sorted(person_alerts.TEXTS))
 
+    def test_each_line_reads_only_labels_its_alert_keeps(self):
+        """A leftover still there was told as `` (an empty program): its alert summed the
+        process label away, and the test of its line gave it one. Each person's alert is
+        rendered here with only the labels its expression keeps (its first by clause, the
+        labels it sets and its rule's), so a line naming a label the alert drops shows."""
+        import re
+
+        import yaml
+
+        for path in tracked("roles/prometheus/files/rules"):
+            for group in yaml.safe_load(path.read_text())["groups"]:
+                for rule in group["rules"]:
+                    static = dict(rule.get("labels") or {})
+                    expr = rule.get("expr", "")
+                    set_here = dict(re.findall(r'label_replace\([^"]*"([a-z_]+)", "([^"$]*)"', expr))
+                    labels = {**static, **set_here}
+                    by = re.search(r"\bby\s*\(([^)]*)\)", expr)
+                    if "alert" not in rule or labels.get("user_rule") not in person_alerts.TEXTS or not by:
+                        continue
+                    labels.update({n.strip(): "x" for n in by.group(1).split(",")}, alertname=rule["alert"])
+                    line = person_alerts.fact({"rule": labels["user_rule"], "labels": labels})
+                    with self.subTest(alert=rule["alert"]):
+                        self.assertNotIn("``", line)
+
     def test_the_administrators_alert_of_a_persons_names_it(self):
         """Asked who hears of a GPU process outside a job, one answer
         said the administrators with the person and the next said never; the rule files

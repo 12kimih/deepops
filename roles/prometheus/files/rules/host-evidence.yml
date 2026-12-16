@@ -55,12 +55,12 @@ groups:
       # why). The person sees it in `usage` and gets no DM (a DM only of what was done,
       # cluster_tools.person_alerts told); the record of each is the unit's journal.
       - alert: LoginLeftoverProcess
-        expr: sum by (instance, host, user, kind, mode) (host_evidence_login_leftover_processes)
+        expr: sum by (instance, host, user, kind, process, mode) (host_evidence_login_leftover_processes)
         for: 10m
         keep_firing_for: 15m
         labels: {severity: info, class: user, user_rule: login-leftovers}
         annotations:
-          summary: "{{ $labels.user }} left {{ printf \"%.0f\" $value }} process(es) of kind {{ $labels.kind }} on {{ $labels.host }} ({{ $labels.mode }})"
+          summary: "{{ $labels.user }} left {{ printf \"%.0f\" $value }} {{ $labels.process }} process(es) of kind {{ $labels.kind }} on {{ $labels.host }} ({{ $labels.mode }})"
           description: >-
             A login node's leftover rule (cluster_tools.login_leftovers) found these past the
             threshold of kind {{ $labels.kind }}. On report nothing is ended: the record is

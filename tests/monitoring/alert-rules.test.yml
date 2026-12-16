@@ -2152,8 +2152,8 @@ tests:
       - eval_time: 12m
         alertname: LoginLeftoverProcess
         exp_alerts:
-          - exp_labels: {severity: info, class: user, user_rule: login-leftovers, host: login1, instance: "login1:9100", user: bob, kind: idle, mode: report}
-            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=login1&", summary: "bob left 2 process(es) of kind idle on login1 (report)", description: "A login node's leftover rule (cluster_tools.login_leftovers) found these past the threshold of kind idle. On report nothing is ended: the record is `journalctl -u host-evidence -g login-leftovers` on login1, one line a process with its reason, what the kind would end once it is set to enforce (login_leftovers_idle_mode). On enforce they were not ended: the same journal says why.", evidence: "Processes: 2. This kind here: python 2. Other kinds here: none."}
+          - exp_labels: {severity: info, class: user, user_rule: login-leftovers, host: login1, instance: "login1:9100", user: bob, kind: idle, process: python, mode: report}
+            exp_annotations: {dashboard: "d/node-exporter-hosts?var-nodename=login1&", summary: "bob left 2 python process(es) of kind idle on login1 (report)", description: "A login node's leftover rule (cluster_tools.login_leftovers) found these past the threshold of kind idle. On report nothing is ended: the record is `journalctl -u host-evidence -g login-leftovers` on login1, one line a process with its reason, what the kind would end once it is set to enforce (login_leftovers_idle_mode). On enforce they were not ended: the same journal says why.", evidence: "Processes: 2. This kind here: python 2. Other kinds here: none."}
       - eval_time: 3m
         alertname: LoginLeftoverEnded
         exp_alerts:
