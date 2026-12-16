@@ -59,7 +59,9 @@ Generators:
   window:NAME     a window of the schedule (site.json windows): 2026-12-09(수) 02:00부터
                   03:00까지; window:NAME:start, :end one edge of it: 2026-12-09(수) 02:00
   quota:MOUNT:F   a limit of the filesystem at MOUNT: block_hard, block_warn (10 TiB),
-                  inode_hard, inode_warn (5,000만 개); quota:ratio, the files a TiB allows
+                  inode_hard, inode_warn (5,000만 개), exception (the most an approved
+                  exception gives there); quota:ratio, the files a TiB allows
+  quota:exception:F  its terms: factor (1.5), days, people (at once), per_team
   term:ID         the glossary's one word for the entry ID (site.json terms, deepops'
                   terms_ko.yml): term:idle_job, a job whose allocated GPUs all sat idle
   rule:ID         the rule ID of the cluster's rule register (site.json rules, deepops'
@@ -1274,8 +1276,10 @@ def quota(data, arg):
     if arg == "ratio":
         return _per_tib(data) + "\n"
     mount, _, field = arg.rpartition(":")
+    if mount == "exception":
+        return f"{data['policy']['quota_exception'][field]:g}\n"
     q = data["quota"][mount]
-    if field.startswith("block"):
+    if field.startswith("block") or field == "exception":
         return size(q[field + "_bytes"]) + "\n"
     return count(q[field]) + "\n"
 

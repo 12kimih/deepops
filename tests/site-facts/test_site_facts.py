@@ -426,6 +426,7 @@ class Quota(unittest.TestCase):
                 "block_warn_bytes": int(2 * 2**30 * 0.9) * 1024,
                 "inode_hard": 2000,
                 "inode_warn": 1800,
+                "exception_bytes": 3 * 2**40,
             },
         )
         self.assertEqual(got["/fast"]["inode_hard"], 7, "an inode_hard of its own wins")

@@ -678,6 +678,16 @@ class Blocks(unittest.TestCase):
         wrong = dict(DATA, environment=[{"name": "HF_HUB_CACHE", "login": "/srv/hub", "job": ""}])
         self.assertIn("캐시는 없습니다", blocks.models(wrong))
 
+    def test_an_exceptions_limit_and_its_terms_come_from_the_configuration(self):
+        """2026-12-16: the limits rose and the page still promised half as much again of the old."""
+        data = {
+            "quota": {"/data": {"exception_bytes": 75 * 2**40}},
+            "policy": {"quota_exception": {"factor": 1.5, "days": 60, "people": 5, "per_team": 1}},
+        }
+        self.assertEqual(blocks.quota(data, "/data:exception"), "75 TiB\n")
+        self.assertEqual(blocks.quota(data, "exception:factor"), "1.5\n")
+        self.assertEqual(blocks.quota(data, "exception:days"), "60\n")
+
     def test_quota_limits_in_tb_and_korean_counts(self):
         page = "<!-- BEGIN GENERATED: quota:/data:block_hard --><!-- END GENERATED: quota:/data:block_hard -->, " \
                "<!-- BEGIN GENERATED: quota:/data:inode_hard --><!-- END GENERATED: quota:/data:inode_hard -->, " \

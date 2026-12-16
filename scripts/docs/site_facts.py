@@ -65,7 +65,8 @@ Facts:
             block_hard and its warn level in bytes, inode_hard and its warn level
             (cluster_user_warn_fraction), as roles/disk_quota sets them (its own, or
             block_hard's TiB times disk_quota_inodes_per_tib to two figures, policy's
-            inodes_per_tib)
+            inodes_per_tib), and the most an approved exception gives there
+            (exception_bytes: policy's quota_exception, disk_quota_exception_bounds)
   dates     the site's announced dates (config schedule.yml), so a page states each
             once: every name's day, YYYY-MM-DD; only date values pass
   times     the names of the schedule that carry an hour, YYYY-MM-DDTHH:MM (a day and
@@ -203,6 +204,7 @@ PUBLIC = {
         "grace_days",
         "warn_fraction",
         "inodes_per_tib",
+        "quota_exception",
         "idle_hours",
         "leave_grace_days",
         "shared_stale_days",
@@ -318,12 +320,13 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 # The channels' roles (slack_channels' keys): what an event's channel may be.
 CHANNEL_ROLES = ("status", "admin", "help", "announce")
-QUOTA_FIELDS = {"block_hard_bytes", "block_warn_bytes", "inode_hard", "inode_warn"}
+QUOTA_FIELDS = {"block_hard_bytes", "block_warn_bytes", "inode_hard", "inode_warn", "exception_bytes"}
 POLICY = {
     "stale_days": "cluster_user_stale_days",
     "grace_days": "cluster_user_grace_days",
     "warn_fraction": "cluster_user_warn_fraction",
     "inodes_per_tib": "disk_quota_inodes_per_tib",  # the files a TiB of a limit allows
+    "quota_exception": "disk_quota_exception_bounds",  # {factor, days, people, per_team}
     # The rule on jobs leaving their GPUs idle (roles/slurm_usage_report): idle after
     # idle_hours, cancelled then where cluster_cancel_idle_gpus is enforce (the register).
     "idle_hours": "slurm_usage_report_idle_hours",
@@ -1082,14 +1085,15 @@ def events(settings_):
 
 
 def quota_limits(config, settings_):
-    """{mount: {block_hard_bytes, block_warn_bytes, inode_hard, inode_warn}} for every counted
-    filesystem whose site limits (disk_quota_filesystems in the hosts' host_vars) set a
+    """{mount: {block_hard_bytes, block_warn_bytes, inode_hard, inode_warn, exception_bytes}}
+    for every counted filesystem whose site limits (disk_quota_filesystems in the hosts' host_vars) set a
     block_hard: the levels roles/disk_quota sets (cluster_tools.disk_quota.levels), in
     bytes and files. Two hosts limiting one mount differently are refused: the docs state one."""
     cfg = {
         "inodes_per_tib": int(settings_.get("disk_quota_inodes_per_tib") or 0),
         "warn_fraction": float(settings_.get("cluster_user_warn_fraction") or 0),
     }
+    factor = float((settings_.get("disk_quota_exception_bounds") or {}).get("factor") or 1)
     out = {}
     for host, quotas in host_quotas(config).items():
         for mount, lim in (quotas["filesystems"] or {}).items():
@@ -1102,6 +1106,7 @@ def quota_limits(config, settings_):
                 "block_warn_bytes": block_warn * 1024,
                 "inode_hard": inode,
                 "inode_warn": inode_warn,
+                "exception_bytes": round(block * 1024 * factor),
             }
             if out.get(mount, got) != got:
                 raise SystemExit(
