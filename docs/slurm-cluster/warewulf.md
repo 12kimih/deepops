@@ -198,6 +198,10 @@ drained first); it runs only on the machine running Ansible, through the node's 
   the image) when it closes the image, and a prescript in the system overlay restores
   them before init (`/warewulf/init.d/80-deepops-file-capabilities`), as Warewulf's
   maintainers describe; its line is in the node's boot console log.
+- **Documentation.** The project's images install packages without it
+  (`tsflags=nodocs`), so a node had no manual page. The image play takes that line out of
+  the image's `dnf.conf` and installs what its packages lack
+  (`warewulf_image_documentation`).
 - **The node image.** `ghcr.io/warewulf/warewulf-rockylinux` of the server's release,
   by digest (`warewulf_images`, `warewulf_node_platform`), imported with `--syncuser` under
   the name `rockylinux-<tag>` and built. An imported image is never imported again: a new

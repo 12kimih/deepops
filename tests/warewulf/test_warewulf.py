@@ -1,6 +1,7 @@
 """plugins/filter/warewulf.py: Warewulf's node registry from the inventory, its images."""
 
 import re
+import os
 import subprocess
 import sys
 import tempfile
@@ -462,6 +463,52 @@ class ImageClose(unittest.TestCase):
             if (templates / t).is_file()
         )
         self.assertEqual(sorted(n for n in elsewhere if re.search(rf"\b{re.escape(n)}\b", read)), [])
+
+
+class PackageDocs(unittest.TestCase):
+    """The image's packages get the documentation the project's image leaves out: those that
+    lack a documentation file of no language, at the version installed, where it is still
+    published. A repository that cannot be read fails the run; it is not "nothing to do"."""
+
+    ROWS = [
+        "slurm-26.05-1.x86_64 2 d||",  # a man page left out
+        "slurm-26.05-1.x86_64 0 ||",
+        "glibc-2.34-1.x86_64 2 |de|",  # another language's catalogue: install_langs
+        "vim-9-1.x86_64 2 d|fr|",  # a translated man page: the same
+        "bash-5-1.x86_64 0 d||",  # there
+        "old-1-1.x86_64 2 d||",  # its version is no longer published
+    ]
+
+    def run_script(self, action, dnf):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "rows").write_text("\n".join(self.ROWS) + "\n")
+            for name, body in {"rpm": f"cat {tmp}/rows", "dnf": dnf.format(log=tmp / "log")}.items():
+                (tmp / name).write_text(f"#!/bin/sh\n{body}\n")
+                (tmp / name).chmod(0o755)
+            script = yaml.safe_load((ROOT / "roles/warewulf/vars/main.yml").read_text())[
+                "_warewulf_package_docs"
+            ]
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}
+            rc = subprocess.run(["sh", "-c", script, "sh", action], env=env, capture_output=True).returncode
+            log = tmp / "log"
+            return rc, log.read_text().splitlines() if log.exists() else []
+
+    DNF = 'echo "$@" >> {log}\ncase "$*" in *repoquery*) echo slurm-26.05-1.x86_64;; esac'
+
+    def test_only_what_is_missing_and_published_is_installed_again(self):
+        rc, log = self.run_script("set", self.DNF)
+        self.assertEqual(rc, 0)
+        self.assertTrue(log[0].endswith("old-1-1.x86_64 slurm-26.05-1.x86_64"), log)
+        self.assertTrue(log[1].endswith("reinstall slurm-26.05-1.x86_64"), log)
+
+    def test_a_check_installs_nothing(self):
+        rc, log = self.run_script("check", self.DNF)
+        self.assertEqual((rc, len(log)), (1, 1))
+        self.assertEqual(self.run_script("check", 'echo "$@" >> {log}')[0], 0, "nothing published")
+
+    def test_an_unreadable_repository_is_a_failure(self):
+        self.assertEqual(self.run_script("set", "exit 1")[0], 1)
 
 
 if __name__ == "__main__":

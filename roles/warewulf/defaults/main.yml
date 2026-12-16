@@ -165,6 +165,10 @@ warewulf_syncuser_shadow: false
 # reached no node, nor did a key root no longer admits. A path unit on the server (its own service runs `wwctl overlay build`).
 warewulf_syncuser_rebuild: true
 
+# The manual pages and other documentation of the image's packages, which the project's
+# images leave out: people read them on the login hosts. About 300 MB of an image.
+warewulf_image_documentation: true
+
 # What the image play mounts in the image's root while the roles run, as `wwctl image
 # exec` does (its child process: /dev, /sys, /proc and /run, then warewulf.conf's image
 # mounts, the server's resolv.conf read-only), each {fstype, src, dest, opts}.

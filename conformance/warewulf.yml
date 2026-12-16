@@ -297,6 +297,8 @@ upstreams:
       - {url: https://github.com/warewulf/warewulf-node-images/blob/main/rockylinux-9/Containerfile, title: "rockylinux-9 Containerfile", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf-node-images/blob/main/rockylinux-10/Containerfile, title: "rockylinux-10 Containerfile (kernel, NetworkManager, nfs-utils, openssh; selinux-policy removed; excludes and image_exit.sh in /etc/warewulf)", read: 2026-12-10}
       - {url: https://github.com/warewulf/warewulf-node-images/blob/main/rockylinux-10/image_exit.sh, title: "rockylinux-10 image_exit.sh (dnf clean all, machine-id emptied)", read: 2026-12-10}
+      - {url: https://dnf.readthedocs.io/en/latest/conf_ref.html, title: "DNF configuration reference (tsflags: nodocs, noscripts)", read: 2026-12-17}
+      - {url: https://dnf.readthedocs.io/en/latest/command_ref.html, title: "DNF command reference (--nodocs, --setopt appends to tsflags, reinstall)", read: 2026-12-17}
     requirements:
       - id: built-examples
         text: '"These containers are published on the GitHub container registry": Rocky Linux 9 and 10 among the built examples. The role imports the one of the server''s release, by digest.'
@@ -312,6 +314,12 @@ upstreams:
         text: 'The image''s /etc/warewulf/image_exit.sh (dnf clean all, an empty machine-id) runs when `wwctl image exec` or shell ends; the image play runs it before the build.'
         source: https://github.com/warewulf/warewulf-node-images/blob/main/rockylinux-10/image_exit.sh
         code: ["roles/warewulf/tasks/image_close_set.yml#Run the image's exit script"]
+        verdict: conforms
+      - id: package-documentation
+        text: 'The images are built FROM the distribution''s container image, whose dnf.conf sets tsflags=nodocs ("Do not install documentation", RPMTRANS_FLAG_NODOCS): no package installed in one has its man pages. While warewulf_image_documentation is on, the role takes the line out and runs dnf reinstall ("fails if some of the packages are either not installed or not available") on the packages that lack documentation and are still published, with noscripts, which --setopt appends to tsflags.'
+        source: https://dnf.readthedocs.io/en/latest/command_ref.html
+        code: [roles/warewulf/defaults/main.yml#warewulf_image_documentation, roles/warewulf/vars/main.yml#_warewulf_package_docs, "roles/warewulf/tasks/image_open_set.yml#Let the image's packages bring their documentation", "roles/warewulf/tasks/image_open_set.yml#Install the documentation the image's packages lack"]
+        expect: {warewulf_image_documentation: true}
         verdict: conforms
 
   # The services the Warewulf package requires from the distribution (DHCP, TFTP, NFS,

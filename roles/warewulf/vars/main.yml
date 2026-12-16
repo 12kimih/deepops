@@ -156,6 +156,19 @@ _warewulf_package_caps: >-
   [ -n "$p" ] || exit 0;
   if [ "$1" = set ]; then rpm --setcaps $p; fi;
   ! rpm -V $p | grep '^........P'
+# The packages of an image without their documentation, of which the repositories still
+# have the installed version (one they no longer have stays as it is). rpm keeps each
+# file's state: 2 is not installed, as tsflags=nodocs leaves a documentation file (flag d);
+# one of another language (FILELANGS) is left out by install_langs and is not missed. The
+# same versions again, without their scripts: the files alone are wanted. $1 is check or set.
+_warewulf_package_docs: >-
+  p=$(rpm -qa --qf '[%{=NAME}-%{=VERSION}-%{=RELEASE}.%{=ARCH} %{FILESTATES} %{FILEFLAGS:fflags}|%{FILELANGS}|\n]'
+  | awk '$2 == 2 && $3 ~ /^[a-z]*d[a-z]*[|][|]$/ {print $1}' | sort -u);
+  [ -n "$p" ] || exit 0;
+  p=$(dnf -q repoquery --available --qf '%{name}-%{version}-%{release}.%{arch}' $p) || exit 1;
+  [ -n "$p" ] || exit 0;
+  [ "$1" = set ] || exit 1;
+  dnf -y --setopt=tsflags=noscripts reinstall $p
 _warewulf_image_made_points: "{{ warewulf_chroot_dir }}/{{ _warewulf_set_image_name }}/deepops-mount-points"
 # The server's account files the nodes' accounts are built from (the syncuser overlay,
 # and warewulf_syncuser_shadow's templates) and root's keys (Warewulf's

@@ -101,6 +101,22 @@
     argv: ["{{ _warewulf_image_chroot }}", "{{ _warewulf_image_rootfs }}", systemd-tmpfiles, --create, --boot, --prefix=/run]
   changed_when: false
 
+# The container image it starts from was made without documentation (tsflags=nodocs in its
+# dnf.conf), so every package installed in it since had none either: no man page on a
+# login host. Before the deploy, so what it installs brings its own.
+- name: Let the image's packages bring their documentation
+  ansible.builtin.lineinfile:
+    path: "{{ _warewulf_image_rootfs }}/etc/dnf/dnf.conf"
+    regexp: '^tsflags\s*=\s*nodocs\s*$'
+    state: absent
+  when: warewulf_image_documentation | bool
+
+- name: Install the documentation the image's packages lack
+  change_command:
+    argv: ["{{ _warewulf_image_chroot }}", "{{ _warewulf_image_rootfs }}", /bin/sh, -c, "{{ _warewulf_package_docs }}", sh, set]
+    unless: ["{{ _warewulf_image_chroot }}", "{{ _warewulf_image_rootfs }}", /bin/sh, -c, "{{ _warewulf_package_docs }}", sh, check]
+  when: warewulf_image_documentation | bool
+
 - name: Name the nodes whose hardware the play could not read
   warn:
     msg: >-
