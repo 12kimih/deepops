@@ -8,6 +8,7 @@ declared | mount_options_pending(ansible_facts.mount_points) -> mount points sti
 entries | mount_atime(policy, declared) -> {mount point: options} with only the
     access-time option of each entry's options set to the policy's
 fstype | network_fstype -> whether another host serves it, or many share it
+fstype | parallel_fstype -> whether many hosts share it and none of them serves it
     (plugins/module_utils/fstypes.py, the one list, which cluster_tools ships too)
 "served" | fstype_patterns -> the served kinds and every FUSE type, as regular
     expressions (node_exporter_fs_types_exclude)
@@ -27,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
-from fstypes import FUSE_PATTERN, NETWORK_FSTYPES, SERVED_FSTYPES, network_fstype  # noqa: E402,F401
+from fstypes import FUSE_PATTERN, NETWORK_FSTYPES, SERVED_FSTYPES, network_fstype, parallel_fstype  # noqa: E402,F401
 
 
 def _parts(path):
@@ -169,5 +170,6 @@ class FilterModule:
             "mount_options_pending": mount_options_pending,
             "mount_atime": mount_atime,
             "network_fstype": network_fstype,
+            "parallel_fstype": parallel_fstype,
             "fstype_patterns": fstype_patterns,
         }

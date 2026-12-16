@@ -88,7 +88,8 @@ A person's way out has three steps:
    removes the local account and its own group (where the roster's accounts are local),
    the directory entry and its group, and the Slurm user with every association
    (`slurm_accounting_revoke`). `playbooks/utilities/people-purge.yml`, named the logins
-   it lists as due, removes their directories (`people_purge_paths`), and on every host
+   it lists as due, removes their directories (`people_purge_paths`: on the host where each is
+   local, or from `people_purge_parallel_host` on a parallel filesystem such as GPFS), and on every host
    ends their processes and removes their mail spool, their crontab and their lingering
    flag.
 

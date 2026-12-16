@@ -46,6 +46,12 @@ SHARED_PROMQL = promql(NETWORK_FSTYPES, fuse=True)
 NOT_OWN_PROMQL = promql(VIRTUAL_FSTYPES + NETWORK_FSTYPES, fuse=True)
 
 
+def parallel_fstype(fstype):
+    """Whether many hosts mount FSTYPE at once and no host of the cluster holds its disks:
+    what is done once to such a tree needs one host named for it."""
+    return str(fstype or "").strip() in PARALLEL_FSTYPES
+
+
 def network_fstype(fstype):
     """Whether FSTYPE (as findmnt or /proc/mounts names it) is a network or shared
     filesystem: one of NETWORK_FSTYPES, or any FUSE type (fuse, fuseblk, fuse.<name>)."""

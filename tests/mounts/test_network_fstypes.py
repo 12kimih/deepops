@@ -50,21 +50,28 @@ class OneList(unittest.TestCase):
         )
         self.assertEqual([e["network"] for e in entries], [True, True, False])
 
-    def test_people_purge_leaves_a_shared_home_alone(self):
+    def test_one_host_purges_a_home_many_share(self):
         task = next(
             t
             for t in load("roles/people/tasks/purge_local.yml")
             if same_name(t.get("name"), "Look at each local directory")
         )
-        for fstype, local in (
-            ("gpfs", False),
-            ("lustre", False),
-            ("beegfs", False),
-            ("nfs4", False),
-            ("xfs", True),
+        for fstype, host, acts in (
+            ("gpfs", "node1", False),
+            ("lustre", "node1", False),
+            ("gpfs", "head", True),
+            ("nfs4", "head", False),
+            ("fuse.sshfs", "head", False),
+            ("xfs", "node1", True),
         ):
             item = {"rc": 0, "stdout": f"{fstype} /", "item": {"path": "/home/someone"}}
-            self.assertEqual(condition(task["when"], {"item": item}), local, fstype)
+            names = {
+                "item": item,
+                "_fstype": fstype,
+                "inventory_hostname": host,
+                "people_purge_parallel_host": "head",
+            }
+            self.assertEqual(all(condition(c, names) for c in task["when"]), acts, f"{fstype} on {host}")
 
     def test_no_role_keeps_a_list_of_its_own(self):
         own = re.compile(r"\b(nfs4\?|nfs\|nfs4|lustre\|gpfs|gpfs\|beegfs|match\('nfs'\))")
