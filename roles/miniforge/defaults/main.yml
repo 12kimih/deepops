@@ -37,16 +37,8 @@ miniforge_condarc: {}
 # A site's earlier conda installs Miniforge replaces (an Anaconda tree in the shared
 # tree): each goes once Miniforge is installed and its module works for a user, with
 # conda's init block in the account skeleton (/etc/skel) where it names one of them. A
-# path a package owns stops the run (roles/stale_files, owned: refuse).
+# user's own ~/.bashrc is theirs: a block there that names a removed tree finds no conda
+# and changes nothing (`conda init --reverse` from the new module takes it out). A path a
+# package owns stops the run (roles/stale_files, owned: refuse).
 #   miniforge_replaces: [/opt/site/anaconda3]
 miniforge_replaces: []
-
-# Those of them people's own files still name. `conda init` wrote the path into every
-# user's ~/.bashrc, a venv made with its python links to <path>/bin/python3, and scripts
-# call it: with the path gone, conda is gone from those shells and jobs, and the venvs
-# do not start. A stand-in is an environment at that path, made by this Miniforge from
-# its own channels: conda itself, Python of the same minor (a venv works with no other)
-# and the packages scripts take from the base environment.
-#   miniforge_stand_ins:
-#     - {path: /opt/site/anaconda3, python: "3.12", packages: [numpy, pandas]}
-miniforge_stand_ins: []

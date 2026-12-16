@@ -726,9 +726,6 @@ nfs_mounts:
 #miniforge_condarc: {channels: [conda-forge, bioconda]}  # example
 # A site's earlier conda trees, removed once Miniforge works:
 #miniforge_replaces: [/opt/site/anaconda3]  # example
-# Those people's own files still name (conda init's block, venvs), each taken over by an
-# environment of this Miniforge with conda and the same Python minor:
-#miniforge_stand_ins: [{path: /opt/site/anaconda3, python: "3.12", packages: [numpy]}]  # example
 
 # Worked job scripts for users to copy, which ask for what slurm_job_submit_policy takes,
 # written by the first slurm-master into the shared tree (playbooks/slurm-cluster/

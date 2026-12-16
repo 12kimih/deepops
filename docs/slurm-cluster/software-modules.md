@@ -243,8 +243,8 @@ names). Put `/opt/ohpc/pub/modulefiles` in `lmod_module_paths` and the `ohpc` mo
 `slurm_enable_miniforge: true` installs conda-forge's Miniforge
 (`roles/miniforge`, `playbooks/slurm-cluster/miniforge.yml`) into
 `/sw/software/miniforge/<version>` on the first slurm-master, from the release's installer
-checked against its published sha256, as `module load miniforge`. The module runs conda's
-own shell setup (`etc/profile.d/conda.sh`, and `mamba.sh`) through Lmod's `source_sh`, so
+checked against its published sha256, as `module load miniforge`. The module has the shell
+read conda's own setup (`etc/profile.d/conda.sh`, and `mamba.sh`), so
 `conda activate` works in bash and zsh without `conda init`; the role checks that as an
 unprivileged user after installing. The base environment is shared and read-only: users
 create theirs (`conda create -n myenv python=3.12`), which conda puts in `~/.conda/envs`.
@@ -258,12 +258,14 @@ that to each user. `miniforge_condarc` sets the base installation's own conda se
 trees: they go once Miniforge works, with conda's init block in `/etc/skel` that names
 one of them.
 
-People's own files keep naming a tree that went: the block `conda init` wrote into each
-`~/.bashrc`, a venv's link to its python, a script's path. With the path gone, their
-shells and jobs have no `conda` and the venvs do not start. `miniforge_stand_ins` puts an
-environment made by this Miniforge, from its channels, at such a path: conda, Python of
-the minor the venvs were made with, and the packages scripts take from the base. Count who
-names a tree (`~/.bashrc`, `~/.zshrc`) before removing it.
+People's own files keep naming a tree that went, such as the block `conda init` wrote into
+each `~/.bashrc`; that block finds nothing and does nothing. On a cluster whose users are
+used to finding `conda` in every shell, put `miniforge` in `lmod_default_modules`: each
+login and each shell then has this Miniforge's `conda` and `mamba` (its `condabin`, never
+its Python), so `conda activate` and people's environments go on working with no change to
+their files. What names the old path itself has to change: a script that reads
+`<old tree>/etc/profile.d/conda.sh` (leave the line out), and a venv made with the old
+tree's python (make it again).
 
 ## Job examples
 
