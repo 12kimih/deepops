@@ -1488,7 +1488,7 @@ job_step(
     # Apptainer takes a digest or a tag, not both ($DIGEST_IMAGE); the job's environment puts
     # its cache in the job's /tmp (user_environment_defaults), as a user's job finds it.
     'command -v apptainer >/dev/null || { echo "apptainer=absent"; exit 0; };'
-    ' apptainer pull -q "$W/small.sif" "docker://$DIGEST_IMAGE" &&'
+    ' apptainer -q pull "$W/small.sif" "docker://$DIGEST_IMAGE" &&'
     ' apptainer exec "$W/small.sif" grep -c ID= /etc/os-release',
     covers=[r"apptainer pull \S+\.sif docker://\S+", r"apptainer exec \S+\.sif .*"],
 )
@@ -1631,7 +1631,7 @@ job_step(
     "gpu_apptainer",
     "job-gpu",
     GIVEN + ' command -v apptainer >/dev/null || { echo "gpus=absent"; exit 0; };'
-    ' apptainer pull -q "$W/cuda.sif" "docker://$DIGEST_GPU_IMAGE" &&'
+    ' apptainer -q pull "$W/cuda.sif" "docker://$DIGEST_GPU_IMAGE" &&'
     ' echo "gpus=$(srun --overlap -n1 apptainer exec --nv "$W/cuda.sif" nvidia-smi -L | grep -c "^GPU ")"',
     judge_gpus(),
     covers=[r"srun .*apptainer exec --nv \S+ .*"],
