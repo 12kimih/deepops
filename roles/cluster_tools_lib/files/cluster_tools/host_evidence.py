@@ -8,10 +8,11 @@ read them. Node_exporter textfile series, every minute:
 
   host_evidence_gpu_process_bytes{device,user,process}
       The GPU memory of the processes that hold a GPU and are in no Slurm job
-      (nvidia-smi's compute processes, the card of each by the UUID and minor number in
-      the driver's /proc/driver/nvidia/gpus/*/information, whose /proc/<pid>/cgroup is no job's,
-      cluster_tools.job_cgroup), summed per card, user and command. device is the
-      card as Slurm names it (nvidia<minor number>), the label the GPU alerts carry.
+      (nvidia-smi's compute processes, whose /proc/<pid>/cgroup is no job's,
+      cluster_tools.job_cgroup), summed per card, user and command. device is
+      nvidia<NVML index>, the label the GPU alerts carry (host_gpu:dcgm_slurm_device:info,
+      rules/slurm.yml); the minor number is another one where the driver probed the
+      cards out of order.
       A job's own processes are not listed: Slurm's allocation says whose they are.
       A person's are ended in the run that finds them (CONFIG's gpu_outside_mode,
       cluster_tools.forbidden) once they have run OUTSIDE_AFTER seconds, so a process
@@ -328,18 +329,17 @@ def part_times(kept, now):
     return out
 
 
-def gpu_devices(proc_root):
-    """{GPU UUID: "nvidia<minor number>"} by the driver's own files; nvidia-smi has no
-    query field for the minor number (its -q text alone prints it)."""
-    out, base = {}, os.path.join(proc_root, "driver/nvidia/gpus")
-    for card in sorted(os.listdir(base)) if os.path.isdir(base) else []:
-        fields = dict(
-            line.partition(":")[::2] for line in lines(read(os.path.join(base, card, "information")))
-        )
-        minor = fields.get("Device Minor", "").strip()
-        if minor.isdigit():
-            out[fields.get("GPU UUID", "").strip()] = f"nvidia{minor}"
-    return out
+def has_cards(proc_root):
+    """Whether the loaded NVIDIA driver lists a card, by its own files."""
+    base = os.path.join(proc_root, "driver/nvidia/gpus")
+    return os.path.isdir(base) and bool(os.listdir(base))
+
+
+def gpu_devices(nvidia_smi):
+    """{GPU UUID: "nvidia<NVML index>"}."""
+    out = answer([nvidia_smi, "--query-gpu=uuid,index", "--format=csv,noheader"], "nvidia-smi")
+    cards = ([part.strip() for part in line.split(",")] for line in lines(out))
+    return {card[0]: f"nvidia{card[1]}" for card in cards if len(card) == 2 and card[1].isdigit()}
 
 
 def lines(text):
@@ -362,13 +362,13 @@ def gpu_processes(nvidia_smi, proc_root):
     or the driver lists no card: nothing runs on a GPU there, and nvidia-smi, asked, fails."""
     if not (os.path.isabs(nvidia_smi) and os.access(nvidia_smi, os.X_OK)) and not shutil.which(nvidia_smi):
         return []
-    device = gpu_devices(proc_root)
-    if not device:
+    if not has_cards(proc_root):
         return []
     apps = answer(
         [nvidia_smi, "--query-compute-apps=gpu_uuid,pid,used_memory", "--format=csv,noheader,nounits"],
         "nvidia-smi",
     )
+    device = gpu_devices(nvidia_smi) if lines(apps) else {}
     out = []
     for line in lines(apps):
         uuid, pid, used = (part.strip() for part in (line.split(",") + ["", ""])[:3])

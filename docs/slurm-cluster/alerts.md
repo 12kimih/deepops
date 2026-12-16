@@ -1968,7 +1968,7 @@ Why: The join above needs the DCGM fields of roles/nvidia-dcgm-exporter's metric
 
 Which GPU each Slurm GPU index on {host} is cannot be shown (severity `warning`, after `30m`)
 
-A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a different number of GPUs than Slurm configures there, so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi -q | grep "Minor Number"` (the GPUs in NVML's order) and `slurmd -G` on the host.
+DCGM reports a different number of GPUs than Slurm configures there, or a GPU's NVML index differs from its minor number (/dev/nvidiaN) where Slurm does not find the GPUs itself (AutoDetect=nvml), so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi -q | grep "Minor Number"` (the GPUs in NVML's order) and `slurmd -G` on the host.
 
 Evidence: NVML index and minor number, GPUs Slurm configures.
 

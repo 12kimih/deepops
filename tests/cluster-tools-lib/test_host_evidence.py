@@ -98,7 +98,7 @@ class Host:
 
 
 NVIDIA_SMI = """case "$*" in
-  *--query-gpu=*) exit 2 ;;
+  *--query-gpu=uuid,index*) printf 'GPU-aaa, 0\\nGPU-bbb, 1\\n' ;;
   *--query-compute-apps=*) printf 'GPU-aaa, 100, 1024\\nGPU-aaa, 101, 512\\nGPU-bbb, 102, 2048\\nGPU-bbb, 103, [N/A]\\nGPU-bbb, 999, 7\\nGPU-zzz, 100, 1\\n' ;;
 esac
 """
@@ -112,7 +112,8 @@ esac
 class Gpu(unittest.TestCase):
     def test_the_processes_on_a_gpu_that_are_in_no_job(self):
         h = Host(self)
-        for place, uuid, minor in (("0000:3d:00.0", "GPU-aaa", 0), ("0000:41:00.0", "GPU-bbb", 1)):
+        # The driver numbered the files out of order: a card goes by its NVML index.
+        for place, uuid, minor in (("0000:3d:00.0", "GPU-aaa", 1), ("0000:41:00.0", "GPU-bbb", 0)):
             h.card(place, uuid, minor)
         h.process(100, UID, "python", LOGIN)  # a login's, on card 0
         h.process(101, UID, "python", LOGIN)  # the same command again: summed

@@ -44,6 +44,21 @@ class TextfileTests(unittest.TestCase):
         self.assertIn('slurm_gpu_configured{node="gpu4",gpu_type="a30"} 7', text)
         self.assertIn("# TYPE slurm_gpu_allocated gauge", text)
 
+    # Slurm numbers a node's GPUs by NVML only where it finds them through it, everywhere.
+    def test_the_gpu_order_is_nvmls_only_with_autodetect_for_every_node(self):
+        files = "NodeName=gpu[1-4] Name=gpu File=/dev/nvidia[0-7]\n"
+        for text, want in (
+            ("AutoDetect=nvml\n" + files, 1),
+            ("autodetect = NVML  # found\n", 1),
+            (files, 0),
+            ("", 0),
+            ("AutoDetect=off\n", 0),
+            ("#AutoDetect=nvml\n" + files, 0),
+            ("AutoDetect=nvml\nNodeName=gpu1 AutoDetect=off Name=gpu File=/dev/nvidia0\n", 0),
+        ):
+            got = metrics.textfile({"jobs": []}, load("nodes"), gres_conf=text)
+            self.assertIn(f'slurm_gpu_nvml_order{{node="gpu4"}} {want}', got, text)
+
     def test_no_name_is_one_slurmctld_serves(self):
         # slurmctld serves its own metrics (MetricsType=metrics/openmetrics), scraped too:
         # a name both write adds up twice in every sum. slurm_node_gpus did, and the GPU

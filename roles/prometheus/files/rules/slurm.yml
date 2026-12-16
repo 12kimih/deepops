@@ -4,41 +4,47 @@ groups:
   - name: slurm
     rules:
       # Slurm's GPU index (gres_detail IDX, labelled device="nvidia<IDX>" below) is the
-      # GPU's place in slurmd's list, sorted by device file and then by NVML's enumeration
-      # order (Slurm 26.05.6 src/plugins/gres/gpu/gres_gpu.c _merge_system_gres_conf:
-      # _sort_gpu_by_file, then _sort_gpu_by_links_order, "a stand-in for PCI bus ID
-      # order"); the file of a GPU is /dev/nvidia<minor>. DCGM's gpu label is the NVML
-      # index. So index, NVML index and minor number name one GPU only where they agree:
-      # on a host whose every GPU's NVML index is its minor number and, where Slurm's
-      # configuration is read (slurm_gpu_configured), with as many GPUs as Slurm
-      # configures there (every one in slurmd's list). Only such a host is mapped,
-      # each GPU to the device its minor number names; any other has no mapping, so its
-      # GPUs never read as idle for a job (GpuSlurmIndexUnproven says so). PromQL cannot
-      # turn a value into a label, hence one term per GPU (16 a node at most).
+      # GPU's place in slurmd's list, sorted by device file and then, where NVML found the
+      # GPUs (AutoDetect=nvml), by NVML's enumeration order (Slurm 26.05.6
+      # src/plugins/gres/gpu/gres_gpu.c: _sort_gpu_by_file, then
+      # _sort_gpu_by_links_order); the file of a GPU is /dev/nvidia<minor>. DCGM's gpu
+      # label is the NVML index. So the two are one number on a host Slurm numbers by
+      # NVML (slurm_gpu_nvml_order), whatever the minors: a driver that probes
+      # the GPUs in parallel (620.70.10: nv-pci.c, PROBE_PREFER_ASYNCHRONOUS) may number
+      # their files in another order at each boot. Without it
+      # they are only where every GPU's NVML index is its minor number too
+      # (host_gpu:dcgm_index_minor:info). Both need as many GPUs as Slurm configures there
+      # (one gone from the bus shifts NVML's indexes, not Slurm's list); a host Slurm's
+      # configuration is not read for maps by its minors alone. Any other host has no
+      # mapping, so its GPUs never read as idle for a job (GpuSlurmIndexUnproven says so).
+      # PromQL cannot compare a value with a label, hence one term per GPU (16 at most).
       - record: host_gpu:dcgm_index_minor:info
         expr: |
-          (label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="0"}) == 0, "device", "nvidia0", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="1"}) == 1, "device", "nvidia1", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="2"}) == 2, "device", "nvidia2", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="3"}) == 3, "device", "nvidia3", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="4"}) == 4, "device", "nvidia4", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="5"}) == 5, "device", "nvidia5", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="6"}) == 6, "device", "nvidia6", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="7"}) == 7, "device", "nvidia7", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="8"}) == 8, "device", "nvidia8", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="9"}) == 9, "device", "nvidia9", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="10"}) == 10, "device", "nvidia10", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="11"}) == 11, "device", "nvidia11", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="12"}) == 12, "device", "nvidia12", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="13"}) == 13, "device", "nvidia13", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="14"}) == 14, "device", "nvidia14", "", "")
-          or label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="15"}) == 15, "device", "nvidia15", "", "")) * 0 + 1
+          (max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="0"}) == 0
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="1"}) == 1
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="2"}) == 2
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="3"}) == 3
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="4"}) == 4
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="5"}) == 5
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="6"}) == 6
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="7"}) == 7
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="8"}) == 8
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="9"}) == 9
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="10"}) == 10
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="11"}) == 11
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="12"}) == 12
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="13"}) == 13
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="14"}) == 14
+          or max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER{gpu="15"}) == 15) * 0 + 1
       - record: host_gpu:dcgm_slurm_device:info
         expr: |
-          host_gpu:dcgm_index_minor:info
-          unless on (host) (
-            count by (host) (max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER))
-            != on (host) count by (host) (host_gpu:dcgm_index_minor:info)
+          label_replace(max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER) * 0 + 1, "device", "nvidia$1", "gpu", "(.+)")
+          and on (host) (
+            label_replace(max by (node) (slurm_gpu_nvml_order) == 1, "host", "$1", "node", "(.*)")
+            or on (host) (
+              count by (host) (max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER))
+              == on (host) count by (host) (host_gpu:dcgm_index_minor:info)
+            )
           )
           unless on (host) (
             count by (host) (max by (host, gpu) (DCGM_FI_DEV_GPU_MINOR_NUMBER))
@@ -352,9 +358,9 @@ groups:
         annotations:
           summary: "Which GPU each Slurm GPU index on {{ $labels.host }} is cannot be shown"
           description: >-
-            A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a
-            different number of GPUs than Slurm configures there, so Slurm's index does not
-            name a GPU DCGM measures: compare `nvidia-smi -q | grep "Minor Number"`
+            DCGM reports a different number of GPUs than Slurm configures there, or a GPU's NVML
+            index differs from its minor number (/dev/nvidiaN) where Slurm does not find the GPUs
+            itself (AutoDetect=nvml), so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi -q | grep "Minor Number"`
             (the GPUs in NVML's order) and `slurmd -G` on the host.
           # dashboard: gpus()
           # evidence: rows('NVML index and minor number', 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host=%q}', 'GPU {gpu} minor {value:count}', by='host');

@@ -3,6 +3,7 @@
 Slurm's own exporters report jobs and nodes, not which GPU each job holds. This writes:
   slurm_gpu_allocated{node,gpu,gpu_type,user,account,partition,qos,job_id} 1 per allocated GPU
   slurm_gpu_configured{node,gpu_type}                                   GPUs configured
+  slurm_gpu_nvml_order{node}           1 when Slurm's GPU indexes there are NVML's (nvml_order)
   slurm_node_state{node,state}         1 per node, Slurm's base state (idle, mixed, down...)
   slurm_node_drain{node}               1 when the drain flag is set beside that state
   slurm_node_schedulable{node}         1 when a new job can start there (vocab.node_schedulable,
@@ -33,7 +34,7 @@ import re
 import sys
 import time
 
-from . import slurm, vocab
+from . import gres_topology, slurm, vocab
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_atomic
@@ -72,9 +73,35 @@ def out_kind(state, reason):
 MAX_AGE = 300
 
 
-def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE):
+def nvml_order(gres_conf):
+    """Whether slurmd numbers each node's GPUs in NVML's order, from GRES_CONF's text:
+    with AutoDetect=nvml for every node its last sort is by the links NVML gives each GPU
+    (gres_gpu.c _sort_gpu_by_links_order), else by device file. A node line with an
+    AutoDetect of its own leaves the order unknown, so False."""
+    found = False
+    for line in (gres_conf or "").splitlines():
+        line = line.partition("#")[0]
+        kind = re.search(r"(?i)\bAutoDetect\s*=\s*(\S+)", line)
+        if kind and re.search(r"(?i)\bNodeName\s*=", line):
+            return False
+        if kind:
+            found = kind[1].lower() == "nvml"
+    return found
+
+
+def read_gres_conf():
+    """The text of the gres.conf Slurm reads here, "" without one."""
+    try:
+        with open(gres_topology.gres_conf(gres_topology.SLURM_DIR), encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+
+
+def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE, gres_conf=""):
     """The metrics for a `scontrol -d --json show jobs` and a `show nodes` reply, read
-    at NOW (default: the current time), stale once MAX_AGE seconds old."""
+    at NOW (default: the current time), stale once MAX_AGE seconds old; GRES_CONF is
+    gres.conf's text."""
     lines = [
         "# HELP slurm_metrics_updated_timestamp_seconds When this data was read from Slurm.",
         "# TYPE slurm_metrics_updated_timestamp_seconds gauge",
@@ -103,6 +130,14 @@ def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE):
     for node in nodes_data["nodes"]:
         for gtype, count in sorted(slurm.node_gpus(node.get("gres")).items()):
             lines.append(series("slurm_gpu_configured", {"node": node["name"], "gpu_type": gtype}, count))
+    lines += [
+        "# HELP slurm_gpu_nvml_order 1 when Slurm's GPU indexes on the node are NVML's, 0 when not known to be.",
+        "# TYPE slurm_gpu_nvml_order gauge",
+    ]
+    ordered = int(nvml_order(gres_conf))
+    for node in nodes_data["nodes"]:
+        if slurm.node_gpus(node.get("gres")):
+            lines.append(series("slurm_gpu_nvml_order", {"node": node["name"]}, ordered))
     lines += [
         "# HELP slurm_node_out_since_seconds Since when a node is down or drained, with Slurm's reason.",
         "# TYPE slurm_node_out_since_seconds gauge",
@@ -146,7 +181,10 @@ def main(argv=None):
     return run_main(
         "metrics",
         lambda: write_atomic(
-            argv[0], textfile(slurm.load("jobs_detail"), slurm.load("nodes"), max_age=max_age)
+            argv[0],
+            textfile(
+                slurm.load("jobs_detail"), slurm.load("nodes"), max_age=max_age, gres_conf=read_gres_conf()
+            ),
         ),
     )
 

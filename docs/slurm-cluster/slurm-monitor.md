@@ -222,7 +222,8 @@ The Slurm scheduler dashboard provides the following information about running j
 
 The GPU allocation dashboard comes from `roles/slurm_metrics`: a timer on the controller writes
 `slurm_gpu_allocated{node,gpu,gpu_type,user,account,partition,qos,job_id}` (1 per GPU a job
-holds) and `slurm_gpu_configured{node,gpu_type}` every `slurm_metrics_interval` as a node_exporter text file. The
+holds) and `slurm_gpu_configured{node,gpu_type}`, and `slurm_gpu_nvml_order{node}` (1 where
+Slurm's GPU indexes are NVML's, so each names the GPU DCGM measures) every `slurm_metrics_interval` as a node_exporter text file. The
 recording rule `host_device:slurm_gpu_allocated:max` keys them like DCGM series, and
 `host_device:slurm_gpu_unheld:info` names the GPUs no job holds on nodes in service. The
 alert `GpuBusyWithoutJob` fires when one of those stays busy for 15 minutes (a process

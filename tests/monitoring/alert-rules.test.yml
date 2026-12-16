@@ -1746,7 +1746,7 @@ tests:
               summary: "DCGM on n1 does not export the fields the Slurm GPU join needs"
               description: "Its metrics file lacks DCGM_FI_DEV_GPU_MINOR_NUMBER. `ansible-playbook -K -l n1 playbooks/slurm-cluster/nvidia-dcgm-exporter.yml` installs the current one."
 
-  - name: Slurm's GPU index maps to a device only where NVML index, minor number and Slurm's count agree
+  - name: Slurm's GPU index maps to a device where Slurm numbers by NVML or the minors agree, and the counts do
     interval: 1m
     input_series:
       # n1: index and minor agree, as many GPUs as Slurm configures: mapped
@@ -1770,6 +1770,22 @@ tests:
         values: '1x40'
       - series: 'slurm_gpu_configured{host="m1", instance="m1:9100", node="n3", gpu_type="b10"}'
         values: '1x40'
+      # n4: the driver numbered the files out of order, and Slurm numbers by NVML: mapped
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n4", instance="n4:9400", gpu="0"}'
+        values: '1x40'
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n4", instance="n4:9400", gpu="1"}'
+        values: '0x40'
+      - series: 'slurm_gpu_configured{host="m1", instance="m1:9100", node="n4", gpu_type="a10"}'
+        values: '2x40'
+      - series: 'slurm_gpu_nvml_order{host="m1", instance="m1:9100", node="n4"}'
+        values: '1x40'
+      # n5: Slurm numbers by NVML, but a GPU is gone from the bus: NVML's indexes shifted
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n5", instance="n5:9400", gpu="0"}'
+        values: '1x40'
+      - series: 'slurm_gpu_configured{host="m1", instance="m1:9100", node="n5", gpu_type="a10"}'
+        values: '2x40'
+      - series: 'slurm_gpu_nvml_order{host="m1", instance="m1:9100", node="n5"}'
+        values: '1x40'
     promql_expr_test:
       - expr: host_gpu:dcgm_slurm_device:info
         eval_time: 5m
@@ -1777,6 +1793,10 @@ tests:
           - labels: 'host_gpu:dcgm_slurm_device:info{host="n1", gpu="0", device="nvidia0"}'
             value: 1
           - labels: 'host_gpu:dcgm_slurm_device:info{host="n1", gpu="1", device="nvidia1"}'
+            value: 1
+          - labels: 'host_gpu:dcgm_slurm_device:info{host="n4", gpu="0", device="nvidia0"}'
+            value: 1
+          - labels: 'host_gpu:dcgm_slurm_device:info{host="n4", gpu="1", device="nvidia1"}'
             value: 1
     alert_rule_test:
       - eval_time: 35m
@@ -1790,13 +1810,19 @@ tests:
               evidence: "NVML index and minor number: GPU 0 minor 0, GPU 1 minor 2, GPU 2 minor 3. GPUs Slurm configures: no data."
               dashboard: "d/gpu-nodes?var-hostname=n2&"
               summary: "Which GPU each Slurm GPU index on n2 is cannot be shown"
-              description: "A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a different number of GPUs than Slurm configures there, so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi -q | grep \"Minor Number\"` (the GPUs in NVML's order) and `slurmd -G` on the host."
+              description: "DCGM reports a different number of GPUs than Slurm configures there, or a GPU's NVML index differs from its minor number (/dev/nvidiaN) where Slurm does not find the GPUs itself (AutoDetect=nvml), so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi -q | grep \"Minor Number\"` (the GPUs in NVML's order) and `slurmd -G` on the host."
           - exp_labels: {severity: warning, host: n3}
             exp_annotations:
               evidence: "NVML index and minor number: GPU 0 minor 0. GPUs Slurm configures: 2."
               dashboard: "d/gpu-nodes?var-hostname=n3&"
               summary: "Which GPU each Slurm GPU index on n3 is cannot be shown"
-              description: "A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a different number of GPUs than Slurm configures there, so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi -q | grep \"Minor Number\"` (the GPUs in NVML's order) and `slurmd -G` on the host."
+              description: "DCGM reports a different number of GPUs than Slurm configures there, or a GPU's NVML index differs from its minor number (/dev/nvidiaN) where Slurm does not find the GPUs itself (AutoDetect=nvml), so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi -q | grep \"Minor Number\"` (the GPUs in NVML's order) and `slurmd -G` on the host."
+          - exp_labels: {severity: warning, host: n5}
+            exp_annotations:
+              evidence: "NVML index and minor number: GPU 0 minor 1. GPUs Slurm configures: 2."
+              dashboard: "d/gpu-nodes?var-hostname=n5&"
+              summary: "Which GPU each Slurm GPU index on n5 is cannot be shown"
+              description: "DCGM reports a different number of GPUs than Slurm configures there, or a GPU's NVML index differs from its minor number (/dev/nvidiaN) where Slurm does not find the GPUs itself (AutoDetect=nvml), so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi -q | grep \"Minor Number\"` (the GPUs in NVML's order) and `slurmd -G` on the host."
 
   - name: a container store cleanup that cannot read when stores were read warns
     interval: 1m
