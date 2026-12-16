@@ -468,8 +468,11 @@ for each name with the same number. Each step has a way back. Run each command f
    `/var/backups/deepops-local-accounts/<time>/`. It removes an entry only where the
    directory answers with the same number. It keeps the break-glass administrators, the
    members of the local administrators' group (`deepops_admin_group`: `sudo`, `wheel` on
-   the RHEL family), and the groups the roster does not declare (a lab's group stays
-   in the files). `userdel` also drops a user's subordinate ID ranges (`/etc/subuid`,
+   the RHEL family), and the groups the directory does not serve. `userdel` takes each
+   person out of every local group, so the playbook stops before any change while a lab's
+   or a project's group has members the directory does not have: declare those groups in
+   `directory_groups` first (`people.py import --groups` drafts them), or list the ones
+   meant to lose these people in `retire_local_groups_given_up`. `userdel` also drops a user's subordinate ID ranges (`/etc/subuid`,
    `/etc/subgid`), which the directory does not serve; the playbook copies them first
    and puts them back. A person still logged in keeps the local copy until a later run.
 

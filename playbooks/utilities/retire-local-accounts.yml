@@ -18,6 +18,12 @@
 # every host keeps directory_local_groups (the
 # Docker socket's group: a unit resolves it at boot). An account still logged in is skipped and reported;
 # run it again later.
+#
+# userdel also takes each person out of every other local group (a lab's, the one a
+# shared folder belongs to). A membership the directory does not have would end there, so
+# the run stops before any change and names the groups: declare them in directory_groups
+# and run playbooks/generic/ldap-server.yml, or name in retire_local_groups_given_up
+# those that are meant to lose these people (docker, where its socket is root's).
 - hosts: "{{ hostlist | default('all') }}"
   become: true
   gather_facts: false
@@ -27,6 +33,7 @@
     - role: deepops_paths  # deepops_admin_group
   vars:
     retire_local_accounts_backup: /var/backups/deepops-local-accounts
+    retire_local_groups_given_up: []
     retire_local_subid_files: >-
       {{ retire_local_subid.results | default([]) | selectattr('stat.exists', 'defined')
          | selectattr('stat.exists') | map(attribute='item') | list }}
@@ -69,7 +76,10 @@
         argv: "{{ ['getent', '-s', 'sss', item.database] + item.names }}"
       loop:
         - {database: passwd, names: "{{ people | list }}"}
-        - {database: group, names: "{{ people | list + directory_groups_all | map(attribute='name') | list }}"}
+        - database: group
+          names: >-
+            {{ (people | list + directory_groups_all | map(attribute='name') | list
+                + retire_local_files.results[1].ansible_facts.getent_group | list) | unique }}
       loop_control:
         label: "{{ item.database }}"
       register: retire_local_directory
@@ -102,6 +112,24 @@
           {{ deepops_admin_group }} has no member on {{ inventory_hostname }}, so no local
           administrator account would be kept. Put the break-glass administrators in it first
           (cluster_sudoers_local_groups, roles/cluster_sudoers).
+        quiet: true
+
+    - name: Refuse to end a group membership the directory does not have
+      vars:
+        _lost: >-
+          {{ retire_local.users
+             | directory_lost_memberships(retire_local_files.results[1].ansible_facts.getent_group,
+                                          retire_local_directory.results[1].stdout_lines)
+             | dict2items | rejectattr('key', 'in', retire_local_groups_given_up) | list }}
+      ansible.builtin.assert:
+        that: _lost | length == 0
+        fail_msg: >-
+          Removing these accounts would also take people out of local groups the directory
+          does not give them, closing the folders of those groups to them:
+          {{ _lost | map(attribute='key') | zip(_lost | map(attribute='value') | map('length')) | map('join', ' ') | join(', ') }}
+          (group, people). Declare the groups in directory_groups and run
+          playbooks/generic/ldap-server.yml (scripts/deepops/people.py import --groups drafts
+          them), or name those meant to be given up in retire_local_groups_given_up.
         quiet: true
 
     - name: Report what goes and what does not match

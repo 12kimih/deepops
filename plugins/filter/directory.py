@@ -524,6 +524,25 @@ def directory_local_leftovers(people, groups, local_passwd, local_group, sss_pas
     }
 
 
+def directory_lost_memberships(users, local_group, sss_group):
+    """The memberships retiring USERS' local accounts would end: {group: [users]}. userdel
+    takes a user out of every group of the host's files, so a membership lives on only
+    where the directory has it too. LOCAL_GROUP is the getent fact (service files),
+    SSS_GROUP the lines `getent -s sss group` printed; a group counts as the directory's
+    by its number, which is what files and jobs carry."""
+    served = {}
+    for f in (line.split(":") for line in sss_group or ()):
+        if len(f) > 3:
+            served.setdefault(f[2], set()).update(f[3].split(","))
+    lost = {}
+    for name, (_, gid, *rest) in sorted((local_group or {}).items()):
+        members = set((rest[0] if rest else "").split(",")) & set(users or ())
+        gone = sorted(members - served.get(str(gid), set()))
+        if gone:
+            lost[name] = gone
+    return lost
+
+
 def _ldap_value(value):
     """A policy value as LDAP writes it: booleans TRUE or FALSE, numbers as digits."""
     if isinstance(value, bool):
@@ -598,6 +617,7 @@ class FilterModule:
         return {
             "directory_entries": directory_entries,
             "directory_local_leftovers": directory_local_leftovers,
+            "directory_lost_memberships": directory_lost_memberships,
             "ldap_reader_dn": ldap_reader_dn,
             "ldap_policy_dn": ldap_policy_dn,
             "ldap_dirsrv_acis": ldap_dirsrv_acis,

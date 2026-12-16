@@ -61,12 +61,38 @@ class AdminGroup(unittest.TestCase):
         self.assertFalse(condition(refuse["assert"]["that"], {"retire_local_kept": []}))
         self.assertTrue(condition(refuse["assert"]["that"], {"retire_local_kept": ["admin1"]}))
 
+    def test_a_membership_only_the_files_have_is_refused(self):
+        # userdel emptied every lab's group on the account source (2026-12-16): the people
+        # kept their accounts and lost the folders of their groups.
+        refuse = task("Refuse to end a group membership the directory does not have")
+
+        def passes(directory, given_up=()):
+            local = {
+                "lab": ["x", "3000", "ann,bob,admin1"],
+                "docker": ["x", "970", "ann"],
+                "ann": ["x", "2001", ""],
+            }
+            values = {
+                "retire_local": {"users": ["ann", "bob"]},
+                "retire_local_files": {"results": [{}, {"ansible_facts": {"getent_group": local}}]},
+                "retire_local_directory": {"results": [{}, {"stdout_lines": directory}]},
+                "retire_local_groups_given_up": list(given_up),
+            }
+            values["_lost"] = render(refuse["vars"]["_lost"], values)
+            return condition(refuse["assert"]["that"], values)
+
+        self.assertFalse(passes([], ["docker"]), "a group the directory does not have")
+        self.assertFalse(passes(["lab:*:3000:ann"], ["docker"]), "a member it does not have")
+        self.assertTrue(passes(["lab:*:3000:ann,bob"], ["docker"]))
+        self.assertFalse(passes(["lab:*:3000:ann,bob"]), "the OS's own group counts too")
+
     def test_the_refusals_come_before_anything_is_removed(self):
         names = [t.get("name") for t in load(PLAYBOOK)[0]["tasks"]]
         first_change = names.index("Keep a copy of the account files")
         for refusal in (
             "Refuse an administrators' group this host does not have",
             "Refuse a host whose administrators' group is empty",
+            "Refuse to end a group membership the directory does not have",
         ):
             self.assertLess(names.index(refusal), first_change, refusal)
 
