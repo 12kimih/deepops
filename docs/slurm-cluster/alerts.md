@@ -1422,7 +1422,7 @@ Why: apt plans an upgrade from the package lists it last fetched, and plans with
 
 {package} is installed at {value} different versions across the hosts (severity `warning`, after `26h`)
 
-No apt source offers it, so an upgrade cannot change it: {component} installs it, and `ansible-playbook -K {playbook}` brings its hosts level. no host's component record names what installed it (a .deb installed by hand?). A security update a host missed: `sudo unattended-upgrade -v` there brings it level and takes no held-back stack; a held-back one (os_updates_held_back): the maintenance upgrade, `ansible-playbook -K playbooks/utilities/apt-upgrade.yml`.
+No package repository offers it, so an upgrade cannot change it: {component} installs it, and `ansible-playbook -K {playbook}` brings its hosts level. no host's component record names what installed it (a package installed by hand?). An update some hosts took and others did not. On Ubuntu, `sudo unattended-upgrade -v` on a host behind brings a missed security update level and takes no held-back stack; a held-back one (os_updates_held_back) is the maintenance upgrade's, `ansible-playbook -K playbooks/utilities/apt-upgrade.yml`. On the RHEL family, `sudo dnf upgrade {package}` on a host behind. A host booted from a node image takes the version the image was built with: build the image again (playbooks/provisioning/warewulf.yml) and it has it at its next boot.
 
 Evidence: Versions, Installed by.
 

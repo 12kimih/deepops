@@ -196,11 +196,11 @@ groups:
         annotations:
           summary: "{{ $labels.package }} is installed at {{ $value }} different versions across the hosts"
           description: >-
-            {{ if eq $labels.source "local" }}No apt source offers it, so an upgrade cannot change it:
+            {{ if eq $labels.source "local" }}No package repository offers it, so an upgrade cannot change it:
             {{ range printf "max by (component, playbook) (deepops:component_playbook:info and on (component) os_updates_package_component_info{package=%q})" $labels.package | query }}
             {{- .Labels.component }} installs it, and `ansible-playbook -K {{ .Labels.playbook }}` brings its hosts level.{{ else -}}
-            no host's component record names what installed it (a .deb installed by hand?).{{ end }}
-            {{- else }}A security update a host missed: `sudo unattended-upgrade -v` there brings it level and takes no held-back stack; a held-back one (os_updates_held_back): the maintenance upgrade, `ansible-playbook -K playbooks/utilities/apt-upgrade.yml`.{{ end }}
+            no host's component record names what installed it (a package installed by hand?).{{ end }}
+            {{- else }}An update some hosts took and others did not. On Ubuntu, `sudo unattended-upgrade -v` on a host behind brings a missed security update level and takes no held-back stack; a held-back one (os_updates_held_back) is the maintenance upgrade's, `ansible-playbook -K playbooks/utilities/apt-upgrade.yml`. On the RHEL family, `sudo dnf upgrade {{ $labels.package }}` on a host behind. A host booted from a node image takes the version the image was built with: build the image again (playbooks/provisioning/warewulf.yml) and it has it at its next boot.{{ end }}
           # evidence: rows('Versions', 'max by (host, version) (os_updates_package_info{package=%q})', '{host} {version}', by='package');
           #   rows('Installed by', 'max by (component) (os_updates_package_component_info{package=%q})', '{component}', by='package', none='no component record')
           evidence: "Versions: {{ with printf `max by (host, version) (os_updates_package_info{package=%q})` $labels.package | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"version\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}. Installed by: {{ with printf `max by (component) (os_updates_package_component_info{package=%q})` $labels.package | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no component record{{ end }}."
