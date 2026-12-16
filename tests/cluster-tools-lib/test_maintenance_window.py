@@ -123,7 +123,10 @@ class World(mw.Host):
     def outside_sessions(self, keep):
         return {k: v for k, v in self.stray.items() if k not in keep}
 
-    def banner(self, port):
+    def sshd_addresses(self, port):
+        return ["192.0.2.7"]
+
+    def banner(self, address, port):
         return self.banners
 
     def home(self, login):
@@ -563,9 +566,33 @@ class TheRun(Base):
         self.assertFalse([c for c in self.words() if c.startswith("scontrol delete")])
         self.assertFalse([t for _, _, t in chat.posts if "종료:" in t])
         self.w.unreadable, self.w.banners = set(), False
-        self.assertEqual(
-            self.started([{"kind": "stop"}])[0].logins_work(), ["no SSH server answers on port 22"]
+        silent = ["no SSH server answers on port 22 of 192.0.2.7"]
+        self.assertEqual(self.started([{"kind": "stop"}])[0].logins_work(), silent)
+
+    def test_the_check_says_what_would_hold_the_end(self):
+        """2026-12-16: the check said ready, and the window it was asked about was held by the
+        login check, which it had left out."""
+        cfg = self.config([{"kind": "by_hand", "what": "x"}])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(mw.check(cfg, self.w), 0)
+        self.assertIn("logins: ready", out.getvalue())
+        self.w.banners = False
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(mw.check(cfg, self.w), 1)
+        self.assertIn("logins: no SSH server answers on port 22", out.getvalue())
+
+    def test_a_port_is_asked_where_the_ssh_server_takes_it(self):
+        """2026-12-16: a port taken at the public address alone was asked at the loopback."""
+        said = (
+            "port 22\nport 7777\nlistenaddress 192.0.2.7:7777\nlistenaddress 127.0.0.1:22\n"
+            "listenaddress [::]:22\nlistenaddress 0.0.0.0:2222\n"
         )
+        host = mw.Host()
+        with mock.patch.object(host, "outcome", return_value=(0, said, "")):
+            self.assertEqual(host.sshd_addresses(7777), ["192.0.2.7"])
+            self.assertEqual(host.sshd_addresses(22), ["127.0.0.1", "::1"])
+            self.assertEqual(host.sshd_addresses(2222), ["127.0.0.1"])
+            self.assertEqual(host.sshd_addresses(80), [])
 
     def test_a_rehearsal_never_reaches_slurm_logind_or_slack(self):
         run, _ = self.started([self.move(), self.private()], rehearsal=True, token_file="/nonexistent")

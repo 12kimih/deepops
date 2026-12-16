@@ -6,7 +6,7 @@
                                         when the window's start has come
     maintenance-window CONFIG works     the works now (an administrator's command, when
                                         the works are not armed)
-    maintenance-window CONFIG check     what would refuse a work now; changes nothing
+    maintenance-window CONFIG check     what would refuse a work now or hold the window's end; changes nothing
     maintenance-window CONFIG needs     what the works need stopped, as JSON (the role
                                         reserves the nodes only when all jobs must stop)
 
@@ -395,11 +395,20 @@ class Host:
                 out[login] = out.get(login, 0) + 1
         return out
 
-    def banner(self, port):
-        """Whether an SSH server answers on PORT of this host (its banner: no login is
-        attempted, so nothing counts it as a failed one)."""
+    def sshd_addresses(self, port):
+        """The addresses the SSH server takes PORT on, by its own settings (`sshd -T`: one
+        "listenaddress ADDRESS:PORT" each): a port may be open at one address alone, so
+        the loopback answers for none of the others. A wildcard is asked at the loopback."""
+        rc, out, _ = self.outcome(["sshd", "-T"], timeout=60)
+        pairs = re.findall(r"(?m)^listenaddress \[?([^\]\s]+?)\]?:(\d+)$", out) if rc == 0 else []
+        wildcard = {"0.0.0.0": "127.0.0.1", "::": "::1"}
+        return [wildcard.get(address, address) for address, at in pairs if int(at) == port]
+
+    def banner(self, address, port):
+        """Whether an SSH server answers on PORT of ADDRESS, one of this host's (its
+        banner: no login is attempted, so nothing counts it as a failed one)."""
         try:
-            with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+            with socket.create_connection((address, port), timeout=10) as s:
                 s.settimeout(10)
                 return s.recv(64).startswith(b"SSH-")
         except OSError:
@@ -1165,11 +1174,18 @@ class Run:
 
     def logins_work(self):
         """What stands between people and a login, [] for nothing: the SSH server answers
-        on each of its ports, and each sample person's key file is readable as them."""
+        on each of its ports, wherever it takes them, and each sample person's key file
+        is readable as them."""
         out = []
-        for port in self.cfg.get("sshd_ports") or []:
-            if not self.host.banner(int(port)):
-                out.append(f"no SSH server answers on port {port}")
+        for port in map(int, self.cfg.get("sshd_ports") or []):
+            addresses = self.host.sshd_addresses(port)
+            if not addresses:
+                out.append(f"the SSH server's settings (sshd -T) name no address for port {port}")
+            out += [
+                f"no SSH server answers on port {port} of {address}"
+                for address in addresses
+                if not self.host.banner(address, port)
+            ]
         for login in self.cfg.get("login_users") or []:
             try:
                 keys = os.path.join(self.host.home(login), ".ssh", "authorized_keys")
@@ -1490,7 +1506,8 @@ def only_run(cfg, who, wait=0):
 
 
 def check(cfg, host=None):
-    """What would refuse each work now, a line each; the status is 1 when anything would."""
+    """What would refuse each work now, a line each, then what would hold the window at its
+    end (logins_work); the status is 1 when anything would."""
     run = Run(cfg, host)
     refused = 0
     for work in run.works:
@@ -1503,7 +1520,9 @@ def check(cfg, host=None):
             problems = [str(e)]
         refused += bool(problems)
         print(f"{work.label}: {'; '.join(problems) if problems else 'ready'}")
-    return 1 if refused else OK
+    problems = run.logins_work()
+    print(f"logins: {'; '.join(problems) if problems else 'ready'}")
+    return 1 if refused or problems else OK
 
 
 def main(argv=None):
