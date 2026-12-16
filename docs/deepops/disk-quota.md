@@ -1,6 +1,7 @@
 # Disk quotas
 
-`roles/disk_quota` (switch `slurm_enable_disk_quota`, off by default) sets per-user
+`roles/disk_quota` (switches `slurm_enable_disk_quota` and, for IBM Storage Scale,
+`slurm_enable_storage_scale_quota`, both off by default) sets per-user
 quotas on local ext4 and XFS filesystems, the login nodes' disks (`slurm-login`), the
 home server's `/home` (`slurm-nfs`) and the scratch server's `/scratch`
 (`scratch-server`), on IBM Storage Scale (GPFS) file systems from the node that

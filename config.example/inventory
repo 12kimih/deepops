@@ -93,9 +93,9 @@ kube_node
 #login
 
 # The one node of the Storage Scale cluster that runs its administration commands for
-# the per-user quotas on its file systems (roles/disk_quota, slurm_enable_disk_quota:
-# root, and a remote shell to every node of that cluster without a password). Leave
-# empty without one.
+# the per-user quotas on its file systems (roles/disk_quota,
+# slurm_enable_storage_scale_quota: root, and a remote shell to every node of that
+# cluster without a password). Leave empty without one.
 [storage-scale-admin]
 #login
 

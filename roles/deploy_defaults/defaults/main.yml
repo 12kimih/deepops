@@ -163,11 +163,13 @@ slurm_enable_coredump: true
 # The distribution's RDMA userspace (rdma-core), which loads IPoIB, on every host with an
 # InfiniBand adapter (roles/rdma_core; elsewhere it stays off)
 slurm_enable_rdma_core: true
-# Per-user disk quotas on the login nodes' disks and the home server's /home, and on the
-# IBM Storage Scale file systems from the node of [storage-scale-admin]
-# (roles/disk_quota): off by default; needs the quota mount options in
-# host_baseline_mount_options (on Storage Scale, its user quotas enforced)
+# Per-user disk quotas on the hosts' own disks (roles/disk_quota): the login nodes', the
+# home server's /home and the scratch server's /scratch. Off by default; needs the quota
+# mount options in host_baseline_mount_options
 slurm_enable_disk_quota: false
+# The same on the IBM Storage Scale file systems, from the node of [storage-scale-admin]:
+# off by default; needs their user quotas enforced (mmlsfs -Q)
+slurm_enable_storage_scale_quota: false
 # Each person's own /tmp and /var/tmp at login on the login nodes, as each job has its
 # own (roles/login_private_dirs): sudo, cron and services keep the shared ones
 slurm_enable_login_private_dirs: false

@@ -388,7 +388,10 @@ for each name with the same number. Each step has a way back. Run each command f
    are the ones the source has: the directory serves the roster's.
 
 1. **Stand up the directory on the account source.** In `group_vars/all.yml`, set
-   `ldap_suffix`. In the inventory, add the account source to `[ldap-server]`. In
+   `ldap_suffix`. In the inventory, add the account source to `[ldap-server]`. Have one
+   host make the people's homes, the account source or another that may write `/home` as
+   root: `people_manage_accounts: true` there (no client makes a home at login;
+   `scripts/deepops/config_lint.py homes` finds it missing). In
    `group_vars/ldap-server.yml`, set `ldap_server_password_source: shadow`, so every
    run copies each person's hash from that host's `/etc/shadow` into the directory as
    `{CRYPT}<hash>` and users keep their passwords (a SHA-512 crypt hash, `$6$`, binds

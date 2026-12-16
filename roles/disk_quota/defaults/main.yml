@@ -2,9 +2,8 @@
 # present, absent or kept (docs/deepops/component-state.md): per-user disk quotas on
 # local ext4 and XFS filesystems and on IBM Storage Scale file systems, and per-directory
 # (project) quotas (cluster_tools.disk_quota). A deploy sets it from deepops_components
-# (slurm_enable_disk_quota, on slurm-login, slurm-nfs, scratch-server and
-# storage-scale-admin): a login
-# node shares its disk with whatever else runs there (on a small cluster the controller,
+# (slurm_enable_disk_quota on slurm-login, slurm-nfs and scratch-server,
+# slurm_enable_storage_scale_quota on storage-scale-admin): a login node shares its disk with whatever else runs there (on a small cluster the controller,
 # its database and the logs), and one user's /tmp, /var/tmp or enroot cache could fill
 # it; the home server's /home is everyone's. docs/deepops/disk-quota.md.
 #

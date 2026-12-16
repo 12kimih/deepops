@@ -264,6 +264,65 @@ class Removals(Configs):
         ])  # fmt: skip
 
 
+class Switches(Configs):
+    """2026-12-16: the quota switch stood on the one host that sets the quotas, and every
+    other host, asking where the quotas are, read its own switch: off."""
+
+    OWNERS = owned(app_on=False)
+    REGISTRY = (
+        "deepops_component_registry:\n"
+        "  app: {rules: [{switch: '{{ app_on }}', group: app-server}]}\n"
+        "  own: {rules: [{switch: '{{ app_on }}', group: app-server}]}\n"
+    )
+
+    def check(self, asked, **files):
+        (self.site / "inventory").write_text(
+            "[slurm-cluster]\nnode01\nnode02\nnode03\n[app-server]\nnode03\n[server-cluster]\nbox\n"
+        )
+        for d in ("group_vars", "host_vars"):
+            (self.site / d).mkdir(exist_ok=True)
+            for f in (self.site / d).iterdir():
+                f.unlink()
+        for rel, text in files.items():
+            (self.site / (rel.replace("__", "/").replace("_cluster", "-cluster") + ".yml")).write_text(text)
+        (Path(self.tmp.name) / "registry.yml").write_text(self.REGISTRY)
+        with (
+            mock.patch.object(cl, "REGISTRY_FILE", Path(self.tmp.name) / "registry.yml"),
+            mock.patch.object(cl, "asked_components", return_value=set(asked)),
+        ):
+            return cl.check_switches()
+
+    def test_a_switch_on_one_host_that_others_ask_about_is_reported(self):
+        (found,) = self.check(["app"], host_vars__node03="app_on: true\n")
+        self.assertIn("(app on app-server) differs on node03", found)
+
+    def test_the_clusters_switch_passes_whatever_another_kind_of_cluster_has(self):
+        self.assertEqual(self.check(["app"], group_vars__slurm_cluster="app_on: true\n"), [])
+
+    def test_a_component_no_other_host_asks_about_is_free(self):
+        self.assertEqual(self.check([], host_vars__node03="app_on: true\n"), [])
+
+    def test_what_the_roles_ask_about_is_found(self):
+        self.assertLessEqual({"disk_quota", "prometheus", "node_exporter"}, cl.asked_components())
+
+
+class Homes(Configs):
+    OWNERS = owned(directory_service="none", people_manage_accounts=False)
+
+    def test_a_directory_needs_a_host_that_makes_the_homes(self):
+        """2026-12-16: the accounts moved to a directory and no host made the homes: the
+        next person added to the roster would have had none."""
+        self.write("{}\n", "directory_service: ldap\n")
+        (found,) = cl.check_homes()
+        self.assertIn("accounts come from ldap, but no host makes the homes", found)
+        self.write(site="directory_service: ldap\npeople_manage_accounts: true\n")
+        self.assertEqual(cl.check_homes(), [])
+
+    def test_no_directory_needs_none(self):
+        self.write("{}\n", "{}\n")
+        self.assertEqual(cl.check_homes(), [])
+
+
 class Redundant(Configs):
     def test_a_restated_default_is_reported_and_fixed(self):
         self.write("x: 1\nz: b\n", "# site: kept on purpose\nx: 1\ny: [1, 2]\nz: b\n")

@@ -43,6 +43,12 @@ layers     no config sets deepops' own layer of a setting the site has one of (X
            beside X in the roles' defaults, slurm_conf_defaults beside slurm_conf): the
            site's value would replace deepops' layer whole, every key the site did not
            name dropped without a word. The site sets X, which goes over it.
+switches   a component's switch that another host goes by (component_hosts: which hosts
+           have it) is the same on every host of that kind of cluster, so each gets the
+           same answer (2026-12-16: the quota switch stood on one host alone, and
+           `usage` on the login nodes said no limit applied).
+homes      where a directory serves the accounts, some host makes the people's homes
+           (people_manage_accounts): without one, a new person has no home.
 removals   deepops_component_removals names only components with removal: explicit
            in the registry (any other name fails every deploy).
 retired-paths
@@ -855,6 +861,71 @@ def check_removals():
     return problems
 
 
+# Who asks where a component is (component_hosts, plugins/filter/components.py): the
+# components a role names outright, and the exporters Prometheus reads one by one.
+ASKED = re.compile(r"component_hosts\(groups, '([a-z0-9_]+)'")
+EXPORTERS_FILE = "roles/prometheus_paths/defaults/main.yml"
+KINDS = ("slurm-cluster", "k8s_cluster", "server-cluster")
+
+
+def asked_components():
+    """The components one host asks about on another (ASKED, EXPORTERS_FILE)."""
+    tree = settings.Tree(ROOT)
+    out = {name for rel in tree.files("roles") for name in ASKED.findall(tree.text(rel) or "")}
+    exporters = settings.load(tree.text(EXPORTERS_FILE))["prometheus_exporters"]
+    return out | {e["component"] for e in exporters}
+
+
+def check_switches():
+    """A host that asks where a component is (component_hosts) reads its switches as its
+    own settings have them, so one set on a single host answers differently everywhere
+    else: such a switch is every host's of that kind of cluster, and the rule's group
+    says where the component goes."""
+    import component_expected as ce
+
+    registry = settings.load(REGISTRY_FILE.read_text())["deepops_component_registry"]
+    owner_map = settings.owners()
+    asked = sorted(asked_components() & set(registry))
+    problems = []
+    for label, tree, _ in configs():
+        config = settings.Config(tree)
+        values = {h: ce.Values.of(config, h, owner_map) for h in sorted(config.hosts)}
+        for name in asked:
+            for rule in (registry[name] or {}).get("rules") or []:
+                holders = set(config.group_hosts.get(rule["group"], ()))
+                kinds = [k for k in KINDS if holders & set(config.group_hosts.get(k, ()))]
+                members = sorted({h for k in kinds for h in config.group_hosts[k]})
+                on = {h: str(ce.value(rule["switch"], values[h])) for h in members}
+                if len(set(on.values())) < 2:
+                    continue
+                common = max(sorted(set(on.values())), key=list(on.values()).count)
+                odd = ", ".join(h for h in members if on[h] != common)
+                problems.append(
+                    f"switches: {label}: {rule['switch']} ({name} on {rule['group']}) differs on {odd}: "
+                    "other hosts ask where it is and read their own; set it for the whole cluster"
+                )
+    return problems
+
+
+def check_homes():
+    """Accounts a directory serves need one host that makes the homes (roles/people, on
+    the account source): no client makes one at login, so a person added to the roster
+    would have none."""
+    import component_expected as ce
+
+    owner_map, problems = settings.owners(), []
+    for label, tree, _ in configs():
+        config = settings.Config(tree)
+        values = [ce.Values.of(config, h, owner_map) for h in sorted(config.hosts)]
+        served = {str(ce.value("{{ directory_service }}", v)) for v in values} - {"none"}
+        if served and not any(ce.value("{{ people_manage_accounts | bool }}", v) for v in values):
+            problems.append(
+                f"homes: {label}: accounts come from {', '.join(sorted(served))}, but no host makes the "
+                "homes: set people_manage_accounts on the account source (docs/deepops/accounts.md)"
+            )
+    return problems
+
+
 def check_shadow():
     problems = []
     for label, tree, _ in configs():
@@ -1421,6 +1492,8 @@ CHECKS = {
     "layers": check_layers,
     "retired-paths": check_retired_paths,
     "removals": check_removals,
+    "switches": check_switches,
+    "homes": check_homes,
     "sizes": check_sizes,
 }
 

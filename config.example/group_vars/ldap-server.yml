@@ -5,6 +5,11 @@
 # slapd with TLS from the cluster's own CA, and fills the tree from the people roster
 # with the groups and netgroups in AUTH. docs/deepops/accounts.md.
 
+# Make the people roster's homes here (roles/people), where this host has /home on its
+# own disk or may write it as root; the clients make none. Exactly one host does: set it
+# in that host's host_vars instead where it is another.
+#people_manage_accounts: true  # example
+
 # Where people's passwords come from: ldap (the directory keeps them; users change them
 # with passwd) or shadow (mirrored each run from this host's /etc/shadow, the account
 # source while NIS or its local accounts still serve, so users keep their passwords

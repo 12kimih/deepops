@@ -177,7 +177,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `coredump` | `coredump` | `kube_enable_coredump`, `server_enable_coredump`, `slurm_enable_coredump` | `slurm-cluster`, `k8s_cluster`, `server-cluster` | - | with its switch |
 | `tigervnc` | `tigervnc` | `server_enable_tigervnc` | `server-cluster` | - | explicit |
 | `rdma_core` | `rdma_core` | `slurm_enable_rdma_core` | `slurm-cluster` | - | with its switch |
-| `disk_quota` | `disk_quota` | `server_enable_disk_quota`, `slurm_enable_disk_quota` | `slurm-login`, `slurm-nfs`, `scratch-server`, `storage-scale-admin`, `server-cluster` | - | with its switch |
+| `disk_quota` | `disk_quota` | `server_enable_disk_quota`, `slurm_enable_disk_quota`, `slurm_enable_storage_scale_quota` | `slurm-login`, `slurm-nfs`, `scratch-server`, `storage-scale-admin`, `server-cluster` | - | with its switch |
 | `local_tmp` | `local_tmp` | `server_enable_local_tmp`, `slurm_enable_local_tmp` | `slurm-login`, `server-cluster` | - | with its switch |
 | `login_private_dirs` | `login_private_dirs` | `server_enable_login_private_dirs`, `slurm_enable_login_private_dirs` | `slurm-login`, `server-cluster` | - | with its switch |
 | `ssh_rate` | `ssh_rate` | `server_enable_ssh_rate`, `slurm_enable_ssh_rate` | `slurm-login`, `server-cluster` | - | with its switch |

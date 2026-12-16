@@ -1,7 +1,7 @@
 ---
 # Per-user disk quotas (roles/disk_quota). Every host it runs on converges to
-# deepops_components (present on slurm-login while slurm_enable_disk_quota is on,
-# removed elsewhere). The quota mount options come from host_baseline_mount_options
+# deepops_components (present on slurm-login while slurm_enable_disk_quota is on, on
+# storage-scale-admin while slurm_enable_storage_scale_quota is, removed elsewhere). The quota mount options come from host_baseline_mount_options
 # (playbooks that run host_baseline set and remount them); the first run then counts
 # every user's files (quotacheck): preview it.
 #

@@ -63,6 +63,7 @@ SWITCH_NOT_KEY = {
     "nvidia_power_limit": "slurm_cluster_configure_gpu_power_limit", "pcie_acs": "slurm_disable_pcie_acs",
     "hpcsdk": "slurm_install_hpcsdk", "cuda": "slurm_install_cuda", "cuda_toolkit": "slurm_install_cuda_toolkit",
     "cuda_host_compiler": "slurm_install_cuda_toolkit",
+    "disk_quota": "slurm_enable_storage_scale_quota",
     "shared_data_watch": "slurm_enable_shared_space",
     "easybuild": "slurm_install_easybuild", "enroot": "slurm_install_enroot", "podman": "slurm_install_podman",
     "openmpi": "slurm_cluster_install_openmpi", "nhc": "slurm_install_nhc", "dcgm": "install_dcgm",
