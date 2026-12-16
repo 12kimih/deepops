@@ -352,8 +352,10 @@ class Units(unittest.TestCase):
             )
 
 
-def shown(name, state, began, ended, kind="notify", remain="no", by="", load="loaded", restarts=0):
-    return (f"Id={name}\\nLoadState={load}\\nActiveState={state}\\nType={kind}\\nRemainAfterExit={remain}\\n"
+def shown(name, state, began, ended, kind="notify", remain="no", by="", load="loaded", restarts=0, stop=""):
+    # systemctl show leaves out an ExecStop the unit has none of.
+    stops = f"ExecStop={{ path={stop} ; argv[]={stop} }}\\n" if stop else ""
+    return (f"Id={name}\\nLoadState={load}\\nActiveState={state}\\nType={kind}\\nRemainAfterExit={remain}\\n{stops}"
             f"TriggeredBy={by}\\nActiveEnterTimestampMonotonic={began}\\nInactiveEnterTimestampMonotonic={ended}\\nNRestarts={restarts}\\n\\n")  # fmt: skip
 
 
@@ -361,7 +363,11 @@ HOUR = 3600 * 10**6
 STOPPED = "".join((
     shown("mariadb.service", "inactive", 5 * 10**6, 9 * 24 * HOUR),  # ran nine days, stopped: the incident
     shown("nfs-server.service", "active", 5 * 10**6, 0, kind="oneshot", remain="yes"),
-    shown("exports.service", "inactive", 5 * 10**6, 2 * HOUR, kind="oneshot", remain="yes"),  # stays active: stopped
+    shown("exports.service", "inactive", 5 * 10**6, 2 * HOUR, kind="oneshot", remain="yes",
+          stop="/usr/sbin/exportfs"),  # stays active: stopped, its stop undid it
+    # 2026-12-17: stopped with NetworkManager three days after the boot; its stop runs
+    # nothing, so nothing it did was undone.
+    shown("NetworkManager-wait-online.service", "inactive", 5 * 10**6, 60 * HOUR, kind="oneshot", remain="yes"),
     shown("dmesg.service", "inactive", 5 * 10**6, 6 * 10**6, kind="idle"),  # a job of the boot
     shown("e2scrub_reap.service", "inactive", 5 * 10**6, HOUR, kind="oneshot"),  # a oneshot that ends
     shown("io-usage.service", "inactive", 5 * 10**6, HOUR, kind="simple", by="io-usage.timer"),

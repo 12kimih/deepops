@@ -56,7 +56,9 @@ read them. Node_exporter textfile series, every minute:
       boot and is now neither running nor failed: something stopped it. A package's
       script stopped the accounting database this way and no exporter said so
       (2026-12-05): node_exporter gives a unit's state, not that it is meant to run.
-      Left out: a oneshot that does not stay active, a service a timer, path or
+      Left out: a oneshot that does not stay active, a oneshot whose stop runs
+      nothing (no ExecStop or ExecStopPost: what it did stays, as a wait-online
+      unit's stop when its network manager restarts), a service a timer, path or
       socket starts, and what ran only briefly (a boot-time job).
   host_evidence_unit_restarted_timestamp_seconds{name}
       Each such unit that runs now because it ended by itself and systemd started it
@@ -223,7 +225,7 @@ ENDED = {"1": "status", "2": "signal", "3": "signal"}
 TIMEOUT = 15
 # How long a unit must have run for its stop to be one: a job of the boot runs seconds.
 STOPPED_AFTER = 600
-STOPPED = "Id,LoadState,ActiveState,Type,RemainAfterExit,TriggeredBy,ActiveEnterTimestampMonotonic,InactiveEnterTimestampMonotonic,NRestarts"
+STOPPED = "Id,LoadState,ActiveState,Type,RemainAfterExit,ExecStop,ExecStopPost,TriggeredBy,ActiveEnterTimestampMonotonic,InactiveEnterTimestampMonotonic,NRestarts"
 LOGIN_PROMPT = re.compile(r"(serial-|container-|console-)?getty(@|[.])")
 # How often a run looks at the journal threads' stacks, and how far apart (seconds): a
 # stall of a few seconds is seen by some of them.
@@ -787,9 +789,11 @@ def stopped_units(units):
             continue
         if not began or ended - began < STOPPED_AFTER * 1_000_000:
             continue
+        oneshot = unit.get("Type") == "oneshot"
         if name.endswith(".service") and (
             unit.get("TriggeredBy")
-            or (unit.get("Type") == "oneshot" and unit.get("RemainAfterExit") != "yes")
+            or (oneshot and unit.get("RemainAfterExit") != "yes")
+            or (oneshot and not unit.get("ExecStop") and not unit.get("ExecStopPost"))
         ):
             continue
         out.append(name)
