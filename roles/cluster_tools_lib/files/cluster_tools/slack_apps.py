@@ -15,9 +15,11 @@ which needs users:read). For each app the run reads Slack's copy (apps.manifest.
 and, where it differs from the manifest (drift()), replaces it (apps.manifest.update)
 and says what changed; an app the manager does not manage yet is connected to it first
 (apps.connectManager). New scopes take effect only once the app is reinstalled, which
-the run says. The daily timer and each deploy of an app's role run it, so an app edited
-by hand in Slack, or one a deploy did not reach, comes back within a day (a renamed
-command went unanswered for two days, 2026-12-15).
+the run says when the scopes were among what differed (Slack's own permissions_updated
+says true for an update that changed no scope, 2026-12-16). The daily timer and each
+deploy of an app's role run it, so an app edited by hand in Slack, or one a deploy did
+not reach, comes back within a day (a renamed command went unanswered for two days,
+2026-12-15).
 
     --check         read Slack and change nothing, connect nothing, write no metrics: what
                     would change (an app not managed yet shows its whole manifest)
@@ -71,6 +73,8 @@ MANAGER_SCOPES = {
     "apps.manifest.update": "app_configurations:write",
 }
 NO_ANSWER, NO_APP_ID = "no_answer", "no_app_id"
+# Where a manifest keeps its scopes: a drift there is new scopes, the token's after a reinstall.
+SCOPES_PATH = "oauth_config.scopes"
 REINSTALL = (
     "[WARNING] Its scopes changed: reinstall the app from its OAuth & Permissions page so its token has them."
 )
@@ -190,9 +194,9 @@ def app_id(entry, bot):
 
 def keep(entry, manager, bot=None, check=False):
     """What keeping ENTRY as its manifest did (with CHECK: would do), as a dict: id, drift
-    (the settings that differed), connected, updated, permissions_updated, and problem
+    (the settings that differed), connected, updated, scopes_changed, and problem
     and error when it could not be kept."""
-    out = {"id": "", "drift": [], "connected": False, "updated": False, "permissions_updated": False,
+    out = {"id": "", "drift": [], "connected": False, "updated": False, "scopes_changed": False,
            "problem": "", "error": ""}  # fmt: skip
     try:
         out["id"] = app_id(entry, bot)
@@ -209,11 +213,9 @@ def keep(entry, manager, bot=None, check=False):
                 theirs = manager.call("apps.manifest.export", app_id=out["id"])
         out["drift"] = drift(entry["manifest"], theirs.get("manifest") or {})
         if out["drift"] and not check:
-            answer = manager.call(
-                "apps.manifest.update", app_id=out["id"], manifest=json.dumps(entry["manifest"])
-            )
+            manager.call("apps.manifest.update", app_id=out["id"], manifest=json.dumps(entry["manifest"]))
             out["updated"] = True
-            out["permissions_updated"] = bool(answer.get("permissions_updated"))
+            out["scopes_changed"] = any(p.startswith(SCOPES_PATH) for p in out["drift"])
     except Unkept as e:
         out["problem"], out["error"] = e.problem, str(e)
     except slack.Error as e:
@@ -233,7 +235,7 @@ def said(entry, result, check=False):
         first = f"{'would be' if check else 'was'} connected to the manager app and "
     verb = "would take" if check else "now has"
     line = f"{name} {first}{verb} its manifest's {', '.join(result['drift'])}."
-    return f"{line} {REINSTALL}" if result["permissions_updated"] else line
+    return f"{line} {REINSTALL}" if result["scopes_changed"] else line
 
 
 def metrics(results, now):

@@ -174,6 +174,18 @@ class Commands(unittest.TestCase):
         self.assertEqual(m["settings"]["event_subscriptions"]["bot_events"], ["app_home_opened"])
         self.assertLessEqual(len(m["features"]["slash_commands"][0]["description"]), 100)
 
+    def test_the_manifest_states_the_app_home_slack_exports(self):
+        # Slack's export of the app (2026-12-16) states the messages tab read-only, true; a
+        # setting the manifest left out counts as false (slack_apps.drift), so the app
+        # was replaced every day.
+        exported = {
+            "home_tab_enabled": True,
+            "messages_tab_enabled": True,
+            "messages_tab_read_only_enabled": True,
+        }
+        app_home = commands.manifest("/cluster")["features"]["app_home"]
+        self.assertEqual(slack_apps.drift(app_home, exported), [])
+
     def test_the_deploy_generates_the_manifest_with_the_path_it_gives(self):
         """The deploy runs the manifest on the controller (roles/cluster_bot present.yml):
         in a process of its own, with only the path the task gives, so a package import

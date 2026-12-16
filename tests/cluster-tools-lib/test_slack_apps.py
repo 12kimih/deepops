@@ -31,10 +31,9 @@ class FakeSlack:
     """Slack's app methods as the manager app's token and a bot token meet them: the apps
     by ID ({id: manifest}), those the manager manages, and every call in CALLS."""
 
-    def __init__(self, apps, managed=(), bot_app="A1", fail=None, scopes_changed=False):
+    def __init__(self, apps, managed=(), bot_app="A1", fail=None):
         self.apps, self.managed, self.bot_app = apps, set(managed), bot_app
         self.fail = fail or {}  # {method: Error}
-        self.scopes_changed = scopes_changed
         self.calls = []
 
     def client(self, token):
@@ -75,7 +74,7 @@ class FakeSlack:
     def apps_manifest_update(self, token, app_id, manifest):
         self._app(app_id)
         self.apps[app_id] = json.loads(manifest)
-        return {"ok": True, "permissions_updated": self.scopes_changed}
+        return {"ok": True, "permissions_updated": True}  # Slack's, whatever changed (2026-12-16)
 
     def writes(self):
         return [
@@ -169,7 +168,6 @@ class Run(unittest.TestCase):
         self.assertEqual(fake.writes(), ["apps.manifest.update"])
         self.assertEqual(sa.drift(OURS, fake.apps["A1"]), [])
         self.assertIn("now has its manifest's features.slash_commands, oauth_config.scopes.bot.", out)
-        self.assertNotIn("[WARNING]", out)
         self.assertEqual(values[prom.key("slack_app_kept", app="grafana_sign_in")], 1)
         self.assertEqual(values[prom.key("slack_app_drift_settings", app="grafana_sign_in")], 2)
         self.assertEqual(
@@ -195,9 +193,18 @@ class Run(unittest.TestCase):
 
     def test_new_scopes_say_the_app_is_to_be_reinstalled(self):
         self.declare("cluster_bot")
-        fake = FakeSlack({"A1": edited()}, managed={"A1"}, scopes_changed=True)
+        fake = FakeSlack({"A1": edited()}, managed={"A1"})
         _, out, _, _ = self.run_it(fake)
         self.assertIn(sa.REINSTALL, out)
+
+    def test_a_setting_other_than_scopes_asks_no_reinstall(self):
+        self.declare("cluster_bot")
+        theirs = json.loads(json.dumps(OURS))
+        theirs["features"]["bot_user"]["always_online"] = True
+        fake = FakeSlack({"A1": theirs}, managed={"A1"})
+        _, out, _, _ = self.run_it(fake)
+        self.assertIn("now has its manifest's features.bot_user.always_online.", out)
+        self.assertNotIn(sa.REINSTALL, out)
 
     def test_a_bots_app_is_found_from_the_bot_token(self):
         self.declare("cluster_bot", app_id="", from_bot=True)
