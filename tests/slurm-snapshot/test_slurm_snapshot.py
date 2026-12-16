@@ -263,7 +263,8 @@ class Export(unittest.TestCase):
         self.assertEqual(
             sorted(a for c in events for a in c if a.startswith("event=")), ["event=cluster", "event=node"]
         )
-        self.assertFalse([c for c in fake.calls if any("lft" in a.lower() for a in c)])
+        # A path is the test's own temporary directory, whose random name may hold "lft".
+        self.assertFalse([c for c in fake.calls if any("lft" in a.lower() for a in c if "/" not in a)])
         self.assertFalse([c for c in fake.calls if "runawayjobs" in c])
         months = [c for c in fake.calls if c[0] == "sacct" and "-D" in c]
         self.assertEqual([c[c.index("-S") + 1][:7] for c in months], ["2026-01", "2026-02"])
