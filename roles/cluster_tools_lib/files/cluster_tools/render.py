@@ -266,11 +266,18 @@ def trunc(text, cols, mark="~"):
 URL = r"[a-z][a-z0-9+.-]*://\S+ ?"
 
 
+# A comma that groups a number's digits (4,096), which never ends a line: the number
+# broken there read as two (2026-12-16: "43/4," and "096" on the next line of `usage`).
+GROUPING = r"(?<=\d),(?=\d{3}(?!\d))"
+_PART = rf"(?:[^ ,/]|{GROUPING})"
+_WORDS = re.compile(rf"{URL}|{_PART}*(?:(?!{GROUPING}),|/)|{_PART}+ ?|[ ]")
+
+
 def wrap(text, cols):
-    """TEXT as lines of at most COLS columns, broken after a space, a comma or a slash
-    (a path); a word longer than a line is cut where the line ends, but a link (URL),
+    """TEXT as lines of at most COLS columns, broken after a space, a comma (not one
+    within a number, GROUPING) or a slash (a path); a word longer than a line is cut where the line ends, but a link (URL),
     which stays whole on a line of its own."""
-    words, lines, line = re.findall(rf"{URL}|[^ ,/]*[,/]|[^ ,/]+ ?|[ ]", text), [], ""
+    words, lines, line = _WORDS.findall(text), [], ""
     for word in words:
         if width(line + word.rstrip()) > cols and line.strip():
             lines.append(line.rstrip())

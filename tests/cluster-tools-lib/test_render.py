@@ -204,6 +204,11 @@ class FitTests(unittest.TestCase):
         self.assertEqual(render.wrap("/home/kim/runs", 6), ["/home/", "kim/", "runs"])
         self.assertEqual(render.wrap("abcdefghij", 4), ["abcd", "efgh", "ij"])
 
+    def test_a_number_is_never_broken_at_its_commas(self):
+        self.assertEqual(render.wrap("43/4,096, CPU 1", 8), ["43/", "4,096,", "CPU 1"])
+        self.assertEqual(render.wrap("15,000,000 files", 12), ["15,000,000", "files"])
+        self.assertEqual(render.wrap("357287,357288", 8), ["357287,", "357288"], "a list still breaks")
+
     def test_a_link_is_never_broken(self):
         """2026-12-15: the login banner printed its AI agents link in two lines, neither
         of which opened; a link longer than the line runs past it, whole."""
