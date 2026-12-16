@@ -12,6 +12,7 @@ import time
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -43,7 +44,7 @@ def bill(**kw):
             "groups": {"alice": "lab-a", "bob": "lab-b", "carol": "lab-a"}, "group_title": "연구실",
             "exclude": ["svc"], "admin_groups": ["wheel"], "smtp": {"host": "smtp.example.org", "port": 587, "security": "starttls",
                                           "user": "bills@example.org", "password": "pw"},
-            "sender": "", "dir": "", **kw}  # fmt: skip
+            "sender": "", "dir": "", "energy": "", **kw}  # fmt: skip
 
 
 class Periods(unittest.TestCase):
@@ -224,6 +225,26 @@ class Report(unittest.TestCase):
         self.assertEqual(m["sections"][-1]["title"], "연구실별 청구 금액")
         self.assertEqual(m["sections"][-1]["unit"], "금액(KRW)")
 
+    def test_by_energy_the_last_figure_is_the_ledgers(self):
+        """Each lab pays what its runs reserved, at the power their nodes drew, and an even
+        share of what no run held."""
+        ledger = {"labs": [{"lab": "lab-a", "direct_kwh": 60.0, "common_kwh": 10.0, "total_kwh": 70.0, "percent": 70.0},
+                           {"lab": ub.energy_ledger.UNASSIGNED, "direct_kwh": 20.0, "common_kwh": 10.0,
+                            "total_kwh": 30.0, "percent": 30.0}],
+                  "pool": {"total_kwh": 20.0}, "pool_split": "equal", "charged_by_rating_kwh": 5.0}  # fmt: skip
+        people, groups = ub.tally(Groups.used, bill())
+        m = ub.report(bill(), SPAN, people, groups, {}, power=ledger,
+                      power_before={"labs": [{"lab": "lab-a", "percent": 50.0}]})  # fmt: skip
+        last = m["sections"][-1]
+        self.assertEqual(
+            (last["title"], last["unit"], m["combined"]), ("연구실별 전력량", "전력량(kWh)", 100.0)
+        )
+        self.assertEqual(last["rows"], [("lab-a", "직접 60.0 + 공동 10.0", 70.0, 70.0, 50.0),
+                                        (ub.UNASSIGNED, "직접 20.0 + 공동 10.0", 30.0, 30.0, None)])  # fmt: skip
+        self.assertIn("정격 전력 x 시간으로 계산(5.0 kWh)", m["note"])
+        self.assertNotIn("170", m["note"])
+        self.assertIn("직접 60.0 + 공동 10.0", ub.render_html(m))
+
     def test_html_escapes_names_and_holds_every_section(self):
         people, groups = ub.tally({("<b>x</b>", "a"): [1.0, 0.0]}, bill(groups={}))
         page = ub.render_html(ub.report(bill(groups={}), SPAN, people, groups, {}), "hub")
@@ -268,10 +289,23 @@ class Running(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(RuntimeError):
             ub.run(bill(dir=d), read=lambda day: [], maint=accounting.Maintenance(), **kw)
 
+    def test_a_day_the_ledger_lacks_refuses_a_bill_by_energy(self):
+        sent, r = [], job(1, "alice", at(D(2026, 11, 20)), at(D(2026, 11, 20), 1))
+        missing = mock.patch.object(ub, "energy", side_effect=ub.energy_ledger.Incomplete("no 2026-11-30"))
+        with (
+            tempfile.TemporaryDirectory() as d,
+            missing,
+            self.assertRaisesRegex(RuntimeError, "nothing sent"),
+        ):
+            ub.run(bill(dir=d, energy="/e.json"), today=D(2026, 12, 10), now=at(D(2026, 12, 10), 9),
+                   read=lambda day: [r], maint=accounting.Maintenance(), log=lambda *_: None,
+                   sender=lambda b, m: sent.append(m))  # fmt: skip
+        self.assertEqual(sent, [])
+
     def test_the_config_is_checked(self):
         self.assertEqual(ub.check({}, "c"), {})
         ub.check(bill(), "c")
-        for bad in (dict(recipients=[]), dict(start_day=29), dict(rates={"cpu": 1}),
+        for bad in (dict(recipients=[]), dict(start_day=29), dict(rates={"cpu": 1}), dict(energy="/e.json", currency="KRW"),
                     dict(smtp={**bill()["smtp"], "security": "none"}), dict(smtp={**bill()["smtp"], "password": ""})):  # fmt: skip
             with self.subTest(bad=bad), self.assertRaises(config.ConfigError):
                 ub.check(bill(**bad), "c")

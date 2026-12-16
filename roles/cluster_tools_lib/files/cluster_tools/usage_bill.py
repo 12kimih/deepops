@@ -24,6 +24,12 @@ The rates weigh the two into one figure per group, cpu * CPU-hours + gpu * GPU-h
 and its share of the whole: an amount in currency where currency is set, a weighted use
 where it is not.
 
+With energy (the energy ledger's configuration, cluster_tools.energy_ledger) that last
+figure is each group's energy in kWh instead, and the rates are not used: what its runs
+reserved, priced at what their nodes really drew, plus its share of the common pool (idle
+nodes, the shared hosts, maintenance, the runs of exclude). The CPU and GPU hours stay as
+they are. A day the ledger lacks refuses the bill.
+
 The bill is in Korean: the mail's body is the HTML report, and the same report and a
 workbook (cluster_tools.xlsx: summary, groups, combined figure, people) are attached,
 and kept in dir with the record of what was sent (state.json). Each group's shares are
@@ -45,14 +51,14 @@ import ssl
 import time
 from email.message import EmailMessage
 
-from . import accounting, dates, site, slurm, xlsx
+from . import accounting, dates, energy_ledger, site, slurm, xlsx
 from .config import ConfigError
 from .files import write_atomic
 
 NUMBER = (int, float)
 KEYS = {"recipients": list, "start_day": int, "rates": dict, "currency": str, "groups": dict,
         "group_title": str, "exclude": list, "admin_groups": list, "smtp": dict, "sender": str,
-        "dir": str}  # fmt: skip
+        "dir": str, "energy": str}  # fmt: skip
 SMTP_KEYS = {"host": str, "port": int, "security": str, "user": str, "password": str}
 SECURITY = ("starttls", "ssl", "none")
 UNASSIGNED = "(미지정)"
@@ -82,6 +88,8 @@ def check(bill, where):
         isinstance(v, NUMBER) and not isinstance(v, bool) and v >= 0 for v in bill["rates"].values()
     ):
         raise ConfigError(f"{where}: bill.rates are cpu and gpu, numbers 0 or more")
+    if bill["energy"] and bill["currency"]:
+        raise ConfigError(f"{where}: bill.currency prices hours by bill.rates; bill.energy uses none")
     smtp = bill["smtp"]
     if smtp["security"] not in SECURITY:
         raise ConfigError(f"{where}: bill.smtp.security is one of {', '.join(SECURITY)}")
@@ -214,6 +222,14 @@ def tally(used, bill):
     return people, groups
 
 
+def energy(bill, span):
+    """SPAN's energy by group, as the ledger reports it; None where the bill uses none."""
+    if not bill["energy"]:
+        return None
+    cfg = energy_ledger.load_config(bill["energy"])
+    return energy_ledger.report(energy_ledger.period_days(cfg, *span), cfg, set(bill["exclude"]))
+
+
 def combined(figures, rates):
     return figures["cpu"] * rates["cpu"] + figures["gpu"] * rates["gpu"]
 
@@ -247,10 +263,38 @@ def _trend(share, before_share):
     return f"▲ {diff:+.2f}%p" if diff > 0.01 else f"▼ {diff:+.2f}%p" if diff < -0.01 else "─"
 
 
-def report(bill, span, people, groups, earlier, maintenance=None):
+def energy_section(bill, now, earlier):
+    """(the section, its note) of each group's energy: NOW and EARLIER as energy() gives
+    them (EARLIER None: no period before to compare with)."""
+    gt = bill["group_title"]
+    before_percent = {r["lab"]: r["percent"] for r in earlier["labs"]} if earlier else {}
+    rows = [
+        (UNASSIGNED if r["lab"] == energy_ledger.UNASSIGNED else r["lab"],
+         f"직접 {r['direct_kwh']:,.1f} + 공동 {r['common_kwh']:,.1f}", r["total_kwh"], r["percent"],
+         before_percent.get(r["lab"]))
+        for r in now["labs"] if r["total_kwh"] > 0
+    ]  # fmt: skip
+    note = (
+        f"{gt}별 전력량 = 직접 + 공동. 직접: 노드에서 잰 전력을 그 노드의 잡들이 할당받은 CPU와 GPU의 정격 전력 비율로 나눈 값. "
+        f"공동: 어느 잡도 쓰지 않은 전력(빈 노드, 관리 서버, 유지보수) {now['pool']['total_kwh']:,.1f} kWh를 "
+        + {
+            "equal": f"사용 중인 계정이 있는 {gt}에 똑같이 나눈 값.",
+            "users": f"이 기간에 잡을 실행한 {gt}에 똑같이 나눈 값.",
+            "direct": f"{gt}의 직접 전력에 비례해 나눈 값.",
+        }[now["pool_split"]]
+    )  # fmt: skip
+    if now["charged_by_rating_kwh"]:
+        note += f" 전력을 재지 못한 동안의 잡은 정격 전력 x 시간으로 계산({now['charged_by_rating_kwh']:,.1f} kWh)."
+    return {
+        "title": f"{gt}별 전력량", "kind": "combined", "name": gt, "unit": "전력량(kWh)", "rows": rows,
+    }, note  # fmt: skip
+
+
+def report(bill, span, people, groups, earlier, maintenance=None, power=None, power_before=None):
     """The bill's model: what the HTML, the workbook and the mail's text all show.
     EARLIER: the period before's groups; MAINTENANCE: {cpu, gpu}, the hours of the
-    administrators' maintenance, in no figure."""
+    administrators' maintenance, in no figure. POWER and POWER_BEFORE: energy() of SPAN
+    and of the period before."""
     maintenance = maintenance or {"cpu": 0.0, "gpu": 0.0}
     rates, gt = bill["rates"], bill["group_title"]
     total = {k: sum(g[k] for g in groups.values()) for k in ("cpu", "gpu")}
@@ -290,6 +334,9 @@ def report(bill, span, people, groups, earlier, maintenance=None):
     rate_text = f"CPU core-hour x {rates['cpu']:g} + GPU-hour x {rates['gpu']:g}"
     note = (f"{rate_text} ({bill['currency']})" if money
             else f"{rate_text} 기준 가중 사용량(금액 아님), 전체 합계 대비 {gt}별 상대 비율")  # fmt: skip
+    if power:
+        sections[-1], note = energy_section(bill, power, power_before)
+        total["combined"] = sum(r[2] for r in sections[-1]["rows"])
     title_ko, org = titles()
     return {
         "title": f"{title_ko} 자원 사용 리포트", "org": org, "span": span, "group_title": gt,
@@ -380,8 +427,10 @@ def workbook_sheets(model):
     for i, (name, v) in enumerate(sorted(group_rows.items(), key=lambda x: (-x[1][2], -x[1][0], x[0])), 1):
         groups.append([i, name, round(v[0], 2), round(v[1], 4), round(v[2], 2), round(v[3], 4)])
     comb = model["sections"][-1]
-    combined_rows = [["순위", gt, comb["unit"], "비율(%)"]]
-    combined_rows += [[i, n, round(v, 2), round(s, 4)] for i, (n, _, v, s, _) in enumerate(comb["rows"], 1)]
+    combined_rows = [["순위", gt, comb["unit"], "비율(%)", "내역"]]
+    combined_rows += [
+        [i, n, round(v, 2), round(s, 4), part] for i, (n, part, v, s, _) in enumerate(comb["rows"], 1)
+    ]
     users_cpu = {u: (g, h, s) for u, g, h, s, _ in by["사용자별 CPU"]["rows"]}
     users_gpu = {u: (g, h, s) for u, g, h, s, _ in by["사용자별 GPU"]["rows"]}
     people = [["순위", "사용자", gt, "CPU(h)", "CPU 비율(%)", "GPU(h)", "GPU 비율(%)"]]
@@ -391,7 +440,7 @@ def workbook_sheets(model):
         c, g = users_cpu.get(u, ("", 0.0, 0.0)), users_gpu.get(u, ("", 0.0, 0.0))
         people.append([i, u, c[0] or g[0], round(c[1], 2), round(c[2], 4), round(g[1], 2), round(g[2], 4)])
     return [("요약", summary, [22, 60]), (f"{gt}별 사용량", groups, [8, 22, 14, 14, 14, 14]),
-            (comb["title"], combined_rows, [8, 22, 18, 14]), ("사용자별 사용량", people, [8, 18, 22, 14, 14, 14, 14])]  # fmt: skip
+            (comb["title"], combined_rows, [8, 22, 18, 14, 34]), ("사용자별 사용량", people, [8, 18, 22, 14, 14, 14, 14])]  # fmt: skip
 
 
 def text_body(model):
@@ -480,7 +529,15 @@ def run(
     spent = hours(found, span, maintenance=True)
     maintenance = {"cpu": sum(v[0] for v in spent.values()), "gpu": sum(v[1] for v in spent.values())}
     _, earlier = tally(hours(runs(before(span), now, read, maint=maint), before(span)), bill)
-    model = report(bill, span, people, groups, earlier, maintenance)
+    try:
+        power = energy(bill, span)
+    except energy_ledger.Incomplete as e:
+        raise RuntimeError(f"{e}; nothing sent") from e
+    try:
+        power_before = energy(bill, before(span))
+    except energy_ledger.Incomplete:
+        power_before = None  # the ledger began within it: no change to show
+    model = report(bill, span, people, groups, earlier, maintenance, power, power_before)
     page = render_html(model, host)
     os.makedirs(bill["dir"], mode=0o700, exist_ok=True)
     base = os.path.join(bill["dir"], f"cluster_report_{key(span)}")

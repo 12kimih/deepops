@@ -101,6 +101,12 @@ slurm_usage_report_bill_schedule: "*-*-{{ '%02d' | format(slurm_usage_report_bil
 # amount (the power each draws, for one).
 slurm_usage_report_bill_rates: {cpu: 1, gpu: 1}
 slurm_usage_report_bill_currency: ""
+# true: the one figure per group is its energy in kWh instead, from the energy ledger
+# (roles/energy_ledger, slurm_enable_energy_ledger; docs/slurm-cluster/energy-ledger.md):
+# what its runs reserved, priced at what their nodes drew, and its share of the common
+# pool. No rates and no currency then; the groups are the ledger's, so both attributes
+# (energy_ledger_group_attribute, slurm_usage_report_bill_group_attribute) are the same.
+slurm_usage_report_bill_by_energy: false
 # What a person's hours are grouped by: a roster attribute (people.yml attributes, a lab
 # for one), or "" for each job's own Slurm account. group_title names the groups in the
 # bill. A person without the attribute is billed under (미지정).

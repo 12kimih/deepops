@@ -2,9 +2,9 @@
 
 The energy ledger (`roles/energy_ledger`, `cluster_tools.energy_ledger`) records each
 Slurm job's energy, day by day, and reports each lab's share of the cluster's energy
-over a month. It runs on the first controller once a day and keeps its own files; it
-does not change the usage bill (`roles/slurm_usage_report`), which charges CPU-hours and
-GPU-hours. Turn it on with `slurm_enable_energy_ledger: true` (it needs the monitoring
+over a month. It runs on the first controller once a day and keeps its own files. The
+usage bill (`roles/slurm_usage_report`) weighs CPU-hours and GPU-hours by fixed rates, or
+with `slurm_usage_report_bill_by_energy: true` shares each lab's energy from this ledger. Turn it on with `slurm_enable_energy_ledger: true` (it needs the monitoring
 stack, `slurm_enable_monitoring`) and deploy `playbooks/slurm-cluster/energy-ledger.yml`
 with `-l` set to the first controller.
 
@@ -70,6 +70,9 @@ Energy no run is charged for:
   member counts until their `ends`). A lab that joins or leaves within the month shares
   by the days it was active. A day no lab was active keeps its pool unshared, shown in
   the report.
+- `users`: the period's pool is split equally among the labs that ran at least one job in
+  it, however small. Runs in maintenance and those of the bill's excluded logins do not
+  count, nor does `(unassigned)`. With no such lab the pool stays unshared.
 - `direct`: the period's pool is split in proportion to each lab's allocated energy.
 
 A lab is the roster attribute `energy_ledger_group_attribute` (the same one the bill
@@ -82,7 +85,9 @@ computed again after someone left still charges their lab.
 
 A minute without a sample is interpolated between its neighbours when the gap is
 `energy_ledger_max_gap_minutes` (5) or shorter. A longer gap is not guessed: its energy
-goes to no one and the day is marked incomplete, with the minutes missing per node. A
+goes to no one and the day is marked incomplete, with the minutes missing per node. The
+report charges a run whose nodes were not measured the whole time its rated figure
+instead, and says how many kWh that was. A
 GPU node whose GPU metrics are missing has no measured figure that day; the rated and
 allocated figures stand. A GPU run that no GPU names as its own (the mapping above is
 missing) is marked as well.
@@ -112,5 +117,9 @@ Per lab: allocated kWh (direct), its common share, the total and its percent of 
 labs' totals, with the measured and rated figures and their percents beside them for
 comparison; then the pool by kind (idle per partition, shared hosts, maintenance) and
 the days that were incomplete. `energy_ledger_bill_figure` names the figure a bill by
-energy would use (default: none, all three shown). The report is a separate document;
-mailing it with the bill is not done here.
+energy would use (default: none, all three shown).
+
+With `slurm_usage_report_bill_by_energy: true` the bill's last table is this report's
+totals over the bill's own period, mailed with it; the runs of
+`slurm_usage_report_bill_exclude` are then part of the common pool. A day the ledger lacks
+refuses the bill: compute it (`energy-ledger day --date`) and start the bill again.

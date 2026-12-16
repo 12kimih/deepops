@@ -39,13 +39,14 @@ Energy that is no run's is the common pool: each node's unheld share, the shared
 (every host with a wall power that is no compute node: controllers, logins, storage),
 and the maintenance runs (cluster_tools.accounting.is_maintenance: a maintenance
 reservation, or a partition only administrators may use), shown as a line of its own.
-The report splits the pool among the labs equally (pool_split equal: the labs with an
-active member that day, each day's pool among that day's labs) or by their direct
-energy (direct).
+The report splits the pool among the labs (pool_split): equally among those with an active
+member that day, each day's pool among that day's labs (equal), equally among those that
+ran a job in the period (users), or by their direct energy (direct).
 
 Gaps: a minute without a sample is interpolated between its neighbours when the gap is
 max_gap_minutes or shorter; a longer one is not guessed: its energy goes to no one and
-the day is marked incomplete (with the minutes missing per node). A node whose GPUs
+the day is marked incomplete (with the minutes missing per node). The report charges a
+run on such a node its rated figure instead (charged()) and says how much that was. A node whose GPUs
 report nothing has no measured figure that day (rated and allocated stand).
 
 The ledger is one JSON file per day under dir/days, replaced whole by a re-run (a day
@@ -75,7 +76,7 @@ MINUTES = 1440
 J_PER_KWH = 3.6e6
 UNASSIGNED = "(unassigned)"
 FIGURES = ("measured", "rated", "allocated")
-SPLITS = ("equal", "direct")
+SPLITS = ("equal", "users", "direct")
 # Slurm's word for a time it does not know (a run that never started): NO_VAL.
 UNSET_TIMES = (0, 0xFFFFFFFE, 0xFFFFFFFF)
 WALL = "avg_over_time(host:wall_power_watts[1m])"
@@ -449,9 +450,19 @@ def lab_of(job, groups):
     return job["account"] or UNASSIGNED
 
 
-def report(days, cfg):
-    """Each lab's energy over DAYS ({date: ledger}) as the report shows it."""
+def charged(job):
+    """A run's own energy in the report: its allocated figure, or where its nodes were not
+    measured the whole time, the rated one, which needs no measurement. Nothing instead
+    would let whoever ran while the monitoring was away go free."""
+    return job["allocated_kwh"] if job.get("allocated_complete", True) else job["rated_kwh"]
+
+
+def report(days, cfg, exclude=()):
+    """Each lab's energy over DAYS ({date: ledger}) as the report shows it. The runs of the
+    logins in EXCLUDE (who operate the cluster and pay for none) are the pool's, beside
+    the maintenance."""
     labs, pool = {}, {"idle": {}, "shared": {}, "maintenance": 0.0}
+    rated_for = 0.0  # what charged() took from the ratings
     measured_pool, total_measured = 0.0, 0.0
     pool_days = []  # (that day's pool in kWh, the labs active that day)
 
@@ -473,13 +484,14 @@ def report(days, cfg):
             measured_pool += o["wall_kwh"]
             total_measured += o["wall_kwh"]
         for job in led["jobs"]:
-            if job["maintenance"]:
+            if job["maintenance"] or job["user"] in exclude:
                 pool["maintenance"] += job["allocated_kwh"]
                 today += job["allocated_kwh"]
                 measured_pool += job["measured_kwh"]
                 continue
             rec = lab(lab_of(job, led.get("groups")))
-            rec["direct"] += job["allocated_kwh"]
+            rec["direct"] += charged(job)
+            rated_for += 0.0 if job.get("allocated_complete", True) else job["rated_kwh"]
             rec["measured"] += job["measured_kwh"]
             rec["rated"] += job["rated_kwh"]
         active = led.get("labs_active") or []
@@ -494,6 +506,11 @@ def report(days, cfg):
                 unshared += amount
             for name in active:
                 lab(name)["common"] += amount / len(active)
+    elif cfg["pool_split"] == "users":
+        ran = [r for name, r in labs.items() if r["direct"] > 0 and name != UNASSIGNED]
+        unshared = 0.0 if ran else pool_total
+        for r in ran:
+            r["common"] = pool_total / len(ran)
     else:
         direct = sum(r["direct"] for r in labs.values())
         unshared = pool_total if direct <= 0 else 0.0
@@ -516,7 +533,7 @@ def report(days, cfg):
         "bill_figure": cfg["bill_figure"], "labs": rows, "measured_total_kwh": total_measured,
         "pool": {"total_kwh": pool_total, "unshared_kwh": unshared, "idle_by_partition_kwh": pool["idle"],
                  "shared_hosts_kwh": pool["shared"], "maintenance_kwh": pool["maintenance"]},
-        "measured_pool_kwh": measured_pool,
+        "measured_pool_kwh": measured_pool, "charged_by_rating_kwh": rated_for,
         "incomplete_days": {d.isoformat(): led["incomplete"] for d, led in sorted(days.items()) if not led["complete"]},
     }  # fmt: skip
 
@@ -530,11 +547,11 @@ def render_text(model):
     out = [
         f"Energy ledger {model['from']} to {model['to']}: {model['measured_total_kwh']:.1f} kWh measured",
         f"Common pool {model['pool']['total_kwh']:.1f} kWh, split {model['pool_split']}"
-        + (
-            " among the labs with an active member, by days active"
-            if model["pool_split"] == "equal"
-            else " by direct energy"
-        ),
+        + {
+            "equal": " among the labs with an active member, by days active",
+            "users": " equally among the labs that ran a job",
+            "direct": " by direct energy",
+        }[model["pool_split"]],
         "",
         f"{'lab':24} {'direct kWh':>11} {'common kWh':>11} {'total kWh':>10} {'%':>6}"
         f" {'measured kWh':>13} {'%':>6} {'rated kWh':>10} {'%':>6}",
@@ -551,7 +568,12 @@ def render_text(model):
     out += [f"  shared host {h}: {v:.1f} kWh" for h, v in sorted(pool["shared_hosts_kwh"].items())]
     out.append(f"  maintenance: {pool['maintenance_kwh']:.1f} kWh")
     if pool["unshared_kwh"]:
-        out.append(f"  not shared (no lab active): {pool['unshared_kwh']:.1f} kWh")
+        out.append(f"  not shared (no lab to share it): {pool['unshared_kwh']:.1f} kWh")
+    if model["charged_by_rating_kwh"]:
+        out += [
+            "",
+            f"Charged by the ratings, where nodes were not measured: {model['charged_by_rating_kwh']:.1f} kWh",
+        ]
     if model["bill_figure"]:
         out += ["", f"The bill would use the {model['bill_figure']} figure."]
     if model["incomplete_days"]:

@@ -51,6 +51,7 @@ _slurm_usage_report_bill: >-
        'start_day': slurm_usage_report_bill_start_day | int,
        'rates': {'cpu': slurm_usage_report_bill_rates.cpu | float, 'gpu': slurm_usage_report_bill_rates.gpu | float},
        'currency': slurm_usage_report_bill_currency,
+       'energy': energy_ledger_config if slurm_usage_report_bill_by_energy | bool else '',
        'groups': people | people_attr(slurm_usage_report_bill_group_attribute)
                  if slurm_usage_report_bill_group_attribute | length > 0 else {},
        'group_title': slurm_usage_report_bill_group_title,

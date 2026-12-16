@@ -24,6 +24,19 @@
     quiet: true
   when: slurm_usage_report_state == 'present'
 
+- name: Check that a bill by energy has its ledger, grouped as the bill is
+  ansible.builtin.assert:
+    that:
+      - deepops_components.energy_ledger | default('absent') == 'present'
+      - energy_ledger_group_attribute == slurm_usage_report_bill_group_attribute
+    fail_msg: >-
+      slurm_usage_report_bill_by_energy bills what the energy ledger records: turn it on
+      (slurm_enable_energy_ledger, {{ deepops_components.energy_ledger | default('absent') }} here) and
+      give energy_ledger_group_attribute ({{ energy_ledger_group_attribute or 'empty' }}) the value of
+      slurm_usage_report_bill_group_attribute ({{ slurm_usage_report_bill_group_attribute or 'empty' }}).
+    quiet: true
+  when: slurm_usage_report_state == 'present' and slurm_usage_report_bill_by_energy | bool
+
 # The idle GPU and I/O cancels run here whoever is told: without a bot token, or where
 # the cluster tells nobody, the report is the rules' enforcer alone
 # (_slurm_usage_report_tells false), never absent.

@@ -257,6 +257,17 @@ class Report(unittest.TestCase):
         self.assertAlmostEqual(labs["A"]["direct_kwh"], 50)
         self.assertAlmostEqual(sum(r["percent"] for r in model["labs"]), 100)
 
+    def test_a_run_on_a_node_not_measured_is_charged_its_rating(self):
+        blind = {**row("a1", 0.0, rated=4.0), "allocated_complete": False}
+        model = el.report({self.D1: ledger(jobs=[blind, row("b1", 6.0)])}, config())
+        self.assertEqual({r["lab"]: r["direct_kwh"] for r in model["labs"]}, {"A": 4.0, "B": 6.0})
+        self.assertEqual(model["charged_by_rating_kwh"], 4.0)
+
+    def test_the_excluded_logins_runs_are_the_pools(self):
+        model = el.report({self.D1: ledger(jobs=[row("a1", 4.0), row("b1", 6.0)])}, config(), {"b1"})
+        self.assertEqual(model["pool"]["maintenance_kwh"], 6.0)
+        self.assertEqual({r["lab"]: r["total_kwh"] for r in model["labs"]}, {"A": 7.0, "B": 3.0})
+
     def test_a_lab_active_part_of_the_period_shares_by_its_days(self):
         days = {self.D1: ledger({"n": node(30, 30)}, labs=("A", "B", "C")),
                 self.D2: ledger({"n": node(30, 30)}, labs=("A", "B"))}  # fmt: skip
@@ -264,6 +275,17 @@ class Report(unittest.TestCase):
         self.assertAlmostEqual(labs["C"]["common_kwh"], 10)
         self.assertAlmostEqual(labs["A"]["common_kwh"], 10 + 15)
         self.assertEqual((labs["A"]["days_active"], labs["C"]["days_active"]), (2, 1))
+
+    def test_the_pool_split_among_the_labs_that_ran_a_job(self):
+        days = {self.D1: ledger({"n": node(30, 30)}, jobs=[row("a1", 45), row("x", 1)], labs=("A", "B", "C")),
+                self.D2: ledger({"n": node(30, 30)}, jobs=[row("b1", 0.1), row("c1", 9, maintenance=True)],
+                                labs=("A", "B", "C"))}  # fmt: skip
+        model = el.report(days, self.cfg(pool_split="users"))
+        common = {r["lab"]: r["common_kwh"] for r in model["labs"]}
+        self.assertEqual(common, {"A": 34.5, "B": 34.5, "C": 0.0, el.UNASSIGNED: 0.0})
+        self.assertIn("split users equally among the labs that ran a job", el.render_text(model))
+        model = el.report({self.D1: ledger({"n": node(10, 10)})}, self.cfg(pool_split="users"))
+        self.assertEqual(model["pool"]["unshared_kwh"], 10)
 
     def test_the_pool_split_by_direct_energy(self):
         days = {self.D1: ledger({"n": node(100, 40)}, jobs=[row("a1", 45), row("b1", 15)])}

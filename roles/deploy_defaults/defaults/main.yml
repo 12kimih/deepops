@@ -79,6 +79,10 @@ slurm_enable_node_recovery: false
 # report per lab beside the usage bill, from the first controller (roles/energy_ledger,
 # docs/slurm-cluster/energy-ledger.md). Needs the monitoring stack.
 slurm_enable_energy_ledger: false
+# What a person's energy is grouped by: a roster attribute (people.yml attributes, a lab
+# or PI), or "" for the Slurm account. A bill by energy needs the bill's own grouping
+# (slurm_usage_report_bill_group_attribute).
+energy_ledger_group_attribute: ""
 # iocost on the NFS server's disks, by cgroup weight, from a measured model per mount
 # (roles/io_fairness; needs io_fairness_models, docs/slurm-cluster/io-fairness.md)
 slurm_enable_io_fairness: false

@@ -8,7 +8,8 @@
 # run gets three figures: measured, rated and allocated. On the 1st it writes the month's
 # report per lab: each lab's allocated energy, its share of the common pool (idle nodes,
 # shared hosts, maintenance runs), the total and its percent, with the other two figures
-# beside them. The bill (roles/slurm_usage_report) is not changed by it.
+# beside them. The bill (roles/slurm_usage_report) reads it where
+# slurm_usage_report_bill_by_energy is on.
 #
 # Needs the monitoring stack: Prometheus, each node's wall power (an ACPI power meter or
 # the BMC's DCMI reading) and, for the measured figure, DCGM and the Slurm metrics.
@@ -28,12 +29,10 @@ energy_ledger_catch_up_days: 7
 # its neighbours; a longer one is no one's energy and marks the day incomplete.
 energy_ledger_max_gap_minutes: 5
 
-# What a person's energy is grouped by: a roster attribute (people.yml attributes, a lab
-# or PI), or "" for the Slurm account. The bill's grouping is
-# slurm_usage_report_bill_group_attribute: give both the same.
-energy_ledger_group_attribute: ""
+# What a person's energy is grouped by: energy_ledger_group_attribute (roles/deploy_defaults).
 # How the common pool is shared: equal (among the labs with an active member, day by
-# day) or direct (in proportion to each lab's allocated energy).
+# day), users (equally among the labs that ran a job in the period) or direct (in
+# proportion to each lab's allocated energy).
 energy_ledger_pool_split: equal
 # Which figure a bill by energy would use (measured, rated or allocated), named in the
 # report; "" shows all three and names none.
@@ -48,7 +47,6 @@ energy_ledger_ratings: {}
 energy_ledger_maintenance_reservations: []
 
 energy_ledger_command: /usr/local/sbin/energy-ledger
-energy_ledger_config: /etc/energy-ledger.json
 energy_ledger_textfile: energy-ledger.prom
 # The metrics kept between runs and reboots (roles/textfile_keep).
 energy_ledger_metrics_file: "{{ node_exporter_prom_keep_dir }}/{{ energy_ledger_textfile }}"
