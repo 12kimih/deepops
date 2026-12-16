@@ -16,3 +16,5 @@ not_testable:
     why: it deletes the caller's own containers, images or store; a smoke test keeps a user's state
   - command: 'sudo cluster-shared-data .* adopt .*'
     why: an administrator's, with root; it moves a person's files into the shared data
+  - command: 'sudo systemd-run .*/cluster-shared-data .* verify .*'
+    why: an administrator's, with root; it starts a unit that reads a whole adopted entry

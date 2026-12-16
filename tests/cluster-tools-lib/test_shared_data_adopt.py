@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "scripts/deepops"))
 import data_manifest  # noqa: E402
-from cluster_tools import shared_data, shared_data_adopt  # noqa: E402
+from cluster_tools import prom, shared_data, shared_data_adopt  # noqa: E402
 
 ME = pwd.getpwuid(os.getuid()).pw_name
 FILES = {
@@ -76,6 +76,33 @@ class Adopt(unittest.TestCase):
 
     def entry(self):
         return shared_data.read_ledger(self.cfg).get("datasets/set")
+
+    def exported(self):
+        """{(name, part): value} of the verification series metrics() writes."""
+        cfg = {**self.cfg, "project": "shared-data", "usage_metrics": False, "textfile_kept": "",
+               "textfile": str(Path(self.cfg["ledger"]).with_name("shared-data.prom"))}  # fmt: skip
+        shared_data.metrics(cfg, 5000, clock_known=lambda root, clock: (True, "relatime"))
+        values = prom.parse(Path(cfg["textfile"]).read_text())
+        return {(n, dict(lb)["part"], dict(lb)["user"]): float(v) for (n, lb), v in values.items()
+                if n.startswith("shared_data_") and "part" in dict(lb)}  # fmt: skip
+
+    def test_an_adopted_entry_no_verify_finished_is_exported_with_when_it_came(self):
+        with shared_data.ledger(self.cfg) as doc:  # a download: no manifest, no verify
+            doc["datasets/fetched"] = {"kind": "datasets", "name": "fetched", "requester": "bob",
+                                       "asked": 900, "ended": 950, "state": "done"}  # fmt: skip
+        self.adopt()
+        self.assertEqual(
+            self.exported(), {("shared_data_unverified_since_seconds", "datasets/set", ME): 1000}
+        )
+        self.verify()
+        self.assertEqual(self.exported(), {("shared_data_verified_bad_files", "datasets/set", ME): 0})
+
+    def test_the_files_verify_found_differing_are_exported(self):
+        (self.home / "B/EN/0.tar").write_bytes(b"c" * 9000)
+        self.adopt()
+        with self.assertRaises(shared_data.Error):
+            self.verify()
+        self.assertEqual(self.exported(), {("shared_data_verified_bad_files", "datasets/set", ME): 1})
 
     def test_the_published_files_move_and_nothing_else(self):
         self.assertEqual(self.adopt()["files"], 3)

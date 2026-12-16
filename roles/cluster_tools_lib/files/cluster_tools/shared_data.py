@@ -78,6 +78,14 @@ with a warn and a hard level):
   shared_data_entries, shared_data_last_success_timestamp_seconds
   shared_data_clock_known       0 when the filesystem records no reads (noatime)
 
+An adopted entry's verify ends in a unit that is collected at once, failed or not, so the
+ledger is its one record; each entry is exported with it (user its requester):
+
+  shared_data_verified_bad_files{part, user}          the files verify found differing
+                                  from what was published or failing their own checks (0: clean)
+  shared_data_unverified_since_seconds{part, user}    when an adopted entry that no
+                                  verify finished came
+
 The cleanup runs in the bot's round (cluster_bot.rounds shared-data, on the bot's host),
 which records its own last success there, only when it did all it had to: a listing it
 read is no round that removed what was due (roles/prometheus rules cluster-bot.yml).
@@ -702,16 +710,31 @@ def mount_of(path):
     return path
 
 
+def verification(cfg, entries):
+    """{key: value} of what verify found of each entry of ENTRIES (the ledger): the files
+    that differ, and when an adopted one (its manifest kept) that no verify finished came."""
+    out = {}
+    for part, e in sorted(entries.items()):
+        who = {"part": part, "user": e.get("requester", "")}
+        if "verified" in e:
+            out[key("shared_data_verified_bad_files", **who)] = len(e["verified"].get("bad") or ())
+        elif e.get("state") == "done" and os.path.exists(manifest_of(cfg, e["kind"], e["name"])):
+            out[key("shared_data_unverified_since_seconds", **who)] = int(e.get("ended") or e.get("asked", 0))
+    return out
+
+
 def metrics(cfg, now, clock_known=None, api=None):
+    entries = read_ledger(cfg)
     values = {
-        key("shared_data_entries"): len(read_ledger(cfg)),
+        key("shared_data_entries"): len(entries),
         key("shared_data_clock_known"): int(use_clock(cfg, now, clock_known, api)[2]),
         key("shared_data_last_success_timestamp_seconds"): int(now),
     }
     labels = {"filesystem": mount_of(cfg["root"]), "project": cfg["project"]}
     found = sizes(cfg)
     write_atomic(measured_file(cfg), json.dumps({"at": int(now), "kinds": usage(cfg, found)}) + "\n")
-    held = parts(cfg, found, read_ledger(cfg))
+    values.update(verification(cfg, entries))
+    held = parts(cfg, found, entries)
     for p in held:
         values[key("disk_quota_project_part_bytes", part=p["part"], user=p["owner"], held=p["held"],
                    **labels)] = p["bytes"]  # fmt: skip

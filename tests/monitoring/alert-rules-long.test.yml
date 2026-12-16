@@ -870,6 +870,50 @@ tests:
               summary: "The shared data on h holds 2GiB that no request recorded"
               description: "The cluster bot's requests record whose each entry is (/<cluster> data); these were written another way. Ask for the data through the bot and remove the copy, or, where a role of the site writes it, declare it (shared_space_data_declared)."
 
+  - name: an adopted entry whose files are not what was published is said at once, a clean one is not
+    # Its verify unit is collected failed or not: the ledger's count is the one trace.
+    interval: 1h
+    input_series:
+      - series: 'shared_data_verified_bad_files{host="h", instance="h:9100", part="datasets/broken", user="alice"}'
+        values: '0 0 2x5'
+      - series: 'shared_data_verified_bad_files{host="h", instance="h:9100", part="datasets/clean", user="bob"}'
+        values: '0x7'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: SharedDataVerifyFailed
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: SharedDataVerifyFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, host: h, instance: "h:9100", part: datasets/broken, user: alice}
+            exp_annotations:
+              evidence: "datasets/broken: 2 files differ, requested by alice."
+              dashboard: "d/storage-io?"
+              summary: "2 files of the shared data's datasets/broken on h are not what was published"
+              description: "They differ from the published files or fail their own checks (a zip member's CRC-32), and people read them as they are. The ledger's verified.bad names each; `journalctl -u shared-data-<kind>-<name>` on the host shows the run. The requester downloads it again, or an administrator removes it, as root on the host: `SSH_ORIGINAL_COMMAND='remove KIND NAME' cluster-shared-data /etc/cluster-tools/shared-data.json serve`."
+
+  - name: an adopted entry no verify finished is said 8 days after its adoption, not before
+    # Its verify unit stops after 7 days at most; a later adoption is not yet due.
+    interval: 1h
+    input_series:
+      - series: 'shared_data_unverified_since_seconds{host="h", instance="h:9100", part="datasets/stuck", user="alice"}'
+        values: '0x220'
+      - series: 'shared_data_unverified_since_seconds{host="h", instance="h:9100", part="datasets/recent", user="bob"}'
+        values: '259200x220'
+    alert_rule_test:
+      - eval_time: 7d
+        alertname: SharedDataNeverVerified
+        exp_alerts: []
+      - eval_time: 9d
+        alertname: SharedDataNeverVerified
+        exp_alerts:
+          - exp_labels: {severity: warning, host: h, instance: "h:9100", part: datasets/stuck, user: alice}
+            exp_annotations:
+              evidence: "datasets/stuck: adopted 9d 0h 0m 0s ago, requested by alice."
+              dashboard: "d/storage-io?"
+              summary: "The shared data's datasets/stuck on h was adopted 9d 0h 0m 0s ago and never verified"
+              description: "Its verify unit (`shared-data-<kind>-<name>`, at most 7 days) ended without a result: `journalctl -u shared-data-<kind>-<name>` on the host says why. Start it again (it goes on where it left off; docs/slurm-cluster/shared-space.md), or remove the entry."
+
   - name: the shared data's usage export warns when it stops
     interval: 1h
     input_series:

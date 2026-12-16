@@ -81,6 +81,19 @@ sudo cluster-shared-data /etc/cluster-tools/shared-data.json adopt datasets NAME
 - A unit of its own (`shared-data-datasets-NAME`) then reads every file, at 192 MiB/s at
   most, and checks it against its proof; the ledger's `verified` says the result and how
   many files had no proof but their own (`unproved`).
+- The unit is collected when it ends, failed or not, so the hourly metrics export the
+  ledger's result per entry (`{part, user}`, the user its requester):
+  `shared_data_verified_bad_files`, the files that differ or fail their own checks
+  (`SharedDataVerifyFailed` at once: the requester downloads it again, or an
+  administrator removes it), and, for an entry no verify finished,
+  `shared_data_unverified_since_seconds`, when it was adopted
+  (`SharedDataNeverVerified` after 8 days). A verify cut short goes on where it was when
+  started again:
+
+  ```sh
+  sudo systemd-run --collect --unit=shared-data-datasets-NAME --uid=shared --gid=shared --property=RuntimeMaxSec=7d \
+    /usr/local/sbin/cluster-shared-data /etc/cluster-tools/shared-data.json verify datasets NAME
+  ```
 - A gated repository's terms hold for everyone who reads the copy.
 
 **The budget.** `shared_space_data_budget` (20T) covers all the data directories

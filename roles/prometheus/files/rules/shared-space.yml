@@ -113,3 +113,38 @@ groups:
           #   rows('Held by people who left', 'disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held="left"}', '{part} {value:bytes} ({user})', by=('host', 'filesystem', 'project'), none='none')
           evidence: "Unlisted: {{ with printf `disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held=\"none\"}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"part\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.part }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Held by people who left: {{ with printf `disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held=\"left\"}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"part\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.part }} {{ $s.Value | humanize1024 }}B ({{ $s.Labels.user }}){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/storage-io?"
+      # An adopted entry's verify (cluster_tools.shared_data verify) found files that are
+      # not what was published; its unit is collected at once, failed or not, so the
+      # ledger's verified.bad is all that says so, and people read the entry meanwhile.
+      - alert: SharedDataVerifyFailed
+        expr: shared_data_verified_bad_files > 0
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} files of the shared data's {{ $labels.part }} on {{ $labels.host }} are not what was published"
+          description: >-
+            They differ from the published files or fail their own checks (a zip
+            member's CRC-32), and people read them as they are. The ledger's
+            verified.bad names each; `journalctl -u shared-data-<kind>-<name>` on the
+            host shows the run. The requester downloads it again, or an administrator
+            removes it, as root on the host: `SSH_ORIGINAL_COMMAND='remove KIND NAME'
+            cluster-shared-data /etc/cluster-tools/shared-data.json serve`.
+          # evidence: fact("{part}: {value:count} files differ, requested by {user}")
+          evidence: "{{ $labels.part }}: {{ printf \"%.0f\" $value }} files differ, requested by {{ $labels.user }}."
+          dashboard: "d/storage-io?"
+      # An adopted entry whose verify never finished (killed, a reboot, its unit's 7 day
+      # limit): nothing has read its files against what was published.
+      - alert: SharedDataNeverVerified
+        expr: time() - shared_data_unverified_since_seconds > 8 * 86400
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The shared data's {{ $labels.part }} on {{ $labels.host }} was adopted {{ $value | humanizeDuration }} ago and never verified"
+          description: >-
+            Its verify unit (`shared-data-<kind>-<name>`, at most 7 days) ended without
+            a result: `journalctl -u shared-data-<kind>-<name>` on the host says why.
+            Start it again (it goes on where it left off; docs/slurm-cluster/shared-space.md),
+            or remove the entry.
+          # evidence: fact("{part}: adopted {value:duration} ago, requested by {user}")
+          evidence: "{{ $labels.part }}: adopted {{ $value | humanizeDuration }} ago, requested by {{ $labels.user }}."
+          dashboard: "d/storage-io?"

@@ -1912,6 +1912,22 @@ Evidence: Unlisted, Held by people who left.
 
 Why: Each part of the data is its requester's (the ledger) or the site's (declared). A name no entry records was put there by hand: nobody answers for it, the cleanup never sees it, and it counts against everyone's budget.
 
+### SharedDataVerifyFailed
+
+{value} files of the shared data's {part} on {host} are not what was published (severity `warning`)
+
+They differ from the published files or fail their own checks (a zip member's CRC-32), and people read them as they are. The ledger's verified.bad names each; `journalctl -u shared-data-<kind>-<name>` on the host shows the run. The requester downloads it again, or an administrator removes it, as root on the host: `SSH_ORIGINAL_COMMAND='remove KIND NAME' cluster-shared-data /etc/cluster-tools/shared-data.json serve`.
+
+Why: An adopted entry's verify (cluster_tools.shared_data verify) found files that are not what was published; its unit is collected at once, failed or not, so the ledger's verified.bad is all that says so, and people read the entry meanwhile.
+
+### SharedDataNeverVerified
+
+The shared data's {part} on {host} was adopted {value} ago and never verified (severity `warning`)
+
+Its verify unit (`shared-data-<kind>-<name>`, at most 7 days) ended without a result: `journalctl -u shared-data-<kind>-<name>` on the host says why. Start it again (it goes on where it left off; docs/slurm-cluster/shared-space.md), or remove the entry.
+
+Why: An adopted entry whose verify never finished (killed, a reboot, its unit's 7 day limit): nothing has read its files against what was published.
+
 ## slack-apps.yml
 
 ### SlackAppNotKept
