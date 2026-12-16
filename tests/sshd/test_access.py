@@ -3,6 +3,7 @@ administrators' group and the last-resort accounts refused, told why first) and
 sshd_match (Match blocks after the role's own). The drop-in as the role renders it, then
 sshd itself (sshd -t, and sshd -T for a connection from a given user and address)."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -34,7 +35,14 @@ HEAD = {
 
 
 def variables(**site):
-    return {**role_variables("sshd"), "ansible_managed": "test", "people": ROSTER, **site}
+    facts = {"os_family": "RedHat"}
+    return {
+        **role_variables("sshd"),
+        "ansible_managed": "test",
+        "ansible_facts": facts,
+        "people": ROSTER,
+        **site,
+    }
 
 
 def dropin(**site):
@@ -43,6 +51,29 @@ def dropin(**site):
 
 def value(name, **site):
     return render("{{ %s | to_json }}" % name, variables(**site))
+
+
+class AddressesAtBoot(unittest.TestCase):
+    """sshd skips a ListenAddress its host does not have yet: a site naming one has sshd
+    wait for the network (2026-12-16: a rebooted server took logins on its loopback alone)."""
+
+    def named(self, *addresses):
+        settings = {"ListenAddress": list(addresses)} if addresses else {}
+        return json.loads(value("sshd_named_addresses", sshd_settings=settings))
+
+    def test_only_an_address_of_the_hosts_own_is_waited_for(self):
+        self.assertEqual(self.named(), [])
+        self.assertEqual(self.named("0.0.0.0", "0.0.0.0:22", "[::]:22", "::", "127.0.0.1:22", "[::1]:22"), [])
+        self.assertEqual(
+            self.named("127.0.0.1:22", "192.0.2.1:2222", "[2001:db8::1]:22"),
+            ["192.0.2.1:2222", "[2001:db8::1]:22"],
+        )
+
+    def test_one_address_need_not_be_a_list(self):
+        self.assertEqual(
+            json.loads(value("sshd_named_addresses", sshd_settings={"ListenAddress": "192.0.2.1"})),
+            ["192.0.2.1"],
+        )
 
 
 class Checks(unittest.TestCase):

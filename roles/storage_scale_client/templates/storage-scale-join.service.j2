@@ -24,6 +24,13 @@ Environment="STORAGE_SCALE_JOIN_NODE_NAMES={{ _storage_scale_client_join_names |
 Environment=STORAGE_SCALE_JOIN_TIMEOUT={{ storage_scale_client_join_timeout }}
 Environment="STORAGE_SCALE_JOIN_MOUNTS={{ storage_scale_client_join_mounts | join(' ') }}"
 ExecStart={{ storage_scale_client_join_program }}
+{% if storage_scale_client_binds | length > 0 %}
+# The binds start from here, not from a target: a bind needs the mount its source is in,
+# and systemd would try that one at once, from the fstab line GPFS keeps on a host with a
+# disk, before GPFS runs. Now it is mounted. Queued while this unit still starts, so what
+# is ordered after the binds waits for them too.
+ExecStartPost=-/usr/bin/systemctl start --no-block {{ storage_scale_client_binds | map(attribute='path') | map('systemd_mount_unit') | map('quote') | join(' ') }}
+{% endif %}
 TimeoutStartSec={{ storage_scale_client_join_timeout | int * 2 + 600 }}
 
 [Install]

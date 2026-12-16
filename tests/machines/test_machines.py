@@ -15,6 +15,9 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
 import repo_scan  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+import config_lint  # noqa: E402
+
 components = in_tree.load("plugins/filter/components.py")
 machines = in_tree.load("plugins/filter/machines.py")
 deepops_machines = in_tree.load("plugins/module_utils/deepops_machines.py")
@@ -67,14 +70,6 @@ class ComponentMap(unittest.TestCase):
         self.assertEqual(components.components_desired(self.REG, groups, IMAGE)["first_node"], "absent")
 
 
-# A use of Ansible's groups in a template or a setting: groups[NAME], groups.get(NAME),
-# or every group's hosts (map('extract', groups), groups.values()).
-GROUPS_USE = re.compile(r"""\bgroups(\[|\.get\(|\.values\(\))|extract', *groups\b""")
-# A membership test: `x in groups[...]`, `x not in groups[...]`, never a for loop's `in`.
-MEMBERSHIP = re.compile(r"(?<![\w.])(?:not )?in \(?$")
-FOR_IN = re.compile(r"\bfor [\w, ]+ in \(?$")
-
-
 class EveryListGoesThroughMachines(unittest.TestCase):
     """A template, setting or playbook makes no list of hosts from groups but through
     machines: a membership test reads groups itself, as the image is a member."""
@@ -96,10 +91,7 @@ class EveryListGoesThroughMachines(unittest.TestCase):
             except (UnicodeDecodeError, OSError):
                 continue
             for number, line in enumerate(text.splitlines(), 1):
-                for m in GROUPS_USE.finditer(line):
-                    before = line[: m.start()]
-                    if MEMBERSHIP.search(before) and not FOR_IN.search(before):
-                        continue
+                if config_lint.lists_a_group(line):
                     found.append(f"{rel}:{number}: {line.strip()[:120]}")
         scan.check(self)
         self.assertEqual(found, [], "make the list with groups | machines(...)")
@@ -114,12 +106,7 @@ class EveryListGoesThroughMachines(unittest.TestCase):
             "{{ groups | machines('slurm-node') }}": False,
         }
         for line, flagged in lines.items():
-            hits = [
-                m
-                for m in GROUPS_USE.finditer(line)
-                if not (MEMBERSHIP.search(line[: m.start()]) and not FOR_IN.search(line[: m.start()]))
-            ]
-            self.assertEqual(bool(hits), flagged, line)
+            self.assertEqual(config_lint.lists_a_group(line), flagged, line)
 
 
 if __name__ == "__main__":

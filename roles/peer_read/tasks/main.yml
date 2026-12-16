@@ -15,8 +15,8 @@
 - name: Read the facts of {{ peer_read_what }}
   read_facts:
     gather_subset: "{{ peer_read_facts }}"
-  delegate_to: "{{ item }}"
-  loop: "{{ peer_read_hosts }}"
+  delegate_to: "{{ 'localhost' if item in _peer_read_here else item }}"
+  loop: "{{ _peer_read_order }}"
   run_once: true
   ignore_unreachable: true
   ignore_errors: true
@@ -27,8 +27,8 @@
 - name: Read {{ peer_read_what }}
   ansible.builtin.command:
     argv: "{{ peer_read_argv }}"
-  delegate_to: "{{ item }}"
-  loop: "{{ peer_read_hosts }}"
+  delegate_to: "{{ 'localhost' if item in _peer_read_here else item }}"
+  loop: "{{ _peer_read_order }}"
   run_once: true
   ignore_unreachable: true
   ignore_errors: true

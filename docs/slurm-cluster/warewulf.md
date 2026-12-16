@@ -238,7 +238,7 @@ capabilities to change the server's firewall, network, modules or clock, and `/p
 is mounted read-only:
 
 ```bash
-sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image
+sudo env "PATH=$PATH" uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image
 ```
 
 An image's hardware is its nodes': in the chroot `/sys` is the server's. So the first
@@ -255,7 +255,7 @@ the nodes, open the image and build it run whatever the tags, and the rest of th
 stays as the last full run left it (its root holds it between runs):
 
 ```bash
-sudo uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image --tags rdma-core
+sudo env "PATH=$PATH" uv run ansible-playbook playbooks/provisioning/warewulf-image.yml -l warewulf-server,warewulf-node,warewulf-image --tags rdma-core
 ```
 
 The deploy gives the image what it gives its nodes, component by component (the

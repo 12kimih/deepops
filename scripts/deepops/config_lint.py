@@ -72,6 +72,10 @@ vaulted    no variable file is vault-encrypted whole: its names are unseen by ev
 broadcast  no config value mentions a whole channel (<!channel>, <!here>, <!everyone>):
            what the administrators must act on mentions their group
            (slack_admin_group_id, roles/slack_defaults), everyone else is told by DM.
+machines   no config value makes a list of hosts from groups but through machines
+           (plugins/filter/machines.py): an image being built is a host of its nodes'
+           groups with no address or facts of its own. tests/machines holds the roles and
+           playbooks to the same rule.
 shadow     no group or host has its variables in two places (all.yml beside all/, or
            all.yml beside all.yaml): Ansible reads one and drops the other without a
            word, so a whole file of settings can vanish when a directory appears.
@@ -957,6 +961,36 @@ def check_broadcast():
     return problems
 
 
+# A use of Ansible's groups: groups[NAME], groups.get(NAME), or every group's hosts
+# (map('extract', groups), groups.values()).
+GROUPS_USE = re.compile(r"""\bgroups(\[|\.get\(|\.values\(\))|extract', *groups\b""")
+# A membership test: `x in groups[...]`, `x not in groups[...]`, never a for loop's `in`.
+MEMBERSHIP = re.compile(r"(?<![\w.])(?:not )?in \(?$")
+FOR_IN = re.compile(r"\bfor [\w, ]+ in \(?$")
+
+
+def lists_a_group(line):
+    """Whether LINE makes a list of hosts from groups itself. A membership test does not:
+    an image is a member of its nodes' groups."""
+    return any(
+        FOR_IN.search(line[: m.start()]) or not MEMBERSHIP.search(line[: m.start()])
+        for m in GROUPS_USE.finditer(line)
+    )
+
+
+def check_machines():
+    problems = []
+    for label, tree, private in configs():
+        for rel in tree.files():
+            if rel.split("/", 1)[0] not in ("group_vars", "host_vars"):
+                continue
+            for number, line in enumerate((tree.text(rel) or "").splitlines(), 1):
+                if not line.lstrip().startswith("#") and lists_a_group(line):
+                    what = "make a list of hosts with groups | machines(...)"
+                    problems.append(found("machines", f"{label}/{rel}", number, what, private))
+    return problems
+
+
 # A setting a tool takes a Slack channel by: its ID is the recommended form (a rename then
 # breaks nothing), and a #name is only warned of (ADVISORY). The channels by purpose keep
 # their names for people to read (slack_channels) beside their IDs (slack_channel_ids).
@@ -1376,6 +1410,7 @@ CHECKS = {
     "vaulted": check_vaulted,
     "proxy-credentials": check_proxy_credentials,
     "broadcast": check_broadcast,
+    "machines": check_machines,
     "mapping-keys": check_mapping_keys,
     "reach": check_reach,
     "shadow": check_shadow,

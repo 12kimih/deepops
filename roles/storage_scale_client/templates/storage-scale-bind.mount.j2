@@ -14,6 +14,8 @@ Type=none
 # remote-fs.target, as the file systems it needs are. A local mount is wanted before
 # local-fs.target, early in boot, which the join unit's order makes a cycle.
 Options=bind,_netdev
+{% if not storage_scale_client_join | bool %}
 
 [Install]
 WantedBy=remote-fs.target
+{% endif %}

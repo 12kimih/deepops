@@ -1,0 +1,10 @@
+---
+# The peers a node image's run reads on localhost: its Warewulf server, which the image
+# play runs on as root and which may refuse root's own SSH (roles/internal_ca
+# vars/main.yml delegates by the same rule). They are read last: Ansible keeps a local
+# delegation's connection for the later items of a loop, which would then read this host
+# under another's name.
+_peer_read_here: >-
+  {{ groups | machines('warewulf-server') | intersect(peer_read_hosts)
+     if inventory_hostname in groups.get('warewulf-image', []) else [] }}
+_peer_read_order: "{{ peer_read_hosts | difference(_peer_read_here) + _peer_read_here }}"

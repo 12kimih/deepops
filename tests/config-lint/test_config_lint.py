@@ -89,6 +89,21 @@ class Broadcast(Configs):
         self.assertEqual(cl.check_broadcast(), [])
 
 
+class Machines(Configs):
+    def test_a_list_made_from_a_group_itself_is_reported(self):
+        """2026-12-16: a banner's links read each login's address, and the image being built
+        is a host of the logins' group without one: the build stopped near its end."""
+        loop = "x: >-\n  {%- for h in GROUP -%}{{ h }}{%- endfor -%}\n"
+        self.write("x: 1\n", loop.replace("GROUP", "groups['slurm-login']"))
+        self.assertEqual(cl.check_machines(), ["machines: config/group_vars/all.yml:2"])
+        self.write("x: 1\n", loop.replace("GROUP", "groups | machines('slurm-login')"))
+        self.assertEqual(cl.check_machines(), [])
+
+    def test_a_membership_test_passes(self):
+        self.write("x: \"{{ inventory_hostname in groups['slurm-login'] }}\"\n", "x: 1\n")
+        self.assertEqual(cl.check_machines(), [])
+
+
 class ClusterNames(Configs):
     """Every cluster goes by one scheme of names."""
 

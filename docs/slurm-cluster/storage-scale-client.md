@@ -173,9 +173,12 @@ reported, not stopped.
 Each host then mounts the trees where software expects them, from
 `storage_scale_client_binds`: a bind mount per path, as a mount unit of its own in the
 image as on a host, after the join unit (whose `storage_scale_client_join_mounts` must hold
-each source) and before Slurm and user logins. Each is a network mount (`_netdev`,
-wanted by `remote-fs.target`): a local mount unit is wanted early in boot, before the
-network the file systems need, and systemd would find an ordering cycle:
+each source) and before Slurm and user logins. The join unit starts them once the file
+systems are mounted: a bind needs the mount its source is in, and started by a target,
+systemd would try that mount before GPFS runs, from the line GPFS keeps in the `fstab` of
+a host with a disk, and give up on both. Without the join unit, `remote-fs.target` wants
+them. Each is a network mount (`_netdev`): a local one is ordered early in boot, before
+the network the file systems need, and systemd would find an ordering cycle:
 
 ```yaml
 storage_scale_client_binds:

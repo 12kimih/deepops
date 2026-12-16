@@ -127,6 +127,24 @@
         state: started
       when: sshd_os.socket | length == 0
 
+    # The unit starts after network.target, when the interfaces may have no address yet.
+    # sshd binds each ListenAddress once, at its start: one not there yet is skipped with
+    # an error in the log, the unit still "active", and the host then takes logins on the
+    # loopback alone until a restart. ssh.socket binds addresses that are not there yet
+    # (its FreeBind), so this is for the service.
+    - name: Start sshd once the addresses it listens on are there
+      systemd_dropin:
+        path: "{{ sshd_network_dropin }}"
+        content: "{{ _waits | ternary(_text, omit) }}"
+        state: "{{ _waits | ternary('present', 'absent') }}"
+      vars:
+        _waits: "{{ sshd_named_addresses | length > 0 }}"
+        _text: |
+          # Ansible managed (roles/sshd): sshd_settings names the addresses sshd listens on.
+          [Unit]
+          Wants=network-online.target
+          After=network-online.target
+
     - name: Keep the per-connection socket off at boot
       systemd_unit:
         name: "{{ sshd_os.inetd_socket }}"

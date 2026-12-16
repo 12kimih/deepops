@@ -28,26 +28,35 @@
   register: warewulf_configured
   failed_when: false
 
-- name: Read the settings and the overlays
+- name: Read the settings
   ansible.builtin.stat:
     path: "{{ item }}"
     checksum_algorithm: sha256
-  loop: >-
-    {{ [warewulf_conf_file, warewulf_nodes_file, '/etc/hosts', warewulf_hosts_template, _warewulf_file_caps_prescript]
-       + _warewulf_wait_dropins + _warewulf_host_key_templates
-       +([warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay ~ '/rootfs/etc/munge/munge.key'] if warewulf_slurm else [])
-       + [_warewulf_runtime_files_list]
-       + _warewulf_image_secret_files | map('regex_replace', '^', _warewulf_runtime_root) | list
-       + (_warewulf_account_templates | map(attribute='name')
-          | map('regex_replace', '^', _warewulf_account_template_dir ~ '/') | map('regex_replace', '$', '.ww') | list)
-       + warewulf_runtime_files | map(attribute='dest')
-         | map('regex_replace', '^', warewulf_overlay_dir ~ '/' ~ warewulf_runtime_overlay ~ '/rootfs') | list }}
+  loop: ["{{ warewulf_conf_file }}", "{{ warewulf_nodes_file }}", /etc/hosts]
   register: warewulf_settings_files
+
+# Every file, link and mode under the server's own overlays, so that nothing written
+# there has to be named here too for the nodes to get it.
+- name: Read the overlays
+  ansible.builtin.shell:
+    cmd: |
+      set -e
+      export LC_ALL=C
+      [ -d "$OVERLAYS" ] || exit 0
+      cd "$OVERLAYS"
+      { find . -printf '%p %y %m %U:%G %l\n' | sort
+        find . -type f -print0 | sort -z | xargs -0r sha256sum; } | sha256sum
+  environment:
+    OVERLAYS: "{{ warewulf_overlay_dir }}"
+  register: warewulf_overlay_files
+  changed_when: false
+  check_mode: false
 
 - name: Configure the services with the settings
   vars:
     warewulf_settings_digest: >-
-      {{ (warewulf_version ~ ' ' ~ warewulf_settings_files.results | map(attribute='stat.checksum', default='') | join(' ')) | hash('sha256') }}
+      {{ (warewulf_version ~ ' ' ~ warewulf_settings_files.results | map(attribute='stat.checksum', default='') | join(' ')
+          ~ ' ' ~ warewulf_overlay_files.stdout) | hash('sha256') }}
   when: (warewulf_configured.content | default('') | b64decode | trim) != warewulf_settings_digest
   block:
     - name: Configure DHCP, TFTP, NFS and SSH

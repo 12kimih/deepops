@@ -100,6 +100,12 @@ sshd_hostbased_kinds: [ed25519, ecdsa, rsa]
 # The last-resort accounts' keys: one file per account, root's (sshd_door_users,
 # sshd_door_keys), kept on every host whose roster has such an account and a key.
 sshd_last_resort_keys: "{{ sshd_door_users | length > 0 and sshd_door_keys | length > 0 }}"
+# The addresses sshd_settings names for sshd to listen on, beyond the wildcards and the
+# loopback, which are there from the start.
+sshd_named_addresses: >-
+  {{ [_sshd_settings.ListenAddress | default([])] | flatten | map('string')
+     | reject('match', '^(0\.0\.0\.0|\[?::\]?|\*|127\.|\[?::1\]?|localhost)') | list }}
+sshd_network_dropin: "/etc/systemd/system/{{ sshd_os.service }}.service.d/10-deepops-addresses.conf"
 # What this role writes, for its claim (roles/component_record tasks_from: claim). The
 # package's sshd_config and drop-ins are put back as shipped (edit: items, never
 # removed); the host-based files are written only for sshd_hostbased_group's members.
@@ -109,4 +115,5 @@ sshd_items: >-
      + (['file:' ~ sshd_hostbased_known_hosts, 'file:' ~ sshd_hostbased_equiv, 'file:' ~ sshd_hostbased_client_file]
         if sshd_hostbased_group | length > 0 else [])
      + (['dir:' ~ sshd_door_keys_dir] if sshd_last_resort_keys | bool else [])
+     + (['file:' ~ sshd_network_dropin] if sshd_named_addresses | length > 0 else [])
      + (['file:' ~ sshd_admins_only_banner] if sshd_admins_only | bool else []) }}

@@ -97,7 +97,7 @@ upstreams:
       - id: node-hosts
         text: 'The nodes'' /etc/hosts comes from the hosts overlay, whose template lists localhost, the server and the nodes it boots only; "a site overlay always takes precedence over a distribution overlay with the same name", and a template''s Include "reads content from the given file into the template", a file of the server.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/overlays/templates.rst
-        code: ["roles/warewulf/tasks/overlays.yml#Give the nodes the server's hosts file", roles/warewulf/vars/main.yml#warewulf_hosts_overlay, "roles/warewulf/tasks/services.yml#Read the settings and the overlays", playbooks/generic/hosts.yml#Set /etc/hosts]
+        code: ["roles/warewulf/tasks/overlays.yml#Give the nodes the server's hosts file", roles/warewulf/vars/main.yml#warewulf_hosts_overlay, "roles/warewulf/tasks/services.yml#Read the overlays", playbooks/generic/hosts.yml#Set /etc/hosts]
         verdict: conforms
       - id: host-overlay-key-scripts
         text: 'Every `wwctl configure` renders the whole host overlay onto the server, its /etc/profile.d/ssh_setup.sh and ssh_setup.csh too: at a login with no ~/.ssh/config and no ~/.ssh/cluster they make ~/.ssh/cluster with no passphrase (the first of warewulf.conf''s key types, comment "Warewulf Cluster key"), append its public key to ~/.ssh/authorized_keys, and write "Host *" with IdentityFile ~/.ssh/cluster and StrictHostKeyChecking=no to ~/.ssh/config. The role deletes both templates from its clone of the host overlay and removes what an earlier configure rendered (and its .wwbackup copies).'
@@ -135,7 +135,7 @@ upstreams:
       - id: dhcp-static
         text: '"Specifying template: static populates dhcpd.conf with static leases for each host, bypassing the DHCP range. (Run wwctl configure dhcp to update dhcpd.conf when nodes are added, removed, or changed.)" OpenHPC 4.2.1 sets the static template. The role runs configure dhcp whenever nodes.conf changes.'
         source: https://github.com/warewulf/warewulf/blob/v4.7.2/userdocs/server/configuration.rst
-        code: [roles/warewulf/defaults/main.yml#warewulf_dhcp_template, "roles/warewulf/tasks/services.yml#Read the settings and the overlays"]
+        code: [roles/warewulf/defaults/main.yml#warewulf_dhcp_template, "roles/warewulf/tasks/services.yml#Read the overlays"]
         verdict: conforms
       - id: nfs-separate
         text: '"nfs:enabled: Whether Warewulf should configure an NFS server on the cluster network. Set to false when not required or when managing NFS separately." The cluster''s NFS server is roles/nfs (or the site''s), and the nodes mount it through the profile''s fstab resources.'

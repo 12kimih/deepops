@@ -138,6 +138,7 @@ upstreams:
       - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-using_system_wide_cryptographic_policies", title: "RHEL 10: Using system-wide cryptographic policies", read: 2026-12-10}
       - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-customize_system_wide_cryptographic_policies", title: "RHEL 10: Customize system-wide cryptographic policies", read: 2026-12-10}
       - {url: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/secure-manage_system_wide_cryptographic_policies", title: "RHEL 10: Manage system-wide cryptographic policies", read: 2026-12-10}
+      - {url: "https://systemd.io/NETWORK_ONLINE/", title: "systemd: Running services after the network has been configured", read: 2026-12-16}
       - {url: "man:sshd_config(5)", title: "sshd_config(5), openssh-server 9.9p1-17.el9_9 (Rocky Linux 9.9) and 9.9p1-34.el10_3 (Rocky Linux 10.3)", read: 2026-12-10}
       - {url: "man:sshd(8)", title: "sshd(8), openssh-server 9.9p1 (Rocky Linux 9.9 and 10.3)", read: 2026-12-10}
       - {url: "man:sshd_selinux(8)", title: "sshd_selinux(8), selinux-policy 38.1.86 (Rocky Linux 9.9) and 42.1.27 (Rocky Linux 10.3)", read: 2026-12-10}
@@ -161,6 +162,11 @@ upstreams:
         text: 'Red Hat''s OpenSSH server procedures start from "The openssh-server package is installed" and "The sshd daemon is running on the server" (Securing networks 1.3); the client tools the role runs (ssh, ssh-keyscan) are openssh-clients, which the server does not require.'
         source: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/pdf/securing_networks/Red_Hat_Enterprise_Linux-9-Securing_networks-en-US.pdf"
         code: [roles/sshd/vars/main.yml#_sshd_os, roles/sshd/tasks/main.yml#Install the OpenSSH server, roles/sshd/tasks/main.yml#Run sshd from its service]
+        verdict: conforms
+      - id: el-addresses-at-boot
+        text: 'sshd.service is ordered After=network.target, which says nothing of addresses; network-online.target "usually means that all configured network devices are up and have an IP address assigned". sshd binds each ListenAddress once, at its start, and goes on without one it cannot bind, so a host that names its addresses orders the unit after network-online.target.'
+        source: "https://systemd.io/NETWORK_ONLINE/"
+        code: [roles/sshd/tasks/main.yml#Start sshd once the addresses it listens on are there, roles/sshd/vars/main.yml#sshd_named_addresses]
         verdict: conforms
       - id: el-host-keys
         text: '"OpenSSH creates RSA, ECDSA, and Ed25519 server host keys automatically if they are missing", through sshd-keygen@.service (Securing networks 1.6, Stronger key types): the service is started before sshd -t needs them.'

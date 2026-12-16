@@ -139,10 +139,10 @@
 # A live mount whose unit changed is left mounted under its users: the change takes at
 # the next boot (a host) or the next image (a node). Started too on a host (in an image
 # systemd_unit only enables), which needs its source there.
-- name: Enable the bind units
+- name: Start the bind units, from the join unit at boot where there is one
   systemd_unit:
     name: "{{ item.path | systemd_mount_unit }}"
-    enabled: true
+    enabled: "{{ not storage_scale_client_join | bool }}"
     state: started
     daemon_reload: "{{ storage_scale_client_bind_files is changed and not deepops_image_build | bool }}"
   loop: "{{ storage_scale_client_binds }}"

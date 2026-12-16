@@ -147,6 +147,20 @@ class PeerRead(Run):
         self.assertTrue(got["h1_interfaces"])  # named as hostvars names facts (no ansible_ prefix)
         self.assertIn("could not be read in this run", out)
 
+    def test_an_image_reads_its_server_without_ssh_and_the_others_as_they_are(self):
+        """2026-12-16: the image play runs on the server as root, and the server refuses
+        root's SSH: its addresses were left out of the image's ingress policy."""
+        with open(self.base / "inventory", "a") as out:
+            out.write("\n[warewulf-image]\nh1\n\n[warewulf-server]\nh0\n")
+        text = (self.base / "inventory").read_text()
+        h3 = next(line for line in text.splitlines() if line.startswith("h3 "))
+        (self.base / "inventory").write_text(
+            text.replace("[all]\n", "[all]\n" + h3.replace("h3 ", "h0 ", 1) + "\n")
+        )
+        for how in ({"facts": ["network"], "argv": []}, {"facts": [], "argv": ["hostname"]}):
+            got = self.result(self.ok(PEER_PLAY, **how))
+            self.assertEqual((got["done"], got["unread"]), (["h0", "h1"], ["h3"]), how)
+
     def test_the_plays_hosts_keep_their_own_facts(self):
         """A delegated setup in a run_once loop made every host of the play the last peer:
         nodes were given another node's network cards, and the fact cache its names."""
