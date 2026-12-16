@@ -476,7 +476,14 @@ def linker_touched(paths):
 
 
 # --- units ----------------------------------------------------------------------------
-UNIT_DIR = "/etc/systemd/system"
+# Where systemd reads a host's unit files (systemd.unit(5)): an administrator's, and the
+# packages' places, where a hand install may have put one no package owns.
+UNIT_DIRS = (
+    "/etc/systemd/system",
+    "/usr/local/lib/systemd/system",
+    "/usr/lib/systemd/system",
+    "/lib/systemd/system",
+)
 # What starts a service goes before it, or it could start the service again in between.
 STARTERS = (".socket", ".timer", ".path")
 UNIT_TYPES = (*STARTERS, ".service", ".mount", ".automount", ".swap", ".target", ".slice")
@@ -488,7 +495,7 @@ def units(paths):
     found = {
         os.path.basename(p)
         for p in paths
-        if os.path.dirname(p) == UNIT_DIR and p.endswith(UNIT_TYPES) and not os.path.islink(p)
+        if os.path.dirname(p) in UNIT_DIRS and p.endswith(UNIT_TYPES) and not os.path.islink(p)
     }
     return sorted(found, key=lambda unit: (not unit.endswith(STARTERS), unit))
 
@@ -593,7 +600,7 @@ def main():
         for path in sorted(every, key=len):
             if os.path.lexists(path):
                 remove(path, within.get(path, ()))
-        if running and any(p.startswith(UNIT_DIR + "/") for p in every):
+        if running and any(p.startswith(tuple(f"{d}/" for d in UNIT_DIRS)) for p in every):
             rc, _, err = deepops_command.run(module, ["systemctl", "daemon-reload"])
             if rc:
                 module.fail_json(msg=f"systemctl daemon-reload: {err.strip()}", changed=True)

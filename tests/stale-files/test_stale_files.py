@@ -217,7 +217,7 @@ class Evidence(unittest.TestCase):
 
     def test_a_hand_made_service_stops_before_its_file_goes_its_timer_first(self):
         # A unit file alone was removed: the program ran on and its enable link stayed.
-        with mock.patch.object(mod, "UNIT_DIR", str(self.tmp)):
+        with mock.patch.object(mod, "UNIT_DIRS", (str(self.tmp),)):
             paths = [
                 self.put("report.service"),
                 self.put("report.timer"),
@@ -251,6 +251,12 @@ class Evidence(unittest.TestCase):
             ran.clear()
             mod.retire_units(None, ["report.service"], running=False)  # an image's chroot
             self.assertEqual(ran, ["disable report.service"])
+
+    def test_a_unit_put_by_hand_among_the_packages_stops_before_it_goes(self):
+        """A hand install of 2024 had put its unit in /usr/lib/systemd/system."""
+        for d in ("/etc/systemd/system", "/usr/local/lib/systemd/system", "/usr/lib/systemd/system"):
+            self.assertEqual(mod.units([f"{d}/hand.service"]), ["hand.service"], d)
+        self.assertEqual(mod.units(["/usr/share/doc/hand.service"]), [])
 
     def test_a_service_that_will_not_stop_keeps_its_file(self):
         class Stop(Exception):
