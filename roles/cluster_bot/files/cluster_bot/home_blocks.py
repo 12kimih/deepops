@@ -31,11 +31,13 @@ def help_text(channel, group):
     tag = f"- 관리자 호출: {group} 태그\n" if group else ""
     lead = f"{group} " if group else ""
     return (
-        f"- 질문: {channel}에 메시지로\n- 추가 설명과 답변: **그 메시지의 스레드**\n" + tag + "\n예시\n```\n"
+        f"- 질문: {channel}에 메시지 작성\n- 추가 설명과 답변: **해당 메시지의 스레드**\n"
+        + tag
+        + "\n예시\n```\n"
         f"{lead}잡이 시작하자마자 끝납니다.\n"
         "- 잡 ID: 123456\n"
         "- 시각: 오늘 14:05\n"
-        "- 오류: (메시지를 그대로 붙여넣기)\n"
+        "- 오류: (오류 메시지 그대로 붙여넣기)\n"
         "- 시도한 방법: --mem을 늘려 다시 제출\n"
         "```"
     )
@@ -61,7 +63,7 @@ def home(login, muted, features, command, help_channel="", admin_group="", web=(
     if usage:
         blocks += [{"type": "divider"}, cards.title(USAGE_TITLE), *rich.blocks("\n".join(usage)),
                    rich.context(USAGE_NOTE)]  # fmt: skip
-    state = "받지 않음" if muted else "받음"
+    state = "꺼짐" if muted else "켜짐"
     commands_text = "\n\n".join(
         f"**{title}**\n{text}" for title, text in commands.groups(command, features, cluster)
     )
@@ -72,7 +74,7 @@ def home(login, muted, features, command, help_channel="", admin_group="", web=(
         # particle: the state goes there, the explanation in rich text of its own.
         rich.section(f"상태: **{state}**", accessory=button("알림 켜기" if muted else "알림 끄기", "home.notices",
                                                              "on" if muted else "off")),
-        *rich.blocks("- 대상: `--mail-type=END,FAIL` 지정 잡의 종료\n- 짧은 시간 안의 여러 알림: 한 메시지로 묶음"),
+        *rich.blocks("- 대상: `--mail-type=END,FAIL` 지정 잡의 종료\n- 연속 알림: 한 메시지로 묶어 전송"),
     ]  # fmt: skip
     if commands_text:
         blocks += [{"type": "divider"}, cards.title(COMMANDS_TITLE), *rich.blocks(commands_text)]

@@ -90,13 +90,13 @@ class Blocks(unittest.TestCase):
     def test_the_idle_rule_says_whether_a_cancel_is_active(self):
         """No notice before the cancel; it comes at the idle hours and is
         told after. On report or off the rule says where the person sees the jobs."""
-        self.assertEqual(blocks.idle_rule(self.ruled("gpu-idle")), "잡이 할당받은 GPU를 **2시간 동안 모두 쓰지 않으면** "
-                         "**자동으로 취소**하고 알려 드립니다. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
+        self.assertEqual(blocks.idle_rule(self.ruled("gpu-idle")), "할당받은 GPU를 한 장도 쓰지 않고 **2시간**이 지나면 잡을 "
+                         "**자동으로 취소**하고 알려 드립니다. 한 장이라도 쓰면 시간을 처음부터 다시 셉니다.\n")  # fmt: skip
         self.assertEqual(blocks.idle_figures(self.ruled("gpu-idle"))["cancel"], "2시간")
         for mode in ("report", "off"):
             said = blocks.idle_rule(dict(self.ruled("gpu-idle", cluster_cancel_idle_gpus=mode),
                                          commands={**DATA["commands"], **NobodyTold.USAGE}))  # fmt: skip
-            self.assertIn("**2시간**부터 `usage gpu`에 표시됩니다", said)
+            self.assertIn("**2시간**이 지나면 `usage gpu`에 표시됩니다", said)
             self.assertNotIn("취소", said)
             self.assertNotIn(
                 "cancel", blocks.idle_figures(self.ruled("gpu-idle", cluster_cancel_idle_gpus=mode))
@@ -120,11 +120,11 @@ class Blocks(unittest.TestCase):
         self.assertIn("**14일 뒤**", blocks.body(DATA, "rule:scratch-purge"))
         self.assertNotIn("사용률", blocks.body(DATA, "rule:scratch-purge"))
         filled = self.ruled("scratch-purge", scratch_space_purge_above_fill=0.8)
-        self.assertIn("사용률이 **80%**를 넘으면 **60일 동안", blocks.body(filled, "rule:scratch-purge"))
+        self.assertIn("사용률이 **80%**를 초과하면 **60일 동안", blocks.body(filled, "rule:scratch-purge"))
         self.assertEqual(blocks.body(filled, "rule:scratch-purge:fill"), "80%\n")
         ssh = blocks.body(DATA, "rule:ssh-rate")
-        self.assertIn("**10분 동안 새 SSH 접속을 100번**", ssh)
-        self.assertIn("**10분 동안 차단**", ssh)
+        self.assertIn("새 SSH 접속을 **10분에 100번** 넘게 열면", ssh)
+        self.assertIn("**10분 동안 새 접속이 차단**", ssh)
         self.assertIn("최대 60분", ssh)
         self.assertNotIn("미리", ssh, "no notice at the warning level")
         warn = blocks.body(dict(self.ruled("ssh-rate", ssh_rate_mode="warn"),
@@ -138,7 +138,7 @@ class Blocks(unittest.TestCase):
         self.assertIn("한도는 없습니다", blocks.body(DATA, "rule:queued-jobs"))
         unknown = dict(DATA, policy=dict(DATA["policy"], accounting_known=False))
         self.assertIn(
-            "`usage submit`으로 봅니다", blocks.body(unknown, "rule:queued-jobs"), "Slurm's caps alone"
+            "`usage submit`으로 확인합니다", blocks.body(unknown, "rule:queued-jobs"), "Slurm's caps alone"
         )
         for bad in ("rule:no-such", "rule:gpu-idle:values", "rule:queued-jobs:nope"):
             with self.assertRaises(SystemExit):
@@ -149,9 +149,9 @@ class Blocks(unittest.TestCase):
         are the register's, so a notice and the rules page cannot state two rules. The notice says the rule in few words (과다 점유, the time added up); so does the rules page, with no list of the cases nothing is
         cancelled."""
         on = blocks.body(DATA, "rule:io-heavy")
-        for part in ("`/home` 디스크를 쓴 시간 가운데", "최근 15분 평균 점유율이 **25% 이상**",
+        for part in ("`/home` 디스크 사용 시간 중", "최근 15분 평균 점유율이 **25% 이상**",
                      "응답이 **0.1초**보다 느린 컴퓨팅 노드가 **1대 이상**이면 **과다 점유**", "최근 **3시간**을 합산",
-                     "누적 **1시간**: 내 잡과 로그인 노드 프로세스 가운데 점유율이 큰 것부터, 내 점유율이 25% 미만",
+                     "누적 **1시간**: 내 잡과 로그인 노드 프로세스 중 점유율이 높은 것부터, 내 점유율이 25% 미만",
                      "자동으로 취소하고 알려 드립니다.",
                      "로그인 셸과 `tmux`처럼"):  # fmt: skip
             self.assertIn(part, on)
@@ -163,14 +163,14 @@ class Blocks(unittest.TestCase):
         self.assertEqual(blocks.body(site, "rule:io-heavy:spared"), "6.6%\n", "2026-12-09: never 7% for 6.6%")
         with_usage = {"commands": {**DATA["commands"], **NobodyTold.USAGE}}
         off = dict(self.ruled("io-heavy", slurm_usage_report_io_cancel_after_hours=0), **with_usage)
-        self.assertIn("`usage io`로 보실 수 있습니다", blocks.body(off, "rule:io-heavy"))
+        self.assertIn("`usage io`로 확인할 수 있습니다", blocks.body(off, "rule:io-heavy"))
         self.assertNotIn("DM", blocks.body(off, "rule:io-heavy"))
         self.assertNotIn("취소", blocks.body(off, "rule:io-heavy"))
         self.assertNotIn("누적", blocks.body(off, "rule:io-heavy"))
         # The page said login processes were cancelled while their switch
         # was on report; each switch says what is cancelled, none on report names it.
         jobs = self.ruled("io-heavy", slurm_usage_report_io_end_processes="report")
-        self.assertIn("**1시간**: 내 잡 가운데", blocks.body(jobs, "rule:io-heavy"))
+        self.assertIn("**1시간**: 내 잡 중", blocks.body(jobs, "rule:io-heavy"))
         self.assertNotIn("tmux", blocks.body(jobs, "rule:io-heavy"))
         self.assertEqual(blocks.body(jobs, "rule:io-heavy:targets"), "내 잡\n")
         neither = dict(self.ruled("io-heavy", slurm_usage_report_io_end_processes="report",
@@ -190,7 +190,7 @@ class Blocks(unittest.TestCase):
             io_slow_minutes=0,
         )
         text = blocks.body(dict(bare, storage={}), "rule:io-heavy")
-        self.assertIn("공유 스토리지 디스크를", text, "no measured filesystem named")
+        self.assertIn("공유 스토리지 디스크 사용 시간", text, "no measured filesystem named")
         self.assertIn("응답이 느린 컴퓨팅 노드", text, "no figure the register does not give")
         self.assertNotIn("평균", text)
 
@@ -212,7 +212,7 @@ class Blocks(unittest.TestCase):
                          "Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**입니다. 관리자에게 알립니다.\n")  # fmt: skip
         self.assertNotIn("관리자", said("gpu-outside-job"), "unsaid while the register does not say")
         self.assertEqual(said("container-outside-slurm", admins_after_seconds=0),
-                         "컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**입니다. 관리자에게 알립니다.\n")  # fmt: skip
+                         "컨테이너는 Slurm 잡 안에서만 실행하세요. 잡 밖의 컨테이너는 **금지**입니다. 관리자에게 알립니다.\n")  # fmt: skip
         listed = {
             "egress_policy_mode": "reject",
             "tunnel_programs": ["cloudflared", "ngrok", "frpc", "code tunnel"],
@@ -221,17 +221,23 @@ class Blocks(unittest.TestCase):
                          "cloudflared, ngrok, VS Code Tunnel 같은 터널 프로그램은 **금지**이며, 접속을 차단합니다. 본인과 관리자에게 "
                          "알립니다. Tailscale은 사용할 수 있습니다.\n")  # fmt: skip
         self.assertNotIn("Tailscale", said("tunnel", listed))
+        shares = [*listed["tunnel_programs"], "tailscale funnel", "tailscale routes"]
+        text = said(
+            "tunnel", {**listed, "tunnel_programs": shares, "tunnel_programs_allowed": ["tailscaled"]}
+        )
+        self.assertIn("다만 Tailscale로도 포트를 인터넷에 공개하는 기능(Funnel), 클러스터의 네트워크를", text)
+        self.assertNotIn("다만", said("tunnel", {**listed, "tunnel_programs": shares}))
         self.assertNotIn("차단", said("tunnel", {**listed, "egress_policy_mode": "audit"}))
         # Where the cluster ends what it forbids, the page says so.
         self.assertEqual(said("gpu-outside-job", {"cluster_end_gpu_processes": "enforce"}),
-                         "Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**이며, 발견하면 바로 자동 종료합니다. 본인에게 DM으로 알립니다.\n")  # fmt: skip
+                         "Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**이며, 발견 즉시 자동 종료합니다. 본인에게 DM으로 알립니다.\n")  # fmt: skip
         self.assertEqual(said("container-outside-slurm", {"cluster_remove_containers": "enforce"}),
-                         "컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**이며, 발견하면 바로 자동 "
-                         "삭제합니다(볼륨은 남습니다). 본인에게 DM으로 알립니다.\n")  # fmt: skip
-        self.assertIn("**금지**이며, 접속을 차단하고 실행하면 바로 자동 종료합니다.", said("tunnel", {**listed, "cluster_end_tunnels": "enforce"}))  # fmt: skip
+                         "컨테이너는 Slurm 잡 안에서만 실행하세요. 잡 밖의 컨테이너는 **금지**이며, 발견 즉시 자동 "
+                         "삭제합니다(볼륨은 유지). 본인에게 DM으로 알립니다.\n")  # fmt: skip
+        self.assertIn("**금지**이며, 접속을 차단하고 실행 즉시 자동 종료합니다.", said("tunnel", {**listed, "cluster_end_tunnels": "enforce"}))  # fmt: skip
         self.assertEqual(said("process-outside-job", {"cluster_end_processes_outside_jobs": "enforce"}),
-                         "컴퓨팅 노드에서는 Slurm 잡 안에서만 실행하세요. 컴퓨팅 노드에서 Slurm 잡 밖에서 실행하는 "
-                         "프로세스는(컨테이너 포함) **금지**이며, 발견하면 바로 자동 종료합니다. 본인에게 DM으로 알립니다.\n")  # fmt: skip
+                         "컴퓨팅 노드에서는 모든 프로세스를 Slurm 잡 안에서만 실행하세요. 잡 밖의 프로세스(컨테이너 "
+                         "포함)는 **금지**이며, 발견 즉시 자동 종료합니다. 본인에게 DM으로 알립니다.\n")  # fmt: skip
         for rule_id in blocks.FORBIDDEN:
             self.assertEqual(said(rule_id, active=False), "\n")
             self.assertEqual(blocks.body(DATA, f"rule:{rule_id}:forbids"), "금지\n")
@@ -252,15 +258,15 @@ class Blocks(unittest.TestCase):
             return blocks.body(data, "rule:login-leftovers")
 
         report = said()
-        self.assertIn("접속해서 쓰는 tmux나 screen 세션과 그 안의 모든 프로세스", report)
-        self.assertIn("**24시간** 지난 프로세스: 기록만 하고 아직 종료하지 않음", report)
-        self.assertIn("**30일** 동안 한 번도 접속(attach)하지 않았고", report)
+        self.assertIn("접속해서 쓰는 tmux, screen 세션과 그 안의 모든 프로세스", report)
+        self.assertIn("| 로그인 세션과 CPU 사용 없이 **24시간** | 기록만 함 |", report)
+        self.assertIn("| 접속(attach)과 CPU 사용 없이 **30일** |", report)
         self.assertNotIn("알립니다", report)
         enforced = said(login_leftovers_idle_mode="enforce", login_leftovers_zombie_mode="off")
-        self.assertIn("**24시간** 지난 프로세스: 자동 종료", enforced)
+        self.assertIn("| 로그인 세션과 CPU 사용 없이 **24시간** | 자동 종료 |", enforced)
         self.assertNotIn("좀비", enforced)
         self.assertIn("종료하면 본인에게 DM으로 알립니다.", enforced)
-        self.assertIn("종료는 알림 없이 이루어집니다.", said("none", login_leftovers_idle_mode="enforce"))
+        self.assertIn("알림 없이 종료합니다.", said("none", login_leftovers_idle_mode="enforce"))
 
     def test_the_ports_are_closed_only_where_the_cluster_closes_them(self):
         closed = dict(DATA, policy=dict(DATA["policy"], ports_closed=True))
@@ -273,12 +279,10 @@ class Blocks(unittest.TestCase):
 
     def test_outbound_ssh_says_the_rate_the_register_gives(self):
         text = blocks.body(DATA, "rule:outbound-connections")
-        self.assertIn("**1분에 20번** 넘게 열면, 넘는 접속은 거부되고 DM으로 알려 드립니다.", text)
+        self.assertIn("**1분에 20번** 넘게 열면, 초과한 접속은 거부되고 DM으로 알려 드립니다.", text)
         hourly = self.ruled("outbound-connections", egress_policy_connection_rate="100/hour")
         self.assertIn("**1시간에 100번**", blocks.body(hourly, "rule:outbound-connections"))
-        self.assertIn(
-            "넘는 접속은 거부되고 DM으로 알려 드립니다. 밖의 TCP 25번 포트로는 접속할 수 없습니다.\n", text
-        )
+        self.assertIn("모든 접속에 적용됩니다. 외부의 TCP 25번 포트로는 접속할 수 없습니다.\n", text)
         open_ = self.ruled("outbound-connections", egress_policy_denied_tcp_ports=[])
         self.assertNotIn("포트로는", blocks.body(open_, "rule:outbound-connections"))
         self.assertEqual(
@@ -306,7 +310,7 @@ class Blocks(unittest.TestCase):
     def test_each_login_has_its_own_temporary_folders_from_the_window(self):
         own = dict(DATA, login={"private_dirs": ["/tmp", "/var/tmp"]})
         self.assertIn(
-            "로그인 노드의 `/tmp`, `/var/tmp`는 사용자마다 따로 있습니다.",
+            "로그인 노드의 `/tmp`, `/var/tmp`는 사용자별로 분리되어 있습니다.",
             blocks.body(own, "login:private_dirs"),
         )
         self.assertNotIn("부터", blocks.body(own, "login:private_dirs"))
@@ -472,7 +476,7 @@ class Blocks(unittest.TestCase):
         self.assertNotIn(
             "보류", blocks.quota_section(dict(on, policy=dict(on["policy"], submit_holds_disk=False)))
         )
-        self.assertEqual(blocks.quota_each(on, "/home"), "한 사람에 10 TiB까지 쓰실 수 있고,\n")
+        self.assertEqual(blocks.quota_each(on, "/home"), "사용자당 10 TiB까지 쓸 수 있고,\n")
         dated = dict(on, dates={"limits_from": "2026-12-09"})
         self.assertIn(
             "**2026-12-09(수)부터** 한도에 도달하면", blocks.quota_section(dated), "told before they hold"
@@ -578,7 +582,7 @@ class Blocks(unittest.TestCase):
         )
         self.assertNotIn("공동작업", section)
         self.assertNotIn("공유 데이터", section)
-        self.assertIn("홈 탭에서 내 신청을 보실 수 있습니다", section)
+        self.assertIn("홈 탭에서 내 신청을 확인할 수 있습니다", section)
         with_folders = dict(bot, subcommands=[*bot["subcommands"], {"name": "project", "help": "p"}])
         self.assertIn(
             "내 신청과 공동작업 폴더를",
@@ -646,9 +650,9 @@ class Blocks(unittest.TestCase):
         data = dict(DATA, login={"cpus": 8, "memory_gib": 64, "tasks": 4096})
         self.assertEqual(
             blocks.login_limits(data),
-            "로그인 노드에서는 한 사람이 CPU 8개, 메모리 64 GiB, 프로세스 4,096개까지 쓸 수 있습니다.\n",
+            "로그인 노드에서는 사용자당 CPU 8개, 메모리 64 GiB, 프로세스 4,096개까지 쓸 수 있습니다.\n",
         )
-        self.assertIn("걸려 있지 않습니다", blocks.login_limits(dict(DATA, login={})))
+        self.assertIn("자원 한도는 없습니다", blocks.login_limits(dict(DATA, login={})))
 
     def test_the_shared_model_cache_is_read_by_name_never_as_hf_hub_cache(self):
         """The shared cache is writer-owned: a page telling people their HF_HUB_CACHE
@@ -656,8 +660,8 @@ class Blocks(unittest.TestCase):
         shared = dict(DATA, environment=[{"name": "SHARED_HF_HUB_CACHE", "login": "/srv/hub", "job": ""}])
         text = blocks.models(shared)
         self.assertIn("`/srv/hub`", text)
-        self.assertIn("`SHARED_HF_HUB_CACHE`가 그곳을 가리킵니다", text)
-        self.assertNotIn("`HF_HUB_CACHE`가 그곳을", text)
+        self.assertIn("`SHARED_HF_HUB_CACHE`로 쓸 수 있습니다", text)
+        self.assertNotIn(" `HF_HUB_CACHE`로 쓸", text)
         wrong = dict(DATA, environment=[{"name": "HF_HUB_CACHE", "login": "/srv/hub", "job": ""}])
         self.assertIn("캐시는 없습니다", blocks.models(wrong))
 
@@ -789,7 +793,7 @@ class FromTheData(unittest.TestCase):
         self.assertEqual(
             got.splitlines(),
             [
-                "| 파티션 | 최대 실행 시간 | 노드 | 노드당 GPU | 우선순위 단계 | 밀려날 수 있음 |",
+                "| 파티션 | 최대 실행 시간 | 노드 | 노드당 GPU | 우선순위 단계 | 선점될 수 있음 |",
                 "|---|---|---|---|---|---|",
                 "| `short` | 하루 | 4대 | - | 3 | 아니요 |",
                 "| `long` (기본) | 30일 | 4대 | - | 1 | 예 |",
@@ -804,7 +808,7 @@ class FromTheData(unittest.TestCase):
         # Partitions that name their QoS (AllowQos) show them; one that names none takes any.
         named = [dict(flat[0], qos=["fast", "slow"]), dict(flat[1], qos=[])]
         got = blocks.body(dict(self.data(), partitions=named), "partitions:table").splitlines()
-        self.assertEqual(got[0], "| 파티션 | 최대 실행 시간 | 노드 | 받는 QoS |")
+        self.assertEqual(got[0], "| 파티션 | 최대 실행 시간 | 노드 | 사용 가능한 QoS |")
         self.assertEqual(
             got[2:], ["| `short` | 하루 | 4대 | `fast`, `slow` |", "| `long` (기본) | 30일 | 4대 | 모두 |"]
         )
@@ -820,14 +824,14 @@ class FromTheData(unittest.TestCase):
         self.assertEqual(
             got,
             [
-                "| 파티션 | 노드 | 노드마다 CPU | 노드마다 메모리 | 노드마다 GPU |",
+                "| 파티션 | 노드 | 노드당 CPU | 노드당 메모리 | 노드당 GPU |",
                 "|---|---|---|---|---|",
                 "| `cpu` | 20대 | 112개 | 503 GiB | - |",
                 "| `big` | 2대 | 256개 | 2,015 GiB | A100 8장 |",
             ],
         )
         cpu_only = blocks.body(dict(self.data(), partitions=rows[:1]), "partitions:hardware").splitlines()[0]
-        self.assertEqual(cpu_only, "| 파티션 | 노드 | 노드마다 CPU | 노드마다 메모리 |")
+        self.assertEqual(cpu_only, "| 파티션 | 노드 | 노드당 CPU | 노드당 메모리 |")
         with self.assertRaises(ValueError):
             blocks.body(dict(self.data(), partitions=[dict(rows[0], cpus=0)]), "partitions:hardware")
 
@@ -855,13 +859,13 @@ class FromTheData(unittest.TestCase):
         self.assertEqual(
             got.splitlines(),
             [
-                "| QoS | 파티션 | 단계 | 밀어내는 QoS | 최대 실행 시간 | 한 사람의 CPU | 한 사람이 한 번에 | 받는 잡 |",
+                "| QoS | 파티션 | 단계 | 선점하는 QoS | 최대 실행 시간 | 사용자당 CPU | 사용자당 동시 실행 잡 | 대상 잡 |",
                 "|---|---|---|---|---|---|---|---|",
-                "| `fast` | `p` | 2 | `slow` | 하루 | 1,024개 | - | `--time`이 하루 이하인 CPU 잡 (`--time`을 적지 않은 잡 포함) |",
-                "| `slow` | `p` | 1 | 없음 | 파티션의 한도 | - | - | `--time`이 그보다 긴 CPU 잡 |",
-                "| `gpu` | `g` | 1 | 없음 | 하루 | - | - | GPU 파티션에서 `--qos`를 적지 않은 잡 |",
-                "| `top` | `g` | 2 | `gpu` | 하루 | - | `top`, `lab` 합쳐 1개 | `--qos=top`로 적은 잡 |",
-                "| `lab` | `g` | 2 | 없음 | 7일 | - | `top`, `lab` 합쳐 1개 | 허락된 사람이 `--qos=lab`로 적은 잡 |",
+                "| `fast` | `p` | 2 | `slow` | 하루 | 1,024개 | - | `--time`이 하루 이하인 CPU 잡 (`--time`을 지정하지 않은 잡 포함) |",
+                "| `slow` | `p` | 1 | 없음 | 파티션 한도 | - | - | `--time`이 하루보다 긴 CPU 잡 |",
+                "| `gpu` | `g` | 1 | 없음 | 하루 | - | - | `--qos`를 지정하지 않은 GPU 파티션의 잡 |",
+                "| `top` | `g` | 2 | `gpu` | 하루 | - | `top`, `lab` 합산 1개 | `--qos=top`를 지정한 잡 |",
+                "| `lab` | `g` | 2 | 없음 | 7일 | - | `top`, `lab` 합산 1개 | `--qos=lab`를 지정한 잡 (승인된 사용자만) |",
             ],
         )
         with self.assertRaises(ValueError):
@@ -932,12 +936,12 @@ class NobodyTold(unittest.TestCase):
             self.assertNotIn(medium, blocks.body(d, "service:notify"))
         self.assertEqual(
             blocks.body(d, "rule:gpu-idle"),
-            "잡이 할당받은 GPU를 **모두 쓰지 않으면** **2시간째에 알림 없이 자동으로 취소**합니다. "
-            "한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n",
+            "할당받은 GPU를 한 장도 쓰지 않고 **2시간**이 지나면 잡을 **알림 없이 자동으로 취소**합니다. "
+            "한 장이라도 쓰면 시간을 처음부터 다시 셉니다.\n",
         )
         self.assertIn("**14일 뒤**에 알림 없이 정리합니다", blocks.body(d, "rule:scratch-purge"))
         io = blocks.body(d, "rule:io-heavy")
-        self.assertIn("- 누적 **1시간**: 내 잡과 로그인 노드 프로세스 가운데 점유율이 큰 것부터", io)
+        self.assertIn("- 누적 **1시간**: 내 잡과 로그인 노드 프로세스 중 점유율이 높은 것부터", io)
         self.assertNotIn("- 누적 **15분**", io, "no notice step")
         self.assertIn("알림 없이 자동으로 취소합니다", io)
         self.assertEqual(blocks.body(d, "rule:outbound-connections").count("거부됩니다"), 1)
@@ -952,11 +956,11 @@ class NobodyTold(unittest.TestCase):
     def test_the_page_says_it_is_the_notice(self):
         said = blocks.body(self.data(), "service:notify")
         self.assertIn("**알림 없이**", said)
-        self.assertIn("이 규정 페이지가 안내입니다", said)
+        self.assertIn("이 페이지에서 기준을 확인해 두세요", said)
         self.assertEqual(
             blocks.body(DATA, "service:notify"),
             "규정에 따른 알림은 DM으로 보내 드립니다. "
-            "잡 취소와 프로세스 종료는 조건이 충족되면 바로 이루어지고, 알림은 그 뒤에 갑니다.\n",
+            "잡 취소와 프로세스 종료는 조건이 충족되는 즉시 진행하고, 알림은 그 뒤에 보냅니다.\n",
         )
         with self.assertRaises(ValueError):
             blocks.told(self.data())

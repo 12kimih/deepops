@@ -77,7 +77,7 @@ class Requests(unittest.TestCase):
     def test_only_an_owner_manages(self):
         out = self.ask("bob", "set", login="dave", role="members")
         self.assertEqual(out.status, "refused")
-        self.assertIn("소유자만", out.text)
+        self.assertIn("소유자만 할 수 있는 작업입니다", out.text)
 
     def test_joining_waits_for_an_owner(self):
         out = self.ask("dave", "join", role="members")

@@ -35,18 +35,11 @@ def role_name(role):
     return ROLE_NAMES.get(role, "없음") if role else "없음"
 
 
-def as_role(role):
-    """ROLE's name with the particle "(으)로" it takes: "멤버로", "없음으로"."""
-    name = role_name(role)
-    final = (ord(name[-1]) - 0xAC00) % 28 if "가" <= name[-1] <= "힣" else 0
-    return name + ("으로" if final not in (0, 8) else "로")  # 8: a final ㄹ takes 로
-
-
 class ProjectFeature(RosterFeature):
     def _project(self, name):
         proj = (self._document().get("projects") or {}).get(name)
         if proj is None:
-            raise Refused(f"{name} 공동작업 폴더가 없습니다")
+            raise Refused(f"없는 공동작업 폴더입니다: {name}")
         return proj
 
     def _role(self, proj, login):
@@ -56,29 +49,27 @@ class ProjectFeature(RosterFeature):
         op, name, who = req["op"], req["project"], req["user"]
         person = self._roster().get(who)
         if person is None or (person or {}).get("status") == "left":
-            raise Refused(f"{who}은(는) 명부의 활성 사용자가 아닙니다")
+            raise Refused(f"명부의 활성 사용자가 아닙니다: {who}")
         if op == "new":
             if not self.people.PROJECT_NAME.match(name):
-                raise Refused(
-                    "이름은 영문 소문자로 시작하고 영문 소문자, 숫자, - 만 쓸 수 있습니다 (2자에서 27자)"
-                )
+                raise Refused("이름은 영문 소문자로 시작하고 영문 소문자, 숫자, -만 쓸 수 있습니다 (2~27자)")
             if name in (self._document().get("projects") or {}):
-                raise Refused(f"{name} 공동작업 폴더가 이미 있습니다")
+                raise Refused(f"이미 있는 공동작업 폴더입니다: {name}")
             return "admin", ""
         proj = self._project(name)
         mine = self._role(proj, who)
         if op == "join":
             if mine:
-                raise Refused(f"이미 {name}의 {role_name(mine)}입니다")
+                raise Refused(f"이미 참여 중인 공동작업 폴더입니다: {name} (역할: {role_name(mine)})")
             if req["role"] not in ("members", "viewers"):
                 raise Refused("참여 요청은 멤버나 열람자로만 할 수 있습니다")
             return ("people", list(proj["owners"])), ""
         if op == "leave":
             if not mine:
-                raise Refused(f"{name}에 속해 있지 않습니다")
+                raise Refused(f"참여 중인 공동작업 폴더가 아닙니다: {name}")
             return "auto", ""
         if mine != "owners":
-            raise Refused(f"{name}의 소유자만 할 수 있습니다")
+            raise Refused(f"소유자만 할 수 있는 작업입니다: {name}")
         if op == "close":
             return "admin", ""
         if op not in ("set", "purpose"):
@@ -132,10 +123,11 @@ class ProjectFeature(RosterFeature):
         op, name = req["op"], req["project"]
         return {
             "new": f"새 공동작업 폴더 {name} ({'/scratch' if req.get('place') == 'scratch' else '/home'})",
-            "set": f"{name}: {req.get('login')}을(를) {as_role(req.get('role'))}",
+            "set": f"{name}: {req.get('login')} "
+            + (f"역할 지정 ({role_name(req['role'])})" if req.get("role") else "제외"),
             "join": f"{name} 참여 ({role_name(req.get('role'))})",
             "leave": f"{name}에서 나가기",
-            "purpose": f"{name} 설명 바꾸기",
+            "purpose": f"{name} 설명 변경",
             "close": f"{name} 닫기",
         }.get(op, f"{name} {op}")
 

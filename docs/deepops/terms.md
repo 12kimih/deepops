@@ -17,6 +17,11 @@ names:
 - `why`, and optionally `scope`: path prefixes the entry applies to (the bot's
   `roles/cluster_bot/`).
 
+The last entries refuse wording rather than a name: translationese that is nearly always
+wrong in these texts (`되어집니다`, `피할 수 없이`). How Korean is written here is
+[korean-style.md](korean-style.md), whose table marks what the glossary refuses; a phrase
+with a correct use (`~을 통해` for a route) stays in that guide and never becomes an entry.
+
 Under `titles`, `endings` refuses a sentence ending (-다, -요, -까, -죠) at the end of a
 title, and `exempt` lists files whose titles may be sentences, each with why. Today one:
 the user docs' troubleshooting page, whose headings are the readers' own questions

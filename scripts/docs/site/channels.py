@@ -54,9 +54,9 @@ CALENDAR = re.compile(r"(?:(Mon|Tue|Wed|Thu|Fri|Sat|Sun) +)?\*-\*-\* +(\d{2}):(\
 # What each of the status channel's reports holds (site.json reports); its message's title
 # is the code's (site.json report_titles), never typed here; {idle_job}: the glossary's.
 REPORTS = {
-    "usage": "누가 어떤 GPU를 쓰는지, 남은 GPU, {idle_job}",
-    "weekly": "지난 한 주 사용자별 GPU 시간과 GPU 유휴 시간",
-    "disk": "사용자별, 공간별 스토리지 사용량과 경고 수준 초과 사용자",
+    "usage": "GPU별 사용자, 남은 GPU, {idle_job}",
+    "weekly": "지난 한 주의 사용자별 GPU 시간과 GPU 유휴 시간",
+    "disk": "사용자별, 공간별 스토리지 사용량, 경고 수준 초과 사용자",
 }
 
 
@@ -113,9 +113,9 @@ def events(data, role):
     (site.json events.maintenance, the role of the channel they are said in)."""
     said = (data.get("events") or {}).get("maintenance")
     if said and said == role:
-        return "점검이 시작될 때와 끝날 때, 예정보다 길어질 때도 이 채널에서 알려 드립니다."
+        return "점검의 시작, 종료, 연장은 이 채널에서 알려 드립니다."
     if said and role == "announce":
-        return f"점검이 시작될 때와 끝날 때는 [[#{said}]]에서 알려 드립니다."
+        return f"점검의 시작과 종료는 [[#{said}]]에서 알려 드립니다."
     return ""
 
 
@@ -146,7 +146,7 @@ def fill(text, data, role=""):
             return blocks.rule_block(data, name.removeprefix("rule:")).strip()
         if name == "reports":
             idle = blocks.term(data, "idle_job")
-            return _table(("언제", "무엇"), [(when(data["reports"][k]), f"{data['report_titles'][k]}: {what.format(idle_job=idle)}")
+            return _table(("시각", "내용"), [(when(data["reports"][k]), f"{data['report_titles'][k]}: {what.format(idle_job=idle)}")
                                              for k, what in REPORTS.items()])  # fmt: skip
         if name == "reports:inline":
             return " | ".join(f"{when(data['reports'][k])} {data['report_titles'][k]}" for k in REPORTS)

@@ -51,7 +51,8 @@ Every guide, by what you want to do. New here? Start with the [main README](../R
 | [Private /tmp at login](slurm-cluster/login-private-dirs.md) | Each login's own `/tmp` |
 | [Login leftovers](slurm-cluster/login-leftovers.md) | What people leave running on a login node, kept or cleaned |
 | [Cluster bot](slurm-cluster/cluster-bot.md) | Requests in Slack |
-| [User docs site](deepops/docs-site.md) | The website a cluster's users read; [writing rules](deepops/docs-site-writing.md) and [glossary](deepops/terms.md) in Korean |
+| [User docs site](deepops/docs-site.md) | The website a cluster's users read; [writing rules](deepops/docs-site-writing.md) in Korean |
+| [Korean texts](deepops/korean-style.md) | How every Korean text is written (in Korean), and the [glossary](deepops/terms.md) its words come from |
 
 ## Slurm
 

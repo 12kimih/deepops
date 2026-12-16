@@ -116,17 +116,17 @@ class JoinFeature(RosterFeature):
     def decide(self, req):
         why = self.people.logins.problem(req["user"])  # the roster's one rule (plugins/filter/logins.py)
         if why:
-            raise Refused(f"아이디로 쓸 수 없는 이름입니다: {why}")
+            raise Refused(f"사용할 수 없는 아이디입니다: {why}")
         try:
             sshkeys.parse(req["key"])
         except sshkeys.Invalid as e:
             raise Refused(str(e)) from None
         taken = {self.people.logins.fold(str(n)): n for n in self._roster()}
         if self.people.logins.fold(req["user"]) in taken:  # Ab and ab: one user to Slurm and LDAP
-            raise Refused(f"{taken[self.people.logins.fold(req['user'])]}은(는) 이미 있는 아이디입니다")
+            raise Refused(f"이미 사용 중인 아이디입니다: {taken[self.people.logins.fold(req['user'])]}")
         accounts = self._accounts()
         if req["account"] not in accounts:
-            raise Refused(f"{req['account']} 팀이 없습니다")
+            raise Refused(f"없는 팀입니다: {req['account']}")
         return "admin", ""
 
     def apply(self, req):
@@ -163,9 +163,9 @@ class LeaveFeature(RosterFeature):
     def decide(self, req):
         person = self._roster().get(req["user"])
         if person is None:
-            raise Refused(f"{req['user']}은(는) 명부에 없습니다")
+            raise Refused(f"명부에 없는 아이디입니다: {req['user']}")
         if (person or {}).get("status") == "left":
-            raise Refused(f"{req['user']}은(는) 이미 정리된 계정입니다")
+            raise Refused(f"이미 정리된 계정입니다: {req['user']}")
         return "admin", ""
 
     def apply(self, req):

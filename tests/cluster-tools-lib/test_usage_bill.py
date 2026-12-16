@@ -209,7 +209,7 @@ class Report(unittest.TestCase):
     def test_sections_shares_and_the_change_since_before(self):
         m = self.model()
         self.assertEqual([s["title"] for s in m["sections"]],
-                         ["사용자별 CPU", "사용자별 GPU", "연구실별 CPU", "연구실별 GPU", "연구실별 통합 사용 비율"])  # fmt: skip
+                         ["사용자별 CPU", "사용자별 GPU", "연구실별 CPU", "연구실별 GPU", "연구실별 CPU, GPU 합산 사용 비율"])  # fmt: skip
         combined = m["sections"][-1]["rows"]
         self.assertEqual([r[0] for r in combined], ["lab-a", "lab-b", ub.UNASSIGNED])
         self.assertEqual(combined[0][2], 30 + 5 * 170)
@@ -251,7 +251,7 @@ class Report(unittest.TestCase):
         self.assertIn("&lt;b&gt;x&lt;/b&gt;", page)
         self.assertNotIn("<b>x</b>", page)
         self.assertIn("2026-11-10 ~ 2026-12-09", page)
-        self.assertNotIn("전기 대비", page)  # nothing before to compare with
+        self.assertNotIn("이전 기간 대비", page)  # nothing before to compare with
 
     def test_the_mail_holds_the_report_and_the_workbook(self):
         m = self.model()

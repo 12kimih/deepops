@@ -37,7 +37,7 @@ SUBCOMMANDS = (
     Sub(
         "unban",
         "unban",
-        "로그인 실패로 차단된 IP 주소의 차단 해제 신청",
+        "로그인 실패로 차단된 IP 주소 해제 신청",
         "ask to lift a ban after failed logins",
     ),
     Sub("project", "project", "공동작업 폴더 신청 (관리: 홈 탭)", "start a collaboration folder"),

@@ -862,9 +862,9 @@ class RulesActive(unittest.TestCase):
             {i: r["admins_alerts"] for i, r in rows.items() if r.get("admins_alerts")},
             {"gpu-outside-job": [{"alert": "GpuBusyWithoutJob", "after_seconds": 900,
                                   "about": "Slurm 잡 없이 사용 중인 GPU",
-                                  "person_only": "GPU 메모리만 잡고 있는 프로세스"}],
+                                  "person_only": "GPU 메모리만 점유한 프로세스"}],
              "outbound-connections": [{"alert": "EgressConnectionsRejected", "after_seconds": 0,
-                               "about": "외부 새 접속을 거부한 노드", "person_only": None}]},
+                               "about": "외부 새 접속이 거부된 노드", "person_only": None}]},
         )  # fmt: skip
 
     def test_an_alert_added_to_the_rule_files_with_its_pairing_is_all_it_takes(self):

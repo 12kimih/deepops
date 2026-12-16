@@ -17,7 +17,7 @@ sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/c
                 str(ROOT / "tests/lib"), str(Path(__file__).parent)]  # fmt: skip
 import restyle_cases  # noqa: E402
 from cluster_bot import data_blocks, remove, restyle  # noqa: E402
-from cluster_tools import cards, emoji, maintenance_window, rich, slack  # noqa: E402
+from cluster_tools import cards, emoji, maintenance_window, person_alerts, rich, slack, usage_report, vocab  # noqa: E402
 from fake_slack import FakeChannel  # noqa: E402
 
 # A disk card part as cards.part wrote it before 2026-11-30: the mark before the name.
@@ -326,8 +326,10 @@ class Rules(unittest.TestCase):
         moved = maintenance_window.move_text(
             start, start + 3600, [("/a", "/b")], {"cancel": ["1"], "pending": ["3"]}
         )
-        earlier = moved.replace("점검 뒤에는 옛 경로 없음", "점검 뒤 시작 시 옛 경로 없음").replace(
-            "대기 중인 잡:", "점검 전 시간 제한 종료 잡: 취소 없음\n- `2`, `4`\n대기 중인 잡:")  # fmt: skip
+        earlier = moved.replace("기존 경로:", "옛 경로:").replace(
+            "대기 중인 잡: 점검 시작 시 실행 중인 경우 취소, 점검 후 기존 경로 사용 불가",
+            "점검 전 시간 제한 종료 잡: 취소 없음\n- `2`, `4`\n"
+            "대기 중인 잡: 점검 시작 시 실행 중인 경우 취소, 점검 뒤 시작 시 옛 경로 없음")  # fmt: skip
         self.assertNotEqual(earlier, moved)
         for old, new in (
             ("`n2` 외부 SSH 새 접속 거부 중 (같은 주소로 연속 30번, 그 뒤 분당 20번 초과)",
@@ -342,6 +344,62 @@ class Rules(unittest.TestCase):
                 shown = "\n".join(filter(None, (rich.markdown(b) for b in m["blocks"])))
                 self.assertEqual((names, m["text"], shown), (["today's words"], new, new))
                 self.assertEqual(restyle.restyled(m)[1], [], "once")
+
+    def test_the_phrases_of_before_2026_12_16_read_as_the_code_writes_them(self):
+        """Each phrase that changed that day, in a DM's copy, a record or the help channel's
+        answer, becomes what the code writes, whatever a person typed around it."""
+        start = maintenance_window.when("2026-12-09T02:00")
+        cancelled = maintenance_window.cancelled_text(start, ["1", "2"])
+        login = {person_alerts.OUTCOME: person_alerts.ENDED}
+        for old, new in (
+            ("**기준**\n- GPU 유휴: 할당 GPU 모두 사용률 5% 이하로 2시간 넘게",
+             "**기준**\n- GPU 유휴: " + usage_report.idle_rule({"idle_util_threshold": 5, "idle_hours": 2})),
+            ("할당 GPU 모두 사용률 0%로 2.5시간 넘게",
+             usage_report.idle_rule({"idle_util_threshold": 0, "idle_hours": 2.5})),
+            ("배정 중지 중 (draining)", vocab.NODE_STATE_KO["draining"]),
+            ("배정 중지 (drain)", vocab.NODE_STATE_KO["drained"]),
+            (cancelled.replace("취소된 잡:", "취소한 잡:"), cancelled),
+            ("점검으로 취소될 잡", maintenance_window.NOTICE_TITLE),
+            ("점검으로 취소된 잡", maintenance_window.CANCELLED_TITLE),
+            ("점검으로 경로가 바뀔 잡", maintenance_window.MOVE_TITLE),
+            ("`n1` 로그인 메모리 한도 32G 도달로 프로세스 자동 종료",
+             "`n1` " + person_alerts._login({**login, person_alerts.LOGIN_MAX: 32 * 1024**3})),
+            ("`n1` 로그인 전체 메모리 한도 471G 도달로 프로세스 자동 종료",
+             "`n1` " + person_alerts._login({**login, person_alerts.PEOPLE_MAX: 471 * 1024**3})),
+            ("`n1` 로그인 메모리 한도 도달로 프로세스 자동 종료", "`n1` " + person_alerts._login(login)),
+            *((f"`n1` {was} `p` 자동 종료", f"`n1` {person_alerts.leftover_kind(kind)} `p` 자동 종료") for kind, was in (
+                ("former", "로그인 종료된 계정의 프로세스"),
+                ("stopped", "오래 멈춘(Ctrl-Z) 프로세스"),
+                ("ide", "접속 없는 에디터 서버"),
+                ("multiplexer", "오래 접속 없는 tmux/screen 세션"),
+                ("zombie", "부모가 회수하지 않은 좀비 프로세스"))),
+            ("kim: 새 계정 kim (lab): 요청 불가: kim은(는) 이미 있는 아이디입니다",
+             "kim: 새 계정 kim (lab): 요청 불가: 이미 사용 중인 아이디입니다: kim"),
+            ("kim: 새 계정 kim (lab): 요청 불가: RSA 키가 1024비트입니다: RSA 키는 3072비트 이상이어야 합니다 (ed25519 키도 됩니다)",
+             "kim: 새 계정 kim (lab): 요청 불가: RSA 키는 3072비트 이상이어야 합니다 (현재 1024비트). ed25519 키도 사용할 수 있습니다"),
+            ("kim: 공유 데이터 datasets/a_b (1G, https://x.example/a): 목적 없음: 요청 불가: /d/a_b은(는) 이미 있습니다 (요청: lee)",
+             "kim: 공유 데이터 datasets/a_b (1G, https://x.example/a): 용도 미기재: 요청 불가: 이미 있는 공유 데이터입니다: /d/a_b (신청자: lee)"),
+            ("kim: IP 203.0.113.7 차단 해제 (사유 없음): 요청 불가: 차단되지 않은 주소: 203.0.113.7",
+             "kim: IP 203.0.113.7 차단 해제 (사유 없음): 요청 불가: 차단되지 않은 IP 주소입니다: 203.0.113.7"),
+            ("kim: vision 참여 (멤버): 요청 불가: 이미 vision의 열람자입니다",
+             "kim: vision 참여 (멤버): 요청 불가: 이미 참여 중인 공동작업 폴더입니다: vision (역할: 열람자)"),
+            ("kim: vision: lee을(를) 멤버로: 승인 대기", "kim: vision: lee 역할 지정 (멤버): 승인 대기"),
+            ("kim: vision: lee을(를) 없음으로: 승인 대기", "kim: vision: lee 제외: 승인 대기"),
+            ("kim: vision 설명 바꾸기: 승인 대기", "kim: vision 설명 변경: 승인 대기"),
+            ("승인 대기 (관리자): 공유 데이터 d/x (예산 10T 중 3T 사용)",
+             "승인 대기 (관리자): 공유 데이터 d/x (공유 데이터 용량 10T 중 3T 사용)"),
+        ):  # fmt: skip
+            with self.subTest(old=old):
+                m, names = restyle.restyled(
+                    {"text": old, "blocks": rich.blocks(slack.escape(old) if old.startswith("kim") else old)}
+                )
+                self.assertEqual((names, m["text"]), (["today's words"], new))
+                today = rich.blocks(slack.escape(new) if old.startswith("kim") else new)
+                self.assertEqual(rich.read(m["blocks"]), rich.read(today), "the blocks say it too")
+                self.assertEqual(restyle.restyled(m)[1], [], "once")
+        # What a person typed is theirs: the phrase alone, outside the bot's answer, stays.
+        said = "kim: IP 203.0.113.7 차단 해제 (연구실 팀이 없습니다): 승인 대기"
+        self.assertEqual(restyle.restyled({"text": said, "blocks": rich.blocks(said)})[1], [])
 
     def test_a_place_the_disk_report_no_longer_shows_goes_from_its_earlier_cards(self):
         """A filesystem only counted (a login node's own disk) left the
@@ -369,9 +427,9 @@ class Rules(unittest.TestCase):
         )
         page = [*old_part("m1:/ 사용자별 사용량 (2명)", "```\na\n```"),
                 *old_part(f"m1:/ {disk_report.OTHERS_TITLE} (1개, 합계 1G)", "```\nroot\n```"),
-                cards.note(f"{disk_report.OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정"),
+                cards.note(f"{disk_report.OTHERS_TITLE}: root, 서비스 계정, 종료된 계정"),
                 *cards.part(cards.titled("per_user", "m1:/home"), "```\nb\n```"),
-                cards.note(f"{disk_report.OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정")]  # fmt: skip
+                cards.note(f"{disk_report.OTHERS_TITLE}: root, 서비스 계정, 종료된 계정")]  # fmt: skip
         m, _ = restyle.restyled({"text": f"{disk_report.TITLE} 자세히", "blocks": page}, ctx)
         self.assertEqual(
             m["blocks"], page[-2:], "the other place's table and its note stay, no divider first"

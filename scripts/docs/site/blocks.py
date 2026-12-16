@@ -122,7 +122,7 @@ Generators:
                   submit (policy.interactive_team_qos), or only asked to
   quota:section   the per-person disk limits (what happens at one, the warning, a table),
                   or that there are none: it appears when the cluster sets limits
-  quota:each:M    "한 사람에 5 TB까지 쓰실 수 있고, " for mount M, or nothing
+  quota:each:M    "사용자당 5 TB까지 쓸 수 있고, " for mount M, or nothing
   bot:section, bot:unban, bot:leave, bot:data, bot:project, bot:join, bot:unban_agents
                   the /<cluster> command's requests, or whom to ask while the cluster runs
                   no bot (site.json services.bot); bot:data and bot:project only with the
@@ -261,8 +261,8 @@ def partitions_table(data):
     tiers = len({r["tier"] for r in rows}) > 1
     preempt = any(r["preemptible"] is not None for r in rows)
     qos = any(r.get("qos") for r in rows)
-    heads = ["파티션", "최대 실행 시간", "노드"] + ["노드당 GPU"] * gpus + ["받는 QoS"] * qos
-    heads += ["우선순위 단계"] * tiers + ["밀려날 수 있음"] * preempt
+    heads = ["파티션", "최대 실행 시간", "노드"] + ["노드당 GPU"] * gpus + ["사용 가능한 QoS"] * qos
+    heads += ["우선순위 단계"] * tiers + ["선점될 수 있음"] * preempt
     lines = ["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
     for r in rows:
         cells = [
@@ -293,7 +293,7 @@ def partitions_hardware(data):
     if not rows or not any(r.get("cpus") for r in rows):
         raise ValueError("partitions give no hardware: the site's slurm.conf declares no node's CPUs")
     gpus = any(r["gpus"] for r in rows)
-    heads = ["파티션", "노드", "노드마다 CPU", "노드마다 메모리"] + ["노드마다 GPU"] * gpus
+    heads = ["파티션", "노드", "노드당 CPU", "노드당 메모리"] + ["노드당 GPU"] * gpus
     lines = ["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
     for r in rows:
         cells = [
@@ -309,19 +309,20 @@ def partitions_hardware(data):
     return "\n".join(lines) + "\n"
 
 
-def _qos_how(q):
-    """How a job gets QoS Q: by its time limit, as the GPU partitions' default, or named
-    with --qos (by the people it is granted to alone)."""
+def _qos_how(q, longest):
+    """How a job gets QoS Q: by its time limit (LONGEST: the longest one the other steps
+    take, in seconds), as the GPU partitions' default, or named with --qos (by the people
+    it is granted to alone)."""
     step = q["by_time"]
     if step and step["max_seconds"] is None:
-        return "`--time`이 그보다 긴 CPU 잡"
+        return f"`--time`이 {_span(longest)}보다 긴 CPU 잡" if longest else "CPU 잡"
     if step:
         return f"`--time`이 {_span(step['max_seconds'])} 이하인 CPU 잡" + (
-            " (`--time`을 적지 않은 잡 포함)" if step["first"] else ""
+            " (`--time`을 지정하지 않은 잡 포함)" if step["first"] else ""
         )
     if q["gpu_default"]:
-        return "GPU 파티션에서 `--qos`를 적지 않은 잡"
-    return ("허락된 사람이 " if q["own"] else "") + f"`--qos={q['name']}`로 적은 잡"
+        return "`--qos`를 지정하지 않은 GPU 파티션의 잡"
+    return f"`--qos={q['name']}`를 지정한 잡" + (" (승인된 사용자만)" if q["own"] else "")
 
 
 def qos_table(data):
@@ -335,8 +336,9 @@ def qos_table(data):
         )
     cpus = any(r["max_cpus_per_person"] is not None for r in rows)
     once = any(r["running_per_person"] for r in rows)
-    heads = ["QoS", "파티션", "단계", "밀어내는 QoS", "최대 실행 시간"] + ["한 사람의 CPU"] * cpus
-    heads += ["한 사람이 한 번에"] * once + ["받는 잡"]
+    longest = max((r["by_time"]["max_seconds"] or 0 for r in rows if r["by_time"]), default=0)
+    heads = ["QoS", "파티션", "단계", "선점하는 QoS", "최대 실행 시간"] + ["사용자당 CPU"] * cpus
+    heads += ["사용자당 동시 실행 잡"] * once + ["대상 잡"]
     lines = ["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
     for r in rows:
         cells = [
@@ -344,7 +346,7 @@ def qos_table(data):
             ", ".join(f"`{p}`" for p in r["partitions"]) or "-",
             str(r["tier"]),
             ", ".join(f"`{p}`" for p in r["preempt"]) or "없음",
-            _span(r["max_wall_seconds"]) if r["max_wall_seconds"] else "파티션의 한도",
+            _span(r["max_wall_seconds"]) if r["max_wall_seconds"] else "파티션 한도",
         ]
         if cpus:
             cells.append(f"{r['max_cpus_per_person']:,}개" if r["max_cpus_per_person"] is not None else "-")
@@ -356,10 +358,10 @@ def qos_table(data):
                     if not n
                     else f"{n}개"
                     if len(group) < 2
-                    else f"{', '.join(f'`{g}`' for g in group)} 합쳐 {n}개"
+                    else f"{', '.join(f'`{g}`' for g in group)} 합산 {n}개"
                 )
             )
-        cells.append(_qos_how(r))
+        cells.append(_qos_how(r, longest))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
@@ -397,6 +399,14 @@ def storage(data, mount, kind):
     raise SystemExit(f"unknown generated block: storage:{mount}:{kind}")
 
 
+def _queued_cap(cap):
+    """The cap on one person's queued and running jobs, as every page says it."""
+    return (
+        f"대기 중인 잡과 실행 중인 잡을 합쳐 사용자당 **{cap:,}개**까지 제출할 수 있습니다. "
+        "배열 잡은 태스크마다 1개로 셉니다."
+    )
+
+
 def submit_refusals(data):
     """The refusals the cluster's own limits give a submission, each a section: the cap on
     queued and running jobs (policy.max_submit_jobs), and with the submit holds the end of
@@ -405,18 +415,20 @@ def submit_refusals(data):
     out = []
     if p.get("max_submit_jobs"):
         out.append("### `Job violates accounting/QOS policy`\n\n"
-                   f"대기 중인 잡과 실행 중인 잡을 합쳐 한 사람이 **{p['max_submit_jobs']:,}개**까지 제출해 둘 수 있습니다. "
-                   "배열 잡은 작업 하나하나를 셉니다. 앞의 잡이 끝나거나 필요 없는 잡을 취소하면 다시 제출할 수 있습니다. "
-                   "내 잡 수는 `squeue --me -h -r | wc -l`로 봅니다.\n")  # fmt: skip
+                   f"제출 잡 한도를 초과했습니다. {_queued_cap(p['max_submit_jobs'])} "
+                   "앞의 잡이 끝나기를 기다리거나 필요 없는 잡을 취소한 뒤 다시 제출하세요. "
+                   "내 잡 수는 `squeue --me -h -r | wc -l`로 확인합니다.\n")  # fmt: skip
     if p.get("submit_holds"):
         out.append(f"### `{m['hold_ended']}`\n\n"
-                   "계정 종료일이 지나 새 잡을 낼 수 없습니다. 실행 중인 잡은 계속 실행되고, 로그인은 메시지에 적힌 날까지 남아 있으니 "
-                   "그 전에 파일을 옮겨 주세요. 종료일이 잘못되었다면 관리자에게 알려 주세요.\n")  # fmt: skip
+                   "계정 종료일이 지나 새 잡을 제출할 수 없습니다. 실행 중인 잡은 계속 실행됩니다. "
+                   "로그인은 메시지에 적힌 날까지 가능하니 그 전에 파일을 옮기세요. "
+                   "종료일이 잘못되었다면 관리자에게 알려 주세요.\n")  # fmt: skip
         if p.get("submit_holds_disk"):
             out.append(f"### `{m['hold_disk']}`\n\n"
-                       "메시지에 적힌 곳에서 용량이나 파일 수가 한도에 도달해, 공간을 비울 때까지 새 잡을 낼 수 없습니다. 그곳에는 쓰기도 실패합니다. "
-                       f"{command(data, 'usage:storage')}로 어디에 얼마나 쓰는지와 정리 후보 폴더를 보고 공간을 비우면, "
-                       "곧 다시 제출할 수 있습니다. 실행 중인 잡은 계속 실행됩니다.\n")  # fmt: skip
+                       "메시지에 적힌 공간의 용량이나 파일 수가 한도에 도달했습니다. 공간을 비울 때까지 이 공간에 쓸 수 없고 "
+                       "새 잡도 제출할 수 없습니다. 실행 중인 잡은 계속 실행됩니다. "
+                       f"{command(data, 'usage:storage')}로 사용량과 정리 후보 폴더를 확인하고 공간을 비우면 "
+                       "곧 다시 제출할 수 있습니다.\n")  # fmt: skip
     return "\n".join(out) or "\n"
 
 
@@ -479,16 +491,16 @@ def _span(seconds):
 # slurm.preempt_user_signal, PreemptParameters=send_user_signal): each form a page uses.
 PREEMPT_SIGNAL = {
     "now": {
-        True: "잡에 곧바로 `--signal`로 정한 신호가 옵니다. 정하지 않았으면 모든 프로세스에 **SIGTERM**이 옵니다.",
-        False: "잡의 모든 프로세스에 곧바로 **SIGTERM**이 옵니다.",
+        True: "선점되는 즉시 `--signal`로 지정한 신호가 전달됩니다. 지정하지 않았으면 모든 프로세스에 **SIGTERM**이 전달됩니다.",
+        False: "선점되는 즉시 잡의 모든 프로세스에 **SIGTERM**이 전달됩니다.",
     },
     "signal": {
-        True: "`--signal`로 정한 신호는 시간 만료가 다가올 때와 선점될 때 모두 옵니다. 선점 때는 `SIGTERM` 대신 그 신호가 곧바로 옵니다.",
-        False: "`--signal`로 정한 신호는 시간 만료가 다가올 때만 오고, 선점될 때는 오지 않습니다.",
+        True: "`--signal`로 지정한 신호는 시간 만료 전과 선점 시에 모두 전달됩니다. 선점 시에는 `SIGTERM` 대신 이 신호가 즉시 전달됩니다.",
+        False: "`--signal`로 지정한 신호는 시간 만료 전에만 전달되고, 선점 시에는 전달되지 않습니다.",
     },
     "cell": {
-        True: "곧바로 `--signal`로 정한 신호(없으면 `SIGTERM`), 유예 시간 뒤 종료",
-        False: "곧바로 `SIGTERM`, 유예 시간 뒤 종료",
+        True: "`--signal`로 지정한 신호(없으면 `SIGTERM`) 즉시 전달, 유예 시간 뒤 종료",
+        False: "`SIGTERM` 즉시 전달, 유예 시간 뒤 종료",
     },
 }
 
@@ -523,18 +535,14 @@ def idle_rule(data):
     r = rule(data, "gpu-idle")
     v = r["values"]
     if not r["active"]:
-        return f"{term(data, 'idle_job')}을 따로 알리거나 취소하지 않습니다.\n"
-    told = _hours(v["slurm_usage_report_idle_hours"])
-    again = "한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n"
+        return f"{term(data, 'idle_job')}은 따로 알리거나 취소하지 않습니다.\n"
+    idle = f"할당받은 GPU를 한 장도 쓰지 않고 **{_hours(v['slurm_usage_report_idle_hours'])}**이 지나면"
+    again = "한 장이라도 쓰면 시간을 처음부터 다시 셉니다.\n"
     if v.get("cluster_cancel_idle_gpus", "enforce") != "enforce":
-        return f"잡이 할당받은 GPU를 **모두 쓰지 않으면** **{told}**부터 {command(data, 'usage:gpu')}에 표시됩니다. {again}"
+        return f"{idle} {command(data, 'usage:gpu')}에 표시됩니다. {again}"
     if not tells(data):
-        return (
-            f"잡이 할당받은 GPU를 **모두 쓰지 않으면** **{told}째에 {UNTOLD} 자동으로 취소**합니다. {again}"
-        )
-    return (
-        f"잡이 할당받은 GPU를 **{told} 동안 모두 쓰지 않으면** **자동으로 취소**하고 알려 드립니다. {again}"
-    )
+        return f"{idle} 잡을 **{UNTOLD} 자동으로 취소**합니다. {again}"
+    return f"{idle} 잡을 **자동으로 취소**하고 알려 드립니다. {again}"
 
 
 def scratch_rule(data):
@@ -542,19 +550,17 @@ def scratch_rule(data):
     grace days; with a fill level, only while the space is fuller, unused longest first."""
     r = rule(data, "scratch-purge")
     if not r["active"]:
-        return "오래 쓰지 않은 파일을 자동으로 정리하지 않습니다.\n"
+        return "미사용 기간이 긴 파일도 자동으로 정리하지 않습니다.\n"
     v = r["values"]
     unused, fill = (
-        f"**{v['scratch_space_stale_days']}일 동안 아무도 읽거나 쓰지 않은 파일**",
+        f"**{v['scratch_space_stale_days']}일 동안 아무도 읽거나 쓰지 않은 파일**을",
         v.get("scratch_space_purge_above_fill"),
     )
-    which = (
-        f"사용률이 **{_percent(fill)}**를 넘으면 {unused}을 오래 쓰지 않은 것부터" if fill else f"{unused}은"
-    )
+    which = f"사용률이 **{_percent(fill)}**를 초과하면 {unused} 미사용 기간이 긴 것부터" if fill else unused
     if not tells(data):  # nobody told: listed, then removed the grace days later
         return (
-            f"{which} 정리 목록에 오르고 **{v['scratch_space_grace_days']}일 뒤**에 {UNTOLD} 정리합니다. "
-            f"그사이 읽거나 쓴 파일은 남습니다. 정리 예정 파일은 {command(data, 'usage:storage')}로 보실 수 있습니다.\n"
+            f"{which} 정리 목록에 올리고 **{v['scratch_space_grace_days']}일 뒤**에 {UNTOLD} 정리합니다. "
+            f"그사이 읽거나 쓴 파일은 남습니다. 정리 예정 파일은 {command(data, 'usage:storage')}로 확인할 수 있습니다.\n"
         )
     return (
         f"{which} {told(data)} 알려 드리고 **{v['scratch_space_grace_days']}일 뒤**에 정리합니다. "
@@ -573,17 +579,17 @@ def ssh_rate_rule(data):
     or warn, which only counts and shows). No notice comes at the warning level: the page says none."""
     r = rule(data, "ssh-rate")
     if not r["active"]:
-        return "새 SSH 접속의 빈도에 따로 한도는 없습니다.\n"
+        return "새 SSH 접속 빈도에 한도는 없습니다.\n"
     v = r["values"]
     text = (
-        f"한 사람이 **{v['ssh_rate_window_minutes']}분 동안 새 SSH 접속을 {count(v['ssh_rate_refuse_sessions'], '번')}** "
-        "넘게 열면"
+        f"한 사용자가 새 SSH 접속을 **{v['ssh_rate_window_minutes']}분에 "
+        f"{count(v['ssh_rate_refuse_sessions'], '번')}** 넘게 열면"
     )
     if v["ssh_rate_mode"] != "refuse":
-        return text + f" {command(data, 'usage:login-node')}에 표시됩니다. 접속은 막지 않습니다.\n"
+        return text + f" {command(data, 'usage:login-node')}에 표시됩니다. 접속은 계속할 수 있습니다.\n"
     return (
-        text + f" 새 접속이 **{v['ssh_rate_block_minutes']}분 동안 차단**됩니다. 차단 중에 계속 시도하면 "
-        f"최대 {v['ssh_rate_block_max_minutes']}분까지 늘어납니다. 열려 있는 접속은 유지됩니다.\n"
+        text + f" **{v['ssh_rate_block_minutes']}분 동안 새 접속이 차단**됩니다. 차단 중에 계속 시도하면 "
+        f"차단 시간이 최대 {v['ssh_rate_block_max_minutes']}분까지 늘어납니다. 이미 열린 접속은 유지됩니다.\n"
     )
 
 
@@ -592,13 +598,10 @@ def queued_rule(data):
     cap = data["policy"].get("max_submit_jobs")
     if not cap and data["policy"].get("accounting_known") is False:
         # Accounting deepops does not write: its caps are Slurm's, which usage submit reads.
-        return "한 사람이 제출해 둘 수 있는 잡 수의 한도는 `usage submit`으로 봅니다. 배열 잡은 작업 하나하나를 셉니다.\n"
+        return "제출 잡 한도는 `usage submit`으로 확인합니다. 배열 잡은 태스크마다 1개로 셉니다.\n"
     if not rule(data, "queued-jobs")["active"] or not cap:
-        return "한 사람이 제출해 둘 수 있는 잡 수에 따로 한도는 없습니다.\n"
-    return (
-        f"대기 중인 잡과 실행 중인 잡을 합쳐 한 사람이 **{cap:,}개**까지 제출해 둘 수 있습니다. "
-        "배열 잡은 작업 하나하나를 셉니다.\n"
-    )
+        return "제출 잡 수에 한도는 없습니다.\n"
+    return f"{_queued_cap(cap)}\n"
 
 
 def _percent(fraction):
@@ -671,7 +674,7 @@ def io_rule(data):
     guards only ever spare a job, so they are not listed."""
     r = rule(data, "io-heavy")
     if not r["active"]:
-        return "공유 스토리지의 I/O를 사용자별로 따로 알리거나 제한하지 않습니다.\n"
+        return "공유 스토리지 I/O는 사용자별로 알리거나 제한하지 않습니다.\n"
     f = io_figures(data)
     mounts = (
         ", ".join(f"`{m}`" for m in r["values"].get("io_mounts") or data.get("storage", {}))
@@ -680,15 +683,15 @@ def io_rule(data):
     over = f"최근 {f['over']} 평균 " if "over" in f else ""
     slow = f"**{f['slow']}**보다 느린" if "slow" in f else "느린"
     head = (
-        f"**I/O 점유율**은 {mounts} 디스크를 쓴 시간 가운데 내 잡과 로그인 노드 프로세스가 차지한 비율입니다. "
+        f"**I/O 점유율**은 {mounts} 디스크 사용 시간 중 내 잡과 로그인 노드 프로세스가 차지한 비율입니다. "
         f"{over}점유율이 **{f['share']} 이상**이고 {mounts} 응답이 {slow} 컴퓨팅 노드가 **{f['nodes']} 이상**이면 **과다 점유**입니다."
     )
     if "targets" not in f:  # no cancel, or each of its switches on report
-        return f"{head} 내 점유율과 과다 점유 시간은 {command(data, 'usage:io')}로 보실 수 있습니다.\n"
+        return f"{head} 내 점유율과 과다 점유 시간은 {command(data, 'usage:io')}로 확인할 수 있습니다.\n"
     how = "자동으로 취소하고 알려 드립니다" if tells(data) else f"{UNTOLD} 자동으로 취소합니다"
     return (
         f"{head} 과다 점유 시간은 최근 **{f['window']}**을 합산합니다.\n\n"
-        + f"- 누적 **{f['cancel']}**: {f['targets']} 가운데 점유율이 큰 것부터, 내 점유율이 {f['share']} 미만이 될 때까지 {how}."
+        + f"- 누적 **{f['cancel']}**: {f['targets']} 중 점유율이 높은 것부터, 내 점유율이 {f['share']} 미만이 될 때까지 {how}."
         + (
             " 로그인 셸과 `tmux`처럼 접속을 유지하는 프로세스는 제외합니다."
             if "프로세스" in f["targets"]
@@ -712,10 +715,9 @@ def outbound_connections_rule(data):
     then = f"거부되고 {told(data)} 알려 드립니다" if "notice" in r["action"] else "거부됩니다"
     ports = r["values"].get("egress_policy_denied_tcp_ports") or []
     return (
-        f"한 사람이 클러스터에서 밖의 같은 주소로 웹(HTTP, HTTPS) 말고 SSH를 비롯한 새 접속을 "
-        f"**{RATE_UNITS[unit]}에 {count_}번** 넘게 열면, "
-        f"넘는 접속은 {then}."
-        + (f" 밖의 TCP {', '.join(map(str, ports))}번 포트로는 접속할 수 없습니다." if ports else "")
+        f"한 사용자가 클러스터에서 외부의 같은 주소로 새 접속을 **{RATE_UNITS[unit]}에 {count_}번** 넘게 열면, "
+        f"초과한 접속은 {then}. 웹(HTTP, HTTPS)을 제외하고 SSH를 포함한 모든 접속에 적용됩니다."
+        + (f" 외부의 TCP {', '.join(map(str, ports))}번 포트로는 접속할 수 없습니다." if ports else "")
         + "\n"
     )
 
@@ -726,7 +728,7 @@ def idle_criterion(data):
     if not r["active"]:
         return "\n"
     level = r["values"].get("slurm_usage_report_idle_util_threshold", 0)
-    return f"GPU 사용률이 **{level:g}%{'' if level == 0 else ' 이하'}**이면 쓰지 않는 것으로 셉니다.\n"
+    return f"GPU 사용률이 **{level:g}%{'' if level == 0 else ' 이하'}**이면 유휴 상태로 봅니다.\n"
 
 
 def admins_after(entry):
@@ -780,7 +782,7 @@ def gpu_outside_rule(data):
     r = rule(data, "gpu-outside-job")
     if not r["active"]:
         return "\n"
-    done = ended(r, "cluster_end_gpu_processes", "발견하면 바로 자동 종료합니다")
+    done = ended(r, "cluster_end_gpu_processes", "발견 즉시 자동 종료합니다")
     return forbidden_rule(data, r, "Slurm 잡 밖에서 GPU를 쓰는 프로세스는", done) + "\n"
 
 
@@ -789,9 +791,9 @@ def outside_rule(data):
     r = rule(data, "process-outside-job")
     if not r["active"]:
         return "\n"
-    done = ended(r, "cluster_end_processes_outside_jobs", "발견하면 바로 자동 종료합니다")
-    said = forbidden_rule(data, r, "컴퓨팅 노드에서 Slurm 잡 밖에서 실행하는 프로세스는(컨테이너 포함)", done)
-    return f"컴퓨팅 노드에서는 Slurm 잡 안에서만 실행하세요. {said}\n"
+    done = ended(r, "cluster_end_processes_outside_jobs", "발견 즉시 자동 종료합니다")
+    said = forbidden_rule(data, r, "잡 밖의 프로세스(컨테이너 포함)는", done)
+    return f"컴퓨팅 노드에서는 모든 프로세스를 Slurm 잡 안에서만 실행하세요. {said}\n"
 
 
 def container_rule(data):
@@ -799,62 +801,74 @@ def container_rule(data):
     r = rule(data, "container-outside-slurm")
     if not r["active"]:
         return "\n"
-    done = ended(r, "cluster_remove_containers", "발견하면 바로 자동 삭제합니다(볼륨은 남습니다)")
+    done = ended(r, "cluster_remove_containers", "발견 즉시 자동 삭제합니다(볼륨은 유지)")
     said = forbidden_rule(data, r, "잡 밖의 컨테이너는", done)
-    return f"컨테이너는 Slurm 잡 안에서 실행하세요. {said}\n"
+    return f"컨테이너는 Slurm 잡 안에서만 실행하세요. {said}\n"
 
 
 # The kinds of the login leftover rule a page lists, in the register's order of the
-# settings (login_leftovers_<kind>_mode), each what it is, from the rule's values.
+# settings (login_leftovers_<kind>_mode), each what it is, the time after which it is
+# cleaned up, from the rule's values, and how.
 def _leftover_kinds(v):
-    hours = lambda name: _hours(float(v[name]))  # noqa: E731
+    after = lambda name, unit: _span(round(float(v[name]) * unit))  # noqa: E731
+    end = "자동 종료"
     return {
-        "idle": f"로그인 세션이 하나도 없고 tmux나 screen, 에디터 서버 밖에서 CPU를 쓰지 않은 채 **{hours('login_leftovers_idle_hours')}** 지난 프로세스",
-        "ide": f"에디터나 노트북 서버(VS Code, Cursor, JetBrains, Jupyter 등)로, 로그인 세션 없이 CPU를 쓰지 않은 채 **{hours('login_leftovers_ide_hours')}** 지난 것과 그 하위 프로세스",
-        "multiplexer": f"tmux나 screen 세션으로, **{_span(int(float(v['login_leftovers_multiplexer_days']) * 86400))}** 동안 한 번도 접속(attach)하지 않았고 그 안에서 CPU도 쓰지 않은 것",
-        "stopped": f"tmux나 screen, 에디터 서버 밖에서 Ctrl-Z로 멈춘 채 **{_span(int(float(v['login_leftovers_stopped_hours']) * 3600))}** 지난 프로세스",
-        "zombie": f"부모 프로세스가 **{_hours(float(v['login_leftovers_zombie_minutes']) / 60)}** 넘게 회수하지 않은 좀비 프로세스(부모에게 SIGCHLD 신호를 보냅니다)",
-        "former": "로그인 기간이 끝난 계정의 모든 프로세스",
+        "idle": ("tmux, screen, 에디터 서버에 속하지 않은 프로세스",
+                 f"로그인 세션과 CPU 사용 없이 **{_hours(float(v['login_leftovers_idle_hours']))}**", end),
+        "ide": ("에디터와 노트북 서버(VS Code, Cursor, JetBrains, Jupyter 등), 그 하위 프로세스",
+                f"로그인 세션과 CPU 사용 없이 **{_hours(float(v['login_leftovers_ide_hours']))}**", end),
+        "multiplexer": ("tmux, screen 세션",
+                        f"접속(attach)과 CPU 사용 없이 **{after('login_leftovers_multiplexer_days', 86400)}**", end),
+        "stopped": ("Ctrl-Z로 멈춘 프로세스(tmux, screen, 에디터 서버 제외)",
+                    f"멈춘 뒤 **{after('login_leftovers_stopped_hours', 3600)}**", end),
+        "zombie": ("부모 프로세스가 회수하지 않은 좀비 프로세스",
+                   f"**{after('login_leftovers_zombie_minutes', 60)}** 초과", "부모 프로세스에 SIGCHLD 신호 전송"),
+        "former": ("로그인 기간이 끝난 계정의 모든 프로세스", "-", end),
     }  # fmt: skip
 
 
 def leftovers_rule(data):
     """What people leave on a login node: what is kept (a multiplexer while it is used,
     a job's srun, an editor's server while its owner is logged in, whatever uses CPU),
-    then each kind the cluster runs, what it is and whether it is ended (enforce) or only
-    recorded (report); who hears of an end."""
+    then a table of each kind the cluster runs: what it is, after how long, and whether it
+    is ended (enforce) or only recorded (report); who hears of an end."""
     r = rule(data, "login-leftovers")
     if not r["active"]:
         return "\n"
     v = r["values"]
     cpu = f"{float(v.get('login_leftovers_cpu_percent', 1)):g}"
     kept = (
-        "로그인 노드에 남겨 둔 프로세스 가운데 쓰지 않는 것만 정리합니다. 이런 작업은 그대로 둡니다: "
-        "접속해서 쓰는 tmux나 screen 세션과 그 안의 모든 프로세스, 잡을 기다리는 `srun`이나 `salloc`, "
-        "로그인해 있는 동안의 에디터 서버, CPU를 쓰는 프로세스. "
-        f"CPU를 쓰지 않는다는 것은 그 프로세스와 하위 프로세스가 함께 코어 하나의 {cpu}% 미만을 계속 썼다는 뜻입니다.\n"
+        "로그인 노드에 남은 프로세스 중 쓰지 않는 것만 정리합니다. 아래 프로세스는 정리하지 않습니다.\n\n"
+        "- 접속해서 쓰는 tmux, screen 세션과 그 안의 모든 프로세스\n"
+        "- 잡을 기다리는 `srun`, `salloc`\n"
+        "- 로그인 중인 사용자의 에디터 서버\n"
+        f"- CPU를 쓰는 프로세스(하위 프로세스까지 합쳐 코어 하나의 {cpu}% 이상)\n\n"
+        "| 정리 대상 | 기준 | 조치 |\n|---|---|---|\n"
     )
-    lines = []
-    for kind, what in _leftover_kinds(v).items():
+    rows, ends = [], False
+    for kind, (what, limit, done) in _leftover_kinds(v).items():
         mode = v.get(f"login_leftovers_{kind}_mode", "report")
         if mode == "off":
             continue
-        done = "자동 종료" if kind != "zombie" else "자동 정리"
-        lines.append(f"- {what}: {done if mode == 'enforce' else '기록만 하고 아직 종료하지 않음'}")
-    ends = any(v.get(f"login_leftovers_{k}_mode") == "enforce" for k in _leftover_kinds(v))
+        ends = ends or mode == "enforce"
+        rows.append(f"| {what} | {limit} | {done if mode == 'enforce' else '기록만 함'} |\n")
     after = ""
     if ends:
-        after = (
-            f"종료하면 본인에게 {told(data)} 알립니다." if tells(data) else f"종료는 {UNTOLD} 이루어집니다."
-        )
-        after = f"\n{after} 무엇이 해당하는지는 {command(data, 'usage')}로 확인할 수 있습니다.\n"
-    return kept + "\n" + "\n".join(lines) + "\n" + after
+        after = f"종료하면 본인에게 {told(data)} 알립니다." if tells(data) else f"{UNTOLD} 종료합니다."
+        after = f"\n{after} 정리 대상인 내 프로세스는 {command(data, 'usage')}로 확인할 수 있습니다.\n"
+    return kept + "".join(rows) + after
 
 
 # The tunnel programs a page names, by the program the register lists, and each the site
 # may allow, with its particle.
 TUNNELS = {"cloudflared": "cloudflared", "ngrok": "ngrok", "code tunnel": "VS Code Tunnel"}
 TUNNELS_ALLOWED = {"tailscaled": "Tailscale은", "zerotier-one": "ZeroTier는"}
+# What a program the site allows still may not do, each a program of the list of its own
+# (cluster_tools.egress_metrics SHARES).
+TUNNEL_SHARES = {
+    "tailscale funnel": "포트를 인터넷에 공개하는 기능(Funnel)",
+    "tailscale routes": "클러스터의 네트워크를 다른 기기와 나누는 설정(서브넷 라우터, 출구 노드)",
+}
 
 
 def tunnel_rule(data):
@@ -868,12 +882,18 @@ def tunnel_rule(data):
     names = ", ".join(TUNNELS[p] for p in v.get("tunnel_programs", ()) if p in TUNNELS)
     like = f"{names} 같은 " if names else ""
     blocked = v.get("egress_policy_mode") == "reject"
-    done = ended(r, "cluster_end_tunnels", "실행하면 바로 자동 종료합니다")
+    done = ended(r, "cluster_end_tunnels", "실행 즉시 자동 종료합니다")
     if blocked:
         done = f"접속을 차단하고 {done}" if done else "접속을 차단합니다"
-    usable = "".join(
-        f" {TUNNELS_ALLOWED[p]} 사용할 수 있습니다." for p in v.get("tunnel_programs_allowed", ())
-    )
+    allowed = v.get("tunnel_programs_allowed", ())
+    usable = "".join(f" {TUNNELS_ALLOWED[p]} 사용할 수 있습니다." for p in allowed if p in TUNNELS_ALLOWED)
+    shares = [
+        said
+        for p, said in TUNNEL_SHARES.items()
+        if "tailscaled" in allowed and p in v.get("tunnel_programs", ()) and p not in allowed
+    ]
+    if shares:
+        usable += f" 다만 Tailscale로도 {', '.join(shares)}은 **금지**입니다."
     return f"{forbidden_rule(data, r, f'{like}터널 프로그램은', done)}{usable}\n"
 
 
@@ -960,22 +980,22 @@ def count(n, unit="개"):
 # title where its form differs by cluster (grafana_dashboard_forms).
 # tests/docs-site/test_blocks.py holds every form of every exported uid to a line.
 DASHBOARDS = {
-    "slurm-gpu-allocation": "지금 GPU마다 누가 어떤 잡으로 쓰는지(**Allocations now**), 잡별 GPU 사용률과 메모리, "
-    "사용자별, 팀별 할당. 내 잡이 실행 중인 노드와 GPU를 여기서 찾습니다.",
-    "gpu-nodes": "GPU 노드 한 대의 GPU(사용률, 메모리, 온도, 전력)와 CPU, 메모리, 디스크, 네트워크. "
-    "위쪽의 **hostname**에서 노드를 고릅니다.",
-    "slurm-scheduler": "클러스터 전체의 노드 상태, 쓰고 있는 CPU와 GPU, 실행 중인 잡과 대기 중인 잡.",
-    "storage-person": "한 사람의 파일시스템별 사용량과 파일 수(경고 수준과 한도), 정리 후보 폴더, 내 잡과 로그인의 I/O를 "
-    "시간에 따라 봅니다. {usage_storage}가 보여 주는 값입니다. 위쪽의 **user**에서 사람을 고릅니다.",
+    "slurm-gpu-allocation": "GPU별 현재 사용자와 잡(**Allocations now**), 잡별 GPU 사용률과 메모리, "
+    "사용자별, 팀별 할당. 내 잡이 실행 중인 노드와 GPU도 여기서 확인합니다.",
+    "gpu-nodes": "GPU 노드 한 대의 GPU(사용률, 메모리, 온도, 전력), CPU, 메모리, 디스크, 네트워크. "
+    "노드는 위쪽의 **hostname**에서 선택합니다.",
+    "slurm-scheduler": "클러스터 전체의 노드 상태, 사용 중인 CPU와 GPU, 실행 중인 잡과 대기 중인 잡.",
+    "storage-person": "사용자 한 명의 파일시스템별 사용량과 파일 수(경고 수준과 한도), 정리 후보 폴더, 잡과 로그인의 "
+    "I/O 추이. {usage_storage}와 같은 값입니다. 사용자는 위쪽의 **user**에서 선택합니다.",
     "storage-io": {
-        "NFS and disks": "공유 스토리지(NFS)를 노드마다 얼마나 읽고 쓰는지와 그 뒤 디스크의 시간을 누가 쓰는지: "
-        "노드별, 사용자별, 잡별(**Top jobs by disk time (estimated)**).",
-        "Disks": "각 노드의 디스크를 누가 얼마나 읽고 쓰는지: 잡 밖의 로그인별, 그리고 I/O를 기다리는 시간.",
+        "NFS and disks": "공유 스토리지(NFS)의 노드별 읽기와 쓰기, 디스크 시간의 노드별, 사용자별, 잡별 "
+        "점유(**Top jobs by disk time (estimated)**).",
+        "Disks": "노드별 디스크의 사용자별 읽기와 쓰기(Slurm 잡 밖의 로그인), I/O 대기 시간.",
     },
-    "shared-filesystems": "공유 파일시스템(NFS, Storage Scale)에서 잡별, 사용자별, 노드별로 얼마나 읽고 쓰는지와 "
-    "파일을 열고 찾고 만드는 작업 수, 그 작업이 걸린 시간. 위쪽의 **Filesystem**에서 파일시스템을 고릅니다.",
-    "node-exporter-hosts": "모든 호스트의 자세한 수치(CPU, 메모리, 디스크, 네트워크). 위쪽의 **nodename**에서 "
-    "호스트를 고릅니다.",
+    "shared-filesystems": "공유 파일시스템(NFS, Storage Scale)의 잡별, 사용자별, 노드별 읽기와 쓰기, "
+    "파일 열기, 조회, 생성 횟수와 소요 시간. 파일시스템은 위쪽의 **Filesystem**에서 선택합니다.",
+    "node-exporter-hosts": "모든 호스트의 자세한 수치(CPU, 메모리, 디스크, 네트워크). 호스트는 위쪽의 "
+    "**nodename**에서 선택합니다.",
 }
 
 
@@ -1013,8 +1033,8 @@ def service(data, name):
         ways = " 또는 ".join(DASHBOARD_LOGIN[way] for way in svc.get("dashboard_login", []))
         if svc["dashboard"] and ways:
             return (
-                f"대시보드(Grafana)는 브라우저에서 {ways}으로 로그인해 여실 수 있습니다. "
-                "주소는 계정을 받을 때 함께 알려 드립니다.\n"
+                f"대시보드(Grafana)는 브라우저에서 {ways}으로 로그인해 이용합니다. "
+                "주소는 계정을 발급할 때 알려 드립니다.\n"
             )
         if svc["dashboard"]:
             return "대시보드 주소는 관리자에게 문의해 주세요.\n"
@@ -1022,23 +1042,23 @@ def service(data, name):
     if name == "job_notices":
         # A job notice is a person's notice: none where the cluster tells nobody.
         if not svc["job_notices"] or not tells(data):
-            return "잡에 `--mail-type`을 적어도 알림은 보내지 않습니다.\n"
-        mute = " 받지 않으려면 봇의 홈 탭에서 끄실 수 있습니다." if svc["bot"] else ""
+            return "`--mail-type`을 지정해도 잡 알림은 보내지 않습니다.\n"
+        mute = " 알림은 봇의 홈 탭에서 끌 수 있습니다." if svc["bot"] else ""
         return (
-            "잡에 `--mail-type=END,FAIL`(또는 `BEGIN`, `ALL` 등)을 적으면 그 일이 생길 때 잡의 소유자에게 "
+            "잡에 `--mail-type=END,FAIL`(또는 `BEGIN`, `ALL` 등)을 지정하면 잡이 그 상태가 될 때 잡의 소유자에게 "
             f"{told(data)} 알려 드립니다. `--mail-user`는 필요 없습니다. "
-            f"짧은 사이에 생긴 알림은 한 메시지로 모아 드립니다.{mute}\n"
+            f"짧은 시간에 여러 번 생긴 알림은 한 메시지로 묶어 보냅니다.{mute}\n"
         )
     if name == "notify":
         if not tells(data):
             return (
-                "규정에 따른 자동 조치(잡 취소, 프로세스 종료, 파일 정리, 접속 차단)는 **알림 없이** 이루어집니다. "
-                "미리 알려 드리지 않으니, 이 규정 페이지가 안내입니다. "
-                f"내 현황은 {command(data, 'usage')}로 보실 수 있습니다.\n"
+                "규정에 따른 자동 조치(잡 취소, 프로세스 종료, 파일 정리, 접속 차단)는 **알림 없이** 진행합니다. "
+                "미리 알려 드리지 않으니 이 페이지에서 기준을 확인해 두세요. "
+                f"내 현황은 {command(data, 'usage')}로 확인할 수 있습니다.\n"
             )
         return (
             f"규정에 따른 알림은 {told(data)} 보내 드립니다. "
-            "잡 취소와 프로세스 종료는 조건이 충족되면 바로 이루어지고, 알림은 그 뒤에 갑니다.\n"
+            "잡 취소와 프로세스 종료는 조건이 충족되는 즉시 진행하고, 알림은 그 뒤에 보냅니다.\n"
         )
     raise SystemExit(f"unknown generated block: service:{name}")
 
@@ -1055,9 +1075,9 @@ def sessions_rule(data):
     if data["policy"]["interactive_team_qos"]:
         return (
             "`srun`, `salloc`으로 여는 GPU 세션은 기본 QoS로 시작할 수 없습니다. "
-            "팀 QoS(`--qos=<팀 QoS>`)로 시작합니다.\n"
+            "팀 QoS(`--qos=<팀 QoS>`)를 지정하세요.\n"
         )
-    return "`srun`, `salloc`으로 여는 GPU 세션은 팀 QoS(`--qos=<팀 QoS>`)로 실행해 주세요.\n"
+    return "`srun`, `salloc`으로 여는 GPU 세션에는 팀 QoS(`--qos=<팀 QoS>`)를 지정하세요.\n"
 
 
 def login_parts(data):
@@ -1074,8 +1094,8 @@ def login_limits(data):
     """The login nodes' per-person limits as a sentence (site.json login), or that none is set."""
     parts = login_parts(data)
     if not parts:
-        return "로그인 노드에는 사용자별 자원 한도가 따로 걸려 있지 않습니다.\n"
-    return f"로그인 노드에서는 한 사람이 {', '.join(parts)}까지 쓸 수 있습니다.\n"
+        return "로그인 노드에 사용자별 자원 한도는 없습니다.\n"
+    return f"로그인 노드에서는 사용자당 {', '.join(parts)}까지 쓸 수 있습니다.\n"
 
 
 # The schedule's window whose work gives each login its own temporary folders
@@ -1094,7 +1114,7 @@ def login_private_dirs(data):
     span = data.get("windows", {}).get(PRIVATE_DIRS_WINDOW)
     start = f"**{moment(span['start'])}부터** " if span else ""
     names = ", ".join(f"`{d}`" for d in dirs)
-    return f"{start}로그인 노드의 {names}는 사용자마다 따로 있습니다. 서로의 파일은 보이지 않습니다.\n"
+    return f"{start}로그인 노드의 {names}는 사용자별로 분리되어 있습니다. 다른 사용자의 파일은 보이지 않습니다.\n"
 
 
 def table(header, rows):
@@ -1182,9 +1202,9 @@ def quota_section(data):
     q, p = data["quota"], data["policy"]
     if not q:
         if notify(data) != "slack":  # the disk report is the status channel's
-            return f"사람마다 정해진 스토리지 한도는 없습니다. 사용량은 {command(data, 'usage:storage')}로 보실 수 있습니다.\n"
+            return f"사용자별 스토리지 한도는 없습니다. 사용량은 {command(data, 'usage:storage')}로 확인할 수 있습니다.\n"
         return (
-            "사람마다 정해진 스토리지 한도는 없습니다. 사용량은 Slack의 스토리지 사용 현황"
+            "사용자별 스토리지 한도는 없습니다. 사용량은 Slack의 스토리지 사용 현황"
             f"({report_when(data, 'disk')})으로 알려 드립니다.\n"
         )
     start = since(data, "limits_from")
@@ -1193,7 +1213,7 @@ def quota_section(data):
     lead = f"{start}한도에 도달하면 그 공간에 {at}. 사용량이 한도 아래로 내려가면 바로 풀립니다.\n\n"
     if not any(v["inode_hard"] for v in q.values()):  # sizes alone (a GPFS fileset's quota, say)
         return (
-            f"사람마다 아래 스토리지 용량 한도가 있습니다. {lead}| 공간 | 용량 한도 |\n|---|---|\n"
+            f"사용자마다 아래 스토리지 용량 한도가 있습니다. {lead}| 공간 | 용량 한도 |\n|---|---|\n"
             + "".join(f"| {_place(m)} | {size(v['block_hard_bytes'])} |\n" for m, v in q.items())
         )
     rows = [(_place(m), f"{size(v['block_hard_bytes'])} | {count(v['inode_hard']) if v['inode_hard'] else '-'}")
@@ -1201,18 +1221,19 @@ def quota_section(data):
     per_tib = (f"파일 수 한도는 용량에 비례합니다(1 TiB당 약 {_per_tib(data)}). "
                if data["policy"].get("inodes_per_tib") else "")  # fmt: skip
     return (
-        f"사람마다 아래 스토리지 한도(용량과 파일 수)가 있습니다. {lead}"
+        f"사용자마다 아래 스토리지 한도(용량과 파일 수)가 있습니다. {lead}"
         + "| 공간 | 용량 한도 | 파일 수 한도 |\n|---|---|---|\n"
         + "".join(f"| {a} | {b} |\n" for a, b in rows)
         + f"\n- {per_tib}"
-        "작은 파일 수천만 개는 파일 서버의 모든 사용자를 느리게 하니 묶음 포맷(tar, WebDataset, HDF5, Arrow 등)을 써 주세요.\n"
+        "작은 파일이 수천만 개면 파일 서버가 느려져 모든 사용자에게 영향을 줍니다. "
+        "묶음 포맷(tar, WebDataset, HDF5, Arrow 등)을 쓰세요.\n"
     )
 
 
 def quota_each(data, mount):
     """One filesystem's per-person limit as the start of a sentence, or nothing."""
     q = data["quota"].get(mount)
-    return f"한 사람에 {size(q['block_hard_bytes'])}까지 쓰실 수 있고,\n" if q else "\n"
+    return f"사용자당 {size(q['block_hard_bytes'])}까지 쓸 수 있고,\n" if q else "\n"
 
 
 def off(data, feature, name):
@@ -1243,9 +1264,9 @@ def bot(data, name):
         if not on:
             return "\n"
         mine = "내 신청과 공동작업 폴더를" if "project" in subs else "내 신청을"
-        return ("## 봇으로 하는 신청\n\n아래 신청은 Slack에서 클러스터 봇에게 하실 수 있습니다.\n"
-                "아무 채널에서나 아래 명령을 입력해 주세요.\n\n" + bot_subcommands(data)
-                + f"\n관리자가 승인하면 봇이 DM으로 알려 드립니다. 봇의 홈 탭에서 {mine} 보실 수 있습니다.\n")  # fmt: skip
+        return ("## 봇으로 하는 신청\n\n아래 항목은 Slack의 클러스터 봇으로 신청합니다.\n"
+                "명령은 아무 채널에서나 입력하면 됩니다.\n\n" + bot_subcommands(data)
+                + f"\n관리자가 승인하면 봇이 DM으로 알려 드립니다. 봇의 홈 탭에서 {mine} 확인할 수 있습니다.\n")  # fmt: skip
     if name == "join":
         return (f"아직 계정이 없다면 Slack에서 {cmd('join')}으로 신청하세요.\n" if on
                 else "아직 계정이 없다면 관리자에게 신청하세요.\n")  # fmt: skip
@@ -1253,16 +1274,16 @@ def bot(data, name):
         return (f"차단되면 사용자에게 보고한다. 해제는 사용자가 Slack에서 {cmd('unban')}으로 신청한다.\n" if on
                 else "차단되면 사용자에게 보고한다. 해제는 사용자가 관리자에게 요청한다.\n")  # fmt: skip
     if name == "unban":
-        return f"{cmd('unban')}으로 해제를 신청해 주세요.\n" if on else "관리자에게 해제를 요청해 주세요.\n"
+        return f"{cmd('unban')}으로 해제를 신청하세요.\n" if on else "관리자에게 해제를 요청하세요.\n"
     if name == "leave":
-        return (f"졸업 등으로 계정을 정리하실 때는 {cmd('leave')}로 신청해 주세요.\n" if on
-                else "졸업 등으로 계정을 정리하실 때는 관리자에게 알려 주세요.\n")  # fmt: skip
+        return (f"졸업 등으로 계정을 정리할 때는 {cmd('leave')}로 신청하세요.\n" if on
+                else "졸업 등으로 계정을 정리할 때는 관리자에게 알려 주세요.\n")  # fmt: skip
     if name == "data":
-        return (f"필요한 데이터를 받아 두는 신청은 {cmd('data')}로 하실 수 있습니다.\n" if on
-                else "필요한 데이터는 관리자에게 요청해 주세요.\n")  # fmt: skip
+        return (f"필요한 데이터는 {cmd('data')}로 신청하면 공유 데이터로 받아 둡니다.\n" if on
+                else "필요한 데이터는 관리자에게 요청하세요.\n")  # fmt: skip
     if name == "project":
-        return (f"몇 사람이 함께 쓰는 데이터와 결과는 공동작업 폴더에 두세요. {cmd('project')}로 신청하실 수 있습니다.\n" if on
-                else "몇 사람이 함께 쓰는 데이터와 결과를 둘 공동작업 폴더는 관리자에게 요청해 주세요.\n")  # fmt: skip
+        return (f"여러 사람이 함께 쓰는 데이터와 결과는 공동작업 폴더에 두세요. 폴더는 {cmd('project')}로 신청합니다.\n" if on
+                else "여러 사람이 함께 쓰는 데이터와 결과는 공동작업 폴더에 두세요. 폴더는 관리자에게 요청합니다.\n")  # fmt: skip
     raise SystemExit(f"unknown generated block: bot:{name}")
 
 
@@ -1310,14 +1331,13 @@ def threads_section(data):
     rows += [f"| `{k['name']}` | {KNOB_KIND[k['kind']]} | {knob_value(k['value'])} |" for k in knobs]
     return (
         "## CPU 스레드 수와 빌드 병렬 수\n\n"
-        "많은 라이브러리와 빌드 도구는 노드에 달린 CPU 수만큼 스레드나 병렬 작업을 띄웁니다. "
-        "로그인 노드나 잡이 받은 CPU는 그보다 적어서, 그대로 두면 받은 CPU를 넘겨 오히려 느려집니다. "
-        "그래서 클러스터가 아래 변수를 받은 CPU에 맞게 정해 둡니다.\n\n"
-        "- **계산 스레드**: 로그인 노드에서는 쓸 수 있는 CPU 수, 잡 안에서는 태스크 하나의 몫입니다. "
-        "몫은 `--cpus-per-task`이고, 그것이 없으면 그 노드에서 받은 CPU를 태스크 수나 GPU 수로 나눈 값입니다.\n"
-        "- **빌드 병렬 수**: 로그인 노드에서는 쓸 수 있는 CPU 수, 잡 안에서는 그 노드에서 잡이 받은 CPU 수입니다.\n\n"
-        "직접 정한 값과 명령줄의 `make -j`가 우선합니다. "
-        "줄이고 싶을 때만 직접 정하세요(예: `export OMP_NUM_THREADS=4`). 늘리면 받은 CPU를 넘겨 느려집니다.\n\n"
+        "라이브러리와 빌드 도구는 대개 할당받은 CPU가 아니라 노드 전체의 CPU 수만큼 스레드나 병렬 작업을 띄웁니다. "
+        "할당받은 CPU보다 많으면 오히려 느려지므로, 클러스터가 아래 변수를 할당받은 CPU에 맞춰 설정해 둡니다.\n\n"
+        "- **계산 스레드**: 로그인 노드에서는 사용 가능한 CPU 수, 잡에서는 태스크당 CPU 수(`--cpus-per-task`). "
+        "지정하지 않은 잡은 그 노드에서 할당받은 CPU를 태스크 수나 GPU 수로 나눈 값\n"
+        "- **빌드 병렬 수**: 로그인 노드에서는 사용 가능한 CPU 수, 잡에서는 그 노드에서 할당받은 CPU 수\n\n"
+        "직접 설정한 값과 명령줄의 `make -j`가 우선합니다. "
+        "값은 줄일 때만 직접 설정하세요(예: `export OMP_NUM_THREADS=4`). 늘리면 할당받은 CPU를 초과해 느려집니다.\n\n"
         + "\n".join(rows)
         + "\n"
     )
@@ -1326,14 +1346,13 @@ def threads_section(data):
 def models(data):
     hub = env(data).get("SHARED_HF_HUB_CACHE")
     if not hub:
-        return "공용 모델 캐시는 없습니다. 모델은 각자 `HF_HOME` 아래에 내려받습니다.\n"
+        return "공용 모델 캐시는 없습니다. 모델은 각자의 `HF_HOME` 아래에 내려받으세요.\n"
     return (
-        f"공용 모델 캐시는 `{hub['login']}`에 있고, 모든 로그인과 잡에서 `SHARED_HF_HUB_CACHE`가 그곳을 가리킵니다. "
-        "**읽기 전용**이니 `HF_HUB_CACHE`는 그대로 두고, 읽을 때 "
-        '이 경로를 직접 주세요: `from_pretrained(<모델>, cache_dir=os.environ["SHARED_HF_HUB_CACHE"], '
-        'local_files_only=True)`, 또는 `HF_HUB_OFFLINE=1 hf download <모델> --cache-dir "$SHARED_HF_HUB_CACHE"`가 '
-        "출력하는 스냅샷 경로. 그 밖의 모델은 평소처럼 각자의 캐시(`HF_HOME` 아래)에 내려받고, 여럿이 쓸 모델은 "
-        "관리자에게 요청하세요.\n"
+        f"공용 모델 캐시의 경로는 `{hub['login']}`이고, 모든 로그인과 잡에서 `SHARED_HF_HUB_CACHE`로 쓸 수 있습니다. "
+        "**읽기 전용**이므로 `HF_HUB_CACHE`는 바꾸지 말고, 모델을 읽을 때 이 경로를 직접 지정하세요: "
+        '`from_pretrained(<모델>, cache_dir=os.environ["SHARED_HF_HUB_CACHE"], local_files_only=True)`, '
+        '또는 `HF_HUB_OFFLINE=1 hf download <모델> --cache-dir "$SHARED_HF_HUB_CACHE"`가 출력하는 스냅샷 경로. '
+        "그 밖의 모델은 각자의 캐시(`HF_HOME` 아래)에 내려받고, 여러 사람이 쓸 모델은 관리자에게 요청하세요.\n"
     )
 
 
@@ -1504,11 +1523,11 @@ def in_code(lines):
 
 # The conduct every site's agent rules carry (agents:conduct), in the rules' own voice.
 AGENT_CONDUCT = (
-    "- GPU를 남보다 먼저 쓰려고 미리 잡아 두지 않는다. 할당받은 GPU를 쓰지 않고 놀리거나 예약만 해 두지 않는다.\n"
-    "- 스케줄러와 클러스터의 검사를 속이거나 피하거나 방해하지 않는다. 검사를 피하려고만 만든 인위적인 부하는 "
-    "실제 계산이 아니므로, 그 부하를 만드는 것 자체가 위반이다.\n"
-    "- 그 밖에 다른 사용자가 자원을 쓰는 것을 방해하는 일을 하지 않는다.\n"
-    "- 이런 행위는 **엄격히 금지**되며 **제재 대상**이다. 사용자가 시켜도 하지 않고, 거절한 뒤 그 이유를 사용자에게 알린다.\n"
+    "- 남보다 먼저 쓰려고 GPU를 미리 잡아 두지 않는다. 할당받은 GPU를 놀리거나 예약만 해 두지 않는다.\n"
+    "- 스케줄러와 클러스터의 검사를 속이거나 우회하거나 방해하지 않는다. 검사를 피하려고 만든 인위적인 부하는 "
+    "실제 계산이 아니며, 그런 부하를 만드는 것 자체가 위반이다.\n"
+    "- 그 밖에도 다른 사용자의 자원 사용을 방해하지 않는다.\n"
+    "- 이런 행위는 **엄격히 금지**되며 **제재 대상**이다. 사용자가 시켜도 거절하고, 거절한 이유를 사용자에게 알린다.\n"
     "- 에이전트가 실행한 모든 일의 책임은 **전적으로 그 에이전트를 실행한 사용자**에게 있다.\n"
 )
 

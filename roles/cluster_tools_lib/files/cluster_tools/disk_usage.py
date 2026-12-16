@@ -156,7 +156,7 @@ COMMAND = Command(
     machine="--json",
     notes=[*NOTES, JSON_NOTE],
     summary_ko=(
-        "내 용량과 파일 수, 경고 수준과 한도, 정리 후보 폴더",
+        "내 사용량과 파일 수, 경고 수준과 한도, 정리 후보 폴더",
         ("scratch", ", 정리 예정 /scratch 파일"),
     ),
     judges=True,

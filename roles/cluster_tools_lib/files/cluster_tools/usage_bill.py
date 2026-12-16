@@ -326,14 +326,14 @@ def report(bill, span, people, groups, earlier, maintenance=None, power=None, po
         })  # fmt: skip
     money = bool(bill["currency"])
     sections.append({
-        "title": f"{gt}별 {'청구 금액' if money else '통합 사용 비율'}", "kind": "combined", "name": gt,
+        "title": f"{gt}별 {'청구 금액' if money else 'CPU, GPU 합산 사용 비율'}", "kind": "combined", "name": gt,
         "unit": f"금액({bill['currency']})" if money else "가중 사용량",
         "rows": [(g, "", v, _share(v, total["combined"]), before_share(g, "combined"))
                  for g, v in ranked(groups, "combined", lambda v, _: combined(v, rates))],
     })  # fmt: skip
     rate_text = f"CPU core-hour x {rates['cpu']:g} + GPU-hour x {rates['gpu']:g}"
     note = (f"{rate_text} ({bill['currency']})" if money
-            else f"{rate_text} 기준 가중 사용량(금액 아님), 전체 합계 대비 {gt}별 상대 비율")  # fmt: skip
+            else f"{rate_text} 기준 가중 사용량(금액 아님), 비율은 전체 대비 {gt}별 비중")  # fmt: skip
     if power:
         sections[-1], note = energy_section(bill, power, power_before)
         total["combined"] = sum(r[2] for r in sections[-1]["rows"])
@@ -387,7 +387,7 @@ def render_html(model, host=""):
         if sec["kind"] == "combined":
             out.append(f"<div class='n'>{e(model['note'])}</div>")
         out.append(f"<table><tr><th>순위</th><th>{e(sec['name'])}</th><th class='v'>{e(sec['unit'])}</th>"
-                   f"<th class='p'>비율</th><th>점유율</th>{'<th>전기 대비</th>' if trend else ''}</tr>")  # fmt: skip
+                   f"<th class='p'>비율</th><th>그래프</th>{'<th>이전 기간 대비</th>' if trend else ''}</tr>")  # fmt: skip
         if not sec["rows"]:
             out.append(
                 f"<tr><td colspan='{6 if trend else 5}' style='text-align:center'>데이터 없음</td></tr>"
@@ -452,7 +452,7 @@ def text_body(model):
         f"{i}. {n}: {v:,.2f} ({_pct(s)})"
         for i, (n, _, v, s, _) in enumerate(model["sections"][-1]["rows"], 1)
     ]
-    lines += ["", model["note"], "", "자세한 내용: 첨부한 HTML 리포트와 엑셀 파일"]
+    lines += ["", model["note"], "", "자세한 내용: 첨부된 HTML 리포트와 Excel 파일"]
     return "\n".join(lines) + "\n"
 
 

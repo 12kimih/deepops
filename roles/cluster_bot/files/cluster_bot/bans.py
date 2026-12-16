@@ -71,16 +71,16 @@ class UnbanFeature(Feature):
     def decide(self, req):
         ip = address(req["ip"])
         if ip is None:
-            raise Refused(f"IP 주소 아님: {req['ip']}")
+            raise Refused(f"IP 주소 형식이 아닙니다: {req['ip']}")
         found = self.where(ip)
         if not found:
-            raise Refused(f"차단되지 않은 주소: {ip}")
+            raise Refused(f"차단되지 않은 IP 주소입니다: {ip}")
         since = min(b["since"] for bans in found.values() for b in bans)
         return (
             "admin",
             f"{bans_blocks.hostlist(found)}, {since}부터 차단"
             + (
-                ", 선언된 차단 목록"
+                ", 관리자 지정 차단 목록"
                 if any(b["jail"] == BLOCKLIST for bans in found.values() for b in bans)
                 else ""
             ),

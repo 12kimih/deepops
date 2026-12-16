@@ -62,16 +62,18 @@ def check(req, kinds):
     """{field: why} for a request's mistakes (the form shows them), {} when well formed."""
     errors = {}
     if req.get("category") not in kinds:
-        errors["category"] = "종류를 고르세요"
+        errors["category"] = "종류를 선택하세요"
     if not NAME.fullmatch(req.get("name") or ""):
-        errors["name"] = "영문 소문자, 숫자, . _ - 로 64자까지 (첫 글자는 영문 소문자나 숫자)"
+        errors["name"] = (
+            "영문 소문자, 숫자, . _ -만 사용해 64자 이내로 입력하세요 (첫 글자는 영문 소문자나 숫자)"
+        )
     if not (req.get("url") or "").startswith("https://"):
-        errors["url"] = "공개된 https 주소만 받습니다"
+        errors["url"] = "공개 https 주소를 입력하세요"
     if not req.get("size"):
-        errors["size"] = "크기를 120G, 1.5T처럼 적어 주세요"
+        errors["size"] = "크기를 120G, 1.5T 형식으로 입력하세요"
     sha = req.get("sha256") or ""
     if sha and not re.fullmatch(r"[0-9a-f]{64}", sha):
-        errors["sha256"] = "sha256 값(16진수 64자)을 적거나 비워 두세요"
+        errors["sha256"] = "sha256 값(16진수 64자)을 입력하거나 비워 두세요"
     return errors
 
 
@@ -89,16 +91,16 @@ class DataFeature(Feature):
         now = self.run("list")
         entry = now["entries"].get(f"{req['category']}/{req['name']}")
         if entry and entry.get("state") != "failed":
-            raise Refused(f"{self.path(req)}은(는) 이미 있습니다 (요청: {entry.get('requester')})")
+            raise Refused(f"이미 있는 공유 데이터입니다: {self.path(req)} (신청자: {entry.get('requester')})")
         coming = sum(e.get("max_bytes", 0) for e in now["entries"].values() if e.get("state") == "fetching")
         free = now["budget"] - now["used"] - coming
         if int(req["size"] * SLACK) > free:
             raise Refused(
-                f"공유 데이터 예산이 모자랍니다 (남은 공간 {size(max(free, 0))}, 요청 {size(req['size'])})"
+                f"공유 데이터 용량이 부족합니다 (남은 공간 {size(max(free, 0))}, 요청 {size(req['size'])})"
             )
         return (
             "admin",
-            f"예산 {size(now['budget'])} 중 {size(now['used'])} 사용",
+            f"공유 데이터 용량 {size(now['budget'])} 중 {size(now['used'])} 사용",
         )
 
     def apply(self, req):
@@ -109,7 +111,7 @@ class DataFeature(Feature):
 
     def describe(self, req):
         return (f"공유 데이터 {req['category']}/{req['name']} ({size(req['size'])}, {req['url']}): "
-                f"{req.get('purpose') or '목적 없음'}")  # fmt: skip
+                f"{req.get('purpose') or '용도 미기재'}")  # fmt: skip
 
     def describe_en(self, req):
         return (f"shared data {req['category']}/{req['name']} ({size(req['size'])}, {req['url']}): "

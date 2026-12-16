@@ -79,7 +79,7 @@ class Posts(unittest.TestCase):
             self.slack.post("#status", f"report {i}", cls="report")
         self.assertRegex(
             self.ch.posts("CSTATUS")[-1]["text"],
-            r"최근 1시간 메시지 \d+개 초과: (\d{4}-\d\d-\d\d )?\d\d:00까지",
+            r"최근 1시간 메시지 \d+개 초과, (\d{4}-\d\d-\d\d )?\d\d:00까지 이 스레드에 게시",
         )  # dated past midnight
 
     def test_a_day_log_is_never_folded_and_no_history_never_stops_a_post(self):

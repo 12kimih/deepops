@@ -103,8 +103,8 @@ def node_state(state):
 # The words every Korean message uses for what Slurm writes in English (no drained or Priority in a Korean line): a node's unavailability with Slurm's word kept
 # in parentheses (the word sinfo shows an admin), a waiting job's reason and an ended
 # job's state in Korean alone. A code not listed is shown as Slurm writes it.
-NODE_STATE_KO = {"down": "다운 (down)", "fail": "장애 (fail)", "draining": "배정 중지 중 (draining)",
-                 "drained": "배정 중지 (drain)"}  # fmt: skip
+NODE_STATE_KO = {"down": "다운 (down)", "fail": "장애 (fail)", "draining": "할당 중지 중 (draining)",
+                 "drained": "할당 중지 (drain)"}  # fmt: skip
 PENDING_REASON_KO = {
     "Priority": "우선순위",
     "Resources": "자원 부족",

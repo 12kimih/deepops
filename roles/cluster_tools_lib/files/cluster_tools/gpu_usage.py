@@ -106,7 +106,7 @@ COMMAND = Command(
     usage="usage gpu [OPTIONS] [JOB]",
     machine="--json",
     notes=[*NOTES, JSON_NOTE],
-    summary_ko="잡의 실제 GPU 사용: 사용률, SM 활동, 메모리, 전력 (실행 중이거나 끝난 잡)",
+    summary_ko="실행 중이거나 종료된 잡의 GPU 사용률, SM 활동, 메모리, 전력",
     judges=True,
 )
 

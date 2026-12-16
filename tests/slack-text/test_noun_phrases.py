@@ -29,7 +29,7 @@ from repo_scan import tracked  # noqa: E402
 # "보다" (than) and nouns that end in 다 are no ending: the plain forms are listed.
 SENTENCE = re.compile(
     r"(?:니다|세요|어요|아요|해요|까요|습니까|한다|된다|있다|없다|었다|았다|였다|이다|는다)"
-    r"(?=[.!?]?(?:\s|$|['\"`)\]*]))"
+    r"(?=[.!?:]?(?:\s|$|['\"`)\]*]))"
 )
 # A clause where a noun phrase belongs (the rows' rule, tests/cluster-tools-lib/
 # test_rules.py): a condition, or a clause before a noun.
@@ -59,9 +59,11 @@ ALLOWED = {
     (BOT + "app.py", "project_command"): "reply",
     (BOT + "app.py", "project_join"): "reply",
     (BOT + "app.py", "project_manage_submit"): "reply",
+    (BOT + "app.py", "project_new_submit"): "reply",
     (BOT + "app.py", "unban_command"): "reply",
     (BOT + "app.py", "unban_submit"): "reply",
     (BOT + "bans.py", "_old_list"): "earlier",
+    (BOT + "bans.py", "decide"): "reply",
     (BOT + "bans_blocks.py", "unban_form"): "form",
     (BOT + "data.py", "check"): "reply",
     (BOT + "data.py", "decide"): "reply",
@@ -75,6 +77,7 @@ ALLOWED = {
     (BOT + "projects_blocks.py", "purpose_form"): "form",
     (BOT + "remove.py", "<module>"): "reply",  # the replies to an administrator's delete
     (BOT + "remove.py", "decide"): "reply",
+    (BOT + "remove.py", "run"): "reply",
     (BOT + "restyle.py", "<module>"): "earlier",
     (BOT + "restyle.py", "said"): "earlier",
     (BOT + "sshkeys.py", "_strings"): "reply",

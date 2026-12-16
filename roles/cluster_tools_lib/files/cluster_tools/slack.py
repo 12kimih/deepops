@@ -184,7 +184,7 @@ LANGUAGE = {"admin": "en", "status": "ko", "help": "ko", "announce": "ko", "dm":
 EARLIER_TEXT = {"en": "Earlier version, until {when}", "ko": "{when}까지의 이전 내용"}
 FOLD_TEXT = {
     "en": "More than {n} messages within the hour: the rest until {until} are in this thread.",
-    "ko": "최근 1시간 메시지 {n}개 초과: {until}까지의 메시지는 이 스레드에.",
+    "ko": "최근 1시간 메시지 {n}개 초과, {until}까지 이 스레드에 게시",
 }
 
 

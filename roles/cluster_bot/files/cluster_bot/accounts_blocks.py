@@ -14,7 +14,7 @@ def join_form(teams):
         "title": {"type": "plain_text", "text": "계정 신청"},
         "submit": {"type": "plain_text", "text": "신청"},
         "blocks": [
-            rich.context("공개키는 내 컴퓨터에서 `ssh-keygen -t ed25519`로 만든 `~/.ssh/id_ed25519.pub`의 내용입니다. "
+            rich.context("내 컴퓨터에서 `ssh-keygen -t ed25519`로 키를 만들고 `~/.ssh/id_ed25519.pub`의 내용을 붙여 넣으세요. "
                 "개인키(.pub가 없는 파일)는 절대 보내지 마세요."),
             field("login", "아이디 (영문자, 숫자, . _ -; 32자 이내)", {"type": "plain_text_input"}),
             field("name", "이름", {"type": "plain_text_input"}),
@@ -32,7 +32,7 @@ def leave_form(login, may_choose, today, grace_days=None, keep_days=None):
     grace = f"종료일로부터 {grace_days}일 뒤" if grace_days else "유예 기간이 지나면"
     keep = f"종료일로부터 {keep_days}일 동안" if keep_days else "보관 기간 동안"
     blocks = [
-        rich.section(f"종료일 다음 날부터 새 잡을 제출할 수 없고, {grace} 로그인이 막힙니다. 파일은 {keep} "
+        rich.section(f"종료일 다음 날부터 새 잡을 제출할 수 없고, {grace} 로그인이 차단됩니다. 파일은 {keep} "
             "보관됩니다."),
         field("ends", "종료일 (마지막 사용일)", {"type": "datepicker", "initial_date": today}),
     ]  # fmt: skip

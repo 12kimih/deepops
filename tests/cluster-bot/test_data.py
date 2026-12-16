@@ -71,7 +71,7 @@ class Feature(unittest.TestCase):
         feature = data.DataFeature(Service(coming, used=30 * G), ["datasets"], "/home/shared")
         with self.assertRaises(Refused) as e:
             feature.decide(req(size=10 * G))  # 30 used + 60 coming + 11 > 100
-        self.assertIn("예산", str(e.exception))
+        self.assertIn("공유 데이터 용량이 부족합니다", str(e.exception))
         feature = data.DataFeature(Service({"datasets/coco": {"state": "done", "requester": "bob"}}),
                                    ["datasets"], "/home/shared")  # fmt: skip
         with self.assertRaises(Refused):

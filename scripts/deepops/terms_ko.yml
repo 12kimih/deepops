@@ -533,6 +533,73 @@ terms:
     not:
       - 표준출력
     why: Spaced, as 표준 오류.
+  # Translationese (docs/deepops/korean-style.md, 번역투): only what is nearly always wrong
+  # in these texts; a phrase with a use of its own (을 통해, 에 대한, 로부터) is the
+  # guide's, never a check here.
+  - use: 됩니다, 보입니다, 쓰입니다
+    not:
+      - (?:되어|보여|쓰여|잊혀|나뉘어|불리어|불리워|닫혀|놓여|담겨|묶여|짜여|잠겨)(?:지|진|질|집|져|졌)
+    why: A double passive; one passive ending says it, or the active verb does.
+  - use: 관리자가 취소한 잡 (행위자를 주어로)
+    not:
+      - (?:관리자|사용자|사람|서버|봇|시스템|스케줄러|클러스터|Slurm)에 의해
+    why: '"by the administrator", translated word for word; the one who acts is the subject.
+      (법에 의해, a ground, passes.)'
+  - use: 잡을 제출할 때, 사용에서
+    not:
+      - (?:함|됨|사용|이용|운영|관리|실행|제출|학습|계산|설정|접속|배포|처리)에 있어서?(?![가-힣])
+      - (?:함|됨|사용|이용|운영|관리|실행|제출|학습|계산|설정|접속|배포|처리)에 있어서?는
+    why: '"in doing", translated word for word. After a place (메모리 위에 있어) it says
+      where a thing is, and passes.'
+  - use: 꼭 필요한 급한 경우에만
+    not:
+      - 피할 수 없이
+    why: '"unavoidably", translated word for word.'
+  - use: 동시에
+    not:
+      - 같은 때에
+    why: '"at the same time", translated word for word.'
+  - use: 둘 중, 잡 중
+    not:
+      - (?<!화면)(?<!페이지) 가운데(?=[ ,.)"']|$)(?! 정렬)
+    why: One of several is 중, the shorter word and the one the texts use; 가운데 is the
+      middle of a thing.
+  - use: 권한이 있습니다
+    not:
+      - (?:가지고|갖고) 있
+      - (?:갖|가집)(?:습)?니다
+    why: '"have", translated word for word: what a person or a node has is there (있다).'
+  - use: 실행할 수 있습니다
+    not:
+      - 것이 가능(?:하|한|합|해|했)
+      - 것도 가능(?:하|한|합|해|했)
+    why: '"it is possible to", translated word for word.'
+  - use: GPU가 필요합니다
+    not:
+      - (?:을|를) 필요로 (?:하|한|합|했)
+    why: '"require", translated word for word.'
+  - use: 실행해야 합니다
+    not:
+      - 않으면 안 (?:되|된|됩|돼)
+    why: A double negative for a duty.
+  - use: 한도가 남아도
+    not:
+      - 에도 불구하고
+    why: '"despite", translated word for word; an ending (-어도, -지만) says it.'
+  - use: 저장했습니다
+    not:
+      - 성공적으로
+    why: '"successfully": a thing done is a thing that succeeded.'
+  - use: 점검 중입니다
+    not:
+      - (?:진행|실행|대기|점검|검토|준비|작업|처리) 중에 있
+    why: '"is in the process of", translated word for word.'
+  - use: 이번, 다음 날, 위 내용
+    not:
+      - 금번
+      - 익일
+      - 상기 (?:내용|사항|명령|링크|절차|표)
+    why: Office Chinese nobody says; the plain word is as short.
 titles:
   # A title ends no sentence: no -다, -요, -까, -죠 at its end (titles are nouns).
   endings: (?:다|요|까|죠)$

@@ -9,8 +9,8 @@ from .projects import ROLE_NAMES, role_name
 
 ROLES = ("owners", "members", "viewers")
 MENU = {
-    "manage": "사람 추가, 역할 변경, 빼기",
-    "purpose": "설명 바꾸기",
+    "manage": "사람 추가, 역할 변경, 제외",
+    "purpose": "설명 변경",
     "close": "폴더 닫기",
     "leave": "나가기",
 }
@@ -118,7 +118,7 @@ def place_names(places):
     `projects.places`: each place's root, and the scratch space's stale period): its
     files count to each writer's quota on that filesystem."""
     return {
-        "home": f"{places['home']}: 오래 보관할 데이터",
+        "home": f"{places['home']}: 장기 보관 데이터",
         "scratch": f"{places['scratch']}: 빠른 작업 공간, {places['scratch_stale_days']}일 미사용 파일 정리",
     }
 
@@ -127,7 +127,7 @@ def new_form(places):
     """A new project: its name and purpose, where it lives (PLACES, place_names), and whom
     to add (the asker owns it)."""
     names = place_names(places)
-    people = {"type": "multi_users_select", "placeholder": {"type": "plain_text", "text": "Slack에서 고르기"}}
+    people = {"type": "multi_users_select", "placeholder": {"type": "plain_text", "text": "Slack에서 선택"}}
     return _modal("project.new.submit", "새 공동작업 폴더", [
         field("name", "이름 (영문 소문자, 숫자, -)", {"type": "plain_text_input", "max_length": 27}),
         field("purpose", "폴더 설명", {"type": "plain_text_input"}, optional=True),
@@ -136,7 +136,7 @@ def new_form(places):
         field("owners", "공동 소유자", people, optional=True),
         field("members", "멤버 (읽고 쓰기)", people, optional=True),
         field("viewers", "열람자 (읽기만)", people, optional=True),
-        rich.context("신청한 사람이 소유자가 됩니다. 관리자가 승인하면 폴더가 만들어집니다."),
+        rich.context("신청자가 소유자가 됩니다. 관리자가 승인하면 폴더가 생성됩니다."),
     ])  # fmt: skip
 
 
@@ -166,13 +166,13 @@ def join_form(projects, login):
         field("project", "공동작업 폴더", {"type": "static_select", **choices(options)}),
         field("role", "역할", {"type": "radio_buttons", "initial_option": _option(ROLE_NAMES["members"], "members"),
                                "options": [_option(ROLE_NAMES[r], r) for r in ("members", "viewers")]}),
-        rich.context("그 폴더의 소유자 중 한 명이 승인하면 반영됩니다."),
+        rich.context("폴더 소유자 중 한 명이 승인하면 반영됩니다."),
     ])  # fmt: skip
 
 
 def manage_form(name):
     """An owner adds someone, changes their role, or takes them out."""
-    choices = [_option(ROLE_NAMES[r], r) for r in ROLES] + [_option("빼기", "remove")]
+    choices = [_option(ROLE_NAMES[r], r) for r in ROLES] + [_option("제외", "remove")]
     return _modal("project.manage.submit", f"{name}: 사람과 역할", [
         field("person", "사람", {"type": "users_select"}),
         field("role", "역할", {"type": "static_select", "options": choices}),
@@ -184,7 +184,7 @@ def purpose_form(name, purpose):
     if purpose:
         element["initial_value"] = purpose
     return _modal("project.purpose.submit", f"{name}: 설명", [
-        field("purpose", "폴더 설명 (비우면 지움)", element, optional=True),
+        field("purpose", "폴더 설명 (비우면 삭제)", element, optional=True),
     ], submit="저장", metadata=name, short="설명")  # fmt: skip
 
 

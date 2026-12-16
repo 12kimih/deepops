@@ -327,7 +327,7 @@ class RenderTests(unittest.TestCase):
         _, thread = disk_report.render(data, stale_days=60)
         details = text_of(thread[0][1])
         self.assertIn(f"nfs:/home {disk_report.CLEANUP_TITLE}", details)
-        self.assertIn("60일 넘게 미사용 폴더, 크고 오래된 순", details)
+        self.assertIn("미사용 기간 60일 초과 폴더, 크고 오래된 순", details)
         self.assertIn("/home/alice/old  alice   300G  120일", details)
 
     def test_people_ranked_everyone_else_in_a_table_of_their_own(self):
@@ -339,7 +339,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn("login:/ 사용자별 사용량\n", details, "no count in a title")
         people, others = details.split(f"login:/ {disk_report.OTHERS_TITLE}")
         self.assertNotIn("root", people, "root is not ranked with the people")
-        self.assertIn("시스템 및 기타 계정: root, 서비스 계정, 떠난 분의 계정. 합계 176G", others)
+        self.assertIn("시스템 및 기타 계정: root, 서비스 계정, 종료된 계정. 합계 176G", others)
         self.assertIn("root   160G", others)
         self.assertIn("mysql  16G", others)
         _, thread = disk_report.render(data)

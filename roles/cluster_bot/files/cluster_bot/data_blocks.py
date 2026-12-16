@@ -27,8 +27,8 @@ def form(kinds):
         "submit": {"type": "plain_text", "text": "신청"},
         "close": {"type": "plain_text", "text": "취소"},
         "blocks": [
-            rich.context("관리자가 승인하면 공개된 https 주소에서 한 번 내려받아, 누구나 읽을 수 있게 둡니다. "
-                "압축 파일은 풀지 않고 받은 그대로 둡니다."),
+            rich.context("관리자가 승인하면 공개 https 주소에서 한 번만 내려받아 모든 사용자가 읽을 수 있게 보관합니다. "
+                "압축 파일은 풀지 않고 그대로 보관합니다."),
             field("category", "종류", {"type": "static_select", "options": [_option(k) for k in kinds]}),
             field("name", "이름 (폴더 이름: 영문 소문자, 숫자, . _ -)", {"type": "plain_text_input", "max_length": 64}),
             field("url", "공개 https 주소", text),

@@ -137,12 +137,12 @@ def leftover_kind(kind):
     """What a login node's leftover rule judged KIND by (cluster_tools.login_leftovers
     KINDS), as the line says it."""
     words = {
-        "former": tr("로그인 종료된 계정의 프로세스"),
-        "stopped": tr("오래 멈춘(Ctrl-Z) 프로세스"),
-        "ide": tr("접속 없는 에디터 서버"),
-        "multiplexer": tr("오래 접속 없는 tmux/screen 세션"),
+        "former": tr("종료된 계정의 프로세스"),
+        "stopped": tr("장시간 정지된 프로세스(Ctrl-Z)"),
+        "ide": tr("접속이 끊긴 에디터 서버"),
+        "multiplexer": tr("장시간 미접속 tmux/screen 세션"),
         "idle": tr("로그아웃 뒤 남은 유휴 프로세스"),
-        "zombie": tr("부모가 회수하지 않은 좀비 프로세스"),
+        "zombie": tr("부모 프로세스가 회수하지 않은 좀비 프로세스"),
     }
     return words.get(kind) or tr("로그인 노드 잔여 프로세스")
 
@@ -186,10 +186,10 @@ def _login(m):
     if top:
         limit = tr("메모리 한도 {size}").format(size=size(top))
     elif everyone:
-        limit = tr("전체 메모리 한도 {size}").format(size=size(everyone))
+        limit = tr("전체 사용자 메모리 한도 {size}").format(size=size(everyone))
     else:
         limit = tr("메모리 한도")
-    return tr("로그인 {limit} 도달로 프로세스 {state}").format(limit=limit, state=_state(m))
+    return tr("{limit} 도달로 로그인 프로세스 {state}").format(limit=limit, state=_state(m))
 
 
 def _login_level(prom):
@@ -295,8 +295,8 @@ AFTER = {"login-limits"}
 # the person alone because its condition is the narrower one (none: it leaves out
 # nothing the person is told of).
 ADMINS = {
-    "GpuBusyWithoutJob": ("Slurm 잡 없이 사용 중인 GPU", "GPU 메모리만 잡고 있는 프로세스"),
-    "EgressConnectionsRejected": ("외부 새 접속을 거부한 노드", None),
+    "GpuBusyWithoutJob": ("Slurm 잡 없이 사용 중인 GPU", "GPU 메모리만 점유한 프로세스"),
+    "EgressConnectionsRejected": ("외부 새 접속이 거부된 노드", None),
 }
 
 

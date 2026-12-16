@@ -47,6 +47,8 @@ QUOTING = {
     "scripts/deepops/terms_ko.yml",
     "scripts/deepops/terms.py",
     "docs/deepops/terms.md",
+    # The writing guide, whose tables show each wording to avoid beside the one to use.
+    "docs/deepops/korean-style.md",
     "tests/slack-text/test_terms.py",
     # The restyle's table of each earlier phrase and today's, and the tests that hold
     # the code to refusing the earlier ones.

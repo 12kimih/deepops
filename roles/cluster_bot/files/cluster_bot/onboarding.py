@@ -38,8 +38,8 @@ def _join_help():
 
 def join_text(connect, command):
     """How an account comes about (the join subcommand of COMMAND), then how to log in."""
-    how = (f"**계정 받기** ({_join_help()}): `{command} join` 양식에 아이디, 팀, SSH 공개키를 입력합니다. "
-           "관리자가 승인해 계정이 생기면 접속 방법을 DM으로 알려 드립니다.")  # fmt: skip
+    how = (f"**계정 받기** ({_join_help()}): `{command} join` 양식에 아이디, 팀, SSH 공개키를 입력하세요. "
+           "관리자가 승인해 계정이 생성되면 접속 방법을 DM으로 보내 드립니다.")  # fmt: skip
     text = connect_text(connect)
     return how + ("\n" + text if text else "")
 

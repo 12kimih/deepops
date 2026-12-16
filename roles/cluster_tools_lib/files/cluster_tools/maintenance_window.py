@@ -145,15 +145,15 @@ LOCK_WAIT = 30  # seconds an administrator's command waits for a look of the tim
 NOTIFY_EVERY = 1800  # seconds between two looks for jobs whose owners are told
 ALL = "all"  # a work's need: every job stops
 NOTICE_KIND = "maintenance-cancel"
-NOTICE_TITLE = "점검으로 취소될 잡"
+NOTICE_TITLE = "점검에 따른 잡 취소 예정"
 # The DM after the start's cancel, and the rule its AdminComment mark
 # names (cluster_tools.ladder, vocab.rule_cancel_comment): the MailProg then sends no end
 # notice of its own.
 CANCELLED_KIND = "maintenance-cancelled"
-CANCELLED_TITLE = "점검으로 취소된 잡"
+CANCELLED_TITLE = "점검에 따른 잡 취소"
 CANCEL_RULE = "maintenance-window"
 MOVE_KIND = "maintenance-move"
-MOVE_TITLE = "점검으로 경로가 바뀔 잡"
+MOVE_TITLE = "점검에 따른 경로 변경"
 # The Slack post class of the window's own lines (cluster_tools.slack.CLASSES).
 EVENT = "event"
 # The states of a job that is running or holds its nodes, and of one still to start.
@@ -222,7 +222,7 @@ def notice_text(start, end, jobs):
 def cancelled_text(start, jobs):
     """The DM to a person whose JOBS (ids) the window's start cancelled."""
     listed = ", ".join(f"`{j}`" for j in jobs)
-    return f"점검 시작: {day(start)}\n취소한 잡: {listed}"
+    return f"점검 시작: {day(start)}\n취소된 잡: {listed}"
 
 
 def move_text(start, end, moves, fates):
@@ -231,10 +231,10 @@ def move_text(start, end, moves, fates):
     "cancel" the ids running at the start by their time limit, "pending" the ids still to
     start), a line and a list each. A job whose limit ends before the window ("before")
     is not listed: nothing happens to it."""
-    paths = "\n".join(f"옛 경로: `{old}`\n새 경로: `{new}`" for old, new in moves)
+    paths = "\n".join(f"기존 경로: `{old}`\n새 경로: `{new}`" for old, new in moves)
     groups = (
         ("cancel", f"점검 시작 시 실행 중인 잡: {day(start)} 취소"),
-        ("pending", "대기 중인 잡: 점검 시작 시 실행 중인 경우 취소, 점검 뒤에는 옛 경로 없음"),
+        ("pending", "대기 중인 잡: 점검 시작 시 실행 중인 경우 취소, 점검 후 기존 경로 사용 불가"),
     )
     lines = [f"점검: {span(start, end)}", paths]
     for name, said in groups:

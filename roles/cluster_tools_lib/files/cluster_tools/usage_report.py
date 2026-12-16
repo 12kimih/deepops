@@ -657,7 +657,7 @@ def day_summary(date, samples, dashboard_url="", hours=None):
 def idle_rule(cfg):
     """What makes a job a GPU 유휴 잡, as the hourly record and usage say it: every GPU
     at or under the threshold for the rule's hours."""
-    return tr("할당 GPU 모두 사용률 {util}로 {hours:g}시간 넘게").format(
+    return tr("할당된 모든 GPU의 사용률이 {hours:g}시간 넘게 {util}").format(
         util=util_at_most(cfg["idle_util_threshold"]), hours=cfg["idle_hours"]
     )
 

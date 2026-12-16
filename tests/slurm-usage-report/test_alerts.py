@@ -111,7 +111,7 @@ class Texts(unittest.TestCase):
         items = person_alerts.collect(Prom([watched, ended]))
         self.assertEqual([person_alerts.fact(i) for i in items], [
             "로그아웃 뒤 남은 유휴 프로세스 `python`: 시행 전 (기록만)",
-            "오래 접속 없는 tmux/screen 세션 `tmux: server` 자동 종료",
+            "장시간 미접속 tmux/screen 세션 `tmux: server` 자동 종료",
         ])  # fmt: skip
         self.assertEqual([person_alerts.told(i) for i in items], [False, True])
         self.assertFalse(person_alerts.forbids("login-leftovers"))
@@ -217,13 +217,15 @@ class Texts(unittest.TestCase):
         limits = {person_alerts.LOGIN_MAX: [gauge(32 * 2**30, host="login1", user="lee")]}
         item = person_alerts.collect(Prom([killed], limits))[0]
         self.assertTrue(person_alerts.told(item))
-        self.assertEqual(person_alerts.fact(item), "로그인 메모리 한도 32G 도달로 프로세스 자동 종료")
+        self.assertEqual(person_alerts.fact(item), "메모리 한도 32G 도달로 로그인 프로세스 자동 종료")
         bare = person_alerts.collect(Prom([killed]))[0]
-        self.assertEqual(person_alerts.fact(bare), "로그인 메모리 한도 도달로 프로세스 자동 종료")
+        self.assertEqual(person_alerts.fact(bare), "메모리 한도 도달로 로그인 프로세스 자동 종료")
         # A standalone server limits everyone's logins together alone.
         everyone = {person_alerts.PEOPLE_MAX: [gauge(471 * 2**30, host="login1")]}
         item = person_alerts.collect(Prom([killed], everyone))[0]
-        self.assertEqual(person_alerts.fact(item), "로그인 전체 메모리 한도 471G 도달로 프로세스 자동 종료")
+        self.assertEqual(
+            person_alerts.fact(item), "전체 사용자 메모리 한도 471G 도달로 로그인 프로세스 자동 종료"
+        )
 
     def test_refused_outbound_ssh_states_the_limit_of_the_host_that_refuses(self):
         """ "빈도 초과" told no one how often. The limit is the one the

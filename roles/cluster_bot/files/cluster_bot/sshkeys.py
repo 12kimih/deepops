@@ -50,11 +50,11 @@ def parse(line):
     text = (line or "").strip()
     if "PRIVATE KEY" in text:
         raise Invalid(
-            "개인키입니다. 개인키는 절대 보내지 마세요: 새로 만들고(ssh-keygen) .pub 파일 내용만 붙여 넣어 주세요"
+            "개인키입니다. 개인키는 절대 보내지 마세요. ssh-keygen으로 새 키를 만들고 .pub 파일의 내용만 붙여 넣으세요"
         )
     parts = text.split(None, 2)
     if len(parts) < 2 or parts[0] not in KINDS:
-        raise Invalid(f"받지 않는 키 종류입니다 (가능: {', '.join(sorted(KINDS))})")
+        raise Invalid(f"지원하지 않는 키 종류입니다 (가능: {', '.join(sorted(KINDS))})")
     try:
         blob = base64.b64decode(parts[1], validate=True)
     except (binascii.Error, ValueError):
@@ -67,7 +67,7 @@ def parse(line):
         bits = int.from_bytes(fields[2], "big").bit_length() if len(fields) >= 3 else 0
         if bits < MIN_RSA_BITS:
             raise Invalid(
-                f"RSA 키가 {bits}비트입니다: RSA 키는 {MIN_RSA_BITS}비트 이상이어야 합니다 (ed25519 키도 됩니다)"
+                f"RSA 키는 {MIN_RSA_BITS}비트 이상이어야 합니다 (현재 {bits}비트). ed25519 키도 사용할 수 있습니다"
             )
     digest = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
     return Key(parts[0], blob, parts[2] if len(parts) > 2 else "", f"SHA256:{digest}", bits)

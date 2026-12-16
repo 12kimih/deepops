@@ -540,7 +540,7 @@ def render(data, *, people=(), stale_days=0):
             detail += cards.part(
                 cards.titled("other_accounts", named(data, key)), table(("계정", "사용량", "하루"), body)
             )
-            detail.append(cards.note(f"{OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정. 합계 {total}"))
+            detail.append(cards.note(f"{OTHERS_TITLE}: root, 서비스 계정, 종료된 계정. 합계 {total}"))
     if data["projects"]:
         body = [
             (
@@ -556,11 +556,11 @@ def render(data, *, people=(), stale_days=0):
         detail += cards.part(
             cards.TITLES["per_project"], table(("프로젝트", "위치", "사용량", "하루", "경고", "한도"), body)
         )
-        detail.append(cards.note("프로젝트: 한도 하나를 함께 쓰는 디렉터리"))
+        detail.append(cards.note("프로젝트: 한도를 공유하는 디렉터리"))
     for key, rows_ in sorted((data.get("cleanup") or {}).items(), key=lambda r: place_key(r[0])):
         body = [(c["path"], c["user"], size(c["bytes"]), f"{c['unused_days']}일") for c in rows_]
         detail += cards.part(cards.titled("cleanup", named(data, key)), table(CLEANUP_HEADER, body))
-        detail.append(cards.note(f"{stale_days}일 넘게 미사용 폴더, 크고 오래된 순"))
+        detail.append(cards.note(f"미사용 기간 {stale_days}일 초과 폴더, 크고 오래된 순"))
     thread = pages(f"{TITLE} 자세히", detail)
     return (text, card), thread
 

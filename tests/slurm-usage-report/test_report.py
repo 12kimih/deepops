@@ -805,7 +805,7 @@ class CancelTests(unittest.TestCase):
             report.idle_text([job], cfg, NOW),
             "자동 취소된 잡: 1개\n- `7`: GPU 1장, 5시간 실행 후 취소\n  - GPU 유휴: 3시간 10분\n"
             "  - 최근 2시간 최대 사용률: 3%\n\n"
-            "**기준**\n- GPU 유휴: 할당 GPU 모두 사용률 5% 이하로 2시간 넘게\n- 자동 취소: GPU 유휴 2시간",
+            "**기준**\n- GPU 유휴: 할당된 모든 GPU의 사용률이 2시간 넘게 5% 이하\n- 자동 취소: GPU 유휴 2시간",
         )
         self.assertEqual(rich.problems(rich.blocks(report.idle_text([job], cfg, NOW))), [])
 

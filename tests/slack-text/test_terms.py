@@ -123,6 +123,77 @@ class Glossary(unittest.TestCase):
                 any(p.search(new) for e in ENTRIES if not e["scope"] for p in e["patterns"]), new
             )
 
+    def test_translationese_is_refused_and_its_correct_neighbours_pass(self):
+        """Each wording the style guide marks as checked (docs/deepops/korean-style.md), and
+        the correct sentences closest to it: a check that cries wolf gets its pattern cut."""
+
+        def refused(text):
+            return bool(terms.check_texts(ENTRIES, [("a.md", text)]))
+
+        for text in (
+            "자동으로 취소되어집니다",
+            "화면에 보여지는 값",
+            "둘로 나뉘어진 노드",
+            "관리자에 의해 취소된 잡",
+            "잡을 제출함에 있어서",
+            "잡 제출에 있어 주의할 점",
+            "급하고 피할 수 없이 필요할 때만",
+            "같은 때에 실행되는 잡",
+            "둘 가운데 한 곳",
+            "'내 잡 가운데'",
+            "권한을 가지고 있습니다",
+            "두 계정을 모두 갖습니다",
+            "여러 개를 요청하는 것이 가능합니다",
+            "GPU를 필요로 하는 잡",
+            "등록하지 않으면 안 됩니다",
+            "한도가 남았음에도 불구하고",
+            "성공적으로 저장되었습니다",
+            "현재 점검 중에 있습니다",
+            "금번 점검",
+            "익일 재개",
+            "상기 내용",
+        ):
+            self.assertTrue(refused(text), text)
+        for text in (
+            "취소되어 지금은 실행되지 않습니다",
+            "설정을 보여 줍니다",
+            "법에 의해 보호됩니다",
+            "메모리 위에 있어 잡의 메모리로 셉니다",
+            "`/home`에 있어서 모든 노드에서 보입니다",
+            "설정은 한 파일의 관리에 있어요",
+            "화면 가운데 버튼",
+            "표는 가운데 정렬",
+            "한가운데 있는 노드",
+            "데이터를 가지고 나갈 때",
+            "모든 조건을 갖춘 잡",
+            "같은 때 시작한 잡",
+            "가능한 것이 없으면",
+            "필요한 만큼 요청하세요",
+            "로그인하지 않으면 안 보입니다",
+            "목록 중에 있는 파일",
+            "VPN을 통해 접속합니다",
+            "요청에 대한 응답",
+            "종료일로부터 30일 뒤",
+        ):
+            self.assertFalse(refused(text), text)
+
+    def test_the_style_guide_marks_exactly_what_the_glossary_refuses(self):
+        """korean-style.md's table says which wordings are checked: a marked row is refused
+        by the glossary, an unmarked one is not, and what either says to write passes."""
+
+        def refused(text):
+            return any(p.search(text) for e in ENTRIES if not e["scope"] for p in e["patterns"])
+
+        guide = (ROOT / "docs/deepops/korean-style.md").read_text()
+        table = guide.split("| 피할 표현 | 쓸 표현 | 검사 |", 1)[1].split("\n\n", 1)[0]
+        rows = [[c.strip() for c in r.strip("|").split("|")] for r in table.strip().splitlines()[1:]]
+        self.assertGreater(len(rows), 15)
+        for wrong, right, mark in rows:
+            self.assertIn(mark, ("O", ""), wrong)
+            for text in wrong.split(", "):
+                self.assertEqual(refused(text), mark == "O", text)
+            self.assertFalse(refused(right), right)
+
     def test_a_scoped_entry_applies_on_its_paths_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

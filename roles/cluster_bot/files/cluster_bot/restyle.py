@@ -132,6 +132,9 @@ def _status_titles():
     return out
 
 
+# What an answer to a request says before why it was refused or failed (cluster_bot.requests).
+REFUSED = r"(?<=요청 불가: |처리 실패: )"
+
 # Each earlier phrase the code wrote and what it writes now (noun
 # phrases), as patterns on the Markdown of a message, in order.
 WORDING = (
@@ -312,6 +315,59 @@ WORDING = (
     # them (rules outbound-connections).
     (r"외부 SSH 새 접속 거부 중", "외부 새 접속 거부 중"),
     (r"외부 SSH 접속 빈도", "외부 새 접속 빈도"),
+    # 2026-12-16: translated and clipped phrases as a native writer says them.
+    (r"할당 GPU 모두 사용률 (\S+(?: 이하)?)로 (\S+)시간 넘게", r"할당된 모든 GPU의 사용률이 \2시간 넘게 \1"),
+    (r"배정 중지(?=(?: 중)? \()", "할당 중지"),
+    (r"(최근 1시간 메시지 \d+개 초과): ([^\n]+?까지)의 메시지는 이 스레드에\.", r"\1, \2 이 스레드에 게시"),
+    (r"떠난 분의 계정", "종료된 계정"),
+    (r"프로젝트: 한도 하나를 함께 쓰는 디렉터리", "프로젝트: 한도를 공유하는 디렉터리"),
+    (r"(\d+)일 넘게 미사용 폴더", r"미사용 기간 \1일 초과 폴더"),
+    # The DMs' copies: what a login node ended, and the maintenance window's three.
+    (r"로그인 (전체 )?(메모리 한도(?: \S+)?) 도달로 프로세스 ",
+     lambda m: f"{'전체 사용자 ' if m[1] else ''}{m[2]} 도달로 로그인 프로세스 "),
+    (r"로그인 종료된 계정의 프로세스", "종료된 계정의 프로세스"),
+    (r"오래 멈춘\(Ctrl-Z\) 프로세스", "장시간 정지된 프로세스(Ctrl-Z)"),
+    (r"접속 없는 에디터 서버", "접속이 끊긴 에디터 서버"),
+    (r"오래 접속 없는 tmux/screen 세션", "장시간 미접속 tmux/screen 세션"),
+    (r"부모가 회수하지 않은 좀비 프로세스", "부모 프로세스가 회수하지 않은 좀비 프로세스"),
+    (r"점검으로 취소될 잡", "점검에 따른 잡 취소 예정"),
+    (r"점검으로 취소된 잡", "점검에 따른 잡 취소"),
+    (r"점검으로 경로가 바뀔 잡", "점검에 따른 경로 변경"),
+    (r"(?m)^취소한 잡: ", "취소된 잡: "),
+    (r"(?m)^옛 경로: ", "기존 경로: "),
+    (r"점검 시작 시 실행 중인 경우 취소, 점검 뒤에는 옛 경로 없음", "점검 시작 시 실행 중인 경우 취소, 점검 후 기존 경로 사용 불가"),
+    # The answers to a request in the help channel: why one was refused, with its subject
+    # after a colon, no particle pair ("은(는)") a template cannot choose.
+    *((REFUSED + old, new) for old, new in (
+        (r"아이디로 쓸 수 없는 이름입니다: ", "사용할 수 없는 아이디입니다: "),
+        (r"(\S+)은\(는\) 이미 있는 아이디입니다", r"이미 사용 중인 아이디입니다: \1"),
+        (r"(\S+) 팀이 없습니다", r"없는 팀입니다: \1"),
+        (r"(\S+)은\(는\) 명부에 없습니다", r"명부에 없는 아이디입니다: \1"),
+        (r"(\S+)은\(는\) 이미 정리된 계정입니다", r"이미 정리된 계정입니다: \1"),
+        (r"IP 주소 아님: ", "IP 주소 형식이 아닙니다: "),
+        (r"차단되지 않은 주소: ", "차단되지 않은 IP 주소입니다: "),
+        (r"(\S+)은\(는\) 이미 있습니다 \(요청: ", r"이미 있는 공유 데이터입니다: \1 (신청자: "),
+        (r"공유 데이터 예산이 모자랍니다 ", "공유 데이터 용량이 부족합니다 "),
+        (r"(\S+) 공동작업 폴더가 없습니다", r"없는 공동작업 폴더입니다: \1"),
+        (r"(\S+)은\(는\) 명부의 활성 사용자가 아닙니다", r"명부의 활성 사용자가 아닙니다: \1"),
+        (r"(이름은 영문 소문자로 시작하고 영문 소문자, 숫자, -) 만 쓸 수 있습니다 \(2자에서 27자\)",
+         r"\1만 쓸 수 있습니다 (2~27자)"),
+        (r"(\S+) 공동작업 폴더가 이미 있습니다", r"이미 있는 공동작업 폴더입니다: \1"),
+        (r"이미 (\S+)의 (소유자|멤버|열람자)입니다", r"이미 참여 중인 공동작업 폴더입니다: \1 (역할: \2)"),
+        (r"(\S+)에 속해 있지 않습니다", r"참여 중인 공동작업 폴더가 아닙니다: \1"),
+        (r"(\S+)의 소유자만 할 수 있습니다", r"소유자만 할 수 있는 작업입니다: \1"),
+        (r"(개인키입니다\. 개인키는 절대 보내지 마세요): 새로 만들고\(ssh-keygen\) \.pub 파일 내용만 붙여 넣어 주세요",
+         r"\1. ssh-keygen으로 새 키를 만들고 .pub 파일의 내용만 붙여 넣으세요"),
+        (r"받지 않는 키 종류입니다 ", "지원하지 않는 키 종류입니다 "),
+        (r"RSA 키가 (\d+)비트입니다: RSA 키는 (\d+)비트 이상이어야 합니다 \(ed25519 키도 됩니다\)",
+         r"RSA 키는 \2비트 이상이어야 합니다 (현재 \1비트). ed25519 키도 사용할 수 있습니다"),
+    )),
+    (r"(\S+)을\(를\) (소유자|멤버|열람자)로", r"\1 역할 지정 (\2)"),
+    (r"(\S+)을\(를\) 없음으로", r"\1 제외"),
+    (r"(\S+) 설명 바꾸기", r"\1 설명 변경"),
+    (r"\(예산 (\S+ 중 \S+ 사용\))", r"(공유 데이터 용량 \1"),
+    (r", 선언된 차단 목록\)", ", 관리자 지정 차단 목록)"),
+    (r": 목적 없음", ": 용도 미기재"),
 )  # fmt: skip
 
 
@@ -566,7 +622,7 @@ def _dropped(m, names=DROPPED):
 
 
 # The small print under a table of a disk report's thread place by place (disk_report.render).
-_PLACE_NOTES = re.compile(rf"{re.escape(OTHERS_TITLE)}: .+|\d+일 넘게 미사용 폴더.+", re.S)
+_PLACE_NOTES = re.compile(rf"{re.escape(OTHERS_TITLE)}: .+|미사용 기간 \d+일 초과 폴더.+", re.S)
 
 
 def _of_place(name, places):

@@ -92,7 +92,7 @@ GUIDES_EVERY = 900
 # key is the request's own).
 HELD_REPEAT = 30 * 86400
 # The answer to a command from a Slack member the roster lacks: an administrator adds them.
-NOT_IN_ROSTER = "명부에 이 Slack 계정이 없습니다."
+NOT_IN_ROSTER = "명부에 등록되지 않은 Slack 계정입니다."
 
 
 # What the bot exits with when it cannot start as configured (sysexits EX_CONFIG): a config
@@ -289,7 +289,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
 
     def join_command(body, client, respond):
         if join is None or user_of(body["user_id"]):
-            text = "이 클러스터는 Slack으로 계정 신청을 받지 않습니다."
+            text = "이 클러스터에서는 Slack으로 계정을 신청할 수 없습니다."
             if join:
                 text = "이미 계정이 있습니다.\n" + onboarding.connect_text(connect, user_of(body["user_id"]))
             answer(respond, text)
@@ -343,7 +343,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
     def unban_command(body, client, respond):
         if unban is None or not user_of(body["user_id"]):
             text = (NOT_IN_ROSTER if unban
-                    else "이 클러스터는 Slack으로 차단 해제 신청을 받지 않습니다.")  # fmt: skip
+                    else "이 클러스터에서는 Slack으로 차단 해제를 신청할 수 없습니다.")  # fmt: skip
             answer(respond, text)
             return
         client.views_open(trigger_id=body["trigger_id"], view=bans_blocks.unban_form())
@@ -378,7 +378,11 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
 
     def project_command(body, client, respond):
         if project is None or not user_of(body["user_id"]):
-            text = NOT_IN_ROSTER if project else "이 클러스터는 Slack으로 공동작업 폴더 신청을 받지 않습니다."
+            text = (
+                NOT_IN_ROSTER
+                if project
+                else "이 클러스터에서는 Slack으로 공동작업 폴더를 신청할 수 없습니다."
+            )
             answer(respond, text)
             return
         client.views_open(
@@ -389,7 +393,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
     def data_command(body, client, respond):
         if data is None or not user_of(body["user_id"]):
             text = (NOT_IN_ROSTER if data
-                    else "이 클러스터는 Slack으로 공유 데이터 신청을 받지 않습니다.")  # fmt: skip
+                    else "이 클러스터에서는 Slack으로 공유 데이터를 신청할 수 없습니다.")  # fmt: skip
             answer(respond, text)
             return
         client.views_open(trigger_id=body["trigger_id"], view=data_blocks.form(data.kinds))
@@ -562,7 +566,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         admin = body["user"]["id"]
         # An administrator, or one of the people the request is held for (a project's owners).
         if admin not in admins and user_of(admin) not in engine.approvers(action["value"]):
-            dm(admin, "이 요청을 승인할 수 있는 사람이 아닙니다.", kind="request", log=False)
+            dm(admin, "이 요청을 승인할 권한이 없습니다.", kind="request", log=False)
             return
         approved = action["action_id"] == "request.approve"
         if approved:
