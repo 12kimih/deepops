@@ -549,7 +549,8 @@ def shell_env(ctx, shell, flags, env=None):
     """{name: value} and whether `module` is defined, in SHELL started with FLAGS (as
     `ssh host cmd` starts the login shell non-interactively), in ENV (by default clean of
     dotfiles)."""
-    script = "env; type module >/dev/null 2>&1 && echo MODULE_DEFINED=1"
+    # an if, not &&: a shell without `module` is an answer, and must not exit 1
+    script = "env; if type module >/dev/null 2>&1; then echo MODULE_DEFINED=1; fi"
     env = env or ctx.clean_env(SSH_CLIENT=SSH_CLIENT)
     rc, out, err = ctx.run([shell, *flags, script], timeout=60, env=env)
     if rc != 0:
@@ -1677,7 +1678,8 @@ job_step(
     ' scontrol show partition "$SLURM_JOB_PARTITION" | grep -oE "(DefCpuPerGPU|DefMemPerCPU|DefMemPerGPU)=[0-9]+";'
     ' echo "gpus=${SLURM_GPUS_ON_NODE:-}";'
     ' scontrol show node "$SLURMD_NODENAME" | grep -oE "ThreadsPerCore=[0-9]+";'
-    ' scontrol show config | grep -q CR_ONE_TASK_PER_CORE && echo "whole_cores=1"',
+    # an if, not &&: a cluster without whole-core tasks must not end the probe with 1
+    ' if scontrol show config | grep -q CR_ONE_TASK_PER_CORE; then echo "whole_cores=1"; fi',
     judge=lambda ctx, text, rc: judge_gpu_allocation(text, rc),
 )
 
