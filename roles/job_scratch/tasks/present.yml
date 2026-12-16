@@ -82,7 +82,8 @@
       files count in its memory). Name the node's own disks to give them one.
   when: _job_scratch_kind == 'none' and not deepops_image_build | bool
 
-# Mounting over directories running jobs use would hide them from those jobs.
+# Mounting over directories running jobs use would hide them from those jobs. A host that
+# gets no filesystem has nothing mounted over them, and deploys while jobs run.
 - name: Check no job uses the directories the filesystem will be mounted on
   ansible.builtin.assert:
     that: _job_scratch_mount.source != '-' or _job_scratch_mount.occupied == ''
@@ -90,6 +91,7 @@
       {{ slurm_job_private_base }} holds job directories ({{ _job_scratch_mount.occupied }}):
       drain the node and let its jobs end before the first deploy of job_scratch.
     quiet: true
+  when: _job_scratch_kind != 'none'
 
 - name: Make the filesystem on the host's own disks
   ansible.builtin.include_role:
