@@ -118,6 +118,17 @@ ORDERED = re.compile(r"^\{\d+\}")
 EVERY = "(|(objectClass=*)(objectClass=ldapSubEntry))"
 
 
+# An entry is of its classes' superiors too, up to top (RFC 4512 2.4.1), declared or not:
+# 389 Directory Server writes them into the entry, OpenLDAP keeps what was sent.
+SUPERIORS = {"inetorgperson": ("organizationalperson", "person"), "organizationalperson": ("person",)}
+
+
+def classes(values):
+    """The object classes VALUES say, lowercase, without those the others imply."""
+    said = {str(v).lower() for v in values}
+    return said - {"top"} - {s for v in said for s in SUPERIORS.get(v, ())}
+
+
 def changes(current, attributes, merge=()):
     """[(op, name, values)]: what makes CURRENT ({lower name: [str]}) the declared
     ATTRIBUTES; op is "replace" (the values, or none to remove it) or, for a merged
@@ -132,8 +143,8 @@ def changes(current, attributes, merge=()):
             if missing:
                 out.append(("add", name, missing))
             continue
-        fold = (lambda v: v.lower()) if name.lower() == "objectclass" else (lambda v: v)
-        if {fold(v) for v in have} != {fold(v) for v in values}:
+        said = classes if name.lower() == "objectclass" else set
+        if said(have) != said(values):
             out.append(("replace", name, values))
     return out
 

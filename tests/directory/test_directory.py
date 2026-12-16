@@ -184,6 +184,18 @@ class Changes(unittest.TestCase):
         )
         self.assertEqual(got, [("replace", "loginShell", ["/bin/zsh"]), ("replace", "shadowExpire", [])])
 
+    def test_classes_a_server_adds_are_no_change(self):
+        # 389 DS writes the superior classes into each entry: every deploy rewrote all 708
+        # of them and emptied every host's cache of accounts (2026-12-16).
+        person = {"objectClass": ["inetOrgPerson", "posixAccount", "shadowAccount"]}
+        have = ["inetOrgPerson", "posixAccount", "shadowAccount", "organizationalPerson", "top", "person"]
+        self.assertEqual(tree.changes({"objectclass": have}, person), [])
+        self.assertEqual(tree.changes({"objectclass": have[1:]}, person)[0][0], "replace", "one is missing")
+        self.assertEqual(
+            tree.changes({"objectclass": [*have, "posixGroup"]}, person)[0][0], "replace", "one is extra"
+        )
+        self.assertEqual(tree.changes({"objectclass": ["top", "a"]}, {"objectClass": ["a"]}), [])
+
     def test_merge_only_adds_and_objectclass_folds_case(self):
         current = {"memberuid": ["bob"], "objectclass": ["posixgroup"]}
         got = tree.changes(
