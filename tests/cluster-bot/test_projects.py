@@ -230,6 +230,9 @@ class Blocks(unittest.TestCase):
         self.assertTrue(labels[0].startswith("/data/shared: "), labels)
         self.assertIn("/fast: ", labels[1])
         self.assertIn("30일", labels[1])
+        # Kept from the scratch space's cleanup (scratch_space_projects_kept): no cleanup said.
+        kept = projects_blocks.new_form({**places, "scratch_kept": True})["blocks"][2]["element"]
+        self.assertEqual(kept["options"][1]["text"]["text"], "/fast: 빠른 작업 공간")
         manage = projects_blocks.manage_form("vision")
         self.assertEqual((manage["private_metadata"], [b["block_id"] for b in manage["blocks"]]),
                          ("vision", ["person", "role"]))  # fmt: skip

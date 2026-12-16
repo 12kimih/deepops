@@ -548,11 +548,15 @@ def idle_rule(data):
 
 def scratch_rule(data):
     """The purge of the scratch space: unused for the stale days, told, removed after the
-    grace days; with a fill level, only while the space is fuller, unused longest first."""
+    grace days; with a fill level, only while the space is fuller, unused longest first.
+    Collaboration folders kept from it (scratch_space_projects_kept) are said where the
+    cluster has them."""
     r = rule(data, "scratch-purge")
     if not r["active"]:
         return "오래 쓰지 않은 파일도 자동으로 정리하지 않습니다.\n"
     v = r["values"]
+    kept = (" 공동작업 폴더 안의 파일은 정리하지 않습니다."
+            if v.get("scratch_space_projects_kept") and data["services"].get("shared_space") else "")  # fmt: skip
     unused, fill = (
         f"**{v['scratch_space_stale_days']}일 동안 아무도 읽거나 쓰지 않은 파일**을",
         v.get("scratch_space_purge_above_fill"),
@@ -561,11 +565,11 @@ def scratch_rule(data):
     if not tells(data):  # nobody told: listed, then removed the grace days later
         return (
             f"{which} 정리 목록에 올리고 **{v['scratch_space_grace_days']}일 뒤**에 정리합니다. "
-            f"그사이 읽거나 쓴 파일은 그대로 둡니다. 정리 예정 파일은 {command(data, 'usage:storage')}로 확인하세요.\n"
+            f"그사이 읽거나 쓴 파일은 그대로 둡니다. 정리 예정 파일은 {command(data, 'usage:storage')}로 확인하세요.{kept}\n"
         )
     return (
         f"{which} {told(data)} 알려 드리고 **{v['scratch_space_grace_days']}일 뒤**에 정리합니다. "
-        "그사이 읽거나 쓴 파일은 그대로 둡니다.\n"
+        f"그사이 읽거나 쓴 파일은 그대로 둡니다.{kept}\n"
     )
 
 

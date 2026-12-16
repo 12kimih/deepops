@@ -152,6 +152,9 @@ SOURCES = {
     "node_user_policy": r"node_user_policy_\w+",
     # Folders worth cleaning (cluster_tools.cleanup), from disk_quota's scan and the scratch cleanup.
     "disk_cleanup": r"disk_cleanup_\w+",
+    # The kept collaboration folders' last use, from the same walks (cluster_tools.cleanup
+    # project_values).
+    "project_folders": r"project_folder_\w+",
     # Each host's expected component versions and sources, the textfile written at each
     # prometheus.yml run and sync.py move (scripts/deepops/component_expected.py).
     "component_expected": r"deepops:component_(pin|source|state):info|deepops_component_(expected_\w+|held_info)"

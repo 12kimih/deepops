@@ -138,7 +138,7 @@ RULES = (
          "usage storage", "policy/rules/#disk"),
     Rule("scratch-purge", "/scratch 정리", "purge", "scratch_space",
          ("scratch_space_stale_days", "scratch_space_grace_days", "scratch_space_purge_above_fill",
-          "scratch_space_purge_down_to_fill"), "usage storage", "policy/rules/#scratch"),
+          "scratch_space_purge_down_to_fill", "scratch_space_projects_kept"), "usage storage", "policy/rules/#scratch"),
     Rule("io-heavy", f"공유 스토리지 {IO_OVER}", "notice, cancel", "io_report",
          ("slurm_usage_report_io_share", "slurm_usage_report_io_slow_nodes", "slurm_usage_report_io_minutes", "io_fairness_models",
           "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_window_hours", "prometheus_nfs_client_slow_ms",

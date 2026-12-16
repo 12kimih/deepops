@@ -1938,6 +1938,22 @@ Its verify unit (`shared-data-<kind>-<name>`, at most 7 days) ended without a re
 
 Why: An adopted entry whose verify never finished (killed, a reboot, its unit's 7 day limit): nothing has read its files against what was published.
 
+### SharedDataUnused
+
+The shared data's {part} on {host} has not been used for {value} (severity `info`)
+
+No file of it was opened on any host for longer than the shared data's unused time (shared_space_data_stale_days). Keep it, or ask its requester and remove it, as root on the host: `SSH_ORIGINAL_COMMAND='remove KIND NAME' cluster-shared-data /etc/cluster-tools/shared-data.json serve` (the ledger keeps its source and checksum, so a new request brings the same files back).
+
+Why: An entry nobody used for shared_space_data_stale_days, by the cleanup's own clock (the bot's last listing, cluster_tools.shared_data used_file): the data is kept whatever the cleanup's mode, and whether it stays is the administrators' to decide.
+
+### ProjectFolderUnused
+
+The collaboration folder {project} on {host}:{filesystem} has not been used for {value} (severity `info`)
+
+No file or directory in it was used for longer than the cluster's unused time (cluster_user_stale_days), and no cleanup removes from it. Keep it, or ask its owners (`getent group <project>`) and remove it by hand.
+
+Why: A collaboration folder nothing removes from (the shared space's; the scratch space's with scratch_space_projects_kept) unused past its filesystem's stale time, by the walk that measures it (the weekly scan, the scratch space's daily cleanup; cluster_tools.cleanup project_values): whether it stays is the administrators' to decide, as the shared data's.
+
 ## slack-apps.yml
 
 ### SlackAppNotKept

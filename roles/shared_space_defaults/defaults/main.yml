@@ -25,17 +25,18 @@ shared_space_data_declared: []
 # The hosts the cluster bot's downloads may come from, each and any host below it; []
 # takes any public https host (cluster_tools.shared_data).
 shared_space_data_sources: []
-# An entry nobody used for this long (its files' access or modification time) gets a
-# notice to its requester, and goes this many days after it unless used meanwhile
-# (cluster_bot.data): the cluster's one rule for unused files, as on /scratch.
+# An entry nobody used for this long (the cleanup's clock: the open watch, else its files'
+# times) is unused: the administrators are told of it (SharedDataUnused) whatever the
+# cleanup's mode, and on enforce it gets a notice to its requester and goes
+# grace_days after it unless used meanwhile (cluster_bot.data).
 shared_space_data_stale_days: "{{ cluster_user_stale_days }}"
 shared_space_data_grace_days: "{{ cluster_user_grace_days }}"
-# The cleanup's mode (cluster_tools.enforcement): enforce removes after the notice;
-# report tells nobody but the administrators what it would have removed (a DM only of what is done), and removes nothing; off sends no notice and removes nothing (the bot still
-# reports the downloads). true and false mean enforce and off. Use is read from the
-# files' access times on the home server, which reads served from an NFS client's cache
-# do not move (docs/slurm-cluster/shared-space.md).
-shared_space_data_cleanup: enforce
+# The cleanup's mode (cluster_tools.enforcement): off (the default) removes nothing and
+# sends no notice: the data is shared and kept, and what goes unused is the
+# administrators' to decide on, by the alert. enforce removes after the notice; report
+# tells nobody but the administrators what it would have removed, and removes nothing.
+# true and false mean enforce and off (docs/slurm-cluster/shared-space.md).
+shared_space_data_cleanup: "off"
 
 # Collaboration folders (<shared_space_root>/projects/<name>): the people roster's
 # `projects` (checked with the roster, edited by the cluster bot's project requests), each

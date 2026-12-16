@@ -550,13 +550,13 @@ slurm_ha_state_save_location: "/sw/slurm"
 #shared_space_data_declared: []
 # The hosts the bot's downloads may come from (each and below it); [] any public https host.
 #shared_space_data_sources: []
-# An entry nobody used for this long gets a cleanup notice, and goes the grace days after
-# it unless used meanwhile: the cluster's one rule for unused files, as on /scratch.
+# An entry nobody used for this long is told to the administrators (SharedDataUnused);
+# on enforce it also gets a cleanup notice and goes the grace days after it.
 #shared_space_data_stale_days: "{{ cluster_user_stale_days }}"
 #shared_space_data_grace_days: "{{ cluster_user_grace_days }}"
-# enforce removes an unused entry after its notice; report tells the administrators
-# alone and removes nothing.
-#shared_space_data_cleanup: enforce
+# off keeps the data and removes nothing; enforce removes an unused entry after its
+# notice; report tells the administrators alone what it would remove.
+#shared_space_data_cleanup: "off"
 
 ################################################################################
 # NFS                                                                          #

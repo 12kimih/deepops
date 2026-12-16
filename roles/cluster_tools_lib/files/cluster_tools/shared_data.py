@@ -86,6 +86,14 @@ ledger is its one record; each entry is exported with it (user its requester):
   shared_data_unverified_since_seconds{part, user}    when an adopted entry that no
                                   verify finished came
 
+Each finished entry's last use, as the bot's last listing judged it (its clock known;
+the listing keeps it beside the ledger, used_file), and the time after which an entry
+counts as unused (stale_days): what the administrators are told of (SharedDataUnused),
+whatever the cleanup's mode:
+
+  shared_data_last_used_timestamp_seconds{part, user}  when it was last used
+  shared_data_stale_seconds                            unused this long, it is told of
+
 The cleanup runs in the bot's round (cluster_bot.rounds shared-data, on the bot's host),
 which records its own last success there, only when it did all it had to: a listing it
 read is no round that removed what was due (roles/prometheus rules cluster-bot.yml).
@@ -157,11 +165,20 @@ CONFIG_KEYS = {
 # people: the roster's active logins (absent or [], no roster: whoever asked is taken as
 # active). declared: the "kind/name" another role of the site writes.
 # cleanup: the cleanup's mode (cluster_tools.enforcement SETTINGS), enforce when absent.
+# stale_days: the days without use after which an entry counts as unused (the cleanup's
+# and the alert's; shared_space_data_stale_days), not exported when absent.
 # watch: each host's open watch (roles/shared_data_watch), {"prometheus": URL, "hosts":
 # [the hosts it runs on]}; absent or no hosts, the files' access clock.
 # slice: where the downloads and checks run, deepops' services' slice (deepops_services_slice:
 # docs/deepops/service-budget.md); absent, systemd's default.
-CONFIG_OPTIONAL = {"people": list, "declared": list, "cleanup": str, "watch": dict, "slice": str}
+CONFIG_OPTIONAL = {
+    "people": list,
+    "declared": list,
+    "cleanup": str,
+    "watch": dict,
+    "slice": str,
+    "stale_days": (int, float),
+}
 # owners: a list written by hand; the ledger says whose each entry is (2026-12-04).
 # bot_service: whether the listing's stamp was exported; the bot's round records its own
 # success now (2026-12-10).
@@ -295,6 +312,11 @@ def usage(cfg, found=None):
 
 def measured_file(cfg):
     return cfg["ledger"] + ".measured"
+
+
+def used_file(cfg):
+    """Where the last listing keeps each finished entry's last use, for the metrics."""
+    return cfg["ledger"] + ".used"
 
 
 def measured(cfg, entries, oldest=None):
@@ -451,12 +473,15 @@ def listing(cfg, clock_known=None, now=None, api=None):
     against the budget, the cleanup's mode and whether its clock is known: the hosts'
     open watch where it runs (watched), else the access clock where the data's
     filesystem records it (CLOCK_KNOWN, cleanup.clock_known)."""
-    opens, clock, known, how = use_clock(cfg, time.time() if now is None else now, clock_known, api)
+    now = time.time() if now is None else now
+    opens, clock, known, how = use_clock(cfg, now, clock_known, api)
     entries = read_ledger(cfg)
     for name, entry in entries.items():
         entry.pop("uses", None)  # recorded by a button before the access times counted
         if entry.get("state") == "done":
             entry["used"] = max(last_used(cfg, entry), opens.get(name, 0))
+    used = {name: e["used"] for name, e in entries.items() if "used" in e} if known else {}
+    write_atomic(used_file(cfg), json.dumps({"at": int(now), "used": used}, sort_keys=True) + "\n")
     kinds = measured(cfg, entries)
     return {"entries": entries, "kinds": kinds, "used": sum(kinds.values()), "budget": cfg["budget"],
             "cleanup": cfg.get("cleanup", enforcement.ENFORCE), "clock": clock, "clock_known": known, "clock_how": how}  # fmt: skip
@@ -723,6 +748,25 @@ def verification(cfg, entries):
     return out
 
 
+def unused(cfg, entries):
+    """{key: value} of each finished entry's last use the last listing judged (used_file;
+    none while its clock was unknown), and the time after which one counts as unused."""
+    out = {}
+    if cfg.get("stale_days") is not None:
+        out[key("shared_data_stale_seconds")] = int(cfg["stale_days"] * 86400)
+    try:
+        with open(used_file(cfg)) as f:
+            used = json.load(f)["used"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return out
+    for part, e in sorted(entries.items()):
+        if e.get("state") == "done" and isinstance(used.get(part), (int, float)):
+            out[key("shared_data_last_used_timestamp_seconds", part=part, user=e.get("requester", ""))] = int(
+                used[part]
+            )
+    return out
+
+
 def metrics(cfg, now, clock_known=None, api=None):
     entries = read_ledger(cfg)
     values = {
@@ -734,6 +778,7 @@ def metrics(cfg, now, clock_known=None, api=None):
     found = sizes(cfg)
     write_atomic(measured_file(cfg), json.dumps({"at": int(now), "kinds": usage(cfg, found)}) + "\n")
     values.update(verification(cfg, entries))
+    values.update(unused(cfg, entries))
     held = parts(cfg, found, entries)
     for p in held:
         values[key("disk_quota_project_part_bytes", part=p["part"], user=p["owner"], held=p["held"],

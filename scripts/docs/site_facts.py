@@ -332,8 +332,9 @@ POLICY = {
     # idle_hours, cancelled then where cluster_cancel_idle_gpus is enforce (the register).
     "idle_hours": "slurm_usage_report_idle_hours",
     "leave_grace_days": "people_leave_grace_days",
-    # The shared data's cleanup (roles/shared_space): an entry no one read for
-    # shared_stale_days is announced, and removed shared_grace_days after.
+    # The shared data's unused time (roles/shared_space): an entry no one read for
+    # shared_stale_days is told to the administrators, and on a cleanup set to enforce
+    # announced to its requester and removed shared_grace_days after.
     "shared_stale_days": "shared_space_data_stale_days",
     "shared_grace_days": "shared_space_data_grace_days",
     "submit_holds": "slurm_enable_submit_holds",  # past a membership's end, no submitting

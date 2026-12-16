@@ -914,6 +914,58 @@ tests:
               summary: "The shared data's datasets/stuck on h was adopted 9d 0h 0m 0s ago and never verified"
               description: "Its verify unit (`shared-data-<kind>-<name>`, at most 7 days) ended without a result: `journalctl -u shared-data-<kind>-<name>` on the host says why. Start it again (it goes on where it left off; docs/slurm-cluster/shared-space.md), or remove the entry."
 
+  - name: an entry unused past the stale time is told to the administrators, a used one never
+    # 2026-12-17: the shared data is kept (shared_space_data_cleanup off); what goes
+    # unused is the administrators' to decide on.
+    interval: 1h
+    input_series:
+      - series: 'shared_data_stale_seconds{host="h", instance="h:9100"}'
+        values: '172800x100'
+      - series: 'shared_data_last_used_timestamp_seconds{host="h", instance="h:9100", part="datasets/old", user="alice"}'
+        values: '0x100'
+      - series: 'shared_data_last_used_timestamp_seconds{host="h", instance="h:9100", part="models/used", user="bob"}'
+        values: '0+3600x100'
+    alert_rule_test:
+      - eval_time: 1d
+        alertname: SharedDataUnused
+        exp_alerts: []
+      - eval_time: 3d
+        alertname: SharedDataUnused
+        exp_alerts:
+          - exp_labels: {severity: info, host: h, instance: "h:9100", part: datasets/old, user: alice}
+            exp_annotations:
+              evidence: "datasets/old: last used 3d 0h 0m 0s ago, requested by alice."
+              dashboard: "d/storage-io?"
+              summary: "The shared data's datasets/old on h has not been used for 3d 0h 0m 0s"
+              description: "No file of it was opened on any host for longer than the shared data's unused time (shared_space_data_stale_days). Keep it, or ask its requester and remove it, as root on the host: `SSH_ORIGINAL_COMMAND='remove KIND NAME' cluster-shared-data /etc/cluster-tools/shared-data.json serve` (the ledger keeps its source and checksum, so a new request brings the same files back)."
+
+  - name: a kept collaboration folder unused past its filesystem's stale time is told to the administrators
+    interval: 1h
+    input_series:
+      - series: 'project_folder_stale_seconds{host="s", instance="s:9100", filesystem="/fast"}'
+        values: '172800x100'
+      - series: 'project_folder_stale_seconds{host="s", instance="s:9100", filesystem="/home"}'
+        values: '864000x100'
+      - series: 'project_folder_last_used_timestamp_seconds{host="s", instance="s:9100", filesystem="/fast", project="vision"}'
+        values: '0x100'
+      - series: 'project_folder_last_used_timestamp_seconds{host="s", instance="s:9100", filesystem="/home", project="vision"}'
+        values: '0x100'
+      - series: 'project_folder_last_used_timestamp_seconds{host="s", instance="s:9100", filesystem="/fast", project="nlp"}'
+        values: '0+3600x100'
+    alert_rule_test:
+      - eval_time: 1d
+        alertname: ProjectFolderUnused
+        exp_alerts: []
+      - eval_time: 3d
+        alertname: ProjectFolderUnused
+        exp_alerts:
+          - exp_labels: {severity: info, host: s, instance: "s:9100", filesystem: /fast, project: vision}
+            exp_annotations:
+              evidence: "vision: last used 3d 0h 0m 0s ago."
+              dashboard: "d/storage-io?"
+              summary: "The collaboration folder vision on s:/fast has not been used for 3d 0h 0m 0s"
+              description: "No file or directory in it was used for longer than the cluster's unused time (cluster_user_stale_days), and no cleanup removes from it. Keep it, or ask its owners (`getent group <project>`) and remove it by hand."
+
   - name: the shared data's usage export warns when it stops
     interval: 1h
     input_series:

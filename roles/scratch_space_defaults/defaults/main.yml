@@ -8,6 +8,11 @@
 scratch_space_root: /scratch
 # A file unused this long is listed for removal (roles/scratch_space: the cleanup).
 scratch_space_stale_days: "{{ cluster_user_stale_days }}"
+# Whether the collaboration folders on it (scratch_space_projects) are kept: the
+# cleanup measures them and never lists or removes anything in them, and one unused for
+# scratch_space_stale_days is told to the administrators (ProjectFolderUnused), as the
+# shared data is (shared_space_data_cleanup). false cleans them as a person's directory.
+scratch_space_projects_kept: true
 # A listed file goes this many days after it got its removal date (its owner told), unless
 # used meanwhile: the cluster's one grace period.
 scratch_space_grace_days: "{{ cluster_user_grace_days }}"

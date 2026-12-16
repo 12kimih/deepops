@@ -431,6 +431,26 @@ class Cleanup(Base):
         self.assertFalse(os.path.exists(shared))
         self.assertTrue(os.path.isdir(os.path.join(self.projects, "team")), "the folder itself stays")
 
+    def test_kept_collaboration_folders_are_measured_and_never_listed_or_removed(self):
+        """2026-12-17: the shared projects and the shared data are kept, and what goes
+        unused in them is the administrators' to decide on (ProjectFolderUnused)."""
+        self.cfg["projects_kept"] = True
+        shared = self.file("projects/team/data.bin", 70)
+        self.file("projects/team/sub/new.bin", 3)
+        self.file("projects/old/x.bin", 90)
+        mine = self.file("alice/a", 70)
+        self.run_at(NOW)
+        self.assertEqual(set(self.due()), {mine}, "a person's own files are listed as before")
+        self.run_at(NOW + 15 * DAY)
+        self.assertTrue(os.path.exists(shared))
+        self.assertFalse(os.path.exists(mine))
+        text = Path(self.cfg["textfile"]).read_text()
+        used = {line.split('project="')[1].split('"')[0]: int(line.split()[-1]) for line in text.splitlines()
+                if line.startswith("project_folder_last_used_timestamp_seconds")}  # fmt: skip
+        self.assertEqual(used, {"team": NOW - 3 * DAY, "old": NOW - 90 * DAY})
+        self.assertIn("scratch_space_purge_projects_kept{} 1", text)
+        self.assertIn(f'project_folder_stale_seconds{{filesystem="{self.root}"}} {60 * DAY}', text)
+
     def test_a_truncated_walk_keeps_the_dates_it_did_not_reach(self):
         old = self.file("alice/a", 70)
         self.run_at(NOW)

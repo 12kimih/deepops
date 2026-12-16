@@ -114,7 +114,7 @@ for each entry, so each `<kind>/<name>` is its requester's
 | `held` | Whose | What follows |
 |---|---|---|
 | `person` | Its requester, an active person of the roster | Shown in their `usage storage` ("shared data of yours"); counted when the budget is under pressure |
-| `left` | Its requester left | Stays while it is used (the cleanup below removes it unused, the administrators' log says so); `PeopleFilesDueSoon` and `PeopleFilesDue` list it with the leaver's other files |
+| `left` | Its requester left | Stays; unused, it is told to the administrators (`SharedDataUnused`, below); `PeopleFilesDueSoon` and `PeopleFilesDue` list it with the leaver's other files |
 | `site` | The site's own: `shared_space_data_declared`, and the model cache's hub when it lies under a data directory (roles/model_cache_defaults) | Nothing: its role answers for it |
 | `none` | Nobody's: no entry records it, so it was put there by hand | `SharedDataUnlisted` to the administrators after a day (ask for it through the bot and remove the copy, or declare it) |
 
@@ -165,12 +165,19 @@ it, and nothing is lost for good: the ledger keeps the source and the checksum, 
 request brings the same file back. A removal that fails is told to the administrators
 once per reason; the rounds keep retrying.
 
+An entry nobody used for `shared_space_data_stale_days` (the clock above) is told to the
+administrators, `SharedDataUnused`, whatever the cleanup's mode: the metrics export each
+finished entry's last use as the bot's last listing judged it
+(`shared_data_last_used_timestamp_seconds{part, user}`, none while the clock is unknown)
+and the time after which it counts as unused (`shared_data_stale_seconds`). The data is
+shared and kept: whether an unused entry stays is the administrators' to decide.
+
 `shared_space_data_cleanup` is the cleanup's mode (`cluster_tools.enforcement`):
-`enforce` (the default) removes; `report` sends the requester nothing (a DM only of what is done), tells the administrators once,
+`off` (the default) sends no notice and removes nothing; `enforce` removes; `report` sends the requester nothing (a DM only of what is done), tells the administrators once,
 `shared_space_data_grace_days` after the entry was first due, in a day log of
 its own (the data removal preview; what is removed goes in the data removal log), each
 entry it would have removed, and removes nothing (the service refuses a
-removal on anything but `enforce`); `off` sends no notice and removes nothing. On
+removal on anything but `enforce`). On
 `enforce` the entry gets a notice first and goes `shared_space_data_grace_days` after
 the notice reached its requester. A notice that fails, in Slack or
 before it (a requester not linked to Slack), is tried again each round and the entry

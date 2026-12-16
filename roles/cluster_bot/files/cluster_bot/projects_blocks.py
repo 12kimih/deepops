@@ -115,12 +115,13 @@ def _modal(callback, title, blocks, submit="신청", metadata="", short=None):
 
 def place_names(places):
     """{place: its label} of where a folder lives (people.PROJECT_PLACES; the bot's config
-    `projects.places`: each place's root, and the scratch space's stale period): its
-    files count to each writer's quota on that filesystem."""
-    return {
-        "home": f"{places['home']}: 장기 보관 데이터",
-        "scratch": f"{places['scratch']}: 빠른 작업 공간, {places['scratch_stale_days']}일 미사용 파일 정리",
-    }
+    `projects.places`: each place's root, the scratch space's stale period, and whether
+    its collaboration folders are kept from its cleanup): its files count to each
+    writer's quota on that filesystem."""
+    scratch = f"{places['scratch']}: 빠른 작업 공간"
+    if not places.get("scratch_kept", False):  # an older config: cleaned
+        scratch += f", {places['scratch_stale_days']}일 미사용 파일 정리"
+    return {"home": f"{places['home']}: 장기 보관 데이터", "scratch": scratch}
 
 
 def new_form(places):

@@ -4,6 +4,8 @@
     folders = Folders(bases)                 add(path, owner, size, used) per file
     folders.ranked(now, stale_days, top)     -> the TOP folders, most worth cleaning first
     values(filesystem, ranked, now)          -> their textfile metrics (cluster_tools.prom)
+    folders.under(parent)                    -> each collaboration folder's last use
+    project_values(filesystem, uses, stale_days) -> their metrics (ProjectFolderUnused)
 
 A folder is a directory one level below a base (a person's directory, a collaboration
 folder): /home/alice/old-runs, /scratch/projects/vision/cache. Its size is its files'
@@ -26,7 +28,13 @@ theirs as one figure, one series per folder:
   disk_folder_rest_bytes{filesystem, user}     disk_folder_rest_files{filesystem, user}
   disk_folder_rest_folders{filesystem, user}
 
-which `usage storage` lists (cluster_tools.disk_usage). The scanners: cluster_tools.disk_quota (scan, weekly, the home server) and
+which `usage storage` lists (cluster_tools.disk_usage). The collaboration folders the
+cluster keeps (no cleanup removes from them: the scratch space's with
+scratch_space_projects_kept, the shared space's always) are each told to the
+administrators once unused past the stale period, from the same walk:
+
+  project_folder_last_used_timestamp_seconds{filesystem, project}
+  project_folder_stale_seconds{filesystem} The scanners: cluster_tools.disk_quota (scan, weekly, the home server) and
 cluster_tools.scratch_space (its daily purge walk, no second one).
 
 When a file was last used is a clock (CLOCKS), each cleanup's setting:
@@ -268,6 +276,17 @@ class Folders:
         if name is not None:
             self.used[name] = max(self.used[name], used)
 
+    def under(self, parent):
+        """{name: last use} of each folder directly under PARENT (a collaboration
+        folder) that the walk found anything in: its newest file or directory."""
+        out = {}
+        for path, used in self.used.items():
+            rel = os.path.relpath(path, parent)
+            if rel not in (".", "..") and not rel.startswith(".." + os.sep):
+                name = rel.split(os.sep)[0]
+                out[name] = max(out.get(name, 0), used)
+        return out
+
     def owner(self, name):
         """Who holds most of folder NAME's bytes (the first by name where they tie)."""
         return max(self.owners[name].items(), key=lambda kv: (kv[1], kv[0]))[0]
@@ -324,4 +343,15 @@ def values(filesystem, ranked, now, sized=((), {})):
         out[key("disk_cleanup_candidate_bytes", **labels)] = c["bytes"]
         out[key("disk_cleanup_candidate_unused_days", **labels)] = c["unused_days"]
     out[key("disk_cleanup_scan_timestamp_seconds", filesystem=filesystem)] = int(now)
+    return out
+
+
+def project_values(filesystem, uses, stale_days):
+    """{key: value} of each kept collaboration folder's last use on FILESYSTEM (USES,
+    Folders.under) and the time after which one counts as unused (ProjectFolderUnused)."""
+    out = {key("project_folder_stale_seconds", filesystem=filesystem): int(stale_days * DAY)}
+    for name, used in sorted(uses.items()):
+        out[key("project_folder_last_used_timestamp_seconds", filesystem=filesystem, project=name)] = int(
+            used
+        )
     return out

@@ -36,6 +36,9 @@ _disk_quota_cfg:
   scan_top: "{{ cluster_cleanup_top | int }}"
   scan_max_entries: "{{ disk_quota_scan_max_entries | int }}"
   stale_days: "{{ cluster_user_stale_days | int }}"
+  # The shared space's collaboration folders, which nothing removes: each one's last use
+  # for the administrators (ProjectFolderUnused). Where the host has none, nothing.
+  scan_folders: ["{{ shared_space_root }}/projects"]
 
 # What this component installs, for its record (roles/component_record): the timer and
 # its service before their files. The cluster tools' directory stays (shared).

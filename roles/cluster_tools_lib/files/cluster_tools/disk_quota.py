@@ -947,6 +947,17 @@ def scan(host, cfg, now):
         complete = budget[0] > 0
         ranked = folders.ranked(now, int(cfg["stale_days"]), int(cfg["scan_top"]))
         values.update(cleanup.values(filesystem, ranked, now, folders.sized()))
+        # The kept collaboration folders on it, from a whole walk only: one cut short
+        # would miss their latest use and call them unused.
+        for parent in cfg.get("scan_folders") or ():
+            try:
+                here = host.lstat(parent).st_dev == dev
+            except OSError:
+                continue
+            if here and complete:
+                values.update(
+                    cleanup.project_values(filesystem, folders.under(parent), int(cfg["stale_days"]))
+                )
         values[key("disk_quota_scan_complete", filesystem=filesystem)] = int(complete)
         if limited and before is not None and complete:
             try:
@@ -1029,7 +1040,10 @@ CONFIG_KEYS = {
 # written before it existed) none is written, as before.
 # unreported: the filesystems the daily disk report leaves out; without it (a config
 # written before it existed) every one is reported, as before.
-CONFIG_OPTIONAL = {"scan_textfile_kept": str, "unreported": list}
+# scan_folders: the directories whose folders are collaboration folders the cluster keeps
+# (the shared space's projects): each one's last use is exported from the scan
+# (cluster_tools.cleanup project_values); none without it.
+CONFIG_OPTIONAL = {"scan_textfile_kept": str, "unreported": list, "scan_folders": list}
 
 
 def load_config(path):

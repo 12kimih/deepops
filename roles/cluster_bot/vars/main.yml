@@ -71,7 +71,8 @@ _cluster_bot_addresses: "{{ hostvars | cluster_addresses(_cluster_bot_reaches, c
 _cluster_bot_projects:
   deployed: "{{ shared_projects }}"
   root: "{{ shared_space_root }}/projects"
-  places: {home: "{{ shared_space_root }}", scratch: "{{ scratch_space_root }}", scratch_stale_days: "{{ scratch_space_stale_days | int }}"}
+  places: {home: "{{ shared_space_root }}", scratch: "{{ scratch_space_root }}", scratch_stale_days: "{{ scratch_space_stale_days | int }}",
+          scratch_kept: "{{ scratch_space_projects_kept | bool }}"}
   gid_min: "{{ shared_projects_gid_min | int }}"
   reserved_gids: "{{ directory_groups | map(attribute='gid') | map('int') | list }}"
   seen: "{{ _cluster_bot_home }}/projects-seen.json"

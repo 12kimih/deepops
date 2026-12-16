@@ -390,6 +390,38 @@ class Cleanup(SharedData):
         seen = shared_data.listing(self.cfg, clock_known=lambda root, clock: (True, "relatime"))
         self.assertEqual((seen["cleanup"], seen["clock"], seen["clock_known"]), ("report", "access", True))
 
+    def test_each_entrys_last_use_is_exported_as_the_listing_judged_it(self):
+        """2026-12-17: the shared data is kept (the cleanup off by default) and what goes
+        unused is told to the administrators (SharedDataUnused): the metrics export each
+        finished entry's last use as the bot's last listing judged it, never their own
+        walk of every entry each hour, and nothing while that clock was unknown."""
+        os.makedirs(os.path.join(self.root, "datasets", "old"))
+        with shared_data.ledger(self.cfg) as doc:
+            doc["datasets/old"] = {"kind": "datasets", "name": "old", "state": "done", "requester": "alice",
+                                   "ended": 1000}  # fmt: skip
+            doc["datasets/new"] = {"kind": "datasets", "name": "new", "state": "fetching", "requester": "bob"}
+
+        def exported():
+            text = Path(self.cfg["textfile"]).read_text()
+            return sorted(
+                line
+                for line in text.splitlines()
+                if line.startswith(("shared_data_last_used", "shared_data_stale"))
+            )
+
+        shared_data.metrics(self.cfg, 5000)
+        self.assertEqual(exported(), [], "no listing yet, no stale_days")
+        self.cfg["stale_days"] = 60
+        known = lambda root, clock: (True, "relatime")  # noqa: E731
+        when = shared_data.listing(self.cfg, clock_known=known)["entries"]["datasets/old"]["used"]
+        with mock.patch.object(shared_data, "last_used", side_effect=AssertionError("walked")):
+            shared_data.metrics(self.cfg, 5000, clock_known=known)
+        self.assertEqual(exported(), [f'shared_data_last_used_timestamp_seconds{{part="datasets/old",user="alice"}} {when}',
+                                      f"shared_data_stale_seconds{{}} {60 * 86400}"])  # fmt: skip
+        shared_data.listing(self.cfg, clock_known=lambda root, clock: (False, "noatime"))
+        shared_data.metrics(self.cfg, 5000, clock_known=known)
+        self.assertEqual(exported(), [f"shared_data_stale_seconds{{}} {60 * 86400}"], "an unknown clock")
+
     def test_a_noatime_filesystem_is_said_unknown(self):
         seen = shared_data.listing(self.cfg, clock_known=lambda root, clock: (False, "noatime"))
         self.assertFalse(seen["clock_known"])

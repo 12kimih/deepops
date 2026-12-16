@@ -75,7 +75,11 @@ cluster_tools.accounts): such a file is nobody's,
 never removed, and keeps the folder it is in. Nothing is
 followed through a symbolic link and nothing on another filesystem is entered; a person's
 own directory, a collaboration folder itself and the list files are never removed. Names
-may hold any bytes.
+may hold any bytes. With projects_kept the collaboration folders are walked and measured
+alone: nothing in them is listed or removed, and each one's last use is exported for the
+administrators (cluster_tools.cleanup project_values, ProjectFolderUnused), with
+
+  scratch_space_purge_projects_kept                           1 with projects_kept
 
 The list file, <root>/<login>/<list_name>, is rewritten each run (gone when nothing is
 listed): one line per unit, its removal date (- for none), its size, its file count and
@@ -178,11 +182,13 @@ CONFIG_KEYS = {
 # name people may put in a directory to keep it whole ("": none). above_fill: removal
 # dates are given, and kept, only while the filesystem is fuller than this fraction (null:
 # off); down_to_fill: to as many units as bring it down to this one (null: above_fill).
-# removed: the record of each run's removals by person ("": none kept).
+# removed: the record of each run's removals by person ("": none kept). projects_kept:
+# the collaboration folders are walked and measured, never listed nor removed (false, the
+# default of an older config: they are cleaned as a person's directory is).
 CONFIG_OPTIONAL = {"notice_required": bool, "prometheus_url": str, "notice_host": str, "mode": str,
                    "clock": str, "markers": (list, type(None)), "mixed": str, "keep_marker": str,
                    "above_fill": (int, float, type(None)), "down_to_fill": (int, float, type(None)),
-                   "removed": str}  # fmt: skip
+                   "removed": str, "projects_kept": bool}  # fmt: skip
 # A directory that holds one of these is one thing, never taken apart while any of it is
 # in use: version control (.git is a file in a worktree or submodule), Python
 # environments (venv's pyvenv.cfg, conda's conda-meta), JavaScript and Rust and
@@ -196,7 +202,7 @@ MARKERS = [".git", ".hg", ".svn", "pyvenv.cfg", "conda-meta", "node_modules", "p
 MIXED_SPLIT, MIXED_KEEP = "split", "keep"
 CONFIG_DEFAULTS = {"notice_required": True, "prometheus_url": "", "notice_host": "", "mode": enforcement.ENFORCE,
                    "clock": cleanup.ACCESS, "markers": MARKERS, "mixed": MIXED_SPLIT, "keep_marker": "",
-                   "above_fill": None, "down_to_fill": None, "removed": ""}  # fmt: skip
+                   "above_fill": None, "down_to_fill": None, "removed": "", "projects_kept": False}  # fmt: skip
 # The state file's layout: 2 since the cleanup removes by unit (2026-12-06), 3 since a unit
 # is listed before it has a date (2026-12-08).
 STATE_VERSION = 3
@@ -563,7 +569,8 @@ def scan(host, cfg, now, folders=None):
                 continue
             stack.pop()
             if not stack:  # the top: never a unit itself, each of its units its own
-                units.update(d.units)
+                if own or not cfg.get("projects_kept"):  # a kept collaboration folder: measured alone
+                    units.update(d.units)
                 continue
             _close(d, stack[-1], cfg, clock, cutoff, folders)
     return units, cfg["max_entries"] - budget[0], budget[0] <= 0, unseen
@@ -1078,8 +1085,11 @@ def write_lists(host, cfg, due, now, say):
             say(f"could not write the list of {login}: {e}")
 
 
-def metrics(cfg, due, done, scanned, truncated, now, candidates=(), sized=((), {}), clock_known=True):
+def metrics(cfg, due, done, scanned, truncated, now, candidates=(), sized=((), {}), clock_known=True,
+            projects=None):  # fmt: skip
     values = cleanup.values(cfg["root"], candidates, now, sized) if candidates is not None else {}
+    if projects is not None:  # kept: each one's last use (cleanup.project_values)
+        values.update(cleanup.project_values(cfg["root"], projects, cfg["stale_days"]))
     per, listed = defaultdict(lambda: [0, 0, None, 0, 0]), defaultdict(lambda: [0, 0])
     for entry in due.values():
         listed[entry["user"]][0] += entry.get("files", 1)
@@ -1120,6 +1130,7 @@ def metrics(cfg, due, done, scanned, truncated, now, candidates=(), sized=((), {
     values[key("scratch_space_purge_scanned_files")] = scanned
     values[key("scratch_space_purge_truncated")] = int(truncated)
     values[key("scratch_space_purge_stale_days")] = cfg["stale_days"]
+    values[key("scratch_space_purge_projects_kept")] = int(cfg.get("projects_kept", False))
     values[key("scratch_space_last_success_timestamp_seconds")] = int(now)
     return render(values)
 
@@ -1168,7 +1179,18 @@ def purge(host, cfg, now, check=False, say=print, clock_known=cleanup.clock_know
     write_lists(host, cfg, due, now, say)
     write_textfile(
         cfg["textfile"],
-        metrics(cfg, due, done, scanned, truncated, now, candidates, folders.sized(), known),
+        metrics(
+            cfg,
+            due,
+            done,
+            scanned,
+            truncated,
+            now,
+            candidates,
+            folders.sized(),
+            known,
+            folders.under(cfg["projects"]) if known and cfg.get("projects_kept") else None,
+        ),
         cfg["textfile_kept"],
     )
 

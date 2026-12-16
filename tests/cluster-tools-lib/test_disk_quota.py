@@ -795,6 +795,42 @@ class Scan(unittest.TestCase):
             self.assertEqual(len(sized), 3, "every folder is sized, the recent one too, from the one walk")
             self.assertTrue(any("/alice/live" in n for n in sized))
 
+    def test_the_kept_collaboration_folders_last_use_comes_from_the_same_walk(self):
+        """2026-12-17: the shared space's collaboration folders are never removed, and one
+        unused past the stale time is told to the administrators (ProjectFolderUnused);
+        a walk cut short says nothing of them (it would miss their latest use)."""
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            now = 2_000_000_000
+            for rel, days in (("shared/projects/old/a/x.bin", 90), ("shared/projects/live/y.bin", 2),
+                              ("alice/z.bin", 1)):  # fmt: skip
+                path = os.path.join(tmp, rel)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                Path(path).write_bytes(b"x")
+                os.utime(path, (now - days * 86400, now - days * 86400))
+
+            class Real(dq.Host):
+                def owner(self, uid):
+                    return "someone"
+
+            projects = os.path.join(tmp, "shared/projects")
+            cfg = {"scan": {tmp: [os.path.join(tmp, "*"), os.path.join(projects, "*")]}, "scan_top": 5,
+                   "scan_max_entries": 1000, "stale_days": 60, "scan_folders": [projects, "/nowhere"]}  # fmt: skip
+
+            def uses():
+                text = prom.render(dq.scan(Real(), cfg, now))
+                return sorted(line for line in text.splitlines() if line.startswith("project_folder"))
+
+            self.assertEqual(uses(), [
+                f'project_folder_last_used_timestamp_seconds{{filesystem="{tmp}",project="live"}} {now - 2 * 86400}',
+                f'project_folder_last_used_timestamp_seconds{{filesystem="{tmp}",project="old"}} {now - 90 * 86400}',
+                f'project_folder_stale_seconds{{filesystem="{tmp}"}} {60 * 86400}',
+            ])  # fmt: skip
+            cfg["scan_max_entries"] = 2
+            self.assertEqual(uses(), [], "a walk cut short")
+
 
 class Accounting(unittest.TestCase):
     """The weekly walk adds up each limited person's blocks and inodes and compares them
