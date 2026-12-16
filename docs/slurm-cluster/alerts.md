@@ -2024,11 +2024,11 @@ Why: The fields are there, but the host's GPU numbering does not show which GPU 
 
 Job {job_id} of {user} keeps its GPUs busy and computes next to nothing (severity `warning`, after `3h`)
 
-Utilisation is above what the rule for idle GPUs cancels while the GPUs' cores and memory did almost no work for hours: a load made to pass the rule, or a program that waits or runs tiny kernels. Read what runs (`scontrol show job {job_id}`, `srun --overlap --jobid={job_id} ps -ef` as root) and ask its owner before cancelling it.
+Utilisation rose often enough to pass the rule for idle GPUs while the GPUs' cores and memory did almost no work for hours: a load made to pass the rule, or a program that waits or runs tiny kernels. Read what runs (`scontrol show job {job_id}`, `srun --overlap --jobid={job_id} ps -ef` as root) and ask its owner before cancelling it.
 
 Evidence: Utilisation, hour mean, Cores, GPU memory traffic, GPUs held, Power per GPU.
 
-Why: A job the idle cancel keeps though none of its GPUs computes: utilisation counts the time any kernel runs, so one that does next to nothing, run only now and then, reads as use. The cores (SM activity) and the GPU memory's traffic say what was computed: both near zero, as an hour's mean on every GPU the job holds, for hours. A program waiting on its input or written badly looks the same, so it names the job to the administrators and ends nothing.
+Why: A job the idle cancel keeps though none of its GPUs computes: utilisation counts the time any kernel runs, so one that does next to nothing, run only now and then, reads as use: one touch of a GPU every two hours keeps the job, however little its mean says (so the peak is asked, not the mean). The cores (SM activity) and the GPU memory's traffic say what was computed: both near zero, as an hour's mean on every GPU the job holds, for hours. A program waiting on its input or written badly looks the same, so it names the job to the administrators and ends nothing.
 
 ### JobGpusNotWatched
 

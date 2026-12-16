@@ -377,13 +377,15 @@ groups:
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # A job the idle cancel keeps though none of its GPUs computes: utilisation counts the
       # time any kernel runs, so one that does next to nothing, run only now and then, reads
-      # as use. The cores (SM activity) and the GPU memory's traffic say what was computed:
+      # as use: one touch of a GPU every two hours keeps the job, however
+      # little its mean says (so the peak is asked, not the mean). The cores (SM activity) and the GPU memory's traffic say what was computed:
       # both near zero, as an hour's mean on every GPU the job holds, for hours. A program
       # waiting on its input or written badly looks the same, so it names the job to the
       # administrators and ends nothing.
       - alert: JobGpusBusyWithoutWork
         expr: |
-          max by (job_id, user, account, partition) (avg_over_time(job_device:dcgm_gpu_util_ratio:max[1h])) > 0.05
+          max by (job_id, user, account, partition) (avg_over_time(job_device:dcgm_gpu_util_ratio:max[1h]))
+          and on (job_id) max by (job_id) (max_over_time(job_device:dcgm_gpu_util_ratio:max[2h])) > 0.05
           and on (job_id) max by (job_id) (avg_over_time(job_device:dcgm_sm_util_ratio:max[1h])) < 0.02
           and on (job_id) max by (job_id) (avg_over_time(job_device:dcgm_dram_util_ratio:max[1h])) < 0.02
         for: 3h
@@ -392,9 +394,9 @@ groups:
         annotations:
           summary: "Job {{ $labels.job_id }} of {{ $labels.user }} keeps its GPUs busy and computes next to nothing"
           description: >-
-            Utilisation is above what the rule for idle GPUs cancels while the GPUs' cores and memory
-            did almost no work for hours: a load made to pass the rule, or a program that waits
-            or runs tiny kernels. Read what runs (`scontrol show job {{ $labels.job_id }}`,
+            Utilisation rose often enough to pass the rule for idle GPUs while the GPUs' cores and
+            memory did almost no work for hours: a load made to pass the rule, or a program that
+            waits or runs tiny kernels. Read what runs (`scontrol show job {{ $labels.job_id }}`,
             `srun --overlap --jobid={{ $labels.job_id }} ps -ef` as root) and ask its owner before
             cancelling it.
           # evidence: fact('Utilisation, hour mean: {value:percent}');
