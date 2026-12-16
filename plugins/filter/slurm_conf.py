@@ -449,6 +449,19 @@ def slurm_node_records(hostvars, nodes, manage_gpus=True, tmp_disk=None, local=N
     ]
 
 
+def slurm_clusters(hosts, hostvars, default):
+    """{cluster name: [host, ...]} of HOSTS by each one's slurm_cluster_name in HOSTVARS, a
+    host without its own taking DEFAULT (the site's one name), in the order of HOSTS, the
+    clusters in the order their first host comes. Several Slurm clusters in one inventory
+    (Slurm's multi-cluster operation: one slurmdbd, one munge key) are each its hosts;
+    a site with one name has one."""
+    out = {}
+    for host in hosts:
+        own = (hostvars.get(host) or {}).get("slurm_cluster_name", default)
+        out.setdefault(str(own or default), []).append(host)
+    return out
+
+
 def slurm_cluster(hosts, nodes, partitions, partition_defaults=None, manage_gpus=True):
     """{nodes: [{name, cpus, memory_mb, gres}], partitions: [{name, nodes, max_time}]}
     of the settings roles/slurm renders: HOSTS {name: its variables} (hostvars, or a
@@ -1040,6 +1053,7 @@ class FilterModule:
             "slurm_node_settings": slurm_node_settings,
             "slurm_node_records": slurm_node_records,
             "slurm_cluster": slurm_cluster,
+            "slurm_clusters": slurm_clusters,
             "slurm_conf_diff": slurm_conf_diff,
             "slurm_conf_risky": slurm_conf_risky,
             "slurm_conf_difference_line": slurm_conf_difference_line,

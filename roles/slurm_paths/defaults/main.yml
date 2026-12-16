@@ -101,6 +101,14 @@ slurm_site_secrets:
 # that names the cluster (the Slurm config, accounting).
 # Renaming a running cluster is its own step: playbooks/slurm-cluster/slurm-cluster-rename.yml.
 slurm_cluster_name: deepops
+# Several Slurm clusters in one inventory: each host's own slurm_cluster_name (its
+# host_vars or a group's), one slurmctld each, sharing the one slurmdbd (slurm_dbd_host)
+# and munge key (Slurm's multi-cluster operation, `-M`). The hosts of each cluster, and
+# this host's: what its slurm.conf lists, its controllers and nodes. A site with one name
+# has one cluster of every Slurm host. A host of none (no Slurm host) counts every one.
+slurm_hosts: "{{ groups | machines('slurm-cluster', 'slurm-master', 'slurm-node') }}"
+slurm_clusters: "{{ slurm_hosts | slurm_clusters(hostvars, slurm_cluster_name) }}"
+slurm_cluster_hosts: "{{ slurm_clusters[slurm_cluster_name] | default(slurm_hosts) }}"
 
 # A host's Slurm duties follow from its inventory groups (config.example/inventory names
 # them, the one contract: a play's hosts cannot be templated, so the names are fixed):

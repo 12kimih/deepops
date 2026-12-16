@@ -364,7 +364,7 @@ slurm_conf_defaults:
   # task takes a whole core (CR_ONE_TASK_PER_CORE: no effect at one thread a core).
   SelectTypeParameters: >-
     {{ ['CR_Core_Memory', 'CR_CORE_DEFAULT_DIST_BLOCK']
-       + (['CR_ONE_TASK_PER_CORE'] if hostvars | slurm_threads_per_core(groups | machines('slurm-node'), slurm_nodes_local | default({})) | int > 1 else []) }}
+       + (['CR_ONE_TASK_PER_CORE'] if hostvars | slurm_threads_per_core(_slurm_nodes, slurm_nodes_local | default({})) | int > 1 else []) }}
   # The nodes fetch slurm.conf and the files beside it (cgroup.conf, ...) from slurmctld
   # (slurmd --conf-server); none keeps a copy. A site's list keeps enable_configless.
   # https://slurm.schedmd.com/configless_slurm.html

@@ -383,6 +383,30 @@ class ConfServer(unittest.TestCase):
         ]["block"]
         self.assertIn('SLURMD_OPTIONS="--conf-server ctl01:6817"', render(block, variables()))
 
+    def test_each_cluster_of_several_asks_its_own_controller_and_lists_its_own_nodes(self):
+        """Several Slurm clusters in one inventory (each host's slurm_cluster_name): a
+        host's slurm.conf, gres.conf and conf server are its own cluster's; one name
+        everywhere is the one cluster of before."""
+        two = {
+            "groups": {"slurm-master": ["ctl01", "ctl02"], "slurm-node": ["node01", "node02"]},
+            "hostvars": {
+                "ctl01": {"slurm_cluster_name": "a"}, "node01": {**FACTS, "slurm_cluster_name": "a"},
+                "ctl02": {"slurm_cluster_name": "b"}, "node02": {**FACTS, "slurm_cluster_name": "b"},
+            },
+        }  # fmt: skip
+        for name, controller, node, other in (
+            ("a", "ctl01", "node01", "node02"),
+            ("b", "ctl02", "node02", "node01"),
+        ):
+            with self.subTest(cluster=name):
+                values = variables(**two, slurm_cluster_name=name, slurm_enable_ha=True)
+                self.assertEqual(render(DEFAULTS["slurm_conf_servers"], values), f"{controller}:6817")
+                conf = render((ROLE / "templates" / values["slurm_conf_template"]).read_text(), values)
+                self.assertIn(f"NodeName={node} ", conf)
+                self.assertNotIn(f"NodeName={other} ", conf)
+                self.assertIn(f"SlurmctldHost={controller}", conf)
+                self.assertNotIn("SlurmctldHost=" + ({"ctl01", "ctl02"} - {controller}).pop(), conf)
+
     def test_compute_nodes_keep_no_copy(self):
         removed = task(
             "roles/slurm/tasks/compute.yml", "Remove local copies of the configuration slurmctld serves"
