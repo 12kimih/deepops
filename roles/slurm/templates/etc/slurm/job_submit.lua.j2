@@ -541,7 +541,8 @@ end
 --             reads ntasks_per_gres x cpus_per_task first): so its --cpus-per-task is
 --             set to each task's share of DEF_CPUS_PER_GPU x CORE_CPUS a GPU
 --             (size_gpu_tasks), and a batch job's SLURM_CPUS_PER_TASK with it, which
---             srun reads as -c: each rank its own CPUs.
+--             srun reads as -c: each rank its own CPUs. Every other copy of the request
+--             in that environment follows (settle_step_environment).
 --   cores  -- fewer CPUs used a core (--threads-per-core, --ntasks-per-core, both set
 --             by --hint=nomultithread) take more cores for the same CPUs, and a core is
 --             allocated whole (job_mgr_determine_cpus_per_core): up to twice the CPUs
@@ -1011,12 +1012,21 @@ local function def_cpus_per_gpu(partition)
     return least
 end
 
+-- NAME in a batch job's environment, nil where it is not set (or there is none: srun).
+local function job_environment(job_desc, name)
+    if job_desc.script == nil or job_desc.environment == nil then return nil end
+    return job_desc.environment[name]
+end
+
 -- A GPU job naming its tasks (see [2c]): each task's CPUs, its GPUs' share of
 -- DEF_CPUS_PER_GPU x CORE_CPUS each, in whole cores, as --cpus-per-task; and a batch
 -- job's SLURM_CPUS_PER_TASK, which slurmd keeps for the batch step with the job's count
--- (env.c env_array_for_batch_job) and srun reads as -c. A job naming no tasks is left to
+-- env.c env_array_for_batch_job) and srun reads as -c. A job naming no tasks is left to
 -- Slurm, which then gives it DefCpuPerGPU in whole cores itself, and a srun inside it
--- may lay out any tasks. Called after check_tasks, so the tasks do not outnumber the GPUs.
+-- may lay out any tasks; but one whose environment has a -c (its own, dropped, or the job's
+-- it was submitted from) is one task a node, sbatch's default: slurmd would otherwise
+-- write 1 there, and the script and its srun would take the job for one of one CPU.
+-- Called after check_tasks, so the tasks do not outnumber the GPUs.
 local function size_gpu_tasks(job_desc, req, partition)
     local per_gpu = def_cpus_per_gpu(partition)
     if per_gpu == nil then return end
@@ -1039,6 +1049,7 @@ local function size_gpu_tasks(job_desc, req, partition)
         end
         local gpus = per.tres_per_job or (per.tres_per_node and per.tres_per_node * nodes)
             or (per.tres_per_socket and sockets and per.tres_per_socket * sockets * nodes)
+        if tasks == nil and job_environment(job_desc, "SLURM_CPUS_PER_TASK") ~= nil then tasks = nodes end
         if tasks == nil or gpus == nil or tasks == 0 then return end
         gpus_per_task = gpus / tasks
     end
@@ -1046,6 +1057,31 @@ local function size_gpu_tasks(job_desc, req, partition)
     set_task_cpus(job_desc, cpus, 1)
     if job_desc.script ~= nil and job_desc.environment ~= nil then
         job_desc.environment["SLURM_CPUS_PER_TASK"] = string.format("%d", cpus)
+    end
+end
+
+-- What sbatch wrote of the request into the batch script's environment is what each srun
+-- in it reads as its own options (src/srun/opt.c env_vars), so it has to say what the job
+-- is given, not what was asked for: srun refuses to start where SLURM_CPUS_PER_TASK (slurmd
+-- writes the job's) and the CPUs in SLURM_TRES_PER_TASK differ (src/common/slurm_opt.c
+-- "set by two different environment variables"), and asks for CPUs the job does not have
+-- where --cpus-per-gpu or --threads-per-core was dropped. A name stays in the environment
+-- once there (job_submit_lua.c only writes), so each is given its true value. PARTITION: a
+-- GPU job's under GPU_JOBS_USE_DEFAULTS, else nil.
+local function settle_step_environment(job_desc, partition)
+    local asked = job_environment(job_desc, "SLURM_TRES_PER_TASK")
+    if asked ~= nil then
+        local cpus = is_set(job_desc.cpus_per_task, slurm.NO_VAL16) and job_desc.cpus_per_task or 1
+        local tokens, found = string.gsub("," .. asked, ",cpu([:=])%d+", ",cpu%1" .. string.format("%d", cpus))
+        if found > 0 then job_desc.environment["SLURM_TRES_PER_TASK"] = string.sub(tokens, 2) end
+    end
+    if partition == nil then return end
+    local per_gpu = def_cpus_per_gpu(partition)
+    if per_gpu ~= nil and job_environment(job_desc, "SLURM_CPUS_PER_GPU") ~= nil then
+        job_desc.environment["SLURM_CPUS_PER_GPU"] = string.format("%d", per_gpu * CORE_CPUS)
+    end
+    if job_environment(job_desc, "SLURM_THREADS_PER_CORE") ~= nil then
+        job_desc.environment["SLURM_THREADS_PER_CORE"] = string.format("%d", CORE_CPUS)
     end
 end
 
@@ -1383,6 +1419,7 @@ local function job_submit(job_desc, part_list, submit_uid)
         rc = check_qos(job_desc, job_desc.partition, "cpu", admin)
         if rc ~= slurm.SUCCESS then return rc end
         settle_job(job_desc, job_desc.partition, "cpu", admin)
+        settle_step_environment(job_desc, nil)
         return slurm.SUCCESS
     end
     local gpu_type = req.gtype
@@ -1494,6 +1531,7 @@ local function job_submit(job_desc, part_list, submit_uid)
     job_desc.partition = target
     if not admin then pin_gpu_shape(job_desc, req, target) end
     settle_job(job_desc, target, "gpu", admin)
+    settle_step_environment(job_desc, GPU_JOBS_USE_DEFAULTS and target or nil)
     return slurm.SUCCESS
 end
 

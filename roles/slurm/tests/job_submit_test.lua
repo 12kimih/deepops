@@ -1245,6 +1245,37 @@ local GPU_JOBS_USE_DEFAULTS = true]]
     check("Y11 no tasks named", submit(t), slurm.SUCCESS)
     check("Y11 its CPUs left to the default", t.cpus_per_task, nil)
     check("Y11 nor srun's", t.environment.SLURM_CPUS_PER_TASK, nil)
+    -- sbatch -c writes the request into the environment, where srun reads it: both copies say
+    -- what the job is given, or srun refuses to start ("set by two different environment
+    -- variables SLURM_CPUS_PER_TASK=96 != SLURM_TRES_PER_TASK=cpu=56", 2026-12-16).
+    local function srun_reads(name, d, env, want)
+        d.script, d.environment = batch, env
+        check(name .. ": accepted", submit(d), slurm.SUCCESS)
+        check(name .. ": the CPUs per task", d.environment.SLURM_CPUS_PER_TASK, want.cpus)
+        -- slurmd writes the job's tres_per_task over it where that is set (env.c).
+        local tres = (d.tres_per_task ~= nil and d.tres_per_task ~= "") and d.tres_per_task
+            or d.environment.SLURM_TRES_PER_TASK
+        check(name .. ": and their copy", tres, want.tres)
+    end
+    srun_reads("Y14 -n 1 -c 56", {gres = "gpu:h100:4", num_tasks = 1, cpus_per_task = 56, tres_per_task = "cpu=56"},
+               {SLURM_CPUS_PER_TASK = "56", SLURM_TRES_PER_TASK = "cpu=56"}, {cpus = "96", tres = "cpu=96"})
+    srun_reads("Y15 -c 8 without tasks: one a node", {gres = "gpu:h100:4", cpus_per_task = 8, tres_per_task = "cpu=8"},
+               {SLURM_CPUS_PER_TASK = "8", SLURM_TRES_PER_TASK = "cpu=8"}, {cpus = "96", tres = "cpu=96"})
+    srun_reads("Y16 the same over two nodes", {gres = "gpu:h100:8", min_nodes = 2, cpus_per_task = 8, tres_per_task = "cpu=8"},
+               {SLURM_CPUS_PER_TASK = "8", SLURM_TRES_PER_TASK = "cpu=8"}, {cpus = "192", tres = "cpu=192"})
+    srun_reads("Y17 submitted from inside a job of another size", {gres = "gpu:h100:4", num_tasks = 4},
+               {SLURM_CPUS_PER_TASK = "8", SLURM_TRES_PER_TASK = "cpu=8"}, {cpus = "24", tres = "cpu=24"})
+    srun_reads("Y18 a GPU a task beside it", {tres_per_task = "cpu=8,gres/gpu:h100=1", num_tasks = 4, cpus_per_task = 8},
+               {SLURM_CPUS_PER_TASK = "8", SLURM_TRES_PER_TASK = "cpu=8,gres/gpu:h100=1"},
+               {cpus = "24", tres = "gres/gpu:h100=1"})
+    t = {gres = "gpu:h100:4", num_tasks = 4, cpus_per_tres = "gres/gpu:8", threads_per_core = 1, script = batch,
+         environment = {SLURM_CPUS_PER_GPU = "8", SLURM_THREADS_PER_CORE = "1"}}
+    check("Y19 -c per GPU and threads per core", submit(t), slurm.SUCCESS)
+    check("Y19 the CPUs a GPU has", t.environment.SLURM_CPUS_PER_GPU, "24")
+    check("Y19 every thread", t.environment.SLURM_THREADS_PER_CORE, "2")
+    t = {partition = "cpu", script = batch, environment = {SLURM_CPUS_PER_TASK = "96", SLURM_TRES_PER_TASK = "cpu=96"}}
+    check("Y20 a CPU job from inside a job", submit(t), slurm.SUCCESS)
+    check("Y20 its own CPUs", t.environment.SLURM_TRES_PER_TASK, "cpu=" .. string.format("%d", t.cpus_per_task or 1))
     -- No batch script (srun, salloc): no environment to set.
     t = {gres = "gpu:h100:4", num_tasks = 4}
     check("Y12 an interactive job", submit(t), slurm.SUCCESS)
