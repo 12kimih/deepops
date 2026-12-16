@@ -13,6 +13,11 @@ the worktrees share.
     worktree.py envs                             the environments and who uses each
     worktree.py prune                            remove the environments nobody uses
 
+A PATH that is a bare name (no slash) is the worktree of that name beside the clone, in
+<clone>.worktrees/NAME (or DEEPOPS_WORKTREES/NAME), as its environments are in
+<clone>.venvs: a clone's worktrees in one place named for it, never inside its tree
+(where the linters and `git grep` would walk them), each named for its topic.
+
 What the checks read but no commit holds is linked from the checkout it is run from
 (else the clone's own): the site config, the Galaxy roles and collections. REF is read
 there too: HEAD is that checkout's, not the clone's (scripts/push.sh checks HEAD; read in
@@ -64,6 +69,19 @@ def clone_root(path):
     """The clone's own checkout: the directory its shared git directory is in."""
     common = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
     return Path(common).parent
+
+
+def worktrees_root(clone):
+    given = os.environ.get("DEEPOPS_WORKTREES")
+    return Path(given) if given else clone.with_name(clone.name + ".worktrees")
+
+
+def place(given):
+    """The worktree GIVEN names: a bare name, the clone's worktree of that name (run from
+    the clone or one of its worktrees); else the path as given."""
+    if os.sep in given or given in (".", ".."):
+        return Path(given).absolute()
+    return worktrees_root(clone_root(Path.cwd())) / given
 
 
 def envs_root(clone):
@@ -145,7 +163,7 @@ def point(tree, quiet=False):
 def add(args):
     here = Path.cwd()
     clone = clone_root(here)
-    path = Path(args.path).absolute()
+    path = place(args.path)
     branch = args.branch or path.name
     if path.exists():
         raise SystemExit(f"{path} is already there")
@@ -155,6 +173,7 @@ def add(args):
         ref = "origin/main"
     # A name means what it means here (HEAD, a branch checked out here), as a commit.
     commit = git(here, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+    path.parent.mkdir(parents=True, exist_ok=True)
     git(clone, "worktree", "add", "--quiet", "-b", branch, os.fspath(path), commit)
     for name in LINKS:
         source = here / name if (here / name).exists() else clone / name
@@ -205,7 +224,7 @@ def remove(args):
     """PATH and its branch, once origin/main (fetched) holds its commits and it has no
     change, staged, unstaged or untracked, that no commit holds; its compiled Python under
     PYTHONPYCACHEPREFIX goes with it."""
-    path = Path(args.path).absolute()
+    path = place(args.path)
     clone = clone_root(path)
     if path == clone:
         raise SystemExit(f"{path} is the clone's own checkout")
@@ -295,7 +314,7 @@ def main(argv=None):
     parser = cli.parser(__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     one = commands.add_parser("add", help="a new worktree with its links and environment")
-    one.add_argument("path")
+    one.add_argument("path", help="a path, or a bare name: <clone>.worktrees/NAME")
     one.add_argument("branch", nargs="?")
     one.add_argument("--from", dest="ref", help="the commit to start at (default: origin/main, fetched)")
     one.set_defaults(run=add)
@@ -304,7 +323,7 @@ def main(argv=None):
     one.add_argument("--quiet", action="store_true")
     one.set_defaults(run=env)
     one = commands.add_parser("remove", help="a worktree main holds, its branch and its compiled Python")
-    one.add_argument("path")
+    one.add_argument("path", help="a path, or a bare name: <clone>.worktrees/NAME")
     one.set_defaults(run=remove)
     commands.add_parser("envs", help="the environments and who uses each").set_defaults(run=envs)
     commands.add_parser("prune", help="remove the environments nobody uses").set_defaults(run=prune)

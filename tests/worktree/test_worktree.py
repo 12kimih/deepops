@@ -44,7 +44,7 @@ class Base(unittest.TestCase):
             **{
                 k: v
                 for k, v in os.environ.items()
-                if k != "DEEPOPS_WORKTREE_ENVS" and not k.startswith("GIT_")
+                if k not in ("DEEPOPS_WORKTREE_ENVS", "DEEPOPS_WORKTREES") and not k.startswith("GIT_")
             },
             **GIT,
             "PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}",
@@ -84,6 +84,21 @@ class Base(unittest.TestCase):
 
 
 class Add(Base):
+    def test_a_bare_name_is_the_clones_worktree_of_that_name_beside_it(self):
+        """`add NAME` makes <clone>.worktrees/NAME on branch NAME, from the clone or from
+        one of its worktrees; `remove NAME` finds it there."""
+        made = self.tool("add", "topic").stdout.strip().splitlines()[-1]
+        tree = self.tmp / "clone.worktrees" / "topic"
+        self.assertEqual(Path(made), tree)
+        self.assertEqual(self.git(tree, "rev-parse", "--abbrev-ref", "HEAD"), "topic")
+        self.tool("add", "other", cwd=tree)
+        self.assertTrue(
+            (self.tmp / "clone.worktrees" / "other").is_dir(), "from a worktree: still the clone's"
+        )
+        self.tool("remove", "topic")
+        self.assertFalse(tree.exists())
+        self.assertEqual(self.git(self.clone, "branch", "--list", "topic"), "")
+
     def test_a_worktree_has_the_links_and_the_environment_of_its_lock(self):
         tree = self.add("wt-a")
         self.assertEqual(self.git(tree, "rev-parse", "--abbrev-ref", "HEAD"), "wt-a")

@@ -86,7 +86,9 @@ still in development, list them under `exclude_paths` in `.ansible-lint`.
 
 A worktree for a change is made by
 [`scripts/deepops/worktree.py`](../../scripts/deepops/worktree.py): `worktree.py add
-<path>` starts it at origin's main with what no commit holds (links to the clone's site
+<name>` makes `<clone>.worktrees/<name>` on a branch of that name (a path instead puts
+it there), beside the clone and never inside it, where the linters and `git grep` would
+walk it. It starts at origin's main with what no commit holds (links to the clone's site
 config and Galaxy content, the Kubespray checkout) and with `.venv` linked to the
 environment of its `uv.lock`, which the worktrees at the same lock share
 (`<clone>.venvs/<hash>`; an environment of its own in every worktree is some 12,800
