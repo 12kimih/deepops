@@ -183,7 +183,9 @@ class IdleTests(unittest.TestCase):
             "partition": "p",
         }
 
-    def test_idle_needs_full_window_and_data_for_every_gpu(self):
+    def test_one_idle_gpu_for_the_full_window_makes_the_job_idle(self):
+        """Any GPU of the job, whatever its others do; one without data (or faulty,
+        collect_gpus) is judged neither way."""
         gpu = {
             "util_max": {("n", 0): 0, ("n", 1): 0, ("n", 2): 50},
             "util": {("n", 0): 0, ("n", 1): 0, ("n", 2): 40},
@@ -197,8 +199,12 @@ class IdleTests(unittest.TestCase):
             dict(self.job("suspended", 7200, [("n", 0)]), running=False),
         ]
         idle = report.analyze(jobs, gpu, window=7200, threshold=0)
-        self.assertEqual([j["id"] for j in idle], ["all-idle"])
-        self.assertEqual(jobs[3]["idle_gpus"], 1)
+        self.assertEqual([j["id"] for j in idle], ["all-idle", "no-data", "partly"])
+        self.assertEqual(jobs[2]["idle_on"], [("n", 0)], "the GPU nobody measured is not idle")
+        self.assertEqual(jobs[3]["idle_on"], [("n", 0)])
+        self.assertEqual(jobs[3]["util_peak"], 0, "the idle GPU's, not the busy one's")
+        busy = [self.job("busy", 7200, [("n", 2)]), self.job("unknown", 7200, [("n", 9)])]
+        self.assertEqual(report.analyze(busy, gpu, window=7200, threshold=0), [])
 
     def test_idle_since_is_kept_and_forgotten_when_no_longer_idle(self):
         state, j = {}, self.job("1", 7200, [("n", 0)])
@@ -228,8 +234,15 @@ class IdleTests(unittest.TestCase):
         jobs = [self.job("one", 90000, [("n", 0)]), self.job("two", 90000, [("n", 0), ("n", 1)]),
                 self.job("gap", 90000, [("n", 0), ("n", 2)]), self.job("never", 90000, [("n", 3)]),
                 self.job("young", 8000, [("n", 3)])]  # fmt: skip
+        for j in jobs:
+            j["idle_on"] = j["gpus"]
+        jobs.append(dict(self.job("part", 90000, [("n", 0), ("n", 1)]), idle_on=[("n", 1)]))
         held = report.idle_for(jobs, mock.Mock(query=query), window, 0, reach)
-        self.assertEqual(held, {"one": 9000, "two": 7900, "gap": 7200, "never": 10800, "young": 8000})
+        self.assertEqual(
+            held,
+            {"one": 9000, "two": 9000, "gap": 9000, "never": 10800, "young": 8000, "part": 7900},
+            "the longest idle GPU's own clock; a busy GPU of the job has none",
+        )
         state = {}
         report.track_idle(jobs, state, now=100000, window=window, held=held)
         self.assertEqual(state["one"]["since"], 91000)
@@ -280,7 +293,7 @@ class RenderTests(unittest.TestCase):
                         "mem_gib": 10.0,
                         "mem_known": 1,
                         "idle": False,
-                        "idle_gpus": 0,
+                        "idle_on": [],
                     }
                 )
         data = {
@@ -347,7 +360,7 @@ class RenderTests(unittest.TestCase):
         def job(jid, user, gpus):
             return {"id": jid, "label": jid, "user": user, "runtime": 60, "gpus": [("g", i) for i in range(gpus)],
                     "gpu_type": "a10", "qos": "normal", "partition": "p", "util": 50.0, "mem_gib": 1.0,
-                    "mem_known": 1, "idle": False, "idle_gpus": 0}  # fmt: skip
+                    "mem_known": 1, "idle": False, "idle_on": []}  # fmt: skip
 
         data = {"jobs": [job("1", "u0", 8)], "idle": [], "total_gpus": 64, "reasons": [], "now": 0, "pending": {},
                 "hours": rows}  # fmt: skip
@@ -411,7 +424,7 @@ class RenderTests(unittest.TestCase):
         def gpu_job(jid, user, idle):
             return {"id": jid, "label": jid, "user": user, "runtime": 7200, "gpus": [("gpu1", int(jid))],
                     "gpu_type": "a10", "qos": "normal", "partition": "p", "util": 0.0 if idle else 80.0,
-                    "mem_gib": 1.0, "mem_known": 1, "idle": idle, "idle_gpus": 1 if idle else 0}  # fmt: skip
+                    "mem_gib": 1.0, "mem_known": 1, "idle": idle, "idle_on": [("gpu1", int(jid))] if idle else []}  # fmt: skip
 
         jobs = [gpu_job("1", "alice", False), gpu_job("2", "bob", True), gpu_job("3", "carol", False)]
         data = {"jobs": jobs, "idle": [jobs[1]], "total_gpus": 8, "reasons": [], "now": 0, "pending": {}}
@@ -438,7 +451,7 @@ CONFIG = {"channel": "#gpu", "idle_hours": 2, "idle_util_threshold": 1,
 def idle_job(jid, user):
     return {"id": jid, "label": jid, "user": user, "gpus": [("gpu1", 0)], "gpu_type": "a10", "runtime": 9000,
             "qos": "normal", "partition": "p", "util": 0.0, "mem_gib": 1.0, "mem_known": 1, "idle": True,
-            "idle_gpus": 1}  # fmt: skip
+            "idle_on": [("gpu1", 0)]}  # fmt: skip
 
 
 class RunTests(unittest.TestCase):
@@ -567,14 +580,29 @@ class GpuIndexTests(unittest.TestCase):
         """2026-12-07: after an exporter's outage the window's last minutes stood for all of
         it, and a job loading data counted as idle for two hours."""
 
-        def query(expr):
-            seen = "count_over_time(" in expr
-            return [{"metric": {"host": "n", "gpu": str(i), "device": f"nvidia{i}"}, "value": [0, str(v if seen else 0)]}
-                    for i, v in enumerate((120, 108, 107, 5))]  # fmt: skip
+        judged = self.judged(seen=(120, 108, 107, 5), healthy=(120,) * 4, fault=(0,) * 4)
+        self.assertEqual(judged, {("n", 0): 0, ("n", 1): 0})
 
-        self.assertEqual(
-            report.collect_gpus(mock.Mock(query=query), 7200)["util_max"], {("n", 0): 0, ("n", 1): 0}
-        )
+    def test_a_faulty_gpu_is_not_judged_until_it_was_healthy_for_the_window(self):
+        """host_gpu:fault:bool (rules/gpu.yml): a fault at any minute of the window, a health
+        known for too little of it, and one not known at all each leave the GPU out."""
+        judged = self.judged(seen=(120,) * 4, healthy=(120, 119, 60, 0), fault=(0, 1, 0, None))
+        self.assertEqual(judged, {("n", 0): 0})
+
+    @staticmethod
+    def judged(seen, healthy, fault):
+        """collect_gpus' util_max of GPUs at 0%, by the minutes each was SEEN and known
+        HEALTHY, and its worst FAULT in the window."""
+
+        def query(expr):
+            if "host_gpu:fault:bool" in expr:
+                values = healthy if "count_over_time(" in expr else fault
+            else:
+                values = seen if "count_over_time(" in expr else (0,) * len(seen)
+            return [{"metric": {"host": "n", "gpu": str(i), "device": f"nvidia{i}"}, "value": [0, str(v)]}
+                    for i, v in enumerate(values) if v is not None]  # fmt: skip
+
+        return report.collect_gpus(mock.Mock(query=query), 7200)["util_max"]
 
 
 class ConfigTests(unittest.TestCase):
@@ -671,6 +699,7 @@ class CancelTests(unittest.TestCase):
             "label": jid,
             "user": user,
             "gpus": [("n", 0)],
+            "idle_on": [("n", 0)],
             "runtime": 9,
             "state": {"since": since},
         }
@@ -802,12 +831,14 @@ class CancelTests(unittest.TestCase):
         each with how long its GPUs were idle by the rule's clock and the highest any
         reached in the window, then the criteria the rule's settings give."""
         cfg = dict(self.CFG, idle_hours=2, idle_util_threshold=5)
-        job = dict(self.job("7", since=NOW - 3 * 3600 - 600), runtime=5 * 3600, util_peak=3.0)
+        job = dict(self.job("7", since=NOW - 3 * 3600 - 600), runtime=5 * 3600, util_peak=3.0,
+                   gpus=[("n1", 0), ("n1", 1), ("n2", 3)], idle_on=[("n1", 1), ("n2", 3)])  # fmt: skip
         self.assertEqual(
             report.idle_text([job], cfg, NOW),
-            "자동 취소된 잡: 1개\n- `7`: GPU 1장, 5시간 실행 후 취소\n  - GPU 유휴: 3시간 10분\n"
+            "자동 취소된 잡: 1개\n- `7`: GPU 3장, 5시간 실행 후 취소\n"
+            "  - GPU 유휴: 3장 중 2장, 3시간 10분\n  - 대상: n1 GPU 1; n2 GPU 3\n"
             "  - 최근 2시간 최대 사용률: 3%\n\n"
-            "**기준**\n- GPU 유휴: 할당된 모든 GPU의 사용률이 2시간 넘게 5% 이하\n- 자동 취소: GPU 유휴 2시간",
+            "**기준**\n- GPU 유휴: 할당된 GPU 중 하나라도 사용률이 2시간 넘게 5% 이하 (이상 감지 GPU 제외)\n- 자동 취소: GPU 유휴 2시간",
         )
         self.assertEqual(rich.problems(rich.blocks(report.idle_text([job], cfg, NOW))), [])
 

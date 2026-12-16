@@ -90,8 +90,9 @@ class Blocks(unittest.TestCase):
     def test_the_idle_rule_says_whether_a_cancel_is_active(self):
         """No notice before the cancel; it comes at the idle hours and is
         told after. On report or off the rule says where the person sees the jobs."""
-        self.assertEqual(blocks.idle_rule(self.ruled("gpu-idle")), "할당받은 GPU를 한 장도 쓰지 않은 채 **2시간**이 지나면 잡을 "
-                         "**자동으로 취소**한 뒤 알려 드립니다. 그사이 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n")  # fmt: skip
+        self.assertEqual(blocks.idle_rule(self.ruled("gpu-idle")), "할당받은 GPU 중 **한 장이라도** 쓰지 않은 채 **2시간**이 지나면 잡을 "
+                         "**자동으로 취소**한 뒤 알려 드립니다. 시간은 GPU마다 따로 재고, 그 GPU를 쓰면 처음부터 다시 셉니다. "
+                         "냉각 불량 등 이상이 감지된 GPU는 제외합니다.\n")  # fmt: skip
         self.assertEqual(blocks.idle_figures(self.ruled("gpu-idle"))["cancel"], "2시간")
         for mode in ("report", "off"):
             said = blocks.idle_rule(dict(self.ruled("gpu-idle", cluster_cancel_idle_gpus=mode),
@@ -959,8 +960,9 @@ class NobodyTold(unittest.TestCase):
                     self.assertNotIn(promise, text)
         self.assertEqual(
             blocks.body(d, "rule:gpu-idle"),
-            "할당받은 GPU를 한 장도 쓰지 않은 채 **2시간**이 지나면 잡이 **자동으로 취소**됩니다. "
-            "그사이 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n",
+            "할당받은 GPU 중 **한 장이라도** 쓰지 않은 채 **2시간**이 지나면 잡이 **자동으로 취소**됩니다. "
+            "시간은 GPU마다 따로 재고, 그 GPU를 쓰면 처음부터 다시 셉니다. "
+            "냉각 불량 등 이상이 감지된 GPU는 제외합니다.\n",
         )
         self.assertIn("**14일 뒤**에 정리합니다", blocks.body(d, "rule:scratch-purge"))
         io = blocks.body(d, "rule:io-heavy")

@@ -4,8 +4,10 @@
 # them (roles/cluster_tools, cluster_tools.rules).
 
 # A job leaves its GPUs idle (the report's IDLE_JOB, cluster_tools.usage_report) when
-# it has run for idle_hours and every GPU it holds stayed at or under
-# idle_util_threshold percent for that whole time.
+# it has run for idle_hours and any GPU it holds stayed at or under idle_util_threshold
+# percent for that whole time. A GPU with a fault of its own in that time
+# (host_gpu:fault:bool, roles/prometheus rules gpu.yml: overheating, held down, failing
+# memory or bus) is not judged, and is again once the fault is gone.
 slurm_usage_report_idle_hours: 2
 # Above zero, so a job that touches its GPUs now and then to look busy still counts idle.
 slurm_usage_report_idle_util_threshold: 5

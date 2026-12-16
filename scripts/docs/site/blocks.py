@@ -63,7 +63,7 @@ Generators:
                   exception gives there); quota:ratio, the files a TiB allows
   quota:exception:F  its terms: factor (1.5), days, people (at once), per_team
   term:ID         the glossary's one word for the entry ID (site.json terms, deepops'
-                  terms_ko.yml): term:idle_job, a job whose allocated GPUs all sat idle
+                  terms_ko.yml): term:idle_job, a job with an allocated GPU that sat idle
   rule:ID         the rule ID of the cluster's rule register (site.json rules, deepops'
                   cluster_tools.rules: what `usage` and the DMs act on) as a sentence, its
                   values the register's: gpu-idle (the idle hours, the cancel and the notice
@@ -537,8 +537,8 @@ def idle_rule(data):
     v = r["values"]
     if not r["active"]:
         return "\n"
-    idle = f"할당받은 GPU를 한 장도 쓰지 않은 채 **{_hours(v['slurm_usage_report_idle_hours'])}**이 지나면"
-    again = "그사이 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n"
+    idle = f"할당받은 GPU 중 **한 장이라도** 쓰지 않은 채 **{_hours(v['slurm_usage_report_idle_hours'])}**이 지나면"
+    again = "시간은 GPU마다 따로 재고, 그 GPU를 쓰면 처음부터 다시 셉니다. 냉각 불량 등 이상이 감지된 GPU는 제외합니다.\n"
     if v.get("cluster_cancel_idle_gpus", "enforce") != "enforce":
         return f"{idle} {command(data, 'usage:gpu')}에 표시됩니다. {again}"
     if not tells(data):

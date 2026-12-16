@@ -32,13 +32,20 @@ FIXTURES = Path(__file__).parent / "fixtures/restyle"
 # why, the substitutions [(pattern, replacement)] that leave it out of today's message
 # (on its JSON), whether the fallbacks compare, and the parts or groups (by name) left out
 # of today's message). Every pattern a fixture matches applies.
+# The rule on idle GPUs until 2026-12-17: a job was one when all its GPUs were idle. A
+# record of that time keeps the rule it was judged by, and no count of the idle ones.
+ALL_IDLE = [(r"할당된 GPU 중 하나라도 사용률이 ([^\n\"]*?) \(이상 감지 GPU 제외\)", r"할당된 모든 GPU의 사용률이 \1"),
+            (r"(\d+장) 중 \d+장 유휴", r"\1")]  # fmt: skip
+
+
 LACKING = {
     "weekly*-2026-11-28-c520866b.json": (
         "the period without its minutes (render_week wrote them from 2026-11-29)",
         [(r"(\d\d-\d\d) \d\d:\d\d", r"\1")], True),
     "details-*.json": (
         "the hour's line: the state's page had none, the line was a page of its own (hour-line); "
-        "its fallback named the page", [], False),
+        "its fallback named the page; the rule on idle GPUs of its time", ALL_IDLE, False),
+    "hour-*.json": ("the rule on idle GPUs of its time", ALL_IDLE, True),
     "decided-2026-11-28-c520866b.json": (
         "who asked: the decided line took the request's place", [(r" \(asked by bob\)|\\nAsked by bob", "")], True),
 }  # fmt: skip
@@ -199,7 +206,7 @@ class Rules(unittest.TestCase):
         made by that commit's own code from restyle_cases' data (restyle_fixtures.py);
         restyled, it is what today's code posts for the same data, every message, block
         and fallback, but for what the earlier message never said (LACKING)."""
-        from cluster_tools import site, usage_report
+        from cluster_tools import site
 
         cases = sorted({restyle_cases.case_of(p) for p in FIXTURES.glob("*.json")})
         self.assertGreaterEqual(set(cases), {"status", "hour", "day", "weekly", "disk", "fold", "bans"})
@@ -353,9 +360,9 @@ class Rules(unittest.TestCase):
         login = {person_alerts.OUTCOME: person_alerts.ENDED}
         for old, new in (
             ("**기준**\n- GPU 유휴: 할당 GPU 모두 사용률 5% 이하로 2시간 넘게",
-             "**기준**\n- GPU 유휴: " + usage_report.idle_rule({"idle_util_threshold": 5, "idle_hours": 2})),
+             "**기준**\n- GPU 유휴: 할당된 모든 GPU의 사용률이 2시간 넘게 5% 이하"),
             ("할당 GPU 모두 사용률 0%로 2.5시간 넘게",
-             usage_report.idle_rule({"idle_util_threshold": 0, "idle_hours": 2.5})),
+             "할당된 모든 GPU의 사용률이 2.5시간 넘게 0%"),
             ("배정 중지 중 (draining)", vocab.NODE_STATE_KO["draining"]),
             ("배정 중지 (drain)", vocab.NODE_STATE_KO["drained"]),
             (cancelled.replace("취소된 잡:", "취소한 잡:"), cancelled),
@@ -509,8 +516,6 @@ class Rules(unittest.TestCase):
         Prometheus a message stays as it is; a second run changes nothing."""
         from datetime import datetime
 
-        from cluster_tools import usage_report
-
         asked = []
         rows = [{"user": "alice", "held": 16.0, "idle": 4.0}, {"user": "bob", "held": 2.0, "idle": 0.0}]
 
@@ -554,8 +559,6 @@ class Rules(unittest.TestCase):
         for the message's window; today's day message is left to its hourly run."""
         from datetime import datetime
 
-        from cluster_tools import usage_report
-
         rows = [{"user": "alice", "held": 16.0, "idle": 4.0}]
         ctx = restyle.Context(hours=lambda start, end: rows)
         sample = {"t": 0, "alloc": 1, "total": 8, "util": 1.0, "pending": 0, "idle_jobs": [], "cancelled": []}
@@ -574,7 +577,6 @@ class Rules(unittest.TestCase):
         the disk top rules: Slack stores blocks with its own block_id and splits rich text
         elements its way, and the rules compared JSON. Read back as Slack holds it, a
         restyled message changes no more."""
-        from cluster_tools import usage_report
 
         def stored(blocks):
             """BLOCKS as Slack returns them: a block_id on each, a text element split in two."""
@@ -656,7 +658,7 @@ class StatusTitles(unittest.TestCase):
         """Each status message today's code posts has the header cards.status builds and a
         fallback (and, the disk report's, each thread page) that starts with its title;
         no other message carries the report's mark, so none is titled by hand."""
-        from cluster_tools import site, usage_report
+        from cluster_tools import site
 
         with mock.patch.object(site, "info", lambda path=None: {}), \
                 mock.patch.object(usage_report, "load", usage_report.load):  # fmt: skip
@@ -730,7 +732,7 @@ class StatusTitles(unittest.TestCase):
         """The GPU-hours rule's window, the disk card's places and top users read the title
         after today's words renamed it: an earlier weekly gets its week, an earlier disk
         card its thread's people."""
-        from cluster_tools import disk_report, usage_report
+        from cluster_tools import disk_report
 
         rows = [{"user": "alice", "held": 16.0, "idle": 4.0}]
         asked = []
@@ -806,7 +808,6 @@ class AdminTitles(unittest.TestCase):
 
     def test_a_count_in_a_title_moves_below_it_once(self):
         from cluster_bot import bans_blocks
-        from cluster_tools import usage_report
 
         for old, name, line in (("Banned addresses: 3", bans_blocks.LIST_TITLE, "3 addresses"),
                                 ("Banned addresses: unread", bans_blocks.LIST_TITLE, "Unread"),

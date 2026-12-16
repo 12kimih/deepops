@@ -9,7 +9,7 @@ evaluation_interval: 1h
 tests:
   # A load that only keeps utilisation up is named after hours; real work at the same
   # utilisation, and a job that moves memory, are not.
-  - name: a job whose GPUs read as busy and compute next to nothing is named
+  - name: a job with a GPU that reads as busy and computes next to nothing is named
     interval: 1m
     input_series:
       - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
@@ -22,6 +22,19 @@ tests:
         values: '120x300'
       - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
         values: '0x300'
+      # The job's other GPU works: one that does not is enough.
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
+        values: '0.9x300'
+      - series: 'DCGM_FI_PROF_SM_UTIL_RATIO{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
+        values: '0.5x300'
+      - series: 'DCGM_FI_PROF_DRAM_UTIL_RATIO{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
+        values: '0.3x300'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
+        values: '120x300'
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
+        values: '1x300'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="kim", account="a", partition="p", qos="normal", job_id="1"}'
+        values: '1x300'
       - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n2", instance="n2:9400", gpu="0", device="nvidia0"}'
         values: '0.6x300'
       - series: 'DCGM_FI_PROF_SM_UTIL_RATIO{host="n2", instance="n2:9400", gpu="0", device="nvidia0"}'
@@ -57,14 +70,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, job_id: "1", user: kim, account: a, partition: p}
             exp_annotations:
-              summary: "Job 1 of kim keeps its GPUs busy and computes next to nothing"
+              summary: "Job 1 of kim holds a GPU that reads busy and computes next to nothing"
               description: >-
-                Utilisation rose often enough to pass the rule for idle GPUs while the GPUs' cores and
-                memory did almost no work for hours: a load made to pass the rule, or a program that
-                waits or runs tiny kernels. Read what runs (`scontrol show job 1`,
+                Utilisation rose often enough to pass the rule for idle GPUs while the cores and memory of at least one GPU did almost no work for hours: a load made to pass the rule, or a program that uses that GPU now and then. Read what runs (`scontrol show job 1`,
                 `srun --overlap --jobid=1 ps -ef` as root) and ask its owner before
                 cancelling it.
-              evidence: "Utilisation, hour mean: 60%. Cores: 0.4%. GPU memory traffic: 0.1%. GPUs held: n1 1. Power per GPU: 120 W."
+              evidence: "Utilisation, hour mean: 60%. Cores, least used first: n1 nvidia0 0.4%, n1 nvidia1 50%. Least GPU memory traffic: 0.1%. GPUs held: n1 2. Power per GPU: 120 W."
               dashboard: "d/slurm-gpu-allocation?var-user=kim&"
 
   # One touch every two hours keeps a job from the idle cancel though the hours between
@@ -102,14 +113,12 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, job_id: "1", user: kim, account: a, partition: p}
             exp_annotations:
-              summary: "Job 1 of kim keeps its GPUs busy and computes next to nothing"
+              summary: "Job 1 of kim holds a GPU that reads busy and computes next to nothing"
               description: >-
-                Utilisation rose often enough to pass the rule for idle GPUs while the GPUs' cores and
-                memory did almost no work for hours: a load made to pass the rule, or a program that
-                waits or runs tiny kernels. Read what runs (`scontrol show job 1`,
+                Utilisation rose often enough to pass the rule for idle GPUs while the cores and memory of at least one GPU did almost no work for hours: a load made to pass the rule, or a program that uses that GPU now and then. Read what runs (`scontrol show job 1`,
                 `srun --overlap --jobid=1 ps -ef` as root) and ask its owner before
                 cancelling it.
-              evidence: "Utilisation, hour mean: 0%. Cores: 0.4%. GPU memory traffic: 0.1%. GPUs held: n1 1. Power per GPU: 120 W."
+              evidence: "Utilisation, hour mean: 0%. Cores, least used first: n1 nvidia0 0.4%. Least GPU memory traffic: 0.1%. GPUs held: n1 1. Power per GPU: 120 W."
               dashboard: "d/slurm-gpu-allocation?var-user=kim&"
 
   - name: the standing hand changes are one alert a kind across the hosts, every item named with its hosts

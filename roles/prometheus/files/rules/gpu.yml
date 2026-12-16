@@ -8,7 +8,7 @@ groups:
       - alert: GpuXidError
         expr: max by (host, instance, gpu, xid) (DCGM_EXP_XID_ERRORS_COUNT{xid!~"13|31|43|45"}) > 0
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, gpu_fault: "yes"}
         annotations:
           summary: "XID {{ $labels.xid }} on {{ $labels.host }} GPU {{ $labels.gpu }}"
           description: "What it needs is in the action column of NVIDIA's XID catalog (docs.nvidia.com/deploy/xid-errors); NHC drains the node itself on the XIDs that need a GPU reset or a reboot (nhc_gpu_drain_xids) and on an Xid 154 asking for one."
@@ -23,7 +23,7 @@ groups:
         # stays reported while it is.
         expr: DCGM_FI_DEV_XID_ERROR == 79
         keep_firing_for: 15m
-        labels: {severity: critical}
+        labels: {severity: critical, gpu_fault: "yes"}
         annotations:
           summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} fell off the bus (XID 79)"
           description: >-
@@ -103,7 +103,7 @@ groups:
       - alert: GpuRowRemapFailure
         expr: DCGM_FI_DEV_ROW_REMAP_FAILED > 0
         keep_firing_for: 15m
-        labels: {severity: critical}
+        labels: {severity: critical, gpu_fault: "yes"}
         annotations:
           summary: "Row remapping failed on {{ $labels.host }} GPU {{ $labels.gpu }}"
           description: "The GPU has run out of spare rows; RMA it."
@@ -114,7 +114,7 @@ groups:
       - alert: GpuUncorrectableRemappedRows
         expr: increase(DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL[1h]) > 0
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, gpu_fault: "yes"}
         annotations:
           summary: "New uncorrectable remapped rows on {{ $labels.host }} GPU {{ $labels.gpu }}"
           description: "Reset the GPU (drain the node first) so the remap takes effect."
@@ -131,7 +131,7 @@ groups:
           or (DCGM_FI_DEV_GPU_TEMP_CELSIUS > 85 unless on (instance, gpu) DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS > 0)
         for: 10m
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, gpu_fault: "yes"}
         annotations:
           summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} at {{ $value }}C, near its slowdown temperature"
           description: >-
@@ -153,7 +153,7 @@ groups:
           or (DCGM_FI_DEV_MEMORY_TEMP_CELSIUS > 90 unless on (instance, gpu) DCGM_FI_DEV_MEMORY_MAX_OP_TEMP_CELSIUS > 0)
         for: 10m
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, gpu_fault: "yes"}
         annotations:
           summary: "GPU {{ $labels.gpu }} memory on {{ $labels.host }} at {{ $value }}C, near its limit"
           description: >-
@@ -179,7 +179,7 @@ groups:
           )
         for: 15m
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, gpu_fault: "yes"}
         annotations:
           summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} is held down by heat or its power supply"
           description: >-
@@ -201,7 +201,7 @@ groups:
       # still below the temperatures it slows down at, and after the slowdown cut its power.
       - record: host_gpu:temp_rise_celsius_per_watt:avg6h
         expr: |
-          avg by (host, gpu, modelName) (
+          avg by (host, gpu, modelName, UUID) (
             avg_over_time(
               ((DCGM_FI_DEV_GPU_TEMP_CELSIUS - 25) / (DCGM_FI_DEV_BOARD_POWER_WATTS >= 150))[6h:1m]
             )
@@ -211,19 +211,27 @@ groups:
             ) >= 30
           )
       # Against the median of the GPUs of its model (four or more that worked): healthy ones
-      # stay within half as much again of it.
-      - alert: GpuCoolingPoor
+      # stay within half as much again of it. Measured only while a GPU works, so the last
+      # figure stands until the GPU is measured again: without it a GPU nobody uses for its
+      # heat would read as repaired. Gone with the GPU: replaced (UUID), or away an hour.
+      - record: host_gpu:temp_rise_over_model:ratio
         expr: |
           (
             host_gpu:temp_rise_celsius_per_watt:avg6h
             / on (modelName) group_left ()
             quantile by (modelName) (0.5, host_gpu:temp_rise_celsius_per_watt:avg6h)
-          ) > 2
-          and on (modelName)
-          count by (modelName) (host_gpu:temp_rise_celsius_per_watt:avg6h) >= 4
+            and on (modelName)
+            count by (modelName) (host_gpu:temp_rise_celsius_per_watt:avg6h) >= 4
+          )
+          or (
+            last_over_time(host_gpu:temp_rise_over_model:ratio[1h])
+            and on (host, gpu, UUID) last_over_time(DCGM_FI_DEV_GPU_TEMP_CELSIUS[1h])
+          )
+      - alert: GpuCoolingPoor
+        expr: max by (host, gpu, modelName) (host_gpu:temp_rise_over_model:ratio) > 2
         for: 30m
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, gpu_fault: "yes"}
         annotations:
           summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} heats up {{ printf \"%.1f\" $value }} times as much per watt as others of its model"
           description: >-
@@ -242,7 +250,7 @@ groups:
       - alert: GpuPcieReplaysHigh
         expr: increase(DCGM_FI_DEV_PCIE_REPLAY_TOTAL[1h]) > 1000
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, gpu_fault: "yes"}
         annotations:
           summary: "PCIe replays on {{ $labels.host }} GPU {{ $labels.gpu }}"
           description: "Check the riser, slot or cabling."
@@ -251,6 +259,14 @@ groups:
           #   rows('Model', 'max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})', '{modelName}', by=('host', 'gpu'))
           evidence: "Replays in 1h: {{ printf \"%.0f\" $value }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ with printf `max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"modelName\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.modelName }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
+      # Whether a GPU has a fault of its own now: 1 while an alert marked gpu_fault fires for
+      # it, else 0 for every GPU that reports. The alerts above are the one definition of a
+      # fault; the rule on idle GPUs (cluster_tools.usage_report collect_gpus) judges a GPU
+      # only at 0 through its window, so no sample is unknown, never healthy.
+      - record: host_gpu:fault:bool
+        expr: |
+          max by (host, gpu) (ALERTS{gpu_fault="yes", alertstate="firing"})
+          or 0 * max by (host, gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)
       # The weekly DCGM diagnostics on idle GPU nodes (roles/gpu_diag_idle). A failure is
       # confirmed by a rerun before it counts; with gpu_diag_idle_drain_on_failure the node
       # is drained with the reason "gpu-diag: <tests>", which only an administrator lifts.

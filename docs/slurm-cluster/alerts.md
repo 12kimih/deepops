@@ -458,8 +458,6 @@ Its heat does not reach the heatsink as it should, so it runs hot or slow under 
 
 Evidence: Now, Power, GPU temperatures on the node, Held by, Model.
 
-Why: Against the median of the GPUs of its model (four or more that worked): healthy ones stay within half as much again of it.
-
 ### GpuPcieReplaysHigh
 
 PCIe replays on {host} GPU {gpu} (severity `warning`)
@@ -2064,13 +2062,13 @@ Why: The fields are there, but the host's GPU numbering does not show which GPU 
 
 ### JobGpusBusyWithoutWork
 
-Job {job_id} of {user} keeps its GPUs busy and computes next to nothing (severity `warning`, after `3h`)
+Job {job_id} of {user} holds a GPU that reads busy and computes next to nothing (severity `warning`, after `3h`)
 
-Utilisation rose often enough to pass the rule for idle GPUs while the GPUs' cores and memory did almost no work for hours: a load made to pass the rule, or a program that waits or runs tiny kernels. Read what runs (`scontrol show job {job_id}`, `srun --overlap --jobid={job_id} ps -ef` as root) and ask its owner before cancelling it.
+Utilisation rose often enough to pass the rule for idle GPUs while the cores and memory of at least one GPU did almost no work for hours: a load made to pass the rule, or a program that uses that GPU now and then. Read what runs (`scontrol show job {job_id}`, `srun --overlap --jobid={job_id} ps -ef` as root) and ask its owner before cancelling it.
 
-Evidence: Utilisation, hour mean, Cores, GPU memory traffic, GPUs held, Power per GPU.
+Evidence: Utilisation, hour mean, Cores, least used first, Least GPU memory traffic, GPUs held, Power per GPU.
 
-Why: A job the idle cancel keeps though none of its GPUs computes: utilisation counts the time any kernel runs, so one that does next to nothing, run only now and then, reads as use: one touch of a GPU every two hours keeps the job, however little its mean says (so the peak is asked, not the mean). The cores (SM activity) and the GPU memory's traffic say what was computed: both near zero, as an hour's mean on every GPU the job holds, for hours. A program waiting on its input or written badly looks the same, so it names the job to the administrators and ends nothing.
+Why: A job the idle cancel keeps though a GPU it holds does not compute: utilisation counts the time any kernel runs, so one that does next to nothing, run only now and then, reads as use: one touch of a GPU every two hours keeps the job, however little its mean says (so the peak is asked, not the mean). The cores (SM activity) and the GPU memory's traffic say what was computed: both near zero, as an hour's mean on any one GPU the job holds, for hours (as the cancel judges any one; a faulty GPU aside, host_gpu:fault:bool). A program waiting on its input or written badly looks the same, so it names the job to the administrators and ends nothing.
 
 ### JobGpusNotWatched
 

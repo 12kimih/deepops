@@ -421,13 +421,13 @@ tests:
       - eval_time: 18m
         alertname: GpuXidError
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "1", xid: "48"}
+          - exp_labels: {severity: warning, gpu_fault: "yes", host: n1, instance: "n1:9400", gpu: "1", xid: "48"}
             exp_annotations:
               evidence: "Count in the window: 1. Held by: no job. Model: no data. XIDs on the node now: GPU 1 XID 48: 1."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "XID 48 on n1 GPU 1"
               description: "What it needs is in the action column of NVIDIA's XID catalog (docs.nvidia.com/deploy/xid-errors); NHC drains the node itself on the XIDs that need a GPU reset or a reboot (nhc_gpu_drain_xids) and on an Xid 154 asking for one."
-          - exp_labels: {severity: warning, host: n2, instance: "n2:9400", gpu: "2", xid: "79"}
+          - exp_labels: {severity: warning, gpu_fault: "yes", host: n2, instance: "n2:9400", gpu: "2", xid: "79"}
             exp_annotations:
               evidence: "Count in the window: 2. Held by: no job. Model: no data. XIDs on the node now: GPU 2 XID 31: 5, GPU 2 XID 79: 2."
               dashboard: "d/gpu-nodes?var-hostname=n2&"
@@ -437,13 +437,13 @@ tests:
       - eval_time: 30m
         alertname: GpuXidError
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "1", xid: "48"}
+          - exp_labels: {severity: warning, gpu_fault: "yes", host: n1, instance: "n1:9400", gpu: "1", xid: "48"}
             exp_annotations:
               evidence: "Count in the window: 1. Held by: no job. Model: no data. XIDs on the node now: GPU 1 XID 48: 1."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "XID 48 on n1 GPU 1"
               description: "What it needs is in the action column of NVIDIA's XID catalog (docs.nvidia.com/deploy/xid-errors); NHC drains the node itself on the XIDs that need a GPU reset or a reboot (nhc_gpu_drain_xids) and on an Xid 154 asking for one."
-          - exp_labels: {severity: warning, host: n2, instance: "n2:9400", gpu: "2", xid: "79"}
+          - exp_labels: {severity: warning, gpu_fault: "yes", host: n2, instance: "n2:9400", gpu: "2", xid: "79"}
             exp_annotations:
               evidence: "Count in the window: 2. Held by: no job. Model: no data. XIDs on the node now: GPU 2 XID 31: 5, GPU 2 XID 79: 2."
               dashboard: "d/gpu-nodes?var-hostname=n2&"
@@ -470,13 +470,13 @@ tests:
       - eval_time: 12m
         alertname: GpuTemperatureHigh
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "1"}
+          - exp_labels: {severity: warning, gpu_fault: "yes", host: n1, instance: "n1:9400", gpu: "1"}
             exp_annotations:
               evidence: "Now: 91 C. Slowdown at: 95 C. Power: no data. GPU temperatures on the node: 0: 86 C, 1: 91 C. Held by: no job. Model: ."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU 1 on n1 at 91C, near its slowdown temperature"
               description: "Near its slowdown temperature the GPU throttles. Check the node's fans and inlet air (`ipmitool sdr type Temperature` on n1, the BmcSensor alerts) and whether its neighbours run hot too (the room's cooling)."
-          - exp_labels: {severity: warning, host: n2, instance: "n2:9400", gpu: "0"}
+          - exp_labels: {severity: warning, gpu_fault: "yes", host: n2, instance: "n2:9400", gpu: "0"}
             exp_annotations:
               evidence: "Now: 86 C. Slowdown at: no data. Power: no data. GPU temperatures on the node: 0: 86 C. Held by: no job. Model: ."
               dashboard: "d/gpu-nodes?var-hostname=n2&"
@@ -502,13 +502,13 @@ tests:
       - eval_time: 16m
         alertname: GpuSlowdown
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "1"}
+          - exp_labels: {severity: warning, gpu_fault: "yes", host: n1, instance: "n1:9400", gpu: "1"}
             exp_annotations:
               evidence: "Held down by: hw_thermal, sw_thermal. Temperature: no data. Power: no data. Clock: no data. GPU temperatures on the node: no data. Held by: no job. Model: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU 1 on n1 is held down by heat or its power supply"
               description: &slow "Its clocks, and the jobs on it, run slower until this ends. hw_power_brake is the node's power supplies; the thermal ones are heat: one GPU alone is its own heatsink (GpuCoolingPoor), all of a node its fans or inlet air."
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "2"}
+          - exp_labels: {severity: warning, gpu_fault: "yes", host: n1, instance: "n1:9400", gpu: "2"}
             exp_annotations:
               evidence: "Held down by: sw_thermal. Temperature: no data. Power: no data. Clock: no data. GPU temperatures on the node: no data. Held by: no job. Model: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
@@ -565,12 +565,73 @@ tests:
       - eval_time: 90m
         alertname: GpuCoolingPoor
         exp_alerts:
-          - exp_labels: {severity: warning, host: n2, gpu: "2", modelName: X}
+          - exp_labels: {severity: warning, gpu_fault: "yes", host: n2, gpu: "2", modelName: X}
             exp_annotations:
               evidence: "Now: 85 C. Power: 250 W. GPU temperatures on the node: 0: 67 C, 1: 95 C, 2: 85 C, 3: 45 C. Held by: no job. Model: X."
               dashboard: "d/gpu-nodes?var-hostname=n2&"
               summary: "GPU 2 on n2 heats up 4.0 times as much per watt as others of its model"
               description: "Its heat does not reach the heatsink as it should, so it runs hot or slow under a load its neighbours carry. With the node's fans and inlet air in order (the BmcSensor alerts), have the vendor check how the heatsink sits and its thermal compound: drain the node, then hand over the serial number (`nvidia-smi --query-gpu=index,serial,pci.bus_id --format=csv` on n2)."
+
+  # What the rule on idle GPUs leaves out (host_gpu:fault:bool). Poor cooling is measured
+  # only while a GPU works: one nobody uses any more keeps its verdict, one replaced
+  # (another UUID) or measured again as healthy loses it.
+  - name: a GPU's fault stands until it is measured healthy or replaced
+    interval: 1m
+    input_series:
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n1", gpu="0", modelName="X", UUID="h0"}'
+        values: '67x1100'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n1", gpu="0", modelName="X", UUID="h0"}'
+        values: '600x1100'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n1", gpu="1", modelName="X", UUID="h1"}'
+        values: '67x1100'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n1", gpu="1", modelName="X", UUID="h1"}'
+        values: '600x1100'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n1", gpu="2", modelName="X", UUID="h2"}'
+        values: '67x1100'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n1", gpu="2", modelName="X", UUID="h2"}'
+        values: '600x1100'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n1", gpu="3", modelName="X", UUID="h3"}'
+        values: '67x1100'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n1", gpu="3", modelName="X", UUID="h3"}'
+        values: '600x1100'
+      # Hot for two hours of work, then left unused.
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n2", gpu="0", modelName="X", UUID="a"}'
+        values: '95x120 45x980'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n2", gpu="0", modelName="X", UUID="a"}'
+        values: '250x120 75x980'
+      # The same, its heatsink seated again: cool under load since hour 10.
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n2", gpu="1", modelName="X", UUID="b"}'
+        values: '95x120 45x480 67x500'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n2", gpu="1", modelName="X", UUID="b"}'
+        values: '250x120 75x480 600x500'
+      # The same, replaced by another GPU at hour 10.
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n2", gpu="2", modelName="X", UUID="c"}'
+        values: '95x120 45x480 _x500'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n2", gpu="2", modelName="X", UUID="c"}'
+        values: '250x120 75x480 _x500'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{host="n2", gpu="2", modelName="X", UUID="d"}'
+        values: '_x601 45x500'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n2", gpu="2", modelName="X", UUID="d"}'
+        values: '_x601 75x500'
+    promql_expr_test:
+      - expr: host_gpu:fault:bool{host="n2"}
+        eval_time: 80m
+        exp_samples: &faulty
+          - {labels: 'host_gpu:fault:bool{host="n2", gpu="0"}', value: 1}
+          - {labels: 'host_gpu:fault:bool{host="n2", gpu="1"}', value: 1}
+          - {labels: 'host_gpu:fault:bool{host="n2", gpu="2"}', value: 1}
+      - expr: host_gpu:fault:bool{host="n2"}
+        eval_time: 590m
+        exp_samples: *faulty
+      - expr: host_gpu:fault:bool{host="n2"}
+        eval_time: 1090m
+        exp_samples:
+          - {labels: 'host_gpu:fault:bool{host="n2", gpu="0"}', value: 1}
+          - {labels: 'host_gpu:fault:bool{host="n2", gpu="1"}', value: 0}
+          - {labels: 'host_gpu:fault:bool{host="n2", gpu="2"}', value: 0}
+      - expr: sum(host_gpu:fault:bool{host="n1"})
+        eval_time: 1090m
+        exp_samples: [{value: 0}]
 
   - name: GpuFallenOffBus fires
     interval: 1m
@@ -581,7 +642,7 @@ tests:
       - eval_time: 1m
         alertname: GpuFallenOffBus
         exp_alerts:
-          - exp_labels: {gpu: "2", host: "n1", instance: "n1:9400", severity: "critical"}
+          - exp_labels: {gpu_fault: "yes", gpu: "2", host: "n1", instance: "n1:9400", severity: "critical"}
             exp_annotations:
               evidence: "Held by: no job. Model: no data. Slurm state: no data. Host up for: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
@@ -597,7 +658,7 @@ tests:
       - eval_time: 1m
         alertname: GpuRowRemapFailure
         exp_alerts:
-          - exp_labels: {gpu: "2", host: "n1", instance: "n1:9400", severity: "critical"}
+          - exp_labels: {gpu_fault: "yes", gpu: "2", host: "n1", instance: "n1:9400", severity: "critical"}
             exp_annotations:
               evidence: "Held by: no job. Model: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
@@ -613,7 +674,7 @@ tests:
       - eval_time: 10m
         alertname: GpuUncorrectableRemappedRows
         exp_alerts:
-          - exp_labels: {gpu: "2", host: "n1", instance: "n1:9400", severity: "warning"}
+          - exp_labels: {gpu_fault: "yes", gpu: "2", host: "n1", instance: "n1:9400", severity: "warning"}
             exp_annotations:
               evidence: "New in 1h: 1. Held by: no job. Model: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
@@ -631,7 +692,7 @@ tests:
       - eval_time: 12m
         alertname: GpuMemoryTemperatureHigh
         exp_alerts:
-          - exp_labels: {gpu: "2", host: "n1", instance: "n1:9400", severity: "warning"}
+          - exp_labels: {gpu_fault: "yes", gpu: "2", host: "n1", instance: "n1:9400", severity: "warning"}
             exp_annotations:
               evidence: "Now: 92 C. Limit: 95 C. Power: no data. GPU temperatures on the node: no data. Held by: no job. Model: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
@@ -647,7 +708,7 @@ tests:
       - eval_time: 30m
         alertname: GpuPcieReplaysHigh
         exp_alerts:
-          - exp_labels: {gpu: "2", host: "n1", instance: "n1:9400", severity: "warning"}
+          - exp_labels: {gpu_fault: "yes", gpu: "2", host: "n1", instance: "n1:9400", severity: "warning"}
             exp_annotations:
               evidence: "Replays in 1h: 3000. Held by: no job. Model: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"

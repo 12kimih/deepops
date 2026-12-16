@@ -375,36 +375,42 @@ groups:
           #   rows('GPUs Slurm configures', 'sum(slurm_gpu_configured{node=%q})', '{value}', by='host')
           evidence: "NVML index and minor number: {{ with printf `DCGM_FI_DEV_GPU_MINOR_NUMBER{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"gpu\" . }}{{ if $i }}, {{ end }}GPU {{ $s.Labels.gpu }} minor {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. GPUs Slurm configures: {{ with printf `sum(slurm_gpu_configured{node=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
-      # A job the idle cancel keeps though none of its GPUs computes: utilisation counts the
-      # time any kernel runs, so one that does next to nothing, run only now and then, reads
-      # as use: one touch of a GPU every two hours keeps the job, however
-      # little its mean says (so the peak is asked, not the mean). The cores (SM activity) and the GPU memory's traffic say what was computed:
-      # both near zero, as an hour's mean on every GPU the job holds, for hours. A program
-      # waiting on its input or written badly looks the same, so it names the job to the
-      # administrators and ends nothing.
+      # A job the idle cancel keeps though a GPU it holds does not compute: utilisation
+      # counts the time any kernel runs, so one that does next to nothing, run only now and
+      # then, reads as use: one touch of a GPU every two hours keeps the job, however
+      # little its mean says (so the peak is asked, not the mean). The cores (SM activity)
+      # and the GPU memory's traffic say what was computed: both near zero, as an hour's
+      # mean on any one GPU the job holds, for hours (as the cancel judges any one; a
+      # faulty GPU aside, host_gpu:fault:bool). A program waiting on its input or written
+      # badly looks the same, so it names the job to the administrators and ends nothing.
       - alert: JobGpusBusyWithoutWork
         expr: |
-          max by (job_id, user, account, partition) (avg_over_time(job_device:dcgm_gpu_util_ratio:max[1h]))
-          and on (job_id) max by (job_id) (max_over_time(job_device:dcgm_gpu_util_ratio:max[2h])) > 0.05
-          and on (job_id) max by (job_id) (avg_over_time(job_device:dcgm_sm_util_ratio:max[1h])) < 0.02
-          and on (job_id) max by (job_id) (avg_over_time(job_device:dcgm_dram_util_ratio:max[1h])) < 0.02
+          max by (job_id, user, account, partition) (
+            avg_over_time(job_device:dcgm_gpu_util_ratio:max[1h])
+            and max_over_time(job_device:dcgm_gpu_util_ratio:max[2h]) > 0.05
+            and avg_over_time(job_device:dcgm_sm_util_ratio:max[1h]) < 0.02
+            and avg_over_time(job_device:dcgm_dram_util_ratio:max[1h]) < 0.02
+            unless on (host, device) (
+              host_gpu:fault:bool * on (host, gpu) group_left (device) host_gpu:dcgm_slurm_device:info == 1
+            )
+          )
         for: 3h
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "Job {{ $labels.job_id }} of {{ $labels.user }} keeps its GPUs busy and computes next to nothing"
+          summary: "Job {{ $labels.job_id }} of {{ $labels.user }} holds a GPU that reads busy and computes next to nothing"
           description: >-
-            Utilisation rose often enough to pass the rule for idle GPUs while the GPUs' cores and
-            memory did almost no work for hours: a load made to pass the rule, or a program that
-            waits or runs tiny kernels. Read what runs (`scontrol show job {{ $labels.job_id }}`,
+            Utilisation rose often enough to pass the rule for idle GPUs while the cores and
+            memory of at least one GPU did almost no work for hours: a load made to pass the
+            rule, or a program that uses that GPU now and then. Read what runs (`scontrol show job {{ $labels.job_id }}`,
             `srun --overlap --jobid={{ $labels.job_id }} ps -ef` as root) and ask its owner before
             cancelling it.
           # evidence: fact('Utilisation, hour mean: {value:percent}');
-          #   rows('Cores', 'max(avg_over_time(job_device:dcgm_sm_util_ratio:max{job_id=%q}[1h]))', '{value:percent}', by='job_id');
-          #   rows('GPU memory traffic', 'max(avg_over_time(job_device:dcgm_dram_util_ratio:max{job_id=%q}[1h]))', '{value:percent}', by='job_id');
+          #   rows('Cores, least used first', 'sort(avg_over_time(job_device:dcgm_sm_util_ratio:max{job_id=%q}[1h]))', '{host} {device} {value:percent}', by='job_id', ordered=True);
+          #   rows('Least GPU memory traffic', 'min(avg_over_time(job_device:dcgm_dram_util_ratio:max{job_id=%q}[1h]))', '{value:percent}', by='job_id');
           #   rows('GPUs held', 'count by (host) (job_device:dcgm_gpu_util_ratio:max{job_id=%q})', '{host} {value}', by='job_id', ordered=True);
           #   rows('Power per GPU', 'avg(avg_over_time(job_device:dcgm_power_watts:max{job_id=%q}[1h]))', '{value:count} W', by='job_id')
-          evidence: "Utilisation, hour mean: {{ $value | humanizePercentage }}. Cores: {{ with printf `max(avg_over_time(job_device:dcgm_sm_util_ratio:max{job_id=%q}[1h]))` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}. GPU memory traffic: {{ with printf `max(avg_over_time(job_device:dcgm_dram_util_ratio:max{job_id=%q}[1h]))` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}. GPUs held: {{ with printf `count by (host) (job_device:dcgm_gpu_util_ratio:max{job_id=%q})` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Power per GPU: {{ with printf `avg(avg_over_time(job_device:dcgm_power_watts:max{job_id=%q}[1h]))` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Utilisation, hour mean: {{ $value | humanizePercentage }}. Cores, least used first: {{ with printf `sort(avg_over_time(job_device:dcgm_sm_util_ratio:max{job_id=%q}[1h]))` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.device }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}. Least GPU memory traffic: {{ with printf `min(avg_over_time(job_device:dcgm_dram_util_ratio:max{job_id=%q}[1h]))` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}. GPUs held: {{ with printf `count by (host) (job_device:dcgm_gpu_util_ratio:max{job_id=%q})` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Power per GPU: {{ with printf `avg(avg_over_time(job_device:dcgm_power_watts:max{job_id=%q}[1h]))` $labels.job_id | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/slurm-gpu-allocation?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
       # The same in part: a node whose jobs hold more GPUs than have a job's utilisation
       # (job_device:*), whatever breaks the join (the mapping, the job metrics). Those GPUs'

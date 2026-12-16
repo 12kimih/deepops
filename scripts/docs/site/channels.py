@@ -28,7 +28,7 @@ Placeholders, filled from data/site.json so no fact is typed twice:
                       events), as this channel's guide puts it: in the channel a
                       maintenance's start and end are said in, that they are; in the
                       announcement channel, where they are; elsewhere nothing
-  [[term:idle_job]]   the one name for a job whose allocated GPUs all sat idle (the glossary's)
+  [[term:idle_job]]   the one name for a job with an allocated GPU that sat idle (the glossary's)
   [[#ROLE]]           that channel: left for the bot, which writes a mention in the
                       canvas and the channel's name in a purpose or topic
 

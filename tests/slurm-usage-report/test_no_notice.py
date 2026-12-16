@@ -175,7 +175,7 @@ class Hourly(unittest.TestCase):
                 d, [test_report.idle_job("7", "alice")], idle_cancel="enforce"
             )
             self.assertEqual((code, gone), (0, ["7"]), journal)
-            self.assertIn("cancelled 7 of alice (gpu-idle): its GPUs idle 2시간", journal)
+            self.assertIn("cancelled 7 of alice (gpu-idle): 1 of its 1 GPUs (gpu1 GPU 0) idle 2시간", journal)
             self.assertNotIn("told", json.loads(Path(f"{d}/state.json").read_text()), "nobody told")
 
     def test_before_its_time_nothing_happens(self):

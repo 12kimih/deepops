@@ -774,11 +774,18 @@ message's dates their year (the weekly period, the disk card's last report) and 
 come that fell on the next day its date (from the message's own time).
 
 A job leaves its GPUs idle (named in Slack by `IDLE_JOB` in `cluster_tools.usage_report`)
-when it has run for `slurm_usage_report_idle_hours` and every GPU it holds stayed at or
+when it has run for `slurm_usage_report_idle_hours` and any GPU it holds stayed at or
 under `slurm_usage_report_idle_util_threshold` percent the whole time
-(DCGM `DCGM_FI_DEV_GPU_UTIL_RATIO`, shown in percent).
+(DCGM `DCGM_FI_DEV_GPU_UTIL_RATIO`, shown in percent), whatever its other GPUs did.
+A GPU with a fault of its own is left out by itself: `host_gpu:fault:bool`
+(`roles/prometheus/files/rules/gpu.yml`) is 1 while an alert marked `gpu_fault: "yes"`
+fires for it (poor cooling, heat, a slowdown, XIDs of the hardware, failing memory or
+bus) and 0 otherwise, and only a GPU at 0 through the whole window is judged. Once the
+alert ends the GPU is judged again, with nothing to edit. A new alert on one GPU's
+hardware joins by that label. Poor cooling is measured only while a GPU works, so its
+verdict is kept until the GPU is measured again, replaced (its UUID) or away an hour.
 `cluster_cancel_idle_gpus` (enforce, report or off) cancels any job, batch or
-interactive, whose GPUs sat idle `slurm_usage_report_idle_hours`, in the run that finds
+interactive, with a GPU idle for `slurm_usage_report_idle_hours`, in the run that finds
 it: no notice comes before it and none is waited for
 (`cluster_tools.ladder`, the one rule of every cancel). The owner is told after, one DM
 for the run's jobs, and the hour's line names it;

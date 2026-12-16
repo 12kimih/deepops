@@ -119,6 +119,9 @@ class IdleGpu(Timeline):
         Path(f"{self.d}/c.json").write_text(json.dumps(cfg))
 
         def query(expr, at=None):
+            if "host_gpu:fault:bool" in expr:  # healthy all day
+                v = 10**6 if "count_over_time" in expr else 0
+                return [{"metric": {"host": "gpu1", "gpu": "0", "device": "nvidia0"}, "value": [0, str(v)]}]
             if "DCGM_FI_DEV_GPU_UTIL_RATIO" not in expr:
                 return []
             busy = (

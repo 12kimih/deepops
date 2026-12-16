@@ -9,7 +9,7 @@ state now, kept by cluster_tools.slack.keep) and adds the hour's line to its thr
 GPUs allocated and used, the waiting jobs, and by name the owners of jobs leaving their
 GPUs idle, the jobs cancelled for it and the users of the nodes whose I/O was heavy. The
 first run after midnight edits the last day's message into the day's summary. A job
-whose GPUs all stayed idle for idle_hours is cancelled in the run that finds it, with
+with any GPU idle for idle_hours is cancelled in the run that finds it, with
 idle_cancel on enforce (cluster_tools.ladder, cluster_tools.enforcement), and its
 owner told by DM after, once for all of the run's (idle_text: A
 message that judges a job says by which figures). No DM comes before the cancel; on report the journal says once what it would have cancelled.
@@ -278,6 +278,11 @@ SEEN = 0.9
 
 
 def collect_gpus(prom, window):
+    """The GPUs' figures. util_max, what a job is judged by, holds only the GPUs it may
+    judge: seen through the window, and known to have had no fault in it
+    (host_gpu:fault:bool, rules/gpu.yml: the alerts on a GPU's own hardware). Nobody is
+    held to using a GPU that overheats or failed; one whose health is unknown is not
+    judged either. A GPU repaired is judged again by itself, a window later."""
     # max_over_time takes whatever samples there are: after an exporter's outage the last
     # minutes stood for the whole window. A GPU seen too little has no data, never idle.
     minutes = per_gpu(
@@ -285,16 +290,25 @@ def collect_gpus(prom, window):
     )
     # Percent, the unit idle_util_threshold is set in; DCGM reports a 0 to 1 ratio.
     peaks = per_gpu(prom, f"100 * max_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[{window}s])")
+    # Known healthy for as much of the window as it must be measured: after an alert rule
+    # changed or Prometheus was away, an alert on a fault starts its wait anew, and the
+    # GPU would read as healthy meanwhile.
+    healthy = per_gpu(prom, f"count_over_time((host_gpu:fault:bool == 0)[{window}s:1m])")
+    fault = per_gpu(prom, f"max_over_time(host_gpu:fault:bool[{window}s])")
     return {
-        "util_max": {g: v for g, v in peaks.items() if minutes.get(g, 0) >= SEEN * (window // 60)},
+        "util_max": {
+            g: v
+            for g, v in peaks.items()
+            if min(minutes.get(g, 0), healthy.get(g, 0)) >= SEEN * (window // 60) and not fault.get(g)
+        },
         "util": per_gpu(prom, "100 * avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[10m])"),
         "mem_gib": per_gpu(prom, "DCGM_FI_DEV_FB_USED_BYTES / 2^30"),
     }
 
 
 def idle_for(jobs, prom, window, threshold, reach):
-    """{job id: seconds its GPUs have all been idle} of JOBS, each judged idle over WINDOW
-    (analyze): since the last minute one of them was over THRESHOLD, or since its start.
+    """{job id: seconds its longest idle GPU has been idle} of JOBS, each judged idle over
+    WINDOW (analyze): since that GPU's last minute over THRESHOLD, or since the job's start.
     The window alone started the clock up to a run late, so a cancel after 6 hours came
     after 6 to 7 (2026-12-13). Looks back REACH seconds at most, and no further than the
     window where a GPU's data before it is missing: nobody knows what it did then."""
@@ -303,12 +317,14 @@ def idle_for(jobs, prom, window, threshold, reach):
     util = "max by (host, gpu) (DCGM_FI_DEV_GPU_UTIL_RATIO)"
     minutes = per_gpu(prom, f"count_over_time(({util})[{reach}s:1m])")
     busy = per_gpu(prom, f"time() - max_over_time(timestamp({util} > {threshold / 100:g})[{reach}s:1m])")
-    out = {}
-    for j in jobs:
-        known = all(minutes.get(g, 0) >= SEEN * (reach // 60) for g in j["gpus"])
-        ago = min((busy[g] for g in j["gpus"] if g in busy), default=reach)
-        out[j["id"]] = int(max(window, min(ago, j["runtime"]))) if known else window
-    return out
+    known = {g for g, n in minutes.items() if n >= SEEN * (reach // 60)}
+    return {
+        j["id"]: max(
+            int(max(window, min(busy.get(g, reach), j["runtime"]))) if g in known else window
+            for g in j["idle_on"]
+        )
+        for j in jobs
+    }
 
 
 def idle_reach(cfg):
@@ -408,28 +424,26 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=cards.TOP, now=None):
 def analyze(jobs, gpu, window, threshold):
     """Annotate jobs with utilisation and idleness; return the idle ones.
 
-    A job is idle when it has run for the whole window and every GPU it holds stayed at
-    or under the threshold throughout. GPUs without data never count as idle.
+    A job is idle when it has run for the whole window and any GPU it holds stayed at or
+    under the threshold throughout (idle_on, the ones that did): a GPU nobody uses is kept
+    from everyone else, whatever the job's others do. GPUs the rule may not judge
+    (collect_gpus: without data, or faulty) never count as idle.
     """
     idle = []
     for j in jobs:
-        peaks = [gpu["util_max"][g] for g in j["gpus"] if g in gpu["util_max"]]
+        peaks = {g: gpu["util_max"][g] for g in j["gpus"] if g in gpu["util_max"]}
         recent = [gpu["util"][g] for g in j["gpus"] if g in gpu["util"]]
         j["util"] = sum(recent) / len(recent) if recent else None
         # Unknown is not zero: None when no GPU reports memory, and the count of GPUs that do.
         mem = [gpu["mem_gib"][g] for g in j["gpus"] if g in gpu["mem_gib"]]
         j["mem_gib"] = sum(mem) if mem else None
         j["mem_known"] = len(mem)
-        j["idle_gpus"] = sum(1 for v in peaks if v <= threshold)
-        # The highest any of its GPUs reached in the window: what the rule judged it by.
-        j["util_peak"] = max(peaks) if peaks else None
-        j["idle"] = (
-            j["running"]
-            and bool(j["gpus"])
-            and j["runtime"] >= window
-            and len(peaks) == len(j["gpus"])
-            and j["idle_gpus"] == len(j["gpus"])
+        j["idle_on"] = sorted(
+            (g for g, v in peaks.items() if v <= threshold), key=lambda g: (host_key(g[0]), g[1])
         )
+        # The highest any of those reached in the window: what the rule judged the job by.
+        j["util_peak"] = max((peaks[g] for g in j["idle_on"]), default=None)
+        j["idle"] = j["running"] and j["runtime"] >= window and bool(j["idle_on"])
         if j["idle"]:
             idle.append(j)
     return idle
@@ -476,11 +490,23 @@ def job_lines(jobs, cancelled=False):
 IDLE_LEAD = "자동 취소된 잡"
 
 
+def gpus_text(gpus):
+    """GPUS, (host, index) pairs, by host: "node1 GPU 0, 1; node2 GPU 3"."""
+    hosts = {}
+    for host, index in gpus:
+        hosts.setdefault(host, []).append(str(index))
+    return "; ".join(f"{escape(h)} GPU {', '.join(i)}" for h, i in hosts.items())
+
+
 def idle_measured(j, cfg, now):
     """What was measured of J, a job cancelled for leaving its GPUs idle, a level under
-    its line: how long its GPUs were idle by the rule's own clock (its record's since,
-    ladder) and the highest any of them reached in the rule's window."""
-    out = [f"  - GPU 유휴: {span(max(now - j['state']['since'], 0))}"]
+    its line: how many of its GPUs were idle and how long by the rule's own clock (its
+    record's since, ladder), which ones, and the highest any of those reached in the
+    rule's window."""
+    out = [
+        f"  - GPU 유휴: {len(j['gpus'])}장 중 {len(j['idle_on'])}장, {span(max(now - j['state']['since'], 0))}",
+        f"  - 대상: {gpus_text(j['idle_on'])}",
+    ]
     if j.get("util_peak") is not None:
         out.append(f"  - 최근 {cfg['idle_hours']:g}시간 최대 사용률: {j['util_peak']:g}%")
     return out
@@ -655,9 +681,9 @@ def day_summary(date, samples, dashboard_url="", hours=None):
 
 
 def idle_rule(cfg):
-    """What makes a job a GPU 유휴 잡, as the hourly record and usage say it: every GPU
-    at or under the threshold for the rule's hours."""
-    return tr("할당된 모든 GPU의 사용률이 {hours:g}시간 넘게 {util}").format(
+    """What makes a job a GPU 유휴 잡, as the hourly record and usage say it: any GPU at or
+    under the threshold for the rule's hours, the faulty ones aside."""
+    return tr("할당된 GPU 중 하나라도 사용률이 {hours:g}시간 넘게 {util} (이상 감지 GPU 제외)").format(
         util=util_at_most(cfg["idle_util_threshold"]), hours=cfg["idle_hours"]
     )
 
@@ -673,7 +699,7 @@ def idle_section(idle, cfg):
         for j in owners[user]:
             hosts = ",".join(sorted({h for h, _ in j["gpus"]}, key=host_key))
             lines.append(
-                f"  - `{escape(j['label'])}`: {j['gpu_type'] or 'GPU'} {len(j['gpus'])}장, {hosts}, "
+                f"  - `{escape(j['label'])}`: {j['gpu_type'] or 'GPU'} {len(j['gpus'])}장 중 {len(j['idle_on'])}장 유휴, {hosts}, "
                 f"{span(j['runtime'])}째 실행 중"
             )
     return cards.part(IDLE_JOB, "\n".join(lines))
@@ -720,7 +746,7 @@ def people_section(jobs, total):
     rows = []
     for user, ujobs in sorted(by_user.items(), key=lambda kv: (-sum(len(j["gpus"]) for j in kv[1]), kv[0])):
         n = sum(len(j["gpus"]) for j in ujobs)
-        idle = sum(j["idle_gpus"] for j in ujobs)
+        idle = sum(len(j["idle_on"]) for j in ujobs)
         rows.append(
             (
                 user,
@@ -1932,6 +1958,11 @@ def journal(line):
     print(f"usage-report: {line}", file=sys.stderr)
 
 
+def idle_of(j):
+    """How many of J's GPUs were idle, and which, for the journal."""
+    return f"{len(j['idle_on'])} of its {len(j['gpus'])} GPUs ({gpus_text(j['idle_on'])})"
+
+
 def act(report, cfg, slack, cache, now, failures):
     """Cancel the jobs idle idle_hours (idle_cancel on enforce), then tell each owner by
     one DM what went. No DM comes before. The cancels come first: a
@@ -1945,13 +1976,13 @@ def act(report, cfg, slack, cache, now, failures):
         for j in ends:
             if not j["state"].get("reported"):
                 j["state"]["reported"] = int(now)
-                journal(f"would have cancelled {j['label']} of {j['user']} (gpu-idle, report): its GPUs idle "
+                journal(f"would have cancelled {j['label']} of {j['user']} (gpu-idle, report): {idle_of(j)} idle "
                         f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
         return cancelled
     for j in ends:
         if ladder.cancel(j["id"], "gpu-idle", failures, run, label=j["label"], user=j["user"]):
             cancelled.append(j)
-            journal(f"cancelled {j['label']} of {j['user']} (gpu-idle): its GPUs idle "
+            journal(f"cancelled {j['label']} of {j['user']} (gpu-idle): {idle_of(j)} idle "
                     f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
 
     if made(cfg) and slack.token:
