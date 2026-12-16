@@ -1,0 +1,17 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=The cluster's state, mailed
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Slice={{ deepops_services_slice }}
+Type=oneshot
+ExecStart={{ status_mail_command }} {{ status_mail_config }}
+# A few queries and one mail; this bounds a hang the program cannot see.
+TimeoutStartSec=10min
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM
+ProtectSystem=full
+PrivateTmp=true
+NoNewPrivileges=true

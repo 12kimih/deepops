@@ -1,0 +1,19 @@
+---
+# The cluster's state in one mail a day (roles/status_mail,
+# docs/slurm-cluster/status-mail.md), from the first controller. Write today's without
+# sending it with
+#   sudo /usr/local/sbin/status-mail /etc/status-mail.json --dry-run
+# Every host it runs on converges: present where deepops_components says so (the
+# switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: status_mail
+      status_mail_state: "{{ deepops_components.status_mail | component_phase(deepops_phase) }}"
+  tags: ['status-mail']
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

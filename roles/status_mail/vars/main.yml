@@ -1,0 +1,21 @@
+---
+# The program's configuration, as cluster_tools.status_mail reads it.
+status_mail_settings:
+  prometheus: "{{ prometheus_url }}"
+  dir: "{{ status_mail_dir }}"
+  sender: "{{ cluster_mail_sender }}"
+  recipients: "{{ status_mail_recipients }}"
+  smtp: "{{ cluster_mail_smtp }}"
+  slurm_nodes: "{{ groups | machines('slurm-node') }}"
+  mounts: "{{ status_mail_mounts }}"
+# What this component installs, for its record (roles/component_record): the timer before
+# its files.
+status_mail_items:
+  - unit:status-mail.timer
+  - file:/etc/systemd/system/status-mail.timer
+  - file:/etc/systemd/system/status-mail.service
+  - "file:{{ status_mail_command }}"
+  - "file:{{ status_mail_config }}"
+  - "file:{{ status_mail_dir }}/latest.html"
+  - "dir:{{ status_mail_dir }}"
+  - "file:{{ cluster_tools_lib_config_records }}/status_mail.json"

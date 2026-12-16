@@ -35,9 +35,8 @@ workbook (cluster_tools.xlsx: summary, groups, combined figure, people) are atta
 and kept in dir with the record of what was sent (state.json). Each group's shares are
 compared with the period before, read from the database the same way.
 
-The mail goes through smtp: host, port, security (starttls, ssl or none: none only
-without a login), user and password; sender is the From line (the SMTP user without
-one). A period with no job at all in the database is refused, nothing sent: slurmdbd not
+The mail goes through smtp (cluster_tools.mail); sender is the From line (the SMTP user
+without one). A period with no job at all in the database is refused, nothing sent: slurmdbd not
 ready (the timer fires at boot when a run was missed), never an empty bill. Python 3.9 or
 newer, standard library only.
 """
@@ -46,12 +45,9 @@ import datetime
 import html
 import json
 import os
-import smtplib
-import ssl
 import time
-from email.message import EmailMessage
 
-from . import accounting, dates, energy_ledger, site, slurm, xlsx
+from . import accounting, dates, energy_ledger, mail, site, slurm, xlsx
 from .config import ConfigError
 from .files import write_atomic
 
@@ -59,8 +55,6 @@ NUMBER = (int, float)
 KEYS = {"recipients": list, "start_day": int, "rates": dict, "currency": str, "groups": dict,
         "group_title": str, "exclude": list, "admin_groups": list, "smtp": dict, "sender": str,
         "dir": str, "energy": str}  # fmt: skip
-SMTP_KEYS = {"host": str, "port": int, "security": str, "user": str, "password": str}
-SECURITY = ("starttls", "ssl", "none")
 UNASSIGNED = "(미지정)"
 # Slurm's word for a time it does not know (a job that never started): NO_VAL.
 UNSET_TIMES = (0, 0xFFFFFFFE, 0xFFFFFFFF)
@@ -77,9 +71,6 @@ def check(bill, where):
     for key, kind in KEYS.items():
         if not isinstance(bill.get(key), kind):
             raise ConfigError(f"{where}: bill.{key} is missing or not a {kind.__name__}")
-    for key, kind in SMTP_KEYS.items():
-        if not isinstance(bill["smtp"].get(key), kind):
-            raise ConfigError(f"{where}: bill.smtp.{key} is missing or not a {kind.__name__}")
     if not bill["recipients"] or not all(isinstance(r, str) and "@" in r for r in bill["recipients"]):
         raise ConfigError(f"{where}: bill.recipients are mail addresses, at least one")
     if not 1 <= bill["start_day"] <= 28:
@@ -90,14 +81,8 @@ def check(bill, where):
         raise ConfigError(f"{where}: bill.rates are cpu and gpu, numbers 0 or more")
     if bill["energy"] and bill["currency"]:
         raise ConfigError(f"{where}: bill.currency prices hours by bill.rates; bill.energy uses none")
-    smtp = bill["smtp"]
-    if smtp["security"] not in SECURITY:
-        raise ConfigError(f"{where}: bill.smtp.security is one of {', '.join(SECURITY)}")
-    if not smtp["host"] or (smtp["user"] and not smtp["password"]):
-        raise ConfigError(f"{where}: bill.smtp needs a host, and a password with a user")
-    if smtp["security"] == "none" and smtp["user"]:
-        raise ConfigError(f"{where}: bill.smtp sends no login without TLS (security none)")
-    if not (bill["sender"] or smtp["user"]):
+    mail.check(bill["smtp"], f"{where}: bill")
+    if not mail.sender(bill):
         raise ConfigError(f"{where}: bill.sender, or bill.smtp.user, says whom the bill is from")
     return bill
 
@@ -457,33 +442,18 @@ def text_body(model):
 
 
 def message(bill, model, page, book_path):
-    msg = EmailMessage()
-    msg["Subject"] = f"[{model['org'] or 'cluster'}] 클러스터 사용량 리포트 ({_fmt_span(model['span'])})"
-    msg["From"] = bill["sender"] or bill["smtp"]["user"]
-    msg["To"] = ", ".join(bill["recipients"])
-    msg.set_content(text_body(model))
-    msg.add_alternative(page, subtype="html")
     name = f"cluster_report_{key(model['span'])}"
-    msg.add_attachment(page.encode(), maintype="text", subtype="html", filename=f"{name}.html")
     with open(book_path, "rb") as f:
-        msg.add_attachment(f.read(), maintype="application",
-                           subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename=f"{name}.xlsx")  # fmt: skip
-    return msg
-
-
-def send(bill, msg, smtp_class=None):
-    smtp = bill["smtp"]
-    context = ssl.create_default_context()
-    if smtp["security"] == "ssl":
-        server = (smtp_class or smtplib.SMTP_SSL)(smtp["host"], smtp["port"], timeout=60, context=context)
-    else:
-        server = (smtp_class or smtplib.SMTP)(smtp["host"], smtp["port"], timeout=60)
-    with server:
-        if smtp["security"] == "starttls":
-            server.starttls(context=context)
-        if smtp["user"]:
-            server.login(smtp["user"], smtp["password"])
-        server.send_message(msg)
+        book = f.read()
+    return mail.build(
+        f"[{model['org'] or 'cluster'}] 클러스터 사용량 리포트 ({_fmt_span(model['span'])})",
+        mail.sender(bill),
+        bill["recipients"],
+        text_body(model),
+        page,
+        [(f"{name}.html", "text", "html", page.encode()),
+         (f"{name}.xlsx", "application", "vnd.openxmlformats-officedocument.spreadsheetml.sheet", book)],
+    )  # fmt: skip
 
 
 def read_state(path):
@@ -503,7 +473,7 @@ def run(
     today=None,
     now=None,
     read=read_day,
-    sender=send,
+    sender=mail.send,
     log=print,
     host="",
     maint=None,
@@ -548,7 +518,7 @@ def run(
     if dry_run:
         log(f"usage bill: {_fmt_span(span)} written to {base}.html and .xlsx; not sent (--dry-run)")
         return 0
-    sender(bill, message(bill, model, page, base + ".xlsx"))
+    sender(bill["smtp"], message(bill, model, page, base + ".xlsx"))
     state["sent"][key(span)] = datetime.datetime.fromtimestamp(now).isoformat(timespec="seconds")
     write_atomic(state_path, json.dumps(state, indent=1, sort_keys=True), mode=0o600)
     log(f"usage bill: {_fmt_span(span)} sent to {len(bill['recipients'])} recipient(s): "

@@ -1,0 +1,6 @@
+---
+# The status mail installed on a host without Prometheus or a mail server: the timer waits
+# and the configuration passes the program's own check; nothing is mailed. A dry run says
+# what it could not read and writes the page all the same.
+scenario:
+  test_sequence: [destroy, syntax, create, converge, idempotence, verify, destroy]

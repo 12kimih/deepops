@@ -57,10 +57,8 @@ _slurm_usage_report_bill: >-
        'group_title': slurm_usage_report_bill_group_title,
        'exclude': slurm_usage_report_bill_exclude,
        'admin_groups': [deepops_admin_group],
-       'smtp': {'host': slurm_usage_report_bill_smtp_host, 'port': slurm_usage_report_bill_smtp_port | int,
-                'security': slurm_usage_report_bill_smtp_security, 'user': slurm_usage_report_bill_smtp_user,
-                'password': slurm_usage_report_bill_smtp_password},
-       'sender': slurm_usage_report_bill_sender,
+       'smtp': cluster_mail_smtp,
+       'sender': cluster_mail_sender,
        'dir': '/var/lib/' ~ _slurm_usage_report_name ~ '/bills'} }}
 # The runs whose rule is off: their units are left out.
 _slurm_usage_report_off_runs: >-

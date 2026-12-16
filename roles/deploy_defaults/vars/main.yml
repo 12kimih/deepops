@@ -12,6 +12,14 @@
 # is read with a default for those.
 cluster_person_notices: "{{ cluster_notify_medium == 'slack' and (slack_bot_token | default('', true)) | length > 0 }}"
 
+# The mail server as cluster_tools.mail reads it, for each component that sends mail.
+cluster_mail_smtp:
+  host: "{{ cluster_mail_smtp_host }}"
+  port: "{{ cluster_mail_smtp_port | int }}"
+  security: "{{ cluster_mail_smtp_security }}"
+  user: "{{ cluster_mail_smtp_user }}"
+  password: "{{ cluster_mail_smtp_password }}"
+
 # The components a deploy converges, each with the switches and groups that make it
 # present (docs/deepops/component-state.md, plugins/filter/components.py). Structure,
 # not settings: sites turn the switches in roles/deploy_defaults/defaults/main.yml.
@@ -229,6 +237,11 @@ deepops_component_registry:
     user: false
     rules:
       - {switch: "{{ slurm_enable_energy_ledger and slurm_enable_monitoring }}", group: slurm-master, first: true}
+  # The cluster's state in one mail a day, from the first controller.
+  status_mail:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_status_mail and slurm_enable_monitoring }}", group: slurm-master, first: true}
   # What each NFS server's nfsd does for each person, by export.
   nfsd_usage:
     user: false

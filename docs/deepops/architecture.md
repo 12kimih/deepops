@@ -284,6 +284,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── stale_files
 │   ├── standalone-container-registry
 │   ├── standalone_container_registry_defaults
+│   ├── status_mail
 │   ├── storage_scale_client
 │   ├── storage_scale_filesets
 │   ├── submit_holds

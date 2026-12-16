@@ -83,6 +83,10 @@ slurm_enable_energy_ledger: false
 # or PI), or "" for the Slurm account. A bill by energy needs the bill's own grouping
 # (slurm_usage_report_bill_group_attribute).
 energy_ledger_group_attribute: ""
+# The cluster's state in one mail a day, from the first controller (roles/status_mail,
+# docs/slurm-cluster/status-mail.md). Needs the monitoring stack, status_mail_recipients
+# and the mail server below (cluster_mail_smtp_host).
+slurm_enable_status_mail: false
 # iocost on the NFS server's disks, by cgroup weight, from a measured model per mount
 # (roles/io_fairness; needs io_fairness_models, docs/slurm-cluster/io-fairness.md)
 slurm_enable_io_fairness: false
@@ -236,6 +240,17 @@ slurm_enable_job_notices: "{{ cluster_person_notices }}"
 # cluster_removal_requires_notice); any other measure acts whatever its notice came to. The
 # user docs say it (site.json services.notify, scripts/docs/site_facts.py).
 cluster_notify_medium: slack
+
+# The mail server every mail of the cluster goes through (the usage bill, the status mail:
+# cluster_tools.mail): security is starttls, ssl or none, and a login needs one of the
+# first two; vault the password (scripts/deepops/vault_set.py). sender is the From line
+# ("": the login).
+cluster_mail_smtp_host: ""
+cluster_mail_smtp_port: 587
+cluster_mail_smtp_security: starttls
+cluster_mail_smtp_user: ""
+cluster_mail_smtp_password: ""
+cluster_mail_sender: ""
 
 # What a rule forbids is ended as soon as it is seen, with no step before it; the person is told that it was, where anyone is told. Each is a mode
 # (cluster_tools.enforcement):

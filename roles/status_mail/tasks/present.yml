@@ -1,0 +1,69 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: status_mail
+    component_record_action: begin
+    component_record_items: "{{ status_mail_items }}"
+
+# The program is cluster_tools.status_mail, shipped with the library it imports.
+- name: Install the status mail command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ status_mail_command }}"
+      module: cluster_tools.status_mail
+
+- name: Create the directory of the last mail
+  ansible.builtin.file:
+    path: "{{ status_mail_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# It holds the mail server's password. The program's own check refuses a setting it
+# cannot use, so the deploy fails, not the morning's run.
+- name: Write the status mail configuration
+  ansible.builtin.copy:
+    dest: "{{ status_mail_config }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: "{{ status_mail_settings | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.status_mail %s"
+  no_log: true
+
+- name: Record the status mail configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: status_mail, module: cluster_tools.status_mail, file: "{{ status_mail_config }}", playbook: playbooks/slurm-cluster/status-mail.yml}
+
+- name: Install the service and its daily timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [status-mail.service, status-mail.timer]
+
+- name: Enable the daily timer
+  systemd_unit:
+    name: status-mail.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: status_mail
+    component_record_action: present
+    component_record_items: "{{ status_mail_items }}"

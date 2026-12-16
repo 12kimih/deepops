@@ -1,0 +1,11 @@
+---
+dependencies:
+  - role: platforms
+    vars: {platforms_role: status_mail}
+  - role: cluster_tools_lib
+  - role: prometheus_paths  # prometheus_url
+  - role: deploy_defaults  # cluster_mail_smtp_*, cluster_mail_sender
+
+galaxy_info:
+  namespace: deepops
+  role_name: status_mail

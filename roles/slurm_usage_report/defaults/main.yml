@@ -114,14 +114,6 @@ slurm_usage_report_bill_group_attribute: ""
 slurm_usage_report_bill_group_title: "{{ '계정' if slurm_usage_report_bill_group_attribute | length == 0 else '그룹' }}"
 # Logins left out of every figure (the administrators' test and service accounts).
 slurm_usage_report_bill_exclude: []
-# The mail server (smtp_security: starttls, ssl or none) and its login; vault the
-# password (scripts/deepops/vault_set.py). sender is the From line ("" the SMTP user).
-slurm_usage_report_bill_smtp_host: ""
-slurm_usage_report_bill_smtp_port: 587
-slurm_usage_report_bill_smtp_security: starttls
-slurm_usage_report_bill_smtp_user: ""
-slurm_usage_report_bill_smtp_password: ""
-slurm_usage_report_bill_sender: ""
 # What a site made by hand for the same job (its units and its script, shell patterns),
 # which the bill takes over once its own timer is enabled: removed by roles/stale_files,
 # each unit among them stopped and disabled first; a path a package or a role holds stops

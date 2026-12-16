@@ -40,6 +40,7 @@ NOT_SHOWN = {
     ("cluster_tools_lib/files/cluster_tools/usage_bill.py", "run"): "when a bill was sent, in its state file",
     ("cluster_tools_lib/files/cluster_tools/energy_ledger.py", "<any>"):
         "sacct's time window, the ledger's day keys and file names, and a report for administrators",
+    ("cluster_tools_lib/files/cluster_tools/status_mail.py", "run"): "when the mail was made, in a mail for administrators",
 }  # fmt: skip
 
 

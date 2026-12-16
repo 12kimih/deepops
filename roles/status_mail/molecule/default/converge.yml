@@ -1,0 +1,11 @@
+---
+# As its playbook runs it: a play role, its dependencies' variables public.
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    cluster_mail_smtp_host: smtp.example.org
+    cluster_mail_sender: cluster@example.org
+    status_mail_recipients: [ops@example.org]
+  roles:
+    - role: status_mail

@@ -1,0 +1,65 @@
+"""mail: the one way these tools send email.
+
+    check(smtp, where)        -> ConfigError when SMTP is no usable mail server setting
+    sender(cfg)               -> the From line: CFG's sender, or its smtp's user
+    build(...)                -> an EmailMessage: text, its HTML, and any attachments
+    send(smtp, msg)           -> hand MSG to the server; raises what smtplib raises
+
+SMTP is {host, port, security, user, password}, the deploy's cluster_mail_smtp_*
+(roles/deploy_defaults): security starttls, ssl or none, and a user that is empty for a
+server that asks for no login. A password never goes over a connection that is not
+encrypted. Python 3.9 or newer, standard library only.
+"""
+
+import smtplib
+import ssl
+from email.message import EmailMessage
+
+from .config import ConfigError
+
+TIMEOUT = 60
+SECURITY = ("starttls", "ssl", "none")
+
+
+def check(smtp, where):
+    if not isinstance(smtp, dict) or not smtp.get("host") or not isinstance(smtp.get("port"), int):
+        raise ConfigError(f"{where}: smtp needs host and port")
+    if smtp.get("security") not in SECURITY:
+        raise ConfigError(f"{where}: smtp.security is one of {', '.join(SECURITY)}")
+    if smtp.get("user") and not smtp.get("password"):
+        raise ConfigError(f"{where}: smtp.user is set without smtp.password")
+    if smtp.get("user") and smtp["security"] == "none":
+        raise ConfigError(f"{where}: a login needs smtp.security starttls or ssl")
+
+
+def sender(cfg):
+    """The From line of a mail CFG asks for: its sender, or the server's login."""
+    return cfg["sender"] or cfg["smtp"].get("user", "")
+
+
+def build(subject, sender, recipients, text, page="", attachments=()):
+    """The message; ATTACHMENTS: (file name, maintype, subtype, bytes) each."""
+    msg = EmailMessage()
+    msg["Subject"], msg["From"], msg["To"] = subject, sender, ", ".join(recipients)
+    msg.set_content(text)
+    if page:
+        msg.add_alternative(page, subtype="html")
+    for name, maintype, subtype, data in attachments:
+        msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=name)
+    return msg
+
+
+def send(smtp, msg, smtp_class=None):
+    context = ssl.create_default_context()
+    if smtp["security"] == "ssl":
+        server = (smtp_class or smtplib.SMTP_SSL)(
+            smtp["host"], smtp["port"], timeout=TIMEOUT, context=context
+        )
+    else:
+        server = (smtp_class or smtplib.SMTP)(smtp["host"], smtp["port"], timeout=TIMEOUT)
+    with server:
+        if smtp["security"] == "starttls":
+            server.starttls(context=context)
+        if smtp["user"]:
+            server.login(smtp["user"], smtp["password"])
+        server.send_message(msg)

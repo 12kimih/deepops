@@ -369,6 +369,9 @@ groups:
         labels: {component: standalone_container_registry, playbook: playbooks/container/standalone-container-registry.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: status_mail, playbook: playbooks/slurm-cluster/status-mail.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: storage_scale_client, playbook: playbooks/generic/storage-scale-client.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

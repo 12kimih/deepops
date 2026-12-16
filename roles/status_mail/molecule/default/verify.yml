@@ -1,0 +1,34 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the timer
+      ansible.builtin.systemd_service:
+        name: status-mail.timer
+      register: status_mail_test_timer
+
+    - name: The timer is enabled and waiting
+      ansible.builtin.assert:
+        that:
+          - status_mail_test_timer.status.UnitFileState == 'enabled'
+          - status_mail_test_timer.status.ActiveState == 'active'
+
+    - name: Write today's mail without sending it
+      ansible.builtin.command:
+        argv: [/usr/local/sbin/status-mail, /etc/status-mail.json, --dry-run]
+      changed_when: false
+
+    - name: Read the configuration and the page
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/etc/status-mail.json, /var/lib/status-mail/latest.html]
+      register: status_mail_test_files
+
+    - name: Both are root's alone
+      ansible.builtin.assert:
+        that: item.stat.exists and item.stat.mode == '0600'
+      loop: "{{ status_mail_test_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"

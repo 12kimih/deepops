@@ -156,6 +156,7 @@ deepops_platforms:
       - sssd_client
       - stale_files
       - standalone-container-registry
+      - status_mail
       - storage_scale_client
       - storage_scale_filesets
       - submit_holds

@@ -179,19 +179,13 @@ slurm_ha_state_save_location: "/sw/slurm"
 # workbook. A period runs from start_day to the day before start_day of the next month.
 # Groups: a roster attribute (people.yml attributes) or "" for each job's Slurm account.
 # What a site made by hand for it (replaces: units and scripts) goes once the bill's own
-# timer runs. Vault the SMTP password (scripts/deepops/vault_set.py).
+# timer runs. It goes through the cluster's mail server (cluster_mail_smtp_host).
 #slurm_usage_report_bill_recipients: [billing@example.org]  # example
 #slurm_usage_report_bill_start_day: 1
 #slurm_usage_report_bill_rates: {cpu: 1, gpu: 1}
 #slurm_usage_report_bill_currency: ""
 #slurm_usage_report_bill_group_attribute: ""
 #slurm_usage_report_bill_exclude: []
-#slurm_usage_report_bill_smtp_host: smtp.example.org  # example
-#slurm_usage_report_bill_smtp_port: 587
-#slurm_usage_report_bill_smtp_security: starttls
-#slurm_usage_report_bill_smtp_user: ""
-#slurm_usage_report_bill_smtp_password: ""
-#slurm_usage_report_bill_sender: ""
 #slurm_usage_report_bill_replaces: []
 # The I/O rule: a person holds a measured export (io_fairness_models) while their share
 # of the disk time behind it, their jobs on every node and their logins together, is
@@ -314,13 +308,34 @@ slurm_ha_state_save_location: "/sw/slurm"
 # Each job's energy in a daily ledger on the first controller, with a monthly report per
 # lab beside the usage bill (roles/energy_ledger, docs/slurm-cluster/energy-ledger.md):
 # measured, rated and allocated per run; the common pool (idle, shared hosts,
-# maintenance) split equally among the labs active, or by their direct energy.
+# maintenance) split equally among the labs active (equal), equally among those that ran a
+# job in the period (users), or by their direct energy (direct). The bill can go by it:
+# slurm_usage_report_bill_by_energy.
 # Group by the same roster attribute as the bill. Needs the monitoring stack.
 #slurm_enable_energy_ledger: false
 #energy_ledger_group_attribute: ""
 #energy_ledger_pool_split: equal
 #energy_ledger_bill_figure: ""
 #energy_ledger_ratings: {}
+
+# The cluster's state in one mail a day, from the first controller (roles/status_mail,
+# docs/slurm-cluster/status-mail.md): the alerts firing, the filesystems' space, the
+# Slurm nodes and jobs, the machines that are no compute node and the GPU nodes, all read
+# from Prometheus. Needs the monitoring stack and the mail server below.
+#slurm_enable_status_mail: false
+#status_mail_recipients: [ops@example.org]  # example
+#status_mail_schedule: "*-*-* 09:00:00"
+#status_mail_mounts: [/]
+
+# The mail server every mail of the cluster goes through (the usage bill, the status
+# mail). security: starttls, ssl or none; a login needs one of the first two. Vault the
+# password (scripts/deepops/vault_set.py). sender is the From line ("": the login).
+#cluster_mail_smtp_host: smtp.example.org  # example
+#cluster_mail_smtp_port: 587
+#cluster_mail_smtp_security: starttls
+#cluster_mail_smtp_user: ""
+#cluster_mail_smtp_password: ""
+#cluster_mail_sender: ""
 
 # --- The shared disks' model; I/O sharing on the NFS server (roles/io_fairness) -----
 # io_fairness_models: each measured export's disk model: run scripts/deepops/io-model.fio

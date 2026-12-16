@@ -1,0 +1,26 @@
+---
+# status_mail -- the cluster's state in one mail a day, for those who do not read the alert
+# channel (cluster_tools.status_mail; docs/slurm-cluster/status-mail.md): the alerts
+# firing now, the filesystems' space, the Slurm nodes and jobs, the machines that are no
+# compute node and the nodes with GPUs, from the first controller. Everything comes from
+# Prometheus; the verdict is the alerts' alone, so a threshold lives in roles/prometheus.
+#
+# Needs the monitoring stack and a mail server (cluster_mail_smtp_*, cluster_mail_sender:
+# roles/deploy_defaults). A run that fails leaves its unit failed until the next one:
+# HostSystemdUnitFailed names it.
+
+# present or absent (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components.
+status_mail_state: present
+
+# The mail addresses it goes to; at least one.
+status_mail_recipients: []
+# When it goes (systemd OnCalendar).
+status_mail_schedule: "*-*-* 09:00:00"
+# The local filesystems shown beside the shared ones, of every machine that has them.
+status_mail_mounts: [/]
+
+status_mail_command: /usr/local/sbin/status-mail
+status_mail_config: /etc/status-mail.json
+# Where the last mail stays, as its page (latest.html).
+status_mail_dir: /var/lib/status-mail

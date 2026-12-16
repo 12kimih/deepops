@@ -227,6 +227,12 @@
     deepops_phase: install
   tags:
     - energy-ledger
+- name: Mail the cluster's state once a day
+  import_playbook: slurm-cluster/status-mail.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - status-mail
 
 - name: Share the NFS server's disks by cgroup weight (iocost)
   import_playbook: slurm-cluster/io-fairness.yml
@@ -675,6 +681,12 @@
     deepops_phase: remove
   tags:
     - energy-ledger
+- name: Remove the daily status mail where it is no longer wanted
+  import_playbook: slurm-cluster/status-mail.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - status-mail
 
 - name: Remove the weekly GPU diagnostics where they are no longer wanted
   import_playbook: slurm-cluster/gpu-diag-idle.yml

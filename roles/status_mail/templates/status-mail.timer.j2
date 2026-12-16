@@ -1,0 +1,10 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=The cluster's state, mailed ({{ status_mail_schedule }})
+
+[Timer]
+OnCalendar={{ status_mail_schedule }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target
