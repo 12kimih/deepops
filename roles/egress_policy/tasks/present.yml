@@ -100,6 +100,7 @@
                       'tunnel_programs_allowed': egress_policy_tunnel_programs_allowed,
                       'tunnel_mode': cluster_end_tunnels | enforcement_mode('cluster_end_tunnels'),
                       'cluster_hosts': groups | machines,
+                      'cluster_networks': cluster_networks,
                       'connection_rate': egress_policy_connection_rate,
                       'connection_burst': egress_policy_connection_burst | int}
                      | to_nice_json }}\n"

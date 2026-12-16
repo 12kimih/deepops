@@ -328,6 +328,30 @@ class EgressMetricsTests(unittest.TestCase):
         # The egress table alone filters nothing inbound.
         self.assertEqual({entry[5] for entry in self.listeners(self.metrics(TABLE, None))}, {"true"})
 
+    def test_a_host_with_no_address_outside_exposes_nothing(self):
+        """Compute nodes behind the cluster's gateway run no inbound filter, and every port a
+        job opened (a training run's workers) was said to be open from outside: 276 alerts
+        an hour after users came back."""
+        link = lambda name, *addrs: {"ifname": name, "addr_info": [  # noqa: E731
+            {"local": a, "scope": s} for a, s in addrs]}  # fmt: skip
+        inside = [link("lo", ("127.0.0.1", "host")), link("eth0", ("10.0.0.5", "global"), ("fe80::1", "link")),
+                  link("docker0", ("172.17.0.1", "global"))]  # fmt: skip
+        public = [*inside, link("eth1", ("192.0.2.9", "global"))]
+        nets = ["10.0.0.0/24"]
+        self.assertEqual(em.outside_addresses(inside, nets), [])
+        self.assertEqual([str(a) for a in em.outside_addresses(public, nets)], ["192.0.2.9"])
+        self.assertIsNone(em.outside_addresses(inside, []), "networks unknown: as before")
+        self.assertIsNone(em.outside_addresses(None, nets))
+        open_ = {"inbound": False, "sets": {}, "cluster_only": set()}
+        ip = ipaddress.ip_address
+        for address, links, want in (
+            ("0.0.0.0", inside, False), ("::", inside, False), ("10.0.0.5", inside, False),
+            ("0.0.0.0", public, True), ("::", public, True), ("192.0.2.9", public, True), ("10.0.0.5", public, False),
+        ):  # fmt: skip
+            with self.subTest(address, public=links is public):
+                got = em.exposed(open_, "tcp", ip(address), 8888, "", em.outside_addresses(links, nets))
+                self.assertEqual(got, want)
+
     def test_a_new_connection_bucket_is_no_address_set(self):
         """While a user's outbound SSH bucket (now the new-connection bucket) lived (uid . address, roles/
         egress_policy connection_user4), every run failed reading its element as an address and

@@ -13,9 +13,11 @@ first, which roles/alertmanager copies there before the edit (cluster_tools.aler
 which knows these notices by the footer). The times are Slack's date tokens, shown in each reader's
 time zone. Its marks are cluster_tools.emoji.ALERT's. Every label and annotation value goes
 through slack.escape: Slack reads &, < and > as its own markup (a link, an @channel), and a
-label can hold what a user chose (a process name). */}}
+label can hold what a user chose (a process name). Slack refuses a message past its size,
+and then nobody hears of the alert at all: a notice lists ten alerts of each state with
+how many there are, and a value is cut at 700 characters. */}}
 {{ define "slack.escape" -}}
-{{ . | reReplaceAll "&" "&amp;" | reReplaceAll "<" "&lt;" | reReplaceAll ">" "&gt;" }}
+{{ . | reReplaceAll "(?s)^(.{700}).+$" "${1}..." | reReplaceAll "&" "&amp;" | reReplaceAll "<" "&lt;" | reReplaceAll ">" "&gt;" }}
 {{- end }}
 
 {{ define "slack.color" -}}
@@ -35,13 +37,17 @@ label can hold what a user chose (a process name). */}}
 {{- end }}
 
 {{ define "slack.text" -}}
-{{ range .Alerts.Firing }}*{{ template "slack.escape" .Annotations.summary }}* (since {{ template "slack.when" .StartsAt }}){{ template "site.dashboard" . }}
+{{ range $i, $alert := .Alerts.Firing }}{{ if lt $i 10 }}{{ with $alert }}*{{ template "slack.escape" .Annotations.summary }}* (since {{ template "slack.when" .StartsAt }}){{ template "site.dashboard" . }}
 {{ if not $.CommonAnnotations.evidence }}{{ with .Annotations.evidence }}> {{ template "slack.escape" . }}
 {{ end }}{{ end }}{{ if not $.CommonAnnotations.description }}{{ with .Annotations.description }}{{ template "slack.escape" . }}
-{{ end }}{{ end }}{{ end -}}
-{{ range .Alerts.Resolved }}~{{ template "slack.escape" .Annotations.summary }}~ ({{ template "slack.when" .StartsAt }} to {{ template "slack.when" .EndsAt }}){{ template "site.dashboard" . }}
+{{ end }}{{ end }}{{ end }}{{ end }}{{ end -}}
+{{ if gt (len .Alerts.Firing) 10 }}_10 of {{ len .Alerts.Firing }} firing are listed._
+{{ end -}}
+{{ range $i, $alert := .Alerts.Resolved }}{{ if lt $i 10 }}{{ with $alert }}~{{ template "slack.escape" .Annotations.summary }}~ ({{ template "slack.when" .StartsAt }} to {{ template "slack.when" .EndsAt }}){{ template "site.dashboard" . }}
 {{ if not $.CommonAnnotations.description }}{{ with .Annotations.description }}{{ template "slack.escape" . }}
-{{ end }}{{ end }}{{ end -}}
+{{ end }}{{ end }}{{ end }}{{ end }}{{ end -}}
+{{ if gt (len .Alerts.Resolved) 10 }}_10 of {{ len .Alerts.Resolved }} resolved are listed._
+{{ end -}}
 {{ if .Alerts.Firing }}{{ with .CommonAnnotations.evidence }}> {{ template "slack.escape" . }}
 {{ end }}{{ end -}}
 {{ with .CommonAnnotations.description }}{{ template "slack.escape" . }}

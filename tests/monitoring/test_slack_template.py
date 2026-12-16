@@ -93,9 +93,19 @@ class SlackTemplate(unittest.TestCase):
         )
         self.assertEqual(
             define,
-            '{{ . | reReplaceAll "&" "&amp;" | reReplaceAll "<" "&lt;" | reReplaceAll ">" "&gt;" }}',
-            "& first, or the entities of < and > would be escaped again",
+            '{{ . | reReplaceAll "(?s)^(.{700}).+$" "${1}..." | reReplaceAll "&" "&amp;" | reReplaceAll "<" "&lt;" | reReplaceAll ">" "&gt;" }}',
+            "cut first, or an entity could be cut in two; then &, or those of < and > would be escaped again",
         )
+
+    def test_a_notice_of_many_alerts_fits_a_slack_message(self):
+        """276 alerts of one kind were one message, which Slack refused
+        (attachment_payload_limit_exceeded), so the channel heard nothing of them."""
+        text = re.search(r'{{ define "slack.text" -}}\n(.*?)\n{{- end }}', SLACK.read_text(), re.S).group(1)
+        for state in ("Firing", "Resolved"):
+            with self.subTest(state):
+                self.assertIn(f"range $i, $alert := .Alerts.{state} }}}}{{{{ if lt $i 10 }}}}", text)
+                self.assertNotIn(f"range .Alerts.{state}", text)
+                self.assertIn(f"10 of {{{{ len .Alerts.{state} }}}}", text, "what is left out is counted")
 
 
 class Cluster(unittest.TestCase):

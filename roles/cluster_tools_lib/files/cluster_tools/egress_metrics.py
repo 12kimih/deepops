@@ -41,8 +41,9 @@ exit node "tailscale routes" (ROUTES), whether or not the site allows tailscaled
   egress_policy_metrics_timestamp_seconds       when this was measured
 
 A user is a uid in user_uids (the policy's restricted ranges: system accounts and
-root are not). exposed is "false" when the inbound filter (roles/ingress_policy's
-table) keeps the port from outside the cluster (it is not an open port, the socket is
+root are not). exposed is "false" when the host has no address outside the cluster's own
+networks the socket answers on (cluster_networks: a node behind a gateway), or the
+inbound filter (roles/ingress_policy's table) keeps the port from outside the cluster (it is not an open port, the socket is
 bound to an internal address, or the table keeps the cgroup of the socket's process,
 user.slice, to the cluster's hosts: ingress_policy_people_sockets_cluster_only), else
 "true". A UDP socket on an ephemeral port is a client's, not a server's, and is left
@@ -497,7 +498,37 @@ def cluster_only_cgroups(rule):
     return found
 
 
-def exposed(state, proto, addr, port, cgroup=""):
+# The bridges of container engines: their addresses exist on the host alone.
+CONTAINER_BRIDGES = re.compile(r"docker[0-9]+|br-[0-9a-f]{12}|podman[0-9]+|cni[0-9-]+|virbr[0-9]+")
+
+
+def outside_addresses(links, networks):
+    """The host's addresses outside NETWORKS (the cluster's own, CIDRs), from an
+    `ip -j addr` reply LINKS; None where either is unknown: any address may be one."""
+    if links is None or not networks:
+        return None
+    nets = [ipaddress.ip_network(n, strict=False) for n in networks]
+    found = [
+        ipaddress.ip_address(a["local"])
+        for link in links if not CONTAINER_BRIDGES.fullmatch(link.get("ifname", ""))
+        for a in link.get("addr_info", []) if a.get("scope") == "global" and a.get("local")
+    ]  # fmt: skip
+    return [a for a in found if not any(a.version == n.version and a in n for n in nets)]
+
+
+def reached_from_outside(addr, outside):
+    """Whether a socket on ADDR answers on one of OUTSIDE (outside_addresses). A socket on
+    the IPv6 wildcard takes IPv4 as well."""
+    if outside is None:
+        return True
+    if addr.is_unspecified:
+        return any(addr.version == 6 or a.version == 4 for a in outside)
+    return (getattr(addr, "ipv4_mapped", None) or addr) in outside
+
+
+def exposed(state, proto, addr, port, cgroup="", outside=None):
+    if not reached_from_outside(addr, outside):
+        return False
     if not state["inbound"]:
         return True
     if cgroup and cgroup in state["cluster_only"]:
@@ -522,13 +553,17 @@ def user_name(uid):
     return _NAMES[uid]
 
 
-def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None, ended=(), kept=None):
+def textfile(
+    cfg, table_json, inbound_json=None, proc_root="/proc", now=None, ended=(), kept=None, links=None
+):
     """The metrics of this moment; ENDED: the tunnel programs this run ended (end_tunnels),
-    KEPT: the series of the last textfile, whose ends stay for a while (forbidden.KEEP)."""
+    KEPT: the series of the last textfile, whose ends stay for a while (forbidden.KEEP);
+    LINKS: the host's `ip -j addr` reply (outside_addresses)."""
     now = time.time() if now is None else now
     ranges = uid_ranges(cfg["user_uids"])
     state = policy(table_json)
     inbound = policy(inbound_json)
+    outside = outside_addresses(links, cfg.get("cluster_networks"))
     ephemeral = ephemeral_ports(proc_root)
     procs = processes(proc_root, ranges)
     listening = [
@@ -594,7 +629,7 @@ def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None, en
         labels = {
             "proto": proto, "address": str(addr), "port": port, "user": user_name(uid),
             "process": owners.get(inode, ("", ""))[0],
-            "exposed": str(exposed(inbound, proto, addr, port, owners.get(inode, ("", ""))[1])).lower(),
+            "exposed": str(exposed(inbound, proto, addr, port, owners.get(inode, ("", ""))[1], outside)).lower(),
         }  # fmt: skip
         key = tuple(labels.items())
         if key not in seen:
@@ -625,15 +660,22 @@ def load_table(name):
     return json.loads(result.stdout) if result.returncode == 0 else None
 
 
+def load_links():
+    """The host's addresses as `ip -j addr` prints them, or None where it cannot say."""
+    result = proc.run(["ip", "-j", "addr"], timeout=10, check=False, capture_output=True, text=True)
+    return json.loads(result.stdout or "[]") if result.returncode == 0 else None
+
+
 CONFIG_KEYS = {"table": str, "inbound_table": str, "user_uids": list, "tunnel_programs": list}
 # The per-user limit of new outbound connections the table is loaded with (egress_policy_connection_rate, "N/unit",
 # and egress_policy_connection_burst): published with the counts, so what tells a person they are
 # refused states the figures (cluster_tools.person_alerts). Absent: none is published.
 # tunnel_programs_allowed: of tunnel_programs, what the site lets people run. cluster_hosts:
-# the cluster's host names, where an ssh -R stays inside. tunnel_mode: whether a person's
+# the cluster's host names, where an ssh -R stays inside. cluster_networks: its own networks
+# (roles/network_defaults), where an address is not outside (outside_addresses). tunnel_mode: whether a person's
 # are ended (cluster_tools.enforcement).
 CONFIG_OPTIONAL = {"connection_rate": str, "connection_burst": int, "tunnel_programs_allowed": list, "cluster_hosts": list,
-                   "tunnel_mode": str}  # fmt: skip
+                   "cluster_networks": list, "tunnel_mode": str}  # fmt: skip
 # Renamed 2026-12-14 (the limit covers every port but the web's), and the exempt
 # administrators (no person is exempt from the tunnel rule): accepted until the role
 # writes the config again, never read.
@@ -672,7 +714,7 @@ def main(argv=None):
         kept = prom.parse(read_textfile(argv[1]))
         ended = end_tunnels(cfg)
         tables = load_table(cfg["table"]), load_table(cfg["inbound_table"])
-        write_atomic(argv[1], textfile(cfg, *tables, ended=ended, kept=kept))
+        write_atomic(argv[1], textfile(cfg, *tables, ended=ended, kept=kept, links=load_links()))
 
     return run_main("egress-policy-metrics", body)
 
