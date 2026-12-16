@@ -2,7 +2,7 @@
 # A GPU job's podman takes its GPUs by CDI name (--device nvidia.com/gpu=all), from the
 # specification roles/nvidia_container_toolkit keeps on hosts with GPUs. podman reads it
 # as the job user and drops one it cannot parse, logging that only at debug level:
-# --device then fails with "unresolvable CDI devices". So where the toolkit is, the
+# --device then fails with "unresolvable CDI devices". So where the toolkit and a GPU are, the
 # specification must be readable by everyone, name the GPU kind and its `all` device,
 # and be of a CDI version this podman reads (podman_cdi_spec_newest). The job's device
 # cgroup (Slurm, ConstrainDevices) still limits the container to the job's GPUs: its
@@ -49,4 +49,5 @@
     _spec: "{{ (_text | from_yaml) or {} }}"
   when:
     - podman_nvidia_ctk.stat.exists
+    - not deepops_without_gpu | bool
     - not ansible_check_mode

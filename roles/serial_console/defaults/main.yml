@@ -18,7 +18,7 @@ serial_console_speed: 115200
 # its node set's profile gives it, which roles/warewulf takes from the arguments the
 # role recorded in the node image (roles/host_baseline kernel_args); on the node the
 # role only says whether the running kernel has the console (docs/slurm-cluster/warewulf.md).
-serial_console_boot_loader: "{{ not deepops_image_build | bool and inventory_hostname not in groups['warewulf-node'] | default([]) }}"
+serial_console_boot_loader: "{{ not deepops_warewulf_booted | bool }}"
 
 # GRUB's own menu on the serial line too, so a stuck node can be booted with different
 # kernel arguments. A hidden zero-second menu cannot be caught over a serial line.

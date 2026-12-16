@@ -181,6 +181,10 @@ deepops_containerized: "{{ ansible_facts.virtualization_type | default('') in de
 # connection, where nothing runs that the image will run, and the build server's kernel
 # and services are what uname -r, /proc and systemd see.
 deepops_image_build: "{{ (ansible_connection | default('')) is search('chroot') }}"
+# Whether Warewulf boots the host, or the nodes of the image the play acts in: the kernel
+# and its arguments come from the node set's profile (roles/warewulf), and no boot loader
+# of the host's own is there to change.
+deepops_warewulf_booted: "{{ deepops_image_build | bool or inventory_hostname in groups['warewulf-node'] | default([]) }}"
 # What the image play gives a node image, as the image host's variables (roles/warewulf
 # image_open): the mounts its nodes have (roles/facts), their facts by node (roles/facts,
 # roles/nhc), and whether they boot with SELinux (deepops_selinux below). None elsewhere.
@@ -192,6 +196,11 @@ deepops_memory_filesystems: [tmpfs, ramfs, rootfs]
 # Whether the host's root filesystem is memory, from the kernel's mounts (roles/facts
 # tasks_from: mounts, read before; in a node image, its nodes' mounts).
 deepops_root_in_memory: "{{ ansible_facts.mount_points['/'].fstype in deepops_memory_filesystems }}"
+# Whether the host is known to have no NVIDIA GPU (roles/facts counts them on the PCIe
+# bus; in a node image, its nodes'). One never counted is not: it may have some. A node
+# image every node boots puts the driver and its tools on the CPU nodes too, so finding
+# nvidia-smi or nvidia-ctk does not say there is a GPU.
+deepops_without_gpu: "{{ ansible_facts.ansible_local.gpus.count | default(1) | int == 0 }}"
 # An ExecCondition= command (argv; filter systemd_exec_line) that succeeds where the host
 # has an NVIDIA GPU, a PCI device of vendor 0x10de and display class 0x03, which the
 # kernel lists before any unit starts: the GPU stack's units (the persistence daemon,

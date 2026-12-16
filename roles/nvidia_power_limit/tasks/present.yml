@@ -28,6 +28,9 @@
     fail_msg: "nvidia_power_limit_watts_by_model maps GPU model names to watts (positive integers)."
     quiet: true
 
+# The GPUs are asked only where there are some: not in a node image (its nodes' unit
+# applies the cap at boot), and not on a host without one that boots the image of those
+# with, where nvidia-smi is there and fails.
 # nvidia-smi runs in a transient unit throughout, so it sees the GPUs even where the
 # ssh service hides them (DeviceAllow, see slurm login-compute-setup).
 #
@@ -76,7 +79,7 @@
       register: nvidia_power_limit_models
       changed_when: false
       check_mode: false
-      when: not deepops_image_build | bool  # a node image has no GPU: its nodes' unit applies the cap at boot
+      when: not (deepops_image_build | bool or deepops_without_gpu | bool)
 
     # A node image reads no GPU model (its nodes' PCI IDs name no model): one cap for all
     # its nodes, nvidia_power_limit_watts of the image's groups, or none.
@@ -117,7 +120,7 @@
       register: nvidia_power_limit_readings
       changed_when: false
       check_mode: false
-      when: not deepops_image_build | bool  # a node image has no GPU: its nodes' unit applies the cap at boot
+      when: not (deepops_image_build | bool or deepops_without_gpu | bool)
 
     - name: Enforce the configured power limit
       when: nvidia_power_limit_target | int > 0
@@ -201,7 +204,7 @@
           register: nvidia_power_limit_recheck
           changed_when: false
           check_mode: false
-          when: not deepops_image_build | bool  # a node image has no GPU: its nodes' unit applies the cap at boot
+          when: not (deepops_image_build | bool or deepops_without_gpu | bool)
 
         # Covers what the unit alone cannot: the unit file was already correct, so no
         # handler fired, but a card drifted (manual nvidia-smi -pl, driver reload).
@@ -225,7 +228,7 @@
       register: nvidia_power_limit_enforced
       changed_when: false
       check_mode: false
-      when: not deepops_image_build | bool
+      when: not (deepops_image_build | bool or deepops_without_gpu | bool)
 
     - name: Show the enforced power limit
       ansible.builtin.debug:

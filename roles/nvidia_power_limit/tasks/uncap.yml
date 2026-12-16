@@ -13,7 +13,7 @@
   check_mode: false
   when:
     - nvidia_power_limit_smi.rc == 0
-    - not deepops_image_build | bool  # no GPU in a node image
+    - not (deepops_image_build | bool or deepops_without_gpu | bool)  # no GPU to ask
 
 - name: Look for a power-limit unit left behind by an earlier run
   ansible.builtin.stat:

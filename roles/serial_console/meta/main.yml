@@ -5,4 +5,4 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: serial_console}
-  - role: deepops_paths  # deepops_image_build
+  - role: deepops_paths  # deepops_image_build, deepops_warewulf_booted

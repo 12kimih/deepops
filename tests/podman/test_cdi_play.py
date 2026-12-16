@@ -1,6 +1,6 @@
 """roles/podman tasks/cdi.yml run by Ansible on localhost, against a specification and a
 stand-in for the toolkit's CLI in a directory of the test's own: where the NVIDIA
-Container Toolkit is not, nothing is checked; where it is, a specification a job's
+Container Toolkit or a GPU is not, nothing is checked; where it is, a specification a job's
 rootless podman can use passes and each way it cannot is refused, naming why. The file
 once read a name nothing defined and failed on every host it ran on.
 """
@@ -43,14 +43,14 @@ containerEdits: {}
 
 @controller_platform.ported("podman")
 class Cdi(unittest.TestCase):
-    def run_cdi(self, spec=GOOD, mode=0o644, toolkit=True, check=False, spec_path=True):
+    def run_cdi(self, spec=GOOD, mode=0o644, toolkit=True, check=False, spec_path=True, gpu=True):
         base = local_scratch.directory("podman-cdi")
         self.addCleanup(local_scratch.remove, base)
         (base / "play.yml").write_text(PLAY)
         ctk = base / "nvidia-ctk"
         if toolkit:
             ctk.write_text("#!/bin/sh\n")
-        extra = {"nvidia_container_toolkit_ctk": str(ctk)}
+        extra = {"nvidia_container_toolkit_ctk": str(ctk), "deepops_without_gpu": not gpu}
         if spec_path:
             extra["podman_cdi_spec"] = str(base / "nvidia.yaml")
         if spec is not None:
@@ -88,6 +88,10 @@ class Cdi(unittest.TestCase):
 
     def test_a_missing_specification_is_refused(self):
         self.assert_refused(*self.run_cdi(spec=None), "it is missing")
+
+    def test_a_host_without_a_gpu_needs_none(self):
+        # A node image every node boots holds the toolkit; its CPU nodes' refresh is skipped.
+        self.assert_passes(*self.run_cdi(spec=None, gpu=False))
 
     def test_one_not_readable_by_every_user_is_refused(self):
         self.assert_refused(*self.run_cdi(mode=0o640), "it is not readable by every user")
