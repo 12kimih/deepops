@@ -162,7 +162,7 @@ warewulf_syncuser_shadow: false
 # attempt to build/update overlays as needed ... but not all cases are detected, and
 # manual overlay builds are often necessary" (Overlays, Building Overlays), and a change
 # of the server's accounts is one it does not detect, so a new account, group or password
-# reached no node. A path unit on the server (its own service runs `wwctl overlay build`).
+# reached no node, nor did a key root no longer admits. A path unit on the server (its own service runs `wwctl overlay build`).
 warewulf_syncuser_rebuild: true
 
 # What the image play mounts in the image's root while the roles run, as `wwctl image

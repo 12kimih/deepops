@@ -145,9 +145,11 @@ _warewulf_file_caps_record: >-
 _warewulf_file_caps_prescript: "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/warewulf/init.d/80-deepops-file-capabilities"
 _warewulf_image_made_points: "{{ warewulf_chroot_dir }}/{{ _warewulf_set_image_name }}/deepops-mount-points"
 # The server's account files the nodes' accounts are built from (the syncuser overlay,
-# and warewulf_syncuser_shadow's templates), and the units that build the overlays again
-# when one changes (warewulf_syncuser_rebuild).
-_warewulf_account_files: [/etc/passwd, /etc/group, /etc/shadow, /etc/gshadow]
+# and warewulf_syncuser_shadow's templates) and root's keys (Warewulf's
+# ssh.authorized_keys overlay includes the server's file), and the units that build the
+# overlays again when one changes (warewulf_syncuser_rebuild): a key taken from root on
+# the server otherwise still opened every node.
+_warewulf_account_files: [/etc/passwd, /etc/group, /etc/shadow, /etc/gshadow, /root/.ssh/authorized_keys]
 # The account templates in the runtime overlay, {name, mode}: the rendered file keeps the
 # template's mode (0000 for the hashes, as the distribution's shadow).
 _warewulf_account_templates_all:
@@ -196,7 +198,7 @@ _warewulf_rebuild_unit_files:
     content: |
       # Ansible managed (roles/warewulf, warewulf_syncuser_rebuild).
       [Unit]
-      Description=Watch the server's accounts the Warewulf nodes are given
+      Description=Watch the server's accounts and root's keys the Warewulf nodes are given
 
       [Path]
       {% for file in _warewulf_account_files %}
