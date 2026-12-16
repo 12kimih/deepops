@@ -78,7 +78,7 @@
       path: "{{ sm_prefix }}"
       src: "{{ sm_storage }}"
       fstype: none
-      opts: "bind,x-systemd.requires-mounts-for={{ sm_storage }}"
+      opts: "bind,nofail,x-systemd.requires-mounts-for={{ sm_storage }}"
   when: sm_storage | length > 0
 
 - name: Create the shared software and module trees
