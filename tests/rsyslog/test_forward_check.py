@@ -84,6 +84,7 @@ class NotOnTheServer(unittest.TestCase):
             "k8s_cluster": ["cp1", "cp2", "w1"],
             "slurm-master": ["m1"],
             "slurm-node": ["m1", "n1"],
+            "slurm-cluster": ["m1", "n1", "l1"],  # l1: a login node
         }
         switches = {"slurm_enable_rsyslog_server": True, "kube_enable_rsyslog_server": True,
                     "slurm_enable_rsyslog_client": True, "kube_enable_rsyslog_client": True}  # fmt: skip
@@ -94,10 +95,12 @@ class NotOnTheServer(unittest.TestCase):
             }
             for name in ("rsyslog_server", "rsyslog_client")
         }
-        state = {h: components.components_desired(reg, groups, h) for h in ("cp1", "cp2", "w1", "m1", "n1")}
+        state = {
+            h: components.components_desired(reg, groups, h) for h in ("cp1", "cp2", "w1", "m1", "n1", "l1")
+        }
         self.assertEqual([h for h, s in state.items() if s["rsyslog_server"] == "present"], ["cp1", "m1"])
         self.assertEqual(
-            [h for h, s in state.items() if s["rsyslog_client"] == "present"], ["cp2", "w1", "n1"]
+            [h for h, s in state.items() if s["rsyslog_client"] == "present"], ["cp2", "w1", "n1", "l1"]
         )
         self.assertTrue(components.check({"a": {"rules": [], "not_with": ["nosuch"]}}))
 

@@ -104,7 +104,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `nis_client` | `nis_client` | `directory_service` | `all` | - | explicit |
 | `sssd_client` | `sssd_client` | `directory_service` | `all` | - | explicit |
 | `rsyslog_server` | `rsyslog_server` | `kube_enable_rsyslog_server`, `slurm_enable_rsyslog_server` | the first `slurm-master`, the first `kube_control_plane` | - | with its switch |
-| `rsyslog_client` | `rsyslog_client` | `kube_enable_rsyslog_client`, `slurm_enable_rsyslog_client` | `slurm-node`, `k8s_cluster` | - | with its switch |
+| `rsyslog_client` | `rsyslog_client` | `kube_enable_rsyslog_client`, `slurm_enable_rsyslog_client` | `slurm-cluster`, `k8s_cluster` | - | with its switch |
 | `fail2ban` | `fail2ban` | `kube_enable_fail2ban`, `server_enable_fail2ban`, `slurm_enable_fail2ban` | `slurm-cluster`, `k8s_cluster`, `server-cluster` | - | explicit |
 | `docker` | `docker` | `server_enable_docker` | `server-cluster` | - | explicit |
 | `standalone_container_registry` | `standalone-container-registry` | `kube_enable_container_registry`, `slurm_enable_container_registry` | `slurm-master`, `kube_control_plane` | `docker` | with its switch |
