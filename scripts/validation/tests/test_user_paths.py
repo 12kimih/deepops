@@ -13,6 +13,7 @@ commands print.
 import io
 import json
 import os
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -954,6 +955,34 @@ class Facts(unittest.TestCase):
             self.assertEqual(vup.main(["--list"]), 0)
         self.assertIn("enroot_import", out.getvalue())
         json.dumps([s.name for s in vup.STEPS.values()])
+
+
+class Web(unittest.TestCase):
+    """A step's surprise is that step's failure, and a site reached by its address is judged
+    on what its certificate can say (2026-12-16: the whole run ended in a traceback)."""
+
+    def test_a_host_given_by_its_address_has_no_name_to_check(self):
+        for url, named in (
+            ("https://dashboards.example.org:8443", True),
+            ("https://192.0.2.10:8443", False),
+            ("https://[2001:db8::1]/login", False),
+        ):
+            context = vup.tls_context(url)
+            self.assertEqual(context.check_hostname, named, url)
+            # who signed it and its dates are checked either way
+            self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED, url)
+
+    def test_what_a_step_did_not_expect_is_its_failure(self):
+        def broken(ctx):
+            raise ssl.SSLCertVerificationError("certificate has expired")
+
+        ctx = mock.Mock(results={})
+        ctx.passed = lambda name: False
+        step = mock.Mock(needs=[], func=broken, tier="local")
+        step.name = "web"
+        vup.run_step(ctx, step)
+        self.assertEqual(ctx.results["web"]["status"], "fail")
+        self.assertIn("certificate has expired", ctx.results["web"]["reason"])
 
 
 class SshCommand(unittest.TestCase):

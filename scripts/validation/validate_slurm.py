@@ -87,7 +87,8 @@ def pick_gpu_type(nodes):
     return min(types, key=lambda t: (-types[t], t)) if types else ""
 
 
-# What the test job reports after its GPUs, one KEY=VALUE line each (job_output):
+# What the test job reports, one KEY=VALUE line each (job_output): gpu, its name and
+# driver, once for each GPU it sees, and after them
 #   private_tmp  1 when /tmp is the job's own: Slurm's namespace plugin
 #                (slurm_job_private_dirs) mounts it from <base>/<job id>/, so the
 #                mount's root names the job
@@ -110,13 +111,15 @@ PROBES = {
 def gpu_job_command(job_name, output, partition="", qos="", reservation=""):
     """The GPU test job without its GPUs (accepted_gpu_count adds them): a batch job on
     one node that sbatch waits for, named, so a timed-out one can be found and cancelled,
-    its output in OUTPUT."""
+    its output in OUTPUT. It runs in OUTPUT's folder, which the nodes see too: the
+    caller's may be on this host alone."""
     cmd = [
         "sbatch",
         "--wait",
         "--parsable",
         "--job-name=" + job_name,
         "--output=" + output,
+        "--chdir=" + os.path.dirname(output),
         "--nodes=1",
         "--time=5",
     ]
@@ -127,15 +130,17 @@ def gpu_job_command(job_name, output, partition="", qos="", reservation=""):
     if reservation:
         cmd += ["--reservation=" + reservation]
     reports = "; ".join('printf "%s=%%s\\n" "$(%s)"' % (key, probe) for key, probe in PROBES.items())
-    return cmd + ["--wrap", "nvidia-smi --query-gpu=name,driver_version --format=csv,noheader && " + reports]
+    gpus = "gpus=$(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader) || exit; "
+    return cmd + ["--wrap", gpus + "printf '%s\\n' \"$gpus\" | sed 's/^/gpu=/'; " + reports]
 
 
 def job_output(out):
-    """(the GPU lines, {probe: True, False, or None when unreported})."""
-    lines = out.splitlines()
-    said = dict(line.split("=", 1) for line in lines if line.split("=", 1)[0] in PROBES and "=" in line)
-    gpus = [line for line in lines if line.strip() and line.split("=", 1)[0] not in PROBES]
-    return gpus, {key: (said[key].strip() not in ("", "0")) if key in said else None for key in PROBES}
+    """(the GPUs, {probe: True, False, or None when unreported}), from the job's own
+    KEY=VALUE lines: slurmd and the job's shell write to its output too."""
+    pairs = [line.split("=", 1) for line in out.splitlines() if "=" in line]
+    gpus = [value for key, value in pairs if key == "gpu" and value.strip()]
+    said = {key: value.strip() for key, value in pairs if key in PROBES}
+    return gpus, {key: (said[key] not in ("", "0")) if key in said else None for key in PROBES}
 
 
 def judge_gpu_job(result, args, rc, out, err, gpus, seen, count):

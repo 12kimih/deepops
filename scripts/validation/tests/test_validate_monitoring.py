@@ -135,6 +135,11 @@ class Checks(unittest.TestCase):
         self.assertIsNone(vm.absent_ok("node_hwmon_temp_celsius"))
         self.assertIsNone(vm.absent_ok("slurm_backup_restore_test_configured_timestamp_seconds"))
 
+    def test_a_count_of_dpkgs_is_missed_only_where_a_host_reports_one(self):
+        missing = vm.check(FakePrometheus({"os_updates_pending_packages", "up"}, {WATCHDOG: [{}]}))["metrics"]
+        self.assertNotIn("os_updates_dpkg_problems", missing["detail"]["missing"])
+        self.assertIn("os_updates_package_info", missing["detail"]["missing"])
+
     def test_only_names_sampled_recently_count_as_present(self):
         # Without a start the API lists every name in the retained data, a renamed or
         # vanished metric included.

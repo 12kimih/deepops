@@ -15,6 +15,9 @@ took minutes on a loaded host, and a deploy started then was refused. The report
 with them held shared: runs may start, another sync may not move the trees it reads. A
 run starting during the moves waits for them (DEEPOPS_SYNC_WAIT, 60 s; run_lock.py).
 
+A checkout whose origin cannot be read (no network, no right to it, no key) stops the sync
+with git's own words and status 1, and neither moves: the two are read as one state.
+
 Each checkout moves only forward (git merge --ff-only) and only when its tracked files
 are unchanged; anything else is said and left as it is. When one moves, it says which
 hosts' expected component versions and sources changed and which playbooks deploy them,
@@ -48,9 +51,13 @@ def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
     )
 
 
-def fetch(repo: Path) -> None:
-    """REPO's remote refs brought up to date; no file a run reads moves."""
-    git(repo, "fetch", "--quiet", "origin", check=False)
+def fetch(repo: Path) -> str:
+    """REPO's remote refs brought up to date; no file a run reads moves. Why it could not,
+    or empty: without it a checkout looks up to date at whatever was fetched last."""
+    done = git(repo, "fetch", "--quiet", "origin", check=False)
+    if done.returncode == 0:
+        return ""
+    return done.stderr.strip() or f"git fetch exited {done.returncode}"
 
 
 def forward(repo: Path, dry_run: bool) -> tuple[str, str, str]:
@@ -123,8 +130,11 @@ def main(argv: list[str]) -> int:
     repos = [ROOT] + ([ROOT / "config"] if (ROOT / "config" / ".git").exists() else [])
     # The fetch moves no file a run reads: before the locks, so they are held for the
     # moves alone (a run starting meanwhile waits for them, DEEPOPS_SYNC_WAIT).
-    for repo in repos:
-        fetch(repo)
+    failed = {repo: why for repo in repos if (why := fetch(repo))}
+    for repo, why in failed.items():
+        print(f"sync: {repo} could not be fetched, nothing moved:\n{why}", file=sys.stderr)
+    if failed:
+        return 1
     holder = f"pid {os.getpid()}, scripts/deepops/sync.py moving the shared checkouts, {deploy_lock.since()}"
     held, busy = deploy_lock.hold_checkouts(holder, [str(r) for r in repos])
     try:

@@ -47,6 +47,7 @@ Exit codes: 0 every step that ran passed, 1 a step failed, 2 usage or environmen
 """
 
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -212,6 +213,8 @@ def run_step(ctx, s):
         status, reason = "skip", str(e)
     except Fail as e:
         status, reason = "fail", str(e)
+    except Exception as e:  # what a step did not expect is its failure: the others still run
+        status, reason = "fail", f"{type(e).__name__}: {e}"
     record(ctx, s, status, reason, ctx.command, ctx.output, time.monotonic() - started)
 
 
@@ -1096,7 +1099,7 @@ def web(ctx):
     ctx.command = ["GET", url + "/login"]
     parts, left = urlsplit(url), None
     if parts.scheme == "https":
-        context = ssl.create_default_context()
+        context = tls_context(url)
         with socket.create_connection((parts.hostname, parts.port or 443), timeout=15) as sock:
             with context.wrap_socket(sock, server_hostname=parts.hostname) as tls:
                 left = int((ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"]) - time.time()) // 86400)
@@ -1108,14 +1111,35 @@ def web(ctx):
         raise Fail(f"{url}/login answered {page}")
     if visitor != 401:
         raise Fail(f"{url}/api/search answered {visitor} to someone who has not signed in")
-    return f"sign-in page at {url}" + (f", certificate valid {left} days" if left is not None else "")
+    certificate = f", certificate valid {left} days" if left is not None else ""
+    unnamed = ", the site has no name: a browser warns" if certificate and is_address(parts.hostname) else ""
+    return f"sign-in page at {url}" + certificate + unnamed
+
+
+def is_address(host):
+    try:
+        ipaddress.ip_address(host or "")
+    except ValueError:
+        return False
+    return True
+
+
+def tls_context(url):
+    """What checks URL's certificate: who signed it and its dates, and that it names the
+    host. A host given by its address has no name to check, as a public certificate names
+    none: a site without a name of its own serves one made for another."""
+    from urllib.parse import urlsplit
+
+    context = ssl.create_default_context()
+    context.check_hostname = not is_address(urlsplit(url).hostname)
+    return context
 
 
 def http_status(url, timeout=15):
     """The HTTP status URL answers with (redirects followed), None when unreachable."""
     request = urllib.request.Request(url, headers={"User-Agent": "deepops-user-paths"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout, context=ssl.create_default_context()) as r:
+        with urllib.request.urlopen(request, timeout=timeout, context=tls_context(url)) as r:
             return r.status
     except urllib.error.HTTPError as e:
         with e:

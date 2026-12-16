@@ -254,6 +254,7 @@ class TestSlurmGpuJob(unittest.TestCase):
         for arg in (
             "--job-name=deepops-validate-1",
             "--output=/home/u/out",
+            "--chdir=/home/u",
             "--nodes=1",
             "--partition=batch",
         ):
@@ -267,7 +268,7 @@ class TestSlurmGpuJob(unittest.TestCase):
         self,
         argv,
         job_rc,
-        job_out="NVIDIA H100, 580.95\nprivate_tmp=1\nvulkan=1\negl=1",
+        job_out="gpu=NVIDIA H100, 580.95\nprivate_tmp=1\nvulkan=1\negl=1",
         config="",
         login=(False, None),
         takes=(1,),
@@ -341,7 +342,7 @@ class TestSlurmGpuJob(unittest.TestCase):
     def test_the_job_takes_a_gpu_count_the_site_takes(self):
         """2026-12-15: a site taking only whole nodes and halves (4 or 8 GPUs) refused the
         one-GPU test job."""
-        eight = "\n".join(["NVIDIA H100, 580.95"] * 4 + ["private_tmp=1", "vulkan=1", "egl=1"])
+        eight = "\n".join(["gpu=NVIDIA H100, 580.95"] * 4 + ["private_tmp=1", "vulkan=1", "egl=1"])
         rc, result, calls = self.main([], job_rc=0, takes=(4, 8), job_out=eight)
         self.assertEqual((rc, result["gpus_in_job"], result["gpus_visible_in_job"]), (0, 4, 4))
         asked = [
@@ -382,14 +383,14 @@ class TestSlurmGpuJob(unittest.TestCase):
         self.assertEqual((rc, result["private_tmp_expected"], result["private_tmp_in_job"]), (0, True, True))
         self.assertEqual(result["gpus_visible_in_job"], 1)
         rc, result, _ = self.main(
-            [], 0, job_out="NVIDIA H100, 580.95\nprivate_tmp=0\nvulkan=1\negl=1", config=ns
+            [], 0, job_out="gpu=NVIDIA H100, 580.95\nprivate_tmp=0\nvulkan=1\negl=1", config=ns
         )
         self.assertEqual(rc, 1)
         self.assertIn("/tmp was not its own", " ".join(result["failures"]))
         rc, result, _ = self.main(
             [],
             0,
-            job_out="NVIDIA H100, 580.95\nprivate_tmp=0\nvulkan=1\negl=1",
+            job_out="gpu=NVIDIA H100, 580.95\nprivate_tmp=0\nvulkan=1\negl=1",
             config="NamespaceType = (null)\n",
         )
         self.assertEqual(
@@ -399,15 +400,17 @@ class TestSlurmGpuJob(unittest.TestCase):
     def test_the_job_must_see_the_gpu_graphics_driver_unless_headless(self):
         # The R580 switch to the headless driver took GPU Vulkan from every node and
         # nothing noticed: rendering fell back to the CPU without an error.
-        headless = "NVIDIA H100, 580.95\nprivate_tmp=1\nvulkan=0\negl=0"
+        headless = "gpu=NVIDIA H100, 580.95\nprivate_tmp=1\nvulkan=0\negl=0"
         rc, result, _ = self.main([], 0, job_out=headless)
         self.assertEqual((rc, result["graphics_expected"], result["graphics_in_job"]), (1, True, False))
         self.assertIn("no NVIDIA Vulkan driver", " ".join(result["failures"]))
         rc, result, _ = self.main(["--headless"], 0, job_out=headless)
         self.assertEqual((rc, result["graphics_expected"]), (0, False))
-        rc, result, _ = self.main([], 0, job_out="NVIDIA H100, 580.95\nprivate_tmp=1\nvulkan=1\negl=0")
+        rc, result, _ = self.main([], 0, job_out="gpu=NVIDIA H100, 580.95\nprivate_tmp=1\nvulkan=1\negl=0")
         self.assertEqual((rc, result["graphics_in_job"]), (1, False), "Vulkan without EGL is not enough")
         self.assertEqual(self.main([], 0)[1]["gpus_visible_in_job"], 1, "probe lines are not GPUs")
+        noisy = "slurmstepd: error: couldn't chdir\ngpu=NVIDIA H100, 580.95\nprivate_tmp=1\nvulkan=1\negl=1"
+        self.assertEqual(self.main([], 0, job_out=noisy)[1]["gpus_visible_in_job"], 1, "nor are Slurm's")
 
     def test_a_login_whose_tmp_should_be_its_own_and_is_not_fails(self):
         self.assertEqual(self.main([], 0, login=(True, True))[0], 0)
@@ -419,7 +422,7 @@ class TestSlurmGpuJob(unittest.TestCase):
 
     def test_the_job_checks_its_tmp_after_its_gpus(self):
         script = validate_slurm.gpu_job_command("x", "o")[-1]
-        self.assertTrue(script.startswith("nvidia-smi "))
+        self.assertTrue(script.startswith("gpus=$(nvidia-smi "))
         self.assertIn("findmnt -n -o FSROOT --mountpoint /tmp", script)
         self.assertIn('"/$SLURM_JOB_ID/"', script)
         for key in validate_slurm.PROBES:

@@ -162,6 +162,12 @@ class Forward(unittest.TestCase):
         commit(self.seed, "two")
         git(self.seed, "push", "-q", "origin", "main")
 
+    def test_an_origin_that_cannot_be_read_stops_the_sync(self):
+        # A checkout that could not be fetched looked up to date, and an old config deployed.
+        self.assertEqual(sync.fetch(self.clone), "")
+        git(self.clone, "remote", "set-url", "origin", os.path.join(str(self.clone), "gone"))
+        self.assertIn("gone", sync.fetch(self.clone))
+
     def test_moves_forward(self):
         self.advance()
         self.assertIn("would move", self.forward(self.clone, dry_run=True)[0])

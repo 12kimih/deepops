@@ -126,6 +126,8 @@ SOURCES = {
     "nfs_mounts": r"node_mountstats_nfs_\w+",
     "node": r"node_\w+",
     "ipmi": r"ipmi_\w+",
+    # dpkg --audit's count: none on a cluster whose hosts all use rpm.
+    "dpkg": r"os_updates_dpkg_problems",
     "os_updates": r"os_updates_\w+",
     "container_storage_gc": r"container_storage_gc_\w+",
     "rolling_updates": r"rolling_updates_\w+",  # the monthly rolling update (roles/rolling_updates)
