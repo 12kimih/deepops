@@ -42,9 +42,10 @@ def run_set_facts(path, variables, stop=None):
     return variables, seen
 
 
-def dcgm_on_dgx(**settings):
+def dcgm_on_dgx(dgx_os=True, **settings):
     v = {**role_variables("nvidia_dcgm"), **settings, "ansible_facts": DGX_FACTS,
-         "dcgm_compute_caps": {"rc": 0, "stdout_lines": ["9.0"] * 8}}  # fmt: skip
+         "dcgm_compute_caps": {"rc": 0, "stdout_lines": ["9.0"] * 8},
+         "dcgm_dgx_release": {"stat": {"exists": dgx_os}}}  # fmt: skip
     v, _ = run_set_facts("roles/nvidia_dcgm/tasks/present.yml", v, stop="DGX tasks")
     return v
 
@@ -94,6 +95,28 @@ class DriverBranch(unittest.TestCase):
         self.assertTrue(condition(check["assert"]["that"], v))
         self.assertTrue(condition(check["assert"]["that"], {**v, "dgx_redhat_driver_branch": "580-dkms"}))
         self.assertFalse(condition(check["assert"]["that"], {**v, "dgx_redhat_driver_branch": "570"}))
+
+
+class DgxWithAnotherSystem(unittest.TestCase):
+    """2026-12-16: DCGM went by the product name. A DGX H200 running Rocky Linux took the
+    DGX OS path, which set out to remove the packages NVIDIA's repository had given it,
+    and its DCGM service was left stopped."""
+
+    def test_it_takes_dcgm_as_any_host_does(self):
+        v = dcgm_on_dgx(dgx_os=False)
+        tasks = {t.get("name"): t for t in load("roles/nvidia_dcgm/tasks/present.yml")}
+        self.assertFalse(condition(tasks["DGX tasks"]["when"], v))
+        self.assertTrue(condition(tasks["Install DCGM from the CUDA repository"]["when"], v))
+        self.assertIn("unit:nvidia-dcgm.service", render(v["dcgm_items"], v))
+
+    def test_no_role_takes_the_hardware_for_dgx_os(self):
+        for role in ("nvidia_cuda", "nvidia_dcgm", "nvidia_driver"):
+            text = "".join(
+                (ROOT / "roles" / role / "tasks" / name).read_text(encoding="utf-8")
+                for name in ("main.yml", "present.yml", "absent.yml")
+            )
+            self.assertIn("/etc/dgx-release", text, role)
+            self.assertNotIn("product_name", text, role)
 
 
 class CudaOnDgx(unittest.TestCase):

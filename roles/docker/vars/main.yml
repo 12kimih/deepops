@@ -1,6 +1,14 @@
 ---
 # The kernel limits it raises (roles/host_baseline tasks_from: sysctl).
 docker_sysctl_file: "{{ deepops_sysctl_prefix }}docker.conf"
+# The packages this host loses to Docker Engine: docker_conflicting_packages but for those
+# a component that stays here records (the component record, roles/host_baseline). Docker's
+# list names podman and runc; roles/podman installs podman with crun beside Docker, and
+# every deploy of Docker removed it until podman's own ran (2026-12-16).
+_docker_conflicting_packages: >-
+  {{ docker_conflicting_packages[ansible_facts.os_family]
+     | difference((component_record_read | default({})).get('items', {})
+                  | packages_recorded(deepops_components | default({}), ['docker'])) }}
 # What the component installs, for its record (roles/component_record). The prune
 # units only while pruning is on, so turning it off removes them (and the record removes
 # the docker-image-prune units earlier versions installed). /var/lib/docker is data and

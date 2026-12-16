@@ -3,12 +3,17 @@
 # the official key and a deb822 repository, then the Engine and plugins.
 
 # "Uninstall all conflicting packages", before the repository is added.
+- name: Read the component record
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
+
 - name: Remove the packages that conflict with Docker Engine
   ansible.builtin.include_role:
     name: host_baseline
     tasks_from: absent
   vars:
-    host_baseline_absent_packages: "{{ docker_conflicting_packages.Debian }}"
+    host_baseline_absent_packages: "{{ _docker_conflicting_packages }}"
 
 # "sudo apt-get install ca-certificates curl"
 - name: Install repository prerequisites

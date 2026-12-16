@@ -1,9 +1,4 @@
 ---
-- name: Check for DGX
-  ansible.builtin.set_fact:
-    dcgm_is_dgx: true
-  when: ansible_facts.product_name is search("DGX")
-
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record
@@ -47,7 +42,7 @@
 
 - name: DGX tasks
   ansible.builtin.include_tasks: install-dgx.yml
-  when: dcgm_is_dgx
+  when: dcgm_is_dgx | bool
 
 # NVIDIA's "Install DCGM", the same steps on every platform in its own package manager:
 # the NVIDIA repository configured ("Package Repository and Privileges", the CUDA
@@ -57,7 +52,7 @@
 # packages ("Install Packages").
 # https://docs.nvidia.com/datacenter/dcgm/latest/installation.html
 - name: Install DCGM from the CUDA repository
-  when: not dcgm_is_dgx
+  when: not (dcgm_is_dgx | bool)
   block:
     - name: Add the CUDA repository
       ansible.builtin.include_role:

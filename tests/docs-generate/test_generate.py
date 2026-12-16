@@ -291,6 +291,14 @@ class SiteRevTests(unittest.TestCase):
                 self.assertEqual(gen.main(["--site", "--check"]), 1)
 
 
+class LanguageTests(unittest.TestCase):
+    def test_a_page_speaks_the_language_of_its_own_words(self):
+        block = "<!-- BEGIN GENERATED: partitions -->\n| 파티션 |\n<!-- END GENERATED: partitions -->\n"
+        inline = "<!-- BEGIN GENERATED: setting:x -->1일<!-- END GENERATED: setting:x -->"
+        self.assertEqual(gen.language(f"# Cluster\n\n{block}Every {inline}.\n"), "en")
+        self.assertEqual(gen.language(f"# 클러스터\n\n{block}"), "ko")
+
+
 class FormatTests(unittest.TestCase):
     def test_spans_and_calendars_in_both_languages(self):
         for value, ko, en in (

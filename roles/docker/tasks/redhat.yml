@@ -3,12 +3,17 @@
 # .../rockylinux/): remove the conflicting packages, add the repository (roles/
 # package_repos: written there, so no dnf config-manager plugin is needed), then install
 # the Engine + plugins.
+- name: Read the component record
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
+
 - name: Remove the packages that conflict with Docker Engine
   ansible.builtin.include_role:
     name: host_baseline
     tasks_from: absent
   vars:
-    host_baseline_absent_packages: "{{ docker_conflicting_packages.RedHat }}"
+    host_baseline_absent_packages: "{{ _docker_conflicting_packages }}"
 
 - name: Add the Docker CE dnf repository
   ansible.builtin.include_role:

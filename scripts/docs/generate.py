@@ -668,7 +668,11 @@ def malformed(text):
 
 
 def language(text):
-    """ "ko" for a page with Hangul, the switch to its translation aside (readmes.py)."""
+    """ "ko" for a page whose own words have Hangul: the switch to its translation
+    (readmes.py) and what this script wrote before do not say it, or a page once filled
+    in Korean would stay so."""
+    for pattern in (BLOCK, INLINE):
+        text = pattern.sub("", text)
     for switch in readmes.SWITCH.values():
         text = text.replace(switch, "")
     return "ko" if readmes.HANGUL.search(text) else "en"

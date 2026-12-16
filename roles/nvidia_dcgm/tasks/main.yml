@@ -5,6 +5,14 @@
     fail_msg: "dcgm_state must be present, absent or kept, not {{ dcgm_state }}."
     quiet: true
 
+# DGX OS, not the DGX: a DGX with another system installed takes NVIDIA's packages as any
+# host does. The file is what the cuda and driver roles read too.
+- name: Check for DGX OS
+  ansible.builtin.stat:
+    path: /etc/dgx-release
+  register: dcgm_dgx_release
+  when: dcgm_state != 'kept'
+
 # What this host converges to (vars/main.yml: a host without GPUs to absent).
 - name: "Make DCGM {{ dcgm_effective_state }}"
   ansible.builtin.include_tasks: "{{ dcgm_effective_state }}.yml"
