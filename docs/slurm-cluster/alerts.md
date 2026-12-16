@@ -1984,6 +1984,16 @@ Evidence: NVML index and minor number, GPUs Slurm configures.
 
 Why: The fields are there, but the host's GPU numbering does not show which GPU each of Slurm's indexes is (host_gpu:dcgm_slurm_device:info above): its GPUs are left out of every join with Slurm, so the idle cancel never judges its jobs and the alerts on GPUs outside Slurm do not watch it.
 
+### JobGpusBusyWithoutWork
+
+Job {job_id} of {user} keeps its GPUs busy and computes next to nothing (severity `warning`, after `3h`)
+
+Utilisation is above what the rule for idle GPUs cancels while the GPUs' cores and memory did almost no work for hours: a load made to pass the rule, or a program that waits or runs tiny kernels. Read what runs (`scontrol show job {job_id}`, `srun --overlap --jobid={job_id} ps -ef` as root) and ask its owner before cancelling it.
+
+Evidence: Utilisation, hour mean, Cores, GPU memory traffic, GPUs held, Power per GPU.
+
+Why: A job the idle cancel keeps though none of its GPUs computes: utilisation counts the time any kernel runs, so one that does next to nothing, run only now and then, reads as use. The cores (SM activity) and the GPU memory's traffic say what was computed: both near zero, as an hour's mean on every GPU the job holds, for hours. A program waiting on its input or written badly looks the same, so it names the job to the administrators and ends nothing.
+
 ### JobGpusNotWatched
 
 {value} GPUs allocated on {host}, fewer watched for idleness (severity `warning`, after `30m`)

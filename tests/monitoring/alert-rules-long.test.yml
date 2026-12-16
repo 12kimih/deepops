@@ -7,6 +7,66 @@ rule_files:
 evaluation_interval: 1h
 
 tests:
+  # A load that only keeps utilisation up is named after hours; real work at the same
+  # utilisation, and a job that moves memory, are not.
+  - name: a job whose GPUs read as busy and compute next to nothing is named
+    interval: 1m
+    input_series:
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
+        values: '0.6x300'
+      - series: 'DCGM_FI_PROF_SM_UTIL_RATIO{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
+        values: '0.004x300'
+      - series: 'DCGM_FI_PROF_DRAM_UTIL_RATIO{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
+        values: '0.001x300'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
+        values: '120x300'
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
+        values: '0x300'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n2", instance="n2:9400", gpu="0", device="nvidia0"}'
+        values: '0.6x300'
+      - series: 'DCGM_FI_PROF_SM_UTIL_RATIO{host="n2", instance="n2:9400", gpu="0", device="nvidia0"}'
+        values: '0.3x300'
+      - series: 'DCGM_FI_PROF_DRAM_UTIL_RATIO{host="n2", instance="n2:9400", gpu="0", device="nvidia0"}'
+        values: '0.2x300'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n2", instance="n2:9400", gpu="0", device="nvidia0"}'
+        values: '120x300'
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n2", instance="n2:9400", gpu="0", device="nvidia0"}'
+        values: '0x300'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n3", instance="n3:9400", gpu="0", device="nvidia0"}'
+        values: '0.6x300'
+      - series: 'DCGM_FI_PROF_SM_UTIL_RATIO{host="n3", instance="n3:9400", gpu="0", device="nvidia0"}'
+        values: '0.01x300'
+      - series: 'DCGM_FI_PROF_DRAM_UTIL_RATIO{host="n3", instance="n3:9400", gpu="0", device="nvidia0"}'
+        values: '0.25x300'
+      - series: 'DCGM_FI_DEV_BOARD_POWER_WATTS{host="n3", instance="n3:9400", gpu="0", device="nvidia0"}'
+        values: '120x300'
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n3", instance="n3:9400", gpu="0", device="nvidia0"}'
+        values: '0x300'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="0", gpu_type="t", user="kim", account="a", partition="p", qos="normal", job_id="1"}'
+        values: '1x300'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n2", gpu="0", gpu_type="t", user="lee", account="a", partition="p", qos="normal", job_id="2"}'
+        values: '1x300'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n3", gpu="0", gpu_type="t", user="park", account="a", partition="p", qos="normal", job_id="3"}'
+        values: '1x300'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: JobGpusBusyWithoutWork
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: JobGpusBusyWithoutWork
+        exp_alerts:
+          - exp_labels: {severity: warning, job_id: "1", user: kim, account: a, partition: p}
+            exp_annotations:
+              summary: "Job 1 of kim keeps its GPUs busy and computes next to nothing"
+              description: >-
+                Utilisation is above what the rule for idle GPUs cancels while the GPUs' cores and memory
+                did almost no work for hours: a load made to pass the rule, or a program that waits
+                or runs tiny kernels. Read what runs (`scontrol show job 1`,
+                `srun --overlap --jobid=1 ps -ef` as root) and ask its owner before
+                cancelling it.
+              evidence: "Utilisation, hour mean: 60%. Cores: 0.4%. GPU memory traffic: 0.1%. GPUs held: n1 1. Power per GPU: 120 W."
+              dashboard: "d/slurm-gpu-allocation?var-user=kim&"
+
   - name: the standing hand changes are one alert a kind across the hosts, every item named with its hosts
     interval: 1h
     input_series:
