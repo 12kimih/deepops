@@ -28,10 +28,14 @@
       check_mode: false  # read-only
       when: login_private_dirs_command_stat.stat.exists or not ansible_check_mode  # a preview installs no command
 
+    # The module unpacks itself under TMPDIR, /tmp unless told: in this login's own
+    # instance when the account has one, which the command moves away under it, and its
+    # reply was lost with it. /run is the host's for every login.
     - name: Move what is in it back
       change_command:
         argv: "{{ _run + ['apply', '-'] }}"
         stdin: "{{ _what | to_json }}"
+      environment: {TMPDIR: /run}
       register: login_private_dirs_given
       when: (login_private_dirs_plan.stdout | default('{}', true) | from_json).logins | default([]) | length > 0
 
