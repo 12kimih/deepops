@@ -896,20 +896,20 @@ etcd_deployment_type: kubeadm
 #cluster_cancel_idle_gpus: enforce
 
 # What people leave on a login node over time (docs/slurm-cluster/login-leftovers.md):
-# each kind "report" (the default: found and recorded in host-evidence's journal,
-# nothing ended), "enforce" or "off". Watch a week or two on report, then enforce kind
-# by kind. tmux and screen sessions in use, an srun waiting for its job and an editor's
-# server while its owner is logged in are never leftovers.
-#login_leftovers_former_mode: report
-#login_leftovers_stopped_mode: report
+# each kind "enforce" (the default: ended), "report" (found and recorded in
+# host-evidence's journal, nothing ended) or "off". tmux and screen sessions in use, an
+# srun waiting for its job and an editor's server while its owner is logged in are never
+# leftovers.
+#login_leftovers_former_mode: enforce
+#login_leftovers_stopped_mode: enforce
 #login_leftovers_stopped_hours: 72
-#login_leftovers_ide_mode: report
+#login_leftovers_ide_mode: enforce
 #login_leftovers_ide_hours: 12
-#login_leftovers_multiplexer_mode: report
-#login_leftovers_multiplexer_days: 14
-#login_leftovers_idle_mode: report
+#login_leftovers_multiplexer_mode: enforce
+#login_leftovers_multiplexer_days: 30
+#login_leftovers_idle_mode: enforce
 #login_leftovers_idle_hours: 24
-#login_leftovers_zombie_mode: report
+#login_leftovers_zombie_mode: enforce
 #login_leftovers_zombie_minutes: 60
 #login_leftovers_stuck_minutes: 30
 #login_leftovers_cpu_percent: 1

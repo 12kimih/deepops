@@ -41,7 +41,7 @@ every span again.
 | `former` | the owner's login has ended (the roster: `status: left`, or past `ends` and `people_leave_grace_days`) | every process ended | none |
 | `stopped` | stopped (state T) this long, under no multiplexer and no editor's server (judged with their tree) | the process ended | `login_leftovers_stopped_hours` (72) |
 | `ide` | an editor's or notebook's server, its owner with no login and its tree unused this long | the tree ended; the editor starts its server again at the next connection | `login_leftovers_ide_hours` (12) |
-| `multiplexer` | a multiplexer's server whose owner ran no client of it (mosh: had no login) and whose tree was unused this long | the tree ended | `login_leftovers_multiplexer_days` (14) |
+| `multiplexer` | a multiplexer's server whose owner ran no client of it (mosh: had no login) and whose tree was unused this long | the tree ended | `login_leftovers_multiplexer_days` (30) |
 | `idle` | a process of someone with no login this long, under no multiplexer and no editor's server, its tree unused this long | the tree ended | `login_leftovers_idle_hours` (24) |
 | `zombie` | exited, not reaped by its parent this long | SIGCHLD to the parent, a person's own process only (never PID 1 or a systemd manager); a parent that is itself a leftover goes with its own kind | `login_leftovers_zombie_minutes` (60) |
 | `stuck` | in uninterruptible sleep (state D) this long | none: no signal ends it; it usually waits on storage. Alert `LoginProcessStuck` to the administrators | `login_leftovers_stuck_minutes` (30) |
@@ -66,14 +66,15 @@ after an end. Alerts (group `login-leftovers` of `roles/prometheus/files/rules/h
 shows them; a DM only of an end, where the cluster tells people,
 `cluster_notify_medium`), `LoginProcessStuck` the administrators'.
 
-## Going from report to enforce
+## Enforce and report
 
-Leave a kind on `report` for a week or two and read its record: every line is a process
-it would have ended, with its reason. A kind whose lines are all leftovers goes to
-`enforce` in `config/group_vars` (`login_leftovers_idle_mode: enforce`) and
-`playbooks/slurm-cluster/host-evidence.yml` (on standalone servers the
-`server-cluster.yml` run) applies it. The users' docs state each kind and its mode
-from the rule's own values (the `rule:login-leftovers` block).
+Every kind is on `enforce` by default, as every other rule of the cluster: what a kind
+judges is ended at once, and nothing waits for a notice (a removal of files alone does,
+`cluster_removal_requires_notice`). A kind set to `report` in `config/group_vars`
+(`login_leftovers_idle_mode: report`) ends nothing and records each process it would
+have ended, with its reason; `playbooks/slurm-cluster/host-evidence.yml` (on standalone
+servers the `server-cluster.yml` run) applies a change. The users' docs state each kind
+and its mode from the rule's own values (the `rule:login-leftovers` block).
 
 ## Why this and not the standard switches alone
 
