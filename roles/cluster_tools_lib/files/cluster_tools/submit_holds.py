@@ -76,10 +76,11 @@ def disk_holds(data):
         # notices' own (disk_report.amounts).
         place, what, used, level, kind, _ = disk_report.amounts(row)
         figure = disk_report.size if what == "space" else (lambda n: f"{n:,.0f} files")
+        cure = "free space there" if what == "space" else "have fewer files there (pack small ones into one)"
         if kind == "hard" and disk_report.enforced(row[3]) and row[2] not in out:
             out[row[2]] = (
                 f"{DISK_HELD} {place} is {figure(used)}, at the hard limit {figure(level)}: writes"
-                f" there fail now. New jobs are held until you free space there"
+                f" there fail now. New jobs are held until you {cure}"
                 f" (`{disk_report.USAGE}` shows it); running jobs go on."
             )
     return out

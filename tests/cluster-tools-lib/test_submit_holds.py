@@ -34,6 +34,15 @@ class HoldTests(unittest.TestCase):
         # The command that shows one's own use anywhere, not quota on a host they cannot log in to.
         self.assertIn("(`usage storage` shows it)", held[1002])
 
+    def test_a_file_limit_asks_for_fewer_files(self):
+        data = self.data()
+        entry = next(e for (_, _, login), e in data["users"].items() if login == "bob")
+        entry.update(used=0, inodes=2000, inode_warn=900, inode_hard=1000)
+        held = submit_holds.holds(data, DISK, NOW, UIDS.get)
+        self.assertIn("is 2,000 files, at the hard limit 1,000 files", held[1002])
+        self.assertIn("until you have fewer files there", held[1002])
+        self.assertNotIn("free space", held[1002])
+
     def test_a_host_whose_figures_stopped_holds_no_one(self):
         data = self.data()
         data["reported"]["login"] = NOW - 2 * submit_holds.FRESH

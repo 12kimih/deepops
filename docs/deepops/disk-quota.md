@@ -305,7 +305,7 @@ With `slurm_enable_submit_holds` (off by default; `roles/submit_holds`, on the c
 and `submit_holds_disk`, someone at an enforced hard limit (an announced one holds no
 one before its `from` day), of space or of files, on any counted
 filesystem cannot submit
-Slurm jobs until they free space there. `sbatch`, `srun` and `salloc` refuse the job
+Slurm jobs until they are below it. `sbatch`, `srun` and `salloc` refuse the job
 with the reason (where, how much, `usage storage` to look; `usage submit` says every
 hold); their running jobs go on.
 
