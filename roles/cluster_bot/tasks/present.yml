@@ -184,6 +184,17 @@
     mode: "0644"
     content: "{{ cluster_bot_manifest.stdout }}\n"
 
+- name: Keep the cluster bot's Slack app as its manifest
+  ansible.builtin.include_role:
+    name: slack_defaults
+    tasks_from: app_manifest
+  vars:
+    slack_app_manifest: "{{ cluster_bot_manifest.stdout | from_json }}"
+    slack_app_manifest_label: cluster bot
+    slack_app_manifest_id: ""
+    slack_app_manifest_from_bot: true
+  when: slack_bot_token | length > 0
+
 # What the bot still lacks to run, by the settings that give it, so a deploy says the
 # whole list at once (docs/slurm-cluster/cluster-bot.md: setting it up).
 - name: Say what the cluster bot still needs

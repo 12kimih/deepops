@@ -81,6 +81,14 @@ slack_admin_group_id: ""
 # The mention those notices carry is derived from the ID: slack_admin_mention, in this
 # role's vars, so no site or role sets another (one group, never @channel or @here).
 
+# The site's Slack manager app: a user token (xoxp-, vault it) of the app's install with
+# the user scopes app_configurations:read and app_configurations:write, by a person who
+# owns the apps it keeps. With it every deploy keeps the cluster's apps (the cluster bot's,
+# the Grafana sign-in's: grafana_slack_app_id) as the manifests it writes for them,
+# connecting each to the manager app once (tasks/app_manifest.yml). Empty: the manifests
+# are imported by hand (docs/slurm-cluster/cluster-bot.md).
+slack_manager_token: ""
+
 # The Socket Mode app-level token (xapp-, vault it): the cluster bot's connection to
 # Slack, opened from inside (no port to open). Empty keeps the bot off.
 slack_app_token: ""

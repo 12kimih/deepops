@@ -132,6 +132,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 # deploy writes (/etc/cluster-bot/slack-app-manifest.json), and the scopes the app
 # keeps for other tools (incoming-webhook for Alertmanager's webhook).
 #slack_app_token: ""
+# The site's Slack manager app's user token (xoxp-, vault it): each deploy keeps the
+# cluster's apps as their manifests (docs/slurm-cluster/cluster-bot.md). Empty: by hand.
+#slack_manager_token: ""
 #cluster_bot_command: "/{{ cluster_info.name | default('', true) | default('cluster', true) }}"
 #cluster_bot_app_name: "{{ cluster_info.name | default('', true) | default('cluster', true) }}-bot"
 #cluster_bot_extra_scopes: []
@@ -995,6 +998,7 @@ hpcsdk_install_in_path: false
 #grafana_ldap_enabled: "{{ ldap_suffix | length > 0 }}"
 #grafana_slack_client_id: ""
 #grafana_slack_client_secret: ""
+#grafana_slack_app_id: ""
 
 # The web gateway: the one address people open Grafana at, over TLS (roles/web_gateway).
 # Its name is a DNS name or the host's public IP address. The certificate is files under

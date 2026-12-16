@@ -467,6 +467,37 @@ from before a deploy) and a handler that raised (`failed`, its traceback in
 `journalctl -u cluster-bot`). After a change of `cluster_info.name` (and so of the
 command), import the manifest before people are told the new name.
 
+### Keeping the apps as their manifests
+
+A manifest pasted by hand is forgotten sooner or later, and nothing fails until someone
+uses what it would have changed. With a manager app (Slack's
+[Add to Slack](https://docs.slack.dev/app-management/add-to-slack/)), every deploy keeps
+the apps as their manifests itself (`roles/slack_defaults/tasks/app_manifest.yml`): it
+reads each app's configuration (`apps.manifest.export`), and where it differs from the
+manifest, the deploy replaces it (`apps.manifest.update`) and says what changed; an app
+the manager does not manage yet is connected to it first (`apps.connectManager`, once).
+It covers the cluster bot's app (its ID from the bot token) and the Grafana sign-in app
+(`grafana_slack_app_id`). New scopes still need the app reinstalled from its "OAuth &
+Permissions" page; the deploy says so. Without `slack_manager_token` none of this runs.
+
+1. At api.slack.com/apps, "Create New App", "From a manifest", the workspace, and paste:
+
+   ```json
+   {
+     "display_information": {"name": "cluster-app-manager", "description": "Keeps the cluster apps as their manifests"},
+     "oauth_config": {"scopes": {"user": ["app_configurations:read", "app_configurations:write"]}},
+     "settings": {"org_deploy_enabled": false, "socket_mode_enabled": false, "token_rotation_enabled": false}
+   }
+   ```
+
+   One per workspace, made by a person who owns (is an owner collaborator of) every app
+   it keeps: connecting an app needs its owner's token. An app that is not distributed
+   needs no other setup.
+2. "Install to Workspace", allow, and vault the "User OAuth Token" (xoxp-) in each
+   cluster's config: `uv run scripts/deepops/vault_set.py slack_manager_token`.
+3. Deploy (the bot's playbook, Grafana's). The first run connects each app and applies
+   its manifest.
+
 1. In the app's settings (api.slack.com/apps, the app, "App Manifest"), paste the
    manifest and save; reinstall the app to the workspace when Slack asks (new scopes).
    The first time, the bot is still off and no deploy has written the file: generate it

@@ -27,7 +27,7 @@
   block:
     - name: Ask Slack for its user groups
       ansible.builtin.uri:
-        url: https://slack.com/api/usergroups.list
+        url: "{{ slack_api_url }}/usergroups.list"
         headers:
           Authorization: "Bearer {{ slack_bot_token }}"
         return_content: true

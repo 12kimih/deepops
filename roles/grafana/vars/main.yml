@@ -47,6 +47,17 @@ _grafana_slack_redirect_urls: >-
      | web_roots(hostvars, 'grafana_root_url', web_gateway_server_name, web_gateway_port)
      | select('match', 'https://') | map('regex_replace', '$', 'login/generic_oauth') | list }}
 _grafana_slack_manifest: "{{ grafana_config_dir }}/slack-login-manifest.json"
+_grafana_slack_manifest_doc:
+  display_information:
+    name: "{{ grafana_slack_app_name }}"
+    description: Sign in to Grafana with Slack
+  oauth_config:
+    redirect_urls: "{{ _grafana_slack_redirect_urls }}"
+    scopes: {user: "{{ _grafana_slack_scopes }}"}
+  settings:
+    org_deploy_enabled: false
+    socket_mode_enabled: false
+    token_rotation_enabled: false
 # Slack takes an https redirect URL only.
 _grafana_slack_possible: "{{ grafana_root_url is match('https://') }}"
 # The roster's people with a Slack member ID (an email in `slack` names nobody here).

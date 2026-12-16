@@ -47,3 +47,5 @@ cluster_bot_access_items:
   - "file:{{ cluster_bot_serve_sudoers }}"
   - "file:{{ cluster_bot_authorized_keys }}"
   - "dir:{{ cluster_bot_serve_dir }}"
+# Slack's Web API, every method under it (https://docs.slack.dev/apis/web-api/).
+slack_api_url: https://slack.com/api

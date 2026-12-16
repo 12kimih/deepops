@@ -154,20 +154,18 @@
     owner: root
     group: root
     mode: "0644"
-    content: "{{ _manifest | to_nice_json }}\n"
-  vars:
-    _manifest:
-      display_information:
-        name: "{{ grafana_slack_app_name }}"
-        description: Sign in to Grafana with Slack
-      oauth_config:
-        redirect_urls: "{{ _grafana_slack_redirect_urls }}"
-        scopes: {user: "{{ _grafana_slack_scopes }}"}
-      settings:
-        org_deploy_enabled: false
-        socket_mode_enabled: false
-        token_rotation_enabled: false
+    content: "{{ _grafana_slack_manifest_doc | to_nice_json }}\n"
   when: _grafana_slack_possible | bool
+
+- name: Keep the sign-in with Slack app as its manifest
+  ansible.builtin.include_role:
+    name: slack_defaults
+    tasks_from: app_manifest
+  vars:
+    slack_app_manifest: "{{ _grafana_slack_manifest_doc }}"
+    slack_app_manifest_label: Grafana sign-in
+    slack_app_manifest_id: "{{ grafana_slack_app_id }}"
+  when: _grafana_slack_possible | bool and grafana_slack_app_id | length > 0
 
 - name: Remove the manifest where Slack cannot redirect
   ansible.builtin.file:

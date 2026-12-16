@@ -50,6 +50,9 @@ grafana_people: "{{ people | people_active | list | sort }}"
 # own, and the ID tokens Slack issues for it are good for this Grafana alone.
 grafana_slack_app_name: "{{ cluster_info.name | default('', true) | default('cluster', true) }}-login"
 grafana_slack_client_id: ""
+# The app's A... ID (its Basic Information page): with slack_manager_token every deploy
+# keeps the app as the manifest above (roles/slack_defaults). Empty: imported by hand.
+grafana_slack_app_id: ""
 grafana_slack_client_secret: ""
 
 grafana_cfg_user: admin
