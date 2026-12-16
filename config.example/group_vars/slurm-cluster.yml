@@ -512,7 +512,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_enable_shared_space: false
 # The shared data's one budget (the disk report names it past cluster_user_warn_fraction of it);
 # true once its disk_quota project carries the budget as the kernel's limit.
-#shared_space_data_budget: 16T
+#shared_space_data_budget: 20T  # as is: the owner's figure
 #shared_space_data_quota: false
 # Whose the data is, is its ledger's fact (each entry its requester's), never a list
 # here. What another role of the site writes under a data directory ("kind/name"; the

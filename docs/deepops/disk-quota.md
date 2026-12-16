@@ -179,7 +179,7 @@ report and the kernel always agree.
 
 ```yaml
 disk_quota_projects:
-  /home/shared/datasets: {id: 101, block_hard: 16T, owners: [alice]}
+  /home/labs/vision: {id: 101, block_hard: 16T, owners: [alice]}
 ```
 
 `owners` (optional) are the people who answer for the tree: active logins of the roster

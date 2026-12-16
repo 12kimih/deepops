@@ -14,7 +14,7 @@ shared_space_data: [datasets, models, containers]
 # quotas the daily disk report shows the usage against it (warned at
 # cluster_user_warn_fraction); with them, it is the data's disk_quota project limit
 # and shared_space_data_quota is true (docs/slurm-cluster/shared-space.md).
-shared_space_data_budget: 16T
+shared_space_data_budget: 20T  # as is: the owner's figure
 shared_space_data_quota: false
 # Whose the data is, is never written here: each entry is its requester's (the ledger,
 # cluster_tools.shared_data), and the requesters holding the larger half are told when

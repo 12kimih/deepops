@@ -51,4 +51,4 @@
 #disk_quota_scan_read_iops: {}
 #disk_quota_scan_read_iops: {"/home": 400}  # example
 #disk_quota_projects:  # example
-#  /home/shared/datasets: {id: 101, block_hard: 16T, owners: [alice]}
+#  /home/labs/vision: {id: 101, block_hard: 16T, owners: [alice]}
