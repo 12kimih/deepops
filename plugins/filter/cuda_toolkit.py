@@ -1,9 +1,10 @@
 """Which CUDA toolkits a cluster offers as modules, and the host compiler each one uses.
 
     {{ cuda_releases | cuda_toolkits_offered(oldest, driver_release, driver_branch,
-                                             compat_branches, platform) }}
-        -> the catalog entries offered, each with newer_than_driver, compat_package
-           and compat
+                                             compat_branches, platform, gpus, old_gpus,
+                                             old_last_major) }}
+        -> the catalog entries offered, each with newer_than_driver, compat_package,
+           compat and skips_old_gpus
 
 Every catalog minor from OLDEST through the driver's CUDA major that NVIDIA ships for the
 platform is offered: people need the version their framework was built with. PLATFORM
@@ -20,6 +21,13 @@ toolkit is marked newer_than_driver. Where NVIDIA's forward compatibility packag
 release supports the driver's branch, its module puts that package's libraries (a newer
 user-mode driver over the older kernel driver) first, and its programs run, PTX included,
 while the module is loaded (compat). A later major is not offered.
+
+GPUS are the device IDs of the GPUs the toolkits serve, OLD_GPUS those of them older
+than Turing, OLD_LAST_MAJOR the last CUDA major that builds for those: CUDA 13.0 removed
+"offline compilation and library support" for Maxwell, Pascal and Volta (its release
+notes, Deprecated Architectures). Where every GPU is older, no later major is offered:
+nothing it builds runs. Where some are, a later major is offered and marked
+skips_old_gpus, and is never the default.
 
     {{ offered | cuda_default_toolkit(policy) }} -> "13.0": the default module
 
@@ -63,19 +71,33 @@ def cuda_shipped(release, platform=None):
 
 
 def cuda_toolkits_offered(
-    releases, oldest, driver_release, driver_branch="", compat_branches=None, platform=None
+    releases,
+    oldest,
+    driver_release,
+    driver_branch="",
+    compat_branches=None,
+    platform=None,
+    gpus=None,
+    old_gpus=None,
+    old_last_major=None,
 ):
     """The catalog entries offered, each with newer_than_driver, compat_package (the
     platform's forward compatibility package of its release, {} for none: its `compat`
-    in the catalog under PLATFORM's compat_repo) and, for a newer one, compat: whether
-    that package supports the driver's branch (COMPAT_BRANCHES, NVIDIA's matrix)."""
+    in the catalog under PLATFORM's compat_repo), for a newer one compat: whether that
+    package supports the driver's branch (COMPAT_BRANCHES, NVIDIA's matrix), and
+    skips_old_gpus: whether it builds for none of OLD_GPUS (see the module's text)."""
     driver = _minor(driver_release)
+    old = len(old_gpus or []) if old_last_major not in (None, "") else 0
+    only_old = old > 0 and old == len(gpus or [])
     supported = {_minor(k): {int(b) for b in v} for k, v in (compat_branches or {}).items()}
     repo = (platform or {}).get("compat_repo", "")
     out = []
     for r in releases or []:
         minor = _minor(r["version"])
         if minor < _minor(oldest) or minor[0] > driver[0] or not cuda_shipped(r, platform):
+            continue
+        skips_old = old > 0 and minor[0] > int(old_last_major)
+        if skips_old and only_old:
             continue
         newer = minor > driver
         package = (r.get("compat") or {}).get(repo) or {}
@@ -85,14 +107,17 @@ def cuda_toolkits_offered(
             and str(driver_branch).isdigit()
             and int(driver_branch) in supported.get(minor, set())
         )
-        out.append(dict(r, newer_than_driver=newer, compat_package=package, compat=compat))
+        out.append(
+            dict(r, newer_than_driver=newer, compat_package=package, compat=compat, skips_old_gpus=skips_old)
+        )
     return out
 
 
 def cuda_default_toolkit(offered, policy="driver"):
     """The default minor: with policy driver the newest the driver itself supports (a
     program built with it runs without the module); with newest the newest that runs,
-    a newer one through its forward compatibility libraries."""
+    a newer one through its forward compatibility libraries. Either way one that runs on
+    every GPU served (never one marked skips_old_gpus)."""
     if policy not in ("driver", "newest"):
         from ansible.errors import AnsibleFilterError
 
@@ -100,7 +125,8 @@ def cuda_default_toolkit(offered, policy="driver"):
     fits = [
         _minor(e["version"])
         for e in offered or []
-        if not e.get("newer_than_driver") or (policy == "newest" and e.get("compat"))
+        if not e.get("skips_old_gpus")
+        and (not e.get("newer_than_driver") or (policy == "newest" and e.get("compat")))
     ]
     return _text(max(fits)) if fits else ""
 

@@ -48,6 +48,43 @@ def minors(entries):
     return [ct.cuda_minor(e["version"]) for e in entries]
 
 
+# A V100 and a TITAN V (Volta), an RTX 2080 Ti (Turing), an A40 (Ampere).
+V100, TITAN_V, RTX_2080_TI, A40 = "0x1db4", "0x1d81", "0x1e07", "0x2235"
+LAST = DEFAULTS["cuda_pre_turing_last_major"]
+
+
+def served(*gpus, release="13.0", branch=580):
+    return ct.cuda_toolkits_offered(
+        RELEASES, "11.8", release, branch, COMPAT, UBUNTU, list(gpus), nv.nvidia_pre_turing(list(gpus)), LAST
+    )
+
+
+class OlderGpus(unittest.TestCase):
+    def test_only_older_gpus_get_no_later_major(self):
+        offered = served(TITAN_V)
+        self.assertEqual(minors(offered)[-1], "12.9")
+        self.assertEqual(ct.cuda_default_toolkit(offered), "12.9")
+        self.assertFalse(any(e["skips_old_gpus"] for e in offered))
+
+    def test_mixed_gpus_keep_the_later_major_and_default_to_the_last_for_all(self):
+        offered = served(V100, RTX_2080_TI, V100)
+        skipping = [m for m, e in zip(minors(offered), offered) if e["skips_old_gpus"]]
+        self.assertEqual(skipping, [m for m in minors(offered) if ct._minor(m)[0] > LAST])
+        self.assertIn("13.0", skipping)
+        self.assertEqual(ct.cuda_default_toolkit(offered), "12.9")
+        self.assertEqual(ct.cuda_default_toolkit(offered, "newest"), "12.9")
+
+    def test_newer_gpus_alone_or_none_known_change_nothing(self):
+        for gpus in ((A40, RTX_2080_TI), ()):
+            with self.subTest(gpus=gpus):
+                self.assertEqual(served(*gpus), [dict(e, skips_old_gpus=False) for e in offered()])
+                self.assertEqual(ct.cuda_default_toolkit(served(*gpus)), "13.0")
+
+    def test_the_bound_is_cuda_13s(self):
+        # CUDA 13.0 removed offline compilation for Maxwell, Pascal and Volta.
+        self.assertEqual(LAST, 12)
+
+
 class Offered(unittest.TestCase):
     def test_every_minor_of_the_driver_major_from_the_oldest(self):
         offered = ct.cuda_toolkits_offered(RELEASES, "11.8", "13.0")

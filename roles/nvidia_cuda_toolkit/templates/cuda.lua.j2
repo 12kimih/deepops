@@ -7,6 +7,7 @@
 {% set minor = item.version | cuda_minor %}
 {% set driver = "CUDA " ~ minor ~ " is newer than the GPU driver (driver branch R" ~ nvidia_driver_branch ~ ", CUDA " ~ nvidia_driver_cuda_release ~ "; CUDA " ~ minor ~ " ships with R" ~ (nvidia_cuda_release_driver_branch[minor] | default('?')) ~ ")." %}
 {% set arch = "build for each GPU's architecture with nvcc -arch=sm_XY (XY: the compute capability without the dot, from nvidia-smi --query-gpu=name,compute_cap --format=csv in a job; -arch=native builds for the GPUs of the node you build on)" %}
+{% set old_note = "CUDA " ~ minor ~ " builds for Turing and newer GPUs only (NVIDIA removed Maxwell, Pascal and Volta from CUDA 13.0); for the older GPUs here load cuda/" ~ cuda_offered_default ~ "." %}
 {% if item.compat %}
 {%   set driver_note = "Programs built with this module need it loaded when they run, in the job script too. " ~ driver ~ " The module puts NVIDIA's forward compatibility libraries for CUDA " ~ minor ~ " first, which lets them run on this driver. Not covered: OpenGL and Vulkan interop, and containers, which bring their own CUDA libraries. A GPU without forward compatibility support fails such a program with error 804; then " ~ arch ~ ", and load the module with CUDA_MODULE_NO_COMPAT=1 set. A program built with module load cuda (CUDA " ~ cuda_offered_default ~ ") runs without it." %}
 {% else %}
@@ -14,14 +15,22 @@
 {% endif %}
 whatis("Name        : CUDA")
 whatis("Version     : {{ item.version }}")
-whatis("Description : NVIDIA CUDA Toolkit {{ item.version }} (official runfile, toolkit only){{ '; newer than the GPU driver, see module help' if item.newer_than_driver else '' }}")
+whatis("Description : NVIDIA CUDA Toolkit {{ item.version }} (official runfile, toolkit only){{ '; newer than the GPU driver, see module help' if item.newer_than_driver else '' }}{{ '; Turing and newer GPUs only' if item.skips_old_gpus else '' }}")
 help([[ NVIDIA CUDA Toolkit {{ item.version }}. Sets CUDA_HOME, PATH (bin), LD_LIBRARY_PATH (lib64), and nvcc's host compiler {{ item.ccbin }} (GCC {{ item.gcc }}; nvcc -ccbin <compiler> picks another it accepts, GCC {{ cuda_toolkit_host_gcc[minor] }} at most).
 {% if item.newer_than_driver %}
 {{ driver_note }}
 {% endif %}
+{% if item.skips_old_gpus %}
+{{ old_note }}
+{% endif %}
 ]])
 
 family("cuda")    -- loading another cuda version auto-swaps this one
+{% if item.skips_old_gpus %}
+if (mode() == "load") then
+  LmodMessage([[{{ old_note }}]])
+end
+{% endif %}
 
 local root = "{{ cuda_install_root }}/{{ item.version }}"
 setenv("CUDA_HOME", root)

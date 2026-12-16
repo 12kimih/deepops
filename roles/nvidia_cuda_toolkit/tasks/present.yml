@@ -41,6 +41,21 @@
   loop_control:
     label: "{{ item.version }}"
 
+# Nothing a later major builds runs on a GPU older than Turing (cuda_pre_turing_last_major).
+- name: Refuse toolkits that build for none of the GPUs served
+  ansible.builtin.assert:
+    that: >-
+      (item.version.split('.')[0] | int) <= (cuda_pre_turing_last_major | int)
+      or cuda_toolkit_gpus | length == 0
+      or (cuda_toolkit_gpus | nvidia_pre_turing | length) < (cuda_toolkit_gpus | length)
+    fail_msg: >-
+      CUDA {{ item.version }} builds for Turing and newer GPUs only, and every GPU it would
+      serve is older ({{ cuda_toolkit_gpus | unique | join(', ') }}): drop it from cuda_versions.
+    quiet: true
+  loop: "{{ cuda_versions }}"
+  loop_control:
+    label: "{{ item.version }}"
+
 # The modules follow nvidia_driver_branch: which toolkits are newer than the driver, and
 # which get NVIDIA's forward compatibility libraries. Where roles/nvidia_driver does not
 # install the driver (its component not present here), that branch must be the one the

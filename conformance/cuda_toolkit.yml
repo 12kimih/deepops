@@ -17,6 +17,7 @@ upstreams:
       - {url: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html, title: CUDA minor version compatibility, read: 2026-12-06}
       - {url: https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/cuda-platform.html, title: CUDA Programming Guide, the CUDA platform, read: 2026-12-06}
       - {url: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html, title: CUDA 12.3.2 Installation Guide (compilers), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/cuda/archive/13.0.0/cuda-toolkit-release-notes/index.html, title: "CUDA 13.0 release notes (2.6.2 Deprecated Architectures)", read: 2026-12-16}
     requirements:
       - id: runfile-every-distribution
         text: '"The CUDA Toolkit can be installed using either of two different installation mechanisms: distribution-specific packages (RPM and Deb packages), or a distribution-independent package (runfile packages)"; a non-interactive runfile install takes --toolkitpath to change the install location, while "The RPM and Deb packages cannot be installed to a custom install location directly using the package managers" (15.1). The toolkits live in the shared tree, so the runfile installs them on Ubuntu and Rocky Linux alike, and the nodes that mount the tree install none.'
@@ -78,6 +79,11 @@ upstreams:
         text: '"Applications that compile device code to PTX will not work on older drivers. If the application requires PTX then administrators have to upgrade the installed driver"; minor compatibility needs nvcc -arch=sm_xx.'
         source: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html
         code: [roles/cuda_toolkit_defaults/defaults/main.yml#cuda_versions, roles/cuda_toolkit_defaults/defaults/main.yml#cuda_toolkit_default_from, roles/nvidia_cuda_toolkit/templates/modulerc.lua.j2]
+        verdict: conforms
+      - id: pre-turing
+        text: '"Offline compilation and library support for these architectures [Maxwell, Pascal, and Volta] have been removed in CUDA Toolkit 13.0 major version release. The use of CUDA Toolkits through the 12.x series to build applications for these architectures will continue to be supported, but newer toolkits will be unable to target these architectures."'
+        source: https://docs.nvidia.com/cuda/archive/13.0.0/cuda-toolkit-release-notes/index.html
+        code: [roles/cuda_toolkit_defaults/defaults/main.yml#cuda_pre_turing_last_major, plugins/filter/cuda_toolkit.py#skips_old_gpus, "roles/nvidia_cuda_toolkit/tasks/present.yml#Refuse toolkits that build for none of the GPUs served", roles/nvidia_cuda_toolkit/templates/cuda.lua.j2#old_note]
         verdict: conforms
       - id: free-space
         text: Check disk space before installing (pre-installation actions).

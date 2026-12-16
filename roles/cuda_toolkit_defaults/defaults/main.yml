@@ -22,7 +22,24 @@ cuda_toolkit_oldest: "11.8"
 cuda_versions: >-
   {{ cuda_releases | cuda_toolkits_offered(cuda_toolkit_oldest, nvidia_driver_cuda_release,
                                            nvidia_driver_branch, nvidia_cuda_compat_driver_branches,
-                                           cuda_toolkit_platform) }}
+                                           cuda_toolkit_platform, cuda_toolkit_gpus,
+                                           cuda_toolkit_gpus | nvidia_pre_turing, cuda_pre_turing_last_major) }}
+# The last CUDA major that builds for GPUs older than Turing (Maxwell, Pascal, Volta):
+# CUDA 13.0 removed "offline compilation and library support for these architectures"
+# (its release notes, Deprecated Architectures). Where every GPU served is older, no
+# later major is offered (a site's own cuda_versions holding one is refused); where some
+# are, the default module is the newest release that builds for all of them, and a
+# later major's module says which GPUs it leaves out.
+cuda_pre_turing_last_major: 12
+# The hosts whose GPUs the toolkits serve: a standalone server its own; a Slurm cluster
+# every compute node's, from the tree the first controller installs and they mount.
+cuda_toolkit_gpu_hosts: >-
+  {{ [inventory_hostname] if inventory_hostname in groups['server-cluster'] | default([])
+     else groups | machines('slurm-node') }}
+# Their GPUs' PCI device IDs (roles/facts; a host never gathered adds none).
+cuda_toolkit_gpus: >-
+  {{ cuda_toolkit_gpu_hosts | map('extract', hostvars)
+     | map(attribute='ansible_facts.ansible_local.gpus.device_ids', default=[]) | flatten }}
 # The default module (`module load cuda`): driver, the newest release the driver itself
 # supports (a program built with it runs without the module loaded); or newest, the
 # newest offered that runs, through its forward compatibility libraries (its programs

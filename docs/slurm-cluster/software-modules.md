@@ -99,7 +99,10 @@ driver`; `newest` takes the newest minor that runs). A newer minor runs on the d
 through NVIDIA's forward compatibility libraries of its release, unpacked into its tree
 where NVIDIA supports them on the driver's branch and put first by its module, so its
 programs need the module loaded when they run; it is marked `(N)` in `module avail` and
-says so when loaded. Each module gives nvcc a host compiler it
+says so when loaded. CUDA 13 builds for Turing and newer GPUs only (NVIDIA removed
+Maxwell, Pascal and Volta from it): where every GPU the modules serve is older, no 13.x is
+offered; where some are, 13.x is, says so when loaded, and the default is the newest 12.x
+(`cuda_pre_turing_last_major`). Each module gives nvcc a host compiler it
 accepts (`cuda_toolkit_host_gcc`; `roles/cuda_host_compiler` installs it on every host),
 named by its path (`NVCC_CCBIN`, before 12.5 `-ccbin` in `NVCC_PREPEND_FLAGS`): the `g++`
 first on `PATH` is whatever GCC module was loaded (OpenHPC's `gnu12` and newer), which an
