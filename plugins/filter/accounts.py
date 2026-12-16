@@ -122,19 +122,20 @@ def private_group(entry, name, user):
     return members <= {user}
 
 
-def cluster_sudoers_group_plan(groups, getent_group, getent_passwd, members, people):
+def cluster_sudoers_group_plan(groups, getent_group, accounts, members, people):
     """[{group, have, want}] for each of GROUPS whose members change: the administrators
-    (MEMBERS) with a local account (GETENT_PASSWD) are in it, and everyone else the
-    roster names (PEOPLE) is out; a member the roster does not name (a system account,
-    one a package added) stays. GETENT_GROUP is ansible's getent group facts ({name:
+    (MEMBERS) with an account here (among ACCOUNTS, the logins the host resolves, local
+    or the directory's) are in it, one already there stays while the directory does not
+    answer, and everyone else the roster names (PEOPLE) is out; a member the roster does
+    not name (a system account, one a package added) stays. GETENT_GROUP is ansible's getent group facts ({name:
     [password, gid, "a,b"]}); each list sorted, so a run is exact and a rerun changes
     nothing."""
     roster = set(people or []) | set(members or [])
-    admins = {m for m in members or [] if m in (getent_passwd or {})}
     out = []
     for group in groups or []:
         entry = (getent_group or {}).get(group) or ["", "", ""]
         have = sorted(m for m in (entry[2] or "").split(",") if m)
+        admins = {m for m in members or [] if m in (accounts or []) or m in have}
         want = sorted({m for m in have if m not in roster} | admins)
         if have != want:
             out.append({"group": group, "have": have, "want": want})

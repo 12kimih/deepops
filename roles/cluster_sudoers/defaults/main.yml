@@ -29,8 +29,8 @@ cluster_sudoers_netgroup: ""
 # "{{ deepops_admin_group }}", never by name), the path that still works when the
 # directory is down and nothing is cached (a directory-only account may not log in then), and adm,
 # which reads every log (auth.log, the journal). Each run puts in
-# every administrator with a LOCAL account on this node (cluster_sudoers_local_members,
-# the roster's administrators) and takes out everyone else the roster names
+# every administrator with an account on this node, its own or the directory's
+# (cluster_sudoers_local_members, the roster's administrators), and takes out everyone else the roster names
 # (cluster_sudoers_local_people, every login it lists, those who left too): someone
 # taken off the members, or added to a group by hand, loses it on the next run. A
 # member the roster does not name stays: a system account (syslog in adm) or one a
@@ -41,7 +41,7 @@ cluster_sudoers_local_people: "{{ people | list }}"
 # Local groups whose membership is root's own and so the administrators' alone: docker,
 # whose socket starts containers as root ("only trusted users should be allowed to
 # control your Docker daemon", Docker's security guide). Each run puts in the
-# administrators with a local account (cluster_sudoers_local_members) and takes out every
+# administrators with an account here (cluster_sudoers_local_members) and takes out every
 # other person, with or without a roster: each local account with a person's UID
 # (people_uid_min to people_uid_max, roles/people_defaults). A system account (below, or
 # deepops' own in that range: system_account_uids) stays. A host without the group (no Docker there) has nothing to keep. Empty = none.

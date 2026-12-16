@@ -1,5 +1,5 @@
 """roles/cluster_sudoers: the administrators' local groups (sudo, and
-adm, which reads every log). Each run puts the administrators with a local account in
+adm, which reads every log). Each run puts the administrators with an account here in
 each group and takes out everyone else the roster names; a member the roster does not
 name (syslog in adm, an account a package added) stays. Before, the one group was set
 to exactly the administrators, which would have dropped syslog from adm."""
@@ -24,7 +24,7 @@ spec.loader.exec_module(accounts)
 plan = accounts.cluster_sudoers_group_plan
 
 PASSWD = {"root": [], "syslog": [], "alice": [], "bob": [], "carol": [], "user": []}
-PEOPLE = ["alice", "bob", "carol", "dave", "user"]  # dave left: no local account
+PEOPLE = ["alice", "bob", "carol", "dave", "user"]  # dave has no account here
 
 
 def group(*members):
@@ -47,8 +47,25 @@ class Plan(unittest.TestCase):
     def test_converged_is_no_change(self):
         self.assertEqual(plan(["adm"], {"adm": group("alice", "syslog")}, PASSWD, ["alice"], PEOPLE), [])
 
-    def test_an_admin_without_a_local_account_is_not_added(self):
+    def test_an_admin_without_an_account_here_is_not_added(self):
         self.assertEqual(plan(["sudo"], {"sudo": group()}, PASSWD, ["dave"], PEOPLE), [])
+
+    def test_an_admin_stays_while_the_directory_is_silent(self):
+        self.assertEqual(
+            plan(["sudo"], {"sudo": group("alice", "dave")}, PASSWD, ["alice", "dave"], PEOPLE), []
+        )
+
+    def test_an_admin_of_the_directory_alone_is_added(self):
+        """A roster administrator whose account is the directory's got no sudo, no hub
+        login and no administrators' partition: the group took local accounts only."""
+        tasks = load("roles/cluster_sudoers/tasks/main.yml")
+        ask = next(t for t in tasks if t["name"] == "Ask which administrators have an account here")
+        self.assertIn("'id', '-un'", ask["command"]["argv"])  # NSS: files and directory
+        keep = next(t for t in tasks if t["name"] == "Keep the administrators' local groups")
+        self.assertIn("_admins_here", keep["vars"]["cluster_sudoers_local_plan"])
+        self.assertNotIn(
+            "getent_group, ansible_facts.getent_passwd", keep["vars"]["cluster_sudoers_local_plan"]
+        )
 
 
 class ExclusiveGroups(unittest.TestCase):

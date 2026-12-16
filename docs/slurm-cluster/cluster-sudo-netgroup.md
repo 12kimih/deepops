@@ -94,11 +94,12 @@ password entry keeps sudo even if the directory is unreachable. Set
 log); `cluster_sudoers_local_members` (by default the roster's administrators,
 `people_admins`) and `cluster_sudoers_local_people` (by default every login the roster
 names) need nothing more, and
-the role puts the listed administrators who have a local account on each node in those
-groups and takes everyone else the roster names out; someone taken off the list loses it
-on the next run. A member the roster does not name (a system account such as syslog in
+the role puts the listed administrators who have an account on each node, its own or the
+directory's, in those groups and takes everyone else the roster names out; someone taken off the list loses it
+on the next run. sudo, sshd (`sshd_admins_only`) and Slurm (a partition's `AllowGroups`)
+know an administrator by that group. A member the roster does not name (a system account such as syslog in
 adm, one a package added) stays. Confirm at least one
-such account exists on every node: if the directory goes down and no local path exists
+local account among them exists on every node: if the directory goes down and no local path exists
 (SSSD's cache carries logins only for those who logged in before), nobody can sudo
 anywhere.
 

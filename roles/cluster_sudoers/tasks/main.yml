@@ -63,14 +63,30 @@
     - cluster_sudoers_root_stock.rc == 0
 
 # The local groups are set from their own lists (empty: untouched), with a directory or
-# none. Local files only: the groups exist for when the directory cannot answer, so only
-# accounts that exist without it can use them.
+# none: the host's own files, which hold the groups the roles change.
 - name: Read the local accounts and groups
   ansible.builtin.getent:
     database: "{{ item }}"
     service: files
   loop: [passwd, group]
   when: _cluster_sudoers_group_names | length > 0
+
+# An administrator the directory holds alone belongs in them too: sudo's stock rule, sshd
+# (sshd_admins_only) and Slurm (a partition's AllowGroups) know an administrator by the
+# group, and a local group may name any account the host resolves (group(5); gpasswd
+# refuses one it does not, so those are asked first). id asks as every login does, the
+# host's files and the directory, names each account it finds and exits 1 past one it
+# does not.
+- name: Ask which administrators have an account here
+  ansible.builtin.command:
+    argv: "{{ ['id', '-un', '--'] + cluster_sudoers_local_members }}"
+  register: cluster_sudoers_members_here
+  changed_when: false
+  failed_when: cluster_sudoers_members_here.rc not in [0, 1]
+  check_mode: false  # read-only; --check needs the result
+  when:
+    - _cluster_sudoers_group_names | length > 0
+    - cluster_sudoers_local_members | length > 0
 
 - name: Require the administrators' local groups to exist
   ansible.builtin.assert:
@@ -88,12 +104,13 @@
 - name: Keep the administrators' local groups
   when: _cluster_sudoers_group_names | length > 0
   vars:
+    _admins_here: "{{ cluster_sudoers_members_here.stdout_lines | default([]) }}"
     cluster_sudoers_local_plan: >-
       {{ (cluster_sudoers_local_groups
-          | cluster_sudoers_group_plan(ansible_facts.getent_group, ansible_facts.getent_passwd,
+          | cluster_sudoers_group_plan(ansible_facts.getent_group, _admins_here,
                                        cluster_sudoers_local_members, cluster_sudoers_local_people))
          + (cluster_sudoers_local_exclusive_groups | select('in', ansible_facts.getent_group)
-            | cluster_sudoers_group_plan(ansible_facts.getent_group, ansible_facts.getent_passwd,
+            | cluster_sudoers_group_plan(ansible_facts.getent_group, _admins_here,
                                          cluster_sudoers_local_members,
                                          ansible_facts.getent_passwd
                                          | local_people(people_uid_min, people_uid_max, system_account_uids))) }}
