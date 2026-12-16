@@ -23,6 +23,13 @@
                                              ~ (miniforge_init_markers.end | regex_escape)) or '')
     is search(miniforge_replaces | map('regex_escape') | join('|'))
 
+- name: Look for the stand-ins already in place of one
+  ansible.builtin.stat:
+    path: "{{ item }}/{{ miniforge_stand_in_mark }}"
+    get_checksum: false
+  loop: "{{ miniforge_replaces }}"
+  register: miniforge_stood_in
+
 - name: Remove the conda installs Miniforge replaces
   ansible.builtin.include_role:
     name: stale_files
@@ -31,5 +38,5 @@
     stale_files_rules:
       - name: the conda installs Miniforge replaces (miniforge_replaces)
         type: glob
-        globs: "{{ miniforge_replaces }}"
+        globs: "{{ miniforge_stood_in.results | rejectattr('stat.exists') | map(attribute='item') | list }}"
         owned: refuse

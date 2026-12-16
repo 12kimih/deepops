@@ -336,5 +336,6 @@
   vars:
     component_record_name: cuda_toolkit
     component_record_action: present
-    component_record_items: "{{ cuda_toolkit_items }}"
+    component_record_items: >-
+      {{ cuda_toolkit_items + (cuda_links | default([]) | map(attribute='path') | map('regex_replace', '^', 'file:') | list) }}
     component_record_version: "{{ cuda_offered | map(attribute='version') | join(',') }}"

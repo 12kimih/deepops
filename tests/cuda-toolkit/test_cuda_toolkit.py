@@ -285,6 +285,18 @@ class Replaced(unittest.TestCase):
         out = ct.cuda_replaced_paths(self.entries("12.4", "13.0"), [self.TREE, self.MODS], ["12.4.1"], "11.8")
         self.assertEqual(sorted(out), sorted([f"{self.TREE}/12.4", f"{self.MODS}/12.4"]))
 
+    def test_the_earlier_paths_answer_with_the_toolkit_of_their_minor(self):
+        links = ct.cuda_tree_links(
+            [{"tree": self.TREE + "/", "modules": self.MODS}], ["11.8.0", "12.4.1"], "/sw/cuda"
+        )
+        self.assertEqual(
+            links,
+            [
+                {"path": f"{self.TREE}/11.8", "src": "/sw/cuda/11.8.0"},
+                {"path": f"{self.TREE}/12.4", "src": "/sw/cuda/12.4.1"},
+            ],
+        )
+
     def test_anything_not_named_by_a_version_stays(self):
         out = ct.cuda_replaced_paths(
             self.entries("12.4") + [f"{self.MODS}/.version"], [self.TREE, self.MODS], ["12.4.1"], "11.8"

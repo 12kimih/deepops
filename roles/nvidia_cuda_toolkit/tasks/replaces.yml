@@ -1,7 +1,8 @@
 ---
 # The site's earlier CUDA trees this role's toolkits replace (cuda_toolkit_replaces):
 # runs after every module built a program, so a minor goes only once its replacement
-# works. A preview lists what a run removes.
+# works. A preview lists what a run removes. Users' scripts name <tree>/<minor>, so each
+# tree then holds a link per minor to the toolkit that serves it.
 - name: Find the toolkits and modulefiles of the earlier trees
   find_present:
     paths: "{{ cuda_toolkit_replaces | map(attribute='tree') | list + cuda_toolkit_replaces | map(attribute='modules') | list }}"
@@ -9,10 +10,18 @@
     hidden: true
   register: cuda_replaced_entries
 
+- name: Work out the links the earlier trees hold
+  ansible.builtin.set_fact:
+    cuda_links: "{{ cuda_toolkit_replaces | cuda_tree_links(cuda_offered | map(attribute='version') | list, cuda_install_root) }}"
+
 - name: Note what the earlier trees lose
   ansible.builtin.set_fact:
     cuda_replaced: >-
-      {{ cuda_replaced_entries.files | map(attribute='path') | list
+      {{ cuda_replaced_entries.files
+         | rejectattr('path', 'in', cuda_replaced_entries.files | selectattr('islnk')
+                                    | selectattr('path', 'in', cuda_links | map(attribute='path') | list)
+                                    | map(attribute='path') | list)
+         | map(attribute='path') | list
          | cuda_replaced_paths(_dirs, cuda_offered | map(attribute='version') | list, cuda_toolkit_oldest) }}
   vars:
     _dirs: "{{ cuda_toolkit_replaces | map(attribute='tree') | list + cuda_toolkit_replaces | map(attribute='modules') | list }}"
@@ -33,3 +42,19 @@
         globs: "{{ cuda_replaced }}"
         owned: refuse
   when: cuda_replaced | length > 0
+
+- name: Make the directories of the links
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ cuda_links | map(attribute='path') | map('dirname') | unique | list }}"
+
+- name: Link each minor to the toolkit that serves it
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    src: "{{ item.src }}"
+    state: link
+  loop: "{{ cuda_links }}"
+  loop_control:
+    label: "{{ item.path }}"

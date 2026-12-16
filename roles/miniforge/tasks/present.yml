@@ -5,7 +5,7 @@
   vars:
     component_record_name: miniforge
     component_record_action: begin
-    component_record_items: "{{ miniforge_items }}"
+    component_record_items: "{{ miniforge_items + miniforge_stand_in_items }}"
 
 - name: Make the software tree Miniforge goes into
   ansible.builtin.include_role:
@@ -132,11 +132,18 @@
   ansible.builtin.include_tasks: replaces.yml
   when: miniforge_replaces | length > 0
 
+- name: Stand in for the conda installs people's files name
+  ansible.builtin.include_tasks: stand_in.yml
+  loop: "{{ miniforge_stand_ins }}"
+  loop_control:
+    loop_var: miniforge_stand_in
+    label: "{{ miniforge_stand_in.path }}"
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record
   vars:
     component_record_name: miniforge
     component_record_action: present
-    component_record_items: "{{ miniforge_items }}"
+    component_record_items: "{{ miniforge_items + miniforge_stand_in_items }}"
     component_record_version: "{{ miniforge_version }}"

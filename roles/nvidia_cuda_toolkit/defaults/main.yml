@@ -37,7 +37,8 @@ cuda_driver_version_file: /proc/driver/nvidia/version
 # built a program, that minor goes from both; so does a minor below cuda_toolkit_oldest,
 # which no module serves any more. Every other entry stays (a minor kept out by the
 # driver or a missing host compiler: no software goes without its replacement), and a
-# directory goes only once nothing is left in it. A path a package owns stops the run
+# directory goes only once nothing is left in it. `tree` then holds a link per minor to
+# this role's toolkit: users' scripts and Makefiles name <tree>/<minor>. A path a package owns stops the run
 # (roles/stale_files, owned: refuse). Empty: nothing of the site's is touched.
 #   cuda_toolkit_replaces:
 #     - {tree: /opt/site/cuda, modules: /opt/site/modulefiles/cuda}

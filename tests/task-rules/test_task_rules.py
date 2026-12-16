@@ -601,6 +601,10 @@ CHECK_GATED_OK = {
         "a modulefile reads the toolkit the run installs",
     ("roles/miniforge/tasks/present.yml", "Write the base installation's conda settings"):
         "goes into the install the run makes",
+    ("roles/miniforge/tasks/stand_in.yml", "Write the conda settings of {{ miniforge_stand_in.path }}"):
+        "goes into the environment the run makes",
+    ("roles/miniforge/tasks/stand_in.yml", "Note the packages that made {{ miniforge_stand_in.path }}"):
+        "goes into the environment the run makes",
     ("roles/miniforge/tasks/present.yml", "Write the module"):
         "a modulefile reads the install the run makes",
     ("roles/internal_ca/tasks/cert.yml", "Install the certificate"):

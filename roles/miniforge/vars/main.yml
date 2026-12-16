@@ -13,3 +13,9 @@ miniforge_items:
   - "tree:{{ miniforge_root }}"
   - "tree:{{ miniforge_modroot }}"
   - "file:{{ miniforge_installer }}"
+miniforge_stand_in_items: "{{ miniforge_stand_ins | map(attribute='path') | map('regex_replace', '^', 'tree:') | list }}"
+# What a stand-in was made from, written last into it: one without it is an earlier
+# install, or a stand-in that stopped.
+miniforge_stand_in_mark: .deepops-stand-in
+miniforge_stand_in_specs: "{{ ['python=' ~ miniforge_stand_in.python, 'conda'] + (miniforge_stand_in.packages | default([])) }}"
+miniforge_stand_in_packages_dir: "{{ deepops_cache_dir }}/miniforge-packages"

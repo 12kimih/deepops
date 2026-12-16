@@ -111,7 +111,9 @@ every module as an unprivileged user, from a login shell with the site's default
 after installing. A site's earlier CUDA trees (`cuda_toolkit_replaces`: a directory of
 toolkits named by version and the directory of their modulefiles) lose a minor once the
 role's module of that minor built its program, and every minor below
-`cuda_toolkit_oldest`; any other minor stays, and a directory goes once it is empty. A patch release replaces the previous patch of its minor without changing the
+`cuda_toolkit_oldest`; any other minor stays, and a directory goes once it is empty. The
+toolkits' directory then holds a link per minor the modules serve, so a script or a
+Makefile that names `<tree>/<minor>` builds with the toolkit that replaced it. A patch release replaces the previous patch of its minor without changing the
 module name a job script loads. A toolkit exists only in its tree: the role installs one at a
 time after checking free space (`cuda_install_free_gib`), deletes each runfile once installed,
 and removes what the runfile writes host-wide (`/usr/local/cuda`, `/etc/ld.so.conf.d/cuda-*.conf`,
@@ -253,5 +255,11 @@ for non-commercial, educational use: a cluster that offered Anaconda to everyone
 that to each user. `miniforge_condarc` sets the base installation's own conda settings
 (more channels, such as bioconda). `miniforge_replaces` names a site's earlier conda
 trees: they go once Miniforge works, with conda's init block in `/etc/skel` that names
-one of them; a user's own `~/.bashrc` keeps its block, which then finds no conda and
-does nothing (`conda init --reverse` after `module load miniforge` takes it out).
+one of them.
+
+People's own files keep naming a tree that went: the block `conda init` wrote into each
+`~/.bashrc`, a venv's link to its python, a script's path. With the path gone, their
+shells and jobs have no `conda` and the venvs do not start. `miniforge_stand_ins` puts an
+environment made by this Miniforge, from its channels, at such a path: conda, Python of
+the minor the venvs were made with, and the packages scripts take from the base. Count who
+names a tree (`~/.bashrc`, `~/.zshrc`) before removing it.

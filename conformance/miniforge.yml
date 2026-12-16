@@ -58,3 +58,8 @@ upstreams:
         text: What a site names in miniforge_replaces is its own earlier conda, removed once Miniforge works; a path a package owns stops the run.
         source: "observed: Anaconda 2024.06 and a conda 26.5 tree installed by hand under a shared tree, 2026-12-15"
         code: [roles/miniforge/defaults/main.yml#miniforge_replaces]
+      - id: stand-ins
+        kind: path
+        text: "conda init writes the install's path into each user's shell files, and a venv links to the python it was made with and looks for lib/python<minor>: an install people used is taken over at its path, with the same Python minor."
+        source: "observed: 299 of 337 people's shell files named a removed tree, and their jobs had no conda, 2026-12-16"
+        code: [roles/miniforge/tasks/stand_in.yml]

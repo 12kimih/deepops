@@ -204,6 +204,16 @@ def cuda_replaced_paths(entries, dirs, offered, oldest):
     return gone + emptied
 
 
+def cuda_tree_links(replaces, offered, root):
+    """The links that keep a site's earlier paths (cuda_toolkit_replaces, each `tree`)
+    answering: {path, src} per tree and minor of OFFERED, to its toolkit under ROOT."""
+    return [
+        {"path": f"{entry['tree'].rstrip('/')}/{cuda_minor(version)}", "src": f"{root.rstrip('/')}/{version}"}
+        for entry in replaces or []
+        for version in offered or []
+    ]
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -214,4 +224,5 @@ class FilterModule:
             "cuda_host_compilers": cuda_host_compilers,
             "cuda_gcc_major": cuda_gcc_major,
             "cuda_replaced_paths": cuda_replaced_paths,
+            "cuda_tree_links": cuda_tree_links,
         }

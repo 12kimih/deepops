@@ -7,4 +7,4 @@
   vars:
     component_record_name: miniforge
     component_record_action: absent
-    component_record_items: "{{ miniforge_items }}"
+    component_record_items: "{{ miniforge_items + miniforge_stand_in_items }}"

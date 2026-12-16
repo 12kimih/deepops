@@ -726,6 +726,9 @@ nfs_mounts:
 #miniforge_condarc: {channels: [conda-forge, bioconda]}  # example
 # A site's earlier conda trees, removed once Miniforge works:
 #miniforge_replaces: [/opt/site/anaconda3]  # example
+# Those people's own files still name (conda init's block, venvs), each taken over by an
+# environment of this Miniforge with conda and the same Python minor:
+#miniforge_stand_ins: [{path: /opt/site/anaconda3, python: "3.12", packages: [numpy]}]  # example
 
 ################################################################################
 # NVIDIA HPC SDK                                                               #
@@ -850,9 +853,9 @@ hpcsdk_install_in_path: false
 #cluster_tools_motd_title: "{{ cluster_info.title | default('') }}"
 # The commands are the published ones, then sinfo on a Slurm cluster's hosts; the links
 # are the guide and its page for AI agents (cluster_info.docs_url), the dashboard
-# (grafana_root_url), then the site's own:
+# (grafana_root_url), the job examples (slurm_enable_job_examples), then the site's own:
 #cluster_tools_motd_site_links:  # example
-#  - { name: /sw/examples, text: "worked job examples, hello world to multi-node" }
+#  - { name: /sw/datasets, text: "shared datasets, read-only" }
 
 # Ubuntu's motd-news fetches advertising from motd.ubuntu.com into the login banner. On
 # hosts without internet access each run fails and stays a failed systemd unit, so
@@ -862,7 +865,7 @@ hpcsdk_install_in_path: false
 # Directories copied onto a shared filesystem for users to read and copy from. Set
 # them on the one host that exports the share -- see config/host_vars/<head node>.
 #cluster_tools_shared_dirs:  # example
-#  - { src: "{{ inventory_dir }}/files/slurm/examples", dest: /sw/examples }
+#  - { src: "{{ inventory_dir }}/files/shared/datasets-readme", dest: /sw/datasets }
 # Destinations published before and retired since, removed whole on the next run.
 #cluster_tools_retired_shared_dirs: []
 
